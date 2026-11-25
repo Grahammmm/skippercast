@@ -12,7 +12,9 @@ KNOWN = {0: ('nodata', 'nodata'), 10: ('measured', 'measured'), 11: ('measured',
          40: ('unresolved', 'hole'), 41: ('unresolved', 'conflict'), 42: ('unresolved', 'ring-range'),
          43: ('unresolved', 'datum-suspect'), 50: ('masked', 'sentinel')}
 # Bad codes: absent integers, a code of the wrong type, booleans (== 0 / 1 in Python), unhashable receipt values.
-BAD_CODES = [99, -1, 12, 1, 'measured', None, 10.5, math.nan, True, False, [10], {}, {'code': 10}, {10}, object()]
+# A bare object's repr includes its process-specific address; xdist needs identical test IDs in every worker.
+BAD_CODES = [99, -1, 12, 1, 'measured', None, 10.5, math.nan, True, False, [10], {}, {'code': 10}, {10},
+             pytest.param(object(), id='opaque-object')]
 
 
 def test_known_codes_unchanged():
