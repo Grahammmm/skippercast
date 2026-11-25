@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Report release-region config readiness without running or publishing relief."""
+"""Report release-region config readiness without running or publishing relief.
+
+With --out OUT it also reads the pipeline output, read only: census (staged or missing), chain (the
+furthest done stage, then the first non-done one), live (the newest live-check verdict) and next (the
+first stage to run). `ready` stays config-only.
+"""
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -10,10 +16,15 @@ import re
 from unittest.mock import patch
 
 from skippercast import validate
-from skippercast.relief import package, render_config
+from skippercast.relief import package, receipts, render_config
 
 COLUMNS = ('region', 'region_json', 'coast_json', 'render', 'style', 'previews', 'ready')
+# Added by --out: what the pipeline output holds, never part of `ready`.
+OUT_COLUMNS = ('census', 'chain', 'live', 'next')
 INDEX = 'dist/regions/index.json'
+# A scoped stage counts through its release scope, as rebuild_scope_check requires it.
+RELEASE_SCOPE = 'public'
+COMPLETE = 'envelope -> R8'
 
 
 def _read(path):
@@ -118,8 +129,78 @@ def _row(root, region_id):
     return dict(zip(COLUMNS, (region_id, *checks, ready)), notes=notes)
 
 
-def _print_table(rows):
-    lines = [COLUMNS, *([row[column] for column in COLUMNS] for row in rows)]
+def _stages():
+    """The runner's stage order and scoped stages (imported lazily; this file also runs as a script)."""
+    try:
+        from .run_region import SCOPED_STAGES, STAGES
+    except ImportError:
+        from run_region import SCOPED_STAGES, STAGES
+    return STAGES, SCOPED_STAGES
+
+
+def _census(region):
+    path = region.dir / 'census.json'
+    if not path.is_file():
+        return 'missing'
+    try:
+        return f'ok {receipts.sha256_file(path)[:12]}'
+    except OSError as error:
+        return _invalid(error)
+
+
+def _chain(region):
+    """(chain, next) from the receipts module's done rule; nothing is re-derived here.
+
+    ``receipts.chain`` probes a failed attempt's stage lock with flock. That would take a lock,
+    so the probe is answered "not locked" for this read: a running attempt shows as failed.
+    """
+    stages, scoped = _stages()
+    try:
+        with patch.object(receipts, 'is_locked', lambda path: False):
+            verdicts = dict(receipts.chain(region))
+    except (OSError, receipts.ReceiptError) as error:
+        return _invalid(error), _invalid(error)
+    furthest = 'none'
+    for stage in stages:
+        verdict = verdicts.get(f'{stage}.{RELEASE_SCOPE}' if stage in scoped else stage)
+        if verdict is not None and verdict.done:
+            furthest = stage
+            continue
+        state = verdict.state if verdict is not None else 'missing'
+        chain = furthest if state == 'missing' else f'{furthest} {state}:{stage}'
+        return chain, (f'invalid:{stage}' if state == 'invalid' else stage)
+    return furthest, COMPLETE
+
+
+def _live(region):
+    """The newest ``live/<generation>/live.json`` verdict with its file date (UTC).
+
+    live.json carries no timestamp, so the date is the file's modification date: a hint, not an attestation.
+    """
+    found = []
+    for path in region.dir.glob('live/*/live.json'):
+        if path.is_file():
+            found.append((path.stat().st_mtime_ns, str(path), path))
+    if not found:
+        return 'unchecked'
+    mtime_ns, _, path = max(found)
+    try:
+        doc = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as error:
+        return _invalid(error)
+    if not isinstance(doc, dict) or doc.get('region') != region.id or doc.get('verdict') not in ('PASS', 'FAIL'):
+        return _invalid('live receipt needs this region and a PASS or FAIL verdict')
+    return f'{doc["verdict"]} {datetime.fromtimestamp(mtime_ns / 1e9, timezone.utc).date().isoformat()}'
+
+
+def _pipeline(out, region_id):
+    region = receipts.Region(out, region_id)
+    chain, following = _chain(region)
+    return dict(zip(OUT_COLUMNS, (_census(region), chain, _live(region), following)))
+
+
+def _print_table(rows, columns=COLUMNS):
+    lines = [columns, *([row[column] for column in columns] for row in rows)]
     widths = [max(map(len, column)) for column in zip(*lines)]
     for line, notes in zip(lines, [[], *(row['notes'] for row in rows)]):
         text = '  '.join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip()
@@ -130,9 +211,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument('--json', action='store_true', help='emit a JSON array instead of a table')
+    parser.add_argument('--out', type=Path, help='pipeline output root OUT: add census, chain, live and next '
+                        '(read only; `ready` stays config-only)')
     parser.add_argument('regions', metavar='REGION', nargs='*')
     args = parser.parse_intermixed_args(argv)
     root = args.root.resolve()
+    if args.out is not None and not args.out.is_dir():
+        parser.error(f'--out {args.out}: not a directory')
     try:
         release = _release_regions(root)
     except FileNotFoundError:
@@ -146,14 +231,17 @@ def main(argv=None):
     with patch.dict(os.environ, {'SKIPPERCAST_ROOT': str(root)}):
         for region_id in args.regions or release:
             if region_id in release:
-                rows.append(_row(root, region_id))
+                row = _row(root, region_id) | (_pipeline(args.out, region_id) if args.out is not None else {})
             else:
-                rows.append(dict(zip(COLUMNS, (region_id, *('invalid: not a release region',) * 5,
-                                               'not a release region')), notes=[]))
+                row = dict(zip(COLUMNS, (region_id, *('invalid: not a release region',) * 5,
+                                         'not a release region')), notes=[])
+                if args.out is not None:
+                    row |= dict.fromkeys(OUT_COLUMNS, 'invalid: not a release region')
+            rows.append(row)
     if args.json:
         print(json.dumps(rows, indent=2))
     else:
-        _print_table(rows)
+        _print_table(rows, COLUMNS + OUT_COLUMNS if args.out is not None else COLUMNS)
     return int(any(row['ready'] != 'yes' for row in rows))
 
 
