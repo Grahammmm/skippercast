@@ -19,6 +19,7 @@ globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
 Object.assign(globalThis, {DEPLOYMENT: read('../deployments/production.json'), SHELLS: {}, BUILD_ID: 'b1'});
 const {default: worker} = await import('../server/index.ts');
 const {DAILY_PARTS, dailyPartOf, validDailyFeed} = await import('../server/routes/public.ts');
+const {withoutCatch} = await import('../server/catch-boundary.ts');
 
 const REGION = read('../regions/monterey-point-sur/region.json');
 const NOW = new Date('2026-10-08T21:00:00Z'), INFO = {id: 'monterey-point-sur', name: 'Monterey', center: [36.62, -121.9], timezone: 'America/Los_Angeles'};
@@ -152,9 +153,25 @@ test('?part=brief caches its three siblings, and a sibling caches the brief: one
     for (const p of DAILY_PARTS) {
       const hit = await worker.fetch(get(`/api/daily?part=${p}&region=morro-bay&x=1`), FEED_ENV, ctx());
       assert.equal(hit.headers.get('X-SC-Cache'), 'hit', p);
-      assert.deepEqual(await hit.json(), viaJSON(dailyPartOf(morro, p)), p);
+      // /api/daily reads the feed through the Worker reader, which withholds charter catch rows.
+      assert.deepEqual(await hit.json(), viaJSON(dailyPartOf(withoutCatch(morro), p)), p);
     }
     assert.equal(state.reads, 1, 'one feed read answers every part');
+  });
+});
+
+test('RETURN 2: a brief cached before withholding (the plain build key) is never replayed', async () => {
+  const {cacheKey} = await import('../server/edge-cache.ts');
+  await withEdge(morro, async state => {
+    const old = cacheKey(new URL('https://skippercast.com/api/daily?region=morro-bay&part=brief'), {params: ['region', 'part'], build: 'b1'});
+    state.entries.set(old.url, {status: 200, headers: [['Content-Type', 'application/json'], ['Cache-Control', 'public, max-age=300']],
+      body: JSON.stringify({...dailyPartOf(morro, 'brief'), reports: [{date: '2026-10-07', port: 'Morro Bay', boat: 'Fixture Before'}]})});
+    const r = await worker.fetch(get('/api/daily?region=morro-bay&part=brief'), FEED_ENV, ctx());
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('X-SC-Cache'), 'miss');
+    const body = await r.text();
+    assert.doesNotMatch(body, /Fixture Before|Fixture Gull|Fixture Heron/);
+    assert.deepEqual(JSON.parse(body).reports, []);
   });
 });
 
