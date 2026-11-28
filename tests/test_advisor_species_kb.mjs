@@ -28,6 +28,7 @@ const CDFW_FIXTURE = [
   ['black', 0, 1200, ['N', 'NC', 'SC']], ['canary', 0, 900, ['N', 'NC', 'SC']], ['rosy-rockfish', 50, 420, ['N', 'NC', 'SC', 'S']],
   ['starry-rockfish', 80, 900, ['NC', 'SC', 'S']], ['yellowtail-rockfish', 0, 1800, ['N', 'NC', 'SC', 'S']], ['kelp-rockfish', 0, 150, ['NC', 'SC', 'S']],
   ['grass-rockfish', 0, 150, ['N', 'NC', 'SC', 'S']], ['brown-rockfish', 0, 420, ['N', 'NC', 'SC', 'S']], ['china-rockfish', 36, 420, ['N', 'NC', 'SC']],
+  ['halibut', 0, 300, ['N', 'NC', 'SC', 'S']],
 ];
 
 test('1. every known fact cites an allowed source with a kind, a unit and a check date', () => {
@@ -71,8 +72,9 @@ test('2. depth units are explicit; feet convert to metres and the CDFW rows roun
 test('3. every record is a species the catalog and the rules table already know; no odds or scores anywhere', () => {
   const keys = records().map(r => r.key);
   assert.equal(new Set(keys).size, keys.length, 'keys unique');
-  assert.deepEqual(SPECIES_KB.species.map(s => s.id).sort(), ['lingcod', 'rockfish']);
+  assert.deepEqual(SPECIES_KB.species.map(s => s.id).sort(), ['halibut', 'lingcod', 'rockfish']);
   for (const s of SPECIES_KB.species) assert.ok(CATALOG_IDS.has(s.id), `${s.id} in catalog/species.json`);
+  for (const s of SPECIES_KB.species) assert.equal(s.regulations_ref, s.id, `${s.id} uses its own catalog key in the rules table`);
   for (const m of records().filter(r => r.group)) {
     assert.ok(!CATALOG_IDS.has(m.key), `member ${m.key} must not collide with a catalog species (e.g. the fish yellowtail)`);
     const extra = EXTRA.get(m.key);
@@ -100,4 +102,20 @@ test('4. unknown stays null: temperature, tide and time of day have no cited sou
     for (const name of ['season', 'prey', 'tactics']) assert.equal(r.facts[name], null, `${r.key}.${name} not sourced yet`);
   }
   for (const name of Object.keys(kbFor('rockfish').facts)) assert.equal(kbFor('rockfish').facts[name], null, `group fact ${name}`);
+});
+
+test('5. California halibut (G decision MORRO3): the CDFW row as written, reached by its synonym, never Pacific halibut', () => {
+  const hali = kbFor('halibut');
+  assert.equal(hali.cdfw_row, 'Halibut, California');
+  assert.equal(hali.group, null, 'a species of its own, not a group member');
+  assert.deepEqual(hali.facts.juvenile_habitat.value, ['estuaries', 'shallow open coast soft bottom']);
+  assert.deepEqual(hali.facts.adult_habitat.value, ['estuaries and soft bottom open coast']);
+  assert.equal(hali.facts.life_history.value, 'distribution influenced by El Niño events');
+  assert.deepEqual(depthBandM('halibut'), {min: 0, max: 91.4, source_url: 'https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish'});
+  assert.equal(kbFor('California-Halibut'), hali, 'the species-extra synonym reaches the same record');
+  assert.deepEqual(ruleKeys('california-halibut').species, [hali.regulations_ref], 'the synonym and the KB name the same rules key');
+  assert.equal(kbFor('pacific-halibut'), null, 'a different fish: not in the KB, never answered from the California halibut row');
+  for (const [synonym] of [...EXTRA].filter(([, e]) => e.same_as_parent)) {
+    assert.ok(!records().some(r => r.key === synonym), `synonym ${synonym} must not shadow a KB record`);
+  }
 });
