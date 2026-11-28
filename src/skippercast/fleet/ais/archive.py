@@ -7,12 +7,15 @@ directory outside the store, with SQLite's online backup API (consistent while t
 
 Rules:
 
-- a day already in the archive is replaced only when the store's copy holds at least as many rows
-  in EVERY table and more in one (late receipts). Retention expires the tables on their own
-  schedules, so a total can grow while a table shrinks; a copy that would lose archived rows in any
-  table is kept (counted ``diverged``). The rows are counted in a staged snapshot
-  (``<day>.sqlite.part``) itself, so a store file that retention empties (even mid-run) never
-  overwrites a fuller archive copy;
+- a day already in the archive is replaced only by a staged snapshot (``<day>.sqlite.part``) that
+  holds EVERY archived row key plus at least one new key (late receipts). Retention empties the
+  tables on their own schedules and the store still accepts late rows for an emptied day, so counts
+  prove nothing: the archived rows whose key (the table's primary key) the store no longer has are
+  copied back into the snapshot first, and the snapshot is checked to hold every archived key before
+  it is installed. A key the store still has keeps the store's row (the store only ever fills a
+  static's missing fields or keeps a position's earliest receipt). A day whose tables or columns
+  differ from the archived copy's is kept as it is (counted ``diverged``). So a store file that
+  retention empties (even mid-run) never removes an archived row;
 - today's file is never copied (it is still being written);
 - nothing is ever deleted from the archive, and the store is only read;
 - one run at a time per archive directory (a lock file); a second run copies nothing and exits 1;
@@ -51,8 +54,8 @@ LOCK = ".archive.lock"
 class ArchiveResult:
     files: int = 0          # closed day files in the store
     copied: int = 0         # new or replaced archive copies
-    kept: int = 0           # archive copy kept: the store's adds no rows without losing others
-    diverged: int = 0       # of kept: the store gained rows in a table but lost archived rows in another
+    kept: int = 0           # archive copy kept: the store's copy adds no new row key
+    diverged: int = 0       # of kept: the store's tables or columns differ from the archived copy's
     open_days: int = 0      # today's (or a future) file, not copied
     rows: int = 0           # rows in the archive copies written by this run
     failed: bool = False    # a snapshot failed (e.g. disk full): its .part removed, the run stopped
@@ -67,14 +70,61 @@ def _rows(path: Path) -> tuple[int, ...]:
                      for t in TABLES)
 
 
-def _decide(archived: tuple[int, ...] | None, new: tuple[int, ...]) -> str:
-    """``copy`` when ``new`` loses no archived row in any table and adds one; ``diverged`` when it adds
-    rows in a table but would lose archived rows in another; else ``keep``."""
-    if archived is None:
-        return "copy"
-    if any(n < a for n, a in zip(new, archived)):
-        return "diverged" if any(n > a for n, a in zip(new, archived)) else "keep"
-    return "copy" if new != archived else "keep"
+def _open_with_archive(path: Path, archived: Path, mode: str) -> sqlite3.Connection:
+    """``path`` (``mode`` ``ro`` or ``rw``) with the archived copy attached read-only as ``arc``."""
+    con = sqlite3.connect(f"file:{path}?mode={mode}", uri=True)
+    con.execute("ATTACH DATABASE ? AS arc", (f"file:{archived}?mode=ro",))
+    return con
+
+
+def _keys(con: sqlite3.Connection) -> dict[str, list[str]] | None:
+    """Each store table's key columns (its primary key, else every column), or ``None`` when the
+    tables or columns of ``main`` and ``arc`` differ."""
+    keys = {}
+    for t in TABLES:
+        cols = {s: [(r[1], r[5]) for r in con.execute(f'PRAGMA {s}.table_info("{t}")')] for s in ("main", "arc")}
+        if cols["main"] != cols["arc"]:
+            return None
+        if cols["main"]:
+            keys[t] = [n for n, _ in sorted((c for c in cols["main"] if c[1]), key=lambda c: c[1])] \
+                or [n for n, _ in cols["main"]]
+    return keys
+
+
+def _only_in(con: sqlite3.Connection, keys: dict[str, list[str]], a: str, b: str) -> int:
+    """Row keys in schema ``a`` that schema ``b`` lacks, over every store table."""
+    total = 0
+    for t, key in keys.items():
+        k = ", ".join(f'"{c}"' for c in key)
+        total += con.execute(f'SELECT COUNT(*) FROM (SELECT {k} FROM {a}."{t}" EXCEPT SELECT {k} FROM {b}."{t}")'
+                             ).fetchone()[0]
+    return total
+
+
+def _compare(src: Path, archived: Path) -> str:
+    """``copy`` when the store's day file holds a row key the archived copy lacks, ``diverged`` when
+    their tables or columns differ, else ``keep`` (a quick read-only check before any snapshot)."""
+    with closing(_open_with_archive(src, archived, "ro")) as con:
+        keys = _keys(con)
+        if keys is None:
+            return "diverged"
+        return "copy" if _only_in(con, keys, "main", "arc") else "keep"
+
+
+def _merge(tmp: Path, archived: Path) -> str:
+    """Copy the archived rows whose key the staged snapshot lacks into it; ``copy`` only when it then
+    holds every archived key and at least one new key, ``diverged`` when the tables differ, else ``keep``."""
+    with closing(_open_with_archive(tmp, archived, "rw")) as con:
+        keys = _keys(con)
+        if keys is None:
+            return "diverged"
+        with con:
+            for t in keys:
+                cols = ", ".join(f'"{r[1]}"' for r in con.execute(f'PRAGMA main.table_info("{t}")'))
+                con.execute(f'INSERT OR IGNORE INTO main."{t}" ({cols}) SELECT {cols} FROM arc."{t}"')
+        if _only_in(con, keys, "arc", "main"):
+            return "diverged"   # cannot happen after the insert above; never install a copy that lost a key
+        return "copy" if _only_in(con, keys, "main", "arc") else "keep"
 
 
 def _private_dirs(path: Path) -> None:
@@ -122,15 +172,16 @@ def archive(raw: Path, dest: Path, today: date | None = None) -> ArchiveResult:
             out = dest / src.name
             tmp = out.with_name(out.name + ".part")
             try:
-                # A quick pre-count skips days the archive already holds in full; the decision itself
-                # is taken on the snapshot, so a store change in between only ever leads to a skip.
-                archived = _rows(out) if out.exists() else None
+                # A quick read-only check skips days the archive already holds in full; the decision
+                # itself is taken on the staged snapshot after the archived rows are merged into it, so
+                # a store change in between can never remove an archived row.
                 staged: tuple[int, ...] = ()
-                decision = _decide(archived, _rows(src))
+                decision = _compare(src, out) if out.exists() else "copy"
                 if decision == "copy":
                     _snapshot(src, tmp)
+                    if out.exists():
+                        decision = _merge(tmp, out)
                     staged = _rows(tmp)
-                    decision = _decide(_rows(out) if out.exists() else None, staged)
                 if decision != "copy":
                     result.kept += 1
                     result.diverged += decision == "diverged"

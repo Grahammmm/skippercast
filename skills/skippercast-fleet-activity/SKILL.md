@@ -36,7 +36,7 @@ parts of #469 are **not built**, and the skill names them as gaps:
   `thresholds.retention.raw_days` of positions;
   `python -m skippercast.fleet.ais archive --region <id> --dest <dir>`
   (or `$SKIPPERCAST_FLEET_ARCHIVE`) copies the closed day files, *on the
-  runner*, and never lets an emptied store file overwrite a fuller copy, but
+  runner*, and never removes an archived row (late rows are merged in), but
   nothing runs it daily yet, and it does not check free space on the archive
   disk (check it before running; a failed copy exits 1 and leaves no partial
   file);
