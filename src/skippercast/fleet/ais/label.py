@@ -25,7 +25,9 @@ and output name entries and labels by position, never by trip id or time.
 "agent:<proposer>", approver: "agent:<other>", labels: [{started_at, ended_at, label}]}``, the exact set
 the approver reviewed, to ``POST /api/fleet/jobs/labels/approve``. The Worker approves a trip only when the
 proposer's labels on it are exactly that set, and records them as ``agent-approved:<approver>``, apart from
-admin labels. The approver must differ from the proposer. Same job token and ``--dry-run`` as ``import``.
+admin labels. The approver must differ from the proposer. ``--dry-run`` as ``import``; posting needs the
+label-approval job's token (``fleet-label-approve.yml`` in the private scheduler repository): the Worker
+refuses an approval from any other job identity, ``fleet-ais.yml`` (the proposer's import) included.
 """
 from __future__ import annotations
 

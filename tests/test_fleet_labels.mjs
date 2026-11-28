@@ -14,7 +14,7 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html', '/admin.html': '/admin.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {default: deployed} = await import('../server/index.ts');
-const {fleetJobs} = await import('../server/routes/fleet.ts');
+const {fleetJobs, LABEL_APPROVER_REF} = await import('../server/routes/fleet.ts');
 const labels = await import('../server/fleet/admin/labels.ts');
 const {routeOf, navOf, FLEET_VIEWS, fleetTripHref} = await import('../web/admin/route.ts');
 const worker = withSessions(deployed);
@@ -352,7 +352,10 @@ test('agent-approved: a second agent approves another agent\'s exact set; tagged
   await labels.importAgentLabels(db, proposal([lab(0, 30), lab(30, 90, 'drift-anchor', 'slow drift')]), NOW);
   await labels.addLabel(db, TRIP, {...iso(90, 120), label: 'transit', basis: 'skipper log'}, ADMIN, NOW);
   const saved = fleetJobs.verify;
-  fleetJobs.verify = async token => token === 'good' ? {jti: 'run-approve'} : false;
+  // 'good' = the label-approval job; 'proposer' = the proposer's own data job (fleet-ais.yml label import).
+  const PROPOSER_REF = LABEL_APPROVER_REF.replace('fleet-label-approve.yml', 'fleet-ais.yml');
+  fleetJobs.verify = async token => token === 'good' ? {jti: 'run-approve', workflow_ref: LABEL_APPROVER_REF}
+    : token === 'proposer' ? {jti: 'run-proposer', workflow_ref: PROPOSER_REF} : false;
   const APPROVER = 'agent:second-reviewer';
   const reviewed = [{...iso(30, 90), label: 'drift-anchor'}, {...iso(0, 30), label: 'transit'}];   // any order
   const ask = (extra = {}) => ({trip_id: TRIP, labeller: AGENT, approver: APPROVER, labels: reviewed, ...extra});
@@ -364,6 +367,11 @@ test('agent-approved: a second agent approves another agent\'s exact set; tagged
     const before = rows();
     assert.equal((await call(ask(), 'bad')).status, 401);
     assert.equal((await call(ask(), 'good', {})).status, 404, 'fleet off');
+    // A proposer-only job never approves, even with two different names in the request.
+    const proposerTry = await call(ask(), 'proposer');
+    assert.equal(proposerTry.status, 403);
+    assert.equal((await proposerTry.json()).error, 'Forbidden');
+    assert.deepEqual(rows(), before, 'a proposer job changes nothing');
     const bad = async (payload, status, pattern) => {
       const r = await call(payload);
       assert.equal(r.status, status, JSON.stringify(payload));
