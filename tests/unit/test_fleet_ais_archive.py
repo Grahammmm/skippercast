@@ -18,7 +18,7 @@ from unittest import mock
 from skippercast.fleet.ais import __main__ as ais_cli
 from skippercast.fleet.ais import archive as archive_mod
 from skippercast.fleet.ais.archive import archive
-from skippercast.fleet.ais.sources.base import AisPosition
+from skippercast.fleet.ais.sources.base import AisPosition, AisStatic
 from skippercast.fleet.ais.store import AisStore, RetentionLimits
 
 TODAY = date(2026, 11, 28)
@@ -31,6 +31,11 @@ def ms(y, m, d, h=12):
 def pos(ts, mmsi=999000001):
     return AisPosition(mmsi=mmsi, ts=ts, lat=35.3, lon=-120.9, sog=2.0, cog=90.0, heading=90, nav_status=0,
                        msg_type="PositionReport", source="aisstream", received_at=ts + 1000)
+
+
+def static(ts, mmsi=999000001):
+    return AisStatic(mmsi=mmsi, ts=ts, name="TEST", call_sign=None, imo=None, ship_type=37, dim_bow=None,
+                     dim_stern=None, dim_port=None, dim_starboard=None, ais_class="B", source="aisstream")
 
 
 def count(path, table="positions"):
@@ -79,6 +84,32 @@ class ArchiveTest(unittest.TestCase):
         result = archive(self.raw, self.dest, today=TODAY)
         self.assertEqual((result.copied, result.kept), (0, 1))
         self.assertEqual(count(self.dest / "2026-10-01.sqlite"), 2)
+
+    def test_mixed_table_retention_never_drops_archived_positions(self):
+        # The checker's case: retention empties positions (30 days) but keeps statics (400 days); late
+        # statics then make the store's TOTAL larger than the archive's. The archived positions stay.
+        self.store.write(positions=[pos(ms(2026, 10, 1)), pos(ms(2026, 10, 1, 13), mmsi=999000002)],
+                         statics=[static(ms(2026, 10, 1))])
+        archive(self.raw, self.dest, today=date(2026, 10, 2))
+        self.store.apply_retention(RetentionLimits(30, 400, 400), today=TODAY)
+        self.store.write(statics=[static(ms(2026, 10, 1, h), mmsi=999000002 + h) for h in (14, 15, 16)])
+        day = self.raw / "2026-10-01.sqlite"
+        self.assertEqual((count(day), count(day, "statics")), (0, 4), "store total grew while positions went")
+        result = archive(self.raw, self.dest, today=TODAY)
+        self.assertEqual(count(self.dest / day.name), 2, "both archived positions kept")
+        self.assertEqual(count(self.dest / day.name, "statics"), 1)
+        self.assertEqual((result.copied, result.kept, result.diverged), (0, 1, 1))
+        self.assertFalse((self.dest / (day.name + ".part")).exists())
+
+    def test_late_rows_in_one_table_replace_when_no_table_shrinks(self):
+        # Control: a late static while every archived position is still in the store replaces the copy.
+        self.store.write(positions=[pos(ms(2026, 11, 27))], statics=[static(ms(2026, 11, 27))])
+        archive(self.raw, self.dest, today=TODAY)
+        self.store.write(statics=[static(ms(2026, 11, 27, 14), mmsi=999000002)])
+        result = archive(self.raw, self.dest, today=TODAY)
+        out = self.dest / "2026-11-27.sqlite"
+        self.assertEqual((count(out), count(out, "statics")), (1, 2))
+        self.assertEqual((result.copied, result.kept, result.diverged, result.rows), (1, 0, 0, 3))
 
     def test_retention_during_the_run_never_overwrites_archive(self):
         day = self.raw / "2026-10-01.sqlite"

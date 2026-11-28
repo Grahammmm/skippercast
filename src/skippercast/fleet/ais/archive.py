@@ -7,9 +7,12 @@ directory outside the store, with SQLite's online backup API (consistent while t
 
 Rules:
 
-- a day already in the archive is replaced only when the store's copy holds MORE rows (late
-  receipts). The rows are counted in a staged snapshot (``<day>.sqlite.part``) itself, so a store
-  file that retention empties (even mid-run) never overwrites a fuller archive copy;
+- a day already in the archive is replaced only when the store's copy holds at least as many rows
+  in EVERY table and more in one (late receipts). Retention expires the tables on their own
+  schedules, so a total can grow while a table shrinks; a copy that would lose archived rows in any
+  table is kept (counted ``diverged``). The rows are counted in a staged snapshot
+  (``<day>.sqlite.part``) itself, so a store file that retention empties (even mid-run) never
+  overwrites a fuller archive copy;
 - today's file is never copied (it is still being written);
 - nothing is ever deleted from the archive, and the store is only read;
 - one run at a time per archive directory (a lock file); a second run copies nothing and exits 1;
@@ -48,18 +51,30 @@ LOCK = ".archive.lock"
 class ArchiveResult:
     files: int = 0          # closed day files in the store
     copied: int = 0         # new or replaced archive copies
-    kept: int = 0           # archive copy already as full as the store's
+    kept: int = 0           # archive copy kept: the store's adds no rows without losing others
+    diverged: int = 0       # of kept: the store gained rows in a table but lost archived rows in another
     open_days: int = 0      # today's (or a future) file, not copied
     rows: int = 0           # rows in the archive copies written by this run
     failed: bool = False    # a snapshot failed (e.g. disk full): its .part removed, the run stopped
     busy: bool = False      # another archive run holds the lock
 
 
-def _rows(path: Path) -> int:
-    """Rows in the three store tables of one day file; a missing table counts 0."""
+def _rows(path: Path) -> tuple[int, ...]:
+    """Rows per store table (in ``TABLES`` order) of one day file; a missing table counts 0."""
     with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as con:
         present = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        return sum(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in TABLES if t in present)
+        return tuple(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] if t in present else 0
+                     for t in TABLES)
+
+
+def _decide(archived: tuple[int, ...] | None, new: tuple[int, ...]) -> str:
+    """``copy`` when ``new`` loses no archived row in any table and adds one; ``diverged`` when it adds
+    rows in a table but would lose archived rows in another; else ``keep``."""
+    if archived is None:
+        return "copy"
+    if any(n < a for n, a in zip(new, archived)):
+        return "diverged" if any(n > a for n, a in zip(new, archived)) else "keep"
+    return "copy" if new != archived else "keep"
 
 
 def _private_dirs(path: Path) -> None:
@@ -109,13 +124,16 @@ def archive(raw: Path, dest: Path, today: date | None = None) -> ArchiveResult:
             try:
                 # A quick pre-count skips days the archive already holds in full; the decision itself
                 # is taken on the snapshot, so a store change in between only ever leads to a skip.
-                if out.exists() and _rows(out) >= _rows(src):
+                archived = _rows(out) if out.exists() else None
+                staged: tuple[int, ...] = ()
+                decision = _decide(archived, _rows(src))
+                if decision == "copy":
+                    _snapshot(src, tmp)
+                    staged = _rows(tmp)
+                    decision = _decide(_rows(out) if out.exists() else None, staged)
+                if decision != "copy":
                     result.kept += 1
-                    continue
-                _snapshot(src, tmp)
-                n = _rows(tmp)
-                if out.exists() and _rows(out) >= n:
-                    result.kept += 1
+                    result.diverged += decision == "diverged"
                     continue
                 os.replace(tmp, out)
             except (sqlite3.Error, OSError):
@@ -124,7 +142,7 @@ def archive(raw: Path, dest: Path, today: date | None = None) -> ArchiveResult:
             finally:
                 tmp.unlink(missing_ok=True)   # gone after a replace; removed after a skip or a failure
             result.copied += 1
-            result.rows += n
+            result.rows += sum(staged)
         return result
     finally:
         os.close(lock_fd)
