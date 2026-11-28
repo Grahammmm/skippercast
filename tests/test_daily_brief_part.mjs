@@ -160,6 +160,21 @@ test('?part=brief caches its three siblings, and a sibling caches the brief: one
   });
 });
 
+test('RETURN 2: a brief cached before withholding (the plain build key) is never replayed', async () => {
+  const {cacheKey} = await import('../server/edge-cache.ts');
+  await withEdge(morro, async state => {
+    const old = cacheKey(new URL('https://skippercast.com/api/daily?region=morro-bay&part=brief'), {params: ['region', 'part'], build: 'b1'});
+    state.entries.set(old.url, {status: 200, headers: [['Content-Type', 'application/json'], ['Cache-Control', 'public, max-age=300']],
+      body: JSON.stringify({...dailyPartOf(morro, 'brief'), reports: [{date: '2026-10-07', port: 'Morro Bay', boat: 'Fixture Before'}]})});
+    const r = await worker.fetch(get('/api/daily?region=morro-bay&part=brief'), FEED_ENV, ctx());
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('X-SC-Cache'), 'miss');
+    const body = await r.text();
+    assert.doesNotMatch(body, /Fixture Before|Fixture Gull|Fixture Heron/);
+    assert.deepEqual(JSON.parse(body).reports, []);
+  });
+});
+
 test('unknown part is 400, unknown region 404, and an invalid feed fails before any part is cached', async () => {
   await withEdge(morro, async state => {
     assert.equal((await worker.fetch(get('/api/daily?region=morro-bay&part=briefs'), FEED_ENV, ctx())).status, 400);

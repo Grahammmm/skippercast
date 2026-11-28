@@ -353,25 +353,28 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
     'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*',
     'Access-Control-Expose-Headers': 'ETag, Content-Range, Content-Length, Accept-Ranges, X-Feed-Generation'});
   if (target.generation) headers.set('X-Feed-Generation', target.generation);
-  if (selected && withheld) {
+  if (withheld) {
     // Parsed, catch rows removed and re-encoded; validators name the served bytes, never the stored ones.
-    const object = await selected.get(key);
-    if (object) {
-      let bytes: Uint8Array;
-      try { bytes = new TextEncoder().encode(JSON.stringify(withoutCatch(await object.json()))); }
-      catch { return new Response(JSON.stringify({error: 'Feed unavailable'}), {status: 503, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}}); }
-      const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
-      const etag = `"pc-${digest.slice(0, 32)}"`;
-      headers.set('ETag', etag);
-      headers.set('X-Feed-Source', 'r2');
-      const none = request.headers.get('If-None-Match');
-      if (none !== null && (none.trim() === '*' || none.split(',').some(tag => tag.trim().replace(/^W\//, '') === etag))) return new Response(null, {status: 304, headers});
-      if (request.headers.has('If-Match') && !ifMatchHolds(request.headers.get('If-Match')!, etag)) {
-        headers.set('Cache-Control', 'no-store');
-        return new Response(null, {status: 412, headers});
-      }
-      return rangeResponse(bytes, request, headers);
+    // Every outcome ends here: stored bytes and stored validators are never served for a withheld key.
+    const unavailable = (status: number) => new Response(JSON.stringify({error: 'Feed unavailable'}), {status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
+    if (!selected) return unavailable(503);
+    let bytes: Uint8Array;
+    try {
+      const object = await selected.get(key);
+      if (!object) return unavailable(target.generation ? 503 : 404);
+      bytes = new TextEncoder().encode(JSON.stringify(withoutCatch(await object.json())));
+    } catch { return unavailable(503); }
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
+    const etag = `"pc-${digest.slice(0, 32)}"`;
+    headers.set('ETag', etag);
+    headers.set('X-Feed-Source', 'r2');
+    const none = request.headers.get('If-None-Match');
+    if (none !== null && (none.trim() === '*' || none.split(',').some(tag => tag.trim().replace(/^W\//, '') === etag))) return new Response(null, {status: 304, headers});
+    if (request.headers.has('If-Match') && !ifMatchHolds(request.headers.get('If-Match')!, etag)) {
+      headers.set('Cache-Control', 'no-store');
+      return new Response(null, {status: 412, headers});
     }
+    return rangeResponse(bytes, request, headers);
   }
   if (selected) {
     // Seafloor archives are gated on a live publication receipt and never cached.

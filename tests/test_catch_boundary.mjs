@@ -94,6 +94,35 @@ test('a corrupt daily feed fails closed instead of passing stored bytes through'
   assert.doesNotMatch(await r.text(), /Example Boat/);
 });
 
+test('RETURN 1: a withheld read that misses ends there; a later read never streams stored bytes', async () => {
+  const text = JSON.stringify(FEED), path = 'data/regions/morro-bay/latest.json';
+  let gets = 0;
+  // Missing on the first read, present on any later read (a publication landing between two reads).
+  useBucket({FEEDS: {async get(key) {
+    if (key !== path || gets++ === 0) return null;
+    return {size: text.length, httpEtag: '"stored"', body: new Blob([text]).stream(), json: async () => JSON.parse(text)};
+  }}});
+  const r = await serveFeed(new Request('https://s/feeds/' + path), '/feeds/' + path);
+  assert.equal(r.status, 404);
+  assert.equal(r.headers.get('Cache-Control'), 'no-store');
+  assert.equal(r.headers.get('ETag'), null);
+  assert.doesNotMatch(await r.text(), /Example Boat|trip-1/);
+  assert.equal(gets, 1, 'no second read of the stored object');
+});
+
+test('RETURN 1: a daily feed that is not a JSON object is refused, never served verbatim', async () => {
+  const rows = JSON.stringify([{boat: 'Example Boat', anglers: 20}]);
+  for (const body of [rows, 'null', '"Example Boat"']) {
+    useBucket({FEEDS: bucket({'data/history/2026-11-27.json': body})});
+    const r = await serveFeed(new Request('https://s/feeds/data/history/2026-11-27.json'), '/feeds/data/history/2026-11-27.json');
+    assert.equal(r.status, 503, body);
+    assert.equal(r.headers.get('ETag'), null, body);
+    assert.doesNotMatch(await r.text(), /Example Boat/, body);
+    await assert.rejects(readFeed(RAW + 'data/history/2026-11-27.json'), /not an object/, body);
+    await assert.rejects(readBucketJSON(RAW + 'data/history/2026-11-27.json'), /not an object/, body);
+  }
+});
+
 test('other feeds and data files keep their stored bytes', async () => {
   const text = JSON.stringify(FEED);
   assert.equal(withholdsCatch('conditions/regions/morro-bay/latest.json'), false);
