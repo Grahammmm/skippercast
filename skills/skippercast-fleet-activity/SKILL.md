@@ -35,7 +35,9 @@ parts of #469 are **not built**, and the skill names them as gaps:
 - the schedule of the long-term raw archive: the raw store keeps
   `thresholds.retention.raw_days` of positions;
   `python -m skippercast.fleet.ais archive --region <id> --dest <dir>`
-  (or `$SKIPPERCAST_FLEET_ARCHIVE`) copies the closed day files, *on the
+  (or `$SKIPPERCAST_FLEET_ARCHIVE`; add `--store backfill` for the
+  MarineCadastre store, archived to `<dir>/<id>-backfill`) copies the closed
+  day files, *on the
   runner*, write once (a day already archived is never replaced, so rows that
   reach the store for that day later stay in the store only), but
   nothing runs it daily yet, and it does not check free space on the archive
