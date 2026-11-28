@@ -12,7 +12,9 @@
 import type {AdvisorTool} from './tool.ts';
 import type {Language} from '../types.ts';
 import catalog from '../../../catalog/advisor/best-bet-grounds.json' with {type: 'json'};
-import {PORT_IDS, portName, portRegion} from '../links.ts';
+import {PORT_IDS, portForecastPoint, portName, portRegion} from '../links.ts';
+import {BAR_PORTS} from '../answers/bar.ts';
+import {BAR_CHECK} from '../../../packages/coast/src/bar-conditions.ts';
 import {resolvePort} from '../answers/resolve.ts';
 import {regionConfig} from '../answers/regions.ts';
 import {dailyFeed, feedReader, intelligenceFeed} from '../answers/feeds.ts';
@@ -20,9 +22,9 @@ import {HORIZON_DAYS, parseTripDate} from '../answers/conditions.ts';
 import {forecastClock} from '../answers/forecast-clock.ts';
 import {dayWord} from '../answers/planning.ts';
 import {addDays, localDate} from '../answers/time.ts';
-import {BLOCKS, bestBets, scoresFromCatalog, type CatalogGround, type ScoreRow} from '../score/best-bets.ts';
+import {bestBets, scoresFromCatalog, type CatalogGround, type ScoreRow} from '../score/best-bets.ts';
 import {factorsFor} from '../score/explain.ts';
-import {ANGLER_TYPES, safetyCalls, type AnglerType} from '../score/safety.ts';
+import {ANGLER_TYPES, departureOpen, hoursOf, safetyCalls, type AnglerType} from '../score/safety.ts';
 
 const GROUNDS = (catalog as {regions: Record<string, CatalogGround[]>}).regions;
 const WEEK = 7;   // today and the next six days, as the offline builder scores
@@ -32,8 +34,6 @@ export const SURE_WORDS: Readonly<Record<Language, Record<'Moderate' | 'Low', st
   en: {Moderate: 'fairly sure on the weather and the bottom', Low: 'a fair call, but the forecast or the map is thin'},
   es: {Moderate: 'bastante seguro del clima y del fondo', Low: 'una apuesta razonable, pero el pronóstico o el mapa son limitados'},
 });
-const hhmm = (h: number) => `${String(h).padStart(2, '0')}:00`;
-const HOURS = new Map(BLOCKS.map(b => [b.id as string, `${hhmm(b.start)}-${hhmm(b.end + 1)}`] as const));
 
 export const getBestBets: AdvisorTool = {
   name: 'get_best_bets',
@@ -65,18 +65,23 @@ export const getBestBets: AdvisorTool = {
     if (!intel || forecastClock(intel, ctx.now).state === 'unusable') return {result: {...head, error: 'forecast not usable',
       note: 'Make no call: say the forecast is not fresh enough to pick a day and point to the NWS forecast.'}};
     const file = scoresFromCatalog({region, intel, daily, grounds, dates, now: ctx.now});
-    const go_no_go = safetyCalls(file, dates, angler).map(d => ({...d, day: dayWord(d.date, today, language)}));
-    const call = (r: ScoreRow) => ({area: r.area, date: r.date, day: dayWord(r.date, today, language), hours: HOURS.get(r.block),
+    // Every call is for the port they leave from: a ground's block counts only when that port's own coast is open then too.
+    const departure = portForecastPoint(resolved.port);
+    const go_no_go = safetyCalls(file, dates, angler, departure).map(d => ({...d, day: dayWord(d.date, today, language)}));
+    const call = (r: ScoreRow) => ({area: r.area, date: r.date, day: dayWord(r.date, today, language), hours: hoursOf([r.block]),
       comfort: r.conditions.comfort, factors: factorsFor(r),
       confidence_words: SURE_WORDS[language][r.evidence as 'Moderate' | 'Low']});
     // The grounds are offshore boat grounds: a kayak or shore angler gets "can I go?" and no ground call.
     const boat = angler === 'small_boat' || angler === 'charter';
-    const best = boat ? bestBets(file, {n: 3}).map(call) : [];
+    const leave = departureOpen(file.rows, departure);
+    const best = boat ? bestBets({...file, rows: file.rows.filter(r => leave.has(`${r.date}|${r.block}`))}, {n: 3}).map(call) : [];
+    const bar = boat && BAR_PORTS.has(resolved.port) ? BAR_CHECK : null;
     return {result: {
-      ...head, dates, go_no_go, best_bets: best,
+      ...head, dates, go_no_go, best_bets: best, ...(bar ? {bar_check: bar} : {}),
       advisories_checked: file.advisories_checked, forecast_issued: file.forecast_issued, forecast_age_hours: file.forecast_age_hours,
       limitations: file.limitations,
-      note: ['First answer "can I go?" from go_no_go with its why: go names the open blocks; no-go says why; no-call says you cannot call it; captain-decides gives the sea; cannot-clear gives get_conditions and says you cannot clear a kayak or shore trip yet.',
+      note: ['First answer "can I go?" from go_no_go with its why, for this port only: go names the open areas and their hours (only those); no-go says why; no-call says you cannot call it; captain-decides gives the sea; cannot-clear gives get_conditions and says you cannot clear a kayak or shore trip yet.',
+        bar ? 'A go is open water, not the bar: give bar_check word for word.' : '',
         !file.advisories_checked ? 'NWS advisories could not be checked or the check is old: make no call, say so and point to the NWS forecast.'
         : !boat ? 'No ground call for kayak or shore: these are offshore boat grounds.'
         : best.length ? `Then make one clear call from the first best bet (area, day, hours)${angler === 'charter' ? ' as the day and hours to book; the captain picks the spot' : ''}: say what helps and anything that hurts from its factors, in plain words, and its confidence_words word for word. Never give a neutral "not used" factor as a reason. Marine alerts are as of the last NWS check: never say the trip is clear of advisories; tell them to check current NWS marine alerts before leaving. It is a call on weather and seafloor structure, not a catch prediction.`

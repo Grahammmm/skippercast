@@ -261,8 +261,9 @@ const {systemPrompt, BEST_BETS_RULE} = await import('../server/advisor/prompts/s
 const CATALOG = read('../catalog/advisor/best-bet-grounds.json');
 const ON = advisorSettings({ADVISOR_BEST_BETS: 'true'});
 // The whole tool result stays one small read for the model: three calls with factors plus a week of "can I go?" (slice 5 added
-// ~0.7 kB for seven days, so the budget went from 4,000 to 5,000 characters, about 1,300 tokens).
-const RESULT_BUDGET = 5000;
+// ~0.7 kB for seven days, so the budget went from 4,000 to 5,000 characters, about 1,300 tokens; RETURN 1 added the ground
+// names to each go and the standing Morro Bay bar line (the fixture result is 5,098 characters), so 5,500, about 1,400 tokens).
+const RESULT_BUDGET = 5500;
 const person = (over = {}) => ({id: 'c1', phone_hash: 'h', phone_enc: 'ENC', web_session: null, channel: 'imessage', role: 'angler', language: 'en', status: 'active', home_port: null, ...over});
 const valid = d => ({schema_version: 1, region_id: 'morro-bay', generated_at: new Date(NOW - 1800000).toISOString(), reports: [], health: {}, catch_probability: null, bite_score: null, ...d});
 const feeds = ({intel = feed(), day = daily()} = {}) => async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? valid(day) : Promise.reject(Error('no feed'));
@@ -300,7 +301,8 @@ test('get_best_bets: one clear call per open block, reasons and confidence in wo
   assert.ok(r.best_bets.every(b => b.day === 'today' && b.comfort === 'comfortable' && b.confidence_words === SURE_WORDS.en.Moderate
     && b.factors.find(f => f.factor === 'sea comfort').reading.includes('wind ')
     && b.factors.find(f => f.factor === 'reef structure').reading.includes('terrain grade measures structure, not fish') && !('reasons' in b)));
-  assert.deepEqual([r.angler, r.go_no_go[0], r.advisories_checked], ['small_boat', {date: DATE, call: 'go', why: ['comfortable: morning, midday, afternoon, evening'], day: 'today'}, true]);
+  assert.deepEqual([r.angler, r.go_no_go[0], r.advisories_checked], ['small_boat', {date: DATE, call: 'go', day: 'today',
+    why: ['Pecho Rock, Diablo coast, Morro Bay coast: comfortable 06:00-18:00']}, true]);
   const text = JSON.stringify(r), data = JSON.stringify({...r, note: undefined});   // the note itself says "Never a percentage"
   assert.equal(/\d\s*%/.test(text), false, text);
   assert.equal(/percent|probability|hotspot|rank|latitude|longitude|SC26-/i.test(data), false, data);
@@ -345,10 +347,12 @@ test('get_best_bets: an advisory day is listed closed; a stale forecast or an in
 
 // ---- slice 5: "can I go?" per angler type (G 2026-11-28 ~13:4x: safety go/no-go is core) ----
 
-const {safetyCalls, boatCall, ANGLER_TYPES, NO_THRESHOLDS, CAPTAIN_DECIDES, SHORE_NOT_BOAT, UNRATED} = await import('../server/advisor/score/safety.ts');
+const {safetyCalls, boatCall, hoursOf, ANGLER_TYPES, NO_THRESHOLDS, CAPTAIN_DECIDES, SHORE_NOT_BOAT, UNRATED, NO_DEPARTURE, ROUGH_DEPARTURE} = await import('../server/advisor/score/safety.ts');
 const {ALERT_CHECK_UNAVAILABLE} = await import('../server/advisor/answers/conditions.ts');
+const {BAR_CHECK} = await import('../packages/coast/src/bar-conditions.ts');
 const roughNext = {by: (p, t) => t >= at(NEXT, 0) ? ROUGH : {}};
-const callsFor = (file, angler) => Object.fromEntries(safetyCalls(file, [DATE, NEXT], angler).map(d => [d.date, d]));
+// Morro Bay boats leave across the 'central' point (catalog/home-ports.json forecast_point); Port San Luis across 'avila'.
+const callsFor = (file, angler, departure = 'central') => Object.fromEntries(safetyCalls(file, [DATE, NEXT], angler, departure).map(d => [d.date, d]));
 
 test('can I go: a small boat goes when some block is open, is a no-go only when every block is closed, and makes no call on thin evidence', () => {
   const calm = callsFor(build(), 'small_boat');
@@ -364,12 +368,35 @@ test('can I go: a small boat goes when some block is open, is a no-go only when 
   const unchecked = callsFor(build({}, {daily: {sources: {}}}), 'small_boat');
   assert.deepEqual(unchecked[DATE], {date: DATE, call: 'no-call', why: [ALERT_CHECK_UNAVAILABLE]});
   const far = buildScores({region: REGION, intel: feed(), daily: daily(), grounds: GROUNDS, targets: TARGETS, dates: ['2026-10-03'], now: NOW});
-  assert.deepEqual(safetyCalls(far, ['2026-10-03'], 'small_boat'), [{date: '2026-10-03', call: 'no-call', why: [UNRATED]}]);
+  assert.deepEqual(safetyCalls(far, ['2026-10-03'], 'small_boat', 'central'), [{date: '2026-10-03', call: 'no-call', why: [UNRATED]}]);
   // Habitat never decides safety: the same seas give the same call with or without mapped reef.
   const bare = build();
   for (const r of bare.rows) { r.habitat = {value: null, evidence: 'Insufficient', reasons: []}; r.rank = null; }
-  assert.equal(boatCall(bare.rows.filter(r => r.date === DATE)).call, 'go');
-  assert.equal(boatCall([]), null, 'a day with no block left gets no call');
+  assert.equal(boatCall(bare.rows.filter(r => r.date === DATE), 'central').call, 'go');
+  assert.equal(boatCall([], 'central'), null, 'a day with no block left gets no call');
+  // A port whose coast has no forecast row clears nothing, however calm the grounds are.
+  assert.deepEqual(boatCall(bare.rows.filter(r => r.date === DATE), 'nowhere'), {call: 'no-call', why: [NO_DEPARTURE]});
+  assert.equal(hoursOf(['evening', 'morning', 'midday']), '06:00-12:00, 15:00-18:00');
+});
+
+test('can I go: a go is tied to its area and hours and to the departure coast, both ways (checker RETURN 1 at cae5f788)', () => {
+  const roughAt = point => build({by: p => p === point ? ROUGH : {}});
+  // Morro Bay coast Rough, Avila calm: leaving Morro Bay is a no-go (its own coast is Rough); leaving Port San Luis is a go
+  // that names only the Avila-side grounds.
+  assert.deepEqual(callsFor(roughAt('central'), 'small_boat')[DATE], {date: DATE, call: 'no-go', why: [ROUGH_DEPARTURE]});
+  assert.deepEqual(callsFor(roughAt('central'), 'small_boat', 'avila')[DATE].why,
+    ['Pecho Rock, Diablo coast: comfortable 06:00-18:00']);
+  // The reverse: Avila Rough, Morro Bay coast calm.
+  assert.deepEqual(callsFor(roughAt('avila'), 'small_boat')[DATE], {date: DATE, call: 'go', why: ['Morro Bay coast: comfortable 06:00-18:00']});
+  assert.deepEqual(callsFor(roughAt('avila'), 'small_boat', 'avila')[DATE], {date: DATE, call: 'no-go', why: [ROUGH_DEPARTURE]});
+  // Only the hours both coasts are open: Morro Bay Rough in the morning, Avila Rough in the afternoon.
+  const split = build({by: (p, t) => (p === 'central' && [6, 7, 8].some(h => at(DATE, h) === t)) || (p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t)) ? ROUGH : {}});
+  assert.deepEqual(callsFor(split, 'small_boat')[DATE].why, ['Pecho Rock, Diablo coast: comfortable 09:00-12:00, 15:00-18:00',
+    'Morro Bay coast: comfortable 09:00-18:00']);
+  // A kayak leaving a Rough coast is a no-go; a charter's sea reading is its port's.
+  assert.equal(callsFor(roughAt('central'), 'kayak')[DATE].call, 'no-go');
+  assert.equal(callsFor(roughAt('central'), 'charter')[DATE].sea, 'no-go');
+  assert.equal(callsFor(roughAt('central'), 'charter', 'avila')[DATE].sea, 'go');
 });
 
 test('can I go: charter defers to the captain; kayak and shore are never cleared, and only get stricter than a boat', () => {
@@ -381,7 +408,7 @@ test('can I go: charter defers to the captain; kayak and shore are never cleared
     if (sea === 'go') assert.deepEqual(kayak.why, [NO_THRESHOLDS]);
     assert.deepEqual([shore.call, shore.why], ['cannot-clear', [NO_THRESHOLDS, SHORE_NOT_BOAT]], 'boat seas never clear or close a shore trip');
   }
-  for (const angler of ANGLER_TYPES) for (const d of safetyCalls(build(), [DATE, NEXT], angler)) {
+  for (const angler of ANGLER_TYPES) for (const d of safetyCalls(build(), [DATE, NEXT], angler, 'central')) {
     if (angler !== 'small_boat') assert.notEqual(d.call, 'go', `${angler} is never a go`);
   }
 });
@@ -402,7 +429,34 @@ test('get_best_bets: "can I go?" for the angler type; kayak and shore get no boa
   assert.deepEqual((await bets()).go_no_go.slice(4).map(d => d.call), ['no-call', 'no-call', 'no-call']);
   assert.match(BEST_BETS_RULE, /answer "can I go\?" first from get_best_bets' go_no_go/);
   assert.match(BEST_BETS_RULE, /never turn a no-call or cannot-clear into a go/);
-  assert.ok(JSON.stringify(await bets()).length < RESULT_BUDGET);
+  const size = JSON.stringify(await bets()).length;
+  assert.ok(size < RESULT_BUDGET, `${size} chars`);
+});
+
+test('get_best_bets: with an explicit port, the model gets only that port\'s go, grounds and hours, both ways (checker RETURN 1 at cae5f788)', async () => {
+  const roughAt = point => feed({by: p => p === point ? ROUGH : {}});
+  // Morro Bay Rough, Avila calm. From Morro Bay: no-go on every forecast day and no best bet, though Avila-side grounds are open.
+  const fromMorro = await bets({port: 'morro-bay', date: DATE}, {intel: roughAt('central')});
+  assert.deepEqual(fromMorro.go_no_go, [{date: DATE, call: 'no-go', why: [ROUGH_DEPARTURE], day: 'today'}]);
+  assert.deepEqual(fromMorro.best_bets, []);
+  assert.match(fromMorro.note, /No open block on these days/);
+  assert.equal(fromMorro.bar_check, BAR_CHECK, 'Morro Bay has a regulated bar: the bar line rides along');
+  // The same forecast from Port San Luis: a go naming only the Avila-side grounds, best bets there only, no bar line.
+  const fromAvila = await bets({port: 'port-san-luis', date: DATE}, {intel: roughAt('central')});
+  assert.deepEqual(fromAvila.go_no_go[0].why, ['Pecho Rock, Diablo coast: comfortable 06:00-18:00']);
+  assert.ok(fromAvila.best_bets.length === 3 && fromAvila.best_bets.every(b => b.area !== 'Morro Bay coast'));
+  assert.equal('bar_check' in fromAvila, false);
+  // The reverse: Avila Rough, Morro Bay calm.
+  const reverse = await bets({port: 'morro-bay', date: DATE}, {intel: roughAt('avila')});
+  assert.deepEqual(reverse.go_no_go[0], {date: DATE, call: 'go', why: ['Morro Bay coast: comfortable 06:00-18:00'], day: 'today'});
+  assert.ok(reverse.best_bets.length === 3 && reverse.best_bets.every(b => b.area === 'Morro Bay coast'));
+  assert.equal(JSON.stringify(reverse.go_no_go).includes('Pecho') || JSON.stringify(reverse.go_no_go).includes('Diablo'), false);
+  assert.deepEqual((await bets({port: 'port-san-luis', date: DATE}, {intel: roughAt('avila')})).go_no_go[0].call, 'no-go');
+  // The two directions are different answers (the checker's probe: before the fix they were the same go).
+  assert.notDeepEqual(fromMorro.go_no_go, reverse.go_no_go);
+  assert.match(reverse.note, /for this port only: go names the open areas and their hours/);
+  assert.match(reverse.note, /not the bar: give bar_check word for word/);
+  assert.match(BEST_BETS_RULE, /never another area's go, and never the harbor bar/);
 });
 
 // ---- slice 3: the per-factor explainer (helps / neutral / hurts) behind every call ----
@@ -491,5 +545,5 @@ test('get_best_bets: each call carries its factors, the untested ones neutral, a
   assert.deepEqual(r.best_bets.map(b => b.factors), bestBets(file, {n: 3}).map(factorsFor));
   assert.ok(r.best_bets.every(b => b.factors.find(f => f.factor === 'moon and pressure').effect === 'neutral'));
   assert.match(r.note, /what helps and anything that hurts from its factors/);
-  assert.ok(JSON.stringify(r).length < RESULT_BUDGET);
+  assert.ok(JSON.stringify(r).length < RESULT_BUDGET, `${JSON.stringify(r).length} chars`);
 });
