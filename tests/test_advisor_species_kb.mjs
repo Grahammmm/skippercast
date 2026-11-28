@@ -31,6 +31,24 @@ const CDFW_FIXTURE = [
   ['halibut', 0, 300, ['N', 'NC', 'SC', 'S']],
 ];
 
+// v1.1 merge of the two research packs (2026-11-28): each value below was re-read on the CDFW Marine
+// Species Portal page named first in each row and typed here from that page, not from the KB or either pack.
+const PORTAL = 'https://marinespecies.wildlife.ca.gov/';
+const PORTAL_FIXTURE = {
+  lingcod: {
+    spawning: ['lingcod/false/', 'spawning occurs between December and March, and eggs hatch between January and June; a male guards the nest'],
+    prey: ['lingcod/false/', ['bottom-dwelling fish (including other lingcod)', 'squid', 'octopus', 'crab']],
+  },
+  halibut: {
+    common_depth: ['california-halibut/the-species/', [0, 197], 'ft'],
+    seasonal_movement: ['california-halibut/the-fishery/', 'halibut tend to move to deeper water during the winter'],
+    spawning: ['california-halibut/the-species/', 'thought to occur year-round with regional peaks; larval surveys show peaks February to March and June to October'],
+    season: ['california-halibut/the-fishery/', 'recreational effort and catch generally peak during the summer (statewide)'],
+    prey: ['california-halibut/the-species/', ['small fishes of shallow soft bottom', 'schooling fish such as anchovies (leaves the bottom to feed)', 'market squid', 'small soft-bottom invertebrates']],
+    tactics: ['california-halibut/the-fishery/', ['boat-based hook-and-line, one rod with a conventional reel per angler', 'three-way swivel to a leader and a sinker that taps soft bottom', 'live bait on single J-hooks', 'treble hooks or trap rigs, typically for dead bait']],
+  },
+};
+
 test('1. every known fact cites an allowed source with a kind, a unit and a check date', () => {
   let facts = 0;
   for (const r of records()) for (const [name, fact] of Object.entries(r.facts)) {
@@ -99,8 +117,13 @@ test('3. every record is a species the catalog and the rules table already know;
 test('4. unknown stays null: temperature, tide and time of day have no cited source in v1', () => {
   for (const r of records()) {
     for (const name of UNKNOWN_IN_V1) assert.ok(name in r.facts && r.facts[name] === null, `${r.key}.${name} must be present and null`);
-    for (const name of ['season', 'prey', 'tactics']) assert.equal(r.facts[name], null, `${r.key}.${name} not sourced yet`);
+    for (const name of ['season', 'prey', 'tactics']) {
+      if (PORTAL_FIXTURE[r.key]?.[name]) continue;
+      assert.equal(r.facts[name], null, `${r.key}.${name} not sourced yet`);
+    }
   }
+  assert.equal(kbFor('lingcod').facts.tactics, null, 'lingcod: CDFW names legal gear only; angler-media tactics from the packs are left out');
+  assert.equal(kbFor('lingcod').facts.season, null, 'lingcod: no CDFW page gives a catch peak');
   for (const name of Object.keys(kbFor('rockfish').facts)) assert.equal(kbFor('rockfish').facts[name], null, `group fact ${name}`);
 });
 
@@ -117,5 +140,26 @@ test('5. California halibut (G decision MORRO3): the CDFW row as written, reache
   assert.equal(kbFor('pacific-halibut'), null, 'a different fish: not in the KB, never answered from the California halibut row');
   for (const [synonym] of [...EXTRA].filter(([, e]) => e.same_as_parent)) {
     assert.ok(!records().some(r => r.key === synonym), `synonym ${synonym} must not shadow a KB record`);
+  }
+});
+
+test('6. merged research packs (v1.1): each added lingcod/halibut fact is the CDFW portal value, nothing a pack alone said', () => {
+  for (const [key, fields] of Object.entries(PORTAL_FIXTURE)) {
+    const rec = kbFor(key);
+    for (const [name, [page, value, unit = 'text']] of Object.entries(fields)) {
+      const fact = rec.facts[name];
+      assert.ok(fact, `${key}.${name} present`);
+      assert.equal(fact.source_url, PORTAL + page, `${key}.${name} cites the page it was read on`);
+      assert.equal(fact.source_kind, 'agency', `${key}.${name} is CDFW`);
+      assert.equal(fact.unit, unit, `${key}.${name} unit`);
+      assert.deepEqual(fact.value, value, `${key}.${name} value`);
+    }
+  }
+  const lingFacts = Object.entries(kbFor('lingcod').facts).filter(([, f]) => f).map(([n]) => n).sort();
+  assert.deepEqual(lingFacts, ['adult_habitat', 'ca_range', 'juvenile_habitat', 'life_history', 'prey', 'primary_depth', 'spawning']);
+  assert.equal(kbFor('halibut').facts.temperature, null, 'halibut: CDFW gives a recruitment temperature, not a fishing one -> null');
+  assert.ok(kbFor('halibut').facts.common_depth.value[1] < depthBandM('halibut').max / FEET_TO_M, 'common depth sits inside the primary band');
+  for (const m of SPECIES_KB.species.find(s => s.id === 'rockfish').members) {
+    for (const name of ['spawning', 'common_depth', 'seasonal_movement']) assert.ok(!m.facts[name], `${m.key}.${name}: rockfish members are merged in a later slice`);
   }
 });
