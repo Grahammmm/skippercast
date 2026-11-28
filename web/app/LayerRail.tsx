@@ -39,7 +39,7 @@ import {aisOn, aisState} from '../map/commercial-ais.ts';
 import {CURRENT_SOURCES, currentsState} from '../map/currents.ts';
 import {ACTIVITY, ACTIVITY_ENTRY, activityAccess, activityOn, toggleActivity} from '../map/fleet.ts';
 import {chartOnly, depthLinesOn, drawsIn, layerCopy, menuList, railNoteCopies, railNotes, spotsOn, withDepthLines, withSpots} from '../map/layers.ts';
-import {seafloorUnpublished} from '../map/seafloor.ts';
+import {seafloorHeld, seafloorUnpublished} from '../map/seafloor.ts';
 import {contoursPublished} from '../chart-files.ts';
 import {statusText} from '../map/status-copy.ts';
 import type {CoastHabitat} from '../../packages/coast/src/embed-types.ts';
@@ -304,7 +304,9 @@ export function LayerRail() {
     const here = drawsIn(e.id, shown), label = MENU_LABEL[id] ?? e.label;
     // Gap 3: on the Chart, a region with no seafloor publication shows Seafloor type off and not published, never pressed.
     const unpublished = id === 'seafloor' && shown === 'chart' && seafloorUnpublished.value;
-    const active = !unpublished && (id === 'fleet' ? spotsOn(on) || railOn(e.id, on, source) : railOn(e.id, on, source));
+    // A publication held for screening review draws nothing either: off and held, never pressed.
+    const held = id === 'seafloor' && shown === 'chart' && !unpublished && seafloorHeld.value;
+    const active = !unpublished && !held && (id === 'fleet' ? spotsOn(on) || railOn(e.id, on, source) : railOn(e.id, on, source));
     // The one place a list changes: markers and the field and flow rules live in layers.ts (menuList, withSpots).
     // Wind (the swell + wind entry) turning on also ends a chosen current source: one flow at a time.
     const toggle = (_: string, next: boolean) => setParams({layers: layersParam(id === 'fleet' ? withSpots(layers.value, next) : menuList(layers.value, id, next)), ...id === 'swell' && next ? {current: 'off'} : {}});
@@ -314,8 +316,8 @@ export function LayerRail() {
         {active && here && !failed ? <CurrentSource /> : null}
       </RailItem>
     ) : (
-      <RailItem key={id} id={id} label={label} icon={e.icon} on={active} basis={e.basis} basisLabel={basisLabel(label)} disabled={!here || failed || unpublished}
-        note={!here ? chartOnly(lang) : failed ? failedReason : unpublished ? t('rail.notPublished', lang) : id === 'seafloor' && shown !== 'chart' ? undefined : railNote(id)} onToggle={toggle}>
+      <RailItem key={id} id={id} label={label} icon={e.icon} on={active} basis={e.basis} basisLabel={basisLabel(label)} disabled={!here || failed || unpublished || held}
+        note={!here ? chartOnly(lang) : failed ? failedReason : unpublished ? t('rail.notPublished', lang) : held ? t('rail.seafloorHeld', lang) : id === 'seafloor' && shown !== 'chart' ? undefined : railNote(id)} onToggle={toggle}>
         {id === 'fleet' && railOn(id, on, source) && here && !failed ? <FleetOptions /> : null}
         {id === 'seafloor' && shown !== 'chart' ? <TerrainOptions on={active} /> : null}
       </RailItem>

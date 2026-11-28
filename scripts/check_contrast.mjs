@@ -719,7 +719,9 @@ export const SURFACE_SOURCE_SHA256 = {
   // (a condition only, no new text or paint); no backing, opacity, token or threshold changed.
   // Gap 1 (survey key): Legend.tsx lists only the survey classes the loaded file carries and none before it loads (which chips
   // render, existing chip markup); no new text, backing, opacity, token or threshold changed.
-  "legendTsx": "690d863f9642b4b7bfa3501793bce9ac3f7901bc28abc54cb6e30d002a613868"
+  // Gap 3 follow-up (held seafloor): the same dimmed-depth note is also hidden while the region's seafloor publication is held
+  // for screening review (a condition only, no new text or paint); no backing, opacity, token or threshold changed.
+  "legendTsx": "cb3005cdffb4a907f3e803e9a319a61e12e1e01db9854cd1cd4867e8326aae75"
 };
 export function checkSurfaceSource(sources) {
   const hashes = {}, results = [];
