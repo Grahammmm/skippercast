@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readBucketJSON, readFeed, serveFeed, useBucket} from '../server/feeds.ts';
 import {withholdsCatch} from '../server/catch-boundary.ts';
+globalThis.REGIONS ??= {};
+globalThis.DEPLOYMENT ??= {allowed_origins: ['https://skippercast.com']};
+const {serveCoastData} = await import('../server/coast-data.ts');
 
 const RAW = 'https://raw.githubusercontent.com/Grahammmm/skippercast/';
 const FEED = {
@@ -126,6 +129,8 @@ test('RETURN 1: a daily feed that is not a JSON object is refused, never served 
 test('other feeds and data files keep their stored bytes', async () => {
   const text = JSON.stringify(FEED);
   assert.equal(withholdsCatch('conditions/regions/morro-bay/latest.json'), false);
+  assert.equal(withholdsCatch('conditions/regions/morro-bay/nearshore.json'), false);
+  assert.equal(withholdsCatch('conditions/regions/morro-bay/coast-report.json'), true);
   assert.equal(withholdsCatch('data/regions/morro-bay/health.json'), false);
   assert.equal(withholdsCatch('data/regions/morro-bay/history.json'), false);
   assert.equal(withholdsCatch('data/regions/morro-bay/history/2026-11-27.json'), true);
@@ -136,4 +141,54 @@ test('other feeds and data files keep their stored bytes', async () => {
     assert.equal(await r.text(), text, path);
   }
   assert.deepEqual(await readFeed(RAW + 'conditions/regions/morro-bay/latest.json'), FEED);
+});
+
+// #3871 slice 2: the coast report (tides, forecasts, alerts, catches) as /feeds/ product and /api/coast/report.
+const REPORT = {
+  schemaVersion: 1, countyId: 'slo', generatedAt: '2026-11-28T22:00:00Z',
+  forecasts: [{id: 'nws-central'}], observations: [], tides: [{t: '2026-11-28T22:00:00Z', v: 3.1}], tideEvents: [{type: 'H'}], alerts: [{id: 'a1'}],
+  catches: [{id: 'trip-1', boat: 'Example Boat', anglers: 20, landing: 'Morro Bay', species: [{name: 'Rockfish', count: 200}]}],
+  catchStatus: '1 linked dated boat-trip reports; latest 2026-11-27.',
+  catchContext: {feedUrl: 'https://example.test/feed', rights: {scope: 'linked-factual-counts'}},
+  visibility: {status: 'unknown'}, spatial: {},
+  sources: [{id: 'nws-central', outcome: 'ok', fetchedAt: '2026-11-28T21:00:00Z'}, {id: 'landing-reports', outcome: 'ok', fetchedAt: '2026-11-28T21:00:00Z'}],
+};
+const COAST_KEY = 'conditions/regions/morro-bay/coast-report.json';
+
+function assertReportWithheld(report) {
+  assert.deepEqual(report.catches, []);
+  assert.equal('catchContext' in report, false);
+  assert.equal(report.catchStatus, 'No local charter reports are available for this area.');
+  assert.deepEqual(report.sources.map(s => s.id), ['nws-central']);
+  for (const key of ['forecasts', 'tides', 'tideEvents', 'alerts', 'visibility']) assert.deepEqual(report[key], REPORT[key], key);
+  assert.doesNotMatch(JSON.stringify(report), /Example Boat|trip-1|anglers|landing-reports|linked-factual/);
+}
+
+test('the coast report on /feeds/ and the Worker readers carries no charter trips; tides, forecasts and alerts stay', async () => {
+  const text = JSON.stringify(REPORT);
+  useBucket({FEEDS: bucket({[COAST_KEY]: text})});
+  const stale = {matched: 0, async match() { this.matched++; return new Response(text); }, async put() {}};
+  const before = globalThis.caches;
+  globalThis.caches = {default: stale};
+  try {
+    const r = await serveFeed(new Request('https://s/feeds/' + COAST_KEY), '/feeds/' + COAST_KEY);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('ETag'), /^"pc-[a-f0-9]{32}"$/);
+    assertReportWithheld(await r.json());
+    assert.equal(stale.matched, 0, 'an older cached copy is never consulted');
+  } finally { globalThis.caches = before; }
+  assertReportWithheld(await readFeed(RAW + COAST_KEY));
+  assertReportWithheld(await readBucketJSON(RAW + COAST_KEY));
+});
+
+test('/api/coast/report from the bridge carries no charter trips; a report without any passes unchanged', async () => {
+  const bridge = packet => async () => new Response(JSON.stringify(packet), {headers: {'Content-Type': 'application/json'}});
+  for (const method of ['GET', 'HEAD']) {
+    const r = await serveCoastData(new Request('https://skippercast.com/api/coast/report', {method}), bridge(REPORT));
+    assert.equal(r.status, 200, method);
+    if (method === 'GET') assertReportWithheld(await r.json());
+    else assert.equal(r.headers.get('Content-Length'), null, 'HEAD names no length of the stored report');
+  }
+  const {catchContext: _held, ...quiet} = {...REPORT, catches: [], sources: [REPORT.sources[0]]};
+  assert.equal(await (await serveCoastData(new Request('https://skippercast.com/api/coast/report'), bridge(quiet))).text(), JSON.stringify(quiet));
 });
