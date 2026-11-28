@@ -10,6 +10,7 @@
 // Erasable syntax only: Node tests import this file.
 import {computed, effect, signal, untracked, type ReadonlySignal} from '@preact/signals';
 import {session as accountSession, type Session} from '../account.ts';
+import {embedMode} from '../embed.ts';
 import {screenPlace, type PlaceVerdict} from '../../dist/geo-screen.js';
 import {appView, region} from '../state.ts';
 import {verdictLine, verdictParts} from '../waypoint-placement.ts';
@@ -95,6 +96,7 @@ const onChart = (): boolean => shownPresentation.value === 'chart' && appView.va
 const signedIn = (s: Session): boolean => s.state === 'signed-in';
 /** Whether pins may draw now: signed in as the session the list was read for, turned on, on the Chart, list ready. */
 const drawable = computed(() => {
+  if (embedMode.value) return false;
   const who = followed.value.value, read = store.value;
   return signedIn(who) && read.who === who && read.state === 'ready' && savedSpotsOn.value && onChart();
 });
@@ -122,6 +124,7 @@ export const savedSpotsStatus = computed<SavedSpotsStatus>(() => {
 });
 
 export function setSavedSpotsOn(on: boolean): void {
+  if (embedMode.peek()) return;
   if (on && !signedIn(followed.peek().peek())) return;
   savedSpotsOn.value = on;
 }

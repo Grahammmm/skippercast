@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A `?embed=1` link opens the map without the masthead, account, navigation, first-run card or Chart flyover, so a headless browser can record the forecast. `sheet=peek`, `sheet=half` or `sheet=full` holds the phone sheet. Legends, ages and withheld readings stay; saved spots, the catch log and numbered habitat marks do not show. An ordinary link is unchanged.
 - SCB2222-13: with the Plan or Reports page open on a desktop, Print or Save as PDF prints that page through its last row instead of the brief under it. The ordinary brief print, the phone layout and the screen are unchanged.
 - SCB2222-04: the readable report labels its time line "Selected hour" (the local time and the UTC code are unchanged), and says "issue time not published by the source" or "sample date not published" where a source has none, instead of "Issued Unknown time" or "sample Unknown time". Every clock value is unchanged.
 - SCB2222-01: the Boat brief's entrance current line judges flood or ebb in the evening and early morning too, using the reference tide station's high or low from the neighbouring day, instead of "not judged" after the day's last turn. The turns list, tide tile and a tide station you pick are unchanged; the entrance still keeps the reference station.

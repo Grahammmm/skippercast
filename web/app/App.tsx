@@ -19,6 +19,7 @@ import {sourceFreshness, startupDeadline} from '../landing/region-warm.ts';
 import type {BriefTile} from '../brief/types.ts';
 import {tideSelection} from '../tide-selection.ts';
 import {loadPlans, regionUnavailable} from '../species.ts';
+import {embedMode} from '../embed.ts';
 import {region, setRegionDefaultBase} from '../state.ts';
 import {FirstAnswerLine} from './FirstAnswerLine.tsx';
 import {DEFAULT_ZONE} from '../zone.ts';
@@ -138,20 +139,20 @@ export async function loadRegion(id: string, fetchFn: typeof fetch = sharedFetch
 
 /** The shell; the dock, the window, the day chips and the map stage read one ticking hour clock (web/clock.ts); `now` fixes that clock instead (tests pass a date), `clock` swaps it. The trip dialogs keep their place across layouts. */
 export function App({now: fixedNow, clock}: {now?: Date; clock?: HourClock} = {}) {
-  const now = useHourNow(fixedNow, clock);
+  const now = useHourNow(fixedNow, clock), capture = embedMode.value;
   return (
     <>
-      {narrow.value ? <Mobile now={now} clock={clock} firstRun={<FirstRun />} /> : (
-        <div class="app" style={{gridTemplateRows: 'auto auto auto 1fr'}}>
-          <SkipLinks />
-          <Masthead />
-          <CommandBar now={now} />
+      {narrow.value ? <Mobile now={now} clock={clock} firstRun={capture ? null : <FirstRun />} /> : (
+        <div class="app" data-embed={capture ? '1' : undefined} style={{gridTemplateRows: capture ? 'auto 1fr' : 'auto auto auto 1fr'}}>
+          {capture ? null : <SkipLinks />}
+          {capture ? null : <Masthead />}
+          {capture ? null : <CommandBar now={now} />}
           <FirstAnswerLine now={now} />
           <Desktop now={now} clock={clock} />
-          <FirstRun focusOnOpen />
+          {capture ? null : <FirstRun focusOnOpen />}
         </div>
       )}
-      <Trip />
+      {capture ? null : <Trip />}
     </>
   );
 }

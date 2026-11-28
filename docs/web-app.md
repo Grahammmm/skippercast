@@ -30,6 +30,14 @@ Share, beside the port control (`ShareControl` in `web/app/CommandBar.tsx`), bui
 
 Opening a link shows its `port` when that port is listed in its `region` (`linkedPort` in `web/ports.ts`), else the saved home port, else the region's first port. Reading a link never saves a home port. Once the port directory loads, an unlisted, foreign or malformed `port` is removed from the address; a directory that fails to load leaves it in place.
 
+### Capture
+
+`?embed=1` opens the same map for a headless screenshot or recording (`web/embed.ts`). It is one exact value: a repeated `embed` key, or any other value, is the ordinary app. It keeps every other parameter (`region`, `port`, `profile`, `view`, `layers`, `day`, `hour`, `presentation`, and the rest). Share does not copy `embed` or `sheet`.
+
+While it is on, the page hides the masthead, the account control and sign-in, the profile chips, the day chips, the view tabs, the layer rail, the Chart / 2D / 3D switch, the zoom buttons and the install and tour controls. It does not open the first-run card or the optional boat step, and the Chart flyover does not run at any width. `?sheet=peek`, `?sheet=half` or `?sheet=full` (one of those, and only together with `embed=1`) holds the phone sheet at that detent; without it the sheet still starts at peek. The hour slider and its readout stay, so the numbers name their hour.
+
+The forecast itself stays, including a stale or withheld reading, the coast legend (on the phone map, above a peeked sheet), the depth-shading note and the Sources link. Numbered habitat marks are not drawn: they are fit badges, not a forecast. A capture does not read the account. Saved spots, the catch log, the private map log, private preview layers and `diagnostics=1` stay off even when a session cookie is present. It adds no fish score and no catch odds.
+
 ## Code layout
 
 | Path | What it holds |

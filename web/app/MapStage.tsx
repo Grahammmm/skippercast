@@ -46,6 +46,7 @@ import type {HourClock} from '../clock.ts';
 import {camera, choosePresentation, createStage, fpsFallback, PHONE_QUERY, shownPresentation, terrainActions, terrainBlocked, terrainReason, threeDOffered} from '../map/stage.ts';
 import {language, t, type StringId} from '../i18n.ts';
 import {poster, posterPlacement} from '../map/poster.ts';
+import {embedMode} from '../embed.ts';
 import {appView, base, layers, profile, region, species} from '../state.ts';
 import {cancelWaypointPlacement, placementRefused, verdictLine, waypointPlacement} from '../waypoint-placement.ts';
 import {currentRegionInfo, zone} from './App.tsx';
@@ -139,16 +140,17 @@ export function PresentationToggle() {
   // The 3D choice waits for the map to be zoomed in enough; a 3D view already shown is never taken away by zooming out.
   const zoomedOut = blocked === null && shown !== '3d' && !threeDOffered(camera.value?.zoom, phone.value);
   const armed = waypointPlacement.value === region.value && shown === 'chart', refused = armed && placementRefused.value ? verdictLine(placementRefused.value, lang) : null;
+  const capture = embedMode.value;
   return (
     <div class={armed ? 'app-presentation app-presentation--placing' : 'app-presentation'}>
       <p class="app-stage-note" data-chart-loading-status role="status" aria-live="polite" aria-atomic="true">{loading ? t('stage.loadingChart', lang) : ''}</p>
       <p id={NOTE_ID} class="app-stage-note" role="status">{blocked === null ? '' : terrainReason(blocked, lang)}</p>
       <p class="app-stage-note" data-fps-fallback role="status" aria-live="polite" aria-atomic="true">{fpsFallback.value ? t('stage.fpsFallback', lang) : ''}</p>
-      {zoomedOut ? <p id={ZOOM_NOTE_ID} class="app-stage-note" role="status">{t('stage.zoomFor3d', lang)}</p> : null}
-      {armed ? <p class="app-stage-note" role="status">{t('stage.placePrompt', lang)} {refused ? <>{refused}. </> : null}<Button size="sm" variant="quiet" onClick={cancelWaypointPlacement}>{t('stage.cancelWaypoint', lang)}</Button></p> : null}
+      {!capture && zoomedOut ? <p id={ZOOM_NOTE_ID} class="app-stage-note" role="status">{t('stage.zoomFor3d', lang)}</p> : null}
+      {!capture && armed ? <p class="app-stage-note" role="status">{t('stage.placePrompt', lang)} {refused ? <>{refused}. </> : null}<Button size="sm" variant="quiet" onClick={cancelWaypointPlacement}>{t('stage.cancelWaypoint', lang)}</Button></p> : null}
       {shown === 'chart' && seafloorRough.value ? <p class="app-stage-note" data-seafloor-rough role="status">{t('stage.seafloorRough', lang)}</p> : null}
       <DepthShadingNote />
-      <div role="group" aria-label={t('stage.presentation', lang)} class="ui-segmented">
+      {capture ? null : <div role="group" aria-label={t('stage.presentation', lang)} class="ui-segmented">
         {PRESENTATIONS.map(p => {
           const needsZoom = p.value === '3d' && zoomedOut, off = (p.value !== 'chart' && !!blocked) || needsZoom;
           return (
@@ -156,7 +158,7 @@ export function PresentationToggle() {
               onClick={() => { if (p.value !== shown) choosePresentation(p.value); }}>{t(PRESENTATION_IDS[p.value], lang)}</Chip>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -164,7 +166,7 @@ export function PresentationToggle() {
 /** The terrain's view buttons (FE-80), in the Chart's zoom-control group; absent until the renderer mounts. */
 export function TerrainControls() {
   const a = terrainActions.value, lang = language.value;
-  if (!a || shownPresentation.value === 'chart') return null;
+  if (!a || shownPresentation.value === 'chart' || embedMode.value) return null;
   return (
     <div class="app-terrain-controls" role="group" aria-label={t('stage.terrainView', lang)}>
       <IconButton icon="plus" label={t('stage.zoomIn', lang)} onClick={() => a.zoom('in')} />

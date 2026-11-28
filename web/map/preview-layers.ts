@@ -12,6 +12,7 @@
 // Not for navigation. No vessel positions. Erasable syntax only: tests/test_preview_layers.mjs imports this file.
 import {effect, signal, type ReadonlySignal} from '@preact/signals';
 import {session, sessionAdmin} from '../account.ts';
+import {embedMode} from '../embed.ts';
 import type {Engine} from './engine.ts';
 import {readPalette, type Palette} from './palette.ts';
 
@@ -106,7 +107,7 @@ export function rampGradient(colours: readonly string[]): string | null {
 }
 
 /** The gate: only a signed-in session the server called admin. Anyone else, and the loading state, is closed. */
-export const previewAccess = (s = session.value, admin = sessionAdmin.value): boolean => s.state === 'signed-in' && admin;
+export const previewAccess = (s = session.value, admin = sessionAdmin.value): boolean => !embedMode.value && s.state === 'signed-in' && admin;
 
 /** The layers switched on, in `PREVIEW_IDS` order. Empty at start; memory only. */
 export const previewOn = signal<readonly PreviewId[]>([]);

@@ -15,6 +15,7 @@ import {manifestState} from '../../dist/seafloor-data.js';
 import {landWater, placeFor} from '../land-water.ts';
 import type {StringId} from '../i18n.ts';
 import {cp, joinParts} from '../mark-copy.ts';
+import {embedMode} from '../embed.ts';
 import {region, setParams} from '../state.ts';
 import type {ChartMark} from './coastline.ts';
 import {regulationsCopy, regulationsLink, withheld, type Collection, type RegionData} from './habitat.ts';
@@ -60,6 +61,7 @@ export const rankedSpots = signal<readonly RankedTarget[]>([]);
  * unavailable, none. Only spots the land/water check confirms as water draw. Ranks stay the planner's.
  */
 export const drawnSpots = computed(() => {
+  if (embedMode.value) return [];
   const s = markScreen.value, place = placeFor(landWater.value, region.value);
   return rankedSpots.value.filter(t => !withheld(t, s) && place(t).state === 'water');
 });

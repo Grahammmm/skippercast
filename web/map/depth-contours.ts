@@ -18,6 +18,7 @@
 // Erasable syntax only: tests/test_depth_contours.mjs imports this file by type stripping.
 import {computed, effect, signal, type ReadonlySignal} from '@preact/signals';
 import type * as MapLibre from 'maplibre-gl';
+import {diagnosticsEnabled} from '../embed.ts';
 import type {StringId} from '../i18n.ts';
 import {cp, type CopyVar, type MarkCopyPart} from '../mark-copy.ts';
 import {layers, region} from '../state.ts';
@@ -396,7 +397,7 @@ type Loaded = {region: string; path: string; result: ContourAssessment | 'none';
 /** Loads, checks and draws the region's contours; created with the Chart (web/app/MapStage.tsx `layers`). */
 export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), page = () => location.href, palette = () => readPalette(), now = () => Date.now(), host, diagnostics}: DepthContourOptions) {
   const loaded = signal<Loaded | null>(null);
-  const counting = !!host && (diagnostics ?? new URL(page()).searchParams.get('diagnostics') === '1');
+  const counting = !!host && diagnosticsEnabled(page(), diagnostics);
 
   const tier = computed(() => {
     const zoom = camera.value?.zoom ?? 0;

@@ -592,6 +592,31 @@ p.app-forecast-failed-head { font-size: var(--text-15); }
 }
 /* end RF1935-4 */
 
+/* Capture (?embed=1): the phone fills the viewport with the forecast. The sheet's
+   own detents stay; the top strip and the tab bar no longer take space. Zoom
+   buttons and the terrain view controls are chrome. The scale and the Sources
+   link stay. The coast legend sits above a peeked sheet and scrolls. */
+.app-mobile[data-embed] {
+  --app-tabs: env(safe-area-inset-bottom, 0px);
+  --app-strip: env(safe-area-inset-top, 0px);
+}
+.app-mobile[data-embed] .maplibregl-ctrl-group,
+.app[data-embed] .maplibregl-ctrl-group,
+.app-mobile[data-embed] .app-terrain-controls,
+.app[data-embed] .app-terrain-controls { display: none; }
+.app-mobile[data-embed] .app-chrome-left {
+  top: auto;
+  bottom: calc(176px + var(--space-3));
+  left: var(--space-3);
+  width: min(240px, 62%);
+  max-height: min(38dvh, 280px);
+}
+.app-mobile[data-embed] .app-chrome-left > .app-legend {
+  min-height: 0;
+  max-height: min(38dvh, 280px);
+  overflow: auto;
+}
+
 /* SC1922-04: preview coverage is ordinary, wrapping text, separate from the clipped name. */
 .app-location-preview { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .app-location-preview-line { min-width: 0; display: flex; align-items: baseline; gap: var(--space-2); }

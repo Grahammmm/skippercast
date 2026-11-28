@@ -18,6 +18,7 @@ import {sharedFetch} from '../shared-fetch.ts';
 import {mapMayLoad} from '../map-ready.ts';
 import {hasCoastTerrain} from '../coast-context.ts';
 import {PROFILE_TABLE, terrainDepthLimitFt} from '../profile.ts';
+import {drawHabitatPins, embedMode} from '../embed.ts';
 import {grade, habitat, layers, navigate, profile, region, selection, species, withParams} from '../state.ts';
 import type {ChartMark} from './coastline.ts';
 import {ZOOM_OFFSET} from './engine.ts';
@@ -94,7 +95,8 @@ export const marksAvailability = computed<OverlayAvailability | null>(() => {
  * its places are runs along the beach, not reefs.
  */
 // MB-13: the menu's Spots row hides the marks and their density together (the `spots-off` marker in the rail list).
-const spotMarks = computed(() => spotsOn(layers.value) ? shownMarks.value : EMPTY);
+// A capture hides the numbered fit badges too: they are habitat marks, not a forecast reading.
+const spotMarks = computed(() => drawHabitatPins(embedMode.value, spotsOn(layers.value)) ? shownMarks.value : EMPTY);
 const densityMarks = computed(() => profile.value === 'shore' ? EMPTY : spotMarks.value);
 
 /** Each FE-18 source's GeoJSON for the Chart. */
@@ -113,7 +115,8 @@ export const markSources: Readonly<Record<string, {readonly value: Collection}>>
  */
 export const densityShown = computed<number | null>(() => {
   const c = camera.value;
-  if (shownPresentation.value !== 'chart' || !c || c.zoom >= DENSITY_BELOW_VIEW_ZOOM || profile.value === 'shore') return null;
+  // A capture draws no density, and must not report that as "none mapped".
+  if (embedMode.value || shownPresentation.value !== 'chart' || !c || c.zoom >= DENSITY_BELOW_VIEW_ZOOM || profile.value === 'shore') return null;
   return markData.value && markScreen.value.status === 'ready' ? densityMarks.value.features.length : null;
 });
 

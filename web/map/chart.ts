@@ -36,6 +36,7 @@ import {COASTLINE_PICK, coastlineFetchPath, coastlineLayers, coastlineMark, coas
 import {createCurrents, type Currents, type CurrentsOptions} from './currents.ts';
 import {createEngine, ZOOM_OFFSET, type Engine, type MapLibraryModule} from './engine.ts';
 import {openBandPadding, toEdge, type Box} from './open-band.ts';
+import {diagnosticsEnabled} from '../embed.ts';
 import {browserGate, flyoverLegs, markFlyoverSeen, mayFly, type FlyoverGate} from './flyover.ts';
 import {COASTLINE_SOURCE, DENSITY_SOURCE, ENC_SOURCE, MARKS_SOURCE, MPA_SOURCE, RANKED_SOURCE, SAVED_SPOTS_SOURCE, SEAFLOOR_SOURCE, layerEntry, overlayFeatures, setTerrainLayer} from './layers.ts';
 import {GEOLOGY_PICK, MARK_PICK, SURVEY_PICK, chartPick, createMarks, markData, markScreen, markSources, markStyle} from './marks.ts';
@@ -153,7 +154,7 @@ const loadLibrary = (): Promise<MapLibraryModule> => import('./maplibre.js');
 
 export function createChart(options: ChartOptions): {destroy(): void} {
   const {host, layers = [], load = loadLibrary, palette = () => readPalette(), page = () => location.href, viewDelay = 400, flyoverGate = browserGate} = options;
-  const diagnostics = options.diagnostics ?? (new URL(page()).searchParams.get('diagnostics') === '1');
+  const diagnostics = diagnosticsEnabled(page(), options.diagnostics);
   const covers = options.covers ?? ((): Box[] => typeof document === 'undefined' ? [] : [...document.querySelectorAll('.app-top, .ui-sheet')]
     .map(el => el.matches('.ui-sheet') ? toEdge(el.getBoundingClientRect(), host.getBoundingClientRect?.().bottom ?? NaN) : el.getBoundingClientRect()));
   // The marks, the protected areas and the masthead read the same region files: one request each (the startup budget).

@@ -4,13 +4,15 @@
 // camera, `?view=` and every north-up overlay are as they were. It runs once
 // per browser session, only over the region's home framing (never for a link
 // that names a view, a spot or a habitat), and never when the browser asks for
-// reduced motion or Save-Data, the page is hidden, or the screen is below the
-// 1024px desktop layout: phone/tablet first taps take priority over the tour.
+// reduced motion or Save-Data, the page is hidden, the screen is below the
+// 1024px desktop layout, or the address is a capture (?embed=1, any width):
+// phone/tablet first taps take priority over the tour, and a capture never flies.
 // The first touch, click, wheel or key stops it and returns the Chart north up and flat at once
 // (web/map/engine.ts `flyover`). The desktop 3D orbit is dot's renderer camera
 // and is not here (interface note on #413).
 //
 // Erasable syntax only: tests/test_flyover.mjs imports it by type stripping.
+import {embedCapture, currentHref} from '../embed.ts';
 import {saveData} from '../landing/save-data.ts';
 import type {FlyLeg} from './engine.ts';
 
@@ -63,10 +65,12 @@ export interface FlyoverGate {
   readonly linked: boolean;
   /** A flyover already started in this browser session. */
   readonly seen: boolean;
+  /** The address is a capture (?embed=1). Omitted means no. */
+  readonly embed?: boolean;
 }
 
 /** Whether the first Chart view may fly: every gate open. */
-export const mayFly = (g: FlyoverGate): boolean => !g.smallScreen && !g.reduced && !g.saveData && !g.hidden && !g.linked && !g.seen;
+export const mayFly = (g: FlyoverGate): boolean => !g.smallScreen && !g.reduced && !g.saveData && !g.hidden && !g.linked && !g.seen && !g.embed;
 
 /** Reads the session flag; storage that throws counts as unseen (the flight then happens once per page load). */
 export function flyoverSeen(storage: () => Storage | null | undefined = () => sessionStorage): boolean {
@@ -80,7 +84,7 @@ export function markFlyoverSeen(storage: () => Storage | null | undefined = () =
 
 /** The browser's gates, read now; `linked` is the caller's. Outside a browser nothing flies. */
 export function browserGate(linked: boolean): FlyoverGate {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return {smallScreen: true, reduced: true, saveData: false, hidden: true, linked, seen: false};
+  if (typeof window === 'undefined' || typeof document === 'undefined') return {smallScreen: true, reduced: true, saveData: false, hidden: true, linked, seen: false, embed: embedCapture(currentHref())};
   return {
     smallScreen: window.innerWidth < 1024,
     reduced: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -88,5 +92,6 @@ export function browserGate(linked: boolean): FlyoverGate {
     hidden: document.hidden,
     linked,
     seen: flyoverSeen(),
+    embed: embedCapture(currentHref()),
   };
 }

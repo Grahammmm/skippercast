@@ -27,6 +27,7 @@
 // list or its defaults, plus its last explicitly chosen Currents source. In v2 a link without ?current= draws the WCOFS
 // forecast when the rail's list includes Currents (#482); v1 keeps `off`.
 import {batch, computed, signal} from '@preact/signals';
+import {syncEmbed} from './embed.ts';
 import {coordinateFormat} from '../dist/coordinates.js';
 import {DEFAULT_PROFILE, isProfile, PROFILE_TABLE, type Profile} from './profile.ts';
 import {parseGrade, type GradeFilter} from './grade.ts';
@@ -340,6 +341,7 @@ export function syncFromURL(href: string = location.href): UrlState {
     sstRange.value = parseSstRange(state.sstRange);
     historyStation.value = state.station; historyMetric.value = state.metric; historyRange.value = state.range;
     urlEpoch.value = urlEpoch.peek() + 1;
+    syncEmbed(href);
   });
   return state;
 }

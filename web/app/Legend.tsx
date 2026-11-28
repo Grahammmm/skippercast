@@ -77,6 +77,7 @@ import {currentStatus, shownPresentation, terrainCoarsened, terrainCoverage, ter
 import {drawnSpots} from '../map/ranked.ts';
 import {planningRoute} from '../map/planning-route.ts';
 import {ROUTE_WARNING} from '../protected-route.ts';
+import {embedMode} from '../embed.ts';
 import {retrySavedSpots, savedSpotsOn, savedSpotsStatus, setSavedSpotsOn} from '../map/saved-spots.ts';
 import {Segmented} from '../ui/Chip.tsx';
 import {Fragment} from 'preact';
@@ -494,7 +495,7 @@ export function Legend() {
         <PreviewLegendRows />
         <PlanningRouteRow />
         <RankedRow />
-        <SavedSpotsRow />
+        {embedMode.value ? null : <SavedSpotsRow />}
         <ShoreRow />
         <DensityRow />
         <DepthContoursRow />

@@ -45,6 +45,7 @@ import {Fleet} from './views/Fleet.tsx';
 import {History} from './views/History.tsx';
 import {Reports} from './views/Reports.tsx';
 import {PlanView} from './PlanView.tsx';
+import {embedMode, embedSheet, sheetDetent} from '../embed.ts';
 import {appView, navigate, withParams, type AppView} from '../state.ts';
 import {waypointPlacement} from '../waypoint-placement.ts';
 import {language, t} from '../i18n.ts';
@@ -108,8 +109,8 @@ export function HourEdge({now}: {now: Date}) {
   const at = (i: number): number => state.hours[i] ?? state.at, edge = useRef<HTMLDivElement>(null);
   return (
     <div class="app-sheet-hour" ref={edge} role="group" aria-label={t('shell.time', lang)}>
-      <Segmented label={t('shell.day', lang)} options={withVerdicts(dayOptions(now, tz, state.day, lang), answers, lang)} value={state.day}
-        onChange={d => { requestDockDay(now, tz, d, state); if (edge.current) pinBodyScroll(edge.current); }} />
+      {embedMode.value ? null : <Segmented label={t('shell.day', lang)} options={withVerdicts(dayOptions(now, tz, state.day, lang), answers, lang)} value={state.day}
+        onChange={d => { requestDockDay(now, tz, d, state); if (edge.current) pinBodyScroll(edge.current); }} />}
       <div class="app-sheet-hour-row">
         <Range label={t('shell.hour', lang)} value={Math.max(0, state.index)} max={outside ? 0 : state.hours.length - 1} onChange={i => requestDockHour(now, tz, at(i))} disabled={outside}
           valueText={i => dockValueText(now, tz, state, lang, at(i))} class="ui-dock-range" />
@@ -146,16 +147,16 @@ export function SheetBrief({now, ranking, onFocus, detent = 'full'}: {now: Date;
       <Guard name="lower-exposure"><LowerExposure brief={brief} /></Guard>
       <Guard name="run"><RunLine brief={brief} ranking={ranking} now={now} /></Guard>
       <Guard name="tide"><TideSpark brief={brief} now={now} /></Guard>
-      <div class="app-sheet-menus">
+      {embedMode.value ? null : <div class="app-sheet-menus">
         <TargetSelect />
         <div class="app-area" role="group" aria-label={t('command.areaPort', lang)}>
           <AreaSelect />
           <PortControl />
         </div>
-      </div>
+      </div>}
       <Guard name="brief-links"><BriefLinks brief={brief} /></Guard>
       <PrintBrief now={now} />
-      <BriefFooter><ReportsLink /><AccountMenu inline /></BriefFooter>
+      <BriefFooter>{embedMode.value ? null : <><ReportsLink /><AccountMenu inline /></>}</BriefFooter>
     </div>
   );
 }
@@ -182,7 +183,8 @@ export function LayersPanel({onClose}: {onClose: () => void}) {
 
 export function Mobile({now: fixedNow, clock, firstRun}: {now?: Date; clock?: HourClock; firstRun?: ComponentChildren} = {}) {
   const now = useHourNow(fixedNow, clock);
-  const [detent, setDetent] = useState<Detent>('peek');
+  const pinned = embedMode.value ? embedSheet.value : null;
+  const [detent, setDetent] = useState<Detent>(pinned ?? 'peek');
   const [panel, setPanel] = useState<Panel>('brief');
   // MORRO-M3: where the layers button raised the sheet from, so closing Layers puts the map back.
   const [layersFrom, setLayersFrom] = useState<Detent | null>(null);
@@ -236,19 +238,21 @@ export function Mobile({now: fixedNow, clock, firstRun}: {now?: Date; clock?: Ho
       document.removeEventListener('focusout', schedule);
     };
   }, []);
-  const apply = ({panel: p, detent: d}: {panel: Panel; detent: Detent}) => { setPanel(p); setDetent(d); };
+  const apply = ({panel: p, detent: d}: {panel: Panel; detent: Detent}) => { setPanel(p); setDetent(sheetDetent(pinned, d)); };
   const flipLayers = () => { setLayersFrom(layersOpenedFrom(panel, detent)); apply(toggleLayers(panel, detent, layersFrom)); };
-  useEffect(() => setDetent(d => viewDetent(appView.value, d)), [appView.value]);
-  useEffect(() => setDetent(d => boatEntryDetent(boatEntryOpen.value, d)), [boatEntryOpen.value]);
-  const lang = language.value;
+  useEffect(() => { if (pinned) setDetent(pinned); }, [pinned]);
+  useEffect(() => { if (!pinned) setDetent(d => viewDetent(appView.value, d)); }, [appView.value, pinned]);
+  useEffect(() => { if (!pinned) setDetent(d => boatEntryDetent(boatEntryOpen.value, d)); }, [boatEntryOpen.value, pinned]);
+  const lang = language.value, capture = embedMode.value;
   // RF1925-2: no Chart, no layers: the stored panel is kept, but the sheet shows the ordinary view and the trigger is gone.
   const noMap = mapUnavailable.value, shownPanel: Panel = panel;
   const layersOpen = shownPanel === 'layers', conditions = appView.value === 'conditions', fleet = appView.value === 'fleet';
+  const shownDetent = sheetDetent(pinned, waypointPlacement.value ? 'peek' : detent);
   return (
-    <main class="app-mobile">
-      <SkipLinks phone prepare={target => { if (target === 'brief') apply({panel: 'brief', detent: 'half'}); else setDetent('peek'); }} />
+    <main class="app-mobile" data-embed={capture ? '1' : undefined}>
+      {capture ? null : <SkipLinks phone prepare={target => { if (target === 'brief') apply({panel: 'brief', detent: 'half'}); else setDetent('peek'); }} />}
       {/* UXFIX-09: the top strip precedes the map in the DOM, as it does on screen (its stacking is z-index, not DOM order). */}
-      <header class="app-top">
+      {capture ? null : <header class="app-top">
         <div class="app-top-row">
           <div class="app-top-card">
             <Brand />
@@ -259,23 +263,25 @@ export function Mobile({now: fixedNow, clock, firstRun}: {now?: Date; clock?: Ho
           <AccountMenu top />
         </div>
         <ProfileSwitch class="app-profile" />
-      </header>
-      <MapStage clock={clock} />
-      {appView.value === 'reports' || appView.value === 'plan' ? <div class="app-mobile-page">{firstRun}{appView.value === 'plan' ? <Guard name="plan"><TargetSelect /><PlanView now={now} /></Guard> : <Guard name="reports"><Reports now={now} /></Guard>}</div> : <Sheet landmark={false} label={layersOpen ? t('shell.layers', lang) : appView.value === 'conditions' || appView.value === 'fleet' || appView.value === 'history' ? viewLabel(appView.value, lang) : t('shell.brief', lang)} detent={waypointPlacement.value ? 'peek' : detent} onDetent={next => { setLayersFrom(null); apply(afterDetent(panel, next)); }}
+      </header>}
+      <MapStage clock={clock}>
+        {capture && appView.value === 'coast' && !noMap ? <div class="app-chrome-left"><Guard name="legend"><Legend /></Guard></div> : null}
+      </MapStage>
+      {appView.value === 'reports' || appView.value === 'plan' ? <div class="app-mobile-page">{firstRun}{appView.value === 'plan' ? <Guard name="plan"><TargetSelect /><PlanView now={now} /></Guard> : <Guard name="reports"><Reports now={now} /></Guard>}</div> : <Sheet landmark={false} label={layersOpen ? t('shell.layers', lang) : appView.value === 'conditions' || appView.value === 'fleet' || appView.value === 'history' ? viewLabel(appView.value, lang) : t('shell.brief', lang)} detent={shownDetent} onDetent={next => { if (pinned) return; setLayersFrom(null); apply(afterDetent(panel, next)); }}
         class={['app-sheet', currentMark.value && !noMap ? 'app-sheet--mark' : ''].filter(Boolean).join(' ')} edge={<Guard name="time-dock"><HourEdge now={now} /></Guard>}
         onBodyFocus={event => {
           const target = event.target as Element | null;
           // Pointer focus must not move a pressed choice before its click is delivered.
-          if (target?.closest('.app-firstrun') && target.matches(':focus-visible') && detent !== 'full') {
+          if (!pinned && target?.closest('.app-firstrun') && target.matches(':focus-visible') && detent !== 'full') {
             setDetent('full');
             // Full lays the card out again (the peek row becomes the whole card), which moves the focused choice: bring it back.
             requestAnimationFrame(() => target.scrollIntoView({block: 'nearest'}));
           }
         }}>
         {showsFirstRun(shownPanel) ? firstRun : null}
-        {layersOpen ? <LayersPanel onClose={() => flipLayers()} /> : appView.value === 'conditions' ? <Guard name="conditions"><Conditions now={now} /></Guard> : appView.value === 'fleet' ? <Guard name="fleet"><Fleet onShowMap={() => setDetent('peek')} /></Guard> : appView.value === 'history' ? <Guard name="history"><History now={now} /></Guard> : <SheetBrief now={now} detent={detent} onFocus={() => { if (detent === 'peek') setDetent('half'); }} />}
+        {layersOpen ? <LayersPanel onClose={() => flipLayers()} /> : appView.value === 'conditions' ? <Guard name="conditions"><Conditions now={now} /></Guard> : appView.value === 'fleet' ? <Guard name="fleet"><Fleet onShowMap={() => { if (!pinned) setDetent('peek'); }} /></Guard> : appView.value === 'history' ? <Guard name="history"><History now={now} /></Guard> : <SheetBrief now={now} detent={shownDetent} onFocus={() => { if (!pinned && detent === 'peek') setDetent('half'); }} />}
       </Sheet>}
-      <ViewNav icons class="app-tabs" />
+      {capture ? null : <ViewNav icons class="app-tabs" />}
     </main>
   );
 }

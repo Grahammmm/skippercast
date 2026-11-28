@@ -7,6 +7,7 @@
 //
 // Erasable syntax only: Node tests import this file by type stripping.
 import {signal} from '@preact/signals';
+import {captureOn} from './embed.ts';
 import {language, t, type Language} from './i18n.ts';
 import {accountOptions} from './account-copy.ts';
 
@@ -49,8 +50,24 @@ export function readSession(data: unknown, ok = true): Session {
   return {state: 'signed-in', name, advisor};
 }
 
+/** True after a capture forced the shared session to signed-out, so the next ordinary read fetches again. */
+let captureHold = false;
+
+/** A capture never reads /api/session, so a cookie that is present still shows nothing signed-in. */
+function publicSession(): Session {
+  const out: Session = {state: 'signed-out', advisor: false};
+  captureHold = true;
+  sessionGeneration++;
+  sessionRequest = null;
+  session.value = out;
+  sessionAdmin.value = false;
+  return out;
+}
+
 /** Mount initialization: share pending reads and reuse settled sessions across layout remounts. */
 export function ensureSession(fetchFn: typeof fetch = fetch): Promise<Session> {
+  if (captureOn()) return Promise.resolve(publicSession());
+  if (captureHold) { captureHold = false; session.value = {state: 'loading'}; sessionAdmin.value = false; }
   if (sessionRequest) return sessionRequest;
   const current = session.peek();
   if (current.state !== 'loading' && current.state !== 'offline') return Promise.resolve(current);
@@ -59,6 +76,8 @@ export function ensureSession(fetchFn: typeof fetch = fetch): Promise<Session> {
 
 /** Always fetch; only the latest requested read may update shared state. Offline reads remain retryable. */
 export function refreshSession(fetchFn: typeof fetch = fetch): Promise<Session> {
+  if (captureOn()) return Promise.resolve(publicSession());
+  captureHold = false;
   const generation = ++sessionGeneration;
   let admin = false;
   sessionRequest = (async (): Promise<Session> => {
