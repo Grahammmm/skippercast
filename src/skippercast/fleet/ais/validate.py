@@ -43,6 +43,12 @@ on disk; ``--labeller admin|agent|agent-approved`` scores one kind of labeller's
 (``agent-approved``: an agent's labels approved by a second, different agent), so the
 owner can review an agent-labelled set before approving it.
 
+``--split holdout|tune|all`` (default ``all``) keeps a FIXED share of labelled trips out of tuning: a
+trip is held out when ``sha256("skippercast-fleet-holdout-v1:" + trip id)``, read as an integer, mod
+100 is below ``HOLDOUT_PERCENT`` (30). A trip's side depends only on its id, so the held-out set never
+changes when labels are added or thresholds tuned: threshold work uses ``tune`` and the score that is
+reported is the ``holdout`` one. The report says which split it scored.
+
 Everything the classifier outputs is inferred from movement, never confirmed
 fishing (D10); the report says so. Standard library only.
 """
@@ -55,6 +61,7 @@ from contextlib import closing
 from dataclasses import astuple, dataclass, fields
 from datetime import datetime
 from fractions import Fraction
+import hashlib
 import json
 import logging
 import os
@@ -76,9 +83,9 @@ from .segment import BASIS, ActivityThresholds, prepare, split_trips
 from .sources.base import AisPosition
 from .store import ais_root
 
-__all__ = ["LABELS", "PREDICTIONS", "TARGET", "Interval", "LabelledTrip", "confusion", "dominant_mode", "fetch_labels",
-           "job_worker", "main", "markdown", "metrics", "predict", "report", "score", "sync", "target", "transit_lost",
-           "validation_dir"]
+__all__ = ["HOLDOUT_PERCENT", "LABELS", "PREDICTIONS", "SPLITS", "TARGET", "Interval", "LabelledTrip", "confusion",
+           "dominant_mode", "fetch_labels", "held_out", "job_worker", "main", "markdown", "metrics", "predict", "report",
+           "score", "sync", "target", "transit_lost", "validation_dir"]
 
 LABELS = ("in-port", "transit", "drift-anchor", "troll-slow", "troll-pelagic")
 PREDICTIONS = LABELS + ("uncertain", "gap", "none")
@@ -87,6 +94,8 @@ TARGET = {"trips": 30, "fishing_precision": 0.8, "fishing_recall": 0.7}   # also
 LEAD_MS = TAIL_MS = HOUR          # positions copied around a trip, so its departure and return are seen in port
 LABELS_FILE, REPORT_JSON, REPORT_MD = "labels.json", "report.json", "report.md"
 TRIP_ID = re.compile(r"^[0-9a-f]{32}$")
+HOLDOUT_SALT, HOLDOUT_PERCENT = "skippercast-fleet-holdout-v1:", 30
+SPLITS = ("all", "holdout", "tune")
 _COLUMNS = tuple(f.name for f in fields(AisPosition))
 _COPY_DDL = """CREATE TABLE IF NOT EXISTS positions (
   mmsi INTEGER NOT NULL, ts INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,
@@ -247,6 +256,12 @@ def _ms(iso: str) -> int:
     return round(datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp() * 1000)
 
 
+def held_out(trip_id: str) -> bool:
+    """Whether a labelled trip is in the fixed held-out set (module docstring): depends on its id only."""
+    digest = hashlib.sha256((HOLDOUT_SALT + str(trip_id)).encode("utf-8")).digest()
+    return int.from_bytes(digest, "big") % 100 < HOLDOUT_PERCENT
+
+
 def _labeller_kind(labeller) -> str:
     """``agent`` (proposed), ``agent-approved`` (approved by a second agent) or ``admin`` (a person)."""
     text = str(labeller or "")
@@ -370,8 +385,10 @@ def sync(region, worker, root: Path | None = None, now_ms: int | None = None) ->
 # ---------------------------------------------------------------- the report
 
 def report(region, root: Path | None = None, *, thresholds: ActivityThresholds | None = None, labeller: str = "all",
-           now_ms: int | None = None) -> dict:
-    """Score every labelled trip that has a copy (module docstring)."""
+           split: str = "all", now_ms: int | None = None) -> dict:
+    """Score every labelled trip that has a copy and is on ``split``'s side (module docstring)."""
+    if split not in SPLITS:
+        raise ValueError(f"split must be one of {', '.join(SPLITS)}")
     root = Path(root) if root is not None else ais_root(region.id)
     th = thresholds or ActivityThresholds.from_region(region)
     directory = validation_dir(root)
@@ -385,6 +402,8 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
     zone = ZoneInfo(region.timezone)
     for row in document.get("trips") or []:
         trip = LabelledTrip.from_row(row)
+        if split != "all" and held_out(trip.id) != (split == "holdout"):
+            continue
         labels = trip.intervals(labeller)
         path = directory / f"{trip.id}.sqlite"
         if not labels or (trip.orphan and not path.is_file()):   # an orphan without a copy here is another region's
@@ -409,7 +428,7 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
                            else datetime.fromtimestamp(trip.departed_ms / 1000, zone).strftime("%Y-%m")] += 1
     result = metrics(table)
     return {"region": region.id, "computed_at": iso_utc(round(time.time() * 1000) if now_ms is None else now_ms),
-            "classifier_version": classifier_version(th), "basis": BASIS, "labeller": labeller,
+            "classifier_version": classifier_version(th), "basis": BASIS, "labeller": labeller, "split": split,
             "trips": {"scored": scored, "missing": missing, "ports": len(ports - {None})},
             "labels": dict(sorted(by_labeller.items())), **result, "transit_lost": transit_lost(table),
             "coverage": {k: dict(sorted(v.items())) for k, v in coverage.items()}, "target": target(result, scored)}
@@ -423,6 +442,12 @@ def _counts(counts: Mapping[str, int]) -> str:
     return ", ".join(f"{k} {n}" for k, n in counts.items()) or "none"
 
 
+def _split_text(split: str) -> str:
+    return {"all": "all labelled trips (not a held-out score)",
+            "holdout": f"held-out trips only (fixed {HOLDOUT_PERCENT}%, never used for tuning)",
+            "tune": f"tuning trips only (the {100 - HOLDOUT_PERCENT}% outside the held-out set)"}[split]
+
+
 def markdown(r: Mapping) -> str:
     """The report as Markdown: aggregates only (no MMSI, trip id or labeller id)."""
     f, t, lost, cov = r["fishing"], r["target"], r["transit_lost"], r["coverage"]
@@ -433,6 +458,7 @@ def markdown(r: Mapping) -> str:
              f"departure ports: {r['trips']['ports']}",
              f"- Labels: {', '.join(f'{k} {n}' for k, n in r['labels'].items()) or 'none'}"
              + (f" (only {r['labeller']} labels scored)" if r["labeller"] != "all" else ""),
+             f"- Split: {_split_text(r.get('split', 'all'))}",
              f"- Minutes: {r['minutes']['labelled']} labelled, {r['minutes']['scored']} scored, "
              f"{r['minutes']['gap_unscored']} in gaps (not scored)",
              f"- **Fishing precision {_pct(f['precision'])}, recall {_pct(f['recall'])}** "
@@ -493,6 +519,8 @@ def main(argv=None) -> int:
     mode.add_argument("--sync-only", action="store_true", help="copy labelled trips' positions; no report")
     mode.add_argument("--offline", action="store_true", help="score the copies on disk; no Worker call")
     parser.add_argument("--labeller", choices=("all", "admin", "agent", "agent-approved"), default="all")
+    parser.add_argument("--split", choices=SPLITS, default="all",
+                        help="score only the fixed held-out trips, only the tuning trips, or all")
     parser.add_argument("--thresholds", help="a JSON file of activity thresholds to re-test instead of the region's")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -505,7 +533,7 @@ def main(argv=None) -> int:
             print(json.dumps({"sync": counts}, sort_keys=True))
             if args.sync_only:
                 return 0
-        result = report(region, root, thresholds=thresholds, labeller=args.labeller)
+        result = report(region, root, thresholds=thresholds, labeller=args.labeller, split=args.split)
     except (FleetConfigError, WorkerError, ValueError, OSError) as error:
         print(f"fleet ais validate: {error}", file=sys.stderr)
         return 2
