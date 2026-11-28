@@ -28,7 +28,7 @@ async function load() {
       export {mpaState} from './web/map/mpa.ts';
       export {RAIL_ENTRIES} from './web/app/rail.ts';
       export {CHART_ONLY, depthLinesOn, drawsIn, menuList, spotsOn, withDepthLines, withSpots} from './web/map/layers.ts';
-      export {seafloorAbsent, seafloorState} from './web/map/seafloor.ts';
+      export {seafloorAbsent, seafloorHeldFor, seafloorState} from './web/map/seafloor.ts';
       export {publishedChartFiles} from './web/chart-files.ts';
       export {currentsState, currentsStatus} from './web/map/currents.ts';
       export {waterTempState} from './web/map/sst.ts';
@@ -509,4 +509,33 @@ test('a region without contour files or a seafloor publication shows Depth lines
   r = rows();
   assert.equal(r.lines.note, m.CHART_ONLY, 'in the terrain the lines still read Chart only first');
   assert.deepEqual([r.seafloor.disabled, r.seafloor.note], [false, ''], 'in the terrain Seafloor holds the terrain options (FE-80)');
+});
+
+// Santa Cruz on production: the seafloor gate says the publication is held for screening review, so nothing draws; the
+// row must not look active. Not published wins over held; another region's hold says nothing about this one.
+test('a region whose seafloor publication is held shows Seafloor type off and held', async t => {
+  const m = await load(), s = m.state;
+  const reset = [m.seafloorState, m.seafloorAbsent, m.seafloorHeldFor].map(signal => [signal, signal.value]);
+  t.after(() => { for (const [signal, value] of reset) signal.value = value; });
+  s.configureStore({v2: true, storage: null});
+  const HELD = 'Held for screening review';
+  const seafloor = () => railItems(m.render(m.h(m.LayerRail)))['Seafloor type'];
+  s.syncFromURL(`${ORIGIN}?region=santa-cruz-monterey-bay&presentation=chart&layers=seafloor`);
+  m.seafloorAbsent.value = null;
+  m.seafloorState.value = {...reset[0][1], status: 'held', note: 'Seafloor habitat is held for screening review'};
+  m.seafloorHeldFor.value = 'santa-cruz-monterey-bay';
+  let r = seafloor();
+  assert.deepEqual([r.on, r.disabled, r.note], [false, true, HELD], 'held: off, disabled, held');
+  m.seafloorAbsent.value = 'santa-cruz-monterey-bay';
+  r = seafloor();
+  assert.deepEqual([r.on, r.disabled, r.note], [false, true, 'Not published for this area'], 'not published wins');
+  m.seafloorAbsent.value = null;
+  m.seafloorHeldFor.value = 'morro-bay';
+  m.seafloorState.value = {...reset[0][1], status: 'checking', note: 'Checking seafloor publication…'};
+  r = seafloor();
+  assert.deepEqual([r.on, r.disabled], [true, false], 'another region\'s hold says nothing about this one');
+  m.seafloorHeldFor.value = 'monterey-point-sur';
+  s.syncFromURL(`${ORIGIN}?region=monterey-point-sur&presentation=3d&layers=seafloor`);
+  r = seafloor();
+  assert.deepEqual([r.disabled, r.note], [false, ''], 'in the terrain Seafloor still holds the terrain options');
 });

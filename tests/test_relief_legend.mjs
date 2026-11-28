@@ -16,7 +16,7 @@ const {outputFiles: [out]} = await build({stdin: {resolveDir: root.pathname, loa
     export {createDepthContours, contourState, depthContoursURL} from './web/map/depth-contours.ts';
     export {camera} from './web/map/stage.ts';
     export {publishedChartFiles} from './web/chart-files.ts';
-    export {seafloorAbsent, seafloorState} from './web/map/seafloor.ts';
+    export {seafloorAbsent, seafloorHeldFor, seafloorState} from './web/map/seafloor.ts';
     export {language, prepareCatalogue, t} from './web/i18n.ts';
     export {configureStore, region, syncFromURL} from './web/state.ts';`},
   bundle: true, write: false, format: 'esm', platform: 'node', jsx: 'automatic', jsxImportSource: 'preact', plugins: preparedRendererPlugins});
@@ -222,4 +222,22 @@ test('the depth-colours-dimmed note shows only while Seafloor type can draw', t 
   m.syncFromURL(`https://s.test/map?region=${morro}&presentation=chart`);
   m.seafloorState.value = before;
   assert.equal(dimmed(), false, 'layer off: no note');
+});
+
+// Santa Cruz on production: a held publication draws nothing, so the colours are not dimmed and the note would mislead.
+test('the depth-colours-dimmed note is hidden while the region\'s seafloor publication is held', t => {
+  drawnRelief(t);
+  const before = m.seafloorState.value, absent = m.seafloorAbsent.value, held = m.seafloorHeldFor.value;
+  t.after(() => { m.seafloorState.value = before; m.seafloorAbsent.value = absent; m.seafloorHeldFor.value = held; });
+  m.syncFromURL(`https://s.test/map?region=${morro}&presentation=chart&layers=seafloor`);
+  const dimmed = () => legendHTML().includes(m.t('legend.relief.dimmed', 'en'));
+  m.seafloorAbsent.value = null;
+  m.seafloorState.value = {...before, status: 'held', note: 'Seafloor habitat is held for screening review'};
+  m.seafloorHeldFor.value = 'monterey-point-sur';
+  assert.equal(dimmed(), true, 'another region\'s hold keeps the note');
+  m.seafloorHeldFor.value = morro;
+  assert.equal(dimmed(), false, 'held here: no note');
+  m.seafloorHeldFor.value = null;
+  m.seafloorState.value = {...before, status: 'ready', note: '', drawn: 3};
+  assert.equal(dimmed(), true, 'ready again: the note returns');
 });
