@@ -55,7 +55,10 @@ test('output is at most 12 lines, ends with the PR link, and agrees with the Wor
   }
 });
 
-test('the checked-in catalog is honoured today', () => {
+test('the checked-in catalog drops the report today because landing-reports is internal-only (#3871)', () => {
   const catalog = JSON.parse(readFileSync(new URL('../catalog/sources.json', import.meta.url), 'utf8'));
-  assert.ok(readiness(catalog.sources).lines.includes('report would be honoured'));
+  const {lines, honoured} = readiness(catalog.sources);
+  assert.equal(honoured, false);
+  assert.ok(lines.includes('report would be dropped because landing-reports: restricted/permission-required'));
+  assert.equal(lines.filter(l => l.endsWith('-> refused')).length, 1, 'no other report row is refused');
 });

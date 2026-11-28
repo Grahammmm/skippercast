@@ -4,7 +4,12 @@ import {readFileSync} from 'node:fs';
 import catalog from '../catalog/sources.json' with {type: 'json'};
 globalThis.REGIONS = {};
 globalThis.DEPLOYMENT = {allowed_origins:['https://skippercast.com']};
-const {coastTarget, coastFeeds, serveCoastData} = await import('../server/coast-data.ts');
+const {coastTarget, coastFeeds: registerFeeds, serveCoastData} = await import('../server/coast-data.ts');
+// #3871: the checked-in register refuses the report feed while landing-reports is internal-only (see the COAST_FEEDS
+// test and test_report_rights_readiness.mjs). The switching tests here judge feed mechanics, so by default they read a
+// register with that one row cleared; tests that pass their own register are unchanged.
+const cleared = catalog.sources.map(s => s.id === 'landing-reports' ? {...s, review_status: 'approved', rights: {...s.rights, commercial_use: 'allowed'}} : s);
+const coastFeeds = (value, sources = cleared) => registerFeeds(value, sources);
 
 const request = (path, init) => new Request('https://skippercast.com' + path, init);
 const snapshot = {schemaVersion:1, countyId:'slo', generatedAt:'2026-10-06T12:00:00Z', observations:[]};
@@ -455,7 +460,8 @@ const every = coastFeeds('report,nearshore,water-quality,ocean,history');
 test('COAST_FEEDS names the switched sources; unset, empty and unknown names switch nothing', () => {
   assert.deepEqual([...coastFeeds(' Nearshore, bogus ,history,')], ['nearshore', 'history']);
   for (const value of [undefined, '', 'fish,reports']) assert.equal(coastFeeds(value).size, 0);
-  assert.deepEqual([...every], ['report', 'nearshore', 'water-quality', 'ocean', 'history'], 'no committed catalog row refuses a feed today');
+  assert.deepEqual([...registerFeeds('report,nearshore,water-quality,ocean,history')], ['nearshore', 'water-quality', 'ocean', 'history'],
+    'the committed register refuses only the report feed today: landing-reports is internal-only (#3871)');
 });
 
 test('a feed name is honoured only while no catalog source behind it is refused by the rights register', async () => {
