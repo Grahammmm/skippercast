@@ -13,7 +13,7 @@ import sqlite3
 import stat
 import tempfile
 import unittest
-from contextlib import closing, redirect_stdout
+from contextlib import ExitStack, closing, redirect_stdout
 from dataclasses import replace
 from unittest import mock
 
@@ -117,21 +117,50 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(count(out), 2)
         self.assertEqual(self.names(), [".archive.lock", out.name], "no .part left")
 
-    def test_copy_that_appears_during_the_snapshot_is_kept(self):
+    def test_copy_that_appears_at_install_time_is_never_overwritten(self):
+        # Return 1 at 43f136ee: a complete copy written by anyone at the instant of the install (after
+        # every check). The install itself is no-replace (renameat2 RENAME_NOREPLACE, else a hard link).
         day = self.raw / "2026-11-27.sqlite"
         self.store.write(positions=[pos(ms(2026, 11, 27))])
         out = self.dest / day.name
-        real = archive_mod._snapshot
+        rename, link = archive_mod._renameat2(), os.link
+        assert rename is not None, "Linux test hosts have renameat2"
 
-        def other_writer_first(src, tmp):   # a copy lands at the target while this run snapshots
+        def rename_after_other_writer(*args):
             out.write_bytes(b"existing")
-            real(src, tmp)
+            return rename(*args)
 
-        with mock.patch.object(archive_mod, "_snapshot", other_writer_first):
+        def link_after_other_writer(a, b):
+            out.write_bytes(b"existing")
+            return link(a, b)
+
+        for fallback in (False, True):   # renameat2 here; then the hard-link fallback
+            with self.subTest(link_fallback=fallback), ExitStack() as stack:
+                out.unlink(missing_ok=True)
+                stack.enter_context(mock.patch.object(archive_mod, "_renameat2",
+                                                      return_value=None if fallback else rename_after_other_writer))
+                stack.enter_context(mock.patch.object(archive_mod.os, "link", link_after_other_writer))
+                result = archive(self.raw, self.dest, today=TODAY)
+                self.assertEqual((result.copied, result.kept, result.failed), (0, 1, False))
+                self.assertEqual(out.read_bytes(), b"existing", "an existing copy is never replaced")
+                self.assertFalse((self.dest / (day.name + ".part")).exists())
+
+    def test_link_fallback_installs_a_new_day(self):
+        self.store.write(positions=[pos(ms(2026, 11, 27))])
+        with mock.patch.object(archive_mod, "_renameat2", return_value=None):
             result = archive(self.raw, self.dest, today=TODAY)
-        self.assertEqual((result.copied, result.kept, result.failed), (0, 1, False))
-        self.assertEqual(out.read_bytes(), b"existing", "an existing copy is never replaced")
-        self.assertFalse((self.dest / (day.name + ".part")).exists())
+        self.assertEqual((result.copied, result.failed), (1, False))
+        self.assertEqual(self.names(), [".archive.lock", "2026-11-27.sqlite"], "no .part left after a link")
+        self.assertEqual(count(self.dest / "2026-11-27.sqlite"), 1)
+
+    def test_no_no_replace_primitive_fails_instead_of_replacing(self):
+        # e.g. exFAT without rename flags: a hard link is refused too. The day fails; nothing is replaced.
+        self.store.write(positions=[pos(ms(2026, 11, 27))])
+        with mock.patch.object(archive_mod, "_renameat2", return_value=None), \
+                mock.patch.object(archive_mod.os, "link", side_effect=PermissionError(1, "Operation not permitted")):
+            result = archive(self.raw, self.dest, today=TODAY)
+        self.assertEqual((result.failed, result.copied), (True, 0))
+        self.assertEqual(self.names(), [".archive.lock"])
 
     def test_disk_full_during_a_snapshot_leaves_no_part(self):
         # The first day is copied, the second day's snapshot is created and then the disk fills
@@ -156,7 +185,7 @@ class ArchiveTest(unittest.TestCase):
 
     def test_failed_install_leaves_no_copy_and_no_part(self):
         self.store.write(positions=[pos(ms(2026, 11, 27))])
-        with mock.patch.object(archive_mod.os, "replace", side_effect=OSError(28, "No space left on device")):
+        with mock.patch.object(archive_mod, "_install", side_effect=OSError(28, "No space left on device")):
             result = archive(self.raw, self.dest, today=TODAY)
         self.assertEqual((result.failed, result.copied), (True, 0))
         self.assertEqual(self.names(), [".archive.lock"])

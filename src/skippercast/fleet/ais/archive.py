@@ -14,8 +14,11 @@ Rules:
 - today's file is never copied (it is still being written);
 - nothing is ever deleted from the archive, and the store is only read;
 - one run at a time per archive directory (a lock file); a second run copies nothing and exits 1;
-- each day is installed on its own (a complete snapshot ``<day>.sqlite.part`` renamed into place,
-  only while no copy of that day exists). If a snapshot fails (for example the archive disk is
+- each day is installed on its own: a complete snapshot ``<day>.sqlite.part`` is moved to its final
+  name with a no-replace primitive (``renameat2(RENAME_NOREPLACE)``, or a hard link where the file
+  system lacks rename flags), so a copy that appears at that name from anywhere, at any moment, is
+  never overwritten (counted ``kept``). If neither primitive works there, the day fails rather than
+  risk a replace. If a snapshot fails (for example the archive disk is
   full), its ``.part`` is removed, the days already installed stay (each is complete), nothing
   further is copied and the command exits 1 with ``failed``. Free space on the archive disk is the
   caller's check;
@@ -29,8 +32,10 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing
+import ctypes
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
+import errno
 import fcntl
 import json
 import os
@@ -44,6 +49,7 @@ __all__ = ["ArchiveResult", "archive", "main"]
 
 ENV = "SKIPPERCAST_FLEET_ARCHIVE"
 LOCK = ".archive.lock"
+_AT_FDCWD, _RENAME_NOREPLACE = -100, 1   # <fcntl.h>, <linux/fs.h>
 
 
 @dataclass
@@ -83,6 +89,39 @@ def _snapshot(src: Path, tmp: Path) -> None:
         d.execute("PRAGMA journal_mode = DELETE")   # a single self-contained file: no -wal/-shm siblings
 
 
+def _renameat2():
+    """libc's ``renameat2`` (Linux, glibc 2.28+), or ``None`` where it does not exist."""
+    try:
+        fn = ctypes.CDLL(None, use_errno=True).renameat2
+    except (OSError, AttributeError):
+        return None
+    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    fn.restype = ctypes.c_int
+    return fn
+
+
+def _install(tmp: Path, out: Path) -> bool:
+    """Give the complete snapshot ``tmp`` the name ``out`` only if no file has it: ``False`` when one does.
+
+    ``renameat2(RENAME_NOREPLACE)`` first (ext4, exFAT, ...); where the file system or libc has no rename
+    flags, a hard link (fails on an existing name; the caller removes ``tmp``). Never ``os.replace``.
+    """
+    fn = _renameat2()
+    if fn is not None:
+        if fn(_AT_FDCWD, os.fsencode(tmp), _AT_FDCWD, os.fsencode(out), _RENAME_NOREPLACE) == 0:
+            return True
+        err = ctypes.get_errno()
+        if err == errno.EEXIST:
+            return False
+        if err not in (errno.ENOSYS, errno.EINVAL):
+            raise OSError(err, os.strerror(err), str(out))
+    try:
+        os.link(tmp, out)
+    except FileExistsError:
+        return False
+    return True
+
+
 def archive(raw: Path, dest: Path, today: date | None = None) -> ArchiveResult:
     """Copy the closed day files of ``raw`` that ``dest`` lacks, by the rules in the module docstring."""
     today = today or datetime.now(timezone.utc).date()
@@ -114,15 +153,14 @@ def archive(raw: Path, dest: Path, today: date | None = None) -> ArchiveResult:
             try:
                 _snapshot(src, tmp)
                 rows = _rows(tmp)
-                if out.exists():   # a copy appeared during the snapshot (not from an archive run): keep it
+                if not _install(tmp, out):   # a copy got that name meanwhile (not from an archive run): keep it
                     result.kept += 1
                     continue
-                os.replace(tmp, out)
             except (sqlite3.Error, OSError):
                 result.failed = True
                 return result
             finally:
-                tmp.unlink(missing_ok=True)   # gone after the rename; removed after a skip or a failure
+                tmp.unlink(missing_ok=True)   # gone after a rename; after a link, a skip or a failure removed here
             result.copied += 1
             result.rows += rows
         return result
