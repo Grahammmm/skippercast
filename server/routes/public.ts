@@ -2,6 +2,7 @@
 import {Hono} from 'hono';
 import type {Context} from 'hono';
 import {readFeed} from '../feeds.ts';
+import {CATCH_CACHE_NAMESPACE} from '../catch-boundary.ts';
 import {cached, cacheKey, clientIP, overLimit, tooManyRequests} from '../edge-cache.ts';
 import {regionById, build, PUBLIC_TTL} from '../config.ts';
 import {json} from '../http.ts';
@@ -86,7 +87,8 @@ async function dailyPart(c: Context<AppEnv>): Promise<Response> {
   const part = DAILY_PARTS.find(p => p === url.searchParams.get('part'));
   if (!region) return json({error: 'Unknown region'}, 404);
   if (!part) return json({error: 'Unknown part'}, 400);
-  const key = (p: DailyPart) => cacheKey(new URL(`/api/daily?region=${encodeURIComponent(region.id)}&part=${p}`, url), {params: ['region', 'part'], build: build()});
+  // The cache namespace also names the catch boundary: parts cached before withholding are never replayed.
+  const key = (p: DailyPart) => cacheKey(new URL(`/api/daily?region=${encodeURIComponent(region.id)}&part=${p}`, url), {params: ['region', 'part'], build: [build(), CATCH_CACHE_NAMESPACE].filter(Boolean).join(':')});
   return cached(key(part), waitUntil(c), async () => {
     // One read of the feed answers every part; the siblings are cached too.
     const feed = await readFeed(region.daily_feed);

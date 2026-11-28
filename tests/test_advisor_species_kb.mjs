@@ -47,7 +47,36 @@ const PORTAL_FIXTURE = {
     prey: ['california-halibut/the-species/', ['small fishes of shallow soft bottom', 'schooling fish such as anchovies (leaves the bottom to feed)', 'market squid', 'small soft-bottom invertebrates']],
     tactics: ['california-halibut/the-fishery/', ['boat-based hook-and-line, one rod with a conventional reel per angler', 'three-way swivel to a leader and a sinker that taps soft bottom', 'live bait on single J-hooks', 'treble hooks or trap rigs, typically for dead bait']],
   },
+  // v1.2 (slice 4d): rockfish members, each typed from its Species-at-a-Glance page (Reproduction, Prey, Habitat).
+  blue: {
+    spawning: ['blue-rockfish/', 'the main spawning season occurs from November to March'],
+    prey: ['blue-rockfish/', ['salps', 'jellyfish', 'crustaceans', 'small fish']],
+  },
+  copper: {
+    common_depth: ['copper-rockfish/', [0, 230], 'ft'],
+    spawning: ['copper-rockfish/', 'spawning occurs from January through April, and peaks in February'],
+    prey: ['copper-rockfish/', ['fishes, including young-of-the-year rockfishes', 'crustaceans', 'squid', 'octopus']],
+  },
+  gopher: {
+    common_depth: ['gopher-rockfish/', [30, 120], 'ft'],
+    spawning: ['gopher-rockfish/', 'off central California, spawning takes place between January and July, with peak spawning between February and March'],
+    prey: ['gopher-rockfish/', ['crustaceans (particularly Cancer crabs, caridean shrimp, anomurans)', 'fish (including juvenile rockfish)', 'mollusks']],
+  },
+  vermilion: {
+    spawning: ['vermilion-rockfish/', 'spawning occurs December through March'],
+    prey: ['vermilion-rockfish/', ['squid', 'octopus', 'small fish, including small rockfish']],
+  },
+  black: {
+    common_depth: ['black-rockfish/', [0, 240], 'ft'],
+    spawning: ['black-rockfish/', 'spawning occurs from late January to May, peaking in February off California'],
+    prey: ['black-rockfish/', ['small fishes (including juvenile blue and other rockfish)', 'crustaceans', 'polychaetes', 'cephalopods', 'chaetognaths', 'jellyfish']],
+  },
+  canary: {
+    spawning: ['canary-rockfish/', 'spawn during the winter months'],
+    prey: ['canary-rockfish/', ['small crustaceans and invertebrates', 'fish, including anchovies, sanddabs and other rockfish']],
+  },
 };
+const PORTAL_MEMBERS = ['blue', 'copper', 'gopher', 'vermilion', 'black', 'canary'];
 
 test('1. every known fact cites an allowed source with a kind, a unit and a check date', () => {
   let facts = 0;
@@ -143,7 +172,7 @@ test('5. California halibut (G decision MORRO3): the CDFW row as written, reache
   }
 });
 
-test('6. merged research packs (v1.1): each added lingcod/halibut fact is the CDFW portal value, nothing a pack alone said', () => {
+test('6. merged facts (v1.1 lingcod/halibut, v1.2 rockfish members): each added fact is the CDFW portal value, nothing a pack alone said', () => {
   for (const [key, fields] of Object.entries(PORTAL_FIXTURE)) {
     const rec = kbFor(key);
     for (const [name, [page, value, unit = 'text']] of Object.entries(fields)) {
@@ -159,7 +188,24 @@ test('6. merged research packs (v1.1): each added lingcod/halibut fact is the CD
   assert.deepEqual(lingFacts, ['adult_habitat', 'ca_range', 'juvenile_habitat', 'life_history', 'prey', 'primary_depth', 'spawning']);
   assert.equal(kbFor('halibut').facts.temperature, null, 'halibut: CDFW gives a recruitment temperature, not a fishing one -> null');
   assert.ok(kbFor('halibut').facts.common_depth.value[1] < depthBandM('halibut').max / FEET_TO_M, 'common depth sits inside the primary band');
-  for (const m of SPECIES_KB.species.find(s => s.id === 'rockfish').members) {
-    for (const name of ['spawning', 'common_depth', 'seasonal_movement']) assert.ok(!m.facts[name], `${m.key}.${name}: rockfish members are merged in a later slice`);
+});
+
+test('7. rockfish members (v1.2): portal spawning/prey/common depth for six Morro members only; the rest stay null', () => {
+  const members = SPECIES_KB.species.find(s => s.id === 'rockfish').members;
+  for (const m of members) {
+    const fixture = PORTAL_FIXTURE[m.key];
+    for (const name of ['spawning', 'prey', 'common_depth']) {
+      if (fixture?.[name]) continue; // checked value-by-value in test 6
+      assert.ok(!m.facts[name], `${m.key}.${name}: no portal value typed for this member -> must stay absent/null`);
+    }
+    assert.ok(!m.facts.seasonal_movement, `${m.key}.seasonal_movement: no CDFW page states one`);
+    if (fixture?.common_depth) {
+      const [lo, hi] = m.facts.common_depth.value;
+      const [plo, phi] = m.facts.primary_depth.value;
+      assert.ok(lo >= plo && hi <= phi && lo < hi, `${m.key}: common depth ${lo}-${hi} ft sits inside the primary band ${plo}-${phi} ft`);
+    }
   }
+  assert.deepEqual(members.filter(m => m.facts.spawning).map(m => m.key).sort(), [...PORTAL_MEMBERS].sort());
+  // Fish Brain v2 temperatures for these fish are lab, aggregator or out-of-region values, never a fishing temperature.
+  for (const key of PORTAL_MEMBERS) assert.equal(kbFor(key).facts.temperature, null, `${key}.temperature stays null`);
 });
