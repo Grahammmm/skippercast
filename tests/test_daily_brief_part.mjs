@@ -19,6 +19,7 @@ globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
 Object.assign(globalThis, {DEPLOYMENT: read('../deployments/production.json'), SHELLS: {}, BUILD_ID: 'b1'});
 const {default: worker} = await import('../server/index.ts');
 const {DAILY_PARTS, dailyPartOf, validDailyFeed} = await import('../server/routes/public.ts');
+const {withoutCatch} = await import('../server/catch-boundary.ts');
 
 const REGION = read('../regions/monterey-point-sur/region.json');
 const NOW = new Date('2026-10-08T21:00:00Z'), INFO = {id: 'monterey-point-sur', name: 'Monterey', center: [36.62, -121.9], timezone: 'America/Los_Angeles'};
@@ -152,7 +153,8 @@ test('?part=brief caches its three siblings, and a sibling caches the brief: one
     for (const p of DAILY_PARTS) {
       const hit = await worker.fetch(get(`/api/daily?part=${p}&region=morro-bay&x=1`), FEED_ENV, ctx());
       assert.equal(hit.headers.get('X-SC-Cache'), 'hit', p);
-      assert.deepEqual(await hit.json(), viaJSON(dailyPartOf(morro, p)), p);
+      // /api/daily reads the feed through the Worker reader, which withholds charter catch rows.
+      assert.deepEqual(await hit.json(), viaJSON(dailyPartOf(withoutCatch(morro), p)), p);
     }
     assert.equal(state.reads, 1, 'one feed read answers every part');
   });
