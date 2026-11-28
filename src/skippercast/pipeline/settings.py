@@ -39,9 +39,12 @@ def settings(region_id="morro-bay", root=REPO):
     regulations["area"]=region["name"]+" · "+region["jurisdiction"]
     # Landing labels the dock-totals publisher uses for the ports it covers. A region reads
     # only the publisher ports that are its own landings, so it never shows another coast's trips.
-    report_ports=sources["landing-reports"].get("report_ports")
-    if not report_ports or not all(isinstance(k,str) and isinstance(v,str) and k and v for k,v in report_ports.items()):
-        raise ValueError("landing-reports source needs report_ports")
+    landing_source=sources["landing-reports"]
+    report_ports={}
+    if landing_source["review_status"]=="approved" and landing_source.get("publication_allowed") is not False:
+        report_ports=landing_source.get("report_ports")
+        if not isinstance(report_ports, dict) or not report_ports or not all(isinstance(k,str) and isinstance(v,str) and k and v for k,v in report_ports.items()):
+            raise ValueError("landing-reports source needs report_ports")
     return {"region":region,"grids":grids,"watches":watches,"jurisdiction":jurisdiction,
             "regulations":regulations,"legal_source_ids":legal_source_ids,"model_ids":model_ids,
             "report_ports":region_report_ports(report_ports, region["landing_names"])}

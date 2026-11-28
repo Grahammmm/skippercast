@@ -41,10 +41,16 @@ def fake_source(ok_days):
 
 
 def build(monkeypatch, ok_days):
-    # The fake source never calls its loader, and the real grid loaders import scipy (absent from the no-GIS lane).
-    monkeypatch.setattr(collect, 'grid_loader', lambda kind, bounds=None, config=None: None)
-    monkeypatch.setattr(collect, 'source', fake_source(ok_days))
-    return collect.collect(NOW)
+    # Synthetic approved-port control: the production catalog may hold this provider.
+    original_settings = collect.settings
+    with monkeypatch.context() as mp:
+        mp.setattr(collect, 'settings', lambda region_id: {
+            **original_settings(region_id), 'report_ports': {'Morro Bay, CA': 'Morro Bay'},
+        })
+        # The fake source never calls its loader (real grids would import scipy).
+        mp.setattr(collect, 'grid_loader', lambda kind, bounds=None, config=None: None)
+        mp.setattr(collect, 'source', fake_source(ok_days))
+        return collect.collect(NOW)
 
 
 def days(count_ok, offset=0):

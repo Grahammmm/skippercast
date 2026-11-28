@@ -1237,15 +1237,17 @@
       ],
       "documentation_url": "https://www.socalfishreports.com/",
       "adapter": "landing-facts",
-      "review_status": "approved",
-      "reviewed_at": "2026-11-13",
+      "review_status": "restricted",
+      "reviewed_at": "2026-11-28",
+      "publication_allowed": false,
       "rights": {
-        "license": "facts-only",
+        "license": "written-permission-required",
         "attribution": "Local charter operators; SoCalFishReports",
-        "terms_url": "https://www.socalfishreports.com/",
-        "commercial_use": "allowed",
+        "terms_url": "https://www.sportfishingreport.com/terms.php",
+        "commercial_use": "permission-required",
+        "public_display": "excluded",
         "attribution_required": true,
-        "commercial_note": "Dated catch facts and links only. socalfishreports.com publishes no terms-of-use page (a privacy policy only), shows \"All Rights Reserved\" and its robots.txt disallows nothing; no permission has been asked. The owner accepted facts-only use for a paid product (R4-SC-05 packet, blocker B5)."
+        "commercial_note": "Publisher terms require written permission for automated access and redistribution. No such permission is recorded; do not collect or republish."
       },
       "authenticity": {
         "basis": "Primary publisher or official dataset documentation",
