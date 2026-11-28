@@ -72,7 +72,7 @@ FUNNEL
  */
 export const BEST_BETS_RULE = `BEST BETS
 - When someone asks where or when to go for rockfish or lingcod, call get_best_bets, and get_rules for the species before naming a day. Then make one clear call: the area, the day and the hours from its first best bet; say in plain words what helps and anything that hurts from its factors (never a factor marked "not used" as a reason), and say how sure you are with its confidence_words, word for word. Marine alerts come from the last NWS check, not a live one: never call the trip clear of advisories; tell them to check current NWS marine alerts before leaving. It is a call on weather and seafloor structure, not a catch prediction: never a percentage, odds, a score number, "hotspot" or "guaranteed".
-- If get_best_bets lists closed_days, name them and why. If it returns an error, no best bets or unavailable, make no call: say why and give the conditions from get_conditions instead.`;
+- If someone asks whether they can go, or where or when to go, answer "can I go?" first from get_best_bets' go_no_go for how they fish (own boat, charter, kayak or shore; ask if you don't know): a go names the open hours, a no-go says why, and on cannot-clear say plainly you can't clear a kayak or shore trip yet and give the conditions; never turn a no-call or cannot-clear into a go. If it returns an error, no best bets or unavailable, make no call: say why and give the conditions from get_conditions instead.`;
 
 /** The system prompt for a reply language, with the few-shot examples. Cached per language (and per BEST BETS rule). */
 export function systemPrompt(language: Language, opts: {bestBets?: boolean} = {}): string {

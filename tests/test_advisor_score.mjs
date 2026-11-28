@@ -260,6 +260,9 @@ const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {systemPrompt, BEST_BETS_RULE} = await import('../server/advisor/prompts/system.ts');
 const CATALOG = read('../catalog/advisor/best-bet-grounds.json');
 const ON = advisorSettings({ADVISOR_BEST_BETS: 'true'});
+// The whole tool result stays one small read for the model: three calls with factors plus a week of "can I go?" (slice 5 added
+// ~0.7 kB for seven days, so the budget went from 4,000 to 5,000 characters, about 1,300 tokens).
+const RESULT_BUDGET = 5000;
 const person = (over = {}) => ({id: 'c1', phone_hash: 'h', phone_enc: 'ENC', web_session: null, channel: 'imessage', role: 'angler', language: 'en', status: 'active', home_port: null, ...over});
 const valid = d => ({schema_version: 1, region_id: 'morro-bay', generated_at: new Date(NOW - 1800000).toISOString(), reports: [], health: {}, catch_probability: null, bite_score: null, ...d});
 const feeds = ({intel = feed(), day = daily()} = {}) => async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? valid(day) : Promise.reject(Error('no feed'));
@@ -297,12 +300,12 @@ test('get_best_bets: one clear call per open block, reasons and confidence in wo
   assert.ok(r.best_bets.every(b => b.day === 'today' && b.comfort === 'comfortable' && b.confidence_words === SURE_WORDS.en.Moderate
     && b.factors.find(f => f.factor === 'sea comfort').reading.includes('wind ')
     && b.factors.find(f => f.factor === 'reef structure').reading.includes('terrain grade measures structure, not fish') && !('reasons' in b)));
-  assert.deepEqual([r.closed_days, r.advisories_checked], [[], true]);
+  assert.deepEqual([r.angler, r.go_no_go[0], r.advisories_checked], ['small_boat', {date: DATE, call: 'go', why: ['comfortable: morning, midday, afternoon, evening'], day: 'today'}, true]);
   const text = JSON.stringify(r), data = JSON.stringify({...r, note: undefined});   // the note itself says "Never a percentage"
   assert.equal(/\d\s*%/.test(text), false, text);
   assert.equal(/percent|probability|hotspot|rank|latitude|longitude|SC26-/i.test(data), false, data);
   assert.equal(COORDINATE.test(JSON.stringify(r.best_bets)), false);
-  assert.ok(text.length < 4000);
+  assert.ok(text.length < RESULT_BUDGET, `${text.length} chars`);
   // A date word narrows the call; Spanish gets Spanish confidence words.
   assert.ok((await bets({date: 'tomorrow'})).best_bets.every(b => b.date === NEXT));
   assert.equal((await bets({}, {language: 'es'})).best_bets[0].confidence_words, SURE_WORDS.es.Moderate);
@@ -311,8 +314,8 @@ test('get_best_bets: one clear call per open block, reasons and confidence in wo
 test('get_best_bets: an advisory day is listed closed; a stale forecast or an incomplete alert check makes no call; other regions are not covered', async () => {
   const sca = [{event: 'Small Craft Advisory', onset: '2026-09-29T00:00:00-07:00', ends: '2026-09-29T23:00:00-07:00'}];
   const shut = await bets({}, {day: daily(sca)});
-  assert.deepEqual(shut.closed_days, [{date: NEXT, day: 'tomorrow', why: 'Small Craft Advisory'}]);
-  assert.ok(shut.best_bets.every(b => b.date !== NEXT) && /closed days/.test(shut.note));
+  assert.deepEqual(shut.go_no_go[1], {date: NEXT, call: 'no-go', why: ['Small Craft Advisory'], day: 'tomorrow'});
+  assert.ok(shut.best_bets.every(b => b.date !== NEXT) && /no-go says why/.test(shut.note));
   const stale = await bets({}, {intel: feed({ageH: 40})});
   assert.equal(stale.error, 'forecast not usable');
   assert.equal('best_bets' in stale, false);
@@ -338,6 +341,68 @@ test('get_best_bets: an advisory day is listed closed; a stale forecast or an in
   assert.equal((await bets({port: 'monterey'})).unavailable, true);
   assert.equal((await bets({date: '2026-09-01'})).error, 'that date has passed');
   assert.equal((await bets({date: '2026-10-20'})).beyond_horizon, true);
+});
+
+// ---- slice 5: "can I go?" per angler type (G 2026-11-28 ~13:4x: safety go/no-go is core) ----
+
+const {safetyCalls, boatCall, ANGLER_TYPES, NO_THRESHOLDS, CAPTAIN_DECIDES, SHORE_NOT_BOAT, UNRATED} = await import('../server/advisor/score/safety.ts');
+const {ALERT_CHECK_UNAVAILABLE} = await import('../server/advisor/answers/conditions.ts');
+const roughNext = {by: (p, t) => t >= at(NEXT, 0) ? ROUGH : {}};
+const callsFor = (file, angler) => Object.fromEntries(safetyCalls(file, [DATE, NEXT], angler).map(d => [d.date, d]));
+
+test('can I go: a small boat goes when some block is open, is a no-go only when every block is closed, and makes no call on thin evidence', () => {
+  const calm = callsFor(build(), 'small_boat');
+  assert.deepEqual([calm[DATE].call, calm[NEXT].call], ['go', 'go']);
+  // A Rough afternoon at one point leaves other blocks and grounds open: still a go, never a no-go.
+  const partRough = build({by: (p, t) => p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t) ? ROUGH : {}});
+  assert.equal(callsFor(partRough, 'small_boat')[DATE].call, 'go');
+  // Rough everywhere all day: no-go, rough seas. A small craft advisory: no-go, named.
+  assert.deepEqual(callsFor(build(roughNext), 'small_boat')[NEXT], {date: NEXT, call: 'no-go', why: ['rough seas']});
+  const sca = [{event: 'Small Craft Advisory', onset: '2026-09-29T00:00:00-07:00', ends: '2026-09-29T23:00:00-07:00'}];
+  assert.deepEqual(callsFor(build({}, {daily: daily(sca)}), 'small_boat')[NEXT], {date: NEXT, call: 'no-go', why: ['Small Craft Advisory']});
+  // An incomplete alert check, or no forecast for the day, is no call (never a go and never a no-go).
+  const unchecked = callsFor(build({}, {daily: {sources: {}}}), 'small_boat');
+  assert.deepEqual(unchecked[DATE], {date: DATE, call: 'no-call', why: [ALERT_CHECK_UNAVAILABLE]});
+  const far = buildScores({region: REGION, intel: feed(), daily: daily(), grounds: GROUNDS, targets: TARGETS, dates: ['2026-10-03'], now: NOW});
+  assert.deepEqual(safetyCalls(far, ['2026-10-03'], 'small_boat'), [{date: '2026-10-03', call: 'no-call', why: [UNRATED]}]);
+  // Habitat never decides safety: the same seas give the same call with or without mapped reef.
+  const bare = build();
+  for (const r of bare.rows) { r.habitat = {value: null, evidence: 'Insufficient', reasons: []}; r.rank = null; }
+  assert.equal(boatCall(bare.rows.filter(r => r.date === DATE)).call, 'go');
+  assert.equal(boatCall([]), null, 'a day with no block left gets no call');
+});
+
+test('can I go: charter defers to the captain; kayak and shore are never cleared, and only get stricter than a boat', () => {
+  for (const [file, sea] of [[build(), 'go'], [build(roughNext), 'no-go']]) {
+    const day = callsFor(file, 'charter')[NEXT];
+    assert.deepEqual([day.call, day.why[0], day.sea], ['captain-decides', CAPTAIN_DECIDES, sea]);
+    const kayak = callsFor(file, 'kayak')[NEXT], shore = callsFor(file, 'shore')[NEXT];
+    assert.deepEqual([kayak.call, kayak.sea], [sea === 'no-go' ? 'no-go' : 'cannot-clear', sea]);
+    if (sea === 'go') assert.deepEqual(kayak.why, [NO_THRESHOLDS]);
+    assert.deepEqual([shore.call, shore.why], ['cannot-clear', [NO_THRESHOLDS, SHORE_NOT_BOAT]], 'boat seas never clear or close a shore trip');
+  }
+  for (const angler of ANGLER_TYPES) for (const d of safetyCalls(build(), [DATE, NEXT], angler)) {
+    if (angler !== 'small_boat') assert.notEqual(d.call, 'go', `${angler} is never a go`);
+  }
+});
+
+test('get_best_bets: "can I go?" for the angler type; kayak and shore get no boat ground; the rule never turns no-call into a go', async () => {
+  const kayak = await bets({angler: 'kayak'});
+  assert.deepEqual([kayak.angler, kayak.best_bets], ['kayak', []]);
+  assert.ok(kayak.go_no_go.length === 7 && kayak.go_no_go.every(d => ['cannot-clear', 'no-go'].includes(d.call)));
+  assert.match(kayak.note, /No ground call for kayak or shore/);
+  assert.deepEqual((await bets({angler: 'shore'})).best_bets, []);
+  const charter = await bets({angler: 'charter'});
+  assert.equal(charter.best_bets.length, 3);
+  assert.ok(charter.go_no_go.every(d => d.call === 'captain-decides'));
+  assert.match(charter.note, /the captain picks the spot/);
+  // Unknown or missing angler type: the reference small boat (the tool's behaviour before slice 5).
+  assert.equal((await bets({angler: 'jetski'})).angler, 'small_boat');
+  // The fixture forecast covers four days: days 5-7 of the week are no call, not a go.
+  assert.deepEqual((await bets()).go_no_go.slice(4).map(d => d.call), ['no-call', 'no-call', 'no-call']);
+  assert.match(BEST_BETS_RULE, /answer "can I go\?" first from get_best_bets' go_no_go/);
+  assert.match(BEST_BETS_RULE, /never turn a no-call or cannot-clear into a go/);
+  assert.ok(JSON.stringify(await bets()).length < RESULT_BUDGET);
 });
 
 // ---- slice 3: the per-factor explainer (helps / neutral / hurts) behind every call ----
@@ -426,5 +491,5 @@ test('get_best_bets: each call carries its factors, the untested ones neutral, a
   assert.deepEqual(r.best_bets.map(b => b.factors), bestBets(file, {n: 3}).map(factorsFor));
   assert.ok(r.best_bets.every(b => b.factors.find(f => f.factor === 'moon and pressure').effect === 'neutral'));
   assert.match(r.note, /what helps and anything that hurts from its factors/);
-  assert.ok(JSON.stringify(r).length < 4000);
+  assert.ok(JSON.stringify(r).length < RESULT_BUDGET);
 });

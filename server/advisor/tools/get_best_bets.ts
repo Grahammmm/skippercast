@@ -7,7 +7,8 @@
 // result carries the call, its reasons and how sure it is in words. A stale or unreadable
 // forecast, an incomplete or old marine alert check, or a block with an hour of no
 // forecast makes no call. Each call carries its factors (score/explain.ts): every input marked
-// helps / neutral / hurts with its source, so the friend can say why.
+// helps / neutral / hurts with its source, so the friend can say why. Every day carries "can I go?"
+// for the person's angler type (score/safety.ts, slice 5); kayak and shore get no boat-ground calls.
 import type {AdvisorTool} from './tool.ts';
 import type {Language} from '../types.ts';
 import catalog from '../../../catalog/advisor/best-bet-grounds.json' with {type: 'json'};
@@ -21,6 +22,7 @@ import {dayWord} from '../answers/planning.ts';
 import {addDays, localDate} from '../answers/time.ts';
 import {BLOCKS, bestBets, scoresFromCatalog, type CatalogGround, type ScoreRow} from '../score/best-bets.ts';
 import {factorsFor} from '../score/explain.ts';
+import {ANGLER_TYPES, safetyCalls, type AnglerType} from '../score/safety.ts';
 
 const GROUNDS = (catalog as {regions: Record<string, CatalogGround[]>}).regions;
 const WEEK = 7;   // today and the next six days, as the offline builder scores
@@ -35,10 +37,11 @@ const HOURS = new Map(BLOCKS.map(b => [b.id as string, `${hhmm(b.start)}-${hhmm(
 
 export const getBestBets: AdvisorTool = {
   name: 'get_best_bets',
-  description: 'The best calls for rockfish and lingcod by boat out of Morro Bay or Avila: which named public ground, which day and which 3-hour block, with the reasons (wind, seas, mapped reef structure) and how sure in words. Days a small craft advisory or rough seas close are listed. Call it when someone asks where or when to go for reef fish; then call get_rules before naming the day.',
+  description: 'Can I go, and the best calls for rockfish and lingcod out of Morro Bay or Avila: a go / no-go per day for how the person fishes (own small boat, charter, kayak or shore), and for boats which named public ground, which day and which 3-hour block, with the reasons (wind, seas, mapped reef structure) and how sure in words. Call it when someone asks whether they can go, or where or when to go for reef fish; then call get_rules before naming the day.',
   input_schema: {type: 'object', additionalProperties: false, properties: {
     port: {type: 'string', enum: [...PORT_IDS], description: 'The port the person fishes from, when they said; default their home port'},
     date: {type: 'string', description: 'YYYY-MM-DD, or a word the person used such as Saturday or this weekend; leave out for the coming week'},
+    angler: {type: 'string', enum: [...ANGLER_TYPES], description: 'How they fish: small_boat (their own boat), charter (a party or charter boat), kayak or shore; default small_boat'},
   }},
   roles: ['angler', 'skipper', 'crew'],
   intent: 'best_bets',
@@ -50,8 +53,9 @@ export const getBestBets: AdvisorTool = {
       note: 'Say plainly you cannot make that call there yet; get_conditions still gives the weather.'}};
     const tz = region.timezone, today = localDate(ctx.now, tz), language = ctx.language;
     const asked = typeof input.date === 'string' && input.date.trim() ? input.date : null;
+    const angler: AnglerType = (ANGLER_TYPES as readonly unknown[]).includes(input.angler) ? input.angler as AnglerType : 'small_boat';
     const when = asked ? parseTripDate(asked, ctx.now, tz) : null;
-    const head = {port: resolved.port, port_name: portName(resolved.port), asked, date_understood: when ? when.parsed : null};
+    const head = {port: resolved.port, port_name: portName(resolved.port), asked, date_understood: when ? when.parsed : null, angler};
     if (when?.past) return {result: {...head, error: 'that date has passed'}};
     if (when?.beyond_horizon) return {result: {...head, beyond_horizon: true, note: `The forecast only reaches ${HORIZON_DAYS} days: say so and offer to check closer to the day.`}};
     const dates = when?.parsed ? when.dates : Array.from({length: WEEK}, (_, i) => addDays(today, i));
@@ -61,23 +65,22 @@ export const getBestBets: AdvisorTool = {
     if (!intel || forecastClock(intel, ctx.now).state === 'unusable') return {result: {...head, error: 'forecast not usable',
       note: 'Make no call: say the forecast is not fresh enough to pick a day and point to the NWS forecast.'}};
     const file = scoresFromCatalog({region, intel, daily, grounds, dates, now: ctx.now});
-    const closed = dates.flatMap(date => {
-      const rows = file.rows.filter(r => r.date === date), shut = rows.filter(r => r.gate === 'advisory' || r.gate === 'rough');
-      return rows.length && shut.length === rows.length
-        ? [{date, day: dayWord(date, today, language), why: shut.find(r => r.gate === 'advisory')?.conditions.reasons[0] ?? 'rough seas'}] : [];
-    });
+    const go_no_go = safetyCalls(file, dates, angler).map(d => ({...d, day: dayWord(d.date, today, language)}));
     const call = (r: ScoreRow) => ({area: r.area, date: r.date, day: dayWord(r.date, today, language), hours: HOURS.get(r.block),
       comfort: r.conditions.comfort, factors: factorsFor(r),
       confidence_words: SURE_WORDS[language][r.evidence as 'Moderate' | 'Low']});
-    const best = bestBets(file, {n: 3}).map(call);
+    // The grounds are offshore boat grounds: a kayak or shore angler gets "can I go?" and no ground call.
+    const boat = angler === 'small_boat' || angler === 'charter';
+    const best = boat ? bestBets(file, {n: 3}).map(call) : [];
     return {result: {
-      ...head, dates, best_bets: best, closed_days: closed,
+      ...head, dates, go_no_go, best_bets: best,
       advisories_checked: file.advisories_checked, forecast_issued: file.forecast_issued, forecast_age_hours: file.forecast_age_hours,
       limitations: file.limitations,
-      note: [!file.advisories_checked ? 'NWS advisories could not be checked or the check is old: make no call, say so and point to the NWS forecast.'
-        : best.length ? 'Make one clear call from the first best bet (area, day, hours): say what helps and anything that hurts from its factors, in plain words, and its confidence_words word for word. Never give a neutral "not used" factor as a reason. Marine alerts are as of the last NWS check: never say the trip is clear of advisories; tell them to check current NWS marine alerts before leaving. It is a call on weather and seafloor structure, not a catch prediction.'
-        : 'No open block on these days: say so, with closed_days\' reasons.',
-      closed.length ? 'Name the closed days and why.' : null,
+      note: ['First answer "can I go?" from go_no_go with its why: go names the open blocks; no-go says why; no-call says you cannot call it; captain-decides gives the sea; cannot-clear gives get_conditions and says you cannot clear a kayak or shore trip yet.',
+        !file.advisories_checked ? 'NWS advisories could not be checked or the check is old: make no call, say so and point to the NWS forecast.'
+        : !boat ? 'No ground call for kayak or shore: these are offshore boat grounds.'
+        : best.length ? `Then make one clear call from the first best bet (area, day, hours)${angler === 'charter' ? ' as the day and hours to book; the captain picks the spot' : ''}: say what helps and anything that hurts from its factors, in plain words, and its confidence_words word for word. Never give a neutral "not used" factor as a reason. Marine alerts are as of the last NWS check: never say the trip is clear of advisories; tell them to check current NWS marine alerts before leaving. It is a call on weather and seafloor structure, not a catch prediction.`
+        : 'No open block on these days: say so, with go_no_go\'s reasons.',
       'Never a percentage, odds or a score number.'].filter(Boolean).join(' '),
     }};
   },
