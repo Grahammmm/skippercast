@@ -5,6 +5,7 @@
 // each object hashed against its manifest entry before any byte leaves.
 import {json} from './http.ts';
 import {releaseKey} from './feeds.ts';
+import {HIDE_RESTRICTED_CATCH, withoutReportCatch} from './catch-boundary.ts';
 import type {WaitUntil} from './edge-cache.ts';
 import {sourceFreshness, startupAdmission, startupDeadline} from '../web/landing/region-warm.ts';
 import catalog from '../catalog/sources.json' with {type: 'json'};
@@ -268,6 +269,8 @@ export function leanReport(report: Json): Json {
   const {protectedAreas: _unread, ...kept} = spatial as Json;
   return {...report, spatial: kept};
 }
+/** What the route serves of a report, from either source: lean, and without the internal-only charter catch rows. */
+const publicReport = (report: Json): Json => HIDE_RESTRICTED_CATCH ? withoutReportCatch(leanReport(report)) as Json : leanReport(report);
 /** A SkipperCast packet, re-checked against the route's byte limit after any merge (as the service worker does). */
 function ownResponse(data: Json, method: string, upstream: string, max: number): Response {
   const bytes = new TextEncoder().encode(JSON.stringify(data));
@@ -350,7 +353,7 @@ async function serveCoastRequest(request: Request, fetcher: typeof fetch, store:
       const fish = own.nearshore && own['water-quality'] ? null : await startupDeadline(
         child => fishReport(fetcher, target.url, child), Math.max(0, (deadlineAt - performance.now()) / 2), signal).catch(() => null);
       if (!fish && !(own.nearshore && own['water-quality'])) notes.push('fish=unavailable');
-      return ownResponse(leanReport(overlay(fishEnrichment(own.report, fish), own, now)), request.method, notes.join(', '), target.max);
+      return ownResponse(publicReport(overlay(fishEnrichment(own.report, fish), own, now)), request.method, notes.join(', '), target.max);
     }
   }
   signal.throwIfAborted();
@@ -394,7 +397,7 @@ async function serveCoastRequest(request: Request, fetcher: typeof fetch, store:
       if (!/^application\/json\b/i.test(upstream.headers.get('Content-Type') ?? '')) throw Error('Unexpected format');
       const data = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
       if (!data || data.schemaVersion !== 1 || data.countyId !== 'slo' || typeof data.generatedAt !== 'string' || !Number.isFinite(Date.parse(data.generatedAt))) throw Error('Wrong snapshot identity');
-      const merged = overlaid ? overlay(data, own, now) : data, lean = target.snapshot === 'report' ? leanReport(merged) : merged;
+      const merged = overlaid ? overlay(data, own, now) : data, lean = target.snapshot === 'report' ? publicReport(merged) : merged;
       if (lean !== data) bytes = new TextEncoder().encode(JSON.stringify(lean));
       if (bytes.byteLength > target.max) throw Error('Byte limit');  // merged rows can outgrow Fish's bytes
     }

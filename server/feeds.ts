@@ -8,7 +8,7 @@
 import {edgeCache, cacheKey, store, tagged} from './edge-cache.ts';
 import type {WaitUntil} from './edge-cache.ts';
 import type {ExternalJSON} from './types.ts';
-import {withholdsCatch, withoutCatch} from './catch-boundary.ts';
+import {withholdsCatch, withoutCatchAt} from './catch-boundary.ts';
 export const RAW = 'https://raw.githubusercontent.com/Grahammmm/skippercast/';
 const BRANCHES = new Set(['conditions', 'data', 'forecasts', 'tiles']);
 const SAFE = /^(conditions|data|forecasts|tiles)\/(?!.*\.\.)[A-Za-z0-9._\/-]{1,300}$/;
@@ -143,7 +143,7 @@ export function createFeedReader(): (url: string) => Promise<ExternalJSON> {
     const target = await resolve(key);
     if (target.missing) throw Error('Feed absent from current release');
     const object = await selected.get(target.key);
-    if (object) return withholdsCatch(key) ? withoutCatch(await object.json()) : object.json();
+    if (object) return withholdsCatch(key) ? withoutCatchAt(key, await object.json()) : object.json();
     throw Error(target.generation ? 'Feed release object unavailable' : 'Feed unavailable');
   };
 }
@@ -155,7 +155,7 @@ export async function readBucketJSON(url: string): Promise<ExternalJSON | undefi
   const target = await resolver(selected)(key);
   if (target.missing) throw Error('Feed absent from current release');
   const object = await selected.get(target.key);
-  if (object) return withholdsCatch(key) ? withoutCatch(await object.json()) : object.json();
+  if (object) return withholdsCatch(key) ? withoutCatchAt(key, await object.json()) : object.json();
   if (target.generation) throw Error('Feed release object unavailable');
   return undefined;
 }
@@ -362,7 +362,7 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
     try {
       const object = await selected.get(key);
       if (!object) return unavailable(target.generation ? 503 : 404);
-      bytes = new TextEncoder().encode(JSON.stringify(withoutCatch(await object.json())));
+      bytes = new TextEncoder().encode(JSON.stringify(withoutCatchAt(logicalKey, await object.json())));
     } catch { return unavailable(503); }
     const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
     const etag = `"pc-${digest.slice(0, 32)}"`;
