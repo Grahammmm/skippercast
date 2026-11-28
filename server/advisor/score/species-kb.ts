@@ -2,6 +2,7 @@
 // catalog/advisor/species-kb.json, where every fact names its source and an unknown stays
 // null. Pure lookups for the later WHERE/WHEN slices; nothing on the reply path uses it yet.
 import kb from '../../../catalog/advisor/species-kb.json' with {type: 'json'};
+import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
 
 export type SourceKind = 'agency' | 'literature' | 'global-check';
 export interface Fact<T = unknown> {value: T; unit: string; source_url: string; source_kind: SourceKind; checked_at: string}
@@ -19,9 +20,14 @@ for (const s of SPECIES_KB.species) {
   for (const m of s.members) BY_KEY.set(m.key, {key: m.key, group: s.id, cdfw_row: m.cdfw_row, regulations_ref: m.regulations_ref, facts: m.facts});
 }
 
-/** The record for a species, a group (rockfish) or a group member (vermilion); null when the KB does not know it. */
+// Same-fish synonyms the advisor already recognises (species-extra same_as_parent: california-halibut -> halibut).
+const SYNONYM = new Map((extra.species as {key: string; parent: string | null; same_as_parent?: boolean}[])
+  .filter(e => e.same_as_parent && e.parent).map(e => [e.key, e.parent!] as const));
+
+/** The record for a species, a group (rockfish) or a group member (vermilion), via a same-fish synonym if needed; null when the KB does not know it. */
 export function kbFor(key: string): KbRecord | null {
-  return BY_KEY.get(String(key ?? '').toLowerCase()) ?? null;
+  const raw = String(key ?? '').toLowerCase();
+  return BY_KEY.get(SYNONYM.get(raw) ?? raw) ?? null;
 }
 
 /** The cited primary depth range in metres ({min, max} rounded to 0.1 m), or null when no source gives one. */

@@ -4,6 +4,18 @@
   "method": "Fishing-friend species knowledge base v1 (issue #3845). Every fact is {value, unit, source_url, source_kind, checked_at} copied from the cited source, or null when no reviewed source gives it; nothing is inferred. v1 cites only CDFW 'Life History Information for Selected California Marine Fishes': primary_depth is the table's primary depth range in FEET (where the species lives, not a legal fishing depth; the depth gate always comes from the rules table); ca_range uses the table's four regions N, NC, SC, S ('All' = all four). Group records (rockfish) carry no facts of their own; their members do. regulations_ref is the rules-table species key the advisor already resolves (a member without its own key falls back to the group's rule); no rule text or number is copied here. No catch probability or score exists in this file.",
   "species": [
     {
+      "id": "halibut", "cdfw_row": "Halibut, California", "regulations_ref": "halibut",
+      "facts": {
+        "primary_depth": {"value": [0, 300], "unit": "ft", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "ca_range": {"value": ["N", "NC", "SC", "S"], "unit": "cdfw-region", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "adult_habitat": {"value": ["estuaries and soft bottom open coast"], "unit": "text", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "juvenile_habitat": {"value": ["estuaries", "shallow open coast soft bottom"], "unit": "text", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "life_history": {"value": "distribution influenced by El Niño events", "unit": "text", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "temperature": null, "season": null, "prey": null, "tide": null, "time_of_day": null, "tactics": null
+      },
+      "members": []
+    },
+    {
       "id": "lingcod", "cdfw_row": "Lingcod", "regulations_ref": "lingcod",
       "facts": {
         "primary_depth": {"value": [0, 1400], "unit": "ft", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
