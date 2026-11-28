@@ -121,15 +121,19 @@ approves the exact set with `python -m skippercast.fleet.ais label approve`
 (recorded as `agent-approved:<approver>`, scored with `--labeller agent-approved`,
 never counted as the owner's). Only the label-approval job (its own workflow
 identity in the private scheduler repository) may post approvals; the
-proposer's import job is refused.
+proposer's import job is refused. A fixed 30% of labelled trips (chosen by
+trip id) is held out: tune thresholds with `--split tune` and report the
+score from `--split holdout` only.
 
 ### `tune`
 
-*On the runner*, score a candidate:
-`python -m skippercast.fleet.ais validate --region <id> --offline --thresholds <json>`,
-and the current thresholds without `--thresholds`. Open a PR that changes
-`regions/<id>/fleet.json` `thresholds.activity`, with both sets of scores in
-its description. Never apply a change silently; after the merge,
+*On the runner*, score a candidate on the tuning trips only:
+`python -m skippercast.fleet.ais validate --region <id> --offline --split tune --thresholds <json>`,
+and the current thresholds with the same command minus `--thresholds`
+(keep `--split tune`; held-out trips never choose thresholds). Open a PR that
+changes `regions/<id>/fleet.json` `thresholds.activity`, with both tune scores
+and the `--split holdout` score of the chosen set in its description. Never
+apply a change silently; after the merge,
 `reprocess` the affected window.
 
 ### `report`
