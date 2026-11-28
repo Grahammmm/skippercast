@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "reviewed_at": "2026-11-28",
-  "method": "Fishing-friend species knowledge base v1 (issue #3845). Every fact is {value, unit, source_url, source_kind, checked_at} copied from the cited source, or null when no reviewed source gives it; nothing is inferred. v1 cites only CDFW 'Life History Information for Selected California Marine Fishes': primary_depth is the table's primary depth range in FEET (where the species lives, not a legal fishing depth; the depth gate always comes from the rules table); ca_range uses the table's four regions N, NC, SC, S ('All' = all four). Group records (rockfish) carry no facts of their own; their members do. regulations_ref is the rules-table species key the advisor already resolves (a member without its own key falls back to the group's rule); no rule text or number is copied here. No catch probability or score exists in this file.",
+  "method": "Fishing-friend species knowledge base v1 (issue #3845). Every fact is {value, unit, source_url, source_kind, checked_at} copied from the cited source, or null when no reviewed source gives it; nothing is inferred. v1 cites CDFW only: the 'Life History Information for Selected California Marine Fishes' table and, since v1.1 (two research packs merged, each value re-read on the CDFW page; a pack value no CDFW page states is left out), CDFW Marine Species Portal pages for spawning, prey, season (when catch peaks, never a legal season), tactics (the recreational gear CDFW describes), common_depth and seasonal_movement. primary_depth is the table's primary depth range in FEET (where the species lives, not a legal fishing depth; the depth gate always comes from the rules table); ca_range uses the table's four regions N, NC, SC, S ('All' = all four). Group records (rockfish) carry no facts of their own; their members do. regulations_ref is the rules-table species key the advisor already resolves (a member without its own key falls back to the group's rule); no rule text or number is copied here. No catch probability or score exists in this file.",
   "species": [
     {
       "id": "halibut", "cdfw_row": "Halibut, California", "regulations_ref": "halibut",
@@ -11,7 +11,14 @@
         "adult_habitat": {"value": ["estuaries and soft bottom open coast"], "unit": "text", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
         "juvenile_habitat": {"value": ["estuaries", "shallow open coast soft bottom"], "unit": "text", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
         "life_history": {"value": "distribution influenced by El Niño events", "unit": "text", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
-        "temperature": null, "season": null, "prey": null, "tide": null, "time_of_day": null, "tactics": null
+        "common_depth": {"value": [0, 197], "unit": "ft", "source_url": "https://marinespecies.wildlife.ca.gov/california-halibut/the-species/", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "seasonal_movement": {"value": "halibut tend to move to deeper water during the winter", "unit": "text", "source_url": "https://marinespecies.wildlife.ca.gov/california-halibut/the-fishery/", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "spawning": {"value": "thought to occur year-round with regional peaks; larval surveys show peaks February to March and June to October", "unit": "text", "source_url": "https://marinespecies.wildlife.ca.gov/california-halibut/the-species/", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "temperature": null,
+        "season": {"value": "recreational effort and catch generally peak during the summer (statewide)", "unit": "text", "source_url": "https://marinespecies.wildlife.ca.gov/california-halibut/the-fishery/", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "prey": {"value": ["small fishes of shallow soft bottom", "schooling fish such as anchovies (leaves the bottom to feed)", "market squid", "small soft-bottom invertebrates"], "unit": "text", "source_url": "https://marinespecies.wildlife.ca.gov/california-halibut/the-species/", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "tide": null, "time_of_day": null,
+        "tactics": {"value": ["boat-based hook-and-line, one rod with a conventional reel per angler", "three-way swivel to a leader and a sinker that taps soft bottom", "live bait on single J-hooks", "treble hooks or trap rigs, typically for dead bait"], "unit": "text", "source_url": "https://marinespecies.wildlife.ca.gov/california-halibut/the-fishery/", "source_kind": "agency", "checked_at": "2026-11-28"}
       },
       "members": []
     },
@@ -23,7 +30,10 @@
         "adult_habitat": {"value": ["rocky reefs", "kelp beds", "hard bottom", "soft bottom"], "unit": "text", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
         "juvenile_habitat": {"value": ["rocky reefs", "kelp beds", "hard bottom", "soft bottom"], "unit": "text", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
         "life_history": {"value": "Spawns nearshore on rocky reefs; males guard eggs", "unit": "text", "source_url": "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish", "source_kind": "agency", "checked_at": "2026-11-28"},
-        "temperature": null, "season": null, "prey": null, "tide": null, "time_of_day": null, "tactics": null
+        "spawning": {"value": "spawning occurs between December and March, and eggs hatch between January and June; a male guards the nest", "unit": "text", "source_url": "https://marinespecies.wildlife.ca.gov/lingcod/false/", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "temperature": null, "season": null,
+        "prey": {"value": ["bottom-dwelling fish (including other lingcod)", "squid", "octopus", "crab"], "unit": "text", "source_url": "https://marinespecies.wildlife.ca.gov/lingcod/false/", "source_kind": "agency", "checked_at": "2026-11-28"},
+        "tide": null, "time_of_day": null, "tactics": null
       },
       "members": []
     },
