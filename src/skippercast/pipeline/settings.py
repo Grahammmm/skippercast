@@ -41,7 +41,10 @@ def settings(region_id="morro-bay", root=REPO):
     # only the publisher ports that are its own landings, so it never shows another coast's trips.
     landing_source=sources["landing-reports"]
     report_ports={}
-    if landing_source["review_status"]=="approved" and landing_source.get("publication_allowed") is not False:
+    # This collector writes the public daily feed. Missing or non-public rights
+    # must block both fetches and replay, even if the source was otherwise approved.
+    if (landing_source["review_status"]=="approved" and landing_source.get("publication_allowed") is True
+            and landing_source.get("rights", {}).get("public_display")=="allowed"):
         report_ports=landing_source.get("report_ports")
         if not isinstance(report_ports, dict) or not report_ports or not all(isinstance(k,str) and isinstance(v,str) and k and v for k,v in report_ports.items()):
             raise ValueError("landing-reports source needs report_ports")

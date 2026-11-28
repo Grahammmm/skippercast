@@ -1230,7 +1230,7 @@
     },
     {
       "id": "landing-reports",
-      "name": "Published local landing trip facts",
+      "name": "Local landing trip facts (internal only)",
       "provider": "Local charter operators; SoCalFishReports",
       "needs": [
         "catch-effort"
@@ -1247,7 +1247,7 @@
         "commercial_use": "permission-required",
         "public_display": "excluded",
         "attribution_required": true,
-        "commercial_note": "Publisher terms require written permission for automated access and redistribution. No such permission is recorded; do not collect or republish."
+        "commercial_note": "Publisher terms require written permission for automated access and redistribution. No such permission is recorded. This source is internal-only and excluded from the public daily collector and outputs."
       },
       "authenticity": {
         "basis": "Primary publisher or official dataset documentation",

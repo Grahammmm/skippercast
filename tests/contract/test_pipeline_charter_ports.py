@@ -30,6 +30,14 @@ class CharterPortTests(unittest.TestCase):
         self.assertNotIn('catches-2026-09-20', feed['sources'])
         self.assertNotIn('charter_reports', feed)
 
+    def test_public_collector_requires_explicit_public_rights_even_when_source_approved(self):
+        # A private-source approval is not permission for the daily public branch.
+        for scope in ('excluded', None):
+            with self.subTest(public_display=scope), self.approved_ports(public_display=scope):
+                feed, catches = self.collect_offline('morro-bay', catches_ok=True)
+                self.assertEqual((catches, feed['reports'], feed['report_ports']), ([], [], []))
+                self.assertIn('tides', feed['sources'])
+
     def test_every_region_reads_only_its_own_landing_ports(self):
         # A region reads only the publisher ports that are its own landings, so a
         # non-Morro coast never carries Morro Bay/Avila trips (formerly P2-08).
@@ -37,10 +45,12 @@ class CharterPortTests(unittest.TestCase):
             self.check_regional_bindings()
 
     @contextmanager
-    def approved_ports(self):
+    def approved_ports(self, public_display: str | None = 'allowed'):
         mod = importlib.import_module('skippercast.pipeline.settings')
         needs, sources = load_catalogs()
-        approved = dict(sources['landing-reports'], review_status='approved', publication_allowed=True)
+        source = sources['landing-reports']
+        rights = dict(source['rights'], public_display=public_display)
+        approved = dict(source, review_status='approved', publication_allowed=True, rights=rights)
         with patch.object(mod, 'load_catalogs', return_value=(needs, {**sources, 'landing-reports': approved})):
             yield
 
