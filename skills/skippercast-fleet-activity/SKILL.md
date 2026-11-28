@@ -120,11 +120,13 @@ score from `--split holdout` only.
 
 ### `tune`
 
-*On the runner*, score a candidate:
-`python -m skippercast.fleet.ais validate --region <id> --offline --thresholds <json>`,
-and the current thresholds without `--thresholds`. Open a PR that changes
-`regions/<id>/fleet.json` `thresholds.activity`, with both sets of scores in
-its description. Never apply a change silently; after the merge,
+*On the runner*, score a candidate on the tuning trips only:
+`python -m skippercast.fleet.ais validate --region <id> --offline --split tune --thresholds <json>`,
+and the current thresholds with the same command minus `--thresholds`
+(keep `--split tune`; held-out trips never choose thresholds). Open a PR that
+changes `regions/<id>/fleet.json` `thresholds.activity`, with both tune scores
+and the `--split holdout` score of the chosen set in its description. Never
+apply a change silently; after the merge,
 `reprocess` the affected window.
 
 ### `report`
