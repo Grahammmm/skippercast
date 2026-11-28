@@ -243,6 +243,27 @@ class ArchiveTest(unittest.TestCase):
         self.assertNotIn("999000001", out.getvalue())
         self.assertTrue((base / "arc" / "CA" / "2020-01-01.sqlite").exists())
 
+    def test_cli_backfill_store_goes_to_its_own_archive_directory(self):
+        base = Path(self.tmp.name)
+        live = AisStore.for_region("CA", base)
+        live.write(positions=[pos(ms(2020, 1, 1))])
+        AisStore(live.root / "backfill").write(positions=[pos(ms(2019, 6, 1)), pos(ms(2019, 6, 2))])
+        lines = []
+        with mock.patch.dict(os.environ, {"SKIPPERCAST_FLEET_VAR": str(base)}, clear=False):
+            for argv in (["--store", "backfill"], ["--store", "live"]):
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(ais_cli.main(["archive", "--region", "CA", "--dest", str(base / "arc"), *argv]), 0)
+                lines.append(json.loads(out.getvalue()))
+            with self.assertRaises(SystemExit):
+                with redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+                    ais_cli.main(["archive", "--region", "CA", "--dest", str(base / "arc"), "--store", "other"])
+        self.assertEqual([(x["store"], x["archive"]["copied"]) for x in lines], [("backfill", 2), ("live", 1)])
+        self.assertEqual(sorted(p.name for p in (base / "arc" / "CA-backfill").glob("*.sqlite")),
+                         ["2019-06-01.sqlite", "2019-06-02.sqlite"])
+        self.assertEqual(sorted(p.name for p in (base / "arc" / "CA").glob("*.sqlite")), ["2020-01-01.sqlite"])
+        self.assertEqual(stat.S_IMODE((base / "arc" / "CA-backfill").stat().st_mode), 0o700)
+
 
 if __name__ == "__main__":
     unittest.main()
