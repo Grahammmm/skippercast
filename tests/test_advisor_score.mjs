@@ -632,4 +632,33 @@ test('fitBets: cuts only best bets, later factors first, then later bets, and sa
   assert.deepEqual([none.best_bets, none.note], [[], 'did not fit']);
   for (const k of ['go_no_go', 'bar_check', 'advisories_checked']) assert.deepEqual(none[k], make(best, false)[k], `${k} is never cut`);
   assert.ok(fitBets(make, best).best_bets.length === 3, 'the default limit is the engine\'s, less a margin');
+  // Checker RETURN at cae8e3c9: the no-bets fallback was returned unchecked. When even that is too long, a short no-call fits.
+  const heavy = (b, cut) => ({...make(b, cut), port: 'morro-bay', port_name: 'Morro Bay', angler: 'small_boat', limitations: ['y'.repeat(5000)]});
+  const last = fitBets(heavy, best);
+  assert.ok(JSON.stringify(last).length <= TOOL_RESULT_MAX - 100, `${JSON.stringify(last).length} chars`);
+  assert.deepEqual([last.port, last.port_name, last.angler, last.go_no_go, last.best_bets, last.bar_check], ['morro-bay', 'Morro Bay', 'small_boat', [], [], BAR_CHECK]);
+  assert.match(last.note, /^Too much to read in one go: make no call and no best bet\. .*A go is open water, not the bar: give bar_check word for word\./);
+  assert.equal(JSON.stringify(last).includes('yyyy'), false, 'nothing of the oversized fields is carried');
+  const noBar = fitBets((b, cut) => { const {bar_check: _, ...r} = heavy(b, cut); return r; }, best);
+  assert.equal('bar_check' in noBar || /bar_check/.test(noBar.note), false, 'no bar line without a bar check');
+});
+
+test('every get_best_bets result reaches the model whole, whatever the model sends as the date (checker RETURN at cae8e3c9)', async () => {
+  const long = 'x'.repeat(4100);
+  const cases = [['long date words', {date: 'Could we go on Saturday? '.repeat(145)}, {}, 'main'], ['unparsed long date', {date: long}, {}, 'main'],
+    ['long charter date', {date: long, angler: 'charter'}, {}, 'main'], ['past date + long text', {date: `2020-01-01 ${long}`}, {}, 'early'],
+    ['beyond horizon + long text', {date: `2026-10-20 ${long}`}, {}, 'early'], ['stale forecast + long date', {date: long}, {intel: feed({ageH: 40})}, 'early']];
+  for (const [name, input, opts, branch] of cases) {
+    const r = await bets(input, opts);
+    assert.deepEqual(JSON.parse(sent(r)), r, `${name}: ${JSON.stringify(r).length} chars`);
+    assert.equal(r.asked, input.date.slice(0, 60), `${name}: only a short echo of the date`);
+    if (branch === 'main') {
+      assert.equal(r.bar_check, BAR_CHECK, name);
+      assert.match(r.note, /A go is open water, not the bar: give bar_check word for word/, name);
+    }
+  }
+  assert.equal((await bets({date: `2020-01-01 ${long}`})).error, 'that date has passed');
+  assert.equal((await bets({date: `2026-10-20 ${long}`})).beyond_horizon, true);
+  assert.equal((await bets({date: long}, {intel: feed({ageH: 40})})).error, 'forecast not usable');
+  assert.equal((await bets({date: 'Could we go on Saturday? '.repeat(145)})).date_understood, true, 'the whole date is still read');
 });

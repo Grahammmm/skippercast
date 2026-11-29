@@ -28,6 +28,8 @@ import {factorsFor} from '../score/explain.ts';
 import {ANGLER_TYPES, departureOpen, hoursOf, safetyCalls, type AnglerType} from '../score/safety.ts';
 
 const GROUNDS = (catalog as {regions: Record<string, CatalogGround[]>}).regions;
+/** The longest echo of the model's own words (port_asked, asked) a result carries. */
+const ECHO_MAX = 60;
 const WEEK = 7;   // today and the next six days, as the offline builder scores
 /** The ports best bets cover, by name, for the "which harbor?" question. */
 const COVERED = [...PORT_IDS].filter(id => Object.hasOwn(GROUNDS, portRegion(id) ?? '')).map(id => portName(id)).join(' or ');
@@ -55,7 +57,7 @@ export const getBestBets: AdvisorTool = {
     // a home-port / region-default fallback is a later slice of its own).
     const said = typeof input.port === 'string' ? input.port.trim() : '';
     const known = exactPort(said);
-    if (!known) return {result: {port_asked: said ? said.slice(0, 60) : null, port: null, go_no_go: [], best_bets: [],
+    if (!known) return {result: {port_asked: said ? said.slice(0, ECHO_MAX) : null, port: null, go_no_go: [], best_bets: [],
       note: `${said ? 'That is not one harbor you know (port_asked)' : 'They have not said which harbor'}: make no call and no best bet, and do not use another port's. Ask which harbor they leave from (${COVERED}).`}};
     const resolved = {port: known};
     const regionId = portRegion(resolved.port), region = regionConfig(regionId);
@@ -63,9 +65,12 @@ export const getBestBets: AdvisorTool = {
     if (!region || !grounds.length) return {result: {unavailable: true, reason: 'best bets cover Morro Bay and Avila only so far',
       note: 'Say plainly you cannot make that call there yet; get_conditions still gives the weather.'}};
     const tz = region.timezone, today = localDate(ctx.now, tz), language = ctx.language;
-    const asked = typeof input.date === 'string' && input.date.trim() ? input.date : null;
+    // The model's own words come back only as a short echo (every branch below carries it), so they can never push the
+    // result past the engine's limit (checker RETURN at cae8e3c9: an overlong date was echoed whole).
+    const said_date = typeof input.date === 'string' && input.date.trim() ? input.date : null;
+    const asked = said_date ? said_date.slice(0, ECHO_MAX) : null;
     const angler: AnglerType = (ANGLER_TYPES as readonly unknown[]).includes(input.angler) ? input.angler as AnglerType : 'small_boat';
-    const when = asked ? parseTripDate(asked, ctx.now, tz) : null;
+    const when = said_date ? parseTripDate(said_date, ctx.now, tz) : null;
     const head = {port: resolved.port, port_name: portName(resolved.port), asked, date_understood: when ? when.parsed : null, angler};
     if (when?.past) return {result: {...head, error: 'that date has passed'}};
     if (when?.beyond_horizon) return {result: {...head, beyond_horizon: true, note: `The forecast only reaches ${HORIZON_DAYS} days: say so and offer to check closer to the day.`}};
@@ -111,6 +116,8 @@ type Bet = {factors?: unknown[]} & Record<string, unknown>;
  * no longer parse and would lose the note with the bar and advisory guidance; checker RETURN at 74c2ea05). Cut only best bets:
  * first the later bets lose their factors (the call is made from the first bet's), then later bets drop from the end; if even
  * the first does not fit, no best bet and the note says so. go_no_go, bar_check, the alert check and the note are never cut.
+ * If even that does not fit (checker RETURN at cae8e3c9: the fallback was returned unchecked), the answer is a short no-call
+ * that always fits: which port and angler, the bar check word for word when there is one, and a note to ask for one day.
  */
 export function fitBets(make: (bets: Bet[], cut: boolean) => object, best: Bet[], max = TOOL_RESULT_MAX - 100): object {
   const fits = (r: object) => JSON.stringify(r).length <= max;
@@ -119,5 +126,17 @@ export function fitBets(make: (bets: Bet[], cut: boolean) => object, best: Bet[]
   let bets = best.map((b, i) => { if (!i) return b; const {factors: _, ...rest} = b; return rest; });
   let r = make(bets, true);
   while (!fits(r) && bets.length > 1) r = make(bets = bets.slice(0, -1), true);
-  return fits(r) ? r : make([], true);
+  if (fits(r)) return r;
+  const none = make([], true);
+  return fits(none) ? none : noCall(none as Record<string, unknown>);
+}
+
+/** The last resort when nothing else fits: no call at all, built only from short known fields (never the model's words). */
+function noCall(r: Record<string, unknown>): object {
+  const keep = (k: string) => typeof r[k] === 'string' && (r[k] as string).length <= ECHO_MAX ? {[k]: r[k]} : {};
+  const bar = r.bar_check;
+  return {...keep('port'), ...keep('port_name'), ...keep('angler'), go_no_go: [], best_bets: [], ...(bar ? {bar_check: bar} : {}),
+    note: ['Too much to read in one go: make no call and no best bet. Ask them for one day and check again.',
+      bar ? 'A go is open water, not the bar: give bar_check word for word.' : '',
+      'Never a percentage, odds or a score number.'].filter(Boolean).join(' ')};
 }
