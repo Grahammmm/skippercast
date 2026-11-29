@@ -34,11 +34,13 @@ REGION = 'morro-bay'
 # (no contours to pin) carry only their relief pointer and /sources credits. Statewide regions beyond the
 # Central Coast are staged the same way on the same Central preview target, one at a time as their
 # pipeline runs finish: each is listed in STATEWIDE_REGIONS and also in CENTRAL_REGIONS (contour-bearing)
-# or TERRAIN_ONLY_REGIONS (no reviewed contours yet). The North Coast regions are terrain-only: their runs
-# withhold every ft-v3 contour until the native resolution of their source originals is reviewed.
+# or TERRAIN_ONLY_REGIONS (no reviewed contours yet). A North Coast region stays terrain-only until the native
+# resolution of its source originals is reviewed and its own contour data PR moves it to CENTRAL_REGIONS
+# (fort-bragg-point-arena so far); the others withhold every ft-v3 contour.
 STATEWIDE_REGIONS = ('fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino')
-CENTRAL_REGIONS = ('big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception')
-TERRAIN_ONLY_REGIONS = ('monterey-point-sur', 'santa-cruz-monterey-bay', 'fort-bragg-point-arena',
+CENTRAL_REGIONS = ('big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception',
+                   'fort-bragg-point-arena')
+TERRAIN_ONLY_REGIONS = ('monterey-point-sur', 'santa-cruz-monterey-bay',
                         'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino')
 STAGE_REGIONS = (*CENTRAL_REGIONS, *TERRAIN_ONLY_REGIONS)
 REGIONS = (REGION, *STAGE_REGIONS)

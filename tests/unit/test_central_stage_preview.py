@@ -97,13 +97,44 @@ def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only
     assert statewide == {'fort-bragg-point-arena', 'shelter-cove-north-mendocino',
                          'humboldt-bay-cape-mendocino'} and not statewide & six
     assert len(six) == 6 and set(STAGE) == six | statewide and len(STAGE) == 9
-    # The North Coast regions are terrain-only (their runs withhold every ft-v3 contour); the local six-region
+    # Fort Bragg-Point Arena is contour-bearing (its BlueTopo originals have reviewed native resolutions); the
+    # other North Coast regions are terrain-only (their runs withhold every ft-v3 contour). The local six-region
     # rehearsal tooling (central_preview_identities) still lists only the two Central terrain-only regions.
-    assert set(TERRAIN) == identities.TERRAIN_ONLY | statewide
-    assert set(CENTRAL) == six - identities.TERRAIN_ONLY and len(CENTRAL) == 4
+    contour_statewide = {'fort-bragg-point-arena'}
+    assert set(TERRAIN) == identities.TERRAIN_ONLY | (statewide - contour_statewide)
+    assert set(CENTRAL) == (six - identities.TERRAIN_ONLY) | contour_statewide and len(CENTRAL) == 5
 
 
-@pytest.mark.parametrize('region', preview.STATEWIDE_REGIONS)
+@pytest.mark.parametrize('region', [r for r in preview.STATEWIDE_REGIONS if r in CENTRAL])
+def test_a_statewide_contour_region_stages_like_a_central_contour_region(region):
+    # Contract: a North Coast region with reviewed contours goes through the same stage path as a Central contour
+    # region: dispatched with contours=yes, the same data scope and overlay pins, its release packaged with the
+    # contours upstream (run_region reads the same TERRAIN_ONLY_REGIONS list), and the whole-line budget fit.
+    from scripts.relief import run_region
+    from skippercast.relief import contours
+    assert preview.check_region(region) == region and region in CENTRAL and region not in TERRAIN
+    assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
+    contours_case = next(s for s in STEPS if 'contours=yes;;' in s.get('run', ''))['run']
+    no_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=no;;')]
+    yes_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=yes;;')]
+    assert region in yes_line.split(')')[0].split('|') and region not in no_line
+    assert region not in run_region.TERRAIN_ONLY_REGIONS
+    assert controller.data_paths(region) == {
+        f'catalog/relief/{region}.json', f'catalog/depth-contours/{region}.geojson',
+        f'dist/regions/{region}/depth-contours.geojson', f'dist/regions/{region}/depth-contours-overview.geojson',
+        f'dist/regions/{region}/region.json', 'dist/sources.html', f'regions/{region}/survey-seams.json'}
+    assert set(overlay.inputs(region)) == {'pointer', 'catalogue', 'detail', 'overview'}
+    assert region in contours.WHOLE_LINE_BUDGET_REGIONS
+    # The stage move lands before the region's contour data PR (main's scope gate admits contour files only
+    # for a contour-bearing region), so the checkout may still be terrain-only. It must be consistently so:
+    # a contour file exactly when the region's own pointer pins a contour style.
+    pointer = json.loads((ROOT / 'catalog' / 'relief' / f'{region}.json').read_bytes())
+    has_file = (ROOT / 'catalog' / 'depth-contours' / f'{region}.geojson').is_file()
+    assert pointer['region'] == region and 'contours' in pointer['style']
+    assert has_file == (pointer['style']['contours'] is not None)
+
+
+@pytest.mark.parametrize('region', [r for r in preview.STATEWIDE_REGIONS if r in TERRAIN])
 def test_a_statewide_terrain_only_region_stages_without_contours(region):
     # Contract: each North Coast region beyond the Central Coast goes through the same stage path as Monterey and
     # Santa Cruz: dispatched with contours=no, both contour pins refused, and its release packaged without a
