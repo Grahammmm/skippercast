@@ -51,7 +51,7 @@ class FakeWorker:
 
 def entry(vessel_id=BOAT, mmsi=FREE, **over):
     return {"vessel_id": vessel_id, "mmsi": mmsi, "ais_name": "SEA EXAMPLE", "matched_days": 46, "unmatched_days": 5,
-            "rival_days": 1, "median_trip_hours": 9.6, **over}
+            "unreported_trip_days": 1, "median_trip_hours": 9.6, **over}
 
 
 def doc(*entries, **over):
@@ -86,7 +86,7 @@ class IdentityImportTest(unittest.TestCase):
         self.assertEqual(op["proposal_json"], {"vessel_id": BOAT, "mmsi": FREE, "match_method": "schedule-correlation",
                                                "reason": "history-schedule"})
         history = op["candidate_json"]["history"]
-        self.assertEqual((history["matched_days"], history["unmatched_days"], history["rival_days"]), (46, 5, 1))
+        self.assertEqual((history["matched_days"], history["unmatched_days"], history["unreported_trip_days"]), (46, 5, 1))
         self.assertTrue(history["name_agrees"])
         self.assertTrue(history["source_url"].startswith("https://hub.marinecadastre.gov/#ais-identity-v1-"))
         self.assertEqual(op["score"], round(46 / 51, 3))

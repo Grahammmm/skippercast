@@ -15,11 +15,12 @@ The file (``ais-identity-v1``, private, under ``<FLEET_VAR>``; never in git)::
      "method": "schedule-correlation", "from": "2019-01-01", "to": "2025-12-31",
      "sampled_days": 70,
      "entries": [{"vessel_id": "<32 hex>", "mmsi": "<9 digits>", "ais_name": "<broadcast name or null>",
-                  "matched_days": 46, "unmatched_days": 5, "rival_days": 1, "median_trip_hours": 9.6}]}
+                  "matched_days": 46, "unmatched_days": 5, "unreported_trip_days": 1, "median_trip_hours": 9.6}]}
 
-``matched_days``: report days with an AIS trip of that MMSI; ``unmatched_days``:
-report days without one; ``rival_days``: report days on which another vessel of
-the same port made the only trip. Each entry becomes ``review.open`` kind ``mmsi``
+``matched_days``: sampled days with both a trip report naming the boat and an AIS
+trip of that MMSI from the boat's port; ``unmatched_days``: report days without such
+a trip; ``unreported_trip_days``: AIS trip days with no report naming the boat (a
+sampled report history leaves many). Each entry becomes ``review.open`` kind ``mmsi``
 with fingerprint ``<vessel_id>|<mmsi>`` (the matcher's), the evidence in
 ``candidate_json.history`` and ``proposal_json.match_method`` ``schedule-correlation``.
 
@@ -58,7 +59,7 @@ METHODS = (SCHEDULE,)
 REASON = "history-schedule"
 MAX_ENTRIES = 200
 TOP = {"format", "region", "source", "method", "from", "to", "sampled_days", "entries"}
-ENTRY = {"vessel_id", "mmsi", "ais_name", "matched_days", "unmatched_days", "rival_days", "median_trip_hours"}
+ENTRY = {"vessel_id", "mmsi", "ais_name", "matched_days", "unmatched_days", "unreported_trip_days", "median_trip_hours"}
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
 MMSI = re.compile(r"^[1-9]\d{8}$")
 
@@ -103,8 +104,8 @@ def check_file(doc: Any, region_id: str) -> tuple[dict, list[str]]:
             errors.append(f"{where}: mmsi must be 9 digits, not starting with 0")
         if entry["ais_name"] is not None and not (isinstance(entry["ais_name"], str) and 0 < len(entry["ais_name"]) <= 40):
             errors.append(f"{where}: ais_name must be null or 1 to 40 characters")
-        if not _count(entry["matched_days"], 1) or not _count(entry["unmatched_days"]) or not _count(entry["rival_days"]):
-            errors.append(f"{where}: matched_days (at least 1), unmatched_days and rival_days must be whole numbers")
+        if not _count(entry["matched_days"], 1) or not _count(entry["unmatched_days"]) or not _count(entry["unreported_trip_days"]):
+            errors.append(f"{where}: matched_days (at least 1), unmatched_days and unreported_trip_days must be whole numbers")
         hours = entry["median_trip_hours"]
         if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not math.isfinite(hours) \
                 or not 0 < hours <= 240:
@@ -150,7 +151,7 @@ def plan(doc: Mapping, vessels: list[dict], reviews: list[dict], digest: str, no
                     "home_port": vessel.port_id, "home_port_days": None, "schedule_days": a,
                     "history": {"source": doc["source"], "source_url": source_url, "from": doc["from"], "to": doc["to"],
                                 "sampled_days": doc["sampled_days"], "matched_days": a, "unmatched_days": b,
-                                "rival_days": entry["rival_days"], "median_trip_hours": round(float(entry["median_trip_hours"]), 1),
+                                "unreported_trip_days": entry["unreported_trip_days"], "median_trip_hours": round(float(entry["median_trip_hours"]), 1),
                                 "name_agrees": bool(entry["ais_name"]) and name_norm(entry["ais_name"]) in vessel.names}},
                 "proposal_json": {"vessel_id": vessel.id, "mmsi": mmsi, "match_method": doc["method"], "reason": REASON},
                 "score": round(a / (a + b), 3), "opened_at": now})
