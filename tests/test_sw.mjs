@@ -416,6 +416,26 @@ test('saved daily feeds, daily brief and region coast reports holding catch rows
  for(const [path,body] of Object.entries(withheld)){await cache.put(ORIGIN+path,new Response(JSON.stringify(body),{headers:{'X-SC-Saved-At':T}}));
   const response=await dispatch(worker,get(path));assert.equal(response.headers.get('X-SC-Offline'),T,path);assert.deepEqual(await response.json(),body,path);}
 });
+test('a catch key skips the browser HTTP cache, and a network answer still holding catch rows is not saved for offline use',async()=>{
+ // The browser HTTP cache is modelled by the stub: a default fetch gets the copy fetched before withholding (still fresh
+ // under max-age=300), a no-store fetch reaches the Worker, which withholds.
+ const before={catches:[{boat:'Fixture Before'}],tides:[1]},after={catches:[],catchStatus:'No local charter reports are available for this area.',tides:[1]};
+ const keys=['/feeds/conditions/regions/morro-bay/coast-report.json','/feeds/data/latest.json','/feeds/data/regions/morro-bay/history/2026-11-27.json','/api/daily'];
+ const seen=[];
+ const worker=loadWorker({network:request=>{seen.push([new URL(request.url).pathname,request.cache]);return Response.json(request.cache==='no-store'?after:before);}});
+ for(const path of keys){const response=await dispatch(worker,get(path));assert.deepEqual(await response.json(),after,path);}
+ assert.deepEqual(seen.map(([,mode])=>mode),keys.map(()=>'no-store'));
+ const cache=await worker.storage.open('sc-data');
+ for(const path of keys){const saved=await cache.match(ORIGIN+path);assert.ok(saved,path);assert.deepEqual(await saved.json(),after,path);}
+ // A network answer that still holds catch rows (an intermediary copy) is returned but never stamped into sc-data.
+ const tainted=loadWorker({network:()=>Response.json(before)});
+ const response=await dispatch(tainted,get(keys[0]));assert.deepEqual(await response.json(),before);
+ assert.equal(await (await tainted.storage.open('sc-data')).match(ORIGIN+keys[0]),undefined,'a catch-bearing answer is not saved');
+ // Control: a non-catch data key keeps the default fetch and is saved as before.
+ const control=[];const plain=loadWorker({network:request=>{control.push(request.cache);return Response.json({tides:[1],reports:[{note:'not a catch key'}]});}});
+ await dispatch(plain,get('/feeds/conditions/morro-bay.json'));
+ assert.deepEqual(control,['default']);assert.ok(await (await plain.storage.open('sc-data')).match(ORIGIN+'/feeds/conditions/morro-bay.json'));
+});
 
 // FE-51: a pack saved from the v2 app also holds the app's page, its hashed files and the basemap byte ranges.
 const ARCHIVE = ORIGIN + '/feeds/tiles/basemap/ca-coast-20261008.pmtiles';
