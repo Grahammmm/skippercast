@@ -55,9 +55,11 @@ private preview right now." and nothing is stored.
    `/api/admin/rules` answer 404 while `TEXT_ADVISOR_ENABLED` is off, so the rules can only be checked from here on.
    Do not share the link yet.
 5. **Activate the Central rules rows.** Every rules row is imported as `review`, and while a row is in `review` the
-   friend tells the visitor to double-check for that fish on every day. In Admin → Rules, for each `california-central`
-   row Morro Bay reads (region `morro-bay` or all regions `*`) for rockfish, lingcod and halibut: open its CDFW source
-   link, then press **Checked, no change** (or **Edit**, then save, if the page differs). Either one makes the row `active`, stamps
+   friend tells the visitor to double-check for that fish on every day. In Admin → Rules, for EVERY `california-central`
+   row Morro Bay reads (region `morro-bay` or all regions `*`; today the 17 `*` rows: rockfish, lingcod, halibut,
+   cabezon, canary, copper, cowcod, quillback, vermilion, yelloweye, bronzespotted, kelp greenling, salmon, Dungeness
+   crab, albacore, bluefin and other): visitors ask about any of these fish, not only the three main ones. Open its CDFW
+   source link, then press **Checked, no change** (or **Edit**, then save, if the page differs). Either one makes the row `active`, stamps
    it reviewed now and sets its next review date itself (90 days on, or the season's end if sooner); neither date can
    be typed. A row that cannot be confirmed stays `review` (the friend then says "double-check" for that fish, which
    is honest). Then run the preflight with an admin session:
@@ -66,7 +68,8 @@ private preview right now." and nothing is stored.
    SKIPPERCAST_SESSION=<admin session cookie> node scripts/advisor/preflight.mjs --stage dark
    ```
 
-   Check 6 "Rules the private preview reads (morro-bay: ...)" must be PASS. Rows for other regions (Cambria, Big Sur)
+   Check 6 "Rules the private preview reads (morro-bay: every row it reads ...)" must be PASS: it lists every Morro Bay
+   row still in `review`, and rockfish, lingcod and halibut must each have a row. Rows for other regions (Cambria, Big Sur)
    do not count for it. (The wider check 6 for every pilot species may still fail on fish without a row; that line is
    for the public launch, not the preview.)
 6. **Replies on:** set `ADVISOR_REPLIES_ENABLED=true` and deploy again (same workflow). Run the preflight once more
