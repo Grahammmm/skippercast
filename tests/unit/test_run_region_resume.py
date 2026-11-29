@@ -5,6 +5,7 @@ stage is a no-op exactly when its receipt is done. A step is ``unchanged`` only 
 """
 import itertools
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -14,19 +15,18 @@ from tests._support import ROOT
 from tests.unit.test_run_region import Box
 
 START = datetime(2026, 11, 28, 3, 0, 0, tzinfo=timezone.utc)
-RECEIPT_STUB = f'''\
-import json, sys
+RECEIPT_STUB = '''\
+import json, os, sys
 from pathlib import Path
-sys.path.insert(0, {str(ROOT / 'src')!r})
-from skippercast.relief import receipts
-here = Path(__file__).resolve().parent
+from skippercast.relief import receipts  # this checkout's src/, through PYTHONPATH set by the fixture
+here = Path(os.path.dirname(os.path.abspath(__file__)))
 stage, args = sys.argv[1], sys.argv[2:]
 with open(here / 'calls.jsonl', 'a') as log:
     log.write(json.dumps(sys.argv[1:]) + '\\n')
 region = receipts.Region(args[args.index('--out') + 1], args[args.index('--region') + 1])
 scope = args[args.index('--scope') + 1] if '--scope' in args else None
-UP = {{'select': [], 'mosaic': ['select'], 'tiles': ['mosaic:{{scope}}']}}
-source = here / f'input-{{stage}}.txt'
+UP = {'select': [], 'mosaic': ['select'], 'tiles': ['mosaic:{scope}']}
+source = here / f'input-{stage}.txt'
 
 
 def plan(upstream):
@@ -34,8 +34,8 @@ def plan(upstream):
 
 
 def build(out_dir):
-    if (here / f'fail-{{stage}}').exists():
-        raise RuntimeError(f'{{stage}} failed on purpose')
+    if (here / f'fail-{stage}').exists():
+        raise RuntimeError(f'{stage} failed on purpose')
     (out_dir / 'out.txt').write_text(source.read_text() if source.exists() else stage)
 
 
@@ -51,6 +51,8 @@ sys.exit(result.exit_code)
 def box(tmp_path, monkeypatch):
     monkeypatch.delenv('SC_RELIEF_NORM', raising=False)
     monkeypatch.delenv('SC_RELIEF_OUT', raising=False)
+    # The stub stage imports this checkout's receipts rules (subprocesses inherit the environment).
+    monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(ROOT / 'src'), *filter(None, [os.environ.get('PYTHONPATH')])]))
     made = Box(tmp_path)
     (made.stub_dir / 'region.py').write_text(RECEIPT_STUB)
     ticks = itertools.count()
