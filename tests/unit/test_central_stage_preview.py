@@ -94,9 +94,10 @@ def step(steps, name_prefix):
 def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only_plus_statewide():
     six = set(CENTRAL_RELEASES)
     statewide = set(preview.STATEWIDE_REGIONS)
-    assert statewide == {'fort-bragg-point-arena'} and not statewide & six
-    assert len(six) == 6 and set(STAGE) == six | statewide and len(STAGE) == 7
-    # Fort Bragg-Point Arena is terrain-only (its run withholds every ft-v3 contour); the local six-region
+    assert statewide == {'fort-bragg-point-arena', 'shelter-cove-north-mendocino',
+                         'humboldt-bay-cape-mendocino'} and not statewide & six
+    assert len(six) == 6 and set(STAGE) == six | statewide and len(STAGE) == 9
+    # The North Coast regions are terrain-only (their runs withhold every ft-v3 contour); the local six-region
     # rehearsal tooling (central_preview_identities) still lists only the two Central terrain-only regions.
     assert set(TERRAIN) == identities.TERRAIN_ONLY | statewide
     assert set(CENTRAL) == six - identities.TERRAIN_ONLY and len(CENTRAL) == 4
@@ -104,7 +105,7 @@ def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only
 
 @pytest.mark.parametrize('region', preview.STATEWIDE_REGIONS)
 def test_a_statewide_terrain_only_region_stages_without_contours(region):
-    # Contract: the first region beyond the Central Coast goes through the same stage path as Monterey and
+    # Contract: each North Coast region beyond the Central Coast goes through the same stage path as Monterey and
     # Santa Cruz: dispatched with contours=no, both contour pins refused, and its release packaged without a
     # contour style (run_region reads the same TERRAIN_ONLY_REGIONS list).
     from scripts.relief import run_region
@@ -139,7 +140,8 @@ def test_every_central_region_has_the_one_central_target_and_morro_keeps_its_own
         assert worker != preview.PRODUCTION_WORKER and bucket not in preview.PRODUCTION_BUCKETS
 
 
-@pytest.mark.parametrize('region', ['southern-california', 'crescent-city', 'Big-Sur-Coast', '', None, '../morro-bay'])
+@pytest.mark.parametrize('region', ['southern-california', 'crescent-city', 'trinidad-klamath', 'point-arena-bodega',
+                                    'Big-Sur-Coast', '', None, '../morro-bay'])
 def test_regions_outside_the_list_are_refused_everywhere(region, repo, base):
     with pytest.raises(preview.PreviewError, match='may carry'):
         preview.check_region(region)
