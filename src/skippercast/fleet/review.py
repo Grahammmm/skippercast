@@ -1,5 +1,9 @@
 """Agent-decided registry reviews (#3879): ``python -m skippercast.fleet review decide <file.json> --verdict <verdict.md>``.
 
+``python -m skippercast.fleet review export --region <id> --out <file.json>`` (a registry data job: it needs the job
+identity) writes the region's OPEN reviews of the agent-decidable kinds (``GET /api/fleet/jobs/reviews/open``, every
+page) to an owner-only file for the proposing agent, and prints counts by kind only.
+
 G delegated the registry review kinds merge, mmsi, class, fact-conflict, change, vanished and scope to agents
 (2026-11-28): one agent PROPOSES a decision, a DIFFERENT model approves or rejects it blind to the proposer's
 score, and only the approved decisions are posted, by the review-decision job, to ``POST
@@ -35,16 +39,21 @@ import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 from .ais.label import LABELLER, Verdict, read_verdict
 from .ais.process import Worker, WorkerError
 from .ops import ENUMS
 from .sinks import worker_base
 
-__all__ = ["ACTIONS", "MAX_ENTRIES", "check", "decide", "decision_commitment", "main"]
+__all__ = ["ACTIONS", "AGENT_KINDS", "MAX_ENTRIES", "check", "decide", "decision_commitment", "export", "main"]
 
 MAX_ENTRIES, MAX_NOTE = 25, 2000
+EXPORT_PAGES = 100   # the Worker's pages hold 50 reviews: an export reads at most 5,000
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
+REGION = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$")   # a regions/<id> name, as the Worker's
+# The kinds an agent may decide (server/fleet/admin/reviews.ts AGENT_REVIEW_KINDS); the only kinds reviews/open lists.
+AGENT_KINDS = ("merge", "mmsi", "class", "fact-conflict", "change", "vanished", "scope")
 MMSI = re.compile(r"^[0-9]{9}$")   # ASCII digits only, as the Worker's /^\d{9}$/
 DECISION_SALT = "skippercast-fleet-registry-review-v1"
 # action -> the fields it must name (REQUIRED) and may name (ALLOWED); reviews.ts decideFleetReview.
@@ -158,10 +167,47 @@ def check(entries, verdict: Verdict | None = None) -> tuple[list[dict], list[str
     return bodies, errors
 
 
-def _job_worker() -> Worker:
+def _job_worker(where: str = "posting runs in the review-decision job; use --dry-run to check only") -> Worker:
     if not all(os.environ.get(k) for k in ("ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")):
-        raise WorkerError("no job token here: posting runs in the review-decision job; use --dry-run to check only")
+        raise WorkerError(f"no job token here: {where}")
     return Worker(worker_base())
+
+
+def export(region: str, out: Path, worker) -> dict:
+    """Write the region's open agent-decidable reviews (``GET reviews/open``, every page) to ``out`` as one JSON
+    list, owner-only and replaced atomically, for the proposing agent's private use. Returns counts by kind only."""
+    if not isinstance(region, str) or not REGION.fullmatch(region):
+        raise ValueError("region must be a regions/<id> name")
+    reviews, cursor = [], None
+    for _ in range(EXPORT_PAGES):
+        page = worker.get("reviews/open", region=region, **({"cursor": cursor} if cursor else {}))
+        rows = page.get("reviews") if isinstance(page, dict) else None
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise WorkerError("reviews/open: unexpected answer")
+        reviews.extend(rows)
+        cursor = page.get("next")
+        if not cursor:
+            break
+    else:
+        raise WorkerError(f"reviews/open: more than {EXPORT_PAGES} pages; nothing written")
+    ids = [r.get("id") for r in reviews]
+    if not all(isinstance(i, str) and HEX32.fullmatch(i) for i in ids) or len(set(ids)) != len(ids):
+        raise WorkerError("reviews/open: a review without a unique id; nothing written")
+    if any(r.get("kind") not in AGENT_KINDS or r.get("status") != "open" for r in reviews):
+        raise WorkerError("reviews/open: a review that is not open or not agent-decidable; nothing written")
+    out = Path(out)
+    fd, tmp = tempfile.mkstemp(prefix=".reviews-open-", dir=out.parent)   # mode 0600
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(reviews, handle, ensure_ascii=False, sort_keys=True)
+        os.replace(tmp, out)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    by_kind: dict[str, int] = {}
+    for r in reviews:
+        by_kind[r["kind"]] = by_kind.get(r["kind"], 0) + 1
+    return {"reviews": len(reviews), "by_kind": dict(sorted(by_kind.items()))}
 
 
 def decide(path: Path, worker=None, verdict: Path | None = None) -> dict:
@@ -195,7 +241,21 @@ def main(argv=None) -> int:
     dec.add_argument("file")
     dec.add_argument("--verdict", help="the independent reviewer's verdict file (needed to post)")
     dec.add_argument("--dry-run", action="store_true", help="check only; no Worker call")
+    exp = sub.add_parser("export", help="write a region's open agent-decidable reviews to a private file")
+    exp.add_argument("--region", required=True)
+    exp.add_argument("--out", required=True)
     args = parser.parse_args(argv)
+    if args.command == "export":
+        try:
+            counts = export(args.region, Path(args.out), _job_worker("the review export runs in a registry data job"))
+        except OSError:   # never the path or the system's message
+            print("fleet review: cannot write the export file", file=sys.stderr)
+            return 2
+        except (WorkerError, ValueError) as error:
+            print(f"fleet review: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps(counts, sort_keys=True))
+        return 0
     try:
         if not args.dry_run and args.verdict is None:
             raise ValueError("posting needs --verdict, the independent reviewer's verdict for this exact batch")

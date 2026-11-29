@@ -286,3 +286,65 @@ test('an agent decision names what it writes: no review default fills it; a vess
     assert.equal(stored(R.merge).vessel_id, vid(1));
   } finally { sql.close(); }
 });
+
+// GET /api/fleet/jobs/reviews/open: the proposer's read of the queue (public #3879 slice 3a). The private registry
+// data jobs list one region's OPEN reviews of the agent-decidable kinds; the decision and label-approval jobs never
+// list it; nothing is written.
+async function openList(db, query, workflow = 'fleet-registry.yml') {
+  const saved = fleetJobs.verify;
+  fleetJobs.verify = async token => token === 'good' ? claims(workflow) : false;
+  try {
+    const response = await worker.fetch(new Request(`${ORIGIN}/api/fleet/jobs/reviews/open${query}`,
+      {headers: {Authorization: 'Bearer good'}}), {ASSETS, DB: db, ...ON});
+    return {status: response.status, body: await response.json().catch(() => null)};
+  } finally { fleetJobs.verify = saved; }
+}
+
+test('a registry data job lists the open agent-decidable reviews of one region, and nothing else', {skip}, async () => {
+  const {sql, db, R} = setup();
+  try {
+    const review = sql.prepare(`INSERT INTO fleet_reviews(id,region,kind,subject_id,candidate_json,proposal_json,score,status,opened_at,run_id)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`);
+    review.run('f'.repeat(32), REGION, 'class', vid(1), null, null, 0.6, 'decided', T0, 'run-1');                 // decided
+    review.run('c'.repeat(32), 'OR', 'merge', null, JSON.stringify({name: 'TEST BOAT 9'}), null, 0.6, 'open', T0, 'run-1');   // other region
+    const before = snapshot(sql);
+    for (const workflow of ['fleet-registry.yml', 'fleet-osint.yml', 'fleet-ais.yml']) {
+      const listed = await openList(db, `?region=${REGION}`, workflow);
+      assert.equal(listed.status, 200, JSON.stringify(listed.body));
+      assert.deepEqual(listed.body.reviews.map(r => r.id).sort(), [R.merge, R.mmsi, R.conflict].sort(), workflow);
+      assert.equal(listed.body.next, null);
+      const merge = listed.body.reviews.find(r => r.id === R.merge);
+      assert.deepEqual([merge.kind, merge.status, merge.subject_id, merge.actions], ['merge', 'open', vid(1), ['same-vessel', 'new-vessel', 'dismiss']]);
+      assert.deepEqual(merge.candidate, {name: 'TEST BOAT 1'});
+    }
+    assert.ok(!(await openList(db, `?region=${REGION}`)).body.reviews.some(r => r.kind === 'advisor-link'));
+    const refused = async query => { const {status, body} = await openList(db, query); return {status, error: body?.error}; };
+    assert.deepEqual(await refused(''), {status: 400, error: 'region is required'});
+    assert.deepEqual(await refused('?region=..%2Fx'), {status: 400, error: 'invalid region'});
+    assert.deepEqual(await refused(`?region=${REGION}&cursor=x`), {status: 400, error: 'invalid cursor'});
+    for (const workflow of ['fleet-review-decide.yml', 'fleet-label-approve.yml', 'fleet-ping.yml'])
+      assert.equal((await openList(db, `?region=${REGION}`, workflow)).status, 403, `${workflow} cannot list the queue`);
+    assert.equal(snapshot(sql), before);
+  } finally { sql.close(); }
+});
+
+test('the open list pages by its cursor without repeating or dropping a review', {skip}, async () => {
+  const {sql, db, R} = setup();
+  try {
+    const review = sql.prepare(`INSERT INTO fleet_reviews(id,region,kind,subject_id,candidate_json,proposal_json,score,status,opened_at,run_id)
+      VALUES(?,?,?,?,?,?,?,'open',?,?)`);
+    const extra = Array.from({length: 60}, (_, n) => createHash('sha256').update(`review-${n}`).digest('hex').slice(0, 32));
+    extra.forEach((id, n) => review.run(id, REGION, n % 2 ? 'class' : 'vanished', vid(1), null, null, 0.5,
+      `2026-10-02T09:00:${String(n % 3).padStart(2, '0')}.000Z`, 'run-2'));
+    const first = await openList(db, `?region=${REGION}`);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.reviews.length, 50);
+    assert.ok(first.body.next);
+    const second = await openList(db, `?region=${REGION}&cursor=${encodeURIComponent(first.body.next)}`);
+    assert.equal(second.status, 200);
+    assert.equal(second.body.next, null);
+    const ids = [...first.body.reviews, ...second.body.reviews].map(r => r.id);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.deepEqual(ids.sort(), [...extra, R.merge, R.mmsi, R.conflict].sort());
+  } finally { sql.close(); }
+});
