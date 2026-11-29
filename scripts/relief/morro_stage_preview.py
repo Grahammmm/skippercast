@@ -31,9 +31,14 @@ REGION = 'morro-bay'
 # The six Central Coast regions share ONE separate preview Worker and bucket of their own
 # (.github/workflows/central-stage-preview.yml), one region per run; Morro keeps its own. The four
 # contour-bearing regions pin and serve a detail + overview contour pair; the two terrain-only regions
-# (no contours to pin) carry only their relief pointer and /sources credits.
+# (no contours to pin) carry only their relief pointer and /sources credits. Statewide regions beyond the
+# Central Coast are staged the same way on the same Central preview target, one at a time as their
+# pipeline runs finish: each is listed in STATEWIDE_REGIONS and also in CENTRAL_REGIONS (contour-bearing)
+# or TERRAIN_ONLY_REGIONS (no reviewed contours yet). Fort Bragg-Point Arena is terrain-only: its run
+# withholds every ft-v3 contour until the native resolution of its source originals is reviewed.
+STATEWIDE_REGIONS = ('fort-bragg-point-arena',)
 CENTRAL_REGIONS = ('big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception')
-TERRAIN_ONLY_REGIONS = ('monterey-point-sur', 'santa-cruz-monterey-bay')
+TERRAIN_ONLY_REGIONS = ('monterey-point-sur', 'santa-cruz-monterey-bay', 'fort-bragg-point-arena')
 STAGE_REGIONS = (*CENTRAL_REGIONS, *TERRAIN_ONLY_REGIONS)
 REGIONS = (REGION, *STAGE_REGIONS)
 # Each region may be previewed only on its own group's Worker and bucket, so a Central run can never

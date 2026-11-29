@@ -91,11 +91,31 @@ def step(steps, name_prefix):
 
 # --- region targets ------------------------------------------------------------------------------
 
-def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only():
+def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only_plus_statewide():
     six = set(CENTRAL_RELEASES)
-    assert len(six) == 6 and set(STAGE) == six and len(STAGE) == 6
-    assert set(TERRAIN) == identities.TERRAIN_ONLY
+    statewide = set(preview.STATEWIDE_REGIONS)
+    assert statewide == {'fort-bragg-point-arena'} and not statewide & six
+    assert len(six) == 6 and set(STAGE) == six | statewide and len(STAGE) == 7
+    # Fort Bragg-Point Arena is terrain-only (its run withholds every ft-v3 contour); the local six-region
+    # rehearsal tooling (central_preview_identities) still lists only the two Central terrain-only regions.
+    assert set(TERRAIN) == identities.TERRAIN_ONLY | statewide
     assert set(CENTRAL) == six - identities.TERRAIN_ONLY and len(CENTRAL) == 4
+
+
+@pytest.mark.parametrize('region', preview.STATEWIDE_REGIONS)
+def test_a_statewide_terrain_only_region_stages_without_contours(region):
+    # Contract: the first region beyond the Central Coast goes through the same stage path as Monterey and
+    # Santa Cruz: dispatched with contours=no, both contour pins refused, and its release packaged without a
+    # contour style (run_region reads the same TERRAIN_ONLY_REGIONS list).
+    from scripts.relief import run_region
+    assert preview.check_region(region) == region and region in TERRAIN and region not in CENTRAL
+    assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
+    contours_case = next(s for s in STEPS if 'contours=no;;' in s.get('run', ''))['run']
+    no_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=no;;')]
+    yes_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=yes;;')]
+    assert region in no_line.split(')')[0].split('|') and region not in yes_line
+    assert region in run_region.TERRAIN_ONLY_REGIONS
+    assert (ROOT / 'regions' / region / 'region.json').is_file()
 
 
 @pytest.mark.parametrize('region', TERRAIN)
