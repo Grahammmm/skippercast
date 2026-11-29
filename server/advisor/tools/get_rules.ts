@@ -10,10 +10,17 @@ import {contactRegion, resolveSpecies} from '../answers/resolve.ts';
 import {regionConfig} from '../answers/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
 import {datedRules} from '../answers/dated-rules.ts';
+import {MPA_NOTE, mpaNotice} from '../answers/mpa-notice.ts';
 import {localDate} from '../answers/time.ts';
 import {isDate} from '../score/legal.ts';
 
 const MAX_RULES = 6, NOTE = 280, SHORT_NOTE = 100;
+/**
+ * get_rules' own result limit (slice 6c). With the dated rule's approved wording, the protected-area notice and a species'
+ * group row plus its own row, the result at the shared TOOL_RESULT_MAX would shorten every rockfish row's notes; this tool
+ * alone gets 1,000 more characters (about 250 tokens on a rules turn). engine.ts cuts at it, fitRules stays 100 inside it.
+ */
+export const RULES_RESULT_MAX = TOOL_RESULT_MAX + 1000;
 /** How to say a dated rule (slice 6b): in force through its date; after it, never "allowed now". */
 export const DATED_NOTE = 'dated_rules hold on day for every fish: mention each one that touches their trip (shore, pier, kayak or near shore). in_force: state it as in force through valid_through. check_cdfw: say it may have ended or been extended and to check CDFW before using that gear; never say it is allowed now. applies "may": say it applies only on the side of the line it names. review_required: add "double-check" and the source.';
 const clip = (s: string | null, n: number): string | null => s && s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : s;
@@ -26,13 +33,13 @@ const row = (r: Rule, n: number) => ({
 });
 
 /**
- * Keep the whole get_rules result inside the engine's tool-result limit (engine.ts cuts longer JSON, which would not parse
- * and would lose the how-to-say note). The dated rules and the note are never cut; only the table rows give way: first their
+ * Keep the whole get_rules result inside its tool-result limit (RULES_RESULT_MAX; engine.ts cuts longer JSON, which would not parse
+ * and would lose the how-to-say note). The dated rules, the protected-area notice and the note are never cut; only the table rows give way: first their
  * notes get shorter, then whole rows drop from the end and `cut` says how many are not shown (the caller's any_stale still
  * covers every row). Same margin as planning.ts fit(). If even the zero-row result does not fit, `noCall` (built only from
  * short known fields, never the model's words) is returned instead of JSON the engine would cut (#3889 RETURN 2).
  */
-export function fitRules(make: (rows: object[], cut: number) => object, rules: Rule[], max = TOOL_RESULT_MAX - 100, noCall?: (cut: number) => object): object {
+export function fitRules(make: (rows: object[], cut: number) => object, rules: Rule[], max = RULES_RESULT_MAX - 100, noCall?: (cut: number) => object): object {
   const fits = (o: object) => JSON.stringify(o).length <= max;
   const full = make(rules.map(r => row(r, NOTE)), 0);
   if (fits(full)) return full;
@@ -50,11 +57,12 @@ export const ASKED_MAX = 60;
 
 export const getRules: AdvisorTool = {
   name: 'get_rules',
-  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it, plus any dated rule (such as an emergency gear rule) in force on the trip day. The only source of size limits, bag limits, seasons, closures, depth limits and gear rules: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
+  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it, plus any dated rule (such as an emergency gear rule) in force on the trip day and the region's named marine protected areas. The only source of size limits, bag limits, seasons, closures, depth limits and gear rules: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
   input_schema: {type: 'object', additionalProperties: false, required: ['species_key'], properties: {species_key: {type: 'string'}, region: {type: 'string', description: 'Region id; default: the contact region'},
     date: {type: 'string', description: 'The trip day YYYY-MM-DD when they named one; default today'}}},
   roles: ['angler', 'skipper', 'crew'],
   intent: 'rules',
+  resultMax: RULES_RESULT_MAX,
   async run(input, ctx) {
     const asked = String(input.species_key ?? '');
     const matched = resolveSpecies(asked)?.key ?? null;
@@ -68,26 +76,27 @@ export const getRules: AdvisorTool = {
     // and fitRules keeps the whole result inside the engine limit so neither is ever cut off.
     const day = typeof input.date === 'string' && isDate(input.date) ? input.date : localDate(ctx.now, regionConfig(wanted)?.timezone);
     const dated = datedRules(wanted, day);
+    // The region's named protected areas (slice 6c): kept whole beside the dated rules, never cut for table rows.
+    const mpa = mpaNotice(wanted);
+    const fixed = {...(dated.length ? {day, dated_rules: dated} : {}), ...(mpa ? {mpa_notice: mpa} : {})};
     const anyStale = rules.some(r => r.stale);
     const link = known ? `{{link:rules:${species}}}` : '{{link:rules}}';
-    // Last resort when even the zero-row result is too long: no rule shown, dated rules + guidance + link kept whole.
+    // Last resort when even the zero-row result is too long: no rule shown, dated rules + MPA notice + guidance + link kept whole.
     const noCall = (cut: number) => ({
-      species_key: named.species_key, region: wanted,
-      ...(dated.length ? {day, dated_rules: dated} : {}),
+      species_key: named.species_key, region: wanted, ...fixed,
       note: ['No rule can be shown here: say to check the current CDFW rules and give the link. Do not state a number.',
-        dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
+        mpa ? MPA_NOTE : '', dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
       link, any_stale: anyStale, rules_not_shown: cut, rules: [],
     });
     return {result: fitRules((rows, cut) => ({
-      ...named, region: wanted,
-      ...(dated.length ? {day, dated_rules: dated} : {}),
+      ...named, region: wanted, ...fixed,
       note: [rules.length ? 'Quote only these rows, with the source and checked date. A stale row: say "double-check" and give the link.' : 'No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number.',
         cut ? `${cut} more rule row${cut > 1 ? 's' : ''} not shown (too long to send): say there are more rules and give the link.` : '',
-        dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
+        mpa ? MPA_NOTE : '', dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
       link,
       any_stale: anyStale,
       ...(cut ? {rules_not_shown: cut} : {}),
       rules: rows,
-    }), rules, TOOL_RESULT_MAX - 100, noCall)};
+    }), rules, RULES_RESULT_MAX - 100, noCall)};
   },
 };

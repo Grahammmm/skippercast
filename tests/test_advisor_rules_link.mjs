@@ -82,9 +82,12 @@ dbTest('an empty rules table and an unknown species: no rows, the CDFW note, the
   const out = await run(db, 'sea dragon');
   assert.deepEqual(out.rules, []);
   assert.equal(out.any_stale, false);
-  // The table's own words first; Morro Bay on 2026-10-04 is south of Pigeon Point, so the dated gear rule (every fish) follows.
+  // The table's own words first; Morro Bay has a reviewed protected-area list (slice 6c), and on 2026-10-04 it is south of
+  // Pigeon Point, so the protected-area guidance and then the dated gear rule (every fish) follow.
   const {DATED_NOTE} = await import('../server/advisor/tools/get_rules.ts');
-  assert.equal(out.note, `No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number. ${DATED_NOTE}`);
+  const {MPA_NOTE} = await import('../server/advisor/answers/mpa-notice.ts');
+  assert.equal(out.note, `No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number. ${MPA_NOTE} ${DATED_NOTE}`);
+  assert.ok(out.mpa_notice.areas.length > 0, 'the protected areas hold for every fish, row or not');
   assert.deepEqual(out.dated_rules.map(r => r.id), ['white-shark-shore-gear-2026'], 'a dated rule holds for every fish, row or not');
   assert.equal(out.link, '{{link:rules}}');
   // A known species on the same empty table keeps its own link.

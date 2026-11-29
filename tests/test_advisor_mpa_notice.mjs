@@ -1,0 +1,53 @@
+// Fishing friend slice 6c (issue #3845): the marine protected area notice that get_rules sends with "is it legal?".
+// The reviewed list for a region must be exactly the areas in that region's own CDFW ds582 snapshot (the file the map
+// screens with), so a refreshed snapshot that adds, drops or renames an area fails here until the list is re-reviewed.
+// The notice names the areas and what each kind means; it never says a spot is inside or outside one.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+
+const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
+const REGION_IDS = ['morro-bay', 'crescent-city', 'southern-california'];
+globalThis.REGIONS = Object.fromEntries(REGION_IDS.map(id => [id, read(`../regions/${id}/region.json`)]));
+const {mpaNotice, MPA_CATALOG, MPA_NOTE} = await import('../server/advisor/answers/mpa-notice.ts');
+
+test('mpa notice: every reviewed region list is exactly the areas in that region\'s CDFW snapshot', () => {
+  assert.ok(MPA_CATALOG.regions.length >= 1);
+  for (const entry of MPA_CATALOG.regions) {
+    const region = read(`../regions/${entry.region}/region.json`);
+    const snapshot = read(`../dist/${region.assets.protected_areas}`);
+    assert.match(snapshot.source_url, /^https:\/\/services2\.arcgis\.com\/Uq9r85Potqm3MfRV\/arcgis\/rest\/services\/biosds582_fpu\//, 'the CDFW ds582 service');
+    assert.equal(entry.snapshot_checked_at, snapshot.checked_at, `${entry.region}: reviewed against this snapshot`);
+    const inSnapshot = snapshot.features.map(f => `${f.properties.NAME}|${f.properties.Type}`).sort();
+    const listed = entry.areas.map(a => `${a.name}|${a.type}`).sort();
+    assert.deepEqual(listed, inSnapshot, `${entry.region}: the list and the snapshot name the same areas`);
+    for (const a of entry.areas) assert.equal(typeof MPA_CATALOG.types[a.type], 'string', `${a.type} is explained`);
+    assert.match(entry.source_url, /^https:\/\/wildlife\.ca\.gov\//);
+    assert.match(entry.checked, /^\d{4}-\d{2}-\d{2}$/);
+  }
+  assert.match(MPA_CATALOG.types_source_url, /^https:\/\/wildlife\.ca\.gov\//);
+});
+
+test('mpa notice: Morro Bay names its eight areas and what each kind means, review-required, never "outside"', () => {
+  const n = mpaNotice('morro-bay');
+  assert.deepEqual(n.areas, ['Piedras Blancas SMR', 'Piedras Blancas SMCA', 'Cambria SMCA', 'White Rock SMCA', 'Morro Bay SMR',
+    'Morro Bay SMRMA', 'Point Buchon SMR', 'Point Buchon SMCA']);
+  assert.deepEqual(Object.keys(n.types), ['SMR', 'SMCA', 'SMRMA'], 'only the kinds it names, once each');
+  assert.match(n.types.SMR, /no fishing or take of any kind/);
+  assert.match(n.types.SMCA, /only the species and methods its rule allows/);
+  assert.equal(n.review_required, true);
+  assert.match(MPA_NOTE, /Never say a spot is inside or outside one/);
+  assert.match(n.source_url, /^https:\/\/wildlife\.ca\.gov\//);
+  assert.ok(JSON.stringify(n).length + MPA_NOTE.length < 750, `${JSON.stringify(n).length} + ${MPA_NOTE.length} chars: small beside the rule rows`);
+});
+
+test('mpa notice: none for an unknown region, a region without a reviewed list, an empty list or an unexplained kind', () => {
+  assert.equal(mpaNotice('atlantis'), null);
+  assert.equal(mpaNotice(null), null);
+  assert.equal(mpaNotice('crescent-city'), null, 'no reviewed list: nothing invented');
+  const entry = MPA_CATALOG.regions.find(r => r.region === 'morro-bay');
+  const withAreas = areas => ({...MPA_CATALOG, regions: [{...entry, areas}]});
+  assert.equal(mpaNotice('morro-bay', withAreas([])), null);
+  assert.equal(mpaNotice('morro-bay', withAreas([...entry.areas, {name: 'Somewhere SMP', type: 'SMP'}])), null, 'not sent half-explained');
+  assert.equal(mpaNotice('morro-bay', {...MPA_CATALOG, regions: [{...entry, status: 'active'}]}).review_required, false);
+});

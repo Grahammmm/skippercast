@@ -330,7 +330,8 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
         // TA-A2: a planning turn whose conditions carry an advisory must lead with it (AD-4); runTurn checks the reply.
         if (use.name === 'get_conditions' && !out.isError && !advisory) advisory = advisoryOf(out.result);
         if (out.actions) actions.push(...out.actions);
-        results.push({type: 'tool_result', tool_use_id: use.id, content: JSON.stringify(out.result ?? null).slice(0, TOOL_RESULT_MAX), ...(out.isError ? {is_error: true} : {})});
+        const max = tools.find(t => t.name === use.name)?.resultMax ?? TOOL_RESULT_MAX;   // get_rules: RULES_RESULT_MAX (slice 6c)
+        results.push({type: 'tool_result', tool_use_id: use.id, content: JSON.stringify(out.result ?? null).slice(0, max), ...(out.isError ? {is_error: true} : {})});
       }
       messages.push({role: 'assistant', content}, {role: 'user', content: results});
     }

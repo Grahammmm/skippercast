@@ -21,6 +21,8 @@ export interface AdvisorTool {
   roles: readonly ToolAudience[];
   /** The intent label a turn records when this is its first tool (04 § intent recording). */
   intent: string;
+  /** This tool's result limit in characters, when it is not TOOL_RESULT_MAX (engine.ts cuts at it; the tool must fit inside). */
+  resultMax?: number;
   run(input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput>;
 }
 

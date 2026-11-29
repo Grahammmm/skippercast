@@ -291,7 +291,24 @@ dbTest('get_rules: dated rules for the trip day come before the table rows, with
   assert.equal(today.result.rules_not_shown, undefined, 'a short table is sent whole');
 });
 
-// #3889 RETURN 1: what actually reaches the model (engine.ts slices the JSON at TOOL_RESULT_MAX) with several long rows.
+// ---- the protected-area notice (slice 6c) -----------------------------------------
+const {mpaNotice, MPA_NOTE} = await import('../server/advisor/answers/mpa-notice.ts');
+
+dbTest('get_rules: the region\'s named protected areas come before the table rows; none for a region without a reviewed list', async () => {
+  const {db} = seeded();
+  const tool = TOOL_BY_NAME.get('get_rules');
+  const out = (await tool.run({species_key: 'lingcod'}, ctx(db))).result;
+  assert.deepEqual(out.mpa_notice, mpaNotice('morro-bay'));
+  assert.ok(out.mpa_notice.areas.includes('Point Buchon SMR'));
+  const keys = Object.keys(out);
+  assert.ok(keys.indexOf('mpa_notice') < keys.indexOf('rules'), 'a long result never cuts the notice off');
+  assert.ok(out.note.includes(MPA_NOTE) && out.note.endsWith(DATED_NOTE), 'how to say it, before the dated-rule guidance');
+  assert.equal((await tool.run({species_key: 'lingcod', region: 'crescent-city'}, ctx(db))).result.mpa_notice, undefined);
+  assert.equal((await tool.run({species_key: 'sheephead', region: 'southern-california'}, ctx(db))).result.mpa_notice, undefined, 'no reviewed list yet');
+  assert.ok(JSON.stringify(out).length <= RULES_RESULT_MAX - 100);
+});
+
+// #3889 RETURN 1: what actually reaches the model (engine.ts slices the JSON at the tool's limit, RULES_RESULT_MAX for get_rules) with several long rows.
 const LONG = 'Use only the gear allowed for this area, depth, season and species. Check the current regulations and any notices before fishing. '.repeat(3);
 function longRows(sql, count) {
   for (let i = 1; i <= count; i++) {
@@ -301,6 +318,7 @@ function longRows(sql, count) {
   }
 }
 const {TOOL_RESULT_MAX} = await import('../server/advisor/tools/tool.ts');
+const {RULES_RESULT_MAX} = await import('../server/advisor/tools/get_rules.ts');
 
 for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [3, '2027-01-01', 'check_cdfw'], [5, '2026-11-28', 'in_force']]) {
   dbTest(`get_rules reaches the model whole with ${count} long local row(s) + the table row on ${date}: dated rule, its guidance and whole rows`, async () => {
@@ -314,11 +332,12 @@ for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [3, '2027-
     await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
     const sent = api.requests[1].messages.at(-1).content[0].content;
     const direct = (await TOOL_BY_NAME.get('get_rules').run({species_key: 'lingcod', date}, ctx(db))).result;
-    assert.ok(sent.length <= TOOL_RESULT_MAX - 100, `${sent.length} chars`);
+    assert.ok(sent.length <= RULES_RESULT_MAX - 100, `${sent.length} chars`);
     const seen = JSON.parse(sent);   // a cut JSON would throw here
     assert.deepEqual(seen, direct, 'the model sees the complete result');
     assert.deepEqual(seen.dated_rules.map(r => [r.status, r.rule]), [[status, SHARK.rule]], 'the dated rule with the approved wording');
     assert.ok(seen.note.endsWith(DATED_NOTE), 'the how-to-say guidance is whole');
+    assert.deepEqual(seen.mpa_notice, mpaNotice('morro-bay'), 'the protected-area notice is whole');
     if (status === 'check_cdfw') assert.ok(sent.includes('may have ended or been extended'));
     const total = count + 1;   // the long local rows + the imported table row
     assert.equal(seen.rules.length + (seen.rules_not_shown ?? 0), total, 'every row is sent or counted');
@@ -329,6 +348,27 @@ for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [3, '2027-
     if (seen.rules_not_shown) assert.match(seen.note, new RegExp(`${seen.rules_not_shown} more rule rows? not shown`));
   });
 }
+
+// Slice 6c: a rockfish species' group row + its own row, the dated rule and the protected-area notice pass the shared
+// TOOL_RESULT_MAX; get_rules' own limit lets the engine send it whole with full row notes (another tool keeps the shared one).
+dbTest('get_rules: the engine sends a rules result longer than TOOL_RESULT_MAX whole (its own limit), with full row notes', async () => {
+  const {sql, db} = seeded();
+  const api = fakeApi([
+    {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'vermilion'}}], stop_reason: 'tool_use', usage},
+    {content: [{type: 'text', text: 'Vermilion: double-check the rules: {{link:rules:vermilion}}'}], stop_reason: 'end_turn', usage},
+  ]);
+  const {env, contact, message} = turnSetup(db, sql);
+  await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+  const sent = api.requests[1].messages.at(-1).content[0].content;
+  assert.ok(sent.length > TOOL_RESULT_MAX && sent.length <= RULES_RESULT_MAX - 100, `${sent.length} chars`);
+  const seen = JSON.parse(sent);   // cut at the shared limit this would throw
+  assert.deepEqual(seen.rules.map(r => r.species_key), ['rockfish', 'vermilion'], 'the group row and the species row');
+  assert.equal(seen.rules_not_shown, undefined);
+  assert.ok(seen.rules.some(r => [r.bag_notes, r.area_notes, r.gear_notes].some(n => n && n.length > 100)), 'full notes, not the 100-character ones');
+  assert.deepEqual(seen.mpa_notice, mpaNotice('morro-bay'));
+  assert.equal(TOOL_BY_NAME.get('get_rules').resultMax, RULES_RESULT_MAX);
+  assert.equal(TOOL_BY_NAME.get('get_best_bets').resultMax, undefined, 'other tools keep the shared limit');
+});
 
 test('fitRules: never cuts the dated rules or the note; shorter row notes first, then whole rows from the end', async () => {
   const {fitRules} = await import('../server/advisor/tools/get_rules.ts');
@@ -368,7 +408,7 @@ for (const [label, input, status] of [['today', {species_key: UNMATCHED}, 'in_fo
     await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
     const sent = api.requests[1].messages.at(-1).content[0].content;
     assert.ok(UNMATCHED.length > 4000, 'the probe input alone is longer than the engine limit');
-    assert.ok(sent.length <= TOOL_RESULT_MAX - 100, `${sent.length} chars`);
+    assert.ok(sent.length <= RULES_RESULT_MAX - 100, `${sent.length} chars`);
     const seen = JSON.parse(sent);   // a cut JSON would throw here
     assert.deepEqual(seen, (await TOOL_BY_NAME.get('get_rules').run(input, ctx(db))).result, 'the model sees the complete result');
     assert.equal(seen.species_key.length, 60, 'the unmatched words are echoed short, never whole');
@@ -377,6 +417,7 @@ for (const [label, input, status] of [['today', {species_key: UNMATCHED}, 'in_fo
     assert.match(seen.note, /check the current CDFW rules/);
     assert.ok(seen.note.endsWith(DATED_NOTE), 'the how-to-say guidance is whole');
     assert.deepEqual(seen.dated_rules.map(r => [r.status, r.rule]), [[status, SHARK.rule]]);
+    assert.deepEqual(seen.mpa_notice, mpaNotice('morro-bay'), 'the protected-area notice is whole');
     assert.equal(seen.link, '{{link:rules}}', 'the official rules link');
   });
 }
