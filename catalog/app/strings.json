@@ -1217,6 +1217,7 @@
     "rail.title": {"en": "Map layers", "es": "Capas del mapa"},
     "rail.depth": {"en": "Depth shading", "es": "Sombreado de profundidad"},
     "rail.depth.note": {"en": "Base map, always on", "es": "Mapa base, siempre activo"},
+    "rail.depth.habitatNull": {"en": "Always on. Rock-pile outlines are not published for this area", "es": "Siempre activo. Los contornos de pilas de rocas no se publican para esta zona"},
     "rail.lines": {"en": "Depth lines", "es": "Curvas de profundidad"},
     "rail.seafloorType": {"en": "Seafloor type", "es": "Tipo de fondo marino"},
     "rail.view3d": {"en": "3D view", "es": "Vista 3D"},

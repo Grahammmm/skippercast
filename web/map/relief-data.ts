@@ -21,6 +21,8 @@ type ReliefArchive = ReliefIdentity & Readonly<{
   native_support_by_zoom: Readonly<Partial<Record<number, readonly ReliefTier[]>>>;
   /** The look the tiles were baked with (reliefLook); null when the pointer's `style` member is invalid. */
   look: string | null;
+  /** Style gap 2 (reliefHabitat): kit habitat output published (true), declared absent (false) or not stated (null). */
+  habitat: boolean | null;
 }>;
 
 /** The look of a pointer without a `style` member: today's ramp-B tiles (style/index.json `deep-fixed-v1`). */
@@ -39,6 +41,16 @@ export function reliefLook(pointer: Record<string, unknown>): string | null {
   const {baked, contours, habitat, built_with} = style;
   return hash(baked) && (contours === null || hash(contours)) && (habitat === null || hash(habitat)) && typeof built_with === 'string' && VERSION.test(built_with)
     ? baked : null;
+}
+
+/**
+ * Style gap 2: whether the kit habitat output (rock-pile outlines, bottom type) is published for these tiles. true: the valid
+ * `style` member carries a habitat digest; false: it says `habitat: null` (every region today: rock piles are only in the
+ * shading); null: a legacy pointer without `style` or a malformed one, so nothing is claimed either way.
+ */
+export function reliefHabitat(pointer: Record<string, unknown>): boolean | null {
+  if (pointer.style === undefined || reliefLook(pointer) === null) return null;
+  return (pointer.style as Record<string, unknown>).habitat !== null;
 }
 
 type Refusal = 'missing' | 'wrong-region' | 'unreviewed' | 'private' | 'identity' | 'metadata' | 'unknown-resolution';
@@ -178,7 +190,7 @@ export function resolveRelief(region: string, pointer: unknown, observed?: Relie
   const object_key = `tiles/relief/${region}/${sha256}.pmtiles`;
   return {status: 'ready', archive: {region, object_key, sha256, bytes, digest_root_sha256, release_sha256, envelope_sha256,
     minzoom, maxzoom, bounds, private: false, sources: [...sources.values()], mask: detail_summary.mask,
-    depth_bands, native_support_by_zoom, look: reliefLook(pointer)}};
+    depth_bands, native_support_by_zoom, look: reliefLook(pointer), habitat: reliefHabitat(pointer)}};
 }
 
 /** One object per distinct hash, with each reviewed region's clipped bounds retained.

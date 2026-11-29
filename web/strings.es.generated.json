@@ -1202,6 +1202,7 @@
 "rail.title":"Capas del mapa",
 "rail.depth":"Sombreado de profundidad",
 "rail.depth.note":"Mapa base, siempre activo",
+"rail.depth.habitatNull":"Siempre activo. Los contornos de pilas de rocas no se publican para esta zona",
 "rail.lines":"Curvas de profundidad",
 "rail.seafloorType":"Tipo de fondo marino",
 "rail.view3d":"Vista 3D",

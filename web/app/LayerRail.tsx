@@ -41,6 +41,7 @@ import {ACTIVITY, ACTIVITY_ENTRY, activityAccess, activityOn, toggleActivity} fr
 import {chartOnly, depthLinesOn, drawsIn, layerCopy, menuList, railNoteCopies, railNotes, spotsOn, withDepthLines, withSpots} from '../map/layers.ts';
 import {seafloorHeld, seafloorUnpublished} from '../map/seafloor.ts';
 import {contoursPublished} from '../chart-files.ts';
+import {reliefHabitat} from './MapStage.tsx';
 import {statusText} from '../map/status-copy.ts';
 import type {CoastHabitat} from '../../packages/coast/src/embed-types.ts';
 import {
@@ -326,11 +327,14 @@ export function LayerRail() {
   const lines = depthLinesOn(on), drawsLines = shown === 'chart';  // the lines are a Chart layer (layers.ts: depth-contours)
   // Gap 3: a terrain-only region publishes no contour file, so Depth lines is off and not published there (never pressed).
   const noLines = !contoursPublished(region.value);
+  // Style gap 2: a drawn relief whose pointer says `habitat: null` publishes no kit rock-pile outlines; say so (the Seafloor
+  // type row is a separate publication with its own state).
+  const depthNote = reliefHabitat.value === false ? t('rail.depth.habitatNull', lang) : t('rail.depth.note', lang);
   return (
     <Rail class="app-rail" label={t('rail.aria', lang)} header={<><h2 class="ui-eyebrow app-rail-title">{t('rail.title', lang)}</h2><LookFor /><Presets /></>} footer={<><BaseChoice /><ThemeChoice inMenu /></>}>
       {[
         <RailItem key="depth" id="depth-shading" label={t('rail.depth', lang)} icon="layers" on basis={t('layer.relief.shading', lang)} basisLabel={basisLabel(t('rail.depth', lang))}
-          disabled={failed} note={failed ? failedReason : t('rail.depth.note', lang)} onToggle={() => {}} />,
+          disabled={failed} note={failed ? failedReason : depthNote} onToggle={() => {}} />,
         <RailItem key="lines" id="depth-lines" label={t('rail.lines', lang)} icon="chart" on={lines && !noLines} basis={t('layer.depth-contours.v2.basis', lang)} basisLabel={basisLabel(t('rail.lines', lang))}
           disabled={!drawsLines || failed || noLines} note={!drawsLines ? chartOnly(lang) : failed ? failedReason : noLines ? t('rail.notPublished', lang) : undefined}
           onToggle={(_, next) => setParams({layers: layersParam(withDepthLines(layers.value, next))})} />,

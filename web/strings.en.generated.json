@@ -1202,6 +1202,7 @@
 "rail.title":{"en":"Map layers"},
 "rail.depth":{"en":"Depth shading"},
 "rail.depth.note":{"en":"Base map, always on"},
+"rail.depth.habitatNull":{"en":"Always on. Rock-pile outlines are not published for this area"},
 "rail.lines":{"en":"Depth lines"},
 "rail.seafloorType":{"en":"Seafloor type"},
 "rail.view3d":{"en":"3D view"},

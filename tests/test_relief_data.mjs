@@ -4,7 +4,7 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {lookDepthKey} from '../web/map/legend-model.ts';
 import {NEARSHORE_LOOKS, NEARSHORE_STYLE_DIGESTS} from '../web/map/nearshore-style.gen.ts';
-import {LEGACY_LOOK, resolveRelief, selectReliefArchives} from '../web/map/relief-data.ts';
+import {LEGACY_LOOK, reliefHabitat, resolveRelief, selectReliefArchives} from '../web/map/relief-data.ts';
 
 const morro = 'morro-bay';
 const draft = 'channel-islands-north';
@@ -251,6 +251,28 @@ test('the style member resolves a look key or an unknown look, never a refusal',
     {...style, built_with: 'Nearshore v1'}, {...style, built_with: 'n'.repeat(65)}]) {
     assert.equal(look({style: bad}), null, JSON.stringify(bad));
   }
+});
+
+// Style gap 2: the Layers panel says rock-pile outlines and bottom type are not published only when the pointer says so
+// (`habitat: null` in a valid style member). Believable bugs: a legacy or malformed pointer read as "not published" (a claim
+// the pointer never made), or a published habitat digest still showing the note.
+test('style gap 2: the habitat state follows a valid style member only', () => {
+  const style = {baked: sha('e'), contours: sha('f'), habitat: sha('1'), built_with: 'nearshore-v1.0.1'};
+  const habitat = extra => { const r = resolveRelief(morro, {...pointer(), ...extra}); assert.equal(r.status, 'ready'); return r.archive.habitat; };
+  assert.equal(habitat({style}), true);
+  assert.equal(habitat({style: {...style, habitat: null}}), false);
+  assert.equal(habitat({style: {...style, contours: null, habitat: null}}), false);
+  assert.equal(habitat({}), null, 'legacy pointer: nothing claimed');
+  for (const bad of [null, {...style, habitat: 'x'}, {...style, extra: 1}]) assert.equal(habitat({style: bad}), null, JSON.stringify(bad));
+  assert.equal(reliefHabitat({style: {...style, habitat: null}}), false);
+  // The committed pointers: every one that resolves ready (the live regions) says habitat null today, so each shows the note.
+  const pointerRoot = new URL('../catalog/relief/', import.meta.url);
+  const states = globSync('*.json', {cwd: fileURLToPath(pointerRoot)}).map(name => {
+    const p = JSON.parse(readFileSync(new URL(name, pointerRoot), 'utf8')), r = resolveRelief(p.region, p);
+    return r.status === 'ready' ? [p.region, r.archive.habitat] : null;
+  }).filter(Boolean);
+  assert.ok(states.length >= 7, `${states.length} ready pointers`);
+  assert.deepEqual(states.filter(([, h]) => h !== false), []);
 });
 
 // A3 rollback replaces the current pointer file, never reads its previous member. A fallback to

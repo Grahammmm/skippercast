@@ -49,8 +49,9 @@ interface ReliefOptions {
   seafloorOn(): boolean;
   fieldOn(): boolean;
   unavailable(error: unknown): void;
-  /** Fires once the overlay is drawn, with the look its tiles were baked with (relief-data.ts `reliefLook`) for the legend. */
-  ready?(look: string | null): void;
+  /** Fires once the overlay is drawn, with the look its tiles were baked with (relief-data.ts `reliefLook`) for the legend
+   * and whether its kit habitat output is published (`reliefHabitat`) for the Layers note. */
+  ready?(look: string | null, habitat: boolean | null): void;
   page?: string;
   fetchFn?: typeof fetch;
   /** Already verified against the selected archive's release binding. Until
@@ -349,7 +350,7 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
       setDetail();
     });
     updateView();
-    if (!signal.aborted) o.ready?.(a.look);
+    if (!signal.aborted) o.ready?.(a.look, a.habitat);
   }
   void start().catch(fail);
   return {destroy};
