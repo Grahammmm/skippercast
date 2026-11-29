@@ -377,14 +377,33 @@ test('coastal fallback rejects missing or damaged members before serving any pro
  await assert.rejects(dispatch(worker,get(coastalPaths[0])),/offline/,corruption);
  }
 });
-// #3871: charter catch rows are internal-only; a copy saved before the Worker withheld them never answers offline.
-test('a coast snapshot saved before catch withholding is never replayed; a withheld one keeps its tides and forecasts',async()=>{
+// #3871: charter catch rows are internal-only; a copy saved before the Worker withheld them never answers offline with them.
+test('a coast snapshot saved before catch withholding answers offline without its catch rows; ocean and history as saved',async()=>{
  const base={schemaVersion:1,countyId:'slo',generatedAt:'2026-01-01T00:00:00.000Z'};
  const report=extra=>({...base,forecasts:[{id:'f1'}],observations:[],tides:[{t:'2026-01-01T00:00Z',v:3.1}],tideEvents:[{type:'high'}],alerts:[],sources:[{id:'noaa-tides'}],catches:[],visibility:{},...extra});
- const seed=(worker,body)=>saveCoastalSnapshot({origin:ORIGIN,caches:worker.storage,fetcher:async url=>{const path=new URL(url).pathname;return Response.json(path.endsWith('/report')?body:path.endsWith('/ocean')?{...base,currents:[],sources:[]}:{...base,stations:[],recentWindowDays:7});}});
- const before=[{catches:[{boat:'Fixture Before',fish:12}]},{catchContext:{trips:1}},{sources:[{id:'noaa-tides'},{id:'landing-reports'}]},{sources:[{id:'catches-morro-bay'}]}];
- for(const extra of before){const worker=loadWorker();await seed(worker,report(extra));
-  for(const path of coastalPaths)await assert.rejects(dispatch(worker,get(path)),/offline/,JSON.stringify(extra));}
+ const ocean={...base,currents:[{id:'c1'}],sources:[{id:'wcofs'}]},history={...base,stations:[{id:'s1'}],recentWindowDays:7};
+ const seed=(worker,body)=>saveCoastalSnapshot({origin:ORIGIN,caches:worker.storage,fetcher:async url=>{const path=new URL(url).pathname;return Response.json(path.endsWith('/report')?body:path.endsWith('/ocean')?ocean:history);}});
+ // Old pack -> new worker, no network: the pack was saved (by the page, before withholding) into the same Cache Storage
+ // the updated worker then reads with every fetch failing.
+ const before=[{catches:[{boat:'Fixture Before',fish:12}],catchStatus:'Fixture trips listed'},{catchContext:{trips:1}},{sources:[{id:'noaa-tides'},{id:'landing-reports'}]},{sources:[{id:'catches-morro-bay'},{id:'noaa-tides'}]},
+  {catches:[{boat:'Fixture Before'}],catchContext:{trips:1},sources:[{id:'landing-reports'},{id:'noaa-tides'},{id:'catches-avila'}]}];
+ for(const extra of before){const label=JSON.stringify(extra),old=loadWorker(),meta=await seed(old,report(extra));
+  const worker=loadWorker();worker.context.caches=old.storage;worker.storage=old.storage;
+  const answer=await dispatch(worker,get('/api/coast/report')),body=await answer.json();
+  assert.equal(answer.headers.get('X-SC-Offline'),meta.saved_at,label);
+  assert.deepEqual(body.catches,[],label);assert.equal('catchContext' in body,false,label);
+  assert.deepEqual(body.sources,[{id:'noaa-tides'}],label);assert.equal(body.catchStatus,'No local charter reports are available for this area.',label);
+  assert.deepEqual(body.tides,[{t:'2026-01-01T00:00Z',v:3.1}],label);assert.deepEqual(body.tideEvents,[{type:'high'}],label);assert.deepEqual(body.forecasts,[{id:'f1'}],label);
+  assert.equal(body.generatedAt,base.generatedAt,label);assert.ok(!JSON.stringify(body).includes('Fixture Before'),label);
+  const o=await dispatch(worker,get('/api/coast/ocean'));assert.equal(o.headers.get('X-SC-Offline'),meta.saved_at,label);assert.deepEqual(await o.json(),ocean,label);
+  const h=await dispatch(worker,get('/api/coast/history'));assert.equal(h.headers.get('X-SC-Offline'),meta.saved_at,label);assert.deepEqual(await h.json(),history,label);
+  // The stored bytes are not rewritten: the saved report still verifies against its recorded size on the next read.
+  const again=await (await dispatch(worker,get('/api/coast/report'))).json();assert.deepEqual(again,body,label);
+ }
+ // A report whose catch material is not removable (trip rows under another name) refuses only the report.
+ {const worker=loadWorker();await seed(worker,report({reports:[{boat:'Fixture Before'}]}));
+  await assert.rejects(dispatch(worker,get('/api/coast/report')),/offline/);
+  assert.deepEqual(await (await dispatch(worker,get('/api/coast/ocean'))).json(),ocean);assert.deepEqual(await (await dispatch(worker,get('/api/coast/history'))).json(),history);}
  const worker=loadWorker(),meta=await seed(worker,report({catchStatus:'No local charter reports are available for this area.'}));
  const response=await dispatch(worker,get('/api/coast/report')),body=await response.json();
  assert.equal(response.headers.get('X-SC-Offline'),meta.saved_at);assert.deepEqual(body.tides,[{t:'2026-01-01T00:00Z',v:3.1}]);assert.deepEqual(body.forecasts,[{id:'f1'}]);assert.deepEqual(body.catches,[]);
