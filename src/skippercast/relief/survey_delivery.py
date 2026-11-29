@@ -29,10 +29,11 @@ MEMBERS = {DECODED_PATH: ('survey_detail', 'decoded'), WIRE_PATH: ('survey_detai
            GAP_DECODED_PATH: ('survey_gap', 'decoded'), GAP_WIRE_PATH: ('survey_gap', 'wire')}
 SHAPES = (frozenset(), frozenset({DECODED_PATH, WIRE_PATH}), frozenset(MEMBERS))
 LIMITS = {'survey_detail': (WIRE_LIMIT, DECODED_LIMIT), 'survey_gap': (GAP_WIRE_LIMIT, GAP_DECODED_LIMIT)}
-# A no-survey polygon whose equivalent width (2 x area / perimeter) is under this is a clip artifact where surveyed
-# areas meet, not an unsurveyed area (measured: South Big Sur 0.02 m, Point Arguello 0.002 m). It is under one cell of
-# the finest (1 m) survey grid, so no survey could show it either. A real gap is metres to kilometres wide.
-GAP_MIN_WIDTH_M = 1.0
+# A no-survey polygon is left out only when no disc 2 x GAP_ARTIFACT_HALF_WIDTH_M (10 cm) across fits anywhere inside
+# it: the zone stage's clip artifacts where surveyed areas meet (South Big Sur, Point Arguello: 0.002-0.02 m seams).
+# The finest survey grid is 1 m, so no unsurveyed area at survey resolution is that narrow. Any polygon a 10 cm disc
+# fits in is kept, however thin the rest of it is (a compact 2 m x 1.5 m gap, a real gap joined to a seam).
+GAP_ARTIFACT_HALF_WIDTH_M = 0.05
 
 
 def key(region, envelope_sha, wire_sha):
@@ -101,37 +102,54 @@ def gap_document(decoded: bytes) -> bytes:
     return _canonical(dict(doc, features=gap))
 
 
-def _polygon_width(polygon) -> float | None:
-    """Equivalent width (m) of a GeoJSON polygon (outer ring then holes, lon/lat) in a local equirectangular frame;
-    None when its coordinates are not readable rings."""
+def _local_rings(polygon):
+    """A GeoJSON polygon's rings (outer then holes, lon/lat) in metres, local equirectangular about its first vertex;
+    None when its coordinates are not readable closed rings."""
     try:
-        lat0 = float(polygon[0][0][1])
+        lon0, lat0 = float(polygon[0][0][0]), float(polygon[0][0][1])
         kx, ky = 111320.0 * math.cos(math.radians(lat0)), 110540.0
-        area = perimeter = 0.0
-        for index, ring in enumerate(polygon):
-            points = [(float(x) * kx, float(y) * ky) for x, y, *_ in ring]
-            if len(points) < 4:
-                return None
-            ring_area = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(points, points[1:]))) / 2.0
-            area += ring_area if index == 0 else -ring_area
-            perimeter += sum(math.hypot(x2 - x1, y2 - y1) for (x1, y1), (x2, y2) in zip(points, points[1:]))
+        rings = [[((float(x) - lon0) * kx, (float(y) - lat0) * ky) for x, y, *_ in ring] for ring in polygon]
     except (TypeError, ValueError, IndexError):
         return None
-    if not (math.isfinite(area) and math.isfinite(perimeter)) or perimeter <= 0:
+    if not rings or any(len(ring) < 4 or ring[0] != ring[-1] for ring in rings):
         return None
-    return 2.0 * max(area, 0.0) / perimeter
+    if not all(math.isfinite(v) for ring in rings for point in ring for v in point):
+        return None
+    return rings
+
+
+def _is_clip_artifact(polygon) -> bool:
+    """True only when no disc of radius GAP_ARTIFACT_HALF_WIDTH_M fits inside the polygon (it is nowhere 10 cm wide)."""
+    rings = _local_rings(polygon)
+    if rings is None:
+        return False  # nothing is left out without a measurement
+    def shoelace(ring):
+        return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:]))) / 2.0
+    area = shoelace(rings[0]) - sum(shoelace(ring) for ring in rings[1:])
+    perimeter = sum(math.hypot(x2 - x1, y2 - y1) for ring in rings for (x1, y1), (x2, y2) in zip(ring, ring[1:]))
+    # Shortcut that only ever keeps: a polygon with area / perimeter at or over the half-width is kept without shapely
+    # (for a convex shape area <= r x perimeter, so the disc provably fits). Only shapely's measurement leaves one out.
+    if perimeter <= 0 or area / perimeter >= GAP_ARTIFACT_HALF_WIDTH_M:
+        return False
+    try:
+        from shapely import make_valid
+        from shapely.geometry import Polygon
+    except ImportError:
+        raise ValueError('a thin no-survey polygon can only be measured with the survey stack (shapely)') from None
+    try:
+        return make_valid(Polygon(rings[0], rings[1:])).buffer(-GAP_ARTIFACT_HALF_WIDTH_M).is_empty
+    except Exception:  # noqa: BLE001  (an unmeasurable geometry is kept, never dropped)
+        return False
 
 
 def _real_gap(geometry):
-    """A no-survey geometry without its clip-artifact polygons (narrower than GAP_MIN_WIDTH_M): the same geometry
-    when none is, a MultiPolygon of the rest, or None when every polygon is one. A geometry that cannot be measured
-    is kept as it is (nothing is dropped without a measurement)."""
+    """A no-survey geometry without its clip-artifact polygons: the same geometry when it has none, a MultiPolygon of
+    the rest, or None when every polygon is one. A geometry that cannot be measured is kept as it is."""
     kind = geometry.get('type') if isinstance(geometry, dict) else None
     if kind not in ('Polygon', 'MultiPolygon') or not isinstance(geometry.get('coordinates'), list):
         return geometry
     polygons = [geometry['coordinates']] if kind == 'Polygon' else geometry['coordinates']
-    widths = [_polygon_width(polygon) for polygon in polygons]
-    kept = [polygon for polygon, width in zip(polygons, widths) if width is None or width >= GAP_MIN_WIDTH_M]
+    kept = [polygon for polygon in polygons if not _is_clip_artifact(polygon)]
     if len(kept) == len(polygons):
         return geometry
     return dict(geometry, type='MultiPolygon', coordinates=kept) if kept else None
