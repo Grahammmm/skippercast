@@ -89,6 +89,10 @@ session), same cookie attributes; a wrong one gets 403. Message, upload and
 outcome answer 403 "This chat is a private preview right now." without the
 matching `sc_adv_ok` (nothing stored); followup answers `follow_up: null`.
 A new code signs everyone out; removing the secret reopens the chat.
+The admit call gives up after 10 s (`CHAT_ADMIT_TIMEOUT_MS`); a timeout,
+network error or any status but 2xx/403 puts the unsent message back in the
+composer with "Couldn't open your invite just now. Send again to retry.", and
+the next send retries with the code kept only in page memory.
 Replies carry an `id` (the outbound row id) besides `text`, `links` (always
 empty until TA-E1) and `media` (`/media/<id>.jpg` for derived images). The
 island uploads a photo first and sends its id with the next message. The

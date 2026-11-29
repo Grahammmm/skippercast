@@ -76,6 +76,7 @@ export const CHAT_COPY = {
   /** Slice P1: the chat is a private preview (ADVISOR_WEB_INVITE) and this browser has not opened the invite link. */
   privatePreview: 'This chat is a private preview right now. Open it from your invite link.',
   inviteRefused: "That invite link didn't work. Ask for a fresh one.",
+  inviteFailed: "Couldn't open your invite just now. Send again to retry.",
   you: 'You',
   skippercast: 'SkipperCast',
   continueHeading: 'Continue by text',
@@ -93,6 +94,8 @@ export const CHAT_STILL_THINKING_MS = 8000;
 export const CHAT_ACK_MS = 800;
 export const CHAT_ACK_EMOJI = '👀';
 export const CHAT_TIMEOUT_MS = 45000;
+/** Slice P1: how long the invite link's admit call may take before the chat gives up and lets the next send try again. */
+export const CHAT_ADMIT_TIMEOUT_MS = 10000;
 
 // TA-W2: the admin app (dist/admin.html, web/admin/; 08 § Admin). English only; still under the copy lint.
 /** The admin app's strings: shell, Queue and Health views. */

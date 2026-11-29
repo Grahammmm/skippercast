@@ -250,3 +250,44 @@ test('the web chat says when an invite link is refused and when the chat is a pr
   await expect(panel.locator('.chat-ack')).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
+
+// RETURN 1 at 8348eabc: an admit call that never answers must not leave the chat stuck. It gives up after
+// CHAT_ADMIT_TIMEOUT_MS (10 s), the unsent message goes back in the composer with a notice, and the next send tries
+// the admit again with the code kept in memory (the address bar no longer has it).
+test('a stalled invite admit gives up, gives the message back and the next send retries it', async ({page, pageErrors}) => {
+  const admits: string[] = [];
+  const calls: string[] = [];
+  let unstall!: () => void;
+  const stalled = new Promise<void>(resolve => { unstall = resolve; });
+  await page.route('**/api/advisor/web/admit', async route => {
+    admits.push(JSON.stringify(route.request().postDataJSON()));
+    if (admits.length === 1) { await stalled; return route.abort().catch(() => { /* the page already gave up */ }); }
+    return route.fulfill({json: {admitted: true}});
+  });
+  await page.route('**/api/advisor/web/followup', route => route.fulfill({json: {follow_up: null}}));
+  await page.route('**/api/advisor/web/message', route => { calls.push('message'); return route.fulfill({json: {replies: [{id: 'r1', text: 'Fixture answer', links: [], media: []}]}}); });
+  await page.goto('/chat.html#invite=fixture-code');
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  await expect(panel).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+  const input = panel.getByRole('textbox', {name: 'Message'});
+  const sendButton = panel.getByRole('button', {name: 'Send'});
+  await input.fill('Can I go Saturday?');
+  await sendButton.click();
+  await expect(sendButton).toBeDisabled();
+  // Held admit: after the admit timeout the chat is usable again, nothing was sent, and the text is back.
+  await expect(panel.getByRole('status')).toHaveText("Couldn't open your invite just now. Send again to retry.", {timeout: 14_000});
+  await expect(input).toHaveValue('Can I go Saturday?');
+  await expect(sendButton).toBeEnabled();
+  await expect(panel.locator('.chat-line.is-you')).toHaveCount(0);
+  expect(calls).toEqual([]);
+  expect(page.url()).not.toContain('fixture-code');
+  // Retry: the same code goes once more (from memory), then the message.
+  await sendButton.click();
+  await expect(panel.locator('.chat-line.is-skippercast').last()).toContainText('Fixture answer');
+  expect(admits).toEqual(['{"code":"fixture-code"}', '{"code":"fixture-code"}']);
+  expect(calls).toEqual(['message']);
+  await expect(panel.locator('.chat-line.is-you')).toHaveCount(1);
+  unstall();
+  expect(pageErrors).toEqual([]);
+});

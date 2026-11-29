@@ -8,7 +8,7 @@
 // on the site's pages.
 import {render} from 'preact';
 import {useEffect, useRef, useState} from 'preact/hooks';
-import {CHAT_ACK_EMOJI, CHAT_ACK_MS, CHAT_COPY as COPY, CHAT_MAX_PHOTO_BYTES, CHAT_STILL_THINKING_MS, CHAT_TIMEOUT_MS} from './copy.ts';
+import {CHAT_ACK_EMOJI, CHAT_ACK_MS, CHAT_ADMIT_TIMEOUT_MS, CHAT_COPY as COPY, CHAT_MAX_PHOTO_BYTES, CHAT_STILL_THINKING_MS, CHAT_TIMEOUT_MS} from './copy.ts';
 
 export const OPEN_KEY = 'skippercast-chat-open';
 
@@ -47,17 +47,30 @@ export function inviteCode(hash: string): string | null {
   return code ? code : null;
 }
 
+export type Admission = 'none' | 'admitted' | 'refused' | 'failed';
+
 /**
- * Slice P1: an invite link admits this browser once (POST /api/advisor/web/admit sets the cookies) and the code is taken
- * out of the address bar first, so it is not left in history or a shared screenshot. Resolves 'refused' for a wrong code.
+ * Slice P1: an invite link admits this browser (POST /api/advisor/web/admit sets the cookies). The code is taken out of
+ * the address bar at once, so it is not left in history or a shared screenshot, and kept only in this page's memory.
+ * The returned admit() shares one admit call between its callers. 'refused' = wrong code (final). 'failed' = no answer
+ * within `timeoutMs`, a network error or any other status: the next admit() tries again with the remembered code.
  */
-export function admitFromLink(): Promise<'none' | 'admitted' | 'refused'> {
-  if (typeof location === 'undefined') return Promise.resolve('none');
-  const code = inviteCode(location.hash);
-  if (!code) return Promise.resolve('none');
-  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* address left as is */ }
-  return post('/api/advisor/web/admit', JSON.stringify({code}))
-    .then(r => r.ok ? 'admitted' as const : r.status === 403 ? 'refused' as const : 'none' as const, () => 'none' as const);
+export function inviteAdmitter(timeoutMs = CHAT_ADMIT_TIMEOUT_MS): () => Promise<Admission> {
+  const code = typeof location === 'undefined' ? null : inviteCode(location.hash);
+  if (code) { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* address left as is */ } }
+  let current: Promise<Admission> | null = null;
+  const once = (): Promise<Admission> => {
+    if (!code) return Promise.resolve('none');
+    const controller = new AbortController();
+    const stop = setTimeout(() => controller.abort(), timeoutMs);
+    return post('/api/advisor/web/admit', JSON.stringify({code}), controller.signal)
+      .then((r): Admission => r.ok ? 'admitted' : r.status === 403 ? 'refused' : 'failed', (): Admission => 'failed')
+      .finally(() => clearTimeout(stop));
+  };
+  return () => {
+    const attempt = current ??= once();
+    return attempt.then(result => { if (result === 'failed' && current === attempt) current = null; return result; });
+  };
 }
 
 let lineSeq = 0;
@@ -76,16 +89,18 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
 
   useEffect(() => { writeOpen(open); if (open) input.current?.focus(); }, [open]);
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [lines, busy]);
-  // Slice P1: an invite link is used once, on mount; every chat call below waits for it.
-  const [admission] = useState(() => admitFromLink());
-  useEffect(() => { void admission.then(result => { if (result === 'refused') setNotice(COPY.inviteRefused); }); }, [admission]);
+  // Slice P1: an invite link is used on mount; every chat call below waits for it, and a stalled or failed admit is tried again by the next send.
+  const [admit] = useState(() => inviteAdmitter());
+  useEffect(() => { void admit().then(result => {
+    if (result === 'refused') setNotice(COPY.inviteRefused); else if (result === 'failed') setNotice(COPY.inviteFailed);
+  }); }, [admit]);
   // Slice 8: on first open, ask about a finished trip day the friend gave a call for (nothing when the switch is off).
   const [followUp, setFollowUp] = useState<FollowUp | null>(null);
   const asked = useRef(false);
   useEffect(() => {
     if (!open || asked.current) return;
     asked.current = true;
-    admission.then(() => fetch('/api/advisor/web/followup', {credentials: 'same-origin'})).then(r => r.ok ? r.json() as Promise<{follow_up?: FollowUp | null}> : null)
+    admit().then(() => fetch('/api/advisor/web/followup', {credentials: 'same-origin'})).then(r => r.ok ? r.json() as Promise<{follow_up?: FollowUp | null}> : null)
       .then(data => { if (data?.follow_up?.id) setFollowUp(data.follow_up); }).catch(() => { /* no question this time */ });
   }, [open]);
 
@@ -114,7 +129,7 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
     try {
       const form = new FormData();
       form.append('file', picked, picked.name);
-      await admission;
+      if (await admit() === 'failed') { setNotice(COPY.inviteFailed); return; }
       const response = await post('/api/advisor/web/upload', form, undefined, false);
       if (!response.ok) { setNotice(errorText(response.status)); return; }
       const {media_id: id} = await response.json() as {media_id: string};
@@ -139,7 +154,11 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
     const still = setTimeout(() => setBusy('still'), CHAT_STILL_THINKING_MS);
     const stop = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
     try {
-      await admission;
+      // A stalled admit ends at CHAT_ADMIT_TIMEOUT_MS (inside this send's budget): the message goes back in the composer, unsent.
+      if (await admit() === 'failed') {
+        setLines(all => all.filter(l => l.id !== mine.id)); setText(message); setPhoto(sentPhoto); setNotice(COPY.inviteFailed);
+        return;
+      }
       const response = await post('/api/advisor/web/message', JSON.stringify({text: message, ...(sentPhoto ? {media_ids: [sentPhoto.id]} : {})}), controller.signal);
       if (!response.ok) { clearTimeout(ack); marked(false); setNotice(errorText(response.status)); return; }
       const data = await response.json() as ChatResponse;
