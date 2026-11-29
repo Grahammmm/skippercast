@@ -356,7 +356,8 @@ test('coastal snapshots serve exact original complete products only after networ
  assert.equal(worker.messages.length,3);
 });
 test('coastal online reads never save automatically or hide HTTP errors',async()=>{
- let status=200;const worker=loadWorker({network:()=>new Response('live',{status})});
+ // The report is a catch key (read by content), so its 200 body here is a catch-free JSON answer.
+ let status=200;const worker=loadWorker({network:()=>new Response(status===200?'{"catches":[]}':'live',{status})});
  await dispatch(worker,get(coastalPaths[0]));assert.deepEqual(await worker.storage.keys(),[]);
  await seedCoastal(worker);
  for(status of [403,404,503]){const response=await dispatch(worker,get(coastalPaths[0]));assert.equal(response.status,status);assert.equal(response.headers.get('X-SC-Offline'),null);}
@@ -416,7 +417,7 @@ test('saved daily feeds, daily brief and region coast reports holding catch rows
  for(const [path,body] of Object.entries(withheld)){await cache.put(ORIGIN+path,new Response(JSON.stringify(body),{headers:{'X-SC-Saved-At':T}}));
   const response=await dispatch(worker,get(path));assert.equal(response.headers.get('X-SC-Offline'),T,path);assert.deepEqual(await response.json(),body,path);}
 });
-test('a catch key skips the browser HTTP cache, and a network answer still holding catch rows is not saved for offline use',async()=>{
+test('a catch key skips the browser HTTP cache, and a network answer still holding catch rows never reaches the page or the offline store',async()=>{
  // The browser HTTP cache is modelled by the stub: a default fetch gets the copy fetched before withholding (still fresh
  // under max-age=300), a no-store fetch reaches the Worker, which withholds.
  const before={catches:[{boat:'Fixture Before'}],tides:[1]},after={catches:[],catchStatus:'No local charter reports are available for this area.',tides:[1]};
@@ -427,10 +428,25 @@ test('a catch key skips the browser HTTP cache, and a network answer still holdi
  assert.deepEqual(seen.map(([,mode])=>mode),keys.map(()=>'no-store'));
  const cache=await worker.storage.open('sc-data');
  for(const path of keys){const saved=await cache.match(ORIGIN+path);assert.ok(saved,path);assert.deepEqual(await saved.json(),after,path);}
- // A network answer that still holds catch rows (an intermediary copy) is returned but never stamped into sc-data.
- const tainted=loadWorker({network:()=>Response.json(before)});
- const response=await dispatch(tainted,get(keys[0]));assert.deepEqual(await response.json(),before);
- assert.equal(await (await tainted.storage.open('sc-data')).match(ORIGIN+keys[0]),undefined,'a catch-bearing answer is not saved');
+ // A network answer that still holds catch rows (an intermediary copy) never reaches the caller: with no saved copy the
+ // fetch fails; with a saved catch-free copy that copy answers. Neither case saves the catch-bearing answer.
+ const rows=body=>(Array.isArray(body.catches)?body.catches.length:0)+(Array.isArray(body.reports)?body.reports.length:0);
+ for(const path of keys){
+  const tainted=loadWorker({network:()=>Response.json({...before,reports:[{boat:'Fixture Before'}]})});
+  await assert.rejects(dispatch(tainted,get(path)),/Catch rows withheld/,path);
+  assert.equal(await (await tainted.storage.open('sc-data')).match(ORIGIN+path),undefined,'a catch-bearing answer is not saved: '+path);
+  const T='2026-11-28T12:00:00.000Z',fallback=loadWorker({network:()=>Response.json(before)});
+  await (await fallback.storage.open('sc-data')).put(ORIGIN+path,new Response(JSON.stringify(after),{headers:{'X-SC-Saved-At':T}}));
+  const answer=await dispatch(fallback,get(path)),body=await answer.json();
+  assert.equal(rows(body),0,path);assert.deepEqual(body,after,path);assert.equal(answer.headers.get('X-SC-Offline'),T,path);
+  assert.deepEqual(await (await (await fallback.storage.open('sc-data')).match(ORIGIN+path)).json(),after,'saved copy kept: '+path);
+ }
+ // The coast report API: no browser HTTP cache, and a catch-bearing answer is refused (no snapshot saved -> the fetch fails).
+ const coastSeen=[];const coast=loadWorker({network:request=>{coastSeen.push(request.cache);return Response.json(request.cache==='no-store'?{...after,schemaVersion:1}:before);}});
+ assert.equal(rows(await (await dispatch(coast,get('/api/coast/report'))).json()),0);assert.deepEqual(coastSeen,['no-store']);
+ await assert.rejects(dispatch(loadWorker({network:()=>Response.json(before)}),get('/api/coast/report')),/Catch rows withheld/);
+ // Error answers keep their status (a missing history date stays a 404, not a failed fetch).
+ const missing=await dispatch(loadWorker({network:()=>Response.json({error:'not found'},{status:404})}),get(keys[2]));assert.equal(missing.status,404);
  // Control: a non-catch data key keeps the default fetch and is saved as before.
  const control=[];const plain=loadWorker({network:request=>{control.push(request.cache);return Response.json({tides:[1],reports:[{note:'not a catch key'}]});}});
  await dispatch(plain,get('/feeds/conditions/morro-bay.json'));

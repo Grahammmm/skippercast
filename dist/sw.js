@@ -262,11 +262,13 @@ async function tellClient(clientId, savedAt, url) {
 async function networkFirstData(event) {
   const {request} = event;
   // A catch key never answers from the browser's HTTP cache (a copy fetched before withholding may still be fresh
-  // there), and a network answer that still holds catch rows is never saved for offline use.
+  // there). A successful network answer there that still holds catch rows (an intermediary copy) never reaches the
+  // page: it is treated like a failed fetch, so only a saved catch-free copy answers, otherwise the fetch fails.
   const catchKey = isCatchKey(request.url, self.location.origin);
   try {
     const response = await fetch(catchKey ? new Request(request, {cache: 'no-store'}) : request);
-    if (storable(response) && (!catchKey || await savedCatchFree(response))) {
+    if (catchKey && response.ok && !await savedCatchFree(response)) throw new TypeError('Catch rows withheld');
+    if (storable(response)) {
       const copy = stamped(response.clone());
       event.waitUntil(caches.open(DATA_CACHE).then(c => c.put(request, copy)).then(() => trimCache(DATA_CACHE, DATA_LIMIT)).catch(() => {}));
     }
@@ -311,7 +313,10 @@ async function readCoastalSnapshot(request){
  }catch{return null;}
 }
 async function networkFirstCoastal(event){
- try{return await fetch(event.request);}catch(error){
+ // The coast report is a catch key too: no browser HTTP cache, and a catch-bearing answer is a failed fetch.
+ const catchKey=HIDE_RESTRICTED_CATCH&&new URL(event.request.url).pathname==='/api/coast/report';
+ try{const response=await fetch(catchKey?new Request(event.request,{cache:'no-store'}):event.request);
+  if(catchKey&&response.ok&&!await savedCatchFree(response))throw new TypeError('Catch rows withheld');return response;}catch(error){
   const saved=await coastalSnapshot(event.request);if(!saved)throw error;const response=offlineResponse(saved);
   event.waitUntil(tellClient(event.clientId,response.headers.get(OFFLINE_HEADER),event.request.url));return response;
  }
