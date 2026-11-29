@@ -5,13 +5,20 @@
 // friend must mention and how: 'in_force' up to and including valid_through, then 'check_cdfw' (it may have ended or been
 // extended), never "allowed now". A rule not yet in force on the day is left out. Scope is the rule's state and a latitude
 // line: a region wholly on the rule's side gets applies 'yes', a region the line crosses (or without bounds) gets 'may', a
-// region wholly on the other side (its south edge on or above the line) gets nothing.
+// region wholly on the other side (its south edge on or above the line) gets nothing. An entry with north_of_lat too is a
+// band (a management area between two lines): wholly inside 'yes', crossing either line 'may', wholly outside nothing. An
+// entry with a species list (a groundfish season) is said only for those species and their sub-species (vermilion ->
+// rockfish); without a species asked it is left out. An entry with say_from is said only for trip days on or after it: a
+// season the reviewed table rows already carry is added only near its end, where its 'extension' (what comes next) matters,
+// so it does not crowd those rows out of the tool result before then.
 import catalog from '../../../catalog/advisor/dated-rules.json' with {type: 'json'};
 import {regionConfig} from './regions.ts';
 import {isDate} from '../score/legal.ts';
+import {canonicalSpecies, reportSpeciesKey} from '../vision/species.ts';
 
 export interface DatedRuleEntry {
   id: string; title: string; rule: string; rule_wording?: string; jurisdiction: string; south_of_lat: number; line_name: string;
+  north_of_lat?: number; species?: string[]; say_from?: string;
   valid_from: string; valid_through: string; extension: string | null; regulation: string;
   source_name: string; source_url: string; checked: string; status: 'active' | 'review';
 }
@@ -22,26 +29,37 @@ export interface DatedRule {
 
 export const DATED_RULES = (catalog as {rules: DatedRuleEntry[]}).rules;
 
-/** Where a region sits against a rule's line: wholly south 'yes', crossing or unknown 'may', wholly north null. */
+/** Where a region sits against a rule's line (or band): wholly inside 'yes', crossing or unknown 'may', wholly outside null. */
 function scope(entry: DatedRuleEntry, bounds: unknown): 'yes' | 'may' | null {
   if (!Array.isArray(bounds) || bounds.length !== 4 || !bounds.every(n => typeof n === 'number' && Number.isFinite(n))) return 'may';
   const [, south, , north] = bounds as number[];
-  if (north! <= entry.south_of_lat) return 'yes';
-  return south! < entry.south_of_lat ? 'may' : null;
+  const floor = typeof entry.north_of_lat === 'number' && Number.isFinite(entry.north_of_lat) ? entry.north_of_lat : null;
+  if (south! >= entry.south_of_lat || (floor !== null && north! <= floor)) return null;
+  return north! <= entry.south_of_lat && (floor === null || south! >= floor) ? 'yes' : 'may';
+}
+
+/** Whether a species-scoped entry is about the species asked (its sub-species count as the group); unscoped: always. */
+function forSpecies(entry: DatedRuleEntry, speciesKey: string | null | undefined): boolean {
+  if (!Array.isArray(entry.species)) return true;
+  if (typeof speciesKey !== 'string' || !speciesKey) return false;
+  const key = canonicalSpecies(speciesKey);
+  return entry.species.includes(key) || entry.species.includes(reportSpeciesKey(key));
 }
 
 /**
  * The dated rules the friend must mention for a region on a trip day (YYYY-MM-DD), in catalog order. An unknown region or a
  * day that is not a real date gets none (the caller still has the rules table); a region outside the rule's state or wholly
- * north of its line gets none; a day before valid_from gets none.
+ * outside its line or band gets none; a day before valid_from gets none; a species-scoped rule needs that species asked.
  */
-export function datedRules(regionId: string | null | undefined, date: string, entries: readonly DatedRuleEntry[] = DATED_RULES): DatedRule[] {
+export function datedRules(regionId: string | null | undefined, date: string, entries: readonly DatedRuleEntry[] = DATED_RULES, speciesKey?: string | null): DatedRule[] {
   const region = regionConfig(regionId);
   if (!region || !isDate(date)) return [];
   const state = (region.jurisdiction_id ?? '').split('-')[0];
   const out: DatedRule[] = [];
   for (const e of entries) {
-    if (e.jurisdiction !== state || !isDate(e.valid_from) || date < e.valid_from) continue;
+    if (e.jurisdiction !== state || !isDate(e.valid_from) || date < e.valid_from || !forSpecies(e, speciesKey)) continue;
+    // An unreadable say_from never hides a rule (the rule is then said from valid_from).
+    if (typeof e.say_from === 'string' && isDate(e.say_from) && date < e.say_from) continue;
     const applies = scope(e, (region as {bounds?: unknown}).bounds);
     if (!applies) continue;
     // An unreadable end date is never "in force": the friend says to check CDFW.

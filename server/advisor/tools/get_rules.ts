@@ -16,7 +16,7 @@ import {isDate} from '../score/legal.ts';
 
 const MAX_RULES = 6, NOTE = 280, SHORT_NOTE = 100;
 /** How to say a dated rule (slice 6b): in force through its date; after it, never "allowed now". */
-export const DATED_NOTE = 'dated_rules hold on day for every fish: mention each one that touches their trip (shore, pier, kayak or near shore). in_force: state it as in force through valid_through. check_cdfw: say it may have ended or been extended and to check CDFW before using that gear; never say it is allowed now. applies "may": say it applies only on the side of the line it names. review_required: add "double-check" and the source.';
+export const DATED_NOTE = 'dated_rules hold on day: mention each that touches their trip (their fish\'s season; a gear rule from shore, pier, kayak or near shore). in_force: in force through valid_through. check_cdfw: say it may have ended or been extended and to check CDFW first; never say it is allowed now. extension: only what it says, never a newer limit. applies "may": only on the side of the line it names. review_required: add "double-check" and the source.';
 const clip = (s: string | null, n: number): string | null => s && s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : s;
 const row = (r: Rule, n: number) => ({
   species_key: r.species_key, label: r.species_label, applies_as: r.applies_as,
@@ -51,7 +51,7 @@ export const ASKED_MAX = 60;
 
 export const getRules: AdvisorTool = {
   name: 'get_rules',
-  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it, plus any dated rule (such as an emergency gear rule) in force on the trip day. The only source of size limits, bag limits, seasons, closures, depth limits and gear rules: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
+  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it, plus any dated rule (such as an emergency gear rule or a dated season) in force on the trip day. The only source of size limits, bag limits, seasons, closures, depth limits and gear rules: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
   input_schema: {type: 'object', additionalProperties: false, required: ['species_key'], properties: {species_key: {type: 'string'}, region: {type: 'string', description: 'Region id; default: the contact region'},
     date: {type: 'string', description: 'The trip day YYYY-MM-DD when they named one; default today'}}},
   roles: ['angler', 'skipper', 'crew'],
@@ -68,7 +68,7 @@ export const getRules: AdvisorTool = {
     // Rules that end on their own date (slice 6b) for the trip day, or today. They and the note come before the table rows,
     // and fitRules keeps the whole result inside the engine limit so neither is ever cut off.
     const day = typeof input.date === 'string' && isDate(input.date) ? input.date : localDate(ctx.now, regionConfig(wanted)?.timezone);
-    const dated = datedRules(wanted, day);
+    const dated = datedRules(wanted, day, undefined, matched);
     // The region's named protected areas (slice 6c-1), only with settings.mpaNotice (no deployment sets it before slice
     // 6c-2's reply path); kept whole beside the dated rules, never cut for table rows. Off, the result is as before.
     const mpa = ctx.settings.mpaNotice === true ? mpaNotice(wanted) : null;
