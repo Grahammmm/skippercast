@@ -332,7 +332,13 @@ test('get_best_bets (slice 8): with ADVISOR_HOWD_IT_GO a call for one named day 
   // Checker RETURN at ab3775b2: a comparison parses to one date (the first day matched) but is not one trip; a named day still is.
   for (const date of ['Monday or Tuesday', 'today or tomorrow', 'tomorrow or Wednesday', `${NEXT} or ${DATE}`, '¿el lunes o el martes?'])
     assert.equal((await run({date})).actions, undefined, date);
-  for (const date of ['Tuesday', 'mañana por la mañana', 'tomorrow morning']) assert.deepEqual((await run({date})).actions?.[0]?.tripDate, NEXT, date);
+  // Checker RETURN at 6a3b754d: only a whole-text one-day shape records; an open-ended or extra phrase fails closed.
+  for (const date of ['tomorrow or the following day', 'tomorrow or 12/01', 'tomorrow through next week', 'maybe tomorrow', 'tomorrow or so'])
+    assert.equal((await run({date})).actions, undefined, date);
+  for (const date of ['Tuesday', 'mañana por la mañana', 'tomorrow morning', NEXT, `Tuesday (${NEXT})`])
+    assert.deepEqual((await run({date})).actions?.[0]?.tripDate, NEXT, date);
+  assert.deepEqual((await run({date: 'tomorrow through next week'})).result, (await run({date: 'tomorrow through next week'}, ON)).result,
+    'failing closed leaves the result alone');
   assert.deepEqual((await run({date: 'Monday or Tuesday'})).result, (await run({date: 'Monday or Tuesday'}, ON)).result, 'gating the record leaves the result alone');
   assert.deepEqual((await run({date: 'tomorrow'})).result, (await run({date: 'tomorrow'}, ON)).result, 'the model sees the same result either way');
 });

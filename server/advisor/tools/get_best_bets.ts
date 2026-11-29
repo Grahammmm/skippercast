@@ -88,7 +88,8 @@ export const getBestBets: AdvisorTool = {
       note: 'Make no call: say the forecast is not fresh enough to pick a day and point to the NWS forecast.'}};
     const file = scoresFromCatalog({region, intel, daily, grounds, dates, now: ctx.now});
     // Slice 8: a call for one day the person named is the trip "how'd it go?" asks about after that day (consumer applies it).
-    // Only an unambiguous single day (singleDay): a weekend on its Sunday or "Monday or Tuesday" parse to one date but are not one trip.
+    // Only an unambiguous single day (singleDay, a fail-closed whole-text allowlist): a weekend on its Sunday, "Monday or Tuesday"
+    // or "tomorrow through next week" parse to one date but are not one trip.
     const trip: Action | null = ctx.settings.howdItGo && when?.parsed && dates.length === 1 && singleDay(said_date, ctx.now, tz) === dates[0]
       ? {type: 'trip_record', port: resolved.port, tripDate: dates[0]!, angler} : null;
     // Every call is for the port they leave from: a ground's block counts only when that port's own coast is open then too.
