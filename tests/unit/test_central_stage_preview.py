@@ -91,11 +91,30 @@ def step(steps, name_prefix):
 
 # --- region targets ------------------------------------------------------------------------------
 
-def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only():
+def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only_plus_statewide():
     six = set(CENTRAL_RELEASES)
-    assert len(six) == 6 and set(STAGE) == six and len(STAGE) == 6
+    statewide = set(preview.STATEWIDE_REGIONS)
+    assert statewide == {'fort-bragg-point-arena'} and not statewide & six
+    assert len(six) == 6 and set(STAGE) == six | statewide and len(STAGE) == 7
     assert set(TERRAIN) == identities.TERRAIN_ONLY
-    assert set(CENTRAL) == six - identities.TERRAIN_ONLY and len(CENTRAL) == 4
+    assert set(CENTRAL) == (six - identities.TERRAIN_ONLY) | statewide and len(CENTRAL) == 5
+
+
+@pytest.mark.parametrize('region', preview.STATEWIDE_REGIONS)
+def test_a_statewide_region_stages_like_a_contour_region_on_the_central_target(region):
+    # Contract: the first region beyond the Central Coast goes through the same stage path as a Central
+    # contour region (same Worker/bucket, same data scope, same overlay pins), and its ft-v3 pair gets the
+    # same whole-line byte-budget fit instead of stopping the release chain at `contours`.
+    from skippercast.relief import contours
+    assert preview.check_region(region) == region and region not in TERRAIN
+    assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
+    assert controller.data_paths(region) == {
+        f'catalog/relief/{region}.json', f'catalog/depth-contours/{region}.geojson',
+        f'dist/regions/{region}/depth-contours.geojson', f'dist/regions/{region}/depth-contours-overview.geojson',
+        f'dist/regions/{region}/region.json', 'dist/sources.html', f'regions/{region}/survey-seams.json'}
+    assert set(overlay.inputs(region)) == {'pointer', 'catalogue', 'detail', 'overview'}
+    assert region in contours.WHOLE_LINE_BUDGET_REGIONS
+    assert (ROOT / 'regions' / region / 'region.json').is_file()
 
 
 @pytest.mark.parametrize('region', TERRAIN)
