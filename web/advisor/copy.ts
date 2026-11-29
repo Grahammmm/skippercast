@@ -56,8 +56,12 @@ export const CHAT_COPY = {
   removePhoto: 'Remove photo',
   uploading: 'Adding the photo…',
   thinking: 'Thinking…',
+  /** 1c-2 (acknowledge, then answer): the 👀 reaction's spoken name on a message still being answered. */
+  ackLabel: 'SkipperCast saw this and is looking it up',
   stillThinking: 'Still thinking. This one takes a moment.',
   pending: 'The reply took too long to finish.',
+  /** A finished answer that came back with nothing to show (1c-2: never silence after a send). */
+  noReply: 'No answer came back that time. Try asking again.',
   failed: 'The message did not go through. Check your connection and try again.',
   limited: 'Too many messages at once. Wait a minute, then try again.',
   photoTooLarge: 'That photo is over 8 MB. Pick a smaller one.',
@@ -76,6 +80,9 @@ export const CHAT_COPY = {
 export const CHAT_MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 /** When the chat says "still thinking", and when it stops waiting (08: 40 s on the server). */
 export const CHAT_STILL_THINKING_MS = 8000;
+/** 1c-2: a message not answered within this time gets the 👀 reaction (an answer that comes sooner needs none). */
+export const CHAT_ACK_MS = 800;
+export const CHAT_ACK_EMOJI = '👀';
 export const CHAT_TIMEOUT_MS = 45000;
 
 // TA-W2: the admin app (dist/admin.html, web/admin/; 08 § Admin). English only; still under the copy lint.

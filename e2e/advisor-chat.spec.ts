@@ -52,3 +52,112 @@ test('the web chat opens, sends a message and shows the reply', async ({page, co
   await checkA11y(page, 'advisor-chat', info.project.name);
   expect(pageErrors).toEqual([]);
 });
+
+// 1c-2 (acknowledge, then answer): a message still unanswered after 0.8 s gets the 👀 reaction; an answer that comes
+// sooner gets none; a send that fails loses it. The page clock drives the timers; the reply is held by the test.
+test('the web chat shows 👀 on a message whose answer takes longer than 0.8 s', async ({page, pageErrors}) => {
+  await page.clock.install({time: new Date('2026-11-29T09:00:00Z')});
+  let held: ((status: number) => Promise<void>) | null = null;
+  await page.route('**/api/advisor/web/message', route => {
+    held = status => route.fulfill(status === 200
+      ? {json: {replies: [{id: 'r1', text: 'Reef edge north of the rock, early.', links: [], media: []}]}}
+      : {status, json: {error: 'failed'}});
+  });
+  await page.goto('/chat.html');
+  await page.clock.pauseAt(new Date('2026-11-29T09:01:00Z'));   // from here only runFor moves the timers
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  const input = panel.getByRole('textbox', {name: 'Message'});
+  const ack = panel.getByRole('img', {name: 'SkipperCast saw this and is looking it up'});
+  const sendHeld = async (text: string) => {
+    held = null;
+    await input.fill(text);
+    await panel.getByRole('button', {name: 'Send'}).click();
+    await expect.poll(() => held !== null).toBe(true);
+  };
+
+  // Slow answer: nothing at 0.79 s, 👀 on the message at 0.8 s, kept once the answer is in.
+  await sendHeld('Rockfish Saturday?');
+  await page.clock.runFor(790);
+  await expect(ack).toHaveCount(0);
+  await page.clock.runFor(10);
+  await expect(panel.locator('.chat-line.is-you').last().getByRole('img', {name: 'SkipperCast saw this and is looking it up'})).toHaveText('👀');
+  await held!(200);
+  await expect(panel.locator('.chat-line.is-skippercast').last()).toContainText('Reef edge north of the rock, early.');
+  await expect(ack).toHaveCount(1);
+
+  // Quick answer: in before 0.8 s, so no reaction, even after the timer would have fired.
+  await sendHeld('And lingcod?');
+  await held!(200);
+  await expect(panel.locator('.chat-line.is-skippercast')).toHaveCount(3);
+  await page.clock.runFor(2000);
+  await expect(ack).toHaveCount(1);
+  await expect(panel.locator('.chat-line.is-you').last().locator('.chat-ack')).toHaveCount(0);
+
+  // Failed send after the reaction showed: the reaction goes, the failure notice shows.
+  await sendHeld('Halibut in the bay?');
+  await page.clock.runFor(800);
+  await expect(panel.locator('.chat-line.is-you').last().locator('.chat-ack')).toHaveCount(1);
+  await held!(500);
+  await expect(panel.getByRole('status')).toHaveText('The message did not go through. Check your connection and try again.');
+  await expect(panel.locator('.chat-line.is-you').last().locator('.chat-ack')).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
+
+// 1c-2 RETURN 1: the headers of an answer can arrive well before its body. The reaction follows the answer (the read
+// body), not the headers; and a finished answer with no reply says so instead of leaving silence. window.fetch for the
+// message endpoint answers at once with headers and a body the test releases.
+test('the web chat keeps 👀 until the answer is read and says so when no reply comes', async ({page, pageErrors}) => {
+  await page.clock.install({time: new Date('2026-11-29T09:00:00Z')});
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window);
+    const w = window as unknown as {releaseBody?: (body: string) => void};
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!url.endsWith('/api/advisor/web/message')) return real(input, init);
+      const body = new ReadableStream<Uint8Array>({start(controller) {
+        w.releaseBody = text => { controller.enqueue(new TextEncoder().encode(text)); controller.close(); };
+      }});
+      return Promise.resolve(new Response(body, {status: 200, headers: {'Content-Type': 'application/json'}}));
+    };
+  });
+  await page.goto('/chat.html');
+  await page.clock.pauseAt(new Date('2026-11-29T09:01:00Z'));   // from here only runFor moves the timers
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  const input = panel.getByRole('textbox', {name: 'Message'});
+  const lastAck = () => panel.locator('.chat-line.is-you').last().getByRole('img', {name: 'SkipperCast saw this and is looking it up'});
+  const sendWithHeaders = async (text: string) => {
+    await page.evaluate(() => { delete (window as unknown as {releaseBody?: unknown}).releaseBody; });
+    await input.fill(text);
+    await panel.getByRole('button', {name: 'Send'}).click();
+    await expect.poll(() => page.evaluate(() => typeof (window as unknown as {releaseBody?: unknown}).releaseBody)).toBe('function');
+  };
+  const release = (body: object) => page.evaluate(text => (window as unknown as {releaseBody: (t: string) => void}).releaseBody(text), JSON.stringify(body));
+  const contact = {language: 'en', linked: false};
+
+  // Headers at once, body after 0.8 s: 👀 at 0.8 s (not before), kept once the answer is in.
+  await sendWithHeaders('Rockfish Saturday?');
+  await page.clock.runFor(790);
+  await expect(lastAck()).toHaveCount(0);
+  await page.clock.runFor(10);
+  await expect(lastAck()).toHaveText('👀');
+  await release({replies: [{id: 'r1', text: 'Reef edge north of the rock, early.', links: [], media: []}], contact});
+  await expect(panel.locator('.chat-line.is-skippercast').last()).toContainText('Reef edge north of the rock, early.');
+  await expect(lastAck()).toHaveCount(1);
+
+  // A finished answer with no reply after the reaction showed: the reaction goes and the notice says so.
+  await sendWithHeaders('And lingcod?');
+  await page.clock.runFor(800);
+  await expect(lastAck()).toHaveCount(1);
+  await release({replies: [], contact});
+  await expect(panel.getByRole('status')).toHaveText('No answer came back that time. Try asking again.');
+  await expect(lastAck()).toHaveCount(0);
+  await expect(panel.locator('.chat-line.is-skippercast')).toHaveCount(2);
+
+  // A quick empty answer (no reaction yet) gets the same notice, and no reaction later.
+  await sendWithHeaders('Halibut?');
+  await release({replies: [{id: 'r2', text: '', links: [], media: []}], contact});
+  await expect(panel.getByRole('status')).toHaveText('No answer came back that time. Try asking again.');
+  await page.clock.runFor(2000);
+  await expect(lastAck()).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
