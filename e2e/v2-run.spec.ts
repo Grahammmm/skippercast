@@ -111,7 +111,7 @@ test('wanted hours focus, shortfall, cross-tab reload and selected-target closur
   for (const id of ['lingcod', 'rockfish']) d.species[id].windows = [{start: '2026-01-01', end: '2030-12-31'}];
   d.species.rockfish.windows = [];
   await page.route(/\/regulations(?:-startup)?\.json$/, route => route.fulfill({json: d}));
-  await page.addInitScript(() => localStorage.setItem('skippercast-cruise-v1', '{"knots":20}'));
+  await page.addInitScript(() => localStorage.setItem('skippercast-cruise-v1', '{"knots":5}'));
   await v2.open('app', {region: 'morro-bay', target: 'lingcod'});
   if (isMobile) await page.locator('.ui-sheet-handle').press('End');
   const run = page.locator(isMobile ? '.app-sheet-brief .app-run' : 'aside.app-brief .app-run');
@@ -119,8 +119,16 @@ test('wanted hours focus, shortfall, cross-tab reload and selected-target closur
   const dialog = page.locator('dialog.app-limits-dialog[open]'), wanted = dialog.getByLabel('Hours I want to fish');
   await expect(wanted).toBeFocused(); await expect(wanted).toHaveValue('');
   await wanted.fill('4'); await dialog.getByRole('button', {name: 'Save'}).click();
-  await expect(run.locator('.app-run-hours')).toContainText('4 h wanted');
-  await page.evaluate(() => { localStorage.setItem('skippercast-fishhours-v1', '{"hours":10}'); window.dispatchEvent(new StorageEvent('storage', {key: 'skippercast-fishhours-v1'})); });
+  await expect(run.locator('.app-run-hours')).toContainText(/4 h wanted · .*available/);
+  // A shortfall needs more hours than the day leaves yet no more than its daylight (more reads
+  // "beyond-daylight"), and both move with the season. So ask for the next half hour above what the
+  // brief says is available: the slow cruise keeps a summer day under the 12 h input cap, and the
+  // run there and back keeps it well under a winter day's daylight.
+  const hoursText = await run.locator('.app-run-hours').textContent() ?? '';
+  const [, h = '0', m = '0'] = hoursText.match(/· (?:(\d+) h)? ?(?:(\d+) min)? available/) ?? [];
+  const shortOf = Math.floor((Number(h) * 60 + Number(m)) / 30) / 2 + 0.5;
+  expect(shortOf).toBeLessThanOrEqual(12);
+  await page.evaluate(hours => { localStorage.setItem('skippercast-fishhours-v1', JSON.stringify({hours})); window.dispatchEvent(new StorageEvent('storage', {key: 'skippercast-fishhours-v1'})); }, shortOf);
   await expect(run.locator('.app-run-hours')).toContainText(/short/);
   await checkA11y(page, 'v2-fishing-hours', info.project.name);
   await v2.open('app', {region: 'morro-bay', target: 'rockfish'});
