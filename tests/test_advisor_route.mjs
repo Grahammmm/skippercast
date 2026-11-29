@@ -31,6 +31,15 @@ test('multi-day or trip planning goes to the larger model (English and Spanish)'
     assert.equal(pick(text).reason, 'planning', text);
 });
 
+test('comparing two days goes to the larger model; one day stays fast (English and Spanish)', () => {
+  for (const text of ['Should I go out Monday or Tuesday?', '¿Salgo el lunes o el martes?', 'today or tomorrow?', 'saturday or Sunday',
+    '¿hoy o mañana?', 'Mañana o el sábado', 'tonight vs tomorrow', 'viernes o sábado para rocoteros', 'Mondays and Tuesdays'])
+    assert.equal(pick(text).reason, 'planning', text);
+  for (const text of ['can I go out Monday?', '¿Salgo el lunes?', 'how is it today', 'Saturday, saturdays and SATURDAY?',
+    '¿hay pesca hoy por la mañana?', '¿mañana por la mañana?', '¿sábado o sabado?', 'someday or sunday'])
+    assert.deepEqual(pick(text), {model: 'fast-model', route: 'fast', reason: 'simple'}, `${text}: one day only`);
+});
+
 test('several questions or a long message go to the larger model', () => {
   assert.equal(pick('is it windy? and where are the lings?').reason, 'multi_part');
   assert.equal(pick('¿hace viento? ¿y dónde hay lingcod?').reason, 'multi_part');
@@ -40,7 +49,8 @@ test('several questions or a long message go to the larger model', () => {
 });
 
 test('a complaint or confusion goes to the larger model', () => {
-  for (const text of ["that's wrong", 'that makes no sense', "I don't understand", 'im confused', 'what do you mean', 'no entiendo', 'eso está mal'])
+  for (const text of ["that's wrong", 'that makes no sense', "I don't understand", 'im confused', 'what do you mean', 'no entiendo', 'eso está mal',
+    'I don’t understand', 'that’s not it', 'doesn’t make sense', 'I donʼt get it'])
     assert.equal(pick(text).reason, 'confusion', text);
   for (const text of ['wrongly', 'planet', 'tripod', 'weekendish']) assert.equal(pick(text).reason, 'simple', `${text}: whole words only`);
 });

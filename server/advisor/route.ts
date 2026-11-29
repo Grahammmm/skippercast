@@ -30,14 +30,31 @@ const CONFUSION = new RegExp([
   String.raw`\bno entiendo\b`, String.raw`\best[aá] mal\b`, String.raw`\bno es cierto\b`, String.raw`\bincorrecto\b`,
 ].join('|'), 'iu');
 
+// Day words (English and Spanish). Two different ones in one message ("Monday or Tuesday?",
+// "¿hoy o mañana?") is a comparison across days, so planning. "la mañana" is "the morning", not a day.
+const DAY_WORD = new RegExp([
+  String.raw`\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b`, String.raw`\b(?:today|tomorrow|tonight)\b`,
+  String.raw`\b(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?|hoy|ma[nñ]ana)\b`,
+].join('|'), 'giu');
+const MORNING = /\blas?\s+ma[nñ]anas?\b/giu;
+
+/** How many different days the message names (accents, case and a plural -s do not count as different). */
+function daysNamed(text: string): number {
+  const days = new Set<string>();
+  for (const match of text.replace(MORNING, ' ').matchAll(DAY_WORD))
+    days.add(match[0].toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/s$/u, ''));
+  return days.size;
+}
+
 /** The model for this turn and why, from the inbound text and its photo count. */
 export function routeModel(settings: Pick<AdvisorSettings, 'model' | 'fastModel'>, input: {text: string; media: number}): ModelRoute {
   const strong = (reason: ModelRouteReason): ModelRoute => ({model: settings.model, route: 'strong', reason});
   if (!settings.fastModel || settings.fastModel === settings.model) return {model: settings.model, route: 'single', reason: 'no_fast_model'};
-  const text = input.text.trim();
+  // Phone keyboards type curly apostrophes ("don’t"); read every apostrophe form as a plain one.
+  const text = input.text.trim().replace(/[\u2018\u2019\u02BC\u0060\u00B4\uFF07]/gu, "'");
   if (input.media > 0) return strong('photo');
   if (CONFUSION.test(text)) return strong('confusion');
-  if (PLANNING.test(text)) return strong('planning');
+  if (PLANNING.test(text) || daysNamed(text) > 1) return strong('planning');
   if ((text.match(/\?/gu)?.length ?? 0) > 1 || text.length > LONG_MESSAGE) return strong('multi_part');
   return {model: settings.fastModel, route: 'fast', reason: 'simple'};
 }
