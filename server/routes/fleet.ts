@@ -19,6 +19,7 @@
 //   GET /api/fleet/jobs/labels                                      CF-48 (server/fleet/admin/labels.ts labelledTrips)
 //   POST /api/fleet/jobs/labels                                     N7: an agent's proposed labels (labels.ts importAgentLabels)
 //   POST /api/fleet/jobs/labels/approve                             a second agent approves them (labels.ts approveAgentLabels)
+//   GET /api/fleet/jobs/reviews/open                                the open agent-decidable reviews of a region (reviews.ts listAgentFleetReviews)
 //   POST /api/fleet/jobs/reviews/decide                             a reviewer agent decides a registry review (reviews.ts decideAgentFleetReview)
 //   /api/admin/fleet/reviews*, /api/admin/fleet/vessels*            CF-30, registered in routes/admin.ts (fleet/admin/*.ts)
 //   /api/admin/fleet/operators*, /api/admin/fleet/outreach/:id      CF-32, registered in routes/admin.ts (fleet/admin/operators.ts)
@@ -42,7 +43,7 @@ import {fleetGo} from '../fleet/go.ts';
 import {activity, health, heartbeat} from '../fleet/activity.ts';
 import {watchList, watchUpdate} from '../fleet/watch.ts';
 import {labelledTrips, importAgentLabels, approveAgentLabels} from '../fleet/admin/labels.ts';   // CF-48, N7
-import {decideAgentFleetReview} from '../fleet/admin/reviews.ts';   // #3879
+import {decideAgentFleetReview, listAgentFleetReviews} from '../fleet/admin/reviews.ts';   // #3879
 import {ClientError} from '../errors.ts';
 
 const NOT_FOUND = (): Response => json({error: 'Not found'}, 404);
@@ -198,6 +199,13 @@ fleetRouter.post('/api/fleet/jobs/labels/approve', async c => {   // a second ag
   }
   const result = await approveAgentLabels(c.env.DB, input);
   return json(result.body, result.status);
+});
+fleetRouter.get('/api/fleet/jobs/reviews/open', async c => {   // #3879: the open agent-decidable reviews, for a proposer
+  // The private registry data jobs only: the label-approval and review-decision jobs are limited to their own routes
+  // (FLEET_JOB_LIMITS), so the job that records decisions never lists the queue.
+  if (!c.env.DB) return UNAVAILABLE();
+  const result = await listAgentFleetReviews(c.env.DB, c.req.query('region'), c.req.query('cursor'));
+  return 'error' in result ? json({error: result.error}, 400) : json(result);
 });
 fleetRouter.post('/api/fleet/jobs/reviews/decide', async c => {   // a reviewer agent's decision on one registry review
   // Only the review-decision job (checked in requireFleetJob, before any storage work); the kinds it may decide

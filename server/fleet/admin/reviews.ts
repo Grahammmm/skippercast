@@ -68,14 +68,15 @@ const view = <T extends ReviewRow>({candidate_json, proposal_json, decision_json
 const CURSOR = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z)\|([0-9a-f]{32})$/;
 
 /** GET /api/admin/fleet/reviews: newest first, with the subject vessel's name and slug where the subject is a vessel. */
-export async function listFleetReviews(db: D1Database, q: {region?: string; status?: string; kind?: string; cursor?: string}):
-  Promise<{reviews: unknown[]; next: string | null} | {error: string}> {
+export async function listFleetReviews(db: D1Database, q: {region?: string; status?: string; kind?: string; cursor?: string},
+  kinds?: readonly string[]): Promise<{reviews: unknown[]; next: string | null} | {error: string}> {
   const where: string[] = [], args: SqlValue[] = [], status = q.status || 'open';
   if (status !== 'all') {
     if (!(FLEET_REVIEW_STATUSES as readonly string[]).includes(status)) return {error: 'unknown status'};
     where.push('r.status=?'); args.push(status);
   }
   if (q.kind) { if (!(FLEET_ENUMS.reviewKind as readonly string[]).includes(q.kind)) return {error: 'unknown kind'}; where.push('r.kind=?'); args.push(q.kind); }
+  if (kinds) { where.push(`r.kind IN (${kinds.map(() => '?').join(',')})`); args.push(...kinds); }   // kinds: never empty
   if (q.region) { if (!REGION.test(q.region)) return {error: 'invalid region'}; where.push('r.region=?'); args.push(q.region); }
   if (q.cursor) {
     const m = CURSOR.exec(q.cursor);
@@ -215,6 +216,18 @@ export const AGENT_REVIEW_KINDS: readonly string[] = ['merge', 'mmsi', 'class', 
 export const AGENT_DECIDED_BY = 'agent (G delegated 2026-11-28)';
 const AGENT = /^agent:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const AGENT_KEYS = ['id', 'proposer', 'approver', 'decision'];
+
+/**
+ * GET /api/fleet/jobs/reviews/open?region=<id>[&cursor=] (the private registry data jobs, routes/fleet.ts): the
+ * region's OPEN reviews of the AGENT_REVIEW_KINDS only, in the admin list's shape and order, so a proposing agent
+ * can prepare decisions for independent review. advisor-link and every other kind are never listed here. The
+ * region is required: one region's queue at a time.
+ */
+export async function listAgentFleetReviews(db: D1Database, region: string | undefined, cursor: string | undefined):
+  Promise<{reviews: unknown[]; next: string | null} | {error: string}> {
+  if (!region) return {error: 'region is required'};
+  return listFleetReviews(db, {region, status: 'open', cursor}, AGENT_REVIEW_KINDS);
+}
 
 /**
  * POST /api/fleet/jobs/reviews/decide (the review-decision job only, routes/fleet.ts): `{id, proposer:
