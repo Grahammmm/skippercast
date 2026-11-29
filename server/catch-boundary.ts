@@ -33,3 +33,14 @@ export function withoutCatch(feed: ExternalJSON): ExternalJSON {
   }
   return out;
 }
+
+/** Static files built from the same reports (grounds with trip rows, Morro's daily evidence): not shipped to the public site
+ *  (scripts/client-build.mjs) and never read by the map or Reports while catch rows are withheld. They stay in the repository. */
+export const WITHHELD_CATCH_ASSETS: readonly string[] = HIDE_RESTRICTED_CATCH ? ['data/charter-grounds.json', 'data/daily-evidence.json'] : [];
+
+/** A region's `assets.charters` as the public site may read it: undefined when absent, empty or withheld. */
+export const publicCharters = (path: unknown): string | undefined =>
+  typeof path === 'string' && path !== '' && !WITHHELD_CATCH_ASSETS.includes(path) ? path : undefined;
+
+/** True when a region names a charter-grounds file that is withheld (the map says so rather than 'none verified'). */
+export const chartersWithheld = (path: unknown): boolean => typeof path === 'string' && WITHHELD_CATCH_ASSETS.includes(path);

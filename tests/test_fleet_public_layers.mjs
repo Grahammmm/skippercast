@@ -18,6 +18,8 @@ import {layerEntry, railNotes, terrainLayers} from '../web/map/layers.ts';
 import {MARK_PICK, markData, markScreen} from '../web/map/marks.ts';
 import {readPalette} from '../web/map/palette.ts';
 import {configureStore, syncFromURL} from '../web/state.ts';
+/** Drawing tests bind the committed Morro grounds file as if it were published (the catch boundary withholds it on the site). */
+const PUBLISHED = () => false;
 
 const ROOT = new URL('..', import.meta.url);
 const read = path => readFileSync(new URL(path, ROOT), 'utf8');
@@ -86,7 +88,7 @@ test('Accept 1: both layers render from the committed files, offline, in the --f
     setData: (id, data) => calls.push(['data', id, data.features.length])});
   markScreen.value = READY;
   markData.value = {region: {...REGION, id: 'morro-bay'}, atlas: null, survey: null, geology: null};
-  const grounds = createCharterGrounds({engine, fetchFn, page: () => location.href, palette: () => sentinel});
+  const grounds = createCharterGrounds({engine, fetchFn, page: () => location.href, palette: () => sentinel, withheld: PUBLISHED});
   const ais = createCommercialAis({engine, fetchFn, page: () => location.href, palette: () => sentinel});
   t.after(() => { grounds.destroy(); ais.destroy(); markData.value = null; markScreen.value = CHECKING; aisOn.value = false; });
   await flush(); await flush();
