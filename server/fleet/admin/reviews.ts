@@ -187,3 +187,35 @@ export async function decideFleetReview(db: D1Database, id: string, input: Decis
   const stored = await db.prepare('SELECT * FROM fleet_reviews WHERE id=?').bind(id).first<ReviewRow>();
   return {status: 'ok', value: {review: view(stored!)}};
 }
+
+// ---- agent decisions (G delegated 2026-11-28; public #3879) ----------------------------
+/** The kinds a reviewer agent may decide through the job route. advisor-link (and anything not listed) stays
+ * the admin's; consent, listing, removal and outreach are not decisions of this queue at all. */
+export const AGENT_REVIEW_KINDS: readonly string[] = ['merge', 'mmsi', 'class', 'fact-conflict', 'change', 'vanished', 'scope'];
+/** decided_by (and the admin-fact provenance) of an agent decision: `<tag>:agent:<approver>`. */
+export const AGENT_DECIDED_BY = 'agent (G delegated 2026-11-28)';
+const AGENT = /^agent:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const AGENT_KEYS = ['id', 'proposer', 'approver', 'decision'];
+
+/**
+ * POST /api/fleet/jobs/reviews/decide (the review-decision job only, routes/fleet.ts): `{id, proposer:
+ * "agent:<name>", approver: "agent:<other>", decision: {action, vessel_id?, mmsi?, vessel_class?, status?,
+ * note?}}`. Refuses an agent deciding its own proposal and every kind outside AGENT_REVIEW_KINDS before any
+ * write, then decides through decideFleetReview itself (same validation, same guarded writes), recorded as
+ * decided_by `agent (G delegated 2026-11-28):agent:<approver>`, so each one is distinguishable and an admin can
+ * reverse it like any decision. set-mmsi pins the MMSI only; promotion to WATCHED keeps its own gate.
+ */
+export async function decideAgentFleetReview(db: D1Database, input: Record<string, unknown>, now: string):
+  Promise<AdminOutcome<{review: unknown; repeated?: true}>> {
+  for (const key of Object.keys(input)) if (!AGENT_KEYS.includes(key)) return {status: 'invalid', error: `unknown field: ${key}`};
+  const {id, proposer, approver, decision} = input;
+  if (!(typeof proposer === 'string' && AGENT.test(proposer) && typeof approver === 'string' && AGENT.test(approver)))
+    return {status: 'invalid', error: 'proposer and approver must be agent:<name>'};
+  if (proposer === approver) return {status: 'invalid', error: 'the approver must be a different agent from the proposer'};
+  if (!decision || typeof decision !== 'object' || Array.isArray(decision)) return {status: 'invalid', error: 'decision must be an object'};
+  if (typeof id !== 'string' || !HEX32.test(id)) return {status: 'not-found'};
+  const review = await db.prepare('SELECT kind FROM fleet_reviews WHERE id=?').bind(id).first<{kind: string}>();
+  if (!review) return {status: 'not-found'};
+  if (!AGENT_REVIEW_KINDS.includes(review.kind)) return {status: 'invalid', error: `a ${review.kind} review is decided by an admin only`};
+  return decideFleetReview(db, id, decision as DecisionInput, `${AGENT_DECIDED_BY}:${approver}`, now);
+}
