@@ -5,7 +5,8 @@
 Reads the public zone detail that the current ``zone.public`` receipt attests and the public selection the zone was
 built from, each re-hashed against its upstream receipt before use. It then writes
 ``layers/public/survey-detail/detail.geojson``, derived with ``survey_delivery.detail_document``, and its Brotli wire
-under this stage's own receipt. ``package`` lists both with ``--upstream survey_detail:public`` (and refuses a detail
+under this stage's own receipt (no-survey clip artifacts under ``GAP_MIN_WIDTH_M`` wide are left out). ``package``
+lists both with ``--upstream survey_detail:public`` (and refuses a detail
 naming a source the release does not credit), and ``survey_gap`` derives the no-survey companion from them.
 
 The stage holds (no outputs) when the zone detail or selection changed since its receipt, when either is not this

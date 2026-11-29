@@ -7,6 +7,7 @@ zone; a detail that only a scratch script could produce, so packaging and survey
 """
 from hashlib import sha256
 import json
+import math
 
 import pytest
 
@@ -221,6 +222,72 @@ def test_all_estimated_detail_has_no_gap_companion(tmp_path, capsys):
     region = receipts.Region(tmp_path, REGION)
     upstream(region, zone_doc(feature('estimated', ['grid-a']), feature('estimated', ['grid-b'])))
     assert run(region, 'survey_detail', '--scope', 'public') == 0
+    assert run(region, 'survey_gap', '--scope', 'public') != 0
+    assert not (region.dir / sd.GAP_DECODED_PATH).exists()
+    capsys.readouterr()
+
+
+# Clip artifacts: where two surveyed areas meet, the zone stage can leave hair-thin "no survey" polygons (South Big Sur
+# 0.02 m, Point Arguello 0.002 m wide). They are not unsurveyed areas; drawn, they put a "no survey" chip in the key.
+LAT0, LON0 = 35.0, -121.0
+M_LAT = 1 / 110540.0  # degrees per metre north (the floor's own local frame)
+M_LON = 1 / (111320.0 * math.cos(math.radians(LAT0)))
+CATALOG_A = {'grid-a': 'grid-a'}
+
+
+def strip(width_m, length_m=1000.0, west=LON0, south=LAT0):
+    """One polygon (outer ring) ``length_m`` east-west by ``width_m`` north-south."""
+    east, north = west + length_m * M_LON, south + width_m * M_LAT
+    return [[[west, south], [east, south], [east, north], [west, north], [west, south]]]
+
+
+def none_feature(geometry):
+    return {'type': 'Feature', 'geometry': geometry, 'properties': {'tier': 'none', 'sources': [], 'date': None}}
+
+
+def test_no_survey_clip_artifacts_are_left_out_and_real_gaps_kept():
+    sliver = none_feature({'type': 'Polygon', 'coordinates': strip(0.02)})
+    real_square = strip(100.0, 100.0, west=LON0 + 0.01)
+    mixed = none_feature({'type': 'MultiPolygon', 'coordinates': [strip(0.002, south=LAT0 + 0.01), real_square,
+                                                                    strip(0.8, south=LAT0 + 0.02)]})
+    narrow_real = none_feature({'type': 'Polygon', 'coordinates': strip(1.2, south=LAT0 + 0.03)})
+    surveyed = feature('estimated', ['grid-a'])
+    doc = zone_doc(surveyed, sliver, mixed, narrow_real, feature('none', []))
+    out = json.loads(sd.detail_document(json.dumps(doc).encode(), REGION, CATALOG_A))
+    geometries = [f['geometry'] for f in out['features']]
+    # The 0.02 m polygon is gone; the 0.002 m and 0.8 m parts leave the MultiPolygon; 1.2 m and the square stay.
+    assert [f['properties']['tier'] for f in out['features']] == ['estimated', 'none', 'none', 'none']
+    assert geometries == [surveyed['geometry'], {'type': 'MultiPolygon', 'coordinates': [real_square]},
+                          narrow_real['geometry'], {'type': 'Polygon', 'coordinates': SQUARE}]
+    assert out['features'][0]['properties']['sources'] == ['grid-a']
+
+
+def test_detail_with_no_clip_artifact_is_unchanged_byte_for_byte():
+    doc = zone_doc(feature('estimated', ['grid-a']), none_feature({'type': 'MultiPolygon', 'coordinates': [strip(5.0)]}),
+                   feature('none', []))
+    raw = sd.detail_document(json.dumps(doc).encode(), REGION, CATALOG_A)
+    assert raw == sd._canonical(doc)
+
+
+def test_unmeasurable_no_survey_geometry_is_kept_as_it_is():
+    # Nothing is dropped without a measurement: a short ring or another geometry type stays for the Chart to judge.
+    short = none_feature({'type': 'Polygon', 'coordinates': [[[LON0, LAT0], [LON0, LAT0 + 1e-9], [LON0, LAT0]]]})
+    other = none_feature({'type': 'GeometryCollection', 'geometries': []})
+    out = json.loads(sd.detail_document(json.dumps(zone_doc(feature('estimated', ['grid-a']), short, other)).encode(),
+                                        REGION, CATALOG_A))
+    assert [f['geometry'] for f in out['features'][1:]] == [short['geometry'], other['geometry']]
+
+
+def test_region_whose_only_no_survey_area_is_a_clip_artifact_ships_no_gap(tmp_path, capsys):
+    # South Big Sur / Point Arguello: no real unsurveyed area, so no tier-none in the detail and survey_gap holds.
+    region = receipts.Region(tmp_path, REGION)
+    slivers = none_feature({'type': 'MultiPolygon', 'coordinates': [strip(0.02), strip(0.0024, south=LAT0 + 0.01)]})
+    upstream(region, zone_doc(feature('estimated', ['grid-a']), slivers, feature('estimated', ['grid-b'])))
+    assert run(region, 'survey_detail', '--scope', 'public') == 0
+    _, raw = detail_of(region)
+    assert [f['properties']['tier'] for f in json.loads(raw)['features']] == ['estimated', 'estimated']
+    with pytest.raises(ValueError, match='no tier-none area'):
+        sd.gap_document(raw)
     assert run(region, 'survey_gap', '--scope', 'public') != 0
     assert not (region.dir / sd.GAP_DECODED_PATH).exists()
     capsys.readouterr()

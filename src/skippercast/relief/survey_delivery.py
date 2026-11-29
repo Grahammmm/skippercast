@@ -10,6 +10,7 @@ derivation, and its features can only say "no survey".
 import ctypes
 import hashlib
 import json
+import math
 
 PREFIX = 'layers/public/survey-detail/'
 DECODED_PATH = PREFIX + 'detail.geojson'
@@ -28,6 +29,10 @@ MEMBERS = {DECODED_PATH: ('survey_detail', 'decoded'), WIRE_PATH: ('survey_detai
            GAP_DECODED_PATH: ('survey_gap', 'decoded'), GAP_WIRE_PATH: ('survey_gap', 'wire')}
 SHAPES = (frozenset(), frozenset({DECODED_PATH, WIRE_PATH}), frozenset(MEMBERS))
 LIMITS = {'survey_detail': (WIRE_LIMIT, DECODED_LIMIT), 'survey_gap': (GAP_WIRE_LIMIT, GAP_DECODED_LIMIT)}
+# A no-survey polygon whose equivalent width (2 x area / perimeter) is under this is a clip artifact where surveyed
+# areas meet, not an unsurveyed area (measured: South Big Sur 0.02 m, Point Arguello 0.002 m). It is under one cell of
+# the finest (1 m) survey grid, so no survey could show it either. A real gap is metres to kilometres wide.
+GAP_MIN_WIDTH_M = 1.0
 
 
 def key(region, envelope_sha, wire_sha):
@@ -96,12 +101,50 @@ def gap_document(decoded: bytes) -> bytes:
     return _canonical(dict(doc, features=gap))
 
 
+def _polygon_width(polygon) -> float | None:
+    """Equivalent width (m) of a GeoJSON polygon (outer ring then holes, lon/lat) in a local equirectangular frame;
+    None when its coordinates are not readable rings."""
+    try:
+        lat0 = float(polygon[0][0][1])
+        kx, ky = 111320.0 * math.cos(math.radians(lat0)), 110540.0
+        area = perimeter = 0.0
+        for index, ring in enumerate(polygon):
+            points = [(float(x) * kx, float(y) * ky) for x, y, *_ in ring]
+            if len(points) < 4:
+                return None
+            ring_area = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(points, points[1:]))) / 2.0
+            area += ring_area if index == 0 else -ring_area
+            perimeter += sum(math.hypot(x2 - x1, y2 - y1) for (x1, y1), (x2, y2) in zip(points, points[1:]))
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not (math.isfinite(area) and math.isfinite(perimeter)) or perimeter <= 0:
+        return None
+    return 2.0 * max(area, 0.0) / perimeter
+
+
+def _real_gap(geometry):
+    """A no-survey geometry without its clip-artifact polygons (narrower than GAP_MIN_WIDTH_M): the same geometry
+    when none is, a MultiPolygon of the rest, or None when every polygon is one. A geometry that cannot be measured
+    is kept as it is (nothing is dropped without a measurement)."""
+    kind = geometry.get('type') if isinstance(geometry, dict) else None
+    if kind not in ('Polygon', 'MultiPolygon') or not isinstance(geometry.get('coordinates'), list):
+        return geometry
+    polygons = [geometry['coordinates']] if kind == 'Polygon' else geometry['coordinates']
+    widths = [_polygon_width(polygon) for polygon in polygons]
+    kept = [polygon for polygon, width in zip(polygons, widths) if width is None or width >= GAP_MIN_WIDTH_M]
+    if len(kept) == len(polygons):
+        return geometry
+    return dict(geometry, type='MultiPolygon', coordinates=kept) if kept else None
+
+
 def detail_document(zone_detail: bytes, region: str, source_ids: dict) -> bytes:
     """The public survey detail for a region's zone-stage detail, in canonical form.
 
     ``source_ids`` maps every included public selection file id to its catalog source id. A surveyed feature must
     name exactly one catalog source, either directly or through one of its selection files; the Chart refuses
-    anything else. A no-survey (``tier: none``) feature names none. Nothing else in the document changes.
+    anything else. A no-survey (``tier: none``) feature names none, and loses its clip-artifact polygons
+    (``_real_gap``); one with nothing else is left out, so a region with no real gap shows no "no survey" area.
+    Nothing else in the document changes.
     """
     try:
         doc = json.loads(zone_detail.decode('utf-8'))
@@ -111,6 +154,7 @@ def detail_document(zone_detail: bytes, region: str, source_ids: dict) -> bytes:
             or doc.get('region') != region or doc.get('navigation') != 'NOT FOR NAVIGATION'):
         raise ValueError(f'zone detail is not the {region} survey FeatureCollection')
     catalog = set(source_ids.values())
+    features = []
     for feature in doc['features']:
         props = feature.get('properties') if isinstance(feature, dict) else None
         if not isinstance(props, dict) or not isinstance(props.get('sources'), list):
@@ -118,7 +162,11 @@ def detail_document(zone_detail: bytes, region: str, source_ids: dict) -> bytes:
         if props.get('tier') == 'none':
             if props['sources']:
                 raise ValueError('a no-survey feature cannot name a source')
+            geometry = _real_gap(feature.get('geometry'))
+            if geometry is not None:
+                features.append(dict(feature, geometry=geometry))
             continue
+        features.append(feature)
         named = []
         for value in props['sources']:
             source = source_ids.get(value, value if value in catalog else None)
@@ -129,7 +177,7 @@ def detail_document(zone_detail: bytes, region: str, source_ids: dict) -> bytes:
         if len(named) != 1:
             raise ValueError('a surveyed feature must name exactly one catalog source')
         props['sources'] = named
-    return _canonical(doc)
+    return _canonical(dict(doc, features=features))
 
 
 def check_detail_sources(decoded: bytes, source_ids) -> None:
