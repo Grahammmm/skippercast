@@ -29,16 +29,36 @@ function writeOpen(open: boolean): void {
   try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch { /* storage blocked */ }
 }
 
+const post = (path: string, body: BodyInit, signal?: AbortSignal, json = true): Promise<Response> =>
+  fetch(path, {method: 'POST', body, credentials: 'same-origin', signal, ...(json ? {headers: {'Content-Type': 'application/json'}} : {})});
+
 /** The message a failed request shows. */
 export function errorText(status: number): string {
   if (status === 429) return COPY.limited;
+  if (status === 403) return COPY.privatePreview;
   if (status === 413) return COPY.photoTooLarge;
   if (status === 415) return COPY.photoType;
   return COPY.failed;
 }
 
-const post = (path: string, body: BodyInit, signal?: AbortSignal, json = true): Promise<Response> =>
-  fetch(path, {method: 'POST', body, credentials: 'same-origin', signal, ...(json ? {headers: {'Content-Type': 'application/json'}} : {})});
+/** Slice P1: the invite code in the page address (chat.html#invite=<code>), or null. The fragment never reaches the server on its own. */
+export function inviteCode(hash: string): string | null {
+  const code = new URLSearchParams(hash.replace(/^#/, '')).get('invite')?.trim();
+  return code ? code : null;
+}
+
+/**
+ * Slice P1: an invite link admits this browser once (POST /api/advisor/web/admit sets the cookies) and the code is taken
+ * out of the address bar first, so it is not left in history or a shared screenshot. Resolves 'refused' for a wrong code.
+ */
+export function admitFromLink(): Promise<'none' | 'admitted' | 'refused'> {
+  if (typeof location === 'undefined') return Promise.resolve('none');
+  const code = inviteCode(location.hash);
+  if (!code) return Promise.resolve('none');
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* address left as is */ }
+  return post('/api/advisor/web/admit', JSON.stringify({code}))
+    .then(r => r.ok ? 'admitted' as const : r.status === 403 ? 'refused' as const : 'none' as const, () => 'none' as const);
+}
 
 let lineSeq = 0;
 const nextId = (): string => `line-${++lineSeq}`;
@@ -56,13 +76,16 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
 
   useEffect(() => { writeOpen(open); if (open) input.current?.focus(); }, [open]);
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [lines, busy]);
+  // Slice P1: an invite link is used once, on mount; every chat call below waits for it.
+  const [admission] = useState(() => admitFromLink());
+  useEffect(() => { void admission.then(result => { if (result === 'refused') setNotice(COPY.inviteRefused); }); }, [admission]);
   // Slice 8: on first open, ask about a finished trip day the friend gave a call for (nothing when the switch is off).
   const [followUp, setFollowUp] = useState<FollowUp | null>(null);
   const asked = useRef(false);
   useEffect(() => {
     if (!open || asked.current) return;
     asked.current = true;
-    fetch('/api/advisor/web/followup', {credentials: 'same-origin'}).then(r => r.ok ? r.json() as Promise<{follow_up?: FollowUp | null}> : null)
+    admission.then(() => fetch('/api/advisor/web/followup', {credentials: 'same-origin'})).then(r => r.ok ? r.json() as Promise<{follow_up?: FollowUp | null}> : null)
       .then(data => { if (data?.follow_up?.id) setFollowUp(data.follow_up); }).catch(() => { /* no question this time */ });
   }, [open]);
 
@@ -91,6 +114,7 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
     try {
       const form = new FormData();
       form.append('file', picked, picked.name);
+      await admission;
       const response = await post('/api/advisor/web/upload', form, undefined, false);
       if (!response.ok) { setNotice(errorText(response.status)); return; }
       const {media_id: id} = await response.json() as {media_id: string};
@@ -115,6 +139,7 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
     const still = setTimeout(() => setBusy('still'), CHAT_STILL_THINKING_MS);
     const stop = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
     try {
+      await admission;
       const response = await post('/api/advisor/web/message', JSON.stringify({text: message, ...(sentPhoto ? {media_ids: [sentPhoto.id]} : {})}), controller.signal);
       if (!response.ok) { clearTimeout(ack); marked(false); setNotice(errorText(response.status)); return; }
       const data = await response.json() as ChatResponse;

@@ -73,6 +73,9 @@ export const CHAT_COPY = {
   photoTooLarge: 'That photo is over 8 MB. Pick a smaller one.',
   photoType: 'Send a photo: JPEG, PNG, HEIC, GIF or WebP.',
   photoFailed: 'The photo did not upload. Try again.',
+  /** Slice P1: the chat is a private preview (ADVISOR_WEB_INVITE) and this browser has not opened the invite link. */
+  privatePreview: 'This chat is a private preview right now. Open it from your invite link.',
+  inviteRefused: "That invite link didn't work. Ask for a fresh one.",
   you: 'You',
   skippercast: 'SkipperCast',
   continueHeading: 'Continue by text',

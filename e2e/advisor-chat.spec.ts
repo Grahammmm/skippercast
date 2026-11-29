@@ -202,3 +202,51 @@ test('the web chat shows no trip question when none is waiting, and drops one al
   await expect(panel.locator('.chat-line.is-you')).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
+
+// Slice P1 (private preview, ADVISOR_WEB_INVITE): opening chat.html#invite=<code> posts the code once to the admit call,
+// takes it out of the address bar, and the chat's other calls wait for that answer. A refused code and a chat refused
+// as private (403) each say so. The admit, followup and message routes are stubbed (the e2e server runs without the secret).
+test('the web chat uses an invite link once, clears it from the address and waits for it before chatting', async ({page, pageErrors}) => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const admitted = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/advisor/web/admit', async route => {
+    calls.push(`admit ${JSON.stringify(route.request().postDataJSON())}`);
+    await admitted;
+    return route.fulfill({json: {admitted: true}});
+  });
+  await page.route('**/api/advisor/web/followup', route => { calls.push('followup'); return route.fulfill({json: {follow_up: null}}); });
+  await page.route('**/api/advisor/web/message', route => { calls.push('message'); return route.fulfill({json: {replies: [{id: 'r1', text: 'Fixture answer', links: [], media: []}]}}); });
+  await page.goto('/chat.html#invite=fixture-code');
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  await expect(panel).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+  expect(page.url()).not.toContain('fixture-code');
+  await panel.getByRole('textbox', {name: 'Message'}).fill('Can I go Saturday?');
+  await panel.getByRole('button', {name: 'Send'}).click();
+  await page.waitForTimeout(300);
+  expect(calls).toEqual(['admit {"code":"fixture-code"}']);
+  release();
+  await expect(panel.locator('.chat-line.is-skippercast').last()).toContainText('Fixture answer');
+  expect(calls[0]).toBe('admit {"code":"fixture-code"}');
+  expect(calls.slice(1).sort()).toEqual(['followup', 'message']);
+  // A reload has no code left to post.
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await page.waitForTimeout(200);
+  expect(calls.filter(c => c.startsWith('admit'))).toHaveLength(1);
+  expect(pageErrors).toEqual([]);
+});
+
+test('the web chat says when an invite link is refused and when the chat is a private preview', async ({page, pageErrors}) => {
+  await page.route('**/api/advisor/web/admit', route => route.fulfill({status: 403, json: {error: 'This chat is a private preview right now.'}}));
+  await page.route('**/api/advisor/web/message', route => route.fulfill({status: 403, json: {error: 'This chat is a private preview right now.'}}));
+  await page.goto('/chat.html#invite=wrong');
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  await expect(panel.getByRole('status')).toHaveText("That invite link didn't work. Ask for a fresh one.");
+  await panel.getByRole('textbox', {name: 'Message'}).fill('hello?');
+  await panel.getByRole('button', {name: 'Send'}).click();
+  await expect(panel.getByRole('status')).toHaveText('This chat is a private preview right now. Open it from your invite link.');
+  await expect(panel.locator('.chat-ack')).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
