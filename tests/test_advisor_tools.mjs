@@ -250,6 +250,31 @@ test('dates: weekdays in English and Spanish, tomorrow/mañana, the weekend as t
   assert.equal(d('2026-09-29').past, true);
 });
 
+test('singleDay (slice 8): one named day only; a weekend (even on its Sunday) or two different days is null', () => {
+  const wed = Date.parse('2026-09-30T17:00:00Z'), sun = Date.parse('2026-10-04T17:00:00Z');
+  const s = (text, now = wed) => conditions.singleDay(text, now);
+  for (const [text, day] of [['Saturday', '2026-10-03'], ['el sábado', '2026-10-03'], ['tomorrow', '2026-10-01'], ['mañana', '2026-10-01'],
+    ['mañana por la mañana', '2026-10-01'], ['pasado mañana', '2026-10-02'], ['today', '2026-09-30'], ['tonight', '2026-09-30'],
+    ['2026-10-05', '2026-10-05'], ['next thursday', '2026-10-08'], ['wednesday, today', '2026-09-30'], ['Friday (2026-10-02)', '2026-10-02']])
+    assert.equal(s(text), day, text);
+  for (const text of ['this weekend', 'Monday or Tuesday', 'el lunes o el martes', 'today or tomorrow', 'tomorrow or the day after tomorrow',
+    'Friday or Saturday', '2026-10-05 or 2026-10-06', '2026-10-05 or Saturday', 'soon', '', null])
+    assert.equal(s(text), null, String(text));
+  // Checker RETURN at 6a3b754d: the whole text must be one listed day shape; anything else fails closed (no trip row).
+  for (const text of ['tomorrow or the following day', 'tomorrow or 10/02', 'tomorrow through next week', 'tomorrow until Saturday',
+    'tomorrow and the next day', 'tomorrow, maybe later', 'maybe tomorrow', 'tomorrow-ish', 'mañana o pasado', 'esta mañana', 'la mañana',
+    'Saturday 2026-10-05', 'Saturday Sunday', 'tomorrow morning evening', '2026-02-30', 'el otro lunes'])
+    assert.equal(s(text), null, text);
+  for (const [text, day] of [['this Saturday', '2026-10-03'], ['on Sat', '2026-10-03'], ['el próximo sábado', '2026-10-10'],
+    ['next Tuesday morning', '2026-10-06'], ['tomorrow, early morning', '2026-10-01'], ['hoy por la noche', '2026-09-30'],
+    ['the day after tomorrow', '2026-10-02'], ['2026-10-03 (Saturday)', '2026-10-03'], ['  TOMORROW!  ', '2026-10-01']])
+    assert.equal(s(text), day, text);
+  assert.deepEqual(conditions.parseTripDate('this weekend', sun).dates, ['2026-10-04'], 'the parser gives Sunday alone on a Sunday');
+  assert.equal(s('this weekend', sun), null, 'but a weekend is not one trip day');
+  assert.equal(s('el fin de semana', sun), null);
+  assert.equal(s('Sunday', sun), '2026-10-04', 'Sunday named on a Sunday is one day');
+});
+
 test('ports and species: names, aliases and local words in English and Spanish', () => {
   const ports = [['MB', 'morro-bay'], ['out of Morro', 'morro-bay'], ['Morro Bay', 'morro-bay'], ['Cayucos', 'morro-bay'], ['Avila', 'port-san-luis'],
     ['Port San Luis', 'port-san-luis'], ['PSL', 'port-san-luis'], ['avila beach', 'port-san-luis'], ['Half Moon Bay', 'pillar-point'], ['santa cruz', 'santa-cruz'],

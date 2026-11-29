@@ -65,6 +65,53 @@ export function parseTripDate(text: string | null | undefined, now: number, tz =
   return out([today.date], false);
 }
 
+// singleDay's allowlist (fail closed): each piece is matched at the start of the folded text and must end at a word edge.
+const ONE_DAY_ISO = /^(\d{4}) (\d{2}) (\d{2})(?= |$)/;
+const ONE_DAY_PART = /^(?:(?:(?:early|late) )?(?:in the )?(?:morning|afternoon|evening|night|am|pm)|(?:por|en) la (?:manana|tarde|noche))(?= |$)/;
+const ONE_DAY_RELATIVE: [RegExp, number][] = [
+  [/^(?:(?:the )?day after tomorrow|pasado manana)(?= |$)/, 2], [/^(?:tomorrow|tmrw|tmr|manana)(?= |$)/, 1],
+  [/^(?:today|tonight|this morning|hoy)(?= |$)/, 0],
+];
+const ONE_DAY_WEEKDAY: [string, number][] = [
+  ['sunday|sun|domingo', 0], ['monday|mon|lunes', 1], ['tuesday|tues|tue|martes', 2], ['wednesday|wed|miercoles', 3],
+  ['thursday|thurs|thur|thu|jueves', 4], ['friday|fri|viernes', 5], ['saturday|sat|sabado', 6],
+];
+
+/**
+ * The one day `text` names, or null (slice 8: only such a day records a trip for "how'd it go?"). Fail closed: the
+ * WHOLE text (folded: case, accents and punctuation dropped) must be one day from a short list — an ISO date; today,
+ * tonight, this morning, tomorrow, the day after tomorrow, hoy, mañana, pasado mañana; one weekday name (English, its
+ * short forms, or Spanish) after an optional on/this/next/este/el/el próximo/próximo — optionally with one part of the
+ * day (morning, afternoon, evening, night, por/en la mañana/tarde/noche) and at most one more of those day pieces
+ * meaning the same date ("Friday (2026-10-02)", "wednesday, today"). The date must also be parseTripDate's single date.
+ * Anything else — a weekend, two days, "or", "through", "the following day", "12/01", free text — is null: a miss costs
+ * one missing follow-up, never a wrong one. The forecast answer itself is unchanged.
+ */
+export function singleDay(text: string | null | undefined, now: number, tz = PACIFIC): string | null {
+  const when = parseTripDate(text, now, tz);
+  if (!when.parsed || when.dates.length !== 1) return null;
+  const today = localParts(now, tz);
+  let rest = fold(text);
+  const days: string[] = [];
+  let parts = 0;
+  const eat = (m: RegExpExecArray) => { rest = rest.slice(m[0].length).trimStart(); };
+  while (rest) {
+    let m = ONE_DAY_ISO.exec(rest);
+    if (m) { const iso = `${m[1]}-${m[2]}-${m[3]}`; if (!realDate(iso)) return null; days.push(iso); eat(m); continue; }
+    if ((m = ONE_DAY_PART.exec(rest))) { parts += 1; eat(m); continue; }
+    const relative = ONE_DAY_RELATIVE.find(([re]) => re.test(rest));
+    if (relative) { days.push(addDays(today.date, relative[1])); eat(relative[0].exec(rest)!); continue; }
+    const weekday = ONE_DAY_WEEKDAY.map(([names, day]) => [new RegExp(`^(?:on )?(?:(this|next|este|el proximo|proximo|el) )?(?:${names})(?= |$)`).exec(rest), day] as const)
+      .find(([hit]) => hit);
+    if (!weekday) return null;
+    const [hit, day] = weekday, ahead = (day - today.weekday + 7) % 7, next = hit![1] === 'next' || /proximo/.test(hit![1] ?? '');
+    days.push(addDays(today.date, next && ahead <= 3 ? ahead + 7 : ahead));
+    eat(hit!);
+  }
+  const date = when.dates[0]!;
+  return days.length >= 1 && days.length <= 2 && parts <= 1 && days.every(d => d === date) ? date : null;
+}
+
 // ---- the regional forecast feed ----------------------------------------------------------
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

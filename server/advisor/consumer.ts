@@ -121,6 +121,7 @@ import {decideReview} from './admin/decisions.ts';
 import type {TeamSend} from './admin/decisions.ts';
 // TA-S1: social drafts.
 import {ensureMediaDraft, revokeBoatPosts} from './social/drafts.ts';
+import {recordTrip} from './outcomes.ts';
 import type {Env} from '../env.ts';
 import type {Action, AdvisorContactRow, AdvisorMessage, AdvisorMessageRow, ConsumerDeps, ContactFields, EngineResult, Handler, OutboundChannel, OutboundMessage, ReviewKind, SendResult} from './types.ts';
 
@@ -391,6 +392,9 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
           // A re-said line (the weekly no-consent line) moves its time; the others are only marked when not yet said.
           await db.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET updated_at=excluded.updated_at').bind(ONCE_PREFIX + action.key, '1', iso(deps)).run();
         break;
+      case 'trip_record':
+        if (!await recordTrip(db, contact.id, action, iso(deps))) advisorLog('info', 'advisor_trip_known', {count: 1});
+        break;
       // ---- TA-I3: angler photos (AC-1) ----
       case 'share_state':
         await applyShareState(env, deps, contact, action.state);
@@ -487,6 +491,12 @@ async function applyLinkMerge(env: Env, deps: ConsumerDeps, web: AdvisorContactR
   await db.batch([
     db.prepare('UPDATE advisor_messages SET contact_id=? WHERE contact_id=?').bind(phone.id, web.id),
     db.prepare('UPDATE advisor_media SET contact_id=? WHERE contact_id=?').bind(phone.id, web.id),
+    // Slice 8: the web trips move too. A day the phone contact already has for that port stays one row (the phone's): it
+    // takes the web answer when only the web row was answered; when both were answered the phone's answer stays.
+    db.prepare(`UPDATE advisor_trip_outcomes AS p SET result=w.result,answered_at=w.answered_at FROM advisor_trip_outcomes AS w
+      WHERE p.contact_id=? AND p.result IS NULL AND w.contact_id=? AND w.port=p.port AND w.trip_date=p.trip_date AND w.result IS NOT NULL`).bind(phone.id, web.id),
+    db.prepare('UPDATE OR IGNORE advisor_trip_outcomes SET contact_id=? WHERE contact_id=?').bind(phone.id, web.id),
+    db.prepare('DELETE FROM advisor_trip_outcomes WHERE contact_id=?').bind(web.id),
     db.prepare('UPDATE advisor_reviews SET ref_id=? WHERE ref_id=?').bind(phone.id, web.id),
     db.prepare('UPDATE advisor_contacts SET web_session=NULL WHERE id=?').bind(web.id),
     db.prepare('UPDATE advisor_contacts SET web_session=?,updated_at=? WHERE id=? AND web_session IS NULL').bind(web.web_session, at, phone.id),

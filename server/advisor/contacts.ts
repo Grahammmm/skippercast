@@ -210,6 +210,8 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
   // Hardening: a pending crew invitation and the record of declined ones (intake/skippers.ts crewInviteKey, crewDeclineKey).
   statements.push(db.prepare('DELETE FROM job_state WHERE key=?').bind(`advisor.crewinvite.${id}`),
     db.prepare("DELETE FROM job_state WHERE key LIKE 'advisor.crewdecline.%' AND substr(key, -length(?))=?").bind(`.${id}`, `.${id}`));
+  // Slice 8: the person's trips and how'd-it-go answers (last, so the counts above keep their positions).
+  statements.push(db.prepare('DELETE FROM advisor_trip_outcomes WHERE contact_id=?').bind(id));
   const changes = (await db.batch(statements)).map(r => r.meta.changes ?? 0);
   const n = (i: number) => changes[i] ?? 0;
   return {reviews: n(0), reportEdits: n(1), crew: n(2), media: n(4), messages: n(5), reportsDetached: n(6), boatsOrphaned: n(7), contact: n(8), posts: postIds.length ? n(12) : 0, r2Objects};
@@ -239,5 +241,7 @@ export async function exportContact(db: D1Database, contactId: string) {
       .map(r => { try { const v = JSON.parse(r.value); return {boat_id: String(v.boat_id), invited_at: String(v.invited_at), expires_at: new Date(Number(v.expires_at)).toISOString()}; } catch { return null; } })
       .filter(Boolean),
     boats: await all('SELECT id,slug,name,landing,port,region,instagram,booking_url,phone_public,status,verified_at,consent_photos_at,consent_revoked_at,auto_publish,created_at,updated_at FROM advisor_boats WHERE owner_contact_id=?'),
+    // Slice 8: the person's trip days and how'd-it-go answers.
+    trips: await all('SELECT port,trip_date,angler,result,created_at,answered_at FROM advisor_trip_outcomes WHERE contact_id=? ORDER BY trip_date'),
   };
 }

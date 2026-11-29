@@ -320,6 +320,29 @@ test('get_best_bets: one clear call per open block, reasons and confidence in wo
   assert.equal((await bets({}, {language: 'es'})).best_bets[0].confidence_words, SURE_WORDS.es.Moderate);
 });
 
+test('get_best_bets (slice 8): with ADVISOR_HOWD_IT_GO a call for one named day records that trip; off, a week or a weekend, nothing', async () => {
+  const run = (input, settings = advisorSettings({ADVISOR_BEST_BETS: 'true', ADVISOR_HOWD_IT_GO: 'true'}), f = {}) => TOOL_BY_NAME.get('get_best_bets')
+    .run({port: 'morro-bay', ...input}, {env: {}, contact: person(), message: {id: 'in1'}, db: null, deps: {feeds: feeds(f)}, language: 'en', settings, now: NOW});
+  assert.deepEqual((await run({date: 'tomorrow', angler: 'kayak'})).actions, [{type: 'trip_record', port: 'morro-bay', tripDate: NEXT, angler: 'kayak'}]);
+  assert.deepEqual((await run({date: NEXT})).actions, [{type: 'trip_record', port: 'morro-bay', tripDate: NEXT, angler: 'small_boat'}]);
+  for (const [name, out] of [['off', await run({date: 'tomorrow'}, ON)], ['no day', await run({})], ['not a day', await run({date: 'soon'})],
+    ['weekend', await run({date: 'this weekend'})], ['stale forecast', await run({date: 'tomorrow'}, undefined, {intel: feed({ageH: 40})})],
+    ['unknown harbor', await run({port: 'Morro Bay or Avila', date: 'tomorrow'})]])
+    assert.equal(out.actions, undefined, name);
+  // Checker RETURN at ab3775b2: a comparison parses to one date (the first day matched) but is not one trip; a named day still is.
+  for (const date of ['Monday or Tuesday', 'today or tomorrow', 'tomorrow or Wednesday', `${NEXT} or ${DATE}`, '¿el lunes o el martes?'])
+    assert.equal((await run({date})).actions, undefined, date);
+  // Checker RETURN at 6a3b754d: only a whole-text one-day shape records; an open-ended or extra phrase fails closed.
+  for (const date of ['tomorrow or the following day', 'tomorrow or 12/01', 'tomorrow through next week', 'maybe tomorrow', 'tomorrow or so'])
+    assert.equal((await run({date})).actions, undefined, date);
+  for (const date of ['Tuesday', 'mañana por la mañana', 'tomorrow morning', NEXT, `Tuesday (${NEXT})`])
+    assert.deepEqual((await run({date})).actions?.[0]?.tripDate, NEXT, date);
+  assert.deepEqual((await run({date: 'tomorrow through next week'})).result, (await run({date: 'tomorrow through next week'}, ON)).result,
+    'failing closed leaves the result alone');
+  assert.deepEqual((await run({date: 'Monday or Tuesday'})).result, (await run({date: 'Monday or Tuesday'}, ON)).result, 'gating the record leaves the result alone');
+  assert.deepEqual((await run({date: 'tomorrow'})).result, (await run({date: 'tomorrow'}, ON)).result, 'the model sees the same result either way');
+});
+
 test('get_best_bets: an advisory day is listed closed; a stale forecast or an incomplete alert check makes no call; other regions are not covered', async () => {
   const sca = [{event: 'Small Craft Advisory', onset: '2026-09-29T00:00:00-07:00', ends: '2026-09-29T23:00:00-07:00'}];
   const shut = await bets({}, {day: daily(sca)});

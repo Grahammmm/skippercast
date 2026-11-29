@@ -14,7 +14,7 @@
 // both fish is never a best bet (even on a row due for review, which the friend still calls double-check); a table that cannot
 // be read gives legal_unavailable. How to say it is in the BEST BETS rule (prompts/system.ts).
 import {TOOL_RESULT_MAX, type AdvisorTool} from './tool.ts';
-import type {Language} from '../types.ts';
+import type {Action, Language} from '../types.ts';
 import catalog from '../../../catalog/advisor/best-bet-grounds.json' with {type: 'json'};
 import {PORT_IDS, portForecastPoint, portName, portRegion} from '../links.ts';
 import {BAR_PORTS} from '../answers/bar.ts';
@@ -22,7 +22,7 @@ import {BAR_CHECK} from '../../../packages/coast/src/bar-conditions.ts';
 import {exactPort} from '../answers/resolve.ts';
 import {regionConfig} from '../answers/regions.ts';
 import {dailyFeed, feedReader, intelligenceFeed} from '../answers/feeds.ts';
-import {HORIZON_DAYS, parseTripDate} from '../answers/conditions.ts';
+import {HORIZON_DAYS, parseTripDate, singleDay} from '../answers/conditions.ts';
 import {forecastClock} from '../answers/forecast-clock.ts';
 import {dayWord} from '../answers/planning.ts';
 import {addDays, localDate} from '../answers/time.ts';
@@ -87,6 +87,11 @@ export const getBestBets: AdvisorTool = {
     if (!intel || forecastClock(intel, ctx.now).state === 'unusable') return {result: {...head, error: 'forecast not usable',
       note: 'Make no call: say the forecast is not fresh enough to pick a day and point to the NWS forecast.'}};
     const file = scoresFromCatalog({region, intel, daily, grounds, dates, now: ctx.now});
+    // Slice 8: a call for one day the person named is the trip "how'd it go?" asks about after that day (consumer applies it).
+    // Only an unambiguous single day (singleDay, a fail-closed whole-text allowlist): a weekend on its Sunday, "Monday or Tuesday"
+    // or "tomorrow through next week" parse to one date but are not one trip.
+    const trip: Action | null = ctx.settings.howdItGo && when?.parsed && dates.length === 1 && singleDay(said_date, ctx.now, tz) === dates[0]
+      ? {type: 'trip_record', port: resolved.port, tripDate: dates[0]!, angler} : null;
     // Every call is for the port they leave from: a ground's block counts only when that port's own coast is open then too.
     const departure = portForecastPoint(resolved.port);
     const go_no_go = safetyCalls(file, dates, angler, departure).map(d => ({...d, day: dayWord(d.date, today, language)}));
@@ -114,7 +119,7 @@ export const getBestBets: AdvisorTool = {
         : 'No open block on these days: say so, with go_no_go\'s reasons.',
       'Never a percentage, odds or a score number.'].filter(Boolean).join(' '),
     });
-    return {result: fitBets(make, best)};
+    return {result: fitBets(make, best), ...(trip ? {actions: [trip]} : {})};
   },
 };
 

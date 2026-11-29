@@ -17,6 +17,10 @@ export interface ChatResponse {replies?: ChatReply[]; pending?: boolean; contact
 // ack: 1c-2 (acknowledge, then answer) the 👀 reaction on a message the answer is still being looked up for.
 interface Line {id: string; from: 'you' | 'skippercast'; text: string; media?: string[]; photo?: string; ack?: boolean}
 interface Photo {id: string; name: string}
+/** Slice 8: the trip day waiting for a "how'd it go?" answer (GET /api/advisor/web/followup) and the one-tap answers, in order. */
+interface FollowUp {id: string; trip_date: string; day: string}
+const OUTCOMES = ['good', 'slow', 'skunked', 'didnt_go'] as const;
+type Outcome = typeof OUTCOMES[number];
 
 function readOpen(fallback: boolean): boolean {
   try { const v = localStorage.getItem(OPEN_KEY); return v === null ? fallback : v === '1'; } catch { return fallback; }
@@ -52,6 +56,29 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
 
   useEffect(() => { writeOpen(open); if (open) input.current?.focus(); }, [open]);
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [lines, busy]);
+  // Slice 8: on first open, ask about a finished trip day the friend gave a call for (nothing when the switch is off).
+  const [followUp, setFollowUp] = useState<FollowUp | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!open || asked.current) return;
+    asked.current = true;
+    fetch('/api/advisor/web/followup', {credentials: 'same-origin'}).then(r => r.ok ? r.json() as Promise<{follow_up?: FollowUp | null}> : null)
+      .then(data => { if (data?.follow_up?.id) setFollowUp(data.follow_up); }).catch(() => { /* no question this time */ });
+  }, [open]);
+
+  async function answer(result: Outcome): Promise<void> {
+    if (!followUp) return;
+    try {
+      const response = await post('/api/advisor/web/outcome', JSON.stringify({id: followUp.id, result}));
+      // Already answered (another tab) or gone: drop the question; anything else keeps it to try again.
+      if (response.status === 404) { setFollowUp(null); return; }
+      if (!response.ok) { setNotice(COPY.outcomeFailed); return; }
+      const asked = followUp;
+      setFollowUp(null); setNotice('');
+      setLines(all => [...all, {id: nextId(), from: 'skippercast', text: COPY.howdItGo(asked.day)},
+        {id: nextId(), from: 'you', text: COPY.outcomes[result]}, {id: nextId(), from: 'skippercast', text: COPY.outcomeThanks}]);
+    } catch { setNotice(COPY.outcomeFailed); }
+  }
 
   const close = (): void => { setOpen(false); requestAnimationFrame(() => launcher.current?.focus()); };
 
@@ -130,6 +157,15 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
             {line.ack ? <span class="chat-ack" role="img" aria-label={COPY.ackLabel}>{CHAT_ACK_EMOJI}</span> : null}
           </li>
         ))}
+        {followUp ? (
+          <li class="chat-line is-skippercast chat-followup">
+            <span class="chat-who">{COPY.skippercast}</span>
+            <p>{COPY.howdItGo(followUp.day)}</p>
+            <div class="chat-outcomes" role="group" aria-label={COPY.howdItGoLabel}>
+              {OUTCOMES.map(o => <button key={o} type="button" class="chat-outcome" onClick={() => void answer(o)}>{COPY.outcomes[o]}</button>)}
+            </div>
+          </li>
+        ) : null}
       </ol>
       <p class="chat-status" role="status">
         {busy === 'uploading' ? COPY.uploading : busy === 'thinking' ? COPY.thinking : busy === 'still' ? COPY.stillThinking : notice}

@@ -8,6 +8,7 @@
     "channel": "web"
   },
   "random": 0.123456,
+  "trips": [{"port": "morro-bay", "trip_date": "2026-09-27", "angler": "kayak"}],
   "turns": [
     {
       "in": "Can you text me the Morro Bay info?",

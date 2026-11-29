@@ -161,3 +161,44 @@ test('the web chat keeps 👀 until the answer is read and says so when no reply
   await expect(lastAck()).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
+
+// Slice 8 (how'd it go?): with a finished trip day waiting, opening the chat asks about it with four buttons; one tap
+// posts that answer for that trip and leaves the question, the answer and a thank-you in the log. Nothing waiting (the
+// switch off answers follow_up null, as the e2e server does) shows no question. Both routes are stubbed by the test.
+test('the web chat asks how the trip went and stores one tap', async ({page, pageErrors}, info) => {
+  const posted: unknown[] = [];
+  await page.route('**/api/advisor/web/followup', route => route.fulfill({json: {follow_up: {id: 'trip-1', trip_date: '2026-11-28', day: 'Saturday'}}}));
+  await page.route('**/api/advisor/web/outcome', route => { posted.push(route.request().postDataJSON()); return route.fulfill({json: {ok: true}}); });
+  await page.goto('/chat.html');
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  const choices = panel.getByRole('group', {name: 'How did your trip go'});
+  await expect(panel.locator('.chat-followup')).toContainText("How'd Saturday go? Tap one:");
+  await expect(choices.getByRole('button')).toHaveText(['🐟 Good', '🤏 Slow', '❌ Skunked', "🚫 Didn't go"]);
+  await checkA11y(page, 'advisor-chat-followup', info.project.name);
+  await choices.getByRole('button', {name: '🤏 Slow'}).click();
+  await expect(choices).toHaveCount(0);
+  expect(posted).toEqual([{id: 'trip-1', result: 'slow'}]);
+  const lines = panel.locator('.chat-line');
+  await expect(lines.nth(-3)).toContainText("How'd Saturday go?");
+  await expect(lines.nth(-2)).toContainText('🤏 Slow');
+  await expect(lines.nth(-1)).toContainText('Thanks, that helps the next person.');
+  expect(pageErrors).toEqual([]);
+});
+
+test('the web chat shows no trip question when none is waiting, and drops one already answered elsewhere', async ({page, pageErrors}) => {
+  let waiting: object | null = null;
+  await page.route('**/api/advisor/web/followup', route => route.fulfill({json: {follow_up: waiting}}));
+  await page.route('**/api/advisor/web/outcome', route => route.fulfill({status: 404, json: {error: 'Not found.'}}));
+  await page.goto('/chat.html');
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('.chat-followup')).toHaveCount(0);
+
+  waiting = {id: 'trip-2', trip_date: '2026-11-27', day: 'Friday'};
+  await page.reload();
+  const choices = panel.getByRole('group', {name: 'How did your trip go'});
+  await choices.getByRole('button', {name: '🐟 Good'}).click();
+  await expect(panel.locator('.chat-followup')).toHaveCount(0);
+  await expect(panel.locator('.chat-line.is-you')).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});

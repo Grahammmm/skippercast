@@ -85,6 +85,9 @@ body.chat-page {
 .chat-image { display: block; max-width: 100%; margin-top: var(--space-2); border-radius: var(--radius-sm); }
 /* 1c-2: the 👀 reaction on a message still being looked up, under the message like a chat-app reaction. */
 .chat-ack { display: block; margin-top: var(--space-1); text-align: right; font-size: var(--text-13); line-height: 1; }
+.chat-outcomes { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.chat-outcome { font: inherit; min-height: var(--touch-min); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); cursor: pointer; }
+.chat-outcome:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .chat-status { min-height: 1.5em; margin: 0; padding: 0 var(--space-3); font-size: var(--text-13); color: var(--muted); }
 .chat-compose { padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); display: grid; gap: var(--space-2); }
 .chat-attached { margin: 0; display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-13); color: var(--muted); }

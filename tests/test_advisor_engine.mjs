@@ -636,6 +636,9 @@ for (const file of conversations) {
       VALUES(?,'*','california-central',?,?,?,?,?,NULL,?,?,?,NULL,NULL,'CDFW Central Region rules','https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/Central',?,?,?,'test',?)`)
       .run(`rule${i}`, r.species_key, r.species_label, r.size_min_in ?? null, r.size_max_in ?? null, r.bag_limit ?? null, r.season_open ?? null, r.season_close ?? null, r.depth_limit_ft ?? null, r.reviewed_at, r.review_due, r.status, iso(T0));
     const keys = await deriveKeys(KEY);
+    // Slice 8: trip days the contact already had (golden 9: they move with the web phone link).
+    for (const [i, x] of (convo.trips ?? []).entries()) sql.prepare('INSERT INTO advisor_trip_outcomes(id,contact_id,port,trip_date,angler,created_at) VALUES(?,?,?,?,?,?)')
+      .run(`trip${i}`, contact.id ?? 'c1', x.port, x.trip_date, x.angler, iso(T0));
     const byNumber = async e164 => sql.prepare('SELECT * FROM advisor_contacts WHERE phone_hash=?').get(await phoneHash(keys, e164));
     const phoneChannel = recorder('bluebubbles'), webChannel = recorder('web');
     // TA-I2: a model entry {"vision": "<file>"} replays a vision fixture (tests/fixtures/advisor/vision/) through the same fetcher.
@@ -690,6 +693,8 @@ for (const file of conversations) {
         assert.equal(sql.prepare("SELECT COUNT(*) n FROM advisor_messages WHERE contact_id=?").get(who.id).n, 0);
         assert.ok(sql.prepare("SELECT COUNT(*) n FROM advisor_messages WHERE contact_id=? AND direction='in'").get(phone.id).n >= 3, 'web history moved');
         assert.equal(phone.web_session, contact.web_session, 'the web session now belongs to the phone contact');
+        assert.deepEqual(sql.prepare('SELECT id,contact_id FROM advisor_trip_outcomes ORDER BY id').all().map(r => [r.id, r.contact_id]),
+          (convo.trips ?? []).map((_, i) => [`trip${i}`, phone.id]), 'trip days and answers moved to the phone contact');
       }
       if (e.contact_gone) assert.ok(!contactRow(sql, who.id), 'the contact is gone');
       // TA-I1: a text to another number (the crew invite), rows in D1, and the model's contact brief.
