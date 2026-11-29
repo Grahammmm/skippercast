@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "about": "Marine protected areas the fishing friend names for a region when it answers 'is it legal?' (slice 6c, issue #3845). Hand-reviewed. Each region's list is the set of areas in that region's own CDFW ds582 snapshot (region.json assets.protected_areas, the file the map screens with); tests/test_advisor_mpa_notice.mjs fails when the snapshot and this list differ, so a refreshed snapshot is re-reviewed here. The friend names these areas and what each kind means, and never says a spot is outside them: SkipperCast does not check a position against the boundaries in a reply, so the list is partial regional coverage and every reply that gets it starts with a boundary check and the map link for map_port (a home port in this region). status 'review' = review-required.",
+  "types": {
+    "SMR": "reserve: no fishing or take of any kind",
+    "SMCA": "conservation area: only the species and methods its rule allows",
+    "SMRMA": "recreational management area: take limited by its own rule"
+  },
+  "types_source_name": "CDFW Marine Protected Areas (what each type allows) and MPA Definitions",
+  "types_source_url": "https://wildlife.ca.gov/Conservation/Marine/MPAs",
+  "types_checked": "2026-11-28",
+  "regions": [
+    {
+      "region": "morro-bay",
+      "snapshot_checked_at": "2026-09-21T21:16:23.947180+00:00",
+      "areas": [
+        {"name": "Piedras Blancas SMR", "type": "SMR"},
+        {"name": "Piedras Blancas SMCA", "type": "SMCA"},
+        {"name": "Cambria SMCA", "type": "SMCA"},
+        {"name": "White Rock SMCA", "type": "SMCA"},
+        {"name": "Morro Bay SMR", "type": "SMR"},
+        {"name": "Morro Bay SMRMA", "type": "SMRMA"},
+        {"name": "Point Buchon SMR", "type": "SMR"},
+        {"name": "Point Buchon SMCA", "type": "SMCA"}
+      ],
+      "map_port": "morro-bay",
+      "source_name": "California Department of Fish and Wildlife, Marine Protected Areas ds582",
+      "source_url": "https://wildlife.ca.gov/Conservation/Marine/MPAs",
+      "checked": "2026-11-28",
+      "status": "review"
+    }
+  ]
+}

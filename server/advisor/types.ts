@@ -35,6 +35,8 @@ export interface AdvisorSettings {
   socialEnabled: boolean;           // ADVISOR_SOCIAL_ENABLED: publishing to Meta
   inboxEnabled: boolean;            // ADVISOR_INBOX_ENABLED: IG DM and comment handling
   bestBets: boolean;                // ADVISOR_BEST_BETS: offers get_best_bets and the BEST BETS prompt rule
+  /** Slice 6c-1: get_rules adds the region's protected-area notice. No env sets it (tests only) until slice 6c-2's reply path lands. */
+  mpaNotice?: boolean;
 }
 
 /** The one message shape on ADVISOR_QUEUE: the stored inbound message to process. */
