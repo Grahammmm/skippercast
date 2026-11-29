@@ -29,10 +29,10 @@ MEMBERS = {DECODED_PATH: ('survey_detail', 'decoded'), WIRE_PATH: ('survey_detai
            GAP_DECODED_PATH: ('survey_gap', 'decoded'), GAP_WIRE_PATH: ('survey_gap', 'wire')}
 SHAPES = (frozenset(), frozenset({DECODED_PATH, WIRE_PATH}), frozenset(MEMBERS))
 LIMITS = {'survey_detail': (WIRE_LIMIT, DECODED_LIMIT), 'survey_gap': (GAP_WIRE_LIMIT, GAP_DECODED_LIMIT)}
-# A no-survey polygon is left out only when no disc 2 x GAP_ARTIFACT_HALF_WIDTH_M (10 cm) across fits anywhere inside
-# it: the zone stage's clip artifacts where surveyed areas meet (South Big Sur, Point Arguello: 0.002-0.02 m seams).
-# The finest survey grid is 1 m, so no unsurveyed area at survey resolution is that narrow. Any polygon a 10 cm disc
-# fits in is kept, however thin the rest of it is (a compact 2 m x 1.5 m gap, a real gap joined to a seam).
+# A no-survey polygon is left out only as a seam where surveyed areas meet: no disc 2 x GAP_ARTIFACT_HALF_WIDTH_M
+# (10 cm) across fits anywhere inside it AND every point of it is within that distance of a surveyed area of the same
+# detail (South Big Sur, Point Arguello: 0.002-0.02 m seams). Any polygon a 10 cm disc fits in, or any narrow one away
+# from the surveyed footprints, is a gap and is kept.
 GAP_ARTIFACT_HALF_WIDTH_M = 0.05
 
 
@@ -102,12 +102,28 @@ def gap_document(decoded: bytes) -> bytes:
     return _canonical(dict(doc, features=gap))
 
 
-def _local_rings(polygon):
-    """A GeoJSON polygon's rings (outer then holes, lon/lat) in metres, local equirectangular about its first vertex;
-    None when its coordinates are not readable closed rings."""
+def _polygons(geometry) -> list:
+    """The polygons (coordinate arrays) of a Polygon or MultiPolygon geometry; [] for anything else."""
+    kind = geometry.get('type') if isinstance(geometry, dict) else None
+    coordinates = geometry.get('coordinates') if kind in ('Polygon', 'MultiPolygon') else None
+    if not isinstance(coordinates, list):
+        return []
+    return [coordinates] if kind == 'Polygon' else list(coordinates)
+
+
+def _frame(polygon):
+    """A local equirectangular frame (metres) about a polygon's first vertex: (lon0, lat0, kx, ky), or None."""
     try:
         lon0, lat0 = float(polygon[0][0][0]), float(polygon[0][0][1])
-        kx, ky = 111320.0 * math.cos(math.radians(lat0)), 110540.0
+    except (TypeError, ValueError, IndexError):
+        return None
+    return lon0, lat0, 111320.0 * math.cos(math.radians(lat0)), 110540.0
+
+
+def _local_rings(polygon, frame):
+    """A GeoJSON polygon's rings (outer then holes, lon/lat) in ``frame`` metres; None unless readable closed rings."""
+    lon0, lat0, kx, ky = frame
+    try:
         rings = [[((float(x) - lon0) * kx, (float(y) - lat0) * ky) for x, y, *_ in ring] for ring in polygon]
     except (TypeError, ValueError, IndexError):
         return None
@@ -118,9 +134,12 @@ def _local_rings(polygon):
     return rings
 
 
-def _is_clip_artifact(polygon) -> bool:
-    """True only when no disc of radius GAP_ARTIFACT_HALF_WIDTH_M fits inside the polygon (it is nowhere 10 cm wide)."""
-    rings = _local_rings(polygon)
+def _is_clip_artifact(polygon, surveyed) -> bool:
+    """True only for a seam: no disc of radius GAP_ARTIFACT_HALF_WIDTH_M fits inside the polygon (it is nowhere 10 cm
+    wide) AND every point of it lies within that distance of a surveyed area of the same detail (``surveyed``: their
+    polygons). A narrow polygon away from the surveyed footprints is a real gap and is kept."""
+    frame = _frame(polygon)
+    rings = _local_rings(polygon, frame) if frame else None
     if rings is None:
         return False  # nothing is left out without a measurement
     def shoelace(ring):
@@ -132,24 +151,42 @@ def _is_clip_artifact(polygon) -> bool:
     if perimeter <= 0 or area / perimeter >= GAP_ARTIFACT_HALF_WIDTH_M:
         return False
     try:
-        from shapely import make_valid
+        from shapely import make_valid, unary_union
         from shapely.geometry import Polygon
     except ImportError:
         raise ValueError('a thin no-survey polygon can only be measured with the survey stack (shapely)') from None
     try:
-        return make_valid(Polygon(rings[0], rings[1:])).buffer(-GAP_ARTIFACT_HALF_WIDTH_M).is_empty
+        shape = make_valid(Polygon(rings[0], rings[1:]))
+        if not shape.buffer(-GAP_ARTIFACT_HALF_WIDTH_M).is_empty:
+            return False
+        # Seam evidence: the surveyed polygons near it, in its own frame, cover it once grown by the half-width.
+        lon0, lat0, kx, ky = frame
+        margin_x, margin_y = 1.0 / kx, 1.0 / ky  # 1 m, in degrees
+        xs, ys = [float(p[0]) for p in polygon[0]], [float(p[1]) for p in polygon[0]]
+        west, east, south, north = min(xs) - margin_x, max(xs) + margin_x, min(ys) - margin_y, max(ys) + margin_y
+        near = []
+        for other in surveyed:
+            try:
+                ox, oy = [float(p[0]) for p in other[0]], [float(p[1]) for p in other[0]]
+            except (TypeError, ValueError, IndexError):
+                continue
+            if max(ox) < west or min(ox) > east or max(oy) < south or min(oy) > north:
+                continue
+            local = _local_rings(other, frame)
+            if local is not None:
+                near.append(make_valid(Polygon(local[0], local[1:])))
+        return bool(near) and shape.difference(unary_union(near).buffer(GAP_ARTIFACT_HALF_WIDTH_M)).is_empty
     except Exception:  # noqa: BLE001  (an unmeasurable geometry is kept, never dropped)
         return False
 
 
-def _real_gap(geometry):
-    """A no-survey geometry without its clip-artifact polygons: the same geometry when it has none, a MultiPolygon of
-    the rest, or None when every polygon is one. A geometry that cannot be measured is kept as it is."""
-    kind = geometry.get('type') if isinstance(geometry, dict) else None
-    if kind not in ('Polygon', 'MultiPolygon') or not isinstance(geometry.get('coordinates'), list):
+def _real_gap(geometry, surveyed):
+    """A no-survey geometry without its seam polygons (``_is_clip_artifact``): the same geometry when it has none, a
+    MultiPolygon of the rest, or None when every polygon is one. A geometry that cannot be measured is kept as it is."""
+    polygons = _polygons(geometry)
+    if not polygons:
         return geometry
-    polygons = [geometry['coordinates']] if kind == 'Polygon' else geometry['coordinates']
-    kept = [polygon for polygon in polygons if not _is_clip_artifact(polygon)]
+    kept = [polygon for polygon in polygons if not _is_clip_artifact(polygon, surveyed)]
     if len(kept) == len(polygons):
         return geometry
     return dict(geometry, type='MultiPolygon', coordinates=kept) if kept else None
@@ -160,8 +197,8 @@ def detail_document(zone_detail: bytes, region: str, source_ids: dict) -> bytes:
 
     ``source_ids`` maps every included public selection file id to its catalog source id. A surveyed feature must
     name exactly one catalog source, either directly or through one of its selection files; the Chart refuses
-    anything else. A no-survey (``tier: none``) feature names none, and loses its clip-artifact polygons
-    (``_real_gap``); one with nothing else is left out, so a region with no real gap shows no "no survey" area.
+    anything else. A no-survey (``tier: none``) feature names none, and loses its seam polygons where surveyed areas
+    meet (``_real_gap``); one with nothing else is left out, so a region with no real gap shows no "no survey" area.
     Nothing else in the document changes.
     """
     try:
@@ -172,7 +209,7 @@ def detail_document(zone_detail: bytes, region: str, source_ids: dict) -> bytes:
             or doc.get('region') != region or doc.get('navigation') != 'NOT FOR NAVIGATION'):
         raise ValueError(f'zone detail is not the {region} survey FeatureCollection')
     catalog = set(source_ids.values())
-    features = []
+    surveyed = []
     for feature in doc['features']:
         props = feature.get('properties') if isinstance(feature, dict) else None
         if not isinstance(props, dict) or not isinstance(props.get('sources'), list):
@@ -180,11 +217,8 @@ def detail_document(zone_detail: bytes, region: str, source_ids: dict) -> bytes:
         if props.get('tier') == 'none':
             if props['sources']:
                 raise ValueError('a no-survey feature cannot name a source')
-            geometry = _real_gap(feature.get('geometry'))
-            if geometry is not None:
-                features.append(dict(feature, geometry=geometry))
             continue
-        features.append(feature)
+        surveyed.extend(_polygons(feature.get('geometry')))
         named = []
         for value in props['sources']:
             source = source_ids.get(value, value if value in catalog else None)
@@ -195,6 +229,14 @@ def detail_document(zone_detail: bytes, region: str, source_ids: dict) -> bytes:
         if len(named) != 1:
             raise ValueError('a surveyed feature must name exactly one catalog source')
         props['sources'] = named
+    features = []
+    for feature in doc['features']:
+        if feature['properties'].get('tier') != 'none':
+            features.append(feature)
+            continue
+        geometry = _real_gap(feature.get('geometry'), surveyed)
+        if geometry is not None:
+            features.append(dict(feature, geometry=geometry))
     return _canonical(dict(doc, features=features))
 
 
