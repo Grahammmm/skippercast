@@ -12,7 +12,7 @@ import {fold} from './resolve.ts';
 import {verdictFor, COMFORT_WORD, BOAT_PHRASE} from './comfort.ts';
 import {LONG_PERIOD_SWELL, MODEL_GAP, rateComfort, REFERENCE_BOAT, type BoatFactors, type FeedHour} from '../../../web/score.ts';
 import type {Verdict} from './comfort.ts';
-import type {ForecastClock} from './forecast-clock.ts';
+import {heldReason, SECOND_STALE, type ForecastClock} from './forecast-clock.ts';
 import type {Region} from '../../types.ts';
 
 export const HORIZON_DAYS = 7;
@@ -163,6 +163,21 @@ export function rateHour(h: Hour, boat: BoatFactors = REFERENCE_BOAT): number | 
   return rateComfort(h, boat)?.score ?? null;
 }
 
+/** The hour's seas come only from a stale WAM run (GFS-Wave sea missing). */
+const staleSea = (h: Hour, stale: readonly string[]): boolean => stale.includes('ecmwf_wam') && !finite(h.sea) && finite(h.other_sea);
+/** An hour whose wind or seas come only from a stale second-opinion run (forecast-clock.ts `stale`): the GFS / GFS-Wave sample is missing. */
+export const staleFill = (h: Hour, stale: readonly string[]): boolean =>
+  (stale.includes('ecmwf_ifs025') && !finite(h.wind) && finite(h.other_wind)) || staleSea(h, stale);
+
+/**
+ * rateHour under the forecast clock (checker RETURN 1 at 2bcc5f12): a stale run may make an hour rougher but never stands in for a missing
+ * current reading, so a stale-filled hour keeps only a Rough score; any calmer score reads unrated (no go, no rank).
+ */
+export function rateClockedHour(h: Hour, stale: readonly string[], boat: BoatFactors = REFERENCE_BOAT): number | null {
+  const score = rateHour(h, boat);
+  return score === null || !staleFill(h, stale) || verdictFor({conditions: score}) === 'no-go' ? score : null;
+}
+
 /**
  * MYB-2: optional boat factors from a request, checked like dist/boat-handling.js boatFactors
  * (sea clamped to 0.45-2.6, wind to 0.6-1.8, chopPeriod finite and above zero). Anything else,
@@ -204,12 +219,21 @@ export interface DayConditions {
   comfort_held?: string;
 }
 
-/** The day as the model run's age allows (forecast-clock.ts): fresh unchanged; held keeps the readings and a rough word but holds any calmer word at unknown; unusable reads as no forecast. */
+/** The day as the model run's age allows (forecast-clock.ts): fresh unchanged; held keeps the readings and a rough word but holds any calmer word at unknown; unusable reads as no forecast.
+ * A stale second-opinion run (clock.stale) still counts in the readings, so it can only make a day rougher; it never vouches for a calmer word:
+ * Comfortable is held at Bumpy and no model agreement is claimed. */
 export function withForecastClock(day: DayConditions, clock: ForecastClock): DayConditions {
-  if (clock.state === 'fresh' || !day.available) return day;
-  if (clock.state === 'held') return day.comfort === COMFORT_WORD['no-go'] ? day : {...day, comfort: COMFORT_WORD.unknown, comfort_held: `forecast run is ${clock.ageHours} h old`};
+  if (!day.available) return day;
+  if (clock.state === 'fresh') return clock.stale.length ? withoutSecondOpinion(day) : day;
+  if (clock.state === 'held') return day.comfort === COMFORT_WORD['no-go'] ? day : {...day, comfort: COMFORT_WORD.unknown, comfort_held: heldReason(clock.ageHours)};
   return {date: day.date, window: day.window, comfort_for: day.comfort_for, available: false, reason: 'forecast run is more than 36 hours old or has no run time',
     wind_kt: null, wind_from: null, gusts_kt: null, seas_ft: null, sea_period_s: null, swell_ft: null, swell_period_s: null, swell_from: null, comfort: COMFORT_WORD.unknown, models_agree: null};
+}
+
+/** A fresh GFS day whose second-opinion run is stale: readings unchanged, agreement unclaimed, Comfortable held at Bumpy (named in comfort_held). */
+function withoutSecondOpinion(day: DayConditions): DayConditions {
+  if (day.comfort !== COMFORT_WORD.go) return {...day, models_agree: null};
+  return {...day, models_agree: null, comfort: COMFORT_WORD.marginal, comfort_held: day.comfort_held ? `${day.comfort_held}; ${SECOND_STALE}` : SECOND_STALE};
 }
 
 /** SC0237-01: the reason a Comfortable day is held when the marine alert check is incomplete (the brief's verdict.ts hold, in the advisor's Bumpy). */
@@ -221,8 +245,10 @@ export const UNRATED_HOURS = /^\d+ of \d+ hours have no forecast/;
  * The fishing window at a forecast point on one local date; `boat` (requestBoat) rates it for the caller's boat, else the reference boat; a boating advisory overlapping
  * the window (`advisories`) makes an available day 'rough', as the brief does. `advisoriesChecked` says the marine alert check was complete (advisoryCheckTime !== null):
  * true is only the default for forecast-only callers, so production callers pass the real result. A Comfortable day with unrated hours or an incomplete alert check says Bumpy and names why.
+ * `stale` is the forecast clock's stale second-opinion runs: an hour they alone fill counts only when Rough (rateClockedHour).
  */
-export function windowConditions(feed: Feed, region: Region, pointId: string, date: string, window: Window = WINDOW, boat: BoatFactors | null = null, advisories: readonly {event: string}[] = [], advisoriesChecked = true): DayConditions {
+export function windowConditions(feed: Feed, region: Region, pointId: string, date: string, window: Window = WINDOW, boat: BoatFactors | null = null, advisories: readonly {event: string}[] = [], advisoriesChecked = true,
+  stale: readonly string[] = []): DayConditions {
   const base = {date, window: `${String(window.start).padStart(2, '0')}:00-${String(window.end).padStart(2, '0')}:00`, comfort_for: boat ? OWN_BOAT_PHRASE : BOAT_PHRASE};
   const empty = (reason: string): DayConditions => ({...base, available: false, reason, wind_kt: null, wind_from: null, gusts_kt: null, seas_ft: null, sea_period_s: null,
     swell_ft: null, swell_period_s: null, swell_from: null, comfort: COMFORT_WORD.unknown, models_agree: null});
@@ -241,7 +267,7 @@ export function windowConditions(feed: Feed, region: Region, pointId: string, da
     h.swell, h.swell_period, h.swell_from, h.secondary, h.secondary_from, h.other_wind, h.other_gust, h.other_sea].some(finite))) {
     return empty('no usable forecast measurements for this window');
   }
-  const rows = hours.map(hour => ({hour, score: rateHour(hour, boat ?? REFERENCE_BOAT)}));
+  const rows = hours.map(hour => ({hour, score: rateClockedHour(hour, stale, boat ?? REFERENCE_BOAT)}));
   const rated = rows.map(r => r.score).filter(finite);
   const verdict: Verdict = rated.length ? verdictFor({conditions: Math.min(...rated)}) : 'unknown';
   // SC1952-05: the brief's long-period swell hold (verdict.ts longPeriodHour): a Comfortable day with a rated hour in the rule says Bumpy and names the hour.
@@ -253,7 +279,9 @@ export function windowConditions(feed: Feed, region: Region, pointId: string, da
   return {...base, available: true,
     wind_kt: range(hours.map(h => h.wind)), wind_from: compass(meanBearing(hours.map(h => h.wind_from))),
     gusts_kt: round(Math.max(...hours.map(h => h.gust).filter(finite), -Infinity)) ?? null,
-    seas_ft: range(hours.map(h => Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity)).map(v => v === -Infinity ? null : v), 1, 'up'),
+    // Checker RETURN 2 at 26d88f8d: a stale-WAM-only sea rejected for scoring is not shown as a current height either; one that scored Rough stays (a warning).
+    seas_ft: range(rows.map(({hour: h, score}) => staleSea(h, stale) && score === null ? -Infinity : Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity))
+      .map(v => v === -Infinity ? null : v), 1, 'up'),
     sea_period_s: round(median(hours.map(h => h.sea_period))),
     swell_ft: range(hours.map(h => h.swell)), swell_period_s: round(median(hours.map(h => h.swell_period))), swell_from: compass(meanBearing(hours.map(h => h.swell_from))),
     comfort: advisories.length ? COMFORT_WORD['no-go'] : holds.length ? COMFORT_WORD.marginal : COMFORT_WORD[verdict],

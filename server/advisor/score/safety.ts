@@ -13,6 +13,7 @@
 //    shore gets none, because offshore boat seas are not shore or bay conditions.
 // Pure: no I/O, no clock, no model call.
 import {BLOCKS, type ScoreFile, type ScoreRow} from './best-bets.ts';
+import {FORECAST_HELD} from '../answers/forecast-clock.ts';
 
 export const ANGLER_TYPES = Object.freeze(['small_boat', 'charter', 'kayak', 'shore'] as const);
 export type AnglerType = typeof ANGLER_TYPES[number];
@@ -83,9 +84,10 @@ export function boatCall(rows: readonly ScoreRow[], departure: string | null): {
     return {call: 'no-go', why: [blocks.every(allShut) ? 'rough seas' : ROUGH_DEPARTURE]};
   }
   // 'unchecked' and 'incomplete' end their reasons with why (the alert check, the unrated hours); a passing block with no value
-  // had no rated sea; an open ground whose departure coast has no rated forecast cannot be left for.
+  // had no rated sea, or its calm word was held for an old model run (that cause is said, never hidden behind UNRATED);
+  // an open ground whose departure coast has no rated forecast cannot be left for.
   const why = uniq(rows.filter(r => !closed(r) && !open(r))
-    .map(r => r.gate === 'pass' ? UNRATED : r.conditions.reasons[r.conditions.reasons.length - 1] ?? UNRATED));
+    .map(r => r.gate === 'pass' ? r.conditions.reasons.find(x => x.startsWith(FORECAST_HELD)) ?? UNRATED : r.conditions.reasons[r.conditions.reasons.length - 1] ?? UNRATED));
   return {call: 'no-call', why: dep.length && why.length ? why : uniq([NO_DEPARTURE, ...why])};
 }
 
