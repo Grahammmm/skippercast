@@ -53,14 +53,23 @@ def plan(receipts: Mapping[str, Mapping | None], current: Mapping, hasher=None) 
     on a different hash and ``input-missing:<role>``; without it inputs are
     not examined. Either reason makes the stage rebuild, so each stage that
     links it upstream follows.
+
+    ``current['upstream']`` (optional) maps a stage key to the direct upstream keys
+    the next run will record for it. A stage with a receipt then depends on those
+    links instead of its receipt's, and a receipt that recorded a different set gets
+    ``upstream-set``: its generation hashes that set, so the run rebuilds it. A stage
+    without a receipt is ``missing`` either way.
     """
     digests = current['stage_digest']
     style = current['style']
-    needs = {
+    planned = {key: set(links) for key, links in current.get('upstream', {}).items()}
+    recorded = {
         key: {receipt_io.Ref(link['stage'], link.get('scope')).key
               for link in (doc or {}).get('upstream', ())}
         for key, doc in receipts.items()
     }
+    needs = {key: planned.get(key, links) if receipts[key] is not None else links
+             for key, links in recorded.items()}
     for key in digests.keys() | set().union(*needs.values()):
         needs.setdefault(key, set())
 
@@ -84,6 +93,8 @@ def plan(receipts: Mapping[str, Mapping | None], current: Mapping, hasher=None) 
                 reasons.append(f'status:{status}')
             if key in digests and doc.get('code', {}).get('stage_digest') != digests[key]:
                 reasons.append('code')
+            if key in planned and planned[key] != recorded[key]:
+                reasons.append('upstream-set')
             params = doc.get('params', {})
             for group in _STYLE_GROUPS:
                 if group in params and params[group] != style[group]:

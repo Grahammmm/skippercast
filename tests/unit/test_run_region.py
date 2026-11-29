@@ -1206,7 +1206,8 @@ def test_c1_dry_run_rebuild_plan(box, capsys, saved):
         location.stages_dir.mkdir(parents=True)
         for stage, scope, digest, params, upstream in (
             ('select', None, current, {}, []),
-            ('tiles', 'public', '0' * 64, {'baked': '0' * 64}, []),
+            ('tiles', 'public', '0' * 64, {'baked': '0' * 64},
+             [{'stage': 'select', 'scope': None, 'generation': GEN}, {'stage': 'mosaic', 'scope': 'public', 'generation': GEN}]),
             ('digests', None, '0' * 64, {}, [{'stage': 'tiles', 'scope': 'public', 'generation': GEN}]),
         ):
             location.receipt_path(stage, scope).write_bytes(receipts.canonical(dict(
@@ -1215,7 +1216,7 @@ def test_c1_dry_run_rebuild_plan(box, capsys, saved):
                 params=params, upstream=upstream, outputs=[],
             )))
         expected[0] = 'select reuse (-)'
-        expected[2] = 'tiles.public rebuild (code, style:baked)'
+        expected[2] = 'tiles.public rebuild (code, style:baked, upstream:mosaic.public)'
         expected[4] = 'digests rebuild (code, upstream:tiles.public)'
 
     def snapshot():

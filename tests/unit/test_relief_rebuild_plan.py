@@ -200,6 +200,47 @@ def test_c2_refuses_cyclic_links():
     assert type(error.value) is receipts.ReceiptError
 
 
+def test_planned_new_link_rebuilds_its_consumer_after_the_new_stage(docs):
+    """A run that adds an upstream (survey_gap) rebuilds the consumer even with no code change."""
+    current = _current(docs)
+    current['upstream'] = {'inventory': {*CHAIN['inventory'], 'survey_gap.public'}}
+    rows = rebuild_plan.plan(docs, current)
+    keys = [row['stage'] for row in rows]
+    assert keys.index('survey_gap.public') < keys.index('inventory')
+    assert {row['stage']: row['reasons'] for row in rows if row['action'] == 'rebuild'} == {
+        'survey_gap.public': ['missing'],
+        'inventory': ['upstream-set', 'upstream:survey_gap.public'],
+        'package': ['upstream:inventory'], 'shots': ['upstream:package'],
+        'qa': ['upstream:package'], 'envelope': ['upstream:package', 'upstream:qa'],
+    }
+
+
+def test_planned_dropped_link_rebuilds_only_its_consumer_chain(docs):
+    """A package that no longer takes contours rebuilds; contours and its producers stay reusable."""
+    current = _current(docs)
+    current['upstream'] = {'package': {key for key in CHAIN['package'] if key != 'contours'}}
+    rows = {row['stage']: row for row in rebuild_plan.plan(docs, current)}
+    assert rows['package'] == _row('package', 'upstream-set')
+    assert rows['contours'] == _row('contours')
+    assert [key for key, row in rows.items() if row['action'] == 'rebuild'] == ['package', 'shots', 'qa', 'envelope']
+
+
+def test_planned_links_equal_to_the_receipts_change_nothing(docs):
+    """Control: the run's own links matching every receipt keep the receipts-only plan."""
+    current = _current(docs)
+    before = rebuild_plan.plan(docs, current)
+    current['upstream'] = {key: set(links) for key, links in CHAIN.items()}
+    assert rebuild_plan.plan(docs, current) == before == [_row(key) for key in CHAIN]
+
+
+def test_planned_links_leave_a_missing_receipt_only_missing():
+    """A stage without a receipt is 'missing'; its planned links don't add upstream reasons."""
+    docs = {'select': None}
+    current = _current(['select', 'mosaic.public'])
+    current['upstream'] = {'mosaic.public': {'select'}}
+    assert rebuild_plan.plan(docs, current) == [_row('select', 'missing'), _row('mosaic.public', 'missing')]
+
+
 def test_c3_plan_has_no_io_or_input_mutation(monkeypatch):
     """C3: Preview must not read output files or alter the supplied snapshots."""
     docs = {'contours': _receipt('contours', contours=OLD)}

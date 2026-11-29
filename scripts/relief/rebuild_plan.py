@@ -73,12 +73,13 @@ def _input_hasher(location, memo):
     return hasher
 
 
-def _region_plan(out, region, current, memo=None, *, default=None, pin=None, survey=()):
+def _region_plan(out, region, current, memo=None, *, default=None, pin=None, survey=(), upstream=None):
     """``survey`` names the opt-in survey stages this run selects (run_region's ``--survey``).
 
     A survey stage is planned only when it is selected, has a receipt, or a receipt takes it
     upstream (plan() adds such links itself, as ``missing`` without a receipt); otherwise a
-    region that never runs them would always show two missing rebuilds.
+    region that never runs them would always show two missing rebuilds. ``upstream`` is the
+    run's own direct links per stage (rebuild_plan.plan's ``current['upstream']``).
     """
     # run_region's dry run calls this without a memo; each call then hashes for itself.
     memo = {} if memo is None else memo
@@ -100,7 +101,7 @@ def _region_plan(out, region, current, memo=None, *, default=None, pin=None, sur
         stage = key.partition('.')[0]
         if stage in by_stage:
             digests[key] = by_stage[stage]
-    return rebuild_plan.plan(docs, {'stage_digest': digests, 'style': styles},
+    return rebuild_plan.plan(docs, {'stage_digest': digests, 'style': styles, 'upstream': upstream or {}},
                              _input_hasher(location, memo))
 
 

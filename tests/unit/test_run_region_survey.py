@@ -212,14 +212,35 @@ def test_inventory_survey_option_choices():
 
 
 SURVEY_KEYS = ['survey_detail.public', 'survey_gap.public']
+# Each default stage's direct links as a run records them (inventory without --survey; package with
+# contours), spelled out rather than taken from the runner under test.
+LINKS = {
+    'select': (),
+    'mosaic.public': ('select',),
+    'tiles.public': ('select', 'mosaic.public'),
+    'zone.public': ('select', 'mosaic.public'),
+    'digests': ('tiles.public',),
+    'inventory': ('select', 'tiles.public', 'digests', 'zone.public'),
+    'contours': ('select', 'mosaic.public'),
+    'package': ('tiles.public', 'digests', 'zone.public', 'inventory', 'contours'),
+    'shots': ('package',),
+    'qa': ('package', 'mosaic.public', 'nearshore_vectors.public'),
+    'envelope': ('package', 'qa'),
+    'nearshore_vectors.public': ('select', 'mosaic.public'),
+    'survey_detail.public': ('select', 'zone.public'),
+    'survey_gap.public': ('survey_detail.public',),
+}
 
 
-def current_receipts(box, region, inventory_upstream=()):
-    """Up-to-date receipts for every default stage (KEYS: main's report, no survey key)."""
+def refs(keys):
+    return [(key.partition('.')[0], key.partition('.')[2] or None) for key in keys]
+
+
+def current_receipts(box, region, keys=KEYS, links=None):
+    """Up-to-date receipts for ``keys`` (default KEYS: main's report, no survey key), linked as LINKS."""
     current = plan_cli._stage_digests()
-    for key in KEYS:
-        record(box.out, region, key, current[key],
-               upstream=inventory_upstream if key == 'inventory' else ())
+    for key in keys:
+        record(box.out, region, key, current[key], upstream=refs((links or {}).get(key, LINKS[key])))
 
 
 def plan_rows(box, capsys, region, *args):
@@ -246,21 +267,32 @@ def test_unchanged_no_survey_region_plans_all_reuse_within_an_empty_ceiling(box,
     # Bug caught (RETURN at 6f476dc9): the opt-in survey stages joined the shared stage list, so
     # every region that never runs them planned two missing rebuilds and failed an empty ceiling.
     current_receipts(box, 'test-bay')
-    assert plan_rows(box, capsys, 'test-bay') == [f'{key} reuse (-)' for key in KEYS]
+    assert sorted(plan_rows(box, capsys, 'test-bay')) == sorted(f'{key} reuse (-)' for key in KEYS)
     code, report = scope_check(box, capsys, tmp_path, 'test-bay', list(KEYS))
     assert (code, report['within_ceiling'], report['missing_stages'], report['outside_ceiling']) == (0, True, {}, [])
 
 
 def test_selected_survey_stages_are_planned_and_checked(box, capsys, tmp_path):
-    # Control: --survey detail-and-gap on the same receipts plans both survey stages as missing.
+    # Bug caught (Fort Bragg dry run 2026-11-29): --survey detail-and-gap on receipts built without
+    # survey stages previewed inventory, package and the rest as reuse, though inventory and package
+    # take the survey receipts upstream in this run, so their generations change and they rebuild.
     current_receipts(box, 'test-bay')
     rows = plan_rows(box, capsys, 'test-bay', '--survey', 'detail-and-gap')
-    assert rows == [f'{key} reuse (-)' for key in KEYS] + [f'{key} rebuild (missing)' for key in SURVEY_KEYS]
-    current = plan_cli._stage_digests()
-    for key in SURVEY_KEYS:
-        record(box.out, 'test-bay', key, current[key])
-    assert plan_rows(box, capsys, 'test-bay', '--survey', 'detail-and-gap') == [
-        f'{key} reuse (-)' for key in (*KEYS, *SURVEY_KEYS)]
+    rebuilds = {
+        'survey_detail.public': 'missing', 'survey_gap.public': 'missing',
+        'inventory': 'upstream-set, upstream:survey_detail.public, upstream:survey_gap.public',
+        'package': 'upstream-set, upstream:inventory, upstream:survey_detail.public, upstream:survey_gap.public',
+        'shots': 'upstream:package', 'qa': 'upstream:package', 'envelope': 'upstream:package, upstream:qa',
+    }
+    assert sorted(rows) == sorted(
+        [f'{key} rebuild ({reasons})' for key, reasons in rebuilds.items()]
+        + [f'{key} reuse (-)' for key in KEYS if key not in rebuilds])
+    assert rows.index('survey_gap.public rebuild (missing)') < rows.index(f"inventory rebuild ({rebuilds['inventory']})")
+    # Control: once the run has recorded those links, the same request reuses everything.
+    surveyed = {'inventory': (*LINKS['inventory'], *SURVEY_KEYS), 'package': (*LINKS['package'], *SURVEY_KEYS)}
+    current_receipts(box, 'test-bay', keys=(*KEYS, *SURVEY_KEYS), links=surveyed)
+    assert sorted(plan_rows(box, capsys, 'test-bay', '--survey', 'detail-and-gap')) == sorted(
+        f'{key} reuse (-)' for key in (*KEYS, *SURVEY_KEYS))
     # With receipts the planner CLI reports them too; the inventory must then list them.
     code, report = scope_check(box, capsys, tmp_path, 'test-bay', list(KEYS))
     assert (code, report['unexpected_stages']) == (1, {'test-bay': SURVEY_KEYS})
@@ -270,14 +302,32 @@ def test_selected_survey_stages_are_planned_and_checked(box, capsys, tmp_path):
 
 def test_a_survey_stage_recorded_as_a_dependency_is_still_checked(box, capsys, tmp_path):
     # Control: no --survey, but the inventory receipt takes survey_detail upstream and it has no receipt.
-    current_receipts(box, 'test-bay', inventory_upstream=[('survey_detail', 'public')])
+    current_receipts(box, 'test-bay', links={'inventory': (*LINKS['inventory'], 'survey_detail.public')})
     rows = plan_rows(box, capsys, 'test-bay')
-    assert 'survey_detail.public rebuild (missing)' in rows
-    assert 'inventory rebuild (upstream:survey_detail.public)' in rows
-    assert not any(row.startswith('survey_gap') for row in rows)
+    # This run lists no survey layer, so inventory drops that link and rebuilds; survey_detail is not run.
+    assert 'inventory rebuild (upstream-set)' in rows
+    assert 'package rebuild (upstream:inventory)' in rows
+    assert not any(row.startswith('survey_') for row in rows)
+    # The planner CLI has only the receipts, so it still reports the recorded dependency.
     code, report = scope_check(box, capsys, tmp_path, 'test-bay', list(KEYS))
     assert (code, report['unexpected_stages']) == (1, {'test-bay': ['survey_detail.public']})
     code, report = scope_check(box, capsys, tmp_path, 'test-bay', [*KEYS, 'survey_detail.public'])
     assert code == 1 and {(row['stage'], row['action']) for row in report['outside_ceiling']} >= {
         ('survey_detail.public', 'rebuild'), ('inventory', 'rebuild')}
     assert scope_cli.REQUIRED_STAGES.isdisjoint(SURVEY_KEYS)
+
+
+def test_terrain_only_region_previews_the_package_rebuild_without_contours(box, capsys, monkeypatch):
+    # Bug caught (Shelter Cove / Humboldt 2026-11-29): a region admitted as terrain-only after its run
+    # packaged with contours previewed package as reuse, though its next package drops that link.
+    current_receipts(box, 'test-bay')
+    monkeypatch.setattr(RR, 'TERRAIN_ONLY_REGIONS', frozenset({'test-bay'}))
+    rows = plan_rows(box, capsys, 'test-bay')
+    rebuilds = {'package': 'upstream-set', 'shots': 'upstream:package', 'qa': 'upstream:package',
+                'envelope': 'upstream:package, upstream:qa'}
+    assert sorted(rows) == sorted(
+        f'{key} rebuild ({rebuilds[key]})' if key in rebuilds else f'{key} reuse (-)' for key in KEYS)
+    # Control: a package recorded without contours is current for that region.
+    terrain = {'package': tuple(key for key in LINKS['package'] if key != 'contours')}
+    current_receipts(box, 'test-bay', keys=('package',), links=terrain)
+    assert sorted(plan_rows(box, capsys, 'test-bay')) == sorted(f'{key} reuse (-)' for key in KEYS)
