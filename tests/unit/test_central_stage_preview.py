@@ -125,7 +125,13 @@ def test_a_statewide_contour_region_stages_like_a_central_contour_region(region)
         f'dist/regions/{region}/region.json', 'dist/sources.html', f'regions/{region}/survey-seams.json'}
     assert set(overlay.inputs(region)) == {'pointer', 'catalogue', 'detail', 'overview'}
     assert region in contours.WHOLE_LINE_BUDGET_REGIONS
-    assert (ROOT / 'catalog' / 'depth-contours' / f'{region}.geojson').is_file()
+    # The stage move lands before the region's contour data PR (main's scope gate admits contour files only
+    # for a contour-bearing region), so the checkout may still be terrain-only. It must be consistently so:
+    # a contour file exactly when the region's own pointer pins a contour style.
+    pointer = json.loads((ROOT / 'catalog' / 'relief' / f'{region}.json').read_bytes())
+    has_file = (ROOT / 'catalog' / 'depth-contours' / f'{region}.geojson').is_file()
+    assert pointer['region'] == region and 'contours' in pointer['style']
+    assert has_file == (pointer['style']['contours'] is not None)
 
 
 @pytest.mark.parametrize('region', [r for r in preview.STATEWIDE_REGIONS if r in TERRAIN])
