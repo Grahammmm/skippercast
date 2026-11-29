@@ -204,6 +204,7 @@ Runtime vars (all optional, read only through `advisorSettings()`):
 | `ADVISOR_SOCIAL_ENABLED` | `false` | Publishing to Meta; off means drafts queue but nothing posts. |
 | `ADVISOR_INBOX_ENABLED` | `false` | IG DM and comment handling (needs Meta review). |
 | `ADVISOR_BEST_BETS` | `false` | Fishing friend: offers `get_best_bets` (Morro Bay reef grounds, conditions + mapped structure) and the BEST BETS prompt rule. Not passed by the deploy workflow yet. |
+| `ADVISOR_HOWD_IT_GO` | `false` | Fishing friend slice 8: a one-day `get_best_bets` call records the person's trip and the web chat asks "how'd it go?" after it (`server/advisor/outcomes.ts`). Not passed by the deploy workflow. |
 
 Secrets (uploaded by `scripts/cloudflare_deploy.sh`, each optional; a missing
 secret disables the feature that needs it with a logged warning):

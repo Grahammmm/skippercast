@@ -62,6 +62,12 @@ export const CHAT_COPY = {
   pending: 'The reply took too long to finish.',
   /** A finished answer that came back with nothing to show (1c-2: never silence after a send). */
   noReply: 'No answer came back that time. Try asking again.',
+  /** Slice 8: "how'd it go?" after a trip day the friend gave a call for; one tap, stored privately. */
+  howdItGo: (day: string): string => `How'd ${day} go? Tap one:`,
+  howdItGoLabel: 'How did your trip go',
+  outcomes: {good: '🐟 Good', slow: '🤏 Slow', skunked: '❌ Skunked', didnt_go: "🚫 Didn't go"},
+  outcomeThanks: 'Thanks, that helps the next person.',
+  outcomeFailed: 'That did not save. Try again.',
   failed: 'The message did not go through. Check your connection and try again.',
   limited: 'Too many messages at once. Wait a minute, then try again.',
   photoTooLarge: 'That photo is over 8 MB. Pick a smaller one.',

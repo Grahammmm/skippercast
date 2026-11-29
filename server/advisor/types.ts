@@ -35,6 +35,7 @@ export interface AdvisorSettings {
   socialEnabled: boolean;           // ADVISOR_SOCIAL_ENABLED: publishing to Meta
   inboxEnabled: boolean;            // ADVISOR_INBOX_ENABLED: IG DM and comment handling
   bestBets: boolean;                // ADVISOR_BEST_BETS: offers get_best_bets and the BEST BETS prompt rule
+  howdItGo: boolean;                // ADVISOR_HOWD_IT_GO: slice 8, one-day best-bets calls recorded and "how'd it go?" asked after (outcomes.ts)
   /** Slice 6c-1: get_rules adds the region's protected-area notice. No env sets it (tests only) until slice 6c-2's reply path lands. */
   mpaNotice?: boolean;
 }
@@ -123,6 +124,7 @@ export type Action =
   | {type: 'post_draft'; mediaId: string; hint?: string}                // TA-S1: the draft of a photo already queued (propose_post); social/drafts.ts ensureMediaDraft
   | {type: 'boat_instagram'; boatId: string; instagram: string}         // the handle asked for once after a photo (owner only)
   | {type: 'mark_once'; key: string}                                    // job_state advisor.once.<key>: a line said once
+  | {type: 'trip_record'; port: string; tripDate: string; angler: string}   // slice 8: the advised trip day for "how'd it go?" (outcomes.ts recordTrip)
   // TA-I3: angler photos (06 § Angler photos, AC-1).
   | {type: 'share_state'; state: ShareState | null}                     // job_state advisor.share.<contact_id>; null deletes it
   | {type: 'angler_share'; mediaId: string; credit?: string | null}    // the contact's own photo: private -> queued, and the credit when given

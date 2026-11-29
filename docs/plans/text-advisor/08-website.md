@@ -70,6 +70,11 @@ A message still unanswered after 0.8 s gets a 👀 reaction under it (1c-2,
 acknowledge then answer); the answer counts as in once its body has been read
 (not at its headers). A sooner answer gets none, a failed send loses it, and a
 finished answer with no reply text says so ("No answer came back that time").
+With `ADVISOR_HOWD_IT_GO` on (slice 8, off by default), a best-bets call for one
+named day is recorded as that person's trip, and on opening the chat after that
+day (within 7 days) the friend asks "How'd Saturday go?" with four one-tap
+answers (GET `/api/advisor/web/followup`, POST `/api/advisor/web/outcome`); the
+answer is stored privately on the person's own row (`advisor_trip_outcomes`).
 Replies carry an `id` (the outbound row id) besides `text`, `links` (always
 empty until TA-E1) and `media` (`/media/<id>.jpg` for derived images). The
 island uploads a photo first and sends its id with the next message. The

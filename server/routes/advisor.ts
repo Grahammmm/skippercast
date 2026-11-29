@@ -43,6 +43,8 @@ import {engineHandler} from '../advisor/engine.ts';
 import {verifyExportToken, readExportToken, EXPORT_PAGE} from '../advisor/exports.ts';
 // Hardening: the hashed client address for the per-address limits.
 import {ipHash} from '../advisor/outbound-guard.ts';
+import {pendingFollowUp, recordOutcome} from '../advisor/outcomes.ts';
+import {localDate} from '../advisor/answers/time.ts';
 // TA-M1: the advisor-media runner job's two endpoints, behind a GitHub Actions identity.
 import {verifyJobToken} from '../job-auth.ts';
 import type {JobClaims, JobScope} from '../job-auth.ts';
@@ -499,6 +501,30 @@ advisorPublic.post('/api/advisor/web/message', async c => {
   // TA-E1: `linked` is true once the session belongs to a phone contact (the web phone link merged it).
   const contact = await env.DB.prepare('SELECT language,phone_hash FROM advisor_contacts WHERE web_session=?').bind(await sha256(session)).first<{language: string; phone_hash: string | null}>();
   return withCookie(json({replies, contact: {language: contact?.language ?? 'en', linked: Boolean(contact?.phone_hash)}}), cookie);
+});
+
+// Slice 8, "how'd it go?" (ADVISOR_HOWD_IT_GO): the question waiting for this web visitor, and their one-tap answer.
+// Only the visitor's own trips (by the session cookie); no cookie or the switch off -> nothing to ask. A GET never sets a cookie.
+const webContactId = async (env: Env, session: string | null): Promise<string | null> => !session || !env.DB ? null
+  : (await env.DB.prepare('SELECT id FROM advisor_contacts WHERE web_session=?').bind(await sha256(session)).first<{id: string}>())?.id ?? null;
+
+advisorPublic.get('/api/advisor/web/followup', async c => {
+  const env = c.env;
+  if (!advisorSettings(env).howdItGo) return json({follow_up: null});
+  const contactId = await webContactId(env, webSessionOf(c.req.raw));
+  return json({follow_up: contactId ? await pendingFollowUp(env.DB!, contactId, localDate(Date.now())) : null});
+});
+
+advisorPublic.post('/api/advisor/web/outcome', async c => {
+  const env = c.env;
+  requireOrigin(c.req.raw, c.var.extraOrigins);
+  if (!advisorSettings(env).howdItGo) return json({error: 'Not found.'}, 404);
+  if (await overLimit(env.PUBLIC_LIMITER, 'advisor-outcome:' + clientIP(c.req.raw))) return tooManyRequests();
+  const contactId = await webContactId(env, webSessionOf(c.req.raw));
+  if (!contactId) return json({error: 'Not found.'}, 404);
+  const input = await body(c.req.raw, 512);
+  const stored = await recordOutcome(env.DB!, contactId, String(input.id ?? ''), String(input.result ?? ''), new Date().toISOString());
+  return stored ? json({ok: true}) : json({error: 'Not found.'}, 404);
 });
 
 /** The upload body as a stream that errors past `limit` bytes or when its first bytes are not an image. */
