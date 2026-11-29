@@ -116,18 +116,26 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual((r["fishing"]["precision"], r["fishing"]["recall"]), (None, None))
 
     def test_the_target_also_needs_each_fishing_mode(self):
-        labels = [Interval(0, 50 * M, "drift-anchor"), Interval(50 * M, 100 * M, "troll-slow"),
-                  Interval(100 * M, 150 * M, "troll-pelagic")]
+        labels = [Interval(0, 60 * M, "drift-anchor"), Interval(60 * M, 120 * M, "troll-slow"),
+                  Interval(120 * M, 180 * M, "troll-pelagic")]
         # Slow troll called pelagic: still fishing, so the overall gate passes, but troll-slow's recall is 0
         # and troll-pelagic's precision 0.5.
-        mixed = score(labels, [Interval(0, 50 * M, "drift-anchor"), Interval(50 * M, 150 * M, "troll-pelagic")])
+        def five_trips(predictions):
+            part = confusion(labels, predictions)
+            parts = [part] * 5
+            total = confusion([], [])
+            for trip in parts:
+                validate.add(total, trip)
+            return metrics(total, trip_tables=parts)
+
+        mixed = five_trips([labels[0], Interval(60 * M, 180 * M, "troll-pelagic")])
         t = validate.target(mixed, 30)
         self.assertTrue(t["overall_met"])
         self.assertFalse(t["met"])
-        self.assertEqual(t["per_mode"], {"drift-anchor": {"precision": 1.0, "recall": 1.0, "met": True},
-                                         "troll-slow": {"precision": None, "recall": 0.0, "met": False},
-                                         "troll-pelagic": {"precision": 0.5, "recall": 1.0, "met": False}})
-        right = score(labels, labels)
+        self.assertEqual({k: (v['precision'], v['recall'], v['met']) for k, v in t['per_mode'].items()},
+                         {"drift-anchor": (1.0, 1.0, True), "troll-slow": (None, 0.0, False),
+                          "troll-pelagic": (0.5, 1.0, False)})
+        right = five_trips(labels)
         self.assertTrue(validate.target(right, 30)["met"])
         short = validate.target(right, 29)
         self.assertEqual((short["overall_met"], short["met"]), (False, False))
@@ -186,6 +194,30 @@ class ExactTargetTests(unittest.TestCase):
         table["in-port"][mode] = predicted - agree
         return table
 
+    def clustered(self, *parts, trips=30):
+        total = self.empty()
+        for part in parts:
+            validate.add(total, part)
+        return validate.target(metrics(total, trip_tables=parts), trips)
+
+    def test_mode_gate_counts_labelled_trips_and_bootstraps_whole_trips(self):
+        # Pooling minutes would pass the one-trip fixture and mask the weak-trip mixture.
+        mode = 'troll-pelagic'
+        sparse = self.clustered(self.table(376, 380, 380, mode))["per_mode"][mode]
+        self.assertEqual((sparse['trips'], sparse['status'], sparse['met']), (1, 'insufficient', False))
+        short = self.clustered(*[self.table(59, 59, 59, mode)] * 5)["per_mode"][mode]
+        self.assertEqual((short['trips'], short['status']), (5, 'insufficient'))
+        hits = (94, 95, 96, 97, 97, 97, 98, 98, 99, 99)
+        tight = self.clustered(*(self.table(n, 100, 100, mode) for n in hits))["per_mode"][mode]
+        self.assertEqual((tight['trips'], tight['precision'], tight['status']), (10, .97, 'met'))
+        self.assertLessEqual(tight['ci_high'] - tight['ci_low'], .25)
+        wide = self.clustered(*[self.table(100, 100, 100, mode)] * 8, *[self.table(0, 100, 100, mode)] * 2)["per_mode"][mode]
+        self.assertEqual((wide['precision'], wide['status']), (.8, 'insufficient'))
+        self.assertLess(wide['ci_low'], .8)
+        poor = self.clustered(*[self.table(20, 100, 100, mode)] * 5)["per_mode"][mode]
+        self.assertEqual(poor['status'], 'not met')
+        print(f"one trip: {sparse['status']}; ten trips: {tight['status']}, CI [{tight['ci_low']:.3f}, {tight['ci_high']:.3f}]")
+
     def test_target_precision_below_boundary_does_not_round_up(self):
         r = metrics(self.table(2399, 3000, 2399))
         self.assertEqual((r["fishing"]["precision"], r["fishing"]["recall"]), (0.8, 1.0))
@@ -206,23 +238,29 @@ class ExactTargetTests(unittest.TestCase):
         # exact boundaries in every fishing mode meet the whole target; the three-mode requirement stands
         every = self.empty()
         for mode in validate.FISHING_KINDS:
-            validate.add(every, self.table(28, 35, 40, mode))
-        t = validate.target(metrics(every), 30)
+            validate.add(every, self.table(56, 70, 80, mode))
+        t = self.clustered(*[every] * 5)
         self.assertTrue(t["met"])
         self.assertTrue(all(v["met"] for v in t["per_mode"].values()))
-        self.assertFalse(validate.target(metrics(every), 29)["met"])
+        self.assertFalse(self.clustered(*[every] * 5, trips=29)["met"])
         one_short = self.empty()
         for mode in validate.FISHING_KINDS[:2]:
-            validate.add(one_short, self.table(28, 35, 40, mode))
-        self.assertFalse(validate.target(metrics(one_short), 30)["met"], "a mode never labelled cannot pass")
+            validate.add(one_short, self.table(56, 70, 80, mode))
+        self.assertFalse(self.clustered(*[one_short] * 5)["met"], "a mode never labelled cannot pass")
 
     def test_target_each_mode_uses_its_own_counts(self):
         for below in (self.table(2399, 3000, 2399, "troll-slow"), self.table(1399, 1399, 2000, "troll-slow")):
-            table = self.empty()
-            validate.add(table, below)
-            for mode in ("drift-anchor", "troll-pelagic"):
-                validate.add(table, self.table(800, 800, 800, mode))
-            t = validate.target(metrics(table), 30)
+            parts = [below, *[self.empty() for _ in range(4)]]
+            # Split the below-target numerator/denominator exactly into five trip clusters.
+            for label in validate.LABELS:
+                for kind in validate.PREDICTIONS:
+                    per_trip, extra = divmod(below[label][kind], 5)
+                    for i, part in enumerate(parts):
+                        part[label][kind] = per_trip + (i < extra)
+            for part in parts:
+                for mode in ("drift-anchor", "troll-pelagic"):
+                    validate.add(part, self.table(800, 800, 800, mode))
+            t = self.clustered(*parts)
             self.assertTrue(t["overall_met"])
             self.assertEqual({m: v["met"] for m, v in t["per_mode"].items()},
                              {"drift-anchor": True, "troll-slow": False, "troll-pelagic": True})
@@ -258,7 +296,7 @@ class ExactTargetTests(unittest.TestCase):
         self.assertFalse(report["target"]["overall_met"])
         text = validate.markdown(report)
         self.assertIn("**Fishing precision 0.800, recall 1.000** (target 0.8 and 0.7, overall and per mode): not met", text)
-        self.assertIn("troll-slow 0.800 / 1.000 not met", text)
+        self.assertIn("troll-slow 0.800 / 1.000 insufficient", text)
         self.assertIn("| troll-slow | 0.800 | 1.000 | 2399 | 3000 |", text)
 
 
@@ -340,8 +378,9 @@ class ReportTests(SyncTestCase):
     def test_the_report_scores_the_copy_like_the_processor_would(self):
         r = validate.report(REGION, self.root, now_ms=T0 + 8 * HOUR)
         th = ActivityThresholds.from_region(REGION)
-        expected = score([Interval(validate._ms(x["started_at"]), validate._ms(x["ended_at"]), x["label"]) for x in LABELS],
+        part = confusion([Interval(validate._ms(x["started_at"]), validate._ms(x["ended_at"]), x["label"]) for x in LABELS],
                          validate.predict(track(), REGION.ports, th))
+        expected = metrics(part, trip_tables=[part])
         for key in ("minutes", "fishing", "kinds", "confusion"):
             self.assertEqual(r[key], expected[key], key)
         self.assertEqual(r["trips"], {"scored": 1, "missing": 0, "ports": 1})
@@ -398,7 +437,8 @@ class ReportTests(SyncTestCase):
         self.assertIn("never confirmed fishing", text)
         self.assertIn("Transit lost:", text)
         self.assertIn("Trips by dominant labelled mode: drift-anchor 1", text)
-        self.assertIn("Per mode: drift-anchor", text)
+        self.assertIn("Per mode (precision / recall; 95% trip bootstrap): drift-anchor", text)
+        self.assertIn("drift-anchor 1.000 / 0.850 insufficient (1 labelled trips, 40 scored label min", text)
         document = json.dumps(validate.report(REGION, self.root, now_ms=T0))
         for secret in (str(MMSI), TRIP, "admin-test", "agent:test", VESSEL):
             self.assertNotIn(secret, text)

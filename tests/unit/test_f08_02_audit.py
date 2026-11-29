@@ -24,9 +24,10 @@ def test_n7_requires_contributing_trips(tmp_path, padding, scored, gaps, eligibl
     for i in range(30):
         trip_id = f"{i:032x}"
         mmsi = 999_000_000 + i
-        start = T0 + i * MINUTE
+        start = T0 + i * 60 * MINUTE
         mode = modes[i % len(modes)]
-        label_start, label_end = start, start + MINUTE
+        # Make the fully scored control eligible for the independent per-mode minute floors.
+        label_start, label_end = start, start + 60 * MINUTE
         prediction = mode
         if i >= 3 and padding == "gap":
             prediction = "gap"
@@ -34,9 +35,9 @@ def test_n7_requires_contributing_trips(tmp_path, padding, scored, gaps, eligibl
             # No minute boundary falls inside this otherwise nonempty label.
             label_start, label_end = start + 1_000, start + 59_000
         if i == 29 and padding == "scored":
-            # A non-fishing label with no derived segment is still a scored minute.
+            # A non-fishing label with no derived segment still contributes to the score.
             mode, prediction = "transit", None
-        predictions[mmsi] = [] if prediction is None else [Interval(start, start + MINUTE, prediction)]
+        predictions[mmsi] = [] if prediction is None else [Interval(start, start + 60 * MINUTE, prediction)]
         trips.append({
             "id": trip_id, "mmsi": mmsi, "source": "aisstream", "departed_at": iso_utc(start),
             "depart_port_id": "port-a" if i < 3 else "port-b",
@@ -50,8 +51,9 @@ def test_n7_requires_contributing_trips(tmp_path, padding, scored, gaps, eligibl
     with patch.object(validate, "predict", side_effect=lambda positions, *_: predictions[positions[0].mmsi]):
         result = validate.report(REGION, tmp_path, labeller="admin", now_ms=T0)
 
-    assert result["minutes"] == {"labelled": scored + gaps, "scored": scored, "gap_unscored": gaps}
-    assert all(mode["met"] for mode in result["target"]["per_mode"].values())
+    assert result["minutes"] == {"labelled": 60 * (scored + gaps), "scored": 60 * scored, "gap_unscored": 60 * gaps}
+    assert all(mode["status"] == ("met" if eligible else "insufficient") for mode in result["target"]["per_mode"].values())
+    assert result["target"]["overall_met"] is eligible
     assert result["target"]["met"] is eligible
     assert result["trips"] == {"scored": scored, "missing": 0, "ports": 2 if eligible else 1}
     assert result["coverage"]["ports"] == ({"port-a": 3, "port-b": 27} if eligible else {"port-a": 3})

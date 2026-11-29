@@ -30,7 +30,11 @@
    confusion table in minutes, trips scored and missing, labels by labeller kind
    (a person's ``users.id`` or ``agent:<name>``), and the target before any public
    use: at least 30 trips, fishing precision >= 0.8 and recall >= 0.7, and the same
-   precision and recall for each fishing mode (``target.per_mode``; N7).
+   precision and recall for each fishing mode (``target.per_mode``; N7). A mode
+   needs at least five trips with scored labels and 300 scored label minutes.
+   Both trip-bootstrap intervals must clear their targets to report ``met``;
+   an interval entirely below target is ``not met``, and unclear evidence is
+   ``insufficient``.
    ``transit_lost`` counts the labelled fishing minutes the classifier called
    ``transit``, which discarding transit would have lost, in all and per mode;
    ``coverage`` counts scored trips by dominant labelled mode (the fishing label
@@ -66,6 +70,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import random
 import re
 import sqlite3
 import sys
@@ -152,8 +157,24 @@ def _ratio(a: int, b: int) -> float | None:
     return round(a / b, 3) if b else None
 
 
-def metrics(table: Mapping[str, Mapping[str, int]]) -> dict[str, Any]:
-    """Precision and recall for fishing and per label from a confusion table; ``gap`` minutes are not scored."""
+def _trip_bounds(counts: list[tuple[int, int, int]]) -> tuple[float, float, float, float]:
+    """95% percentile bounds for precision and recall, resampling whole trips with replacement."""
+    rng = random.Random(0)
+    population = sorted(counts)
+    precision, recall = [], []
+    for _ in range(2000):
+        agree, predicted, labelled = map(sum, zip(*rng.choices(population, k=len(population))))
+        # A draw without a denominator provides no positive evidence for passing.
+        precision.append(agree / predicted if predicted else 0.0)
+        recall.append(agree / labelled if labelled else 0.0)
+    precision.sort()
+    recall.sort()
+    return precision[50], precision[1949], recall[50], recall[1949]
+
+
+def metrics(table: Mapping[str, Mapping[str, int]], *,
+            trip_tables: Iterable[Mapping[str, Mapping[str, int]]] = ()) -> dict[str, Any]:
+    """Minute scores and, given trip tables, trip-clustered per-mode evidence. Gaps are not scored."""
     scored = [k for k in PREDICTIONS if k not in UNSCORED]
     kinds = {}
     for k in LABELS:
@@ -162,6 +183,20 @@ def metrics(table: Mapping[str, Mapping[str, int]]) -> dict[str, Any]:
         predicted = sum(table[t][k] for t in LABELS)
         kinds[k] = {"labelled_min": labelled, "predicted_min": predicted, "agree_min": tp,
                     "precision": _ratio(tp, predicted), "recall": _ratio(tp, labelled)}
+    by_mode: dict[str, list[tuple[int, int, int]]] = {k: [] for k in FISHING_KINDS}
+    for part in trip_tables:
+        for mode, counts in by_mode.items():
+            labelled = sum(part[mode][k] for k in scored)
+            predicted = sum(part[k][mode] for k in LABELS)
+            if labelled or predicted:
+                counts.append((part[mode][mode], predicted, labelled))
+    for mode, counts in by_mode.items():
+        evidence = kinds[mode]
+        trips = sum(labelled > 0 for _, _, labelled in counts)
+        lo = hi = recall_lo = recall_hi = None
+        if trips >= 5 and evidence['labelled_min'] >= 300:
+            lo, hi, recall_lo, recall_hi = _trip_bounds(counts)
+        evidence.update(trips=trips, ci_low=lo, ci_high=hi, recall_ci_low=recall_lo, recall_ci_high=recall_hi)
     tp = sum(table[t][p] for t in FISHING_KINDS for p in FISHING_KINDS)
     labelled = sum(table[t][p] for t in FISHING_KINDS for p in scored)
     predicted = sum(table[t][p] for t in LABELS for p in FISHING_KINDS)
@@ -185,11 +220,23 @@ def _passes(v: Mapping) -> bool:
                 and Fraction(v["agree_min"], labelled) >= Fraction(str(TARGET["fishing_recall"])))
 
 
+def _mode_target(v: Mapping) -> dict:
+    status = 'insufficient'
+    if v['ci_low'] is not None:
+        limits = ((v['ci_low'], v['ci_high'], TARGET['fishing_precision']),
+                  (v['recall_ci_low'], v['recall_ci_high'], TARGET['fishing_recall']))
+        if all(lo >= goal for lo, _, goal in limits):
+            status = 'met'
+        elif any(hi < goal for _, hi, goal in limits):
+            status = 'not met'
+    keys = ('precision', 'recall', 'trips', 'labelled_min', 'ci_low', 'ci_high', 'recall_ci_low', 'recall_ci_high')
+    return {**{k: v[k] for k in keys}, 'status': status, 'met': status == 'met'}
+
+
 def target(result: Mapping, trips: int) -> dict[str, Any]:
-    """The overall gate (trips, fishing precision and recall) and the same ratios per fishing mode; ``met`` needs all."""
+    """The overall point targets plus the independent sample and interval gate for every mode."""
     overall = trips >= TARGET["trips"] and _passes(result["fishing"])
-    modes = {m: {"precision": result["kinds"][m]["precision"], "recall": result["kinds"][m]["recall"],
-                 "met": _passes(result["kinds"][m])} for m in FISHING_KINDS}
+    modes = {m: _mode_target(result["kinds"][m]) for m in FISHING_KINDS}
     return {**TARGET, "overall_met": overall, "per_mode": modes, "met": overall and all(v["met"] for v in modes.values())}
 
 
@@ -400,6 +447,7 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
     scored, missing, by_labeller, ports = 0, 0, Counter(), set()
     coverage = {"modes": Counter(), "ports": Counter(), "months": Counter()}
     zone = ZoneInfo(region.timezone)
+    parts = []
     for row in document.get("trips") or []:
         trip = LabelledTrip.from_row(row)
         if split != "all" and held_out(trip.id) != (split == "holdout"):
@@ -421,12 +469,13 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
         if not any(n for row in part.values() for kind, n in row.items() if kind not in UNSCORED):
             continue
         scored += 1
+        parts.append(part)
         ports.add(trip.depart_port_id)
         coverage["modes"][dominant_mode(labels)] += 1
         coverage["ports"][trip.depart_port_id or "unknown"] += 1
         coverage["months"]["unknown" if trip.departed_ms is None
                            else datetime.fromtimestamp(trip.departed_ms / 1000, zone).strftime("%Y-%m")] += 1
-    result = metrics(table)
+    result = metrics(table, trip_tables=parts)
     return {"region": region.id, "computed_at": iso_utc(round(time.time() * 1000) if now_ms is None else now_ms),
             "classifier_version": classifier_version(th), "basis": BASIS, "labeller": labeller, "split": split,
             "trips": {"scored": scored, "missing": missing, "ports": len(ports - {None})},
@@ -464,8 +513,11 @@ def markdown(r: Mapping) -> str:
              f"- **Fishing precision {_pct(f['precision'])}, recall {_pct(f['recall'])}** "
              f"(target {t['fishing_precision']} and {t['fishing_recall']}, overall and per mode): "
              f"{'met' if t['met'] else 'not met'}",
-             "- Per mode: " + "; ".join(f"{m} {_pct(v['precision'])} / {_pct(v['recall'])} {'met' if v['met'] else 'not met'}"
-                                         for m, v in t["per_mode"].items()),
+             "- Per mode (precision / recall; 95% trip bootstrap): " + "; ".join(
+                f"{m} {_pct(v['precision'])} / {_pct(v['recall'])} {v['status']} "
+                f"({v['trips']} labelled trips, {v['labelled_min']} scored label min; "
+                f"CI {_pct(v['ci_low'])}–{_pct(v['ci_high'])} / {_pct(v['recall_ci_low'])}–{_pct(v['recall_ci_high'])})"
+                for m, v in t["per_mode"].items()),
              f"- Transit lost: {lost['minutes']} labelled fishing minutes called transit (share {_pct(lost['share'])}; "
              f"{_counts(lost['modes'])})",
              f"- Trips by dominant labelled mode: {_counts(cov['modes'])}; by port: {_counts(cov['ports'])}; "
