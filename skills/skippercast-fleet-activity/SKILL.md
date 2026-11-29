@@ -121,7 +121,8 @@ follows [fleet-labelling.md](../../docs/operations/runbooks/fleet-labelling.md):
 the owner approves every agent-proposed label, or a second, different agent
 approves the exact set with `python -m skippercast.fleet.ais label approve`
 (posting needs `--verdict <file>`, the reviewer's verdict: the file must hold
-exactly its APPROVEd labels, by `review_key`;
+exactly its APPROVEd labels, by `review_key`, each matching the commitment the
+blind packet showed the reviewer (`label.review_commitment`);
 recorded as `agent-approved:<approver>`, scored with `--labeller agent-approved`,
 never counted as the owner's). Only the label-approval job (its own workflow
 identity in the private scheduler repository) may post approvals; the
