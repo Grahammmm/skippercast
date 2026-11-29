@@ -8,8 +8,14 @@ The result is only as complete as the supplied inventory.
 import argparse
 import json
 from pathlib import Path
+import sys
 
-from skippercast.relief.receipts import REGION_ID, SCOPE_NAME, STAGE_NAME
+# Prefer this checkout before the first import can cache another editable install.
+source_root = Path(__file__).resolve().parents[2] / 'src'
+if (source_root / 'skippercast' / 'relief' / 'receipts.py').is_file():
+    sys.path.insert(0, str(source_root))
+
+from skippercast.relief.receipts import REGION_ID, SCOPE_NAME, STAGE_NAME  # noqa: E402
 
 if __package__:
     from .rebuild_blast_radius import _unique_object, summarize

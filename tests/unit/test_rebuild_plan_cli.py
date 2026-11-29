@@ -450,3 +450,24 @@ def test_c2_inaccessible_parent_is_an_error_not_a_missing_file(tmp_path, monkeyp
     monkeypatch.setattr(Path, 'is_file', lambda self: False if self == target else is_file(self))
     assert_error(['--out', str(out), 'west-test'],
                  f"[Errno 13] Permission denied: '{target}'", capsys)
+
+
+@pytest.mark.parametrize('script, args', [
+    pytest.param('rebuild_plan.py', ['--json', 'east-test'], id='planner hashes this checkout'),
+    pytest.param('rebuild_scope_check.py', ['--help'], id='scope check imports this checkout'),
+])
+def test_cli_binds_this_checkout_before_another_install(tmp_path, script, args):
+    """Catch a worktree CLI hashing another editable install's code (false 'code' rebuilds or reuses)."""
+    decoy = tmp_path / 'other-install' / 'skippercast'
+    decoy.mkdir(parents=True)
+    (decoy / '__init__.py').write_text("raise SystemExit('decoy skippercast imported')\n", encoding='utf-8')
+    out = tmp_path / 'receipts'
+    out.mkdir()
+    env = {**os.environ, 'PYTHONPATH': str(decoy.parent)}
+    result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/relief' / script),
+                             *(['--out', str(out)] if script == 'rebuild_plan.py' else []), *args],
+                            capture_output=True, text=True, cwd=tmp_path, env=env, timeout=20)
+    assert 'decoy' not in result.stderr
+    assert result.returncode == 0, result.stderr
+    if script == 'rebuild_plan.py':
+        assert json.loads(result.stdout) == report([('east-test', [row(key, 'missing') for key in KEYS])], 2)
