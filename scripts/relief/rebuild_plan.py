@@ -7,8 +7,14 @@ import json
 import os
 from pathlib import Path
 import stat
+import sys
 
-from skippercast.relief import rebuild_plan, receipts
+# Hash this checkout's code, as region.py writes receipts from it, not another editable install.
+source_root = Path(__file__).resolve().parents[2] / 'src'
+if (source_root / 'skippercast' / 'relief' / 'receipts.py').is_file():
+    sys.path.insert(0, str(source_root))
+
+from skippercast.relief import rebuild_plan, receipts  # noqa: E402
 
 if __package__:
     from .run_region import STAGES, SURVEY_STAGES
