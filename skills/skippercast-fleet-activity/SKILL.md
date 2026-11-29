@@ -120,7 +120,9 @@ and 0.7), `transit_lost` minutes and the coverage counts. Labelling itself
 follows [fleet-labelling.md](../../docs/operations/runbooks/fleet-labelling.md):
 the owner approves every agent-proposed label, or a second, different agent
 approves the exact set with `python -m skippercast.fleet.ais label approve`
-(recorded as `agent-approved:<approver>`, scored with `--labeller agent-approved`,
+(posting needs `--verdict <file>`, the reviewer's verdict: the file must hold
+exactly its APPROVEd labels, by `review_key`;
+recorded as `agent-approved:<approver>`, scored with `--labeller agent-approved`,
 never counted as the owner's). Only the label-approval job (its own workflow
 identity in the private scheduler repository) may post approvals; the
 proposer's import job is refused. A fixed 30% of labelled trips (chosen by

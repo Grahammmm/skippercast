@@ -28,6 +28,13 @@ proposer's labels on it are exactly that set, and records them as ``agent-approv
 admin labels. The approver must differ from the proposer. ``--dry-run`` as ``import``; posting needs the
 label-approval job's token (``fleet-label-approve.yml`` in the private scheduler repository): the Worker
 refuses an approval from any other job identity, ``fleet-ais.yml`` (the proposer's import) included.
+Posting also needs ``--verdict <verdict.md>``, the independent reviewer's verdict: one ``<KEY> APPROVE`` or
+``<KEY> REJECT <reason>`` line per reviewed label (KEY like ``A1``) and one ``BATCH <n> approver=<name>
+approved=<k> rejected=<m>`` line. With it every label in the file carries its ``review_key``; the file must
+hold exactly the verdict's APPROVEd keys, once each (no REJECTed or unreviewed label, none left out), and every
+entry's approver must be the verdict's approver (``agent:`` + the name, characters outside ``[A-Za-z0-9._-]``
+as ``-``). The ``review_key`` is checked and dropped before posting. Limit: the key -> span mapping is the
+proposer's; the verdict binds which reviewed labels may be posted, not their times.
 """
 from __future__ import annotations
 
@@ -51,13 +58,17 @@ from .segment import BASIS, ActivityThresholds, offshore_nm, prepare, split_trip
 from .store import ais_root, fleet_var
 from .validate import LABELS, LABELS_FILE, TRIP_ID, _ms, _write_json, job_worker, validation_dir
 
-__all__ = ["COLUMNS", "approve_check", "approve_labels", "check", "export", "import_labels", "main", "refusal", "summary"]
+__all__ = ["COLUMNS", "approve_check", "approve_labels", "check", "export", "import_labels", "main", "read_verdict",
+           "refusal", "summary"]
 
 COLUMNS = ("t", "sog_kn", "course_change_deg", "port_nm", "local_hour", "classifier_hint")
 HINT = "classifier_hint is the classifier's current kind: a hint, do not copy it as a label"
 LABELLER = re.compile(r"^agent:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?Z$")
 MAX_LABELS, MAX_BASIS, MIN_LABEL_MS = 200, 500, 60_000   # labels.ts
+VERDICT_LINE = re.compile(r"(?P<key>[A-Z]{1,3}[0-9]{1,4}) (?P<decision>APPROVE|REJECT)(?: (?P<reason>.+))?")
+VERDICT_BATCH = re.compile(r"BATCH [0-9]+ approver=(?P<approver>\S+) approved=(?P<approved>[0-9]+) "
+                           r"rejected=(?P<rejected>[0-9]+)")
 
 
 def _turn(a: float | None, b: float | None) -> float | None:
@@ -231,13 +242,49 @@ def import_labels(path: Path, worker=None, exports: Path | None = None) -> dict:
             "posted": 0 if worker is None else len(bodies)}
 
 
-def approve_check(entries) -> tuple[list[dict], list[str]]:
+def read_verdict(text: str) -> tuple[str, dict[str, str]]:
+    """The approver (as ``agent:<name>``) and ``{key: "APPROVE" | "REJECT"}`` of a reviewer's verdict text.
+
+    Refuses a verdict without exactly one BATCH line, with a key decided twice, a REJECT without a reason,
+    counts that differ from its decision lines, or no decision at all. Errors never quote the text."""
+    decisions, batch = {}, []
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        found = VERDICT_LINE.fullmatch(line)
+        if found:
+            key, decision, reason = found["key"], found["decision"], (found["reason"] or "").strip()
+            if key in decisions:
+                raise ValueError(f"verdict line {n}: a key decided twice")
+            if decision == "REJECT" and not reason:
+                raise ValueError(f"verdict line {n}: a REJECT needs its reason")
+            decisions[key] = decision
+            continue
+        found = VERDICT_BATCH.fullmatch(line)
+        if not found:
+            raise ValueError(f"verdict line {n}: neither '<KEY> APPROVE|REJECT [reason]' nor the BATCH line")
+        batch.append(found)
+    if len(batch) != 1:
+        raise ValueError("the verdict needs exactly one 'BATCH <n> approver=<name> approved=<k> rejected=<m>' line")
+    counts = [sum(1 for d in decisions.values() if d == kind) for kind in ("APPROVE", "REJECT")]
+    if not decisions or counts != [int(batch[0]["approved"]), int(batch[0]["rejected"])]:
+        raise ValueError("the verdict's BATCH counts differ from its decision lines")
+    approver = "agent:" + re.sub(r"[^A-Za-z0-9._-]", "-", batch[0]["approver"])
+    if not LABELLER.fullmatch(approver):
+        raise ValueError("the verdict's approver is not a usable agent name")
+    return approver, decisions
+
+
+def approve_check(entries, verdict: tuple[str, dict[str, str]] | None = None) -> tuple[list[dict], list[str]]:
     """Request bodies for ``label approve`` and every error by entry position (never by trip id or time).
 
     Each entry: ``{trip_id, labeller: "agent:<proposer>", approver: "agent:<other>", labels: [{started_at,
     ended_at, label}]}``, the exact set the approver reviewed (the Worker approves it only if the proposer's
-    labels on the trip are exactly that set)."""
-    bodies, errors, seen = [], [], set()
+    labels on the trip are exactly that set). With ``verdict`` (``read_verdict``) each label also carries its
+    ``review_key``, and the file must be bound to that verdict: its approver, and exactly its APPROVEd keys."""
+    bodies, errors, seen, keys = [], [], set(), []
+    fields = {"started_at", "ended_at", "label"} | ({"review_key"} if verdict else set())
     for n, entry in enumerate(entries if isinstance(entries, list) else [entries], 1):
         where = f"entry {n}"
         if not isinstance(entry, dict) or set(entry) != {"trip_id", "labeller", "approver", "labels"}:
@@ -254,28 +301,48 @@ def approve_check(entries) -> tuple[list[dict], list[str]]:
         if approver == labeller:
             errors.append(f"{where}: the approver must be a different agent from the labeller")
             continue
+        if verdict and approver != verdict[0]:
+            errors.append(f"{where}: the approver must be the verdict's approver")
+            continue
         if not isinstance(labels, list) or not 1 <= len(labels) <= MAX_LABELS:
             errors.append(f"{where}: labels must list 1 to {MAX_LABELS} reviewed labels")
             continue
         done = []
         for k, x in enumerate(labels, 1):
             try:
-                if not isinstance(x, dict) or set(x) != {"started_at", "ended_at", "label"} or x["label"] not in LABELS \
+                if not isinstance(x, dict) or set(x) != fields or x["label"] not in LABELS \
                         or not all(isinstance(x[t], str) and ISO.match(x[t]) for t in ("started_at", "ended_at")):
                     raise ValueError
                 done.append({"started_at": iso_utc(_ms(x["started_at"])), "ended_at": iso_utc(_ms(x["ended_at"])),
                              "label": x["label"]})
             except (ValueError, KeyError):
-                errors.append(f"{where} label {k}: started_at, ended_at (ISO UTC) and a known label only")
+                errors.append(f"{where} label {k}: started_at, ended_at (ISO UTC) and a known label only"
+                              + (", with its review_key" if verdict else ""))
+                continue
+            if verdict:
+                key = x["review_key"]
+                if not isinstance(key, str) or verdict[1].get(key) != "APPROVE":
+                    errors.append(f"{where} label {k}: its review_key is not an APPROVEd key of the verdict")
+                keys.append(key)
         if len(done) == len(labels):
             bodies.append({"trip_id": tid, "labeller": labeller, "approver": approver, "labels": done})
+    if verdict and not errors:
+        approved = {key for key, decision in verdict[1].items() if decision == "APPROVE"}
+        if len(keys) != len(set(keys)):
+            errors.append("a review_key is used twice")
+        elif set(keys) != approved:
+            errors.append(f"{len(approved - set(keys))} APPROVEd label(s) of the verdict are missing from the file")
     return bodies, errors
 
 
-def approve_labels(path: Path, worker=None) -> dict:
-    """Check the file; post each trip's approval unless ``worker`` is None (a dry run). A failed check posts
-    nothing; a Worker refusal stops at that trip (the earlier approvals stand; a re-run gets 409 for them)."""
-    bodies, errors = approve_check(json.loads(Path(path).read_text(encoding="utf-8")))
+def approve_labels(path: Path, worker=None, verdict: Path | None = None) -> dict:
+    """Check the file (bound to the reviewer's ``verdict`` file when given); post each trip's approval unless
+    ``worker`` is None (a dry run). Posting needs the verdict. A failed check posts nothing; a Worker refusal
+    stops at that trip (the earlier approvals stand; a re-run gets 409 for them)."""
+    if worker is not None and verdict is None:
+        raise ValueError("posting needs --verdict, the independent reviewer's verdict for this exact set")
+    decided = None if verdict is None else read_verdict(Path(verdict).read_text(encoding="utf-8"))
+    bodies, errors = approve_check(json.loads(Path(path).read_text(encoding="utf-8")), decided)
     if errors:
         raise ValueError("; ".join(errors))
     approved = 0
@@ -304,11 +371,15 @@ def main(argv=None) -> int:
     im.add_argument("--dry-run", action="store_true", help="check only; no Worker call")
     ap = sub.add_parser("approve", help="post a second agent's approval of reviewed agent label sets")
     ap.add_argument("file")
+    ap.add_argument("--verdict", help="the independent reviewer's verdict file (needed to post)")
     ap.add_argument("--dry-run", action="store_true", help="check only; no Worker call")
     args = parser.parse_args(argv)
     try:
         if args.command == "approve":
-            counts = approve_labels(Path(args.file), None if args.dry_run else job_worker("use --dry-run to check only"))
+            if not args.dry_run and args.verdict is None:
+                raise ValueError("posting needs --verdict, the independent reviewer's verdict for this exact set")
+            counts = approve_labels(Path(args.file), None if args.dry_run else job_worker("use --dry-run to check only"),
+                                    None if args.verdict is None else Path(args.verdict))
         elif args.command == "import":
             counts = import_labels(Path(args.file), None if args.dry_run else job_worker("use --dry-run to check only"),
                                    args.exports)
