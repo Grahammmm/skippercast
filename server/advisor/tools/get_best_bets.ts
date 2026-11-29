@@ -15,7 +15,7 @@ import catalog from '../../../catalog/advisor/best-bet-grounds.json' with {type:
 import {PORT_IDS, portForecastPoint, portName, portRegion} from '../links.ts';
 import {BAR_PORTS} from '../answers/bar.ts';
 import {BAR_CHECK} from '../../../packages/coast/src/bar-conditions.ts';
-import {resolvePort} from '../answers/resolve.ts';
+import {exactPort} from '../answers/resolve.ts';
 import {regionConfig} from '../answers/regions.ts';
 import {dailyFeed, feedReader, intelligenceFeed} from '../answers/feeds.ts';
 import {HORIZON_DAYS, parseTripDate} from '../answers/conditions.ts';
@@ -40,22 +40,26 @@ export const SURE_WORDS: Readonly<Record<Language, Record<'Moderate' | 'Low', st
 export const getBestBets: AdvisorTool = {
   name: 'get_best_bets',
   description: 'Can I go, and the best calls for rockfish and lingcod out of Morro Bay or Avila: a go / no-go per day for how the person fishes (own small boat, charter, kayak or shore), and for boats which named public ground, which day and which 3-hour block, with the reasons (wind, seas, mapped reef structure) and how sure in words. Call it when someone asks whether they can go, or where or when to go for reef fish; then call get_rules before naming the day.',
-  input_schema: {type: 'object', additionalProperties: false, properties: {
-    port: {type: 'string', enum: [...PORT_IDS], description: 'The port the person fishes from, when they said; default their home port'},
+  input_schema: {type: 'object', additionalProperties: false, required: ['port'], properties: {
+    port: {type: 'string', enum: [...PORT_IDS], description: 'The one harbor the person leaves from (their saved home port counts); if you do not know it, ask before calling'},
     date: {type: 'string', description: 'YYYY-MM-DD, or a word the person used such as Saturday or this weekend; leave out for the coming week'},
     angler: {type: 'string', enum: [...ANGLER_TYPES], description: 'How they fish: small_boat (their own boat), charter (a party or charter boat), kayak or shore; default small_boat'},
   }},
   roles: ['angler', 'skipper', 'crew'],
   intent: 'best_bets',
   async run(input, ctx) {
+    // A go is only ever for one harbor the person said: the whole value must be a known port id, name or alias (exactPort),
+    // never a port found inside a longer phrase ("Moss Landing (not Morro Bay)", "Morro Bay or Port San Luis"). An unknown,
+    // ambiguous or missing port makes no call and asks which harbor (rule-29 re-scope of #3874 after RETURN 3 at a7653472;
+    // a home-port / region-default fallback is a later slice of its own).
     const said = typeof input.port === 'string' ? input.port.trim() : '';
-    const resolved = resolvePort(said, ctx.contact, ctx.settings);
-    // A port they named that we do not know is never answered with another port's go (checker RETURN 2 at c2b5eca5).
-    if (said && resolved?.from !== 'text') return {result: {port_asked: said.slice(0, 60), port: null, go_no_go: [], best_bets: [],
-      note: `That port is not one you know (port_asked): make no call and no best bet, and do not use another port's. Ask which harbor they leave from (${COVERED}).`}};
-    const regionId = resolved ? portRegion(resolved.port) : null, region = regionConfig(regionId);
+    const known = exactPort(said);
+    if (!known) return {result: {port_asked: said ? said.slice(0, 60) : null, port: null, go_no_go: [], best_bets: [],
+      note: `${said ? 'That is not one harbor you know (port_asked)' : 'They have not said which harbor'}: make no call and no best bet, and do not use another port's. Ask which harbor they leave from (${COVERED}).`}};
+    const resolved = {port: known};
+    const regionId = portRegion(resolved.port), region = regionConfig(regionId);
     const grounds = regionId && Object.hasOwn(GROUNDS, regionId) ? GROUNDS[regionId]! : [];
-    if (!resolved || !region || !grounds.length) return {result: {unavailable: true, reason: 'best bets cover Morro Bay and Avila only so far',
+    if (!region || !grounds.length) return {result: {unavailable: true, reason: 'best bets cover Morro Bay and Avila only so far',
       note: 'Say plainly you cannot make that call there yet; get_conditions still gives the weather.'}};
     const tz = region.timezone, today = localDate(ctx.now, tz), language = ctx.language;
     const asked = typeof input.date === 'string' && input.date.trim() ? input.date : null;

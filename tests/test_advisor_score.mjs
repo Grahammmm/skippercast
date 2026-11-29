@@ -267,7 +267,9 @@ const RESULT_BUDGET = 5500;
 const person = (over = {}) => ({id: 'c1', phone_hash: 'h', phone_enc: 'ENC', web_session: null, channel: 'imessage', role: 'angler', language: 'en', status: 'active', home_port: null, ...over});
 const valid = d => ({schema_version: 1, region_id: 'morro-bay', generated_at: new Date(NOW - 1800000).toISOString(), reports: [], health: {}, catch_probability: null, bite_score: null, ...d});
 const feeds = ({intel = feed(), day = daily()} = {}) => async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? valid(day) : Promise.reject(Error('no feed'));
-const bets = (input = {}, {language = 'en', ...f} = {}) => TOOL_BY_NAME.get('get_best_bets').run(input, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
+// Slice 5 re-scope (#3874 RETURN 3): get_best_bets answers only for one exact harbor, so the shared helper names Morro Bay
+// unless a test passes its own port.
+const bets = (input = {}, {language = 'en', ...f} = {}) => TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', ...input}, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
   deps: {feeds: feeds(f)}, language, settings: ON, now: NOW}).then(o => o.result);
 
 test('the reply-path ground catalog is the builder\'s output for the reviewed files (drift fails), with no coordinate or target id', () => {
@@ -459,25 +461,38 @@ test('get_best_bets: with an explicit port, the model gets only that port\'s go,
   assert.match(BEST_BETS_RULE, /never another area's go, and never the harbor bar/);
 });
 
-test('get_best_bets: a port they named that we do not know gets no call and no best bet, never another port\'s (checker RETURN 2 at c2b5eca5)', async () => {
+test('get_best_bets: a go only for one exact known harbor; unknown, ambiguous, negated or missing makes no call and asks (checker RETURNs 2 + 3 on #3874)', async () => {
   const run = (input, contact) => TOOL_BY_NAME.get('get_best_bets').run(input, {env: {}, contact, message: {id: 'in1'}, db: null,
     deps: {feeds: feeds()}, language: 'en', settings: ON, now: NOW}).then(o => o.result);
-  // Calm everywhere, so any borrowed port would answer go with three best bets (the checker's probe saw exactly that).
-  for (const [said, contact] of [['Unlisted Marina', person()], ['  Unlisted Marina ', person()], ['Moss Landing harbor', person({home_port: 'port-san-luis'})]]) {
+  const ASK = /make no call and no best bet, and do not use another port's\. Ask which harbor they leave from \(Morro Bay or Port San Luis · Avila Beach\)\.$/;
+  // Calm everywhere, so any borrowed port would answer go with three best bets (the checker's probes saw exactly that).
+  for (const [said, contact] of [['Unlisted Marina', person()], ['  Unlisted Marina ', person()], ['Moss Landing harbor', person({home_port: 'port-san-luis'})],
+    ['Moss Landing (not Morro Bay)', person()], ['Morro Bay or Port San Luis', person()], ['not Avila', person({home_port: 'morro-bay'})], ['Morro Bay, then Avila', person()]]) {
     const r = await run({port: said, date: DATE}, contact);
     assert.deepEqual({port: r.port, go_no_go: r.go_no_go, best_bets: r.best_bets, bar: 'bar_check' in r}, {port: null, go_no_go: [], best_bets: [], bar: false}, said);
     assert.equal(r.port_asked, said.trim());
-    assert.match(r.note, /make no call and no best bet, and do not use another port's\. Ask which harbor they leave from \(Morro Bay or Port San Luis · Avila Beach\)\.$/);
+    assert.match(r.note, /^That is not one harbor you know \(port_asked\)/);
+    assert.match(r.note, ASK);
     assert.equal(/morro-bay|port-san-luis|comfortable/.test(JSON.stringify({...r, note: ''})), false, said);
   }
-  // Controls: the two supported ports by id and by name, a blank port (home port, else the region default) still answer.
-  for (const [input, contact, port] of [[{port: 'morro-bay'}, person(), 'morro-bay'], [{port: 'Port San Luis'}, person(), 'port-san-luis'],
-    [{port: '  '}, person(), 'morro-bay'], [{}, person({home_port: 'port-san-luis'}), 'port-san-luis']]) {
+  // No port at all, or a blank one, makes no call either, even with a saved home port (that fallback is its own later slice).
+  for (const [input, contact] of [[{}, person()], [{port: '  '}, person()], [{}, person({home_port: 'port-san-luis'})], [{port: 7}, person()]]) {
     const r = await run({...input, date: DATE}, contact);
-    assert.equal(r.port, port, JSON.stringify(input));
-    assert.equal(r.go_no_go[0].call, 'go', JSON.stringify(input));
-    assert.equal(r.best_bets.length, 3, JSON.stringify(input));
+    assert.deepEqual({port: r.port, asked: r.port_asked, go_no_go: r.go_no_go, best_bets: r.best_bets}, {port: null, asked: null, go_no_go: [], best_bets: []}, JSON.stringify(input));
+    assert.match(r.note, /^They have not said which harbor/);
+    assert.match(r.note, ASK);
   }
+  // Controls: each supported port by id, by its name, by a whole-value alias, any case or padding, still answers for that port only.
+  for (const [said, port] of [['morro-bay', 'morro-bay'], ['Morro Bay', 'morro-bay'], ['  MORRO BAY ', 'morro-bay'], ['port-san-luis', 'port-san-luis'],
+    ['Port San Luis', 'port-san-luis'], ['Avila Beach', 'port-san-luis'], ['Port San Luis · Avila Beach', 'port-san-luis']]) {
+    const r = await run({port: said, date: DATE}, person());
+    assert.equal(r.port, port, said);
+    assert.equal(r.go_no_go[0].call, 'go', said);
+    assert.equal(r.best_bets.length, 3, said);
+  }
+  // The schema tells the model the harbor is required, and the rule tells it to ask first.
+  assert.deepEqual(TOOL_BY_NAME.get('get_best_bets').input_schema.required, ['port']);
+  assert.match(BEST_BETS_RULE, /with the one harbor they leave from \(their saved home port counts; if you don't know it, or they name more than one, ask which first\)/);
 });
 
 // ---- slice 3: the per-factor explainer (helps / neutral / hurts) behind every call ----
