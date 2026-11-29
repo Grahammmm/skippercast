@@ -4,7 +4,12 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 globalThis.REGIONS={};
 globalThis.DEPLOYMENT={allowed_origins:['https://skippercast.com']};
-const {coastFeeds,serveCoastData}=await import('../server/coast-data.ts');
+const {coastFeeds:registerFeeds,serveCoastData}=await import('../server/coast-data.ts');
+// #3871: the checked-in register refuses the report feed while landing-reports is internal-only; these page tests
+// judge the configured-report path, so they read a register with that one row cleared.
+const catalogSources=JSON.parse(readFileSync(new URL('../catalog/sources.json',import.meta.url),'utf8')).sources;
+const cleared=catalogSources.map(s=>s.id==='landing-reports'?{...s,review_status:'approved',rights:{...s.rights,commercial_use:'allowed'}}:s);
+const coastFeeds=(value,sources=cleared)=>registerFeeds(value,sources);
 const {serveCoastPage,readableSelection}=await import('../server/coast-pages.ts');
 const regions=Object.fromEntries(['morro-bay','cambria-san-simeon'].map(id=>[id,JSON.parse(readFileSync(new URL('../regions/'+id+'/region.json',import.meta.url)))]));
 const template=readFileSync(new URL('../dist/coast-readable.html',import.meta.url),'utf8');

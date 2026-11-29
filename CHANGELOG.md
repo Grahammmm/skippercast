@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pause automated collection of Morro Bay and Avila Beach charter reports while publisher permissions are unresolved. Reports shows no local charter reports are available, not zero trips; weather and tides continue updating.
 - The site no longer shows or serves Morro Bay and Avila Beach charter catch reports: the current daily feeds, every dated history snapshot and the site's own pages and API leave them out, and Reports says no local charter reports are available for the area. Weather, tides and every other feed are unchanged.
 
 - SCB2222-13: with the Plan or Reports page open on a desktop, Print or Save as PDF prints that page through its last row instead of the brief under it. The ordinary brief print, the phone layout and the screen are unchanged.
