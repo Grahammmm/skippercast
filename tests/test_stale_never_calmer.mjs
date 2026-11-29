@@ -158,6 +158,11 @@ test('mixed ages (advisor eval F1): the GFS runs govern; an old second-opinion r
   const ecmwfRough = intelAt(H, {ages, edit: i => { for (const id of ['ecmwf_ifs025', 'ecmwf_wam']) for (const p of i.forecast.models[id].data)
     for (const k of Object.keys(p.hourly)) if (k !== 'time') p.hourly[k] = p.hourly[k].map(() => k.startsWith('wave') ? 12 : k.startsWith('wind_speed') ? 30 : k.startsWith('wind_gusts') ? 38 : p.hourly[k][0]); }});
   assert.equal((await trip(ecmwfRough)).days[0].comfort, 'rough');
+  // Checker RETURN 1 at 2bcc5f12: a calm old WAM never stands in for missing GFS-Wave seas (no model, or no samples): Unknown, as with no WAM at all.
+  for (const cut of [i => { delete i.forecast.models.ncep_gfswave016; }, i => { for (const p of i.forecast.models.ncep_gfswave016.data) p.hourly.wave_height = p.hourly.wave_height.map(() => null); }]) {
+    const lone = (await trip(intelAt(H, {ages, edit: cut}))).days[0], none = (await trip(intelAt(H, {ages, edit: i => { cut(i); delete i.forecast.models.ecmwf_wam; }}))).days[0];
+    assert.deepEqual([lone.comfort, none.comfort], ['unknown', 'unknown']);
+  }
   const errored = intelAt(H, {ages, edit: i => { for (const id of ['ecmwf_ifs025', 'ecmwf_wam']) i.forecast.models[id].error = 'timeout'; }});
   assert.deepEqual(forecastClock(errored, A_NOW), {state: 'fresh', ageHours: 11, stale: []});
   assert.deepEqual(forecastClock(intelAt(H, {ages: {ecmwf_wam: 20 * H}}), A_NOW), {state: 'fresh', ageHours: 1, stale: ['ecmwf_wam']});

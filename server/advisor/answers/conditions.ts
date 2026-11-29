@@ -163,6 +163,19 @@ export function rateHour(h: Hour, boat: BoatFactors = REFERENCE_BOAT): number | 
   return rateComfort(h, boat)?.score ?? null;
 }
 
+/** An hour whose wind or seas come only from a stale second-opinion run (forecast-clock.ts `stale`): the GFS / GFS-Wave sample is missing. */
+export const staleFill = (h: Hour, stale: readonly string[]): boolean =>
+  (stale.includes('ecmwf_ifs025') && !finite(h.wind) && finite(h.other_wind)) || (stale.includes('ecmwf_wam') && !finite(h.sea) && finite(h.other_sea));
+
+/**
+ * rateHour under the forecast clock (checker RETURN 1 at 2bcc5f12): a stale run may make an hour rougher but never stands in for a missing
+ * current reading, so a stale-filled hour keeps only a Rough score; any calmer score reads unrated (no go, no rank).
+ */
+export function rateClockedHour(h: Hour, stale: readonly string[], boat: BoatFactors = REFERENCE_BOAT): number | null {
+  const score = rateHour(h, boat);
+  return score === null || !staleFill(h, stale) || verdictFor({conditions: score}) === 'no-go' ? score : null;
+}
+
 /**
  * MYB-2: optional boat factors from a request, checked like dist/boat-handling.js boatFactors
  * (sea clamped to 0.45-2.6, wind to 0.6-1.8, chopPeriod finite and above zero). Anything else,
@@ -230,8 +243,10 @@ export const UNRATED_HOURS = /^\d+ of \d+ hours have no forecast/;
  * The fishing window at a forecast point on one local date; `boat` (requestBoat) rates it for the caller's boat, else the reference boat; a boating advisory overlapping
  * the window (`advisories`) makes an available day 'rough', as the brief does. `advisoriesChecked` says the marine alert check was complete (advisoryCheckTime !== null):
  * true is only the default for forecast-only callers, so production callers pass the real result. A Comfortable day with unrated hours or an incomplete alert check says Bumpy and names why.
+ * `stale` is the forecast clock's stale second-opinion runs: an hour they alone fill counts only when Rough (rateClockedHour).
  */
-export function windowConditions(feed: Feed, region: Region, pointId: string, date: string, window: Window = WINDOW, boat: BoatFactors | null = null, advisories: readonly {event: string}[] = [], advisoriesChecked = true): DayConditions {
+export function windowConditions(feed: Feed, region: Region, pointId: string, date: string, window: Window = WINDOW, boat: BoatFactors | null = null, advisories: readonly {event: string}[] = [], advisoriesChecked = true,
+  stale: readonly string[] = []): DayConditions {
   const base = {date, window: `${String(window.start).padStart(2, '0')}:00-${String(window.end).padStart(2, '0')}:00`, comfort_for: boat ? OWN_BOAT_PHRASE : BOAT_PHRASE};
   const empty = (reason: string): DayConditions => ({...base, available: false, reason, wind_kt: null, wind_from: null, gusts_kt: null, seas_ft: null, sea_period_s: null,
     swell_ft: null, swell_period_s: null, swell_from: null, comfort: COMFORT_WORD.unknown, models_agree: null});
@@ -250,7 +265,7 @@ export function windowConditions(feed: Feed, region: Region, pointId: string, da
     h.swell, h.swell_period, h.swell_from, h.secondary, h.secondary_from, h.other_wind, h.other_gust, h.other_sea].some(finite))) {
     return empty('no usable forecast measurements for this window');
   }
-  const rows = hours.map(hour => ({hour, score: rateHour(hour, boat ?? REFERENCE_BOAT)}));
+  const rows = hours.map(hour => ({hour, score: rateClockedHour(hour, stale, boat ?? REFERENCE_BOAT)}));
   const rated = rows.map(r => r.score).filter(finite);
   const verdict: Verdict = rated.length ? verdictFor({conditions: Math.min(...rated)}) : 'unknown';
   // SC1952-05: the brief's long-period swell hold (verdict.ts longPeriodHour): a Comfortable day with a rated hour in the rule says Bumpy and names the hour.

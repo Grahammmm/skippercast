@@ -431,6 +431,39 @@ test('can I go (advisor eval F1): an old ECMWF run never holds a current GFS for
   assert.deepEqual(callsFor(scores(feed({by: () => ROUGH, ageH: 19})), 'small_boat')[DATE], {date: DATE, call: 'no-go', why: ['rough seas']});
 });
 
+test('can I go (checker RETURN 1 at 2bcc5f12): a calm stale second opinion never stands in for a missing current reading', () => {
+  const scores = intel => buildScores({region: REGION, intel, daily: daily(), grounds: GROUNDS, targets: TARGETS, dates: [DATE, NEXT], now: NOW});
+  /** 11 h GFS wind, a calm WAM run 19 h old, and GFS-Wave changed by `wave` (no model, an errored model, or empty samples); `wam` false drops WAM too. */
+  const probe = ({wave, wam = true, ecmwf = 11, over = {}}) => {
+    const f = feed({by: () => over});
+    for (const [id, h] of Object.entries({gfs_global: 11, ncep_gfswave016: 11, ecmwf_ifs025: ecmwf, ecmwf_wam: 19})) f.forecast.models[id].meta.last_run_initialisation_time = NOW / 1000 - h * 3600;
+    wave(f.forecast.models);
+    if (!wam) delete f.forecast.models.ecmwf_wam;
+    return scores(f);
+  };
+  const cases = {
+    'no GFS-Wave model': m => { delete m.ncep_gfswave016; },
+    'GFS-Wave errored': m => { m.ncep_gfswave016.error = 'timeout'; },
+    'GFS-Wave samples missing': m => { for (const p of m.ncep_gfswave016.data) p.hourly.wave_height = p.hourly.wave_height.map(() => null); },
+  };
+  for (const [name, wave] of Object.entries(cases)) {
+    const file = probe({wave});
+    const call = callsFor(file, 'small_boat')[DATE].call;
+    assert.notEqual(call, 'go', `${name}: a calm 19 h WAM is not the only sea reading behind a go`);
+    assert.equal(call, callsFor(probe({wave, wam: false}), 'small_boat')[DATE].call, `${name}: same call as with the stale WAM removed`);
+    assert.ok(file.rows.every(r => r.rank === null), `${name}: nothing is ranked on a stale-only sea`);
+    assert.ok(file.rows.every(r => r.conditions.comfort !== 'comfortable'), name);
+    // The stale run still warns: a Rough 19 h WAM with no current sea is a no-go, never a no-call.
+    assert.deepEqual(callsFor(probe({wave, over: {wam: 12}}), 'small_boat')[DATE], {date: DATE, call: 'no-go', why: ['rough seas']}, `${name}: rough stale WAM`);
+  }
+  // Wind too: GFS wind missing with a calm 19 h ECMWF run is never a go.
+  const noWind = probe({wave: m => { for (const p of m.gfs_global.data) p.hourly.wind_speed_10m = p.hourly.wind_speed_10m.map(() => null); }, ecmwf: 19});
+  assert.notEqual(callsFor(noWind, 'small_boat')[DATE].call, 'go');
+  assert.ok(noWind.rows.every(r => r.rank === null));
+  // Control: with current GFS-Wave the same stale WAM is only a rougher check, so the day is still a go.
+  assert.equal(callsFor(probe({wave: () => {}}), 'small_boat')[DATE].call, 'go');
+});
+
 test('can I go: a go is tied to its area and hours and to the departure coast, both ways (checker RETURN 1 at cae5f788)', () => {
   const roughAt = point => build({by: p => p === point ? ROUGH : {}});
   // Morro Bay coast Rough, Avila calm: leaving Morro Bay is a no-go (its own coast is Rough); leaving Port San Luis is a go

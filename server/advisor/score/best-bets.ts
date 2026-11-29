@@ -19,7 +19,7 @@
 // output names only allowlisted public grounds and forecast point ids: never a
 // coordinate (tests/test_advisor_score.mjs checks it). The reply path (tools/get_best_bets.ts, behind
 // ADVISOR_BEST_BETS) reads H from catalog/advisor/best-bet-grounds.json via scoresFromCatalog.
-import {ALERT_CHECK_UNAVAILABLE, advisoriesFrom, advisoryCheckTime, hasSecondModel, modelsPaired, rateHour, readHour, regionZones, windowConditions, windowEpochs, withForecastClock, type DayConditions} from '../answers/conditions.ts';
+import {ALERT_CHECK_UNAVAILABLE, advisoriesFrom, advisoryCheckTime, hasSecondModel, modelsPaired, rateClockedHour, readHour, regionZones, windowConditions, windowEpochs, withForecastClock, type DayConditions} from '../answers/conditions.ts';
 import {forecastClock} from '../answers/forecast-clock.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
 import type {Confidence} from '../answers/confidence.ts';
@@ -69,9 +69,10 @@ export function alertCheckCurrent(sources: Record<string, unknown> | undefined, 
  * How many whole hours of [from, to] (windowEpochs) the point's GFS series rates (a timestamp in the hour with a rateHour score, as windowConditions
  * rates it for the reference boat), against how many hours the block spans. A missing timestamp and a timestamp with no usable values both count as unrated.
  * `paired`: hours where both forecast models can be compared (modelsPaired, the hours behind models_agree); `second`: hours with any second-model reading.
+ * `stale` (forecast-clock.ts): an hour filled only by a stale second-opinion run is rated only when Rough (rateClockedHour), so it never counts toward a go or a rank.
  */
 export interface Coverage {rated: number; expected: number; paired?: number; second?: number}
-export function blockCoverage(intel: unknown, region: Region, pointId: string, from: number, to: number): Required<Coverage> {
+export function blockCoverage(intel: unknown, region: Region, pointId: string, from: number, to: number, stale: readonly string[] = []): Required<Coverage> {
   const expected = Math.round((to + 1 - from) / HOUR_MS);
   const index = region.forecast_points.findIndex(p => p.id === pointId);
   const times = (intel as {forecast?: {models?: {gfs_global?: {data?: {hourly?: {time?: unknown[]}}[]}}}} | null)?.forecast?.models?.gfs_global?.data?.[index]?.hourly?.time;
@@ -79,7 +80,7 @@ export function blockCoverage(intel: unknown, region: Region, pointId: string, f
   if (index >= 0 && Array.isArray(times)) for (const t of times) {
     if (typeof t !== 'number' || !Number.isFinite(t) || t * 1000 < from || t * 1000 > to) continue;
     const hour = readHour(intel as never, index, t), slot = Math.floor((t * 1000 - from) / HOUR_MS);
-    const score = rateHour(hour);
+    const score = rateClockedHour(hour, stale);
     if (typeof score === 'number' && Number.isFinite(score)) rated.add(slot);
     if (modelsPaired(hour)) paired.add(slot);
     if (hasSecondModel(hour)) second.add(slot);
@@ -220,8 +221,8 @@ export function scoresFromCatalog(input: CatalogInput): ScoreFile {
     const byPoint = new Map<string, ConditionsPart>();
     for (const g of grounds) {
       if (!byPoint.has(g.point)) {
-        const day = withForecastClock(windowConditions(intel as never, region, g.point, date, window, null, advisories, checked), clock);
-        const coverage = blockCoverage(intel, region, g.point, from, to);   // a stale second opinion is never "compared" (forecast-clock.ts)
+        const day = withForecastClock(windowConditions(intel as never, region, g.point, date, window, null, advisories, checked, clock.stale), clock);
+        const coverage = blockCoverage(intel, region, g.point, from, to, clock.stale);   // a stale second opinion is never "compared" (forecast-clock.ts)
         byPoint.set(g.point, conditionsFit(day, weights, advisories[0]?.event ?? null, checked, clock.stale.length ? {...coverage, paired: 0} : coverage));
       }
       const c = byPoint.get(g.point)!, h = g.habitat;
