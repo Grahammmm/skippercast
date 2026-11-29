@@ -6,10 +6,11 @@
 // (tools/index.ts toolsForRole). Never a percentage, a score number or a coordinate: the
 // result carries the call, its reasons and how sure it is in words. A stale or unreadable
 // forecast, an incomplete or old marine alert check, or a block with an hour of no
-// forecast makes no call. Each call carries its factors (score/explain.ts): every input marked
-// helps / neutral / hurts with its source, so the friend can say why. Every day carries "can I go?"
+// forecast makes no call. The first call carries its factors (score/explain.ts): every input marked
+// helps / neutral / hurts with its source, so the friend can say why; later calls keep theirs while the
+// whole result fits the engine's tool-result limit (fitBets). Every day carries "can I go?"
 // for the person's angler type (score/safety.ts, slice 5); kayak and shore get no boat-ground calls.
-import type {AdvisorTool} from './tool.ts';
+import {TOOL_RESULT_MAX, type AdvisorTool} from './tool.ts';
 import type {Language} from '../types.ts';
 import catalog from '../../../catalog/advisor/best-bet-grounds.json' with {type: 'json'};
 import {PORT_IDS, portForecastPoint, portName, portRegion} from '../links.ts';
@@ -86,17 +87,37 @@ export const getBestBets: AdvisorTool = {
     const leave = departureOpen(file.rows, departure);
     const best = boat ? bestBets({...file, rows: file.rows.filter(r => leave.has(`${r.date}|${r.block}`))}, {n: 3}).map(call) : [];
     const bar = boat && BAR_PORTS.has(resolved.port) ? BAR_CHECK : null;
-    return {result: {
-      ...head, dates, go_no_go, best_bets: best, ...(bar ? {bar_check: bar} : {}),
+    const make = (bets: Bet[], cut: boolean) => ({
+      ...head, dates, go_no_go, best_bets: bets, ...(bar ? {bar_check: bar} : {}),
       advisories_checked: file.advisories_checked, forecast_issued: file.forecast_issued, forecast_age_hours: file.forecast_age_hours,
       limitations: file.limitations,
       note: ['First answer "can I go?" from go_no_go with its why, for this port only: go names the open areas and their hours (only those); no-go says why; no-call says you cannot call it; captain-decides gives the sea; cannot-clear gives get_conditions and says you cannot clear a kayak or shore trip yet.',
         bar ? 'A go is open water, not the bar: give bar_check word for word.' : '',
         !file.advisories_checked ? 'NWS advisories could not be checked or the check is old: make no call, say so and point to the NWS forecast.'
         : !boat ? 'No ground call for kayak or shore: these are offshore boat grounds.'
-        : best.length ? `Then make one clear call from the first best bet (area, day, hours)${angler === 'charter' ? ' as the day and hours to book; the captain picks the spot' : ''}: say what helps and anything that hurts from its factors, in plain words, and its confidence_words word for word. Never give a neutral "not used" factor as a reason. Marine alerts are as of the last NWS check: never say the trip is clear of advisories; tell them to check current NWS marine alerts before leaving. It is a call on weather and seafloor structure, not a catch prediction.`
+        : bets.length ? `Then make one clear call from the first best bet (area, day, hours)${angler === 'charter' ? ' as the day and hours to book; the captain picks the spot' : ''}: say what helps and anything that hurts from its factors, in plain words, and its confidence_words word for word. Never give a neutral "not used" factor as a reason. Marine alerts are as of the last NWS check: never say the trip is clear of advisories; tell them to check current NWS marine alerts before leaving. It is a call on weather and seafloor structure, not a catch prediction.`
+        : cut ? 'The best bets did not fit in one read: answer "can I go?" only and offer to check one day for the area and hours.'
         : 'No open block on these days: say so, with go_no_go\'s reasons.',
       'Never a percentage, odds or a score number.'].filter(Boolean).join(' '),
-    }};
+    });
+    return {result: fitBets(make, best)};
   },
 };
+
+type Bet = {factors?: unknown[]} & Record<string, unknown>;
+
+/**
+ * Keep the whole result inside the reply engine's tool-result limit (TOOL_RESULT_MAX: engine.ts cuts longer JSON, which would
+ * no longer parse and would lose the note with the bar and advisory guidance; checker RETURN at 74c2ea05). Cut only best bets:
+ * first the later bets lose their factors (the call is made from the first bet's), then later bets drop from the end; if even
+ * the first does not fit, no best bet and the note says so. go_no_go, bar_check, the alert check and the note are never cut.
+ */
+export function fitBets(make: (bets: Bet[], cut: boolean) => object, best: Bet[], max = TOOL_RESULT_MAX - 100): object {
+  const fits = (r: object) => JSON.stringify(r).length <= max;
+  const whole = make(best, false);
+  if (fits(whole)) return whole;
+  let bets = best.map((b, i) => { if (!i) return b; const {factors: _, ...rest} = b; return rest; });
+  let r = make(bets, true);
+  while (!fits(r) && bets.length > 1) r = make(bets = bets.slice(0, -1), true);
+  return fits(r) ? r : make([], true);
+}

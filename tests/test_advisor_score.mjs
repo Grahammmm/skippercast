@@ -260,10 +260,14 @@ const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {systemPrompt, BEST_BETS_RULE} = await import('../server/advisor/prompts/system.ts');
 const CATALOG = read('../catalog/advisor/best-bet-grounds.json');
 const ON = advisorSettings({ADVISOR_BEST_BETS: 'true'});
-// The whole tool result stays one small read for the model: three calls with factors plus a week of "can I go?" (slice 5 added
-// ~0.7 kB for seven days, so the budget went from 4,000 to 5,000 characters, about 1,300 tokens; RETURN 1 added the ground
-// names to each go and the standing Morro Bay bar line (the fixture result is 5,098 characters), so 5,500, about 1,400 tokens).
-const RESULT_BUDGET = 5500;
+// The whole tool result must reach the model complete: engine.ts cuts every tool result at TOOL_RESULT_MAX characters, and a cut
+// JSON no longer parses and loses the note (checker RETURN at 74c2ea05: the calm Morro Bay result was 5,098 characters). fitBets
+// keeps it inside the limit by cutting only best bets, so the budget is the engine's own limit, not a number of this file.
+const {TOOL_RESULT_MAX} = await import('../server/advisor/tools/tool.ts');
+const {fitBets} = await import('../server/advisor/tools/get_best_bets.ts');
+const RESULT_BUDGET = TOOL_RESULT_MAX;
+/** What the reply engine sends the model for a tool result (engine.ts: JSON.stringify(result).slice(0, TOOL_RESULT_MAX)). */
+const sent = r => JSON.stringify(r ?? null).slice(0, TOOL_RESULT_MAX);
 const person = (over = {}) => ({id: 'c1', phone_hash: 'h', phone_enc: 'ENC', web_session: null, channel: 'imessage', role: 'angler', language: 'en', status: 'active', home_port: null, ...over});
 const valid = d => ({schema_version: 1, region_id: 'morro-bay', generated_at: new Date(NOW - 1800000).toISOString(), reports: [], health: {}, catch_probability: null, bite_score: null, ...d});
 const feeds = ({intel = feed(), day = daily()} = {}) => async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? valid(day) : Promise.reject(Error('no feed'));
@@ -300,9 +304,10 @@ test('get_best_bets: one clear call per open block, reasons and confidence in wo
   assert.equal(r.best_bets.length, 3);
   const top = Object.entries(H).sort((a, b) => b[1] - a[1])[0][0];
   assert.deepEqual(r.best_bets.map(b => [b.area, b.date, b.hours]), [[top, DATE, '06:00-09:00'], [top, DATE, '09:00-12:00'], [top, DATE, '12:00-15:00']]);
-  assert.ok(r.best_bets.every(b => b.day === 'today' && b.comfort === 'comfortable' && b.confidence_words === SURE_WORDS.en.Moderate
-    && b.factors.find(f => f.factor === 'sea comfort').reading.includes('wind ')
-    && b.factors.find(f => f.factor === 'reef structure').reading.includes('terrain grade measures structure, not fish') && !('reasons' in b)));
+  assert.ok(r.best_bets.every(b => b.day === 'today' && b.comfort === 'comfortable' && b.confidence_words === SURE_WORDS.en.Moderate && !('reasons' in b)));
+  const [first] = r.best_bets;
+  assert.ok(first.factors.find(f => f.factor === 'sea comfort').reading.includes('wind ')
+    && first.factors.find(f => f.factor === 'reef structure').reading.includes('terrain grade measures structure, not fish'));
   assert.deepEqual([r.angler, r.go_no_go[0], r.advisories_checked], ['small_boat', {date: DATE, call: 'go', day: 'today',
     why: ['Pecho Rock, Diablo coast, Morro Bay coast: comfortable 06:00-18:00']}, true]);
   const text = JSON.stringify(r), data = JSON.stringify({...r, note: undefined});   // the note itself says "Never a percentage"
@@ -422,7 +427,8 @@ test('get_best_bets: "can I go?" for the angler type; kayak and shore get no boa
   assert.match(kayak.note, /No ground call for kayak or shore/);
   assert.deepEqual((await bets({angler: 'shore'})).best_bets, []);
   const charter = await bets({angler: 'charter'});
-  assert.equal(charter.best_bets.length, 3);
+  // A charter week of captain-decides lines leaves room for the one call to book, with its reasons (fitBets keeps the result whole).
+  assert.ok(charter.best_bets.length >= 1 && charter.best_bets[0].factors.length > 0);
   assert.ok(charter.go_no_go.every(d => d.call === 'captain-decides'));
   assert.match(charter.note, /the captain picks the spot/);
   // Unknown or missing angler type: the reference small boat (the tool's behaviour before slice 5).
@@ -575,11 +581,55 @@ test('explainer: a row a gate closed or that has no rank explains nothing (no ca
   assert.match(BEST_BETS_RULE, /what helps and anything that hurts from its factors/);
 });
 
-test('get_best_bets: each call carries its factors, the untested ones neutral, and the whole result stays short', async () => {
+test('get_best_bets: the first call carries its factors, the untested ones neutral, and the whole result stays short', async () => {
   const r = await bets();
   const file = buildScores({region: REGION, intel: feed(), daily: daily(), grounds: GROUNDS, targets: TARGETS, dates: r.dates, now: NOW});
-  assert.deepEqual(r.best_bets.map(b => b.factors), bestBets(file, {n: 3}).map(factorsFor));
-  assert.ok(r.best_bets.every(b => b.factors.find(f => f.factor === 'moon and pressure').effect === 'neutral'));
+  const want = bestBets(file, {n: 3});
+  assert.deepEqual(r.best_bets[0].factors, factorsFor(want[0]));
+  assert.equal(r.best_bets[0].factors.find(f => f.factor === 'moon and pressure').effect, 'neutral');
+  // The calm week does not fit with three full calls: the later two keep their place, hours, comfort and confidence, not their factors.
+  assert.deepEqual(r.best_bets.slice(1).map(b => [b.area, b.date, b.hours, 'factors' in b]), want.slice(1).map(w => [w.area, w.date, hoursOf([w.block]), false]));
   assert.match(r.note, /what helps and anything that hurts from its factors/);
   assert.ok(JSON.stringify(r).length < RESULT_BUDGET, `${JSON.stringify(r).length} chars`);
+});
+
+test('get_best_bets: the model receives the complete result inside the engine limit, safety fields and guidance intact (checker RETURN at 74c2ea05)', async () => {
+  const sca = [{event: 'Small Craft Advisory', onset: '2026-09-29T00:00:00-07:00', ends: '2026-09-29T23:00:00-07:00'}];
+  const split = feed({by: (p, t) => (p === 'central' && [6, 7, 8].some(h => at(DATE, h) === t)) || (p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t)) ? ROUGH : {}});
+  const cases = [['calm Morro Bay', {}, {}], ['Spanish', {}, {language: 'es'}], ['charter', {angler: 'charter'}, {}], ['kayak', {angler: 'kayak'}, {}],
+    ['Port San Luis', {port: 'port-san-luis'}, {}], ['split rough', {}, {intel: split}], ['advisory tomorrow', {}, {day: daily(sca)}]];
+  for (const [name, input, opts] of cases) {
+    const r = await bets(input, opts);
+    // What engine.ts sends parses back to the very object the tool built: nothing cut.
+    assert.deepEqual(JSON.parse(sent(r)), r, `${name}: ${JSON.stringify(r).length} chars`);
+    assert.ok(r.go_no_go.length === 7 && r.advisories_checked === true, name);
+    if (r.best_bets.length) {
+      assert.ok(r.best_bets[0].factors.length > 0, `${name}: the call is made with its reasons`);
+      assert.match(r.note, /check current NWS marine alerts before leaving/, name);
+    }
+    if (input.port !== 'port-san-luis' && input.angler !== 'kayak') {
+      assert.equal(r.bar_check, BAR_CHECK, name);
+      assert.match(r.note, /A go is open water, not the bar: give bar_check word for word/, name);
+    }
+  }
+  // The checker's probe at 74c2ea05: the calm Morro Bay week cut by the engine did not parse and lost the note.
+  const calm = await bets();
+  assert.ok(sent(calm).includes('"note"') && sent(calm).includes('"bar_check"'));
+});
+
+test('fitBets: cuts only best bets, later factors first, then later bets, and says so when none fit', () => {
+  const bet = i => ({area: `Ground ${i}`, hours: '06:00-09:00', factors: [{factor: 'sea comfort', reading: 'x'.repeat(200)}], confidence_words: 'fairly sure'});
+  const best = [bet(1), bet(2), bet(3)];
+  const make = (b, cut) => ({go_no_go: [{date: DATE, call: 'go', why: ['Morro Bay coast: comfortable 06:00-18:00']}], best_bets: b, bar_check: BAR_CHECK,
+    advisories_checked: true, note: b.length ? 'make one clear call' : cut ? 'did not fit' : 'no open block'});
+  const size = b => JSON.stringify(make(b, false)).length;
+  assert.deepEqual(fitBets(make, best, size(best)), make(best, false), 'a result that fits is unchanged');
+  const lean = [best[0], ...best.slice(1).map(({factors, ...b}) => b)];
+  assert.deepEqual(fitBets(make, best, size(lean)).best_bets, lean, 'the later bets lose their factors first');
+  assert.deepEqual(fitBets(make, best, size(lean.slice(0, 2))).best_bets, lean.slice(0, 2), 'then later bets drop from the end');
+  assert.deepEqual(fitBets(make, best, size([best[0]])).best_bets, [best[0]], 'the first bet keeps its factors');
+  const none = fitBets(make, best, size([best[0]]) - 1);
+  assert.deepEqual([none.best_bets, none.note], [[], 'did not fit']);
+  for (const k of ['go_no_go', 'bar_check', 'advisories_checked']) assert.deepEqual(none[k], make(best, false)[k], `${k} is never cut`);
+  assert.ok(fitBets(make, best).best_bets.length === 3, 'the default limit is the engine\'s, less a margin');
 });
