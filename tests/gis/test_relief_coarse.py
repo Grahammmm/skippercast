@@ -83,16 +83,44 @@ def test_whole_metre_offset_preserves_exact_native_footprints(tiles):
     """Rounding a harbour tile to the even lattice shifts its pixels onto neighbours."""
     import numpy as np
     from rasterio.io import MemoryFile
-    from skippercast.relief.coarse import _native_mosaic
+    from skippercast.relief.coarse import _native_groups, _native_mosaic
 
     *_, write = tiles
     background = write('outer.tif', np.full((2, 2), -9), spacing=4)
     inner = write('harbour.tif', np.array([[-3, -6]]), spacing=2, x=_X+1, y=_Y-1)
-    vrt, _ = _native_mosaic([background, inner])
+    groups, _ = _native_groups([background, inner])
+    vrt, _ = _native_mosaic(*next(iter(groups.items())))
     expected = np.full((8, 8), -9)
     expected[1:3, 1:3], expected[1:3, 3:5] = -3, -6
     with MemoryFile(vrt, ext='.vrt') as mem, mem.open() as ds:
         np.testing.assert_array_equal(ds.read(1), expected)
+
+
+@pytest.mark.parametrize('narrow_east', [False, True])
+def test_zone_seam_home_valid_pixels_win_without_erasing_neighbour(tiles, narrow_east):
+    """Warping the home zone last must not clear the other zone or average the seam."""
+    import numpy as np
+    from pyproj import Transformer
+    from skippercast.relief.coarse import _build_coarse, build_coarse
+
+    *_, write = tiles
+    bounds = (-119.999, 34.0, -119.994, 34.01) if narrow_east else (-120.007, 34.0, -119.994, 34.01)
+    inputs = []
+    for code, width, lon, value in [(26910, 80, -120.008, -10), (26911, 50, -120.001, -30)]:
+        x, y = Transformer.from_crs(4326, code, always_xy=True).transform(lon, 34.011)
+        cells = np.full((70, width), float(value))
+        cells[25:40, 57:70] = np.nan  # home nodata inside the overlap
+        inputs.append(write(f'{code}.tif', cells, crs=f'EPSG:{code}',
+                            x=round(x / 16)*16, y=round(y / 16)*16))
+    ordered = inputs[::-1] if narrow_east else inputs
+    home, other = [build_coarse([tile], bounds, cell_m=16)[0] for tile in ordered]
+    assert (np.isfinite(home) & np.isfinite(other)).any()
+    assert (np.isnan(home) & np.isfinite(other)).any()
+    for order in (inputs, inputs[::-1]):
+        actual, _, _, meta = _build_coarse(order, bounds, cell_m=16)
+        np.testing.assert_array_equal(actual, np.where(np.isfinite(home), home, other))
+        assert meta['home_zone'] == ('11N' if narrow_east else '10N')
+        assert [z['pins'] for z in meta['zones']] == [[t[1]] for t in inputs]
 
 
 def test_C1_equal_spacing_priority_and_numeric_nodata(tiles):
@@ -132,7 +160,8 @@ def test_C1_pins_checked_before_any_raster_opens(tiles, monkeypatch):
 @pytest.mark.parametrize("case,reason", [
     pytest.param("vertical", "Expected NAVD88-up", id="C1: refuse positive-down input"),
     pytest.param("compound", "Expected NAVD88-up", id="C1: refuse conflicting compound datum"),
-    pytest.param("projection", "share one horizontal UTM CRS", id="C1: refuse mixed UTM projections"),
+    pytest.param("projection", "share one horizontal UTM CRS", id="C1: refuse non-UTM projection"),
+    pytest.param("datum", "Unsupported combination", id="C1: refuse mixed UTM datums"),
     pytest.param("lattice", "Unsupported native elevation grid", id="C1: refuse shifted footprint"),
     pytest.param("empty", "Expected at least one planning tile", id="C1: refuse empty tile set"),
     pytest.param("bounds", "Expected ordered WGS84 bounds", id="C1: refuse backwards bounds"),
@@ -151,7 +180,9 @@ def test_C1_refusals(tiles, case, reason):
     elif case == "compound":
         inputs.append(write("other.tif", np.zeros((2, 2)), crs="EPSG:26910+5714"))
     elif case == "projection":
-        inputs.append(write("other.tif", np.zeros((2, 2)), crs="EPSG:26911"))
+        inputs.append(write("other.tif", np.zeros((2, 2)), crs="EPSG:3310"))
+    elif case == "datum":
+        inputs.append(write("other.tif", np.zeros((2, 2)), crs="EPSG:32611"))
     elif case == "lattice":
         inputs.append(write("other.tif", np.zeros((2, 2)), x=_X + 0.5))
     elif case == "empty":
