@@ -28,6 +28,8 @@ import {ANGLER_TYPES, departureOpen, hoursOf, safetyCalls, type AnglerType} from
 
 const GROUNDS = (catalog as {regions: Record<string, CatalogGround[]>}).regions;
 const WEEK = 7;   // today and the next six days, as the offline builder scores
+/** The ports best bets cover, by name, for the "which harbor?" question. */
+const COVERED = [...PORT_IDS].filter(id => Object.hasOwn(GROUNDS, portRegion(id) ?? '')).map(id => portName(id)).join(' or ');
 
 /** How sure, in words (BESTBET: never a percentage). Open rows are Moderate or Low; Insufficient is never ranked. */
 export const SURE_WORDS: Readonly<Record<Language, Record<'Moderate' | 'Low', string>>> = Object.freeze({
@@ -46,7 +48,11 @@ export const getBestBets: AdvisorTool = {
   roles: ['angler', 'skipper', 'crew'],
   intent: 'best_bets',
   async run(input, ctx) {
-    const resolved = resolvePort(typeof input.port === 'string' ? input.port : '', ctx.contact, ctx.settings);
+    const said = typeof input.port === 'string' ? input.port.trim() : '';
+    const resolved = resolvePort(said, ctx.contact, ctx.settings);
+    // A port they named that we do not know is never answered with another port's go (checker RETURN 2 at c2b5eca5).
+    if (said && resolved?.from !== 'text') return {result: {port_asked: said.slice(0, 60), port: null, go_no_go: [], best_bets: [],
+      note: `That port is not one you know (port_asked): make no call and no best bet, and do not use another port's. Ask which harbor they leave from (${COVERED}).`}};
     const regionId = resolved ? portRegion(resolved.port) : null, region = regionConfig(regionId);
     const grounds = regionId && Object.hasOwn(GROUNDS, regionId) ? GROUNDS[regionId]! : [];
     if (!resolved || !region || !grounds.length) return {result: {unavailable: true, reason: 'best bets cover Morro Bay and Avila only so far',

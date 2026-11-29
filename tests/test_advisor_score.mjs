@@ -459,6 +459,27 @@ test('get_best_bets: with an explicit port, the model gets only that port\'s go,
   assert.match(BEST_BETS_RULE, /never another area's go, and never the harbor bar/);
 });
 
+test('get_best_bets: a port they named that we do not know gets no call and no best bet, never another port\'s (checker RETURN 2 at c2b5eca5)', async () => {
+  const run = (input, contact) => TOOL_BY_NAME.get('get_best_bets').run(input, {env: {}, contact, message: {id: 'in1'}, db: null,
+    deps: {feeds: feeds()}, language: 'en', settings: ON, now: NOW}).then(o => o.result);
+  // Calm everywhere, so any borrowed port would answer go with three best bets (the checker's probe saw exactly that).
+  for (const [said, contact] of [['Unlisted Marina', person()], ['  Unlisted Marina ', person()], ['Moss Landing harbor', person({home_port: 'port-san-luis'})]]) {
+    const r = await run({port: said, date: DATE}, contact);
+    assert.deepEqual({port: r.port, go_no_go: r.go_no_go, best_bets: r.best_bets, bar: 'bar_check' in r}, {port: null, go_no_go: [], best_bets: [], bar: false}, said);
+    assert.equal(r.port_asked, said.trim());
+    assert.match(r.note, /make no call and no best bet, and do not use another port's\. Ask which harbor they leave from \(Morro Bay or Port San Luis · Avila Beach\)\.$/);
+    assert.equal(/morro-bay|port-san-luis|comfortable/.test(JSON.stringify({...r, note: ''})), false, said);
+  }
+  // Controls: the two supported ports by id and by name, a blank port (home port, else the region default) still answer.
+  for (const [input, contact, port] of [[{port: 'morro-bay'}, person(), 'morro-bay'], [{port: 'Port San Luis'}, person(), 'port-san-luis'],
+    [{port: '  '}, person(), 'morro-bay'], [{}, person({home_port: 'port-san-luis'}), 'port-san-luis']]) {
+    const r = await run({...input, date: DATE}, contact);
+    assert.equal(r.port, port, JSON.stringify(input));
+    assert.equal(r.go_no_go[0].call, 'go', JSON.stringify(input));
+    assert.equal(r.best_bets.length, 3, JSON.stringify(input));
+  }
+});
+
 // ---- slice 3: the per-factor explainer (helps / neutral / hurts) behind every call ----
 
 const {factorsFor, GRADE_A, GRADE_B, UNTESTED, NOT_COMPARED, ALERTS_AT_LAST_CHECK} = await import('../server/advisor/score/explain.ts');
