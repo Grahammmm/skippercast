@@ -5,7 +5,9 @@ run_region.py runs survey_detail and survey_gap after zone, how inventory lists 
 package takes them as upstream, and how --survey drops one or both for a region that has no gap.
 """
 import argparse
+import importlib
 import json
+import sys
 
 import pytest
 
@@ -331,3 +333,21 @@ def test_terrain_only_region_previews_the_package_rebuild_without_contours(box, 
     terrain = {'package': tuple(key for key in LINKS['package'] if key != 'contours')}
     current_receipts(box, 'test-bay', keys=('package',), links=terrain)
     assert sorted(plan_rows(box, capsys, 'test-bay')) == sorted(f'{key} reuse (-)' for key in KEYS)
+
+
+def test_dry_run_without_gis_still_shows_the_rebuild_plan_and_guards(box, capsys, monkeypatch):
+    # Bug caught (RETURN at dfc4c0a9): planning this run's links imported select, which needs Rasterio,
+    # and the import error escaped, so a dry run on a lane without GIS exited before the plan and guards.
+    monkeypatch.setitem(sys.modules, 'rasterio', None)  # `import rasterio` now fails, as without GIS
+    monkeypatch.delitem(sys.modules, 'skippercast.relief.select', raising=False)
+    with pytest.raises(ImportError):  # control: the stage module really cannot be imported here
+        importlib.import_module('skippercast.relief.select')
+    current_receipts(box, 'test-bay')
+    box.local_stop.touch()
+    assert box.run('--dry-run', region='test-bay', through='mosaic') == 0
+    out, err = capsys.readouterr()
+    lines = out.splitlines()
+    rows = [line.strip() for line in lines if line.startswith('  ') and (' reuse (' in line or ' rebuild (' in line)]
+    assert (sorted(rows), err) == (sorted(f'{key} reuse (-)' for key in KEYS), '')
+    assert f'  REFUSE stop-file: {box.local_stop} present' in lines
+    assert lines[-1] == 'dry run: a real run would be refused now; nothing was run and nothing was written'

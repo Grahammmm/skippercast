@@ -874,7 +874,12 @@ def planned_links(region, out, extra):
             links[stage] = {receipts.Ref.parse(value).key
                             for flag, value in zip(argv, argv[1:]) if flag == '--upstream'}
             continue
-        module = region_cli.resolve_stage(stage)
+        try:
+            module = region_cli.resolve_stage(stage)
+        except ImportError:
+            # A dry run needs no GIS: select (a main() stage) imports Rasterio, which a no-GIS lane
+            # lacks, so a stage this lane cannot import keeps its receipt's links.
+            continue
         if not callable(getattr(module, 'build', None)):
             continue
         if callable(getattr(module, 'upstream', None)):
@@ -904,7 +909,7 @@ def show_rebuild_plan(cfg, out, region, extra):
         survey = tuple(stage for stage in SURVEY_STAGES if stage not in extra.get(SKIP, ()))
         rows = report._region_plan(out, region, report._stage_digests(), survey=survey,
                                    upstream=planned_links(region, out, extra))
-    except (OSError, ValueError, TypeError, LookupError, AttributeError) as exc:
+    except (OSError, ValueError, TypeError, LookupError, AttributeError, ImportError) as exc:
         say(f'rebuild plan unavailable: {exc}')
         return
     say("rebuild plan (from receipts and this run's upstream links):")
