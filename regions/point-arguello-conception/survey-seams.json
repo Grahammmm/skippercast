@@ -1,0 +1,12 @@
+{
+ "omit": [
+  {
+   "evidence": "clip seam between adjacent surveyed areas, not a survey gap: 13 sliver parts, 5.69 m2 total over 4.65 km of outline; widest part 0.003 m (rectangle-equivalent short side); every vertex within 0.000 m of a surveyed area edge",
+   "geometry_sha256": "fe8100f7a81a1ff56af94fbda600f773b99a1dfc2e5a3227b54035828380410f"
+  }
+ ],
+ "region": "point-arguello-conception",
+ "reviewed": "Pilot Sol checker on Grahammmm/skippercast#3853 (same seam pattern as #3852, whose RETURN 1 at 30cbce7e found its only no-survey feature to be sub-pixel slivers); this record and its measured evidence go to that checker for one verdict at the new head",
+ "schema": "sc-survey-seams/1",
+ "zone_detail_sha256": "94fc94c88bb662630d051e6e4f7ec0e992f1f4b473063fa0fa29f10f15da0808"
+}
