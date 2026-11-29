@@ -18,7 +18,8 @@ globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const guard = await import('../server/advisor/outbound-guard.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
-const {consumeAdvisor, runInline, ADVISOR_QUEUE_NAME} = await import('../server/advisor/consumer.ts');
+const {consumeAdvisor, runInline, releaseHeld, ADVISOR_QUEUE_NAME} = await import('../server/advisor/consumer.ts');
+const {RELAY_KEY} = await import('../server/advisor/relay.ts');
 const {TOOL_BY_NAME} = await import('../server/advisor/tools/index.ts');
 const {deriveKeys, phoneHash, encryptPhone} = await import('../server/advisor/contacts.ts');
 const {linkKey} = await import('../server/advisor/tools/offer_text_link.ts');
@@ -333,5 +334,32 @@ dbTest('P2: during the private preview no other adapter sends (the owner\'s noti
     assert.deepEqual(turn.web.map(m => m.text), ['thanks for the photo']);
     assert.equal(turn.phone.length, texted, extra.ADVISOR_WEB_INVITE ? 'preview: the owner is not texted' : 'control: the owner is texted');
     if (texted === 0) assert.equal(sql.prepare("SELECT error FROM advisor_messages WHERE direction='out' AND contact_id=?").get(ADMIN).error, 'private-preview', 'recorded as refused, never sent');
+  }
+});
+
+dbTest('P2: with the relay down the preview refuses the owner\'s notification outright (never held), so a later public release texts nothing; without the invite it is held, then released', async () => {
+  const ADMIN = 'admin-1';
+  const relay = (sql, state) => {
+    sql.prepare('DELETE FROM job_state WHERE key=?').run(RELAY_KEY);
+    sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(RELAY_KEY, JSON.stringify({state, failures: state === 'down' ? 3 : 0, checked_at: iso(T0), last_ok_at: null}), iso(T0));
+  };
+  for (const [extra, preview] of [[{ADVISOR_WEB_INVITE: INVITE}, true], [{}, false], [{ADVISOR_WEB_INVITE: '  '}, false]]) {
+    const label = JSON.stringify(extra);
+    const {sql, env} = setup({ADVISOR_ADMIN_CONTACT_ID: ADMIN, ...extra});
+    addContact(sql, {id: ADMIN, phone_hash: await hashOf(801), phone_enc: await encryptPhone(keys, number(801)), role: 'admin-test'});
+    addContact(sql, {id: 'wr', web_session: 's-wr', channel: 'web'});
+    relay(sql, 'down');
+    const turn = await webTurn(env, sql, 'wr', [{type: 'send_text', text: 'thanks for the photo'}, {type: 'review_open', kind: 'media', refId: 'm2', reason: 'angler_photo'}]);
+    assert.deepEqual(turn.web.map(m => m.text), ['thanks for the photo'], `${label}: the web reply still arrives`);
+    assert.deepEqual(turn.phone, [], `${label}: nothing is texted while the relay is down`);
+    const row = sql.prepare("SELECT status, error FROM advisor_messages WHERE direction='out' AND contact_id=?").get(ADMIN);
+    assert.equal(row.status, preview ? 'failed' : 'held', `${label}: row status`);
+    assert.equal(row.error, preview ? 'private-preview' : 'relay-down', `${label}: row reason`);
+    // Later: the preview is off (public texting), the relay is back, and the release runs within the hold window.
+    relay(sql, 'up');
+    const later = recorder();
+    const {value} = await quiet(() => releaseHeld({...env, ADVISOR_WEB_INVITE: undefined}, {channelFor: () => later, sleep: async () => {}}, T0 + 60000));
+    assert.equal(later.sent.length, preview ? 0 : 1, preview ? 'preview: the refused notification is never texted later' : `${label}: the held notification is released`);
+    assert.equal(value.released, preview ? 0 : 1);
   }
 });

@@ -223,7 +223,7 @@ async function recordResult(db: D1Database, deps: ConsumerDeps, id: string, resu
  * Send one outbound message at most once. `key` is the action index (or a
  * fixed word for the consumer's own texts). Returns true when this call sent it.
  *   none -> 'sending' -> send -> 'sent' | 'failed' | 'unknown'
- *   none -> 'held' while the relay is down (sent later by releaseHeld)
+ *   none -> 'held' while the relay is down (sent later by releaseHeld); never for a send the private preview refuses
  *   'sent' / 'unknown' / 'held' -> skipped; 'sending' (a crash mid-send) -> 'unknown', skipped;
  *   'failed' -> sent again.
  * media_json on an outbound row holds the R2 keys it attaches, so a held row can be sent later.
@@ -238,7 +238,8 @@ async function sendOnce(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow
     if (existing.status === 'sending') { await setStatus(db, id, 'unknown', ['sending'], 'interrupted'); return false; }
     if (existing.status !== 'failed' || !await setStatus(db, id, 'sending', ['failed'])) return false;
   } else {
-    const held = await relayHold(env, adapter);
+    // Slice P2: a send the private preview refuses is never held (releaseHeld would send it later); deliver() records it refused.
+    const held = !previewBlocks(env, adapter) && await relayHold(env, adapter);
     // TA-W2: created_by is the admin's users.id for a text sent from the admin queue (02 § advisor_messages).
     const r = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,error,in_reply_to,created_by,created_at) VALUES(?,?,'out',?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`)
       .bind(id, contact.id, contact.channel, body, content.mediaKeys?.length ? JSON.stringify(content.mediaKeys) : null, held ? 'held' : 'sending', held ? 'relay-down' : null, inId, content.createdBy ?? null, at).run();
