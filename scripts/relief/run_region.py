@@ -90,7 +90,9 @@ whose every stage is unchanged completes with "nothing to do". A step without a 
 of that kind stays ``ok``.
 
 ``--dry-run`` prints the chain and the state of every guard. With an output root it also
-previews the region's receipt-based rebuild plan. It runs nothing and creates no file or
+previews the region's rebuild plan from its receipts and this run's own upstream links (a stage
+whose link set changes, such as inventory with a new ``--survey`` or a terrain-only package
+without contours, rebuilds). It runs nothing and creates no file or
 directory. Nothing here downloads, uploads, pushes or publishes, and this script writes
 only the lock file and the run logs inside ``OUT/<region>/`` and the two slot files. The stages
 themselves keep their own receipts. A run log that cannot be written is reported on stderr and does
@@ -328,9 +330,13 @@ def chain_through(through, skip=()):
     return tuple(stage for stage in STAGES[:STAGES.index(through) + 1] if stage not in skip)
 
 
+def stage_argv(stage, region, out, extra=None):
+    """The arguments region.py gets after the stage name."""
+    return ['--region', region, '--out', str(out), *(extra or {}).get(stage, ())]
+
+
 def stage_command(cfg, stage, region, out, extra=None):
-    return [*cfg.prefix, cfg.python, str(cfg.region_py), stage, '--region', region, '--out', str(out),
-            *(extra or {}).get(stage, ())]
+    return [*cfg.prefix, cfg.python, str(cfg.region_py), stage, *stage_argv(stage, region, out, extra)]
 
 
 def steps_through(through, extra):
@@ -848,7 +854,44 @@ class RunLog:
         return '\n'.join(lines)
 
 
-def show_rebuild_plan(cfg, out, region, survey=()):
+def planned_links(region, out, extra):
+    """The direct upstream keys this run's stages will record, where its arguments fix them.
+
+    Build stages record region.py's links for their argv (inventory's follow --survey); package
+    records exactly its --upstream flags (a terrain-only region drops contours). The other main()
+    stages fix theirs in code, so their receipts' links stand.
+    """
+    if __package__:
+        from . import region as region_cli
+    else:
+        import region as region_cli
+    from skippercast.relief import receipts
+
+    links = {}
+    for stage in chain_through(STAGES[-1], extra.get(SKIP, ())):
+        argv = stage_argv(stage, region, out, extra)
+        if stage == 'package':
+            links[stage] = {receipts.Ref.parse(value).key
+                            for flag, value in zip(argv, argv[1:]) if flag == '--upstream'}
+            continue
+        try:
+            module = region_cli.resolve_stage(stage)
+        except ImportError:
+            # A dry run needs no GIS: select (a main() stage) imports Rasterio, which a no-GIS lane
+            # lacks, so a stage this lane cannot import keeps its receipt's links.
+            continue
+        if not callable(getattr(module, 'build', None)):
+            continue
+        if callable(getattr(module, 'upstream', None)):
+            args = region_cli.stage_parser(stage, module).parse_args(argv)
+        else:  # fixed UPSTREAM: only the scope matters, so a dry run's unbound inputs need not parse
+            scopes = [value for flag, value in zip(argv, argv[1:]) if flag == '--scope']
+            args = argparse.Namespace(scope=scopes[-1] if scopes else None)
+        links[receipts.Ref(stage, args.scope).key] = {ref.key for ref in region_cli.stage_upstream(module, args)}
+    return links
+
+
+def show_rebuild_plan(cfg, out, region, extra):
     if __package__:
         from . import rebuild_plan as report
     else:
@@ -863,11 +906,13 @@ def show_rebuild_plan(cfg, out, region, survey=()):
         if any(under(path, cfg.forbidden_root) for path in stages.glob('*.json')):
             say('rebuild plan unavailable: receipt is under the forbidden root')
             return
-        rows = report._region_plan(out, region, report._stage_digests(), survey=survey)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        survey = tuple(stage for stage in SURVEY_STAGES if stage not in extra.get(SKIP, ()))
+        rows = report._region_plan(out, region, report._stage_digests(), survey=survey,
+                                   upstream=planned_links(region, out, extra))
+    except (OSError, ValueError, TypeError, LookupError, AttributeError, ImportError) as exc:
         say(f'rebuild plan unavailable: {exc}')
         return
-    say('rebuild plan (from receipts):')
+    say("rebuild plan (from receipts and this run's upstream links):")
     for row in rows:
         reasons = ', '.join(row['reasons']) or '-'
         say(f"  {row['stage']} {row['action']} ({reasons})")
@@ -914,8 +959,7 @@ def dry_run(cfg, region, out, norm, through, extra, inputs, missing, basemap, *,
     if through == 'envelope':
         say('r8 packet: after envelope')
     if show_plan:
-        show_rebuild_plan(cfg, out, region,
-                          tuple(stage for stage in SURVEY_STAGES if stage not in extra.get(SKIP, ())))
+        show_rebuild_plan(cfg, out, region, extra)
     say('guards (re-checked before every stage):')
     refused = bool(missing)
     for stage, flags in missing:
