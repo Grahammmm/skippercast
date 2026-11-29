@@ -1,0 +1,40 @@
+// pnpm check:probes: which class probes a change runs, and when a probe counts as passed.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {existsSync, readFileSync} from 'node:fs';
+import {PROBES, selectProbes, judge} from '../scripts/check-probes.mjs';
+
+const ids = changed => selectProbes(changed).map(p => p.id);
+
+test('a change to a covered file runs its probes; an unrelated change runs none', () => {
+  assert.deepEqual(ids(['scripts/relief/regional_binding_receipt.py']),
+    ['binding-receipt-interrupted-write', 'binding-receipt-refusals']);
+  assert.deepEqual(ids(['server/advisor/channels/web.ts']), ['advisor-preview-refusal-never-queued']);
+  assert.deepEqual(ids(['dist/sw.js', 'README.md']), ['sw-catch-rows-never-served']);
+  assert.deepEqual(ids(['README.md', 'scripts/relief/regional_binding_receipt.py.bak', 'server/advisor/channelsx.ts']), []);
+  assert.equal(ids(['scripts/check-probes.mjs']).length, PROBES.length);
+});
+
+test('a probe whose filter ran nothing, skipped or failed is not a pass', () => {
+  assert.equal(judge('node', '# tests 0\n# pass 0\n# fail 0\n', 0).ok, false);
+  assert.equal(judge('node', '# pass 1\n# fail 0\n# skipped 1\n', 0).ok, false);
+  assert.equal(judge('node', '# pass 2\n# fail 1\n', 1).ok, false);
+  assert.equal(judge('node', '# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n', 0).ok, true);
+  assert.equal(judge('py', '1 skipped in 0.01s', 0).ok, false);
+  assert.equal(judge('py', 'no tests ran in 0.01s', 5).ok, false);
+  assert.equal(judge('py', '1 failed, 1 passed in 0.2s', 1).ok, false);
+  assert.equal(judge('py', '6 passed in 0.2s', 0).ok, true);
+  assert.equal(judge('py', '6 passed in 0.2s', 1).ok, false);
+});
+
+test('every probe names files and a test that exist in the repo', () => {
+  for (const p of PROBES) {
+    for (const path of p.paths) assert.ok(existsSync(path), `${p.id}: ${path} is missing`);
+    if (p.node) {
+      assert.match(readFileSync(p.node, 'utf8'), new RegExp(`Test\\('[^']*${p.pattern}`, 'i'), `${p.id}: no test matches`);
+    } else {
+      const [file, name] = p.py.split('::');
+      assert.match(readFileSync(file, 'utf8'), new RegExp(`def ${name}\\(`), `${p.id}: ${p.py} is missing`);
+    }
+  }
+});
