@@ -356,6 +356,21 @@ class ReportTests(SyncTestCase):
         self.assertEqual(r["coverage"], {"modes": {"drift-anchor": 1}, "ports": {"port-a": 1}, "months": {"2026-10": 1}})
         self.assertEqual(set(r["target"]["per_mode"]), {"drift-anchor", "troll-slow", "troll-pelagic"})
 
+    def test_the_held_out_split_scores_one_fixed_side_of_each_trip(self):
+        side = validate.held_out(TRIP)
+        holdout = validate.report(REGION, self.root, split="holdout", now_ms=T0)
+        tune = validate.report(REGION, self.root, split="tune", now_ms=T0)
+        everything = validate.report(REGION, self.root, now_ms=T0)
+        self.assertEqual((holdout["split"], tune["split"], everything["split"]), ("holdout", "tune", "all"))
+        self.assertEqual(holdout["trips"]["scored"], 1 if side else 0)
+        self.assertEqual(tune["trips"]["scored"], 0 if side else 1)
+        self.assertEqual(everything["trips"]["scored"], 1)
+        self.assertEqual((holdout if side else tune)["fishing"], everything["fishing"])
+        self.assertIn("- Split: held-out trips only (fixed 30%, never used for tuning)", validate.markdown(holdout))
+        self.assertIn("- Split: all labelled trips (not a held-out score)", validate.markdown(everything))
+        with self.assertRaises(ValueError):
+            validate.report(REGION, self.root, split="train", now_ms=T0)
+
     def test_one_labeller_kind_and_other_thresholds(self):
         agent = validate.report(REGION, self.root, labeller="agent", now_ms=T0)
         self.assertEqual(agent["labels"], {"agent": 1})
@@ -629,6 +644,20 @@ class LabelImportTests(unittest.TestCase):
         self.assertNotIn(TRIP, message)
         self.assertNotIn(OTHER, message)
         self.assertEqual(labelling.main(["import", str(self.dir / "proposals.json"), "--dry-run"]), 2)
+
+
+class HeldOutSplitTests(unittest.TestCase):
+    def test_the_split_is_pinned_to_the_trip_id(self):
+        # Pinned sides: changing the salt or the share would silently move trips between tuning and scoring.
+        pinned = {"0" * 32: False, "f" * 32: False, "1" * 32: False, "a" * 32: False,
+                  "0123456789abcdef" * 2: True, "fedcba9876543210" * 2: False}
+        self.assertEqual({t: validate.held_out(t) for t in pinned}, pinned)
+        share = sum(validate.held_out(f"{k:032x}") for k in range(10_000)) / 10_000
+        self.assertAlmostEqual(share, validate.HOLDOUT_PERCENT / 100, delta=0.02)
+
+    def test_the_command_line_takes_only_known_splits(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            validate.main(["--region", "CA", "--offline", "--split", "train"])
 
 
 if __name__ == "__main__":

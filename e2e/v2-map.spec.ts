@@ -1015,24 +1015,22 @@ test('Aerial draws NAIP tiles from the fixed USGS service only while chosen, lab
 
 // FE-21: inside the Pecho Rock outline, 352 m from the nearest reef mark (45 px at zoom 14, clear of its 44 px target).
 const PECHO_VIEW = '35.17586,-120.82186,14';
-test('Charter fleet draws the charter grounds from the committed file, opens a ground\'s card, offers commercial AIS 2024 and leaves when off', async ({page, pageErrors, v2}) => {
+// #3871: the charter grounds come from internal-only landing reports, so the site neither ships nor reads the file.
+test('Charter fleet on Morro reads no grounds file and says local charter reports are coming, offers commercial AIS 2024 and leaves when off', async ({page, pageErrors, v2}) => {
   await holdCoastData(page);
+  const grounds: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/charter-grounds.json')) grounds.push(request.url()); });
   await v2.open('app', {region: 'morro-bay', presentation: 'chart', profile: 'boat', target: 'lingcod', view: PECHO_VIEW, layers: 'fleet'});
   const chart = page.locator('.app-chart'), row = page.locator('.app-legend-fleet');
   await expect(chart.locator('canvas.maplibregl-canvas')).toBeVisible();
-  const card = page.getByRole('region', {name: 'Selected mark'});
-  await expect(async () => {
-    await clickCentre(page);
-    await expect(card.getByRole('heading', {name: 'Pecho Rock'})).toBeVisible({timeout: 1000});
-  }).toPass({timeout: 20_000, intervals: [1000]});
-  await expect(card.locator('.app-mark-kind')).toHaveText('Charter-reported ground · Named landmark vicinity');
-  await card.getByRole('button', {name: 'Clear selection'}).click();
 
   // The phone's rail and legend are the sheet's layers panel; the full sheet shows both.
   await showLayers(page);
   if (narrow(page)) { await page.locator('.ui-sheet-handle').focus(); await page.keyboard.press('End'); }
-  await expect(row.locator('[data-stamp="charter-grounds"]')).toHaveText('2 named vicinities · no verified charter AIS');
-  await expect(row.locator('.app-swatch[data-layer="charter-grounds"]')).toHaveCount(1);
+  await expect(row.locator('[data-reason="charter-grounds"]')).toHaveText('Local charter reports: coming soon');
+  await expect(row.locator('[data-stamp="charter-grounds"]')).toHaveCount(0);
+  await expect(row.locator('.app-swatch[data-layer="charter-grounds"]')).toHaveCount(0);
+  expect(grounds, 'the grounds file is never requested').toEqual([]);
   const option = page.getByRole('checkbox', {name: 'Commercial AIS 2024'});
   await expect(option).not.toBeChecked();
   await expect(page.getByRole('checkbox', {name: /· admin$/}), 'FE-24: no activity layers for a visitor').toHaveCount(0);
@@ -1151,6 +1149,8 @@ const pressedEntries = (page: Page) => page.locator('.ui-rail-toggle[aria-presse
 
 test('?layers= restores the rail, a Fish ?layer= opens its entry, and a profile switch applies that profile\'s layers', async ({page, pageErrors, v2}) => {
   await holdCoastData(page);
+  // Gap 3: a region with no seafloor publication shows Seafloor type off; this test is about the list, so the gate never answers.
+  await page.route(/\/feeds\/tiles\/seafloor\//, () => { /* never answered */ });
   await v2.open('app', {region: 'morro-bay', presentation: 'chart', layers: 'seafloor,currents'});
   await showLayers(page);
   // MB-13 (D5): Depth shading is always on, and Depth lines and Spots draw unless the list carries their off markers, so a link
@@ -1180,6 +1180,8 @@ test('?layers= restores the rail, a Fish ?layer= opens its entry, and a profile 
 });
 
 test('in 3D the Chart\'s entries and the base read "Chart only" and never toggle hidden layers', async ({page, pageErrors, v2}) => {
+  // Gap 3: a region with no seafloor publication shows Seafloor type off on the Chart; this test is about the 3D entries, so the gate never answers.
+  await page.route(/\/feeds\/tiles\/seafloor\//, () => { /* never answered */ });
   // Keep 3D available throughout the rail and axe checks, not just until the fetch deadline.
   await terrain3d(page, v2);
   await expect(page.locator('.app-terrain')).toBeVisible();

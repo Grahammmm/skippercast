@@ -181,75 +181,11 @@
         Cambria survey derivatives and older charter-ground annotations with
         unresolved reuse terms remain excluded from the public map.
       </p>
-      <h2 id="charter-reports">
-        Charter-reported grounds: boats, dates and approximate areas
-      </h2>
+      <h2 id="charter-reports">Charter-reported grounds</h2>
       <p>
-        The purple layer uses landing-reported trip facts published by
-        SoCalFishReports: 173 daily pages from April 1 through September 20,
-        2026, with 601 Morro Bay / Avila Beach trip records. The operator
-        <a href="https://www.patriotsportfishing.com/">Patriot Sportfishing</a>
-        links to the publisher network;
-        <a href="https://www.virgslanding.com/boats/ritag.php"
-          >Virg’s Landing</a
-        >
-        credits SoCalFishReports for fish counts.
-      </p>
-      <p>
-        Two named vicinities appear on the map: Pecho Rock (11 trips,
-        three boats) and Diablo (20 trips, Sunny Day). Morro Bay (14 trips,
-        Fiesta and Rita G) remains research context only; its broad regional
-        outline is no longer displayed. Each entry links every dated source. The sample is not a
-        complete fleet or season census, and reporting frequency is not fishing
-        effort or catch rate.
-      </p>
-      <p>
-        Reports publish neither GPS positions nor fishing depths. Our search
-        windows are geographic interpretations: 1.25 nautical miles around the
-        Pecho Rock landmark and two nautical miles around the Diablo Canyon
-        reference. The displayed water is clipped to fully covered survey depths
-        of 25–195 ft in the original source raster, whose output datum is unverified, and buffered dated closures. This is not a chart-depth screen; these planning windows
-        are not reported charter footprints, and overlap with a reef candidate does
-        not establish a visit.
-      </p>
-      <p>
-        The bathymetry comes from the already credited 2008 USGS surveys. Native
-        minimum/maximum depths and coverage are aggregated to a 10 m grid.
-        Closed-area exclusions receive a 505 m planning buffer, followed by 20 m
-        erosion, a 12 m inward buffer and 8 m simplification. Only connected
-        pieces of at least 0.1 km² remain; gaps are not bridged. The final
-        rounded outlines were checked against all touched depth cells and
-        exclusions. Present sounder depth changes with tide.
-      </p>
-      <p>
-        The
-        <a href="https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Buchon"
-          >CDFW Point Buchon page</a
-        >
-        was checked September 21. The
-        <a
-          href="https://www.govinfo.gov/content/pkg/CFR-2025-title33-vol2/pdf/CFR-2025-title33-vol2-sec165-1155.pdf"
-          >published 2025 edition of 33 CFR 165.1155</a
-        >
-        supplies the Diablo security-zone reference; a current eCFR direct read
-        failed. The geometry is a dated screen, not live legal clearance.
-      </p>
-      <p>
-        344 trips have no ground label; 164 say only “Out Front.” Other named
-        grounds fall outside Avila–Cambria, and nine multi-ground reports are
-        not assigned to one location. Incidental salmon or halibut in a mixed
-        trip never turns the outline into a species-specific hotspot. This
-        first charter layer is shown only for lingcod and rockfish.
-      </p>
-      <p>
-        <a href="data/charter-grounds.json"
-          >Download the dated charter-report dataset</a
-        >
-        for trip facts, source URLs, per-page retrieval times and hashes,
-        counts, geometry construction and limitations. Only concise facts are
-        republished; article text, photos, audio and raw HTML are not
-        distributed. No charter AIS track, exact catch position, present fish
-        abundance or catch-probability score is claimed.
+        Local charter reports: coming soon. Charter-reported grounds and
+        landing trip counts are not shown or offered for download on the
+        public site for now.
       </p>
       <p><a href="commercial-ais.html">New: historical commercial AIS cells and expanded charter audit ↗</a></p><h2 id="ais">Historical charter AIS: what we actually obtained</h2>
       <p>
@@ -257,8 +193,8 @@
           >Raw archive samples were obtained, but no local sportfishing charter
           has been positively identified in them.</strong
         >
-        The purple charter-report layer below uses published named grounds, not
-        AIS. There is no AIS bonus in the terrain grades. The September 21, 2026
+        Charter-reported grounds are not drawn on the public map for now, and
+        nothing here uses AIS for them. There is no AIS bonus in the terrain grades. The September 21, 2026
         audit processed eleven complete nationwide UTC-day files: April 18, May
         16, June 13, June 20, and June 24–30, 2026. The Avila–Cambria regional
         screen retained 37,202 records with 65 distinct vessel identifiers from
@@ -396,7 +332,7 @@
       <section id="data-sources" aria-labelledby="data-sources-heading">
         <h2 id="data-sources-heading">Data sources register</h2>
         <p>This list is generated from the reviewed source register, with each credit as the register records it. The map itself shows no source names; its measured, estimated and unsurveyed labels describe data quality and stay as they are. Eligibility for public display is a rights decision that does not release a layer.</p>
-        <p>48 sources are in use on live layers; 72 more are eligible for public display but no layer uses them yet.</p>
+        <p>49 sources are in use on live layers; 70 more are eligible for public display but no layer uses them yet.</p>
         <section id="depth-confidence">
           <h3>Depth confidence</h3>
           <ul>
@@ -1016,6 +952,7 @@
             Credit: U.S. Geological Survey · <a href="https://doi.org/10.5066/P9U0SUGL" rel="noopener" aria-label="Offshore Cape Mendocino bathymetry and seafloor character: source page">Source page</a></li>
         </ul>
         <h4 id="region-monterey-point-sur">Monterey Peninsula to Point Sur (preview region)</h4>
+        <p>Depth detail: estimated</p>
         <h5>Conditions: chlorophyll</h5>
         <ul>
           <li><strong>NOAA NPP/NOAA-20 merged OCI chlorophyll, near real time</strong> · NOAA NESDIS STAR / CoastWatch<br />
@@ -1033,6 +970,18 @@
           <li><strong>NOAA Geo-Polar Blended night SST, 5 km</strong> · NOAA CoastWatch / OSPO<br />
             Provides: Sea surface temperature and fronts<br />
             Credit: NOAA CoastWatch / OSPO · <a href="https://coastwatch.noaa.gov/cwn/products/noaa-geo-polar-blended-global-sea-surface-temperature-analysis-level-4.html" rel="noopener" aria-label="NOAA Geo-Polar Blended night SST, 5 km: source page">Source page</a></li>
+        </ul>
+        <h5>Depth shading</h5>
+        <ul>
+          <li><strong>NOAA BlueTopo bathymetry</strong> · NOAA National Ocean Service, Office of Coast Survey<br />
+            Provides: Seabed depth and relief · Date: survey date not stated<br />
+            Credit: NOAA National Ocean Service, Office of Coast Survey; identify original contributors · <a href="https://nauticalcharts.noaa.gov/data/bluetopo_specs.html" rel="noopener" aria-label="NOAA BlueTopo bathymetry: source page">Source page</a></li>
+          <li><strong>NOAA NCEI CUDEM California 1/9 arc-second topobathy tiles</strong> · CIRES at the University of Colorado Boulder / NOAA NCEI<br />
+            Provides: Seabed depth and relief · Date: survey date not stated<br />
+            Credit: CIRES (2014), CUDEM 1/9 Arc-Second Bathymetric-Topographic Tiles; NOAA NCEI, doi:10.25921/ds9v-ky35. Cite the tile subset and access date. · <a href="https://ncei.noaa.gov/access/metadata/landing-page/bin/iso?id=gov.noaa.ngdc.mgg.dem:199919" rel="noopener" aria-label="NOAA NCEI CUDEM California 1/9 arc-second topobathy tiles: source page">Source page</a></li>
+          <li><strong>2014 USACE NCMP California topobathy lidar DEM</strong> · USACE National Coastal Mapping Program / JALBTCX (NOAA OCM distributor)<br />
+            Provides: Seabed depth and relief · Date: survey date not stated<br />
+            Credit: USACE NCMP / Joint Airborne Lidar Bathymetry Technical Center of Expertise; NOAA Office for Coastal Management, Digital Coast 5189 · <a href="https://www.fisheries.noaa.gov/inport/item/49416" rel="noopener" aria-label="2014 USACE NCMP California topobathy lidar DEM: source page">Source page</a></li>
         </ul>
         <h5>Forecast intelligence: hfr</h5>
         <ul>
@@ -1173,9 +1122,6 @@
           <li><strong>Point Estero bathymetry and seafloor character</strong> · USGS; CSUMB Seafloor Mapping Lab; University of California Center for Integrated Spatial Research<br />
             Provides: Seabed depth and relief, Rock, sand, mud and habitat edges · Date: survey 2008<br />
             Credit: USGS; CSUMB Seafloor Mapping Lab; University of California Center for Integrated Spatial Research · <a href="https://doi.org/10.5066/P9ZSTUK1" rel="noopener" aria-label="Point Estero bathymetry and seafloor character: source page">Source page</a></li>
-          <li><strong>Published local landing trip facts</strong> · Local charter operators; SoCalFishReports<br />
-            Provides: Species-specific catches with fishing effort<br />
-            Credit: Local charter operators; SoCalFishReports · <a href="https://www.socalfishreports.com/" rel="noopener" aria-label="Published local landing trip facts: source page">Source page</a></li>
         </ul>
         <h5>Commercial AIS</h5>
         <ul>
@@ -1227,9 +1173,6 @@
           <li><strong>Official harbor and entrance information</strong> · Region&#x27;s harbor authority and USCG district<br />
             Provides: Harbor, entrance and navigation notices<br />
             Credit: Region&#x27;s harbor authority and USCG district · <a href="https://www.morrobayca.gov/144/Harbor" rel="noopener" aria-label="Official harbor and entrance information: source page">Source page</a></li>
-          <li><strong>Published local landing trip facts</strong> · Local charter operators; SoCalFishReports<br />
-            Provides: Species-specific catches with fishing effort<br />
-            Credit: Local charter operators; SoCalFishReports · <a href="https://www.socalfishreports.com/" rel="noopener" aria-label="Published local landing trip facts: source page">Source page</a></li>
           <li><strong>West Coast HF radar surface currents</strong> · IOOS; Scripps HFRNet; NOAA CoastWatch<br />
             Provides: Observed or modeled surface currents<br />
             Credit: IOOS; Scripps HFRNet; NOAA CoastWatch · <a href="https://coastwatch.pfeg.noaa.gov/erddap/info/ucsdHfrW6/index.html" rel="noopener" aria-label="West Coast HF radar surface currents: source page">Source page</a></li>
@@ -1649,6 +1592,7 @@
             Credit: NOAA Fisheries West Coast Region · <a href="https://www.fisheries.noaa.gov/resource/map/groundfish-conservation-areas-maps-and-gis-data-west-coast-region" rel="noopener" aria-label="NOAA West Coast federal groundfish areas: source page">Source page</a></li>
         </ul>
         <h4 id="region-santa-cruz-monterey-bay">Pigeon Point to Monterey Bay (preview region)</h4>
+        <p>Depth detail: estimated</p>
         <h5>Conditions: chlorophyll</h5>
         <ul>
           <li><strong>NOAA NPP/NOAA-20 merged OCI chlorophyll, near real time</strong> · NOAA NESDIS STAR / CoastWatch<br />
@@ -1666,6 +1610,15 @@
           <li><strong>NOAA Geo-Polar Blended night SST, 5 km</strong> · NOAA CoastWatch / OSPO<br />
             Provides: Sea surface temperature and fronts<br />
             Credit: NOAA CoastWatch / OSPO · <a href="https://coastwatch.noaa.gov/cwn/products/noaa-geo-polar-blended-global-sea-surface-temperature-analysis-level-4.html" rel="noopener" aria-label="NOAA Geo-Polar Blended night SST, 5 km: source page">Source page</a></li>
+        </ul>
+        <h5>Depth shading</h5>
+        <ul>
+          <li><strong>NOAA BlueTopo bathymetry</strong> · NOAA National Ocean Service, Office of Coast Survey<br />
+            Provides: Seabed depth and relief · Date: survey date not stated<br />
+            Credit: NOAA National Ocean Service, Office of Coast Survey; identify original contributors · <a href="https://nauticalcharts.noaa.gov/data/bluetopo_specs.html" rel="noopener" aria-label="NOAA BlueTopo bathymetry: source page">Source page</a></li>
+          <li><strong>NOAA NCEI CUDEM California 1/9 arc-second topobathy tiles</strong> · CIRES at the University of Colorado Boulder / NOAA NCEI<br />
+            Provides: Seabed depth and relief · Date: survey date not stated<br />
+            Credit: CIRES (2014), CUDEM 1/9 Arc-Second Bathymetric-Topographic Tiles; NOAA NCEI, doi:10.25921/ds9v-ky35. Cite the tile subset and access date. · <a href="https://ncei.noaa.gov/access/metadata/landing-page/bin/iso?id=gov.noaa.ngdc.mgg.dem:199919" rel="noopener" aria-label="NOAA NCEI CUDEM California 1/9 arc-second topobathy tiles: source page">Source page</a></li>
         </ul>
         <h5>Forecast intelligence: hfr</h5>
         <ul>
@@ -2227,9 +2180,6 @@
         </ul>
         <h4 id="data-sources-eligible-bathymetry">Seabed depth and relief</h4>
         <ul>
-          <li><strong>2014 USACE NCMP California topobathy lidar DEM</strong> · USACE National Coastal Mapping Program / JALBTCX (NOAA OCM distributor)<br />
-            Provides: Seabed depth and relief<br />
-            Credit: USACE NCMP / Joint Airborne Lidar Bathymetry Technical Center of Expertise; NOAA Office for Coastal Management, Digital Coast 5189 · <a href="https://www.fisheries.noaa.gov/inport/item/49416" rel="noopener" aria-label="2014 USACE NCMP California topobathy lidar DEM: source page">Source page</a></li>
           <li><strong>2014 USACE NCMP California topobathy lidar point cloud</strong> · USACE National Coastal Mapping Program / JALBTCX (NOAA OCM distributor)<br />
             Provides: Seabed depth and relief<br />
             Credit: USACE NCMP / Joint Airborne Lidar Bathymetry Technical Center of Expertise; NOAA Office for Coastal Management, Digital Coast 4912 · <a href="https://www.fisheries.noaa.gov/inport/item/49651" rel="noopener" aria-label="2014 USACE NCMP California topobathy lidar point cloud: source page">Source page</a></li>
@@ -2392,9 +2342,6 @@
           <li><strong>CSUMB SFML NCEI ventresca/SuisunBay</strong> · CSUMB Seafloor Mapping Lab (NOAA NCEI distributor)<br />
             Provides: Seabed depth and relief<br />
             Credit: CSUMB Seafloor Mapping Lab; retain individual survey contributor credits · <a href="https://www.ncei.noaa.gov/metadata/geoportal/rest/metadata/item/gov.noaa.ngdc.mgg.multibeam:SuisunBay_Multibeam/xml" rel="noopener" aria-label="CSUMB SFML NCEI ventresca/SuisunBay: source page">Source page</a></li>
-          <li><strong>NOAA NCEI CUDEM California 1/9 arc-second topobathy tiles</strong> · CIRES at the University of Colorado Boulder / NOAA NCEI<br />
-            Provides: Seabed depth and relief<br />
-            Credit: CIRES (2014), CUDEM 1/9 Arc-Second Bathymetric-Topographic Tiles; NOAA NCEI, doi:10.25921/ds9v-ky35. Cite the tile subset and access date. · <a href="https://ncei.noaa.gov/access/metadata/landing-page/bin/iso?id=gov.noaa.ngdc.mgg.dem:199919" rel="noopener" aria-label="NOAA NCEI CUDEM California 1/9 arc-second topobathy tiles: source page">Source page</a></li>
           <li><strong>NOAA National Bathymetric Source Modeling tiles</strong> · NOAA National Ocean Service, Office of Coast Survey<br />
             Provides: Seabed depth and relief<br />
             Credit: NOAA National Ocean Service, Office of Coast Survey; original contributor identified per cell · <a href="https://nauticalcharts.noaa.gov/learn/nbs.html" rel="noopener" aria-label="NOAA National Bathymetric Source Modeling tiles: source page">Source page</a></li>

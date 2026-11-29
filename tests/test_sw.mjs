@@ -356,7 +356,8 @@ test('coastal snapshots serve exact original complete products only after networ
  assert.equal(worker.messages.length,3);
 });
 test('coastal online reads never save automatically or hide HTTP errors',async()=>{
- let status=200;const worker=loadWorker({network:()=>new Response('live',{status})});
+ // The report is a catch key (read by content), so its 200 body here is a catch-free JSON answer.
+ let status=200;const worker=loadWorker({network:()=>new Response(status===200?'{"catches":[]}':'live',{status})});
  await dispatch(worker,get(coastalPaths[0]));assert.deepEqual(await worker.storage.keys(),[]);
  await seedCoastal(worker);
  for(status of [403,404,503]){const response=await dispatch(worker,get(coastalPaths[0]));assert.equal(response.status,status);assert.equal(response.headers.get('X-SC-Offline'),null);}
@@ -375,6 +376,100 @@ test('coastal fallback rejects missing or damaged members before serving any pro
  else {const original=await cache.match(coastalPaths[2]),body=await original.json();if(corruption==='shape')delete body.stations;if(corruption==='length')body.extra='corrupt';if(corruption==='clock')body.generatedAt='2025-01-01T00:00:00.000Z';await cache.put(coastalPaths[2],Response.json(body,{headers:{'X-SC-Saved-At':meta.saved_at}}));}
  await assert.rejects(dispatch(worker,get(coastalPaths[0])),/offline/,corruption);
  }
+});
+// #3871: charter catch rows are internal-only; a copy saved before the Worker withheld them never answers offline with them.
+test('a coast snapshot saved before catch withholding answers offline without its catch rows; ocean and history as saved',async()=>{
+ const base={schemaVersion:1,countyId:'slo',generatedAt:'2026-01-01T00:00:00.000Z'};
+ const report=extra=>({...base,forecasts:[{id:'f1'}],observations:[],tides:[{t:'2026-01-01T00:00Z',v:3.1}],tideEvents:[{type:'high'}],alerts:[],sources:[{id:'noaa-tides'}],catches:[],visibility:{},...extra});
+ const ocean={...base,currents:[{id:'c1'}],sources:[{id:'wcofs'}]},history={...base,stations:[{id:'s1'}],recentWindowDays:7};
+ const seed=(worker,body)=>saveCoastalSnapshot({origin:ORIGIN,caches:worker.storage,fetcher:async url=>{const path=new URL(url).pathname;return Response.json(path.endsWith('/report')?body:path.endsWith('/ocean')?ocean:history);}});
+ // Old pack -> new worker, no network: the pack was saved (by the page, before withholding) into the same Cache Storage
+ // the updated worker then reads with every fetch failing.
+ const before=[{catches:[{boat:'Fixture Before',fish:12}],catchStatus:'Fixture trips listed'},{catchContext:{trips:1}},{sources:[{id:'noaa-tides'},{id:'landing-reports'}]},{sources:[{id:'catches-morro-bay'},{id:'noaa-tides'}]},
+  {catches:[{boat:'Fixture Before'}],catchContext:{trips:1},sources:[{id:'landing-reports'},{id:'noaa-tides'},{id:'catches-avila'}]}];
+ for(const extra of before){const label=JSON.stringify(extra),old=loadWorker(),meta=await seed(old,report(extra));
+  const worker=loadWorker();worker.context.caches=old.storage;worker.storage=old.storage;
+  const answer=await dispatch(worker,get('/api/coast/report')),body=await answer.json();
+  assert.equal(answer.headers.get('X-SC-Offline'),meta.saved_at,label);
+  assert.deepEqual(body.catches,[],label);assert.equal('catchContext' in body,false,label);
+  assert.deepEqual(body.sources,[{id:'noaa-tides'}],label);assert.equal(body.catchStatus,'No local charter reports are available for this area.',label);
+  assert.deepEqual(body.tides,[{t:'2026-01-01T00:00Z',v:3.1}],label);assert.deepEqual(body.tideEvents,[{type:'high'}],label);assert.deepEqual(body.forecasts,[{id:'f1'}],label);
+  assert.equal(body.generatedAt,base.generatedAt,label);assert.ok(!JSON.stringify(body).includes('Fixture Before'),label);
+  const o=await dispatch(worker,get('/api/coast/ocean'));assert.equal(o.headers.get('X-SC-Offline'),meta.saved_at,label);assert.deepEqual(await o.json(),ocean,label);
+  const h=await dispatch(worker,get('/api/coast/history'));assert.equal(h.headers.get('X-SC-Offline'),meta.saved_at,label);assert.deepEqual(await h.json(),history,label);
+  // The stored bytes are not rewritten: the saved report still verifies against its recorded size on the next read.
+  const again=await (await dispatch(worker,get('/api/coast/report'))).json();assert.deepEqual(again,body,label);
+ }
+ // A report whose catch material is not removable (trip rows under another name) refuses only the report.
+ {const worker=loadWorker();await seed(worker,report({reports:[{boat:'Fixture Before'}]}));
+  await assert.rejects(dispatch(worker,get('/api/coast/report')),/offline/);
+  assert.deepEqual(await (await dispatch(worker,get('/api/coast/ocean'))).json(),ocean);assert.deepEqual(await (await dispatch(worker,get('/api/coast/history'))).json(),history);}
+ const worker=loadWorker(),meta=await seed(worker,report({catchStatus:'No local charter reports are available for this area.'}));
+ const response=await dispatch(worker,get('/api/coast/report')),body=await response.json();
+ assert.equal(response.headers.get('X-SC-Offline'),meta.saved_at);assert.deepEqual(body.tides,[{t:'2026-01-01T00:00Z',v:3.1}]);assert.deepEqual(body.forecasts,[{id:'f1'}]);assert.deepEqual(body.catches,[]);
+});
+test('saved daily feeds, daily brief and region coast reports holding catch rows never answer offline, from sc-data or a pack',async()=>{
+ const T='2026-11-27T12:00:00.000Z';
+ const tainted={
+  '/feeds/data/latest.json':{reports:[{boat:'Fixture Before'}],report_ports:['Morro Bay'],tides:{ok:true}},
+  '/feeds/data/regions/morro-bay/history/2026-11-27.json':{reports:[],charter_reports:{stale:false},sources:{'catches-morro-bay':{}}},
+  '/feeds/data/regions/morro-bay/latest.json':{reports:[],sources:{tides:{},grounds:{kind:'charter-reports'}}},
+  '/feeds/conditions/regions/morro-bay/coast-report.json':{catches:[{boat:'Fixture Before'}],tides:[1]},
+  '/api/daily?region=morro-bay&part=brief':{reports:[{boat:'Fixture Before'}]},
+ };
+ for(const cacheName of ['sc-data','sc-pack-morro-bay']){
+  const worker=loadWorker(),cache=await worker.storage.open(cacheName);
+  if(cacheName!=='sc-data')await cache.put(ORIGIN+'/__skippercast-pack.json',Response.json({schema_version:1,region_id:'morro-bay'}));
+  for(const [path,body] of Object.entries(tainted)){await cache.put(ORIGIN+path,new Response(JSON.stringify(body),{headers:{'X-SC-Saved-At':T}}));
+   await assert.rejects(dispatch(worker,get(path)),/offline/,cacheName+' '+path);}
+  await cache.put(ORIGIN+'/feeds/data/latest.json',new Response('not json',{headers:{'X-SC-Saved-At':T}}));
+  await assert.rejects(dispatch(worker,get('/feeds/data/latest.json')),/offline/,'unreadable copy at a catch key');
+ }
+ // Controls: the withheld shapes answer offline with their other data, and a non-catch key is not read by content.
+ const worker=loadWorker(),cache=await worker.storage.open('sc-data');
+ const withheld={
+  '/feeds/data/regions/morro-bay/latest.json':{reports:[],report_ports:[],sources:{tides:{}},tides:{ok:true}},
+  '/feeds/conditions/regions/morro-bay/coast-report.json':{catches:[],catchStatus:'No local charter reports are available for this area.',tides:[1],sources:[{id:'noaa-tides'}]},
+  '/api/daily?region=morro-bay&part=brief':{reports:[],headline:'Calm'},
+  '/feeds/conditions/morro-bay.json':{reports:[{note:'not a catch key'}]},
+ };
+ for(const [path,body] of Object.entries(withheld)){await cache.put(ORIGIN+path,new Response(JSON.stringify(body),{headers:{'X-SC-Saved-At':T}}));
+  const response=await dispatch(worker,get(path));assert.equal(response.headers.get('X-SC-Offline'),T,path);assert.deepEqual(await response.json(),body,path);}
+});
+test('a catch key skips the browser HTTP cache, and a network answer still holding catch rows never reaches the page or the offline store',async()=>{
+ // The browser HTTP cache is modelled by the stub: a default fetch gets the copy fetched before withholding (still fresh
+ // under max-age=300), a no-store fetch reaches the Worker, which withholds.
+ const before={catches:[{boat:'Fixture Before'}],tides:[1]},after={catches:[],catchStatus:'No local charter reports are available for this area.',tides:[1]};
+ const keys=['/feeds/conditions/regions/morro-bay/coast-report.json','/feeds/data/latest.json','/feeds/data/regions/morro-bay/history/2026-11-27.json','/api/daily'];
+ const seen=[];
+ const worker=loadWorker({network:request=>{seen.push([new URL(request.url).pathname,request.cache]);return Response.json(request.cache==='no-store'?after:before);}});
+ for(const path of keys){const response=await dispatch(worker,get(path));assert.deepEqual(await response.json(),after,path);}
+ assert.deepEqual(seen.map(([,mode])=>mode),keys.map(()=>'no-store'));
+ const cache=await worker.storage.open('sc-data');
+ for(const path of keys){const saved=await cache.match(ORIGIN+path);assert.ok(saved,path);assert.deepEqual(await saved.json(),after,path);}
+ // A network answer that still holds catch rows (an intermediary copy) never reaches the caller: with no saved copy the
+ // fetch fails; with a saved catch-free copy that copy answers. Neither case saves the catch-bearing answer.
+ const rows=body=>(Array.isArray(body.catches)?body.catches.length:0)+(Array.isArray(body.reports)?body.reports.length:0);
+ for(const path of keys){
+  const tainted=loadWorker({network:()=>Response.json({...before,reports:[{boat:'Fixture Before'}]})});
+  await assert.rejects(dispatch(tainted,get(path)),/Catch rows withheld/,path);
+  assert.equal(await (await tainted.storage.open('sc-data')).match(ORIGIN+path),undefined,'a catch-bearing answer is not saved: '+path);
+  const T='2026-11-28T12:00:00.000Z',fallback=loadWorker({network:()=>Response.json(before)});
+  await (await fallback.storage.open('sc-data')).put(ORIGIN+path,new Response(JSON.stringify(after),{headers:{'X-SC-Saved-At':T}}));
+  const answer=await dispatch(fallback,get(path)),body=await answer.json();
+  assert.equal(rows(body),0,path);assert.deepEqual(body,after,path);assert.equal(answer.headers.get('X-SC-Offline'),T,path);
+  assert.deepEqual(await (await (await fallback.storage.open('sc-data')).match(ORIGIN+path)).json(),after,'saved copy kept: '+path);
+ }
+ // The coast report API: no browser HTTP cache, and a catch-bearing answer is refused (no snapshot saved -> the fetch fails).
+ const coastSeen=[];const coast=loadWorker({network:request=>{coastSeen.push(request.cache);return Response.json(request.cache==='no-store'?{...after,schemaVersion:1}:before);}});
+ assert.equal(rows(await (await dispatch(coast,get('/api/coast/report'))).json()),0);assert.deepEqual(coastSeen,['no-store']);
+ await assert.rejects(dispatch(loadWorker({network:()=>Response.json(before)}),get('/api/coast/report')),/Catch rows withheld/);
+ // Error answers keep their status (a missing history date stays a 404, not a failed fetch).
+ const missing=await dispatch(loadWorker({network:()=>Response.json({error:'not found'},{status:404})}),get(keys[2]));assert.equal(missing.status,404);
+ // Control: a non-catch data key keeps the default fetch and is saved as before.
+ const control=[];const plain=loadWorker({network:request=>{control.push(request.cache);return Response.json({tides:[1],reports:[{note:'not a catch key'}]});}});
+ await dispatch(plain,get('/feeds/conditions/morro-bay.json'));
+ assert.deepEqual(control,['default']);assert.ok(await (await plain.storage.open('sc-data')).match(ORIGIN+'/feeds/conditions/morro-bay.json'));
 });
 
 // FE-51: a pack saved from the v2 app also holds the app's page, its hashed files and the basemap byte ranges.

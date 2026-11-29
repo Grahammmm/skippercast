@@ -17,7 +17,7 @@ import {localParts} from './time.ts';
 import type {Region} from '../../types.ts';
 
 /** The four regulated bars of 33 CFR 165.1196, by home-port id (no other port gets a bar, however near it is in the same region). */
-const BAR_PORTS: ReadonlySet<string> = new Set(['morro-bay', 'humboldt-bay', 'noyo-harbor', 'crescent-city']);
+export const BAR_PORTS: ReadonlySet<string> = new Set(['morro-bay', 'humboldt-bay', 'noyo-harbor', 'crescent-city']);
 const PORT_ROW = new Map(ports.ports.map(p => [p.id, p] as const));
 
 export interface BarCheck {

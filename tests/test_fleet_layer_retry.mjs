@@ -13,6 +13,8 @@ import {markData, markScreen} from '../web/map/marks.ts';
 import {readPalette} from '../web/map/palette.ts';
 import {createShore, shoreState, shoreURL} from '../web/map/shore.ts';
 import {configureStore, syncFromURL} from '../web/state.ts';
+/** Drawing tests bind the committed Morro grounds file as if it were published (the catch boundary withholds it on the site). */
+const PUBLISHED = () => false;
 
 const ROOT = new URL('..', import.meta.url);
 const json = path => JSON.parse(readFileSync(new URL(path, ROOT), 'utf8'));
@@ -95,7 +97,7 @@ const fleet = on => syncFromURL(`https://s.test/map?region=morro-bay&layers=${on
 test('grounds: a dropped read says failed; off then on asks once more and draws the grounds', async t => {
   fleetPage(t);
   const f = scripted('throw');
-  const grounds = createCharterGrounds({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel});
+  const grounds = createCharterGrounds({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel, withheld: PUBLISHED});
   t.after(() => grounds.destroy());
   await flush();
   assert.equal(groundsState.value.note, NOTES.failed);
@@ -113,7 +115,7 @@ test('grounds: a dropped read says failed; off then on asks once more and draws 
 test('grounds: off and on while a dropped read is still out makes no second read', async t => {
   fleetPage(t);
   const gate = deferred(), f = scripted(gate.promise.then(() => 502));
-  const grounds = createCharterGrounds({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel});
+  const grounds = createCharterGrounds({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel, withheld: PUBLISHED});
   t.after(() => grounds.destroy());
   await flush();
   fleet(false); await flush();
@@ -131,7 +133,7 @@ test('grounds: after a 404 or an invalid file, off then on makes no request and 
   for (const answer of [404, 'invalid']) {
     fleetPage(t);
     const f = scripted(answer);
-    const grounds = createCharterGrounds({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel});
+    const grounds = createCharterGrounds({engine: engine(), fetchFn: f.fetchFn, page: () => location.href, palette: () => sentinel, withheld: PUBLISHED});
     await flush();
     assert.equal(groundsState.value.note, NOTES.failed, `${answer}: failed`);
     fleet(false); await flush();

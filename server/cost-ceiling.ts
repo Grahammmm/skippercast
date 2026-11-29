@@ -140,7 +140,7 @@ const INTERNAL = ['X-SC-LK-Status', 'X-SC-Last-Known-At'];
  * of an object too large for the feed cache, which is how the basemap PMTiles
  * stays usable when degraded. Unavailable (tests, bare dev) means no copies.
  */
-export const LAST_KNOWN_CACHE = 'skippercast-last-known-v2';
+export const LAST_KNOWN_CACHE = 'skippercast-last-known-v3';  // v3: v2 copies may hold withheld catch rows (server/catch-boundary.ts)
 async function lastKnownCache(): Promise<Cache | null> {
   try { return (await (globalThis as {caches?: CacheStorage}).caches?.open(LAST_KNOWN_CACHE)) ?? null; } catch { return null; }
 }

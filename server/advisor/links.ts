@@ -15,6 +15,8 @@ export const PORT_IDS: ReadonlySet<string> = new Set(PORTS.keys());
 export const portRegion = (port: string | null | undefined): string | null => (port && PORTS.get(port)?.region) || null;
 /** The port's display name, or null. */
 export const portName = (port: string | null | undefined): string | null => (port && PORTS.get(port)?.name) || null;
+/** The coastal forecast point a boat leaving the port crosses first (catalog/home-ports.json forecast_point), or null. */
+export const portForecastPoint = (port: string | null | undefined): string | null => (port && PORTS.get(port)?.forecast_point) || null;
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;   // 02 § advisor_boats.slug: ASCII, max 40
 export const PLACEHOLDER = /\{\{\s*link:([a-z0-9:_-]{1,80})\s*\}\}/gi;

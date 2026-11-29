@@ -715,7 +715,13 @@ export const SURFACE_SOURCE_SHA256 = {
   // no backing, opacity, token or threshold changed.
   // M41 names a failed depth-shading overlay in the unavailable line through its rail name (copy only, no paint); the same app-empty text
   // role stays, and no backing, opacity, token or threshold changed.
-  "legendTsx": "4718ca6d69303d03e07b36b14cdd257ce2e50c024fcf5803381e952e624039ad"
+  // Gap 3 (terrain-only regions) hides the existing depth-colours-dimmed note when the region has no seafloor publication
+  // (a condition only, no new text or paint); no backing, opacity, token or threshold changed.
+  // Gap 1 (survey key): Legend.tsx lists only the survey classes the loaded file carries and none before it loads (which chips
+  // render, existing chip markup); no new text, backing, opacity, token or threshold changed.
+  // Gap 3 follow-up (held seafloor): the same dimmed-depth note is also hidden while the region's seafloor publication is held
+  // for screening review (a condition only, no new text or paint); no backing, opacity, token or threshold changed.
+  "legendTsx": "cb3005cdffb4a907f3e803e9a319a61e12e1e01db9854cd1cd4867e8326aae75"
 };
 export function checkSurfaceSource(sources) {
   const hashes = {}, results = [];

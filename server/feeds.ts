@@ -8,6 +8,7 @@
 import {edgeCache, cacheKey, store, tagged} from './edge-cache.ts';
 import type {WaitUntil} from './edge-cache.ts';
 import type {ExternalJSON} from './types.ts';
+import {withholdsCatch, withoutCatchAt} from './catch-boundary.ts';
 export const RAW = 'https://raw.githubusercontent.com/Grahammmm/skippercast/';
 const BRANCHES = new Set(['conditions', 'data', 'forecasts', 'tiles']);
 const SAFE = /^(conditions|data|forecasts|tiles)\/(?!.*\.\.)[A-Za-z0-9._\/-]{1,300}$/;
@@ -142,7 +143,7 @@ export function createFeedReader(): (url: string) => Promise<ExternalJSON> {
     const target = await resolve(key);
     if (target.missing) throw Error('Feed absent from current release');
     const object = await selected.get(target.key);
-    if (object) return object.json();
+    if (object) return withholdsCatch(key) ? withoutCatchAt(key, await object.json()) : object.json();
     throw Error(target.generation ? 'Feed release object unavailable' : 'Feed unavailable');
   };
 }
@@ -154,7 +155,7 @@ export async function readBucketJSON(url: string): Promise<ExternalJSON | undefi
   const target = await resolver(selected)(key);
   if (target.missing) throw Error('Feed absent from current release');
   const object = await selected.get(target.key);
-  if (object) return object.json();
+  if (object) return withholdsCatch(key) ? withoutCatchAt(key, await object.json()) : object.json();
   if (target.generation) throw Error('Feed release object unavailable');
   return undefined;
 }
@@ -317,7 +318,9 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
   // A non-seafloor edge-cache hit answers before any R2 read; seafloor stays resolve-first and uncached.
   // If-Match / If-Unmodified-Since need the current object's metadata, so they never use the edge cache.
   const positive = POSITIVE.some(name => request.headers.has(name));
-  const edge: {cache: Cache | null; hit?: Response} = selected && !survey && !positive && !logicalKey.startsWith('tiles/seafloor/') ? await edgeLookup(request, logicalKey, build) : {cache: null};
+  // A daily data feed is never answered from stored bytes (they may hold withheld catch rows): no edge-cache hit.
+  const withheld = withholdsCatch(logicalKey);
+  const edge: {cache: Cache | null; hit?: Response} = selected && !survey && !positive && !withheld && !logicalKey.startsWith('tiles/seafloor/') ? await edgeLookup(request, logicalKey, build) : {cache: null};
   if (edge.hit) return edge.hit;
   const target = await resolver(selected)(logicalKey);
   if (target.missing) return new Response('Not found', {status: 404, headers: {'Cache-Control': 'no-store'}});
@@ -350,6 +353,29 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
     'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*',
     'Access-Control-Expose-Headers': 'ETag, Content-Range, Content-Length, Accept-Ranges, X-Feed-Generation'});
   if (target.generation) headers.set('X-Feed-Generation', target.generation);
+  if (withheld) {
+    // Parsed, catch rows removed and re-encoded; validators name the served bytes, never the stored ones.
+    // Every outcome ends here: stored bytes and stored validators are never served for a withheld key.
+    const unavailable = (status: number) => new Response(JSON.stringify({error: 'Feed unavailable'}), {status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
+    if (!selected) return unavailable(503);
+    let bytes: Uint8Array;
+    try {
+      const object = await selected.get(key);
+      if (!object) return unavailable(target.generation ? 503 : 404);
+      bytes = new TextEncoder().encode(JSON.stringify(withoutCatchAt(logicalKey, await object.json())));
+    } catch { return unavailable(503); }
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
+    const etag = `"pc-${digest.slice(0, 32)}"`;
+    headers.set('ETag', etag);
+    headers.set('X-Feed-Source', 'r2');
+    const none = request.headers.get('If-None-Match');
+    if (none !== null && (none.trim() === '*' || none.split(',').some(tag => tag.trim().replace(/^W\//, '') === etag))) return new Response(null, {status: 304, headers});
+    if (request.headers.has('If-Match') && !ifMatchHolds(request.headers.get('If-Match')!, etag)) {
+      headers.set('Cache-Control', 'no-store');
+      return new Response(null, {status: 412, headers});
+    }
+    return rangeResponse(bytes, request, headers);
+  }
   if (selected) {
     // Seafloor archives are gated on a live publication receipt and never cached.
     const fill = edge.cache && !seafloor ? edgeFill(edge.cache, request, key, logicalKey, headers, ctx, build, selected) : undefined;
