@@ -44,6 +44,28 @@ def _attested(ctx, key, relative):
     return data
 
 
+def _planned(ctx, role, path):
+    """The bytes of a planned input, read once, only if they are the bytes this attempt's receipt pins.
+
+    The runner hashes each planned input into the generation and writes the attempt's receipt before ``build``; a
+    file edited after that hash would otherwise be applied under a receipt naming the original bytes.
+    """
+    try:
+        attempt = receipts.read_receipt(ctx.region.receipt_path('survey_detail', ctx.scope)) or {}
+    except receipts.ReceiptError:
+        attempt = {}
+    rows = [row for row in attempt.get('inputs') or () if row.get('role') == role]
+    if len(rows) != 1:
+        raise receipts.ReceiptError(f'this attempt does not pin one {role} input')
+    try:
+        data = Path(path).read_bytes()
+    except OSError as exc:
+        raise receipts.ReceiptError(f'cannot read {role} input') from exc
+    if receipts.sha256_bytes(data) != rows[0]['sha256']:
+        raise receipts.ReceiptError(f'{role} input changed since this attempt was planned')
+    return data
+
+
 def _source_ids(ctx):
     """Included public selection file id -> catalog source id, from the selection bytes select attests."""
     selection = json.loads(_attested(ctx, 'select', SELECTION).decode('utf-8'))
@@ -72,11 +94,13 @@ def build(ctx, out):
     zone = _attested(ctx, ZONE, ZONE_DETAIL)
     sources = _source_ids(ctx)
     omitted = 0
+    # A planned input (the runner refuses a missing one first), applied only as the bytes the receipt pins.
+    seams = None if ctx.args.reviewed_seams is None else _planned(ctx, 'reviewed-seams', ctx.args.reviewed_seams)
     try:
         detail = survey_delivery.detail_document(zone, ctx.region.id, sources)
-        if ctx.args.reviewed_seams is not None:  # a planned input: the runner refuses a missing one first
-            detail, omitted = survey_delivery.omit_reviewed_seams(detail, Path(ctx.args.reviewed_seams).read_bytes(),
-                                                                  ctx.region.id, receipts.sha256_bytes(zone))
+        if seams is not None:
+            detail, omitted = survey_delivery.omit_reviewed_seams(detail, seams, ctx.region.id,
+                                                                  receipts.sha256_bytes(zone))
     except ValueError as exc:
         raise receipts.ReceiptError(str(exc)) from None
     wire = survey_delivery.encode(detail)

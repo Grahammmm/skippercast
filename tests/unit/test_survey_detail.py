@@ -266,6 +266,35 @@ def test_reviewed_seam_is_left_out_and_everything_else_kept(tmp_path, capsys):
     capsys.readouterr()
 
 
+def test_seam_review_edited_after_planning_is_refused(tmp_path, monkeypatch, capsys):
+    # #3892 RETURN 1: the runner hashes the record into the generation and pins it in the attempt's receipt before
+    # build; an edit between that hash and build must not be applied under a receipt that names the original bytes.
+    region = receipts.Region(tmp_path, REGION)
+    upstream(region, zone_doc(feature('estimated', ['grid-a']), SEAM, REAL_GAP))
+    review = seam_review(region, tmp_path / 'seams.json')
+    real_attested = survey_detail._attested
+
+    def attested_then_edit(ctx, key, relative):  # build has started: the attempt's receipt is on record
+        if key == survey_detail.ZONE:
+            seam_review(region, review, omit=[{'geometry_sha256': sd.geometry_sha256(REAL_GAP), 'evidence': 'x'}])
+        return real_attested(ctx, key, relative)
+
+    monkeypatch.setattr(survey_detail, '_attested', attested_then_edit)
+    assert run(region, 'survey_detail', '--scope', 'public', '--reviewed-seams', review) != 0
+    assert 'reviewed-seams input changed since this attempt was planned' in capsys.readouterr().out
+    assert not (region.dir / sd.DECODED_PATH).exists()
+    assert not receipts.check(region, 'survey_detail', 'public').done
+    # The next run plans the edited record and applies exactly it: the real gap goes, the seam stays.
+    monkeypatch.setattr(survey_detail, '_attested', real_attested)
+    assert run(region, 'survey_detail', '--scope', 'public', '--reviewed-seams', review) == 0
+    verdict, raw = detail_of(region)
+    pinned = [row['sha256'] for row in verdict.receipt['inputs'] if row['role'] == 'reviewed-seams']
+    assert pinned == [sha256(review.read_bytes()).hexdigest()]
+    assert [sd.geometry_sha256(f) for f in json.loads(raw)['features']] == [sd.geometry_sha256(feature('estimated', [])),
+                                                                           sd.geometry_sha256(SEAM)]
+    capsys.readouterr()
+
+
 def test_omitting_the_only_gap_leaves_a_detail_only_region(tmp_path, capsys):
     # South Big Sur's case: its one no-survey feature is clip seams, so the key must not offer 'no survey'.
     region = receipts.Region(tmp_path, REGION)
