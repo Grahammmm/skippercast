@@ -261,9 +261,12 @@ async function tellClient(clientId, savedAt, url) {
 
 async function networkFirstData(event) {
   const {request} = event;
+  // A catch key never answers from the browser's HTTP cache (a copy fetched before withholding may still be fresh
+  // there), and a network answer that still holds catch rows is never saved for offline use.
+  const catchKey = isCatchKey(request.url, self.location.origin);
   try {
-    const response = await fetch(request);
-    if (storable(response)) {
+    const response = await fetch(catchKey ? new Request(request, {cache: 'no-store'}) : request);
+    if (storable(response) && (!catchKey || await savedCatchFree(response))) {
       const copy = stamped(response.clone());
       event.waitUntil(caches.open(DATA_CACHE).then(c => c.put(request, copy)).then(() => trimCache(DATA_CACHE, DATA_LIMIT)).catch(() => {}));
     }
@@ -271,7 +274,7 @@ async function networkFirstData(event) {
   } catch (error) {
     const manifest = isOceanKey(request.url, self.location.origin) && new URL(request.url).pathname.endsWith('habitat-dynamics.json');
     const saved = await (manifest ? manifestOffline(request) : newestSaved(request));
-    if (!saved || (isCatchKey(request.url, self.location.origin) && !await savedCatchFree(saved))) throw error;
+    if (!saved || (catchKey && !await savedCatchFree(saved))) throw error;
     const response = offlineResponse(saved);
     event.waitUntil(tellClient(event.clientId, response.headers.get(OFFLINE_HEADER), request.url));
     return response;
