@@ -97,5 +97,7 @@ body.chat-page {
 .chat-attach { position: relative; display: inline-flex; align-items: center; min-height: var(--touch-min); color: var(--blue); font-weight: var(--weight-semibold); cursor: pointer; }
 .chat-attach input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .chat-link-button { font: inherit; min-height: var(--touch-min); border: 0; background: transparent; color: var(--blue); text-decoration: underline; cursor: pointer; padding: 0; }
+/* Slice P1b: Try again under the status line when the invite admit failed. */
+.chat-retry { align-self: flex-start; margin: 0 var(--space-3); }
 .chat-foot { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); font-size: var(--text-13); color: var(--muted); }
 .chat-foot a { color: var(--blue); font-weight: var(--weight-semibold); display: inline-flex; align-items: center; min-height: var(--touch-min); }

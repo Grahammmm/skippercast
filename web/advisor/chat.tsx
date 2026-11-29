@@ -8,7 +8,7 @@
 // on the site's pages.
 import {render} from 'preact';
 import {useEffect, useRef, useState} from 'preact/hooks';
-import {CHAT_ACK_EMOJI, CHAT_ACK_MS, CHAT_COPY as COPY, CHAT_MAX_PHOTO_BYTES, CHAT_STILL_THINKING_MS, CHAT_TIMEOUT_MS} from './copy.ts';
+import {CHAT_ACK_EMOJI, CHAT_ACK_MS, CHAT_ADMIT_TIMEOUT_MS, CHAT_COPY as COPY, CHAT_MAX_PHOTO_BYTES, CHAT_STILL_THINKING_MS, CHAT_TIMEOUT_MS} from './copy.ts';
 
 export const OPEN_KEY = 'skippercast-chat-open';
 
@@ -32,6 +32,7 @@ function writeOpen(open: boolean): void {
 /** The message a failed request shows. */
 export function errorText(status: number): string {
   if (status === 429) return COPY.limited;
+  if (status === 403) return COPY.privatePreview;
   if (status === 413) return COPY.photoTooLarge;
   if (status === 415) return COPY.photoType;
   return COPY.failed;
@@ -39,6 +40,31 @@ export function errorText(status: number): string {
 
 const post = (path: string, body: BodyInit, signal?: AbortSignal, json = true): Promise<Response> =>
   fetch(path, {method: 'POST', body, credentials: 'same-origin', signal, ...(json ? {headers: {'Content-Type': 'application/json'}} : {})});
+
+/** Slice P1b: the invite code in the page address (chat.html#invite=<code>), or null. The fragment never reaches the server on its own. */
+export function inviteCode(hash: string): string | null {
+  const code = new URLSearchParams(hash.replace(/^#/, '')).get('invite')?.trim();
+  return code ? code : null;
+}
+
+/** Slice P1b: read the invite code once and take it out of the address bar (not left in history or a shared screenshot). */
+function takeInviteCode(): string | null {
+  const code = typeof location === 'undefined' ? null : inviteCode(location.hash);
+  if (code) { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* address left as is */ } }
+  return code;
+}
+
+/** 'none' = no invite link; 'admitting' = the admit call is out; 'refused' = wrong code (final); 'failed' = no answer in time, network error or another status. */
+export type Admission = 'none' | 'admitting' | 'admitted' | 'refused' | 'failed';
+
+/** Slice P1b: one admit call (POST /api/advisor/web/admit sets the cookies), ended after `timeoutMs`. */
+export function admitInvite(code: string, timeoutMs = CHAT_ADMIT_TIMEOUT_MS): Promise<Admission> {
+  const controller = new AbortController();
+  const stop = setTimeout(() => controller.abort(), timeoutMs);
+  return post('/api/advisor/web/admit', JSON.stringify({code}), controller.signal)
+    .then((r): Admission => r.ok ? 'admitted' : r.status === 403 ? 'refused' : 'failed', (): Admission => 'failed')
+    .finally(() => clearTimeout(stop));
+}
 
 let lineSeq = 0;
 const nextId = (): string => `line-${++lineSeq}`;
@@ -56,15 +82,32 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
 
   useEffect(() => { writeOpen(open); if (open) input.current?.focus(); }, [open]);
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [lines, busy]);
+  // Slice P1b: an invite link is used once, when the page opens. Until that admit call ends (or after it failed) Send, photo
+  // and the trip question wait; nothing typed is taken from the composer for it. A failed admit offers Try again.
+  const [code] = useState(takeInviteCode);
+  const [admission, setAdmission] = useState<Admission>(code ? 'admitting' : 'none');
+  const admitting = useRef(false);
+  const runAdmit = (): void => {
+    if (!code || admitting.current) return;
+    admitting.current = true;
+    setAdmission('admitting'); setNotice('');
+    void admitInvite(code).then(result => {
+      admitting.current = false;
+      setAdmission(result);
+      if (result === 'refused') setNotice(COPY.inviteRefused); else if (result === 'failed') setNotice(COPY.inviteFailed);
+    });
+  };
+  useEffect(runAdmit, []);
+  const gated = admission === 'admitting' || admission === 'failed';
   // Slice 8: on first open, ask about a finished trip day the friend gave a call for (nothing when the switch is off).
   const [followUp, setFollowUp] = useState<FollowUp | null>(null);
   const asked = useRef(false);
   useEffect(() => {
-    if (!open || asked.current) return;
+    if (!open || asked.current || gated) return;
     asked.current = true;
     fetch('/api/advisor/web/followup', {credentials: 'same-origin'}).then(r => r.ok ? r.json() as Promise<{follow_up?: FollowUp | null}> : null)
       .then(data => { if (data?.follow_up?.id) setFollowUp(data.follow_up); }).catch(() => { /* no question this time */ });
-  }, [open]);
+  }, [open, gated]);
 
   async function answer(result: Outcome): Promise<void> {
     if (!followUp) return;
@@ -86,6 +129,7 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
     const picked = (event.currentTarget as HTMLInputElement).files?.[0];
     (event.currentTarget as HTMLInputElement).value = '';
     if (!picked) return;
+    if (gated) return;
     if (picked.size > CHAT_MAX_PHOTO_BYTES) { setNotice(COPY.photoTooLarge); return; }
     setNotice(''); setBusy('uploading');
     try {
@@ -102,7 +146,7 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
   async function send(event?: Event): Promise<void> {
     event?.preventDefault();
     const message = text.trim();
-    if ((!message && !photo) || busy !== 'idle') return;
+    if ((!message && !photo) || busy !== 'idle' || gated) return;
     const mine: Line = {id: nextId(), from: 'you', text: message, ...(photo ? {photo: photo.name} : {})};
     setLines(all => [...all, mine]);
     setText(''); setNotice(''); setBusy('thinking');
@@ -168,8 +212,10 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
         ) : null}
       </ol>
       <p class="chat-status" role="status">
-        {busy === 'uploading' ? COPY.uploading : busy === 'thinking' ? COPY.thinking : busy === 'still' ? COPY.stillThinking : notice}
+        {busy === 'uploading' ? COPY.uploading : busy === 'thinking' ? COPY.thinking : busy === 'still' ? COPY.stillThinking
+          : admission === 'admitting' ? COPY.inviteOpening : notice}
       </p>
+      {admission === 'failed' ? <button type="button" class="chat-link-button chat-retry" onClick={runAdmit}>{COPY.inviteRetry}</button> : null}
       <div class="chat-compose">
         {photo ? (
           <p class="chat-attached">
@@ -183,9 +229,9 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
         <div class="chat-actions">
           <label class="chat-attach">
             <span>{COPY.attach}</span>
-            <input type="file" accept="image/*" disabled={busy !== 'idle'} onChange={attach} />
+            <input type="file" accept="image/*" disabled={busy !== 'idle' || gated} onChange={attach} />
           </label>
-          <button type="button" class="chat-send" disabled={waiting || busy === 'uploading' || (!text.trim() && !photo)} onClick={() => void send()}>{COPY.send}</button>
+          <button type="button" class="chat-send" disabled={waiting || busy === 'uploading' || gated || (!text.trim() && !photo)} onClick={() => void send()}>{COPY.send}</button>
         </div>
       </div>
       <footer class="chat-foot">

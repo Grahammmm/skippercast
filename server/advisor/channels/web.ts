@@ -27,25 +27,74 @@ export const WEB_MAX_MEDIA = 4;                      // media ids per message
 const SESSION = /^[\w-]{16,128}$/;
 const MEDIA_ID = /^[\w-]{1,64}$/;
 
-/** A new cookie value: 32 random bytes, base64url without padding (43 characters). */
-export function newWebSession(): string {
-  let s = ''; for (const b of crypto.getRandomValues(new Uint8Array(32))) s += String.fromCharCode(b);
+const base64url = (bytes: Uint8Array): string => {
+  let s = ''; for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-}
+};
 
-/** The well-formed `sc_adv` value in the request's Cookie header, or null. */
-export function webSessionOf(request: Request): string | null {
+/** A new cookie value: 32 random bytes, base64url without padding (43 characters). */
+export const newWebSession = (): string => base64url(crypto.getRandomValues(new Uint8Array(32)));
+
+/** The first well-formed value of cookie `name` in the request's Cookie header, or null. */
+function cookieOf(request: Request, name: string): string | null {
   for (const part of (request.headers.get('Cookie') || '').split(';')) {
     const at = part.indexOf('=');
-    if (at < 0 || part.slice(0, at).trim() !== WEB_COOKIE) continue;
+    if (at < 0 || part.slice(0, at).trim() !== name) continue;
     const value = part.slice(at + 1).trim();
     return SESSION.test(value) ? value : null;
   }
   return null;
 }
 
+/** The well-formed `sc_adv` value in the request's Cookie header, or null. */
+export const webSessionOf = (request: Request): string | null => cookieOf(request, WEB_COOKIE);
+
 /** The Set-Cookie value for a session (03: HttpOnly; Secure; SameSite=Lax; Max-Age 90 days). */
 export const webSessionCookie = (value: string): string => `${WEB_COOKIE}=${value}; Max-Age=${WEB_COOKIE_MAX_AGE}; Path=/; Secure; HttpOnly; SameSite=Lax`;
+
+// ---- Fishing friend slice P1: the private preview invite (ADVISOR_WEB_INVITE) ----
+// With the secret unset nothing changes. With it set, the chat answers only a browser that opened the
+// invite link: POST /api/advisor/web/admit with the right code sets `sc_adv_ok` = HMAC-SHA256(code,
+// session), and every chat call checks it against this browser's own session. A new code signs everyone out.
+export const WEB_ADMIT_COOKIE = 'sc_adv_ok';
+export const WEB_INVITE_CHARS = 256;                 // longest code the admit call reads
+
+const hmac = async (secret: string, text: string): Promise<Uint8Array> => {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)));
+};
+/** A byte compare that does not stop at the first difference. */
+const sameBytes = (x: Uint8Array, y: Uint8Array): boolean => {
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.min(x.length, y.length); i++) diff |= x[i]! ^ y[i]!;
+  return diff === 0;
+};
+const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+/** Whether the private preview is on: ADVISOR_WEB_INVITE is set to something non-blank. */
+export const webInviteOn = (env: Pick<Env, 'ADVISOR_WEB_INVITE'>): boolean => Boolean(env.ADVISOR_WEB_INVITE?.trim());
+
+/** The admit cookie value for `session` under the current invite code. */
+export const webAdmitValue = async (invite: string, session: string): Promise<string> => base64url(await hmac(invite.trim(), `sc-adv-admit:${session}`));
+
+/** Whether `code` is the invite code (compared as HMACs, so the time taken says nothing about the code). */
+export async function webInviteMatches(env: Pick<Env, 'ADVISOR_WEB_INVITE'>, code: string): Promise<boolean> {
+  const invite = env.ADVISOR_WEB_INVITE?.trim();
+  if (!invite || !code || code.length > WEB_INVITE_CHARS) return false;
+  return sameBytes(await hmac(invite, `sc-adv-code:${code.trim()}`), await hmac(invite, `sc-adv-code:${invite}`));
+}
+
+/** Whether this request may use the chat: always with the preview off; with it on, only with this session's admit cookie. */
+export async function webAdmitted(env: Pick<Env, 'ADVISOR_WEB_INVITE'>, request: Request): Promise<boolean> {
+  if (!webInviteOn(env)) return true;
+  const session = webSessionOf(request), admit = cookieOf(request, WEB_ADMIT_COOKIE);
+  if (!session || !admit) return false;
+  const want = await webAdmitValue(env.ADVISOR_WEB_INVITE!, session);
+  return sameBytes(bytes(admit), bytes(want));
+}
+
+/** The Set-Cookie value for the admit cookie (same attributes and lifetime as the session). */
+export const webAdmitCookie = (value: string): string => `${WEB_ADMIT_COOKIE}=${value}; Max-Age=${WEB_COOKIE_MAX_AGE}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 
 /**
  * The one inbound message in a web chat request. `session` is the cookie value
