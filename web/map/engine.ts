@@ -98,6 +98,9 @@ export interface Overlay extends Provider {
   readonly inspect?: {readonly layer: string; readonly alongside?: string; show(properties: Record<string, unknown>): void};
   /** RF1935-3: the first source error removes this overlay's layers and sources and is reported once; nothing re-adds the same object. */
   readonly stopOnError?: boolean;
+  /** A tile of one of its sources loaded in the renderer, under onSourceTileLoaded's rules (tracked request, same source and
+   * context; metadata, idle and errored tiles do not count). Never called once the overlay is retired or removed. */
+  tileLoaded?(): void;
 }
 
 export interface Engine {
@@ -236,7 +239,8 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
   // source object and context so late events cannot recover a replacement view.
   const tileRequests = new WeakMap<object, {id: string; source: unknown; context: unknown}>();
   map.on('sourcedataloading', event => {
-    if (!options.onSourceTileLoaded || !event.tile || typeof event.tile !== 'object') return;
+    if (!event.tile || typeof event.tile !== 'object') return;
+    if (!options.onSourceTileLoaded && !overlays.get(overlayOf(event.sourceId) ?? '')?.tileLoaded) return;
     const source = map.getSource(event.sourceId);
     if (source) tileRequests.set(event.tile, {id: event.sourceId, source, context: options.sourceContext?.()});
   });
@@ -247,6 +251,7 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
     if (request && event.tile.state === 'loaded' && request.id === event.sourceId &&
         request.source === map.getSource(event.sourceId) && request.context === options.sourceContext?.()) {
       options.onSourceTileLoaded?.(event.sourceId);
+      overlays.get(overlayOf(event.sourceId) ?? '')?.tileLoaded?.();
     }
   });
   map.on('moveend', () => {

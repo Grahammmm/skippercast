@@ -425,6 +425,38 @@ test('re-submitting an overlay with a changed layout updates the mounted layer, 
   assert.deepEqual(map.layoutProps, [['gap-label', 'text-field', 'sin levantamiento']], 'only the changed text-field is applied');
 });
 
+// #3895 RETURN 2: an overlay hears when the renderer has loaded one of its tiles (bottom-relief.ts reports the Layers
+// habitat state from it), under the same rules as ENC recovery, and never after a source error retired it. Believable bugs:
+// a load counted from metadata, an errored tile or an untracked request; a tile of another source counted; a retired
+// overlay still told about a late load. With no chart-level onSourceTileLoaded the overlay's own hook still tracks.
+test('an overlay hears its own renderer-loaded tiles until a source error retires it', () => {
+  const fake = library();
+  const style = {version: 8, sources: {[COASTLINE_SOURCE]: {type: 'geojson', data: 'start'}}, layers: [{id: 'water', type: 'fill'}]};
+  const errors = [];
+  const engine = createEngine(fake.module, {host: {}, style, camera: {latitude: 35.37, longitude: -120.86, zoom: 12}, onMove() {},
+    onLayerError: (layer, error) => errors.push([layer, error.message])});
+  const [map] = fake.maps;
+  map.fire('style.load');
+  let loads = 0;
+  engine.setOverlay('relief', {stopOnError: true, sources: {'relief-1': {type: 'raster', tiles: ['r://1/{z}/{x}/{y}'], tileSize: 256}},
+    layers: [{id: 'relief-1-layer', type: 'raster', source: 'relief-1'}], tileLoaded: () => { loads += 1; }});
+  const begin = sourceId => { const tile = {state: 'loading'}; map.fire('sourcedataloading', {sourceId, tile}); return tile; };
+  const complete = (tile, sourceId, state = 'loaded') => { tile.state = state; map.fire('sourcedata', {sourceId, tile}); };
+  map.fire('sourcedata', {sourceId: 'relief-1', sourceDataType: 'metadata', isSourceLoaded: true});
+  complete({state: 'loading'}, 'relief-1');
+  complete(begin('relief-1'), 'relief-1', 'errored');
+  complete(begin(COASTLINE_SOURCE), COASTLINE_SOURCE);
+  assert.equal(loads, 0, 'metadata, untracked, errored and other sources are not a load');
+  complete(begin('relief-1'), 'relief-1');
+  assert.equal(loads, 1, 'a tracked tile that loaded is');
+  const late = begin('relief-1');
+  map.fire('error', {sourceId: 'relief-1', error: new Error('decode failed')});
+  assert.deepEqual(errors, [['relief', 'decode failed']], 'the renderer failure is reported once, to the layer');
+  assert.equal(map.getSource('relief-1'), undefined, 'and the overlay is retired');
+  complete(late, 'relief-1');
+  assert.equal(loads, 1, 'a retired overlay hears nothing more');
+});
+
 /** A browser just big enough for navigate() (as tests/test_map_stage.mjs). */
 function browser(href) {
   globalThis.location = {href};

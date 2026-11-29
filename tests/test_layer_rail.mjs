@@ -25,6 +25,8 @@ async function load() {
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {LayerRail, baseNote, baseOptions, shownBase} from './web/app/LayerRail.tsx';
       export {reliefHabitat} from './web/app/MapStage.tsx';
+      export {markUnavailable, unavailable} from './web/map/chart.ts';
+      export {BOTTOM_RELIEF} from './web/map/layers.ts';
       export {Legend} from './web/app/Legend.tsx';
       export {mpaState} from './web/map/mpa.ts';
       export {RAIL_ENTRIES} from './web/app/rail.ts';
@@ -561,4 +563,23 @@ test('style gap 2: the Depth shading note follows the verified relief habitat st
   m.reliefHabitat.value = false;
   m.reliefHabitat.value = null;
   assert.equal(note(), 'Base map, always on', 'teardown or failure: back to the fallback copy');
+});
+
+// #3895 RETURN 2: the renderer can retire the relief (engine.ts stopOnError -> chart.ts markUnavailable) without tearing
+// bottom-relief.ts down, so reliefHabitat stays false. Believable bug: the rail reads reliefHabitat alone and keeps the note
+// over a map with no relief drawn.
+test('style gap 2: a renderer-retired relief brings the fallback copy back', async t => {
+  const m = await load(), s = m.state;
+  const before = {habitat: m.reliefHabitat.value, unavailable: m.unavailable.value};
+  t.after(() => { m.reliefHabitat.value = before.habitat; m.unavailable.value = before.unavailable; });
+  t.mock.method(console, 'warn', () => {});
+  s.configureStore({v2: true, storage: null});
+  s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart`);
+  const note = () => railItems(m.render(m.h(m.LayerRail)))['Depth shading'].note;
+  m.unavailable.value = ['coastline'];
+  m.reliefHabitat.value = false;
+  assert.equal(note(), 'Always on. Rock-pile outlines are not published for this area', 'another layer failing does not hide it');
+  m.markUnavailable(m.BOTTOM_RELIEF, new Error('relief tile decode failed'));
+  assert.equal(note(), 'Base map, always on', 'retired by the renderer: the fallback copy at once');
+  assert.equal(m.reliefHabitat.value, false, 'bottom-relief.ts was not torn down (the case the rail must cover itself)');
 });

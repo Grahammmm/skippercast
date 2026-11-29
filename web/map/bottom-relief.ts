@@ -52,9 +52,10 @@ interface ReliefOptions {
   /** Fires once the overlay is drawn, with the look its tiles were baked with (relief-data.ts `reliefLook`) for the legend. */
   ready?(look: string | null): void;
   /** Style gap 2: whether the drawn tiles' kit habitat output is published (relief-data.ts `reliefHabitat`), for the Layers
-   * note. Called once with that state when the first relief tile has passed its integrity check and gone to the renderer
-   * (setOverlay alone may only queue the overlay, and no byte is checked until MapLibre asks for a tile), and with null when
-   * the relief is torn down or fails. Never called before a verified tile, so a stalled or failed first read says nothing. */
+   * note. Called once with that state when the renderer has loaded a relief tile (engine.ts Overlay `tileLoaded`) that first
+   * passed its integrity check here, and with null when the relief is torn down or fails. Never called before that, so a
+   * queued overlay, a stalled or failed read, a hole or a renderer-side failure before any load says nothing. A renderer
+   * retirement after a load is reported through `unavailable`'s chart.ts mark, which the rail also follows. */
   habitat?(state: boolean | null): void;
   page?: string;
   fetchFn?: typeof fetch;
@@ -72,7 +73,7 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
   const abort = new AbortController(), token = String(++serial), source = `${BOTTOM_RELIEF}-${token}`;
   const survey = `${source}-survey`, pattern = `${survey}-pattern`, hit = `${survey}-hit`, cueSource = `${survey}-cue`;
   const isLight = () => document.documentElement.dataset.theme === 'light';
-  let disposePaint: (() => void) | undefined, disposeSurvey: (() => void) | undefined, drawn = false, verifiedTile = false;
+  let disposePaint: (() => void) | undefined, disposeSurvey: (() => void) | undefined, drawn = false, verifiedTile = false, reported = false;
   // The data the hatch overlay was last given (the companion, then the opted-in detail), or null while it is not drawn.
   let cueData: unknown = null;
   function destroy() {
@@ -84,7 +85,8 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
     if (cueData) { cueData = null; o.engine.setOverlay(SURVEY_CUE, null); }
     if (drawn) { drawn = false; o.engine.setOverlay(BOTTOM_RELIEF, null); }
     if (chartMark.peek()?.id === survey) chartMark.value = null;
-    if (verifiedTile) { verifiedTile = false; o.habitat?.(null); }
+    verifiedTile = false;
+    if (reported) { reported = false; o.habitat?.(null); }
   }
   function fail(error: unknown) {
     if (abort.signal.aborted) return;
@@ -158,7 +160,7 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
       signal.throwIfAborted();
       // Only an authenticated hole allows MapLibre to use a parent tile.
       if (!tile) throw tileMissing();
-      if (!verifiedTile) { verifiedTile = true; o.habitat?.(a.habitat); }
+      verifiedTile = true;
       return {data: tile.data};
     });
 
@@ -314,6 +316,9 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
         tiles: [`${SCHEME}://${token}/{z}/{x}/{y}`], minzoom: a.minzoom, maxzoom: a.maxzoom, bounds: [...a.bounds]},
         ...hasDetail && current ? {[survey]: {type: 'geojson', data: current}} : {}}, layers,
         themePaint: p => paintEdits(buildLayers(p, isLight(), seafloor, field).layers),
+        // Style gap 2: the renderer loaded a tile of this relief; report the habitat state once, and only after a tile passed
+        // its integrity check above (a hole or a failed read never loads, and a retired overlay is never called).
+        tileLoaded: () => { if (!signal.aborted && verifiedTile && !reported) { reported = true; o.habitat?.(a.habitat); } },
         ...control ? {control} : {},
         ...hasDetail ? {inspect: {layer: hit, alongside: COASTLINE_PICK, show(properties) {
             // Refused waypoints remain armed; successful ones change the

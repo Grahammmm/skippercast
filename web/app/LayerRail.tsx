@@ -34,11 +34,11 @@ import {regionMenu} from '../species.ts';
 import {Popover} from '../ui/Popover.tsx';
 import {Rail, RailItem} from '../ui/Rail.tsx';
 import {aerialOffer, flownText, type AerialBase} from '../map/aerial.ts';
-import {chartFailed, ENC_MIN_ZOOM} from '../map/chart.ts';
+import {chartFailed, ENC_MIN_ZOOM, unavailable} from '../map/chart.ts';
 import {aisOn, aisState} from '../map/commercial-ais.ts';
 import {CURRENT_SOURCES, currentsState} from '../map/currents.ts';
 import {ACTIVITY, ACTIVITY_ENTRY, activityAccess, activityOn, toggleActivity} from '../map/fleet.ts';
-import {chartOnly, depthLinesOn, drawsIn, layerCopy, menuList, railNoteCopies, railNotes, spotsOn, withDepthLines, withSpots} from '../map/layers.ts';
+import {BOTTOM_RELIEF, chartOnly, depthLinesOn, drawsIn, layerCopy, menuList, railNoteCopies, railNotes, spotsOn, withDepthLines, withSpots} from '../map/layers.ts';
 import {seafloorHeld, seafloorUnpublished} from '../map/seafloor.ts';
 import {contoursPublished} from '../chart-files.ts';
 import {reliefHabitat} from './MapStage.tsx';
@@ -328,8 +328,10 @@ export function LayerRail() {
   // Gap 3: a terrain-only region publishes no contour file, so Depth lines is off and not published there (never pressed).
   const noLines = !contoursPublished(region.value);
   // Style gap 2: a drawn relief whose pointer says `habitat: null` publishes no kit rock-pile outlines; say so (the Seafloor
-  // type row is a separate publication with its own state).
-  const depthNote = reliefHabitat.value === false ? t('rail.depth.habitatNull', lang) : t('rail.depth.note', lang);
+  // type row is a separate publication with its own state). A relief the renderer retired (chart.ts `unavailable`) is not
+  // drawn, so the fallback copy comes back at once.
+  const reliefRetired = unavailable.value.includes(BOTTOM_RELIEF);
+  const depthNote = reliefHabitat.value === false && !reliefRetired ? t('rail.depth.habitatNull', lang) : t('rail.depth.note', lang);
   return (
     <Rail class="app-rail" label={t('rail.aria', lang)} header={<><h2 class="ui-eyebrow app-rail-title">{t('rail.title', lang)}</h2><LookFor /><Presets /></>} footer={<><BaseChoice /><ThemeChoice inMenu /></>}>
       {[

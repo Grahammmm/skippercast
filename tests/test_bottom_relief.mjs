@@ -128,17 +128,21 @@ test('region switches retire the old reader; a late or held pointer cannot add a
   assert.deepEqual(c.errors, []);
 });
 
-// Style gap 2 (#3895 RETURN 1): the Layers note's habitat state follows a relief tile that passed its integrity check, not
-// `ready` (setOverlay may only queue the overlay, and no byte is checked until MapLibre asks for a tile). Believable bugs: the
-// state reported while the first tile read is stalled; a hole counted as a drawn tile; the state left behind on teardown.
+// Style gap 2 (#3895 RETURN 1 + 2): the Layers note's habitat state follows the renderer's own success: the overlay's
+// `tileLoaded` (engine.ts calls it when MapLibre has loaded one of its tiles; tests/test_map_layers.mjs drives the real
+// engine), and only once a tile passed the integrity check here. Believable bugs: the state reported when the protocol
+// returns bytes (before MapLibre decodes them) or while the first read is stalled; a hole counted as a drawn tile; the
+// state left behind on teardown. A renderer retirement is the rail's own check (tests/test_layer_rail.mjs).
 const styled = region => ({...pointer(region), style: {baked: 'd'.repeat(64), contours: null, habitat: null, built_with: 'nearshore-v1.0.0'}});
 const rangeReads = c => c.fetches.filter(([, init]) => init?.headers?.Range).length;
-test('style gap 2: the habitat state waits for a verified tile and is cleared on teardown', async t => {
+test('style gap 2: the habitat state waits for a renderer-loaded verified tile and is cleared on teardown', async t => {
   const c = chart(t);
   const hole = c.start('hole', styled('hole'));
   await tick();
+  const holeOverlay = c.overlay;
   await assert.rejects(c.tile(c.template, 169), {status: 404});
-  assert.deepEqual(c.habitats, [], 'an authenticated hole is not a drawn tile');
+  holeOverlay.tileLoaded();
+  assert.deepEqual(c.habitats, [], 'an authenticated hole is not a verified tile, even if the renderer reports a load');
   hole.destroy();
   assert.deepEqual(c.habitats, [], 'nothing reported, so nothing to clear');
   const release = c.holdRange();
@@ -151,8 +155,11 @@ test('style gap 2: the habitat state waits for a verified tile and is cleared on
   assert.deepEqual(c.habitats, [], 'a stalled first tile read reports nothing');
   release();
   await first;
-  assert.deepEqual(c.habitats, [false], 'the verified tile reports the pointer state (habitat null -> false)');
+  assert.deepEqual(c.habitats, [], 'verified bytes handed to MapLibre are not yet a drawn tile');
+  c.overlay.tileLoaded();
+  assert.deepEqual(c.habitats, [false], 'the renderer load reports the pointer state (habitat null -> false)');
   await c.tile(c.template);
+  c.overlay.tileLoaded();
   assert.deepEqual(c.habitats, [false], 'reported once');
   north.destroy();
   assert.deepEqual(c.habitats, [false, null], 'teardown clears it');
@@ -165,13 +172,16 @@ test('style gap 2: a failed tile clears the habitat state; a failed first read n
   await tick();
   const north = c.template;
   await c.tile(north);
+  c.overlay.tileLoaded();
   assert.deepEqual(c.habitats, [false]);
   c.breakRange();
   await assert.rejects(c.tile(north), /did not return the requested range/);
   assert.deepEqual(c.habitats, [false, null], 'failure clears it before unavailable');
   c.start('south', styled('south'));
   await tick();
+  const south = c.overlay;
   await assert.rejects(c.tile(c.template), /did not return the requested range/);
+  south.tileLoaded();
   assert.deepEqual(c.habitats, [false, null], 'a first read that fails reports nothing');
   assert.equal(c.errors.length, 2);
 });
