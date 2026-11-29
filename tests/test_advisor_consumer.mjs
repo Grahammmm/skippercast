@@ -156,6 +156,45 @@ dbTest('1c: a message delivered twice in one batch is handled once; a failed gro
   assert.deepEqual(['in1', 'in2', 'in3'].map(id => row(sql, id).status), ['done', 'done', 'done']);
 });
 
+dbTest('1c: when a person\'s earlier turn retries, their later message in the same batch goes back behind it, unanswered; others go on', async () => {
+  const {sql, db} = twoPeople(), ch = channel();
+  let fail = true;
+  const {log, handler} = recorder(async (contact, message) => { if (message.id === 'in1' && fail) { fail = false; throw Error('model busy'); } });
+  // in2 first in the batch: stored order still puts in1 first; in1 fails once and asks for a retry.
+  const batch = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in2'}, {message_id: 'in1'}, {message_id: 'in3'}]);
+  const {value: result, lines} = await quiet(() => consumeAdvisor(batch, {...ON, DB: db}, {channel: ch, handler, now: () => T0}));
+  assert.deepEqual(batch.messages.map(m => m.outcome), ['retry', 'retry', 'ack']);
+  const [in2, in1] = batch.messages;
+  assert.ok(in2.delay > in1.delay, `in2 comes back after in1 (${in2.delay} s vs ${in1.delay} s)`);
+  assert.ok(!log.includes('start in2'), 'in2 never ran while in1 was waiting for its retry');
+  assert.deepEqual({done: result.done, retried: result.retried, sends: result.sends}, {done: 1, retried: 2, sends: 1});
+  assert.deepEqual(ch.sent.map(m => m.text), ['re in3'], 'only the other person was answered');
+  assert.deepEqual(['in1', 'in2', 'in3'].map(id => row(sql, id).status), ['queued', 'queued', 'done']);
+  assert.ok(lines.some(l => /advisor_wait_behind_retry/.test(l)));
+  // Both come back: in1 answered first, then in2.
+  const again = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in2'}, {message_id: 'in1'}], 2);
+  log.length = 0;
+  const {value: second} = await quiet(() => consumeAdvisor(again, {...ON, DB: db}, {channel: ch, handler, now: () => T0}));
+  assert.deepEqual(again.messages.map(m => m.outcome), ['ack', 'ack']);
+  assert.deepEqual(second.done, 2);
+  assert.deepEqual(log, ['start in1', 'end in1', 'start in2', 'end in2']);
+  assert.deepEqual(ch.sent.map(m => m.text), ['re in3', 're in1', 're in2']);
+});
+
+dbTest('1c: a stored-row failure before the turn also holds back that person\'s later message', async () => {
+  const {sql, db} = twoPeople(), ch = channel(), {log, handler} = recorder();
+  // The contact lookup for in1's turn fails (D1 error inside consumeOne, before the handler).
+  let broke = false;
+  const flaky = {...db, prepare(q) { if (!broke && q.startsWith('SELECT * FROM advisor_contacts')) { broke = true; throw Error('D1 busy'); } return db.prepare(q); }};
+  const batch = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}, {message_id: 'in2'}]);
+  const {value: result} = await quiet(() => consumeAdvisor(batch, {...ON, DB: flaky}, {channel: ch, handler, now: () => T0}));
+  assert.deepEqual(batch.messages.map(m => m.outcome), ['retry', 'retry']);
+  assert.ok(batch.messages[1].delay > batch.messages[0].delay);
+  assert.deepEqual(log, []);
+  assert.deepEqual({done: result.done, retried: result.retried, sends: result.sends}, {done: 0, retried: 2, sends: 0});
+  assert.equal(row(sql, 'in2').status, 'queued');
+});
+
 dbTest('a handler throw retries with backoff, puts the inbound back to queued with a redacted reason', async () => {
   const {sql, db} = setup(), ch = channel();
   const handler = async () => { throw Error('model said no to +18055550100 ' + 'y'.repeat(300)); };

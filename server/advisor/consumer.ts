@@ -809,7 +809,11 @@ function turn(env: Env, started: number, deps: ConsumerDeps, message: QueueMessa
   recordAdvisorTurn(env, {intent, outcome, ms: clock(deps) - started, actions, sends, retries: Math.max(0, (message.attempts ?? 1) - 1)});
 }
 
-async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, out: AdvisorConsumeResult): Promise<void> {
+/** Retry backoff for a turn that failed: 20 s x attempts, at most 300 s. */
+const backoff = (message: QueueMessage): number => Math.min(300, 20 * Math.max(1, message.attempts ?? 1));
+
+/** One queued message through the turn. Returns the retry delay (seconds) when it asked for a retry, else undefined. */
+async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, out: AdvisorConsumeResult): Promise<number | undefined> {
   const db = env.DB!, started = clock(deps), id = message.body?.message_id;
   if (typeof id !== 'string' || !ID.test(id)) { out.invalid++; message.ack(); return; }
   const row = await inbound(db, id);
@@ -830,8 +834,9 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
       {attempt: message.attempts ?? 1, retries: deps.mediaRetries ?? MEDIA_RETRIES, now: clock(deps)});
     if (media.retry) {
       await setStatus(db, id, 'queued', ['processing'], 'media-fetch');
-      message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
-      out.retried++; turn(env, started, deps, message, 'media', 'retried'); return;
+      const delay = backoff(message);
+      message.retry({delaySeconds: delay});
+      out.retried++; turn(env, started, deps, message, 'media', 'retried'); return delay;
     }
     mediaError = media.error;
     // TA-M1: a photo vision cannot read as stored waits for the media job's public.jpg.
@@ -840,7 +845,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
       await setStatus(db, id, 'queued', ['processing'], 'media-derive');
       advisorLog('info', 'advisor_media_wait_derived', {attempt: message.attempts ?? 1, job});
       message.retry({delaySeconds: DERIVED_RETRY_SECONDS});
-      out.retried++; turn(env, started, deps, message, 'media', 'waiting'); return;
+      out.retried++; turn(env, started, deps, message, 'media', 'waiting'); return DERIVED_RETRY_SECONDS;
     }
   }
 
@@ -852,8 +857,9 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     const why = reason(error);
     await setStatus(db, id, 'queued', ['processing'], why);
     advisorLog('error', 'advisor_turn_failed', {attempt: message.attempts, reason: why});
-    message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
-    out.retried++; turn(env, started, deps, message, 'error', 'retried'); return;
+    const delay = backoff(message);
+    message.retry({delaySeconds: delay});
+    out.retried++; turn(env, started, deps, message, 'error', 'retried'); return delay;
   }
   if (result === TIMED_OUT) {
     if ((message.attempts ?? 1) <= 1) {
@@ -862,7 +868,7 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
       if (contact.status === 'active') out.sends += Number(await sendOnce(env, deps, contact, id, 'still-working', {text: t(contact.language, 'still_working')}));
       advisorLog('warn', 'advisor_turn_timeout', {attempt: message.attempts});
       message.retry({delaySeconds: TIMEOUT_RETRY_SECONDS});
-      out.retried++; turn(env, started, deps, message, 'timeout', 'timeout'); return;
+      out.retried++; turn(env, started, deps, message, 'timeout', 'timeout'); return TIMEOUT_RETRY_SECONDS;
     }
     // The one retry also ran out of time: give up as the dead-letter path would.
     await setStatus(db, id, 'failed', ['processing'], 'timeout');
@@ -879,8 +885,9 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
     const why = reason(error);
     await setStatus(db, id, 'queued', ['processing'], why);
     advisorLog('error', 'advisor_apply_failed', {attempt: message.attempts, reason: why});
-    message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
-    out.retried++; turn(env, started, deps, message, intent, 'retried', actions.length); return;
+    const delay = backoff(message);
+    message.retry({delaySeconds: delay});
+    out.retried++; turn(env, started, deps, message, intent, 'retried', actions.length); return delay;
   }
   const usage = result.usage ?? {};
   await db.prepare("UPDATE advisor_messages SET status='done',intent=?,error=?,tokens_in=?,tokens_out=? WHERE id=?")
@@ -910,14 +917,24 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
     return out;
   }
   // 1c: different people at the same time, one person's messages one after another.
+  // Once one of a person's turns asks for a retry, that person's later messages in this batch
+  // go back too, a second behind it, so none of them is answered before the earlier turn.
   await Promise.all((await byContact(env.DB, batch.messages)).map(async group => {
+    let behind: number | undefined;
     for (const message of group) {
-      try { await consumeOne(message, env, deps, out); }
+      if (behind !== undefined) {
+        out.retried++;
+        advisorLog('info', 'advisor_wait_behind_retry', {attempt: message.attempts});
+        message.retry({delaySeconds: behind + 1});
+        continue;
+      }
+      try { behind = await consumeOne(message, env, deps, out); }
       catch (error) {
         // D1 itself failed before the handler ran: retry the whole message.
         out.retried++;
         advisorLog('error', 'advisor_consume_failed', {attempt: message.attempts, reason: reason(error)});
-        message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
+        behind = backoff(message);
+        message.retry({delaySeconds: behind});
       }
     }
   }));

@@ -82,7 +82,10 @@ Reply speed: the queue delivers a batch without waiting for it to fill
 up to 5 s. Inside a batch, different people's messages run at the same time
 (one person's slow turn never holds up another's reply); one person's messages,
 and a repeated delivery of one message, run one after another in the order
-they were stored. Two batches can still run at once (`max_concurrency: 2`),
+they were stored. When one of a person's turns asks for a retry, that
+person's later messages in the same batch are not run: they go back to the
+queue a second behind it (each such wait uses one of the message's
+deliveries). Two batches can still run at once (`max_concurrency: 2`),
 so a quick follow-up from the same person that lands in a second batch can
 overlap the first, as before; web chat runs inline and does not use the queue.
 
