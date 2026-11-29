@@ -132,6 +132,62 @@ def detail_document(zone_detail: bytes, region: str, source_ids: dict) -> bytes:
     return _canonical(doc)
 
 
+SEAMS_SCHEMA = 'sc-survey-seams/1'
+SEAMS_KEYS = frozenset({'schema', 'region', 'zone_detail_sha256', 'omit', 'reviewed'})
+_HEX64 = frozenset('0123456789abcdef')
+
+
+def geometry_sha256(feature) -> str:
+    """The id a seam review uses for a feature: SHA-256 of its geometry in the detail's canonical JSON form."""
+    return hashlib.sha256(_canonical(feature.get('geometry') if isinstance(feature, dict) else None)).hexdigest()
+
+
+def _hex64(value) -> bool:
+    return isinstance(value, str) and len(value) == 64 and set(value) <= _HEX64
+
+
+def omit_reviewed_seams(detail: bytes, review: bytes, region: str, zone_sha256: str) -> tuple[bytes, int]:
+    """``detail`` without the no-survey features a seam review names, and how many it left out.
+
+    A review (``sc-survey-seams/1``) is reviewed input, never a geometric guess: it names one region, the SHA-256 of
+    the exact zone detail it was reviewed against, and each no-survey feature to leave out by ``geometry_sha256``,
+    with its evidence. It is refused (``ValueError``) when the zone detail is not that one, or when an entry does not
+    name exactly one no-survey feature of it; every other feature, including any unlisted no-survey area, is kept.
+    """
+    try:
+        doc = json.loads(review.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError('seam review is not JSON') from None
+    if not isinstance(doc, dict) or doc.keys() != SEAMS_KEYS or doc['schema'] != SEAMS_SCHEMA:
+        raise ValueError(f'seam review is not a {SEAMS_SCHEMA} object with ' + ', '.join(sorted(SEAMS_KEYS)))
+    if doc['region'] != region:
+        raise ValueError(f'seam review is for {doc["region"]!r}, not {region!r}')
+    if not isinstance(doc['reviewed'], str) or not doc['reviewed'].strip():
+        raise ValueError('seam review must say who reviewed it (reviewed)')
+    if doc['zone_detail_sha256'] != zone_sha256:
+        raise ValueError('seam review was made for another zone detail; review this one again')
+    entries = doc['omit']
+    if (not isinstance(entries, list) or not entries
+            or any(not isinstance(e, dict) or e.keys() != {'geometry_sha256', 'evidence'} for e in entries)):
+        raise ValueError('seam review omit must list {geometry_sha256, evidence} entries')
+    wanted = [e['geometry_sha256'] for e in entries]
+    if not all(_hex64(h) for h in wanted) or len(set(wanted)) != len(wanted):
+        raise ValueError('seam review omit needs distinct lower-case SHA-256 geometry ids')
+    if any(not isinstance(e['evidence'], str) or not e['evidence'].strip() for e in entries):
+        raise ValueError('every seam review entry needs its evidence')
+    out = _document(detail)
+    ids = [geometry_sha256(f) for f in out['features']]
+    none = {h for h, f in zip(ids, out['features']) if f['properties'].get('tier') == 'none'}
+    for h in wanted:
+        if ids.count(h) != 1 or h not in none:
+            raise ValueError(f'seam review entry {h[:12]} is not exactly one no-survey feature of this detail; '
+                             'no-survey geometry ids here: ' + (', '.join(sorted(none)) or 'none'))
+    kept = [f for h, f in zip(ids, out['features']) if h not in wanted]
+    if not any(f['properties'].get('tier') != 'none' for f in kept):
+        raise ValueError('seam review would leave no surveyed area')
+    return _canonical(dict(out, features=kept)), len(out['features']) - len(kept)
+
+
 def check_detail_sources(decoded: bytes, source_ids) -> None:
     """The Chart draws a survey detail only if each surveyed area names exactly one of the release's own sources.
 

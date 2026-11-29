@@ -139,8 +139,8 @@ RUNS_DIR = 'runs'
 RUN_LOG_SCHEMA = 'sc-run-log/1'
 EXIT_STATES = {1: 'failed', 2: 'not available', 3: 'blocked', 4: 'held', 5: 'busy'}
 # file-valued options: the guard and the stage see the same spelling
-PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa_support', 'census')
-RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config'}
+PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa_support', 'census', 'survey_seams')
+RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config', 'survey_seams'}
 RECORD_METADATA = ('coarse_source', 'coarse_date', 'norm')
 GB = 10 ** 9
 STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
@@ -375,6 +375,8 @@ def stage_extras(args, out):
         extra['inventory'] = ['--survey', args.survey]
     for stage in surveyed:
         extra['package'] += ['--upstream', f'{stage}:public']
+    if args.survey_seams and 'survey_detail' in surveyed:
+        extra['survey_detail'] += ['--reviewed-seams', args.survey_seams]
     if args.provenance:
         extra['select'] += ['--provenance', args.provenance]
     for source_id in args.exclude_source or ():
@@ -1093,6 +1095,8 @@ def parse(argv):
     parser.add_argument('--survey', default='none', choices=tuple(SURVEY_SKIPS),
                         help='survey layers in the release: none (default; no survey stage), detail '
                         '(survey_detail only) or detail-and-gap (survey_detail and survey_gap)')
+    parser.add_argument('--survey-seams', help='survey_detail input: reviewed sc-survey-seams/1 record of no-survey '
+                        'clip seams to leave out (needs --survey detail or detail-and-gap)')
     parser.add_argument('--basemap', help='local basemap PMTiles (required for shots, qa and envelope)')
     parser.add_argument('--qa-support', help='qa option: mosaic support_class TIFF')
     parser.add_argument('--qa-fine-proof', nargs=2, action='append', metavar=('ZOOM', 'PATH'),
@@ -1147,6 +1151,8 @@ def main(argv=None, cfg=None):
     if args.through in SURVEY_SKIPS[args.survey]:
         parser.error(f'--survey {args.survey} skips {args.through}; choose a stage this chain runs '
                      '(survey stages run only with --survey detail or detail-and-gap)')
+    if args.survey_seams and args.survey == 'none':
+        parser.error('--survey-seams is a survey_detail input; use --survey detail or detail-and-gap')
     if args.scope != 'public' and any(stage in chain_through(args.through, SURVEY_SKIPS[args.survey])
                                       for stage in SURVEY_STAGES):
         parser.error(f'the chain reaches the public-only survey stages; with --scope {args.scope} '
