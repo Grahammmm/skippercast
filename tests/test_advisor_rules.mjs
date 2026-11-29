@@ -212,6 +212,70 @@ dbTest('get_rules: the table for the contact region, with source, checked date a
   assert.ok(!JSON.stringify(none.result).includes('"unavailable"'), 'an empty answer is a real answer');
 });
 
+// ---- dated rules (slice 6b): a rule that ends on its own date ------------------------
+
+const {datedRules, DATED_RULES} = await import('../server/advisor/answers/dated-rules.ts');
+const {DATED_NOTE} = await import('../server/advisor/tools/get_rules.ts');
+const SHARK = DATED_RULES.find(e => e.id === 'white-shark-shore-gear-2026');
+
+test('dated rules: the 2026 shore-gear rule is in force south of Pigeon Point through 2026-12-31, then "check CDFW", never allowed', () => {
+  assert.ok(SHARK, 'the catalog carries the shore-gear rule');
+  assert.deepEqual([SHARK.valid_from, SHARK.valid_through, SHARK.status], ['2026-07-03', '2026-12-31', 'review']);
+  assert.match(SHARK.source_url, /^https:\/\/fgc\.ca\.gov\//);
+  const on = d => datedRules('morro-bay', d).map(r => [r.id, r.applies, r.status, r.review_required]);
+  assert.deepEqual(on('2026-11-28'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]]);
+  assert.deepEqual(on('2026-12-31'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]], 'the last day is still in force');
+  assert.deepEqual(on('2027-01-01'), [['white-shark-shore-gear-2026', 'yes', 'check_cdfw', true]], 'after its date: may have ended or been extended');
+  assert.deepEqual(on('2026-07-02'), [], 'not yet in force');
+  assert.deepEqual(on('2026-07-03').map(r => r[2]), ['in_force']);
+  assert.deepEqual(datedRules('southern-california', '2026-11-28').map(r => r.applies), ['yes']);
+  assert.deepEqual(datedRules('crescent-city', '2026-11-28'), [], 'north of Pigeon Point: not mentioned');
+  for (const bad of ['2026-11-31', 'Saturday', '', null]) assert.deepEqual(datedRules('morro-bay', bad), [], `${bad}: not a real day`);
+  assert.deepEqual(datedRules('atlantis', '2026-11-28'), [], 'unknown region');
+  const r = datedRules('morro-bay', '2026-11-28')[0];
+  assert.equal(r.valid_through, '2026-12-31');
+  assert.match(r.rule, /1,000 yd of shore/);
+  assert.match(r.extension, /pending/);
+});
+
+test('dated rules: scope by the line (wholly south yes, crossing may, wholly north none), state, and an unreadable end date', () => {
+  const entry = over => [{...SHARK, ...over}];
+  // morro-bay bounds run 34.95 .. 35.85 N.
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({south_of_lat: 35.85})).map(r => r.applies), ['yes'], 'north edge on the line');
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({south_of_lat: 35.5})).map(r => r.applies), ['may'], 'the line crosses it');
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({south_of_lat: 34.95})), [], 'south edge on the line: other side');
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({jurisdiction: 'oregon'})), [], 'another state');
+  for (const end of ['2026-13-01', '', null]) {
+    assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({valid_through: end})).map(r => r.status), ['check_cdfw'], `end ${end}: never in force`);
+  }
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({valid_from: 'soon'})), [], 'an unreadable start is never stated');
+  assert.equal(datedRules('morro-bay', '2026-11-28', entry({status: 'active'}))[0].review_required, false);
+  const saved = globalThis.REGIONS['morro-bay'];
+  globalThis.REGIONS['morro-bay'] = {...saved, bounds: undefined};
+  try { assert.deepEqual(datedRules('morro-bay', '2026-11-28').map(r => r.applies), ['may'], 'no bounds: may apply'); }
+  finally { globalThis.REGIONS['morro-bay'] = saved; }
+});
+
+dbTest('get_rules: dated rules for the trip day come before the table rows, with how to say them; none north of the line', async () => {
+  const {db} = seeded();
+  const tool = TOOL_BY_NAME.get('get_rules');
+  const today = await tool.run({species_key: 'lingcod'}, ctx(db));
+  assert.equal(today.result.day, '2026-10-04', 'no date: today in the region');
+  assert.deepEqual(today.result.dated_rules.map(r => [r.id, r.status]), [['white-shark-shore-gear-2026', 'in_force']]);
+  const keys = Object.keys(today.result);
+  assert.ok(keys.indexOf('dated_rules') < keys.indexOf('rules'), 'a long result never cuts the dated rule off');
+  assert.ok(today.result.note.includes(DATED_NOTE));
+  assert.match(DATED_NOTE, /never say it is allowed now/);
+  const later = await tool.run({species_key: 'lingcod', date: '2027-01-09'}, ctx(db));
+  assert.deepEqual([later.result.day, later.result.dated_rules[0].status], ['2027-01-09', 'check_cdfw']);
+  assert.equal((await tool.run({species_key: 'lingcod', date: 'next Saturday'}, ctx(db))).result.day, '2026-10-04', 'not a YYYY-MM-DD day: today');
+  const north = await tool.run({species_key: 'lingcod', region: 'crescent-city'}, ctx(db));
+  assert.equal(north.result.dated_rules, undefined);
+  assert.equal(north.result.day, undefined);
+  assert.ok(!north.result.note.includes(DATED_NOTE));
+  assert.ok(JSON.stringify(today.result).length < 4000, 'inside the engine tool-result limit');
+});
+
 // ---- the engine's rules guard with a real get_rules call ------------------------------
 
 function fakeApi(responses) {

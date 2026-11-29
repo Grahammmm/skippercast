@@ -9,14 +9,20 @@ import {lookupRules} from '../answers/rules.ts';
 import {contactRegion, resolveSpecies} from '../answers/resolve.ts';
 import {regionConfig} from '../answers/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
+import {datedRules} from '../answers/dated-rules.ts';
+import {localDate} from '../answers/time.ts';
+import {isDate} from '../score/legal.ts';
 
 const MAX_RULES = 6, NOTE = 280;
+/** How to say a dated rule (slice 6b): in force through its date; after it, never "allowed now". */
+export const DATED_NOTE = 'dated_rules hold on day for every fish: mention each one that touches their trip (shore, pier, kayak or near shore). in_force: state it as in force through valid_through. check_cdfw: say it may have ended or been extended and to check CDFW before using that gear; never say it is allowed now. applies "may": say it applies only on the side of the line it names. review_required: add "double-check" and the source.';
 const clip = (s: string | null): string | null => s && s.length > NOTE ? `${s.slice(0, NOTE - 1).replace(/\s+\S*$/, '')}…` : s;
 
 export const getRules: AdvisorTool = {
   name: 'get_rules',
-  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it. The only source of size limits, bag limits, seasons, closures and depth limits: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
-  input_schema: {type: 'object', additionalProperties: false, required: ['species_key'], properties: {species_key: {type: 'string'}, region: {type: 'string', description: 'Region id; default: the contact region'}}},
+  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it, plus any dated rule (such as an emergency gear rule) in force on the trip day. The only source of size limits, bag limits, seasons, closures, depth limits and gear rules: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
+  input_schema: {type: 'object', additionalProperties: false, required: ['species_key'], properties: {species_key: {type: 'string'}, region: {type: 'string', description: 'Region id; default: the contact region'},
+    date: {type: 'string', description: 'The trip day YYYY-MM-DD when they named one; default today'}}},
   roles: ['angler', 'skipper', 'crew'],
   intent: 'rules',
   async run(input, ctx) {
@@ -25,8 +31,13 @@ export const getRules: AdvisorTool = {
     const wanted = typeof input.region === 'string' && regionConfig(input.region) ? input.region : contactRegion(ctx.contact, ctx.settings);
     const known = ALL_SPECIES_KEYS.has(canonicalSpecies(species));   // as links.ts linkPath('rules:<key>'): only a link that resolves
     const rules = (await lookupRules(ctx.db, {region: wanted, speciesKey: species, now: ctx.now})).slice(0, MAX_RULES);
+    // Rules that end on their own date (slice 6b) for the trip day, or today; before the table rows so a long result never
+    // cuts them off.
+    const day = typeof input.date === 'string' && isDate(input.date) ? input.date : localDate(ctx.now, regionConfig(wanted)?.timezone);
+    const dated = datedRules(wanted, day);
     return {result: {
       species_key: species, region: wanted,
+      ...(dated.length ? {day, dated_rules: dated} : {}),
       rules: rules.map(r => ({
         species_key: r.species_key, label: r.species_label, applies_as: r.applies_as,
         size_min_in: r.size_min_in, size_max_in: r.size_max_in, bag_limit: r.bag_limit, bag_notes: clip(r.bag_notes),
@@ -36,7 +47,8 @@ export const getRules: AdvisorTool = {
       })),
       any_stale: rules.some(r => r.stale),
       link: known ? `{{link:rules:${species}}}` : '{{link:rules}}',
-      note: rules.length ? 'Quote only these rows, with the source and checked date. A stale row: say "double-check" and give the link.' : 'No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number.',
+      note: [rules.length ? 'Quote only these rows, with the source and checked date. A stale row: say "double-check" and give the link.' : 'No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number.',
+        dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
     }};
   },
 };

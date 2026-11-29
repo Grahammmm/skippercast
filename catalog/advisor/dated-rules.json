@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "about": "Rules that end on their own date, before the reviewed rules table does (fishing friend slice 6b, issue #3845). Hand-reviewed; every entry cites its source page and the day a person read it. The advisor quotes an entry only through answers/dated-rules.ts: in force up to valid_through, then 'may have ended or been extended: check CDFW', never 'allowed now'. status 'review' = review-required (the friend still states the restriction, with 'double-check'). Scope is by latitude: a region wholly on the rule's side of the line gets 'applies', a region the line crosses gets 'may apply'.",
+  "rules": [
+    {
+      "id": "white-shark-shore-gear-2026",
+      "title": "White shark emergency gear rule (from shore and near shore)",
+      "rule": "From shore or within 1,000 yd of shore, Pigeon Point to the Mexico border: no hooks wider than 1.5 in (inside measurement) and no metal or wire lines or leaders. Shore means beaches, banks, piers, jetties, breakwaters and docks.",
+      "jurisdiction": "california",
+      "south_of_lat": 37.18333333333333,
+      "line_name": "Pigeon Point (37° 11' N, the line the regions' bounds use)",
+      "valid_from": "2026-07-03",
+      "valid_through": "2026-12-31",
+      "extension": "An extension was adopted 2026-10-14; its approval and new end date are pending.",
+      "regulation": "Title 14 CCR sections 28.06 and 28.65 (emergency)",
+      "source_name": "California Fish and Game Commission, New and Proposed Regulations - 2026 (Recreational Gear Restrictions for White Shark, Emergency and Emergency Extension)",
+      "source_url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
+      "checked": "2026-11-28",
+      "status": "review"
+    }
+  ]
+}
