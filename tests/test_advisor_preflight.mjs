@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {parseArgs, runPreflight, formatResults, judgeRules, PILOT_SPECIES, PREVIEW_SPECIES, RUNBOOKS, COOKIE} from '../scripts/advisor/preflight.mjs';
+import {parseArgs, runPreflight, formatResults, judgeRules, previewSpecies, PILOT_SPECIES, PREVIEW_SPECIES, RUNBOOKS, COOKIE} from '../scripts/advisor/preflight.mjs';
 
 const BASE = 'https://example.test', SESSION = 'a'.repeat(43), NOW = Date.parse('2026-10-20T16:00:00Z');
 const fresh = '2026-10-10T00:00:00.000Z';
@@ -148,6 +148,28 @@ test('preview rules gate: other-region rows never pass it; Morro Bay or jurisdic
   const off = await runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({'/api/advisor/health': [404, 'Not found'], '/api/admin/rules?jurisdiction=california-central': [404, {error: 'Not found'}]}).fetcher, root: checkout(), now: NOW});
   assert.equal(previewRow(off), undefined);
   assert.equal(off.find(r => r.id === '6' && r.title === 'Rules').status, 'fail');
+});
+
+// Contract (Fable F-RECHECK F05 Q2): the friend answers for any fish a visitor names, so with only rockfish/lingcod/halibut
+// active 9 of 67 eval questions (copper, cabezon, salmon, crab ...) still said "double-check". The preview gate covers every
+// non-retired row Morro Bay reads, not a fixed list; other regions' and retired rows still do not count.
+const CENTRAL_STAR = ['albacore', 'bluefin', 'bronzespotted', 'cabezon', 'canary', 'copper', 'cowcod', 'dungeness', 'halibut', 'kelp-greenling', 'lingcod', 'other', 'quillback', 'rockfish', 'salmon', 'vermilion', 'yelloweye'];
+test('preview rules gate: every row Morro Bay reads must be active, not only rockfish/lingcod/halibut', async () => {
+  const previewRow = results => results.find(r => r.id === '6' && r.title.startsWith('Rules the private preview reads'));
+  const run = rules => runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({'/api/admin/rules?jurisdiction=california-central': [200, {rules}]}).fetcher, root: checkout(), now: NOW});
+  assert.deepEqual(previewSpecies(CENTRAL_STAR.map(k => rule(k))), ['rockfish', 'lingcod', 'halibut', ...CENTRAL_STAR.filter(k => !PREVIEW_SPECIES.includes(k))]);
+  const all = await run(CENTRAL_STAR.map(k => rule(k)));
+  assert.equal(previewRow(all).status, 'pass');
+  assert.equal(previewRow(all).detail, '17 species ok');
+  // The runbook as it was (#3941): only the three main fish checked, the other 14 '*' rows left as imported.
+  const threeOnly = await run(CENTRAL_STAR.map(k => rule(k, PREVIEW_SPECIES.includes(k) ? {} : {status: 'review'})));
+  assert.equal(previewRow(threeOnly).status, 'fail');
+  assert.match(previewRow(threeOnly).detail, /^albacore: 1 of 1 not active/);
+  assert.match(previewRow(threeOnly).detail, /copper: 1 of 1 not active.*dungeness: 1 of 1 not active/);
+  assert.equal(previewRow(threeOnly).detail.split('; ').length, 14);
+  // A review row elsewhere, a retired row and a Morro Bay row each count only as Morro Bay's answers read them.
+  const scoped = await run([...PREVIEW_SPECIES.map(k => rule(k)), rule('copper', {region: 'cambria', status: 'review'}), rule('salmon', {status: 'retired'}), rule('cabezon', {region: 'morro-bay', status: 'review'})]);
+  assert.equal(previewRow(scoped).detail, 'cabezon: 1 of 1 not active, due, without a valid review in the last 30 days or without a source');
 });
 
 test('judgeRules: every pilot species needs an active, fresh, sourced row; retired rows are ignored', () => {
