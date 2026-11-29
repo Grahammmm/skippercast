@@ -52,3 +52,53 @@ test('the web chat opens, sends a message and shows the reply', async ({page, co
   await checkA11y(page, 'advisor-chat', info.project.name);
   expect(pageErrors).toEqual([]);
 });
+
+// 1c-2 (acknowledge, then answer): a message still unanswered after 0.8 s gets the 👀 reaction; an answer that comes
+// sooner gets none; a send that fails loses it. The page clock drives the timers; the reply is held by the test.
+test('the web chat shows 👀 on a message whose answer takes longer than 0.8 s', async ({page, pageErrors}) => {
+  await page.clock.install({time: new Date('2026-11-29T09:00:00Z')});
+  let held: ((status: number) => Promise<void>) | null = null;
+  await page.route('**/api/advisor/web/message', route => {
+    held = status => route.fulfill(status === 200
+      ? {json: {replies: [{id: 'r1', text: 'Reef edge north of the rock, early.', links: [], media: []}]}}
+      : {status, json: {error: 'failed'}});
+  });
+  await page.goto('/chat.html');
+  await page.clock.pauseAt(new Date('2026-11-29T09:01:00Z'));   // from here only runFor moves the timers
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  const input = panel.getByRole('textbox', {name: 'Message'});
+  const ack = panel.getByRole('img', {name: 'SkipperCast saw this and is looking it up'});
+  const sendHeld = async (text: string) => {
+    held = null;
+    await input.fill(text);
+    await panel.getByRole('button', {name: 'Send'}).click();
+    await expect.poll(() => held !== null).toBe(true);
+  };
+
+  // Slow answer: nothing at 0.79 s, 👀 on the message at 0.8 s, kept once the answer is in.
+  await sendHeld('Rockfish Saturday?');
+  await page.clock.runFor(790);
+  await expect(ack).toHaveCount(0);
+  await page.clock.runFor(10);
+  await expect(panel.locator('.chat-line.is-you').last().getByRole('img', {name: 'SkipperCast saw this and is looking it up'})).toHaveText('👀');
+  await held!(200);
+  await expect(panel.locator('.chat-line.is-skippercast').last()).toContainText('Reef edge north of the rock, early.');
+  await expect(ack).toHaveCount(1);
+
+  // Quick answer: in before 0.8 s, so no reaction, even after the timer would have fired.
+  await sendHeld('And lingcod?');
+  await held!(200);
+  await expect(panel.locator('.chat-line.is-skippercast')).toHaveCount(3);
+  await page.clock.runFor(2000);
+  await expect(ack).toHaveCount(1);
+  await expect(panel.locator('.chat-line.is-you').last().locator('.chat-ack')).toHaveCount(0);
+
+  // Failed send after the reaction showed: the reaction goes, the failure notice shows.
+  await sendHeld('Halibut in the bay?');
+  await page.clock.runFor(800);
+  await expect(panel.locator('.chat-line.is-you').last().locator('.chat-ack')).toHaveCount(1);
+  await held!(500);
+  await expect(panel.getByRole('status')).toHaveText('The message did not go through. Check your connection and try again.');
+  await expect(panel.locator('.chat-line.is-you').last().locator('.chat-ack')).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
