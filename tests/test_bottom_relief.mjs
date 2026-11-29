@@ -46,7 +46,9 @@ function chart(t, surveyView, surveys = new Map()) {
     getComputedStyle: () => ({getPropertyValue: key => key.endsWith('opacity') ? '1' : `${root.dataset.theme ?? 'dark'}:${key}`}),
     MutationObserver: class { constructor(cb) { themeChanged = cb; } observe() {} disconnect() { themeChanged = null; } },
   });
-  const errors = [], fetches = [], handles = [], readies = [], looks = [], data = [];
+  const errors = [], fetches = [], handles = [], readies = [], looks = [], data = [], habitats = [];
+  // Style gap 2: while set, archive range reads wait on this promise (a stalled first tile read).
+  let rangeHeld = null;
   // What MapLibre would hold, as engine.ts draws it: a source is added once and keeps its first data until its owner
   // drops it; only setData replaces it.
   const mounted = new Map(), owned = new Map();
@@ -70,7 +72,7 @@ function chart(t, surveyView, surveys = new Map()) {
   const start = (region, reply = pointer(region)) => {
     const handle = attachBottomRelief({engine, region, library, surveyView, page: 'https://chart.test/map',
       seafloorOn: () => seafloor.value, fieldOn: () => field.value, unavailable: e => errors.push(e.message),
-      ready: look => { readies.push(region); looks.push(look); },
+      ready: look => { readies.push(region); looks.push(look); }, habitat: state => habitats.push(state),
       async fetchFn(raw, init) {
         const url = new URL(raw);
         fetches.push([url.pathname, init]);
@@ -79,6 +81,7 @@ function chart(t, surveyView, surveys = new Map()) {
         if (url.pathname === digestPath + chunkPath) return new Response(chunk);
         if (url.pathname === `/catalog/relief/${region}.json`) { const body = await reply; return body instanceof Response ? body : Response.json(body); }
         if (url.pathname.includes('/survey/')) return surveys.get(url.pathname)?.() ?? new Response('not a bound response');
+        if (rangeHeld) await rangeHeld;
         if (breakRange) return new Response(bytes); // full response must never be mistaken for a range
         const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(init.headers.Range).map(Number);
         return new Response(bytes.subarray(start, end + 1), {status: 206,
@@ -89,7 +92,8 @@ function chart(t, surveyView, surveys = new Map()) {
   };
   t.after(() => { handles.reverse().forEach(h => h.destroy()); Object.assign(globalThis, old); });
   const tile = (url, x = 168) => Promise.resolve().then(() => protocol({url: url.replace('{z}/{x}/{y}', `10/${x}/404`)}, new AbortController()));
-  return {start, tile, errors, fetches, readies, looks, seafloor, field, data, mounted, breakRange: () => { breakRange = true; },
+  return {start, tile, errors, fetches, readies, looks, habitats, seafloor, field, data, mounted, breakRange: () => { breakRange = true; },
+    holdRange() { let release; rangeHeld = new Promise(resolve => { release = resolve; }); return () => { rangeHeld = null; release(); }; },
     theme(value) { root.dataset.theme = value; themeChanged?.(); },
     get overlay() { return overlay; }, get before() { return before; }, get cue() { return cue; }, get cueBefore() { return cueBefore; },
     get template() { return Object.values(overlay.sources)[0].tiles[0]; }};
@@ -122,6 +126,54 @@ test('region switches retire the old reader; a late or held pointer cannot add a
   await c.tile(southTiles);
   assert.ok(c.fetches.at(-1)[0].startsWith('/feeds/tiles/relief/south/'));
   assert.deepEqual(c.errors, []);
+});
+
+// Style gap 2 (#3895 RETURN 1): the Layers note's habitat state follows a relief tile that passed its integrity check, not
+// `ready` (setOverlay may only queue the overlay, and no byte is checked until MapLibre asks for a tile). Believable bugs: the
+// state reported while the first tile read is stalled; a hole counted as a drawn tile; the state left behind on teardown.
+const styled = region => ({...pointer(region), style: {baked: 'd'.repeat(64), contours: null, habitat: null, built_with: 'nearshore-v1.0.0'}});
+const rangeReads = c => c.fetches.filter(([, init]) => init?.headers?.Range).length;
+test('style gap 2: the habitat state waits for a verified tile and is cleared on teardown', async t => {
+  const c = chart(t);
+  const hole = c.start('hole', styled('hole'));
+  await tick();
+  await assert.rejects(c.tile(c.template, 169), {status: 404});
+  assert.deepEqual(c.habitats, [], 'an authenticated hole is not a drawn tile');
+  hole.destroy();
+  assert.deepEqual(c.habitats, [], 'nothing reported, so nothing to clear');
+  const release = c.holdRange();
+  const north = c.start('north', styled('north'));
+  await tick();
+  assert.deepEqual(c.readies, ['hole', 'north'], 'the overlay is set');
+  const first = c.tile(c.template);
+  await until(() => rangeReads(c) > 0, 'the first archive read');
+  await tick();
+  assert.deepEqual(c.habitats, [], 'a stalled first tile read reports nothing');
+  release();
+  await first;
+  assert.deepEqual(c.habitats, [false], 'the verified tile reports the pointer state (habitat null -> false)');
+  await c.tile(c.template);
+  assert.deepEqual(c.habitats, [false], 'reported once');
+  north.destroy();
+  assert.deepEqual(c.habitats, [false, null], 'teardown clears it');
+  assert.deepEqual(c.errors, []);
+});
+
+test('style gap 2: a failed tile clears the habitat state; a failed first read never reports one', async t => {
+  const c = chart(t);
+  c.start('north', styled('north'));
+  await tick();
+  const north = c.template;
+  await c.tile(north);
+  assert.deepEqual(c.habitats, [false]);
+  c.breakRange();
+  await assert.rejects(c.tile(north), /did not return the requested range/);
+  assert.deepEqual(c.habitats, [false, null], 'failure clears it before unavailable');
+  c.start('south', styled('south'));
+  await tick();
+  await assert.rejects(c.tile(c.template), /did not return the requested range/);
+  assert.deepEqual(c.habitats, [false, null], 'a first read that fails reports nothing');
+  assert.equal(c.errors.length, 2);
 });
 
 test('held inputs do not fetch archive bytes; a failed range unloads the raster and land stack', async t => {

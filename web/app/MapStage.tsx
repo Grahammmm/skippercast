@@ -71,7 +71,8 @@ export const reliefDrawn = signal(false);
 export const reliefSurveyView = signal<SurveyDetailView | null>(null);
 /** MSK-2: the drawn relief's look key (web/map/relief-data.ts `reliefLook`; null = invalid), which the legend's depth chips follow. */
 export const reliefLook = signal<string | null>(null);
-/** Style gap 2: the drawn relief's kit habitat state (relief-data.ts `reliefHabitat`); null while nothing is drawn. */
+/** Style gap 2: the drawn relief's kit habitat state (relief-data.ts `reliefHabitat`); null until a verified relief tile has
+ * gone to the renderer, and again after teardown or failure (bottom-relief.ts `habitat`). */
 export const reliefHabitat = signal<boolean | null>(null);
 /** MSK-2: which nearshore legend rows the region's data supports (legend-model.ts `nearshoreRows`). Empty until the pointer
  * (MSK-4) and habitat vector (MSK-6) producers publish the flags, so no row shows today. */
@@ -94,16 +95,18 @@ function watchBottomRelief(engine: ReadonlySignal<Engine | null>) {
         fieldOn: () => layers.value.includes('water-temp') || layers.value.includes('chlorophyll') ||
           previewOn.value.some(layer => layer === 'sst' || layer === 'chlorophyll'),
         surveyView: view => { reliefSurveyView.value = view; },
-        ready: (look, habitat) => {
+        ready: look => {
           // MSK-2: an unknown look is said once, here; the legend then shows no depth colour key for it.
           if (lookDepthKey(look, 'dark').status !== 'chips') console.warn('relief-look-without-legend-colours', look);
-          reliefLook.value = look; reliefHabitat.value = habitat; reliefDrawn.value = true;
+          reliefLook.value = look; reliefDrawn.value = true;
         },
+        // Style gap 2: set only once a verified relief tile has gone to the renderer; back to null on teardown or failure.
+        habitat: state => { reliefHabitat.value = state; },
         // No `ready` pointer is normal (most regions have none yet): nothing was promised, so nothing is said.
         // Only a relief that was drawn and then failed its checks is reported.
-        unavailable: error => { const was = reliefDrawn.peek(); reliefDrawn.value = false; reliefHabitat.value = null; if (was) markUnavailable(BOTTOM_RELIEF, error); }});
+        unavailable: error => { const was = reliefDrawn.peek(); reliefDrawn.value = false; if (was) markUnavailable(BOTTOM_RELIEF, error); }});
     }).catch(() => { /* the module did not load: nothing was drawn or promised, so nothing is said */ });
-    return () => { cancelled = true; handle?.destroy(); reliefDrawn.value = false; reliefHabitat.value = null; clearUnavailable(BOTTOM_RELIEF); };
+    return () => { cancelled = true; handle?.destroy(); reliefDrawn.value = false; clearUnavailable(BOTTOM_RELIEF); };
   })};
 }
 

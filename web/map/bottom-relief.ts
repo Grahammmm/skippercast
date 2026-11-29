@@ -49,9 +49,13 @@ interface ReliefOptions {
   seafloorOn(): boolean;
   fieldOn(): boolean;
   unavailable(error: unknown): void;
-  /** Fires once the overlay is drawn, with the look its tiles were baked with (relief-data.ts `reliefLook`) for the legend
-   * and whether its kit habitat output is published (`reliefHabitat`) for the Layers note. */
-  ready?(look: string | null, habitat: boolean | null): void;
+  /** Fires once the overlay is drawn, with the look its tiles were baked with (relief-data.ts `reliefLook`) for the legend. */
+  ready?(look: string | null): void;
+  /** Style gap 2: whether the drawn tiles' kit habitat output is published (relief-data.ts `reliefHabitat`), for the Layers
+   * note. Called once with that state when the first relief tile has passed its integrity check and gone to the renderer
+   * (setOverlay alone may only queue the overlay, and no byte is checked until MapLibre asks for a tile), and with null when
+   * the relief is torn down or fails. Never called before a verified tile, so a stalled or failed first read says nothing. */
+  habitat?(state: boolean | null): void;
   page?: string;
   fetchFn?: typeof fetch;
   /** Already verified against the selected archive's release binding. Until
@@ -68,7 +72,7 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
   const abort = new AbortController(), token = String(++serial), source = `${BOTTOM_RELIEF}-${token}`;
   const survey = `${source}-survey`, pattern = `${survey}-pattern`, hit = `${survey}-hit`, cueSource = `${survey}-cue`;
   const isLight = () => document.documentElement.dataset.theme === 'light';
-  let disposePaint: (() => void) | undefined, disposeSurvey: (() => void) | undefined, drawn = false;
+  let disposePaint: (() => void) | undefined, disposeSurvey: (() => void) | undefined, drawn = false, verifiedTile = false;
   // The data the hatch overlay was last given (the companion, then the opted-in detail), or null while it is not drawn.
   let cueData: unknown = null;
   function destroy() {
@@ -80,6 +84,7 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
     if (cueData) { cueData = null; o.engine.setOverlay(SURVEY_CUE, null); }
     if (drawn) { drawn = false; o.engine.setOverlay(BOTTOM_RELIEF, null); }
     if (chartMark.peek()?.id === survey) chartMark.value = null;
+    if (verifiedTile) { verifiedTile = false; o.habitat?.(null); }
   }
   function fail(error: unknown) {
     if (abort.signal.aborted) return;
@@ -153,6 +158,7 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
       signal.throwIfAborted();
       // Only an authenticated hole allows MapLibre to use a parent tile.
       if (!tile) throw tileMissing();
+      if (!verifiedTile) { verifiedTile = true; o.habitat?.(a.habitat); }
       return {data: tile.data};
     });
 
@@ -350,7 +356,7 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
       setDetail();
     });
     updateView();
-    if (!signal.aborted) o.ready?.(a.look, a.habitat);
+    if (!signal.aborted) o.ready?.(a.look);
   }
   void start().catch(fail);
   return {destroy};

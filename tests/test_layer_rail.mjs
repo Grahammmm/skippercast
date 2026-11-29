@@ -24,6 +24,7 @@ async function load() {
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {LayerRail, baseNote, baseOptions, shownBase} from './web/app/LayerRail.tsx';
+      export {reliefHabitat} from './web/app/MapStage.tsx';
       export {Legend} from './web/app/Legend.tsx';
       export {mpaState} from './web/map/mpa.ts';
       export {RAIL_ENTRIES} from './web/app/rail.ts';
@@ -538,4 +539,26 @@ test('a region whose seafloor publication is held shows Seafloor type off and he
   s.syncFromURL(`${ORIGIN}?region=monterey-point-sur&presentation=3d&layers=seafloor`);
   r = seafloor();
   assert.deepEqual([r.disabled, r.note], [false, ''], 'in the terrain Seafloor still holds the terrain options');
+});
+
+// Style gap 2 (#3895 RETURN 1): the Depth shading row says rock-pile outlines are not published only while MapStage's
+// reliefHabitat is false, which bottom-relief.ts sets once a verified relief tile has gone to the renderer and clears on
+// teardown or failure (tests/test_bottom_relief.mjs). Believable bugs: the new copy before any tile is verified (null), a
+// published habitat (true) still showing it, or the copy left behind once the relief is gone.
+test('style gap 2: the Depth shading note follows the verified relief habitat state', async t => {
+  const m = await load(), s = m.state;
+  const before = m.reliefHabitat.value;
+  t.after(() => { m.reliefHabitat.value = before; });
+  s.configureStore({v2: true, storage: null});
+  s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart`);
+  const note = () => railItems(m.render(m.h(m.LayerRail)))['Depth shading'].note;
+  m.reliefHabitat.value = null;
+  assert.equal(note(), 'Base map, always on', 'no verified tile yet: the fallback copy');
+  m.reliefHabitat.value = false;
+  assert.equal(note(), 'Always on. Rock-pile outlines are not published for this area');
+  m.reliefHabitat.value = true;
+  assert.equal(note(), 'Base map, always on', 'a published habitat output never shows the note');
+  m.reliefHabitat.value = false;
+  m.reliefHabitat.value = null;
+  assert.equal(note(), 'Base map, always on', 'teardown or failure: back to the fallback copy');
 });
