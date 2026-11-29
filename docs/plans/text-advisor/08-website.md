@@ -75,6 +75,10 @@ named day is recorded as that person's trip, and on opening the chat after that
 day (within 7 days) the friend asks "How'd Saturday go?" with four one-tap
 answers (GET `/api/advisor/web/followup`, POST `/api/advisor/web/outcome`); the
 answer is stored privately on the person's own row (`advisor_trip_outcomes`).
+Only one unambiguous day records a trip: a weekend (even on its Sunday) or a
+comparison ("Monday or Tuesday") does not. Linking the web chat to a phone moves
+the rows; when both have the same day, the phone's row stays and takes the web
+answer if only the web one was answered (both answered: the phone's stays).
 Replies carry an `id` (the outbound row id) besides `text`, `links` (always
 empty until TA-E1) and `media` (`/media/<id>.jpg` for derived images). The
 island uploads a photo first and sends its id with the next message. The

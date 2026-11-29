@@ -129,6 +129,35 @@ dbTest('a turn\'s trip_record action is stored for the web visitor (consumer), o
   assert.deepEqual(rows.map(r => ({...r})), [{port: 'morro-bay', trip_date: day, angler: 'kayak', web_session: await sha256(cookie)}]);
 });
 
+dbTest('the web phone link keeps every answer: a web answer fills the phone\'s unanswered same day; both answered, the phone\'s stays', async t => {
+  const {sql, db, env} = setup();
+  const session = 'W'.repeat(43);
+  contact(sql, 'w1', await sha256(session)); contact(sql, 'p1');
+  const answered = async (who, date, result, at) => { await recordTrip(db, who, trip(date), AT);
+    if (result) sql.prepare('UPDATE advisor_trip_outcomes SET result=?,answered_at=? WHERE contact_id=? AND trip_date=?').run(result, at, who, date); };
+  const WEB_AT = '2026-11-29T13:00:00.000Z', PHONE_AT = '2026-11-29T11:00:00.000Z';
+  await answered('p1', '2026-11-28', null); await answered('w1', '2026-11-28', 'good', WEB_AT);        // collision: only the web answered
+  await answered('p1', '2026-11-27', 'slow', PHONE_AT); await answered('w1', '2026-11-27', 'good', WEB_AT); // both answered
+  await answered('p1', '2026-11-26', 'skunked', PHONE_AT); await answered('w1', '2026-11-26', null);   // only the phone answered
+  await answered('w1', '2026-11-25', 'didnt_go', WEB_AT);                                              // no collision
+  await answered('w1', '2026-11-24', null);                                                            // no collision, unanswered
+  await answered('p1', '2026-11-23', null);                                                            // the phone's own
+  webChat.handler = async () => ({intent: 'link.done', actions: [{type: 'link_merge', phoneContactId: 'p1'}]});
+  t.after(() => { delete webChat.handler; });
+  assert.equal((await quiet(() => request('/api/advisor/web/message', env, {method: 'POST', cookie: session, body: JSON.stringify({text: '123456'})}))).status, 200);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM advisor_contacts WHERE id='w1'").get().n, 0, 'the web contact is gone (linked)');
+  const rows = sql.prepare('SELECT contact_id,trip_date,result,answered_at FROM advisor_trip_outcomes ORDER BY trip_date DESC').all().map(r => ({...r}));
+  assert.deepEqual(rows, [
+    {contact_id: 'p1', trip_date: '2026-11-28', result: 'good', answered_at: WEB_AT},
+    {contact_id: 'p1', trip_date: '2026-11-27', result: 'slow', answered_at: PHONE_AT},
+    {contact_id: 'p1', trip_date: '2026-11-26', result: 'skunked', answered_at: PHONE_AT},
+    {contact_id: 'p1', trip_date: '2026-11-25', result: 'didnt_go', answered_at: WEB_AT},
+    {contact_id: 'p1', trip_date: '2026-11-24', result: null, answered_at: null},
+    {contact_id: 'p1', trip_date: '2026-11-23', result: null, answered_at: null},
+  ]);
+  assert.equal((await pendingFollowUp(db, 'p1', '2026-11-29')).trip_date, '2026-11-24', 'an answered day is never asked again after the link');
+});
+
 dbTest('FORGET ME deletes the person\'s trips and answers, and nobody else\'s; "send me my data" includes them', async () => {
   const {sql, db} = setup();
   contact(sql, 'c1'); contact(sql, 'c2');

@@ -65,6 +65,38 @@ export function parseTripDate(text: string | null | undefined, now: number, tz =
   return out([today.date], false);
 }
 
+/**
+ * The one day `text` names, or null (slice 8: only such a day records a trip for "how'd it go?"): parseTripDate's
+ * single date, kept only when every day word in the text means that same date. A weekend (even on a Sunday, where
+ * parseTripDate is just today), two different days ("Monday or Tuesday", "today or tomorrow", two ISO dates) or no
+ * day word at all is null. "la mañana"/"esta mañana" (the morning) is not a day.
+ */
+export function singleDay(text: string | null | undefined, now: number, tz = PACIFIC): string | null {
+  const when = parseTripDate(text, now, tz);
+  if (!when.parsed || when.dates.length !== 1) return null;
+  const today = localParts(now, tz), raw = String(text ?? '');
+  let t = ` ${fold(raw)} `;
+  if (/ (?:weekend|fin de semana|finde) /.test(t)) return null;
+  const named = new Set<string>();
+  for (const m of raw.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)) named.add(realDate(m[1]) ? m[1]! : 'not a date');
+  const take = (words: string, ahead: number | null) => {
+    const re = new RegExp(` (?:${words}) `, 'g');
+    if (re.test(t) && ahead !== null) named.add(addDays(today.date, ahead));
+    t = t.replace(re, '  ');
+  };
+  take('day after tomorrow|pasado manana', 2);
+  take('la manana|esta manana', null);
+  take('tomorrow|tmrw|tmr|manana', 1);
+  take('today|tonight|this morning|hoy', 0);
+  const next = / (?:next|proximo|el otro) /.test(t);
+  for (const [names, day] of WEEKDAYS) {
+    if (!names.some(n => t.includes(` ${n} `))) continue;
+    const ahead = (day - today.weekday + 7) % 7;
+    named.add(addDays(today.date, next && ahead <= 3 ? ahead + 7 : ahead));
+  }
+  return named.size === 1 && named.has(when.dates[0]!) ? when.dates[0]! : null;
+}
+
 // ---- the regional forecast feed ----------------------------------------------------------
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
