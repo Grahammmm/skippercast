@@ -202,3 +202,117 @@ test('the web chat shows no trip question when none is waiting, and drops one al
   await expect(panel.locator('.chat-line.is-you')).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
+
+// Slice P1b (private preview, ADVISOR_WEB_INVITE): opening chat.html#invite=<code> posts the code once, when the page opens,
+// and takes it out of the address bar. Until that admit call ends, Send, photo and the trip question wait; typing is allowed
+// and nothing is taken from the composer. The admit, followup and message routes are stubbed (the e2e server runs without the secret).
+test('the web chat uses an invite link once on open, clears it from the address and holds Send until it is admitted', async ({page, pageErrors}) => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const admitted = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/advisor/web/admit', async route => {
+    calls.push(`admit ${JSON.stringify(route.request().postDataJSON())}`);
+    await admitted;
+    return route.fulfill({json: {admitted: true}});
+  });
+  await page.route('**/api/advisor/web/followup', route => { calls.push('followup'); return route.fulfill({json: {follow_up: null}}); });
+  await page.route('**/api/advisor/web/message', route => { calls.push(`message ${(route.request().postDataJSON() as {text: string}).text}`); return route.fulfill({json: {replies: [{id: 'r1', text: 'Fixture answer', links: [], media: []}]}}); });
+  await page.goto('/chat.html#invite=fixture-code');
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  await expect(panel).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+  expect(page.url()).not.toContain('fixture-code');
+  const input = panel.getByRole('textbox', {name: 'Message'});
+  const sendButton = panel.getByRole('button', {name: 'Send'});
+  await expect(panel.getByRole('status')).toHaveText('Opening your invite.');
+  await input.fill('Can I go Saturday?');
+  await expect(sendButton).toBeDisabled();
+  await expect(panel.locator('input[type=file]')).toBeDisabled();
+  await input.press('Enter');
+  await page.waitForTimeout(300);
+  expect(calls).toEqual(['admit {"code":"fixture-code"}']);
+  await expect(input).toHaveValue('Can I go Saturday?');
+  await expect(panel.locator('.chat-line.is-you')).toHaveCount(0);
+  release();
+  await expect(sendButton).toBeEnabled();
+  await expect(panel.getByRole('status')).toHaveText('');
+  await sendButton.click();
+  await expect(panel.locator('.chat-line.is-skippercast').last()).toContainText('Fixture answer');
+  expect(calls).toEqual(['admit {"code":"fixture-code"}', 'followup', 'message Can I go Saturday?']);
+  // A reload has no code left to post.
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await expect(sendButton).toBeVisible();
+  await page.waitForTimeout(200);
+  expect(calls.filter(c => c.startsWith('admit'))).toHaveLength(1);
+  expect(pageErrors).toEqual([]);
+});
+
+test('the web chat says when an invite link is refused and when the chat is a private preview', async ({page, pageErrors}) => {
+  await page.route('**/api/advisor/web/admit', route => route.fulfill({status: 403, json: {error: 'This chat is a private preview right now.'}}));
+  await page.route('**/api/advisor/web/message', route => route.fulfill({status: 403, json: {error: 'This chat is a private preview right now.'}}));
+  await page.goto('/chat.html#invite=wrong');
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  await expect(panel.getByRole('status')).toHaveText("That invite link didn't work. Ask for a fresh one.");
+  await expect(panel.getByRole('button', {name: 'Try again'})).toHaveCount(0);
+  await panel.getByRole('textbox', {name: 'Message'}).fill('hello?');
+  await panel.getByRole('button', {name: 'Send'}).click();
+  await expect(panel.getByRole('status')).toHaveText('This chat is a private preview right now. Open it from your invite link.');
+  await expect(panel.locator('.chat-ack')).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
+
+// RETURNs on #3913 (parked): a send that waited for the admit had to give its message back, and combining it with a newer draft
+// could pass the server's 2,000-character limit. Here no send waits for the admit, so a full-length draft typed during a stalled
+// admit is never touched: after the give-up it is still exactly what was typed, Try again repeats the admit with the remembered
+// code, and the same text then goes out as one message the real server would accept (<= 2,000 characters).
+test('a stalled invite admit gives up, leaves a full-length draft untouched and Try again admits', async ({page, pageErrors}) => {
+  const admits: string[] = [];
+  const sent: string[] = [];
+  let unstall!: () => void;
+  const stalled = new Promise<void>(resolve => { unstall = resolve; });
+  await page.route('**/api/advisor/web/admit', async route => {
+    admits.push(JSON.stringify(route.request().postDataJSON()));
+    if (admits.length === 1) { await stalled; return route.abort().catch(() => { /* the page already gave up */ }); }
+    return route.fulfill({json: {admitted: true}});
+  });
+  await page.route('**/api/advisor/web/followup', route => route.fulfill({json: {follow_up: null}}));
+  await page.route('**/api/advisor/web/message', route => {
+    const text = (route.request().postDataJSON() as {text: string}).text;
+    sent.push(text);
+    // The real server refuses longer text (server/advisor/channels/web.ts); the fixture enforces the same limit.
+    if (text.length > 2000) return route.fulfill({status: 400, json: {error: 'too long'}});
+    return route.fulfill({json: {replies: [{id: 'r1', text: 'Fixture answer', links: [], media: []}]}});
+  });
+  await page.goto('/chat.html#invite=fixture-code');
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  await expect(panel).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+  const input = panel.getByRole('textbox', {name: 'Message'});
+  const sendButton = panel.getByRole('button', {name: 'Send'});
+  const full = `Can I go Saturday? ${'x'.repeat(1981)}`;
+  expect(full).toHaveLength(2000);
+  await input.fill(full);
+  await expect(sendButton).toBeDisabled();
+  // Held admit: after the admit timeout the chat says so and offers Try again; the draft is exactly as typed and nothing was sent.
+  await expect(panel.getByRole('status')).toHaveText("Couldn't open your invite just now.", {timeout: 14_000});
+  const retry = panel.getByRole('button', {name: 'Try again'});
+  await expect(retry).toBeVisible();
+  await expect(input).toHaveValue(full);
+  await expect(sendButton).toBeDisabled();
+  await expect(panel.locator('.chat-line.is-you')).toHaveCount(0);
+  expect(sent).toEqual([]);
+  expect(page.url()).not.toContain('fixture-code');
+  // Try again: the same code goes once more (from memory); then Send works and sends the draft unchanged.
+  await retry.click();
+  await expect(sendButton).toBeEnabled();
+  await expect(retry).toHaveCount(0);
+  expect(admits).toEqual(['{"code":"fixture-code"}', '{"code":"fixture-code"}']);
+  await expect(input).toHaveValue(full);
+  await sendButton.click();
+  await expect(panel.locator('.chat-line.is-skippercast').last()).toContainText('Fixture answer');
+  expect(sent).toEqual([full]);
+  await expect(input).toHaveValue('');
+  unstall();
+  expect(pageErrors).toEqual([]);
+});

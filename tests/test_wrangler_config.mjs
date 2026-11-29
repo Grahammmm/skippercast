@@ -261,7 +261,7 @@ test('trip and advisor queues together: producers and consumers are concatenated
 });
 
 test('a secret named as a deploy variable is refused, never copied into vars', () => {
-  for (const key of ['ADVISOR_WEBHOOK_TOKEN', 'ADVISOR_PHONE_KEY'])
+  for (const key of ['ADVISOR_WEBHOOK_TOKEN', 'ADVISOR_PHONE_KEY', 'ADVISOR_WEB_INVITE'])
     assert.throws(() => deployConfig(committed(), ID, 'skippercast-feeds', '', {advisor: true, environ: {[key]: 'secret-value'}}), new RegExp(key));
   // Non-advisor secret names are not vars candidates at all, so they are simply ignored.
   assert.deepEqual(advisorVars({ANTHROPIC_API_KEY: 'k', TWILIO_AUTH_TOKEN: 't', META_IG_TOKEN: 'm'}), {});

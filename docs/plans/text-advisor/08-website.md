@@ -79,6 +79,22 @@ Only one unambiguous day records a trip: a weekend (even on its Sunday) or a
 comparison ("Monday or Tuesday") does not. Linking the web chat to a phone moves
 the rows; when both have the same day, the phone's row stays and takes the web
 answer if only the web one was answered (both answered: the phone's stays).
+Private preview (fishing friend slice P1): with the Worker secret
+`ADVISOR_WEB_INVITE` set, the chat answers only a browser that opened
+`/chat.html#invite=<code>`. The page posts the code once to POST
+`/api/advisor/web/admit` (Origin check, limiter `advisor-admit:<ip>`) and
+removes it from the address bar; the fragment is never in a request line. A
+right code sets `sc_adv` (if absent) and `sc_adv_ok` = HMAC-SHA256(code,
+session), same cookie attributes; a wrong one gets 403. Message, upload and
+outcome answer 403 "This chat is a private preview right now." without the
+matching `sc_adv_ok` (nothing stored); followup answers `follow_up: null`.
+A new code signs everyone out; removing the secret reopens the chat.
+The page sends the admit call once, when it opens, and gives up after 10 s
+(`CHAT_ADMIT_TIMEOUT_MS`). Until it ends, Send, photo and the trip question
+wait (the status line says "Opening your invite."); typing is allowed and
+nothing is taken from the composer. A timeout, network error or any status
+but 2xx/403 says "Couldn't open your invite just now." with a Try again
+button that repeats the call with the code kept only in page memory.
 Replies carry an `id` (the outbound row id) besides `text`, `links` (always
 empty until TA-E1) and `media` (`/media/<id>.jpg` for derived images). The
 island uploads a photo first and sends its id with the next message. The

@@ -89,6 +89,7 @@ export interface Env {
   META_PAGE_ID?: string;             // Facebook Page and its Page token (does not expire; serves the Page and the IG account)
   META_PAGE_TOKEN?: string;
   ADVISOR_PHONE_KEY?: string;        // 32-byte master key (base64) for phone hashing and encryption
+  ADVISOR_WEB_INVITE?: string;       // fishing friend slice P1: set = private preview, the web chat answers only browsers admitted by this invite code (chat.html#invite=...); unset = open
   CF_ANALYTICS_TOKEN?: string;       // Analytics Engine SQL reads for the admin funnel
   CLOUDFLARE_ACCOUNT_ID?: string;    // TA-W4: the account the Analytics Engine SQL API reads (uploaded with CF_ANALYTICS_TOKEN)
 }

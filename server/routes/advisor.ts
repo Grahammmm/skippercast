@@ -31,6 +31,8 @@ import {qrSvg} from '../advisor/pages/qr.ts';
 import {SOURCE_PATTERN} from '../advisor/intents.ts';
 // TA-C3: the web chat channel and its inline turn.
 import {normalizeWeb, createWebCollector, newWebSession, webSessionOf, webSessionCookie} from '../advisor/channels/web.ts';
+// Fishing friend slice P1: the private preview invite.
+import {webAdmitted, webAdmitCookie, webAdmitValue, webInviteMatches, webInviteOn, WEB_INVITE_CHARS} from '../advisor/channels/web.ts';
 import type {InboundMessage} from '../advisor/channels/index.ts';
 import {runInline} from '../advisor/consumer.ts';
 import {findOrCreateContact} from '../advisor/contacts.ts';
@@ -471,10 +473,32 @@ const withCookie = (response: Response, cookie: string | null): Response => { if
 /** A derived public image key (advisor/derived/<id>/public.jpg) as its /media URL; other keys are not public. */
 const mediaUrl = (key: string): string | null => { const m = /^advisor\/derived\/([\w-]{1,64})\/public\.jpg$/.exec(key); return m ? `/media/${m[1]}.jpg` : null; };
 
+// Fishing friend slice P1 (ADVISOR_WEB_INVITE set): only a browser admitted with the invite code may chat; the others get this and nothing is stored.
+const PRIVATE_PREVIEW = (): Response => json({error: 'This chat is a private preview right now.'}, 403);
+
+/** The invite link's one call: the right code admits this browser (session + admit cookie), a wrong one is refused. */
+advisorPublic.post('/api/advisor/web/admit', async c => {
+  const env = c.env;
+  requireOrigin(c.req.raw, c.var.extraOrigins);
+  if (await overLimit(env.PUBLIC_LIMITER, 'advisor-admit:' + clientIP(c.req.raw))) return tooManyRequests();
+  if (!webInviteOn(env)) return json({admitted: true});
+  const input = await body(c.req.raw, WEB_INVITE_CHARS + 64);
+  if (!await webInviteMatches(env, typeof input.code === 'string' ? input.code : '')) {
+    advisorLog('warn', 'advisor_web_admit_refused', {count: 1});
+    return PRIVATE_PREVIEW();
+  }
+  const {session, cookie} = webSession(c);
+  const response = withCookie(json({admitted: true}), cookie);
+  response.headers.append('Set-Cookie', webAdmitCookie(await webAdmitValue(env.ADVISOR_WEB_INVITE!, session)));
+  advisorLog('info', 'advisor_web_admitted', {count: 1});
+  return response;
+});
+
 advisorPublic.post('/api/advisor/web/message', async c => {
   const env = c.env;
   requireOrigin(c.req.raw, c.var.extraOrigins);
   if (await overLimit(env.PUBLIC_LIMITER, 'advisor-web:' + clientIP(c.req.raw))) return tooManyRequests();
+  if (!await webAdmitted(env, c.req.raw)) return PRIVATE_PREVIEW();
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
   const {session, cookie} = webSession(c);
   const [message] = await normalizeWeb(c.req.raw, env, session) as InboundMessage[];
@@ -510,7 +534,7 @@ const webContactId = async (env: Env, session: string | null): Promise<string | 
 
 advisorPublic.get('/api/advisor/web/followup', async c => {
   const env = c.env;
-  if (!advisorSettings(env).howdItGo) return json({follow_up: null});
+  if (!advisorSettings(env).howdItGo || !await webAdmitted(env, c.req.raw)) return json({follow_up: null});
   const contactId = await webContactId(env, webSessionOf(c.req.raw));
   return json({follow_up: contactId ? await pendingFollowUp(env.DB!, contactId, localDate(Date.now())) : null});
 });
@@ -520,6 +544,7 @@ advisorPublic.post('/api/advisor/web/outcome', async c => {
   requireOrigin(c.req.raw, c.var.extraOrigins);
   if (!advisorSettings(env).howdItGo) return json({error: 'Not found.'}, 404);
   if (await overLimit(env.PUBLIC_LIMITER, 'advisor-outcome:' + clientIP(c.req.raw))) return tooManyRequests();
+  if (!await webAdmitted(env, c.req.raw)) return PRIVATE_PREVIEW();
   const contactId = await webContactId(env, webSessionOf(c.req.raw));
   if (!contactId) return json({error: 'Not found.'}, 404);
   const input = await body(c.req.raw, 512);
@@ -555,6 +580,7 @@ advisorPublic.post('/api/advisor/web/upload', async c => {
   const env = c.env;
   requireOrigin(c.req.raw, c.var.extraOrigins);
   if (await overLimit(env.PUBLIC_LIMITER, 'advisor-web:' + clientIP(c.req.raw))) return tooManyRequests();
+  if (!await webAdmitted(env, c.req.raw)) return PRIVATE_PREVIEW();
   if (!env.DB || !env.ADVISOR_MEDIA) return json({error: 'This service is temporarily unavailable.'}, 503);
   if (Number(c.req.header('content-length')) > WEB_UPLOAD_BYTES + 64 * 1024) return json({error: 'That photo is too large.'}, 413);
   const {session, cookie} = webSession(c);
