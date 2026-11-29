@@ -249,6 +249,16 @@ test('an agent decision names what it writes: no review default fills it; a vess
       [ask(C.cls, {action: 'set-class', vessel_class: 'six-pack'}), /vessel_id: an agent decision names it/, 'class vessel from the subject'],
       [ask(R.conflict, {action: 'set-class', vessel_id: vid(1), vessel_class: 'six-pack'}), /does not decide a fact-conflict/, 'kind still checked'],
       [ask(C.free, {action: 'reject-mmsi', vessel_id: vid(1), mmsi: '366000009'}), /vessel_id: not used by reject-mmsi/, 'no subject: no vessel'],
+      // An explicit JSON null is not a name either: no fallback is evaluated for it.
+      [ask(R.merge, {action: 'same-vessel', vessel_id: null}), /vessel_id: an agent decision names it/, 'null merge target'],
+      [ask(R.mmsi, {action: 'reject-mmsi', vessel_id: null, mmsi: '366000002'}), /vessel_id: an agent decision names it/, 'null rejection vessel'],
+      [ask(R.mmsi, {action: 'reject-mmsi', vessel_id: vid(2), mmsi: null}), /mmsi: an agent decision names it/, 'null rejected MMSI'],
+      [ask(R.mmsi, {action: 'set-mmsi', vessel_id: null, mmsi: '366000002'}), /vessel_id: an agent decision names it/, 'null MMSI vessel'],
+      [ask(R.mmsi, {action: 'set-mmsi', vessel_id: vid(2), mmsi: null}), /mmsi: an agent decision names it/, 'null MMSI'],
+      [ask(C.cls, {action: 'set-class', vessel_id: vid(1), vessel_class: null}), /vessel_class: an agent decision names it/, 'null class'],
+      [ask(C.cls, {action: 'set-class', vessel_id: null, vessel_class: 'six-pack'}), /vessel_id: an agent decision names it/, 'null class vessel'],
+      [ask(C.free, {action: 'reject-mmsi', vessel_id: null, mmsi: '366000009'}), /vessel_id: not used by reject-mmsi/, 'no subject: null vessel refused too'],
+      [ask(C.free, {action: 'reject-mmsi', mmsi: null}), /mmsi: an agent decision names it/, 'no subject: null MMSI'],
     ];
     for (const [payload, error, why] of cases) {
       const got = await decide(db, payload);

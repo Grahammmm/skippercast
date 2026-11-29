@@ -98,7 +98,8 @@ const INPUT_KEYS = ['action', 'vessel_id', 'mmsi', 'vessel_class', 'status', 'no
 const field = (json: unknown, key: string): unknown => json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>)[key] : undefined;
 
 /** How a decision may touch its vessel. `unlisted`: only while the vessel is not profile_status 'listed' (agent decisions).
- * `explicit`: the decision names every vessel_id, mmsi and vessel_class it uses; none is filled from the review's
+ * `explicit`: the decision names every vessel_id, mmsi and vessel_class it uses (undefined or null is not a name, and
+ * no fallback is evaluated); none is filled from the review's
  * proposal, candidate or subject (agent decisions: the reviewer approved exactly the decision it saw). */
 export interface DecideOptions {unlisted?: true; explicit?: true}
 const LISTED_IS_ADMIN = 'a decision on a listed vessel is decided by an admin only (it can change a public profile)';
@@ -122,8 +123,9 @@ export async function decideFleetReview(db: D1Database, id: string, input: Decis
   const needsVessel = ['same-vessel', 'set-mmsi', 'set-class', 'set-status'].includes(action) || (action === 'reject-mmsi' && review.subject_id !== null);
   let vesselId: string | null = null, vesselPins: string | null = null;
   if (needsVessel) {
-    if (options.explicit && input.vessel_id === undefined) return {status: 'invalid', error: NAMED('vessel_id')};
-    const given = input.vessel_id ?? field(proposal, 'vessel_id') ?? (review.kind !== 'advisor-link' ? review.subject_id : undefined);
+    if (options.explicit && input.vessel_id == null) return {status: 'invalid', error: NAMED('vessel_id')};
+    const given = options.explicit ? input.vessel_id
+      : input.vessel_id ?? field(proposal, 'vessel_id') ?? (review.kind !== 'advisor-link' ? review.subject_id : undefined);
     if (typeof given !== 'string' || !HEX32.test(given)) return {status: 'invalid', error: 'vessel_id: missing or invalid'};
     const vessel = await vesselRow(db, given);
     if (!vessel || vessel.region !== review.region) return {status: 'invalid', error: 'vessel_id: unknown vessel in this region'};
@@ -133,15 +135,15 @@ export async function decideFleetReview(db: D1Database, id: string, input: Decis
 
   const cols: Record<string, SqlValue> = {};
   if (action === 'set-mmsi' || action === 'reject-mmsi') {
-    if (options.explicit && input.mmsi === undefined) return {status: 'invalid', error: NAMED('mmsi')};
-    const mmsi = input.mmsi ?? field(candidate, 'mmsi');
+    if (options.explicit && input.mmsi == null) return {status: 'invalid', error: NAMED('mmsi')};
+    const mmsi = options.explicit ? input.mmsi : input.mmsi ?? field(candidate, 'mmsi');
     if (typeof mmsi !== 'string' || !/^\d{9}$/.test(mmsi)) return {status: 'invalid', error: 'mmsi: missing or not 9 digits'};
     decision.mmsi = mmsi;
     if (action === 'set-mmsi') cols.mmsi = mmsi;
   } else if (input.mmsi !== undefined) return {status: 'invalid', error: `mmsi: not used by ${action}`};
   if (action === 'set-class') {
-    if (options.explicit && input.vessel_class === undefined) return {status: 'invalid', error: NAMED('vessel_class')};
-    const cls = input.vessel_class ?? field(proposal, 'vessel_class');
+    if (options.explicit && input.vessel_class == null) return {status: 'invalid', error: NAMED('vessel_class')};
+    const cls = options.explicit ? input.vessel_class : input.vessel_class ?? field(proposal, 'vessel_class');
     if (typeof cls !== 'string' || !(FLEET_ENUMS.vesselClass as readonly string[]).includes(cls)) return {status: 'invalid', error: `vessel_class: not one of ${FLEET_ENUMS.vesselClass.join(', ')}`};
     decision.vessel_class = cls; cols.vessel_class = cls;
   } else if (input.vessel_class !== undefined) return {status: 'invalid', error: `vessel_class: not used by ${action}`};
