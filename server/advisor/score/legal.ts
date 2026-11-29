@@ -16,7 +16,7 @@ export interface SpeciesLegal {
   /**
    * The trip days that are not open, in the trip's day order, each list left out when empty; every other trip day (the
    * result's `dates`) is open. Open days and empty lists are left out so the whole get_best_bets result stays inside the
-   * engine's tool-result limit with its first call (the charter week has about 120 characters to spare).
+   * engine's tool-result limit with its first call (the calm charter week had about 120 characters to spare before this block).
    */
   closed?: string[]; double_check?: string[];
 }
