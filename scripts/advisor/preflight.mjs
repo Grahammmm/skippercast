@@ -28,6 +28,8 @@ export const COOKIE = '__Host-sc_session';
 const DAY = 86400000;
 /** 11 § Launch checklist: the pilot species whose rules must be active and fresh. */
 export const PILOT_SPECIES = ['rockfish', 'lingcod', 'cabezon', 'halibut', 'salmon', 'dungeness', 'white-seabass', 'yelloweye', 'cowcod', 'canary'];
+/** The fish the private web-chat preview answers for (Morro Bay): a row still in `review` makes every legal answer "double-check". */
+export const PREVIEW_SPECIES = ['rockfish', 'lingcod', 'halibut'];
 export const PILOT_JURISDICTION = 'california-central';
 export const PILOT_CAPS = {llm: 2000, vision: 400};
 export const RULES_FRESH_DAYS = 30;
@@ -164,6 +166,8 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
     if (rules.status === 200 && Array.isArray(rules.json?.rules)) {
       const problems = judgeRules(rules.json.rules, now);
       add('6', `Rules for the pilot species active and reviewed in the last ${RULES_FRESH_DAYS} days`, problems.length ? 'fail' : 'pass', problems.length ? problems.join('; ') : `${PILOT_SPECIES.length} species ok`);
+      const preview = judgeRules(rules.json.rules, now, PREVIEW_SPECIES);
+      add('6', `Rules the private preview reads (${PREVIEW_SPECIES.join(', ')}) active and reviewed`, preview.length ? 'fail' : 'pass', preview.length ? preview.join('; ') : `${PREVIEW_SPECIES.length} species ok`);
     } else add('6', 'Rules', 'fail', `GET /api/admin/rules: ${rules.status || rules.error}`);
   } else add('6', 'Rules', 'fail', adminWhy);
   add('6', 'The owner read each pilot row against its CDFW page', 'manual', '', 'Admin > Rules: open the source link, then "Checked, no change" or edit');

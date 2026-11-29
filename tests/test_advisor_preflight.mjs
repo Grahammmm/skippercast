@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {parseArgs, runPreflight, formatResults, judgeRules, PILOT_SPECIES, RUNBOOKS, COOKIE} from '../scripts/advisor/preflight.mjs';
+import {parseArgs, runPreflight, formatResults, judgeRules, PILOT_SPECIES, PREVIEW_SPECIES, RUNBOOKS, COOKIE} from '../scripts/advisor/preflight.mjs';
 
 const BASE = 'https://example.test', SESSION = 'a'.repeat(43), NOW = Date.parse('2026-10-20T16:00:00Z');
 const fresh = '2026-10-10T00:00:00.000Z';
@@ -109,6 +109,26 @@ test('what fails: advisor off, no session, replies off on live, stale rules, too
   const dark = await runPreflight({base: BASE, cookie: SESSION, stage: 'dark', fetcher: bad.fetcher, root: checkout(), now: NOW});
   assert.equal(statusOf(dark, '5', 'Replies'), 'pass');
 });
+
+// Contract (Fable eval F2): every rules row is imported as `review`, and the friend then says "double-check" for every
+// fish on every day. The preview gate fails while any row the preview reads is not active, and is not held up by
+// pilot species the preview does not answer for (white seabass has no row yet).
+test('preview rules gate: fails while a rockfish/lingcod/halibut row is in review; other pilot rows do not hold it', async () => {
+  const {REEF_SPECIES} = await import('../server/advisor/score/legal.ts');
+  for (const key of REEF_SPECIES) assert.ok(PREVIEW_SPECIES.includes(key), `the preview gate covers ${key}, which get_best_bets reads`);
+  const previewRow = results => results.find(r => r.id === '6' && r.title.startsWith('Rules the private preview reads'));
+  const onlyPreview = PREVIEW_SPECIES.map(k => rule(k));
+  const ready = await runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({'/api/admin/rules?jurisdiction=california-central': [200, {rules: onlyPreview}]}).fetcher, root: checkout(), now: NOW});
+  assert.equal(previewRow(ready).status, 'pass');
+  assert.match(results6Fail(ready).detail, /white-seabass: no row/, 'the full pilot check still reports the missing rows');
+  const asImported = PREVIEW_SPECIES.map(k => rule(k, k === 'lingcod' ? {status: 'review'} : {}));
+  const held = await runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({'/api/admin/rules?jurisdiction=california-central': [200, {rules: asImported}]}).fetcher, root: checkout(), now: NOW});
+  assert.equal(previewRow(held).status, 'fail');
+  assert.match(previewRow(held).detail, /^lingcod: 1 of 1 not active/);
+  const none = await runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({'/api/admin/rules?jurisdiction=california-central': [200, {rules: []}]}).fetcher, root: checkout(), now: NOW});
+  assert.equal(previewRow(none).detail, 'rockfish: no row; lingcod: no row; halibut: no row');
+});
+const results6Fail = results => results.find(r => r.id === '6' && r.status === 'fail' && r.title.startsWith('Rules for the pilot species'));
 
 test('judgeRules: every pilot species needs an active, fresh, sourced row; retired rows are ignored', () => {
   assert.deepEqual(judgeRules(PILOT_SPECIES.map(k => rule(k)), NOW), []);
