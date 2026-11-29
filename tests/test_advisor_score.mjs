@@ -662,3 +662,140 @@ test('every get_best_bets result reaches the model whole, whatever the model sen
   assert.equal((await bets({date: long}, {intel: feed({ageH: 40})})).error, 'forecast not usable');
   assert.equal((await bets({date: 'Could we go on Saturday? '.repeat(145)})).date_understood, true, 'the whole date is still read');
 });
+
+// Slice 6a: "is it legal?" per trip day from the rules table (score/legal.ts over answers/rules.ts lookupRules). The rows are
+// the importer's own rows from the reviewed regulation files, in node:sqlite.
+const {speciesLegal, dayStatus, inSeason, isDate, seasonShut, shutDays, REEF_SPECIES} = await import('../server/advisor/score/legal.ts');
+const {advisorDatabase, sqliteUnavailable} = await import('./_advisor_d1.mjs');
+const importer = await import('../scripts/advisor/import-rules.mjs');
+const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
+/** A rules database seeded by the importer at NOW (every row in review), then `fix` (SQL) applied. */
+function rulesDb(fix = '') {
+  const {sql, db} = advisorDatabase();
+  sql.exec(importer.rulesSql(importer.importRows(NOW)));
+  if (fix) sql.exec(fix);
+  return db;
+}
+const REVIEWED = "UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';";
+const withDb = (db, input = {}, f = {}) => TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', ...input}, {env: {}, contact: person(), message: {id: 'in1'}, db,
+  deps: {feeds: feeds(f)}, language: 'en', settings: ON, now: NOW}).then(o => o.result);
+const rule = (over = {}) => ({species_key: 'lingcod', applies_as: 'species', species_label: 'Lingcod', season_open: '2026-04-01', season_close: '2026-12-31',
+  bag_limit: 2, stale: false, review_due: '2027-01-15', reviewed_at: '2026-11-14T22:08:33Z', source_url: 'https://wildlife.ca.gov/x', ...over});
+
+test('legal: a day is open or closed only on a reviewed row before its review date; anything else is double-check', () => {
+  assert.equal(dayStatus(rule(), '2026-12-31'), 'open');
+  assert.equal(dayStatus(rule(), '2027-01-01'), 'closed', 'the day after the season ends');
+  assert.equal(dayStatus(rule(), '2026-03-31'), 'closed');
+  assert.equal(dayStatus(rule({stale: true}), '2026-12-01'), 'double_check', 'a row in review or past its review date');
+  assert.equal(dayStatus(rule({review_due: '2026-12-01'}), '2026-12-02'), 'double_check', 'a trip day after the row\'s review date');
+  // Checker RETURN 1 at 172c5de0 item 1: a stale row or a day past review is never a definitive closure (the source may have
+  // reopened the season); it is double-check, and only the best-bets exclusion (seasonShut) stays conservative.
+  const zero = {season_open: null, season_close: null, bag_limit: 0};
+  for (const [over, date, why] of [[{stale: true}, '2027-01-02', 'stale, out of season'], [{review_due: '2026-12-01'}, '2027-01-02', 'past review, out of season'],
+    [{stale: true}, '2026-03-31', 'stale, before the season'], [{stale: true, ...zero}, '2026-12-01', 'stale, zero bag all year'],
+    [{review_due: '2026-11-30', ...zero}, '2026-12-01', 'past review, zero bag all year'], [{review_due: 'soon'}, '2026-12-01', 'unreadable review date']]) {
+    assert.equal(dayStatus(rule(over), date), 'double_check', why);
+    assert.equal(seasonShut(rule(over), date), why !== 'unreadable review date', `${why}: best-bets exclusion`);
+  }
+  // Fresh controls: the same out-of-season and zero-bag days on a reviewed, in-date row are closed (and excluded).
+  for (const [over, date] of [[{}, '2027-01-02'], [{review_due: '2027-03-01'}, '2027-01-02'], [{}, '2026-03-31'], [zero, '2026-12-01']]) {
+    assert.equal(dayStatus(rule(over), date), 'closed', JSON.stringify([over, date]));
+    assert.equal(seasonShut(rule(over), date), true);
+  }
+  assert.deepEqual([seasonShut(rule(), '2026-12-01'), seasonShut(rule({stale: true}), '2026-12-01'), seasonShut(null, '2026-12-01')], [false, false, false],
+    'in season (stale or not) or no row: never excluded');
+  // Item 2: bounds must be real calendar dates, dated bounds in order; otherwise double-check, never open or closed.
+  assert.deepEqual(['2026-11-30', '2026-02-28', '2024-02-29'].map(isDate), [true, true, true]);
+  assert.deepEqual(['2026-11-31', '2026-02-29', '2026-13-01', '2026-00-10', '2026-04-00', '2026-1-01', null].map(isDate), [false, false, false, false, false, false, false]);
+  for (const [open, close, date] of [['2026-04-01', '2026-11-31', '2026-11-30'], ['2026-02-30', '2026-12-31', '2026-06-01'], ['2026-12-31', '2026-04-01', '2026-06-01'],
+    ['2026-12-31', '2026-04-01', '2027-01-15'], ['04-01', '11-31', '2026-11-30'], ['13-01', '03-31', '2026-12-01'], ['04-01', '12-31', '2026-11-31']]) {
+    assert.equal(inSeason(open, close, date), null, `${open}..${close} on ${date}`);
+    assert.equal(dayStatus(rule({season_open: open, season_close: close}), date), 'double_check', `${open}..${close} on ${date}`);
+    assert.equal(seasonShut(rule({season_open: open, season_close: close}), date), false, 'unreadable bounds exclude nothing by themselves');
+  }
+  assert.equal(dayStatus(rule({season_open: '2026-04-01', season_close: '2026-11-30'}), '2026-11-30'), 'open', 'valid control');
+  assert.equal(dayStatus(rule({season_open: '02-01', season_close: '02-29', review_due: '2028-03-01'}), '2028-02-29'), 'open', 'Feb 29 is a real MM-DD bound');
+  assert.equal(dayStatus(null, '2026-12-01'), 'double_check', 'no row');
+  assert.equal(dayStatus(rule({season_open: null, season_close: null, bag_limit: 0}), '2026-12-01'), 'closed', 'the importer\'s closed-all-year row');
+  assert.equal(dayStatus(rule({season_open: null, season_close: null}), '2026-12-01'), 'open', 'no bounds with a bag = year-round (02 data model)');
+  assert.equal(dayStatus(rule({season_open: '04-01', season_close: '2026-12-31'}), '2026-12-01'), 'double_check', 'mixed forms are not read');
+  assert.equal(dayStatus(rule(), 'Saturday'), 'double_check');
+  // MM-DD seasons repeat every year and may wrap the new year.
+  assert.deepEqual(['2026-11-01', '2027-01-15', '2027-03-31', '2027-04-01', '2026-10-31'].map(d => inSeason('11-01', '03-31', d)), [true, true, true, false, false]);
+  assert.deepEqual(['2026-04-01', '2026-12-31', '2027-01-01'].map(d => inSeason('04-01', '12-31', d)), [true, true, false]);
+  const l = speciesLegal([rule({species_key: 'lingcod', applies_as: 'group'}), rule()], 'lingcod', ['2026-12-30', '2026-12-31', '2027-01-01']);
+  assert.deepEqual([l.closed, l.double_check, l.checked], [['2027-01-01'], undefined, '2026-11-14'], 'the species\' own row, not the group\'s; empty lists left out');
+  assert.deepEqual(speciesLegal([rule({applies_as: 'group'})], 'lingcod', ['2026-12-30']).double_check, ['2026-12-30'], 'a group row is not the species\' rule');
+  assert.deepEqual(speciesLegal([], 'rockfish', ['2026-12-30']), {species: 'rockfish', checked: null, double_check: ['2026-12-30']});
+  assert.deepEqual(speciesLegal([rule()], 'lingcod', ['2026-12-30']), {species: 'lingcod', checked: '2026-11-14'}, 'all open: nothing listed');
+  // shutDays: a day gets no best bet only when the table's seasons leave out every reef fish, stale rows included.
+  const out = (species, close, over = {}) => [rule({species_key: species, season_close: close, ...over})];
+  const days = ['2027-01-01', '2027-01-02', '2027-01-03'];
+  assert.deepEqual([...shutDays([out('rockfish', '2027-01-01'), out('lingcod', '2026-12-31')], REEF_SPECIES, days)], ['2027-01-02', '2027-01-03'],
+    'a day is shut only when every reef fish is out of season');
+  assert.deepEqual([...shutDays([out('rockfish', '2026-12-31', {stale: true}), out('lingcod', '2026-12-31', {stale: true})], REEF_SPECIES, days)], days,
+    'stale rows still keep out-of-season days out of best bets (while legal says double-check)');
+  assert.deepEqual([...shutDays([out('rockfish', '2026-12-31'), []], REEF_SPECIES, days)], [], 'a fish with no row keeps every day');
+  assert.deepEqual([...shutDays([out('rockfish', '2026-12-31'), out('lingcod', '2026-11-31')], REEF_SPECIES, days)], [], 'unreadable bounds keep every day');
+  assert.deepEqual([...shutDays([], [], days)], []);
+  assert.deepEqual(REEF_SPECIES, ['rockfish', 'lingcod']);
+});
+
+dbTest('get_best_bets: each reef fish\'s status per trip day from the reviewed rules table, with its checked date', async () => {
+  const r = await withDb(rulesDb(REVIEWED));
+  assert.deepEqual(r.legal.map(s => s.species), ['rockfish', 'lingcod']);
+  for (const s of r.legal) {
+    assert.deepEqual([s.closed, s.double_check], [undefined, undefined], `${s.species}: every trip day open`);
+    assert.match(s.checked, /^\d{4}-\d{2}-\d{2}$/);
+  }
+  assert.ok(r.best_bets.length >= 1 && r.best_bets[0].factors.length > 0);
+  // How to say it is in the BEST BETS rule (cached prompt), so the result keeps room for the first call.
+  assert.match(BEST_BETS_RULE, /Then "is it legal\?" from get_best_bets' legal/);
+  assert.match(BEST_BETS_RULE, /a day in closed is closed for that fish, so say so and never suggest fishing for it that day/);
+  assert.match(BEST_BETS_RULE, /a day in double_check: say "double-check"/);
+  assert.match(BEST_BETS_RULE, /any other day of dates is open by the reviewed rules table, with its checked date/);
+  assert.match(BEST_BETS_RULE, /If legal_unavailable, say you could not check the rules/);
+  // The importer's rows start in review: every in-season day is double-check, never open.
+  const review = await withDb(rulesDb());
+  for (const s of review.legal) assert.deepEqual([s.double_check, s.closed], [review.dates, undefined], s.species);
+  // Every case the size test covers still reaches the model whole, with its first call's reasons, when the legal block is there.
+  for (const input of [{}, {angler: 'charter'}, {port: 'port-san-luis'}, {angler: 'kayak'}]) {
+    const x = await withDb(rulesDb(REVIEWED), input);
+    assert.deepEqual(JSON.parse(sent(x)), x, `${JSON.stringify(input)}: ${JSON.stringify(x).length} chars`);
+    assert.ok(x.legal.length === 2 && (input.angler === 'kayak' || x.best_bets[0]?.factors.length > 0), JSON.stringify(input));
+  }
+});
+
+dbTest('get_best_bets: a day both reef fish are closed is never a best bet; one fish closed keeps the call; an unreadable table says so', async () => {
+  const shutAfter = d => `${REVIEWED} UPDATE advisor_rules SET season_close='${d}' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');`;
+  const both = await withDb(rulesDb(shutAfter(DATE)));
+  assert.ok(both.best_bets.length >= 1 && both.best_bets.every(b => b.date === DATE), 'only the first day, before both close');
+  for (const s of both.legal) assert.deepEqual(s.closed, both.dates.slice(1), s.species);
+  assert.ok(both.go_no_go.some(d => d.date !== DATE && d.call === 'go'), 'the sea is still open on the closed days: legal, not safety, removed them');
+  // The whole week closed: no best bet at all, and the note says why.
+  const none = await withDb(rulesDb(shutAfter('2026-09-27')));
+  assert.deepEqual(none.best_bets, []);
+  assert.match(none.note, /both out of season in the rules table on these days: no best bet/);
+  assert.ok(none.go_no_go.length === 7, '"can I go?" (safety) is still answered');
+  // Rows still in review (the importer's own state) with the season ended: the friend says double-check, never closed, and
+  // still makes no best bet on those days (checker RETURN 1 at 172c5de0 item 1).
+  const inReview = `UPDATE advisor_rules SET season_close='${DATE}' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');`;
+  const stale = await withDb(rulesDb(inReview));
+  for (const s of stale.legal) assert.deepEqual([s.closed, s.double_check], [undefined, stale.dates], s.species);
+  assert.ok(stale.best_bets.length >= 1 && stale.best_bets.every(b => b.date === DATE), 'out-of-season days excluded on stale rows too');
+  const staleNone = await withDb(rulesDb(inReview.replace(DATE, '2026-09-27')));
+  assert.deepEqual([staleNone.best_bets, staleNone.legal.map(s => s.closed)], [[], [undefined, undefined]]);
+  assert.match(staleNone.note, /out of season in the rules table on these days: no best bet; say so from legal \(closed, or double-check/);
+  // Only lingcod closed: rockfish is open, so the calls are those of the fully open week, and lingcod's closed days are listed.
+  const open = await withDb(rulesDb(REVIEWED));
+  const one = await withDb(rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key='lingcod';`));
+  assert.deepEqual(one.best_bets, open.best_bets);
+  assert.deepEqual([one.legal[0].closed, one.legal[1].closed], [undefined, one.dates]);
+  // No database or a failing read: no legal block, the flag the BEST BETS rule answers, and the calls are made as before.
+  const broken = {prepare() { throw Error('D1 down'); }};
+  for (const db of [null, broken]) {
+    const r = await withDb(db);
+    assert.deepEqual(['legal' in r, r.legal_unavailable], [false, true]);
+    assert.deepEqual(r.best_bets.map(b => [b.area, b.date, b.hours]), open.best_bets.map(b => [b.area, b.date, b.hours]));
+  }
+});

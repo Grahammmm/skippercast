@@ -9,7 +9,10 @@
 // forecast makes no call. The first call carries its factors (score/explain.ts): every input marked
 // helps / neutral / hurts with its source, so the friend can say why; later calls keep theirs while the
 // whole result fits the engine's tool-result limit (fitBets). Every day carries "can I go?"
-// for the person's angler type (score/safety.ts, slice 5); kayak and shore get no boat-ground calls.
+// for the person's angler type (score/safety.ts, slice 5); kayak and shore get no boat-ground calls. Every result also carries
+// "is it legal?" per reef fish and trip day from the rules table (score/legal.ts, slice 6a): a day the table's seasons leave out
+// both fish is never a best bet (even on a row due for review, which the friend still calls double-check); a table that cannot
+// be read gives legal_unavailable. How to say it is in the BEST BETS rule (prompts/system.ts).
 import {TOOL_RESULT_MAX, type AdvisorTool} from './tool.ts';
 import type {Language} from '../types.ts';
 import catalog from '../../../catalog/advisor/best-bet-grounds.json' with {type: 'json'};
@@ -26,6 +29,8 @@ import {addDays, localDate} from '../answers/time.ts';
 import {bestBets, scoresFromCatalog, type CatalogGround, type ScoreRow} from '../score/best-bets.ts';
 import {factorsFor} from '../score/explain.ts';
 import {ANGLER_TYPES, departureOpen, hoursOf, safetyCalls, type AnglerType} from '../score/safety.ts';
+import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from '../score/legal.ts';
+import {lookupRules} from '../answers/rules.ts';
 
 const GROUNDS = (catalog as {regions: Record<string, CatalogGround[]>}).regions;
 /** The longest echo of the model's own words (port_asked, asked) a result carries. */
@@ -42,7 +47,7 @@ export const SURE_WORDS: Readonly<Record<Language, Record<'Moderate' | 'Low', st
 
 export const getBestBets: AdvisorTool = {
   name: 'get_best_bets',
-  description: 'Can I go, and the best calls for rockfish and lingcod out of Morro Bay or Avila: a go / no-go per day for how the person fishes (own small boat, charter, kayak or shore), and for boats which named public ground, which day and which 3-hour block, with the reasons (wind, seas, mapped reef structure) and how sure in words. Call it when someone asks whether they can go, or where or when to go for reef fish; then call get_rules before naming the day.',
+  description: 'Can I go, and the best calls for rockfish and lingcod out of Morro Bay or Avila: a go / no-go per day for how the person fishes (own small boat, charter, kayak or shore), and for boats which named public ground, which day and which 3-hour block, with the reasons (wind, seas, mapped reef structure) and how sure in words, and whether rockfish and lingcod are open each day by the rules table. Call it when someone asks whether they can go, or where or when to go for reef fish; then call get_rules before naming the day.',
   input_schema: {type: 'object', additionalProperties: false, required: ['port'], properties: {
     port: {type: 'string', enum: [...PORT_IDS], description: 'The one harbor the person leaves from (their saved home port counts); if you do not know it, ask before calling'},
     date: {type: 'string', description: 'YYYY-MM-DD, or a word the person used such as Saturday or this weekend; leave out for the coming week'},
@@ -77,7 +82,8 @@ export const getBestBets: AdvisorTool = {
     const dates = when?.parsed ? when.dates : Array.from({length: WEEK}, (_, i) => addDays(today, i));
 
     const read = feedReader(ctx.deps);
-    const [intel, daily] = await Promise.all([intelligenceFeed(region, read), dailyFeed(region, read)]);
+    const [intel, daily, reef] = await Promise.all([intelligenceFeed(region, read), dailyFeed(region, read), reefLegal(ctx.db, regionId!, dates, ctx.now)]);
+    const legal = reef?.legal ?? null;
     if (!intel || forecastClock(intel, ctx.now).state === 'unusable') return {result: {...head, error: 'forecast not usable',
       note: 'Make no call: say the forecast is not fresh enough to pick a day and point to the NWS forecast.'}};
     const file = scoresFromCatalog({region, intel, daily, grounds, dates, now: ctx.now});
@@ -90,10 +96,12 @@ export const getBestBets: AdvisorTool = {
     // The grounds are offshore boat grounds: a kayak or shore angler gets "can I go?" and no ground call.
     const boat = angler === 'small_boat' || angler === 'charter';
     const leave = departureOpen(file.rows, departure);
-    const best = boat ? bestBets({...file, rows: file.rows.filter(r => leave.has(`${r.date}|${r.block}`))}, {n: 3}).map(call) : [];
+    // Is it legal: a day the rules table's seasons leave out both reef fish is never a best bet (slice 6a), stale row or not.
+    const shut = reef?.shut ?? new Set<string>(), allShut = dates.every(d => shut.has(d));
+    const best = boat ? bestBets({...file, rows: file.rows.filter(r => leave.has(`${r.date}|${r.block}`) && !shut.has(r.date))}, {n: 3}).map(call) : [];
     const bar = boat && BAR_PORTS.has(resolved.port) ? BAR_CHECK : null;
     const make = (bets: Bet[], cut: boolean) => ({
-      ...head, dates, go_no_go, best_bets: bets, ...(bar ? {bar_check: bar} : {}),
+      ...head, dates, go_no_go, ...(legal ? {legal} : {legal_unavailable: true}), best_bets: bets, ...(bar ? {bar_check: bar} : {}),
       advisories_checked: file.advisories_checked, forecast_issued: file.forecast_issued, forecast_age_hours: file.forecast_age_hours,
       limitations: file.limitations,
       note: ['First answer "can I go?" from go_no_go with its why, for this port only: go names the open areas and their hours (only those); no-go says why; no-call says you cannot call it; captain-decides gives the sea; cannot-clear gives get_conditions and says you cannot clear a kayak or shore trip yet.',
@@ -101,6 +109,7 @@ export const getBestBets: AdvisorTool = {
         !file.advisories_checked ? 'NWS advisories could not be checked or the check is old: make no call, say so and point to the NWS forecast.'
         : !boat ? 'No ground call for kayak or shore: these are offshore boat grounds.'
         : bets.length ? `Then make one clear call from the first best bet (area, day, hours)${angler === 'charter' ? ' as the day and hours to book; the captain picks the spot' : ''}: say what helps and anything that hurts from its factors, in plain words, and its confidence_words word for word. Never give a neutral "not used" factor as a reason. Marine alerts are as of the last NWS check: never say the trip is clear of advisories; tell them to check current NWS marine alerts before leaving. It is a call on weather and seafloor structure, not a catch prediction.`
+        : allShut ? 'Rockfish and lingcod are both out of season in the rules table on these days: no best bet; say so from legal (closed, or double-check with the rules link).'
         : cut ? 'The best bets did not fit in one read: answer "can I go?" only and offer to check one day for the area and hours.'
         : 'No open block on these days: say so, with go_no_go\'s reasons.',
       'Never a percentage, odds or a score number.'].filter(Boolean).join(' '),
@@ -110,6 +119,19 @@ export const getBestBets: AdvisorTool = {
 };
 
 type Bet = {factors?: unknown[]} & Record<string, unknown>;
+
+/**
+ * Each reef fish's rule status per trip day from the rules table (answers/rules.ts) and the days its seasons leave out every
+ * reef fish (no best bet), or null when the table cannot be read.
+ */
+async function reefLegal(db: D1Database | null | undefined, region: string, dates: readonly string[], now: number):
+    Promise<{legal: SpeciesLegal[]; shut: Set<string>} | null> {
+  if (!db) return null;
+  try {
+    const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
+    return {legal: REEF_SPECIES.map((species, i) => speciesLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
+  } catch { return null; }
+}
 
 /**
  * Keep the whole result inside the reply engine's tool-result limit (TOOL_RESULT_MAX: engine.ts cuts longer JSON, which would
