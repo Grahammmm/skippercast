@@ -17,8 +17,7 @@ from unittest import mock
 
 from skippercast.fleet import review
 from skippercast.fleet.ais.process import WorkerError
-
-ROOT = Path(__file__).resolve().parents[2]
+from tests._support import ROOT
 
 
 def row(n, kind="merge", status="open"):
@@ -61,6 +60,28 @@ class ReviewExportTests(unittest.TestCase):
                       [{"reviews": "x", "next": None}],
                       ["x"]):
             with self.subTest(pages=pages), self.assertRaises(WorkerError):
+                review.export("CA", self.out, PagedWorker(pages))
+            self.assertEqual(self.out.read_text(), "previous")
+            self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["open.json"])
+
+    def test_a_malformed_page_cursor_keeps_the_previous_export(self):
+        # The Worker ends with an explicit null and otherwise names a non-empty cursor string; a second page whose
+        # "next" is missing or not that must not pass for a complete (but partial) queue.
+        for bad in ({}, {"next": False}, {"next": 0}, {"next": ""}, {"next": 7}, {"next": ["c2"]}):
+            self.out.write_text("previous")
+            pages = [{"reviews": [row(1)], "next": "c1"}, {"reviews": [row(2)], **bad}]
+            with self.subTest(next=bad), self.assertRaisesRegex(WorkerError, "unexpected page cursor"):
+                review.export("CA", self.out, PagedWorker(pages))
+            self.assertEqual(self.out.read_text(), "previous")
+            self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["open.json"])
+
+    def test_a_review_of_another_region_keeps_the_previous_export(self):
+        for other in ({**row(2), "region": "OR"}, {**row(2), "region": None},
+                      {k: v for k, v in row(2).items() if k != "region"}):
+            self.out.write_text("previous")
+            pages = [{"reviews": [row(1)], "next": "c1"}, {"reviews": [other, row(3)], "next": None}]
+            with self.subTest(region=other.get("region", "missing")), \
+                    self.assertRaisesRegex(WorkerError, "another region"):
                 review.export("CA", self.out, PagedWorker(pages))
             self.assertEqual(self.out.read_text(), "previous")
             self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["open.json"])

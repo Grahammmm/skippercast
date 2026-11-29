@@ -185,11 +185,17 @@ def export(region: str, out: Path, worker) -> dict:
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise WorkerError("reviews/open: unexpected answer")
         reviews.extend(rows)
-        cursor = page.get("next")
-        if not cursor:
+        # The Worker ends the queue with an explicit null and names a next page with a non-empty string; anything
+        # else (no "next", false, 0, "") is a malformed answer, never a complete queue.
+        if "next" not in page or not (page["next"] is None or (isinstance(page["next"], str) and page["next"])):
+            raise WorkerError("reviews/open: unexpected page cursor; nothing written")
+        cursor = page["next"]
+        if cursor is None:
             break
     else:
         raise WorkerError(f"reviews/open: more than {EXPORT_PAGES} pages; nothing written")
+    if any(r.get("region") != region for r in reviews):
+        raise WorkerError("reviews/open: a review of another region; nothing written")
     ids = [r.get("id") for r in reviews]
     if not all(isinstance(i, str) and HEX32.fullmatch(i) for i in ids) or len(set(ids)) != len(ids):
         raise WorkerError("reviews/open: a review without a unique id; nothing written")
