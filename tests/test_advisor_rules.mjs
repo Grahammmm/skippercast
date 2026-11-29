@@ -346,6 +346,46 @@ test('fitRules: never cuts the dated rules or the note; shorter row notes first,
   assert.deepEqual([none.cut, none.rules, none.keep.length], [1, [], 3000], 'the fixed part is never cut');
   const whole = fitRules(make(), [rule(1)]);
   assert.equal(whole.rules[0].bag_notes.length <= 280 && whole.rules[0].bag_notes.length > 100, true, 'fits: full notes kept');
+  // #3889 RETURN 2: the zero-row result is checked too; when it is still too long the short no-call is sent instead.
+  const noCall = cut => ({no_call: true, cut});
+  assert.deepEqual(fitRules(make('x'.repeat(3000)), [rule(1), rule(2)], 2000, noCall), {no_call: true, cut: 2}, 'oversized fixed part: the no-call');
+  assert.deepEqual(fitRules(make('x'.repeat(3000)), [], 2000, noCall), {no_call: true, cut: 0}, 'no rows and oversized: the no-call');
+  assert.equal(fitRules(make(), [rule(1)], 2000, noCall).rules.length, 1, 'a result that fits never becomes the no-call');
+});
+
+// #3889 RETURN 2: a long species description that matches no species is never echoed whole; the complete result,
+// the expiry guidance and the official link reach the model.
+const UNMATCHED = 'that weird spotted bottom fish my buddy caught off the jetty last week, kind of orange with long spines and big lips, '.repeat(40);
+for (const [label, input, status] of [['today', {species_key: UNMATCHED}, 'in_force'], ['after the end date', {species_key: UNMATCHED, date: '2027-01-01'}, 'check_cdfw']]) {
+  dbTest(`get_rules reaches the model whole for an unmatched long species description (${label}): short echo, guidance and link`, async () => {
+    const {sql, db} = seeded();
+    longRows(sql, 5);   // rows for another species are in the table; none match the description
+    const api = fakeApi([
+      {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input}], stop_reason: 'tool_use', usage},
+      {content: [{type: 'text', text: 'Not sure which fish that is, so check the current CDFW rules: {{link:rules}}'}], stop_reason: 'end_turn', usage},
+    ]);
+    const {env, contact, message} = turnSetup(db, sql);
+    await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+    const sent = api.requests[1].messages.at(-1).content[0].content;
+    assert.ok(UNMATCHED.length > 4000, 'the probe input alone is longer than the engine limit');
+    assert.ok(sent.length <= TOOL_RESULT_MAX - 100, `${sent.length} chars`);
+    const seen = JSON.parse(sent);   // a cut JSON would throw here
+    assert.deepEqual(seen, (await TOOL_BY_NAME.get('get_rules').run(input, ctx(db))).result, 'the model sees the complete result');
+    assert.equal(seen.species_key.length, 60, 'the unmatched words are echoed short, never whole');
+    assert.ok(UNMATCHED.trim().toLowerCase().startsWith(seen.species_key));
+    assert.deepEqual(seen.rules, []);
+    assert.match(seen.note, /check the current CDFW rules/);
+    assert.ok(seen.note.endsWith(DATED_NOTE), 'the how-to-say guidance is whole');
+    assert.deepEqual(seen.dated_rules.map(r => [r.status, r.rule]), [[status, SHARK.rule]]);
+    assert.equal(seen.link, '{{link:rules}}', 'the official rules link');
+  });
+}
+dbTest('get_rules: a matched species sends its key; a short unmatched name is echoed unchanged', async () => {
+  const {db} = seeded();
+  const out = (await TOOL_BY_NAME.get('get_rules').run({species_key: 'Lingcod'}, ctx(db))).result;
+  assert.equal(out.species_key, 'lingcod');
+  const short = (await TOOL_BY_NAME.get('get_rules').run({species_key: 'Mystery Fish'}, ctx(db))).result;
+  assert.deepEqual([short.species_key, short.link], ['mystery fish', '{{link:rules}}']);
 });
 
 // ---- the engine's rules guard with a real get_rules call ------------------------------

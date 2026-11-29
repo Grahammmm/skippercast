@@ -29,9 +29,10 @@ const row = (r: Rule, n: number) => ({
  * Keep the whole get_rules result inside the engine's tool-result limit (engine.ts cuts longer JSON, which would not parse
  * and would lose the how-to-say note). The dated rules and the note are never cut; only the table rows give way: first their
  * notes get shorter, then whole rows drop from the end and `cut` says how many are not shown (the caller's any_stale still
- * covers every row). Same margin as planning.ts fit().
+ * covers every row). Same margin as planning.ts fit(). If even the zero-row result does not fit, `noCall` (built only from
+ * short known fields, never the model's words) is returned instead of JSON the engine would cut (#3889 RETURN 2).
  */
-export function fitRules(make: (rows: object[], cut: number) => object, rules: Rule[], max = TOOL_RESULT_MAX - 100): object {
+export function fitRules(make: (rows: object[], cut: number) => object, rules: Rule[], max = TOOL_RESULT_MAX - 100, noCall?: (cut: number) => object): object {
   const fits = (o: object) => JSON.stringify(o).length <= max;
   const full = make(rules.map(r => row(r, NOTE)), 0);
   if (fits(full)) return full;
@@ -40,8 +41,12 @@ export function fitRules(make: (rows: object[], cut: number) => object, rules: R
     const o = make(short.slice(0, n), short.length - n);
     if (fits(o)) return o;
   }
-  return make([], short.length);
+  const none = make([], short.length);
+  return fits(none) || !noCall ? none : noCall(short.length);
 }
+
+/** The model's species words are echoed at most this long when they match no species (they are never sent whole). */
+export const ASKED_MAX = 60;
 
 export const getRules: AdvisorTool = {
   name: 'get_rules',
@@ -52,7 +57,10 @@ export const getRules: AdvisorTool = {
   intent: 'rules',
   async run(input, ctx) {
     const asked = String(input.species_key ?? '');
-    const species = resolveSpecies(asked)?.key ?? asked.trim().toLowerCase();
+    const matched = resolveSpecies(asked)?.key ?? null;
+    const species = matched ?? asked.trim().toLowerCase();
+    // An unmatched description is echoed at most ASKED_MAX characters, never whole (it could push the result past the engine limit).
+    const named = {species_key: matched ?? species.slice(0, ASKED_MAX)};
     const wanted = typeof input.region === 'string' && regionConfig(input.region) ? input.region : contactRegion(ctx.contact, ctx.settings);
     const known = ALL_SPECIES_KEYS.has(canonicalSpecies(species));   // as links.ts linkPath('rules:<key>'): only a link that resolves
     const rules = (await lookupRules(ctx.db, {region: wanted, speciesKey: species, now: ctx.now})).slice(0, MAX_RULES);
@@ -61,16 +69,25 @@ export const getRules: AdvisorTool = {
     const day = typeof input.date === 'string' && isDate(input.date) ? input.date : localDate(ctx.now, regionConfig(wanted)?.timezone);
     const dated = datedRules(wanted, day);
     const anyStale = rules.some(r => r.stale);
+    const link = known ? `{{link:rules:${species}}}` : '{{link:rules}}';
+    // Last resort when even the zero-row result is too long: no rule shown, dated rules + guidance + link kept whole.
+    const noCall = (cut: number) => ({
+      species_key: named.species_key, region: wanted,
+      ...(dated.length ? {day, dated_rules: dated} : {}),
+      note: ['No rule can be shown here: say to check the current CDFW rules and give the link. Do not state a number.',
+        dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
+      link, any_stale: anyStale, rules_not_shown: cut, rules: [],
+    });
     return {result: fitRules((rows, cut) => ({
-      species_key: species, region: wanted,
+      ...named, region: wanted,
       ...(dated.length ? {day, dated_rules: dated} : {}),
       note: [rules.length ? 'Quote only these rows, with the source and checked date. A stale row: say "double-check" and give the link.' : 'No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number.',
         cut ? `${cut} more rule row${cut > 1 ? 's' : ''} not shown (too long to send): say there are more rules and give the link.` : '',
         dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
-      link: known ? `{{link:rules:${species}}}` : '{{link:rules}}',
+      link,
       any_stale: anyStale,
       ...(cut ? {rules_not_shown: cut} : {}),
       rules: rows,
-    }), rules)};
+    }), rules, TOOL_RESULT_MAX - 100, noCall)};
   },
 };
