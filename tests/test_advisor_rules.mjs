@@ -370,6 +370,43 @@ dbTest('get_rules: the engine sends a rules result longer than TOOL_RESULT_MAX w
   assert.equal(TOOL_BY_NAME.get('get_best_bets').resultMax, undefined, 'other tools keep the shared limit');
 });
 
+// #3894 RETURN 1: a named-spot legality question end to end. The protected-area list is regional and partial and no spot is
+// checked, so after links and the SMS cap the reply starts with the boundary-check line and a working map link, and keeps
+// its own rules link; a short reply is not cut, a long one is cut around the line, never into it.
+const LEAD = 'Spot not checked against marine protected areas (my list is partial), so check the boundaries on the map first: https://skippercast.com/?region=morro-bay&s=txt';
+const SPOT_ANSWER = 'Lingcod is open off Point Buchon this Saturday, 2 fish at 22 in, double-check the rules: {{link:rules:lingcod}}';
+const LONG_ANSWER = `${SPOT_ANSWER} ${'Fish the rocky edges in 60 to 120 ft early and keep a heavy jig on. '.repeat(8)}`;
+for (const [name, answer] of [['short', SPOT_ANSWER], ['long', LONG_ANSWER]]) {
+  dbTest(`get_rules reply: a ${name} answer to 'is it legal off Point Buchon?' leads with the boundary check and the map link`, async () => {
+    const {sql, db} = seeded();
+    const api = fakeApi([
+      {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'lingcod', date: '2026-10-10'}}], stop_reason: 'tool_use', usage},
+      {content: [{type: 'text', text: answer}], stop_reason: 'end_turn', usage},
+    ]);
+    const {env, contact, message} = turnSetup(db, sql, 'is it legal to fish for lingcod off Point Buchon this Saturday?');
+    const result = await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+    const seen = JSON.parse(api.requests[1].messages.at(-1).content[0].content);
+    assert.deepEqual([seen.mpa_notice.coverage, seen.mpa_notice.spot_checked], ['partial', false], 'the model was told the spot was not checked');
+    const reply = result.actions.find(a => a.type === 'send_text').text;
+    assert.ok(reply.startsWith(`${LEAD} Lingcod is open off Point Buchon`), reply);
+    assert.ok(reply.includes('https://skippercast.com/species/lingcod?s=txt#rules'), `the rules link is kept: ${reply}`);
+    assert.ok(reply.length <= 480, `${reply.length} chars: three segments at most`);
+    assert.doesNotMatch(reply, /\{\{|wildlife\.ca\.gov/, 'no placeholder, no raw source address');
+    if (name === 'long') assert.ok(reply.length < LEAD.length + 1 + LONG_ANSWER.length, 'the answer was cut, the line was not');
+  });
+}
+
+dbTest('get_rules reply: a region without a reviewed protected-area list gets no boundary line', async () => {
+  const {sql, db} = seeded();
+  const api = fakeApi([
+    {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'lingcod', region: 'crescent-city'}}], stop_reason: 'tool_use', usage},
+    {content: [{type: 'text', text: 'Check the current CDFW rules for lingcod: {{link:rules:lingcod}}'}], stop_reason: 'end_turn', usage},
+  ]);
+  const {env, contact, message} = turnSetup(db, sql, 'can I keep a lingcod at Crescent City?');
+  const result = await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+  assert.equal(result.actions.find(a => a.type === 'send_text').text, 'Check the current CDFW rules for lingcod: https://skippercast.com/species/lingcod?s=txt#rules');
+});
+
 test('fitRules: never cuts the dated rules or the note; shorter row notes first, then whole rows from the end', async () => {
   const {fitRules} = await import('../server/advisor/tools/get_rules.ts');
   const rule = i => ({species_key: 'lingcod', species_label: `L${i}`, applies_as: 'species', size_min_in: 22, size_max_in: null, bag_limit: 2,
@@ -440,11 +477,11 @@ function fakeApi(responses) {
   }};
 }
 const usage = {input_tokens: 100, output_tokens: 40};
-function turnSetup(db, sql) {
+function turnSetup(db, sql, body = 'can I keep a vermilion?') {
   const iso = new Date(T0).toISOString();
   sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,role,language,status,home_port,last_seen_at,created_at,updated_at) VALUES('c1','h1','ENC','imessage','angler','en','active','morro-bay',?,?,?)`).run(iso, iso, iso);
   sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES('old','c1','in','imessage','p-old','earlier','done',?)`).run(new Date(T0 - DAY).toISOString());
-  sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES('in1','c1','in','imessage','p-in1','can I keep a vermilion?','processing',?)`).run(iso);
+  sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES('in1','c1','in','imessage','p-in1',?,'processing',?)`).run(body, iso);
   return {env: {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_NUMBER: '+15555550199', ANTHROPIC_API_KEY: 'k'},
     contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(), message: sql.prepare("SELECT * FROM advisor_messages WHERE id='in1'").get()};
 }

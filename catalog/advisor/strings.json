@@ -62,6 +62,10 @@
       "en": "Let me check on that and get back to you.",
       "es": "Déjame revisarlo y te aviso."
     },
+    "mpa_boundary_lead": {
+      "en": "Spot not checked against marine protected areas (my list is partial), so check the boundaries on the map first: {link}",
+      "es": "Lugar sin revisar contra áreas marinas protegidas (mi lista es parcial), así que revisa los límites en el mapa primero: {link}"
+    },
     "escalated": {
       "en": "I've flagged this for the team.",
       "es": "Se lo pasé al equipo."

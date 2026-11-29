@@ -57,7 +57,7 @@ export const ASKED_MAX = 60;
 
 export const getRules: AdvisorTool = {
   name: 'get_rules',
-  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it, plus any dated rule (such as an emergency gear rule) in force on the trip day and the region's named marine protected areas. The only source of size limits, bag limits, seasons, closures, depth limits and gear rules: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
+  description: "The current fishing rules for a species in a region from SkipperCast's reviewed rules table, with the source and the date a person last checked it, plus any dated rule (such as an emergency gear rule) in force on the trip day and the region's named marine protected areas (a partial regional list: no spot is checked against them). The only source of size limits, bag limits, seasons, closures, depth limits and gear rules: never state one without calling this. A row with stale: true must be quoted with \"double-check\".",
   input_schema: {type: 'object', additionalProperties: false, required: ['species_key'], properties: {species_key: {type: 'string'}, region: {type: 'string', description: 'Region id; default: the contact region'},
     date: {type: 'string', description: 'The trip day YYYY-MM-DD when they named one; default today'}}},
   roles: ['angler', 'skipper', 'crew'],

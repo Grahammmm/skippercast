@@ -58,9 +58,11 @@ import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 import {ANGLER_FLOWS} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
-import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
+import {capReply, REPLY_MAX, rulesGuard, stripMarkdown} from './reply.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
+// Slice 6c (#3894 RETURN 1): the boundary-check line a reply with get_rules' protected-area notice starts with.
+import {mpaLead, mpaOf} from './answers/mpa-notice.ts';
 // TA-S6: Instagram comments (a keyword's private reply, a question's public reply) and the DM "continue by text" line.
 import {classifyComment, keywordReply} from './social/inbox.ts';
 
@@ -255,6 +257,8 @@ export interface ModelTurn {
   text: string; toolsCalled: string[]; usableRules: boolean; actions: Action[]; outcome: 'ok' | 'tool_loop' | 'budget';
   /** TA-A2: the first get_conditions result with an advisory: its line (reply language) and events, for the advisory backstop. */
   advisory?: {line: string; events: string[]} | null;
+  /** Slice 6c: the first get_rules result with a protected-area notice: its map link, for the boundary-check line. */
+  mpa?: {link: string} | null;
 }
 
 /**
@@ -276,7 +280,7 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
   const request = {model: settings.model, max_tokens: MAX_TOKENS, temperature: TEMPERATURE, system: args.system, tools: claudeTools(tools), messages};
   const toolsCalled: string[] = [], actions: Action[] = [];
   let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '';
-  let advisory: ModelTurn['advisory'] = null;
+  let advisory: ModelTurn['advisory'] = null, mpa: ModelTurn['mpa'] = null;
 
   async function call(): Promise<ApiResponse> {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -317,8 +321,8 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
         continue;
       }
       const uses = content.filter(b => b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string');
-      if (data.stop_reason !== 'tool_use' || !uses.length) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'ok', advisory};
-      if (rounds >= MAX_TOOL_ROUNDS) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'tool_loop', advisory};
+      if (data.stop_reason !== 'tool_use' || !uses.length) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'ok', advisory, mpa};
+      if (rounds >= MAX_TOOL_ROUNDS) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'tool_loop', advisory, mpa};
       rounds++;
       const results: unknown[] = [];
       for (const use of uses) {
@@ -329,6 +333,8 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
         if (use.name === 'identify_fish' && !out.isError && (out.result as {rules?: {stale?: boolean} | null})?.rules?.stale === false) usableRules = true;
         // TA-A2: a planning turn whose conditions carry an advisory must lead with it (AD-4); runTurn checks the reply.
         if (use.name === 'get_conditions' && !out.isError && !advisory) advisory = advisoryOf(out.result);
+        // Slice 6c (#3894 RETURN 1): a rules turn that got the region's protected-area list starts with the boundary check.
+        if (use.name === 'get_rules' && !out.isError && !mpa) mpa = mpaOf(out.result);
         if (out.actions) actions.push(...out.actions);
         const max = tools.find(t => t.name === use.name)?.resultMax ?? TOOL_RESULT_MAX;   // get_rules: RULES_RESULT_MAX (slice 6c)
         results.push({type: 'tool_result', tool_use_id: use.id, content: JSON.stringify(out.result ?? null).slice(0, max), ...(out.isError ? {is_error: true} : {})});
@@ -336,7 +342,7 @@ export async function modelTurn(args: {env: Env; settings: AdvisorSettings; syst
       messages.push({role: 'assistant', content}, {role: 'user', content: results});
     }
   } catch (error) {
-    if (error instanceof BudgetSpent) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'budget', advisory};
+    if (error instanceof BudgetSpent) return {text: lastText, toolsCalled, usableRules, actions, outcome: 'budget', advisory, mpa};
     throw error;
   }
 }
@@ -568,6 +574,11 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
       advisorLog('warn', 'advisor_rules_guard', {intent});
     }
   }
+  // Slice 6c (#3894 RETURN 1): the protected-area list is partial and regional and no spot was checked, so a reply that got
+  // it starts with the fixed boundary-check line and the region's map link, before any go or legal answer. The line is added
+  // after the length cut (the rest is cut to fit beside it), so it and its link are always whole and the reply keeps its own
+  // link; an advisory the reply leads with stays first.
+  const lead = turn.mpa ? resolveLinks(mpaLead(language, turn.mpa), settings.publicBase).text : '';
   // TA-A2 (AD-4): a deterministic backstop like the rules guard: when the turn's conditions had an advisory and the
   // reply does not lead with it, the advisory line goes first.
   if (turn.advisory && !leadsWithAdvisory(reply, turn.advisory.events)) {
@@ -575,8 +586,14 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     advisorLog('warn', 'advisor_advisory_backstop', {intent, events: turn.advisory.events.length});
   }
   const resolved = resolveLinks(reply, settings.publicBase);
-  reply = LIST_INTENTS.has(intent) ? resolved.text : capReply(resolved.text, resolved.links);
+  reply = LIST_INTENTS.has(intent) ? resolved.text : capReply(resolved.text, resolved.links, lead ? REPLY_MAX - lead.length - 1 : REPLY_MAX);
   if ([REFUSAL_EN, ABUSE_EN, ...both('refusal'), ...both('abuse_stop')].some(line => reply.startsWith(line))) intent = 'refused';
+  if (lead && intent !== 'refused') {
+    // An advisory leads (AD-4): the backstop's line, or the reply's own first sentence when the reply led with it.
+    const line = turn.advisory?.line;
+    const cut = !turn.advisory ? 0 : line && reply.startsWith(line) ? line.length : (/^.*?[.!?](?=\s|$)/.exec(reply)?.[0].length ?? 0);
+    reply = [reply.slice(0, cut).trim(), lead, reply.slice(cut).trim()].filter(Boolean).join(' ');
+  }
   // TA-S6: a comment's answer is one public reply; only reviews and the stored language go with it.
   // A refusal, or a turn that ran out of tools or time, is not posted under the comment: nothing public, the review stays.
   if (comment) {
