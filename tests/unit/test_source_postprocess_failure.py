@@ -1,7 +1,10 @@
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
-from skippercast.pipeline.collect import source
+from skippercast.pipeline.collect import Client, grid_loader, source
+from skippercast.pipeline.habitat_dynamics import satellite
+from skippercast.platform.contracts import load_catalogs, load_region
 
 NOW = datetime(2026, 9, 24, 12, tzinfo=timezone.utc)
 CLOCKS = ("last_success_at", "data_retrieved_at", "changed_since_previous")
@@ -64,6 +67,22 @@ class SourcePostprocessFailureTests(unittest.TestCase):
         self.assertEqual(kept["data"], in_window["data"])
         self.assertEqual((kept["last_success_at"], kept["data_retrieved_at"]),
                          (recent["last_success_at"], recent["data_retrieved_at"]))
+
+    def test_scheduled_legacy_chlorophyll_fails_before_any_http_request(self):
+        # The production binding previously tried the restricted catalog from both readers.
+        region = load_region("morro-bay")
+        _, catalog = load_catalogs()
+        cfg = catalog[region["pipeline_sources"]["chlorophyll"]]
+        request = {**cfg["request"], "adapter": cfg["adapter"]}
+        loaders = (
+            ("chlorophyll", "grid", grid_loader("chlorophyll", config=request)),
+            ("chlorophyll-observation", "observation", lambda c: satellite(c, region, request, "chlorophyll")),
+        )
+        for ident, kind, loader in loaders:
+            with self.subTest(reader=ident), patch.object(Client, "get", side_effect=AssertionError("unexpected provider request")) as get:
+                result = source(ident, cfg["name"], kind, cfg["documentation_url"], 96, loader, NOW)
+                get.assert_not_called()
+                self.assert_failed_without_clocks(result, "ValueError: Legacy NOAA chlorophyll access on hold")
 
     def test_ordinary_results_keep_statuses_and_clocks(self):
         ok = run("observation", lambda c: {"sample_at": "2026-09-24T11:00:00Z"})
