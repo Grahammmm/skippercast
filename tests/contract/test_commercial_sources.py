@@ -149,6 +149,9 @@ KNOWN_BLOCKERS = {
     'osm-tiles': (REGISTER_ROW + 'b6--openstreetmap-tile-service', '2026-09-28', {
         'runtime:dist/chart-map.js', 'runtime:server/security-headers.ts',
     }),
+    'landing-reports': (REGISTER_ROW + 'b7--landing-report-facts-publisher-permission-required', '2026-11-28', {
+        'data/charter-grounds.json', 'data/daily-evidence.json',
+    }),
 }
 
 
