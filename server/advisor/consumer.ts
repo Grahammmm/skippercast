@@ -909,17 +909,50 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
     out.dropped = out.messages;
     return out;
   }
-  for (const message of batch.messages) {
-    try { await consumeOne(message, env, deps, out); }
-    catch (error) {
-      // D1 itself failed before the handler ran: retry the whole message.
-      out.retried++;
-      advisorLog('error', 'advisor_consume_failed', {attempt: message.attempts, reason: reason(error)});
-      message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
+  // 1c: different people at the same time, one person's messages one after another.
+  await Promise.all((await byContact(env.DB, batch.messages)).map(async group => {
+    for (const message of group) {
+      try { await consumeOne(message, env, deps, out); }
+      catch (error) {
+        // D1 itself failed before the handler ran: retry the whole message.
+        out.retried++;
+        advisorLog('error', 'advisor_consume_failed', {attempt: message.attempts, reason: reason(error)});
+        message.retry({delaySeconds: Math.min(300, 20 * Math.max(1, message.attempts ?? 1))});
+      }
     }
-  }
+  }));
   advisorLog('info', 'advisor_batch', {queue: batch.queue, ...out});
   return out;
+}
+
+/**
+ * A batch's messages grouped by contact, each group in stored order (created_at, then batch
+ * order), so groups can run at the same time: one person's slow turn never holds up another
+ * person's reply, and one person's messages (or a repeated delivery of one message) still run
+ * one after another. A message without a stored row is a group of its own and goes through
+ * consumeOne's usual checks. If the lookup fails the whole batch is one group (one by one).
+ */
+async function byContact(db: D1Database, messages: readonly QueueMessage[]): Promise<QueueMessage[][]> {
+  const idOf = (m: QueueMessage): string | null => typeof m.body?.message_id === 'string' && ID.test(m.body.message_id) ? m.body.message_id : null;
+  const ids = [...new Set(messages.map(idOf).filter((id): id is string => id !== null))];
+  const stored = new Map<string, {contact_id: string; created_at: string}>();
+  if (ids.length) {
+    try {
+      const rows = (await db.prepare(`SELECT id,contact_id,created_at FROM advisor_messages WHERE id IN (${ids.map(() => '?').join(',')})`)
+        .bind(...ids).all<{id: string; contact_id: string; created_at: string}>()).results ?? [];
+      for (const r of rows) stored.set(r.id, r);
+    } catch (error) {
+      advisorLog('error', 'advisor_group_failed', {messages: messages.length, reason: reason(error)});
+      return [[...messages]];
+    }
+  }
+  const groups = new Map<string, {at: string; index: number; message: QueueMessage}[]>();
+  messages.forEach((message, index) => {
+    const id = idOf(message), row = id ? stored.get(id) : undefined;
+    const key = row ? `c:${row.contact_id}` : `m:${index}`;
+    groups.set(key, [...(groups.get(key) ?? []), {at: row?.created_at ?? '', index, message}]);
+  });
+  return [...groups.values()].map(g => g.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.index - b.index).map(e => e.message));
 }
 
 /**

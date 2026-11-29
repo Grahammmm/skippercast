@@ -240,7 +240,7 @@ test('advisor on: the private media bucket, the advisor queue pair and the advis
   assert.deepEqual(config.r2_buckets, [{binding: 'FEEDS', bucket_name: 'skippercast-feeds'}, {binding: 'ADVISOR_MEDIA', bucket_name: 'skippercast-advisor-media'}]);
   assert.deepEqual(config.queues.producers, [{queue: 'skippercast-advisor', binding: 'ADVISOR_QUEUE'}]);
   assert.deepEqual(config.queues.consumers, [
-    {queue: 'skippercast-advisor', max_batch_size: 10, max_batch_timeout: 5, max_retries: 3, max_concurrency: 2, retry_delay: 20, dead_letter_queue: 'skippercast-advisor-dlq'},
+    {queue: 'skippercast-advisor', max_batch_size: 10, max_batch_timeout: 0, max_retries: 3, max_concurrency: 2, retry_delay: 20, dead_letter_queue: 'skippercast-advisor-dlq'},
     {queue: 'skippercast-advisor-dlq', max_batch_size: 25, max_batch_timeout: 30, max_retries: 0, max_concurrency: 1},
   ]);
   // Existing vars stay; advisor vars are trimmed, empty ones left out, unrelated keys ignored.

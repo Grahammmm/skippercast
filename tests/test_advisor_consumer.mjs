@@ -97,6 +97,65 @@ dbTest('missing, malformed or already-handled messages are acked and dropped wit
   assert.equal(result.invalid, 4); assert.equal(ch.sent.length, 0); assert.equal(outbound(sql).length, 0);
 });
 
+/** setup() plus a second queued message from c1 (stored a second later) and one from a second contact c2. */
+function twoPeople() {
+  const {sql, db} = setup(), at = s => new Date(T0 + s * 1000).toISOString();
+  sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,status,last_seen_at,created_at,updated_at) VALUES('c2','h2','ENC-2','imessage','active',?,?,?)`).run(at(0), at(0), at(0));
+  const add = sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,provider_id,body,status,created_at) VALUES(?,?,'in','imessage',?,?,'queued',?)`);
+  add.run('in2', 'c1', 'g2', 'and saturday?', at(1));
+  add.run('in3', 'c2', 'g3', 'hello', at(0));
+  return {sql, db};
+}
+
+/** A handler that records turn starts/ends and how many turns of one contact ran at once. */
+function recorder(wait = async () => {}) {
+  const log = [], active = {}, peak = {};
+  const handler = async ({contact, message}) => {
+    active[contact.id] = (active[contact.id] ?? 0) + 1; peak[contact.id] = Math.max(peak[contact.id] ?? 0, active[contact.id]);
+    log.push(`start ${message.id}`);
+    try { await wait(contact, message); return {actions: [{type: 'send_text', text: `re ${message.id}`}], intent: 'stub'}; }
+    finally { active[contact.id]--; log.push(`end ${message.id}`); }
+  };
+  return {log, peak, handler};
+}
+
+dbTest('1c: different people in one batch run at the same time; one person runs one turn at a time, in stored order', async () => {
+  const {sql, db} = twoPeople(), ch = channel();
+  // c1's turns wait until c2's turn has started. One-by-one handling would time out here (c2 is last in the batch).
+  let c2Started; const started = new Promise(r => { c2Started = r; });
+  const wait = async contact => {
+    if (contact.id === 'c2') { c2Started(); return; }
+    await Promise.race([started, new Promise((_, reject) => setTimeout(() => reject(Error('c2 never started while c1 waited')), 1000))]);
+  };
+  const {log, peak, handler} = recorder(wait);
+  const batch = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in2'}, {message_id: 'in1'}, {message_id: 'in3'}]);
+  const {value: result} = await quiet(() => consumeAdvisor(batch, {...ON, DB: db}, {channel: ch, handler, now: () => T0}));
+  assert.deepEqual(batch.messages.map(m => m.outcome), ['ack', 'ack', 'ack']);
+  assert.deepEqual({done: result.done, retried: result.retried, sends: result.sends}, {done: 3, retried: 0, sends: 3});
+  assert.ok(log.indexOf('start in3') < log.indexOf('end in1'), 'c2 started while c1 was still in its first turn');
+  assert.deepEqual(log.filter(l => /in[12]$/.test(l)), ['start in1', 'end in1', 'start in2', 'end in2'], 'c1: stored order (in1 before in2), never both at once');
+  assert.deepEqual(peak, {c1: 1, c2: 1});
+  assert.deepEqual(['in1', 'in2', 'in3'].map(id => row(sql, id).status), ['done', 'done', 'done']);
+});
+
+dbTest('1c: a message delivered twice in one batch is handled once; a failed grouping lookup falls back to one by one', async () => {
+  const {sql, db} = twoPeople(), ch = channel(), {log, peak, handler} = recorder(() => new Promise(r => setTimeout(r, 5)));
+  const twice = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}, {message_id: 'in1'}]);
+  const {value: once} = await quiet(() => consumeAdvisor(twice, {...ON, DB: db}, {channel: ch, handler, now: () => T0}));
+  assert.deepEqual({done: once.done, invalid: once.invalid, sends: once.sends}, {done: 1, invalid: 1, sends: 1});
+  assert.deepEqual(log, ['start in1', 'end in1']);
+  // The lookup that groups the batch fails: every message still runs, one after another in batch order.
+  const broken = {...db, prepare(q) { if (q.startsWith('SELECT id,contact_id,created_at')) throw Error('D1 busy'); return db.prepare(q); }};
+  log.length = 0;
+  const batch = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in3'}, {message_id: 'in2'}]);
+  const {value: result, lines} = await quiet(() => consumeAdvisor(batch, {...ON, DB: broken}, {channel: ch, handler, now: () => T0}));
+  assert.deepEqual({done: result.done, retried: result.retried}, {done: 2, retried: 0});
+  assert.deepEqual(log, ['start in3', 'end in3', 'start in2', 'end in2']);
+  assert.deepEqual(peak, {c1: 1, c2: 1});
+  assert.ok(lines.some(l => /advisor_group_failed/.test(l)));
+  assert.deepEqual(['in1', 'in2', 'in3'].map(id => row(sql, id).status), ['done', 'done', 'done']);
+});
+
 dbTest('a handler throw retries with backoff, puts the inbound back to queued with a redacted reason', async () => {
   const {sql, db} = setup(), ch = channel();
   const handler = async () => { throw Error('model said no to +18055550100 ' + 'y'.repeat(300)); };

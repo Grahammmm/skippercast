@@ -77,6 +77,15 @@ server and a Cloudflare Tunnel.
    `advisor:<intent>`), one `advisor_turn` point per processed message (counts
    and timings only), and nothing identifying.
 
+Reply speed: the queue delivers a batch without waiting for it to fill
+(`max_batch_timeout: 0`), so a lone text is handled at once instead of after
+up to 5 s. Inside a batch, different people's messages run at the same time
+(one person's slow turn never holds up another's reply); one person's messages,
+and a repeated delivery of one message, run one after another in the order
+they were stored. Two batches can still run at once (`max_concurrency: 2`),
+so a quick follow-up from the same person that lands in a second batch can
+overlap the first, as before; web chat runs inline and does not use the queue.
+
 Budget: the consumer has the Worker's wall-clock allowance, not a 10 ms CPU
 limit, so a two-turn Claude call with a vision step fits. Hard stops: 45 s
 total per message, after which the person gets "Still working on that, one

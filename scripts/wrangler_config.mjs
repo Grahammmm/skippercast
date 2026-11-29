@@ -66,13 +66,16 @@ export const TRIP_QUEUES = {
 export const ANALYTICS_DATASETS = [{binding: 'ANALYTICS', dataset: 'skippercast_events'}];
 
 // Text Advisor queue (docs/plans/text-advisor/01-architecture.md): its own consumer
-// entry, not shared with trip checks. Up to 10 inbound messages a batch, at most 2
-// batches at once; 3 retries 20 s apart, then the dead-letter queue, whose
-// consumer logs, acks and sends at most one apology an hour.
+// entry, not shared with trip checks. Up to 10 inbound messages a batch, delivered
+// without waiting for the batch to fill (max_batch_timeout 0: a lone text is not held
+// back; the reply-speed budget is in docs/plans/text-advisor/01-architecture.md), at
+// most 2 batches at once, different people in a batch handled at the same time;
+// 3 retries 20 s apart, then the dead-letter queue, whose consumer logs, acks and
+// sends at most one apology an hour.
 export const ADVISOR_QUEUES = {
   producers: [{queue: 'skippercast-advisor', binding: 'ADVISOR_QUEUE'}],
   consumers: [
-    {queue: 'skippercast-advisor', max_batch_size: 10, max_batch_timeout: 5, max_retries: 3, max_concurrency: 2,
+    {queue: 'skippercast-advisor', max_batch_size: 10, max_batch_timeout: 0, max_retries: 3, max_concurrency: 2,
       retry_delay: 20, dead_letter_queue: 'skippercast-advisor-dlq'},
     {queue: 'skippercast-advisor-dlq', max_batch_size: 25, max_batch_timeout: 30, max_retries: 0, max_concurrency: 1},
   ],
