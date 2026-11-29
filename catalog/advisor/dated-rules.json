@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "about": "Rules that end on their own date, before the reviewed rules table does (fishing friend slice 6b, issue #3845). Hand-reviewed; every entry cites its source page and the day a person read it. The advisor quotes an entry only through answers/dated-rules.ts: in force up to valid_through, then 'may have ended or been extended: check CDFW', never 'allowed now'. status 'review' = review-required (the friend still states the restriction, with 'double-check'). Scope is by latitude: a region wholly on the rule's side of the line gets 'applies', a region the line crosses gets 'may apply'. An entry with north_of_lat too is a band (a management area): wholly inside 'applies', crossing either line 'may apply'. An entry with species is said only when one of those species (or a sub-species, e.g. vermilion for rockfish) is asked; 'extension' says what follows the end date (pending rules), never a newer limit. 'say_from' (optional): the entry is said only for trip days on or after it (a season the table rows already carry is added near its end).",
+  "about": "Rules that end on their own date, before the reviewed rules table does (fishing friend slice 6b, issue #3845). Hand-reviewed; every entry cites its source page and the day a person read it. The advisor quotes an entry only through answers/dated-rules.ts: in force up to valid_through, then 'may have ended or been extended: check CDFW', never 'allowed now'. status 'review' = review-required (the friend still states the restriction, with 'double-check'). Scope is by latitude: a region wholly on the rule's side of the line gets 'applies', a region the line crosses gets 'may apply'. An entry with north_of_lat too is a band (a management area): wholly inside 'applies', crossing either line 'may apply'. An entry with species is said only when one of those species (or a sub-species, e.g. vermilion for rockfish) is asked; 'extension' says what follows the end date (pending rules), never a newer limit. 'say_from' (optional): the entry is said only for trip days on or after it (a season the table rows already carry is added near its end). 'excluded' (optional): species the entry never opens (e.g. a zero limit); asked about one of them, the friend gets only excluded.rule, never the season sentence.",
   "rules": [
     {
       "id": "white-shark-shore-gear-2026",
@@ -22,8 +22,12 @@
     {
       "id": "central-groundfish-season-2026",
       "title": "Central groundfish season 2026",
-      "rule": "Central Area (Pigeon Point to Point Conception): rockfish, lingcod, cabezon and greenlings closed January 1 through March 31; open April 1 through December 31, no depth constraints.",
-      "rule_wording": "Summary, not verbatim, of Title 14 CCR section 27.40(a)-(b) (the area and its seasons; the zero-limit rockfish of 28.55(b)(1) stay in the rules table rows), 2026 Ocean Sport Fishing Regulations booklet, last updated July 17, 2026, Groundfish Management Areas page: https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985 (read 2026-11-29)",
+      "rule": "Central Area (Pigeon Pt-Pt Conception) groundfish from a boat or kayak: closed Jan 1-Mar 31, open Apr 1-Dec 31, any depth. From shore (no boat) or diving (only spear gear aboard): open all year. Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted.",
+      "excluded": {
+        "species": ["yelloweye", "cowcod", "quillback", "bronzespotted"],
+        "rule": "Yelloweye, cowcod, quillback, bronzespotted rockfish: limit zero in the Central Area (Pigeon Point to Point Conception), never open in any season, from a boat, shore or diving."
+      },
+      "rule_wording": "Summary, not verbatim, of Title 14 CCR section 27.40(a)-(b) (the area and its boat-based seasons), section 27.20(b)(1)(C)-(D) (shore-based angling and diving/spearfishing: all species except those in 28.55(b)(1) year-round; no vessel or watercraft assisting from shore; during a boat-based closure no gear but spearfishing gear aboard) and section 28.55(b)(1) (bronzespotted, cowcod, quillback and yelloweye rockfish: limit zero), 2026 Ocean Sport Fishing Regulations booklet, last updated July 17, 2026, pages 20, 30 and 31: https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985 (read 2026-11-29)",
       "jurisdiction": "california",
       "south_of_lat": 37.18333333333333,
       "north_of_lat": 34.45,
@@ -32,8 +36,8 @@
       "valid_from": "2026-07-17",
       "say_from": "2026-12-01",
       "valid_through": "2026-12-31",
-      "extension": "2027 not final: the federal 2027-28 rule (FR 2026-24262) starts 2027-01-01; California's matching rules are pending at OAL. No 2027 season, depth or limit reviewed yet.",
-      "regulation": "Title 14 CCR section 27.40",
+      "extension": "2027 not final: the federal 2027-28 rule (FR 2026-24262) starts 2027-01-01; California's rules are pending at OAL. No 2027 season, depth or limit reviewed yet.",
+      "regulation": "Title 14 CCR sections 27.40, 27.20(b)(1)(C)-(D) and 28.55(b)(1)",
       "source_name": "CDFW 2026 Ocean Sport Fishing Regulations",
       "source_url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
       "checked": "2026-11-29",

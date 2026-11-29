@@ -277,7 +277,7 @@ test('dated rules: the Central groundfish season is dated (2026-12-31, then chec
   assert.deepEqual([SEASON.valid_from, SEASON.say_from, SEASON.valid_through, SEASON.status], ['2026-07-17', '2026-12-01', '2026-12-31', 'review']);
   assert.equal(SEASON.source_url, 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985');
   assert.match(SEASON.rule_wording, /^Summary, not verbatim, of Title 14 CCR section 27\.40/);
-  for (const words of ['closed January 1 through March 31', 'open April 1 through December 31, no depth constraints']) assert.ok(SEASON.rule.includes(words), words);
+  for (const words of ['closed Jan 1-Mar 31', 'open Apr 1-Dec 31, any depth']) assert.ok(SEASON.rule.includes(words), words);
   assert.match(SEASON.extension, /FR 2026-24262\) starts 2027-01-01/);
   assert.match(SEASON.extension, /No 2027 season, depth or limit reviewed yet\.$/);
   assert.doesNotMatch(SEASON.extension, /\d+ (fish|in\b|inches|fathoms|ft)/, 'no 2027 number');
@@ -308,6 +308,34 @@ test('dated rules: a band (north_of_lat) is wholly inside yes, crossing either l
   assert.deepEqual(applies({say_from: '2026-12-01'}), [], 'before say_from');
   for (const bad of ['soon', '2026-02-30', '']) assert.deepEqual(applies({say_from: bad}), ['yes'], `say_from ${bad}: never hides the rule`);
   assert.deepEqual(applies({species: []}), [], 'an empty species list is said for no fish');
+});
+
+// #3950 RETURN 1: the season sentence is the boat-based season; it carries the 27.20(b)(1)(C)-(D) shore and diving
+// exceptions and the 28.55(b)(1) zero-limit rockfish itself (the table rows may not survive the tool budget), and a
+// zero-limit species never gets the "open April 1" sentence.
+const ZERO = ['yelloweye', 'cowcod', 'quillback', 'bronzespotted'];
+test('dated rules: the Central season is boat-based, says shore + diving are year-round, and never opens a zero-limit rockfish', () => {
+  for (const words of ['groundfish from a boat or kayak: closed', 'From shore (no boat) or diving (only spear gear aboard): open all year',
+    'Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted']) assert.ok(SEASON.rule.includes(words), words);
+  assert.match(SEASON.rule_wording, /27\.20\(b\)\(1\)\(C\)-\(D\)/);
+  assert.match(SEASON.rule_wording, /28\.55\(b\)\(1\) \(bronzespotted, cowcod, quillback and yelloweye rockfish: limit zero\)/);
+  assert.deepEqual([...SEASON.excluded.species].sort(), [...ZERO].sort());
+  assert.doesNotMatch(SEASON.excluded.rule, /open (Apr|all year)|year-round/i, 'the zero-limit sentence names no opening');
+  for (const day of ['2026-12-25', '2027-01-02']) {
+    for (const sp of ZERO) {
+      const got = datedRules('morro-bay', day, undefined, sp).find(r => r.id === SEASON.id);
+      assert.equal(got?.rule, SEASON.excluded.rule, `${sp} ${day}: only the zero-limit sentence`);
+    }
+    for (const sp of ['rockfish', 'vermilion', 'lingcod', 'cabezon', 'kelp-greenling']) {
+      assert.equal(datedRules('morro-bay', day, undefined, sp).find(r => r.id === SEASON.id)?.rule, SEASON.rule, `${sp} ${day}: the season sentence`);
+    }
+  }
+  // Fail closed: an excluded species with no readable sentence gets no season entry at all (never the season sentence).
+  for (const bad of [undefined, '', '  ', 7]) {
+    const entries = [{...SEASON, say_from: undefined, excluded: {species: ZERO, rule: bad}}];
+    assert.deepEqual(datedRules('morro-bay', '2026-12-25', entries, 'yelloweye'), [], `excluded.rule ${JSON.stringify(bad)}`);
+    assert.equal(datedRules('morro-bay', '2026-12-25', entries, 'vermilion')[0].rule, SEASON.rule, 'others keep the season');
+  }
 });
 
 dbTest('get_rules: dated rules for the trip day come before the table rows, with how to say them; none north of the line', async () => {
@@ -384,6 +412,35 @@ for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [3, '2027-
     // The imported table row (region '*', in review = stale) sorts last, so it is the first to give way.
     if (seen.rules_not_shown) assert.ok(seen.rules.every(r => !r.stale), 'any_stale came from a row not sent');
     if (seen.rules_not_shown) assert.match(seen.note, new RegExp(`${seen.rules_not_shown} more rule rows? not shown`));
+  });
+}
+
+// #3950 RETURN 1: the JSON the model actually receives (engine path) for a zero-limit rockfish never says the season opens,
+// and for a groundfish it keeps the shore/diving year-round exception, even when long rows crowd the table out.
+for (const [species, date] of [['yelloweye', '2026-12-25'], ['quillback', '2027-01-02'], ['rockfish', '2026-12-25'], ['lingcod', '2026-12-25']]) {
+  dbTest(`get_rules ${species} on ${date}: the payload the model sees cannot open a zero-limit rockfish or close all shore fishing`, async () => {
+    const {sql, db} = seeded();
+    longRows(sql, 5);
+    const api = fakeApi([
+      {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: species, date}}], stop_reason: 'tool_use', usage},
+      {content: [{type: 'text', text: 'Check the rules: {{link:rules}}'}], stop_reason: 'end_turn', usage},
+    ]);
+    const {env, contact, message} = turnSetup(db, sql);
+    await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+    const sent = api.requests[1].messages.at(-1).content[0].content;
+    const seen = JSON.parse(sent);   // whole, never cut
+    const season = seen.dated_rules.find(r => r.id === SEASON.id);
+    assert.ok(season, 'the season entry reaches the model');
+    if (ZERO.includes(species)) {
+      assert.equal(season.rule, SEASON.excluded.rule);
+      assert.doesNotMatch(sent, /open Apr|open all year/, 'no opening sentence anywhere in the payload');
+      assert.match(sent, /limit zero/);
+    } else {
+      assert.equal(season.rule, SEASON.rule);
+      assert.match(season.rule, /from a boat or kayak: closed Jan 1-Mar 31/, 'the closure is boat-based');
+      assert.match(season.rule, /From shore \(no boat\) or diving \(only spear gear aboard\): open all year/);
+      assert.match(season.rule, /Never open, limit zero/);
+    }
   });
 }
 

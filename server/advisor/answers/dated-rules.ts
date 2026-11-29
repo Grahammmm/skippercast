@@ -10,7 +10,8 @@
 // entry with a species list (a groundfish season) is said only for those species and their sub-species (vermilion ->
 // rockfish); without a species asked it is left out. An entry with say_from is said only for trip days on or after it: a
 // season the reviewed table rows already carry is added only near its end, where its 'extension' (what comes next) matters,
-// so it does not crowd those rows out of the tool result before then.
+// so it does not crowd those rows out of the tool result before then. An entry with 'excluded' never opens those species
+// (a zero limit): asked about one, the friend gets only the excluded sentence, never the season one (#3950 RETURN 1).
 import catalog from '../../../catalog/advisor/dated-rules.json' with {type: 'json'};
 import {regionConfig} from './regions.ts';
 import {isDate} from '../score/legal.ts';
@@ -18,7 +19,7 @@ import {canonicalSpecies, reportSpeciesKey} from '../vision/species.ts';
 
 export interface DatedRuleEntry {
   id: string; title: string; rule: string; rule_wording?: string; jurisdiction: string; south_of_lat: number; line_name: string;
-  north_of_lat?: number; species?: string[]; say_from?: string;
+  north_of_lat?: number; species?: string[]; say_from?: string; excluded?: {species: string[]; rule: string};
   valid_from: string; valid_through: string; extension: string | null; regulation: string;
   source_name: string; source_url: string; checked: string; status: 'active' | 'review';
 }
@@ -47,6 +48,19 @@ function forSpecies(entry: DatedRuleEntry, speciesKey: string | null | undefined
 }
 
 /**
+ * The sentence the friend gets for the species asked: excluded.rule for a species the entry never opens (a zero limit), so
+ * the season sentence ("open April 1 ...") never reaches the model for it; otherwise the entry's rule. undefined = an
+ * excluded species with no readable sentence: the entry is left out (fail closed; the table rows carry the zero bag).
+ */
+function sentenceFor(entry: DatedRuleEntry, speciesKey: string | null | undefined): string | undefined {
+  const ex = entry.excluded;
+  if (!ex || typeof speciesKey !== 'string' || !speciesKey) return entry.rule;
+  const list = Array.isArray(ex.species) ? ex.species : [];
+  if (!list.includes(canonicalSpecies(speciesKey))) return entry.rule;
+  return typeof ex.rule === 'string' && ex.rule.trim() ? ex.rule : undefined;
+}
+
+/**
  * The dated rules the friend must mention for a region on a trip day (YYYY-MM-DD), in catalog order. An unknown region or a
  * day that is not a real date gets none (the caller still has the rules table); a region outside the rule's state or wholly
  * outside its line or band gets none; a day before valid_from gets none; a species-scoped rule needs that species asked.
@@ -62,9 +76,11 @@ export function datedRules(regionId: string | null | undefined, date: string, en
     if (typeof e.say_from === 'string' && isDate(e.say_from) && date < e.say_from) continue;
     const applies = scope(e, (region as {bounds?: unknown}).bounds);
     if (!applies) continue;
+    const rule = sentenceFor(e, speciesKey);
+    if (rule === undefined) continue;
     // An unreadable end date is never "in force": the friend says to check CDFW.
     const status = isDate(e.valid_through) && date <= e.valid_through ? 'in_force' : 'check_cdfw';
-    out.push({id: e.id, title: e.title, rule: e.rule, applies, status, valid_through: e.valid_through, extension: e.extension,
+    out.push({id: e.id, title: e.title, rule, applies, status, valid_through: e.valid_through, extension: e.extension,
       source_name: e.source_name, source_url: e.source_url, checked: e.checked, review_required: e.status !== 'active'});
   }
   return out;

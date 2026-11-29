@@ -16,7 +16,7 @@ import {isDate} from '../score/legal.ts';
 
 const MAX_RULES = 6, NOTE = 280, SHORT_NOTE = 100;
 /** How to say a dated rule (slice 6b): in force through its date; after it, never "allowed now". */
-export const DATED_NOTE = 'dated_rules hold on day: mention each that touches their trip (their fish\'s season; a gear rule from shore, pier, kayak or near shore). in_force: in force through valid_through. check_cdfw: say it may have ended or been extended and to check CDFW first; never say it is allowed now. extension: only what it says, never a newer limit. applies "may": only on the side of the line it names. review_required: add "double-check" and the source.';
+export const DATED_NOTE = 'dated_rules hold on day: mention each touching their trip (their fish\'s season; a shore, pier, kayak or near-shore gear rule). in_force: through valid_through. check_cdfw: it may have ended or been extended, check CDFW first; never say it is allowed now. extension: only what it says, never a newer limit. applies "may": only on the side of the line it names. review_required: "double-check" + the source.';
 const clip = (s: string | null, n: number): string | null => s && s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : s;
 const row = (r: Rule, n: number) => ({
   species_key: r.species_key, label: r.species_label, applies_as: r.applies_as,
