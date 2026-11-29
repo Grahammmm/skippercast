@@ -18,6 +18,8 @@ import argparse
 import datetime
 import hashlib
 import json
+import os
+from tempfile import TemporaryDirectory
 from pathlib import Path
 import re
 import sys
@@ -119,8 +121,15 @@ def main(argv=None):
         result = replay(args.region, root, args.index, args.index_sha256)
         data = (json.dumps(result, sort_keys=True, indent=2) + '\n').encode()
         if args.write_receipt:
-            with dest.open('xb') as stream:
-                stream.write(data)
+            # Publish only a closed, fully written inode. link() never clobbers a
+            # concurrent writer's receipt, unlike rename()/replace() on POSIX.
+            with TemporaryDirectory(dir=dest.parent) as stage:
+                staged = Path(stage) / 'receipt'
+                with staged.open('xb') as stream:
+                    require(stream.write(data) == len(data), 'short receipt write')
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.link(staged, dest)
         else:
             require(dest.is_file() and dest.read_bytes() == data, 'saved receipt differs from replay')
         print(f'{args.region}: {len(ROLES)} file pins match; receipt {hashlib.sha256(data).hexdigest()}')

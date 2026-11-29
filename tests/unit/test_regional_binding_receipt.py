@@ -55,6 +55,36 @@ def test_replay_rechecks_both_held_inputs_and_saved_bytes(case):
     assert binding.main([*base, '--verify-receipt', str(dest)]) == 1
 
 
+def test_interrupted_write_does_not_consume_destination(case, monkeypatch):
+    # ENOSPC after a short write must not publish an unusable receipt or lock out retry.
+    from contextlib import contextmanager
+    from pathlib import Path
+
+    _, _, dest, args = case
+    cmd = [*args(), '--write-receipt', str(dest)]
+    real_open = Path.open
+
+    @contextmanager
+    def partial(stream):
+        with stream as f:
+            class BrokenWriter:
+                def write(self, data):
+                    f.write(data[:16])
+                    raise OSError(28, 'No space left on device')
+            yield BrokenWriter()
+
+    def fail_write(path, mode='r', *a, **kw):
+        stream = real_open(path, mode, *a, **kw)
+        return partial(stream) if mode == 'xb' else stream
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, 'open', fail_write)
+        assert binding.main(cmd) == 1
+    assert not dest.exists()
+    assert binding.main(cmd) == 0
+    assert binding.main([*args(), '--verify-receipt', str(dest)]) == 0
+
+
 @pytest.mark.parametrize('fault', ['wrong-region', 'index-pin', 'water-region', 'audit-failure', 'missing', 'outside'])
 def test_refusal_emits_no_binding(case, fault):
     # Even individually pinned JSON can mix regions, contain a failed audit, or point outside custody.
