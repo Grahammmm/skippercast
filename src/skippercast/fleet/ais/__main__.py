@@ -2,15 +2,16 @@
 ``process`` the processor job, ``backfill`` the MarineCadastre backfill, ``validate`` the classifier's
 validation against hand labels (section 11), ``label`` the export and import of agent-proposed labels,
 ``watch-check`` the watched gate over the stored watch rows and ``schedule-precision`` the precision of
-schedule-correlation on a history window, ``port-coverage`` the counts-only per-port coverage block and
-``archive`` the long-term copy of closed raw day files.
+schedule-correlation on a history window, ``port-coverage`` the counts-only per-port coverage block,
+``archive`` the long-term copy of closed raw day files and ``identity`` the import of an agent's MMSI evidence
+from public AIS history as ``mmsi`` reviews.
 """
 from __future__ import annotations
 
 import sys
 
 COMMANDS = ("listen", "process", "backfill", "validate", "label", "watch-check", "schedule-precision", "port-coverage",
-            "archive")
+            "archive", "identity")
 
 
 def main(argv=None) -> int:
@@ -46,6 +47,9 @@ def main(argv=None) -> int:
     if command == "archive":
         from .archive import main as archive
         return archive(rest)
+    if command == "identity":
+        from .identity import main as identity
+        return identity(rest)
     return 2   # pragma: no cover
 
 
