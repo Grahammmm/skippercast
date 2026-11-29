@@ -380,6 +380,78 @@ for (const [label, input, status] of [['today', {species_key: UNMATCHED}, 'in_fo
     assert.equal(seen.link, '{{link:rules}}', 'the official rules link');
   });
 }
+// ---- the protected-area notice (slice 6c-1): sent only with settings.mpaNotice, which no env sets -----------------
+// #3894 (three returns) showed the reply path can still clear an unchecked named spot once the model has the list, so the
+// list lands here as tool data only; the reply path that cannot carry such a clearance is slice 6c-2, before any switch.
+const {mpaNotice, MPA_NOTE} = await import('../server/advisor/answers/mpa-notice.ts');
+const withNotice = db => ({...ctx(db), settings: {...advisorSettings({}), mpaNotice: true}});
+
+dbTest('get_rules with the notice on: the region\'s named protected areas come before the rows; none without a reviewed list', async () => {
+  const {db} = seeded();
+  const tool = TOOL_BY_NAME.get('get_rules');
+  const out = (await tool.run({species_key: 'lingcod'}, withNotice(db))).result;
+  assert.deepEqual(out.mpa_notice, mpaNotice('morro-bay'));
+  assert.deepEqual([out.mpa_notice.coverage, out.mpa_notice.spot_checked, out.mpa_notice.map_link], ['partial', false, '{{link:map:morro-bay}}']);
+  assert.ok(out.mpa_notice.areas.includes('Point Buchon SMR'));
+  const keys = Object.keys(out);
+  assert.ok(keys.indexOf('mpa_notice') < keys.indexOf('rules'), 'a long result never cuts the notice off');
+  assert.ok(out.note.includes(MPA_NOTE) && out.note.endsWith(DATED_NOTE), 'how to say it, before the dated-rule guidance');
+  assert.equal((await tool.run({species_key: 'lingcod', region: 'crescent-city'}, withNotice(db))).result.mpa_notice, undefined);
+  assert.equal((await tool.run({species_key: 'sheephead', region: 'southern-california'}, withNotice(db))).result.mpa_notice, undefined, 'no reviewed list yet');
+  assert.ok(JSON.stringify(out).length <= TOOL_RESULT_MAX - 100, 'inside the engine tool-result limit');
+});
+
+dbTest('get_rules: the notice is off by default and from every env; off, the model gets exactly the result without it', async () => {
+  const {sql, db} = seeded();
+  const tool = TOOL_BY_NAME.get('get_rules');
+  for (const env of [{}, {ADVISOR_MPA_NOTICE: 'true'}, {TEXT_ADVISOR_ENABLED: 'true', ADVISOR_BEST_BETS: 'true'}]) {
+    assert.equal(advisorSettings(env).mpaNotice, undefined, JSON.stringify(env));
+  }
+  const off = (await tool.run({species_key: 'lingcod'}, ctx(db))).result;
+  assert.equal(off.mpa_notice, undefined);
+  assert.ok(!off.note.includes(MPA_NOTE));
+  const {mpa_notice, ...rest} = (await tool.run({species_key: 'lingcod'}, withNotice(db))).result;
+  assert.ok(mpa_notice);
+  assert.deepEqual({...rest, note: rest.note.replace(` ${MPA_NOTE}`, '')}, off, 'the switch adds the notice and its note, nothing else');
+  // End to end: the engine builds settings from env, so a real turn never carries the notice or a reply about it.
+  const api = fakeApi([
+    {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'lingcod'}}], stop_reason: 'tool_use', usage},
+    {content: [{type: 'text', text: 'Lingcod: 22 in, 2 fish, double-check the rules: {{link:rules:lingcod}}'}], stop_reason: 'end_turn', usage},
+  ]);
+  const {env, contact, message} = turnSetup(db, sql);
+  const result = await runTurn({env: {...env, ADVISOR_MPA_NOTICE: 'true'}, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+  const sent = api.requests[1].messages.at(-1).content[0].content;
+  assert.ok(!sent.includes('mpa_notice') && !sent.includes('Point Buchon'), 'no notice reaches the model');
+  assert.ok(!api.requests[0].tools.find(t => t.name === 'get_rules').description.includes('protected'), 'the tool description is unchanged');
+  assert.equal(result.actions.find(a => a.type === 'send_text').text, 'Lingcod: 22 in, 2 fish, double-check the rules: https://skippercast.com/species/lingcod?s=txt#rules');
+});
+
+for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [5, '2026-11-28', 'in_force']]) {
+  dbTest(`get_rules with the notice on fits the engine limit with ${count} long row(s) + the table row on ${date}: notice, dated rule and guidance whole`, async () => {
+    const {sql, db} = seeded();
+    longRows(sql, count);
+    const out = (await TOOL_BY_NAME.get('get_rules').run({species_key: 'lingcod', date}, withNotice(db))).result;
+    const text = JSON.stringify(out);
+    assert.ok(text.length <= TOOL_RESULT_MAX - 100, `${text.length} chars`);
+    assert.deepEqual(out.mpa_notice, mpaNotice('morro-bay'), 'the notice is whole');
+    assert.deepEqual(out.dated_rules.map(r => [r.status, r.rule]), [[status, SHARK.rule]]);
+    assert.ok(out.note.includes(MPA_NOTE) && out.note.endsWith(DATED_NOTE), 'both how-to-say notes are whole');
+    assert.equal(out.rules.length + (out.rules_not_shown ?? 0), count + 1, 'every row is sent or counted');
+    for (const r of out.rules) assert.deepEqual([typeof r.bag_limit, typeof r.stale], ['number', 'boolean'], 'whole rows only');
+  });
+}
+
+dbTest('get_rules with the notice on: an unmatched long description still fits, with the notice, guidance and link', async () => {
+  const {sql, db} = seeded();
+  longRows(sql, 5);
+  const out = (await TOOL_BY_NAME.get('get_rules').run({species_key: UNMATCHED, date: '2027-01-01'}, withNotice(db))).result;
+  assert.ok(JSON.stringify(out).length <= TOOL_RESULT_MAX - 100);
+  assert.equal(out.species_key.length, 60);
+  assert.deepEqual(out.mpa_notice, mpaNotice('morro-bay'));
+  assert.ok(out.note.includes(MPA_NOTE) && out.note.endsWith(DATED_NOTE));
+  assert.equal(out.link, '{{link:rules}}');
+});
+
 dbTest('get_rules: a matched species sends its key; a short unmatched name is echoed unchanged', async () => {
   const {db} = seeded();
   const out = (await TOOL_BY_NAME.get('get_rules').run({species_key: 'Lingcod'}, ctx(db))).result;

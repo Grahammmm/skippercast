@@ -10,6 +10,7 @@ import {contactRegion, resolveSpecies} from '../answers/resolve.ts';
 import {regionConfig} from '../answers/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
 import {datedRules} from '../answers/dated-rules.ts';
+import {MPA_NOTE, mpaNotice} from '../answers/mpa-notice.ts';
 import {localDate} from '../answers/time.ts';
 import {isDate} from '../score/legal.ts';
 
@@ -27,7 +28,7 @@ const row = (r: Rule, n: number) => ({
 
 /**
  * Keep the whole get_rules result inside the engine's tool-result limit (engine.ts cuts longer JSON, which would not parse
- * and would lose the how-to-say note). The dated rules and the note are never cut; only the table rows give way: first their
+ * and would lose the how-to-say note). The dated rules, the protected-area notice (when sent) and the note are never cut; only the table rows give way: first their
  * notes get shorter, then whole rows drop from the end and `cut` says how many are not shown (the caller's any_stale still
  * covers every row). Same margin as planning.ts fit(). If even the zero-row result does not fit, `noCall` (built only from
  * short known fields, never the model's words) is returned instead of JSON the engine would cut (#3889 RETURN 2).
@@ -68,22 +69,24 @@ export const getRules: AdvisorTool = {
     // and fitRules keeps the whole result inside the engine limit so neither is ever cut off.
     const day = typeof input.date === 'string' && isDate(input.date) ? input.date : localDate(ctx.now, regionConfig(wanted)?.timezone);
     const dated = datedRules(wanted, day);
+    // The region's named protected areas (slice 6c-1), only with settings.mpaNotice (no deployment sets it before slice
+    // 6c-2's reply path); kept whole beside the dated rules, never cut for table rows. Off, the result is as before.
+    const mpa = ctx.settings.mpaNotice === true ? mpaNotice(wanted) : null;
+    const fixed = {...(dated.length ? {day, dated_rules: dated} : {}), ...(mpa ? {mpa_notice: mpa} : {})};
     const anyStale = rules.some(r => r.stale);
     const link = known ? `{{link:rules:${species}}}` : '{{link:rules}}';
-    // Last resort when even the zero-row result is too long: no rule shown, dated rules + guidance + link kept whole.
+    // Last resort when even the zero-row result is too long: no rule shown, dated rules + notice + guidance + link kept whole.
     const noCall = (cut: number) => ({
-      species_key: named.species_key, region: wanted,
-      ...(dated.length ? {day, dated_rules: dated} : {}),
+      species_key: named.species_key, region: wanted, ...fixed,
       note: ['No rule can be shown here: say to check the current CDFW rules and give the link. Do not state a number.',
-        dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
+        mpa ? MPA_NOTE : '', dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
       link, any_stale: anyStale, rules_not_shown: cut, rules: [],
     });
     return {result: fitRules((rows, cut) => ({
-      ...named, region: wanted,
-      ...(dated.length ? {day, dated_rules: dated} : {}),
+      ...named, region: wanted, ...fixed,
       note: [rules.length ? 'Quote only these rows, with the source and checked date. A stale row: say "double-check" and give the link.' : 'No reviewed rule for this species here: say to check the current CDFW rules and give the link. Do not state a number.',
         cut ? `${cut} more rule row${cut > 1 ? 's' : ''} not shown (too long to send): say there are more rules and give the link.` : '',
-        dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
+        mpa ? MPA_NOTE : '', dated.length ? DATED_NOTE : ''].filter(Boolean).join(' '),
       link,
       any_stale: anyStale,
       ...(cut ? {rules_not_shown: cut} : {}),
