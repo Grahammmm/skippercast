@@ -46,6 +46,7 @@ export function parseTripDate(text: string | null | undefined, now: number, tz =
   };
   const iso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(raw);
   if (iso && realDate(iso[1])) return out([iso[1]!]);
+  if (/ (?:yesterday|ayer) /.test(t)) return out([addDays(today.date, -1)]);
   if (/ (?:day after tomorrow|pasado manana) /.test(t)) return out([addDays(today.date, 2)]);
   if (/ (?:tomorrow|tmrw|tmr|manana) /.test(t)) return out([addDays(today.date, 1)]);
   if (/ (?:today|tonight|this morning|hoy) /.test(t)) return out([today.date]);
@@ -59,7 +60,8 @@ export function parseTripDate(text: string | null | undefined, now: number, tz =
   for (const [names, day] of WEEKDAYS) {
     if (!names.some(n => t.includes(` ${n} `))) continue;
     let ahead = (day - today.weekday + 7) % 7;
-    if (/ (?:next|proximo|el otro) /.test(t) && ahead <= 3) ahead += 7;
+    if (names.some(n => t.includes(` last ${n} `))) ahead -= 7;
+    else if (/ (?:next|proximo|el otro) /.test(t) && ahead <= 3) ahead += 7;
     return out([addDays(today.date, ahead)]);
   }
   return out([today.date], false);

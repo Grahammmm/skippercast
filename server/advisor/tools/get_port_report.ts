@@ -79,8 +79,13 @@ export const getPortReport: AdvisorTool = {
         reports: recent.map(r => ({date: r.date, age: ago(today, String(r.date)), boat: r.boat, trip_type: r.trip_type ?? null,
           catches: (r.catches ?? []).filter(c => (c.count ?? 0) > 0).slice(0, 8).map(c => ({label: (c as {label?: string}).label ?? c.species, count: c.count}))})),
       };
-    } else if (feed && !covered) landing = {available: false, covered: false, note: landingUnavailableText(ctx.language)};
-    else if (feed) landing.note = landingUnavailableText(ctx.language);
+    } else if (feed && !covered) {
+      // An explicit empty coverage list is how Morro's published feed signals withheld charter counts.
+      const withheld = port === 'morro-bay' && Array.isArray(feed.report_ports) && feed.report_ports.length === 0;
+      const note = withheld ? (ctx.language === 'es' ? 'Reportes del muelle: los conteos son privados por ahora.'
+        : 'Landing reports: counts are private for now.') : landingUnavailableText(ctx.language);
+      landing = {available: false, covered: false, note};
+    } else if (feed) landing.note = landingUnavailableText(ctx.language);
 
     const answer = await dailyAnswer(ctx.env.DB ? ctx.env : {...ctx.env, DB: ctx.db}, port, today, ctx.language, {...ctx.deps, clock: ctx.deps.clock ?? (() => ctx.now)}, {generate: false});
     return {result: {

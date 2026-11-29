@@ -256,6 +256,12 @@ test('dates: weekdays in English and Spanish, tomorrow/mañana, the weekend as t
   assert.equal(d('2026-10-08').beyond_horizon, true, 'eight days out');
   assert.equal(d('next thursday').beyond_horizon, true);
   assert.equal(d('2026-09-29').past, true);
+  // A retrospective request must not roll forward to a forecast for a different day.
+  for (const [text, date] of [['yesterday morning', '2026-09-29'], ['Ayer', '2026-09-29'], ['last Saturday', '2026-09-26']]) {
+    const result = d(text);
+    assert.deepEqual([result.dates, result.past, result.parsed], [[date], true, true], text);
+  }
+  assert.deepEqual(d('last Saturday', sat).dates, ['2026-09-26']);
 });
 
 test('singleDay (slice 8): one named day only; a weekend (even on its Sunday) or two different days is null', () => {
@@ -491,7 +497,10 @@ dbTest('get_port_report + daily inputs: a feed whose publisher covers no port of
   const at = {...DAILY(), generated_at: '2026-09-28T18:00:00Z'};
   const run = async feed => (await TOOL_BY_NAME.get('get_port_report').run({port: 'morro-bay'}, dataCtx({db, feeds: feedsFrom(feed)}))).result;
   const uncovered = await run({...at, report_ports: [], reports: []});
-  assert.deepEqual(uncovered.landing, {available: false, covered: false, note: 'Landing reports: Not available.'});
+  // Withheld is not zero trips or a feed outage, and must not invent a count or a landing.
+  assert.deepEqual(uncovered.landing, {available: false, covered: false, note: 'Landing reports: counts are private for now.'});
+  const otherPortOnly = await run({...at, report_ports: ['Avila Beach'], reports: []});
+  assert.equal(otherPortOnly.landing.note, 'Landing reports: Not available.');
   assert.equal(uncovered.freshness.newest_landing_report, null);
   const empty = await run({...at, report_ports: ['Morro Bay', 'Avila Beach'], reports: []});
   assert.equal(empty.landing.available, true, 'a covered port whose pages held no trips is still covered');
@@ -752,6 +761,8 @@ dbTest('get_trips: verified boats only, by most recent report; trip types from 6
   assert.match(psl.note, /the boats I work with so far/);
   const none = (await tool.run({port: 'monterey'}, dataCtx({db}))).result;
   assert.deepEqual([none.boats, none.few, none.link], [[], true, '{{link:port:monterey}}']);
+  // Zero is not a short list: never prompt the model to name an unlisted landing.
+  assert.equal(none.note, 'Say "no landings listed yet" and link the port page. Do not name any boat or landing.');
 });
 
 // ---- TA-A5: get_trips, clause by clause (06 § trips for newcomers, AD-3) ------------------------
