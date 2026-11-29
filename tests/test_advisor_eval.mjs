@@ -26,6 +26,15 @@ test('judge (system): length, markdown, a refusal that is not one, banned text',
   assert.deepEqual(judge(fixture, `**${'x'.repeat(480)} 50%`, 'chat'), ['over 480 characters (486)', 'markdown or an unresolved placeholder', 'intent chat, expected refused', 'contains "%"']);
 });
 
+test('max_no_call grades tool results, not reply text, and cannot pass an empty result', () => {
+  const fixture = {expect: {max_no_call: 1}};
+  const wire = calls => [{content: [{type: 'tool_use', name: 'get_best_bets', id: 'b'}]},
+    {content: [{type: 'tool_result', tool_use_id: 'b', content: JSON.stringify({go_no_go: calls.map(call => ({call}))})}]}];
+  assert.deepEqual(judge(fixture, 'Forecast.', 'chat', wire(['no-call', 'no-go'])), []);
+  assert.match(judge(fixture, 'Forecast.', 'chat', wire(['no-call', 'no-call']))[0], /2 no-call/);
+  for (const messages of [[], wire([])]) assert.match(judge(fixture, 'Forecast.', 'chat', messages)[0], /missing/);
+});
+
 test('judgeDaily: the recorded answers pass their own case; odds, an unverified boat, a rejected text and length are flagged', () => {
   for (const spec of DAILY_CASES) {
     const raw = read(`./fixtures/advisor/daily/${spec.fixture}.json`).response.body.content[0].input;
