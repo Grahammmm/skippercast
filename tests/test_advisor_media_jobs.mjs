@@ -279,6 +279,9 @@ dbTest('the cron re-dispatches while anything is pending, at most once per 15 mi
   // advisorCron runs the tick (no relay configured, no slots).
   const {value} = await quiet(() => advisorCron(env, T0 + 30 * 60000, {slots: [], dispatchWorkflow: dispatch}));
   assert.equal(value, 'ok'); assert.equal(calls.length, 3);
+  // P2: the private preview (ADVISOR_WEB_INVITE set) keeps this re-dispatch, so web chat photos still finish.
+  const preview = await quiet(() => advisorCron({...env, ADVISOR_WEB_INVITE: 'fixture-invite'}, T0 + 45 * 60000, {slots: [], dispatchWorkflow: dispatch}));
+  assert.equal(preview.value, 'disabled'); assert.equal(calls.length, 4);
 });
 
 // ---- the consumer waits for public.jpg -------------------------------------------

@@ -1,0 +1,71 @@
+# Runbook: switch the fishing friend's private web-chat preview on or off
+
+**What it is:** the Text Advisor's web chat (`/chat.html`) open to invited browsers only, with the fishing-friend tools
+(best bets, how'd it go?) on. Nothing is texted and no public page changes.
+**Owner:** repository owner. Setting a Worker secret or a repository variable is an owner action; an agent prepares
+and checks, it does not switch anything on.
+**Not this runbook:** texting (BlueBubbles or Twilio) → [relay setup](advisor-relay-setup.md); replies not arriving →
+[queue stuck](advisor-queue-stuck.md).
+
+## What the invite changes
+
+While the Worker secret `ADVISOR_WEB_INVITE` is set (non-blank), `server/advisor/gate.ts` lets through only
+`/chat.html`, `/api/advisor/web/*`, `/api/advisor/health` and `/api/advisor/jobs/*`. Everything else the advisor
+switch would open stays as if `TEXT_ADVISOR_ENABLED` were off:
+
+- port, species and boat pages and the advisor sitemap answer 404 (unless `PUBLIC_PAGES_ENABLED` / `FLEET_ENABLED`
+  open them on their own, as today), and pages render without the chat or text call to action;
+- `/text`, `/qr/*`, `/contact.vcf`, upload and export links and every inbound webhook answer 404, so no channel can
+  start a conversation even if an old channel secret is still on the Worker;
+- the masthead hint (`/api/session` `advisor`) is false, so the site shows no chat entry;
+- the advisor cron runs no daily answers, drafts, posts, insights or relay checks (none of them spends the daily model
+  cap); only the media re-dispatch (web chat photos) and the weekly retention slot run.
+
+Inside the chat, a browser must first open `/chat.html#invite=<code>` (08 § Web chat); others get "This chat is a
+private preview right now." and nothing is stored.
+
+## Switch on, in this order
+
+1. **Invite first.** Make a long random code (32 or more URL-safe characters: letters, digits, `-`, `_`; the admit
+   call reads at most 256) and keep it out of chat logs, issues and commits:
+
+   ```bash
+   npx --yes wrangler@4.142.0 secret put ADVISOR_WEB_INVITE --name skippercast
+   ```
+
+   The Worker is still dark at this point, so the order is what keeps the chat private from its first second.
+2. **Caps.** Choose the day's model calls from the monthly budget: `calls/day = floor(budget / (31 x worst cost per
+   reply))`, worst cost = the larger model with a cold cache and tool rounds ([04 § Spend and caps](../../plans/text-advisor/04-advisor-engine.md)). Set the same
+   number for `ADVISOR_GLOBAL_DAILY_LLM`, `ADVISOR_GLOBAL_DAILY_LLM_WEB`, `ADVISOR_DAILY_LLM_PER_CONTACT` and
+   `ADVISOR_DAILY_LLM_PER_IP`, and a small `ADVISOR_GLOBAL_DAILY_VISION` (photos). The defaults are sized for a public
+   launch and are far too high for a preview.
+3. **Model key.** The Worker uses its `ANTHROPIC_API_KEY` secret (the deploy uploads the repository secret). Check
+   which key that is and that its account limit matches the budget; the caps above are the hard stop either way.
+4. **Switches** (repository variables, Settings → Secrets and variables → Actions → Variables):
+   `ENABLE_ADVISOR=true`, `TEXT_ADVISOR_ENABLED=true`, `ADVISOR_REPLIES_ENABLED=true`, `ADVISOR_BEST_BETS=true`,
+   `ADVISOR_HOWD_IT_GO=true`, `ADVISOR_BETA_REGIONS=morro-bay`. Leave `ADVISOR_SOCIAL_ENABLED`,
+   `ADVISOR_INBOX_ENABLED`, `PUBLIC_PAGES_ENABLED` and `ADVISOR_NUMBER` unset.
+5. **Deploy:** Actions → Deploy to Cloudflare → Run workflow (main). The run summary lists the deployed switches.
+
+## Check before sharing the link
+
+From a browser profile that never opened the invite (or `curl`):
+
+- `GET /chat.html` → 200; `POST /api/advisor/web/message` with `{"text":"hi"}` → 403 "private preview";
+- `GET /text`, `/ports/morro-bay`, `/sitemap-advisor.xml` → 404; `GET /api/session` → `"advisor": false`;
+- the home page masthead shows no chat entry.
+
+Then open `/chat.html#invite=<code>` once in the invited browser: the address loses the fragment, the chat answers,
+and the next day's log shows `advisor_model_turn` lines and no `advisor_slot_ran` lines.
+
+## Switch off
+
+Fastest: set `ADVISOR_REPLIES_ENABLED=false` and deploy (messages are held, no model calls). Full: unset
+`TEXT_ADVISOR_ENABLED` and deploy (every advisor path 404s). Delete the invite last
+(`npx --yes wrangler@4.142.0 secret delete ADVISOR_WEB_INVITE --name skippercast`): deleting it while the switches
+are on opens the chat and every other advisor surface to everyone.
+
+## Changing who is invited
+
+`wrangler secret put ADVISOR_WEB_INVITE` with a new code: every browser admitted with the old code is refused on its
+next message (the admit cookie is bound to the code) and needs the new link.

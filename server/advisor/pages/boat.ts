@@ -21,7 +21,7 @@ import {html, raw, layout, copyFor, longDate} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import {publicPhotos, reportsTable, publicFleetVessel, fleetProfile} from './data.ts';
 import type {FleetProfile, PageDeps, ReportRow} from './data.ts';
-import {advisorSettings} from '../settings.ts';
+import {advisorPublicOn} from '../gate.ts';
 import {fleetSettings} from '../../fleet/settings.ts';
 import {FLEET_SLUG} from '../../fleet/display.ts';
 import type {PageLanguage} from '../../../web/advisor/copy.ts';
@@ -48,7 +48,7 @@ const httpsUrl = (value: string | null): string | null => {
  * registry vessels (and a linked advisor boat's registry section) only while FLEET_ENABLED is.
  */
 export async function boatPage(env: Env, slug: string, language: PageLanguage, settings: SiteSettings, deps: PageDeps = {}): Promise<string | null> {
-  const advisorOn = advisorSettings(env).enabled, fleetOn = fleetSettings(env).enabled;
+  const advisorOn = advisorPublicOn(env), fleetOn = fleetSettings(env).enabled;
   if (!BOAT_SLUG.test(slug) && !(fleetOn && FLEET_SLUG.test(slug))) return null;
   const db = env.DB!, copy = copyFor(language), now = (deps.clock ?? Date.now)();
   const boat = advisorOn && BOAT_SLUG.test(slug)

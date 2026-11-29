@@ -5,13 +5,25 @@
 import type {MiddlewareHandler} from 'hono';
 import {json} from '../http.ts';
 import {advisorSettings} from './settings.ts';
-import type {BetaScope} from './settings.ts';
+import type {AdvisorVars, BetaScope} from './settings.ts';
+import {webInviteOn} from './channels/web.ts';
 import {fleetSettings} from '../fleet/settings.ts';
 import {publicPagesSettings} from '../pages-settings.ts';
-import type {AppEnv} from '../env.ts';
+import type {AppEnv, Env} from '../env.ts';
+
+// Fishing friend slice P2: while the private preview invite (ADVISOR_WEB_INVITE) is set, only the
+// web chat opens; every other advisor surface (pages, texting, webhooks, upload/export links,
+// schedules, the masthead hint) stays as if TEXT_ADVISOR_ENABLED were off.
+const PREVIEW_PATHS = /^\/(?:chat\.html$|api\/advisor\/(?:web\/|health$|jobs\/))/;
+
+/** Whether the advisor's public surfaces are on: TEXT_ADVISOR_ENABLED and not the private preview. */
+export function advisorPublicOn(env: AdvisorVars & Pick<Env, 'ADVISOR_WEB_INVITE'>): boolean {
+  return advisorSettings(env).enabled && !webInviteOn(env);
+}
 
 export const gate: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!advisorSettings(c.env).enabled) return json({error: 'Not found'}, 404);
+  if (webInviteOn(c.env) && !PREVIEW_PATHS.test(c.req.path)) return json({error: 'Not found'}, 404);
   await next();
 };
 
@@ -27,16 +39,16 @@ export function inBetaScope(scope: BetaScope, region: string | null, language: s
 
 /**
  * /boats/* (charter-fleet design § 13, CF-33): the one boat page serves advisor boats and
- * charter fleet registry vessels, so it passes when either TEXT_ADVISOR_ENABLED or
+ * charter fleet registry vessels, so it passes when either the advisor's public side or
  * FLEET_ENABLED is on; the page itself reads each source only while its flag is on.
  */
 export const boatsGate: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (!advisorSettings(c.env).enabled && !fleetSettings(c.env).enabled) return json({error: 'Not found'}, 404);
+  if (!advisorPublicOn(c.env) && !fleetSettings(c.env).enabled) return json({error: 'Not found'}, 404);
   await next();
 };
 
 /** Port and species pages can be enabled independently of the text advisor. */
 export const pagesGate: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (!advisorSettings(c.env).enabled && !publicPagesSettings(c.env).enabled) return json({error: 'Not found'}, 404);
+  if (!advisorPublicOn(c.env) && !publicPagesSettings(c.env).enabled) return json({error: 'Not found'}, 404);
   await next();
 };
