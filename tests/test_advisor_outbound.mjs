@@ -18,7 +18,7 @@ globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const guard = await import('../server/advisor/outbound-guard.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
-const {consumeAdvisor, ADVISOR_QUEUE_NAME} = await import('../server/advisor/consumer.ts');
+const {consumeAdvisor, runInline, ADVISOR_QUEUE_NAME} = await import('../server/advisor/consumer.ts');
 const {TOOL_BY_NAME} = await import('../server/advisor/tools/index.ts');
 const {deriveKeys, phoneHash, encryptPhone} = await import('../server/advisor/contacts.ts');
 const {linkKey} = await import('../server/advisor/tools/offer_text_link.ts');
@@ -281,4 +281,57 @@ dbTest('race: a web link code whose commit loses sends nothing, stores no outbou
   assert.ok(lines.some(l => { try { const j = JSON.parse(l); return j.event === 'advisor_outbound_refused' && j.reason === 'race' && j.kind === 'link_code'; } catch { return false; } }));
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_messages WHERE direction='out'").get().n, 0);
   assert.equal(countOf(sql, dayRow), 2, 'the loser took its count back');
+});
+
+// ---- fishing friend slice P2: nothing is texted while the private preview invite is set ----------
+
+const INVITE = 'preview-invite-code-0001';
+/**
+ * One web chat turn as the route runs it (runInline with the per-request collector, named 'web'), whose handler
+ * returns `actions`; every other adapter is a recording phone channel, as channelFor would give in production.
+ */
+async function webTurn(env, sql, visitor, actions, at = T0) {
+  const collector = {sent: [], name: 'web', async send(m) { this.sent.push(structuredClone(m)); return {providerId: m.id, status: 'sent'}; }};
+  const phone = recorder(), id = `in${++seq}`;
+  sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES(?,?,'in','web','x','queued',?)`).run(id, visitor, iso(at));
+  const {lines} = await quiet(() => runInline(env, id, {channel: collector, channelFor: () => phone, handler: async () => ({actions, intent: 'test'}), now: () => at, ipHash: 'ip-p2'}));
+  return {web: collector.sent, phone: phone.sent, lines};
+}
+
+dbTest('P2: during the private preview offer_text_link refuses, a link_start action texts nothing and stores nothing; without the invite the code goes', async () => {
+  const preview = setup({ADVISOR_WEB_INVITE: INVITE});
+  addContact(preview.sql, {id: 'wp', web_session: 's-wp', channel: 'web'});
+  const contact = preview.sql.prepare("SELECT * FROM advisor_contacts WHERE id='wp'").get();
+  const tool = TOOL_BY_NAME.get('offer_text_link');
+  const ctx = env => ({env, contact, message: {id: 'tool'}, deps: {random: () => 0.5}, db: preview.db, language: 'en', settings: advisorSettings(env), now: T0});
+  assert.deepEqual(await tool.run({phone: number(700)}, ctx(preview.env)), {result: {sent: false, reason: 'texting is off in this private preview'}});
+  // The action boundary: a link_start (made by the tool without the invite) applied by the consumer with the invite set.
+  const {actions} = await tool.run({phone: number(700)}, ctx({...preview.env, ADVISOR_WEB_INVITE: undefined}));
+  assert.equal(actions[0].type, 'link_start');
+  const turn = await webTurn(preview.env, preview.sql, 'wp', [...actions, {type: 'send_text', text: 'ok, noted'}]);
+  assert.deepEqual(turn.phone, [], 'nothing reaches any phone adapter');
+  assert.deepEqual(turn.web.map(m => m.text), ['ok, noted'], 'the web reply still arrives');
+  assert.equal(preview.sql.prepare('SELECT COUNT(*) AS n FROM advisor_contacts WHERE phone_hash IS NOT NULL').get().n, 0, 'no phone contact');
+  assert.equal(preview.sql.prepare('SELECT COUNT(*) AS n FROM job_state WHERE key=?').get(linkKey('wp')).n, 0, 'no pending code');
+  assert.ok(turn.lines.some(l => { try { const j = JSON.parse(l); return j.event === 'advisor_outbound_refused' && j.reason === 'private-preview'; } catch { return false; } }));
+  // Control: the same action without the invite (and with a blank one) texts the code to the number.
+  for (const extra of [{}, {ADVISOR_WEB_INVITE: '  '}]) {
+    const control = setup(extra);
+    addContact(control.sql, {id: 'wp', web_session: 's-wp', channel: 'web'});
+    const sent = await webTurn(control.env, control.sql, 'wp', actions);
+    assert.equal(codes(sent.phone), 1, `control ${JSON.stringify(extra)}: the code is texted`);
+  }
+});
+
+dbTest('P2: during the private preview no other adapter sends (the owner\'s notification text included); the web chat still gets its reply', async () => {
+  const ADMIN = 'admin-1';
+  for (const [extra, texted] of [[{ADVISOR_WEB_INVITE: INVITE}, 0], [{}, 1]]) {
+    const {sql, env} = setup({ADVISOR_ADMIN_CONTACT_ID: ADMIN, ...extra});
+    addContact(sql, {id: ADMIN, phone_hash: await hashOf(800), phone_enc: await encryptPhone(keys, number(800)), role: 'admin-test'});
+    addContact(sql, {id: 'wq', web_session: 's-wq', channel: 'web'});
+    const turn = await webTurn(env, sql, 'wq', [{type: 'send_text', text: 'thanks for the photo'}, {type: 'review_open', kind: 'media', refId: 'm1', reason: 'angler_photo'}]);
+    assert.deepEqual(turn.web.map(m => m.text), ['thanks for the photo']);
+    assert.equal(turn.phone.length, texted, extra.ADVISOR_WEB_INVITE ? 'preview: the owner is not texted' : 'control: the owner is texted');
+    if (texted === 0) assert.equal(sql.prepare("SELECT error FROM advisor_messages WHERE direction='out' AND contact_id=?").get(ADMIN).error, 'private-preview', 'recorded as refused, never sent');
+  }
 });

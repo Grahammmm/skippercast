@@ -89,6 +89,7 @@ import {reviewId, applyStop, applyStart, forgetContact, exportContact, deriveKey
 // TA-E1: the engine's export link, the web phone link's code channel and the admin notifications.
 import {exportKey, exportLink, mintExportToken} from './exports.ts';
 import {channelFor as defaultChannelFor} from './channels/index.ts';
+import {webInviteOn} from './channels/web.ts';
 import {linkKey} from './tools/offer_text_link.ts';
 import {t} from './strings.ts';
 import {cleanDisplayName} from './display-name.ts';
@@ -185,6 +186,13 @@ const channelOf = (env: Env, deps: ConsumerDeps, contact: AdvisorContactRow): Ou
 const hint = (channel: string): OutboundMessage['channelHint'] => channel === 'imessage' || channel === 'sms' ? channel : undefined;
 const sleep = (deps: ConsumerDeps, ms: number): Promise<void> => (deps.sleep ?? (n => new Promise<void>(resolve => setTimeout(resolve, n))))(ms);
 
+/**
+ * Fishing friend slice P2: while the private preview invite (ADVISOR_WEB_INVITE) is set, the web chat's
+ * per-request collector is the only way out. Every other adapter (texts, iMessage, DMs, the owner's
+ * notification texts, phone-link codes, held rows) is refused here, whatever channel secrets exist.
+ */
+const previewBlocks = (env: Env, adapter: OutboundChannel | null): boolean => webInviteOn(env) && adapter?.name !== 'web';
+
 /** True while the relay watchdog says the Mac is down and this adapter is BlueBubbles (01 § idempotency). */
 async function relayHold(env: Env, adapter: OutboundChannel | null): Promise<boolean> {
   return adapter?.name === 'bluebubbles' && (await relayState(env))?.state === 'down';
@@ -194,6 +202,7 @@ async function relayHold(env: Env, adapter: OutboundChannel | null): Promise<boo
 async function deliver(env: Env, contact: AdvisorContactRow, adapter: OutboundChannel | null, message: Omit<OutboundMessage, 'to'>): Promise<SendResult> {
   const to = address(contact);
   if (contact.status === 'blocked') return {providerId: null, status: 'failed', error: 'blocked'};
+  if (previewBlocks(env, adapter)) return {providerId: null, status: 'failed', error: 'private-preview'};
   if (!to) return {providerId: null, status: 'failed', error: 'no-address'};
   if (!adapter) return {providerId: null, status: 'failed', error: 'no-channel'};
   const outbound: OutboundMessage = {...message, to, ...(hint(contact.channel) ? {channelHint: hint(contact.channel)} : {})};
@@ -453,6 +462,8 @@ async function applySendFile(env: Env, deps: ConsumerDeps, contact: AdvisorConta
  */
 async function applyLinkStart(env: Env, deps: ConsumerDeps, web: AdvisorContactRow, inId: string, index: number, action: Extract<Action, {type: 'link_start'}>): Promise<number> {
   const db = env.DB!, at = iso(deps);
+  // Slice P2: no phone linking during the private preview: no phone contact, no pending code, no text.
+  if (webInviteOn(env)) { advisorLog('warn', 'advisor_outbound_refused', {kind: 'link_code', reason: 'private-preview'}); return 0; }
   if (!/^[0-9a-f]{64}$/.test(action.phoneHash) || !/^[0-9a-f]{64}$/.test(action.codeHash) || !/^\d{6}$/.test(action.codeText)) return 0;
   const id = await outboundId(inId, `${index}.code`);
   if (await db.prepare('SELECT 1 AS x FROM advisor_messages WHERE id=?').bind(id).first()) return 0;   // a retry: the code went (or was tried) already
@@ -832,6 +843,8 @@ async function consumeOne(message: QueueMessage, env: Env, deps: ConsumerDeps, o
   await setStatus(db, id, 'processing', ['queued', 'processing']);
   const contact = await db.prepare('SELECT * FROM advisor_contacts WHERE id=?').bind(row.contact_id).first<AdvisorContactRow>();
   if (!contact) { await setStatus(db, id, 'dropped', ['processing'], 'no-contact'); out.dropped++; message.ack(); return; }
+  // Slice P2: queued work from any other channel is dropped unanswered during the private preview (no model call).
+  if (previewBlocks(env, channelOf(env, deps, contact))) { await setStatus(db, id, 'dropped', ['processing'], 'private-preview'); out.dropped++; message.ack(); return; }
 
   // TA-C4: download, strip and store the message's media before the handler sees it.
   let mediaError: string | null = null;
@@ -941,6 +954,7 @@ export async function consumeAdvisor(batch: MessageBatch<AdvisorMessage>, env: E
 async function apologise(env: Env, deps: ConsumerDeps, contact: AdvisorContactRow, inId: string): Promise<boolean> {
   const settings = advisorSettings(env);
   if (!settings.enabled || !settings.repliesEnabled || contact.status !== 'active') return false;
+  if (previewBlocks(env, channelOf(env, deps, contact))) return false;   // slice P2: only the web chat hears an apology
   const now = clock(deps);
   const claim = await env.DB!.prepare('UPDATE advisor_contacts SET last_error_notice_at=? WHERE id=? AND (last_error_notice_at IS NULL OR last_error_notice_at<=?)')
     .bind(new Date(now).toISOString(), contact.id, new Date(now - ERROR_NOTICE_MS).toISOString()).run();
@@ -1011,6 +1025,7 @@ export async function releaseHeld(env: Env, deps: ConsumerDeps = {}, now: number
   const aged = await db.prepare("UPDATE advisor_messages SET status='failed',error='held-expired' WHERE direction='out' AND status='held' AND created_at<?").bind(cutoff).run();
   out.aged = aged.meta.changes ?? 0;
   if (out.aged) advisorLog('warn', 'advisor_held_expired', {count: out.aged});
+  if (webInviteOn(env)) { out.skipped = 'private-preview'; return out; }   // slice P2: held texts wait (and age out) during the preview
   if (advisorSettings(env).channel === 'bluebubbles' && (await relayState(env))?.state === 'down') { out.skipped = 'relay-down'; return out; }
   const rows = (await db.prepare("SELECT * FROM advisor_messages WHERE direction='out' AND status='held' ORDER BY created_at,id LIMIT ?").bind(RELEASE_BATCH).all<AdvisorMessageRow>()).results;
   const runDeps: ConsumerDeps = {...deps, now: () => now};

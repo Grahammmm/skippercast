@@ -19,7 +19,12 @@ switch would open stays as if `TEXT_ADVISOR_ENABLED` were off:
   start a conversation even if an old channel secret is still on the Worker;
 - the masthead hint (`/api/session` `advisor`) is false, so the site shows no chat entry;
 - the advisor cron runs no daily answers, drafts, posts, insights or relay checks (none of them spends the daily model
-  cap); only the media re-dispatch (web chat photos) and the weekly retention slot run.
+  cap); only the media re-dispatch (web chat photos) and the weekly retention slot run;
+- nothing is texted or sent by DM: the chat does not offer to text a visitor (no `offer_text_link`, no phone-link
+  code), and `server/advisor/consumer.ts` refuses every send that is not the web chat's own reply (owner notification
+  texts, crew invites, apologies, held texts), drops queued messages from any other channel unanswered, and leaves
+  held texts unreleased, even if relay or Twilio secrets are still on the Worker;
+- `robots.txt` stays the static file (it names the advisor sitemap only while that sitemap answers).
 
 Inside the chat, a browser must first open `/chat.html#invite=<code>` (08 § Web chat); others get "This chat is a
 private preview right now." and nothing is stored.
@@ -53,6 +58,7 @@ From a browser profile that never opened the invite (or `curl`):
 
 - `GET /chat.html` → 200; `POST /api/advisor/web/message` with `{"text":"hi"}` → 403 "private preview";
 - `GET /text`, `/ports/morro-bay`, `/sitemap-advisor.xml` → 404; `GET /api/session` → `"advisor": false`;
+  `GET /robots.txt` has no `sitemap-advisor.xml` line;
 - the home page masthead shows no chat entry.
 
 Then open `/chat.html#invite=<code>` once in the invited browser: the address loses the fragment, the chat answers,

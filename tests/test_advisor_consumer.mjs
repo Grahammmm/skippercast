@@ -18,7 +18,7 @@ globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
 globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
-const {consumeAdvisor, consumeAdvisorDeadLetters, runInline, warmUpHandler, reason, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME, TURN_TIMEOUT_MS,
+const {consumeAdvisor, consumeAdvisorDeadLetters, runInline, releaseHeld, warmUpHandler, reason, ADVISOR_QUEUE_NAME, ADVISOR_DLQ_NAME, TURN_TIMEOUT_MS,
   WARM_UP_TEXT, STILL_WORKING_TEXT, APOLOGY_TEXT, ERROR_NOTICE_MS} = await import('../server/advisor/consumer.ts');
 
 const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
@@ -267,4 +267,42 @@ dbTest('the Worker queue() routes advisor batches and records a queue_batch poin
   const batches = points.filter(p => p.indexes[0] === 'queue_batch');
   assert.deepEqual(batches.map(p => p.blobs), [['queue_batch', ADVISOR_QUEUE_NAME, 'ok'], ['queue_batch', ADVISOR_DLQ_NAME, 'dead']]);
   assert.equal(batches[0].doubles[0], 1); assert.equal(batches[0].doubles[4], 1, 'checked = messages done');
+});
+
+// ---- fishing friend slice P2: while the private preview invite is set, only the web chat is answered ----
+
+const PREVIEW = {...ON, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'};
+
+dbTest('P2: queued work from a text channel is dropped unanswered during the private preview (no handler call); without the invite it runs', async () => {
+  for (const [env, expected] of [[PREVIEW, 'dropped'], [{...PREVIEW, ADVISOR_WEB_INVITE: '  '}, 'done'], [ON, 'done']]) {
+    const {sql, db} = setup(), ch = channel();
+    let called = false;
+    const batch = batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}]);
+    await quiet(() => consumeAdvisor(batch, {...env, DB: db}, {channel: ch, handler: async () => { called = true; return {actions: [{type: 'send_text', text: 'hi'}], intent: 'chat'}; }}));
+    assert.equal(row(sql, 'in1').status, expected, JSON.stringify(env));
+    assert.equal(batch.messages[0].outcome, 'ack');
+    assert.equal(called, expected === 'done'); assert.equal(ch.sent.length, expected === 'done' ? 1 : 0);
+    if (expected === 'dropped') assert.equal(row(sql, 'in1').error, 'private-preview');
+  }
+});
+
+dbTest('P2: dead letters send no apology by text during the private preview; the control still apologises', async () => {
+  for (const [env, apologies] of [[PREVIEW, 0], [ON, 1]]) {
+    const {sql, db} = setup(), ch = channel();
+    const {value} = await quiet(() => consumeAdvisorDeadLetters(batchOf(ADVISOR_DLQ_NAME, [{message_id: 'in1'}]), {...env, DB: db}, {channel: ch, now: () => T0}));
+    assert.equal(row(sql, 'in1').status, 'failed');
+    assert.equal(value.apologies, apologies); assert.equal(ch.sent.length, apologies);
+    assert.equal(sql.prepare('SELECT last_error_notice_at v FROM advisor_contacts').get().v, apologies ? new Date(T0).toISOString() : null, 'the hourly claim is not spent');
+  }
+});
+
+dbTest('P2: held outbound texts are not released during the private preview (they still age out)', async () => {
+  for (const [env, released] of [[PREVIEW, 0], [ON, 1]]) {
+    const {sql, db} = setup(), ch = channel();
+    sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,error,created_at) VALUES('h1','c1','out','imessage','later','held','relay-down',?)`).run(new Date(T0 - 60000).toISOString());
+    const {value} = await quiet(() => releaseHeld({...env, DB: db}, {channelFor: () => ch, sleep: async () => {}}, T0));
+    assert.equal(value.released, released); assert.equal(ch.sent.length, released);
+    assert.equal(value.skipped, released ? null : 'private-preview');
+    assert.equal(row(sql, 'h1').status, released ? 'sent' : 'held');
+  }
 });

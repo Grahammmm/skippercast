@@ -32,6 +32,7 @@ import type {LlmUsage} from '../analytics.ts';
 import {recordLlm} from '../analytics.ts';
 import {advisorSettings, betaScope} from './settings.ts';
 import {inBetaScope} from './gate.ts';
+import {webInviteOn} from './channels/web.ts';
 import {advisorLog} from './log.ts';
 import {localClock, DEFAULT_TZ} from './cron.ts';
 import {parseCommand, normalizeCommand, detectLanguage, chooseLanguage} from './intents.ts';
@@ -524,10 +525,11 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done(comment ? [] : [say('global_cap')], 'global_cap');
   }
 
-  // TA-S6: a public comment reply reads data only.
-  const tools = comment ? toolsForRole(contact, settings).filter(tool => COMMENT_TOOLS.has(tool.name)) : toolsForRole(contact, settings);
+  // TA-S6: a public comment reply reads data only. Slice P2: no phone linking during the private preview.
+  const toolSettings = {...settings, preview: webInviteOn(env)};
+  const tools = comment ? toolsForRole(contact, toolSettings).filter(tool => COMMENT_TOOLS.has(tool.name)) : toolsForRole(contact, toolSettings);
   const ctx: ToolContext = {env, contact, message, deps, db, language, settings, now};
-  const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets')}), cache_control: {type: 'ephemeral'}},
+  const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets'), ...(toolSettings.preview ? {textLink: false} : {})}), cache_control: {type: 'ephemeral'}},
     {type: 'text', text: await briefs(db, contact, settings, language, isNew, now, message.created_at)}];
   const usage: LlmUsage = {model: settings.model, turns: 0, input_tokens: 0, output_tokens: 0, web_search_requests: 0};
   let turn: ModelTurn | null = null, outcome = 'error';

@@ -78,6 +78,14 @@ test('toolsForRole: anglers, skippers, crew, admin-test and web visitors', () =>
   assert.equal(isWebOnly(contact({phone_enc: null, web_session: 'w'})), true);
 });
 
+test('P2: toolsForRole never offers offer_text_link during the private preview; everything else is unchanged', () => {
+  const webContact = contact({phone_enc: null, phone_hash: null, web_session: 'w', channel: 'web'});
+  const names = s => toolsForRole(webContact, s).map(t => t.name);
+  assert.ok(names({bestBets: false}).includes('offer_text_link'));
+  assert.ok(names({bestBets: false, preview: false}).includes('offer_text_link'));
+  assert.deepEqual(names({bestBets: true, preview: true}), names({bestBets: true}).filter(n => n !== 'offer_text_link'));
+});
+
 test('stubs answer {unavailable: true, reason: "not built yet"} with no action (none are left; stubTool keeps the shape for later tools)', async () => {
   for (const name of STUBS) assert.deepEqual(await TOOL_BY_NAME.get(name).run({}, ctx()), {result: NOT_BUILT}, name);
   assert.deepEqual(NOT_BUILT, {unavailable: true, reason: 'not built yet'});

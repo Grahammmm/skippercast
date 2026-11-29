@@ -742,8 +742,8 @@ advisorPublic.get(SITEMAP_PATH, async c => {
 // While the advisor and the public pages are both dark the request falls through to the
 // static site exactly as before; when either is on, the Worker answers with the sitemap line.
 advisorPublic.get('/robots.txt', async (c, next) => {
-  const settings = advisorSettings(c.env);
-  if (!settings.enabled && !publicPagesSettings(c.env).enabled) { await next(); return; }
-  return new Response(robotsTxt(settings.publicBase), {status: 200, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600'}});
+  // Slice P2: the same predicate as the advisor sitemap's gate, so robots.txt never names a sitemap that answers 404.
+  if (!advisorPublicOn(c.env) && !publicPagesSettings(c.env).enabled) { await next(); return; }
+  return new Response(robotsTxt(advisorSettings(c.env).publicBase), {status: 200, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600'}});
 });
 // TA-W1 end.
