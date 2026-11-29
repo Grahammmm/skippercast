@@ -79,6 +79,22 @@ def test_C1_exact_native_mosaic_one_warp_and_halo(tiles, tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == before
 
 
+def test_whole_metre_offset_preserves_exact_native_footprints(tiles):
+    """Rounding a harbour tile to the even lattice shifts its pixels onto neighbours."""
+    import numpy as np
+    from rasterio.io import MemoryFile
+    from skippercast.relief.coarse import _native_mosaic
+
+    *_, write = tiles
+    background = write('outer.tif', np.full((2, 2), -9), spacing=4)
+    inner = write('harbour.tif', np.array([[-3, -6]]), spacing=2, x=_X+1, y=_Y-1)
+    vrt, _ = _native_mosaic([background, inner])
+    expected = np.full((8, 8), -9)
+    expected[1:3, 1:3], expected[1:3, 3:5] = -3, -6
+    with MemoryFile(vrt, ext='.vrt') as mem, mem.open() as ds:
+        np.testing.assert_array_equal(ds.read(1), expected)
+
+
 def test_C1_equal_spacing_priority_and_numeric_nodata(tiles):
     """C1: Equal-spacing precedence uses date before path; a nodata value cannot win."""
     import numpy as np
@@ -137,7 +153,7 @@ def test_C1_refusals(tiles, case, reason):
     elif case == "projection":
         inputs.append(write("other.tif", np.zeros((2, 2)), crs="EPSG:26911"))
     elif case == "lattice":
-        inputs.append(write("other.tif", np.zeros((2, 2)), x=_X + 1))
+        inputs.append(write("other.tif", np.zeros((2, 2)), x=_X + 0.5))
     elif case == "empty":
         inputs = []
     elif case == "bounds":

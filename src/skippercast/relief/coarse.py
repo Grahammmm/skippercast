@@ -27,7 +27,7 @@ from . import receipts, select
 CODE_FILES = ('skippercast.relief.select',)
 
 _CRS = "EPSG:3310"
-_FINE_M = 2  # Common refinement of the reviewed, even-metre UTM pixel edges.
+_DEFAULT_FINE_M = 2  # Preserve the reviewed refinement for every previously accepted grid.
 _ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_PAM_ENABLED="NO", GDAL_NUM_THREADS="1")
 
 
@@ -50,6 +50,7 @@ def _native_mosaic(tiles):
             raise ValueError(f"SHA-256 mismatch for {path.name}")
         pins[path] = sig
 
+    fine_m = _DEFAULT_FINE_M
     layers = []
     native_crs = None
     for path in pins:
@@ -64,11 +65,12 @@ def _native_mosaic(tiles):
             native_crs = crs
             t = src.transform
             if (t.a <= 0 or (t.b, t.d, t.e) != (0, 0, -t.a)
-                    or any(v % _FINE_M for v in (t.a, t.c, t.f))
+                    or not all(v.is_integer() for v in (t.a, t.c, t.f))
                     or src.dtypes[0] != "float32" or src.units[0] not in (None, "m", "metre")
                     or src.scales[0] != 1 or src.offsets[0] != 0
                     or any(flag not in (MaskFlags.nodata, MaskFlags.all_valid) for flag in src.mask_flag_enums[0])):
                 raise ValueError(f"Unsupported native elevation grid: {path.name}")
+            fine_m = math.gcd(fine_m, int(t.a), int(t.c), int(t.f))
             stamp = re.search(r"_(\d{8})$", path.stem)
             layers.append((-t.a, stamp[1] if stamp else "", str(path), src.bounds, src.shape, src.nodatavals[0]))
 
@@ -76,23 +78,23 @@ def _native_mosaic(tiles):
     north = max(bounds.top for _, _, _, bounds, _, _ in layers)
     east = max(bounds.right for _, _, _, bounds, _, _ in layers)
     south = min(bounds.bottom for _, _, _, bounds, _, _ in layers)
-    vrt = ET.Element("VRTDataset", rasterXSize=str(int((east - west) / _FINE_M)),
-                     rasterYSize=str(int((north - south) / _FINE_M)))
+    vrt = ET.Element("VRTDataset", rasterXSize=str(int((east - west) / fine_m)),
+                     rasterYSize=str(int((north - south) / fine_m)))
     assert native_crs is not None  # Every nonempty tile list supplies a validated CRS.
     ET.SubElement(vrt, "SRS").text = native_crs.to_wkt()
-    ET.SubElement(vrt, "GeoTransform").text = f"{west},{_FINE_M},0,{north},0,{-_FINE_M}"
+    ET.SubElement(vrt, "GeoTransform").text = f"{west},{fine_m},0,{north},0,{-fine_m}"
     dest = ET.SubElement(vrt, "VRTRasterBand", dataType="Float32", band="1")
     ET.SubElement(dest, "NoDataValue").text = "nan"
     # Later valid pixels win: finest spacing, newest filename date, then path.
     # Replicate each native pixel exactly within its footprint; never average overlaps.
     for spacing, _, path, b, (height, width), nodata in sorted(layers):
-        scale = int(-spacing / _FINE_M)
+        scale = int(-spacing / fine_m)
         source = ET.SubElement(dest, "ComplexSource", resampling="nearest")
         ET.SubElement(source, "SourceFilename", relativeToVRT="0").text = path
         ET.SubElement(source, "SourceBand").text = "1"
         ET.SubElement(source, "SrcRect", xOff="0", yOff="0", xSize=str(width), ySize=str(height))
-        ET.SubElement(source, "DstRect", xOff=str(int((b.left - west) / _FINE_M)),
-                      yOff=str(int((north - b.top) / _FINE_M)), xSize=str(width * scale), ySize=str(height * scale))
+        ET.SubElement(source, "DstRect", xOff=str(int((b.left - west) / fine_m)),
+                      yOff=str(int((north - b.top) / fine_m)), xSize=str(width * scale), ySize=str(height * scale))
         ET.SubElement(source, "NODATA").text = str(nodata) if nodata is not None else "nan"
     return ET.tostring(vrt), pins
 
@@ -149,9 +151,14 @@ def build_coarse(tiles, bounds, *, cell_m):
     """Return (elevation, affine, hole report) for WGS84 (west, south, east, north).
 
     Tiles are local (path, SHA-256, 'NAVD88-up') triples on a common UTM
-    projection. Mosaic band 1 on the exact 2 m refinement, then apply the
+    projection. Mosaic band 1 on a whole-metre refinement, then apply the
     reviewed single horizontal bilinear warp, with no additional smoothing.
     """
+    array, transform, report, _ = _build_coarse(tiles, bounds, cell_m=cell_m)
+    return array, transform, report
+
+
+def _build_coarse(tiles, bounds, *, cell_m):
     west, south, east, north = bounds
     if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
         raise ValueError("Expected ordered WGS84 bounds")
@@ -169,6 +176,7 @@ def build_coarse(tiles, bounds, *, cell_m):
     with rio.Env(**_ENV):
         vrt, pins = _native_mosaic(tiles)
         with MemoryFile(vrt, ext=".vrt") as memory, memory.open() as source:
+            fine_m = int(source.transform.a)
             reproject(rio.band(source, 1), array, dst_transform=transform, dst_crs=_CRS,
                       src_nodata=np.nan, dst_nodata=np.nan, resampling=Resampling.bilinear,
                       num_threads=1, warp_mem_limit=128)
@@ -180,7 +188,7 @@ def build_coarse(tiles, bounds, *, cell_m):
     window = from_bounds(*region.bounds, transform=transform)
     rows, cols = window.toslices()
     report = _hole_report(array[rows, cols], transform @ rio.Affine.translation(cols.start, rows.start))
-    return array, transform, report
+    return array, transform, report, fine_m
 
 
 def write_coarse(path, array, transform):
@@ -248,9 +256,9 @@ def build(ctx, out_dir):
         tiles.append((path, expected, 'NAVD88-up'))
 
     bounds = summary['bbox']
-    array, transform, report = build_coarse(tiles, bounds, cell_m=cell_m)
+    array, transform, report, fine_m = _build_coarse(tiles, bounds, cell_m=cell_m)
     write_coarse(out_dir / 'coarse-3310.tif', array, transform)
     (out_dir / 'coarse.json').write_bytes(receipts.canonical({
-        'region': ctx.region.id, 'bbox': bounds, 'family': family, 'cell_m': cell_m,
+        'region': ctx.region.id, 'bbox': bounds, 'family': family, 'cell_m': cell_m, 'fine_m': fine_m,
         'hole_report': report, 'inputs': {'census_sha256': census_sha, 'tiles': pins},
     }) + b'\n')

@@ -108,7 +108,7 @@ def test_C1_receipt_and_outputs(census, capsys):
         assert raster.transform == transform
         np.testing.assert_array_equal(raster.read(1), array)
     assert json.loads(report_path.read_bytes()) == {
-        'region': _REGION, 'bbox': _BBOX, 'family': _FAMILY, 'cell_m': _CELL,
+        'region': _REGION, 'bbox': _BBOX, 'family': _FAMILY, 'cell_m': _CELL, 'fine_m': 2,
         'hole_report': report, 'inputs': {'census_sha256': _sha(region / 'census.json'), 'tiles': pins},
     }
 
