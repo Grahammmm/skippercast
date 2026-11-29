@@ -171,6 +171,13 @@ def test_central_coast_regions_get_the_same_whole_line_budget(morro_pair, region
     assert tuple((tmp_path / n).read_bytes() for n in ('contours.geojson', 'contours-overview.geojson')) == expected
 
 
+def test_every_staged_region_gets_the_whole_line_fit():
+    # A region the stage preview can carry must not stop its release chain at `contours` once its source
+    # originals have reviewed native resolutions (Fort Bragg traced 103 MB against a 3 MB budget).
+    from scripts.relief import morro_stage_preview as preview
+    assert set(preview.REGIONS) <= contours.WHOLE_LINE_BUDGET_REGIONS
+
+
 def test_central_coast_region_drops_a_group_that_no_longer_fits_and_morro_still_refuses(morro_pair, tmp_path, monkeypatch):
     # Arguello's overview floor (one whole line per group) was 18% over budget; Central regions drop the
     # last group that does not fit and say so in the metrics, Morro Bay keeps the hard refusal.

@@ -458,10 +458,13 @@ def _budget_error(filename, size, budget):
 _PAIR_NAMES = ('contours.geojson', 'contours-overview.geojson')
 # Regions whose ft-v3 pair may be fitted to the byte budget by retaining whole estimated lines. Morro Bay
 # was first; the Central Coast release regions trace lidar-dense shelves (Cambria: 36 MB against a 3 MB
-# budget) and otherwise stop the whole release chain at `contours`. Any other region still fails closed.
+# budget) and otherwise stop the whole release chain at `contours`; statewide regions staged the same way
+# (morro_stage_preview.STATEWIDE_REGIONS; Fort Bragg: 103 MB once its native resolutions were reviewed) get
+# the same fit. Any other region still fails closed.
 WHOLE_LINE_BUDGET_REGIONS = frozenset({
     'morro-bay', 'big-sur-coast', 'cambria-san-simeon', 'monterey-point-sur',
-    'point-arguello-conception', 'santa-cruz-monterey-bay', 'south-big-sur-san-simeon'})
+    'point-arguello-conception', 'santa-cruz-monterey-bay', 'south-big-sur-san-simeon',
+    'fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino'})
 
 
 def _compact_morro(full, overview, budgets, sizes, view, drop_groups=False):
