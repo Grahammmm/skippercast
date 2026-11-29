@@ -82,19 +82,21 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
     const sentPhoto = photo; setPhoto(null);
     const controller = new AbortController();
     // 1c-2: no answer within CHAT_ACK_MS -> 👀 on the message; a sooner answer gets none; a failed send loses it.
+    // The answer is in when its body has been read: headers alone can arrive long before it.
     const marked = (ack: boolean) => setLines(all => all.map(l => l.id === mine.id ? {...l, ack} : l));
     const ack = setTimeout(() => marked(true), CHAT_ACK_MS);
     const still = setTimeout(() => setBusy('still'), CHAT_STILL_THINKING_MS);
     const stop = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
     try {
       const response = await post('/api/advisor/web/message', JSON.stringify({text: message, ...(sentPhoto ? {media_ids: [sentPhoto.id]} : {})}), controller.signal);
-      clearTimeout(ack);
-      if (!response.ok) { marked(false); setNotice(errorText(response.status)); return; }
+      if (!response.ok) { clearTimeout(ack); marked(false); setNotice(errorText(response.status)); return; }
       const data = await response.json() as ChatResponse;
+      clearTimeout(ack);
       const replies = (data.replies ?? []).filter(r => r.text || r.media.length);
       if (replies.length) setLines(all => [...all, ...replies.map(r => ({id: nextId(), from: 'skippercast' as const, text: r.text, media: r.media}))]);
       else marked(false);
       if (data.pending) setNotice(COPY.pending);
+      else if (!replies.length) setNotice(COPY.noReply);
     } catch { marked(false); setNotice(controller.signal.aborted ? COPY.pending : COPY.failed); }
     finally { clearTimeout(ack); clearTimeout(still); clearTimeout(stop); setBusy('idle'); input.current?.focus(); }
   }

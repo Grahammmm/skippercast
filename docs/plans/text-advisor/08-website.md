@@ -67,7 +67,9 @@ Both routes check `Origin` like private mutations and use the limiter key
 server waits 40 s and then answers `{replies: [], pending: true}`; the island
 shows "Thinking…", then "Still thinking" after 8 s, and gives up at 45 s.
 A message still unanswered after 0.8 s gets a 👀 reaction under it (1c-2,
-acknowledge then answer); a sooner answer gets none, and a failed send loses it.
+acknowledge then answer); the answer counts as in once its body has been read
+(not at its headers). A sooner answer gets none, a failed send loses it, and a
+finished answer with no reply text says so ("No answer came back that time").
 Replies carry an `id` (the outbound row id) besides `text`, `links` (always
 empty until TA-E1) and `media` (`/media/<id>.jpg` for derived images). The
 island uploads a photo first and sends its id with the next message. The

@@ -60,6 +60,8 @@ export const CHAT_COPY = {
   ackLabel: 'SkipperCast saw this and is looking it up',
   stillThinking: 'Still thinking. This one takes a moment.',
   pending: 'The reply took too long to finish.',
+  /** A finished answer that came back with nothing to show (1c-2: never silence after a send). */
+  noReply: 'No answer came back that time. Try asking again.',
   failed: 'The message did not go through. Check your connection and try again.',
   limited: 'Too many messages at once. Wait a minute, then try again.',
   photoTooLarge: 'That photo is over 8 MB. Pick a smaller one.',
