@@ -80,3 +80,17 @@ test('the Fleet row on Morro reads no file, draws nothing and says local charter
   const strings = json('web/strings.es.generated.json');
   assert.equal(strings['mark.layer.grounds.status.withheld'], 'Informes chárter locales: próximamente');
 });
+
+test('no public page links a withheld file or says the charter layer is shown; Sources says local reports are coming', async () => {
+  const pages = (await readdir(new URL('dist/', ROOT))).filter(name => name.endsWith('.html'));
+  assert.ok(pages.includes('sources.html'));
+  for (const name of pages) {
+    const html = readFileSync(new URL(`dist/${name}`, ROOT), 'utf8');
+    for (const asset of WITHHELD_CATCH_ASSETS) assert.equal(html.includes(`href="${asset}"`) || html.includes(`href="/${asset}"`), false, `${name} links ${asset}`);
+  }
+  const sources = readFileSync(new URL('dist/sources.html', ROOT), 'utf8');
+  assert.match(sources, /<h2 id="charter-reports">Charter-reported grounds<\/h2>\s*<p>\s*Local charter reports: coming soon\./);
+  for (const claim of ['Download the dated charter-report dataset', 'The purple charter-report layer', 'Two named vicinities appear on the map']) {
+    assert.equal(sources.includes(claim), false, claim);
+  }
+});
