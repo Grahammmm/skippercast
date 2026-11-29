@@ -244,7 +244,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // BODY09 mounts Reports/CatchCards, not the rail or terrain options; catch markup, CSS, tokens and contrast thresholds are unchanged.
   // Gap 3 (terrain-only regions): LayerRail.tsx shows Depth lines / Seafloor type off with a catalogue note where the region publishes no contour file or seafloor (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
   // Gap 3 follow-up (held seafloor): LayerRail.tsx also shows Seafloor type off with a catalogue note while the region's seafloor publication is held (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
-  "web/app/LayerRail.tsx": "27d5789fe776642723c5ca24a8d133906eaa7581206e6a254ad34ee7c4aa6cd0",
+  // Style gap 2 (#3821): LayerRail.tsx picks the Depth shading row's catalogue note from the drawn relief's habitat state (text only). No CSS, token or catch markup change. Rebind only the hash.
+  "web/app/LayerRail.tsx": "7350afc4f334a1613a74cfc63ea03bce4a1a1392554c8da6b4ca3d02856ed94e",
   // SC-MAIN-FLAKE (#1400, contours drawn signal): MapStage.tsx only passes host: chartHost.current! to
   // createDepthContours, which sets data-contours-drawn on that host only with the exact ?diagnostics=1 parameter.
   // No class, colour, token or paint change; BODY09 mounts Reports/CatchCards, never MapStage. contrast(),
@@ -285,7 +286,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // MSK-2: MapStage only passes the relief look and nearshore flags to the legend; Reports never mounts it. Rebind only MapStage.tsx.
   // Gap 3 (terrain-only regions): MapStage.tsx stops dimming the depth colours when the region has no seafloor publication (a condition, Chart only). BODY09 mounts Reports, never MapStage; no CSS, token or catch markup change. Rebind only the hash.
   // Gap 3 follow-up (held seafloor): MapStage.tsx also stops dimming the depth colours while the region's seafloor publication is held (a condition, Chart only). BODY09 never mounts MapStage; no CSS, token or catch markup change. Rebind only the hash.
-  "web/app/MapStage.tsx": "3ee0cbd6a98104bf948bc769b47730984607a1a350e9f7ec7ce2a9e46520d618",
+  // Style gap 2 (#3821): MapStage.tsx also stores the drawn relief's habitat state in a signal for the Layers note (reset when the relief is gone). BODY09 never mounts MapStage; no CSS, token or catch markup change. Rebind only the hash.
+  "web/app/MapStage.tsx": "64098e2c8959c2b8857ea3621598322b9af147767437a37b95b4293b30586697",
   // MGL-15: web/tokens.css adds only map-only roles (--map-*, --hab-*, --mark-ring) with the four habitat classes' own colours; no chrome token, Reports catch colour or backdrop changed.
   // MB-05: light map-only colours and habitat opacity change; Reports catch text and backing do not use these roles.
   // MB-20: only light-theme overlay roles (--flow*, --mpa-fill/line, --swell-0..3, --contrast-1/2) change; Reports catch text and backing do not use them.
