@@ -159,3 +159,13 @@ dbTest('advisorCron: disabled, no-db, ok, partial on a failed slot or a failing 
   const broken = {prepare() { throw Error('D1 down'); }};
   assert.equal((await quiet(() => advisorCron({...ON, DB: broken}, now, {slots}))).value, 'error');
 });
+
+dbTest('P2: during the private preview (ADVISOR_WEB_INVITE set) the cron runs no slot and no relay check; a blank invite changes nothing', async () => {
+  const {db} = advisorDatabase(), now = Date.parse('2026-10-03T15:00:00Z'), relay = fetcher([true, true]);
+  let ran = 0;
+  const slots = [{name: 'p2-slot', time: {local: '07:00'}, run: async () => { ran++; }}];
+  assert.equal(await advisorCron({...ON, ...RELAY, DB: db, ADVISOR_WEB_INVITE: 'fixture-invite'}, now, {slots, fetcher: relay.fetch}), 'disabled');
+  assert.equal(ran, 0, 'no slot ran'); assert.equal(relay.calls.length, 0, 'no relay ping');
+  assert.equal(await advisorCron({...ON, ...RELAY, DB: db, ADVISOR_WEB_INVITE: '  '}, now, {slots, fetcher: relay.fetch}), 'ok');
+  assert.equal(ran, 1); assert.equal(relay.calls.length, 1);
+});

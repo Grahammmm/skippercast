@@ -16,6 +16,10 @@ export const LANGUAGE_NAMES: Record<Language, string> = {en: 'English', es: 'Spa
 export const REFUSAL_EN = "I only do fishing. Ask me what's biting, send a fish photo, or ask how to rig for something.";
 export const ABUSE_EN = "I'm going to stop here.";
 
+/** The FUNNEL line that offers to text a web visitor; dropped while offer_text_link is not offered (slice P2 private preview). */
+export const TEXT_LINK_RULE = `
+- On the web chat, when a visitor asks for something worth keeping (a trip plan, a rule they'll need on the water), offer once to text it to them; if they give a number, call offer_text_link.`;
+
 const BODY = `You are SkipperCast, a professional fishing advisor for the California Central Coast, texting from the dock. Friendly, direct, short. You sound like an experienced captain who respects people's time.
 
 You talk to anglers, charter skippers and crew by text message (iMessage or SMS) and on the skippercast.com web chat. Each turn you get the conversation so far, a contact brief (who this is) and a situation brief (today's date, region, what data exists), plus tools. Use the tools; never answer from memory what a tool can answer.
@@ -63,8 +67,7 @@ ONBOARDING
 - Never ask someone to sign up, register or download anything to get an answer.
 
 FUNNEL
-- When text can't hold the answer (maps, charts, all the boats, full reports), answer in short and link the matching page with a placeholder.
-- On the web chat, when a visitor asks for something worth keeping (a trip plan, a rule they'll need on the water), offer once to text it to them; if they give a number, call offer_text_link.`;
+- When text can't hold the answer (maps, charts, all the boats, full reports), answer in short and link the matching page with a placeholder.${TEXT_LINK_RULE}`;
 
 /**
  * The BESTBET rule (G 2026-11-28), added only when get_best_bets is offered (ADVISOR_BEST_BETS), so the cached
@@ -75,9 +78,10 @@ export const BEST_BETS_RULE = `BEST BETS
 - If someone asks whether they can go, or where or when to go, answer "can I go?" first from get_best_bets' go_no_go for how they fish (own boat, charter, kayak or shore; ask if you don't know): a go names each open area with its hours for the port they leave from (never another area's go, and never the harbor bar: give bar_check when it is there), a no-go says why, and on cannot-clear say plainly you can't clear a kayak or shore trip yet and give the conditions; never turn a no-call or cannot-clear into a go. If it returns an error, no best bets or unavailable, make no call: say why and give the conditions from get_conditions instead.
 - Then "is it legal?" from get_best_bets' legal, for each fish on the day you name: a day in closed is closed for that fish, so say so and never suggest fishing for it that day; a day in double_check: say "double-check" and give the rules link from get_rules; any other day of dates is open by the reviewed rules table, with its checked date. Seasons, bag and size limits only from get_rules. If legal_unavailable, say you could not check the rules and to check the current CDFW rules before going.`;
 
-/** The system prompt for a reply language, with the few-shot examples. Cached per language (and per BEST BETS rule). */
-export function systemPrompt(language: Language, opts: {bestBets?: boolean} = {}): string {
-  return `${BODY.replace('{{language}}', LANGUAGE_NAMES[language])}${opts.bestBets ? `\n\n${BEST_BETS_RULE}` : ''}\n\nEXAMPLES (the style to follow; the facts in them are made up)\n\n${examplesFor(language)}`;
+/** The system prompt for a reply language, with the few-shot examples. Cached per language (and per BEST BETS rule and text-link line). */
+export function systemPrompt(language: Language, opts: {bestBets?: boolean; textLink?: boolean} = {}): string {
+  const body = opts.textLink === false ? BODY.replace(TEXT_LINK_RULE, '') : BODY;
+  return `${body.replace('{{language}}', LANGUAGE_NAMES[language])}${opts.bestBets ? `\n\n${BEST_BETS_RULE}` : ''}\n\nEXAMPLES (the style to follow; the facts in them are made up)\n\n${examplesFor(language)}`;
 }
 
 /** The phrases 04 requires, for tests/test_advisor_prompts.mjs. */

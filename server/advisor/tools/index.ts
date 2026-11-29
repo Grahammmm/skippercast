@@ -55,12 +55,14 @@ export const isWebOnly = (contact: Pick<AdvisorContactRow, 'phone_enc' | 'web_se
  * The tools this contact may use: by role (anglers never see skipper tools;
  * the admin-test role sees what an angler sees), and web-only tools only on
  * the web chat. get_best_bets only with ADVISOR_BEST_BETS on (settings.bestBets;
- * no settings means off). Nobody sees an admin tool: there is none.
+ * no settings means off). offer_text_link never during the private preview (slice P2:
+ * `preview`, ADVISOR_WEB_INVITE set). Nobody sees an admin tool: there is none.
  */
-export function toolsForRole(contact: Pick<AdvisorContactRow, 'role' | 'phone_enc' | 'web_session'>, settings?: Pick<AdvisorSettings, 'bestBets'>): AdvisorTool[] {
+export function toolsForRole(contact: Pick<AdvisorContactRow, 'role' | 'phone_enc' | 'web_session'>, settings?: Pick<AdvisorSettings, 'bestBets'> & {preview?: boolean}): AdvisorTool[] {
   const role: ToolAudience = contact.role === 'skipper' || contact.role === 'crew' ? contact.role : 'angler';
   const web = isWebOnly(contact);
-  return TOOLS.filter(tool => (tool !== getBestBets || settings?.bestBets === true) && (tool.roles.includes('web') ? web : tool.roles.includes(role)));
+  return TOOLS.filter(tool => (tool !== getBestBets || settings?.bestBets === true) && (tool !== offerTextLink || settings?.preview !== true)
+    && (tool.roles.includes('web') ? web : tool.roles.includes(role)));
 }
 
 /** The Messages API `tools` array; the last definition carries cache_control so the whole list is cached with the system prompt. */

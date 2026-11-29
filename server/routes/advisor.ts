@@ -5,7 +5,7 @@
 // path such as /ports/x never falls through to the static site while dark.
 import {Hono} from 'hono';
 import type {Context} from 'hono';
-import {gate, boatsGate, pagesGate} from '../advisor/gate.ts'; import {publicPagesSettings} from '../pages-settings.ts';
+import {gate, boatsGate, pagesGate, advisorPublicOn} from '../advisor/gate.ts'; import {publicPagesSettings} from '../pages-settings.ts';
 import {fleetSettings} from '../fleet/settings.ts';
 import {advisorSettings} from '../advisor/settings.ts';
 import {relayState} from '../advisor/relay.ts';
@@ -692,12 +692,13 @@ export const pageCacheKey = (url: URL, language: PageLanguage, version: string):
  * fleet is off, so the advisor's keys stay as they were.
  */
 export const flagsVersion = (env: Env, version: string): string =>
-  (fleetSettings(env).enabled ? `${version}:fleet${advisorSettings(env).enabled ? '' : '-solo'}` : version) + (publicPagesSettings(env).enabled ? `:public-pages${advisorSettings(env).enabled ? '-advisor' : ''}` : '');
+  (fleetSettings(env).enabled ? `${version}:fleet${advisorPublicOn(env) ? '' : '-solo'}` : version) + (publicPagesSettings(env).enabled ? `:public-pages${advisorPublicOn(env) ? '-advisor' : ''}` : '');
 
 async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Promise<Response> {
   const env = c.env, url = new URL(c.req.url);
   const language = pageLanguage(url, c.req.header('accept-language'));
-  const settings = advisorSettings(env);
+  // P2: during the private preview the pages render as with the advisor off (no chat or text call to action).
+  const settings = {...advisorSettings(env), enabled: advisorPublicOn(env)};
   try {
     if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
     const key = pageCacheKey(url, language, flagsVersion(env, await pagesVersion(env.DB)));
@@ -734,15 +735,15 @@ advisorPublic.get(SITEMAP_PATH, async c => {
   const env = c.env;
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
   const key = cacheKey(new URL(SITEMAP_PATH, c.req.url), {params: [], build: `${build()}:${flagsVersion(env, await pagesVersion(env.DB))}`});
-  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorSettings(env).enabled}), {status: 200, headers: {
+  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorPublicOn(env)}), {status: 200, headers: {
     'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': `public, max-age=${SITEMAP_MAX_AGE}`, 'X-Content-Type-Options': 'nosniff'}})}));
 });
 
 // While the advisor and the public pages are both dark the request falls through to the
 // static site exactly as before; when either is on, the Worker answers with the sitemap line.
 advisorPublic.get('/robots.txt', async (c, next) => {
-  const settings = advisorSettings(c.env);
-  if (!settings.enabled && !publicPagesSettings(c.env).enabled) { await next(); return; }
-  return new Response(robotsTxt(settings.publicBase), {status: 200, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600'}});
+  // Slice P2: the same predicate as the advisor sitemap's gate, so robots.txt never names a sitemap that answers 404.
+  if (!advisorPublicOn(c.env) && !publicPagesSettings(c.env).enabled) { await next(); return; }
+  return new Response(robotsTxt(advisorSettings(c.env).publicBase), {status: 200, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600'}});
 });
 // TA-W1 end.
