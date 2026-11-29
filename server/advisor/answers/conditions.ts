@@ -163,9 +163,11 @@ export function rateHour(h: Hour, boat: BoatFactors = REFERENCE_BOAT): number | 
   return rateComfort(h, boat)?.score ?? null;
 }
 
+/** The hour's seas come only from a stale WAM run (GFS-Wave sea missing). */
+const staleSea = (h: Hour, stale: readonly string[]): boolean => stale.includes('ecmwf_wam') && !finite(h.sea) && finite(h.other_sea);
 /** An hour whose wind or seas come only from a stale second-opinion run (forecast-clock.ts `stale`): the GFS / GFS-Wave sample is missing. */
 export const staleFill = (h: Hour, stale: readonly string[]): boolean =>
-  (stale.includes('ecmwf_ifs025') && !finite(h.wind) && finite(h.other_wind)) || (stale.includes('ecmwf_wam') && !finite(h.sea) && finite(h.other_sea));
+  (stale.includes('ecmwf_ifs025') && !finite(h.wind) && finite(h.other_wind)) || staleSea(h, stale);
 
 /**
  * rateHour under the forecast clock (checker RETURN 1 at 2bcc5f12): a stale run may make an hour rougher but never stands in for a missing
@@ -277,7 +279,9 @@ export function windowConditions(feed: Feed, region: Region, pointId: string, da
   return {...base, available: true,
     wind_kt: range(hours.map(h => h.wind)), wind_from: compass(meanBearing(hours.map(h => h.wind_from))),
     gusts_kt: round(Math.max(...hours.map(h => h.gust).filter(finite), -Infinity)) ?? null,
-    seas_ft: range(hours.map(h => Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity)).map(v => v === -Infinity ? null : v), 1, 'up'),
+    // Checker RETURN 2 at 26d88f8d: a stale-WAM-only sea rejected for scoring is not shown as a current height either; one that scored Rough stays (a warning).
+    seas_ft: range(rows.map(({hour: h, score}) => staleSea(h, stale) && score === null ? -Infinity : Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity))
+      .map(v => v === -Infinity ? null : v), 1, 'up'),
     sea_period_s: round(median(hours.map(h => h.sea_period))),
     swell_ft: range(hours.map(h => h.swell)), swell_period_s: round(median(hours.map(h => h.swell_period))), swell_from: compass(meanBearing(hours.map(h => h.swell_from))),
     comfort: advisories.length ? COMFORT_WORD['no-go'] : holds.length ? COMFORT_WORD.marginal : COMFORT_WORD[verdict],

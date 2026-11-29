@@ -17,7 +17,7 @@ const {forecastClock, SECOND_STALE} = await import('../server/advisor/answers/fo
 const {withForecastClock, windowConditions} = await import('../server/advisor/answers/conditions.ts');
 const {COMFORT_WORD} = await import('../server/advisor/answers/comfort.ts');
 const {tripConditions} = await import('../server/advisor/answers/planning.ts');
-const {dailyInputs} = await import('../server/advisor/answers/reports.ts');
+const {dailyInputs, conditionsText} = await import('../server/advisor/answers/reports.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
 
 const H = 3600;
@@ -172,6 +172,41 @@ test('mixed ages (advisor eval F1): the GFS runs govern; an old second-opinion r
   assert.equal((await trip(old)).days[0].comfort_held, 'forecast run is 19 h old');
   assert.deepEqual(forecastClock(intelAt(H, {edit: i => { for (const m of Object.values(i.forecast.models)) m.error = 'down'; }}), A_NOW), {state: 'unusable', ageHours: null, stale: []});
   assert.deepEqual(forecastClock(intelAt(H, {edit: i => { for (const id of ['gfs_global', 'ncep_gfswave016']) i.forecast.models[id].error = 'down'; }}), A_NOW).state, 'unusable', 'ECMWF alone is never the reading');
+});
+
+test('conditions text (checker RETURN 2 at 26d88f8d): a stale-only sea rejected for scoring is never shown as a current height; a rough one still is', () => {
+  // GFS wind 6 kt from an 11 h run; GFS-Wave per case; ECMWF WAM from a 19 h (stale) or 11 h (current) run. Synthetic, values invented.
+  const region = REGIONS['morro-bay'], date = '2026-09-28', now = Date.parse(`${date}T12:00:00Z`);
+  const time = Array.from({length: 24}, (_, i) => Date.parse(`${date}T07:00:00Z`) / 1000 + i * H);
+  const model = (age, key, value) => ({meta: {last_run_initialisation_time: now / 1000 - age},
+    data: region.forecast_points.map(() => ({hourly: {time, [key]: time.map((_, i) => typeof value === 'function' ? value(i) : value)}, hourly_units: {time: 'unixtime', [key]: key === 'wave_height' ? 'ft' : 'kn'}}))});
+  const render = ({wam = null, wamAge = 19 * H, wave = null}) => {
+    const models = {gfs_global: model(11 * H, 'wind_speed_10m', 6)};
+    if (wam !== null) models.ecmwf_wam = model(wamAge, 'wave_height', wam);
+    if (wave !== null) models.ncep_gfswave016 = model(11 * H, 'wave_height', wave);
+    const intel = {region_id: region.id, forecast: {requested_points: region.forecast_points.map(p => [p.id, p.latitude, p.longitude]), models}};
+    const clock = forecastClock(intel, now);
+    const day = withForecastClock(windowConditions(intel, region, 'central', date, undefined, null, [], true, clock.stale), clock);
+    return {seas: day.seas_ft, comfort: day.comfort, en: conditionsText({available: day.available, advisories: [], day}, 'en'), es: conditionsText({available: day.available, advisories: [], day}, 'es')};
+  };
+  const mixed = i => i >= 6 && i <= 8 ? 4 : null;
+  // (a) calm stale WAM alone: the same text as no WAM at all - no seas, no calm word.
+  const calm = render({wam: 2}), none = render({});
+  assert.deepEqual(calm, none);
+  assert.equal(calm.seas, null);
+  assert.doesNotMatch(calm.en, /seas/);
+  // (b) mixed coverage: only the covered hours' 4 ft, never the rejected 2 ft.
+  const part = render({wam: 2, wave: mixed});
+  assert.deepEqual(part, render({wave: mixed}));
+  assert.deepEqual(part.seas, [4, 4]);
+  assert.doesNotMatch(part.en, /\b2\b/);
+  // (c) a rough stale WAM alone still shows its height and reads rough (a warning stays conservative).
+  const rough = render({wam: 12});
+  assert.equal(rough.comfort, 'rough');
+  assert.equal(rough.seas?.[1], 12);
+  assert.match(rough.en, /12 ft/);
+  // (d) control: a current WAM filling in for missing GFS-Wave is unchanged (shown).
+  assert.deepEqual(render({wam: 2, wamAge: 11 * H}).seas, [2, 2]);
 });
 
 test('missing clock: no meta or a non-finite run time on a model with data is unusable, never fresh', async () => {
