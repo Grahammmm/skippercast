@@ -39,10 +39,15 @@ export const PROBES = [
 const matches = (file, path) => (path.endsWith('/') ? file.startsWith(path) : file === path);
 const RUNNER = ['scripts/check-probes.mjs', 'tests/test_check_probes.mjs'];
 
+// A probe's own test file is one of its triggers: a test-only edit must not
+// quietly remove the protection.
+export const probeTestFile = p => p.node ?? p.py.split('::')[0];
+
 // A change to the probe list or this runner runs every probe.
 export function selectProbes(changed, probes = PROBES) {
   if (changed.some(file => RUNNER.includes(file))) return probes;
-  return probes.filter(p => changed.some(file => p.paths.some(path => matches(file, path))));
+  return probes.filter(p => changed.some(file =>
+    file === probeTestFile(p) || p.paths.some(path => matches(file, path))));
 }
 
 // Read the runner's own summary; never trust the exit code alone.
@@ -81,7 +86,7 @@ function python() {
   return existsSync('.venv/bin/python') ? '.venv/bin/python' : 'python3';
 }
 
-function runProbe(p) {
+export function runProbe(p) {
   const [cmd, args] = p.node
     ? [process.execPath, ['--test', '--test-reporter=tap', `--test-name-pattern=${p.pattern}`, p.node]]
     : [python(), ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', p.py]];

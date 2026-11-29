@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {existsSync, readFileSync} from 'node:fs';
-import {PROBES, selectProbes, judge} from '../scripts/check-probes.mjs';
+import {PROBES, selectProbes, judge, probeTestFile, runProbe} from '../scripts/check-probes.mjs';
 
 const ids = changed => selectProbes(changed).map(p => p.id);
 
@@ -13,6 +13,20 @@ test('a change to a covered file runs its probes; an unrelated change runs none'
   assert.deepEqual(ids(['dist/sw.js', 'README.md']), ['sw-catch-rows-never-served']);
   assert.deepEqual(ids(['README.md', 'scripts/relief/regional_binding_receipt.py.bak', 'server/advisor/channelsx.ts']), []);
   assert.equal(ids(['scripts/check-probes.mjs']).length, PROBES.length);
+});
+
+test('a change to only a probe test file runs that probe', () => {
+  assert.deepEqual(ids(['tests/test_sw.mjs']), ['sw-catch-rows-never-served']);
+  assert.deepEqual(ids(['tests/test_advisor_outbound.mjs']), ['advisor-preview-refusal-never-queued']);
+  assert.deepEqual(ids(['tests/unit/test_regional_binding_receipt.py']),
+    ['binding-receipt-interrupted-write', 'binding-receipt-refusals']);
+  for (const p of PROBES) assert.ok(ids([probeTestFile(p)]).includes(p.id), `${p.id}: own test file does not trigger it`);
+});
+
+test('a probe whose test file is missing fails', () => {
+  const missing = {cls: 'STALE-READER', id: 'gone', what: 'x', paths: [], node: 'tests/no_such_probe_test.mjs', pattern: 'catch'};
+  const r = runProbe(missing);
+  assert.equal(r.ok, false, r.why);
 });
 
 test('a probe whose filter ran nothing, skipped or failed is not a pass', () => {
