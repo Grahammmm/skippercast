@@ -31,7 +31,7 @@ export const SOURCE_NAMES = Object.freeze({
   "noaa-survey-catches": "FRAM fishery-independent groundfish surveys",
   "obis-occurrences": "OBIS species occurrence records",
   "recfin": "West Coast recreational fisheries statistics",
-  "landing-reports": "Published local landing trip facts",
+  "landing-reports": "Local landing trip facts (internal only)",
   "operator-identities": "Official local sportfishing fleet pages",
   "noaa-ais": "MarineCadastre historical AIS broadcasts",
   "gfw-effort": "Apparent fishing effort from AIS",
