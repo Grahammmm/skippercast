@@ -58,6 +58,51 @@ export function rulesGuard(text: string, language: Language): {text: string; fir
   return {text: fired ? kept.filter(p => p.trim()).join(' ') : text, fired};
 }
 
+// Slice 6c (#3894 RETURN 2): a claim that a place is open, legal or fine to fish. A clearance word with a place in the same
+// sentence (a preposition before a named place, a spot noun, or "there"/"that spot"); a sentence that makes the claim only
+// on the condition that the angler is outside the protected areas is not a claim.
+const CLEARANCE = new RegExp([
+  String.raw`\b(?:open|opened|legal|allowed|permitted|fair\s+game|good\s+to\s+go)\b`,
+  String.raw`\b(?:fine|ok|okay|good|clear|safe)\s+to\s+(?:fish|keep|go|anchor|drop)\b`,
+  String.raw`\byou(?:'re|\s+are)?\s+(?:can|may|could|clear|fine|good|ok|okay)\b`,
+  String.raw`\b(?:abiert[ao]s?|permitid[ao]s?|legal(?:es)?|se\s+puede\s+pescar|puedes\s+(?:pescar|quedarte|ir))\b`,
+].join('|'), 'i');
+const NOT_A_PLACE = String.raw`(?:January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|CDFW|CA|California\b|(?:Northern|Mendocino|San Francisco|Central|Southern) (?:[Gg]roundfish |[Mm]anagement )*(?:[Aa]rea|[Zz]one))\b`;
+const PLACE = new RegExp([
+  String.raw`\b(?:off|at|near|around|by|from|in|inside|along|outside|en|cerca\s+de|frente\s+a|junto\s+a|por)\s+(?:the\s+|la\s+|el\s+|los\s+|las\s+)?(?!${NOT_A_PLACE})\p{Lu}[\p{L}'-]+`,
+  String.raw`\b(?:Point|Pt\.?|Punta|Rock|Rocks|Reef|Bay|Beach|Pier|Harbor|Harbour|Cove|Island|Bank|Head|Jetty|Breakwater|Estero|Canyon|Ridge|Muelle|Playa)\b`,
+  String.raw`\b(?:there|over\s+there|that\s+spot|this\s+spot|your\s+spot|the\s+spot|that\s+area|the\s+pier|the\s+jetty|the\s+reef|the\s+breakwater|ese\s+lugar|tu\s+lugar|esa\s+zona)\b|(?<![\p{L}])(?:ahí|allí)(?![\p{L}])`,
+].join('|'), 'u');
+const CONDITIONAL = /\b(?:if|once|as\s+long\s+as|provided|only\s+when|si|siempre\s+que|solo\s+si)\b[^.!?\n]*\b(?:outside|fuera)\b|\b(?:outside|fuera)\s+(?:of\s+|de\s+)?(?:the|those|any|every|all|las|esas|cualquier|toda?s?)\s+(?:\w+\s+)?(?:protected|marine|MPAs?|áreas?|reservas?)/i;
+
+/** True when a sentence says a place is open, legal or fine to fish, without making that conditional on the boundaries. */
+export const clearsSpot = (sentence: string): boolean => CLEARANCE.test(sentence) && PLACE.test(sentence) && !CONDITIONAL.test(sentence);
+
+/**
+ * The spot-clearance guard (slice 6c, #3894 RETURN 2), on a turn that got get_rules' protected-area notice: no spot was
+ * checked against the boundaries, so a sentence that clears a place is removed; the first is replaced by a fixed line.
+ * The reply keeps one link: the line carries the removed sentences' first link, else the regulations link when nothing
+ * kept has one (mpa_spot_withheld); when a kept sentence has its own link the line has none (mpa_spot_withheld_bare).
+ * Conditional rule sentences pass.
+ */
+export function spotGuard(text: string, language: Language): {text: string; fired: boolean} {
+  const parts = String(text ?? '').split(/(?<=[.!?])\s+|\n+/);
+  const removed = parts.filter(clearsSpot);
+  if (!removed.length) return {text, fired: false};
+  const LINK = /\{\{link:[^}]+\}\}/;
+  const keptLink = parts.some(p => !clearsSpot(p) && LINK.test(p));
+  const link = removed.join(' ').match(LINK)?.[0] ?? (keptLink ? null : '{{link:rules}}');
+  const line = link ? t(language, 'mpa_spot_withheld', {link}) : t(language, 'mpa_spot_withheld_bare');
+  const kept: string[] = [];
+  let placed = false;
+  for (const part of parts) {
+    if (!clearsSpot(part)) { if (part.trim()) kept.push(part); continue; }
+    if (!placed) kept.push(line);
+    placed = true;
+  }
+  return {text: kept.join(' '), fired: true};
+}
+
 /** Plain text from a model reply that slipped into markdown: emphasis, headings, bullets, code and [text](url) links. */
 export function stripMarkdown(text: string): string {
   return String(text ?? '')

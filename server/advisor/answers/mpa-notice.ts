@@ -25,7 +25,7 @@ export interface MpaNotice {
 export const MPA_CATALOG = catalog as MpaCatalog;
 
 /** How to say the notice (added to get_rules' note when the notice is sent). */
-export const MPA_NOTE = 'mpa_notice is a partial list for the whole region; no spot was checked against any boundary (spot_checked false). The reply will start with a fixed line saying so, with map_link: do not repeat it. Never say an area is near, at, inside or outside their spot, and never say a spot is fine or legal to fish because of this list. You may name the areas and what each kind means (types).';
+export const MPA_NOTE = 'mpa_notice is a partial list for the whole region; no spot was checked against any boundary (spot_checked false). The reply will start with a fixed line saying so, with map_link: do not repeat it. Never say an area is near, at, inside or outside their spot, or that a spot is fine or legal to fish. Give rules only as "if you are outside every protected area, ...". You may name the areas and what each kind means (types).';
 
 /**
  * The protected-area notice for a region, or null for an unknown region, a region without a reviewed list, a list that

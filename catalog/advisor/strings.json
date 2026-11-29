@@ -66,6 +66,14 @@
       "en": "Spot not checked against marine protected areas (my list is partial), so check the boundaries on the map first: {link}",
       "es": "Lugar sin revisar contra áreas marinas protegidas (mi lista es parcial), así que revisa los límites en el mapa primero: {link}"
     },
+    "mpa_spot_withheld": {
+      "en": "I can't tell you that exact spot is open. If you're outside every protected area, the species rules are here: {link}",
+      "es": "No puedo decirte que ese lugar exacto esté abierto. Si estás fuera de toda área protegida, las reglas de la especie están aquí: {link}"
+    },
+    "mpa_spot_withheld_bare": {
+      "en": "I can't tell you that exact spot is open; the species rules apply only outside every protected area.",
+      "es": "No puedo decirte que ese lugar exacto esté abierto; las reglas de la especie aplican solo fuera de toda área protegida."
+    },
     "escalated": {
       "en": "I've flagged this for the team.",
       "es": "Se lo pasé al equipo."

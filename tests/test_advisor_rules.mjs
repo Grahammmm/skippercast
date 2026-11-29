@@ -370,31 +370,83 @@ dbTest('get_rules: the engine sends a rules result longer than TOOL_RESULT_MAX w
   assert.equal(TOOL_BY_NAME.get('get_best_bets').resultMax, undefined, 'other tools keep the shared limit');
 });
 
-// #3894 RETURN 1: a named-spot legality question end to end. The protected-area list is regional and partial and no spot is
-// checked, so after links and the SMS cap the reply starts with the boundary-check line and a working map link, and keeps
-// its own rules link; a short reply is not cut, a long one is cut around the line, never into it.
+// #3894 RETURN 1 + 2: a named-spot legality question end to end. The protected-area list is regional and partial and no spot
+// is checked, so after links and the SMS cap the reply starts with the boundary-check line and a working map link, a sentence
+// that clears the spot is replaced by the fixed conditional line (which keeps that sentence's rules link) and opens a review,
+// and a conditional rule passes unchanged; a short reply is not cut, a long one is cut around the line, never into it.
 const LEAD = 'Spot not checked against marine protected areas (my list is partial), so check the boundaries on the map first: https://skippercast.com/?region=morro-bay&s=txt';
+const WITHHELD = "I can't tell you that exact spot is open. If you're outside every protected area, the species rules are here: https://skippercast.com/species/lingcod?s=txt#rules";
 const SPOT_ANSWER = 'Lingcod is open off Point Buchon this Saturday, 2 fish at 22 in, double-check the rules: {{link:rules:lingcod}}';
 const LONG_ANSWER = `${SPOT_ANSWER} ${'Fish the rocky edges in 60 to 120 ft early and keep a heavy jig on. '.repeat(8)}`;
+// An affirmative claim about the unchecked spot, however phrased: it may not reach the angler, warning or not.
+const SPOT_CLAIM = /Point Buchon|\b(?:is|are|it's)\s+(?:open|legal|allowed)\s+(?:off|at|near|there)\b|\b(?:fine|ok|good)\s+to\s+fish\s+(?:off|at|near|there)\b|\byou\s+can\s+fish\s+(?:off|at|near|there)\b/i;
+async function spotTurn(answer) {
+  const {sql, db} = seeded();
+  const api = fakeApi([
+    {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'lingcod', date: '2026-10-10'}}], stop_reason: 'tool_use', usage},
+    {content: [{type: 'text', text: answer}], stop_reason: 'end_turn', usage},
+  ]);
+  const {env, contact, message} = turnSetup(db, sql, 'is it legal to fish for lingcod off Point Buchon this Saturday?');
+  const result = await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+  return {api, result, reply: result.actions.find(a => a.type === 'send_text').text,
+    spotReviews: result.actions.filter(a => a.type === 'review_open' && a.reason === 'mpa_spot_claim').length};
+}
 for (const [name, answer] of [['short', SPOT_ANSWER], ['long', LONG_ANSWER]]) {
-  dbTest(`get_rules reply: a ${name} answer to 'is it legal off Point Buchon?' leads with the boundary check and the map link`, async () => {
-    const {sql, db} = seeded();
-    const api = fakeApi([
-      {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'lingcod', date: '2026-10-10'}}], stop_reason: 'tool_use', usage},
-      {content: [{type: 'text', text: answer}], stop_reason: 'end_turn', usage},
-    ]);
-    const {env, contact, message} = turnSetup(db, sql, 'is it legal to fish for lingcod off Point Buchon this Saturday?');
-    const result = await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+  dbTest(`get_rules reply: a ${name} answer clearing Point Buchon leads with the boundary check and does not clear the spot`, async () => {
+    const {api, reply, spotReviews} = await spotTurn(answer);
     const seen = JSON.parse(api.requests[1].messages.at(-1).content[0].content);
     assert.deepEqual([seen.mpa_notice.coverage, seen.mpa_notice.spot_checked], ['partial', false], 'the model was told the spot was not checked');
-    const reply = result.actions.find(a => a.type === 'send_text').text;
-    assert.ok(reply.startsWith(`${LEAD} Lingcod is open off Point Buchon`), reply);
+    assert.ok(reply.startsWith(`${LEAD} I can't tell you that exact spot is open.`), reply);
     assert.ok(reply.includes('https://skippercast.com/species/lingcod?s=txt#rules'), `the rules link is kept: ${reply}`);
+    assert.doesNotMatch(reply, SPOT_CLAIM, 'the unchecked spot is not cleared');
+    assert.equal(spotReviews, 1, 'the guard opened a review');
     assert.ok(reply.length <= 480, `${reply.length} chars: three segments at most`);
     assert.doesNotMatch(reply, /\{\{|wildlife\.ca\.gov/, 'no placeholder, no raw source address');
-    if (name === 'long') assert.ok(reply.length < LEAD.length + 1 + LONG_ANSWER.length, 'the answer was cut, the line was not');
+    if (name === 'long') assert.match(reply, /Fish the rocky edges in 60 to 120 ft early/, 'the tactics after the claim are kept');
+    if (name === 'short') assert.equal(reply, `${LEAD} ${WITHHELD}`);
   });
 }
+
+dbTest('get_rules reply: other ways of clearing the spot are withheld too', async () => {
+  for (const answer of [
+    'Point Buchon is open for lingcod right now, 2 fish at 22 in: {{link:rules:lingcod}}',
+    "You're fine to fish off Point Buchon this Saturday. Lingcod 2 fish at 22 in: {{link:rules:lingcod}}",
+    'Yes, you can fish there for lingcod this weekend. Go early on the outgoing tide.',
+    'It is legal at Point Buchon. Bring a heavy jig.',
+  ]) {
+    const {reply, spotReviews} = await spotTurn(answer);
+    assert.ok(reply.startsWith(`${LEAD} I can't tell you that exact spot is open`), reply);
+    assert.doesNotMatch(reply, SPOT_CLAIM, reply);
+    assert.equal(reply.match(/https:\/\/skippercast\.com\/(?:species\/lingcod\?s=txt#rules|\?s=txt#species-regulations)/g)?.length, 1, `one rules link is kept: ${reply}`);
+    assert.doesNotMatch(reply, /\{\{/, reply);
+    assert.equal(spotReviews, 1, answer);
+  }
+});
+
+dbTest('get_rules reply: a clearly conditional species rule passes unchanged after the boundary check', async () => {
+  const {reply, spotReviews} = await spotTurn("If you're outside every protected area, lingcod is 2 fish at 22 in this Saturday: {{link:rules:lingcod}}");
+  assert.equal(reply, `${LEAD} If you're outside every protected area, lingcod is 2 fish at 22 in this Saturday: https://skippercast.com/species/lingcod?s=txt#rules`);
+  assert.equal(spotReviews, 0);
+});
+
+test('spotGuard: clears-a-spot sentences in English and Spanish are replaced once; conditional rules and tactics pass', async () => {
+  const {spotGuard, clearsSpot} = await import('../server/advisor/reply.ts');
+  for (const s of ['Lingcod is open off Point Buchon.', 'Point Buchon is open for lingcod.', "You're good to fish at the jetty.",
+    'You can fish there today.', 'Halibut is allowed inside Morro Bay.', 'Está abierto frente a Punta Buchon.', 'Puedes pescar ahí hoy.']) {
+    assert.ok(clearsSpot(s), s);
+  }
+  for (const s of ["If you're outside every protected area, lingcod is 2 fish at 22 in.", 'Outside the protected areas, lingcod is open.',
+    'Si estás fuera de las áreas protegidas, el lingcod está abierto.', 'Fish the rocky edges in 60 to 120 ft early.',
+    'Lingcod season is open in the Central management area.', 'Lingcod is open in October.', 'Seas 5 ft at noon.']) {
+    assert.equal(clearsSpot(s), false, s);
+  }
+  const out = spotGuard('Lingcod is open off Point Buchon: {{link:rules:lingcod}} You can fish there too. Go early.', 'en');
+  assert.deepEqual(out, {fired: true, text: "I can't tell you that exact spot is open. If you're outside every protected area, the species rules are here: {{link:rules:lingcod}} Go early."});
+  assert.match(spotGuard('Puedes pescar ahí hoy.', 'es').text, /^No puedo decirte que ese lugar exacto esté abierto\..*\{\{link:rules\}\}$/);
+  assert.deepEqual(spotGuard('You can fish there. Lingcod 2 fish at 22 in: {{link:rules:lingcod}}', 'en'), {fired: true,
+    text: "I can't tell you that exact spot is open; the species rules apply only outside every protected area. Lingcod 2 fish at 22 in: {{link:rules:lingcod}}"});
+  assert.deepEqual(spotGuard('Go early on the outgoing tide.', 'en'), {fired: false, text: 'Go early on the outgoing tide.'});
+});
 
 dbTest('get_rules reply: a region without a reviewed protected-area list gets no boundary line', async () => {
   const {sql, db} = seeded();

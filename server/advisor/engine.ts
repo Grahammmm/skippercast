@@ -58,7 +58,7 @@ import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 import {ANGLER_FLOWS} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
-import {capReply, REPLY_MAX, rulesGuard, stripMarkdown} from './reply.ts';
+import {capReply, REPLY_MAX, rulesGuard, spotGuard, stripMarkdown} from './reply.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
 // Slice 6c (#3894 RETURN 1): the boundary-check line a reply with get_rules' protected-area notice starts with.
@@ -572,6 +572,16 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
       reply = guarded.text;
       actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: 'rules_without_tool'});
       advisorLog('warn', 'advisor_rules_guard', {intent});
+    }
+  }
+  // Slice 6c (#3894 RETURN 2): the notice's spot was not checked, so the reply may not clear a place; only conditional rules
+  // ("if you're outside every protected area ...") pass. A firing is logged and opened for review like the rules guard.
+  if (turn.mpa) {
+    const guarded = spotGuard(reply, language);
+    if (guarded.fired) {
+      reply = guarded.text;
+      actions.push({type: 'review_open', kind: 'conversation', refId: message.id, reason: 'mpa_spot_claim'});
+      advisorLog('warn', 'advisor_mpa_spot_guard', {intent});
     }
   }
   // Slice 6c (#3894 RETURN 1): the protected-area list is partial and regional and no spot was checked, so a reply that got
