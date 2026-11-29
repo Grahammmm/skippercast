@@ -5,7 +5,8 @@
     {
       "id": "white-shark-shore-gear-2026",
       "title": "White shark emergency gear rule (from shore and near shore)",
-      "rule": "From shore or within 1,000 yd of shore, Pigeon Point to the Mexico border: no hooks wider than 1.5 in (inside measurement) and no metal or wire lines or leaders. Shore means beaches, banks, piers, jetties, breakwaters and docks.",
+      "rule": "South of Pigeon Point (San Mateo County, 37° 11' N. lat.), when angling from shore (including beaches, banks, piers, jetties, breakwaters, docks, and other man-made structures connected to the shore) or within 1,000 yards of the mean high tide line, the following are prohibited: (1) The use of wire or metallic lines or leaders. (2) The use of hooks greater than one and one-half inches at the widest inside measurement.",
+      "rule_wording": "Verbatim from the approved emergency regulatory language, Title 14 CCR section 28.65(c): https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=246749&inline (read 2026-11-28)",
       "jurisdiction": "california",
       "south_of_lat": 37.18333333333333,
       "line_name": "Pigeon Point (37° 11' N, the line the regions' bounds use)",

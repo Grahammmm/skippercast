@@ -11,7 +11,7 @@ import {regionConfig} from './regions.ts';
 import {isDate} from '../score/legal.ts';
 
 export interface DatedRuleEntry {
-  id: string; title: string; rule: string; jurisdiction: string; south_of_lat: number; line_name: string;
+  id: string; title: string; rule: string; rule_wording?: string; jurisdiction: string; south_of_lat: number; line_name: string;
   valid_from: string; valid_through: string; extension: string | null; regulation: string;
   source_name: string; source_url: string; checked: string; status: 'active' | 'review';
 }
