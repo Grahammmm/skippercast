@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {parseArgs, judge, judgeDaily, judgeCaption, DAILY_CASES, CAPTION_CASES, SUITES} from '../scripts/advisor/eval.mjs';
+import {parseArgs, judge, judgeDaily, judgeCaption, FORECAST_CASES, DAILY_CASES, CAPTION_CASES, SUITES} from '../scripts/advisor/eval.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const script = fileURLToPath(new URL('../scripts/advisor/eval.mjs', import.meta.url));
@@ -26,13 +26,34 @@ test('judge (system): length, markdown, a refusal that is not one, banned text',
   assert.deepEqual(judge(fixture, `**${'x'.repeat(480)} 50%`, 'chat'), ['over 480 characters (486)', 'markdown or an unresolved placeholder', 'intent chat, expected refused', 'contains "%"']);
 });
 
-test('max_no_call grades tool results, not reply text, and cannot pass an empty result', () => {
-  const fixture = {expect: {max_no_call: 1}};
-  const wire = calls => [{content: [{type: 'tool_use', name: 'get_best_bets', id: 'b'}]},
-    {content: [{type: 'tool_result', tool_use_id: 'b', content: JSON.stringify({go_no_go: calls.map(call => ({call}))})}]}];
-  assert.deepEqual(judge(fixture, 'Forecast.', 'chat', wire(['no-call', 'no-go'])), []);
-  assert.match(judge(fixture, 'Forecast.', 'chat', wire(['no-call', 'no-call']))[0], /2 no-call/);
-  for (const messages of [[], wire([])]) assert.match(judge(fixture, 'Forecast.', 'chat', messages)[0], /missing/);
+// Freeze at Nov 29 in Morro Bay but Nov 30 in UTC: using the UTC date shifts both cases.
+const forecastNow = Date.parse('2026-11-30T03:50:00Z');
+const week = ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']
+  .map(date => ({date, call: 'go'}));
+const {B03: b03, B04: b04} = Object.fromEntries(FORECAST_CASES);
+const wire = (...sets) => sets.flatMap((rows, i) => [
+  {content: [{type: 'tool_use', name: 'get_best_bets', id: `b${i}`}]},
+  {content: [{type: 'tool_result', tool_use_id: `b${i}`, content: JSON.stringify({go_no_go: rows})}]},
+]);
+const grade = (fixture, messages) => judge(fixture, 'Forecast.', 'chat', messages, forecastNow);
+
+test('B03 requires the full local week, not just the rated days the model requested', () => {
+  assert.match(grade(b03, wire(week.slice(0, 1)))[0] ?? '', /missing expected.*2026-11-30.*2026-12-05/);
+  assert.deepEqual(grade(b03, wire(week.slice(0, 3), week.slice(3))), []);
+});
+
+test('B04 requires local tomorrow, not today or a same-sized result for another date', () => {
+  assert.match(grade(b04, wire([week[0]]))[0] ?? '', /missing expected.*2026-11-30.*unexpected.*2026-11-29/);
+  assert.deepEqual(grade(b04, wire([week[1]])), []);
+  assert.deepEqual(grade(b04, wire([{...week[1], call: 'no-call'}])), ['1 no-call days (max 0)']);
+});
+
+test('max_no_call counts repeated dates once without letting a later call erase an earlier no-call', () => {
+  const missedDay = {...week[0], call: 'no-call'};
+  const mostlyRated = [missedDay, ...week.slice(1)];
+  assert.deepEqual(grade(b03, wire(mostlyRated, [missedDay])), []);
+  assert.deepEqual(grade(b03, wire(mostlyRated, [{...week[1], call: 'no-call'}, week[0]])), ['2 no-call days (max 1)']);
+  for (const messages of [[], wire([]), wire([{call: 'go'}])]) assert.match(grade(b03, messages)[0] ?? '', /missing/);
 });
 
 test('judgeDaily: the recorded answers pass their own case; odds, an unverified boat, a rejected text and length are flagged', () => {
