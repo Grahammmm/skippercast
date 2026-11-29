@@ -5,7 +5,7 @@ COAST-INVENTORY-1. Reads committed catalogs, review summaries and receipts; make
 network request and opens no raster. Writes:
 
   catalog/coast-seafloor-inventory.json   one row per catalog/coastal-sectors.json sector
-  reports/COAST-SEAFLOOR-INVENTORY.md     the same rows, the ranked gap list and a summary
+  var/private-reports/COAST-SEAFLOOR-INVENTORY.md   the same rows, gap list and summary (untracked)
 
 Every figure carries a label:
   MEASURED   copied or summed from pixel/cell counts already recorded in a repo catalog for
@@ -21,7 +21,7 @@ Three facts are kept apart for the 0-300 ft band of every sector:
   3. extent: km2 of such cells, reported per evidence family and never summed across families.
 
 Run from the repository root:  python3 research/scripts/inventory_coast_seafloor.py
-Add --check to fail when the committed outputs differ from a fresh build.
+Add --check to compare the committed JSON and any locally generated Markdown with a fresh build.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_JSON = ROOT / 'catalog/coast-seafloor-inventory.json'
-OUT_MD = ROOT / 'reports/COAST-SEAFLOOR-INVENTORY.md'
+OUT_MD = ROOT / 'var/private-reports/COAST-SEAFLOOR-INVENTORY.md'
 FT_300_M = 91.44
 TIER_ORDER = ['2 m', '5 m', '10 m', 'coarser', 'none']
 TIER_RES = {'2 m': 2.0, '5 m': 5.0, '10 m': 10.0}
@@ -1124,7 +1124,10 @@ def main(argv=None):
     js = json.dumps(inv, indent=2, ensure_ascii=False) + '\n'
     md = render_md(inv)
     if args.check:
-        stale = [p for p, body in ((OUT_JSON, js), (OUT_MD, md)) if not p.exists() or p.read_text(encoding='utf-8') != body]
+        outputs = [(OUT_JSON, js)]
+        if OUT_MD.exists():
+            outputs.append((OUT_MD, md))
+        stale = [p for p, body in outputs if not p.exists() or p.read_text(encoding='utf-8') != body]
         if stale:
             print('stale: ' + ', '.join(str(p.relative_to(ROOT)) for p in stale))
             return 1
