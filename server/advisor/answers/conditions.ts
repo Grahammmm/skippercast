@@ -12,7 +12,7 @@ import {fold} from './resolve.ts';
 import {verdictFor, COMFORT_WORD, BOAT_PHRASE} from './comfort.ts';
 import {LONG_PERIOD_SWELL, MODEL_GAP, rateComfort, REFERENCE_BOAT, type BoatFactors, type FeedHour} from '../../../web/score.ts';
 import type {Verdict} from './comfort.ts';
-import type {ForecastClock} from './forecast-clock.ts';
+import {heldReason, SECOND_STALE, type ForecastClock} from './forecast-clock.ts';
 import type {Region} from '../../types.ts';
 
 export const HORIZON_DAYS = 7;
@@ -204,12 +204,21 @@ export interface DayConditions {
   comfort_held?: string;
 }
 
-/** The day as the model run's age allows (forecast-clock.ts): fresh unchanged; held keeps the readings and a rough word but holds any calmer word at unknown; unusable reads as no forecast. */
+/** The day as the model run's age allows (forecast-clock.ts): fresh unchanged; held keeps the readings and a rough word but holds any calmer word at unknown; unusable reads as no forecast.
+ * A stale second-opinion run (clock.stale) still counts in the readings, so it can only make a day rougher; it never vouches for a calmer word:
+ * Comfortable is held at Bumpy and no model agreement is claimed. */
 export function withForecastClock(day: DayConditions, clock: ForecastClock): DayConditions {
-  if (clock.state === 'fresh' || !day.available) return day;
-  if (clock.state === 'held') return day.comfort === COMFORT_WORD['no-go'] ? day : {...day, comfort: COMFORT_WORD.unknown, comfort_held: `forecast run is ${clock.ageHours} h old`};
+  if (!day.available) return day;
+  if (clock.state === 'fresh') return clock.stale.length ? withoutSecondOpinion(day) : day;
+  if (clock.state === 'held') return day.comfort === COMFORT_WORD['no-go'] ? day : {...day, comfort: COMFORT_WORD.unknown, comfort_held: heldReason(clock.ageHours)};
   return {date: day.date, window: day.window, comfort_for: day.comfort_for, available: false, reason: 'forecast run is more than 36 hours old or has no run time',
     wind_kt: null, wind_from: null, gusts_kt: null, seas_ft: null, sea_period_s: null, swell_ft: null, swell_period_s: null, swell_from: null, comfort: COMFORT_WORD.unknown, models_agree: null};
+}
+
+/** A fresh GFS day whose second-opinion run is stale: readings unchanged, agreement unclaimed, Comfortable held at Bumpy (named in comfort_held). */
+function withoutSecondOpinion(day: DayConditions): DayConditions {
+  if (day.comfort !== COMFORT_WORD.go) return {...day, models_agree: null};
+  return {...day, models_agree: null, comfort: COMFORT_WORD.marginal, comfort_held: day.comfort_held ? `${day.comfort_held}; ${SECOND_STALE}` : SECOND_STALE};
 }
 
 /** SC0237-01: the reason a Comfortable day is held when the marine alert check is incomplete (the brief's verdict.ts hold, in the advisor's Bumpy). */

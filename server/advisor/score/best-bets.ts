@@ -221,7 +221,8 @@ export function scoresFromCatalog(input: CatalogInput): ScoreFile {
     for (const g of grounds) {
       if (!byPoint.has(g.point)) {
         const day = withForecastClock(windowConditions(intel as never, region, g.point, date, window, null, advisories, checked), clock);
-        byPoint.set(g.point, conditionsFit(day, weights, advisories[0]?.event ?? null, checked, blockCoverage(intel, region, g.point, from, to)));
+        const coverage = blockCoverage(intel, region, g.point, from, to);   // a stale second opinion is never "compared" (forecast-clock.ts)
+        byPoint.set(g.point, conditionsFit(day, weights, advisories[0]?.event ?? null, checked, clock.stale.length ? {...coverage, paired: 0} : coverage));
       }
       const c = byPoint.get(g.point)!, h = g.habitat;
       const open = c.gate === 'pass' && c.value !== null && h.value !== null;

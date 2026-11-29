@@ -409,6 +409,28 @@ test('can I go: a small boat goes when some block is open, is a no-go only when 
   assert.equal(hoursOf(['evening', 'morning', 'midday']), '06:00-12:00, 15:00-18:00');
 });
 
+test('can I go (advisor eval F1): an old ECMWF run never holds a current GFS forecast; a held forecast says its age, not UNRATED', () => {
+  const aged = ages => { const f = feed(); for (const [id, h] of Object.entries(ages)) f.forecast.models[id].meta.last_run_initialisation_time = NOW / 1000 - h * 3600; return f; };
+  const scores = intel => buildScores({region: REGION, intel, daily: daily(), grounds: GROUNDS, targets: TARGETS, dates: [DATE, NEXT], now: NOW});
+  // ECMWF IFS/WAM are 8-20 h old twice a day by cadence while GFS is current: rated from GFS, with no model comparison claimed.
+  const cadence = scores(aged({gfs_global: 11, ncep_gfswave016: 11, ecmwf_ifs025: 19, ecmwf_wam: 19}));
+  assert.deepEqual([callsFor(cadence, 'small_boat')[DATE].call, callsFor(cadence, 'small_boat')[NEXT].call], ['go', 'go']);
+  assert.equal(cadence.forecast_age_hours, 11);
+  assert.ok(cadence.rows.every(r => r.conditions.models_compared?.paired === 0 && r.conditions.models_agree === null && r.conditions.comfort !== 'comfortable'),
+    'without a current second opinion nothing reads Comfortable or claims agreement');
+  // The old second opinion still closes a block: ECMWF/WAM Rough at 19 h with GFS calm is a no-go, never a go.
+  const ecmwfRough = aged({gfs_global: 11, ncep_gfswave016: 11, ecmwf_ifs025: 19, ecmwf_wam: 19});
+  for (const id of ['ecmwf_ifs025', 'ecmwf_wam']) for (const p of ecmwfRough.forecast.models[id].data)
+    for (const k of Object.keys(p.hourly)) if (k !== 'time') p.hourly[k] = p.hourly[k].map(() => k.startsWith('wave') ? 12 : k.startsWith('wind_speed') ? 30 : 38);
+  assert.deepEqual(callsFor(scores(ecmwfRough), 'small_boat')[DATE], {date: DATE, call: 'no-go', why: ['rough seas']});
+  // A GFS run past the hold holds the calm words: no call, and the reason is the run's age.
+  const held = scores(aged({gfs_global: 19, ncep_gfswave016: 19}));
+  assert.deepEqual(callsFor(held, 'small_boat')[DATE], {date: DATE, call: 'no-call', why: ['forecast run is 19 h old']});
+  assert.ok(!callsFor(held, 'small_boat')[DATE].why.includes(UNRATED));
+  // Rough stays rough at that age: a no-go, never a no-call.
+  assert.deepEqual(callsFor(scores(feed({by: () => ROUGH, ageH: 19})), 'small_boat')[DATE], {date: DATE, call: 'no-go', why: ['rough seas']});
+});
+
 test('can I go: a go is tied to its area and hours and to the departure coast, both ways (checker RETURN 1 at cae5f788)', () => {
   const roughAt = point => build({by: p => p === point ? ROUGH : {}});
   // Morro Bay coast Rough, Avila calm: leaving Morro Bay is a no-go (its own coast is Rough); leaving Port San Luis is a go
