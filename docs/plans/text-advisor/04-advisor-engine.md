@@ -81,7 +81,11 @@ Each flow records its own `intent` (`report.count_board`, `report.text`,
 
 ## Stage 3: the model turn
 
-Everything else goes to Claude (`ADVISOR_MODEL`) with tools. Request shape
+Everything else goes to Claude (`ADVISOR_MODEL`) with tools. With
+`ADVISOR_FAST_MODEL` set, `route.ts` (plain code on the message, no model call)
+sends a simple one-part question to that fast model instead; a photo, a
+multi-day or trip-planning question, more than one question or a long message,
+and a complaint or confusion stay on `ADVISOR_MODEL`. Request shape
 (raw `fetch` to the Messages API, `anthropic-version: 2023-06-01`, same
 headers and `pause_turn` handling as `lookupBoat`):
 

@@ -188,7 +188,8 @@ Runtime vars (all optional, read only through `advisorSettings()`):
 | `BLUEBUBBLES_PRIVATE_API` | `false` | `true` enables typing-indicator and read-receipt calls (needs the Private API on the Mac). |
 | `ADVISOR_ADMIN_CONTACT_ID` | — | The owner's contact id for the text-based admin fallback (08). |
 | `ADVISOR_INBOX_PUBLIC_REPLIES` | `false` | Public replies to non-keyword Instagram comments (09). |
-| `ADVISOR_MODEL` | `claude-sonnet-5` | Text model. Same validation as `BOAT_AI_MODEL`. |
+| `ADVISOR_MODEL` | `claude-sonnet-5` | Text model. Same validation as `BOAT_AI_MODEL`. With `ADVISOR_FAST_MODEL` set, the larger model for photos, planning, several asks and confusion. |
+| `ADVISOR_FAST_MODEL` | — | Fishing friend: fast model for simple one-part questions (`server/advisor/route.ts`, plain code, no model call; the turn's `advisor_model_turn` log line carries `route` and `route_reason`). Unset, every turn uses `ADVISOR_MODEL` as before. Same validation. Not passed by the deploy workflow yet. |
 | `ADVISOR_VISION_MODEL` | `claude-sonnet-5` | Claude vision fallback model. |
 | `ADVISOR_VISION_PROVIDERS` | `hermes,claude` | Ordered provider chain. `claude` alone is valid. |
 | `ADVISOR_DAILY_MESSAGES_PER_CONTACT` | `40` | OP-3 cap on inbound messages processed per contact per day. |

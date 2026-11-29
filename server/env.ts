@@ -38,6 +38,7 @@ export interface Env {
   ADVISOR_ADMIN_CONTACT_ID?: string; // owner's contact id for the text-based admin fallback
   ADVISOR_INBOX_PUBLIC_REPLIES?: string; // "true": public replies to non-keyword Instagram comments
   ADVISOR_MODEL?: string;            // text model id
+  ADVISOR_FAST_MODEL?: string;       // fast model id for simple questions (server/advisor/route.ts); unset = ADVISOR_MODEL for every turn
   ADVISOR_VISION_MODEL?: string;     // Claude vision fallback model id
   ADVISOR_VISION_PROVIDERS?: string; // ordered comma list of hermes, claude
   ADVISOR_DAILY_MESSAGES_PER_CONTACT?: string;

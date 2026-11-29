@@ -19,7 +19,8 @@ export interface AdvisorSettings {
   privateApi: boolean;              // BLUEBUBBLES_PRIVATE_API: typing indicators and read receipts
   adminContactId: string | null;    // ADVISOR_ADMIN_CONTACT_ID: owner's contact for the text admin fallback
   inboxPublicReplies: boolean;      // ADVISOR_INBOX_PUBLIC_REPLIES: public replies to non-keyword IG comments
-  model: string;                    // ADVISOR_MODEL: text model id
+  model: string;                    // ADVISOR_MODEL: text model id (the larger model once fastModel is set)
+  fastModel: string | null;         // ADVISOR_FAST_MODEL: fast model for simple questions (route.ts); null = ADVISOR_MODEL for every turn
   visionModel: string;              // ADVISOR_VISION_MODEL: Claude vision fallback model id
   visionProviders: VisionProviderName[]; // ADVISOR_VISION_PROVIDERS: ordered provider chain, never empty
   dailyMessagesPerContact: number;  // ADVISOR_DAILY_MESSAGES_PER_CONTACT

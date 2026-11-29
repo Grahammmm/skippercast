@@ -59,6 +59,7 @@ import {ANGLER_FLOWS} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
+import {routeModel} from './route.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
 // TA-S6: Instagram comments (a keyword's private reply, a question's public reply) and the DM "continue by text" line.
@@ -266,14 +267,14 @@ export interface ModelTurn {
  * consumer's hard-stop signal aborts it with an error.
  */
 export async function modelTurn(args: {env: Env; settings: AdvisorSettings; system: unknown[]; messages: ApiMessage[]; tools: readonly AdvisorTool[];
-  ctx: ToolContext; deps: EngineDeps; signal?: AbortSignal; usage: LlmUsage}): Promise<ModelTurn> {
+  ctx: ToolContext; deps: EngineDeps; signal?: AbortSignal; usage: LlmUsage; model?: string}): Promise<ModelTurn> {
   const {env, settings, tools, ctx, deps, signal, usage} = args;
   const fetcher = deps.fetcher ?? ((url: string, init: RequestInit) => fetch(url, init));
   const clock = deps.clock ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const started = clock();
   const messages = [...args.messages];
-  const request = {model: settings.model, max_tokens: MAX_TOKENS, temperature: TEMPERATURE, system: args.system, tools: claudeTools(tools), messages};
+  const request = {model: args.model ?? settings.model, max_tokens: MAX_TOKENS, temperature: TEMPERATURE, system: args.system, tools: claudeTools(tools), messages};
   const toolsCalled: string[] = [], actions: Action[] = [];
   let usableRules = false, rounds = 0, pauses = 0, lastText = '', carry = '';
   let advisory: ModelTurn['advisory'] = null;
@@ -529,19 +530,22 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const ctx: ToolContext = {env, contact, message, deps, db, language, settings, now};
   const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets')}), cache_control: {type: 'ephemeral'}},
     {type: 'text', text: await briefs(db, contact, settings, language, isNew, now, message.created_at)}];
-  const usage: LlmUsage = {model: settings.model, turns: 0, input_tokens: 0, output_tokens: 0, web_search_requests: 0};
+  // Slice 1c-3: fast model for a simple question, ADVISOR_MODEL otherwise (route.ts; plain code, no model call).
+  const route = routeModel(settings, {text: String(text), media: media.length});
+  const model = route.model;
+  const usage: LlmUsage = {model, turns: 0, input_tokens: 0, output_tokens: 0, web_search_requests: 0};
   let turn: ModelTurn | null = null, outcome = 'error';
   try {
     // TA-I2/I3: a photo with a caption reaches the model with its ids, so read_count_board (skippers, crew) or
     // identify_fish and share_angler_photo (anglers) can read it.
     const current = media.length
       ? `${String(text).trim()} [${media.length === 1 ? 'photo' : `${media.length} photos`}, media_id ${media.slice(0, 10).join(', ')}]`.trim() : inboundText(text, media.length);
-    turn = await modelTurn({env, settings, system, messages: buildMessages(rows, current), tools, ctx, deps, signal, usage});
+    turn = await modelTurn({env, settings, system, messages: buildMessages(rows, current), tools, ctx, deps, signal, usage, model});
     outcome = turn.outcome;
   } finally {
     const intentNow = turn ? intentOf(turn, tools) : 'chat';
     recordLlm(env, `advisor:${intentNow}`, outcome, usage);
-    advisorLog(outcome === 'ok' ? 'info' : 'warn', 'advisor_model_turn', {intent: intentNow, outcome, model: usage.model, turns: usage.turns, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens});
+    advisorLog(outcome === 'ok' ? 'info' : 'warn', 'advisor_model_turn', {intent: intentNow, outcome, model: usage.model, route: route.route, route_reason: route.reason, turns: usage.turns, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens});
   }
 
   const actions: Action[] = [...welcomeFirst(), ...languageUpdate];
@@ -555,9 +559,9 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // TA-I1: a tool that texted for itself (register_boat's question) needs no filler when the model added nothing.
   if (!reply && !comment && turn.outcome === 'ok' && turn.actions.some(a => a.type === 'send_text')) {
     actions.push(...turn.actions);
-    return done(actions, intent, {usage, model: settings.model});
+    return done(actions, intent, {usage, model});
   }
-  if (!reply && comment) return done(actions.filter(a => a.type === 'review_open' || a.type === 'contact_update'), 'comment.unanswered', {usage, model: settings.model});
+  if (!reply && comment) return done(actions.filter(a => a.type === 'review_open' || a.type === 'contact_update'), 'comment.unanswered', {usage, model});
   if (!reply) reply = t(language, 'not_understood');
   if (!turn.usableRules) {
     const guarded = rulesGuard(reply, language);
@@ -580,11 +584,11 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // A refusal, or a turn that ran out of tools or time, is not posted under the comment: nothing public, the review stays.
   if (comment) {
     const kept = actions.filter(a => a.type === 'review_open' || a.type === 'contact_update');
-    if (intent === 'refused' || turn.outcome !== 'ok') return done(kept, 'comment.unanswered', {usage, model: settings.model});
-    return done([{type: 'comment_reply', mode: 'public', text: reply}, ...kept], intent, {usage, model: settings.model});
+    if (intent === 'refused' || turn.outcome !== 'ok') return done(kept, 'comment.unanswered', {usage, model});
+    return done([{type: 'comment_reply', mode: 'public', text: reply}, ...kept], intent, {usage, model});
   }
   actions.push({type: 'send_text', text: reply}, ...turn.actions);
-  return done(actions, intent, {usage, model: settings.model});
+  return done(actions, intent, {usage, model});
 }
 
 /** 04 § intent recording: the first tool's intent, else 'chat'. */

@@ -6,7 +6,7 @@ import {advisorSettings, ADVISOR_DEFAULTS} from '../server/advisor/settings.ts';
 
 const DEFAULTS = {
   enabled: false, repliesEnabled: true, number: null, channel: 'bluebubbles', privateApi: false,
-  adminContactId: null, inboxPublicReplies: false, model: 'claude-sonnet-5', visionModel: 'claude-sonnet-5',
+  adminContactId: null, inboxPublicReplies: false, model: 'claude-sonnet-5', fastModel: null, visionModel: 'claude-sonnet-5',
   visionProviders: ['hermes', 'claude'], dailyMessagesPerContact: 40, dailyLlmPerContact: 30, globalDailyLlm: 2000,
   globalDailyVision: 400, dailyLlmPerIp: 30, globalDailyLlmWeb: 400, globalDailyCold: 50, publicBase: 'https://skippercast.com', regionDefault: 'morro-bay', autoPublishAfter: 5,
   socialEnabled: false, inboxEnabled: false, bestBets: false,
@@ -22,14 +22,14 @@ test('every var overrides its setting', () => {
   const settings = advisorSettings({
     TEXT_ADVISOR_ENABLED: 'true', ADVISOR_REPLIES_ENABLED: 'false', ADVISOR_NUMBER: '+18055550123', ADVISOR_CHANNEL: 'twilio',
     BLUEBUBBLES_PRIVATE_API: 'true', ADVISOR_ADMIN_CONTACT_ID: 'c_0123abcd', ADVISOR_INBOX_PUBLIC_REPLIES: 'true',
-    ADVISOR_MODEL: 'claude-opus-5-5', ADVISOR_VISION_MODEL: 'claude-haiku-5@2026', ADVISOR_VISION_PROVIDERS: 'claude',
+    ADVISOR_MODEL: 'claude-opus-5-5', ADVISOR_FAST_MODEL: 'claude-haiku-5-5', ADVISOR_VISION_MODEL: 'claude-haiku-5@2026', ADVISOR_VISION_PROVIDERS: 'claude',
     ADVISOR_DAILY_MESSAGES_PER_CONTACT: '10', ADVISOR_DAILY_LLM_PER_CONTACT: '0', ADVISOR_GLOBAL_DAILY_LLM: '50',
     ADVISOR_GLOBAL_DAILY_VISION: '7', ADVISOR_DAILY_LLM_PER_IP: '9', ADVISOR_GLOBAL_DAILY_LLM_WEB: '9', ADVISOR_GLOBAL_DAILY_COLD: '9', ADVISOR_PUBLIC_BASE: 'https://staging.skippercast.com/', ADVISOR_REGION_DEFAULT: 'port-san-luis',
     ADVISOR_AUTO_PUBLISH_AFTER: '3', ADVISOR_SOCIAL_ENABLED: 'true', ADVISOR_INBOX_ENABLED: 'true', ADVISOR_BEST_BETS: 'true',
   });
   assert.deepEqual(settings, {
     enabled: true, repliesEnabled: false, number: '+18055550123', channel: 'twilio', privateApi: true,
-    adminContactId: 'c_0123abcd', inboxPublicReplies: true, model: 'claude-opus-5-5', visionModel: 'claude-haiku-5@2026',
+    adminContactId: 'c_0123abcd', inboxPublicReplies: true, model: 'claude-opus-5-5', fastModel: 'claude-haiku-5-5', visionModel: 'claude-haiku-5@2026',
     visionProviders: ['claude'], dailyMessagesPerContact: 10, dailyLlmPerContact: 0, globalDailyLlm: 50, globalDailyVision: 7, dailyLlmPerIp: 9, globalDailyLlmWeb: 9, globalDailyCold: 9,
     publicBase: 'https://staging.skippercast.com', regionDefault: 'port-san-luis', autoPublishAfter: 3,
     socialEnabled: true, inboxEnabled: true, bestBets: true,
@@ -72,6 +72,7 @@ test('model ids follow the BOAT_AI_MODEL rule', () => {
   for (const value of ['', 'has space', 'x'.repeat(101), 'claude/sonnet', 'model"', '日本']) {
     assert.equal(advisorSettings({ADVISOR_MODEL: value}).model, 'claude-sonnet-5', value);
     assert.equal(advisorSettings({ADVISOR_VISION_MODEL: value}).visionModel, 'claude-sonnet-5', value);
+    assert.equal(advisorSettings({ADVISOR_FAST_MODEL: value}).fastModel, null, value);
   }
 });
 

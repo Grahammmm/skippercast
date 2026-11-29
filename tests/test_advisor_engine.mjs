@@ -494,6 +494,25 @@ dbTest('the hard-stop signal aborts the model call', async () => {
   await assert.rejects(pending, /timed out/);
 });
 
+// Fishing friend slice 1c-3: the router picks the request's model; the turn's log line says which route and why.
+dbTest('model router: ADVISOR_FAST_MODEL answers a simple question, ADVISOR_MODEL a planning one; unset, one model as before', async () => {
+  const ask = async (env, body) => {
+    const {sql, env: e} = setup({env: {ANTHROPIC_API_KEY: 'k', ...env}});
+    seen(sql);
+    const api = fakeApi([okTurn()]);
+    const {value, lines} = await quiet(() => run(e, contactRow(sql), inbound(sql, body), {fetcher: api.fetcher}));
+    const log = lines.map(l => { try { return JSON.parse(l); } catch { return null; } }).find(l => l?.event === 'advisor_model_turn');
+    return {model: api.requests[0].model, result: value.model, usage: value.usage.model, route: log.route, reason: log.route_reason, logged: log.model};
+  };
+  const routed = {ADVISOR_MODEL: 'claude-big-test', ADVISOR_FAST_MODEL: 'claude-fast-test'};
+  assert.deepEqual(await ask(routed, 'any lingcod around the rock?'),
+    {model: 'claude-fast-test', result: 'claude-fast-test', usage: 'claude-fast-test', route: 'fast', reason: 'simple', logged: 'claude-fast-test'});
+  assert.deepEqual(await ask(routed, 'help me plan a weekend trip for lingcod'),
+    {model: 'claude-big-test', result: 'claude-big-test', usage: 'claude-big-test', route: 'strong', reason: 'planning', logged: 'claude-big-test'});
+  assert.deepEqual(await ask({}, 'any lingcod around the rock?'),
+    {model: 'claude-sonnet-5', result: 'claude-sonnet-5', usage: 'claude-sonnet-5', route: 'single', reason: 'no_fast_model', logged: 'claude-sonnet-5'});
+});
+
 // ---- post-processing -------------------------------------------------------------------
 
 test('rules guard: numbers next to inch, ", limit, bag, season, closed, open', () => {
