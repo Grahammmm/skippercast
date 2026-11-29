@@ -224,3 +224,120 @@ def test_all_estimated_detail_has_no_gap_companion(tmp_path, capsys):
     assert run(region, 'survey_gap', '--scope', 'public') != 0
     assert not (region.dir / sd.GAP_DECODED_PATH).exists()
     capsys.readouterr()
+
+
+# Reviewed seams (#3821 gap 1): a clip seam between surveyed areas is left out only when a reviewed record names
+# that exact no-survey feature of that exact zone detail. Believable bugs: a geometric guess dropping a real gap,
+# a stale review applied to a rebuilt zone, a review that also removes surveyed areas or an unlisted gap.
+def shaped(tier, sources, dx):
+    f = feature(tier, sources)
+    f['geometry'] = {'type': 'Polygon', 'coordinates': [[[x + dx, y] for x, y in SQUARE[0]]]}
+    return f
+
+
+SEAM, REAL_GAP = shaped('none', [], 0.001), shaped('none', [], 0.5)
+
+
+def seam_review(stage_region, path, **changes):
+    zone = (stage_region.dir / ZONE_DETAIL).read_bytes()
+    doc = {'schema': sd.SEAMS_SCHEMA, 'region': REGION, 'zone_detail_sha256': sha256(zone).hexdigest(),
+           'omit': [{'geometry_sha256': sd.geometry_sha256(SEAM), 'evidence': 'clip seam between two surveyed areas'}],
+           'reviewed': 'checker verdict at a test head', **changes}
+    path.write_text(json.dumps(doc))
+    return path
+
+
+def test_reviewed_seam_is_left_out_and_everything_else_kept(tmp_path, capsys):
+    region = receipts.Region(tmp_path, REGION)
+    upstream(region, zone_doc(feature('estimated', ['grid-a']), SEAM, REAL_GAP))
+    review = seam_review(region, tmp_path / 'seams.json')
+    assert run(region, 'survey_detail', '--scope', 'public', '--reviewed-seams', review) == 0
+    verdict, raw = detail_of(region)
+    features = json.loads(raw)['features']
+    assert [sd.geometry_sha256(f) for f in features] == [sd.geometry_sha256(feature('estimated', [])),
+                                                        sd.geometry_sha256(REAL_GAP)]  # the unlisted gap stays
+    assert verdict.receipt['metrics']['reviewed_seams_omitted'] == 1
+    # The record is an input: unchanged -> no-op; edited -> rebuilt under a new generation.
+    assert run(region, 'survey_detail', '--scope', 'public', '--reviewed-seams', review) == 0
+    assert receipts.check(region, 'survey_detail', 'public').receipt['generation'] == verdict.receipt['generation']
+    seam_review(region, review, reviewed='checker verdict at another head')
+    assert run(region, 'survey_detail', '--scope', 'public', '--reviewed-seams', review) == 0
+    assert receipts.check(region, 'survey_detail', 'public').receipt['generation'] != verdict.receipt['generation']
+    capsys.readouterr()
+
+
+def test_seam_review_edited_after_planning_is_refused(tmp_path, monkeypatch, capsys):
+    # #3892 RETURN 1: the runner hashes the record into the generation and pins it in the attempt's receipt before
+    # build; an edit between that hash and build must not be applied under a receipt that names the original bytes.
+    region = receipts.Region(tmp_path, REGION)
+    upstream(region, zone_doc(feature('estimated', ['grid-a']), SEAM, REAL_GAP))
+    review = seam_review(region, tmp_path / 'seams.json')
+    real_attested = survey_detail._attested
+
+    def attested_then_edit(ctx, key, relative):  # build has started: the attempt's receipt is on record
+        if key == survey_detail.ZONE:
+            seam_review(region, review, omit=[{'geometry_sha256': sd.geometry_sha256(REAL_GAP), 'evidence': 'x'}])
+        return real_attested(ctx, key, relative)
+
+    monkeypatch.setattr(survey_detail, '_attested', attested_then_edit)
+    assert run(region, 'survey_detail', '--scope', 'public', '--reviewed-seams', review) != 0
+    assert 'reviewed-seams input changed since this attempt was planned' in capsys.readouterr().out
+    assert not (region.dir / sd.DECODED_PATH).exists()
+    assert not receipts.check(region, 'survey_detail', 'public').done
+    # The next run plans the edited record and applies exactly it: the real gap goes, the seam stays.
+    monkeypatch.setattr(survey_detail, '_attested', real_attested)
+    assert run(region, 'survey_detail', '--scope', 'public', '--reviewed-seams', review) == 0
+    verdict, raw = detail_of(region)
+    pinned = [row['sha256'] for row in verdict.receipt['inputs'] if row['role'] == 'reviewed-seams']
+    assert pinned == [sha256(review.read_bytes()).hexdigest()]
+    assert [sd.geometry_sha256(f) for f in json.loads(raw)['features']] == [sd.geometry_sha256(feature('estimated', [])),
+                                                                           sd.geometry_sha256(SEAM)]
+    capsys.readouterr()
+
+
+def test_omitting_the_only_gap_leaves_a_detail_only_region(tmp_path, capsys):
+    # South Big Sur's case: its one no-survey feature is clip seams, so the key must not offer 'no survey'.
+    region = receipts.Region(tmp_path, REGION)
+    upstream(region, zone_doc(feature('estimated', ['grid-a']), SEAM))
+    review = seam_review(region, tmp_path / 'seams.json')
+    assert run(region, 'survey_detail', '--scope', 'public', '--reviewed-seams', review) == 0
+    _, raw = detail_of(region)
+    assert {f['properties']['tier'] for f in json.loads(raw)['features']} == {'estimated'}
+    assert run(region, 'survey_gap', '--scope', 'public') != 0  # no companion: run the chain with --survey detail
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize('case, message', [
+    ('stale-zone', 'another zone detail'),
+    ('other-region', "not 'morro-bay'"),
+    ('unknown-id', 'not exactly one no-survey feature'),
+    ('surveyed-id', 'not exactly one no-survey feature'),
+    ('no-evidence', 'needs its evidence'),
+    ('no-reviewer', 'who reviewed'),
+    ('duplicate', 'distinct'),
+    ('empty', 'must list'),
+    ('extra-key', 'sc-survey-seams/1 object'),
+    ('all-gone', 'no surveyed area'),
+    ('missing', 'input missing'),
+])
+def test_stage_holds_on_a_seam_review_that_does_not_fit_this_zone(tmp_path, case, message, capsys):
+    region = receipts.Region(tmp_path, REGION)
+    surveyed = feature('estimated', ['grid-a'])
+    upstream(region, zone_doc(surveyed, SEAM, REAL_GAP))
+    entry = {'geometry_sha256': sd.geometry_sha256(SEAM), 'evidence': 'seam'}
+    changes = {'stale-zone': {'zone_detail_sha256': '0' * 64}, 'other-region': {'region': 'big-sur-coast'},
+               'unknown-id': {'omit': [dict(entry, geometry_sha256='a' * 64)]},
+               'surveyed-id': {'omit': [dict(entry, geometry_sha256=sd.geometry_sha256(surveyed))]},
+               'no-evidence': {'omit': [dict(entry, evidence=' ')]}, 'no-reviewer': {'reviewed': ''},
+               'duplicate': {'omit': [entry, entry]}, 'empty': {'omit': []}, 'extra-key': {'note': 'x'},
+               'all-gone': {}, 'missing': {}}[case]
+    review = seam_review(region, tmp_path / 'seams.json', **changes)
+    if case == 'all-gone':
+        upstream(region, zone_doc(SEAM))
+        review = seam_review(region, review)
+    if case == 'missing':
+        review.unlink()
+    assert run(region, 'survey_detail', '--scope', 'public', '--reviewed-seams', review) != 0
+    assert message in capsys.readouterr().out
+    assert not (region.dir / sd.DECODED_PATH).exists()
+    assert not receipts.check(region, 'survey_detail', 'public').done
