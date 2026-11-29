@@ -1,8 +1,11 @@
 // pnpm check:probes: which class probes a change runs, and when a probe counts as passed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {existsSync, readFileSync} from 'node:fs';
-import {PROBES, selectProbes, judge, probeTestFile, runProbe} from '../scripts/check-probes.mjs';
+import {spawnSync} from 'node:child_process';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {PROBES, changedFiles, selectProbes, judge, probeTestFile, runProbe} from '../scripts/check-probes.mjs';
 
 const ids = changed => selectProbes(changed).map(p => p.id);
 
@@ -21,6 +24,29 @@ test('a change to only a probe test file runs that probe', () => {
   assert.deepEqual(ids(['tests/unit/test_regional_binding_receipt.py']),
     ['binding-receipt-interrupted-write', 'binding-receipt-refusals']);
   for (const p of PROBES) assert.ok(ids([probeTestFile(p)]).includes(p.id), `${p.id}: own test file does not trigger it`);
+});
+
+test('moving a probe test away (staged or committed) still runs that probe from real git paths', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'probes-git-'));
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {cwd: dir, encoding: 'utf8'});
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  };
+  try {
+    git('init', '-q', '-b', 'base');
+    mkdirSync(join(dir, 'tests'));
+    writeFileSync(join(dir, 'tests/test_sw.mjs'), `${'// catch probe body\n'.repeat(20)}`);
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('switch', '-q', '-c', 'work');
+    git('mv', 'tests/test_sw.mjs', 'tests/test_sw_moved.mjs');
+    const ids = () => selectProbes(changedFiles('base', dir)).map(p => p.id);
+    assert.deepEqual(ids(), ['sw-catch-rows-never-served'], 'staged rename');
+    git('commit', '-q', '-m', 'move');
+    assert.deepEqual(ids(), ['sw-catch-rows-never-served'], 'committed rename');
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
 });
 
 test('a probe whose test file is missing fails', () => {

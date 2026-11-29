@@ -67,16 +67,18 @@ export function judge(kind, output, status) {
   return {ok, why: ok ? `${passed} passed` : `exit ${status}, ${passed} passed, ${failed} failed, ${other} skipped/unrun`};
 }
 
-function changedFiles(base) {
+// --no-renames: a moved file counts at BOTH paths, so moving a probe's test
+// away from its configured path still runs (and fails) that probe.
+export function changedFiles(base, cwd = process.cwd()) {
   const git = args => {
-    const r = spawnSync('git', args, {encoding: 'utf8'});
+    const r = spawnSync('git', args, {encoding: 'utf8', cwd});
     if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.trim()}`);
     return r.stdout.split('\n').filter(Boolean);
   };
   const [mergeBase] = git(['merge-base', base, 'HEAD']);
   return [...new Set([
-    ...git(['diff', '--name-only', mergeBase, 'HEAD']),
-    ...git(['diff', '--name-only', 'HEAD']),
+    ...git(['diff', '--name-only', '--no-renames', mergeBase, 'HEAD']),
+    ...git(['diff', '--name-only', '--no-renames', 'HEAD']),
     ...git(['ls-files', '--others', '--exclude-standard']),
   ])];
 }
