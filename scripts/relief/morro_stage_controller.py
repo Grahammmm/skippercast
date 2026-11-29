@@ -48,8 +48,17 @@ if __name__ == '__main__':
 
 from scripts.relief import morro_stage_preview as preview  # noqa: E402
 from skippercast.platform import sources_register_markers as register  # noqa: E402
+from skippercast.relief import survey_delivery  # noqa: E402
 
 PLAN_SCHEMA = 'sc-morro-stage-preview/1'
+
+
+def seams_path(region: str) -> str:
+    """A Central region's reviewed survey seam record (sc-survey-seams/1, run_region --survey-seams input).
+
+    It is kept in the region's data PR so the record the stage receipt pins is in Git; the build applies a record
+    only when it matches that receipt's reviewed-seams digest, so this file is never a release object itself."""
+    return f'regions/{preview.check_region(region)}/survey-seams.json'
 
 
 def data_paths(region: str) -> frozenset:
@@ -62,15 +71,18 @@ def data_paths(region: str) -> frozenset:
     PR head itself. Morro's set is unchanged.
 
     A terrain-only region has no contours: only its relief pointer and the generated register in
-    dist/sources.html may change (its region.json keeps a chart_files list without contours)."""
+    dist/sources.html may change (its region.json keeps a chart_files list without contours).
+
+    Every Central stage region (contour-bearing or terrain-only) may also add, change or remove its one reviewed
+    seam record (seams_path); scope checks its content."""
     preview.check_region(region)
     if region in preview.TERRAIN_ONLY_REGIONS:
-        return frozenset({preview.pointer_path(region), 'dist/sources.html'})
+        return frozenset({preview.pointer_path(region), 'dist/sources.html', seams_path(region)})
     paths = {preview.pointer_path(region), preview.contours_path(region),
              f'dist/regions/{region}/depth-contours.geojson',
              f'dist/regions/{region}/depth-contours-overview.geojson'}
     if region in preview.CENTRAL_REGIONS:
-        paths |= {f'dist/regions/{region}/region.json', 'dist/sources.html'}
+        paths |= {f'dist/regions/{region}/region.json', 'dist/sources.html', seams_path(region)}
     return frozenset(paths)
 
 
@@ -125,11 +137,24 @@ def scope(tree: Path, base: str, sha: str, region: str = preview.REGION) -> list
         path = 'dist/sources.html'
         if _sources_shell(_git(tree, 'show', f'{base}:{path}')) != _sources_shell(_git(tree, 'show', f'{sha}:{path}')):
             raise HoldError('candidate dist/sources.html changes outside the generated register block')
+    if region in preview.STAGE_REGIONS and seams_path(region) in changed:
+        check_seams_record(tree, sha, region)
     if region in preview.CENTRAL_REGIONS:
         check_chart_index(tree, base, sha, region, changed)
     elif region in preview.TERRAIN_ONLY_REGIONS:
         check_terrain_index(tree, sha, region)
     return changed
+
+
+def check_seams_record(tree: Path, sha: str, region: str) -> None:
+    """A changed seam record must be a well-formed sc-survey-seams/1 record for this region (or removed)."""
+    path = seams_path(region)
+    if not _git(tree, 'ls-tree', '-z', sha, '--', path):
+        return  # removed: the build simply has no record to apply
+    try:
+        survey_delivery.read_seams_record(_git(tree, 'show', f'{sha}:{path}'), region)
+    except ValueError as error:
+        raise HoldError(f'candidate {path}: {error}') from None
 
 
 def check_terrain_index(tree: Path, sha: str, region: str) -> None:

@@ -104,7 +104,8 @@ def test_terrain_only_regions_are_stage_regions_on_the_central_target(region):
     assert preview.check_region(region) == region
     assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
     # Only the pointer and the generated register: no contour import, contour files or region.json.
-    assert controller.data_paths(region) == {f'catalog/relief/{region}.json', 'dist/sources.html'}
+    assert controller.data_paths(region) == {f'catalog/relief/{region}.json', 'dist/sources.html',
+                                             f'regions/{region}/survey-seams.json'}
     assert overlay.inputs(region) == {'pointer': f'catalog/relief/{region}.json', 'catalogue': 'catalog/sources.json'}
 
 
@@ -407,6 +408,92 @@ def test_scope_holds_a_terrain_only_region_without_its_region_json(repo):
     sha = commit(repo, {preview.pointer_path(MONTEREY): pointer_bytes(MONTEREY)}, 'monterey data')
     with pytest.raises(controller.HoldError, match='region.json is missing'):
         controller.scope(repo, base, sha, MONTEREY)
+
+
+# --- reviewed survey seam record (sc-survey-seams/1) in the region's data PR ---------------------------------------
+
+def seams_bytes(region, **changes):
+    doc = {'schema': 'sc-survey-seams/1', 'region': region, 'zone_detail_sha256': 'b' * 64,
+           'reviewed': 'checker verdict at abc', 'omit': [{'geometry_sha256': 'c' * 64, 'evidence': 'clip seam'}]}
+    return json.dumps({**doc, **changes}, indent=2) + '\n'
+
+
+@pytest.fixture
+def live_base(repo):
+    # Reviewed main for a live contour region: its region.json already lists both contour files.
+    page = f'<html>reviewed\n{register.BEGIN}\nold\n{register.END}\n</html>\n'
+    return commit(repo, {'dist/sources.html': page, REGION_JSON: region_json(BOTH_CONTOURS)}, 'main with contours')
+
+
+def test_scope_admits_one_reviewed_seam_record_per_stage_region(repo, live_base):
+    base = live_base
+    record = controller.seams_path('big-sur-coast')
+    assert record == 'regions/big-sur-coast/survey-seams.json'
+    files = {preview.pointer_path('big-sur-coast'): pointer_bytes('big-sur-coast'), record: seams_bytes('big-sur-coast')}
+    sha = commit(repo, files, 'big sur data with its seam record')
+    assert controller.scope(repo, base, sha, 'big-sur-coast') == sorted(files)
+    assert controller.main(['scope', '--tree', str(repo), '--base', base, '--sha', sha, '--region', 'big-sur-coast']) == 0
+    # The record alone (no new pointer) is data too, and so is its removal.
+    sha2 = commit(repo, {record: seams_bytes('big-sur-coast', reviewed='second review')}, 'record only')
+    assert controller.scope(repo, sha, sha2, 'big-sur-coast') == [record]
+    git(repo, 'rm', '-q', record)
+    git(repo, 'commit', '-q', '-m', 'record removed')
+    assert controller.scope(repo, sha2, git(repo, 'rev-parse', 'HEAD'), 'big-sur-coast') == [record]
+
+
+def test_scope_admits_a_terrain_only_seam_record(repo):
+    base = terrain_base(repo)
+    record = controller.seams_path(MONTEREY)
+    sha = commit(repo, {preview.pointer_path(MONTEREY): pointer_bytes(MONTEREY), record: seams_bytes(MONTEREY)}, 'data')
+    assert controller.scope(repo, base, sha, MONTEREY) == sorted([preview.pointer_path(MONTEREY), record])
+
+
+@pytest.mark.parametrize('content, match', [
+    (seams_bytes('cambria-san-simeon'), "another region, not 'big-sur-coast'"),
+    (seams_bytes('big-sur-coast', reviewed=' '), 'who reviewed'),
+    (seams_bytes('big-sur-coast', omit=[]), 'must list'),
+    (seams_bytes('big-sur-coast', zone_detail_sha256='B' * 64), 'zone_detail_sha256'),
+    (seams_bytes('big-sur-coast', omit=[{'geometry_sha256': 'c' * 64, 'evidence': ''}]), 'needs its evidence'),
+    (seams_bytes('big-sur-coast', note='x'), 'sc-survey-seams/1 object'),
+    (seams_bytes('big-sur-coast', schema='sc-survey-seams/2'), 'sc-survey-seams/1 object'),
+    ('not json\n', 'not JSON'),
+], ids=['other-region', 'no-reviewer', 'empty-omit', 'upper-zone-sha', 'no-evidence', 'extra-key', 'schema-2', 'not-json'])
+def test_scope_holds_a_seam_record_that_is_not_a_reviewed_record_for_this_region(repo, live_base, content, match):
+    base = live_base
+    record = controller.seams_path('big-sur-coast')
+    sha = commit(repo, {preview.pointer_path('big-sur-coast'): pointer_bytes('big-sur-coast'), record: content}, 'bad')
+    with pytest.raises(controller.HoldError, match=f'candidate {record}: .*{match}'):
+        controller.scope(repo, base, sha, 'big-sur-coast')
+
+
+def test_scope_holds_a_seam_record_that_is_a_link(repo, live_base):
+    base = live_base
+    record = repo / controller.seams_path('big-sur-coast')
+    record.parent.mkdir(parents=True)
+    # The link points at another admitted file, so only the regular-file rule can hold it.
+    commit(repo, {preview.pointer_path('big-sur-coast'): pointer_bytes('big-sur-coast')}, 'pointer')
+    record.symlink_to('../../' + preview.pointer_path('big-sur-coast'))
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'link')
+    with pytest.raises(controller.HoldError, match='survey-seams.json is not a regular file'):
+        controller.scope(repo, base, git(repo, 'rev-parse', 'HEAD'), 'big-sur-coast')
+
+
+@pytest.mark.parametrize('other', ['regions/cambria-san-simeon/survey-seams.json', 'regions/big-sur-coast/region.json',
+                                   'regions/big-sur-coast/coast.json', 'regions/big-sur-coast/survey-seams-2.json'])
+def test_scope_holds_any_other_region_config_or_another_regions_record(repo, live_base, other):
+    base = live_base
+    sha = commit(repo, {preview.pointer_path('big-sur-coast'): pointer_bytes('big-sur-coast'),
+                        other: seams_bytes('cambria-san-simeon')}, 'more')
+    with pytest.raises(controller.HoldError, match='outside the big-sur-coast data'):
+        controller.scope(repo, base, sha, 'big-sur-coast')
+
+
+def test_morro_scope_does_not_take_a_seam_record(repo, base):
+    sha = commit(repo, {preview.pointer_path('morro-bay'): pointer_bytes('morro-bay'),
+                        'regions/morro-bay/survey-seams.json': seams_bytes('morro-bay')}, 'morro')
+    with pytest.raises(controller.HoldError, match='outside the Morro data'):
+        controller.scope(repo, base, sha)
 
 
 # --- preview tag and pointer files ---------------------------------------------------------------
