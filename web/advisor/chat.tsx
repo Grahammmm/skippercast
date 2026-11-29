@@ -154,9 +154,11 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
     const still = setTimeout(() => setBusy('still'), CHAT_STILL_THINKING_MS);
     const stop = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
     try {
-      // A stalled admit ends at CHAT_ADMIT_TIMEOUT_MS (inside this send's budget): the message goes back in the composer, unsent.
+      // A stalled admit ends at CHAT_ADMIT_TIMEOUT_MS (inside this send's budget): the message goes back in the composer, unsent,
+      // ahead of anything typed while it waited (both kept).
       if (await admit() === 'failed') {
-        setLines(all => all.filter(l => l.id !== mine.id)); setText(message); setPhoto(sentPhoto); setNotice(COPY.inviteFailed);
+        setLines(all => all.filter(l => l.id !== mine.id)); setText(draft => !draft.trim() ? message : message ? `${message}\n${draft}` : draft);
+        setPhoto(sentPhoto); setNotice(COPY.inviteFailed);
         return;
       }
       const response = await post('/api/advisor/web/message', JSON.stringify({text: message, ...(sentPhoto ? {media_ids: [sentPhoto.id]} : {})}), controller.signal);

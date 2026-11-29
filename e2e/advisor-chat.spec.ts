@@ -291,3 +291,41 @@ test('a stalled invite admit gives up, gives the message back and the next send 
   unstall();
   expect(pageErrors).toEqual([]);
 });
+
+// RETURN 2 at 1dd6996f: text typed while the admit is held must survive the give-up. The unsent message comes back first,
+// then the newer draft; the retry sends both as one message.
+test('text typed during a stalled invite admit is kept with the unsent message', async ({page, pageErrors}) => {
+  const sent: string[] = [];
+  let admits = 0;
+  let unstall!: () => void;
+  const stalled = new Promise<void>(resolve => { unstall = resolve; });
+  await page.route('**/api/advisor/web/admit', async route => {
+    admits += 1;
+    if (admits === 1) { await stalled; return route.abort().catch(() => { /* the page already gave up */ }); }
+    return route.fulfill({json: {admitted: true}});
+  });
+  await page.route('**/api/advisor/web/followup', route => route.fulfill({json: {follow_up: null}}));
+  await page.route('**/api/advisor/web/message', route => {
+    sent.push((route.request().postDataJSON() as {text: string}).text);
+    return route.fulfill({json: {replies: [{id: 'r1', text: 'Fixture answer', links: [], media: []}]}});
+  });
+  await page.goto('/chat.html#invite=fixture-code');
+  const panel = page.getByRole('region', {name: 'Chat with SkipperCast'});
+  const input = panel.getByRole('textbox', {name: 'Message'});
+  const sendButton = panel.getByRole('button', {name: 'Send'});
+  await input.fill('Can I go Saturday?');
+  await sendButton.click();
+  await expect(sendButton).toBeDisabled();
+  await expect(input).toHaveValue('');
+  // Held admit: the composer is still editable; type more before the give-up.
+  await input.fill('And is lingcod open?');
+  await expect(panel.getByRole('status')).toHaveText("Couldn't open your invite just now. Send again to retry.", {timeout: 14_000});
+  await expect(input).toHaveValue('Can I go Saturday?\nAnd is lingcod open?');
+  expect(sent).toEqual([]);
+  await sendButton.click();
+  await expect(panel.locator('.chat-line.is-skippercast').last()).toContainText('Fixture answer');
+  expect(sent).toEqual(['Can I go Saturday?\nAnd is lingcod open?']);
+  await expect(input).toHaveValue('');
+  unstall();
+  expect(pageErrors).toEqual([]);
+});
