@@ -73,6 +73,17 @@ def wrong_repo_commands(text):
     return wrong
 
 
+def untuned_validate_commands(text):
+    """The `validate` commands in the `### tune` section that do not score the tuning trips only.
+
+    Thresholds are chosen on `--split tune`; a tune command without it scores the default `all`,
+    which includes the fixed held-out trips whose score must stay independent (#3862).
+    """
+    section = text.split('### `tune`', 1)[1].split('\n### ', 1)[0] if '### `tune`' in text else ''
+    return [f'{ais} {step}{rest}' for ais, step, rest in COMMAND.findall(section)
+            if step == 'validate' and not re.search(r'(?<![\w-])--split tune(?![\w-])', rest)]
+
+
 def front_matter(text):
     """The `key: value` pairs between the opening and closing `---` lines."""
     if not text.startswith('---\n') or '\n---\n' not in text[4:]:
@@ -206,6 +217,16 @@ class FleetSkillTests(unittest.TestCase):
                 self.assertTrue(GH_COMMAND.findall(self.texts[name]), 'no gh commands found')
                 self.assertEqual(wrong_repo_commands(self.texts[name]), [])
 
+    def test_tune_recipe_scores_only_the_tuning_trips(self):
+        # Held-out trips never choose thresholds: both the candidate and the current-threshold
+        # baseline in the tune recipe run on `--split tune` (#3862).
+        text = self.texts['skippercast-fleet-activity']
+        section = text.split('### `tune`', 1)[1].split('\n### ', 1)[0]
+        self.assertTrue([c for c in COMMAND.findall(section) if c[1] == 'validate'], 'no validate command in tune')
+        self.assertEqual(untuned_validate_commands(text), [])
+        self.assertIn('minus `--thresholds`', section)
+        self.assertIn('keep `--split tune`', section)
+
     def test_every_named_runbook_exists(self):
         for name, text in self.texts.items():
             runbooks = RUNBOOK.findall(text)
@@ -242,6 +263,14 @@ class FleetSkillTests(unittest.TestCase):
                     f'`gh run list --repo {PRIVATE_REPO} --workflow fleet-health.yml`',
                     f'`gh issue list --repo {PRIVATE_REPO} --state open`'):
             self.assertTrue(wrong_repo_commands(bad), bad)
+        returned = ('### `tune`\n\nscore a candidate:\n'
+                    '`python -m skippercast.fleet.ais validate --region <id> --offline --thresholds <json>`,\n'
+                    'and the current thresholds without `--thresholds`.\n\n### `report`\n')
+        self.assertEqual(len(untuned_validate_commands(returned)), 1)
+        self.assertEqual(len(untuned_validate_commands(returned.replace('--offline', '--offline --split holdout'))), 1)
+        self.assertEqual(untuned_validate_commands(returned.replace('--offline', '--offline --split tune')), [])
+        self.assertEqual(untuned_validate_commands(
+            '### `report`\n`python -m skippercast.fleet.ais validate --region <id> --offline`\n'), [])
 
 
 if __name__ == '__main__':

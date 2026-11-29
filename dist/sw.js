@@ -55,6 +55,40 @@ const PACK_META = '/__skippercast-pack.json'; // offline-core.js PACK_META: a co
 function isOceanKey(url, origin) {
   try { const u = new URL(url); return u.origin === origin && OCEAN_KEY.some(p => p.test(u.pathname)); } catch { return false; }
 }
+// Charter catch rows are internal-only (server/catch-boundary.ts, same flag): the Worker withholds them, so a copy saved
+// before that is never answered offline. The daily feeds, the daily brief API and a region's coast report are read by
+// content; a saved copy that still holds trip rows, their context or a catch source is refused, never rewritten. An
+// explicit coastal snapshot is the exception: its report answers without those parts (readCoastalSnapshot), so a
+// snapshot saved before withholding keeps its tides, forecasts, ocean and history offline.
+const HIDE_RESTRICTED_CATCH = true;
+const CATCH_KEY = [/^\/feeds\/data\/(?:regions\/[a-z0-9-]+\/)?(?:latest|history\/\d{4}-\d{2}-\d{2})\.json$/,
+  /^\/feeds\/conditions\/regions\/[a-z0-9-]+\/coast-report\.json$/, /^\/api\/daily$/];
+function isCatchKey(url, origin) {
+  try { const u = new URL(url); return HIDE_RESTRICTED_CATCH && u.origin === origin && CATCH_KEY.some(p => p.test(u.pathname)); } catch { return false; }
+}
+/** True for a JSON object that carries no charter catch rows, catch context or catch source. */
+function catchFree(body) {
+  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  const empty = value => value === undefined || (Array.isArray(value) && value.length === 0);
+  const restricted = (id, value) => (typeof id === 'string' && (id === 'landing-reports' || id.startsWith('catches-')))
+    || (record(value) && value.kind === 'charter-reports');
+  if (!record(body) || !empty(body.reports) || !empty(body.catches) || 'charter_reports' in body || 'catchContext' in body) return false;
+  const sources = body.sources;
+  if (Array.isArray(sources)) return !sources.some(s => record(s) && restricted(s.id, s));
+  return !record(sources) || !Object.entries(sources).some(([id, value]) => restricted(id, value));
+}
+async function savedCatchFree(saved) {
+  try { return catchFree(await saved.clone().json()); } catch { return false; }
+}
+/** A saved coast report as the Worker now serves it (server/catch-boundary.ts withoutReportCatch): no trip rows, no
+ *  catch context, no landing-reports or catches-* source; tides, forecasts and every other part kept. */
+function reportWithoutCatch(report) {
+  const restricted = s => !!s && typeof s === 'object' && typeof s.id === 'string' && (s.id === 'landing-reports' || s.id.startsWith('catches-'));
+  const out = {...report, catches: [], catchStatus: 'No local charter reports are available for this area.'};
+  delete out.catchContext;
+  if (Array.isArray(report.sources)) out.sources = report.sources.filter(s => !restricted(s));
+  return out;
+}
 
 /** Which strategy answers this request, or null to leave it to the network. */
 function routeFor(request, origin) {
@@ -238,8 +272,13 @@ async function tellClient(clientId, savedAt, url) {
 
 async function networkFirstData(event) {
   const {request} = event;
+  // A catch key never answers from the browser's HTTP cache (a copy fetched before withholding may still be fresh
+  // there). A successful network answer there that still holds catch rows (an intermediary copy) never reaches the
+  // page: it is treated like a failed fetch, so only a saved catch-free copy answers, otherwise the fetch fails.
+  const catchKey = isCatchKey(request.url, self.location.origin);
   try {
-    const response = await fetch(request);
+    const response = await fetch(catchKey ? new Request(request, {cache: 'no-store'}) : request);
+    if (catchKey && response.ok && !await savedCatchFree(response)) throw new TypeError('Catch rows withheld');
     if (storable(response)) {
       const copy = stamped(response.clone());
       event.waitUntil(caches.open(DATA_CACHE).then(c => c.put(request, copy)).then(() => trimCache(DATA_CACHE, DATA_LIMIT)).catch(() => {}));
@@ -248,7 +287,7 @@ async function networkFirstData(event) {
   } catch (error) {
     const manifest = isOceanKey(request.url, self.location.origin) && new URL(request.url).pathname.endsWith('habitat-dynamics.json');
     const saved = await (manifest ? manifestOffline(request) : newestSaved(request));
-    if (!saved) throw error;
+    if (!saved || (catchKey && !await savedCatchFree(saved))) throw error;
     const response = offlineResponse(saved);
     event.waitUntil(tellClient(event.clientId, response.headers.get(OFFLINE_HEADER), request.url));
     return response;
@@ -262,6 +301,7 @@ async function coastalSnapshot(request){
 function coastalProduct(path,body){
  const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
  if(!object(body)||body.schemaVersion!==1||body.countyId!=='slo'||typeof body.generatedAt!=='string'||!Number.isFinite(Date.parse(body.generatedAt))||Date.parse(body.generatedAt)>Date.now())return false;
+ // A report saved before the Worker withheld charter catch rows still checks whole; readCoastalSnapshot answers it without them.
  if(path==='/api/coast/report')return ['forecasts','observations','tides','tideEvents','alerts','sources','catches'].every(name=>Array.isArray(body[name]))&&object(body.visibility);
  if(path==='/api/coast/ocean')return Array.isArray(body.currents)&&Array.isArray(body.sources);
  return path==='/api/coast/history'&&Array.isArray(body.stations)&&Number.isFinite(body.recentWindowDays)&&body.recentWindowDays>0;
@@ -276,15 +316,27 @@ async function readCoastalSnapshot(request){
   const meta=await pointer.json();if(pointer.headers.get(SAVED_HEADER)!==meta?.saved_at)return null;if(meta?.schema_version!==1||typeof meta.cache!=='string'||!meta.cache.startsWith(COASTAL_PREFIX)||meta.cache.length>160||!/^[a-z0-9-]+$/.test(meta.cache)||!Number.isFinite(Date.parse(meta.saved_at))||Date.parse(meta.saved_at)>Date.now()||!Array.isArray(meta.products)||meta.products.length!==3)return null;
   const paths=new Set();let bytes=0;for(const product of meta.products){if(!product||!Object.hasOwn(COASTAL_LIMITS,product.path)||paths.has(product.path)||!Number.isFinite(Date.parse(product.generated_at))||Date.parse(product.generated_at)>Date.now()||!Number.isInteger(product.bytes)||product.bytes<1||product.bytes>COASTAL_LIMITS[product.path])return null;paths.add(product.path);bytes+=product.bytes;}if(bytes!==meta.bytes||bytes>32*1024*1024)return null;
   if(!await caches.has(meta.cache))return null;const cache=await caches.open(meta.cache),record=await cache.match(COASTAL_META);if(!record||record.status!==200||record.headers.get(SAVED_HEADER)!==meta.saved_at)return null;const complete=await record.json();if(JSON.stringify(complete)!==JSON.stringify(meta))return null;
+  let report=null;
   for(const product of meta.products){
    const stored=await cache.match(product.path);if(!stored||!storable(stored)||stored.headers.get(SAVED_HEADER)!==meta.saved_at||stored.headers.has(OFFLINE_HEADER)||!/^application\/json(?:\s*;|$)/i.test(stored.headers.get('content-type')||''))return null;
    const raw=await coastalBytes(stored,COASTAL_LIMITS[product.path]);if(raw.byteLength!==product.bytes)return null;const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));if(!coastalProduct(product.path,body)||body.generatedAt!==product.generated_at)return null;
+   if(product.path==='/api/coast/report')report=body;
+  }
+  // #3871: a report saved before catch withholding answers as the Worker now serves it (stored bytes unchanged; ocean and
+  // history answer as saved). If it still holds catch material after that, only the report is refused.
+  if(HIDE_RESTRICTED_CATCH&&new URL(request.url).pathname==='/api/coast/report'&&!catchFree(report)){
+   const clean=reportWithoutCatch(report);if(!catchFree(clean))return null;
+   const stored=await cache.match(request),headers=new Headers(stored.headers);headers.delete('content-length');
+   return new Response(JSON.stringify(clean),{status:stored.status,statusText:stored.statusText,headers});
   }
   return await cache.match(request);
  }catch{return null;}
 }
 async function networkFirstCoastal(event){
- try{return await fetch(event.request);}catch(error){
+ // The coast report is a catch key too: no browser HTTP cache, and a catch-bearing answer is a failed fetch.
+ const catchKey=HIDE_RESTRICTED_CATCH&&new URL(event.request.url).pathname==='/api/coast/report';
+ try{const response=await fetch(catchKey?new Request(event.request,{cache:'no-store'}):event.request);
+  if(catchKey&&response.ok&&!await savedCatchFree(response))throw new TypeError('Catch rows withheld');return response;}catch(error){
   const saved=await coastalSnapshot(event.request);if(!saved)throw error;const response=offlineResponse(saved);
   event.waitUntil(tellClient(event.clientId,response.headers.get(OFFLINE_HEADER),event.request.url));return response;
  }

@@ -80,6 +80,25 @@ def test_region_config_is_not_forwarded_to_the_survey_stages(box, tmp_path):
     assert '--region-config' not in argv_of(box, 'survey_gap')
 
 
+def test_survey_seams_reach_survey_detail_only_and_are_guarded(box, tmp_path, capsys):
+    # A reviewed seam record is a survey_detail input: forwarded there (as spelled for the guard), nowhere else,
+    # refused when no survey stage runs, and refused under the private vault like every file input.
+    seams = tmp_path / 'seams.json'
+    seams.write_text('{}')
+    assert box.run('--survey', 'detail', '--survey-seams', str(seams), through='package') == 0
+    assert argv_of(box, 'survey_detail')[5:] == ['--scope', 'public', '--reviewed-seams', str(seams)]
+    assert [call[0] for call in box.calls() if '--reviewed-seams' in call] == ['survey_detail']
+    with pytest.raises(SystemExit):
+        box.run('--survey-seams', str(seams), through='package')
+    assert '--survey-seams is a survey_detail input' in capsys.readouterr().err
+    vault = tmp_path / 'vault'
+    vault.mkdir()
+    box.cfg.forbidden_root = str(vault)
+    box.stub_dir.joinpath('calls.jsonl').unlink()
+    assert box.run('--survey', 'detail', '--survey-seams', str(vault / 'seams.json'), through='package') == 3
+    assert box.ran() == [] and 'input-path' in capsys.readouterr().out
+
+
 @pytest.mark.parametrize('args, message', [
     (['--through', 'survey_detail'], '--survey none skips survey_detail'),
     (['--survey', 'detail', '--through', 'survey_gap'], '--survey detail skips survey_gap'),

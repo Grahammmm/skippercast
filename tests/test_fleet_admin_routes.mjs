@@ -43,12 +43,16 @@ globalThis.DEPLOYMENT ??= readJSON('../deployments/production.json');
 globalThis.SHELLS ??= {'/': '/index.0123456789.html', '/admin.html': '/admin.0123456789.html'};
 globalThis.BUILD_ID ??= 'build-test';
 const {default: worker} = await import('../server/index.ts');
-const {fleetJobs, fleetRouter, FLEET_JOB_SCOPE, FLEET_JOB_LIMITS} = await import('../server/routes/fleet.ts');
+const {fleetJobs, fleetRouter, FLEET_JOB_SCOPE, FLEET_JOB_LIMITS, LABEL_APPROVER_REF, REVIEW_DECIDER_REF} = await import('../server/routes/fleet.ts');
 
 const S = globalThis.DEPLOYMENT.scheduler, ORIGIN = 'https://skippercast.com';
 const MONITOR = 'fleet-health.yml', PROCESSORS = ['fleet-registry.yml', 'fleet-osint.yml', 'fleet-ais.yml'];
-const HEALTH = 'GET /api/fleet/jobs/health', PING = 'GET /api/fleet/jobs/ping';
-const claimsOf = workflow => ({jti: `run-${workflow}`, workflow_ref: `${S.repository}/.github/workflows/${workflow}@${S.ref}`});
+const HEALTH = 'GET /api/fleet/jobs/health', PING = 'GET /api/fleet/jobs/ping', APPROVE = 'POST /api/fleet/jobs/labels/approve';
+const DECIDE = 'POST /api/fleet/jobs/reviews/decide';
+const APPROVER_TOKEN = 'label-approval-job', DECIDER_TOKEN = 'review-decision-job';
+const claimsOf = workflow => workflow === APPROVER_TOKEN ? {jti: 'run-approve', workflow_ref: LABEL_APPROVER_REF}
+  : workflow === DECIDER_TOKEN ? {jti: 'run-decide', workflow_ref: REVIEW_DECIDER_REF}
+  : {jti: `run-${workflow}`, workflow_ref: `${S.repository}/.github/workflows/${workflow}@${S.ref}`};
 /** Every registered job route as 'METHOD /path' (middleware rows are method ALL). */
 const ROUTES = [...new Set(fleetRouter.routes.filter(r => r.method !== 'ALL' && r.path.startsWith('/api/fleet/jobs/')).map(r => `${r.method} ${r.path}`))];
 
@@ -67,7 +71,7 @@ async function call(route, token) {
 
 const skip = sqliteUnavailable ?? false;
 let verifySaved;
-test.before(() => { verifySaved = fleetJobs.verify; fleetJobs.verify = async token => [MONITOR, ...PROCESSORS].includes(token) ? claimsOf(token) : false; });
+test.before(() => { verifySaved = fleetJobs.verify; fleetJobs.verify = async token => [MONITOR, ...PROCESSORS, APPROVER_TOKEN, DECIDER_TOKEN].includes(token) ? claimsOf(token) : false; });
 test.after(() => { fleetJobs.verify = verifySaved; });
 
 test('SCA-017: the limits name only fleet job workflows, and the matrix covers the private reads and mutations', () => {
@@ -79,7 +83,8 @@ test('SCA-017: the limits name only fleet job workflows, and the matrix covers t
   assert.deepEqual([...FLEET_JOB_LIMITS.get(claimsOf(MONITOR).workflow_ref)].sort(), [HEALTH, PING]);
   for (const workflow of PROCESSORS) assert.equal(FLEET_JOB_LIMITS.has(claimsOf(workflow).workflow_ref), false, workflow);
   for (const route of [HEALTH, 'GET /api/fleet/jobs/snapshot', 'GET /api/fleet/jobs/watch', 'GET /api/fleet/jobs/labels', 'POST /api/fleet/jobs/registry',
-    'POST /api/fleet/jobs/activity', 'POST /api/fleet/jobs/heartbeat', 'POST /api/fleet/jobs/watch', 'POST /api/fleet/jobs/labels']) assert.ok(ROUTES.includes(route), route);
+    'POST /api/fleet/jobs/activity', 'POST /api/fleet/jobs/heartbeat', 'POST /api/fleet/jobs/watch', 'POST /api/fleet/jobs/labels',
+    'POST /api/fleet/jobs/labels/approve', DECIDE]) assert.ok(ROUTES.includes(route), route);
 });
 
 test('SCA-017: the monitor identity reads the health contract and nothing else, refused before any storage work', {skip}, async () => {
@@ -100,9 +105,14 @@ test('SCA-017: the monitor identity reads the health contract and nothing else, 
   }
 });
 
-test('SCA-017: the processor and registry identities keep every job route; no identity stays 401', {skip}, async () => {
+test('SCA-017: the processor and registry identities keep every job route but approval and review decisions; no identity stays 401', {skip}, async () => {
   for (const workflow of PROCESSORS) for (const route of ROUTES) {
     const result = await call(route, workflow);
+    if (route === APPROVE || route === DECIDE) {   // a data job never approves labels or decides reviews, before any storage work
+      assert.equal(result.status, 403, `${workflow} ${route}`);
+      assert.equal(result.statements, 0, `${workflow} ${route}`);
+      continue;
+    }
     assert.ok(![401, 403].includes(result.status), `${workflow} ${route}: ${result.status}`);
     assert.ok(result.statements > 0, `${workflow} ${route} reaches D1`);
   }
@@ -111,4 +121,27 @@ test('SCA-017: the processor and registry identities keep every job route; no id
     assert.equal(result.status, 401, `${token} ${route}`);
     assert.equal(result.statements, 0, `${token} ${route}`);
   }
+});
+
+test('agent-approved: the label-approval job identity approves and calls nothing else', {skip}, async () => {
+  assert.deepEqual(FLEET_JOB_LIMITS.get(LABEL_APPROVER_REF), [APPROVE]);
+  const ok = await call(APPROVE, APPROVER_TOKEN);
+  assert.equal(ok.status, 400, 'reaches the approval checks (empty body)');
+  for (const route of [...ROUTES.filter(r => r !== APPROVE), 'GET /api/fleet/jobs/nope']) {
+    const result = await call(route, APPROVER_TOKEN);
+    assert.equal(result.status, 403, route);
+    assert.equal(result.statements, 0, `${route}: no D1 work before the refusal`);
+  }
+});
+
+test('agent-decided reviews: the review-decision job identity decides and calls nothing else', {skip}, async () => {
+  assert.deepEqual(FLEET_JOB_LIMITS.get(REVIEW_DECIDER_REF), [DECIDE]);
+  const ok = await call(DECIDE, DECIDER_TOKEN);
+  assert.equal(ok.status, 400, 'reaches the decision checks (empty body)');
+  for (const route of [...ROUTES.filter(r => r !== DECIDE), 'GET /api/fleet/jobs/nope']) {
+    const result = await call(route, DECIDER_TOKEN);
+    assert.equal(result.status, 403, route);
+    assert.equal(result.statements, 0, `${route}: no D1 work before the refusal`);
+  }
+  assert.equal((await call(DECIDE, APPROVER_TOKEN)).status, 403, 'the label-approval job cannot decide reviews');
 });

@@ -16,6 +16,7 @@ import {withSessions} from './fixtures/test-sessions.mjs';
 const {default: deployed} = await import('../server/index.ts');
 const {fleetSettings, FLEET_DEFAULTS} = await import('../server/fleet/settings.ts');
 const {FLEET_JOB_SCOPE, fleetJobs} = await import('../server/routes/fleet.ts');
+const {resetJwksCacheForTests} = await import('../server/job-auth.ts');
 const worker = withSessions(deployed);
 
 const ORIGIN = 'https://skippercast.com';
@@ -118,6 +119,65 @@ test('a signed public fleet-health token reaches ping; advisor-media, trip-check
     assert.equal((await call('/api/fleet/jobs/ping', {DB: adapter}, {headers: bearer(token)})).status, 404, 'a valid token is still dark while FLEET_ENABLED is off');
     // The fleet token is no advisor job either.
     assert.equal((await call('/api/advisor/jobs/media', {DB: adapter, TEXT_ADVISOR_ENABLED: 'true'}, {headers: bearer(token)})).status, 401);
+  } finally { globalThis.fetch = saved; console.warn = warn; sql.close(); }
+});
+
+// #3863 return 2: the dedicated label-approval job must pass the REAL verifier with the production policy
+// (deployment allowlist AND route scope); it reaches only the approve route, and the proposer job cannot approve.
+test('a signed private label-approval token reaches only the approve route; the proposer job cannot approve', async () => {
+  const pair = await crypto.subtle.generateKey({name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256'}, true, ['sign', 'verify']);
+  const jwk = {...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'test', alg: 'RS256', use: 'sig'};
+  const b64 = x => Buffer.from(JSON.stringify(x)).toString('base64url');
+  const sign = async c => { const body = b64({alg: 'RS256', typ: 'JWT', kid: 'test'}) + '.' + b64(c); return body + '.' + Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(body))).toString('base64url'); };
+  const ops = policy.fleet_scheduler;
+  const opsToken = workflow => sign({...jobClaims(workflow), sub: `repo:${ops.repository}:ref:${ops.ref}`, repository: ops.repository,
+    repository_id: ops.repository_id, repository_owner_id: ops.owner_id, ref: ops.ref, event_name: 'workflow_dispatch',
+    workflow_ref: `${ops.repository}/.github/workflows/${workflow}@${ops.ref}`});
+  const {sql, adapter} = database(), env = {DB: adapter, ...ON}, saved = globalThis.fetch, warn = console.warn;
+  const post = async (path, token) => {
+    const response = await worker.fetch(new Request(ORIGIN + path + '?region=CA', {method: 'POST', headers: {...bearer(token), 'content-type': 'application/json'}, body: '{}'}), {ASSETS, ...env});
+    return {status: response.status, error: (await response.json()).error};
+  };
+  globalThis.fetch = async url => { assert.equal(url, 'https://token.actions.githubusercontent.com/.well-known/jwks'); return Response.json({keys: [jwk]}); };
+  console.warn = () => {};
+  resetJwksCacheForTests();   // the key set cached by the test above holds another key with the same kid
+  try {
+    const approver = await opsToken('fleet-label-approve.yml');
+    // Admitted and authorised: the approve handler itself rejects the empty test body.
+    assert.deepEqual(await post('/api/fleet/jobs/labels/approve', approver), {status: 400, error: 'labeller must be agent:<name>'});
+    for (const route of ['labels', 'activity', 'ping'])
+      assert.deepEqual(await post(`/api/fleet/jobs/${route}`, approver), {status: 403, error: 'Forbidden'}, `approver POST ${route}`);
+    assert.deepEqual(await post('/api/fleet/jobs/labels/approve', await opsToken('fleet-ais.yml')), {status: 403, error: 'Forbidden'}, 'the proposer cannot approve');
+  } finally { globalThis.fetch = saved; console.warn = warn; sql.close(); }
+});
+
+// #3879: the review-decision job passes the REAL verifier with the production policy, reaches only its route,
+// and no other job identity may decide registry reviews.
+test('a signed private review-decision token reaches only the decide route; other jobs cannot decide', async () => {
+  const pair = await crypto.subtle.generateKey({name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256'}, true, ['sign', 'verify']);
+  const jwk = {...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'test', alg: 'RS256', use: 'sig'};
+  const b64 = x => Buffer.from(JSON.stringify(x)).toString('base64url');
+  const sign = async c => { const body = b64({alg: 'RS256', typ: 'JWT', kid: 'test'}) + '.' + b64(c); return body + '.' + Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(body))).toString('base64url'); };
+  const ops = policy.fleet_scheduler;
+  const opsToken = workflow => sign({...jobClaims(workflow), sub: `repo:${ops.repository}:ref:${ops.ref}`, repository: ops.repository,
+    repository_id: ops.repository_id, repository_owner_id: ops.owner_id, ref: ops.ref, event_name: 'workflow_dispatch',
+    workflow_ref: `${ops.repository}/.github/workflows/${workflow}@${ops.ref}`});
+  const {sql, adapter} = database(), env = {DB: adapter, ...ON}, saved = globalThis.fetch, warn = console.warn;
+  const post = async (path, token) => {
+    const response = await worker.fetch(new Request(ORIGIN + path, {method: 'POST', headers: {...bearer(token), 'content-type': 'application/json'}, body: '{}'}), {ASSETS, ...env});
+    return {status: response.status, error: (await response.json()).error};
+  };
+  globalThis.fetch = async url => { assert.equal(url, 'https://token.actions.githubusercontent.com/.well-known/jwks'); return Response.json({keys: [jwk]}); };
+  console.warn = () => {};
+  resetJwksCacheForTests();
+  try {
+    const decider = await opsToken('fleet-review-decide.yml');
+    // Admitted and authorised: the decide handler itself rejects the empty test body.
+    assert.deepEqual(await post('/api/fleet/jobs/reviews/decide', decider), {status: 400, error: 'proposer and approver must be agent:<name>'});
+    for (const route of ['registry', 'labels', 'labels/approve', 'activity', 'ping'])
+      assert.deepEqual(await post(`/api/fleet/jobs/${route}`, decider), {status: 403, error: 'Forbidden'}, `decider POST ${route}`);
+    for (const workflow of ['fleet-registry.yml', 'fleet-osint.yml', 'fleet-ais.yml', 'fleet-label-approve.yml'])
+      assert.deepEqual(await post('/api/fleet/jobs/reviews/decide', await opsToken(workflow)), {status: 403, error: 'Forbidden'}, `${workflow} cannot decide`);
   } finally { globalThis.fetch = saved; console.warn = warn; sql.close(); }
 });
 

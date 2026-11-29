@@ -6,6 +6,7 @@
 import {signal} from '@preact/signals';
 import type {ReportLocalArea} from '../../packages/coast/src/state/report-binding.ts';
 import {aerialBase, type AerialBase} from '../aerial-base.ts';
+import {publicCharters} from '../../server/catch-boundary.ts';
 import {chartFilesOf} from '../chart-files.ts';
 import {startupAdmission} from '../landing/region-warm.ts';
 import {tideRegion, type TideRegion} from '../tide-stations.ts';
@@ -21,7 +22,8 @@ export interface RegionInfo {
   readonly localAreas?: readonly ReportLocalArea[];
   /** The aerial base the region's package offers (region.json `basemap.aerial`, FE-23); absent where none is. */
   readonly aerial?: AerialBase;
-  /** The region's published charter grounds (region.json `assets.charters`), read by the Reports view; absent where none are published. */
+  /** The region's published charter grounds (region.json `assets.charters`), read by the Reports view; absent where none are
+   *  published or the file is withheld (internal-only catch rows, server/catch-boundary.ts). */
   readonly charters?: string;
   readonly tide?: TideRegion;
   /** The targets the region names as outside its researched list (region.json `map.unavailable_targets`, CI6-02): id → reason. */
@@ -70,10 +72,11 @@ export function createRegionReader(fetchFn: typeof fetch, {limit = 4, timeoutMs 
     const areas = Array.isArray(json.map?.local_areas) ? json.map.local_areas as ReportLocalArea[] : [];
     const status = regionStatus(json.status);
     const aerial = aerialBase(json), tide = tideRegion(id, json), unavailable = unavailableTargets(json), chartFiles = chartFilesOf(json.chart_files);
+    const charters = publicCharters(json.assets?.charters);
     return {id, name: json.name, center: [center[0], center[1]], timezone,
       ...status ? {status} : {}, ...tide ? {tide} : {}, ...chartFiles ? {chartFiles} : {},
       localAreas: areas.filter(a => typeof a?.id === 'string' && Array.isArray(a.bounds)), ...aerial ? {aerial} : {},
-      ...typeof json.assets?.charters === 'string' ? {charters: json.assets.charters} : {},
+      ...charters ? {charters} : {},
       ...Object.keys(unavailable).length ? {unavailableTargets: unavailable} : {},
       ...typeof json.jurisdiction_id === 'string' ? {rules: {id, timezone: json.timezone, species: json.species, jurisdiction_id: json.jurisdiction_id,
         regulatory_authority_hosts: json.regulatory_authority_hosts, assets: json.assets as RulesRegion['assets']}} : {}};

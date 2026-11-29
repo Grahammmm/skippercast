@@ -260,10 +260,20 @@ const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {systemPrompt, BEST_BETS_RULE} = await import('../server/advisor/prompts/system.ts');
 const CATALOG = read('../catalog/advisor/best-bet-grounds.json');
 const ON = advisorSettings({ADVISOR_BEST_BETS: 'true'});
+// The whole tool result must reach the model complete: engine.ts cuts every tool result at TOOL_RESULT_MAX characters, and a cut
+// JSON no longer parses and loses the note (checker RETURN at 74c2ea05: the calm Morro Bay result was 5,098 characters). fitBets
+// keeps it inside the limit by cutting only best bets, so the budget is the engine's own limit, not a number of this file.
+const {TOOL_RESULT_MAX} = await import('../server/advisor/tools/tool.ts');
+const {fitBets} = await import('../server/advisor/tools/get_best_bets.ts');
+const RESULT_BUDGET = TOOL_RESULT_MAX;
+/** What the reply engine sends the model for a tool result (engine.ts: JSON.stringify(result).slice(0, TOOL_RESULT_MAX)). */
+const sent = r => JSON.stringify(r ?? null).slice(0, TOOL_RESULT_MAX);
 const person = (over = {}) => ({id: 'c1', phone_hash: 'h', phone_enc: 'ENC', web_session: null, channel: 'imessage', role: 'angler', language: 'en', status: 'active', home_port: null, ...over});
 const valid = d => ({schema_version: 1, region_id: 'morro-bay', generated_at: new Date(NOW - 1800000).toISOString(), reports: [], health: {}, catch_probability: null, bite_score: null, ...d});
 const feeds = ({intel = feed(), day = daily()} = {}) => async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? valid(day) : Promise.reject(Error('no feed'));
-const bets = (input = {}, {language = 'en', ...f} = {}) => TOOL_BY_NAME.get('get_best_bets').run(input, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
+// Slice 5 re-scope (#3874 RETURN 3): get_best_bets answers only for one exact harbor, so the shared helper names Morro Bay
+// unless a test passes its own port.
+const bets = (input = {}, {language = 'en', ...f} = {}) => TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', ...input}, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
   deps: {feeds: feeds(f)}, language, settings: ON, now: NOW}).then(o => o.result);
 
 test('the reply-path ground catalog is the builder\'s output for the reviewed files (drift fails), with no coordinate or target id', () => {
@@ -294,15 +304,17 @@ test('get_best_bets: one clear call per open block, reasons and confidence in wo
   assert.equal(r.best_bets.length, 3);
   const top = Object.entries(H).sort((a, b) => b[1] - a[1])[0][0];
   assert.deepEqual(r.best_bets.map(b => [b.area, b.date, b.hours]), [[top, DATE, '06:00-09:00'], [top, DATE, '09:00-12:00'], [top, DATE, '12:00-15:00']]);
-  assert.ok(r.best_bets.every(b => b.day === 'today' && b.comfort === 'comfortable' && b.confidence_words === SURE_WORDS.en.Moderate
-    && b.factors.find(f => f.factor === 'sea comfort').reading.includes('wind ')
-    && b.factors.find(f => f.factor === 'reef structure').reading.includes('terrain grade measures structure, not fish') && !('reasons' in b)));
-  assert.deepEqual([r.closed_days, r.advisories_checked], [[], true]);
+  assert.ok(r.best_bets.every(b => b.day === 'today' && b.comfort === 'comfortable' && b.confidence_words === SURE_WORDS.en.Moderate && !('reasons' in b)));
+  const [first] = r.best_bets;
+  assert.ok(first.factors.find(f => f.factor === 'sea comfort').reading.includes('wind ')
+    && first.factors.find(f => f.factor === 'reef structure').reading.includes('terrain grade measures structure, not fish'));
+  assert.deepEqual([r.angler, r.go_no_go[0], r.advisories_checked], ['small_boat', {date: DATE, call: 'go', day: 'today',
+    why: ['Pecho Rock, Diablo coast, Morro Bay coast: comfortable 06:00-18:00']}, true]);
   const text = JSON.stringify(r), data = JSON.stringify({...r, note: undefined});   // the note itself says "Never a percentage"
   assert.equal(/\d\s*%/.test(text), false, text);
   assert.equal(/percent|probability|hotspot|rank|latitude|longitude|SC26-/i.test(data), false, data);
   assert.equal(COORDINATE.test(JSON.stringify(r.best_bets)), false);
-  assert.ok(text.length < 4000);
+  assert.ok(text.length < RESULT_BUDGET, `${text.length} chars`);
   // A date word narrows the call; Spanish gets Spanish confidence words.
   assert.ok((await bets({date: 'tomorrow'})).best_bets.every(b => b.date === NEXT));
   assert.equal((await bets({}, {language: 'es'})).best_bets[0].confidence_words, SURE_WORDS.es.Moderate);
@@ -311,8 +323,8 @@ test('get_best_bets: one clear call per open block, reasons and confidence in wo
 test('get_best_bets: an advisory day is listed closed; a stale forecast or an incomplete alert check makes no call; other regions are not covered', async () => {
   const sca = [{event: 'Small Craft Advisory', onset: '2026-09-29T00:00:00-07:00', ends: '2026-09-29T23:00:00-07:00'}];
   const shut = await bets({}, {day: daily(sca)});
-  assert.deepEqual(shut.closed_days, [{date: NEXT, day: 'tomorrow', why: 'Small Craft Advisory'}]);
-  assert.ok(shut.best_bets.every(b => b.date !== NEXT) && /closed days/.test(shut.note));
+  assert.deepEqual(shut.go_no_go[1], {date: NEXT, call: 'no-go', why: ['Small Craft Advisory'], day: 'tomorrow'});
+  assert.ok(shut.best_bets.every(b => b.date !== NEXT) && /no-go says why/.test(shut.note));
   const stale = await bets({}, {intel: feed({ageH: 40})});
   assert.equal(stale.error, 'forecast not usable');
   assert.equal('best_bets' in stale, false);
@@ -338,6 +350,155 @@ test('get_best_bets: an advisory day is listed closed; a stale forecast or an in
   assert.equal((await bets({port: 'monterey'})).unavailable, true);
   assert.equal((await bets({date: '2026-09-01'})).error, 'that date has passed');
   assert.equal((await bets({date: '2026-10-20'})).beyond_horizon, true);
+});
+
+// ---- slice 5: "can I go?" per angler type (G 2026-11-28 ~13:4x: safety go/no-go is core) ----
+
+const {safetyCalls, boatCall, hoursOf, ANGLER_TYPES, NO_THRESHOLDS, CAPTAIN_DECIDES, SHORE_NOT_BOAT, UNRATED, NO_DEPARTURE, ROUGH_DEPARTURE} = await import('../server/advisor/score/safety.ts');
+const {ALERT_CHECK_UNAVAILABLE} = await import('../server/advisor/answers/conditions.ts');
+const {BAR_CHECK} = await import('../packages/coast/src/bar-conditions.ts');
+const roughNext = {by: (p, t) => t >= at(NEXT, 0) ? ROUGH : {}};
+// Morro Bay boats leave across the 'central' point (catalog/home-ports.json forecast_point); Port San Luis across 'avila'.
+const callsFor = (file, angler, departure = 'central') => Object.fromEntries(safetyCalls(file, [DATE, NEXT], angler, departure).map(d => [d.date, d]));
+
+test('can I go: a small boat goes when some block is open, is a no-go only when every block is closed, and makes no call on thin evidence', () => {
+  const calm = callsFor(build(), 'small_boat');
+  assert.deepEqual([calm[DATE].call, calm[NEXT].call], ['go', 'go']);
+  // A Rough afternoon at one point leaves other blocks and grounds open: still a go, never a no-go.
+  const partRough = build({by: (p, t) => p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t) ? ROUGH : {}});
+  assert.equal(callsFor(partRough, 'small_boat')[DATE].call, 'go');
+  // Rough everywhere all day: no-go, rough seas. A small craft advisory: no-go, named.
+  assert.deepEqual(callsFor(build(roughNext), 'small_boat')[NEXT], {date: NEXT, call: 'no-go', why: ['rough seas']});
+  const sca = [{event: 'Small Craft Advisory', onset: '2026-09-29T00:00:00-07:00', ends: '2026-09-29T23:00:00-07:00'}];
+  assert.deepEqual(callsFor(build({}, {daily: daily(sca)}), 'small_boat')[NEXT], {date: NEXT, call: 'no-go', why: ['Small Craft Advisory']});
+  // An incomplete alert check, or no forecast for the day, is no call (never a go and never a no-go).
+  const unchecked = callsFor(build({}, {daily: {sources: {}}}), 'small_boat');
+  assert.deepEqual(unchecked[DATE], {date: DATE, call: 'no-call', why: [ALERT_CHECK_UNAVAILABLE]});
+  const far = buildScores({region: REGION, intel: feed(), daily: daily(), grounds: GROUNDS, targets: TARGETS, dates: ['2026-10-03'], now: NOW});
+  assert.deepEqual(safetyCalls(far, ['2026-10-03'], 'small_boat', 'central'), [{date: '2026-10-03', call: 'no-call', why: [UNRATED]}]);
+  // Habitat never decides safety: the same seas give the same call with or without mapped reef.
+  const bare = build();
+  for (const r of bare.rows) { r.habitat = {value: null, evidence: 'Insufficient', reasons: []}; r.rank = null; }
+  assert.equal(boatCall(bare.rows.filter(r => r.date === DATE), 'central').call, 'go');
+  assert.equal(boatCall([], 'central'), null, 'a day with no block left gets no call');
+  // A port whose coast has no forecast row clears nothing, however calm the grounds are.
+  assert.deepEqual(boatCall(bare.rows.filter(r => r.date === DATE), 'nowhere'), {call: 'no-call', why: [NO_DEPARTURE]});
+  assert.equal(hoursOf(['evening', 'morning', 'midday']), '06:00-12:00, 15:00-18:00');
+});
+
+test('can I go: a go is tied to its area and hours and to the departure coast, both ways (checker RETURN 1 at cae5f788)', () => {
+  const roughAt = point => build({by: p => p === point ? ROUGH : {}});
+  // Morro Bay coast Rough, Avila calm: leaving Morro Bay is a no-go (its own coast is Rough); leaving Port San Luis is a go
+  // that names only the Avila-side grounds.
+  assert.deepEqual(callsFor(roughAt('central'), 'small_boat')[DATE], {date: DATE, call: 'no-go', why: [ROUGH_DEPARTURE]});
+  assert.deepEqual(callsFor(roughAt('central'), 'small_boat', 'avila')[DATE].why,
+    ['Pecho Rock, Diablo coast: comfortable 06:00-18:00']);
+  // The reverse: Avila Rough, Morro Bay coast calm.
+  assert.deepEqual(callsFor(roughAt('avila'), 'small_boat')[DATE], {date: DATE, call: 'go', why: ['Morro Bay coast: comfortable 06:00-18:00']});
+  assert.deepEqual(callsFor(roughAt('avila'), 'small_boat', 'avila')[DATE], {date: DATE, call: 'no-go', why: [ROUGH_DEPARTURE]});
+  // Only the hours both coasts are open: Morro Bay Rough in the morning, Avila Rough in the afternoon.
+  const split = build({by: (p, t) => (p === 'central' && [6, 7, 8].some(h => at(DATE, h) === t)) || (p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t)) ? ROUGH : {}});
+  assert.deepEqual(callsFor(split, 'small_boat')[DATE].why, ['Pecho Rock, Diablo coast: comfortable 09:00-12:00, 15:00-18:00',
+    'Morro Bay coast: comfortable 09:00-18:00']);
+  // A kayak leaving a Rough coast is a no-go; a charter's sea reading is its port's.
+  assert.equal(callsFor(roughAt('central'), 'kayak')[DATE].call, 'no-go');
+  assert.equal(callsFor(roughAt('central'), 'charter')[DATE].sea, 'no-go');
+  assert.equal(callsFor(roughAt('central'), 'charter', 'avila')[DATE].sea, 'go');
+});
+
+test('can I go: charter defers to the captain; kayak and shore are never cleared, and only get stricter than a boat', () => {
+  for (const [file, sea] of [[build(), 'go'], [build(roughNext), 'no-go']]) {
+    const day = callsFor(file, 'charter')[NEXT];
+    assert.deepEqual([day.call, day.why[0], day.sea], ['captain-decides', CAPTAIN_DECIDES, sea]);
+    const kayak = callsFor(file, 'kayak')[NEXT], shore = callsFor(file, 'shore')[NEXT];
+    assert.deepEqual([kayak.call, kayak.sea], [sea === 'no-go' ? 'no-go' : 'cannot-clear', sea]);
+    if (sea === 'go') assert.deepEqual(kayak.why, [NO_THRESHOLDS]);
+    assert.deepEqual([shore.call, shore.why], ['cannot-clear', [NO_THRESHOLDS, SHORE_NOT_BOAT]], 'boat seas never clear or close a shore trip');
+  }
+  for (const angler of ANGLER_TYPES) for (const d of safetyCalls(build(), [DATE, NEXT], angler, 'central')) {
+    if (angler !== 'small_boat') assert.notEqual(d.call, 'go', `${angler} is never a go`);
+  }
+});
+
+test('get_best_bets: "can I go?" for the angler type; kayak and shore get no boat ground; the rule never turns no-call into a go', async () => {
+  const kayak = await bets({angler: 'kayak'});
+  assert.deepEqual([kayak.angler, kayak.best_bets], ['kayak', []]);
+  assert.ok(kayak.go_no_go.length === 7 && kayak.go_no_go.every(d => ['cannot-clear', 'no-go'].includes(d.call)));
+  assert.match(kayak.note, /No ground call for kayak or shore/);
+  assert.deepEqual((await bets({angler: 'shore'})).best_bets, []);
+  const charter = await bets({angler: 'charter'});
+  // A charter week of captain-decides lines leaves room for the one call to book, with its reasons (fitBets keeps the result whole).
+  assert.ok(charter.best_bets.length >= 1 && charter.best_bets[0].factors.length > 0);
+  assert.ok(charter.go_no_go.every(d => d.call === 'captain-decides'));
+  assert.match(charter.note, /the captain picks the spot/);
+  // Unknown or missing angler type: the reference small boat (the tool's behaviour before slice 5).
+  assert.equal((await bets({angler: 'jetski'})).angler, 'small_boat');
+  // The fixture forecast covers four days: days 5-7 of the week are no call, not a go.
+  assert.deepEqual((await bets()).go_no_go.slice(4).map(d => d.call), ['no-call', 'no-call', 'no-call']);
+  assert.match(BEST_BETS_RULE, /answer "can I go\?" first from get_best_bets' go_no_go/);
+  assert.match(BEST_BETS_RULE, /never turn a no-call or cannot-clear into a go/);
+  const size = JSON.stringify(await bets()).length;
+  assert.ok(size < RESULT_BUDGET, `${size} chars`);
+});
+
+test('get_best_bets: with an explicit port, the model gets only that port\'s go, grounds and hours, both ways (checker RETURN 1 at cae5f788)', async () => {
+  const roughAt = point => feed({by: p => p === point ? ROUGH : {}});
+  // Morro Bay Rough, Avila calm. From Morro Bay: no-go on every forecast day and no best bet, though Avila-side grounds are open.
+  const fromMorro = await bets({port: 'morro-bay', date: DATE}, {intel: roughAt('central')});
+  assert.deepEqual(fromMorro.go_no_go, [{date: DATE, call: 'no-go', why: [ROUGH_DEPARTURE], day: 'today'}]);
+  assert.deepEqual(fromMorro.best_bets, []);
+  assert.match(fromMorro.note, /No open block on these days/);
+  assert.equal(fromMorro.bar_check, BAR_CHECK, 'Morro Bay has a regulated bar: the bar line rides along');
+  // The same forecast from Port San Luis: a go naming only the Avila-side grounds, best bets there only, no bar line.
+  const fromAvila = await bets({port: 'port-san-luis', date: DATE}, {intel: roughAt('central')});
+  assert.deepEqual(fromAvila.go_no_go[0].why, ['Pecho Rock, Diablo coast: comfortable 06:00-18:00']);
+  assert.ok(fromAvila.best_bets.length === 3 && fromAvila.best_bets.every(b => b.area !== 'Morro Bay coast'));
+  assert.equal('bar_check' in fromAvila, false);
+  // The reverse: Avila Rough, Morro Bay calm.
+  const reverse = await bets({port: 'morro-bay', date: DATE}, {intel: roughAt('avila')});
+  assert.deepEqual(reverse.go_no_go[0], {date: DATE, call: 'go', why: ['Morro Bay coast: comfortable 06:00-18:00'], day: 'today'});
+  assert.ok(reverse.best_bets.length === 3 && reverse.best_bets.every(b => b.area === 'Morro Bay coast'));
+  assert.equal(JSON.stringify(reverse.go_no_go).includes('Pecho') || JSON.stringify(reverse.go_no_go).includes('Diablo'), false);
+  assert.deepEqual((await bets({port: 'port-san-luis', date: DATE}, {intel: roughAt('avila')})).go_no_go[0].call, 'no-go');
+  // The two directions are different answers (the checker's probe: before the fix they were the same go).
+  assert.notDeepEqual(fromMorro.go_no_go, reverse.go_no_go);
+  assert.match(reverse.note, /for this port only: go names the open areas and their hours/);
+  assert.match(reverse.note, /not the bar: give bar_check word for word/);
+  assert.match(BEST_BETS_RULE, /never another area's go, and never the harbor bar/);
+});
+
+test('get_best_bets: a go only for one exact known harbor; unknown, ambiguous, negated or missing makes no call and asks (checker RETURNs 2 + 3 on #3874)', async () => {
+  const run = (input, contact) => TOOL_BY_NAME.get('get_best_bets').run(input, {env: {}, contact, message: {id: 'in1'}, db: null,
+    deps: {feeds: feeds()}, language: 'en', settings: ON, now: NOW}).then(o => o.result);
+  const ASK = /make no call and no best bet, and do not use another port's\. Ask which harbor they leave from \(Morro Bay or Port San Luis · Avila Beach\)\.$/;
+  // Calm everywhere, so any borrowed port would answer go with three best bets (the checker's probes saw exactly that).
+  for (const [said, contact] of [['Unlisted Marina', person()], ['  Unlisted Marina ', person()], ['Moss Landing harbor', person({home_port: 'port-san-luis'})],
+    ['Moss Landing (not Morro Bay)', person()], ['Morro Bay or Port San Luis', person()], ['not Avila', person({home_port: 'morro-bay'})], ['Morro Bay, then Avila', person()]]) {
+    const r = await run({port: said, date: DATE}, contact);
+    assert.deepEqual({port: r.port, go_no_go: r.go_no_go, best_bets: r.best_bets, bar: 'bar_check' in r}, {port: null, go_no_go: [], best_bets: [], bar: false}, said);
+    assert.equal(r.port_asked, said.trim());
+    assert.match(r.note, /^That is not one harbor you know \(port_asked\)/);
+    assert.match(r.note, ASK);
+    assert.equal(/morro-bay|port-san-luis|comfortable/.test(JSON.stringify({...r, note: ''})), false, said);
+  }
+  // No port at all, or a blank one, makes no call either, even with a saved home port (that fallback is its own later slice).
+  for (const [input, contact] of [[{}, person()], [{port: '  '}, person()], [{}, person({home_port: 'port-san-luis'})], [{port: 7}, person()]]) {
+    const r = await run({...input, date: DATE}, contact);
+    assert.deepEqual({port: r.port, asked: r.port_asked, go_no_go: r.go_no_go, best_bets: r.best_bets}, {port: null, asked: null, go_no_go: [], best_bets: []}, JSON.stringify(input));
+    assert.match(r.note, /^They have not said which harbor/);
+    assert.match(r.note, ASK);
+  }
+  // Controls: each supported port by id, by its name, by a whole-value alias, any case or padding, still answers for that port only.
+  for (const [said, port] of [['morro-bay', 'morro-bay'], ['Morro Bay', 'morro-bay'], ['  MORRO BAY ', 'morro-bay'], ['port-san-luis', 'port-san-luis'],
+    ['Port San Luis', 'port-san-luis'], ['Avila Beach', 'port-san-luis'], ['Port San Luis · Avila Beach', 'port-san-luis']]) {
+    const r = await run({port: said, date: DATE}, person());
+    assert.equal(r.port, port, said);
+    assert.equal(r.go_no_go[0].call, 'go', said);
+    assert.equal(r.best_bets.length, 3, said);
+  }
+  // The schema tells the model the harbor is required, and the rule tells it to ask first.
+  assert.deepEqual(TOOL_BY_NAME.get('get_best_bets').input_schema.required, ['port']);
+  assert.match(BEST_BETS_RULE, /with the one harbor they leave from \(their saved home port counts; if you don't know it, or they name more than one, ask which first\)/);
 });
 
 // ---- slice 3: the per-factor explainer (helps / neutral / hurts) behind every call ----
@@ -420,11 +581,221 @@ test('explainer: a row a gate closed or that has no rank explains nothing (no ca
   assert.match(BEST_BETS_RULE, /what helps and anything that hurts from its factors/);
 });
 
-test('get_best_bets: each call carries its factors, the untested ones neutral, and the whole result stays short', async () => {
+test('get_best_bets: the first call carries its factors, the untested ones neutral, and the whole result stays short', async () => {
   const r = await bets();
   const file = buildScores({region: REGION, intel: feed(), daily: daily(), grounds: GROUNDS, targets: TARGETS, dates: r.dates, now: NOW});
-  assert.deepEqual(r.best_bets.map(b => b.factors), bestBets(file, {n: 3}).map(factorsFor));
-  assert.ok(r.best_bets.every(b => b.factors.find(f => f.factor === 'moon and pressure').effect === 'neutral'));
+  const want = bestBets(file, {n: 3});
+  assert.deepEqual(r.best_bets[0].factors, factorsFor(want[0]));
+  assert.equal(r.best_bets[0].factors.find(f => f.factor === 'moon and pressure').effect, 'neutral');
+  // The calm week does not fit with three full calls: the later two keep their place, hours, comfort and confidence, not their factors.
+  assert.deepEqual(r.best_bets.slice(1).map(b => [b.area, b.date, b.hours, 'factors' in b]), want.slice(1).map(w => [w.area, w.date, hoursOf([w.block]), false]));
   assert.match(r.note, /what helps and anything that hurts from its factors/);
-  assert.ok(JSON.stringify(r).length < 4000);
+  assert.ok(JSON.stringify(r).length < RESULT_BUDGET, `${JSON.stringify(r).length} chars`);
+});
+
+test('get_best_bets: the model receives the complete result inside the engine limit, safety fields and guidance intact (checker RETURN at 74c2ea05)', async () => {
+  const sca = [{event: 'Small Craft Advisory', onset: '2026-09-29T00:00:00-07:00', ends: '2026-09-29T23:00:00-07:00'}];
+  const split = feed({by: (p, t) => (p === 'central' && [6, 7, 8].some(h => at(DATE, h) === t)) || (p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t)) ? ROUGH : {}});
+  const cases = [['calm Morro Bay', {}, {}], ['Spanish', {}, {language: 'es'}], ['charter', {angler: 'charter'}, {}], ['kayak', {angler: 'kayak'}, {}],
+    ['Port San Luis', {port: 'port-san-luis'}, {}], ['split rough', {}, {intel: split}], ['advisory tomorrow', {}, {day: daily(sca)}]];
+  for (const [name, input, opts] of cases) {
+    const r = await bets(input, opts);
+    // What engine.ts sends parses back to the very object the tool built: nothing cut.
+    assert.deepEqual(JSON.parse(sent(r)), r, `${name}: ${JSON.stringify(r).length} chars`);
+    assert.ok(r.go_no_go.length === 7 && r.advisories_checked === true, name);
+    if (r.best_bets.length) {
+      assert.ok(r.best_bets[0].factors.length > 0, `${name}: the call is made with its reasons`);
+      assert.match(r.note, /check current NWS marine alerts before leaving/, name);
+    }
+    if (input.port !== 'port-san-luis' && input.angler !== 'kayak') {
+      assert.equal(r.bar_check, BAR_CHECK, name);
+      assert.match(r.note, /A go is open water, not the bar: give bar_check word for word/, name);
+    }
+  }
+  // The checker's probe at 74c2ea05: the calm Morro Bay week cut by the engine did not parse and lost the note.
+  const calm = await bets();
+  assert.ok(sent(calm).includes('"note"') && sent(calm).includes('"bar_check"'));
+});
+
+test('fitBets: cuts only best bets, later factors first, then later bets, and says so when none fit', () => {
+  const bet = i => ({area: `Ground ${i}`, hours: '06:00-09:00', factors: [{factor: 'sea comfort', reading: 'x'.repeat(200)}], confidence_words: 'fairly sure'});
+  const best = [bet(1), bet(2), bet(3)];
+  const make = (b, cut) => ({go_no_go: [{date: DATE, call: 'go', why: ['Morro Bay coast: comfortable 06:00-18:00']}], best_bets: b, bar_check: BAR_CHECK,
+    advisories_checked: true, note: b.length ? 'make one clear call' : cut ? 'did not fit' : 'no open block'});
+  const size = b => JSON.stringify(make(b, false)).length;
+  assert.deepEqual(fitBets(make, best, size(best)), make(best, false), 'a result that fits is unchanged');
+  const lean = [best[0], ...best.slice(1).map(({factors, ...b}) => b)];
+  assert.deepEqual(fitBets(make, best, size(lean)).best_bets, lean, 'the later bets lose their factors first');
+  assert.deepEqual(fitBets(make, best, size(lean.slice(0, 2))).best_bets, lean.slice(0, 2), 'then later bets drop from the end');
+  assert.deepEqual(fitBets(make, best, size([best[0]])).best_bets, [best[0]], 'the first bet keeps its factors');
+  const none = fitBets(make, best, size([best[0]]) - 1);
+  assert.deepEqual([none.best_bets, none.note], [[], 'did not fit']);
+  for (const k of ['go_no_go', 'bar_check', 'advisories_checked']) assert.deepEqual(none[k], make(best, false)[k], `${k} is never cut`);
+  assert.ok(fitBets(make, best).best_bets.length === 3, 'the default limit is the engine\'s, less a margin');
+  // Checker RETURN at cae8e3c9: the no-bets fallback was returned unchecked. When even that is too long, a short no-call fits.
+  const heavy = (b, cut) => ({...make(b, cut), port: 'morro-bay', port_name: 'Morro Bay', angler: 'small_boat', limitations: ['y'.repeat(5000)]});
+  const last = fitBets(heavy, best);
+  assert.ok(JSON.stringify(last).length <= TOOL_RESULT_MAX - 100, `${JSON.stringify(last).length} chars`);
+  assert.deepEqual([last.port, last.port_name, last.angler, last.go_no_go, last.best_bets, last.bar_check], ['morro-bay', 'Morro Bay', 'small_boat', [], [], BAR_CHECK]);
+  assert.match(last.note, /^Too much to read in one go: make no call and no best bet\. .*A go is open water, not the bar: give bar_check word for word\./);
+  assert.equal(JSON.stringify(last).includes('yyyy'), false, 'nothing of the oversized fields is carried');
+  const noBar = fitBets((b, cut) => { const {bar_check: _, ...r} = heavy(b, cut); return r; }, best);
+  assert.equal('bar_check' in noBar || /bar_check/.test(noBar.note), false, 'no bar line without a bar check');
+});
+
+test('every get_best_bets result reaches the model whole, whatever the model sends as the date (checker RETURN at cae8e3c9)', async () => {
+  const long = 'x'.repeat(4100);
+  const cases = [['long date words', {date: 'Could we go on Saturday? '.repeat(145)}, {}, 'main'], ['unparsed long date', {date: long}, {}, 'main'],
+    ['long charter date', {date: long, angler: 'charter'}, {}, 'main'], ['past date + long text', {date: `2020-01-01 ${long}`}, {}, 'early'],
+    ['beyond horizon + long text', {date: `2026-10-20 ${long}`}, {}, 'early'], ['stale forecast + long date', {date: long}, {intel: feed({ageH: 40})}, 'early']];
+  for (const [name, input, opts, branch] of cases) {
+    const r = await bets(input, opts);
+    assert.deepEqual(JSON.parse(sent(r)), r, `${name}: ${JSON.stringify(r).length} chars`);
+    assert.equal(r.asked, input.date.slice(0, 60), `${name}: only a short echo of the date`);
+    if (branch === 'main') {
+      assert.equal(r.bar_check, BAR_CHECK, name);
+      assert.match(r.note, /A go is open water, not the bar: give bar_check word for word/, name);
+    }
+  }
+  assert.equal((await bets({date: `2020-01-01 ${long}`})).error, 'that date has passed');
+  assert.equal((await bets({date: `2026-10-20 ${long}`})).beyond_horizon, true);
+  assert.equal((await bets({date: long}, {intel: feed({ageH: 40})})).error, 'forecast not usable');
+  assert.equal((await bets({date: 'Could we go on Saturday? '.repeat(145)})).date_understood, true, 'the whole date is still read');
+});
+
+// Slice 6a: "is it legal?" per trip day from the rules table (score/legal.ts over answers/rules.ts lookupRules). The rows are
+// the importer's own rows from the reviewed regulation files, in node:sqlite.
+const {speciesLegal, dayStatus, inSeason, isDate, seasonShut, shutDays, REEF_SPECIES} = await import('../server/advisor/score/legal.ts');
+const {advisorDatabase, sqliteUnavailable} = await import('./_advisor_d1.mjs');
+const importer = await import('../scripts/advisor/import-rules.mjs');
+const dbTest = (name, fn) => test(name, {skip: sqliteUnavailable || false}, fn);
+/** A rules database seeded by the importer at NOW (every row in review), then `fix` (SQL) applied. */
+function rulesDb(fix = '') {
+  const {sql, db} = advisorDatabase();
+  sql.exec(importer.rulesSql(importer.importRows(NOW)));
+  if (fix) sql.exec(fix);
+  return db;
+}
+const REVIEWED = "UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';";
+const withDb = (db, input = {}, f = {}) => TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', ...input}, {env: {}, contact: person(), message: {id: 'in1'}, db,
+  deps: {feeds: feeds(f)}, language: 'en', settings: ON, now: NOW}).then(o => o.result);
+const rule = (over = {}) => ({species_key: 'lingcod', applies_as: 'species', species_label: 'Lingcod', season_open: '2026-04-01', season_close: '2026-12-31',
+  bag_limit: 2, stale: false, review_due: '2027-01-15', reviewed_at: '2026-11-14T22:08:33Z', source_url: 'https://wildlife.ca.gov/x', ...over});
+
+test('legal: a day is open or closed only on a reviewed row before its review date; anything else is double-check', () => {
+  assert.equal(dayStatus(rule(), '2026-12-31'), 'open');
+  assert.equal(dayStatus(rule(), '2027-01-01'), 'closed', 'the day after the season ends');
+  assert.equal(dayStatus(rule(), '2026-03-31'), 'closed');
+  assert.equal(dayStatus(rule({stale: true}), '2026-12-01'), 'double_check', 'a row in review or past its review date');
+  assert.equal(dayStatus(rule({review_due: '2026-12-01'}), '2026-12-02'), 'double_check', 'a trip day after the row\'s review date');
+  // Checker RETURN 1 at 172c5de0 item 1: a stale row or a day past review is never a definitive closure (the source may have
+  // reopened the season); it is double-check, and only the best-bets exclusion (seasonShut) stays conservative.
+  const zero = {season_open: null, season_close: null, bag_limit: 0};
+  for (const [over, date, why] of [[{stale: true}, '2027-01-02', 'stale, out of season'], [{review_due: '2026-12-01'}, '2027-01-02', 'past review, out of season'],
+    [{stale: true}, '2026-03-31', 'stale, before the season'], [{stale: true, ...zero}, '2026-12-01', 'stale, zero bag all year'],
+    [{review_due: '2026-11-30', ...zero}, '2026-12-01', 'past review, zero bag all year'], [{review_due: 'soon'}, '2026-12-01', 'unreadable review date']]) {
+    assert.equal(dayStatus(rule(over), date), 'double_check', why);
+    assert.equal(seasonShut(rule(over), date), why !== 'unreadable review date', `${why}: best-bets exclusion`);
+  }
+  // Fresh controls: the same out-of-season and zero-bag days on a reviewed, in-date row are closed (and excluded).
+  for (const [over, date] of [[{}, '2027-01-02'], [{review_due: '2027-03-01'}, '2027-01-02'], [{}, '2026-03-31'], [zero, '2026-12-01']]) {
+    assert.equal(dayStatus(rule(over), date), 'closed', JSON.stringify([over, date]));
+    assert.equal(seasonShut(rule(over), date), true);
+  }
+  assert.deepEqual([seasonShut(rule(), '2026-12-01'), seasonShut(rule({stale: true}), '2026-12-01'), seasonShut(null, '2026-12-01')], [false, false, false],
+    'in season (stale or not) or no row: never excluded');
+  // Item 2: bounds must be real calendar dates, dated bounds in order; otherwise double-check, never open or closed.
+  assert.deepEqual(['2026-11-30', '2026-02-28', '2024-02-29'].map(isDate), [true, true, true]);
+  assert.deepEqual(['2026-11-31', '2026-02-29', '2026-13-01', '2026-00-10', '2026-04-00', '2026-1-01', null].map(isDate), [false, false, false, false, false, false, false]);
+  for (const [open, close, date] of [['2026-04-01', '2026-11-31', '2026-11-30'], ['2026-02-30', '2026-12-31', '2026-06-01'], ['2026-12-31', '2026-04-01', '2026-06-01'],
+    ['2026-12-31', '2026-04-01', '2027-01-15'], ['04-01', '11-31', '2026-11-30'], ['13-01', '03-31', '2026-12-01'], ['04-01', '12-31', '2026-11-31']]) {
+    assert.equal(inSeason(open, close, date), null, `${open}..${close} on ${date}`);
+    assert.equal(dayStatus(rule({season_open: open, season_close: close}), date), 'double_check', `${open}..${close} on ${date}`);
+    assert.equal(seasonShut(rule({season_open: open, season_close: close}), date), false, 'unreadable bounds exclude nothing by themselves');
+  }
+  assert.equal(dayStatus(rule({season_open: '2026-04-01', season_close: '2026-11-30'}), '2026-11-30'), 'open', 'valid control');
+  assert.equal(dayStatus(rule({season_open: '02-01', season_close: '02-29', review_due: '2028-03-01'}), '2028-02-29'), 'open', 'Feb 29 is a real MM-DD bound');
+  assert.equal(dayStatus(null, '2026-12-01'), 'double_check', 'no row');
+  assert.equal(dayStatus(rule({season_open: null, season_close: null, bag_limit: 0}), '2026-12-01'), 'closed', 'the importer\'s closed-all-year row');
+  assert.equal(dayStatus(rule({season_open: null, season_close: null}), '2026-12-01'), 'open', 'no bounds with a bag = year-round (02 data model)');
+  assert.equal(dayStatus(rule({season_open: '04-01', season_close: '2026-12-31'}), '2026-12-01'), 'double_check', 'mixed forms are not read');
+  assert.equal(dayStatus(rule(), 'Saturday'), 'double_check');
+  // MM-DD seasons repeat every year and may wrap the new year.
+  assert.deepEqual(['2026-11-01', '2027-01-15', '2027-03-31', '2027-04-01', '2026-10-31'].map(d => inSeason('11-01', '03-31', d)), [true, true, true, false, false]);
+  assert.deepEqual(['2026-04-01', '2026-12-31', '2027-01-01'].map(d => inSeason('04-01', '12-31', d)), [true, true, false]);
+  const l = speciesLegal([rule({species_key: 'lingcod', applies_as: 'group'}), rule()], 'lingcod', ['2026-12-30', '2026-12-31', '2027-01-01']);
+  assert.deepEqual([l.closed, l.double_check, l.checked], [['2027-01-01'], undefined, '2026-11-14'], 'the species\' own row, not the group\'s; empty lists left out');
+  assert.deepEqual(speciesLegal([rule({applies_as: 'group'})], 'lingcod', ['2026-12-30']).double_check, ['2026-12-30'], 'a group row is not the species\' rule');
+  assert.deepEqual(speciesLegal([], 'rockfish', ['2026-12-30']), {species: 'rockfish', checked: null, double_check: ['2026-12-30']});
+  assert.deepEqual(speciesLegal([rule()], 'lingcod', ['2026-12-30']), {species: 'lingcod', checked: '2026-11-14'}, 'all open: nothing listed');
+  // shutDays: a day gets no best bet only when the table's seasons leave out every reef fish, stale rows included.
+  const out = (species, close, over = {}) => [rule({species_key: species, season_close: close, ...over})];
+  const days = ['2027-01-01', '2027-01-02', '2027-01-03'];
+  assert.deepEqual([...shutDays([out('rockfish', '2027-01-01'), out('lingcod', '2026-12-31')], REEF_SPECIES, days)], ['2027-01-02', '2027-01-03'],
+    'a day is shut only when every reef fish is out of season');
+  assert.deepEqual([...shutDays([out('rockfish', '2026-12-31', {stale: true}), out('lingcod', '2026-12-31', {stale: true})], REEF_SPECIES, days)], days,
+    'stale rows still keep out-of-season days out of best bets (while legal says double-check)');
+  assert.deepEqual([...shutDays([out('rockfish', '2026-12-31'), []], REEF_SPECIES, days)], [], 'a fish with no row keeps every day');
+  assert.deepEqual([...shutDays([out('rockfish', '2026-12-31'), out('lingcod', '2026-11-31')], REEF_SPECIES, days)], [], 'unreadable bounds keep every day');
+  assert.deepEqual([...shutDays([], [], days)], []);
+  assert.deepEqual(REEF_SPECIES, ['rockfish', 'lingcod']);
+});
+
+dbTest('get_best_bets: each reef fish\'s status per trip day from the reviewed rules table, with its checked date', async () => {
+  const r = await withDb(rulesDb(REVIEWED));
+  assert.deepEqual(r.legal.map(s => s.species), ['rockfish', 'lingcod']);
+  for (const s of r.legal) {
+    assert.deepEqual([s.closed, s.double_check], [undefined, undefined], `${s.species}: every trip day open`);
+    assert.match(s.checked, /^\d{4}-\d{2}-\d{2}$/);
+  }
+  assert.ok(r.best_bets.length >= 1 && r.best_bets[0].factors.length > 0);
+  // How to say it is in the BEST BETS rule (cached prompt), so the result keeps room for the first call.
+  assert.match(BEST_BETS_RULE, /Then "is it legal\?" from get_best_bets' legal/);
+  assert.match(BEST_BETS_RULE, /a day in closed is closed for that fish, so say so and never suggest fishing for it that day/);
+  assert.match(BEST_BETS_RULE, /a day in double_check: say "double-check"/);
+  assert.match(BEST_BETS_RULE, /any other day of dates is open by the reviewed rules table, with its checked date/);
+  assert.match(BEST_BETS_RULE, /If legal_unavailable, say you could not check the rules/);
+  // The importer's rows start in review: every in-season day is double-check, never open.
+  const review = await withDb(rulesDb());
+  for (const s of review.legal) assert.deepEqual([s.double_check, s.closed], [review.dates, undefined], s.species);
+  // Every case the size test covers still reaches the model whole, with its first call's reasons, when the legal block is there.
+  for (const input of [{}, {angler: 'charter'}, {port: 'port-san-luis'}, {angler: 'kayak'}]) {
+    const x = await withDb(rulesDb(REVIEWED), input);
+    assert.deepEqual(JSON.parse(sent(x)), x, `${JSON.stringify(input)}: ${JSON.stringify(x).length} chars`);
+    assert.ok(x.legal.length === 2 && (input.angler === 'kayak' || x.best_bets[0]?.factors.length > 0), JSON.stringify(input));
+  }
+});
+
+dbTest('get_best_bets: a day both reef fish are closed is never a best bet; one fish closed keeps the call; an unreadable table says so', async () => {
+  const shutAfter = d => `${REVIEWED} UPDATE advisor_rules SET season_close='${d}' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');`;
+  const both = await withDb(rulesDb(shutAfter(DATE)));
+  assert.ok(both.best_bets.length >= 1 && both.best_bets.every(b => b.date === DATE), 'only the first day, before both close');
+  for (const s of both.legal) assert.deepEqual(s.closed, both.dates.slice(1), s.species);
+  assert.ok(both.go_no_go.some(d => d.date !== DATE && d.call === 'go'), 'the sea is still open on the closed days: legal, not safety, removed them');
+  // The whole week closed: no best bet at all, and the note says why.
+  const none = await withDb(rulesDb(shutAfter('2026-09-27')));
+  assert.deepEqual(none.best_bets, []);
+  assert.match(none.note, /both out of season in the rules table on these days: no best bet/);
+  assert.ok(none.go_no_go.length === 7, '"can I go?" (safety) is still answered');
+  // Rows still in review (the importer's own state) with the season ended: the friend says double-check, never closed, and
+  // still makes no best bet on those days (checker RETURN 1 at 172c5de0 item 1).
+  const inReview = `UPDATE advisor_rules SET season_close='${DATE}' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');`;
+  const stale = await withDb(rulesDb(inReview));
+  for (const s of stale.legal) assert.deepEqual([s.closed, s.double_check], [undefined, stale.dates], s.species);
+  assert.ok(stale.best_bets.length >= 1 && stale.best_bets.every(b => b.date === DATE), 'out-of-season days excluded on stale rows too');
+  const staleNone = await withDb(rulesDb(inReview.replace(DATE, '2026-09-27')));
+  assert.deepEqual([staleNone.best_bets, staleNone.legal.map(s => s.closed)], [[], [undefined, undefined]]);
+  assert.match(staleNone.note, /out of season in the rules table on these days: no best bet; say so from legal \(closed, or double-check/);
+  // Only lingcod closed: rockfish is open, so the calls are those of the fully open week, and lingcod's closed days are listed.
+  const open = await withDb(rulesDb(REVIEWED));
+  const one = await withDb(rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key='lingcod';`));
+  assert.deepEqual(one.best_bets, open.best_bets);
+  assert.deepEqual([one.legal[0].closed, one.legal[1].closed], [undefined, one.dates]);
+  // No database or a failing read: no legal block, the flag the BEST BETS rule answers, and the calls are made as before.
+  const broken = {prepare() { throw Error('D1 down'); }};
+  for (const db of [null, broken]) {
+    const r = await withDb(db);
+    assert.deepEqual(['legal' in r, r.legal_unavailable], [false, true]);
+    assert.deepEqual(r.best_bets.map(b => [b.area, b.date, b.hours]), open.best_bets.map(b => [b.area, b.date, b.hours]));
+  }
 });

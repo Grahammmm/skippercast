@@ -330,6 +330,10 @@ export const seafloorAbsent = signal<string | null>(null);
 /** The current region has no seafloor publication at all: the menu shows Seafloor type as not published, and the depth
  * colours are not dimmed for a layer that cannot draw. Another region fails open. */
 export const seafloorUnpublished = computed(() => seafloorAbsent.value !== null && seafloorAbsent.value === region.value);
+/** The region whose seafloor gate last said its publication is held for screening review: nothing draws, so the menu shows
+ * Seafloor type as held (not pressed) and the depth colours are not dimmed. Kept and cleared exactly like `seafloorAbsent`. */
+export const seafloorHeldFor = signal<string | null>(null);
+export const seafloorHeld = computed(() => seafloorHeldFor.value !== null && seafloorHeldFor.value === region.value);
 /** R4-SC-09-F1c: true while the drawn seafloor is a rough-first archive's rough layer and its full detail has not drawn (the stage labels it). */
 export const seafloorRough = signal(false);
 /** Whether a manifest publishes a rough-first archive whose rough layer this layer can read first (src/skippercast/seafloor/rough_first.py). */
@@ -432,6 +436,8 @@ export function createSeafloor(o: SeafloorOptions): {mark(id: string): ChartMark
     if (request !== enabling) return;
     if (gate.published === false) seafloorAbsent.value = id;
     else if (seafloorAbsent.peek() === id) seafloorAbsent.value = null;
+    if (gate.published !== false && gate.state === 'held') seafloorHeldFor.value = id;
+    else if (seafloorHeldFor.peek() === id) seafloorHeldFor.value = null;
     if (gate.state !== 'ready' || !gate.manifest) {
       if (gate.published === false) fail('unavailable', NO_PUBLICATION, false);
       else fail(gate.state as SeafloorStatus, gate.reason, RETRY_STATES.has(gate.state));

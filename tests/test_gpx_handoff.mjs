@@ -13,6 +13,7 @@ import {createPlanner} from '../web/planner.ts';
 import {launchPoints} from '../web/launches.ts';
 import {launchChoice} from '../web/reach.ts';
 import {region as activeRegion} from '../web/state.ts';
+import {groundMark} from '../web/map/charter-grounds.ts';
 const root = new URL('..', import.meta.url).pathname;
 const region = {id: 'test-coast', name: 'Test Coast', timezone: 'UTC', mpa: {bounds: [-1, -1, 1, 1]}};
 const screen = {ready: () => true, pointAllowed: () => true, geometryAllowed: () => true, exportExclusions: () => ({features: [], checked_at: new Date().toISOString()})};
@@ -88,6 +89,17 @@ test('nonexportable cards render their precise reason and disabled actions', asy
     const html = u.render(u.h(u.MarkCard, {mark: {id, name: 'Place', kind: 'Context', reading: '', source: 'Synthetic', basis: ''}}));
     assert.ok(html.includes(reason)); assert.match(html, /<button disabled[^>]*>.*?Add to trip<\/button>/s); assert.match(html, /<button disabled[^>]*>.*?GPX<\/button>/s);
   }
+});
+test('a picked charter ground (synthetic published fixture) explains why it is not exported and offers no trip or GPX action', async () => {
+  const u = await components();
+  const ground = {id: 'synthetic-reef', label: 'Synthetic Reef', precision: 'named-area outline', report_count: 3, boats: ['a', 'b'], latest_report: '2026-09-01',
+    depth_ft: [60, 120], survey_year: 2009, reported_ground: 'Synthetic Reef', location_confidence: 'medium', boundary_note: 'Synthetic outline.'};
+  const mark = groundMark(ground, {audit_date: '2026-09-02'});
+  assert.equal(mark.id, 'charter:synthetic-reef'); assert.equal(mark.position, undefined, 'a charter ground carries no exportable position');
+  const html = u.render(u.h(u.MarkCard, {mark}));
+  assert.ok(html.includes('Synthetic Reef'));
+  assert.ok(html.includes('Charter-reported grounds and AIS activity are not exported: they show apparent activity, not a verified place.'));
+  assert.match(html, /<button disabled[^>]*>.*?Add to trip<\/button>/s); assert.match(html, /<button disabled[^>]*>.*?GPX<\/button>/s);
 });
 test('launch defaults off, follows chosen ramp, persists, counts in GPX/notes; absent/malformed published list hides control', async () => {
   const ramps = ['one', 'two'].map((id, i) => ({id, name: `Ramp ${id}`, latitude: .1 + i / 10, longitude: .1}));

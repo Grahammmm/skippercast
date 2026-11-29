@@ -1,4 +1,6 @@
 """Landing-report ports come from configuration and parse exactly as the hard-coded version did."""
+from contextlib import contextmanager
+import importlib
 import json
 import unittest
 from unittest.mock import patch
@@ -14,14 +16,45 @@ URL = 'https://www.socalfishreports.com/dock_totals/boats.php?date=2026-09-20'
 
 
 class CharterPortTests(unittest.TestCase):
-    def test_configured_ports_equal_the_previous_constants(self):
-        # Previously hard-coded in parsers.charter_reports: these labels, this order, these names.
-        self.assertEqual(list(settings('morro-bay')['report_ports'].items()),
-                         [('Morro Bay, CA', 'Morro Bay'), ('Avila Beach, CA', 'Avila Beach')])
+    def test_unapproved_publisher_does_not_fetch_or_replay_charter_reports(self):
+        # Keep configured labels for provenance, but block requests and public rows on a rights hold.
+        feed, catches = self.collect_offline('morro-bay', catches_ok=True, previous={
+            'schema_version': 1, 'region_id': 'morro-bay', 'sources': {
+                'catches-2026-09-20': {'id': 'catches-2026-09-20', 'status': 'ok', 'kind': 'charter-reports',
+                                       'data': {'reports': [{'id': 'cached-trip', 'date': '2026-09-20'}]}},
+            },
+        })
+        self.assertEqual(catches, [])
+        self.assertEqual((feed['reports'], feed['report_ports']), ([], []))
+        self.assertIn('tides', feed['sources'])
+        self.assertNotIn('catches-2026-09-20', feed['sources'])
+        self.assertNotIn('charter_reports', feed)
+
+    def test_public_collector_requires_explicit_public_rights_even_when_source_approved(self):
+        # A private-source approval is not permission for the daily public branch.
+        for scope in ('excluded', None):
+            with self.subTest(public_display=scope), self.approved_ports(public_display=scope):
+                feed, catches = self.collect_offline('morro-bay', catches_ok=True)
+                self.assertEqual((catches, feed['reports'], feed['report_ports']), ([], [], []))
+                self.assertIn('tides', feed['sources'])
 
     def test_every_region_reads_only_its_own_landing_ports(self):
         # A region reads only the publisher ports that are its own landings, so a
         # non-Morro coast never carries Morro Bay/Avila trips (formerly P2-08).
+        with self.approved_ports():
+            self.check_regional_bindings()
+
+    @contextmanager
+    def approved_ports(self, public_display: str | None = 'allowed'):
+        mod = importlib.import_module('skippercast.pipeline.settings')
+        needs, sources = load_catalogs()
+        source = sources['landing-reports']
+        rights = dict(source['rights'], public_display=public_display)
+        approved = dict(source, review_status='approved', publication_allowed=True, rights=rights)
+        with patch.object(mod, 'load_catalogs', return_value=(needs, {**sources, 'landing-reports': approved})):
+            yield
+
+    def check_regional_bindings(self):
         ports = load_catalogs()[1]['landing-reports']['report_ports']
         seen = {}
         for path in sorted((REPO / 'regions').glob('*/region.json')):
@@ -49,7 +82,7 @@ class CharterPortTests(unittest.TestCase):
         self.assertEqual(region_report_ports(ports, ['Avil', 'Morro Bay Estuary', 'City', 'Bay']), {})
         self.assertEqual(region_report_ports(ports, []), {})
 
-    def collect_offline(self, region_id, catches_ok):
+    def collect_offline(self, region_id, catches_ok, previous=None):
         # Every network read is stubbed (grid loaders too, so the no-GIS lane never imports
         # scipy); only the port filtering and the charter jobs run for real.
         requested = []
@@ -61,7 +94,7 @@ class CharterPortTests(unittest.TestCase):
             return {'id': ident, 'name': name, 'kind': kind, 'url': url, 'status': 'failed', 'data': None}
         with patch.object(daily, 'source', side_effect=read), patch.object(daily, 'grid_loader', return_value=None), \
              patch.object(daily, 'regulatory_snapshot', return_value={}):
-            feed = daily.collect(NOW, days=7, region_id=region_id)
+            feed = daily.collect(NOW, previous=previous, days=30 if previous else 7, region_id=region_id)
         return feed, [i for i in requested if i.startswith('catches-')]
 
     def test_region_without_own_landing_says_it_has_no_coverage(self):
@@ -78,13 +111,14 @@ class CharterPortTests(unittest.TestCase):
     def test_covered_port_with_no_trips_stays_distinct_from_no_coverage(self):
         # Morro Bay's pages were all read and simply held no trips: same empty reports,
         # but the feed names its covered ports, so readers can say "no trips reported".
-        feed, catches = self.collect_offline('morro-bay', catches_ok=True)
+        with self.approved_ports():
+            feed, catches = self.collect_offline('morro-bay', catches_ok=True)
+            stale, _ = self.collect_offline('morro-bay', catches_ok=False)
         self.assertEqual(len(catches), 7)
         self.assertEqual(feed['reports'], [])
         self.assertEqual(feed['report_ports'], ['Morro Bay', 'Avila Beach'])
         self.assertNotIn('charter_reports', feed)
         # Pages that failed are still the stale flag, not "no coverage".
-        stale, _ = self.collect_offline('morro-bay', catches_ok=False)
         self.assertEqual(stale['report_ports'], ['Morro Bay', 'Avila Beach'])
         self.assertEqual(stale['charter_reports']['reason'], 'source_stale')
 
@@ -110,7 +144,8 @@ class CharterPortTests(unittest.TestCase):
         # landings skipped, a row naming both landings takes Morro Bay, duplicates dropped.
         page = (FIXTURE / 'dock-totals-2026-09-20.html').read_text()
         expected = json.loads((FIXTURE / 'dock-totals-2026-09-20.expected.json').read_text())
-        result = parsers.charter_reports(page, '2026-09-20', URL, ports=settings('morro-bay')['report_ports'])
+        result = parsers.charter_reports(page, '2026-09-20', URL,
+                                         ports={'Morro Bay, CA': 'Morro Bay', 'Avila Beach, CA': 'Avila Beach'})
         self.assertEqual(json.loads(json.dumps(result)), expected)
         self.assertEqual([(r['boat'], r['port']) for r in result['reports']],
                          [('Example Boat', 'Morro Bay'), ('Other Boat', 'Avila Beach'),

@@ -82,6 +82,13 @@ state comes from its exit code: 0 ``ok``, 1 ``failed``, 2 ``not available``, 3 `
 ``OUT/<region>/runs`` directory (never through a symlink), via an exclusively created temporary
 file in that directory. The run ends by printing the log as a step / state / seconds table.
 
+Re-running resumes. A stage whose receipt is done is a no-op (``skippercast.relief.receipts``), so
+after a failure the same command passes the finished stages and rebuilds from the first stage
+that has work. An exit-0 step whose receipt shows no new attempt (the same generation, attempt and
+start as one the receipt already held before the step) is logged ``unchanged``, not ``ok``. A run
+whose every stage is unchanged completes with "nothing to do". A step without a readable receipt
+of that kind stays ``ok``.
+
 ``--dry-run`` prints the chain and the state of every guard. With an output root it also
 previews the region's receipt-based rebuild plan. It runs nothing and creates no file or
 directory. Nothing here downloads, uploads, pushes or publishes, and this script writes
@@ -132,8 +139,8 @@ RUNS_DIR = 'runs'
 RUN_LOG_SCHEMA = 'sc-run-log/1'
 EXIT_STATES = {1: 'failed', 2: 'not available', 3: 'blocked', 4: 'held', 5: 'busy'}
 # file-valued options: the guard and the stage see the same spelling
-PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa_support', 'census')
-RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config'}
+PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa_support', 'census', 'survey_seams')
+RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config', 'survey_seams'}
 RECORD_METADATA = ('coarse_source', 'coarse_date', 'norm')
 GB = 10 ** 9
 STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
@@ -368,6 +375,8 @@ def stage_extras(args, out):
         extra['inventory'] = ['--survey', args.survey]
     for stage in surveyed:
         extra['package'] += ['--upstream', f'{stage}:public']
+    if args.survey_seams and 'survey_detail' in surveyed:
+        extra['survey_detail'] += ['--reviewed-seams', args.survey_seams]
     if args.provenance:
         extra['select'] += ['--provenance', args.provenance]
     for source_id in args.exclude_source or ():
@@ -711,6 +720,50 @@ def step_state(code):
     return EXIT_STATES.get(code, 'failed') if code else 'ok'
 
 
+def receipt_file(out, region, stage, extra):
+    """The receipt a stage step writes: ``OUT/<region>/stages/<stage>[.<scope>].json``."""
+    args = list((extra or {}).get(stage, ()))
+    scope = args[args.index('--scope') + 1] if '--scope' in args[:-1] else None
+    name = stage.replace('-', '_')  # region.py's module name, which is the receipt's stage name
+    return Path(out) / region / 'stages' / (f'{name}.json' if scope is None else f'{name}.{scope}.json')
+
+
+def _attempt(doc):
+    """(generation, attempt, started) of one receipt record, or None when any of them is missing or malformed."""
+    if not isinstance(doc, dict):
+        return None
+    mark = doc.get('generation'), doc.get('attempt'), doc.get('started')
+    return mark if isinstance(mark[0], str) and type(mark[1]) is int and isinstance(mark[2], str) else None
+
+
+def read_receipt_doc(path):
+    """A receipt's JSON object, or None when it is absent, a symlink, unreadable or not an object."""
+    try:
+        if path.is_symlink():
+            return None
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def attempts_on_record(doc):
+    """Every attempt a receipt records, current and ``generation_history``, as (generation, attempt, started)."""
+    if doc is None:
+        return set()
+    history = doc.get('generation_history')
+    rows = [doc, *(history.values() if isinstance(history, dict) else ())]
+    return {mark for mark in map(_attempt, rows) if mark is not None}
+
+
+def exit_zero_state(before, after):
+    """``unchanged`` when the receipt after an exit-0 step is ok and records an attempt it already held before, else ``ok``."""
+    mark = _attempt(after)
+    if mark is not None and after.get('status') == 'ok' and mark in attempts_on_record(before):
+        return 'unchanged'
+    return 'ok'
+
+
 class RunLog:
     """``OUT/<region>/runs/<stamp>-p<pid>.json``, rewritten atomically after every step.
 
@@ -981,6 +1034,8 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
             command = stage_command(cfg, stage, region, out, extra)
             label = f'status for {attest}' if attest else stage
             step = f'status:{attest}' if attest else stage
+            receipt = None if attest else receipt_file(out, region, stage, extra)
+            before = read_receipt_doc(receipt) if receipt else None
             say(f'run_region: stage {label}: ' + ' '.join(command))
             started = time.monotonic()
             try:
@@ -997,8 +1052,9 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
                     except (OSError, ValueError) as exc:
                         log.step(step, 0, 'failed', seconds)
                         return end('stopped', EXIT_REFUSED, f'STOPPED at {label}: {exc}')
-                log.step(step, 0, step_state(0), seconds)
-                say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)')
+                state = exit_zero_state(before, read_receipt_doc(receipt)) if receipt else step_state(0)
+                log.step(step, 0, state, seconds)
+                say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)' + (', unchanged' if state == 'unchanged' else ''))
                 continue
             log.step(step, code, step_state(code), seconds)
             if attest and result.stderr:
@@ -1008,11 +1064,13 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
                            f'stage module on this checkout, or a usage error; see its message above)')
             return end('stopped', code if 0 < code < 256 else 1, f'STOPPED at {label}: exit {code}')
         say(log.table())
-        say(f'run_region: {region} complete through {through}')
+        stages = [s['state'] for s in log.doc['steps'] if not s['step'].startswith('status:')]
+        idle = bool(stages) and all(state == 'unchanged' for state in stages)
+        say(f'run_region: {region} complete through {through}' + (': nothing to do, every stage unchanged' if idle else ''))
         # Keep the region lock until the packet has read the just-built evidence.
         code = print_r8_packet(cfg, region, out) if through == 'envelope' else 0
         log.finish('complete' if code == 0 else 'stopped', code,
-                   None if code == 0 else 'envelope written but R8 packet NOT READY')
+                   ('nothing to do' if idle else None) if code == 0 else 'envelope written but R8 packet NOT READY')
         return code
     except KeyboardInterrupt:
         log.finish('interrupted', 130, 'interrupted')
@@ -1037,6 +1095,8 @@ def parse(argv):
     parser.add_argument('--survey', default='none', choices=tuple(SURVEY_SKIPS),
                         help='survey layers in the release: none (default; no survey stage), detail '
                         '(survey_detail only) or detail-and-gap (survey_detail and survey_gap)')
+    parser.add_argument('--survey-seams', help='survey_detail input: reviewed sc-survey-seams/1 record of no-survey '
+                        'clip seams to leave out (needs --survey detail or detail-and-gap)')
     parser.add_argument('--basemap', help='local basemap PMTiles (required for shots, qa and envelope)')
     parser.add_argument('--qa-support', help='qa option: mosaic support_class TIFF')
     parser.add_argument('--qa-fine-proof', nargs=2, action='append', metavar=('ZOOM', 'PATH'),
@@ -1091,6 +1151,8 @@ def main(argv=None, cfg=None):
     if args.through in SURVEY_SKIPS[args.survey]:
         parser.error(f'--survey {args.survey} skips {args.through}; choose a stage this chain runs '
                      '(survey stages run only with --survey detail or detail-and-gap)')
+    if args.survey_seams and args.survey == 'none':
+        parser.error('--survey-seams is a survey_detail input; use --survey detail or detail-and-gap')
     if args.scope != 'public' and any(stage in chain_through(args.through, SURVEY_SKIPS[args.survey])
                                       for stage in SURVEY_STAGES):
         parser.error(f'the chain reaches the public-only survey stages; with --scope {args.scope} '
