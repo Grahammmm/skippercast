@@ -254,6 +254,50 @@ class ReviewDecideTests(unittest.TestCase):
         self.assertNotIn(MMSI, err)
         self.assertNotIn(R1, err)
 
+    def test_a_later_locally_invalid_decision_posts_nothing(self):
+        # Everything the Worker would refuse for its value or type is refused here first, for the whole batch.
+        bad = {
+            "unsupported status": {"action": "set-status", "vessel_id": VESSEL, "status": "retired"},
+            "unsupported class": {"action": "set-class", "vessel_id": VESSEL, "vessel_class": "yacht"},
+            "status of another type": {"action": "set-status", "vessel_id": VESSEL, "status": ["active"]},
+            "non-ASCII digits in the mmsi": {"action": "reject-mmsi", "mmsi": "\u0663" * 9},
+            "an action that is a list": {"action": ["dismiss"]},
+            "an action that is an object": {"action": {"dismiss": True}},
+            "an action that is a number": {"action": 3},
+        }
+        for name, decision in bad.items():
+            with self.subTest(name):
+                entries = batch()[:2] + [entry(R3, "A3", decision)]
+                worker = FakeWorker()
+                with self.assertRaises(ValueError) as caught:
+                    review.decide(self.file(entries), worker, self.verdict(verdict_text(entries)))
+                self.assertEqual(worker.calls, [], "no decision of the batch is posted")
+                self.assertIn("entry 3", str(caught.exception))
+        # every supported class and status passes
+        ok = [{"action": "set-status", "vessel_id": VESSEL, "status": s} for s in ("active", "inactive", "sold", "excluded")]
+        ok += [{"action": "set-class", "vessel_id": VESSEL, "vessel_class": c} for c in ("six-pack", "inspected-party", "long-range")]
+        bodies, errors = review.check([entry(f"{n:032x}", f"A{n}", d) for n, d in enumerate(ok, 1)])
+        self.assertEqual((len(bodies), errors), (len(ok), []))
+
+    def test_errors_never_quote_caller_text_or_paths(self):
+        secret_field = f"vessel-{VESSEL}-{MMSI}"
+        code, out, err = self.run_cli(["decide", str(self.file([entry(decision={"action": "dismiss", secret_field: 1})])),
+                                       "--dry-run"])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("entry 1", err)
+        for secret in (secret_field, VESSEL, MMSI):
+            self.assertNotIn(secret, err)
+        # unreadable decision file and unreadable verdict: fixed text, never the path
+        hidden = self.dir / f"trip-{R2}" / f"{MMSI}.json"
+        for argv in (["decide", str(hidden), "--dry-run"],
+                     ["decide", str(self.file(batch())), "--verdict", str(hidden), "--dry-run"]):
+            with self.subTest(argv[-2] if "--verdict" in argv else "file"):
+                code, out, err = self.run_cli(argv)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("cannot read", err)
+                for secret in (R2, MMSI, str(self.dir)):
+                    self.assertNotIn(secret, err)
+
 
 if __name__ == "__main__":
     unittest.main()

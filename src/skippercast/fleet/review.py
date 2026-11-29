@@ -12,6 +12,9 @@ decision: {action, vessel_id?, mmsi?, vessel_class?, status?, note?}}``. Each de
 writes (``same-vessel``/``set-mmsi``/``set-class``/``set-status`` a ``vessel_id``; ``set-mmsi``/``reject-mmsi`` a
 nine-digit ``mmsi``; ``set-class`` a ``vessel_class``; ``set-status`` a ``status``), so the Worker's defaults from
 the review's own proposal never decide what the reviewer did not see; a field the action does not use is refused.
+``reject-mmsi`` names its ``vessel_id`` whenever the review has a subject vessel (the Worker's agent path refuses
+it otherwise and never fills it in) and omits it only for a review without one. Class and status values are
+checked against the Worker's own lists, so every locally detectable refusal stops the batch before its first post.
 
 Posting needs ``--verdict``, the reviewer's verdict in the label approval's format (``label.read_verdict``): one
 ``<KEY> <commitment> APPROVE`` or ``<KEY> <commitment> REJECT <reason>`` line per reviewed decision and one ``BATCH
@@ -35,13 +38,14 @@ import sys
 
 from .ais.label import LABELLER, Verdict, read_verdict
 from .ais.process import Worker, WorkerError
+from .ops import ENUMS
 from .sinks import worker_base
 
 __all__ = ["ACTIONS", "MAX_ENTRIES", "check", "decide", "decision_commitment", "main"]
 
 MAX_ENTRIES, MAX_NOTE = 25, 2000
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
-MMSI = re.compile(r"^\d{9}$")
+MMSI = re.compile(r"^[0-9]{9}$")   # ASCII digits only, as the Worker's /^\d{9}$/
 DECISION_SALT = "skippercast-fleet-registry-review-v1"
 # action -> the fields it must name (REQUIRED) and may name (ALLOWED); reviews.ts decideFleetReview.
 REQUIRED = {"same-vessel": ("vessel_id",), "new-vessel": (), "set-mmsi": ("vessel_id", "mmsi"),
@@ -51,6 +55,9 @@ ACTIONS = tuple(REQUIRED)
 OPTIONAL = {"reject-mmsi": ("vessel_id",)}
 FIELDS = ("action", "vessel_id", "mmsi", "vessel_class", "status", "note")
 ENTRY = {"id", "proposer", "approver", "review_key", "decision"}
+# The values the Worker accepts (server/fleet/registry.ts FLEET_ENUMS = ops.ENUMS), checked here too so that a
+# locally detectable refusal stops the whole batch before its first post.
+VALUES = {"vessel_class": ENUMS["vessel_class"], "status": ENUMS["vessel_status"]}
 
 
 def _units(text: str) -> int:
@@ -71,11 +78,10 @@ def _decision(x) -> tuple[dict | None, str | None]:
     """The decision as posted, or the reason it is refused (never quoting a value)."""
     if not isinstance(x, dict):
         return None, "decision must be an object"
-    extra = sorted(set(x) - set(FIELDS))
-    if extra:
-        return None, f"decision has an unknown field {extra[0]}"
+    if set(x) - set(FIELDS):   # never quoted: a field name is caller text and could carry an id
+        return None, f"decision has a field other than {', '.join(FIELDS)}"
     action = x.get("action")
-    if action not in REQUIRED:
+    if not isinstance(action, str) or action not in REQUIRED:
         return None, f"action must be one of {', '.join(ACTIONS)}"
     needed, allowed = REQUIRED[action], REQUIRED[action] + OPTIONAL.get(action, ())
     for name in ("vessel_id", "mmsi", "vessel_class", "status"):
@@ -89,6 +95,9 @@ def _decision(x) -> tuple[dict | None, str | None]:
         return None, "vessel_id must be 32 hex characters"
     if "mmsi" in x and not MMSI.fullmatch(x["mmsi"]):
         return None, "mmsi must be 9 digits"
+    for name, allowed_values in VALUES.items():
+        if name in x and x[name] not in allowed_values:
+            return None, f"{name} must be one of {', '.join(allowed_values)}"
     if "note" in x and (not isinstance(x["note"], str) or _units(x["note"]) > MAX_NOTE):
         return None, f"note must be text of at most {MAX_NOTE} characters"
     return {k: x[k] for k in FIELDS if k in x}, None
@@ -192,7 +201,10 @@ def main(argv=None) -> int:
             raise ValueError("posting needs --verdict, the independent reviewer's verdict for this exact batch")
         counts = decide(Path(args.file), None if args.dry_run else _job_worker(),
                         None if args.verdict is None else Path(args.verdict))
-    except (WorkerError, ValueError, OSError) as error:
+    except OSError:   # never the path or the system's message: both can name private files
+        print("fleet review: cannot read the decision file or the verdict", file=sys.stderr)
+        return 2
+    except (WorkerError, ValueError) as error:
         print(f"fleet review: {error}", file=sys.stderr)
         return 2
     print(json.dumps(counts, sort_keys=True))

@@ -97,9 +97,12 @@ export interface DecisionInput {action?: unknown; vessel_id?: unknown; mmsi?: un
 const INPUT_KEYS = ['action', 'vessel_id', 'mmsi', 'vessel_class', 'status', 'note'];
 const field = (json: unknown, key: string): unknown => json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>)[key] : undefined;
 
-/** How a decision may touch its vessel. `unlisted`: only while the vessel is not profile_status 'listed' (agent decisions). */
-export interface DecideOptions {unlisted?: true}
+/** How a decision may touch its vessel. `unlisted`: only while the vessel is not profile_status 'listed' (agent decisions).
+ * `explicit`: the decision names every vessel_id, mmsi and vessel_class it uses; none is filled from the review's
+ * proposal, candidate or subject (agent decisions: the reviewer approved exactly the decision it saw). */
+export interface DecideOptions {unlisted?: true; explicit?: true}
 const LISTED_IS_ADMIN = 'a decision on a listed vessel is decided by an admin only (it can change a public profile)';
+const NAMED = (key: string) => `${key}: an agent decision names it; nothing is taken from the review's proposal`;
 
 /** POST /api/admin/fleet/reviews/:id. */
 export async function decideFleetReview(db: D1Database, id: string, input: DecisionInput, by: string, now: string,
@@ -119,6 +122,7 @@ export async function decideFleetReview(db: D1Database, id: string, input: Decis
   const needsVessel = ['same-vessel', 'set-mmsi', 'set-class', 'set-status'].includes(action) || (action === 'reject-mmsi' && review.subject_id !== null);
   let vesselId: string | null = null, vesselPins: string | null = null;
   if (needsVessel) {
+    if (options.explicit && input.vessel_id === undefined) return {status: 'invalid', error: NAMED('vessel_id')};
     const given = input.vessel_id ?? field(proposal, 'vessel_id') ?? (review.kind !== 'advisor-link' ? review.subject_id : undefined);
     if (typeof given !== 'string' || !HEX32.test(given)) return {status: 'invalid', error: 'vessel_id: missing or invalid'};
     const vessel = await vesselRow(db, given);
@@ -129,12 +133,14 @@ export async function decideFleetReview(db: D1Database, id: string, input: Decis
 
   const cols: Record<string, SqlValue> = {};
   if (action === 'set-mmsi' || action === 'reject-mmsi') {
+    if (options.explicit && input.mmsi === undefined) return {status: 'invalid', error: NAMED('mmsi')};
     const mmsi = input.mmsi ?? field(candidate, 'mmsi');
     if (typeof mmsi !== 'string' || !/^\d{9}$/.test(mmsi)) return {status: 'invalid', error: 'mmsi: missing or not 9 digits'};
     decision.mmsi = mmsi;
     if (action === 'set-mmsi') cols.mmsi = mmsi;
   } else if (input.mmsi !== undefined) return {status: 'invalid', error: `mmsi: not used by ${action}`};
   if (action === 'set-class') {
+    if (options.explicit && input.vessel_class === undefined) return {status: 'invalid', error: NAMED('vessel_class')};
     const cls = input.vessel_class ?? field(proposal, 'vessel_class');
     if (typeof cls !== 'string' || !(FLEET_ENUMS.vesselClass as readonly string[]).includes(cls)) return {status: 'invalid', error: `vessel_class: not one of ${FLEET_ENUMS.vesselClass.join(', ')}`};
     decision.vessel_class = cls; cols.vessel_class = cls;
@@ -217,6 +223,9 @@ const AGENT_KEYS = ['id', 'proposer', 'approver', 'decision'];
  * reverse it like any decision. set-mmsi pins the MMSI only; promotion to WATCHED keeps its own gate.
  * A decision that writes to or merges into a vessel whose profile is listed (same-vessel, set-mmsi, set-class,
  * set-status) is refused: its status and class are part of the public profile, so those stay the admin's.
+ * The decision names every vessel_id, mmsi and vessel_class it uses (`explicit`): nothing is filled from the
+ * review's proposal, candidate or subject, so the stored decision is exactly the one the reviewer approved. A
+ * reject-mmsi on a review without a subject vessel stays vessel-less.
  */
 export async function decideAgentFleetReview(db: D1Database, input: Record<string, unknown>, now: string):
   Promise<AdminOutcome<{review: unknown; repeated?: true}>> {
@@ -230,5 +239,5 @@ export async function decideAgentFleetReview(db: D1Database, input: Record<strin
   const review = await db.prepare('SELECT kind FROM fleet_reviews WHERE id=?').bind(id).first<{kind: string}>();
   if (!review) return {status: 'not-found'};
   if (!AGENT_REVIEW_KINDS.includes(review.kind)) return {status: 'invalid', error: `a ${review.kind} review is decided by an admin only`};
-  return decideFleetReview(db, id, decision as DecisionInput, `${AGENT_DECIDED_BY}:${approver}`, now, {unlisted: true});
+  return decideFleetReview(db, id, decision as DecisionInput, `${AGENT_DECIDED_BY}:${approver}`, now, {unlisted: true, explicit: true});
 }
