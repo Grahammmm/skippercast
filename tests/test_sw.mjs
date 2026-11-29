@@ -376,6 +376,46 @@ test('coastal fallback rejects missing or damaged members before serving any pro
  await assert.rejects(dispatch(worker,get(coastalPaths[0])),/offline/,corruption);
  }
 });
+// #3871: charter catch rows are internal-only; a copy saved before the Worker withheld them never answers offline.
+test('a coast snapshot saved before catch withholding is never replayed; a withheld one keeps its tides and forecasts',async()=>{
+ const base={schemaVersion:1,countyId:'slo',generatedAt:'2026-01-01T00:00:00.000Z'};
+ const report=extra=>({...base,forecasts:[{id:'f1'}],observations:[],tides:[{t:'2026-01-01T00:00Z',v:3.1}],tideEvents:[{type:'high'}],alerts:[],sources:[{id:'noaa-tides'}],catches:[],visibility:{},...extra});
+ const seed=(worker,body)=>saveCoastalSnapshot({origin:ORIGIN,caches:worker.storage,fetcher:async url=>{const path=new URL(url).pathname;return Response.json(path.endsWith('/report')?body:path.endsWith('/ocean')?{...base,currents:[],sources:[]}:{...base,stations:[],recentWindowDays:7});}});
+ const before=[{catches:[{boat:'Fixture Before',fish:12}]},{catchContext:{trips:1}},{sources:[{id:'noaa-tides'},{id:'landing-reports'}]},{sources:[{id:'catches-morro-bay'}]}];
+ for(const extra of before){const worker=loadWorker();await seed(worker,report(extra));
+  for(const path of coastalPaths)await assert.rejects(dispatch(worker,get(path)),/offline/,JSON.stringify(extra));}
+ const worker=loadWorker(),meta=await seed(worker,report({catchStatus:'No local charter reports are available for this area.'}));
+ const response=await dispatch(worker,get('/api/coast/report')),body=await response.json();
+ assert.equal(response.headers.get('X-SC-Offline'),meta.saved_at);assert.deepEqual(body.tides,[{t:'2026-01-01T00:00Z',v:3.1}]);assert.deepEqual(body.forecasts,[{id:'f1'}]);assert.deepEqual(body.catches,[]);
+});
+test('saved daily feeds, daily brief and region coast reports holding catch rows never answer offline, from sc-data or a pack',async()=>{
+ const T='2026-11-27T12:00:00.000Z';
+ const tainted={
+  '/feeds/data/latest.json':{reports:[{boat:'Fixture Before'}],report_ports:['Morro Bay'],tides:{ok:true}},
+  '/feeds/data/regions/morro-bay/history/2026-11-27.json':{reports:[],charter_reports:{stale:false},sources:{'catches-morro-bay':{}}},
+  '/feeds/data/regions/morro-bay/latest.json':{reports:[],sources:{tides:{},grounds:{kind:'charter-reports'}}},
+  '/feeds/conditions/regions/morro-bay/coast-report.json':{catches:[{boat:'Fixture Before'}],tides:[1]},
+  '/api/daily?region=morro-bay&part=brief':{reports:[{boat:'Fixture Before'}]},
+ };
+ for(const cacheName of ['sc-data','sc-pack-morro-bay']){
+  const worker=loadWorker(),cache=await worker.storage.open(cacheName);
+  if(cacheName!=='sc-data')await cache.put(ORIGIN+'/__skippercast-pack.json',Response.json({schema_version:1,region_id:'morro-bay'}));
+  for(const [path,body] of Object.entries(tainted)){await cache.put(ORIGIN+path,new Response(JSON.stringify(body),{headers:{'X-SC-Saved-At':T}}));
+   await assert.rejects(dispatch(worker,get(path)),/offline/,cacheName+' '+path);}
+  await cache.put(ORIGIN+'/feeds/data/latest.json',new Response('not json',{headers:{'X-SC-Saved-At':T}}));
+  await assert.rejects(dispatch(worker,get('/feeds/data/latest.json')),/offline/,'unreadable copy at a catch key');
+ }
+ // Controls: the withheld shapes answer offline with their other data, and a non-catch key is not read by content.
+ const worker=loadWorker(),cache=await worker.storage.open('sc-data');
+ const withheld={
+  '/feeds/data/regions/morro-bay/latest.json':{reports:[],report_ports:[],sources:{tides:{}},tides:{ok:true}},
+  '/feeds/conditions/regions/morro-bay/coast-report.json':{catches:[],catchStatus:'No local charter reports are available for this area.',tides:[1],sources:[{id:'noaa-tides'}]},
+  '/api/daily?region=morro-bay&part=brief':{reports:[],headline:'Calm'},
+  '/feeds/conditions/morro-bay.json':{reports:[{note:'not a catch key'}]},
+ };
+ for(const [path,body] of Object.entries(withheld)){await cache.put(ORIGIN+path,new Response(JSON.stringify(body),{headers:{'X-SC-Saved-At':T}}));
+  const response=await dispatch(worker,get(path));assert.equal(response.headers.get('X-SC-Offline'),T,path);assert.deepEqual(await response.json(),body,path);}
+});
 
 // FE-51: a pack saved from the v2 app also holds the app's page, its hashed files and the basemap byte ranges.
 const ARCHIVE = ORIGIN + '/feeds/tiles/basemap/ca-coast-20261008.pmtiles';

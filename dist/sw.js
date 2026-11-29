@@ -55,6 +55,29 @@ const PACK_META = '/__skippercast-pack.json'; // offline-core.js PACK_META: a co
 function isOceanKey(url, origin) {
   try { const u = new URL(url); return u.origin === origin && OCEAN_KEY.some(p => p.test(u.pathname)); } catch { return false; }
 }
+// Charter catch rows are internal-only (server/catch-boundary.ts, same flag): the Worker withholds them, so a copy saved
+// before that is never answered offline. The daily feeds, the daily brief API and a region's coast report are read by
+// content; a saved copy that still holds trip rows, their context or a catch source is refused, never rewritten.
+const HIDE_RESTRICTED_CATCH = true;
+const CATCH_KEY = [/^\/feeds\/data\/(?:regions\/[a-z0-9-]+\/)?(?:latest|history\/\d{4}-\d{2}-\d{2})\.json$/,
+  /^\/feeds\/conditions\/regions\/[a-z0-9-]+\/coast-report\.json$/, /^\/api\/daily$/];
+function isCatchKey(url, origin) {
+  try { const u = new URL(url); return HIDE_RESTRICTED_CATCH && u.origin === origin && CATCH_KEY.some(p => p.test(u.pathname)); } catch { return false; }
+}
+/** True for a JSON object that carries no charter catch rows, catch context or catch source. */
+function catchFree(body) {
+  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  const empty = value => value === undefined || (Array.isArray(value) && value.length === 0);
+  const restricted = (id, value) => (typeof id === 'string' && (id === 'landing-reports' || id.startsWith('catches-')))
+    || (record(value) && value.kind === 'charter-reports');
+  if (!record(body) || !empty(body.reports) || !empty(body.catches) || 'charter_reports' in body || 'catchContext' in body) return false;
+  const sources = body.sources;
+  if (Array.isArray(sources)) return !sources.some(s => record(s) && restricted(s.id, s));
+  return !record(sources) || !Object.entries(sources).some(([id, value]) => restricted(id, value));
+}
+async function savedCatchFree(saved) {
+  try { return catchFree(await saved.clone().json()); } catch { return false; }
+}
 
 /** Which strategy answers this request, or null to leave it to the network. */
 function routeFor(request, origin) {
@@ -248,7 +271,7 @@ async function networkFirstData(event) {
   } catch (error) {
     const manifest = isOceanKey(request.url, self.location.origin) && new URL(request.url).pathname.endsWith('habitat-dynamics.json');
     const saved = await (manifest ? manifestOffline(request) : newestSaved(request));
-    if (!saved) throw error;
+    if (!saved || (isCatchKey(request.url, self.location.origin) && !await savedCatchFree(saved))) throw error;
     const response = offlineResponse(saved);
     event.waitUntil(tellClient(event.clientId, response.headers.get(OFFLINE_HEADER), request.url));
     return response;
@@ -262,7 +285,8 @@ async function coastalSnapshot(request){
 function coastalProduct(path,body){
  const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
  if(!object(body)||body.schemaVersion!==1||body.countyId!=='slo'||typeof body.generatedAt!=='string'||!Number.isFinite(Date.parse(body.generatedAt))||Date.parse(body.generatedAt)>Date.now())return false;
- if(path==='/api/coast/report')return ['forecasts','observations','tides','tideEvents','alerts','sources','catches'].every(name=>Array.isArray(body[name]))&&object(body.visibility);
+ // A report saved before the Worker withheld charter catch rows is refused, so the whole snapshot is a gap.
+ if(path==='/api/coast/report')return ['forecasts','observations','tides','tideEvents','alerts','sources','catches'].every(name=>Array.isArray(body[name]))&&object(body.visibility)&&(!HIDE_RESTRICTED_CATCH||catchFree(body));
  if(path==='/api/coast/ocean')return Array.isArray(body.currents)&&Array.isArray(body.sources);
  return path==='/api/coast/history'&&Array.isArray(body.stations)&&Number.isFinite(body.recentWindowDays)&&body.recentWindowDays>0;
 }
