@@ -11,7 +11,7 @@ import {parseArgs, runPreflight, formatResults, judgeRules, PILOT_SPECIES, PREVI
 
 const BASE = 'https://example.test', SESSION = 'a'.repeat(43), NOW = Date.parse('2026-10-20T16:00:00Z');
 const fresh = '2026-10-10T00:00:00.000Z';
-const rule = (species_key, extra = {}) => ({species_key, status: 'active', due: false, reviewed_at: fresh, source_url: 'https://wildlife.ca.gov/x', ...extra});
+const rule = (species_key, extra = {}) => ({species_key, jurisdiction: 'california-central', region: '*', status: 'active', due: false, reviewed_at: fresh, source_url: 'https://wildlife.ca.gov/x', ...extra});
 
 /** A checkout with the runbooks and a threat model, so the local checks have files to find. */
 function checkout({runbooks = RUNBOOKS, threat = '## Text Advisor\n'} = {}) {
@@ -126,9 +126,29 @@ test('preview rules gate: fails while a rockfish/lingcod/halibut row is in revie
   assert.equal(previewRow(held).status, 'fail');
   assert.match(previewRow(held).detail, /^lingcod: 1 of 1 not active/);
   const none = await runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({'/api/admin/rules?jurisdiction=california-central': [200, {rules: []}]}).fetcher, root: checkout(), now: NOW});
-  assert.equal(previewRow(none).detail, 'rockfish: no row; lingcod: no row; halibut: no row');
+  assert.equal(previewRow(none).detail, 'rockfish: no row for morro-bay; lingcod: no row for morro-bay; halibut: no row for morro-bay');
 });
 const results6Fail = results => results.find(r => r.id === '6' && r.status === 'fail' && r.title.startsWith('Rules for the pilot species'));
+
+// Contract (checker RETURN 1 on #3941): the preview row counts only the rows Morro Bay's answers read (lookupRules: its
+// own region, then the jurisdiction's '*'); other regions' rows never pass it, and the wider pilot row is unchanged.
+// While the advisor is off the rules API answers 404, so there is no preview row to pass at all.
+test('preview rules gate: other-region rows never pass it; Morro Bay or jurisdiction-wide rows do', async () => {
+  const previewRow = results => results.find(r => r.id === '6' && r.title.startsWith('Rules the private preview reads'));
+  const run = rules => runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({'/api/admin/rules?jurisdiction=california-central': [200, {rules}]}).fetcher, root: checkout(), now: NOW});
+  const elsewhere = await run(PREVIEW_SPECIES.map(k => rule(k, {region: 'cambria'})));
+  assert.equal(previewRow(elsewhere).status, 'fail');
+  assert.equal(previewRow(elsewhere).detail, 'rockfish: no row for morro-bay; lingcod: no row for morro-bay; halibut: no row for morro-bay');
+  assert.doesNotMatch(results6Fail(elsewhere).detail, /rockfish|lingcod|halibut/, 'the wider pilot row still counts every Central row');
+  const otherJurisdiction = await run(PREVIEW_SPECIES.map(k => rule(k, {jurisdiction: 'california-south'})));
+  assert.equal(previewRow(otherJurisdiction).status, 'fail');
+  assert.equal((await run(PREVIEW_SPECIES.map(k => rule(k, {region: 'morro-bay'})))).find(r => r.title.startsWith('Rules the private preview reads')).status, 'pass');
+  const mixed = await run([rule('rockfish', {region: 'morro-bay'}), rule('lingcod'), rule('halibut', {region: 'cambria'}), rule('halibut', {region: 'morro-bay', status: 'review'})]);
+  assert.equal(previewRow(mixed).detail, 'halibut: 1 of 1 not active, due, without a valid review in the last 30 days or without a source');
+  const off = await runPreflight({base: BASE, cookie: SESSION, fetcher: deployment({'/api/advisor/health': [404, 'Not found'], '/api/admin/rules?jurisdiction=california-central': [404, {error: 'Not found'}]}).fetcher, root: checkout(), now: NOW});
+  assert.equal(previewRow(off), undefined);
+  assert.equal(off.find(r => r.id === '6' && r.title === 'Rules').status, 'fail');
+});
 
 test('judgeRules: every pilot species needs an active, fresh, sourced row; retired rows are ignored', () => {
   assert.deepEqual(judgeRules(PILOT_SPECIES.map(k => rule(k)), NOW), []);

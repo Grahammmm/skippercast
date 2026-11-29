@@ -30,6 +30,8 @@ const DAY = 86400000;
 export const PILOT_SPECIES = ['rockfish', 'lingcod', 'cabezon', 'halibut', 'salmon', 'dungeness', 'white-seabass', 'yelloweye', 'cowcod', 'canary'];
 /** The fish the private web-chat preview answers for (Morro Bay): a row still in `review` makes every legal answer "double-check". */
 export const PREVIEW_SPECIES = ['rockfish', 'lingcod', 'halibut'];
+/** The preview's region: it reads only its own rows and the jurisdiction-wide '*' rows (server/advisor/answers/rules.ts lookupRules). */
+export const PREVIEW_REGION = 'morro-bay';
 export const PILOT_JURISDICTION = 'california-central';
 export const PILOT_CAPS = {llm: 2000, vision: 400};
 export const RULES_FRESH_DAYS = 30;
@@ -91,12 +93,14 @@ export function parseStamp(value) {
 }
 
 /** The rules check: every pilot species has non-retired rows, all active, not due, reviewed within 30 days, with an https source. */
-export function judgeRules(rules, now = Date.now(), species = PILOT_SPECIES) {
+export function judgeRules(rules, now = Date.now(), species = PILOT_SPECIES, region = null) {
   const problems = [];
   const cutoff = now - RULES_FRESH_DAYS * DAY;
+  // With a region, only the rows that region's answers read count (lookupRules: its own rows, then the jurisdiction's '*').
+  const reads = r => region == null || r.region === region || (r.region === '*' && r.jurisdiction === PILOT_JURISDICTION);
   for (const key of species) {
-    const rows = rules.filter(r => r.species_key === key && r.status !== 'retired');
-    if (!rows.length) { problems.push(`${key}: no row`); continue; }
+    const rows = rules.filter(r => r.species_key === key && r.status !== 'retired' && reads(r));
+    if (!rows.length) { problems.push(`${key}: no row${region == null ? '' : ` for ${region}`}`); continue; }
     const bad = rows.filter(r => {
       const reviewed = parseStamp(r.reviewed_at);
       return r.status !== 'active' || r.due || !(reviewed >= cutoff && reviewed <= now) || !/^https:\/\//.test(r.source_url ?? '');
@@ -166,8 +170,8 @@ export async function runPreflight({base, cookie = null, stage = 'live', local =
     if (rules.status === 200 && Array.isArray(rules.json?.rules)) {
       const problems = judgeRules(rules.json.rules, now);
       add('6', `Rules for the pilot species active and reviewed in the last ${RULES_FRESH_DAYS} days`, problems.length ? 'fail' : 'pass', problems.length ? problems.join('; ') : `${PILOT_SPECIES.length} species ok`);
-      const preview = judgeRules(rules.json.rules, now, PREVIEW_SPECIES);
-      add('6', `Rules the private preview reads (${PREVIEW_SPECIES.join(', ')}) active and reviewed`, preview.length ? 'fail' : 'pass', preview.length ? preview.join('; ') : `${PREVIEW_SPECIES.length} species ok`);
+      const preview = judgeRules(rules.json.rules, now, PREVIEW_SPECIES, PREVIEW_REGION);
+      add('6', `Rules the private preview reads (${PREVIEW_REGION}: ${PREVIEW_SPECIES.join(', ')}) active and reviewed`, preview.length ? 'fail' : 'pass', preview.length ? preview.join('; ') : `${PREVIEW_SPECIES.length} species ok`);
     } else add('6', 'Rules', 'fail', `GET /api/admin/rules: ${rules.status || rules.error}`);
   } else add('6', 'Rules', 'fail', adminWhy);
   add('6', 'The owner read each pilot row against its CDFW page', 'manual', '', 'Admin > Rules: open the source link, then "Checked, no change" or edit');
