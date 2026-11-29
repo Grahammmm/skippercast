@@ -1,0 +1,12 @@
+{
+ "omit": [
+  {
+   "evidence": "clip seam between adjacent surveyed areas, not a survey gap: 7 sliver parts, 75.09 m2 total over 7.58 km of outline; widest part 0.024 m (rectangle-equivalent short side); every vertex within 0.000 m of a surveyed area edge",
+   "geometry_sha256": "0f7d8aa94e7427481391b00a97dd69b64e56e358403545f1e3b78f30309d2180"
+  }
+ ],
+ "region": "south-big-sur-san-simeon",
+ "reviewed": "Pilot Sol checker on Grahammmm/skippercast#3852: RETURN 1 at 30cbce7e found the only no-survey feature to be sub-pixel near-collinear slivers; this record and its measured evidence go back to that checker for one verdict at the new head",
+ "schema": "sc-survey-seams/1",
+ "zone_detail_sha256": "699b1d069524edbee31150808e059cfe692212653f5513a02574acc73cc4c70e"
+}
