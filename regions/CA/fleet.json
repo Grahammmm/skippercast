@@ -1096,7 +1096,7 @@
       },
       "troll_pelagic": {
         "min_sog_kn": 5.0,
-        "max_sog_kn": 9.0,
+        "max_sog_kn": 8.0,
         "stop_max_minutes": 30,
         "min_minutes": 30
       },
