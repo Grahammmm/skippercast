@@ -46,11 +46,31 @@ private preview right now." and nothing is stored.
    launch and are far too high for a preview.
 3. **Model key.** The Worker uses its `ANTHROPIC_API_KEY` secret (the deploy uploads the repository secret). Check
    which key that is and that its account limit matches the budget; the caps above are the hard stop either way.
-4. **Switches** (repository variables, Settings → Secrets and variables → Actions → Variables):
-   `ENABLE_ADVISOR=true`, `TEXT_ADVISOR_ENABLED=true`, `ADVISOR_REPLIES_ENABLED=true`, `ADVISOR_BEST_BETS=true`,
+4. **Switches, replies off** (repository variables, Settings → Secrets and variables → Actions → Variables):
+   `ENABLE_ADVISOR=true`, `TEXT_ADVISOR_ENABLED=true`, `ADVISOR_REPLIES_ENABLED=false`, `ADVISOR_BEST_BETS=true`,
    `ADVISOR_HOWD_IT_GO=true`, `ADVISOR_BETA_REGIONS=morro-bay`. Leave `ADVISOR_SOCIAL_ENABLED`,
-   `ADVISOR_INBOX_ENABLED`, `PUBLIC_PAGES_ENABLED` and `ADVISOR_NUMBER` unset.
-5. **Deploy:** Actions → Deploy to Cloudflare → Run workflow (main). The run summary lists the deployed switches.
+   `ADVISOR_INBOX_ENABLED`, `PUBLIC_PAGES_ENABLED` and `ADVISOR_NUMBER` unset. Then deploy: Actions → Deploy to
+   Cloudflare → Run workflow (main); the run summary lists the deployed switches. The invite from step 1 keeps the chat
+   private, and with replies off messages are held and no model is called. The admin rules page and
+   `/api/admin/rules` answer 404 while `TEXT_ADVISOR_ENABLED` is off, so the rules can only be checked from here on.
+   Do not share the link yet.
+5. **Activate the Central rules rows.** Every rules row is imported as `review`, and while a row is in `review` the
+   friend tells the visitor to double-check for that fish on every day. In Admin → Rules, for each `california-central`
+   row Morro Bay reads (region `morro-bay` or all regions `*`) for rockfish, lingcod and halibut: open its CDFW source
+   link, then press **Checked, no change** (or **Edit**, then save, if the page differs). Either one makes the row `active`, stamps
+   it reviewed now and sets its next review date itself (90 days on, or the season's end if sooner); neither date can
+   be typed. A row that cannot be confirmed stays `review` (the friend then says "double-check" for that fish, which
+   is honest). Then run the preflight with an admin session:
+
+   ```bash
+   SKIPPERCAST_SESSION=<admin session cookie> node scripts/advisor/preflight.mjs --stage dark
+   ```
+
+   Check 6 "Rules the private preview reads (morro-bay: ...)" must be PASS. Rows for other regions (Cambria, Big Sur)
+   do not count for it. (The wider check 6 for every pilot species may still fail on fish without a row; that line is
+   for the public launch, not the preview.)
+6. **Replies on:** set `ADVISOR_REPLIES_ENABLED=true` and deploy again (same workflow). Run the preflight once more
+   without `--stage dark`; check 6 for the preview must still be PASS.
 
 ## Check before sharing the link
 

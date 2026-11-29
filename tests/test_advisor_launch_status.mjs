@@ -28,7 +28,7 @@ function deployment(overrides = {}, boats = ['one', 'two', 'three']) {
     caps: {llm: {used: 1, limit: 2000}, vision: {used: 1, limit: 400}}, media_jobs: {pending: 0}, meta: {configured: true, quota_usage: 1, quota_total: 50, page_token: 'EAAB' + 'q9Z'.repeat(20)}, inbox: {webhook_ready: true}};
   const routes = {
     '/api/health': [200, {build: 'b1'}], '/api/advisor/health': [200, {enabled: true, channel: 'bluebubbles', providers: ['claude']}], '/api/admin/health': [200, health],
-    '/api/admin/rules?jurisdiction=california-central': [200, {rules: PILOT_SPECIES.map(k => ({species_key: k, status: 'active', due: false, reviewed_at: '2026-10-10T00:00:00Z', source_url: 'https://wildlife.ca.gov/x'}))}],
+    '/api/admin/rules?jurisdiction=california-central': [200, {rules: PILOT_SPECIES.map(k => ({species_key: k, jurisdiction: 'california-central', region: '*', status: 'active', due: false, reviewed_at: '2026-10-10T00:00:00Z', source_url: 'https://wildlife.ca.gov/x'}))}],
     '/api/admin/boats': [200, {boats: boats.map(slug => ({slug, status: 'verified'})).concat([{slug: 'invited', status: 'pending'}])}],
     '/contact.vcf': [200, 'BEGIN:VCARD'], '/text': [302, '', {location: 'sms:+15550100'}],
     '/privacy.html': [200, '<h2 id="text-advisor">x</h2><p>Automatic deletion.</p>'], ...Object.fromEntries(boats.map(s => [`/boats/${s}`, [200, '<html>']])), ...overrides,
