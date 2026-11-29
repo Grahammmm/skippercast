@@ -58,6 +58,7 @@ SOURCES = ("marinecadastre",)       # public history sources this format accepts
 METHODS = (SCHEDULE,)
 REASON = "history-schedule"
 MAX_ENTRIES = 200
+READ_ERROR = "the evidence file cannot be read"   # fixed text: the path itself may identify a boat
 TOP = {"format", "region", "source", "method", "from", "to", "sampled_days", "entries"}
 ENTRY = {"vessel_id", "mmsi", "ais_name", "matched_days", "unmatched_days", "unreported_trip_days", "median_trip_hours"}
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
@@ -98,9 +99,11 @@ def check_file(doc: Any, region_id: str) -> tuple[dict, list[str]]:
         if not isinstance(entry, dict) or set(entry) != ENTRY:
             errors.append(f"{where}: an object with exactly {', '.join(sorted(ENTRY))}")
             continue
-        if not isinstance(entry["vessel_id"], str) or not HEX32.fullmatch(entry["vessel_id"]):
+        vessel_ok = isinstance(entry["vessel_id"], str) and HEX32.fullmatch(entry["vessel_id"]) is not None
+        mmsi_ok = isinstance(entry["mmsi"], str) and MMSI.fullmatch(entry["mmsi"]) is not None
+        if not vessel_ok:
             errors.append(f"{where}: vessel_id must be 32 lowercase hex characters")
-        if not isinstance(entry["mmsi"], str) or not MMSI.fullmatch(entry["mmsi"]):
+        if not mmsi_ok:
             errors.append(f"{where}: mmsi must be 9 digits, not starting with 0")
         if entry["ais_name"] is not None and not (isinstance(entry["ais_name"], str) and 0 < len(entry["ais_name"]) <= 40):
             errors.append(f"{where}: ais_name must be null or 1 to 40 characters")
@@ -110,10 +113,12 @@ def check_file(doc: Any, region_id: str) -> tuple[dict, list[str]]:
         if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not math.isfinite(hours) \
                 or not 0 < hours <= 240:
             errors.append(f"{where}: median_trip_hours must be a number above 0 and at most 240")
-        if entry["vessel_id"] in vessels or entry["mmsi"] in mmsis:
+        if (vessel_ok and entry["vessel_id"] in vessels) or (mmsi_ok and entry["mmsi"] in mmsis):
             errors.append(f"{where}: each vessel and each MMSI at most once per file")
-        vessels.add(entry["vessel_id"])
-        mmsis.add(entry["mmsi"])
+        if vessel_ok:                       # only checked text is hashed: a list or object here is an error, not a crash
+            vessels.add(entry["vessel_id"])
+        if mmsi_ok:
+            mmsis.add(entry["mmsi"])
     return doc, errors
 
 
@@ -161,9 +166,16 @@ def plan(doc: Mapping, vessels: list[dict], reviews: list[dict], digest: str, no
 
 def import_identity(path: Path, region_id: str, worker=None, now_ms: int | None = None) -> dict:
     """Check the file; with ``worker`` (None = a dry run: the file only) check it against the snapshot and post the
-    reviews. Any error posts nothing."""
-    data = Path(path).read_bytes()
-    doc, errors = check_file(json.loads(data.decode("utf-8")), region_id)
+    reviews. Any error posts nothing; a file that cannot be read or parsed is refused without its path (it may name a boat)."""
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        raise ValueError(READ_ERROR) from None
+    try:
+        parsed = json.loads(data.decode("utf-8"))
+    except ValueError:
+        raise ValueError("the evidence file is not UTF-8 JSON") from None
+    doc, errors = check_file(parsed, region_id)
     if errors:
         raise ValueError("; ".join(errors))
     if worker is None:
@@ -194,8 +206,11 @@ def main(argv=None) -> int:
         region = load_region(args.region)
         counts = import_identity(Path(args.file), region.id,
                                  None if args.dry_run else job_worker("use --dry-run to check only"))
-    except (FleetConfigError, WorkerError, ValueError, OSError) as error:
+    except (FleetConfigError, WorkerError, ValueError) as error:
         print(f"fleet ais identity: {error}", file=sys.stderr)
+        return 2
+    except OSError:                                     # never the raw message: it can carry the file's path
+        print("fleet ais identity: an input/output error (details withheld: they can carry a path)", file=sys.stderr)
         return 2
     print(json.dumps(counts, sort_keys=True))
     return 0

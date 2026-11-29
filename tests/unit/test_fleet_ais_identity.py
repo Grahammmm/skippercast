@@ -152,6 +152,42 @@ class IdentityImportTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("--dry-run", err.getvalue())
 
+    def cli(self, path):
+        """The job's own command (no --dry-run) with a fake Worker: (exit code, stderr, worker)."""
+        worker, err = FakeWorker(), io.StringIO()
+        with mock.patch.object(identity, "job_worker", return_value=worker), contextlib.redirect_stderr(err):
+            code = ais_main(["identity", "import", str(path), "--region", "CA"])
+        return code, err.getvalue(), worker
+
+    def test_cli_refuses_wrongly_typed_ids_by_position_without_a_worker_call(self):
+        # Lists and objects where text belongs used to crash the duplicate check (unhashable) instead of refusing.
+        for bad in ({"vessel_id": [BOAT]}, {"mmsi": {"n": FREE}}, {"vessel_id": {"id": BOAT}, "mmsi": [FREE]}):
+            with self.subTest(sorted(bad)):
+                body = doc(entry(), entry(OTHER, "999000405"), {**entry(), **bad})
+                code, err, worker = self.cli(self.write(body))
+                self.assertEqual(code, 2)
+                self.assertIn("entry 3", err)
+                self.assertNotIn("entry 1", err)
+                self.assertNotIn("entry 2", err)
+                for secret in (BOAT, FREE, OTHER, "SEA EXAMPLE"):
+                    self.assertNotIn(secret, err)
+                self.assertEqual(worker.posts, [])          # nothing posted, the good entries neither
+                self.assertNotIn("Traceback", err)
+
+    def test_cli_unreadable_or_unparsable_file_is_refused_without_its_path(self):
+        private = Path(self.tmp.name) / f"evidence-{BOAT}-{FREE}"
+        cases = {"missing": private / "identity.json", "a directory": private, "not json": private / "notes.txt"}
+        private.mkdir()
+        (private / "notes.txt").write_bytes(b"\xff\xfe not json")
+        for why, path in cases.items():
+            with self.subTest(why):
+                code, err, worker = self.cli(path)
+                self.assertEqual(code, 2)
+                self.assertTrue(err.startswith("fleet ais identity: the evidence file "), err)
+                for secret in (BOAT, FREE, self.tmp.name):
+                    self.assertNotIn(secret, err)
+                self.assertEqual(worker.posts, [])
+
 
 if __name__ == "__main__":
     unittest.main()
