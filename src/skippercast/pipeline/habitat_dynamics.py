@@ -13,7 +13,7 @@ import re
 import shutil
 from urllib.parse import quote, urlparse
 
-from .collect import Client, source, stamp
+from .collect import Client, legacy_chlorophyll_access_hold, source, stamp
 from .parsers import erddap_metadata, erddap_query, erddap_grid
 from .ocean import dap, bounds_indices
 from ..platform.contracts import REPO, atomic_json, load_region, load_catalogs, read_json
@@ -162,15 +162,7 @@ def satellite(client, region, request, kind):
         dataset = grid["dataset"]
         meta = {"attrs": {"NC_GLOBAL": {"license": grid["license"]}}}
     elif request.get("adapter") == "noaa-ncss-chlorophyll":
-        from .noaa_chlorophyll import fetch
-        west, south, east, north = _bounds(region)
-        grid = fetch(client, {"latitude": [south, north], "longitude": [west, east]})
-        samples = {(r["latitude"], r["longitude"]): r for r in grid["samples"]}
-        resolution = [.0375, .0375]
-        times = {grid["sample_at"]}
-        metadata_url = grid["catalog_url"]
-        dataset = grid["dataset"]
-        meta = {"attrs": {"NC_GLOBAL": {"license": grid["license"]}}}
+        return legacy_chlorophyll_access_hold(client)
     else:
         samples, resolution, times, metadata_url, dataset, meta = _erddap_satellite(client, region, request, kind)
     return _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, kind, _bounds(region))

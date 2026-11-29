@@ -208,6 +208,12 @@ def source(ident, name, kind, url, max_age, loader, now, previous=None, client_f
     return result
 
 
+def legacy_chlorophyll_access_hold(_client):
+    # CoastWatch excludes /thredds/ in robots.txt. Keep the scheduled feed
+    # visibly degraded until a documented, permitted source is qualified.
+    raise ValueError("Legacy NOAA chlorophyll access on hold pending a permitted source")
+
+
 def grid_loader(kind, bounds=None, config=None):
     bounds = BOUNDS if bounds is None else bounds
     if config and config.get("adapter") == "noaa-ncss-sst":
@@ -216,8 +222,7 @@ def grid_loader(kind, bounds=None, config=None):
         return lambda client: fetch(client, bounds)
     if config and config.get("adapter") == "noaa-ncss-chlorophyll":
         if kind != "chlorophyll": raise ValueError("NOAA NCSS chlorophyll adapter only supports chlorophyll")
-        from .noaa_chlorophyll import fetch
-        return lambda client: fetch(client, bounds)
+        return legacy_chlorophyll_access_hold
     if config and config.get("adapter") == "noaa-ncss-hfr":
         if kind != "currents": raise ValueError("NOAA NCSS HFR adapter only supports currents")
         from .noaa_hfr import fetch
