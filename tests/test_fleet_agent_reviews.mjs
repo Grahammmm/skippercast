@@ -71,18 +71,18 @@ test('the decision job decides a merge and an MMSI review as a tagged agent deci
   const {sql, db, R} = setup();
   try {
     assert.equal(REVIEW_DECIDER_REF, ref('fleet-review-decide.yml'));
-    const merge = await decide(db, ask(R.merge, {action: 'same-vessel', note: 'name and port match the public listing'}));
+    const merge = await decide(db, ask(R.merge, {action: 'same-vessel', vessel_id: vid(1), note: 'name and port match the public listing'}));
     assert.equal(merge.status, 200, JSON.stringify(merge.body));
     assert.deepEqual(row(sql, 'SELECT status,decided_by FROM fleet_reviews WHERE id=?', R.merge), {status: 'decided', decided_by: TAG});
-    const mmsi = await decide(db, ask(R.mmsi, {action: 'set-mmsi'}));
+    const mmsi = await decide(db, ask(R.mmsi, {action: 'set-mmsi', vessel_id: vid(2), mmsi: '366000002'}));
     assert.equal(mmsi.status, 200, JSON.stringify(mmsi.body));
     assert.equal(row(sql, 'SELECT mmsi FROM fleet_vessels WHERE id=?', vid(2)).mmsi, '366000002');
     assert.deepEqual(row(sql, "SELECT source_url,method FROM fleet_vessel_facts WHERE vessel_id=? AND field='mmsi'", vid(2)),
       {source_url: `admin:${TAG}`, method: 'admin'}, 'recorded through the admin decision path, tagged as the agent');
     assert.equal(row(sql, 'SELECT COUNT(*) AS n FROM fleet_ais_watch').n, 0, 'promotion to WATCHED keeps its own gate');
     // Repeating the stored decision is a repeat; a different one on the decided review is a conflict.
-    assert.equal((await decide(db, ask(R.mmsi, {action: 'set-mmsi'}))).body.repeated, true);
-    assert.equal((await decide(db, ask(R.mmsi, {action: 'reject-mmsi'}))).status, 409);
+    assert.equal((await decide(db, ask(R.mmsi, {action: 'set-mmsi', vessel_id: vid(2), mmsi: '366000002'}))).body.repeated, true);
+    assert.equal((await decide(db, ask(R.mmsi, {action: 'reject-mmsi', vessel_id: vid(2), mmsi: '366000002'}))).status, 409);
     // An admin still sees and can reverse-check it in the queue: the decided list carries the tag.
     const list = await worker.fetch(new Request(`${ORIGIN}/api/admin/fleet/reviews?status=decided`, {headers: {'x-test-owner': ADMIN}}),
       {ASSETS, DB: db, ...ON});
@@ -161,13 +161,13 @@ test('an agent never changes a listed vessel: status, class, MMSI and merges int
     const visible = publicIds(sql), before = snapshot(sql);
     assert.deepEqual(visible, [vid(3)], 'fixture: vessel 3 is public, listed vessel 4 is not (inactive)');
     const cases = [
-      [ask(L.vanished, {action: 'set-status', status: 'inactive'}), 'would hide a public profile'],
-      [ask(L.scope, {action: 'set-status', status: 'active'}), 'would make a listed profile public again'],
-      [ask(L.change, {action: 'set-status', status: 'active'}), 'change review reactivating a listed vessel'],
-      [ask(L.cls, {action: 'set-class'}), 'class shown on the public profile'],
-      [ask(L.cls, {action: 'set-class', vessel_class: 'long-range'}), 'class given in the decision'],
-      [ask(L.mmsi, {action: 'set-mmsi'}), 'MMSI pinned on a listed vessel'],
-      [ask(L.merge, {action: 'same-vessel'}), 'merging a candidate into a public profile'],
+      [ask(L.vanished, {action: 'set-status', vessel_id: vid(3), status: 'inactive'}), 'would hide a public profile'],
+      [ask(L.scope, {action: 'set-status', vessel_id: vid(4), status: 'active'}), 'would make a listed profile public again'],
+      [ask(L.change, {action: 'set-status', vessel_id: vid(4), status: 'active'}), 'change review reactivating a listed vessel'],
+      [ask(L.cls, {action: 'set-class', vessel_id: vid(3), vessel_class: 'six-pack'}), 'class shown on the public profile'],
+      [ask(L.cls, {action: 'set-class', vessel_id: vid(3), vessel_class: 'long-range'}), 'class given in the decision'],
+      [ask(L.mmsi, {action: 'set-mmsi', vessel_id: vid(3), mmsi: '366000003'}), 'MMSI pinned on a listed vessel'],
+      [ask(L.merge, {action: 'same-vessel', vessel_id: vid(3)}), 'merging a candidate into a public profile'],
       [ask(L.hiddenMerge, {action: 'same-vessel', vessel_id: vid(4)}), 'vessel named in the decision'],
     ];
     for (const [payload, why] of cases) {
@@ -190,10 +190,10 @@ test('a hidden vessel stays agent-decidable; decisions without a vessel write ar
   const {sql, db, L} = listedSetup();
   try {
     const visible = publicIds(sql);
-    const hidden = await decide(db, ask(L.hidden, {action: 'set-status', status: 'inactive'}));
+    const hidden = await decide(db, ask(L.hidden, {action: 'set-status', vessel_id: vid(1), status: 'inactive'}));
     assert.equal(hidden.status, 200, JSON.stringify(hidden.body));
     assert.equal(row(sql, 'SELECT status FROM fleet_vessels WHERE id=?', vid(1)).status, 'inactive');
-    for (const [id, decision] of [[L.mmsi, {action: 'reject-mmsi'}], [L.change, {action: 'confirm'}], [L.vanished, {action: 'dismiss'}],
+    for (const [id, decision] of [[L.mmsi, {action: 'reject-mmsi', vessel_id: vid(3), mmsi: '366000003'}], [L.change, {action: 'confirm'}], [L.vanished, {action: 'dismiss'}],
       [L.hiddenMerge, {action: 'new-vessel'}]]) {
       const got = await decide(db, ask(id, decision));
       assert.equal(got.status, 200, `${decision.action}: ${JSON.stringify(got.body)}`);
@@ -218,12 +218,71 @@ test('a vessel listed after the check is not changed: the decision is refused wh
           sql.prepare("UPDATE fleet_vessels SET profile_status='listed' WHERE id=?").run(vid(1)); return r; }}; }};
     }, batch: s => db.batch(s)};
     const before = row(sql, 'SELECT status,pinned_json FROM fleet_vessels WHERE id=?', vid(1));
-    const got = await decideAgentFleetReview(racing, ask(L.hidden, {action: 'set-status', status: 'inactive'}), '2026-10-02T09:00:00.000Z');
+    const got = await decideAgentFleetReview(racing, ask(L.hidden, {action: 'set-status', vessel_id: vid(1), status: 'inactive'}), '2026-10-02T09:00:00.000Z');
     assert.equal(flipped, true, 'the listing happened between the check and the write');
     assert.equal(got.status, 'invalid');
     assert.match(got.error, /listed vessel is decided by an admin only/);
     assert.deepEqual(row(sql, 'SELECT status,pinned_json FROM fleet_vessels WHERE id=?', vid(1)), before, 'status and pins unchanged');
     assert.equal(row(sql, 'SELECT status FROM fleet_reviews WHERE id=?', L.hidden).status, 'open');
     assert.equal(row(sql, "SELECT COUNT(*) AS n FROM fleet_vessel_facts WHERE vessel_id=? AND method='admin'", vid(1)).n, 0);
+  } finally { sql.close(); }
+});
+
+// The reviewer approves a decision bound to its exact content (review.py decision_commitment), so the agent path
+// never completes it from the review's own proposal, candidate or subject: what is stored is what was approved.
+test('an agent decision names what it writes: no review default fills it; a vessel-less rejection stays vessel-less', {skip}, async () => {
+  const {sql, db, R} = setup();
+  try {
+    const review = sql.prepare(`INSERT INTO fleet_reviews(id,region,kind,subject_id,candidate_json,proposal_json,score,status,opened_at,run_id)
+      VALUES(?,?,?,?,?,?,?,'open',?,?)`);
+    const C = {cls: 'c'.repeat(32), free: '9'.repeat(32)};
+    review.run(C.cls, REGION, 'class', vid(1), null, JSON.stringify({vessel_class: 'six-pack'}), 0.8, T0, 'run-1');
+    review.run(C.free, REGION, 'mmsi', null, JSON.stringify({mmsi: '366000009'}), null, 0.8, T0, 'run-1');
+    const before = snapshot(sql);
+    const cases = [
+      [ask(R.merge, {action: 'same-vessel'}), /vessel_id: an agent decision names it/, 'merge target from the proposal'],
+      [ask(R.mmsi, {action: 'reject-mmsi', mmsi: '366000002'}), /vessel_id: an agent decision names it/, 'rejection vessel from the subject'],
+      [ask(R.mmsi, {action: 'reject-mmsi', vessel_id: vid(2)}), /mmsi: an agent decision names it/, 'rejected MMSI from the candidate'],
+      [ask(R.mmsi, {action: 'set-mmsi', mmsi: '366000002'}), /vessel_id: an agent decision names it/, 'MMSI vessel from the subject'],
+      [ask(R.mmsi, {action: 'set-mmsi', vessel_id: vid(2)}), /mmsi: an agent decision names it/, 'MMSI from the candidate'],
+      [ask(C.cls, {action: 'set-class', vessel_id: vid(1)}), /vessel_class: an agent decision names it/, 'class from the proposal'],
+      [ask(C.cls, {action: 'set-class', vessel_class: 'six-pack'}), /vessel_id: an agent decision names it/, 'class vessel from the subject'],
+      [ask(R.conflict, {action: 'set-class', vessel_id: vid(1), vessel_class: 'six-pack'}), /does not decide a fact-conflict/, 'kind still checked'],
+      [ask(C.free, {action: 'reject-mmsi', vessel_id: vid(1), mmsi: '366000009'}), /vessel_id: not used by reject-mmsi/, 'no subject: no vessel'],
+      // An explicit JSON null is not a name either: no fallback is evaluated for it.
+      [ask(R.merge, {action: 'same-vessel', vessel_id: null}), /vessel_id: an agent decision names it/, 'null merge target'],
+      [ask(R.mmsi, {action: 'reject-mmsi', vessel_id: null, mmsi: '366000002'}), /vessel_id: an agent decision names it/, 'null rejection vessel'],
+      [ask(R.mmsi, {action: 'reject-mmsi', vessel_id: vid(2), mmsi: null}), /mmsi: an agent decision names it/, 'null rejected MMSI'],
+      [ask(R.mmsi, {action: 'set-mmsi', vessel_id: null, mmsi: '366000002'}), /vessel_id: an agent decision names it/, 'null MMSI vessel'],
+      [ask(R.mmsi, {action: 'set-mmsi', vessel_id: vid(2), mmsi: null}), /mmsi: an agent decision names it/, 'null MMSI'],
+      [ask(C.cls, {action: 'set-class', vessel_id: vid(1), vessel_class: null}), /vessel_class: an agent decision names it/, 'null class'],
+      [ask(C.cls, {action: 'set-class', vessel_id: null, vessel_class: 'six-pack'}), /vessel_id: an agent decision names it/, 'null class vessel'],
+      [ask(C.free, {action: 'reject-mmsi', vessel_id: null, mmsi: '366000009'}), /vessel_id: not used by reject-mmsi/, 'no subject: null vessel refused too'],
+      [ask(C.free, {action: 'reject-mmsi', mmsi: null}), /mmsi: an agent decision names it/, 'no subject: null MMSI'],
+    ];
+    for (const [payload, error, why] of cases) {
+      const got = await decide(db, payload);
+      assert.equal(got.status, 400, why);
+      assert.match(got.body.error, error, why);
+    }
+    assert.equal(snapshot(sql), before, 'nothing changed');
+    const stored = id => JSON.parse(row(sql, 'SELECT decision_json FROM fleet_reviews WHERE id=?', id).decision_json);
+    // A rejection on a review with no subject vessel stays vessel-less.
+    const free = await decide(db, ask(C.free, {action: 'reject-mmsi', mmsi: '366000009'}));
+    assert.equal(free.status, 200, JSON.stringify(free.body));
+    assert.deepEqual(stored(C.free), {action: 'reject-mmsi', mmsi: '366000009'});
+    // Named in full, the stored decision is exactly the named one.
+    const named = await decide(db, ask(R.mmsi, {action: 'reject-mmsi', vessel_id: vid(2), mmsi: '366000002'}));
+    assert.equal(named.status, 200, JSON.stringify(named.body));
+    assert.deepEqual(stored(R.mmsi), {action: 'reject-mmsi', vessel_id: vid(2), mmsi: '366000002'});
+    const cls = await decide(db, ask(C.cls, {action: 'set-class', vessel_id: vid(1), vessel_class: 'long-range'}));
+    assert.equal(cls.status, 200, JSON.stringify(cls.body));
+    assert.equal(row(sql, 'SELECT vessel_class FROM fleet_vessels WHERE id=?', vid(1)).vessel_class, 'long-range');
+    // The admin path keeps its defaults (unchanged): the merge target comes from the proposal.
+    const admin = await worker.fetch(new Request(`${ORIGIN}/api/admin/fleet/reviews/${R.merge}`, {method: 'POST',
+      headers: {'x-test-owner': ADMIN, 'Content-Type': 'application/json', Origin: ORIGIN},
+      body: JSON.stringify({action: 'same-vessel'})}), {ASSETS, DB: db, ...ON});
+    assert.equal(admin.status, 200, await admin.text());
+    assert.equal(stored(R.merge).vessel_id, vid(1));
   } finally { sql.close(); }
 });
