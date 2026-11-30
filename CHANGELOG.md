@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fishing Friend explains when the day's fishing hours have passed and offers to check the next day, rather than silently leaving the day out.
+
 - Fishing Friend treats yesterday and past weekdays as past, explains why Morro Bay landing counts are withheld, and distinguishes no listed boats from a short list. It no longer presents a rig description as a specified weight.
 - Pause automated collection of Morro Bay and Avila Beach charter reports while publisher permissions are unresolved. Reports shows no local charter reports are available, not zero trips; weather and tides continue updating.
 - The site no longer shows or serves Morro Bay and Avila Beach charter catch reports: the current daily feeds, every dated history snapshot and the site's own pages and API leave them out, and Reports says no local charter reports are available for the area. Weather, tides and every other feed are unchanged.

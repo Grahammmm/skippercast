@@ -13,13 +13,17 @@
 //    shore gets none, because offshore boat seas are not shore or bay conditions.
 // Pure: no I/O, no clock, no model call.
 import {BLOCKS, type ScoreFile, type ScoreRow} from './best-bets.ts';
+import {windowEpochs} from '../answers/conditions.ts';
 import {FORECAST_HELD} from '../answers/forecast-clock.ts';
 
 export const ANGLER_TYPES = Object.freeze(['small_boat', 'charter', 'kayak', 'shore'] as const);
 export type AnglerType = typeof ANGLER_TYPES[number];
 export type BoatCall = 'go' | 'no-go' | 'no-call';
-export type SafetyCall = BoatCall | 'captain-decides' | 'cannot-clear';
+export type SafetyCall = BoatCall | 'captain-decides' | 'cannot-clear' | 'day-over';
 export interface SafetyDay {date: string; call: SafetyCall; why: string[]; sea?: BoatCall}
+
+/** A day whose fishing blocks have all ended (best-bets.ts drops ended blocks): reported, never silently dropped (Fable F05b). */
+export const DAY_OVER = `today's fishing hours (${String(BLOCKS[0]!.start).padStart(2, '0')}:00-${String(BLOCKS[BLOCKS.length - 1]!.end).padStart(2, '0')}:00) have passed`;
 
 export const NO_THRESHOLDS = 'no checked safety limits for kayak or shore fishing yet, so this is not a go';
 export const CAPTAIN_DECIDES = 'the charter captain makes the go/no-go call';
@@ -91,11 +95,20 @@ export function boatCall(rows: readonly ScoreRow[], departure: string | null): {
   return {call: 'no-call', why: dep.length && why.length ? why : uniq([NO_DEPARTURE, ...why])};
 }
 
-/** One safety call per date for this angler type leaving from `departure`; dates with no block left are left out. */
-export function safetyCalls(file: ScoreFile, dates: readonly string[], angler: AnglerType, departure: string | null): SafetyDay[] {
+/**
+ * One safety call per date for this angler type leaving from `departure`. A date with no block left is reported as 'day-over'
+ * when `clock` is given (now + region timezone) and every block of that date has ended; without `clock` it is left out as before.
+ */
+export function safetyCalls(file: ScoreFile, dates: readonly string[], angler: AnglerType, departure: string | null,
+  clock?: {now: number; tz: string}): SafetyDay[] {
   return dates.flatMap((date): SafetyDay[] => {
     const boat = boatCall(file.rows.filter(r => r.date === date), departure);
-    if (!boat) return [];
+    if (!boat) {
+      if (!clock) return [];
+      const last = BLOCKS[BLOCKS.length - 1]!;
+      const [, end] = windowEpochs(date, clock.tz, {start: last.start, end: last.end});
+      return end < clock.now ? [{date, call: 'day-over', why: [DAY_OVER]}] : [];
+    }
     if (angler === 'small_boat') return [{date, ...boat}];
     if (angler === 'charter') return [{date, call: 'captain-decides', why: [CAPTAIN_DECIDES, ...boat.why], sea: boat.call}];
     if (angler === 'kayak' && boat.call === 'no-go') return [{date, call: 'no-go', why: boat.why, sea: boat.call}];

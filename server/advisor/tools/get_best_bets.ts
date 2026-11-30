@@ -94,7 +94,8 @@ export const getBestBets: AdvisorTool = {
       ? {type: 'trip_record', port: resolved.port, tripDate: dates[0]!, angler} : null;
     // Every call is for the port they leave from: a ground's block counts only when that port's own coast is open then too.
     const departure = portForecastPoint(resolved.port);
-    const go_no_go = safetyCalls(file, dates, angler, departure).map(d => ({...d, day: dayWord(d.date, today, language)}));
+    const go_no_go = safetyCalls(file, dates, angler, departure, {now: ctx.now, tz}).map(d => ({...d, day: dayWord(d.date, today, language)}));
+    const anyOver = go_no_go.some(d => d.call === 'day-over'), dayOver = anyOver && go_no_go.every(d => d.call === 'day-over');
     const call = (r: ScoreRow) => ({area: r.area, date: r.date, day: dayWord(r.date, today, language), hours: hoursOf([r.block]),
       comfort: r.conditions.comfort, factors: factorsFor(r),
       confidence_words: SURE_WORDS[language][r.evidence as 'Moderate' | 'Low']});
@@ -110,8 +111,10 @@ export const getBestBets: AdvisorTool = {
       advisories_checked: file.advisories_checked, forecast_issued: file.forecast_issued, forecast_age_hours: file.forecast_age_hours,
       limitations: file.limitations,
       note: ['First answer "can I go?" from go_no_go with its why, for this port only: go names the open areas and their hours (only those); no-go says why; no-call says you cannot call it; captain-decides gives the sea; cannot-clear gives get_conditions and says you cannot clear a kayak or shore trip yet.',
+        anyOver ? 'day-over: that day\'s fishing hours have ended; say so and offer the next day.' : '',
         bar ? 'A go is open water, not the bar: give bar_check word for word.' : '',
         !file.advisories_checked ? 'NWS advisories could not be checked or the check is old: make no call, say so and point to the NWS forecast.'
+        : dayOver ? 'Every day asked about has passed its fishing hours (day-over): say that plainly, make no call for it, and offer tomorrow.'
         : !boat ? 'No ground call for kayak or shore: these are offshore boat grounds.'
         : bets.length ? `Then make one clear call from the first best bet (area, day, hours)${angler === 'charter' ? ' as the day and hours to book; the captain picks the spot' : ''}: say what helps and anything that hurts from its factors, in plain words, and its confidence_words word for word. Never give a neutral "not used" factor as a reason. Marine alerts are as of the last NWS check: never say the trip is clear of advisories; tell them to check current NWS marine alerts before leaving. It is a call on weather and seafloor structure, not a catch prediction.`
         : allShut ? 'Rockfish and lingcod are both out of season in the rules table on these days: no best bet; say so from legal (closed, or double-check with the rules link).'
