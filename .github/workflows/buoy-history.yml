@@ -83,7 +83,8 @@ jobs:
             mkdir -p var/published/regions/morro-bay
             cp var/history/regions/morro-bay/history.json var/published/regions/morro-bay/history.json
             # A retry reloads the shared tree; both public destinations need the same checked snapshot.
-            python scripts/withhold_catch.py var/published && python scripts/data_branch_census.py var/published || exit 1
+            python scripts/withhold_catch.py var/published && \
+            python scripts/data_branch_census.py var/published || exit 1
             if bash scripts/publish_branch_snapshot.sh data var/published "Refresh NDBC buoy history ($MODE)"; then
               bash scripts/publish_branch_r2.sh var/published data
               exit 0

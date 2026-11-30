@@ -155,6 +155,10 @@ class WithholdTests(unittest.TestCase):
         found = []
         for path in sorted(folder.glob("*.y*ml")):
             workflow = path.read_text()
+            if path.name == "buoy-history.yml":
+                self.assertEqual(sum(scrub in line or census in line
+                                     for line in workflow.splitlines()), 2)
+            workflow = " ".join(workflow.replace("\\\n", "").split())
             if publish not in workflow and r2 not in workflow:
                 continue
             found.append(path.name)
