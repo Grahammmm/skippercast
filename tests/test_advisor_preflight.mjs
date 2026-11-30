@@ -2,9 +2,9 @@
 // offline against a fake deployment. Every checklist item reports PASS, FAIL or
 // MANUAL; GET requests only, with the session cookie only on /api/admin/*; the
 // rules judge; the argument parser; the cookie never in the output.
-import test from 'node:test';
+import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parseArgs, runPreflight, formatResults, judgeRules, previewSpecies, PILOT_SPECIES, PREVIEW_SPECIES, RUNBOOKS, COOKIE} from '../scripts/advisor/preflight.mjs';
@@ -16,6 +16,7 @@ const rule = (species_key, extra = {}) => ({species_key, jurisdiction: 'californ
 /** A checkout with the runbooks and a threat model, so the local checks have files to find. */
 function checkout({runbooks = RUNBOOKS, threat = '## Text Advisor\n'} = {}) {
   const root = mkdtempSync(join(tmpdir(), 'preflight-'));
+  after(() => rmSync(root, {recursive: true, force: true}));
   mkdirSync(join(root, 'docs/operations/runbooks'), {recursive: true}); mkdirSync(join(root, 'docs/legal'), {recursive: true});
   for (const name of runbooks) writeFileSync(join(root, `docs/operations/runbooks/${name}.md`), '# x\n');
   writeFileSync(join(root, 'docs/legal/threat-model.md'), threat);
