@@ -7,7 +7,7 @@ the repo's test. stdlib only. Rule H in reports/fable/HANDOFFS.md "## F-RECHECK 
   S1 history : machine-derived author/committer e-mail domains in `git log HEAD` (works identically on the box and in CI).
   S2 box     : kernel nodename + its canonical names from a pure-text /etc/hosts parse + $HOME. Skipped in hosted CI.
   S3 never   : hostname -f, socket.getfqdn, gethostbyname*, getaddrinfo.
-  S6 coverage: the report always says how many patterns each source produced; zero coverage is exit 2, never a silent 0.
+  S6 coverage: report how many patterns each source produced; shallow/unreadable history or zero coverage exits 2.
 """
 from __future__ import annotations
 
@@ -58,13 +58,16 @@ def is_machine_domain(domain: str, nodename: str = "") -> bool:
 
 def history_identities(repo: Path, nodename: str = "", git_log=None) -> Identities:
     """S1: every author/committer e-mail in HEAD's history whose domain is machine-derived.
-    `git_log` is injectable for tests; default runs `git log --format=%ae%n%ce HEAD`. Output never echoed."""
+    `git_log` is injectable for tests; default reads complete HEAD ancestry and raises on incomplete history.
+    Output is never echoed."""
     out = Identities()
     if git_log is None:
+        shallow = subprocess.run(["git", "rev-parse", "--is-shallow-repository"], cwd=repo, capture_output=True,
+                                 text=True, check=True)
+        if shallow.stdout.strip() != "false":
+            raise ValueError("shallow or unreadable history")
         result = subprocess.run(["git", "log", "--format=%ae%n%ce", "HEAD"], cwd=repo, capture_output=True,
-                                text=True, check=False)
-        if result.returncode != 0:
-            return out  # empty repo or no HEAD: no coverage from history, reported by the caller
+                                text=True, check=True)
         lines = result.stdout.splitlines()
     else:
         lines = list(git_log)
@@ -187,7 +190,11 @@ def run(root: Path, env: dict | None = None, fail_on_match: bool = False, nodena
             node_for_history = socket.gethostname().strip()
         except OSError:
             node_for_history = ""
-    hist = history_identities(root, node_for_history or "")
+    try:
+        hist = history_identities(root, node_for_history or "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print("Public tree privacy scan incomplete: shallow/unreadable history.", file=err)
+        return 2
     box = box_identities(env, nodename=nodename, hosts_path=hosts_path)
     hist_pats = host_path_patterns(hist)
     box_pats = host_path_patterns(box)
