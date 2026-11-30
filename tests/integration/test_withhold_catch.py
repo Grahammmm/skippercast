@@ -145,14 +145,35 @@ class WithholdTests(unittest.TestCase):
         self.assertEqual(self.run_script("data_branch_census").returncode, 2)
 
     def test_workflow_checks_before_both_publishers(self):
-        # Checking after either publisher would report an exposure instead of preventing it.
-        workflow = (ROOT / ".github/workflows/daily-data.yml").read_text()
-        load = workflow.index("publish_branch_snapshot.sh --load data var/published")
+        # A second publisher or a lease retry must not reuse an unchecked snapshot.
+        folder = ROOT / ".github/workflows"
+        publish = "publish_branch_snapshot.sh data var/published"
+        r2 = "publish_branch_r2.sh var/published data"
+        load = "publish_branch_snapshot.sh --load data var/published"
         scrub = "python scripts/withhold_catch.py var/published"
-        first = workflow.index(scrub, load)
-        self.assertLess(first, workflow.index("cp var/published/latest.json var/previous.json"))
-        last = workflow.index(scrub, first + 1)
-        census = workflow.index("python scripts/data_branch_census.py var/published", last)
-        self.assertLess(workflow.index("cp docs/data-feed-readme.md"), last)
-        self.assertLess(census, workflow.index("publish_branch_snapshot.sh data var/published"))
-        self.assertLess(census, workflow.index("publish_branch_r2.sh var/published data"))
+        census = "python scripts/data_branch_census.py var/published"
+        found = []
+        for path in sorted(folder.glob("*.y*ml")):
+            workflow = path.read_text()
+            if publish not in workflow and r2 not in workflow:
+                continue
+            found.append(path.name)
+            with self.subTest(workflow=path.name):
+                # If the writer reloads on a lost lease, both checks must be inside
+                # the loop, after the last mutation and before either publisher.
+                start = (workflow.index("for attempt in 1 2 3; do")
+                         if "for attempt in 1 2 3; do" in workflow else workflow.index(load))
+                if path.name == "daily-data.yml":
+                    self.assertLess(workflow.index(scrub, start),
+                                    workflow.index("cp var/published/latest.json var/previous.json"))
+                    start = workflow.index("cp docs/data-feed-readme.md")
+                elif path.name == "buoy-history.yml":
+                    start = workflow.index("cp var/history/regions/morro-bay/history.json", start)
+                if "for attempt in 1 2 3; do" in workflow:
+                    checked = workflow.find(scrub + " && " + census + " || exit 1", start)
+                else:
+                    checked = workflow.find(census, workflow.index(scrub, start))
+                self.assertNotEqual(checked, -1, "missing final catch gate")
+                self.assertLess(checked, min(workflow.index(publish, start), workflow.index(r2, start)))
+        self.assertIn("daily-data.yml", found)
+        self.assertIn("buoy-history.yml", found)
