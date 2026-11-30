@@ -41,6 +41,12 @@ def _cut_off_shallow(tool, original, short, depth, tf):
     rr, cc = np.nonzero(depth < 60)
     x, y = tf @ (cc + 0.5, rr + 0.5)
     x, y = np.asarray(x), np.asarray(y)
+    if original.is_closed and short.is_closed:
+        from shapely.geometry import Polygon
+
+        a, b = Polygon(original.coords), Polygon(short.coords)
+        if a.is_valid and b.is_valid:
+            return int(intersects_xy(a.symmetric_difference(b), x, y).sum())
     return sum(int(intersects_xy(face, x, y).sum()) for face in polygonize(unary_union([original, short])))
 
 
@@ -90,11 +96,17 @@ def test_isolated_unknown_shoal_is_never_cut_off(tool):
 def test_closed_ring_is_not_collapsed(tool):
     from shapely.geometry import LineString
 
-    tf, depth, unknown, _, _ = _setup(tool)
-    deep_everywhere = np.full_like(depth, 90.0)
+    tf, depth, unknown, _, lonlat = _setup(tool)
+    cx, cy = X0 + 200, Y0 - 100
+    x = X0 + np.arange(W) + 0.5
+    y = Y0 - np.arange(H) - 0.5
+    depth = np.where(np.hypot(x[None, :] - cx, y[:, None] - cy) < 2, 30.0, 90.0)
     t = np.linspace(0, 2 * np.pi, 41)
-    ring = LineString(np.column_stack([X0 + 200 + 4 * np.cos(t), Y0 - 100 + 4 * np.sin(t)]))
+    ring = LineString(np.column_stack([cx + 4 * np.cos(t), cy + 4 * np.sin(t)]))
     ring = LineString(list(ring.coords[:-1]) + [ring.coords[0]])
     coords = np.asarray(ring.coords)
-    deep = tool._v3_deep_side_simplify(ring, coords, [(0, len(coords))], 15.0, unknown, deep_everywhere, 60, tf)
-    assert deep.is_closed and len(deep.coords) >= 4
+    # At a tolerance larger than the entire ring, the enclosed shoal must still stay inside.
+    deep = tool._v3_deep_side_simplify(ring, coords, [(0, len(coords))], 15.0, unknown, depth, 60, tf)
+    assert deep.is_closed and 4 <= len(deep.coords) < len(ring.coords)
+    assert _cut_off_shallow(tool, ring, deep, depth, tf) == 0
+    assert tool._v3_shoal_safe(ring, deep, unknown, depth, 60, tf, lonlat) is deep

@@ -517,11 +517,25 @@ def _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat):
     if not rr.size:
         return short
 
-    x, y = lonlat.transform(*(centres @ (cc + col0, rr + row0)))
+    px, py = centres @ (cc + col0, rr + row0)
+    # Test exact hits in the raster frame first. Marching-squares vertices
+    # and cell centres share lattice coordinates; rounding after projection
+    # to lon/lat can move a centre off a shortcut that runs right through it.
+    if intersects_xy(short, np.asarray(px, dtype=float), np.asarray(py, dtype=float)).any():
+        return original
+    x, y = lonlat.transform(px, py)
     # Compare before the lon/lat clip: clipping can open the faces between
     # the two lines and make a shoal on the inside of the clip undetectable.
-    if intersects_xy(short_ll, x, y).any() or any(
-            intersects_xy(face, x, y).any() for face in polygonize(unary_union([orig_ll, short_ll]))):
+    if intersects_xy(short_ll, x, y).any():
+        return original
+    if orig_ll.is_closed:
+        # A ring: the faces between the two lines are the symmetric difference of their interiors. The common
+        # interior (the shoal the ring surrounds) does not change side and must not count against the shortcut.
+        from shapely.geometry import Polygon
+        inner_o, inner_s = Polygon(orig_ll.coords), Polygon(short_ll.coords)
+        if inner_o.is_valid and inner_s.is_valid:
+            return original if intersects_xy(inner_o.symmetric_difference(inner_s), x, y).any() else short
+    if any(intersects_xy(face, x, y).any() for face in polygonize(unary_union([orig_ll, short_ll]))):
         return original
     return short
 
