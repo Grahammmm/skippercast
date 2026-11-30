@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Concurrent feed requests no longer wait on one another to read a new release. Temporary storage errors now tell clients to retry.
+
 - Fishing Friend no longer includes monthly fleet activity in port reports. Current landing-report notices are unchanged.
 
 - The daily publisher strips withheld charter reports from carried-forward and freshly collected feeds, then checks the staged snapshot before writing it to either destination.
