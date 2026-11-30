@@ -270,7 +270,19 @@ test('UX prototype: useful answer, one refinement tap, and the chart stays', asy
       const canvas = host.querySelector('canvas.maplibregl-canvas');
       const canvasHits = [0.2, 0.35, 0.5, 0.65, 0.8].flatMap(dx => [0.2, 0.35, 0.5, 0.65, 0.8].map(dy =>
         document.elementFromPoint(stage[0]! + dx * (stage[2]! - stage[0]!), stage[1]! + dy * (stage[3]! - stage[1]!)) === canvas)).filter(Boolean).length;
-      return {freePx, freePct: Math.round(1000 * freePx / (vv.width * vv.height)) / 10, canvasHits, rectangles: rectangles.length};
+      const headerElement = document.querySelector('.app-top');
+      const header = headerElement ? bounds(headerElement) : null;
+      // A floating header's transparent rows must not intercept Chart gestures.
+      const headerGaps = [];
+      for (let y = Math.max(header?.[1] ?? 0, stage[1]!) + 4; header && y < header[3]!; y += 8) {
+        for (let x = stage[0]! + 4; x < stage[2]!; x += 8) {
+          if (rectangles.some(({rect: [l = 0, t = 0, r = 0, b = 0]}) => x >= l && x <= r && y >= t && y <= b)) continue;
+          const hit = document.elementFromPoint(x, y);
+          headerGaps.push(hit === canvas ? null : {x, y, interceptedBy: hit?.className?.toString()});
+        }
+      }
+      return {freePx, freePct: Math.round(1000 * freePx / (vv.width * vv.height)) / 10, canvasHits, stage, header, rectangles,
+        headerGapSamples: headerGaps.length, headerGapMisses: headerGaps.filter(Boolean)};
     })});
   const before = await sample();
   expect(await page.evaluate(() => ({actions: JSON.parse(sessionStorage.getItem('funnel-actions')!),
@@ -307,6 +319,15 @@ test('UX prototype: useful answer, one refinement tap, and the chart stays', asy
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(marker);
   await expect(chart).toHaveAttribute('data-view', after.camera);
   const acceptanceViewport = page.viewportSize();
+  if (isMobile && acceptanceViewport?.width === 390 && acceptanceViewport.height === 844) {
+    // The flow-only checkpoint could pass every answer check while losing ~22% of usable Chart.
+    const reference = info.project.name === 'phone-webkit' ? [215263, 209959] : [215261, 209957];
+    for (const [i, snapshot] of [before, after].entries()) {
+      expect(Math.abs(snapshot.map.freePx - reference[i]!) / reference[i]!).toBeLessThanOrEqual(0.01);
+      expect(snapshot.map.headerGapSamples).toBeGreaterThan(0);
+      expect(snapshot.map.headerGapMisses).toEqual([]);
+    }
+  }
   if (isMobile) {
     // A narrow phone and larger browser type must not hide the estimate or safety warning under fixed controls.
     for (const width of [390, 320]) {
@@ -334,6 +355,45 @@ test('UX prototype: cold feed failure gives visible Retry and no verdict', async
   await retry.click({trial: true});
   await expect(answer.locator('.app-verdict-word')).toHaveCount(0);
   await expect(page.locator('[data-options-panel]')).toHaveCount(0);
+});
+
+// Overlaid controls can be visible yet fail hit testing, and opening a sheet can strand keyboard focus.
+test('UX prototype: existing map controls, keyboard and Sources remain reachable', async ({page, isMobile}) => {
+  await prepareFeeds(page);
+  await page.goto('/map?region=morro-bay');
+  const chart = page.locator('.app-chart');
+  await expect(chart).toHaveAttribute('aria-busy', 'false');
+  const presentation = page.locator('.app-presentation').getByRole('button', {name: 'Chart', exact: true});
+  const source = page.locator('.map-sources-link a');
+  const zoom = chart.locator('.maplibregl-ctrl-zoom-in');
+  await expect(source).toHaveAttribute('href', /\/sources#data-sources$/);
+  for (const control of [source, zoom, presentation]) await control.click({trial: true});
+  if (isMobile) {
+    const header = page.locator('.app-top');
+    const options = header.getByRole('button', {name: 'Map options', exact: true});
+    const limits = header.locator('.app-limits-trigger');
+    for (const control of [header.getByRole('link', {name: 'SkipperCast'}), options, limits,
+      header.locator('.app-account-top-trigger'), header.getByRole('button', {name: 'Kayak', exact: true})]) {
+      await control.click({trial: true});
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await options.click();
+    const panel = page.locator('[data-options-panel]');
+    await expect(panel.getByRole('region', {name: 'Legend'})).toBeVisible();
+    await panel.press('Escape');
+    await expect(options).toBeFocused();
+    const details = page.locator('.app-prototype-answer').getByRole('button', {name: 'Details', exact: true});
+    await details.press('Enter');
+    const detailPanel = page.locator('#mobile-prototype-panel');
+    await expect(detailPanel).toBeFocused();
+    await detailPanel.press('Escape');
+    await expect(details).toBeFocused();
+    await page.setViewportSize({width: 844, height: 390});
+    await source.click({trial: true});
+  } else {
+    await expect(page.getByRole('region', {name: 'Legend'})).toBeVisible();
+    await expect(page.locator('.app-stage .app-rail')).toBeVisible();
+  }
 });
 
 // Shared view is a public guest URL, not a copied account or catch record. On resize and reload

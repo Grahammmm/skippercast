@@ -521,6 +521,22 @@ body { background: var(--bg); color: var(--text); font: var(--weight-regular) va
 .app-mobile[data-prototype="card"] .app-presentation { top: calc(var(--touch-min) + var(--space-2)); }
 .app-mobile[data-prototype="card"] .app-tabs { position: static; grid-area: tabs; height: auto; }
 .app-mobile[data-prototype="card"] .app-prototype-dock { position: absolute; right: var(--space-2); bottom: var(--space-2); width: min(17rem, calc(100% - 6rem)); z-index: calc(var(--z-map-chrome) + 1); }
+/* Let Chart span the measured header row. The presentation controls start in
+   the next row, even if the place name or account controls wrap. */
+@container coast-answer (width > 22.5rem) and (height > 20rem) and (aspect-ratio < 1) {
+  .app-mobile[data-prototype="card"] .app-top { pointer-events: none; }
+  .app-mobile[data-prototype="card"] .app-top :is(.app-top-card, .app-top-row > button, .app-profile, .app-account-top-trigger, .app-account-panel, dialog[open]) { pointer-events: auto; }
+  .app-mobile[data-prototype="card"] .app-top-card { flex: 0 1 auto; min-width: 0; padding-bottom: 0; }
+  .app-mobile[data-prototype="card"] .app-top-card .app-location { white-space: normal; overflow-wrap: anywhere; }
+  .app-mobile[data-prototype="card"] .app-profile { align-self: flex-start; grid-template-columns: repeat(4, minmax(0, auto)); max-width: 100%; }
+  .app-mobile[data-prototype="card"] :is(.app-profile, .app-presentation > .ui-segmented) { padding: 0; }
+  .app-mobile[data-prototype="card"] .app-profile .ui-chip { padding-inline: var(--space-1); }
+  .app-mobile[data-prototype="card"] .app-coast-frame,
+  .app-mobile[data-prototype="card"] .app-stage { display: grid; grid-template-rows: subgrid; }
+  .app-mobile[data-prototype="card"] .app-coast-frame { grid-area: 1 / 1 / 3; }
+  .app-mobile[data-prototype="card"] .app-stage { position: relative; grid-area: 1 / 1 / 3; }
+  .app-mobile[data-prototype="card"] .app-presentation { grid-area: 2 / 1; top: var(--space-2); }
+}
 @container coast-answer (max-width: 22.5rem) or (max-height: 20rem) {
   .app-mobile[data-prototype="card"] .app-top { padding-inline: var(--space-2); }
   .app-mobile[data-prototype="card"] .app-top-card { flex-basis: 100%; }
