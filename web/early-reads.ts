@@ -111,16 +111,21 @@ function untilAborted(promise: Promise<Response>, signal: AbortSignal | null | u
 /**
  * Start region `id`'s verdict reads now (the region the page address names by default) and wrap `scope.fetch` so the first
  * matching read takes each answer. Does nothing without a region, a fetch or a page address. Returns the started paths.
+ * `onRegion`, when given, receives a COPY of the region.json answer (G136: the shell's loading status names the place from it);
+ * the copy is taken before anyone else can read the answer, so the app's hand-over is unchanged.
  */
 export function startEarlyReads(scope: Scope = globalThis, id: string | null = scope.location ? earlyRegion(scope.location.href) : null,
-  now: () => number = Date.now): string[] {
+  now: () => number = Date.now, onRegion?: (copy: Promise<Response>) => void): string[] {
   const page = scope.location?.href, original = scope.fetch;
   if (!id || !page || typeof original !== 'function') return [];
   const started = new Map<string, Started>();
+  const regionPath = earlyReads(id)[0]?.path;
   for (const {path, init} of earlyReads(id)) {
     const url = new URL(path, page).href;
     const response = original.call(scope, url, init);
     response.catch(() => {}); // a failed early read is the app's read failing: it is reported where the app takes it, never here
+    // The first reaction registered on the answer, so it runs before the app's read can lock the body.
+    if (onRegion && path === regionPath) { const copy = response.then(answer => answer.clone()); copy.catch(() => {}); onRegion(copy); }
     started.set(url, {credentials: init.credentials ?? 'same-origin', redirect: init.redirect ?? 'follow', at: now(), response});
   }
   scope.fetch = ((input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
