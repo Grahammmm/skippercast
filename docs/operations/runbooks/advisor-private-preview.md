@@ -49,12 +49,31 @@ private preview right now." and nothing is stored.
 4. **Switches, replies off** (repository variables, Settings → Secrets and variables → Actions → Variables):
    `ENABLE_ADVISOR=true`, `TEXT_ADVISOR_ENABLED=true`, `ADVISOR_REPLIES_ENABLED=false`, `ADVISOR_BEST_BETS=true`,
    `ADVISOR_HOWD_IT_GO=true`, `ADVISOR_BETA_REGIONS=morro-bay`. Leave `ADVISOR_SOCIAL_ENABLED`,
-   `ADVISOR_INBOX_ENABLED`, `PUBLIC_PAGES_ENABLED` and `ADVISOR_NUMBER` unset. Then deploy: Actions → Deploy to
-   Cloudflare → Run workflow (main); the run summary lists the deployed switches. The invite from step 1 keeps the chat
+   `ADVISOR_INBOX_ENABLED`, `PUBLIC_PAGES_ENABLED` and `ADVISOR_NUMBER` unset. Before deploying, check two things.
+   The newest automatic Deploy to Cloudflare run for main must be green with its `stage_relief` job passed: a manual
+   run only reads relief objects back, so while that job is red (a relief pointer whose final release is not
+   published) every manual deploy, this one and every switch-off deploy below included, is skipped the same way.
+   Stop and hand that to the relief release owner (`catalog/relief/README.md`); do not retry here. And write down the
+   live Worker version id (the last deploy's run log or `wrangler deployments list`): it is the rollback target in
+   "Switch off". Then deploy: Actions → Deploy to Cloudflare → Run workflow (main); the run's `deploy` job must
+   succeed and `/deploy.json` must show that commit. The run summary lists the deployed switches. The invite from step 1 keeps the chat
    private, and with replies off messages are held and no model is called. The admin rules page and
    `/api/admin/rules` answer 404 while `TEXT_ADVISOR_ENABLED` is off, so the rules can only be checked from here on.
    Do not share the link yet.
-5. **Activate the Central rules rows.** Every rules row is imported as `review`, and while a row is in `review` the
+
+   - **4d. Admin session (do this first).** The attended owner signs in with their existing account. If it lacks the
+     advisor admin role, only the authorized owner runs `node scripts/advisor/grant-admin.mjs <user-id> --apply`
+     with that account's `users.id`. This grants the role; it does not create a session. Run the dark preflight
+     shown in step 5 with the signed-in admin session. If it reports `no session`, a non-admin response, or an
+     unavailable endpoint, stop and resolve that first. None of those results proves that rules are missing.
+   - **4c. Rules present.** Only if authenticated dark preflight check 6 says `no row` for rockfish, lingcod, or
+     halibut, the key holder reviews the dry run (`node scripts/advisor/import-rules.mjs` from the deployed commit)
+     and confirms the intended remote D1 database before running `node scripts/advisor/import-rules.mjs --apply`
+     without `--complete`. The current inputs yield 96 upserts across jurisdictions, not just Morro Bay. New or
+     changed rows enter `review`; unchanged active rows stay active. Re-run the dark preflight. If a required row
+     is still missing, stop with replies off rather than repeating the import. Row presence alone is not a pass.
+
+5. **Activate the Central rules rows.** New and changed rules rows are imported as `review`, and while a row is in `review` the
    friend tells the visitor to double-check for that fish on every day. In Admin → Rules, for EVERY `california-central`
    row Morro Bay reads (region `morro-bay` or all regions `*`; today the 17 `*` rows: rockfish, lingcod, halibut,
    cabezon, canary, copper, cowcod, quillback, vermilion, yelloweye, bronzespotted, kelp greenling, salmon, Dungeness
@@ -71,7 +90,9 @@ private preview right now." and nothing is stored.
    Check 6 "Rules the private preview reads (morro-bay: every row it reads ...)" must be PASS: it lists every Morro Bay
    row still in `review`, and rockfish, lingcod and halibut must each have a row. Rows for other regions (Cambria, Big Sur)
    do not count for it. (The wider check 6 for every pilot species may still fail on fish without a row; that line is
-   for the public launch, not the preview.)
+   for the public launch, not the preview.) A PASS proves only that those three fish have a row; it is not proof that
+   all 17 rows are present. Record the count and keys of the rows you confirmed in Admin → Rules (keys only, not
+   contents); the 17 named rows must be present and `active` before step 6.
 6. **Replies on:** set `ADVISOR_REPLIES_ENABLED=true` and deploy again (same workflow). Run the preflight once more
    without `--stage dark`; check 6 for the preview must still be PASS.
 
@@ -90,7 +111,10 @@ and the next day's log shows `advisor_model_turn` lines and no `advisor_slot_ran
 ## Switch off
 
 Fastest: set `ADVISOR_REPLIES_ENABLED=false` and deploy (messages are held, no model calls). Full: unset
-`TEXT_ADVISOR_ENABLED` and deploy (every advisor path 404s). Delete the invite last
+`TEXT_ADVISOR_ENABLED` and deploy (every advisor path 404s). If deploys are held at `stage_relief` (see step 4),
+both of those deploys are skipped: switch off with Actions → Deploy to Cloudflare → Run workflow, action `rollback`,
+version = the id you wrote down in step 4. Rollback does not need relief staging. Leave the version empty only if you
+are sure that the newest version from a different commit is dark. Delete the invite last
 (`npx --yes wrangler@4.142.0 secret delete ADVISOR_WEB_INVITE --name skippercast`): deleting it while the switches
 are on opens the chat and every other advisor surface to everyone.
 
