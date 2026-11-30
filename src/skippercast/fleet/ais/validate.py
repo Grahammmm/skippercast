@@ -25,8 +25,9 @@
    when no derived trip covers it. Minutes the classifier marks ``gap`` (no
    positions) are reported but not scored.
 3. **report**: precision and recall for fishing (the three fishing modes together:
-   a drift minute predicted troll still counts as fishing; ``uncertain`` counts
-   as not fishing) and per label, a
+   a drift minute predicted troll still counts as fishing; a prediction of
+   ``uncertain`` is not fishing, but an ``uncertain`` hand label is unscored)
+   and per scored label, a
    confusion table in minutes, trips scored and missing, labels by labeller kind
    (a person's ``users.id`` or ``agent:<name>``), and the target before any public
    use: at least 30 trips, fishing precision >= 0.8 and recall >= 0.7, and the same
@@ -93,7 +94,8 @@ __all__ = ["HOLDOUT_PERCENT", "LABELS", "PREDICTIONS", "SPLITS", "TARGET", "Inte
            "score", "sync", "target", "transit_lost", "validation_dir"]
 
 LABELS = ("in-port", "transit", "drift-anchor", "troll-slow", "troll-pelagic")
-PREDICTIONS = LABELS + ("uncertain", "gap", "none")
+UNSCORED_LABELS = ("uncertain",)
+PREDICTIONS = LABELS + UNSCORED_LABELS + ("gap", "none")
 UNSCORED = ("gap",)
 TARGET = {"trips": 30, "fishing_precision": 0.8, "fishing_recall": 0.7}   # also each mode's precision and recall
 LEAD_MS = TAIL_MS = HOUR          # positions copied around a trip, so its departure and return are seen in port
@@ -127,9 +129,13 @@ def _minutes(interval: Interval) -> range:
     return range(first, interval.end, MINUTE)
 
 
+def _empty_table() -> dict[str, dict[str, int]]:
+    return {label: dict.fromkeys(PREDICTIONS, 0) for label in LABELS + UNSCORED_LABELS}
+
+
 def confusion(labels: Iterable[Interval], predictions: Iterable[Interval]) -> dict[str, dict[str, int]]:
     """Minutes by label (rows) and prediction (columns). A minute two labels share counts once, for the earlier one."""
-    table = {label: {kind: 0 for kind in PREDICTIONS} for label in LABELS}
+    table = _empty_table()
     preds = sorted(predictions, key=lambda p: (p.start, p.end))
     starts = [p.start for p in preds]
     seen: set[int] = set()
@@ -202,7 +208,9 @@ def metrics(table: Mapping[str, Mapping[str, int]], *,
     predicted = sum(table[t][p] for t in LABELS for p in FISHING_KINDS)
     total = sum(sum(row.values()) for row in table.values())
     gap = sum(table[t][p] for t in LABELS for p in UNSCORED)
-    return {"minutes": {"labelled": total, "scored": total - gap, "gap_unscored": gap},
+    uncertain = sum(n for t in UNSCORED_LABELS for n in table.get(t, {}).values())
+    return {"minutes": {"labelled": total, "scored": total - gap - uncertain,
+                        "gap_unscored": gap, "uncertain_unscored": uncertain},
             "fishing": {"labelled_min": labelled, "predicted_min": predicted, "agree_min": tp,
                         "precision": _ratio(tp, predicted), "recall": _ratio(tp, labelled)},
             "kinds": kinds, "confusion": {k: dict(v) for k, v in table.items()}}
@@ -431,6 +439,31 @@ def sync(region, worker, root: Path | None = None, now_ms: int | None = None) ->
 
 # ---------------------------------------------------------------- the report
 
+def _trip_coverage(trip: LabelledTrip, labels: list[Interval]) -> tuple[float | None, list[Interval] | None]:
+    """Return the labelled share and, for complete trips, labels clipped to the trip window."""
+    start, end = trip.departed_ms, trip.returned_ms
+    if start is None or end is None or end <= start:
+        return None, None  # no trustworthy full window for a still-open or orphaned trip
+    window = _minutes(Interval(start, end, ""))
+    if not window:
+        return None, None
+    clipped = [Interval(max(start, x.start), min(end, x.end), x.kind) for x in labels
+               if x.end > start and x.start < end]
+    # Merge labelled minute runs, including overlaps, and measure the longest uncovered run.
+    cursor, labelled, gap = window.start, 0, 0
+    for run in sorted(filter(bool, map(_minutes, clipped)), key=lambda r: r.start):
+        stop = run[-1] + MINUTE
+        gap = max(gap, run.start - cursor)
+        labelled += max(0, stop - max(cursor, run.start)) // MINUTE
+        cursor = max(cursor, stop)
+    gap = max(gap, window[-1] + MINUTE - cursor)
+    return _ratio(labelled, len(window)), clipped if labelled and gap < 5 * MINUTE else None
+
+
+def _has_scored_minutes(table: Mapping[str, Mapping[str, int]]) -> bool:
+    return any(n for label in LABELS for kind, n in table[label].items() if kind not in UNSCORED)
+
+
 def report(region, root: Path | None = None, *, thresholds: ActivityThresholds | None = None, labeller: str = "all",
            split: str = "all", now_ms: int | None = None) -> dict:
     """Score every labelled trip that has a copy and is on ``split``'s side (module docstring)."""
@@ -443,11 +476,13 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
         document = json.loads((directory / LABELS_FILE).read_text(encoding="utf-8"))
     except FileNotFoundError:
         document = {"trips": []}
-    table = {label: {kind: 0 for kind in PREDICTIONS} for label in LABELS}
+    table, whole_table = _empty_table(), _empty_table()
     scored, missing, by_labeller, ports = 0, 0, Counter(), set()
     coverage = {"modes": Counter(), "ports": Counter(), "months": Counter()}
+    shares: list[float] = []
+    unknown = 0
     zone = ZoneInfo(region.timezone)
-    parts = []
+    parts, whole_parts = [], []
     for row in document.get("trips") or []:
         trip = LabelledTrip.from_row(row)
         if split != "all" and held_out(trip.id) != (split == "holdout"):
@@ -464,10 +499,21 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
         if not positions:
             missing += 1
             continue
-        part = confusion(labels, predict(positions, region.ports, th))
-        add(table, part)  # Keep gap minutes in the report even for trips that don't count.
-        if not any(n for row in part.values() for kind, n in row.items() if kind not in UNSCORED):
+        predictions = predict(positions, region.ports, th)
+        part = confusion(labels, predictions)
+        add(table, part)  # Keep unscored minutes even for trips that don't count.
+        if not _has_scored_minutes(part):
             continue
+        share, complete = _trip_coverage(trip, labels)
+        if share is None:
+            unknown += 1
+        else:
+            shares.append(share)
+        if complete is not None:
+            whole = confusion(complete, predictions)
+            if _has_scored_minutes(whole):
+                add(whole_table, whole)
+                whole_parts.append(whole)
         scored += 1
         parts.append(part)
         ports.add(trip.depart_port_id)
@@ -476,11 +522,16 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
         coverage["months"]["unknown" if trip.departed_ms is None
                            else datetime.fromtimestamp(trip.departed_ms / 1000, zone).strftime("%Y-%m")] += 1
     result = metrics(table, trip_tables=parts)
+    whole = metrics(whole_table, trip_tables=whole_parts)
     return {"region": region.id, "computed_at": iso_utc(round(time.time() * 1000) if now_ms is None else now_ms),
             "classifier_version": classifier_version(th), "basis": BASIS, "labeller": labeller, "split": split,
             "trips": {"scored": scored, "missing": missing, "ports": len(ports - {None})},
             "labels": dict(sorted(by_labeller.items())), **result, "transit_lost": transit_lost(table),
-            "coverage": {k: dict(sorted(v.items())) for k, v in coverage.items()}, "target": target(result, scored)}
+            "coverage": {**{k: dict(sorted(v.items())) for k, v in coverage.items()},
+                         "labelled_share": sorted(shares), "unknown_window_trips": unknown},
+            "target": target(result, scored),
+            "whole_trip": {"trips": len(whole_parts), "fishing": whole["fishing"],
+                           "per_mode": {m: _mode_target(whole["kinds"][m]) for m in FISHING_KINDS}}}
 
 
 def _pct(value) -> str:
@@ -509,7 +560,7 @@ def markdown(r: Mapping) -> str:
              + (f" (only {r['labeller']} labels scored)" if r["labeller"] != "all" else ""),
              f"- Split: {_split_text(r.get('split', 'all'))}",
              f"- Minutes: {r['minutes']['labelled']} labelled, {r['minutes']['scored']} scored, "
-             f"{r['minutes']['gap_unscored']} in gaps (not scored)",
+             f"{r['minutes']['gap_unscored']} in gaps, {r['minutes']['uncertain_unscored']} labelled uncertain (not scored)",
              f"- **Fishing precision {_pct(f['precision'])}, recall {_pct(f['recall'])}** "
              f"(target {t['fishing_precision']} and {t['fishing_recall']}, overall and per mode): "
              f"{'met' if t['met'] else 'not met'}",
@@ -521,8 +572,22 @@ def markdown(r: Mapping) -> str:
              f"- Transit lost: {lost['minutes']} labelled fishing minutes called transit (share {_pct(lost['share'])}; "
              f"{_counts(lost['modes'])})",
              f"- Trips by dominant labelled mode: {_counts(cov['modes'])}; by port: {_counts(cov['ports'])}; "
-             f"by month: {_counts(cov['months'])}", "",
-             "| Label | Precision | Recall | Labelled min | Predicted min |", "| --- | --- | --- | --- | --- |"]
+             f"by month: {_counts(cov['months'])}"]
+    if "whole_trip" in r:
+        whole = r["whole_trip"]
+        w = whole["fishing"]
+        shares = cov["labelled_share"]
+        share_range = f"{shares[0]:.1%}–{shares[-1]:.1%}" if shares else "unavailable"
+        lines.extend([
+            f"- Labelled share per scored trip with a known window: {share_range}; "
+            f"unknown windows: {cov['unknown_window_trips']}",
+            f"- Whole-trip fishing precision {_pct(w['precision'])}, recall {_pct(w['recall'])} "
+            f"(trips: {whole['trips']}; no unlabelled run of 5 minutes or longer)",
+            "- Whole-trip per mode: " + "; ".join(
+                f"{m} {_pct(v['precision'])} / {_pct(v['recall'])} {v['status']}"
+                for m, v in whole["per_mode"].items()),
+        ])
+    lines += ["", "| Label | Precision | Recall | Labelled min | Predicted min |", "| --- | --- | --- | --- | --- |"]
     lines += [f"| {k} | {_pct(v['precision'])} | {_pct(v['recall'])} | {v['labelled_min']} | {v['predicted_min']} |"
               for k, v in r["kinds"].items()]
     lines += ["", "Confusion (minutes; rows are labels, columns the classifier's output):", "",

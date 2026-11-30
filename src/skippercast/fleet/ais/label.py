@@ -20,6 +20,7 @@ admin view's rules, ``server/fleet/admin/labels.ts``, plus each trip's export wi
 posts nothing; a Worker refusal stops at that trip and leaves the earlier ones imported, and a
 re-run is safe. Posting needs ``fleet-ais.yml``'s job token; ``--dry-run`` only checks. Errors
 and output name entries and labels by position, never by trip id or time.
+An ``uncertain`` hand label is for offline validation only; importing or approving it is not supported.
 
 ``label approve <file.json>`` posts a SECOND agent's approval: a list of ``{trip_id, labeller:
 "agent:<proposer>", approver: "agent:<other>", labels: [{started_at, ended_at, label}]}``, the exact set

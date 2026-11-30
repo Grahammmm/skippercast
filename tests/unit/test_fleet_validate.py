@@ -89,7 +89,7 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(r["confusion"]["transit"], {"in-port": 0, "transit": 0, "drift-anchor": 10, "troll-slow": 10, "troll-pelagic": 0, "uncertain": 0, "gap": 0, "none": 0})
         self.assertEqual(r["confusion"]["troll-slow"], {"in-port": 0, "transit": 5, "drift-anchor": 0, "troll-slow": 20, "troll-pelagic": 0, "uncertain": 0, "gap": 5, "none": 0})
         self.assertEqual(r["confusion"]["in-port"], {"in-port": 0, "transit": 0, "drift-anchor": 0, "troll-slow": 0, "troll-pelagic": 0, "uncertain": 0, "gap": 0, "none": 10})
-        self.assertEqual(r["minutes"], {"labelled": 100, "scored": 95, "gap_unscored": 5})
+        self.assertEqual(r["minutes"], {"labelled": 100, "scored": 95, "gap_unscored": 5, "uncertain_unscored": 0})
         self.assertEqual(r["fishing"], {"labelled_min": 65, "predicted_min": 70, "agree_min": 50, "precision": 0.714, "recall": 0.769})
         k = r["kinds"]
         self.assertEqual((k["drift-anchor"]["precision"], k["drift-anchor"]["recall"]), (0.75, 0.75))
@@ -217,6 +217,34 @@ class ExactTargetTests(unittest.TestCase):
         poor = self.clustered(*[self.table(20, 100, 100, mode)] * 5)["per_mode"][mode]
         self.assertEqual(poor['status'], 'not met')
         print(f"one trip: {sparse['status']}; ten trips: {tight['status']}, CI [{tight['ci_low']:.3f}, {tight['ci_high']:.3f}]")
+
+    def test_uncertain_minutes_do_not_inflate_denominators_or_change_bootstrap(self):
+        # R9: treating uncertain as a sixth scored label adds 600 false positives.
+        mode = "troll-pelagic"
+        hits = (94, 95, 96, 97, 97, 97, 98, 98, 99, 99)
+        parts = [self.table(n, 100, 100, mode) for n in hits]
+
+        def pool(rows):
+            total = confusion([], [])
+            for row in rows:
+                validate.add(total, row)
+            return metrics(total, trip_tables=rows)
+
+        before = pool(parts)
+        target = validate.target(before, 10)["per_mode"]
+        self.assertEqual(target[mode]["status"], "met")
+        uncertain = confusion([Interval(0, 60 * M, "uncertain")], [Interval(0, 60 * M, mode)])
+        for part in parts:
+            part.update({"uncertain": uncertain["uncertain"]})
+        after = pool(parts)
+        self.assertEqual(after["kinds"][mode]["predicted_min"], before["kinds"][mode]["predicted_min"])
+        self.assertEqual(after["kinds"], before["kinds"])
+        self.assertEqual(after["fishing"], before["fishing"])
+        self.assertEqual(validate.target(after, 10)["per_mode"], target)
+        self.assertEqual(after["minutes"], {**before["minutes"], "labelled": before["minutes"]["labelled"] + 600,
+                                            "uncertain_unscored": 600})
+        self.assertEqual(pool([*parts, uncertain])["kinds"], after["kinds"])
+        print("R9: 600 uncertain minutes; predicted minutes, per-mode gates and bootstrap bounds unchanged")
 
     def test_target_precision_below_boundary_does_not_round_up(self):
         r = metrics(self.table(2399, 3000, 2399))
@@ -392,8 +420,31 @@ class ReportTests(SyncTestCase):
         table = r["confusion"]
         self.assertEqual(r["transit_lost"]["minutes"], sum(table[m]["transit"] for m in ("drift-anchor", "troll-slow", "troll-pelagic")))
         # Drift 40 labelled minutes against pelagic 30: one drift trip, from port-a, departing in October 2026 (local).
-        self.assertEqual(r["coverage"], {"modes": {"drift-anchor": 1}, "ports": {"port-a": 1}, "months": {"2026-10": 1}})
+        self.assertEqual(r["coverage"], {"modes": {"drift-anchor": 1}, "ports": {"port-a": 1}, "months": {"2026-10": 1},
+                                         "labelled_share": [0.851], "unknown_window_trips": 0})
         self.assertEqual(set(r["target"]["per_mode"]), {"drift-anchor", "troll-slow", "troll-pelagic"})
+
+    def test_whole_trip_requires_label_coverage_across_the_closed_window(self):
+        # Counting only the labelled span would treat the partial trip as complete.
+        mode = "troll-pelagic"
+        directory = self.copy.parent
+        (directory / f"{OTHER}.sqlite").touch()
+        rows = [trip_row(labels=[label(39, 99, mode)], returned=T0 + 139 * M),
+                trip_row(OTHER, [label(39, 99, mode), label(99, 139, "uncertain")], returned=T0 + 139 * M)]
+        (directory / validate.LABELS_FILE).write_text(json.dumps({"trips": rows}))
+        with mock.patch.object(validate, "read_copy", return_value=track()), mock.patch.object(
+                validate, "predict", return_value=[Interval(T0 + 39 * M, T0 + 139 * M, mode)]):
+            r = validate.report(REGION, self.root, now_ms=T0)
+        self.assertEqual(r["coverage"]["labelled_share"], [0.6, 1.0])
+        self.assertEqual(r["minutes"]["uncertain_unscored"], 40)
+        self.assertEqual(r["trips"]["scored"], 2)
+        self.assertEqual(r["whole_trip"]["trips"], 1)
+        self.assertEqual(r["whole_trip"]["fishing"]["labelled_min"], 60)
+        self.assertEqual(r["whole_trip"]["per_mode"][mode]["status"], "insufficient")
+        text = validate.markdown(r)
+        self.assertIn("40 labelled uncertain (not scored)", text)
+        self.assertIn("Whole-trip fishing precision 1.000, recall 1.000 (trips: 1;", text)
+        print("Coverage: 0.6 partial excluded; 1.0 tiled included; one complete trip is insufficient")
 
     def test_the_held_out_split_scores_one_fixed_side_of_each_trip(self):
         side = validate.held_out(TRIP)
