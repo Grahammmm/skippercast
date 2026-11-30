@@ -68,8 +68,9 @@ test('known species: tool echo cleanup leaves known answers intact except for th
   assert.equal(kbFacts.about, 'lingcod');
   assert.equal(digest(spRest), '060232fa4de4a114', 'get_species lingcod result changed');
   assert.equal(st.weight, null, 'a rig sentence mentioning weight is not a weight specification');
+  // Re-pin after the public grounds change; the two named areas are also asserted in test_advisor_tools.mjs.
   assert.equal(digest({...st, weight: 'Start with one rod and a two-hook dropper-loop rig with bait or soft plastics and enough weight to maintain intermittent bottom contact.'}),
-    '3c099be77f699991', 'get_strategy lingcod result changed outside weight');
+    'c12c7642dcadfccb', 'get_strategy lingcod result changed outside weight');
   assert.equal((await species({species_key: 'lings'})).species_key, 'lingcod', 'resolution is untouched');
   assert.equal((await strategy({species_key: 'LINGS'})).species_key, 'lingcod');
 });
