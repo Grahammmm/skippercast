@@ -135,7 +135,9 @@ def read_subset(body, bounds, path):
                 "valid_cells": sum(r["analysed_sst"] is not None for r in rows), "total_cells": len(rows),
                 "samples": rows, "title": getattr(nc, "title", b"NOAA blended SST").decode(),
                 "license": "free/open GHRSST; attribute NOAA CoastWatch", "kind": "sst",
-                "native_resolution_degrees": [.05, .05], "dataset": path}
+                "native_resolution_degrees": [.05, .05], "dataset": path,
+                "native_axes": {name: (axis.dtype.name, float(axis.min()), float(axis.max()), len(axis))
+                                for name, axis in (("lat", lat), ("lon", lon))}}
 
 
 def fetch(client, bounds):

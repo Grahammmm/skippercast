@@ -151,6 +151,7 @@ def _resolution(meta):
 
 def satellite(client, region, request, kind):
     """Use the reviewed ERDDAP adapter without its historical display stride."""
+    native_axes = None
     if request.get("adapter") == "noaa-ncss-sst":
         from .noaa_sst import fetch
         west, south, east, north = _bounds(region)
@@ -161,11 +162,13 @@ def satellite(client, region, request, kind):
         metadata_url = grid["catalog_url"]
         dataset = grid["dataset"]
         meta = {"attrs": {"NC_GLOBAL": {"license": grid["license"]}}}
+        native_axes = grid.get("native_axes")
     elif request.get("adapter") == "noaa-ncss-chlorophyll":
         return legacy_chlorophyll_access_hold(client)
     else:
         samples, resolution, times, metadata_url, dataset, meta = _erddap_satellite(client, region, request, kind)
-    return _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, kind, _bounds(region))
+    return _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, kind,
+                            _bounds(region), native_axes=native_axes)
 
 
 def _erddap_satellite(client, region, request, kind):
@@ -197,12 +200,32 @@ def _erddap_satellite(client, region, request, kind):
     return samples, resolution, times, metadata_url, dataset, meta
 
 
-def _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, kind, bounds):
+def _extent_issue(axis, value, side, bound, tolerance, native_axes):
+    message = (f"Satellite cell outside requested regional extent: {axis}={value:.9g}, "
+               f"{side}={bound:.9g}, tolerance={tolerance:.9g}")
+    if native_axes:
+        for name in ("lat", "lon"):
+            dtype, low, high, count = native_axes[name]
+            message += f"; native {name} {dtype} {low:.6f}..{high:.6f} n_{name}={count}"
+    return message
+
+
+def _satellite_layer(samples, resolution, times, metadata_url, dataset, meta, kind, bounds, *, native_axes=None):
     west, south, east, north = bounds
+    # Keep centres whose cell edge coincides with a bound (e.g. 36.3 + .025 rounds down).
+    ty, tx = resolution[0] / 2 + 1e-6, resolution[1] / 2 + 1e-6
     rows = []
     for (lat, lon), row in sorted(samples.items()):
-        if not (south-resolution[0]/2 <= lat <= north+resolution[0]/2 and west-resolution[1]/2 <= lon <= east+resolution[1]/2):
-            raise ValueError("Satellite cell outside requested regional extent")
+        if not (south - ty <= lat <= north + ty and west - tx <= lon <= east + tx):
+            if not south - ty <= lat:
+                details = ("lat", lat, "south", south, ty)
+            elif not lat <= north + ty:
+                details = ("lat", lat, "north", north, ty)
+            elif not west - tx <= lon:
+                details = ("lon", lon, "west", west, tx)
+            else:
+                details = ("lon", lon, "east", east, tx)
+            raise ValueError(_extent_issue(*details, native_axes))
         if kind == "sst":
             mask = row.get("mask")
             temp, error = row.get("analysed_sst"), row.get("analysis_error")
