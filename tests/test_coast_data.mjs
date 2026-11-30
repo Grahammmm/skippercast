@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import catalog from '../catalog/sources.json' with {type: 'json'};
+// F56: a gc() usable under plain `node --test` (no --expose-gc needed)
+const forceGc = typeof global.gc === 'function' ? global.gc : (() => { v8.setFlagsFromString('--expose-gc'); return vm.runInNewContext('gc'); })();
 globalThis.REGIONS = {};
 globalThis.DEPLOYMENT = {allowed_origins:['https://skippercast.com']};
 const {coastTarget, coastFeeds: registerFeeds, serveCoastData} = await import('../server/coast-data.ts');
@@ -365,18 +369,43 @@ test('W10A: two viewers can each overlap four tiles and three evidence reads col
   assert.equal(f.stats().bridgeCalls, 0);
 });
 
+// Drive GC from the test body after a macrotask hop, never from the fake fetcher scope:
+// the allocating job keeps WeakRef targets alive, and a fetcher-local closure can pin req.
 test('W10A: stalled abort-honouring Fish enrichment preserves the owned report', {timeout: 1000}, async () => {
   const owned = reportFeed();
   let aborted = false;
-  const stalled = req => new Promise((_resolve, reject) => {
+  let held;
+  const stalled = req => { held = req; return new Promise((_resolve, reject) => {
     req.signal.addEventListener('abort', () => { aborted = true; reject(req.signal.reason); }, {once: true});
-  });
+  }); };
   const result = await serveCoastData(request('/api/coast/report'), stalled,
     feedStore({[REPORT]: owned}), coastFeeds('report'), {timeoutMs: 200});
   assert.equal(result.status, 200);
   assert.equal(aborted, true);
   assert.equal(result.headers.get('X-Coast-Upstream'), 'report=skippercast, fish=unavailable');
   assert.deepEqual(await result.json(), served(owned));
+  assert.ok(held);
+});
+
+test('W10A: stalled abort-honouring Fish enrichment survives a GC during the stall', {timeout: 1000}, async () => {
+  const owned = reportFeed();
+  let aborted = false, entered;
+  const enteredAt = new Promise(r => { entered = r; });
+  let held;
+  const stalled = req => { held = req; return new Promise((_resolve, reject) => {
+    req.signal.addEventListener('abort', () => { aborted = true; reject(req.signal.reason); }, {once: true});
+    entered();
+  }); };
+  const pending = serveCoastData(request('/api/coast/report'), stalled,
+    feedStore({[REPORT]: owned}), coastFeeds('report'), {timeoutMs: 200});
+  await enteredAt; await new Promise(r => setTimeout(r, 0)); // F56: leave the job that built the Request (ClearKeptObjects)
+  forceGc(); forceGc(); // F56: collect the unreferenced undici Request -> WeakRef(ac) follow drops
+  const result = await pending;
+  assert.equal(result.status, 200);
+  assert.equal(aborted, true);
+  assert.equal(result.headers.get('X-Coast-Upstream'), 'report=skippercast, fish=unavailable');
+  assert.deepEqual(await result.json(), served(owned));
+  assert.ok(held);
 });
 
 test('W10A: cold-key saturation refuses promptly while an admitted key can still join', {timeout: 1000}, async t => {
