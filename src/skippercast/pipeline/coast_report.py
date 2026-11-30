@@ -512,17 +512,48 @@ def publishable(report):
         _current_observation(_ms(o.get("observedAt")), now) for o in report["observations"])
 
 
+# Keep the conditions writer's policy and wording aligned with server/catch-boundary.ts.
+HIDE_RESTRICTED_CATCH = True
+NO_LOCAL_REPORTS = "No local charter reports are available for this area."
+NO_USABLE_REPORT = 3  # The cycle may publish only after safely checking the carried report.
+
+
+def public_report(report):
+    if not HIDE_RESTRICTED_CATCH:
+        return report
+    if not isinstance(report, dict) or not isinstance(report.get("sources"), list):
+        raise ValueError("Invalid coast report; cannot check catch data")
+    sources = [s for s in report["sources"]
+               if s["id"] != "landing-reports" and not s["id"].startswith("catches-")]
+    if "catchContext" not in report and report.get("catches") == [] and sources == report["sources"]:
+        return report
+    out = {**report, "sources": sources, "catches": [], "catchStatus": NO_LOCAL_REPORTS}
+    out.pop("catchContext", None)
+    return out
+
+
 def main(argv=None, session=None, now=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, required=True, help="the published tree: reads regions/morro-bay/latest.json "
                         "(this cycle's buoys), writes regions/morro-bay/coast-report.json")
     args = parser.parse_args(argv)
+    path = args.root / "regions" / REGION / "coast-report.json"
     report = assemble(session or http.Session(allowed_hosts=HOSTS, min_interval={"api.weather.gov": 1.0}), _read(args.root / "regions" / REGION / "latest.json"), now)
+    report = public_report(report)
     print(json.dumps({"generatedAt": report["generatedAt"], "sources": {s["id"]: s["outcome"] for s in report["sources"]}}))
     if not publishable(report):
-        print("No populated forecast area or recent buoy observation; the last coast report is kept.", file=sys.stderr)
-        return 1
-    atomic_json(args.root / "regions" / REGION / "coast-report.json", report)
+        if HIDE_RESTRICTED_CATCH:
+            try:
+                previous = json.loads(path.read_bytes())
+            except FileNotFoundError:
+                pass
+            else:
+                public = public_report(previous)
+                if public is not previous:
+                    atomic_json(path, public)
+        print("No populated forecast area or recent buoy observation; retaining the last report if present.", file=sys.stderr)
+        return NO_USABLE_REPORT
+    atomic_json(path, report)
     return 0
 
 
