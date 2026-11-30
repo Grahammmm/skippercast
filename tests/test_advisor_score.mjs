@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -238,8 +238,9 @@ test('the score file names only allowlisted grounds and forecast point ids, neve
   assert.equal(/probability|percent|%|hotspot/i.test(JSON.stringify(file.rows)), false);
 });
 
-test('the offline script writes the score file and prints the top three bets', () => {
+test('the offline script writes the score file and prints the top three bets', t => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-score-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
   writeFileSync(join(dir, 'intel.json'), JSON.stringify(feed()));
   writeFileSync(join(dir, 'daily.json'), JSON.stringify(daily()));
   const out = execFileSync(process.execPath, [new URL('../scripts/advisor/build-scores.mjs', import.meta.url).pathname, '--intel', join(dir, 'intel.json'),
