@@ -6,7 +6,9 @@
 // A probe passes only when its runner reports at least one passed test and no
 // failed, skipped or todo test: a filter that matches nothing is a failure.
 import {spawnSync} from 'node:child_process';
-import {existsSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {delimiter, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 export const PROBES = [
@@ -67,20 +69,62 @@ export function judge(kind, output, status) {
   return {ok, why: ok ? `${passed} passed` : `exit ${status}, ${passed} passed, ${failed} failed, ${other} skipped/unrun`};
 }
 
-// --no-renames: a moved file counts at BOTH paths, so moving a probe's test
-// away from its configured path still runs (and fails) that probe.
-export function changedFiles(base, cwd = process.cwd()) {
-  const git = args => {
-    const r = spawnSync('git', args, {encoding: 'utf8', cwd});
-    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.trim()}`);
-    return r.stdout.split('\n').filter(Boolean);
+const nulPaths = text => text.split('\0').filter(Boolean);
+// Git's alternates accept a C-quoted path, including a literal list delimiter.
+const quoteGitPath = path => `"${path.replace(/["\\\n\r\t]/g, c =>
+  ({'\n': '\\n', '\r': '\\r', '\t': '\\t'}[c] ?? `\\${c}`))}"`;
+
+function snapshot(base, cwd, identity) {
+  const git = (args, env = process.env, input) => {
+    // Disable split indexes so a temporary index cannot create a shared sidecar.
+    const r = spawnSync('git', ['-c', 'core.splitIndex=false', ...args],
+      {cwd, env, input, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024});
+    if (r.status !== 0) throw new Error(`git ${args[0]}: ${r.error?.message ?? r.stderr.trim()}`);
+    return r.stdout;
   };
-  const [mergeBase] = git(['merge-base', base, 'HEAD']);
-  return [...new Set([
-    ...git(['diff', '--name-only', '--no-renames', mergeBase, 'HEAD']),
-    ...git(['diff', '--name-only', '--no-renames', 'HEAD']),
-    ...git(['ls-files', '--others', '--exclude-standard']),
-  ])];
+  const rev = ref => git(['rev-parse', '--verify', '--end-of-options', ref]).trim();
+  identity.head = rev('HEAD^{commit}');
+  const headTree = rev(`${identity.head}^{tree}`);
+  identity.base = git(['merge-base', rev(`${base}^{commit}`), identity.head]).trim();
+  const baseTree = rev(`${identity.base}^{tree}`);
+  const gitPath = name => git(['rev-parse', '--path-format=absolute', '--git-path', name]).replace(/\r?\n$/, '');
+  const realIndex = gitPath('index');
+  const alternates = [quoteGitPath(gitPath('objects')), process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES]
+    .filter(Boolean).join(delimiter);
+  const temp = mkdtempSync(join(tmpdir(), 'check-probes-'));
+  try {
+    const objects = join(temp, 'objects');
+    mkdirSync(objects);
+    const env = {...process.env, GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: alternates};
+    const work = {...env, GIT_INDEX_FILE: join(temp, 'working-index')};
+    const staged = {...env, GIT_INDEX_FILE: join(temp, 'staged-index')};
+    if (existsSync(realIndex)) copyFileSync(realIndex, staged.GIT_INDEX_FILE);
+    else git(['read-tree', '--empty'], staged);
+    const indexTree = git(['write-tree'], staged).trim();
+    const diff = (left, right, ...options) => nulPaths(git(
+      ['diff-tree', '--no-renames', '-r', '--name-only', '-z', ...options, left, right], work));
+    git(['read-tree', identity.head], work);
+    git(['add', '-A', '--', ':/'], work);
+    // HEAD seeding sees staged removals recreated on disk. Restore visibility
+    // only for ignored additions the real index explicitly force-added.
+    const added = new Set(diff(headTree, indexTree, '--diff-filter=A'));
+    if (added.size) {
+      const ignored = nulPaths(git(['ls-files', '--full-name', '--others', '--ignored', '--exclude-standard', '-z', '--', ':/'], work))
+        .filter(file => added.has(file));
+      if (ignored.length) git(['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'],
+        work, `${ignored.join('\0')}\0`);
+    }
+    const tree = git(['write-tree'], work).trim();
+    const stagedPaths = new Set(diff(headTree, indexTree));
+    const mixed = diff(indexTree, tree).filter(file => stagedPaths.has(file) && selectProbes([file]).length);
+    return {tree, headTree, mixed, changed: diff(baseTree, tree)};
+  } finally {
+    rmSync(temp, {recursive: true, force: true});
+  }
+}
+
+export function changedFiles(base, cwd = process.cwd()) {
+  return snapshot(base, cwd, {}).changed;
 }
 
 function python() {
@@ -98,22 +142,36 @@ export function runProbe(p) {
 }
 
 function main(argv) {
-  const all = argv.includes('--all');
-  const base = process.env.PROBES_BASE ?? 'origin/main';
-  let chosen;
-  if (all) chosen = PROBES;
-  else {
-    try {
-      chosen = selectProbes(changedFiles(base));
-    } catch (err) {
-      console.error(`Probes: cannot list changed files against ${base} (${err.message}); running all probes.`);
-      chosen = PROBES;
-    }
+  const all = argv.length === 1 && argv[0] === '--all';
+  const help = argv.length === 1 && argv[0] === '--help';
+  const result = (type, exit, why) => {
+    console.log(`RESULT ${type} exit=${exit}: ${why}`);
+    return exit;
+  };
+  const identity = {head: 'unknown', base: 'unknown'};
+  const tested = (tree = 'unknown', certifies = 'none') =>
+    console.log(`TESTED tree=${tree} head=${identity.head} certifies=${certifies} base=${identity.base}`);
+  if (help || (argv.length && !all)) {
+    tested();
+    const usage = 'Usage: pnpm check:probes [--all | --help]';
+    return help ? result('PASS', 0, usage) : result('REFUSE-GIT', 4, `usage error; ${usage}`);
   }
-  if (chosen.length === 0) {
-    console.log(`Probes: no probe-covered file changed against ${base} (0 of ${PROBES.length} run; --all runs every probe).`);
-    return 0;
+  let state;
+  try {
+    state = snapshot(process.env.PROBES_BASE ?? 'origin/main', process.cwd(), identity);
+  } catch (err) {
+    tested();
+    return result('REFUSE-GIT', 4, err.message);
   }
+  const {tree, headTree, changed, mixed} = state;
+  tested(tree, tree === headTree ? identity.head : 'none');
+  console.log(`CHANGED n=${changed.length}`);
+  if (mixed.length) return result('REFUSE-MIXED', 2,
+    `staged and working files differ on covered paths ${JSON.stringify(mixed)}; commit or stash so one tree is tested`);
+  if (!all && !changed.length) return result('REFUSE-NOTHING', 3,
+    `nothing to check against ${identity.base}; staged-but-reverted changes are not in the working tree`);
+  const chosen = all ? PROBES : selectProbes(changed);
+  console.log(`SELECTED ${chosen.length} of ${PROBES.length}: ${chosen.map(p => p.id).join(', ') || '(none: no changed path is covered)'}`);
   let failed = 0;
   for (const p of chosen) {
     const r = runProbe(p);
@@ -123,8 +181,7 @@ function main(argv) {
       console.error(`${r.output.trimEnd()}\nPROBE FAILED [${p.cls}] ${p.id}: ${p.what} (${r.why}; ${p.py ?? `${p.node} -- ${p.pattern}`})`);
     }
   }
-  console.log(`Probes: ${chosen.length - failed} of ${chosen.length} passed.`);
-  return failed === 0 ? 0 : 1;
+  return result(failed ? 'FAIL' : 'PASS', failed ? 1 : 0, `${chosen.length - failed} of ${chosen.length} probes passed`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exit(main(process.argv.slice(2)));
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = main(process.argv.slice(2));
