@@ -3,8 +3,8 @@ name: Central stage preview
 # Manual, stage-only preview of ONE Central Coast region's data candidate (that region's unmerged
 # data-pointer PR head) on the Central preview Worker and its own feeds bucket. Statewide regions beyond the
 # Central Coast (the North Coast regions in morro_stage_preview.STATEWIDE_REGIONS) use this same preview.
-# The contour-bearing regions (incl. fort-bragg-point-arena) pin and serve a detail + overview contour pair; the terrain-only regions
-# (monterey-point-sur, santa-cruz-monterey-bay and the other North Coast regions) dispatch with both contour pins EMPTY and serve only
+# The contour-bearing regions (incl. the three North Coast regions) pin and serve a detail + overview contour pair; the terrain-only regions
+# (monterey-point-sur, santa-cruz-monterey-bay) dispatch with both contour pins EMPTY and serve only
 # their relief pointer, region.json and /sources (no contour file is pinned, built or checked). Same guards, same
 # controller scripts and same checks as the Morro stage preview (stage-preview.yml), with the
 # region as a dispatch input; never runs on a push, a schedule or a PR, never touches the production
@@ -48,10 +48,10 @@ on:
           - south-big-sur-san-simeon
           - point-arguello-conception
           - fort-bragg-point-arena
-          - monterey-point-sur
-          - santa-cruz-monterey-bay
           - shelter-cove-north-mendocino
           - humboldt-bay-cape-mendocino
+          - monterey-point-sur
+          - santa-cruz-monterey-bay
       candidate:
         description: "exact 40-character commit of the region's data candidate (the data-pointer PR head)"
         type: string
@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
           case "$REGION" in
-            big-sur-coast|cambria-san-simeon|south-big-sur-san-simeon|point-arguello-conception|fort-bragg-point-arena|monterey-point-sur|santa-cruz-monterey-bay|shelter-cove-north-mendocino|humboldt-bay-cape-mendocino) ;;
+            big-sur-coast|cambria-san-simeon|south-big-sur-san-simeon|point-arguello-conception|fort-bragg-point-arena|shelter-cove-north-mendocino|humboldt-bay-cape-mendocino|monterey-point-sur|santa-cruz-monterey-bay) ;;
             *) echo "::error::Central stage preview held: region is not a Central Coast stage region."; exit 1;;
           esac
           if ! [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$POINTER_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
@@ -197,8 +197,8 @@ jobs:
           # CONTOURS (yes/no) is fixed here from the region alone; later steps pin, render and check contours
           # only for a contour-bearing region.
           case "$REGION" in
-            big-sur-coast|cambria-san-simeon|south-big-sur-san-simeon|point-arguello-conception|fort-bragg-point-arena) contours=yes;;
-            monterey-point-sur|santa-cruz-monterey-bay|shelter-cove-north-mendocino|humboldt-bay-cape-mendocino) contours=no;;
+            big-sur-coast|cambria-san-simeon|south-big-sur-san-simeon|point-arguello-conception|fort-bragg-point-arena|shelter-cove-north-mendocino|humboldt-bay-cape-mendocino) contours=yes;;
+            monterey-point-sur|santa-cruz-monterey-bay) contours=no;;
             *) echo "::error::Central stage preview held: region is not a Central Coast stage region."; exit 1;;
           esac
           # Whole-value matches (bash [[ =~ ]]), never line-oriented grep -x: a multi-line value with one

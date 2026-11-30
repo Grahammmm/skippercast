@@ -97,12 +97,12 @@ def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only
     assert statewide == {'fort-bragg-point-arena', 'shelter-cove-north-mendocino',
                          'humboldt-bay-cape-mendocino'} and not statewide & six
     assert len(six) == 6 and set(STAGE) == six | statewide and len(STAGE) == 9
-    # Fort Bragg-Point Arena is contour-bearing (its BlueTopo originals have reviewed native resolutions); the
-    # other North Coast regions are terrain-only (their runs withhold every ft-v3 contour). The local six-region
+    # All three North Coast regions are contour-bearing (their BlueTopo originals have reviewed native resolutions;
+    # each still serves terrain only until its own contour data PR pins a contour style). The local six-region
     # rehearsal tooling (central_preview_identities) still lists only the two Central terrain-only regions.
-    contour_statewide = {'fort-bragg-point-arena'}
+    contour_statewide = statewide
     assert set(TERRAIN) == identities.TERRAIN_ONLY | (statewide - contour_statewide)
-    assert set(CENTRAL) == (six - identities.TERRAIN_ONLY) | contour_statewide and len(CENTRAL) == 5
+    assert set(CENTRAL) == (six - identities.TERRAIN_ONLY) | contour_statewide and len(CENTRAL) == 7
 
 
 @pytest.mark.parametrize('region', [r for r in preview.STATEWIDE_REGIONS if r in CENTRAL])

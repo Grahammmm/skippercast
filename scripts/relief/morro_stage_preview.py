@@ -36,12 +36,12 @@ REGION = 'morro-bay'
 # pipeline runs finish: each is listed in STATEWIDE_REGIONS and also in CENTRAL_REGIONS (contour-bearing)
 # or TERRAIN_ONLY_REGIONS (no reviewed contours yet). A North Coast region stays terrain-only until the native
 # resolution of its source originals is reviewed and its own contour data PR moves it to CENTRAL_REGIONS
-# (fort-bragg-point-arena so far); the others withhold every ft-v3 contour.
+# (all three North Coast regions now: their BlueTopo native resolutions are pinned); until that data PR
+# pins a contour style the region still serves terrain only.
 STATEWIDE_REGIONS = ('fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino')
 CENTRAL_REGIONS = ('big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception',
-                   'fort-bragg-point-arena')
-TERRAIN_ONLY_REGIONS = ('monterey-point-sur', 'santa-cruz-monterey-bay',
-                        'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino')
+                   'fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino')
+TERRAIN_ONLY_REGIONS = ('monterey-point-sur', 'santa-cruz-monterey-bay')
 STAGE_REGIONS = (*CENTRAL_REGIONS, *TERRAIN_ONLY_REGIONS)
 REGIONS = (REGION, *STAGE_REGIONS)
 # Each region may be previewed only on its own group's Worker and bucket, so a Central run can never
