@@ -166,6 +166,9 @@ def build_pointer(approval: Path, envelope: Path, *, previous: dict | None = Non
                    sha256=archive['sha256'], bytes=archive['bytes'], previous=prior)
     if 'style' in release:
         pointer['style'] = release['style']
+    # Stage policy is pointer metadata, not a package or envelope input.
+    if previous is not None and 'stage' in previous:
+        pointer['stage'] = previous['stage']
     pointer.update(survey_pointer_member(release))
     package.validate_schema(pointer, schema)
     return pointer

@@ -16,9 +16,16 @@ from pathlib import Path
 import re
 import sys
 
-CONTOUR = {'big-sur-coast', 'cambria-san-simeon', 'point-arguello-conception', 'south-big-sur-san-simeon'}
-TERRAIN = {'monterey-point-sur', 'santa-cruz-monterey-bay'}
-REGIONS = CONTOUR | TERRAIN
+ROOT = Path(__file__).resolve().parents[2]
+if not __package__:
+    sys.path[:0] = [str(ROOT), str(ROOT / 'src')]
+
+from scripts.relief.central_region_packet_compare import REGIONS as REHEARSAL_REGIONS  # noqa: E402
+from scripts.relief.morro_stage_preview import TERRAIN_ONLY_REGIONS  # noqa: E402
+
+REGIONS = set(REHEARSAL_REGIONS)
+TERRAIN = REGIONS.intersection(TERRAIN_ONLY_REGIONS)
+CONTOUR = REGIONS - TERRAIN
 SUFFIXES = ('', '-overview')
 BASELINE = {f'/regions/morro-bay/depth-contours{s}.geojson' for s in SUFFIXES}
 PROBES = ({f'/regions/{r}/depth-contours{s}.geojson' for r in TERRAIN for s in SUFFIXES}

@@ -61,7 +61,7 @@ def seams_path(region: str) -> str:
     return f'regions/{preview.check_region(region)}/survey-seams.json'
 
 
-def data_paths(region: str) -> frozenset:
+def data_paths(region: str, *, trusted_root: Path | None = None) -> frozenset:
     """The data a candidate for `region` may change: the relief pointer, the contour import and the
     two published contour files the browser loads (scripts/build_depth_contours.py output).
 
@@ -75,14 +75,17 @@ def data_paths(region: str) -> frozenset:
 
     Every Central stage region (contour-bearing or terrain-only) may also add, change or remove its one reviewed
     seam record (seams_path); scope checks its content."""
-    preview.check_region(region)
-    if region in preview.TERRAIN_ONLY_REGIONS:
-        return frozenset({preview.pointer_path(region), 'dist/sources.html', seams_path(region)})
+    facts = preview.stage_facts(region, trusted_root)
+    if facts is None:
+        raise preview.PreviewError('region is not one the stage preview may carry')
+    seam = f'regions/{region}/survey-seams.json'  # region was checked against the trusted declaration
+    if facts.terrain_only:
+        return frozenset({preview.pointer_path(region), 'dist/sources.html', seam})
     paths = {preview.pointer_path(region), preview.contours_path(region),
              f'dist/regions/{region}/depth-contours.geojson',
              f'dist/regions/{region}/depth-contours-overview.geojson'}
-    if region in preview.CENTRAL_REGIONS:
-        paths |= {f'dist/regions/{region}/region.json', 'dist/sources.html', seams_path(region)}
+    if facts.group == 'central':
+        paths |= {f'dist/regions/{region}/region.json', 'dist/sources.html', seam}
     return frozenset(paths)
 
 

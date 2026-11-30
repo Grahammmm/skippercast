@@ -5,7 +5,7 @@ import shutil
 
 import pytest
 
-from scripts.relief.morro_stage_preview import STATEWIDE_REGIONS, TERRAIN_ONLY_REGIONS
+from scripts.relief.morro_stage_preview import STAGE_REGIONS, TERRAIN_ONLY_REGIONS
 from skippercast.relief.catalog_check import check_catalog, main
 from tests._support import ROOT
 
@@ -332,7 +332,10 @@ def test_c3_current_repository(capsys, monkeypatch):
     # A North Coast region may already stage as contour-bearing while its contour data PR is still open; until
     # that PR pins style.contours, its null pointer may go without a contour file. Once pinned, the file is
     # required as for every other region (a designation never excuses a non-null contour style).
-    designated = (*TERRAIN_ONLY_REGIONS, *(r for r in STATEWIDE_REGIONS if r not in TERRAIN_ONLY_REGIONS))
+    # Historical replay opts into these independently designated yet-to-ship contour regions.
+    designated = (*TERRAIN_ONLY_REGIONS, *(r for r in STAGE_REGIONS
+                  if not (ROOT / 'catalog/depth-contours' / f'{r}.geojson').exists()
+                  and r not in TERRAIN_ONLY_REGIONS))
     assert check_catalog(ROOT, terrain_only=designated) == rows
     assert not set(designated) & {'morro-bay', 'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon',
                                   'point-arguello-conception'}

@@ -67,10 +67,17 @@ def _write(tree: Path, rel: str, data: bytes | None) -> None:
     os.replace(tmp, path)
 
 
+# This rehearsal replays a separately pinned six-region packet, not the stage dispatch list.
+if __package__:
+    from .central_region_packet_compare import REGIONS as REHEARSAL_REGIONS
+else:
+    from central_region_packet_compare import REGIONS as REHEARSAL_REGIONS
+
+
 def snapshot(tree: Path) -> dict[str, str | None]:
     """sha256 (or None for absence) of every owned file of all six regions."""
     out: dict[str, str | None] = {}
-    for region in undo.REGIONS:
+    for region in REHEARSAL_REGIONS:
         for rel in undo.owned_paths(region):
             p = undo._walk_safe(tree, rel)
             out[rel] = _sha(p.read_bytes()) if p.exists() else None
@@ -116,7 +123,7 @@ def build_tree(bundle_path: Path, tree: Path) -> dict:
     """Lay the six regions' owned files from the pinned bundle into a NEW disposable tree."""
     raw = bundle_path.read_bytes()
     bundle = json.loads(raw)
-    if sorted(bundle.get('regions', {})) != sorted(undo.REGIONS):
+    if sorted(bundle.get('regions', {})) != sorted(REHEARSAL_REGIONS):
         raise ValueError('bundle is not the six Central regions')
     if tree.exists():
         raise ValueError(f'tree must be new: {tree}')
@@ -125,7 +132,7 @@ def build_tree(bundle_path: Path, tree: Path) -> dict:
     (tree / undo.MARKER).write_text(undo.MARKER_TEXT + '\n', encoding='utf-8')
     undo._require_disposable(tree)  # refuses a tree inside a checkout before anything is laid down
     laid = 0
-    for region in undo.REGIONS:
+    for region in REHEARSAL_REGIONS:
         served = bundle['regions'][region].get('served', {})
         for rel_t, url_t in SERVED:
             rel, url = rel_t.format(r=region), url_t.format(r=region)
@@ -211,7 +218,7 @@ def rehearse(tree: Path, region: str, plan_dir: Path, upgrade: dict[str, bytes |
     end = snapshot(tree)
     return {'schema': SCHEMA, 'region': region, 'kind': undo.kind(region), 'plan_sha256': doc['plan_sha256'],
             'prior': prior, 'upgrade': new,
-            'untouched_regions': sorted({r for r in undo.REGIONS if r != region}), 'untouched_files': len(others),
+            'untouched_regions': sorted({r for r in REHEARSAL_REGIONS if r != region}), 'untouched_files': len(others),
             'steps': steps, 'final_exact': end == start,
             'ok': bool(steps) and all(s['ok'] for s in steps) and end == start}
 
@@ -219,7 +226,7 @@ def rehearse(tree: Path, region: str, plan_dir: Path, upgrade: dict[str, bytes |
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--bundle', required=True, type=Path, help='pinned six-region preview bundle (BUNDLE.json)')
-    parser.add_argument('--region', required=True, choices=undo.REGIONS)
+    parser.add_argument('--region', required=True, choices=REHEARSAL_REGIONS)
     parser.add_argument('--work', required=True, type=Path, help='new directory outside any git checkout')
     parser.add_argument('--upgrade', type=Path, help="directory of the region's new owned files (repo layout)")
     parser.add_argument('--receipt', type=Path, help='write the receipt JSON here (must be new)')

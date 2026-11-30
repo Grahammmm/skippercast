@@ -323,7 +323,7 @@ def test_terrain_only_region_previews_the_package_rebuild_without_contours(box, 
     # Bug caught (Shelter Cove / Humboldt 2026-11-29): a region admitted as terrain-only after its run
     # packaged with contours previewed package as reuse, though its next package drops that link.
     current_receipts(box, 'test-bay')
-    monkeypatch.setattr(RR, 'TERRAIN_ONLY_REGIONS', frozenset({'test-bay'}))
+    monkeypatch.setattr(RR, 'terrain_only', lambda region: region == 'test-bay')
     rows = plan_rows(box, capsys, 'test-bay')
     rebuilds = {'package': 'upstream-set', 'shots': 'upstream:package', 'qa': 'upstream:package',
                 'envelope': 'upstream:package, upstream:qa'}

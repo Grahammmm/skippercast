@@ -4,7 +4,17 @@
 reviewed regional relief archive. Its contract is `pointer.schema.json`
 (JSON Schema Draft 2020-12). Do not add a pointer manually or commit local
 release artifacts, QA packs, approvals, private inputs, or absolute paths here.
-This directory does not itself enable a region.
+This directory does not itself enable a region in production.
+
+The optional `stage` block is reviewed repository metadata, not part of the
+release envelope. The protected-branch controller reads only its own trusted
+pointer to select the preview target (`central` or `morro`) and contour mode
+(`fit-whole-line` or `none`). `none` requires an explicit `style.contours: null`.
+A candidate cannot admit itself. Land a reviewed pointer declaration on main
+before dispatching the region's preview; to switch a terrain-only region to
+contours, review the declaration change before dispatching the contour data PR.
+The declaration changes neither the approval for the release bytes nor the
+production publish gate.
 
 ## Build and review locally (R6–R8)
 

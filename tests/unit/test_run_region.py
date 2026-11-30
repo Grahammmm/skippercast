@@ -1384,7 +1384,7 @@ def test_terrain_only_region_packages_without_a_contour_style(box, capsys, regio
     upstream = re.findall(r'--upstream (\S+)', package_line)
     terrain_only = region in PREVIEW.TERRAIN_ONLY_REGIONS
     assert upstream == ['tiles:public', 'digests', 'zone:public', 'inventory', *([] if terrain_only else ['contours'])]
-    assert RR.TERRAIN_ONLY_REGIONS is PREVIEW.TERRAIN_ONLY_REGIONS  # one list: what is staged is what is packaged
+    assert RR.terrain_only is PREVIEW.terrain_only  # one list: what is staged is what is packaged
 
 
 def test_terrain_only_package_as_a_command_omits_contours(box):

@@ -123,7 +123,7 @@ jobs:
             scripts/relief/morro_stage_preview.py
             scripts/relief/morro_stage_controller.py
             src/skippercast/
-            catalog/relief/pointer.schema.json
+            catalog/relief/
             catalog/sources.json
             requirements-publish.txt
           sparse-checkout-cone-mode: false
@@ -219,7 +219,7 @@ jobs:
             scripts/relief/morro_stage_controller.py
             scripts/wrangler_config.mjs
             src/skippercast/
-            catalog/relief/pointer.schema.json
+            catalog/relief/
             catalog/sources.json
             requirements-publish.txt
             wrangler.jsonc

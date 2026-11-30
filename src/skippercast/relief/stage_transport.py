@@ -150,7 +150,9 @@ def prepare_release(release_dir, envelope, *, scope_path, pointer,
     # This delegates to verify_chain, and compares all current pointer metadata;
     # previous is repository rollback lineage, not part of the approved release.
     expected = review.build_pointer(approval, envelope)
-    if expected != {**pointer, 'previous': None} or plan.envelope_sha256 != pointer['envelope_sha256']:
+    # The pointer pin still binds stage metadata; it is not derived from the envelope.
+    payload_pointer = {key: value for key, value in pointer.items() if key != 'stage'}
+    if expected != {**payload_pointer, 'previous': None} or plan.envelope_sha256 != pointer['envelope_sha256']:
         raise StageError('pointer differs from approved release')
     archive, root = _objects(pointer)
     with TemporaryDirectory(prefix='.relief-', dir=output.parent) as temp:

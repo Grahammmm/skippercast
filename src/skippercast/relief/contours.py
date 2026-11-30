@@ -6,6 +6,7 @@ import json
 import logging
 import math
 
+from skippercast.relief import stage_regions
 from skippercast.paths import repo_root
 from skippercast.platform import depth_contours as dc
 from skippercast.platform.contracts import atomic_json, load_catalogs, load_region, owner_display_cleared
@@ -16,7 +17,7 @@ TARGET = 'layers/contours'
 SCRIPT = 'scripts/build_depth_contours.py'
 CODE_FILES = (SCRIPT, 'scripts/preflight_native_grid.py', 'skippercast.platform.depth_contours',
               'skippercast.platform.contracts', 'skippercast.relief.package', 'skippercast.style',
-              'skippercast.relief.render_config')
+              'skippercast.relief.render_config', 'skippercast.relief.stage_regions')
 MOSAIC = 'mosaic/public'
 
 # Morro Bay's measured 10 m lattice is 130,452,268 cells. Larger regions that
@@ -177,7 +178,7 @@ def plan(ctx):
         digest = ctx.contour_view.digest('contours')
         entry = read(render_config.repo_root() / 'style/index.json')['versions'][version]
         ctx.contour_style = {'built_with': version, 'sha256': entry['sha256'], 'contours': digest}
-        params.update(set=dc.FT_V3, contours=digest)
+        params.update(set=dc.FT_V3, contours=digest, fit_whole_line=ctx.region.id in WHOLE_LINE_BUDGET_REGIONS)
     return receipts.Plan(inputs, params)
 
 
@@ -456,15 +457,9 @@ def _budget_error(filename, size, budget):
 
 
 _PAIR_NAMES = ('contours.geojson', 'contours-overview.geojson')
-# Regions whose ft-v3 pair may be fitted to the byte budget by retaining whole estimated lines. Morro Bay
-# was first; the Central Coast release regions trace lidar-dense shelves (Cambria: 36 MB against a 3 MB
-# budget) and otherwise stop the whole release chain at `contours`; statewide regions staged the same way
-# (morro_stage_preview.STATEWIDE_REGIONS; Fort Bragg: 103 MB once its native resolutions were reviewed) get
-# the same fit. Any other region still fails closed.
-WHOLE_LINE_BUDGET_REGIONS = frozenset({
-    'morro-bay', 'big-sur-coast', 'cambria-san-simeon', 'monterey-point-sur',
-    'point-arguello-conception', 'santa-cruz-monterey-bay', 'south-big-sur-san-simeon',
-    'fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino'})
+# Whole-line fitting is enabled only by the trusted stage declaration.
+WHOLE_LINE_BUDGET_REGIONS = frozenset(region for region, facts in stage_regions.declarations().items()
+                                      if facts.contours == 'fit-whole-line')
 
 
 def _compact_morro(full, overview, budgets, sizes, view, drop_groups=False):

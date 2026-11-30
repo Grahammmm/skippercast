@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Per-region undo plan for the six Central Coast data PRs (Cdata1-6).
+"""Per-region undo plan for declared Central stage regions.
 
 ``plan`` reads the PRIOR state (exact bytes or absence) of the files one Central
 region's data PR may own and records it. ``restore`` puts that state back into a
@@ -29,14 +29,13 @@ SCHEMA = 'central-region-undo-plan/1'
 MARKER = '.central-undo-disposable'
 MARKER_TEXT = 'central-region-undo-disposable/1'
 
-# Same six regions as central_stage_handoff.CENTRAL_RELEASES; kept literal so this
-# generator has no import side effects. A test pins the two lists together.
-CONTOUR_REGIONS = (
-    'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception',
-)
-TERRAIN_ONLY_REGIONS = ('monterey-point-sur', 'santa-cruz-monterey-bay')
-REGIONS = CONTOUR_REGIONS + TERRAIN_ONLY_REGIONS
+ROOT = Path(__file__).resolve().parents[2]
+if not __package__:
+    sys.path[:0] = [str(ROOT), str(ROOT / 'src')]
 
+from scripts.relief.morro_stage_preview import (  # noqa: E402
+    CENTRAL_REGIONS as CONTOUR_REGIONS, STAGE_REGIONS as REGIONS, TERRAIN_ONLY_REGIONS,
+)
 
 def owned_paths(region: str) -> tuple[str, ...]:
     """The exact repo-relative files one region's data PR may write (Cdata plan rows)."""

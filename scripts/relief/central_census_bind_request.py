@@ -13,12 +13,10 @@ import sys
 
 from skippercast.relief import census_bind, receipts
 
-# The six Central release regions (not the Morro pilot).
-CENTRAL_REGIONS = (
-    'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon',
-    'monterey-point-sur', 'point-arguello-conception', 'santa-cruz-monterey-bay',
-)
-
+if __package__:
+    from .morro_stage_preview import STAGE_REGIONS as CENTRAL_REGIONS
+else:
+    from morro_stage_preview import STAGE_REGIONS as CENTRAL_REGIONS
 
 def _local_path(value):
     if not value or '://' in value:

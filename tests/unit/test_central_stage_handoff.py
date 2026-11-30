@@ -73,7 +73,8 @@ def test_cli_complete_through_envelope_and_reports_every_central_release(tmp_pat
     payload = json.loads(proc.stdout)
     assert payload['mode'] == 'receipt-only, not R8-ready'
     rows = payload['regions']
-    assert [row['region'] for row in rows] == [BIG_SUR, CAMBRIA, SOUTH_BIG_SUR, MONTEREY, ARGUELLO, SANTA_CRUZ]
+    assert [row['region'] for row in rows] == list(central_stage_handoff.CENTRAL_RELEASES)
+    assert {BIG_SUR, CAMBRIA, SOUTH_BIG_SUR, MONTEREY, ARGUELLO, SANTA_CRUZ} <= {row['region'] for row in rows}
     assert rows[0]['last_verified'] == _last(BIG_SUR, 'envelope', envelope)
     assert rows[0]['first_unresolved'] is rows[0]['reason'] is None
     assert all(row['first_unresolved'] == 'select' and row['reason'] == 'missing'

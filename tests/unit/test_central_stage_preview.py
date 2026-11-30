@@ -18,7 +18,8 @@ from scripts.relief import morro_sources_overlay as overlay
 from scripts.relief import morro_stage_controller as controller
 from scripts.relief import morro_stage_preview as preview
 from scripts.relief import central_preview_identities as identities
-from scripts.relief.central_stage_handoff import CENTRAL_RELEASES
+from scripts.relief.central_region_packet_compare import REGIONS as REHEARSAL_REGIONS
+from scripts.relief import stage_region_facts
 from scripts import build_sources_register as register
 from skippercast.relief import package
 from tests._support import ROOT
@@ -92,8 +93,8 @@ def step(steps, name_prefix):
 # --- region targets ------------------------------------------------------------------------------
 
 def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only_plus_statewide():
-    six = set(CENTRAL_RELEASES)
-    statewide = set(preview.STATEWIDE_REGIONS)
+    six = set(REHEARSAL_REGIONS)
+    statewide = set(STAGE) - six
     assert statewide == {'fort-bragg-point-arena', 'shelter-cove-north-mendocino',
                          'humboldt-bay-cape-mendocino'} and not statewide & six
     assert len(six) == 6 and set(STAGE) == six | statewide and len(STAGE) == 9
@@ -105,7 +106,7 @@ def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only
     assert set(CENTRAL) == (six - identities.TERRAIN_ONLY) | contour_statewide and len(CENTRAL) == 7
 
 
-@pytest.mark.parametrize('region', [r for r in preview.STATEWIDE_REGIONS if r in CENTRAL])
+@pytest.mark.parametrize('region', sorted(set(STAGE) - set(REHEARSAL_REGIONS)))
 def test_a_statewide_contour_region_stages_like_a_central_contour_region(region):
     # Contract: a North Coast region with reviewed contours goes through the same stage path as a Central contour
     # region: dispatched with contours=yes, the same data scope and overlay pins, its release packaged with the
@@ -114,11 +115,9 @@ def test_a_statewide_contour_region_stages_like_a_central_contour_region(region)
     from skippercast.relief import contours
     assert preview.check_region(region) == region and region in CENTRAL and region not in TERRAIN
     assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
-    contours_case = next(s for s in STEPS if 'contours=yes;;' in s.get('run', ''))['run']
-    no_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=no;;')]
-    yes_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=yes;;')]
-    assert region in yes_line.split(')')[0].split('|') and region not in no_line
-    assert region not in run_region.TERRAIN_ONLY_REGIONS
+    assert stage_region_facts.main([region]) == 0
+    assert preview._DECLARATIONS[region].contours == 'fit-whole-line'
+    assert not run_region.terrain_only(region)
     assert controller.data_paths(region) == {
         f'catalog/relief/{region}.json', f'catalog/depth-contours/{region}.geojson',
         f'dist/regions/{region}/depth-contours.geojson', f'dist/regions/{region}/depth-contours-overview.geojson',
@@ -143,17 +142,14 @@ def test_a_terrain_only_region_stages_without_contours(region):
     from scripts.relief import run_region
     assert preview.check_region(region) == region and region in TERRAIN and region not in CENTRAL
     assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
-    contours_case = next(s for s in STEPS if 'contours=no;;' in s.get('run', ''))['run']
-    no_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=no;;')]
-    yes_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=yes;;')]
-    assert region in [name.strip() for name in no_line.split(')')[0].split('|')] and region not in yes_line
-    assert region in run_region.TERRAIN_ONLY_REGIONS
+    assert stage_region_facts.main([region]) == 0
+    assert preview._DECLARATIONS[region].terrain_only
+    assert run_region.terrain_only(region)
     assert (ROOT / 'regions' / region / 'region.json').is_file()
 
 
 @pytest.mark.parametrize('region', TERRAIN)
 def test_terrain_only_regions_are_stage_regions_on_the_central_target(region):
-    assert region in WORKFLOW[True]['workflow_dispatch']['inputs']['region']['options']
     assert preview.check_region(region) == region
     assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
     # Only the pointer and the generated register: no contour import, contour files or region.json.
@@ -698,12 +694,12 @@ def test_shipped_terrain_only_chart_indexes_request_no_contours(region):
 
 # --- workflow ------------------------------------------------------------------------------------
 
-def test_workflow_is_manual_from_protected_main_with_a_fixed_region_list():
+def test_workflow_is_manual_from_protected_main_with_a_region_input():
     triggers = WORKFLOW[True]
     assert list(triggers) == ['workflow_dispatch']
     inputs = triggers['workflow_dispatch']['inputs']
     assert set(inputs) == {'region', *MORRO[True]['workflow_dispatch']['inputs']}
-    assert inputs['region']['type'] == 'choice' and inputs['region']['options'] == list(STAGE)
+    assert inputs['region']['type'] == 'string' and inputs['region']['required'] is True
     # Contour pins are optional at dispatch; the preview guard requires them by region (tested below).
     assert [name for name, spec in inputs.items() if not spec['required']] == ['detail_sha256', 'overview_sha256']
     assert WORKFLOW['permissions'] == {'contents': 'read'}
@@ -718,28 +714,27 @@ def test_workflow_is_manual_from_protected_main_with_a_fixed_region_list():
     assert WORKFLOW['concurrency']['group'] != MORRO['concurrency']['group']
 
 
-def test_both_jobs_reject_an_unlisted_region_before_any_checkout():
+def test_both_jobs_check_trusted_region_before_candidate_checkout():
     for steps in (FETCH, STEPS):
-        first = steps[0]
-        assert first['name'].startswith('Reject a non-main dispatch')
-        case = re.search(r'case "\$REGION" in\n(.*?)\n\s*esac', first['run'], re.S)
-        assert case
-        patterns = [line.strip().split(')')[0] for line in case.group(1).splitlines()]
-        assert patterns[-1] == '*' and '|'.join(patterns[:-1]).split('|') == list(STAGE)
-        assert 'exit 1' in first['run']
+        assert steps[0]['name'].startswith('Reject a non-main dispatch')
         checkouts = [i for i, s in enumerate(steps) if str(s.get('uses', '')).startswith('actions/checkout@')]
-        assert checkouts and min(checkouts) > 0
+        trusted, candidate = checkouts[:2]
+        guard = step(steps, 'Validate the region on the trusted controller')
+        assert 0 < trusted < guard < candidate
+        assert steps[trusted]['with']['ref'] == '${{ github.workflow_sha }}'
+        assert 'catalog/relief/' in steps[trusted]['with']['sparse-checkout'].splitlines()
+        assert 'stage_region_facts.py" "$REGION"' in steps[guard]['run']
 
 
 def run_guard(tmp_path, region, **pins):
     """Run the preview job's first step as the runner would (bash -e on a file), with stage-safe inputs."""
     script = tmp_path / 'guard.sh'
-    script.write_text(STEPS[0]['run'])
+    script.write_text(STEPS[step(STEPS, 'Validate the region on the trusted controller')]['run'])
     github_env = tmp_path / 'github_env'
     github_env.write_text('')
     env = {'PATH': os.environ.get('PATH', ''), 'GITHUB_REF': 'refs/heads/main', 'GITHUB_REF_PROTECTED': 'true',
            'HAS_TOKEN': 'true', 'HAS_ACCOUNT': 'true', 'HAS_R2': 'true', 'GITHUB_ENV': str(github_env),
-           'STAGE_WORKER': WORKER, 'STAGE_URL': f'https://{WORKER}.fixture-account.workers.dev',
+           'STAGE_WORKER': WORKER, 'STAGE_URL': f'https://{WORKER}.fixture-account.workers.dev', 'CONTROLLER': str(ROOT),
            'REGION': region, 'CANDIDATE': 'c' * 40, 'POINTER_SHA256': 'a' * 64, 'CATALOGUE_SHA256': 'b' * 64,
            'DETAIL_SHA256': '', 'OVERVIEW_SHA256': '', **pins}
     run = subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', str(script)], env=env,
@@ -848,10 +843,15 @@ def test_workflow_matches_the_reviewed_morro_preview_apart_from_the_region():
     # Morro preview with the region made an input, nothing added or dropped.
     for job in ('fetch', 'preview'):
         ours, theirs = WORKFLOW['jobs'][job]['steps'], MORRO['jobs'][job]['steps']
-        assert [s.get('uses') for s in ours] == [s.get('uses') for s in theirs]
-        assert len(ours) == len(theirs)
-        for a, b in zip(ours, theirs):
-            assert set(a.get('env', {})) == set(b.get('env', {}))
+        # The new trusted region guard is the only additional local step; pinned actions are unchanged.
+        base_steps = [s for s in ours if not s.get('name', '').startswith('Validate the region') or s.get('uses')]
+        assert [s.get('uses') for s in base_steps] == [s.get('uses') for s in theirs]
+        if job == 'preview':
+            guard = ours[step(ours, 'Validate the region on the trusted controller')]
+            assert set(guard['env']) == set(theirs[0]['env']) and 'env' not in base_steps[0]
+        for a, b in zip(base_steps, theirs, strict=True):
+            if a is not base_steps[0] or job != 'preview':
+                assert set(a.get('env', {})) == set(b.get('env', {}))
             assert (a.get('if'), a.get('working-directory'), a.get('continue-on-error')) == \
                    (b.get('if'), b.get('working-directory'), b.get('continue-on-error'))
         assert WORKFLOW['jobs'][job].get('permissions') == MORRO['jobs'][job].get('permissions')
@@ -885,6 +885,7 @@ def test_every_controller_command_starts_from_the_workflow_sparse_checkout(workf
     calls = sorted({m.groups() for s in steps for m in CONTROLLER_CALL.finditer(s.get('run', ''))})
     assert calls, job
     for script, command in calls:
-        run = subprocess.run([sys.executable, '-I', str(tmp_path / script), command, '--help'], cwd=tmp_path,
+        args = ['--help'] if command.startswith('-') else [command, '--help']
+        run = subprocess.run([sys.executable, '-I', str(tmp_path / script), *args], cwd=tmp_path,
                              env={'PATH': os.environ.get('PATH', '')}, capture_output=True, text=True, timeout=60)
         assert run.returncode == 0, (script, command, run.stderr[-2000:])

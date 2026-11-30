@@ -22,7 +22,7 @@ def _bundle(tmp_path):
     src = tmp_path / 'src'
     src.mkdir(parents=True)
     regions = {}
-    for region in undo.REGIONS:
+    for region in rec.REHEARSAL_REGIONS:
         served = {}
         urls = [f'/catalog/relief/{region}.json']
         if region in undo.CONTOUR_REGIONS:
