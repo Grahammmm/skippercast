@@ -368,12 +368,17 @@ test('W10A: two viewers can each overlap four tiles and three evidence reads col
 test('W10A: stalled abort-honouring Fish enrichment preserves the owned report', {timeout: 1000}, async () => {
   const owned = reportFeed();
   let aborted = false;
+  // Hold the request: undici's Request follows the caller's signal through a WeakRef, so an
+  // otherwise unreferenced stalled request can be collected before the deadline and never see the abort.
+  const held = [];
   const stalled = req => new Promise((_resolve, reject) => {
+    held.push(req);
     req.signal.addEventListener('abort', () => { aborted = true; reject(req.signal.reason); }, {once: true});
   });
   const result = await serveCoastData(request('/api/coast/report'), stalled,
     feedStore({[REPORT]: owned}), coastFeeds('report'), {timeoutMs: 200});
   assert.equal(result.status, 200);
+  assert.equal(held.length, 1);
   assert.equal(aborted, true);
   assert.equal(result.headers.get('X-Coast-Upstream'), 'report=skippercast, fish=unavailable');
   assert.deepEqual(await result.json(), served(owned));
