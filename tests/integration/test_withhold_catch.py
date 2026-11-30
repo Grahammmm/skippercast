@@ -96,6 +96,31 @@ class WithholdTests(unittest.TestCase):
         self.assertIn("files_changed=0", retry.stdout)
         self.assertEqual(readme.read_bytes(), b"unchanged\n")
 
+    def test_standalone_health_and_index_are_scrubbed_and_independently_gated(self):
+        # The standalone health and index copies bypassed the feed scrub and leaked
+        # markers even when the latest and historical feeds had been cleaned.
+        for relative in ("health.json", "regions/example/health.json", "regions/index.json"):
+            for marker in ({"recent_report_days_ok": 0}, {"issues": ["buoy", "catches-day"]}):
+                with self.subTest(relative=relative, marker=tuple(marker)):
+                    clean_health = {"region_id": "example", "status": "degraded", "issues": ["buoy"]}
+                    dirty_health = {**clean_health, **marker}
+                    if relative == "regions/index.json":
+                        clean = {"schema_version": 1, "regions": [clean_health]}
+                        dirty = {"schema_version": 1, "regions": [dirty_health]}
+                    else:
+                        clean, dirty = clean_health, dirty_health
+                    path = self.put(relative, json.dumps(dirty))
+                    census = self.run_script("data_branch_census")
+                    self.assertEqual(census.returncode, 1, census.stderr)
+                    self.assertIn("withheld_health_markers=1", census.stdout)
+                    self.assertNotIn("catches-day", census.stdout + census.stderr)
+                    self.assertEqual(self.run_script("withhold_catch").returncode, 0)
+                    clean_bytes = path.read_bytes()
+                    self.assertEqual(json.loads(clean_bytes), clean)
+                    self.assertEqual(self.run_script("data_branch_census").returncode, 0)
+                    self.assertEqual(scrub(self.published), (0, 0, 0))
+                    self.assertEqual(path.read_bytes(), clean_bytes)
+
     def test_interrupted_scrub_leaves_whole_files_and_retry_finishes(self):
         # Fail replacing the second feed after the first was committed to disk.
         original = json.dumps(FEED)

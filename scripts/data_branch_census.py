@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Count restricted charter rows and sources across the staged snapshot, not just daily feeds."""
+"""Count restricted charter rows, sources and health markers across the staged snapshot."""
 import argparse
 import json
 import os
@@ -9,16 +9,20 @@ import sys
 
 def counts(document):
     pending = [document]
-    rows = sources = 0
+    rows = sources = health_markers = 0
     while pending:
         node = pending.pop()
         if isinstance(node, dict):
             rows += "boat" in node and isinstance(node.get("catches"), list)
             sources += node.get("kind") == "charter-reports"
+            health_markers += "recent_report_days_ok" in node
+            issues = node.get("issues")
+            if isinstance(issues, list):
+                health_markers += sum(isinstance(issue, str) and issue.startswith("catches-") for issue in issues)
             pending.extend(node.values())
         elif isinstance(node, list):
             pending.extend(node)
-    return rows, sources
+    return rows, sources, health_markers
 
 
 def walk_error(error):
@@ -28,7 +32,7 @@ def walk_error(error):
 def census(root):
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Expected a snapshot directory")
-    files = files_with_rows = total_rows = total_sources = 0
+    files = files_with_rows = total_rows = total_sources = total_health_markers = 0
     for directory, folders, names in os.walk(root, onerror=walk_error):
         if Path(directory) == root and ".git" in folders:
             folders.remove(".git")
@@ -37,12 +41,13 @@ def census(root):
         for name in names:
             if not name.endswith(".json"):
                 continue
-            rows, sources = counts(json.loads((Path(directory) / name).read_bytes()))
+            rows, sources, health_markers = counts(json.loads((Path(directory) / name).read_bytes()))
             files += 1
             files_with_rows += rows > 0
             total_rows += rows
             total_sources += sources
-    return files, files_with_rows, total_rows, total_sources
+            total_health_markers += health_markers
+    return files, files_with_rows, total_rows, total_sources, total_health_markers
 
 
 def main():
@@ -50,12 +55,13 @@ def main():
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
     try:
-        files, with_rows, rows, sources = census(args.root)
+        files, with_rows, rows, sources, health_markers = census(args.root)
     except (OSError, ValueError, RecursionError):
         print("Catch census failed: snapshot could not be fully checked.", file=sys.stderr)
         return 2
-    print(f"json_files={files} files_with_report_rows={with_rows} total_report_rows={rows} charter_report_sources={sources}")
-    return int(bool(rows or sources))
+    print(f"json_files={files} files_with_report_rows={with_rows} total_report_rows={rows} "
+          f"charter_report_sources={sources} withheld_health_markers={health_markers}")
+    return int(bool(rows or sources or health_markers))
 
 
 if __name__ == "__main__":

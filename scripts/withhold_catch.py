@@ -9,6 +9,24 @@ import sys
 import tempfile
 
 DAILY = re.compile(r"(?:regions/[a-z0-9-]+/)?(?:latest|history/\d{4}-\d{2}-\d{2})\.json")
+HEALTH = re.compile(r"(?:regions/[a-z0-9-]+/)?health\.json")
+INDEX = "regions/index.json"
+
+
+def without_catch_health(health):
+    if not isinstance(health, dict):
+        raise ValueError("Feed health is not an object")
+    out = dict(health)
+    out.pop("recent_report_days_ok", None)
+    if isinstance(health.get("issues"), list):
+        out["issues"] = [i for i in health["issues"] if not (isinstance(i, str) and i.startswith("catches-"))]
+    return out
+
+
+def without_catch_index(index):
+    if not isinstance(index, dict) or not isinstance(index.get("regions"), list):
+        raise ValueError("Regional index is not an object with a regions list")
+    return {**index, "regions": [without_catch_health(row) for row in index["regions"]]}
 
 
 def catch_source(ident, value):
@@ -29,11 +47,7 @@ def without_catch(feed):
         removed = len(feed["sources"]) - len(keep)
         out["sources"] = keep
     if isinstance(feed.get("health"), dict):
-        health = dict(feed["health"])
-        health.pop("recent_report_days_ok", None)
-        if isinstance(health.get("issues"), list):
-            health["issues"] = [i for i in health["issues"] if not (isinstance(i, str) and i.startswith("catches-"))]
-        out["health"] = health
+        out["health"] = without_catch_health(feed["health"])
     return out, rows, removed
 
 
@@ -42,18 +56,27 @@ def scrub(root):
         raise ValueError("Expected a snapshot directory")
     changed = rows = sources = 0
     paths = (list(root.glob("latest.json")) + list(root.glob("history/*.json"))
-             + list(root.glob("regions/*/latest.json")) + list(root.glob("regions/*/history/*.json")))
+             + list(root.glob("regions/*/latest.json")) + list(root.glob("regions/*/history/*.json"))
+             + list(root.glob("health.json")) + list(root.glob("regions/*/health.json"))
+             + list(root.glob(INDEX)))
     # Interruption leaves each file intact or fully rewritten. Temp files live outside the published tree.
     with tempfile.TemporaryDirectory(dir=root.parent) as scratch:
         temp = Path(scratch) / "feed.json"
         for path in sorted(paths):
             relative = path.relative_to(root)
-            if not DAILY.fullmatch(relative.as_posix()):
+            key = relative.as_posix()
+            if not (DAILY.fullmatch(key) or HEALTH.fullmatch(key) or key == INDEX):
                 continue
             if any(p.is_symlink() for p in (path, *relative_parents(root, relative))):
-                raise ValueError("Symlink in daily feed path")
+                raise ValueError("Symlink in daily snapshot path")
             feed = json.loads(path.read_bytes())
-            clean, count, removed = without_catch(feed)
+            count = removed = 0
+            if key == INDEX:
+                clean = without_catch_index(feed)
+            elif HEALTH.fullmatch(key):
+                clean = without_catch_health(feed)
+            else:
+                clean, count, removed = without_catch(feed)
             if clean != feed:
                 temp.write_text(json.dumps(clean, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
                 os.replace(temp, path)
