@@ -1,16 +1,13 @@
 """The originals receipt must bind actual bytes and the reviewed header, not just paths."""
 import hashlib
 import json
-from pathlib import Path
-import sys
 
 import numpy as np
 import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/relief'))
-import southern_originals as so
+from scripts.relief import southern_originals as so
 
 
 def digest(raw):
