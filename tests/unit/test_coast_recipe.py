@@ -32,7 +32,7 @@ STATUSES = {'usgs-point-buchon': 'approved', 'usgs-morro-bay': 'approved',
 PINS = {
     # Wave 2B appends private, unbound entries; the four recipes' inputs are unchanged.
     # 2026-11-28: the landing-reports row became internal-only (not a recipe input).
-    'catalog/sources.json': 'ccc600c6446720b4d1c17c93dc7d74867fff6d214cada856520af00a091b595c',
+    'catalog/sources.json': '7db75af0053c48a1278b6044998398f22f6add96dfa78d31e8832dfd9b46961f',
     'catalog/coastal-sectors.json': 'bb876ebb25357c91e02d4984b2f353e88be86560a9fb87b15ac0573b416f2378',
     'research/scripts/build_coast_prefetch_plan.py': 'dfcee06d7f92f5030fdbcfd1bfadfadf2245b99b61949e366304f9d88f880c92',
     'src/skippercast/coastal/prefetch.py': '90c4c360c254d66e00c168d3c9117a79caf3667f3c2d552342188dec1217f185',
