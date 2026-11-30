@@ -20,7 +20,6 @@ import {publicBoat} from '../intake/skippers.ts';
 // TA-A1: the day's answer.
 import {dailyAnswer, landingUnavailableText} from '../answers/reports.ts';
 import {t} from '../strings.ts';
-import {fleetMonths} from '../answers/fleet-months.ts';
 
 export const MAX_SKIPPER_REPORTS = 5, MAX_REPORT_AGE_DAYS = 14, MAX_LANDING_REPORTS = 6;
 
@@ -95,7 +94,6 @@ export const getPortReport: AdvisorTool = {
       skipper_reports: skipper,
       skipper_reports_note: skipper.length ? `Newest first, at most ${MAX_REPORT_AGE_DAYS} days old. Name only verified boats; say "a boat" for the others. Always say the date or how many days ago.` : `No skipper reports for this port in the last ${MAX_REPORT_AGE_DAYS} days.`,
       landing,
-      fleet_months: fleetMonths(port, today),
       freshness: {newest_skipper_report: skipper[0]?.date ?? null, newest_landing_report: (landing.reports as {date: string}[] | undefined)?.[0]?.date ?? null},
       confidence_words: ['Insufficient', 'Low', 'Moderate'],
       catch_probability: null,
