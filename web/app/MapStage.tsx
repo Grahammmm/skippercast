@@ -202,7 +202,7 @@ const overlayPalette = () => { try { return readPalette(); } catch { return unde
 const sky = () => { try { return coastSky(readPalette()); } catch { return undefined; } };
 
 /** The map stage with whatever chrome the layout puts over it. */
-export function MapStage({children, clock}: {children?: ComponentChildren; clock?: HourClock} = {}) {
+export function MapStage({children, clock, scaleWidth}: {children?: ComponentChildren; clock?: HourClock; scaleWidth?: ReadonlySignal<number>} = {}) {
   const terrainHost = useRef<HTMLDivElement>(null), chartHost = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const place = () => regionPlace(currentRegionInfo(), profile.value, species.value ?? '');
@@ -214,7 +214,7 @@ export function MapStage({children, clock}: {children?: ComponentChildren; clock
     // settled and the seafloor's first view has landed (or SHARP_WAIT_MAX_MS after that settle), so the two do not share the link.
     const sharp = createSharpStart(() => mapFirstIdle.value, () => seafloorState.value.status === 'checking');
     const stage = createStage({host: terrainHost.current!, palette, overlayPalette, sky, center: () => currentRegionInfo()?.center ?? null, zone, clock,
-      renderers: [() => createChart({host: chartHost.current!, zone, place,
+      renderers: [() => createChart({host: chartHost.current!, zone, place, scaleWidth,
         idleReady: () => !aerialWaiting.value,
         layers: [engine => createChlorophyll({engine}), engine => createSwell({engine, zone, place}), engine => createContrast({engine, zone, place}), engine => createFronts({engine, place}), engine => createWind({engine, zone}), engine => createWaterTemp({engine, zone, place}), engine => createClouds({engine, zone}),
           engine => createStations({engine, zone, feed: () => dailyFeed.value}),

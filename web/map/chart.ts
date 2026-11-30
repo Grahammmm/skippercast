@@ -130,6 +130,7 @@ export interface ChartOptions {
   host: HTMLElement;
   /** SCB-12: don't call the first frame complete while startup is deliberately holding an imagery layer. */
   idleReady?: () => boolean;
+  scaleWidth?: ReadonlySignal<number>;
   layers?: readonly ChartLayer[];
   load?: () => Promise<MapLibraryModule>;
   fetchFn?: typeof fetch;
@@ -292,6 +293,7 @@ export function createChart(options: ChartOptions): {destroy(): void} {
   }
 
   const disposers = [
+    effect(() => { if (options.scaleWidth) engine.value?.fitScale(options.scaleWidth.value); }),
     // A fresh token also rejects an old request after switching away and back.
     effect(() => { region.value; sourceContext = {}; }),
     effect(() => { region.value; shownPresentation.value; appView.value; waypointPlacement.value; pickContext = {}; }),

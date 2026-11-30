@@ -18,6 +18,7 @@
 // Reports view (FE-52) opens from its tab or the sheet's footer and replaces
 // the sheet with its page over the map.
 import type {ComponentChildren} from 'preact';
+import {useSignal} from '@preact/signals';
 import {useEffect, useRef, useState} from 'preact/hooks';
 import {Button, IconButton} from '../ui/Button.tsx';
 import {Segmented} from '../ui/Chip.tsx';
@@ -197,6 +198,27 @@ export function Mobile({now: fixedNow, clock, firstRun}: {now?: Date; clock?: Ho
   const prototypePanel = useRef<HTMLDivElement>(null);
   const usePrototype = appView.value === 'coast' && !!region.value && !waypointPlacement.value && !currentMark.value;
   const protoOpen = usePrototype && (panel === 'layers' || detailsOpen);
+  const answerDock = useRef<HTMLDivElement>(null), coastFrame = useRef<HTMLDivElement>(null);
+  const scaleWidth = useSignal(120);
+  useEffect(() => {
+    const dock = answerDock.current, chart = coastFrame.current?.querySelector('.app-chart');
+    if (!dock || !chart || protoOpen) return;
+    const measure = () => {
+      const column = chart.querySelector('.maplibregl-ctrl-bottom-right');
+      const dockStyle = getComputedStyle(dock);
+      scaleWidth.value = column && chart.clientWidth && dockStyle.position === 'absolute'
+        ? Math.floor(dock.getBoundingClientRect().left - column.getBoundingClientRect().left - parseFloat(dockStyle.right))
+        : 120;
+    };
+    // Chart mounts asynchronously; its control container is a direct child of its host.
+    const mounted = new MutationObserver(measure);
+    mounted.observe(chart, {childList: true});
+    const resized = new ResizeObserver(measure);
+    resized.observe(chart);
+    resized.observe(dock);
+    measure();
+    return () => { mounted.disconnect(); resized.disconnect(); scaleWidth.value = 120; };
+  }, [usePrototype, protoOpen, scaleWidth]);
   useEffect(() => { if (protoOpen) prototypePanel.current?.focus(); }, [protoOpen, panel]);
   // MORRO-M3: where the layers button raised the sheet from, so closing Layers puts the map back.
   const [layersFrom, setLayersFrom] = useState<Detent | null>(null);
@@ -288,11 +310,11 @@ export function Mobile({now: fixedNow, clock, firstRun}: {now?: Date; clock?: Ho
         </div>
         <ProfileSwitch class="app-profile" refine={usePrototype} />
       </header>
-      <div class="app-coast-frame">
-      {usePrototype ? <div class="app-prototype-dock" id={BRIEF_ID} tabIndex={-1} hidden={protoOpen}>
+      <div class="app-coast-frame" ref={coastFrame}>
+      {usePrototype ? <div class="app-prototype-dock" ref={answerDock} id={BRIEF_ID} tabIndex={-1} hidden={protoOpen}>
         <PrototypeAnswer now={now} detailsOpen={detailsOpen} onDetails={toggleDetails} detailsRef={detailTrigger} panelId="mobile-prototype-panel" />
       </div> : null}
-        <MapStage clock={clock} />
+        <MapStage clock={clock} scaleWidth={scaleWidth} />
       </div>
       {usePrototype ? <>
         {protoOpen ? <div class="app-prototype-overlay" id="mobile-prototype-panel" ref={prototypePanel} tabIndex={-1} role="region" aria-label={t(layersOpen ? 'shell.prototype.mapOptions' : 'brief.details', lang)} data-options-panel={layersOpen ? '' : undefined}>
