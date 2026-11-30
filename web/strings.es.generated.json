@@ -2130,6 +2130,7 @@
 "mark.layer.contour.minor":"Curva de profundidad · cada {n} ft",
 "mark.layer.contour.release":"Publicación de datos del levantamiento",
 "mark.layer.contour.source":"Levantado el {date} · {datum}",
+"mark.layer.contour.sourceUnstated":"Fecha del levantamiento no indicada por la fuente · {datum}",
 "mark.layer.contour.reading.hole":"El levantamiento no tiene una medición utilizable aquí; el vacío es demasiado grande para rellenarlo de forma prudente.",
 "mark.layer.contour.reading.conflict":"Dos levantamientos discrepan aquí; la lectura menos profunda es de {depth} ft. Trátalo como un posible bajo.",
 "mark.layer.contour.reading.ringRange":"Un vacío pequeño en un fondo empinado o irregular; no se rellenó.",
