@@ -71,7 +71,12 @@ def test_report_replacement_keeps_independent_current_sources(tmp_path, valid_so
     folder = tmp_path / "regions" / cr.REGION
     folder.mkdir(parents=True)
     destination = folder / "coast-report.json"
-    previous = b'{"previous":"useful edition"}\n'
+    # Keep a valid, catch-free edition byte-for-byte when independent inputs are stale.
+    prior = cr.assemble(http.FakeSession(routes()), feed(), NOW - timedelta(hours=1))
+    prior.pop("catchContext", None)
+    prior.update(catches=[], catchStatus="No local charter reports are available for this area.",
+                 sources=[s for s in prior["sources"] if s["id"] != "landing-reports"])
+    previous = (json.dumps(prior) + "\n").encode()
     destination.write_bytes(previous)
     future = buoy("46215", [reading(timedelta(days=-2), WVHT=1.3)])
     second = buoy("46028", [reading(timedelta(hours=1), WVHT=1.2)],
@@ -81,7 +86,7 @@ def test_report_replacement_keeps_independent_current_sources(tmp_path, valid_so
                        if url.startswith(cr.NWS + "points/") or url == f"{cr.NWS}gridpoints/{GRIDS['north']}"}
     session = http.FakeSession(forecast_routes if valid_source == "forecast" else {})
 
-    assert cr.main(["--root", str(tmp_path)], session=session, now=NOW) == (0 if valid_source else 1)
+    assert cr.main(["--root", str(tmp_path)], session=session, now=NOW) == (0 if valid_source else cr.NO_USABLE_REPORT)
     if valid_source is None:
         assert destination.read_bytes() == previous
     else:

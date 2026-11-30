@@ -454,10 +454,13 @@ class Publication(TestCase):
             with patch.object(cr, "atomic_json", side_effect=AssertionError("clean retry rewrites report")):
                 self.assertEqual(cr.main(["--root", tmp], session=http.FakeSession(down), now=NOW), 3)
             self.assertEqual(path.read_bytes(), clean)
-            path.write_text("{")
-            with self.assertRaises(json.JSONDecodeError):
-                cr.main(["--root", tmp], session=http.FakeSession(down), now=NOW)
-            self.assertEqual(path.read_text(), "{")
+            # A readable but uncheckable carry-over must also stop publication.
+            for bad, error in [("{", json.JSONDecodeError), ('{"previous":"useful edition"}', ValueError)]:
+                with self.subTest(carry_over=bad):
+                    path.write_text(bad)
+                    with self.assertRaises(error):
+                        cr.main(["--root", tmp], session=http.FakeSession(down), now=NOW)
+                    self.assertEqual(path.read_text(), bad)
 
     def test_inputs_are_not_changed(self):
         feed = live()
