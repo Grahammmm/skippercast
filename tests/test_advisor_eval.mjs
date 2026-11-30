@@ -71,6 +71,15 @@ test('parseArgs: --questions picks the questions suite; the suite without a file
   assert.throws(() => parseArgs(['--suite', 'daily', '--questions', 'q.json']), /--questions <file>/);
 });
 
+test('questions CLI rejects --case without an ID before any model request', () => {
+  // A dangling --case must not become an unfiltered (and potentially paid) question run.
+  for (const suffix of [[], ['--help'], ['']]) {
+    const result = spawnSync(process.execPath, [script, '--questions', 'q.json', '--case', ...suffix], {env: {}, encoding: 'utf8'});
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--case requires a case ID/);
+  }
+});
+
 test('questionCases: reads a question set, keeps one id, defaults the language; a question without text fails', () => {
   const set = {questions: [
     {id: 'B01', port: 'morro-bay', text: 'Can I go out tomorrow?', tool_plan: [{tool: 'get_best_bets', input: {}}, {tool: 'get_rules', input: {}}], reply_must: ['can-I-go first'], reply_not: ['%']},

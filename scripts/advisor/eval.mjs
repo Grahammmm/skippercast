@@ -36,8 +36,11 @@ export function parseArgs(argv) {
   const out = {only: null, model: null, suite: null, help: false, questions: null, out: null, seed: null};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--case') out.only = argv[++i];
-    else if (a === '--model') out.model = argv[++i];
+    if (a === '--case') {
+      const id = argv[++i];
+      if (!id?.trim() || id.trimStart().startsWith('-')) throw Error('--case requires a case ID');
+      out.only = id;
+    } else if (a === '--model') out.model = argv[++i];
     else if (a === '--questions') out.questions = argv[++i];
     else if (a === '--out') out.out = argv[++i];
     else if (a === '--seed') out.seed = argv[++i];
