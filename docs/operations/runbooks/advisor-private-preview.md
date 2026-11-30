@@ -118,9 +118,16 @@ Fastest: set `ADVISOR_REPLIES_ENABLED=false` and deploy (messages are held, no m
 both of those deploys are skipped. Use Actions → Deploy to Cloudflare → Run workflow, action `rollback`, with the
 exact version id from step 4. In the same sitting, set `ADVISOR_REPLIES_ENABLED=false` and unset `TEXT_ADVISOR_ENABLED`
 before submitting the rollback: rollback does not change the repository variables, so the next automatic deploy could
-otherwise turn the preview back on. If you cannot confirm the id, leave both switches off and escalate to the release
-owner without submitting a rollback. Never leave the rollback version blank or accept a default. Rollback does not need
-relief staging.
+otherwise turn the preview back on. If you cannot confirm the id, leave both switches off, retain the invite, treat the
+preview as still on, and escalate to the release owner without submitting a rollback. Never leave the rollback version
+blank or accept a default. Rollback does not need relief staging.
+
+The release owner must watch the rollback run through completion. A newer automatic run can replace a pending rollback
+in the shared deploy queue, then itself skip deployment at the relief gate. The rollback job must succeed, and a fresh
+`npx --yes wrangler@4.142.0 deployments list --name skippercast` readback must confirm that the pinned step 4 version is
+serving 100% of traffic before calling the preview off. Clearing the repository switches is not proof of what's serving.
+If the run is cancelled or fails, or the readback is inconclusive (including a different version or split traffic),
+treat the preview as still on: keep both repository switches off, retain the invite, and escalate to the release owner.
 
 After a rollback, do not delete the invite. Cloudflare refuses a secrets change unless the latest version is deployed;
 forcing it from the dashboard could deploy the switched-on version without the invite. Wait until a normal switch-off
