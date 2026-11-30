@@ -134,18 +134,19 @@ def test_a_statewide_contour_region_stages_like_a_central_contour_region(region)
     assert has_file == (pointer['style']['contours'] is not None)
 
 
-@pytest.mark.parametrize('region', [r for r in preview.STATEWIDE_REGIONS if r in TERRAIN])
-def test_a_statewide_terrain_only_region_stages_without_contours(region):
-    # Contract: each North Coast region beyond the Central Coast goes through the same stage path as Monterey and
-    # Santa Cruz: dispatched with contours=no, both contour pins refused, and its release packaged without a
-    # contour style (run_region reads the same TERRAIN_ONLY_REGIONS list).
+@pytest.mark.parametrize('region', TERRAIN)
+def test_a_terrain_only_region_stages_without_contours(region):
+    # Contract: every terrain-only stage region (Monterey and Santa Cruz today; any statewide region that has not
+    # been moved to CENTRAL_REGIONS) is dispatched with contours=no, both contour pins refused, and its release
+    # packaged without a contour style (run_region reads the same TERRAIN_ONLY_REGIONS list). Parametrised over
+    # the whole terrain-only list so it never collects an empty set (CI fails on any unexpected skip).
     from scripts.relief import run_region
     assert preview.check_region(region) == region and region in TERRAIN and region not in CENTRAL
     assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
     contours_case = next(s for s in STEPS if 'contours=no;;' in s.get('run', ''))['run']
     no_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=no;;')]
     yes_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=yes;;')]
-    assert region in no_line.split(')')[0].split('|') and region not in yes_line
+    assert region in [name.strip() for name in no_line.split(')')[0].split('|')] and region not in yes_line
     assert region in run_region.TERRAIN_ONLY_REGIONS
     assert (ROOT / 'regions' / region / 'region.json').is_file()
 
