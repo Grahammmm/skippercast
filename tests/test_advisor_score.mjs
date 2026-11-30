@@ -877,3 +877,54 @@ dbTest('get_best_bets: a day both reef fish are closed is never a best bet; one 
     assert.deepEqual(r.best_bets.map(b => [b.area, b.date, b.hours]), open.best_bets.map(b => [b.area, b.date, b.hours]));
   }
 });
+
+// ---- Fable F-RECHECK F05b (2026-11-29): the "day-over" honesty contract ----
+// best-bets.ts:219 drops every block whose last hour has ended, so after 18:00 local safetyCalls (safety.ts:94) returns no
+// entry for today and get_best_bets answers {go_no_go: [], best_bets: []} with the note "No open block on these days: say so,
+// with go_no_go's reasons" - there are no reasons to give. Seen on main 8abc7dad at 19:50 PST: C01/S01/P01/ES02 ("this weekend"
+// on a Sunday evening) and L01. Contract: a day whose blocks have all passed is REPORTED, not dropped.
+//   go_no_go gets {date, call: 'day-over', day: 'today', why: ["today's fishing hours (06:00-18:00) have passed"]}, and the note
+//   tells the friend to say so and offer tomorrow. Nothing else changes before the last block ends.
+test('[F05b] get_best_bets at the 18:00 cutoff: today is day-over and the reason displays 06:00-18:00', async () => {
+  const evening = Date.parse('2026-09-29T01:00:00.000Z');       // 18:00 local on DATE (PDT): the final block has just ended
+  const r = await TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', date: 'today'}, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
+    deps: {feeds: feeds({})}, language: 'en', settings: ON, now: evening}).then(o => o.result);
+  assert.deepEqual(r.dates, [DATE], 'the question is about today');
+  assert.equal(r.best_bets.length, 0, 'no block left to bet on');
+  assert.equal(r.go_no_go.length, 1, 'RED on main: go_no_go is [] - the day vanished without a word');
+  assert.equal(r.go_no_go[0].date, DATE);
+  assert.equal(r.go_no_go[0].call, 'day-over');
+  assert.equal(r.go_no_go[0].day, 'today');
+  // Using the final forecast hour's inclusive index as the close displays 17:00 instead of 18:00.
+  assert.deepEqual(r.go_no_go[0].why, ["today's fishing hours (06:00-18:00) have passed"]);
+  assert.match(r.note, /passed|ended|over/, 'the note names the cause instead of asking for reasons that do not exist');
+  assert.doesNotMatch(r.note, /No open block on these days: say so, with go_no_go's reasons/);
+});
+
+test('[F05b] negative control: at the last instant before 18:00 today keeps its ordinary call', async () => {
+  const afternoon = Date.parse('2026-09-29T00:59:59.999Z');     // 17:59:59.999 local on DATE: the final block is still open
+  const r = await TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', date: 'today'}, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
+    deps: {feeds: feeds({})}, language: 'en', settings: ON, now: afternoon}).then(o => o.result);
+  assert.deepEqual(r.dates, [DATE]);
+  assert.equal(r.go_no_go.length, 1);
+  assert.notEqual(r.go_no_go[0].call, 'day-over');
+  assert.ok(['go', 'no-go', 'no-call'].includes(r.go_no_go[0].call), r.go_no_go[0].call);
+});
+
+test('[F05b] negative control: a multi-day ask on an evening reports today as day-over and tomorrow as an ordinary call', async () => {
+  const evening = Date.parse('2026-09-29T02:30:00Z');
+  const r = await TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay'}, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
+    deps: {feeds: feeds({})}, language: 'en', settings: ON, now: evening}).then(o => o.result);
+  assert.equal(r.dates[0], DATE, 'the week still starts today');
+  const today = r.go_no_go.find(d => d.date === DATE), tomorrow = r.go_no_go.find(d => d.date === NEXT);
+  assert.equal(today?.call, 'day-over', 'RED on main: today is missing from go_no_go');
+  assert.ok(tomorrow && tomorrow.call !== 'day-over', 'tomorrow is unaffected');
+});
+
+test('[F05b] size guard: the day-over wording is conditional, so a charter ask before the first block keeps its best bets within TOOL_RESULT_MAX-100', async () => {
+  const r = await TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', angler: 'charter'}, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
+    deps: {feeds: feeds({})}, language: 'en', settings: ON, now: NOW}).then(o => o.result);
+  assert.ok(r.go_no_go.every(d => d.call !== 'day-over'));
+  assert.doesNotMatch(r.note, /day-over/, 'no day-over text when no day is over (it costs result budget)');
+  assert.ok(r.best_bets.length >= 1 && r.best_bets[0].factors.length > 0, `charter bets survived fitBets: ${JSON.stringify(r).length} chars`);
+});
