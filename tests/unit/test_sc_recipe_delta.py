@@ -45,7 +45,7 @@ SOURCE_PINS = {
     # the exact-byte assertion, frozen snapshots and publication state are unchanged.
     # DATA-LIVE-1: rebind the exact recipe test bytes after the source display-policy refresh.
     # 2026-11-28: rebind again after the landing-reports row became internal-only (catalog pin only).
-    'tests/unit/test_coast_recipe.py': '9b2dbcbe4db199a69a45ecf2b37b69fa221987d2476972be8cd81aa44043b436',
+    'tests/unit/test_coast_recipe.py': '622854f6ca509d34eeb27e45a94052c24b9259762ddd52ab610f9e7f3bcd3106',
 }
 # Exactly the metadata files the existing validator reads for one recipe.
 READ_SET = {SCHEMA, 'catalog/sources.json', 'catalog/coastal-sectors.json',
