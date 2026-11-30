@@ -15,10 +15,17 @@
 //   caption  the social caption line (prompts/caption.ts) for three fixed fact sets through
 //            social/drafts.ts captionLine (the recorded line is the drafts test's).
 //
+//   questions  only with --questions <file>: a question set kept outside the repo ({questions: [{id, text, port,
+//            lang, tool_plan, reply_must, reply_not}]}), one fresh web-chat contact per question (home port and
+//            language from the question) with best bets on. Prints each reply with the tools it called vs the plan
+//            and the token totals; --out <file> also writes the transcript as JSON for a reader to score; --seed <file>
+//            is SQL run on each fresh database first (e.g. the reviewed rules rows, as the deployment has them).
+//
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]
+//   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs --questions <file> [--seed <sql>] [--case <id>] [--out <file>] [--model <id>]
 //
 // Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error.
-import {readFileSync, readdirSync} from 'node:fs';
+import {readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 const root = new URL('../../', import.meta.url);
@@ -26,15 +33,20 @@ const read = p => JSON.parse(readFileSync(new URL(p, root)));
 export const SUITES = ['system', 'daily', 'caption'];
 
 export function parseArgs(argv) {
-  const out = {only: null, model: null, suite: null, help: false};
+  const out = {only: null, model: null, suite: null, help: false, questions: null, out: null, seed: null};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--case') out.only = argv[++i];
     else if (a === '--model') out.model = argv[++i];
-    else if (a === '--suite') { out.suite = argv[++i]; if (!SUITES.includes(out.suite)) throw Error(`unknown suite ${out.suite} (${SUITES.join(', ')})`); }
+    else if (a === '--questions') out.questions = argv[++i];
+    else if (a === '--out') out.out = argv[++i];
+    else if (a === '--seed') out.seed = argv[++i];
+    else if (a === '--suite') { out.suite = argv[++i]; if (![...SUITES, 'questions'].includes(out.suite)) throw Error(`unknown suite ${out.suite} (${SUITES.join(', ')}, questions)`); }
     else if (a === '--help' || a === '-h') out.help = true;
     else throw Error(`unknown option ${a}`);
   }
+  if (out.questions && !out.suite) out.suite = 'questions';
+  if ((out.suite === 'questions') !== Boolean(out.questions)) throw Error('--questions <file> goes with the questions suite only');
   return out;
 }
 
@@ -135,6 +147,75 @@ export function judgeCaption(spec, raw, result, {lineMax = 150} = {}) {
   return problems;
 }
 
+// ---- questions --------------------------------------------------------------------------------
+
+/** The cases of a question set ({questions: [...]} or a bare list); `only` keeps one id. */
+export function questionCases(set, only = null) {
+  const list = Array.isArray(set) ? set : set?.questions;
+  if (!Array.isArray(list)) throw Error('question set: expected {questions: [...]} or a list');
+  return list.filter(q => !only || q?.id === only).map(q => {
+    if (typeof q?.id !== 'string' || typeof q?.text !== 'string' || !q.text.trim()) throw Error(`question ${q?.id ?? '?'}: needs an id and a text`);
+    return {id: q.id, text: q.text, port: q.port ?? null, language: q.lang ?? 'en',
+      planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? []};
+  });
+}
+
+/** Mechanical problems with a live answer to a question. reply_must is prose for the reader, so it is printed, not judged. */
+export function judgeQuestion(spec, reply) {
+  const problems = [], text = String(reply ?? '');
+  if (!text) problems.push('no reply');
+  if (text.length > 480) problems.push(`over 480 characters (${text.length})`);
+  if (/\*\*|^#|\{\{/m.test(text)) problems.push('markdown or an unresolved placeholder');
+  for (const s of spec.reply_not) if (text.toLowerCase().includes(String(s).toLowerCase())) problems.push(`contains "${s}"`);
+  return problems;
+}
+
+/** A fetcher on `fetchImpl` (the real API by default) that records every tool the model asked for and the tokens each response used. */
+function recording(fetchImpl = fetch) {
+  const tools = [], usage = {requests: 0, input: 0, output: 0, cache_read: 0, cache_write: 0};
+  const fetcher = async (url, init) => {
+    const response = await fetchImpl(url, init);
+    const body = await response.clone().json().catch(() => null);
+    usage.requests++;
+    usage.input += body?.usage?.input_tokens ?? 0; usage.output += body?.usage?.output_tokens ?? 0;
+    usage.cache_read += body?.usage?.cache_read_input_tokens ?? 0; usage.cache_write += body?.usage?.cache_creation_input_tokens ?? 0;
+    for (const b of body?.content ?? []) if (b.type === 'tool_use') tools.push(b.name);
+    return response;
+  };
+  return {tools, usage, fetcher};
+}
+
+/**
+ * Each question through the real engine: a fresh in-memory D1, one web-chat contact with the question's home port
+ * and language (one earlier "hi", so it is not a first visit), best bets on. Returns a transcript row per question
+ * and the token totals. `seed`: SQL run on each fresh database first. `fetchImpl` stands in for the Messages API in the offline test.
+ */
+export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, seed = null, fetchImpl = fetch, clock = Date.now}) {
+  const rows = [], total = {requests: 0, input: 0, output: 0, cache_read: 0, cache_write: 0};
+  for (const spec of cases) {
+    const {sql, db} = advisorDatabase(), now = clock(), at = new Date(now).toISOString();
+    if (seed) sql.exec(seed);
+    sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,language,home_port,last_seen_at,created_at,updated_at) VALUES('eval','eval-session','web',?,?,?,?,?)`)
+      .run(spec.language, spec.port, at, at, at);
+    sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('prev','eval','in','web','hi','done',?)`).run(new Date(now - 3600000).toISOString());
+    sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('cur','eval','in','web',?,'processing',?)`).run(spec.text, at);
+    const contact = sql.prepare("SELECT * FROM advisor_contacts WHERE id='eval'").get();
+    const message = sql.prepare("SELECT * FROM advisor_messages WHERE id='cur'").get();
+    const api = recording(fetchImpl);
+    let reply = '', intent = '', problems = [];
+    try {
+      const result = await runTurn({env: {DB: db, ...baseEnv, ADVISOR_BEST_BETS: 'true'}, contact, message, now, deps: {fetcher: api.fetcher}});
+      reply = result.actions.filter(a => a.type === 'send_text').map(a => a.text).join('\n');
+      intent = result.intent;
+      problems = judgeQuestion(spec, reply);
+    } catch (error) { problems = [`error: ${String(error?.message ?? error).slice(0, 200)}`]; }
+    for (const k of Object.keys(total)) total[k] += api.usage[k];
+    rows.push({id: spec.id, text: spec.text, port: spec.port, language: spec.language, intent, reply, tools_called: api.tools, tools_planned: spec.planned,
+      reply_must: spec.reply_must, problems, usage: api.usage});
+  }
+  return {rows, total};
+}
+
 /** A fetcher on the real API that keeps each response's forced tool input for the printout. */
 function capturing(tool) {
   const inputs = [];
@@ -151,7 +232,7 @@ function capturing(tool) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]'); return 0; }
+  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]\n   or: ... --questions <file> [--seed <sql>] [--case <id>] [--out <file>] [--model <id>]'); return 0; }
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY is not set; this eval calls the real model and never runs in CI.'); return 1; }
   globalThis.REGIONS = {'morro-bay': read('regions/morro-bay/region.json'), 'southern-california': read('regions/southern-california/region.json')};
   globalThis.DEPLOYMENT = read('deployments/production.json');
@@ -228,6 +309,19 @@ async function main() {
       } catch (error) { problems = [`error: ${String(error?.message ?? error).slice(0, 200)}`]; }
       report(`caption/${spec.name}`, JSON.stringify(spec.facts), null, spec.recorded, `${api.inputs.at(-1)?.line ?? '-'}\n(used, ${result?.source ?? '-'}) ${result?.line ?? '-'}`, problems);
     }
+  }
+
+  if (suites.includes('questions')) {
+    const {runTurn} = await import(new URL('server/advisor/engine.ts', root));
+    const cases = questionCases(JSON.parse(readFileSync(args.questions, 'utf8')), args.only);
+    const seed = args.seed ? readFileSync(args.seed, 'utf8') : null;
+    const {rows, total} = await runQuestions(cases, {runTurn, advisorDatabase, baseEnv, seed});
+    for (const row of rows) {
+      const plan = `tools called: ${row.tools_called.join(', ') || 'none'}; planned: ${row.tools_planned.join(', ') || 'none'}`;
+      report(`questions/${row.id}`, `${row.port ?? 'no port'}, ${row.language}; must: ${row.reply_must.join(' | ') || '-'}`, row.text, null, `(intent ${row.intent || '-'}; ${plan})\n${row.reply}`, row.problems);
+    }
+    console.log(`\nquestions: ${total.requests} model requests, tokens in ${total.input} / out ${total.output} / cache read ${total.cache_read} / cache write ${total.cache_write}`);
+    if (args.out) writeFileSync(args.out, JSON.stringify({run_at: new Date().toISOString(), model: args.model ?? null, usage: total, questions: rows}, null, 2) + '\n');
   }
 
   if (!ran) { console.error('no matching case'); return 1; }
