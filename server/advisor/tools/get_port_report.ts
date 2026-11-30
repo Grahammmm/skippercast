@@ -20,6 +20,7 @@ import {publicBoat} from '../intake/skippers.ts';
 // TA-A1: the day's answer.
 import {dailyAnswer, landingUnavailableText} from '../answers/reports.ts';
 import {t} from '../strings.ts';
+import {fleetMonths} from '../answers/fleet-months.ts';
 
 export const MAX_SKIPPER_REPORTS = 5, MAX_REPORT_AGE_DAYS = 14, MAX_LANDING_REPORTS = 6;
 
@@ -41,7 +42,7 @@ const weekday = (date: string): string => new Date(`${date}T12:00:00Z`).toLocale
 
 export const getPortReport: AdvisorTool = {
   name: 'get_port_report',
-  description: "Recent fish reports for a port: the day's summary, the latest skipper reports (date, boat, counts, whether the boat is verified) and the landing's reports labelled as such, with how fresh they are. Use it for \"what's biting\" and before mentioning any catch. Never turn it into odds.",
+  description: "Recent fish reports for a port: the day's summary, the latest skipper reports (date, boat, counts, whether the boat is verified) and the landing's reports labelled as such, with how fresh they are, and in words how often the port's boats usually go out each month. Use it for \"what's biting\", \"when do boats usually run\" and before mentioning any catch. Never turn it into odds.",
   input_schema: {type: 'object', additionalProperties: false, required: ['port'], properties: {port: {type: 'string', enum: [...PORT_IDS], description: 'Port id'}}},
   roles: ['angler', 'skipper', 'crew'],
   intent: 'reports',
@@ -94,6 +95,7 @@ export const getPortReport: AdvisorTool = {
       skipper_reports: skipper,
       skipper_reports_note: skipper.length ? `Newest first, at most ${MAX_REPORT_AGE_DAYS} days old. Name only verified boats; say "a boat" for the others. Always say the date or how many days ago.` : `No skipper reports for this port in the last ${MAX_REPORT_AGE_DAYS} days.`,
       landing,
+      fleet_months: fleetMonths(port, today),
       freshness: {newest_skipper_report: skipper[0]?.date ?? null, newest_landing_report: (landing.reports as {date: string}[] | undefined)?.[0]?.date ?? null},
       confidence_words: ['Insufficient', 'Low', 'Moderate'],
       catch_probability: null,
