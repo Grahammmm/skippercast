@@ -247,7 +247,9 @@ jobs:
               with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
                   f.write(f"\n## Recent discussion leads\n{health['jobs_usable']}/{health['jobs_total']} searches returned usable source status · {health['watchlist_queries']} rotating queries · {len(data['candidates'])} dated candidates · {health['status']}\n")
               if health['status'] != 'ok': print('::warning::Recent discussion coverage is degraded; inspect source outcomes.')
-              if health['jobs_usable'] == 0: raise SystemExit('No recent discussion source completed; explicit failure status was published.')
+              # Degraded discussion is reported, not fatal: the explicit failure snapshot is already in the
+              # published feed, and the run verdict belongs to the publish/census/readback steps (F70-8 A).
+              if health['jobs_usable'] == 0: print('::warning::No recent discussion source completed; explicit failure status was published.')
           PY
       - name: Report regulation coverage in every region
         id: report-regulations

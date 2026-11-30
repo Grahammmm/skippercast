@@ -469,12 +469,11 @@ dbTest('get_port_report: the day\'s answer (composed when none is stored, never 
   assert.equal(out.freshness.newest_landing_report, '2026-09-27');
   assert.equal(out.catch_probability, null);
   assert.doesNotMatch(JSON.stringify(out), /\d\s*%|probab(?!ility":null)/i);
-  // F05 item 5: the port's usual fleet month in words (the local month, Sep here), never a number.
-  assert.deepEqual(out.fleet_months.this_month, {month: 'Sep', usually: 'most days', note: null});
-  assert.doesNotMatch(JSON.stringify(out.fleet_months), /\d/);
+  // Port reports describe current inputs, not monthly fleet activity.
+  assert.equal('fleet_months' in out, false);
   const psl = (await TOOL_BY_NAME.get('get_port_report').run({port: 'port-san-luis'}, dataCtx({db}))).result;
   assert.deepEqual(psl.landing.reports.map(r => r.boat), ['Example Day'], 'the feed\'s "Avila Beach" is Port San Luis');
-  assert.equal(psl.fleet_months, null, 'no reviewed month table for Port San Luis yet');
+  assert.equal('fleet_months' in psl, false);
   const offline = (await TOOL_BY_NAME.get('get_port_report').run({port: 'morro-bay'}, dataCtx({db, feeds: async () => { throw Error('down'); }}))).result;
   assert.deepEqual(offline.landing, {available: false});
   // A stored answer whose inputs are current is returned as it is.

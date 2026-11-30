@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fishing Friend no longer includes monthly fleet activity in port reports. Current landing-report notices are unchanged.
+
 - The daily publisher strips withheld charter reports from carried-forward and freshly collected feeds, then checks the staged snapshot before writing it to either destination.
 
 - Fishing Friend explains when the day's fishing hours have passed and offers to check the next day, rather than silently leaving the day out.
