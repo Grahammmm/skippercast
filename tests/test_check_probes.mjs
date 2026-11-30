@@ -61,6 +61,31 @@ const original = '// original\n';
 
 const cases = [
   ['M01 working edit selects a probe', 0, ({write}) => write(sw, '// edit'), /SELECTED 1 of 4: sw-catch/],
+  ['a checkout save during a probe does not change its input bytes', 0, ({dir, write, git}) => {
+    // Simulate an editor save once the probe starts. The certified HEAD has
+    // the committed bytes, not the new bytes in the caller's checkout.
+    write(sw, '// committed\n');
+    write(probe, `import assert from 'node:assert/strict';
+import {readFileSync, writeFileSync} from 'node:fs';
+import test from 'node:test';
+test('catch fixture', () => {
+  writeFileSync(${JSON.stringify(join(dir, sw))}, '// editor save\\n');
+  assert.equal(readFileSync(new URL('../${sw}', import.meta.url), 'utf8'), '// committed\\n');
+});
+`);
+    git('add', sw, probe);
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'probe inputs');
+  }, /RESULT PASS exit=0: 1 of 1 probes passed/, [], 'HEAD^', ({dir, git, out}) => {
+    assert.equal(out.split('\n')[0].match(binding)[3], git('rev-parse', 'HEAD'));
+    assert.equal(readFileSync(join(dir, sw), 'utf8'), '// editor save\n');
+  }],
+  ['checkout byte conversion refuses rather than certifying different inputs', 4, ({write}) => {
+    // Git stores LF in the tree; a checkout filter materializes CRLF instead.
+    write('.gitattributes', `${sw} text eol=crlf\n`);
+    write(sw, '// edit\n');
+  }, /REFUSE-GIT.*checkout changed the tested bytes for dist\/sw\.js/, [], 'HEAD', ({out}) => {
+    assert.doesNotMatch(out, /Probe ok|PROBE FAILED/);
+  }],
   ['M05 staged rename selects the missing test', 1, ({git}) => git('mv', probe, 'moved.mjs'), /PROBE FAILED/],
   ['M06 unstaged rename selects the missing test', 1, ({dir}) => renameSync(join(dir, probe), join(dir, 'moved.mjs')), /PROBE FAILED/],
   ['M11 staged-hidden covered edit refuses before tests', 2, ({hide}) => hide(sw), /REFUSE-MIXED.*dist\/sw\.js/],
@@ -79,7 +104,7 @@ const cases = [
   }, /REFUSE-MIXED.*dist\/sw\.js/],
 ];
 
-for (const [name, expected, arrange, receipt, args = [], base = 'HEAD'] of cases) {
+for (const [name, expected, arrange, receipt, args = [], base = 'HEAD', verify] of cases) {
   test(name, t => {
     const dir = mkdtempSync(join(tmpdir(), 'probes-contract-'));
     t.after(() => rmSync(dir, {recursive: true, force: true}));
@@ -121,6 +146,7 @@ for (const [name, expected, arrange, receipt, args = [], base = 'HEAD'] of cases
     assert.equal(r.status, expected, out);
     assert.match(out, receipt);
     assert.deepEqual(readFileSync(join(dir, '.git/index')), realIndex);
+    verify?.({dir, git, out: r.stdout});
     if (name.startsWith('M11')) {
       const blob = git('hash-object', 'working-only');
       assert.notEqual(spawn('git', ['cat-file', '-e', blob]).status, 0);

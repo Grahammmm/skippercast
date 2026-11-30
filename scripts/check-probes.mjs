@@ -6,9 +6,11 @@
 // A probe passes only when its runner reports at least one passed test and no
 // failed, skipped or todo test: a filter that matches nothing is a failure.
 import {spawnSync} from 'node:child_process';
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync,
+  realpathSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {delimiter, join} from 'node:path';
+import {delimiter, join, resolve, sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 export const PROBES = [
@@ -74,7 +76,7 @@ const nulPaths = text => text.split('\0').filter(Boolean);
 const quoteGitPath = path => `"${path.replace(/["\\\n\r\t]/g, c =>
   ({'\n': '\\n', '\r': '\\r', '\t': '\\t'}[c] ?? `\\${c}`))}"`;
 
-function snapshot(base, cwd, identity) {
+function snapshot(base, cwd, identity, use = state => state) {
   const git = (args, env = process.env, input) => {
     // Disable split indexes so a temporary index cannot create a shared sidecar.
     const r = spawnSync('git', ['-c', 'core.splitIndex=false', ...args],
@@ -117,7 +119,35 @@ function snapshot(base, cwd, identity) {
     const tree = git(['write-tree'], work).trim();
     const stagedPaths = new Set(diff(headTree, indexTree));
     const mixed = diff(indexTree, tree).filter(file => stagedPaths.has(file) && selectProbes([file]).length);
-    return {tree, headTree, mixed, changed: diff(baseTree, tree)};
+    const materialize = () => {
+      const root = realpathSync(temp) + sep + 'tree';
+      mkdirSync(root);
+      git(['checkout-index', '--all', '--ignore-skip-worktree-bits', `--prefix=${root}${sep}`], work);
+      // Checkout filters, submodules or links back to the caller may give
+      // different bytes than the selected tree. Verify before spawning probes.
+      const format = git(['rev-parse', '--show-object-format']).trim();
+      for (const entry of nulPaths(git(['ls-tree', '-r', '-z', tree], work))) {
+        const tab = entry.indexOf('\t');
+        const [mode, type, oid] = entry.slice(0, tab).split(' ');
+        const name = entry.slice(tab + 1);
+        const file = join(root, name);
+        if (type !== 'blob') throw new Error(`cannot materialize ${name} from the tested tree`);
+        const st = lstatSync(file);
+        const link = mode === '120000';
+        if (link ? !st.isSymbolicLink() || !realpathSync(file).startsWith(root + sep)
+          : !st.isFile() || Boolean(st.mode & 0o100) !== (mode === '100755')) {
+          throw new Error(`cannot bind ${name} to the tested tree`);
+        }
+        const bytes = link ? readlinkSync(file, {encoding: 'buffer'}) : readFileSync(file);
+        const actual = createHash(format).update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+        if (actual !== oid) throw new Error(`checkout changed the tested bytes for ${name}`);
+      }
+      // Toolchain dependencies are external to the Git tree; never link project sources.
+      const deps = join(cwd, 'node_modules');
+      if (existsSync(deps) && !existsSync(join(root, 'node_modules'))) symlinkSync(deps, join(root, 'node_modules'), 'dir');
+      return root;
+    };
+    return use({tree, headTree, mixed, changed: diff(baseTree, tree)}, materialize);
   } finally {
     rmSync(temp, {recursive: true, force: true});
   }
@@ -127,16 +157,25 @@ export function changedFiles(base, cwd = process.cwd()) {
   return snapshot(base, cwd, {}).changed;
 }
 
-function python() {
-  if (process.env.PYTHON) return process.env.PYTHON;
-  return existsSync('.venv/bin/python') ? '.venv/bin/python' : 'python3';
+function python(source) {
+  const configured = process.env.PYTHON;
+  if (configured) return configured.includes(sep) ? resolve(source, configured) : configured;
+  const venv = join(source, '.venv', 'bin', 'python');
+  return existsSync(venv) ? venv : 'python3';
 }
 
-export function runProbe(p) {
+export function runProbe(p, cwd = process.cwd(), source = cwd) {
   const [cmd, args] = p.node
     ? [process.execPath, ['--test', '--test-reporter=tap', `--test-name-pattern=${p.pattern}`, p.node]]
-    : [python(), ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', p.py]];
-  const r = spawnSync(cmd, args, {encoding: 'utf8', env: {...process.env, FORCE_COLOR: '0', NO_COLOR: '1'}});
+    : [python(source), ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', p.py]];
+  const env = {...process.env, FORCE_COLOR: '0', NO_COLOR: '1'};
+  if (!p.node && cwd !== source) {
+    // The caller's interpreter may have an editable install pointing at
+    // that checkout. Prefer the bound src/ to the installed package.
+    env.PYTHONPATH = join(cwd, 'src');
+    env.PYTHONDONTWRITEBYTECODE = '1';
+  }
+  const r = spawnSync(cmd, args, {cwd, encoding: 'utf8', env});
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? String(r.error) : ''}`;
   return {...judge(p.node ? 'node' : 'py', output, r.status ?? 1), output};
 }
@@ -156,9 +195,15 @@ function main(argv) {
     const usage = 'Usage: pnpm check:probes [--all | --help]';
     return help ? result('PASS', 0, usage) : result('REFUSE-GIT', 4, `usage error; ${usage}`);
   }
-  let state;
+  let state, runs;
   try {
-    state = snapshot(process.env.PROBES_BASE ?? 'origin/main', process.cwd(), identity);
+    const cwd = process.cwd();
+    ({state, runs} = snapshot(process.env.PROBES_BASE ?? 'origin/main', cwd, identity, (bound, materialize) => {
+      if (bound.mixed.length || (!all && !bound.changed.length)) return {state: bound, runs: []};
+      const chosen = all ? PROBES : selectProbes(bound.changed);
+      const root = chosen.length ? materialize() : null;
+      return {state: bound, runs: chosen.map(p => [p, runProbe(p, root, cwd)])};
+    }));
   } catch (err) {
     tested();
     return result('REFUSE-GIT', 4, err.message);
@@ -170,18 +215,16 @@ function main(argv) {
     `staged and working files differ on covered paths ${JSON.stringify(mixed)}; commit or stash so one tree is tested`);
   if (!all && !changed.length) return result('REFUSE-NOTHING', 3,
     `nothing to check against ${identity.base}; staged-but-reverted changes are not in the working tree`);
-  const chosen = all ? PROBES : selectProbes(changed);
-  console.log(`SELECTED ${chosen.length} of ${PROBES.length}: ${chosen.map(p => p.id).join(', ') || '(none: no changed path is covered)'}`);
+  console.log(`SELECTED ${runs.length} of ${PROBES.length}: ${runs.map(([p]) => p.id).join(', ') || '(none: no changed path is covered)'}`);
   let failed = 0;
-  for (const p of chosen) {
-    const r = runProbe(p);
+  for (const [p, r] of runs) {
     if (r.ok) console.log(`Probe ok   [${p.cls}] ${p.id}: ${r.why}`);
     else {
       failed += 1;
       console.error(`${r.output.trimEnd()}\nPROBE FAILED [${p.cls}] ${p.id}: ${p.what} (${r.why}; ${p.py ?? `${p.node} -- ${p.pattern}`})`);
     }
   }
-  return result(failed ? 'FAIL' : 'PASS', failed ? 1 : 0, `${chosen.length - failed} of ${chosen.length} probes passed`);
+  return result(failed ? 'FAIL' : 'PASS', failed ? 1 : 0, `${runs.length - failed} of ${runs.length} probes passed`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = main(process.argv.slice(2));
