@@ -61,11 +61,14 @@ def test_odd_whole_metre_accepted_but_fractional_origin_refused(inputs):
         so.header(tile)
 
 
-def test_receipt_is_atomic_and_repeatable(inputs, capsys):
+def _cli_inputs(inputs, summary):
     tile, root, inv, cat = inputs
     geofetch = root / '_geofetch'
     geofetch.mkdir()
-    artifacts = dict(census=(root / 'census.json', {'files': [{'path': str(tile), 'family': so.FAMILY}]}),
+    census = {'files': [{'path': str(tile), 'family': so.FAMILY}]}
+    if summary is not None:
+        census['summary'] = summary
+    artifacts = dict(census=(root / 'census.json', census),
                      inventory=(root / 'inventory.jsonl', inv[str(tile)][0]),
                      catalog=(geofetch / 'catalog.jsonl', next(iter(cat.values()))[0]))
     argv = [so.REGIONS[0], '--seafloor-root', str(root)]
@@ -75,6 +78,11 @@ def test_receipt_is_atomic_and_repeatable(inputs, capsys):
         if key != 'catalog':
             argv.extend([f'--{key}', str(path)])
         argv.extend([f'--{key}-sha256', digest(raw)])
+    return argv, artifacts
+
+
+def test_receipt_is_atomic_and_repeatable(inputs, capsys):
+    argv, artifacts = _cli_inputs(inputs, {'region': so.REGIONS[0]})
     assert so.main(argv) == 0
     first = capsys.readouterr().out
     assert json.loads(first)['unique_tiles'] == 1
@@ -85,3 +93,16 @@ def test_receipt_is_atomic_and_repeatable(inputs, capsys):
     refused = capsys.readouterr()
     assert not refused.out
     assert 'input pin mismatch' in refused.err
+
+
+@pytest.mark.parametrize('summary', [{'region': so.REGIONS[4]}, {}, None, ['santa-barbara-channel'],
+                                     {'region': so.REGIONS[0].upper()}, {'region': so.REGIONS[0] + ' '}],
+                         ids=['other-region', 'no-region', 'no-summary', 'summary-not-object',
+                              'case-variant', 'trailing-space'])
+def test_census_for_another_region_is_refused_before_screening(inputs, capsys, monkeypatch, summary):
+    argv, _ = _cli_inputs(inputs, summary)
+    monkeypatch.setattr(so, 'verify_tile', lambda *a, **k: pytest.fail('screened a mis-bound census'))
+    assert so.main(argv) == 1
+    refused = capsys.readouterr()
+    assert refused.out == ''
+    assert 'census summary.region' in refused.err and repr(so.REGIONS[0]) in refused.err

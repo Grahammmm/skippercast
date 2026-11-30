@@ -105,6 +105,10 @@ def main(argv=None):
     try:
         root = args.seafloor_root.resolve(strict=True)
         census = json.loads(pinned(args.census, args.census_sha256))
+        summary = census.get('summary') if isinstance(census, dict) else None
+        census_region = summary.get('region') if isinstance(summary, dict) else None
+        if census_region != args.region:
+            raise ValueError(f'census summary.region {census_region!r} != requested region {args.region!r}')
         inventory = index(pinned(args.inventory, args.inventory_sha256), 'path')
         catalog = index(pinned(root / '_geofetch/catalog.jsonl', args.catalog_sha256), 'dest')
         paths = [Path(row['path']) for row in census['files'] if row.get('family') == FAMILY]
