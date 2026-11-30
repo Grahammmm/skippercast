@@ -7,7 +7,11 @@ from pathlib import Path
 import sys
 
 
+CATCH_MARKER_PREFIXES = ("catches-", "charter_reports", "charter-reports")
+
+
 def counts(document):
+    """Vocabulary-driven: count withheld source strings regardless of field name."""
     pending = [document]
     rows = sources = health_markers = 0
     while pending:
@@ -16,12 +20,12 @@ def counts(document):
             rows += "boat" in node and isinstance(node.get("catches"), list)
             sources += node.get("kind") == "charter-reports"
             health_markers += "recent_report_days_ok" in node
-            issues = node.get("issues")
-            if isinstance(issues, list):
-                health_markers += sum(isinstance(issue, str) and issue.startswith("catches-") for issue in issues)
+            health_markers += "charter_reports" in node
             pending.extend(node.values())
         elif isinstance(node, list):
             pending.extend(node)
+        elif isinstance(node, str) and node.startswith(CATCH_MARKER_PREFIXES):
+            health_markers += 1
     return rows, sources, health_markers
 
 
