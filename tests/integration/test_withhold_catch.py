@@ -1,0 +1,158 @@
+"""Offline acceptance for the writer boundary; all inputs are synthetic."""
+import json
+from os import replace
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts.withhold_catch import scrub
+from tests._support import ROOT
+
+SCRIPTS = ROOT / "scripts"
+ROW = {"boat": "Synthetic Vessel", "catches": [{"species": "example", "count": 3}]}
+FEED = {
+    "schema_version": 1,
+    "report_ports": ["Example Port"],
+    "reports": [ROW],
+    "charter_reports": {"status": "ok"},
+    "sources": {
+        "sst": {"kind": "grid", "status": "ok"},
+        "catches-day": {"data": {"reports": [ROW]}},
+        "odd-id": {"kind": "charter-reports"},
+    },
+    "health": {"status": "ok", "recent_report_days_ok": 5, "issues": ["catches-day", "buoy"]},
+    "limitations": ["example"],
+}
+CLEAN = {
+    "schema_version": 1, "report_ports": [], "reports": [],
+    "sources": {"sst": FEED["sources"]["sst"]},
+    "health": {"status": "ok", "issues": ["buoy"]},
+    "limitations": ["example"],
+}
+
+
+class WithholdTests(unittest.TestCase):
+    def setUp(self):
+        self.published = Path(self.enterContext(tempfile.TemporaryDirectory())) / "published"
+        self.published.mkdir()
+
+    def put(self, relative, text):
+        path = self.published / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def run_script(self, name):
+        return subprocess.run([sys.executable, str(SCRIPTS / f"{name}.py"), str(self.published)],
+                              capture_output=True, text=True, check=False)
+
+    def test_t1_removes_rows_sources_and_health_markers(self):
+        # A source whose key does not start with catches- can still carry restricted data.
+        path = self.put("latest.json", json.dumps(FEED))
+        result = self.run_script("withhold_catch")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(path.read_bytes()), CLEAN)
+        self.assertIn("files_changed=1 rows_removed=2 sources_removed=2", result.stdout)
+
+    def test_t2_clean_file_is_byte_identical(self):
+        original = json.dumps(CLEAN, indent=3) + "\n"
+        path = self.put("latest.json", original)
+        result = self.run_script("withhold_catch")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("files_changed=0", result.stdout)
+        self.assertEqual(path.read_bytes(), original.encode())
+
+    def test_t3_unexpected_shape_is_rejected(self):
+        # Passing an array through could leave an unredacted row in the snapshot.
+        self.put("latest.json", json.dumps([ROW]))
+        result = self.run_script("withhold_catch")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn(ROW["boat"], result.stderr + result.stdout)
+
+    def test_t4_snapshot_round_trip_and_independent_census(self):
+        # Cover all four writer destinations; a new path outside the filter must trip the census.
+        for path in ("latest.json", "history/2026-11-26.json", "regions/example/latest.json",
+                     "regions/example/history/2026-11-26.json"):
+            self.put(path, json.dumps(FEED))
+        readme = self.put("README.md", "unchanged\n")
+        auxiliary = self.put("unexpected.json", json.dumps({"nested": [ROW]}))
+        result = self.run_script("withhold_catch")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("files_changed=4 rows_removed=8 sources_removed=8", result.stdout)
+        census = self.run_script("data_branch_census")
+        self.assertEqual(census.returncode, 1, census.stderr)
+        self.assertIn("files_with_report_rows=1 total_report_rows=1", census.stdout)
+        self.assertNotIn(ROW["boat"], census.stdout + census.stderr)
+        auxiliary.write_text("{}", encoding="utf-8")
+        census = self.run_script("data_branch_census")
+        self.assertEqual(census.returncode, 0, census.stderr)
+        self.assertIn("files_with_report_rows=0 total_report_rows=0", census.stdout)
+        self.assertIn("charter_report_sources=0", census.stdout)
+        retry = self.run_script("withhold_catch")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertIn("files_changed=0", retry.stdout)
+        self.assertEqual(readme.read_bytes(), b"unchanged\n")
+
+    def test_standalone_health_and_index_are_scrubbed_and_independently_gated(self):
+        # The standalone health and index copies bypassed the feed scrub and leaked
+        # markers even when the latest and historical feeds had been cleaned.
+        for relative in ("health.json", "regions/example/health.json", "regions/index.json"):
+            for marker in ({"recent_report_days_ok": 0}, {"issues": ["buoy", "catches-day"]}):
+                with self.subTest(relative=relative, marker=tuple(marker)):
+                    clean_health = {"region_id": "example", "status": "degraded", "issues": ["buoy"]}
+                    dirty_health = {**clean_health, **marker}
+                    if relative == "regions/index.json":
+                        clean = {"schema_version": 1, "regions": [clean_health]}
+                        dirty = {"schema_version": 1, "regions": [dirty_health]}
+                    else:
+                        clean, dirty = clean_health, dirty_health
+                    path = self.put(relative, json.dumps(dirty))
+                    census = self.run_script("data_branch_census")
+                    self.assertEqual(census.returncode, 1, census.stderr)
+                    self.assertIn("withheld_health_markers=1", census.stdout)
+                    self.assertNotIn("catches-day", census.stdout + census.stderr)
+                    self.assertEqual(self.run_script("withhold_catch").returncode, 0)
+                    clean_bytes = path.read_bytes()
+                    self.assertEqual(json.loads(clean_bytes), clean)
+                    self.assertEqual(self.run_script("data_branch_census").returncode, 0)
+                    self.assertEqual(scrub(self.published), (0, 0, 0))
+                    self.assertEqual(path.read_bytes(), clean_bytes)
+
+    def test_interrupted_scrub_leaves_whole_files_and_retry_finishes(self):
+        # Fail replacing the second feed after the first was committed to disk.
+        original = json.dumps(FEED)
+        before = self.put("history/2026-11-26.json", original)
+        after = self.put("latest.json", original)
+
+        def interrupt(source, target):
+            if target == after:
+                raise OSError("simulated interrupted write")
+            replace(source, target)
+
+        with patch("scripts.withhold_catch.os.replace", side_effect=interrupt), self.assertRaises(OSError):
+            scrub(self.published)
+        self.assertEqual(json.loads(before.read_bytes()), CLEAN)
+        self.assertEqual(after.read_bytes(), original.encode())
+        self.assertEqual(self.run_script("data_branch_census").returncode, 1)
+        self.assertEqual(scrub(self.published), (1, 2, 2))
+        self.assertEqual(self.run_script("data_branch_census").returncode, 0)
+
+    def test_malformed_auxiliary_json_blocks_publication(self):
+        self.put("unexpected.json", "{")
+        self.assertEqual(self.run_script("data_branch_census").returncode, 2)
+
+    def test_workflow_checks_before_both_publishers(self):
+        # Checking after either publisher would report an exposure instead of preventing it.
+        workflow = (ROOT / ".github/workflows/daily-data.yml").read_text()
+        load = workflow.index("publish_branch_snapshot.sh --load data var/published")
+        scrub = "python scripts/withhold_catch.py var/published"
+        first = workflow.index(scrub, load)
+        self.assertLess(first, workflow.index("cp var/published/latest.json var/previous.json"))
+        last = workflow.index(scrub, first + 1)
+        census = workflow.index("python scripts/data_branch_census.py var/published", last)
+        self.assertLess(workflow.index("cp docs/data-feed-readme.md"), last)
+        self.assertLess(census, workflow.index("publish_branch_snapshot.sh data var/published"))
+        self.assertLess(census, workflow.index("publish_branch_r2.sh var/published data"))

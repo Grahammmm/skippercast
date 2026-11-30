@@ -71,6 +71,7 @@ jobs:
         run: |
           mkdir -p var/daily
           bash scripts/publish_branch_snapshot.sh --load data var/published
+          python scripts/withhold_catch.py var/published
           if git -C var/published rev-parse -q --verify HEAD >/dev/null; then
             cp var/published/latest.json var/previous.json
             cp -R var/published/history var/daily/history
@@ -148,6 +149,9 @@ jobs:
             var/published/usgs-csmp-map-metadata.json var/published/usgs-doi-releases.json \
             var/published/usgs-doi-metadata.json
           cp docs/data-feed-readme.md var/published/README.md
+          # Keep both publication destinations behind the same fail-closed check.
+          python scripts/withhold_catch.py var/published
+          python scripts/data_branch_census.py var/published
           # One parentless commit, force-pushed with a lease: the branch never grows history.
           bash scripts/publish_branch_snapshot.sh data var/published 'Refresh public fishing evidence'
           bash scripts/publish_branch_r2.sh var/published data
