@@ -1,5 +1,6 @@
 """Offline acceptance for the writer boundary; all inputs are synthetic."""
 import json
+from os import replace
 from pathlib import Path
 import subprocess
 import sys
@@ -8,8 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from scripts.withhold_catch import scrub
+from tests._support import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 ROW = {"boat": "Synthetic Vessel", "catches": [{"species": "example", "count": 3}]}
 FEED = {
@@ -100,7 +101,6 @@ class WithholdTests(unittest.TestCase):
         original = json.dumps(FEED)
         before = self.put("history/2026-11-26.json", original)
         after = self.put("latest.json", original)
-        from os import replace
 
         def interrupt(source, target):
             if target == after:
