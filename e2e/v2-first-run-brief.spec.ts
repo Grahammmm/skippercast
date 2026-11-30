@@ -347,7 +347,8 @@ test('UX prototype: another port restores shared and returning state through res
   const answer = page.locator('.app-prototype-answer'), chart = page.locator('.app-chart');
   await expect(answer.locator('.app-prototype-basis')).toHaveText(/Shore/);
   await expect(chart).toHaveAttribute('data-view', pose);
-  await expect(page.locator('#app-stage-note')).toContainText('2D and 3D');
+  // Keep the current main's Chart-only qualification; the held prototype rewrote this copy.
+  await expect(page.locator('#app-stage-note')).toHaveText('No reviewed coastal terrain covers this region yet.');
   const original = page.viewportSize()!;
   for (const size of [{width: 320, height: 640}, {width: 360, height: 740}, {width: 844, height: 390}, original]) {
     await page.setViewportSize(size);
