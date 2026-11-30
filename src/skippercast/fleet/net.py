@@ -11,8 +11,11 @@ backoff, conditional-GET cache) and adds, for every fleet fetch:
 - robots.txt per host for the ``SkipperCast`` user agent (``urllib.robotparser``,
   cached 24 h), checked for the first URL and every redirect target. A transport
   error, timeout, 401/403, 429 or 5xx means disallowed; a 404 or other 4xx means no
-  robots.txt (allowed). A 429 (still rate-limited after the HTTP layer's bounded
-  retries) is not evidence of "no rules": the host's content is skipped with reason
+  robots.txt (allowed). After three 401/403 responses with backoff, a plain GET
+  may reuse a verified cache entry up to 14 days old without contacting the
+  content endpoint. A parsed Disallow rule never permits that fallback. A 429
+  (still rate-limited after the HTTP layer's bounded retries) is not evidence of
+  "no rules": the host's content is skipped with reason
   ``robots-rate-limited`` and the lookup is retried only after ``ROBOTS_LIMITED_TTL``
   seconds, not cached for 24 h. Redirects are followed by hand, at most 5 hops, and only
   to ``https`` ``/robots.txt`` on an allowlisted host; a redirect anywhere else
@@ -29,6 +32,7 @@ record it in its report; adapters catch ``Skipped`` and move on.
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from typing import Any, Callable, Iterable
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
@@ -40,6 +44,7 @@ ROBOTS_AGENT = "SkipperCast"
 ROBOTS_TTL = 24 * 3600
 ROBOTS_HOPS = 5  # redirects followed for robots.txt
 ROBOTS_LIMITED_TTL = 300  # seconds a rate-limited (429) robots lookup stays unavailable before one retry
+ROBOTS_CACHE_MAX_AGE = 14 * 86400
 
 
 class OffLimits(http.DisallowedHost):
@@ -104,6 +109,7 @@ class FleetSession:
         self._next: dict[str, float] = {}
         self._robots: dict[str, tuple[float, RobotFileParser | None]] = {}
         self._robots_limited: set[str] = set()  # hosts whose last robots lookup ended in a 429
+        self._robots_unavailable: set[str] = set()  # three 401/403 responses, not a parsed Disallow rule
         self._checked: str | None = None  # the URL whose robots.txt get() already checked
         self._internal_robots = False  # True only while _fetch_robots runs its own policy lookup
 
@@ -161,10 +167,20 @@ class FleetSession:
     def _fetch_robots_hops(self, host: str) -> RobotFileParser | None:
         parser = RobotFileParser()
         current = f"https://{host}/robots.txt"
+        refusals = 0
         for _hop in range(ROBOTS_HOPS + 1):
             try:
-                response = self.session.get(current, allowed_hosts=self.hosts, raise_for_status=False,
-                                            max_bytes=500_000, follow_redirects="return")
+                while True:
+                    response = self.session.get(current, allowed_hosts=self.hosts, raise_for_status=False,
+                                                max_bytes=500_000, follow_redirects="return")
+                    if response.status not in (401, 403):
+                        break
+                    refusals += 1
+                    if refusals == 3:
+                        self._robots_unavailable.add(host)
+                        return None  # no content requests, regardless of cache availability
+                    wait = http.parse_retry_after(response.headers.get("Retry-After"), now=self.session.wall_clock())
+                    self.sleep(max(2 ** (refusals - 1), min(wait or 0, self.session.retry_after_cap)))
             except (http.SourceError, OSError):
                 return None  # transport error or timeout: fail closed for this run
             location = response.headers.get("Location")
@@ -178,7 +194,7 @@ class FleetSession:
             if response.status == 429:  # rate-limited, not "no rules": unavailable, retried after a cooldown
                 self._robots_limited.add(host)
                 return None
-            if response.status in (401, 403) or response.status >= 500:
+            if response.status >= 500:
                 parser.disallow_all = True
             elif response.status >= 400:
                 parser.allow_all = True
@@ -195,9 +211,38 @@ class FleetSession:
         ttl = ROBOTS_LIMITED_TTL if host in self._robots_limited else ROBOTS_TTL
         if cached is None or self.clock() - cached[0] > ttl:
             self._robots_limited.discard(host)
+            self._robots_unavailable.discard(host)
             parser = self._fetch_robots(host)  # may sleep through HTTP retries: stamp after it, not before
             cached = self._robots[host] = (self.clock(), parser)
         return cached[1] is not None and cached[1].can_fetch(ROBOTS_AGENT, url)
+
+    def _cached_after_robots_refusal(self, url: str, options: dict[str, Any]) -> http.Response | None:
+        # Only ordinary full-body GETs. In particular, do not bypass a caller's
+        # URL prefix policy, range/streaming contract, or cache opt-out.
+        if options.keys() - {"timeout", "max_bytes"} or self.session.cache is None:
+            return None
+        cache = self.session.cache
+        meta = cache.lookup(url)
+        if meta is None:
+            return None
+        try:
+            stored = datetime.fromisoformat(meta["stored_at"])
+            if stored.tzinfo is None or not 0 <= self.session.wall_clock() - stored.timestamp() <= ROBOTS_CACHE_MAX_AGE:
+                return None
+            limit = options.get("max_bytes", self.session.max_bytes)
+            body = cache.body(url, meta, self.session.max_bytes if limit is ... else limit)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            return None  # malformed metadata or a body outside the requested size cap
+        if body is None:
+            return None
+        headers = http.Headers((name, meta[key]) for name, key in (
+            ("Content-Type", "content_type"), ("Last-Modified", "last_modified"), ("ETag", "etag"))
+            if isinstance(meta.get(key), str))
+        receipt = http.Receipt(url, final_url=url, status=200, bytes=len(body), sha256=meta["sha256"],
+                               from_cache=True, content_type=headers.get("Content-Type"),
+                               last_modified=headers.get("Last-Modified"), etag=headers.get("ETag"))
+        self._skip(url, f"robots-unavailable-used-cache {stored.date().isoformat()}")
+        return http.Response(url, url, 200, headers, body, receipt)
 
     def get(self, url: str, **options: Any) -> http.Response:
         """Fetch ``url`` under the fleet rules; raises Skipped for a refused URL or redirect."""
@@ -217,6 +262,10 @@ class FleetSession:
         if self.used.get(host, 0) >= self.budget:
             raise self._skip(url, "budget", f"{self.budget} requests to {host} this run")
         if not self._robots_allows(url, host):
+            if method == "GET" and host in self._robots_unavailable:
+                cached = self._cached_after_robots_refusal(url, options)
+                if cached is not None:
+                    return cached
             raise self._skip(url, self._robots_reason(host), host)
         self._checked = url
         try:
