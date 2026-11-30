@@ -63,7 +63,10 @@ test('known species: tool echo cleanup leaves known answers intact except for th
   const st = await strategy({species_key: 'lingcod'});
   assert.equal(sp.species_key, 'lingcod');
   assert.equal(st.species_key, 'lingcod');
-  assert.equal(digest(sp), '060232fa4de4a114', 'get_species lingcod result changed');
+  // #3845 F3 added life_history (species KB facts; tests/test_advisor_species_kb.mjs); the rest is pinned to the golden.
+  const {life_history: kbFacts, ...spRest} = sp;
+  assert.equal(kbFacts.about, 'lingcod');
+  assert.equal(digest(spRest), '060232fa4de4a114', 'get_species lingcod result changed');
   assert.equal(st.weight, null, 'a rig sentence mentioning weight is not a weight specification');
   assert.equal(digest({...st, weight: 'Start with one rod and a two-hook dropper-loop rig with bait or soft plastics and enough weight to maintain intermittent bottom contact.'}),
     '3c099be77f699991', 'get_strategy lingcod result changed outside weight');

@@ -1,6 +1,6 @@
 // Fishing-friend species knowledge base v1 (issue #3845, slice 2): reads the reviewed
 // catalog/advisor/species-kb.json, where every fact names its source and an unknown stays
-// null. Pure lookups for the later WHERE/WHEN slices; nothing on the reply path uses it yet.
+// null. Pure lookups; get_species (life_history) puts its facts on the reply path (#3845 F3).
 import kb from '../../../catalog/advisor/species-kb.json' with {type: 'json'};
 import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
 
