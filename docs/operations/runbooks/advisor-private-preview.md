@@ -46,17 +46,20 @@ private preview right now." and nothing is stored.
    launch and are far too high for a preview.
 3. **Model key.** The Worker uses its `ANTHROPIC_API_KEY` secret (the deploy uploads the repository secret). Check
    which key that is and that its account limit matches the budget; the caps above are the hard stop either way.
-4. **Switches, replies off** (repository variables, Settings → Secrets and variables → Actions → Variables):
-   `ENABLE_ADVISOR=true`, `TEXT_ADVISOR_ENABLED=true`, `ADVISOR_REPLIES_ENABLED=false`, `ADVISOR_BEST_BETS=true`,
-   `ADVISOR_HOWD_IT_GO=true`, `ADVISOR_BETA_REGIONS=morro-bay`. Leave `ADVISOR_SOCIAL_ENABLED`,
-   `ADVISOR_INBOX_ENABLED`, `PUBLIC_PAGES_ENABLED` and `ADVISOR_NUMBER` unset. Before deploying, check two things.
+4. **Switches, replies off.** Before setting any variable, check two things.
    The newest automatic Deploy to Cloudflare run for main must be green with its `stage_relief` job passed: a manual
    run only reads relief objects back, so while that job is red (a relief pointer whose final release is not
    published) every manual deploy, this one and every switch-off deploy below included, is skipped the same way.
-   Stop and hand that to the relief release owner (`catalog/relief/README.md`); do not retry here. And write down the
-   live Worker version id (the last deploy's run log or `wrangler deployments list`): it is the rollback target in
-   "Switch off". Then deploy: Actions → Deploy to Cloudflare → Run workflow (main); the run's `deploy` job must
-   succeed and `/deploy.json` must show that commit. The run summary lists the deployed switches. The invite from step 1 keeps the chat
+   Stop and hand that to the relief release owner (`catalog/relief/README.md`); do not retry here or set the variables.
+   If you already set them, put them back before stopping: the next automatic deploy could otherwise turn on the preview.
+   Record the version id serving 100% in `npx --yes wrangler@4.142.0 deployments list --name skippercast`. It must
+   still be dark and carry the step 1 invite. If you cannot confirm that one version, stop without setting the variables.
+   Use that version as the rollback target in "Switch off". Then set the repository variables (Settings → Secrets and
+   variables → Actions → Variables): `ENABLE_ADVISOR=true`, `TEXT_ADVISOR_ENABLED=true`, `ADVISOR_REPLIES_ENABLED=false`,
+   `ADVISOR_BEST_BETS=true`, `ADVISOR_HOWD_IT_GO=true`, `ADVISOR_BETA_REGIONS=morro-bay`. Leave `ADVISOR_SOCIAL_ENABLED`,
+   `ADVISOR_INBOX_ENABLED`, `PUBLIC_PAGES_ENABLED` and `ADVISOR_NUMBER` unset. Then deploy: Actions → Deploy to Cloudflare →
+   Run workflow (main); the run's `deploy` job must succeed and `/deploy.json` must show that commit. The run summary
+   lists the deployed switches. The invite from step 1 keeps the chat
    private, and with replies off messages are held and no model is called. The admin rules page and
    `/api/admin/rules` answer 404 while `TEXT_ADVISOR_ENABLED` is off, so the rules can only be checked from here on.
    Do not share the link yet.
@@ -112,9 +115,16 @@ and the next day's log shows `advisor_model_turn` lines and no `advisor_slot_ran
 
 Fastest: set `ADVISOR_REPLIES_ENABLED=false` and deploy (messages are held, no model calls). Full: unset
 `TEXT_ADVISOR_ENABLED` and deploy (every advisor path 404s). If deploys are held at `stage_relief` (see step 4),
-both of those deploys are skipped: switch off with Actions → Deploy to Cloudflare → Run workflow, action `rollback`,
-version = the id you wrote down in step 4. Rollback does not need relief staging. Leave the version empty only if you
-are sure that the newest version from a different commit is dark. Delete the invite last
+both of those deploys are skipped. Use Actions → Deploy to Cloudflare → Run workflow, action `rollback`, with the
+exact version id from step 4. In the same sitting, set `ADVISOR_REPLIES_ENABLED=false` and unset `TEXT_ADVISOR_ENABLED`
+before submitting the rollback: rollback does not change the repository variables, so the next automatic deploy could
+otherwise turn the preview back on. If you cannot confirm the id, leave both switches off and escalate to the release
+owner without submitting a rollback. Never leave the rollback version blank or accept a default. Rollback does not need
+relief staging.
+
+After a rollback, do not delete the invite. Cloudflare refuses a secrets change unless the latest version is deployed;
+forcing it from the dashboard could deploy the switched-on version without the invite. Wait until a normal switch-off
+deploy succeeds and `/deploy.json` shows its commit. Only then delete the invite
 (`npx --yes wrangler@4.142.0 secret delete ADVISOR_WEB_INVITE --name skippercast`): deleting it while the switches
 are on opens the chat and every other advisor surface to everyone.
 
