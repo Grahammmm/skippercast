@@ -1,9 +1,4 @@
-"""G13 acceptance for SkipperCast G04-1 (single stage declaration).
-
-Copy to tests/unit/test_g13_stage_declaration.py of the candidate tree. Expected: RED on 87fb08d9 (A1 x2, A3,
-A4), GREEN on the fixed head. Declaration file: catalog/stage-regions.json
-{"schema": "sc-stage-regions/1", "regions": {"<id>": {"group": "central"|"morro", "contours": "fit-whole-line"|"none"}}}
-"""
+"""G13 acceptance for SkipperCast G04-1 (single stage declaration)."""
 import json
 from types import SimpleNamespace
 
@@ -13,19 +8,14 @@ from scripts.relief import central_stage_handoff as handoff, morro_stage_preview
 from scripts.relief import stage_region_facts
 from skippercast.platform import depth_contours as dc
 from skippercast.relief import catalog_check, contours, stage_regions
-from tests._support import ROOT
+from tests._support import FIXTURES, ROOT
 from tests.unit.test_contour_size_budgets import _encoded, morro_pair  # noqa: F401 - fixture
 
 DECL = 'catalog/stage-regions.json'
 REGION = 'test-bay'
-# main 1a2f31c0 literals (contours.py:464-467, morro_stage_preview.py:39-43)
-MAIN_CONTOUR = {'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception',
-                'fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino'}
-MAIN_TERRAIN = {'monterey-point-sur', 'santa-cruz-monterey-bay'}
-MAIN_WHOLE_LINE = MAIN_CONTOUR | MAIN_TERRAIN | {'morro-bay'}
 
 
-@pytest.mark.parametrize('region_id', sorted(MAIN_TERRAIN))
+@pytest.mark.parametrize('region_id', preview.TERRAIN_ONLY_REGIONS)
 def test_a1_terrain_only_region_contours_stage_still_fits_whole_lines(morro_pair, region_id, tmp_path, monkeypatch):
     # main's behaviour: a terrain-only region's contours stage (QA evidence, still in the chain before package)
     # is fitted, not stopped at `contours`.
@@ -38,8 +28,7 @@ def test_a1_terrain_only_region_contours_stage_still_fits_whole_lines(morro_pair
 
 
 def test_a2_main_invariant_and_one_source():
-    assert set(preview.REGIONS) <= contours.WHOLE_LINE_BUDGET_REGIONS  # main's test, unweakened
-    assert contours.WHOLE_LINE_BUDGET_REGIONS == set(stage_regions.declarations(ROOT)) == MAIN_WHOLE_LINE
+    assert set(preview.REGIONS) == contours.WHOLE_LINE_BUDGET_REGIONS == set(stage_regions.declarations(ROOT))
 
 
 def _trusted(tmp_path, regions, pointer_style=None):
@@ -128,8 +117,16 @@ def test_a4_pointers_stay_release_bytes():
             assert 'stage' not in json.loads(path.read_bytes()), path.name
 
 
-def test_a5_migration_equals_main_lists():
-    rows = stage_regions.declarations(ROOT)
-    assert {r for r, f in rows.items() if f.group == 'central' and not f.terrain_only} == MAIN_CONTOUR
-    assert {r for r, f in rows.items() if f.terrain_only} == MAIN_TERRAIN
+def test_a5_migration_equals_main_lists(tmp_path):
+    # Pinned migration only: main 1a2f31c0 (contours.py:464–467, morro_stage_preview.py:39–43).
+    # This preserves the cutover check without requiring future data-only PRs to edit the baseline.
+    snapshot = (FIXTURES / 'relief/g13-stage-migration-1a2f31c0.json').read_bytes()
+    trusted = _trusted(tmp_path, json.loads(snapshot)['regions'])
+    (trusted / DECL).write_bytes(snapshot)
+    rows = stage_regions.declarations(trusted)
+    assert {r for r, f in rows.items() if f.group == 'central' and not f.terrain_only} == {
+        'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception',
+        'fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino',
+    }
+    assert {r for r, f in rows.items() if f.terrain_only} == {'monterey-point-sur', 'santa-cruz-monterey-bay'}
     assert {r for r, f in rows.items() if f.group == 'morro'} == {'morro-bay'}

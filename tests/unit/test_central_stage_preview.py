@@ -7,7 +7,7 @@ Offline only: no Cloudflare, GitHub or R2 call is made.
 import hashlib
 import json
 import os
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
@@ -18,8 +18,6 @@ import yaml
 from scripts.relief import morro_sources_overlay as overlay
 from scripts.relief import morro_stage_controller as controller
 from scripts.relief import morro_stage_preview as preview
-from scripts.relief import central_preview_identities as identities
-from scripts.relief.central_region_packet_compare import REGIONS as REHEARSAL_REGIONS
 from scripts.relief import stage_region_facts
 from scripts import build_sources_register as register
 from skippercast.relief import package
@@ -93,25 +91,10 @@ def step(steps, name_prefix):
 
 # --- region targets ------------------------------------------------------------------------------
 
-def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only_plus_statewide():
-    six = set(REHEARSAL_REGIONS)
-    statewide = set(STAGE) - six
-    assert statewide == {'fort-bragg-point-arena', 'shelter-cove-north-mendocino',
-                         'humboldt-bay-cape-mendocino'} and not statewide & six
-    assert len(six) == 6 and set(STAGE) == six | statewide and len(STAGE) == 9
-    # All three North Coast regions are contour-bearing (their BlueTopo originals have reviewed native resolutions;
-    # each still serves terrain only until its own contour data PR pins a contour style). The local six-region
-    # rehearsal tooling (central_preview_identities) still lists only the two Central terrain-only regions.
-    contour_statewide = statewide
-    assert set(TERRAIN) == identities.TERRAIN_ONLY | (statewide - contour_statewide)
-    assert set(CENTRAL) == (six - identities.TERRAIN_ONLY) | contour_statewide and len(CENTRAL) == 7
-
-
-@pytest.mark.parametrize('region', sorted(set(STAGE) - set(REHEARSAL_REGIONS)))
-def test_a_statewide_contour_region_stages_like_a_central_contour_region(region):
-    # Contract: a North Coast region with reviewed contours goes through the same stage path as a Central contour
-    # region: dispatched with contours=yes, the same data scope and overlay pins, its release packaged with the
-    # contours upstream (run_region reads the same TERRAIN_ONLY_REGIONS list), and the whole-line budget fit.
+@pytest.mark.parametrize('region', CENTRAL)
+def test_a_contour_region_uses_the_central_contour_stage_path(region):
+    # Dispatch, data scope, overlay pins, first packaging and whole-line fitting all use the declaration.
+    # A newly declared region must pass these checks even before it has a release pointer.
     from scripts.relief import run_region
     from skippercast.relief import contours
     assert preview.check_region(region) == region and region in CENTRAL and region not in TERRAIN
@@ -125,13 +108,15 @@ def test_a_statewide_contour_region_stages_like_a_central_contour_region(region)
         f'dist/regions/{region}/region.json', 'dist/sources.html', f'regions/{region}/survey-seams.json'}
     assert set(overlay.inputs(region)) == {'pointer', 'catalogue', 'detail', 'overview'}
     assert region in contours.WHOLE_LINE_BUDGET_REGIONS
-    # The stage move lands before the region's contour data PR (main's scope gate admits contour files only
-    # for a contour-bearing region), so the checkout may still be terrain-only. It must be consistently so:
-    # a contour file exactly when the region's own pointer pins a contour style.
-    pointer = json.loads((ROOT / 'catalog' / 'relief' / f'{region}.json').read_bytes())
-    has_file = (ROOT / 'catalog' / 'depth-contours' / f'{region}.geojson').is_file()
-    assert pointer['region'] == region and 'contours' in pointer['style']
-    assert has_file == (pointer['style']['contours'] is not None)
+    # Released pointers must still agree with their contour files. Before first release, neither is required.
+    path = ROOT / preview.pointer_path(region)
+    has_file = (ROOT / preview.contours_path(region)).is_file()
+    if path.is_file():
+        pointer = json.loads(path.read_bytes())
+        assert pointer['region'] == region and 'contours' in pointer['style']
+        assert has_file == (pointer['style']['contours'] is not None)
+    else:
+        assert not has_file
 
 
 @pytest.mark.parametrize('region', TERRAIN)
@@ -169,9 +154,8 @@ def test_every_central_region_has_the_one_central_target_and_morro_keeps_its_own
         assert worker != preview.PRODUCTION_WORKER and bucket not in preview.PRODUCTION_BUCKETS
 
 
-@pytest.mark.parametrize('region', ['southern-california', 'crescent-city', 'trinidad-klamath', 'point-arena-bodega',
-                                    'Big-Sur-Coast', '', None, '../morro-bay'])
-def test_regions_outside_the_list_are_refused_everywhere(region, repo, base):
+@pytest.mark.parametrize('region', ['not-a-stage-region-fixture', 'Big-Sur-Coast', '', None, '../morro-bay'])
+def test_regions_outside_the_list_are_refused_everywhere(region):
     with pytest.raises(preview.PreviewError, match='may carry'):
         preview.check_region(region)
     with pytest.raises(preview.PreviewError):
@@ -687,7 +671,7 @@ def test_overlay_holds_a_terrain_only_candidate_that_claims_contours(tmp_path, m
     assert not out.exists()
 
 
-@pytest.mark.parametrize('region', TERRAIN)
+@pytest.mark.parametrize('region', [r for r in TERRAIN if (ROOT / preview.pointer_path(r)).is_file()])
 def test_shipped_terrain_only_chart_indexes_request_no_contours(region):
     files = json.loads((ROOT / f'dist/regions/{region}/region.json').read_text())['chart_files']
     assert not set(files) & set(controller.CONTOUR_FILES)
@@ -727,20 +711,48 @@ def test_both_jobs_check_trusted_region_before_candidate_checkout():
         assert 'stage_region_facts.py" "$REGION"' in steps[guard]['run']
 
 
-def run_guard(tmp_path, region, **pins):
-    """Run the preview job's first step as the runner would (bash -e on a file), with stage-safe inputs."""
+def run_guard(tmp_path, region, *, controller_root: Path | str = ROOT, **pins):
+    """Run the trusted-region validation step as the runner would, with stage-safe inputs."""
     script = tmp_path / 'guard.sh'
     script.write_text(STEPS[step(STEPS, 'Validate the region on the trusted controller')]['run'])
     github_env = tmp_path / 'github_env'
     github_env.write_text('')
     env = {'PATH': os.environ.get('PATH', ''), 'GITHUB_REF': 'refs/heads/main', 'GITHUB_REF_PROTECTED': 'true',
            'HAS_TOKEN': 'true', 'HAS_ACCOUNT': 'true', 'HAS_R2': 'true', 'GITHUB_ENV': str(github_env),
-           'STAGE_WORKER': WORKER, 'STAGE_URL': f'https://{WORKER}.fixture-account.workers.dev', 'CONTROLLER': str(ROOT),
+           'STAGE_WORKER': WORKER, 'STAGE_URL': f'https://{WORKER}.fixture-account.workers.dev',
+           'CONTROLLER': str(controller_root),
            'REGION': region, 'CANDIDATE': 'c' * 40, 'POINTER_SHA256': 'a' * 64, 'CATALOGUE_SHA256': 'b' * 64,
            'DETAIL_SHA256': '', 'OVERVIEW_SHA256': '', **pins}
     run = subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', str(script)], env=env,
                          capture_output=True, text=True, timeout=30)
     return run.returncode, run.stdout + run.stderr, github_env.read_text()
+
+
+@pytest.mark.parametrize(('mode', 'expected', 'pins'), [
+    ('none', 'no', {}),
+    ('fit-whole-line', 'yes', {'DETAIL_SHA256': 'd' * 64, 'OVERVIEW_SHA256': 'e' * 64}),
+])
+def test_preview_guard_admits_a_first_region_with_only_a_declaration(tmp_path, mode, expected, pins):
+    # A second region list or a required release pointer would block the first data PR.
+    region = 'trinidad-klamath'
+    trusted = tmp_path / 'trusted'
+    for rel in ('scripts/relief/stage_region_facts.py', 'src/skippercast/relief/stage_regions.py',
+                f'regions/{region}/region.json'):
+        path = trusted / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((ROOT / rel).read_bytes())
+    decl = trusted / 'catalog/stage-regions.json'
+    decl.parent.mkdir()
+    doc = {'schema': 'sc-stage-regions/1', 'regions': {}}
+    decl.write_text(json.dumps(doc))
+    code, out, github_env = run_guard(tmp_path, region, controller_root=trusted, **pins)
+    assert code != 0 and 'no stage declaration' in out and not github_env
+    doc['regions'][region] = {'group': 'central', 'contours': mode}
+    decl.write_text(json.dumps(doc))
+    assert not (trusted / preview.pointer_path(region)).exists()
+    code, out, github_env = run_guard(tmp_path, region, controller_root=trusted, **pins)
+    assert code == 0, out
+    assert github_env == f'CONTOURS={expected}\n'
 
 
 @pytest.mark.parametrize('region', TERRAIN)
