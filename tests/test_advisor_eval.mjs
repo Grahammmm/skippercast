@@ -4,7 +4,7 @@
 // run without ANTHROPIC_API_KEY.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -108,6 +108,46 @@ test('questions CLI refuses model fallback and invalid selections without overwr
   }
 });
 
+test('questions CLI distinguishes an interrupted run from a completed rubric miss', {skip: sqliteUnavailable || false}, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'advisor-eval-'));
+  t.after(() => rmSync(dir, {recursive: true}));
+  const questions = join(dir, 'questions.json'), out = join(dir, 'transcript.json');
+  const offline = join(dir, 'offline.mjs');
+  // Run the actual CLI and engine, but make every fetch offline. A provider failure used to exit 0.
+  writeFileSync(offline, `let requests = 0;
+    globalThis.fetch = async () => {
+      if (++requests !== 1) throw Error('unexpected extra request');
+      if (process.env.TEST_TURN === 'throw') throw Error('synthetic provider failure');
+      return new Response(JSON.stringify({content: [{type: 'text', text: 'A guaranteed bite.'}], stop_reason: 'end_turn'}));
+    };
+  `);
+  const cases = [{id: 'A', text: 'Can I go fishing?', reply_not: ['guaranteed']}, {id: 'B', text: 'What about tomorrow?'}];
+  const run = (mode, ...args) => spawnSync(process.execPath, ['--import', offline, script,
+    '--questions', questions, '--model', 'test-preview-model', '--out', out, ...args], {
+    env: {ANTHROPIC_API_KEY: 'offline-stub', TEST_TURN: mode}, encoding: 'utf8', timeout: 15_000,
+  });
+  writeFileSync(questions, JSON.stringify(cases));
+  writeFileSync(out, 'previous transcript');
+  const failed = run('throw');
+  const transcript = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(failed.status, 1, failed.stderr || failed.stdout);
+  assert.match(failed.stderr, /STOPPED:.*case A.*0\/2 cases completed/);
+  assert.equal(statSync(out).mode & 0o777, 0o600);
+  assert.equal(transcript.usage.requests, 1);
+  assert.match(transcript.stopped, /case A/);
+  assert.deepEqual(transcript.questions.map(row => [row.id, row.status]), [['A', 'failed'], ['B', 'not-run']]);
+  assert.match(transcript.questions[0].problems.join(';'), /synthetic provider failure/);
+  assert.equal(transcript.questions[0].reply, '');
+
+  const completed = run('reply', '--case', 'A');
+  assert.equal(completed.status, 0, completed.stderr);
+  assert.match(completed.stdout, /1 cases, 1 flagged/);
+  const accepted = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(accepted.stopped, null);
+  assert.equal(accepted.questions[0].status, 'completed');
+  assert.deepEqual(accepted.questions[0].problems, ['contains "guaranteed"']);
+});
+
 test('questions CLI rejects --case without an ID before any model request', () => {
   // A dangling --case must not become an unfiltered (and potentially paid) question run.
   for (const suffix of [[], ['--help'], ['']]) {
@@ -194,6 +234,7 @@ test('a real engine continuation cannot exceed the disclosed budget or start ano
   assert.deepEqual(events, ['questions: 2 case(s), at most 1 model requests', 'fetch']);
   assert.equal(result.total.requests, 1);
   assert.equal(result.stopped, 'budget');
+  assert.deepEqual(result.rows.map(row => row.status), ['failed', 'not-run']);
   assert.match(result.rows[0].problems.join(';'), /interrupted case A/);
   assert.match(result.rows[1].problems.join(';'), /^not run:/);
 });

@@ -24,7 +24,7 @@
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]
 //
-// Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error or budget stop.
+// Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error or an incomplete questions run.
 import {mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -231,12 +231,13 @@ export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, se
   const ceiling = cases.length * REQUESTS_PER_QUESTION;
   const budget = {used: 0, limit: Math.min(maxRequests ?? ceiling, ceiling)};
   log?.(`questions: ${cases.length} case(s), at most ${budget.limit} model requests`);
-  let stoppedReason = null;
+  let stopped = null, stoppedReason = null;
   for (const spec of cases) {
     const row = {id: spec.id, text: spec.text, port: spec.port, language: spec.language, intent: '', reply: '',
-      tools_called: [], tools_planned: spec.planned, reply_must: spec.reply_must, problems: [], usage: emptyUsage()};
+      status: 'not-run', tools_called: [], tools_planned: spec.planned, reply_must: spec.reply_must, problems: [], usage: emptyUsage()};
     rows.push(row);
-    if (budget.used >= budget.limit) {
+    if (stopped || budget.used >= budget.limit) {
+      stopped ??= 'budget';
       stoppedReason ??= `request budget of ${budget.limit} exhausted before case ${spec.id}`;
       row.problems.push(`not run: ${stoppedReason}`);
       continue;
@@ -257,16 +258,25 @@ export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, se
         ADVISOR_BEST_BETS: 'true', ADVISOR_HOWD_IT_GO: 'true'}, contact, message, now, deps: {fetcher: api.fetcher}});
       row.reply = result.actions.filter(a => a.type === 'send_text').map(a => a.text).join('\n');
       row.intent = result.intent;
-      row.problems = judgeQuestion(spec, row.reply);
-    } catch (error) { row.problems = [`error: ${String(error?.message ?? error).slice(0, 200)}`]; }
-    // A real engine can catch the fetcher refusal and return fallback text. That case is still incomplete.
+      row.status = row.reply.trim() ? 'completed' : 'failed';
+      row.problems = row.status === 'completed' ? judgeQuestion(spec, row.reply) : ['no reply'];
+    } catch (error) {
+      row.status = 'failed';
+      row.problems = [`error: ${String(error?.message ?? error).slice(0, 200)}`];
+    }
+    // A budget refusal takes precedence even if the engine threw or returned fallback text.
     if (api.refused) {
+      stopped = 'budget';
       stoppedReason = `request budget of ${budget.limit} interrupted case ${spec.id}`;
+      row.status = 'failed';
       row.problems.push(stoppedReason);
+    } else if (row.status === 'failed') {
+      stopped = 'error';
+      stoppedReason = `case ${spec.id} did not complete`;
     }
     for (const k of Object.keys(total)) total[k] += api.usage[k];
   }
-  return {rows, total, budget: budget.limit, stopped: stoppedReason ? 'budget' : null, stopped_reason: stoppedReason};
+  return {rows, total, budget: budget.limit, stopped, stopped_reason: stoppedReason};
 }
 
 /** A fetcher on the real API that keeps each response's forced tool input for the printout. */
@@ -310,8 +320,8 @@ async function main() {
   const baseEnv = {ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, ADVISOR_NUMBER: '+15555550199', ...(args.model ? {ADVISOR_MODEL: args.model} : {})};
   const wanted = name => !args.only || name === args.only;
   let ran = 0, flagged = 0;
-  const report = (name, description, input, recorded, live, problems) => {
-    ran++; if (problems.length) flagged++;
+  const report = (name, description, input, recorded, live, problems, completed = true) => {
+    if (completed) { ran++; if (problems.length) flagged++; }
     console.log(`\n=== ${name} (${description})${input ? `\n> ${input}` : ''}\n--- recorded\n${recorded || '(none recorded)'}\n+++ live\n${live}`);
     console.log(problems.length ? `!!! ${problems.join('; ')}` : 'checks: ok');
   };
@@ -388,11 +398,11 @@ async function main() {
     });
     for (const row of rows) {
       const plan = `tools called: ${row.tools_called.join(', ') || 'none'}; planned: ${row.tools_planned.join(', ') || 'none'}`;
-      report(`questions/${row.id}`, `${row.port ?? 'no port'}, ${row.language}; must: ${row.reply_must.join(' | ') || '-'}`, row.text, null, `(intent ${row.intent || '-'}; ${plan})\n${row.reply}`, row.problems);
+      report(`questions/${row.id}`, `${row.port ?? 'no port'}, ${row.language}; must: ${row.reply_must.join(' | ') || '-'}`, row.text, null, `(intent ${row.intent || '-'}; ${plan})\n${row.reply}`, row.problems, row.status === 'completed');
     }
     console.log(`\nquestions: ${total.requests} model requests of at most ${budget}, tokens in ${total.input} / out ${total.output} / cache read ${total.cache_read} / cache write ${total.cache_write}`);
     if (args.out) writeTranscript(args.out, {run_at: new Date().toISOString(), model, usage: total, budget, stopped: stopped_reason, questions: rows});
-    if (stopped_reason) { console.error(`STOPPED: ${stopped_reason}`); return 1; }
+    if (stopped_reason) { console.error(`STOPPED: ${stopped_reason} (${ran}/${cases.length} cases completed)`); return 1; }
   }
 
   if (!ran) { console.error('no matching case'); return 1; }
