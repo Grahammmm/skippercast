@@ -2,9 +2,9 @@
 // offline against a fake deployment and a temporary checkout. Every plan row and owner item gets exactly one of
 // pass / fail / owner-only / blocked; nothing is "unknown", omitted or printed as a secret; a check never reads
 // more ready than its evidence.
-import test from 'node:test';
+import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -17,6 +17,7 @@ const GOLDEN = n => () => ({status: 0, stdout: `# pass ${n}\n# fail 0\n`});
 
 function checkout({plan = PLAN, runbooks = RUNBOOKS} = {}) {
   const root = mkdtempSync(join(tmpdir(), 'launch-status-'));
+  after(() => rmSync(root, {recursive: true, force: true}));
   for (const d of ['docs/operations/runbooks', 'docs/legal', 'docs/plans/text-advisor']) mkdirSync(join(root, d), {recursive: true});
   for (const name of runbooks) writeFileSync(join(root, `docs/operations/runbooks/${name}.md`), '# x\n');
   writeFileSync(join(root, 'docs/legal/threat-model.md'), '## Text Advisor\n');
