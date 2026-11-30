@@ -7,8 +7,8 @@
 // failed, skipped or todo test: a filter that matches nothing is a failure.
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync,
-  realpathSync, rmSync, symlinkSync} from 'node:fs';
+import {copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync,
+  realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {delimiter, join, resolve, sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -75,6 +75,73 @@ const nulPaths = text => text.split('\0').filter(Boolean);
 // Git's alternates accept a C-quoted path, including a literal list delimiter.
 const quoteGitPath = path => `"${path.replace(/["\\\n\r\t]/g, c =>
   ({'\n': '\\n', '\r': '\\r', '\t': '\\t'}[c] ?? `\\${c}`))}"`;
+
+const inside = (path, root) => path === root || path.startsWith(root + sep);
+
+function linkDependencies(source, root) {
+  const deps = join(source, 'node_modules');
+  if (!existsSync(deps) || existsSync(join(root, 'node_modules'))) return;
+  const check = entry => {
+    const path = join(deps, entry);
+    if (!existsSync(path)) return false; // Unresolvable optional dependency.
+    const target = realpathSync(path);
+    if (inside(target, source) && !inside(target, deps)) {
+      throw new Error(`node_modules links into the caller checkout: ${entry || '.'}`);
+    }
+    return statSync(path).isDirectory();
+  };
+  check('');
+  for (const entry of readdirSync(deps)) {
+    if (check(entry) && entry.startsWith('@')) {
+      for (const pkg of readdirSync(join(deps, entry))) check(join(entry, pkg));
+    }
+  }
+  symlinkSync(deps, join(root, 'node_modules'), 'dir');
+}
+
+function writeReadback(root) {
+  const bind = join(root, '.probe-bind');
+  mkdirSync(bind); // Refuse a tracked collision rather than overwriting tested bytes.
+  mkdirSync(join(root, '.pytest-tmp'));
+  writeFileSync(join(bind, 'probe_bind.py'), `import os
+import sys
+
+def pytest_sessionfinish(session):
+    source = os.environ['PROBES_SOURCE']
+    for module in tuple(sys.modules.values()):
+        path = getattr(module, '__file__', None)
+        if not path:
+            continue
+        path = os.path.realpath(path)
+        if path.startswith(source + os.sep):
+            name = os.path.relpath(path, source)
+            if name.split(os.sep, 1)[0] not in ('node_modules', '.venv'):
+                print(f'executed bytes outside the tested tree: {name}', file=sys.stderr)
+                session.exitstatus = 1
+                break
+`);
+  writeFileSync(join(bind, 'hook.mjs'), `import {register} from 'node:module';
+register('./resolve.mjs', import.meta.url);
+`);
+  writeFileSync(join(bind, 'resolve.mjs'), `import {realpathSync} from 'node:fs';
+import {relative, sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const source = process.env.PROBES_SOURCE;
+export async function resolve(specifier, context, next) {
+  const result = await next(specifier, context);
+  if (result.url?.startsWith('file:')) {
+    const path = realpathSync(fileURLToPath(result.url));
+    if (path.startsWith(source + sep)) {
+      const name = relative(source, path);
+      if (name.split(sep)[0] !== 'node_modules') {
+        throw new Error('executed bytes outside the tested tree: ' + name);
+      }
+    }
+  }
+  return result;
+}
+`);
+}
 
 function snapshot(base, cwd, identity, use = state => state) {
   const git = (args, env = process.env, input) => {
@@ -143,8 +210,8 @@ function snapshot(base, cwd, identity, use = state => state) {
         if (actual !== oid) throw new Error(`checkout changed the tested bytes for ${name}`);
       }
       // Toolchain dependencies are external to the Git tree; never link project sources.
-      const deps = join(cwd, 'node_modules');
-      if (existsSync(deps) && !existsSync(join(root, 'node_modules'))) symlinkSync(deps, join(root, 'node_modules'), 'dir');
+      linkDependencies(realpathSync(cwd), root);
+      writeReadback(root);
       return root;
     };
     return use({tree, headTree, mixed, changed: diff(baseTree, tree)}, materialize);
@@ -169,11 +236,19 @@ export function runProbe(p, cwd = process.cwd(), source = cwd) {
     ? [process.execPath, ['--test', '--test-reporter=tap', `--test-name-pattern=${p.pattern}`, p.node]]
     : [python(source), ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', p.py]];
   const env = {...process.env, FORCE_COLOR: '0', NO_COLOR: '1'};
-  if (!p.node && cwd !== source) {
-    // The caller's interpreter may have an editable install pointing at
-    // that checkout. Prefer the bound src/ to the installed package.
-    env.PYTHONPATH = join(cwd, 'src');
-    env.PYTHONDONTWRITEBYTECODE = '1';
+  if (cwd !== source) {
+    const bind = join(cwd, '.probe-bind');
+    env.PROBES_SOURCE = realpathSync(source);
+    env.PROBES_ROOT = cwd;
+    if (p.node) {
+      env.NODE_OPTIONS = [env.NODE_OPTIONS, `--import=${pathToFileURL(join(bind, 'hook.mjs')).href}`]
+        .filter(Boolean).join(' ');
+    } else {
+      // Prefer the bound src/ to the caller interpreter's editable install.
+      env.PYTHONPATH = [join(cwd, 'src'), bind].join(delimiter);
+      env.PYTHONDONTWRITEBYTECODE = '1';
+      args.splice(-1, 0, '-p', 'probe_bind', `--basetemp=${join(cwd, '.pytest-tmp')}`);
+    }
   }
   const r = spawnSync(cmd, args, {cwd, encoding: 'utf8', env});
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? String(r.error) : ''}`;

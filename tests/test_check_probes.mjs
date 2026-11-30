@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {spawnSync} from 'node:child_process';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
-import {fileURLToPath} from 'node:url';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {PROBES, changedFiles, selectProbes, judge, probeTestFile, runProbe} from '../scripts/check-probes.mjs';
@@ -60,7 +60,43 @@ const probe = 'tests/test_sw.mjs';
 const original = '// original\n';
 
 const cases = [
-  ['M01 working edit selects a probe', 0, ({write}) => write(sw, '// edit'), /SELECTED 1 of 4: sw-catch/],
+  ['M01c working edit selects a probe without certifying HEAD', 0, ({write}) => write(sw, '// edit'),
+    /SELECTED 1 of 4: sw-catch/, [], 'HEAD', ({out}) => assert.equal(out.split('\n')[0].match(binding)[3], 'none')],
+  ['R1 Python readback refuses an import from the caller checkout', 1, ({dir, write}) => {
+    write('fixture_only.py', 'VALUE = 17\n');
+    write('.gitignore', 'fixture_only.py\n');
+    write('scripts/relief/regional_binding_receipt.py', '# select the receipt probes\n');
+    write('tests/unit/test_regional_binding_receipt.py', `import importlib
+import sys
+
+def test_interrupted_write_does_not_consume_destination():
+    sys.path.insert(0, ${JSON.stringify(dir)})
+    try:
+        assert importlib.import_module('fixture_only').VALUE == 17
+    finally:
+        sys.path.pop(0)
+
+def test_refusal_emits_no_binding():
+    pass
+`);
+  }, /executed bytes outside the tested tree: fixture_only\.py/],
+  ['R2 Node readback refuses an import from the caller checkout', 1, ({dir, write}) => {
+    write('.gitignore', 'fixture_only.mjs\n');
+    write('fixture_only.mjs', 'export const value = 17;\n');
+    write(probe, `import test from 'node:test';
+import assert from 'node:assert/strict';
+import {value} from ${JSON.stringify(pathToFileURL(join(dir, 'fixture_only.mjs')).href)};
+test('catch', () => assert.equal(value, 17));\n`);
+  }, /executed bytes outside the tested tree: fixture_only\.mjs/],
+  ['a scoped dependency resolving into the caller is refused before probes run', 4, ({dir, write}) => {
+    write('.gitignore', 'node_modules/\n');
+    write(sw, '// select the probe\n');
+    mkdirSync(join(dir, 'server'));
+    mkdirSync(join(dir, 'node_modules', '@fx'), {recursive: true});
+    symlinkSync('../../server', join(dir, 'node_modules', '@fx', 'pkg'));
+  }, /REFUSE-GIT.*node_modules links into the caller checkout: @fx\/pkg/, [], 'HEAD', ({out}) => {
+    assert.doesNotMatch(out, /Probe ok|PROBE FAILED/);
+  }],
   ['a checkout save during a probe does not change its input bytes', 0, ({dir, write, git}) => {
     // Simulate an editor save once the probe starts. The certified HEAD has
     // the committed bytes, not the new bytes in the caller's checkout.
@@ -94,6 +130,10 @@ test('catch fixture', () => {
   ['M18 empty diff refuses instead of passing zero probes', 3, () => {}, /REFUSE-NOTHING/],
   ['M19 invalid base does not fall back to all tests', 4, () => {}, /REFUSE-GIT/, [], 'no-such-ref'],
   ['M20 invalid flag does not silently select', 4, () => {}, /REFUSE-GIT.*usage error/, ['--bogus']],
+  ...[['--all', '--bogus'], ['--bogus', '--all']].map((args, i) => [
+    `M20${i ? 'c' : 'b'} invalid extra flag next to --all never starts a probe`, 4, () => {},
+    /REFUSE-GIT.*usage error/, args, 'HEAD', ({out}) => assert.doesNotMatch(out, /SELECTED|Probe ok/),
+  ]),
   ['M22 force-added ignored file does not appear mixed', 0, ({write, git}) => {
     write('ignored', 'fixture');
     git('add', '-f', 'ignored');
@@ -109,6 +149,8 @@ for (const [name, expected, arrange, receipt, args = [], base = 'HEAD', verify] 
     const dir = mkdtempSync(join(tmpdir(), 'probes-contract-'));
     t.after(() => rmSync(dir, {recursive: true, force: true}));
     const {NODE_TEST_CONTEXT: _testContext, ...env} = process.env;
+    const localPython = fileURLToPath(new URL('../.venv/bin/python', import.meta.url));
+    if (!env.PYTHON && existsSync(localPython)) env.PYTHON = localPython;
     const spawn = (cmd, argv) => spawnSync(cmd, argv, {
       cwd: dir, encoding: 'utf8', env: {...env, PROBES_BASE: base},
     });
@@ -191,14 +233,33 @@ test('a probe whose filter ran nothing, skipped or failed is not a pass', () => 
   assert.equal(judge('py', '6 passed in 0.2s', 1).ok, false);
 });
 
+// Static admission for the maintained probe tests. This is a lint, not a sandbox:
+// reviewers still check subprocesses for other ways of dropping the environment.
+function assertProbeInheritsEnvironment(file, source) {
+  // env= is a Python keyword argument; JS default parameters are not spawn options.
+  const forbidden = file.endsWith('.py') ? /['"]-[IE]['"]|\benv\s*=\s*\{/ : /['"]-[IE]['"]/;
+  source.split('\n').forEach((line, i) => {
+    assert.doesNotMatch(line, forbidden, `${file}:${i + 1}: probe must inherit its environment`);
+  });
+}
+
+test('probe admission rejects isolated argv and replacement environments at the source line', () => {
+  for (const line of ["argv = ['python', '-I']", 'argv = ["python", "-E"]', 'options(env = {})']) {
+    assert.throws(() => assertProbeInheritsEnvironment('fixture.py', `# comment\n${line}`), /fixture\.py:2:/);
+  }
+});
+
 test('every probe names files and a test that exist in the repo', () => {
   for (const p of PROBES) {
     for (const path of p.paths) assert.ok(existsSync(path), `${p.id}: ${path} is missing`);
+    const file = probeTestFile(p);
+    const source = readFileSync(file, 'utf8');
+    assertProbeInheritsEnvironment(file, source);
     if (p.node) {
-      assert.match(readFileSync(p.node, 'utf8'), new RegExp(`Test\\('[^']*${p.pattern}`, 'i'), `${p.id}: no test matches`);
+      assert.match(source, new RegExp(`Test\\('[^']*${p.pattern}`, 'i'), `${p.id}: no test matches`);
     } else {
-      const [file, name] = p.py.split('::');
-      assert.match(readFileSync(file, 'utf8'), new RegExp(`def ${name}\\(`), `${p.id}: ${p.py} is missing`);
+      const name = p.py.split('::')[1];
+      assert.match(source, new RegExp(`def ${name}\\(`), `${p.id}: ${p.py} is missing`);
     }
   }
 });
