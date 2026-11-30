@@ -92,6 +92,12 @@ let testsInWorker = 0;
 export const test = base.extend<{pageErrors: string[]; v2: V2}>({
   context: async ({context, baseURL}, use, info) => {
     const origin = new URL(baseURL!).origin;
+    // The local HTTP Worker has no TLS listener; keep every other CSP directive.
+    if (info.project.name === 'phone-webkit') await context.route(url => url.origin === origin && url.hostname === 'localhost' && url.protocol === 'http:' && url.pathname === '/map', async route => {
+      const response = await route.fetch(), headers = response.headers();
+      if (headers['content-security-policy']) headers['content-security-policy'] = headers['content-security-policy'].replace(/(?:^|;)\s*upgrade-insecure-requests\s*(?=;|$)/i, '');
+      await route.fulfill({response, headers});
+    });
     // The Worker budgets /api/auth/* at 20 calls a minute per client address (server/routes/auth.ts, keyed on
     // cf-connecting-ip), and every test here shares one address. Five specs create passkey accounts, each
     // account taking three auth calls, so which of them ran in the same minute decided whether Create answered

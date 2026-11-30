@@ -497,6 +497,48 @@ body { background: var(--bg); color: var(--text); font: var(--weight-regular) va
 .app-first-answer-more { justify-self: start; box-sizing: border-box; max-width: 100%; white-space: normal; text-align: center; }
 /* end SC2207-11 */
 
+.app-prototype-answer { padding: var(--space-2) var(--space-3); background: var(--panel); border: 1px solid var(--line); overflow-wrap: anywhere; min-width: 0; }
+.app-prototype-answer h1 { margin: 0; font: var(--weight-semibold) var(--text-18) / var(--leading-heading) var(--font-sans); }
+.app-prototype-answer .app-verdict-limit { font-size: var(--text-13); }
+.app-prototype-basis, .app-prototype-warning { margin: 0; color: var(--muted); font-size: var(--text-11); }
+.app-prototype-answer-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.app-prototype-answer-actions button { flex: none; }
+.app-mobile .app-prototype-layer-trigger { min-height: var(--touch-min); flex: none; }
+.app-prototype-column { overflow: auto; background: var(--panel); }
+.app-prototype-overlay .app-sheet { z-index: calc(var(--z-sheet) + 1); }
+/* The viewport reference and the shell are different elements: a size query
+   cannot restyle its own container. Keep the map mounted when switching views. */
+.app-coast-envelope, .app-coast-frame { display: contents; }
+.app-coast-envelope:has(> [data-prototype="card"]) { display: block; height: 100dvh; container: coast-answer / size; }
+.app-mobile[data-prototype="card"] { display: grid; grid-template: 'top' auto 'stage' minmax(0, 1fr) 'tabs' auto / minmax(0, 1fr); }
+.app-mobile[data-prototype="card"] .app-top { position: static; grid-area: top; }
+.app-mobile[data-prototype="card"] .app-top-row { flex-wrap: wrap; }
+.app-mobile[data-prototype="card"] .app-top-card { flex: 1 1 12rem; min-width: min(100%, 12rem); box-sizing: border-box; padding-inline: var(--space-2); }
+.app-mobile[data-prototype="card"] .app-prototype-layer-trigger { white-space: normal; }
+.app-mobile[data-prototype="card"] .app-profile { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-width: 0; }
+.app-mobile[data-prototype="card"] .app-profile .ui-chip { min-width: 0; padding-inline: 0; white-space: normal; overflow-wrap: anywhere; }
+.app-mobile[data-prototype="card"] .app-coast-frame { display: block; position: relative; grid-area: stage; min-height: 0; }
+.app-mobile[data-prototype="card"] .app-presentation { top: calc(var(--touch-min) + var(--space-2)); }
+.app-mobile[data-prototype="card"] .app-tabs { position: static; grid-area: tabs; height: auto; }
+.app-mobile[data-prototype="card"] .app-prototype-dock { position: absolute; right: var(--space-2); bottom: var(--space-2); width: min(17rem, calc(100% - 6rem)); z-index: calc(var(--z-map-chrome) + 1); }
+@container coast-answer (max-width: 22.5rem) or (max-height: 20rem) {
+  .app-mobile[data-prototype="card"] .app-top { padding-inline: var(--space-2); }
+  .app-mobile[data-prototype="card"] .app-top-card { flex-basis: 100%; }
+  .app-mobile[data-prototype="card"] .app-top-row { align-items: center; }
+  .app-mobile[data-prototype="card"] .app-top-card .app-location-preview-line { display: block; }
+  .app-mobile[data-prototype="card"] .app-top-card .app-location-preview-line .app-location { display: block; line-height: var(--leading-heading); }
+  .app-mobile[data-prototype="card"] .app-profile { gap: 0; padding: 0; }
+  .app-mobile[data-prototype="card"] .app-prototype-answer { padding: var(--space-1); }
+  .app-mobile[data-prototype="card"] .app-prototype-answer .app-verdict-limit { line-height: 1.22; }
+  .app-mobile[data-prototype="card"] { grid-template: 'top' auto 'answer' auto 'stage' minmax(6rem, 1fr) 'tabs' auto / minmax(0, 1fr); overflow-y: auto; }
+  .app-mobile[data-prototype="card"] .app-coast-frame { display: contents; }
+  .app-mobile[data-prototype="card"] .app-prototype-dock { position: static; grid-area: answer; width: auto; margin: 0 var(--space-2) var(--space-2); }
+  .app-mobile[data-prototype="card"] .app-prototype-dock[hidden] { display: none; }
+  .app-mobile[data-prototype="card"] .app-stage { position: relative; inset: auto; grid-area: stage; min-height: 6rem; }
+  .app-mobile[data-prototype="card"] .app-profile .ui-chip svg { display: none; }
+}
+
+
 /* MAPLIVE-1: the owner-only Private previews group (web/app/PreviewLayers.tsx) and its legend rows. */
 .app-preview-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-2) 0; list-style: none; border-top: 1px solid var(--line); margin-top: var(--space-2); font-size: var(--text-11); color: var(--muted); }
 .app-legend li.app-legend-preview { flex-wrap: wrap; align-items: flex-start; gap: var(--space-1); overflow-wrap: anywhere; }

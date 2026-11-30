@@ -25,7 +25,7 @@ import {PROFILES, PROFILE_TABLE, type Profile} from '../profile.ts';
 import {optionText, regionMenu, regionTargets, type TargetOption} from '../species.ts';
 import {currentPort, exploreURL, linkedPort, loadPorts, portURL, savedPortId, savePort, type Port} from '../ports.ts';
 import {shareLink, shareOrCopy} from '../share-link.ts';
-import {area, navigate, port, profile, profilePatch, region, setParams, species} from '../state.ts';
+import {appView, area, navigate, port, profile, profilePatch, region, setParams, species, withParams} from '../state.ts';
 import {track} from '../telemetry.ts';
 import {zone} from './App.tsx';
 import {dayOptions, dockState, readout} from './TimeDock.tsx';
@@ -64,10 +64,14 @@ export function windowText(now: Date, tz: string, lang: Language = 'en'): string
   return `${label} · ${readout(state, tz, lang)}`;
 }
 
-export function ProfileSwitch({class: cls}: {class?: string} = {}) {
+export function ProfileSwitch({class: cls, refine = false}: {class?: string; refine?: boolean} = {}) {
   const lang = language.value;
   const options = PROFILES.map(id => ({value: id, label: profileName(id, lang), icon: id} as const));
-  return <Segmented label={t('command.profile', lang)} options={options} value={profile.value} onChange={next => setParams(profilePatch(next))} class={cls} />;
+  return <Segmented label={t('command.profile', lang)} options={options} value={profile.value} class={cls} onChange={next => {
+    if (next === profile.value) return;
+    if (refine) navigate(withParams(location.href, profilePatch(next)));
+    else setParams(profilePatch(next));
+  }} />;
 }
 
 export function TargetSelect() {
@@ -174,7 +178,7 @@ export function CommandBar({now = new Date()}: {now?: Date} = {}) {
     <section class="app-command" aria-label={t('command.bar', lang)}>
       {/* The limits trigger is an icon beside the switch, so the bar stays one row on a 1280 px laptop. */}
       <div class="app-profile-limits">
-        <ProfileSwitch />
+        <ProfileSwitch refine={appView.value === 'coast' && !!region.value} />
         <LimitsControl compact />
       </div>
       <TargetSelect />

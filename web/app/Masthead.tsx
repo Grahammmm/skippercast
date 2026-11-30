@@ -52,7 +52,7 @@ export function Brand() {
   );
 }
 
-export function Location() {
+export function Location({compact = false}: {compact?: boolean} = {}) {
   const id = region.value, preview = currentRegionPreview();
   useEffect(() => { if (id) void loadRegionPorts(id); }, [id]);
   const info = currentRegionInfo();
@@ -67,9 +67,9 @@ export function Location() {
       {preview ? <span class="app-location-preview">
         <span class="app-location-preview-line">
           {location}
-          <span class="app-region-preview-label">{t('shell.regionPreview.label', lang)}</span>
+          {compact ? <details class="app-region-preview-label"><summary>{t('shell.regionPreview.label', lang)}</summary><span class="app-region-preview-reason">{t('shell.regionPreview.reason', lang)}</span></details> : <span class="app-region-preview-label">{t('shell.regionPreview.label', lang)}</span>}
         </span>
-        <span class="app-region-preview-reason">{t('shell.regionPreview.reason', lang)}</span>
+        {compact ? null : <span class="app-region-preview-reason">{t('shell.regionPreview.reason', lang)}</span>}
       </span> : location}
       {state === 'loading' ? <span role="status">{t('shell.location.loading', lang)}</span> : null}
       {state === 'error' ? <span role="status">{t('shell.location.error', lang)}{' '}<Button size="sm" variant="quiet" onClick={retryRegion}>{t('shell.location.retry', lang)}</Button></span> : null}

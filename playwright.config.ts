@@ -59,6 +59,8 @@ export default defineConfig({
     // UXFIX-12: five more sizes (`E2E_WIDE=1` in ci.yml's e2e step, set for every event: CI-2, CI-PARITY-1). They run just the specs that take
     // the project size (e2e/fixtures.ts wideViewport), not the whole suite. A pull request and main run the same projects:
     // main must never run a test a pull request cannot run.
+    ...(process.env.E2E_UX_PROTOTYPE === '1' ? [{name: 'phone-webkit', testMatch: /(?:v2-first-run-brief|map-touch-targets|f49-cells)\.spec\.ts$/,
+      grep: /UX prototype/, use: {...devices['iPhone 13'], viewport: {width: 390, height: 844}, browserName: 'webkit' as const, launchOptions: {}}}] : []),
     ...(process.env.E2E_WIDE === '1' ? ([
       ['phone-small', 360, 640, true], ['phone-land', 844, 390, true], ['tablet', 768, 1024, true],
       ['laptop-1024', 1024, 768, false], ['laptop-1366', 1366, 768, false],
