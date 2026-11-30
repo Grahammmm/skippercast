@@ -189,3 +189,26 @@ test('judgeRules: an impossible calendar date or clock time in reviewed_at is no
   }
   for (const good of [fresh, '2026-10-10T00:00:00Z', '2026-10-10', '2026-10-10T08:30:00-07:00']) assert.deepEqual(judge(good), [], `${good} is a real, fresh review`);
 });
+
+async function checkPreviewRules(rules) {
+  const {fetcher} = deployment({'/api/admin/rules?jurisdiction=california-central': [200, {rules}]});
+  const results = await runPreflight({base: BASE, cookie: SESSION, fetcher, root: checkout(), now: NOW});
+  return results.find(row => row.id === '6' && row.title.startsWith('Rules the private preview reads'));
+}
+
+// A single omitted species must not be masked by other rows holding the gate.
+for (const key of CENTRAL_STAR) {
+  test(`preview rules gate: ${key} alone in review fails and is the only row named`, async () => {
+    const rules = CENTRAL_STAR.map(k => rule(k, k === key ? {status: 'review'} : {}));
+    const preview = await checkPreviewRules(rules);
+    assert.equal(preview.status, 'fail');
+    assert.equal(preview.detail, `${key}: 1 of 1 not active, due, without a valid review in the last 30 days or without a source`);
+  });
+}
+
+// Including port-specific rows from a neighboring port would falsely block Morro Bay.
+test('preview rules gate: a Port San Luis row in review does not hold Morro Bay', async () => {
+  const rules = [...CENTRAL_STAR.map(k => rule(k)), rule('copper', {region: 'port-san-luis', status: 'review'})];
+  const preview = await checkPreviewRules(rules);
+  assert.equal(preview.status, 'pass');
+});
