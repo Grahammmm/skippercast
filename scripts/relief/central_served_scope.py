@@ -23,6 +23,7 @@ if not __package__:
 from scripts.relief.central_region_packet_compare import REGIONS as REHEARSAL_REGIONS  # noqa: E402
 from scripts.relief.morro_stage_preview import TERRAIN_ONLY_REGIONS  # noqa: E402
 
+# This is the pinned rehearsal packet, not a stage dispatch list.
 REGIONS = set(REHEARSAL_REGIONS)
 TERRAIN = REGIONS.intersection(TERRAIN_ONLY_REGIONS)
 CONTOUR = REGIONS - TERRAIN

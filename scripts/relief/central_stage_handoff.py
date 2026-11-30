@@ -11,13 +11,13 @@ import json
 from pathlib import Path
 import sys
 
-from skippercast.relief import receipts
-
 if __package__:
     from .morro_stage_preview import STAGE_REGIONS, terrain_only
-else:  # run as a command: its sibling import must not leave bytecode in a cold checkout
+else:  # direct execution: use this checkout's src before importing the relief package
     sys.dont_write_bytecode = True
     from morro_stage_preview import STAGE_REGIONS, terrain_only
+
+from skippercast.relief import receipts  # noqa: E402
 
 CENTRAL_RELEASES = STAGE_REGIONS
 

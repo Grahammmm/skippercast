@@ -19,7 +19,7 @@ def main(argv=None, *, trusted_root=ROOT):
     try:
         facts = stage_regions.read(args.region, trusted_root)
         if facts is None:
-            raise ValueError('no declared relief pointer on the trusted checkout')
+            raise ValueError('no stage declaration for this region on the trusted checkout')
     except (ValueError, OSError, RecursionError) as exc:
         parser.error(str(exc))
     print(f'group={facts.group} contours={facts.contours}')

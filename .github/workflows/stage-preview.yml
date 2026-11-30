@@ -124,6 +124,8 @@ jobs:
             scripts/relief/morro_stage_controller.py
             src/skippercast/
             catalog/relief/
+            catalog/stage-regions.json
+            regions/*/region.json
             catalog/sources.json
             requirements-publish.txt
           sparse-checkout-cone-mode: false
@@ -220,6 +222,8 @@ jobs:
             scripts/wrangler_config.mjs
             src/skippercast/
             catalog/relief/
+            catalog/stage-regions.json
+            regions/*/region.json
             catalog/sources.json
             requirements-publish.txt
             wrangler.jsonc

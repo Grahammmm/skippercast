@@ -120,6 +120,8 @@ jobs:
             scripts/relief/stage_region_facts.py
             src/skippercast/
             catalog/relief/
+            catalog/stage-regions.json
+            regions/*/region.json
             catalog/sources.json
             requirements-publish.txt
           sparse-checkout-cone-mode: false
@@ -205,6 +207,8 @@ jobs:
             tests/contract/test_commercial_sources.py
             src/skippercast/
             catalog/relief/
+            catalog/stage-regions.json
+            regions/*/region.json
             catalog/sources.json
             requirements-publish.txt
             wrangler.jsonc

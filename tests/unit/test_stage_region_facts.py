@@ -12,7 +12,7 @@ from tests._support import ROOT
 REGION = 'test-bay'
 
 
-def test_one_pointer_flip_changes_all_consumers(tmp_path, monkeypatch, capsys):
+def test_one_declaration_flip_changes_all_consumers(tmp_path, monkeypatch, capsys):
     # Regression: adding or changing a region required independent package, handoff,
     # catalog, and controller code edits; a candidate must not be able to waive its own check.
     trusted, candidate = tmp_path / 'trusted', tmp_path / 'candidate'
@@ -23,9 +23,15 @@ def test_one_pointer_flip_changes_all_consumers(tmp_path, monkeypatch, capsys):
     (candidate / catalog_check._INDEX).write_text(json.dumps({'regions': [{'id': REGION}]}))
     (candidate / catalog_check._RELIEF / catalog_check._SCHEMA).write_bytes(
         (ROOT / catalog_check._RELIEF / catalog_check._SCHEMA).read_bytes())
+    (trusted / 'regions' / REGION).mkdir(parents=True)
+    (trusted / 'regions' / REGION / 'region.json').write_text('{}')
+    declare = trusted / 'catalog/stage-regions.json'
     doc = json.loads((ROOT / preview.pointer_path('monterey-point-sur')).read_bytes())
-    doc.update(region=REGION, stage={'group': 'central', 'contours': 'none'})
+    doc['region'] = REGION
     (candidate / rel).write_text(json.dumps(doc))
+    (candidate / 'catalog/stage-regions.json').write_text(json.dumps({
+        'schema': 'sc-stage-regions/1', 'regions': {REGION: {'group': 'central', 'contours': 'none'}},
+    }))
     monkeypatch.setattr(preview, 'ROOT', trusted)
     args = SimpleNamespace(region=REGION, norm='norm', basemap=None, census=None, scope='public',
                            region_config=None, survey='none', survey_seams=None, provenance=None,
@@ -46,9 +52,11 @@ def test_one_pointer_flip_changes_all_consumers(tmp_path, monkeypatch, capsys):
 
     expected = {rel, 'dist/sources.html', f'regions/{REGION}/survey-seams.json'}
     for mode in ('none', 'fit-whole-line'):
-        # Only trusted pointer bytes change between these two observations.
-        doc['stage']['contours'] = mode
-        (trusted / rel).write_text(json.dumps(doc))
+        # Only the trusted declaration changes; there is still no trusted release pointer.
+        declare.write_text(json.dumps({
+            'schema': 'sc-stage-regions/1', 'regions': {REGION: {'group': 'central', 'contours': mode}},
+        }))
+        assert not (trusted / rel).exists()
         assert stage_region_facts.main([REGION], trusted_root=trusted) == 0
         assert f'group=central contours={mode}' in capsys.readouterr().out
         terrain = mode == 'none'

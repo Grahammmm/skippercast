@@ -457,9 +457,9 @@ def _budget_error(filename, size, budget):
 
 
 _PAIR_NAMES = ('contours.geojson', 'contours-overview.geojson')
-# Whole-line fitting is enabled only by the trusted stage declaration.
-WHOLE_LINE_BUDGET_REGIONS = frozenset(region for region, facts in stage_regions.declarations().items()
-                                      if facts.contours == 'fit-whole-line')
+WHOLE_LINE_BUDGET_REGIONS = frozenset(stage_regions.declarations())
+# Every declared stage region, terrain-only included: its contours stage still runs as QA evidence
+# and must not stop the release chain at `contours` (main's invariant).
 
 
 def _compact_morro(full, overview, budgets, sizes, view, drop_groups=False):

@@ -37,8 +37,7 @@ def _pickup(scratch, envelope_path, pointer_path):
     expected.update(schema='sc-relief-pointer/1', status='reviewed', private=False, previous=None,
                     envelope_sha256=verified.envelope_sha256, release_sha256=verified.release_sha256,
                     sha256=archive_row['sha256'], bytes=archive_row['bytes'])
-    payload_pointer = {key: value for key, value in pointer.items() if key != 'stage'}
-    if expected != {**payload_pointer, 'previous': None}:
+    if expected != {**pointer, 'previous': None}:
         raise stage.StageError('pointer does not match the verified envelope')
 
     archive, root = stage._objects(pointer)

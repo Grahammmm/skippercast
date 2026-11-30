@@ -6,14 +6,15 @@ reviewed regional relief archive. Its contract is `pointer.schema.json`
 release artifacts, QA packs, approvals, private inputs, or absolute paths here.
 This directory does not itself enable a region in production.
 
-The optional `stage` block is reviewed repository metadata, not part of the
-release envelope. The protected-branch controller reads only its own trusted
-pointer to select the preview target (`central` or `morro`) and contour mode
-(`fit-whole-line` or `none`). `none` requires an explicit `style.contours: null`.
-A candidate cannot admit itself. Land a reviewed pointer declaration on main
-before dispatching the region's preview; to switch a terrain-only region to
-contours, review the declaration change before dispatching the contour data PR.
-The declaration changes neither the approval for the release bytes nor the
+Add the region to `catalog/stage-regions.json` in a data-only PR before
+building its first release or dispatching its preview. The protected-branch
+controller reads its own copy of that declaration to select the preview target
+(`central` or `morro`) and contour mode (`fit-whole-line` or `none`). The region
+must already have `regions/<id>/region.json`. For `none`, an existing trusted
+pointer must explicitly have `style.contours: null`; no pointer is required for
+a first release. A candidate cannot admit itself. To switch a terrain-only
+region to contours, review the declaration change before the contour data PR.
+The declaration changes neither approval of the release bytes nor the
 production publish gate.
 
 ## Build and review locally (R6–R8)

@@ -7,6 +7,7 @@ Offline only: no Cloudflare, GitHub or R2 call is made.
 import hashlib
 import json
 import os
+from pathlib import PurePosixPath
 import re
 import subprocess
 import sys
@@ -879,7 +880,8 @@ def test_every_controller_command_starts_from_the_workflow_sparse_checkout(workf
     patterns = checkout['with']['sparse-checkout'].split()
     tracked = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '-z'], check=True, capture_output=True).stdout
     for path in tracked.decode().split('\0'):
-        if any(path == p or (p.endswith('/') and path.startswith(p)) for p in patterns):
+        if any((path.startswith(p) if p.endswith('/') else PurePosixPath(path).match(p))
+               for p in patterns if path):
             (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / path).write_bytes((ROOT / path).read_bytes())
     calls = sorted({m.groups() for s in steps for m in CONTROLLER_CALL.finditer(s.get('run', ''))})
