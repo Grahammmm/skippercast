@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The daily publisher strips withheld charter reports from carried-forward and freshly collected feeds, then checks the staged snapshot before writing it to either destination.
+
 - Fishing Friend explains when the day's fishing hours have passed and offers to check the next day, rather than silently leaving the day out.
 
 - Fishing Friend treats yesterday and past weekdays as past, explains why Morro Bay landing counts are withheld, and distinguishes no listed boats from a short list. It no longer presents a rig description as a specified weight.
