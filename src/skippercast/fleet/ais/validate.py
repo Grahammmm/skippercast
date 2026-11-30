@@ -49,9 +49,9 @@ owner can review an agent-labelled set before approving it.
 
 ``--split holdout|tune|all`` (default ``all``) keeps a FIXED share of labelled trips out of tuning: a
 trip is held out when ``sha256("skippercast-fleet-holdout-v1:" + trip id)``, read as an integer, mod
-100 is below ``HOLDOUT_PERCENT`` (30). A trip's side depends only on its id, so the held-out set never
-changes when labels are added or thresholds tuned: threshold work uses ``tune`` and the score that is
-reported is the ``holdout`` one. The report says which split it scored.
+100 is below ``HOLDOUT_PERCENT`` (30). The assignment of an existing trip id is fixed. Threshold work uses
+``tune`` and the score that is reported is the ``holdout`` one. The report records the split and the
+segmentation version: changed trip cuts can change trip ids and therefore held-out membership.
 
 Everything the classifier outputs is inferred from movement, never confirmed
 fishing (D10); the report says so. Standard library only.
@@ -84,7 +84,7 @@ from ..sinks import worker_base
 from .classify import FISHING_KINDS, classifier_version, classify_trip
 from .events import iso_utc
 from .process import HOUR, MINUTE, STORES, Worker, WorkerError, downsample
-from .segment import BASIS, ActivityThresholds, prepare, split_trips
+from .segment import BASIS, ActivityThresholds, prepare, segmentation_version, split_trips
 from .sources.base import AisPosition
 from .store import ais_root
 
@@ -477,7 +477,8 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
                            else datetime.fromtimestamp(trip.departed_ms / 1000, zone).strftime("%Y-%m")] += 1
     result = metrics(table, trip_tables=parts)
     return {"region": region.id, "computed_at": iso_utc(round(time.time() * 1000) if now_ms is None else now_ms),
-            "classifier_version": classifier_version(th), "basis": BASIS, "labeller": labeller, "split": split,
+            "classifier_version": classifier_version(th), "segmentation_version": segmentation_version(th, region.ports),
+            "basis": BASIS, "labeller": labeller, "split": split,
             "trips": {"scored": scored, "missing": missing, "ports": len(ports - {None})},
             "labels": dict(sorted(by_labeller.items())), **result, "transit_lost": transit_lost(table),
             "coverage": {k: dict(sorted(v.items())) for k, v in coverage.items()}, "target": target(result, scored)}
@@ -500,9 +501,12 @@ def _split_text(split: str) -> str:
 def markdown(r: Mapping) -> str:
     """The report as Markdown: aggregates only (no MMSI, trip id or labeller id)."""
     f, t, lost, cov = r["fishing"], r["target"], r["transit_lost"], r["coverage"]
+    version = r.get("segmentation_version")
+    segmentation = f"Segmentation `{version}`; trip ID basis: (mmsi, departed_at, source)." if version else ""
     lines = [f"## AIS classification validation, {r['region']}", "",
              f"Classifier `{r['classifier_version']}`, scored {r['computed_at']}. Segment kinds are inferred from "
-             "movement (speed and track shape), never confirmed fishing; hand labels are the reference.", "",
+             "movement (speed and track shape), never confirmed fishing; hand labels are the reference.",
+             *([segmentation] if segmentation else []), "",
              f"- Trips scored: {r['trips']['scored']} (target {t['trips']}); without positions: {r['trips']['missing']}; "
              f"departure ports: {r['trips']['ports']}",
              f"- Labels: {', '.join(f'{k} {n}' for k, n in r['labels'].items()) or 'none'}"
