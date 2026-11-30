@@ -22,9 +22,9 @@ const RESTRICTED_BASIS = new RegExp(`(${[...RESTRICTED_IDS, ...WITHHELD_CATCH_AS
 const EXEMPT = {
   'port-aliases.json': 'landing_names are the join keys get_port_report uses to filter the boundary-gated daily feed; no fact is emitted from them',
 };
-// The BASIS of a catalog = the values of its provenance-bearing keys at any depth (method/about/description/basis/source*/
-// provenance/derived_from/built_from), not user-facing template text (strings.json may say "landing reports" to explain a gap).
-const BASIS_KEY = /^(_?source.*|.*_source(_name|_url)?|method|about|description|basis|provenance|derived_from|built_from)$/i;
+// Scan provenance-bearing values, including all of public_basis, but not
+// user-facing template text (strings.json may say "landing reports" to explain a gap).
+const BASIS_KEY = /^(_?source.*|.*_source(_name|_url)?|method|about|description|basis|public_basis|provenance|derived_from|built_from)$/i;
 const basisText = (o, acc = []) => {
   if (Array.isArray(o)) o.forEach(v => basisText(v, acc));
   else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) {
@@ -37,6 +37,8 @@ const approvedPublic = id => { const s = SOURCES.find(x => x.id === id); return 
 
 test('G39 T1: no advisor catalog states a restricted dataset as its basis (source register and feed policy)', () => {
   assert.ok(RESTRICTED_IDS.includes('landing-reports'), 'vocabulary lost landing-reports');
+  // A public source ID must not mask restricted text in the cited name.
+  assert.match(basisText({public_basis: {source_id: 'ecfr-security', names: 'landing reports'}}), RESTRICTED_BASIS);
   const hits = [];
   for (const n of readdirSync(join(ROOT, 'catalog/advisor')).filter(n => n.endsWith('.json'))) {
     const text = basisText(JSON.parse(readFileSync(join(ROOT, 'catalog/advisor', n), 'utf8')));
@@ -49,16 +51,37 @@ test('G39 T1: no advisor catalog states a restricted dataset as its basis (sourc
 });
 
 const GROUNDS = read('catalog/advisor/public-grounds.json').regions;
-const BASED = new Set(Object.values(GROUNDS).flat().filter(g => g.public_basis && approvedPublic(g.public_basis.source_id) &&
-  typeof g.public_basis.names === 'string' && g.public_basis.names.length > 0 && !('url' in g.public_basis)).map(g => g.name));
+// Reviewed names, independent of the catalog under test: 33 CFR 165.1155
+// names Diablo Canyon; the USGS bathymetry release names Morro Bay.
+const REVIEWED_BASES = [
+  {region: 'morro-bay', id: 'CHARTER-DIABLO', name: 'Diablo coast', source: 'ecfr-security', cites: 'Diablo Canyon'},
+  {region: 'morro-bay', id: 'CHARTER-MORRO', name: 'Morro Bay coast', source: 'usgs-morro-bay', cites: 'Morro Bay'},
+];
+const hasReviewedBasis = (region, g) => {
+  const basis = g.public_basis;
+  return !!basis && approvedPublic(basis.source_id) && !('url' in basis) && REVIEWED_BASES.some(r =>
+    r.region === region && r.id === g.charter_ground_id && r.name === g.name && r.source === basis.source_id && r.cites === basis.names);
+};
+const BASED = new Set(Object.entries(GROUNDS).flatMap(([region, grounds]) => grounds.filter(g => hasReviewedBasis(region, g)).map(g => g.name)));
 
-test('G39 T2: every named ground carries a public_basis on an approved, unrestricted catalog source; best-bet grounds are a subset', () => {
-  const missing = Object.values(GROUNDS).flat().filter(g => !BASED.has(g.name)).map(g => g.name);
-  assert.deepEqual(missing, [], `grounds without an approved public basis: ${missing.join(', ')}`);
-  for (const g of Object.values(GROUNDS).flat()) assert.ok(!('map_species' in g) && !('reported_ground' in g), `${g.name}: carries report-derived field`);
+test('G39 T2: every named ground has its reviewed public citation; best-bet grounds are a subset', () => {
+  // A nonempty but wrong place name must fail even though the source ID stays approved.
+  const good = {name: 'Diablo coast', charter_ground_id: 'CHARTER-DIABLO', public_basis: {source_id: 'ecfr-security', names: 'Diablo Canyon'}};
+  assert.equal(hasReviewedBasis('morro-bay', good), true);
+  for (const names of ['landing reports', 'Morro Bay']) {
+    assert.equal(hasReviewedBasis('morro-bay', {...good, public_basis: {...good.public_basis, names}}), false);
+  }
+  for (const [region, grounds] of Object.entries(GROUNDS)) {
+    for (const g of grounds) {
+      assert.ok(hasReviewedBasis(region, g), `${region}/${g.name}: no matching reviewed public citation`);
+      assert.ok(!('map_species' in g) && !('reported_ground' in g), `${g.name}: carries report-derived field`);
+    }
+  }
   const bb = read('catalog/advisor/best-bet-grounds.json').regions;
-  const ids = new Set(Object.values(GROUNDS).flat().map(g => g.charter_ground_id));
-  for (const g of Object.values(bb).flat()) assert.ok(ids.has(g.ground_id) && BASED.has(g.name), `best-bet ground ${g.name} not in the based allowlist`);
+  for (const [region, grounds] of Object.entries(bb)) {
+    for (const g of grounds) assert.ok(GROUNDS[region]?.some(p => p.charter_ground_id === g.ground_id && p.name === g.name),
+      `best-bet ground ${region}/${g.name} not in the based allowlist`);
+  }
 });
 
 // Report-only vocabulary generated from the withheld file itself when it is present (box/main today); never printed.
