@@ -74,7 +74,9 @@ CONTOUR_TOLERANCE_M = 3
 EARTH_CIRCUMFERENCE_M = 40_075_016.686
 OVERVIEW_TOLERANCE_NOTE = ('ft-v3 tiers that stop at a zoom: traced lines simplified (Douglas-Peucker, endpoints and '
                            'region-boundary crossings kept) to half a screen pixel at the stop zoom (256-pixel tiles) '
-                           'at the region\'s highest latitude; the native tolerance is used instead where that shortcut '
+                           'at the region\'s highest latitude; where that shortcut would cross an unknown-support shoal, '
+                           'a one-sided shortcut at the same tolerance that cuts off no unknown cell shallower than the '
+                           'line (same shoal guard) is tried next, at each tolerance; the native tolerance is used instead where these '
                            'would leave measured water or cross an unknown-support shoal, else the traced line. '
                            'The native tier is unchanged.')
 V2_COARSE_TOLERANCE_M = 6
@@ -559,6 +561,70 @@ def _v3_simplify_interior(original, coords, runs, tolerance):
     return short if short.is_simple or not original.is_simple else original
 
 
+def _v3_deep_side_simplify(original, coords, runs, tolerance, unknown, depth, level, tf):
+    """One-sided Douglas-Peucker for unknown-support water: a shortcut is taken only where the area it cuts off holds
+    no raw unknown cell shallower than the level, so the line can only move toward deeper water. Same interior runs
+    as _v3_simplify_interior; the caller still applies _v3_shoal_safe and the footprint check to the result."""
+    from shapely import intersects_xy
+    from shapely.geometry import Polygon
+    from shapely.ops import polygonize
+
+    if not runs:
+        return original
+    centres = tf @ Affine.translation(0.5, 0.5)
+    to_index = ~centres
+    cell = tf.a
+    left, top = to_index @ (coords[:, 0].min() - cell, coords[:, 1].max() + cell)
+    right, bottom = to_index @ (coords[:, 0].max() + cell, coords[:, 1].min() - cell)
+    col0, row0 = max(0, int(np.ceil(left))), max(0, int(np.ceil(top)))
+    cols, rows = slice(col0, int(np.floor(right)) + 1), slice(row0, int(np.floor(bottom)) + 1)
+    rr, cc = np.nonzero(unknown[rows, cols] & (depth[rows, cols] < level))
+    px, py = (np.asarray(v, dtype='float64') for v in centres @ (cc + col0, rr + row0))
+
+    def cuts_no_shoal(a, b):
+        sub = coords[a:b + 1]
+        near = ((px >= sub[:, 0].min()) & (px <= sub[:, 0].max())
+                & (py >= sub[:, 1].min()) & (py <= sub[:, 1].max()))
+        if not near.any():
+            return True
+        x, y = px[near], py[near]
+        face = Polygon(sub)
+        faces = [face] if face.is_valid else polygonize(unary_union([LineString(sub), LineString([sub[0], sub[-1]])]))
+        return not any(intersects_xy(f, x, y).any() for f in faces)
+
+    def fits(a, b):
+        if b - a < 2:
+            return True
+        s, e, p = coords[a], coords[b], coords[a + 1:b]
+        d = e - s
+        span = float(d @ d)
+        if span == 0:
+            return False  # never shortcut a ring to a point
+        t = np.clip((p - s) @ d / span, 0, 1)
+        return float(np.hypot(*(p - (s + t[:, None] * d)).T).max()) <= tolerance and cuts_no_shoal(a, b)
+
+    keep = np.zeros(len(coords), dtype=bool)
+    inner = np.zeros(len(coords), dtype=bool)
+    for lo, hi in runs:
+        inner[lo + 1:hi - 1] = True
+        a, last = lo, hi - 1
+        while a < last:
+            # Greedy forward: the farthest checked vertex reachable by one shortcut (doubling, then bisection).
+            good, step = a + 1, 2
+            while a + step <= last and fits(a, a + step):
+                good, step = a + step, step * 2
+            bad = min(a + step, last + 1)
+            while bad - good > 1:
+                mid = (good + bad) // 2
+                good, bad = (mid, bad) if fits(a, mid) else (good, mid)
+            keep[good] = True
+            a = good
+    short = LineString(coords[keep | ~inner])
+    if short.is_closed and len(short.coords) < 4:
+        return original
+    return short if short.is_simple or not original.is_simple else original
+
+
 def _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, *, support, provenance, positive_down,
                     core, lonlat, tolerances, overview_bounds):
     """Trace a bounded read, returning projected lines owned by its core."""
@@ -628,9 +694,14 @@ def _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, *, support, 
                         if not footprint.covers(short):
                             continue
                         if not pier and unknown is not None:
-                            short = _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat)
-                            if short is original:
+                            guarded = _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat)
+                            if guarded is original and interior is not None:
+                                deep = _v3_deep_side_simplify(original, *interior, tolerance, unknown, depth, level, tf)
+                                if deep is not original and footprint.covers(deep):
+                                    guarded = _v3_shoal_safe(original, deep, unknown, depth, level, tf, lonlat)
+                            if guarded is original:
                                 continue
+                            short = guarded
                         safe = short
                         break
                     pieces.append(safe)
