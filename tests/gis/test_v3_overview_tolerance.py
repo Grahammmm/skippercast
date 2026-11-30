@@ -76,7 +76,7 @@ def test_overview_tiers_shed_sub_pixel_vertices_and_native_tier_is_unchanged(tmp
         grid, region, elevation, affine = wiggle_grid(stack, tmp_path, tool)
         after = trace(tool, view, grid, region)
         tolerances = tool.v3_line_tolerances
-        native = lambda stop, cell, bounds: (min(cell, tool.CONTOUR_TOLERANCE_M),)  # noqa: E731 - the previous rule
+        native = lambda stop, cell, bounds: (min(cell, tool.CONTOUR_TOLERANCE_M),)  # noqa: E731 - native step
         monkeypatch.setattr(tool, 'v3_line_tolerances', native)
         before = trace(tool, view, grid, region)
 
@@ -101,14 +101,54 @@ def test_overview_tiers_shed_sub_pixel_vertices_and_native_tier_is_unchanged(tmp
         assert footprint.covers(b), new['id']
         assert len(new['geometry']['coordinates']) == len(old['geometry']['coordinates']), new['id']
         for line_old, line_new in zip(a.geoms, b.geoms):
-            # A traced end stays put; an end cut by the region clip may only slide along the clip edge.
+            # Both trace endpoints and the intersections with the region clip are pinned.
             for i in (0, -1):
-                assert Point(line_old.coords[i]).distance(Point(line_new.coords[i])) <= first + 0.1, new['id']
+                assert Point(line_old.coords[i]).distance(Point(line_new.coords[i])) < 1e-6, new['id']
         vertices[p['tier']][0] += sum(map(len, old['geometry']['coordinates']))
         vertices[p['tier']][1] += sum(map(len, new['geometry']['coordinates']))
-    # The ~4 m wiggle is below half a pixel in both overview tiers: most of its vertices go.
-    assert vertices['z8'][1] * 4 < vertices['z8'][0], vertices
+    # Most sub-pixel vertices still go, even with the extra vertices pinned at region crossings.
+    assert vertices['z8'][1] * 3 < vertices['z8'][0], vertices
     assert vertices['z11'][1] * 2 < vertices['z11'][0], vertices
+
+
+def test_overview_preserves_shallow_boundary_crossing(tmp_path, tracer, monkeypatch):
+    import numpy as np
+    import rasterio
+    from pyproj import Transformer
+    from rasterio.transform import from_origin
+    from shapely import get_num_geometries, hausdorff_distance, transform as transform_geometry
+    from shapely.geometry import shape
+
+    tool, view = tracer
+    size, left, top = 260, 430_000, 4_367_000
+    rows, cols = np.indices((size, size), dtype=float)
+    to_ll = Transformer.from_crs('EPSG:32610', 'EPSG:4326', always_xy=True)
+    to_xy = Transformer.from_crs('EPSG:4326', 'EPSG:32610', always_xy=True)
+    lons, lats = to_ll.transform(left + (cols + 0.5) * CELL, top - (rows + 0.5) * CELL)
+    west = lons[130, 100]
+    region = {'id': 'boundary', 'bounds': (west, lats[220, 100], lons[130, 200], lats[15, 100])}
+    # The 60 ft line makes a shallow excursion inside the west edge. A shortcut can stay
+    # within half a pixel before clipping yet replace the entire visible arc with water outside.
+    offset = 16 * np.exp(-((rows - 120) / 29)**2) - 7
+    elevation = -(60 + ((lons - west) * 86_000 - offset) * 0.05) / tool.dc.FEET_PER_M
+    path = tmp_path / 'boundary.tif'
+    with rasterio.open(path, 'w', driver='GTiff', crs='EPSG:32610', transform=from_origin(left, top, CELL, CELL),
+                       count=1, width=size, height=size, dtype='float64') as ds:
+        ds.write(elevation, 1)
+
+    def projected(features):
+        return {f['properties']['tier']: transform_geometry(shape(f['geometry']), to_xy.transform, interleaved=False)
+                for f in features if f['properties']['depth_ft'] == 60}
+
+    limit = tool.v3_line_tolerances(11, CELL, region['bounds'])[0]
+    with rasterio.open(path) as grid:
+        actual = projected(trace(tool, view, grid, region))
+        monkeypatch.setattr(tool, 'v3_line_tolerances', lambda stop, cell, bounds: (0,))
+        reference = projected(trace(tool, view, grid, region))
+    assert reference['z8'].length > 200  # The fixture must actually have a substantial visible arc.
+    assert actual.keys() == reference.keys()
+    assert get_num_geometries(actual['z8']) == get_num_geometries(reference['z8'])
+    assert hausdorff_distance(actual['z8'], reference['z8'], densify=0.25) <= limit
 
 
 def test_collection_records_the_line_tolerance(tracer):
