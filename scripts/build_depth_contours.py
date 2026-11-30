@@ -76,7 +76,9 @@ OVERVIEW_TOLERANCE_NOTE = ('ft-v3 tiers that stop at a zoom: traced lines simpli
                            'region-boundary crossings kept) to half a screen pixel at the stop zoom (256-pixel tiles) '
                            'at the region\'s highest latitude; the native tolerance is used instead where that shortcut '
                            'would leave measured water or cross an unknown-support shoal, else the traced line. '
-                           'The native tier is unchanged.')
+                           'The native tier is unchanged. Shortcuts only between vertices strictly inside the region; '
+                           'every segment touching the region edge is kept, so published part count and edge crossings '
+                           'equal the unsimplified trace.')
 V2_COARSE_TOLERANCE_M = 6
 V2_DECIMALS = 6
 NORMALIZED_DATUMS = {'MLLW', 'NAVD88', 'MSL', 'EGM2008', 'unstated', 'instantaneous_sea_level'}
