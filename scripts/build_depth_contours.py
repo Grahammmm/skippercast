@@ -68,6 +68,14 @@ STRIP_BLOCKS = 64
 EDGE_TOLERANCE_M = 12
 EDGE_MIN_LENGTH_M = 200
 CONTOUR_TOLERANCE_M = 3
+# ft-v3 tiers that stop at a zoom are drawn simplified to half a screen pixel at that stop zoom (app zoom, the
+# 256-pixel tile convention; one more than MapLibre's), at the region's highest latitude, so the byte budget is
+# not spent on detail no screen shows. The native tier keeps CONTOUR_TOLERANCE_M.
+EARTH_CIRCUMFERENCE_M = 40_075_016.686
+OVERVIEW_TOLERANCE_NOTE = ('ft-v3 tiers that stop at a zoom: each traced line simplified (Douglas-Peucker, endpoints '
+                           'kept) to half a screen pixel at the stop zoom (256-pixel tiles) at the region\'s highest '
+                           'latitude; the native tolerance is used instead where that shortcut would leave measured '
+                           'water or cross an unknown-support shoal, else the traced line. The native tier is unchanged.')
 V2_COARSE_TOLERANCE_M = 6
 V2_DECIMALS = 6
 NORMALIZED_DATUMS = {'MLLW', 'NAVD88', 'MSL', 'EGM2008', 'unstated', 'instantaneous_sea_level'}
@@ -513,8 +521,19 @@ def _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat):
     return short
 
 
+def v3_line_tolerances(stop, cell, bounds):
+    """Simplification tolerances (m) for one ft-v3 tier, tried in order: the native tolerance alone for a tier with no
+    stop zoom; otherwise half a pixel at the stop zoom first (never below the native tolerance), then the native one."""
+    native = min(cell, CONTOUR_TOLERANCE_M)
+    if stop is None:
+        return (native,)
+    lat = max(abs(bounds[1]), abs(bounds[3]))
+    half_pixel = EARTH_CIRCUMFERENCE_M * np.cos(np.radians(lat)) / (256 * 2 ** stop) / 2
+    return (float(half_pixel), native) if half_pixel > native else (native,)
+
+
 def _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, *, support, provenance, positive_down,
-                    core, lonlat):
+                    core, lonlat, tolerances):
     """Trace a bounded read, returning projected lines owned by its core."""
     from scipy.ndimage import gaussian_filter, minimum_filter
     from shapely.geometry import box
@@ -571,10 +590,17 @@ def _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, *, support, 
                                       for c, r in line])
                     raw = raw.intersection(clip[0]).difference(clip[1])
                 for original in line_parts(raw):
-                    short = original.simplify(min(cell, CONTOUR_TOLERANCE_M))
-                    safe = short if footprint.covers(short) else original
-                    if not pier and unknown is not None and safe is not original:
-                        safe = _v3_shoal_safe(original, safe, unknown, depth, level, tf, lonlat)
+                    safe = original
+                    for tolerance in tolerances[i]:
+                        short = original.simplify(tolerance)
+                        if not footprint.covers(short):
+                            continue
+                        if not pier and unknown is not None:
+                            short = _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat)
+                            if short is original:
+                                continue
+                        safe = short
+                        break
                     pieces.append(safe)
             if pieces:
                 yield (i, level), pieces
@@ -610,6 +636,7 @@ def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=
     for tier, _ in tiers:
         sigma = tier['sigma_m'] / cell
         levels_by_tier.append((sigma, round(4 * sigma), dc.v3_levels(tier)))
+    tolerances = [v3_line_tolerances(stop, cell, region['bounds']) for _, stop in tiers]
     halo = max(radius for _, radius, _ in levels_by_tier) + 2
     whole = Window(x, y, w, h)
     blocked = w * h > cap
@@ -645,7 +672,7 @@ def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=
         if window.width * window.height > cap:
             raise ValueError(refusal)
         return _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, support=support, provenance=provenance,
-                               positive_down=positive_down, core=core, lonlat=lonlat)
+                               positive_down=positive_down, core=core, lonlat=lonlat, tolerances=tolerances)
 
     if blocked:
         runs = {}
@@ -825,6 +852,7 @@ def v3_collection(region, view, features, sources, omitted):
                   'features': len(features), 'sources': sources, 'sources_omitted': omitted,
                   'method': ('Marching squares on Gaussian-smoothed native water cells (measured or unknown '
                              'support; unknown-support cells never drawn deeper than their own value); no resampling.'),
+                  'line_tolerance': {'native_m': CONTOUR_TOLERANCE_M, 'note': OVERVIEW_TOLERANCE_NOTE},
                   'limitations': 'Estimated display contours. Not for navigation. No datum conversion.'}
     if any(f['properties'].get('kind') == 'survey-edge' for f in features):
         provenance['edge'] = {'tolerance_m': EDGE_TOLERANCE_M, 'min_length_m': EDGE_MIN_LENGTH_M, 'note': V3_EDGE_NOTE}
