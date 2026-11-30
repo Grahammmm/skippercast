@@ -14,7 +14,7 @@
       "valid_through": "2026-12-31",
       "extension": "An extension was adopted 2026-10-14; its approval and new end date are pending.",
       "regulation": "Title 14 CCR sections 28.06 and 28.65 (emergency)",
-      "source_name": "California Fish and Game Commission, New and Proposed Regulations - 2026 (Recreational Gear Restrictions for White Shark, Emergency and Emergency Extension)",
+      "source_name": "California Fish and Game Commission, 2026 emergency rule (white shark gear)",
       "source_url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
       "checked": "2026-11-28",
       "status": "review"
@@ -22,7 +22,7 @@
     {
       "id": "central-groundfish-season-2026",
       "title": "Central groundfish season 2026",
-      "rule": "Central Area (Pigeon Pt-Pt Conception) groundfish from a boat or kayak: closed Jan 1-Mar 31, open Apr 1-Dec 31, any depth. From shore (no boat) or diving (only spear gear aboard): open all year. Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted.",
+      "rule": "Central Area (Pigeon Pt-Pt Conception) groundfish from a boat or kayak: closed Jan 1-Mar 31, open Apr 1-Dec 31, any depth. Open all year from shore (no boat or watercraft may help take, carry or keep fish) and to spearfishing per 28.90 (in a boat closure only spear gear aboard). Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted.",
       "excluded": {
         "species": ["yelloweye", "cowcod", "quillback", "bronzespotted"],
         "rule": "Yelloweye, cowcod, quillback, bronzespotted rockfish: limit zero in the Central Area (Pigeon Point to Point Conception), never open in any season, from a boat, shore or diving."
@@ -36,7 +36,7 @@
       "valid_from": "2026-07-17",
       "say_from": "2026-12-01",
       "valid_through": "2026-12-31",
-      "extension": "2027 not final: the federal 2027-28 rule (FR 2026-24262) starts 2027-01-01; California's rules are pending at OAL. No 2027 season, depth or limit reviewed yet.",
+      "extension": "2027 not final: the federal 2027-28 rule (FR 2026-24262) starts 2027-01-01; CA rules pending at OAL. No 2027 season, depth or limit reviewed yet.",
       "regulation": "Title 14 CCR sections 27.40, 27.20(b)(1)(C)-(D) and 28.55(b)(1)",
       "source_name": "CDFW 2026 Ocean Sport Fishing Regulations",
       "source_url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",

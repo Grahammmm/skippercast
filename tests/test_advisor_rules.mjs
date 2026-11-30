@@ -315,8 +315,14 @@ test('dated rules: a band (north_of_lat) is wholly inside yes, crossing either l
 // zero-limit species never gets the "open April 1" sentence.
 const ZERO = ['yelloweye', 'cowcod', 'quillback', 'bronzespotted'];
 test('dated rules: the Central season is boat-based, says shore + diving are year-round, and never opens a zero-limit rockfish', () => {
-  for (const words of ['groundfish from a boat or kayak: closed', 'From shore (no boat) or diving (only spear gear aboard): open all year',
+  for (const words of ['groundfish from a boat or kayak: closed', 'Open all year from shore (no boat or watercraft may help take, carry or keep fish)',
+    'and to spearfishing per 28.90 (in a boat closure only spear gear aboard)',
     'Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted']) assert.ok(SEASON.rule.includes(words), words);
+  // #3950 RETURN 2 (CDFW Groundfish Summary fn 2, 27.20(b)(1)(C)-(D)): the shore exception forbids any vessel or watercraft
+  // assisting; the diving exception is spearfishing as 28.90 authorizes, and "only spear gear aboard" binds only while
+  // boat-based fishing is closed - never stated as a year-round condition of diving.
+  assert.doesNotMatch(SEASON.rule, /diving \(only spear gear aboard\)|From shore \(no boat\)/, 'not the returned wording');
+  assert.match(SEASON.rule, /\(in a boat closure only spear gear aboard\)/);
   assert.match(SEASON.rule_wording, /27\.20\(b\)\(1\)\(C\)-\(D\)/);
   assert.match(SEASON.rule_wording, /28\.55\(b\)\(1\) \(bronzespotted, cowcod, quillback and yelloweye rockfish: limit zero\)/);
   assert.deepEqual([...SEASON.excluded.species].sort(), [...ZERO].sort());
@@ -433,12 +439,13 @@ for (const [species, date] of [['yelloweye', '2026-12-25'], ['quillback', '2027-
     assert.ok(season, 'the season entry reaches the model');
     if (ZERO.includes(species)) {
       assert.equal(season.rule, SEASON.excluded.rule);
-      assert.doesNotMatch(sent, /open Apr|open all year/, 'no opening sentence anywhere in the payload');
+      assert.doesNotMatch(sent, /open Apr|open all year/i, 'no opening sentence anywhere in the payload');
       assert.match(sent, /limit zero/);
     } else {
       assert.equal(season.rule, SEASON.rule);
       assert.match(season.rule, /from a boat or kayak: closed Jan 1-Mar 31/, 'the closure is boat-based');
-      assert.match(season.rule, /From shore \(no boat\) or diving \(only spear gear aboard\): open all year/);
+      assert.match(season.rule, /Open all year from shore \(no boat or watercraft may help take, carry or keep fish\)/);
+      assert.match(season.rule, /spearfishing per 28\.90 \(in a boat closure only spear gear aboard\)/);
       assert.match(season.rule, /Never open, limit zero/);
     }
   });
