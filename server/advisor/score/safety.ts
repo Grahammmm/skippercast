@@ -22,9 +22,6 @@ export type BoatCall = 'go' | 'no-go' | 'no-call';
 export type SafetyCall = BoatCall | 'captain-decides' | 'cannot-clear' | 'day-over';
 export interface SafetyDay {date: string; call: SafetyCall; why: string[]; sea?: BoatCall}
 
-/** A day whose fishing blocks have all ended (best-bets.ts drops ended blocks): reported, never silently dropped (Fable F05b). */
-export const DAY_OVER = `today's fishing hours (${String(BLOCKS[0]!.start).padStart(2, '0')}:00-${String(BLOCKS[BLOCKS.length - 1]!.end).padStart(2, '0')}:00) have passed`;
-
 export const NO_THRESHOLDS = 'no checked safety limits for kayak or shore fishing yet, so this is not a go';
 export const CAPTAIN_DECIDES = 'the charter captain makes the go/no-go call';
 export const SHORE_NOT_BOAT = 'boat sea readings are for offshore, not the beach, rocks or bay';
@@ -47,6 +44,9 @@ export function hoursOf(blocks: readonly string[]): string {
   }
   return runs.map(r => `${hhmm(r.start)}-${hhmm(r.end + 1)}`).join(', ');
 }
+
+/** A day whose fishing blocks have all ended (best-bets.ts drops ended blocks): reported, never silently dropped (Fable F05b). */
+export const DAY_OVER = `today's fishing hours (${hoursOf(BLOCKS.map(block => block.id))}) have passed`;
 
 /** "date|block" for every block whose departure-coast forecast is open: the only blocks a boat can leave in. */
 export function departureOpen(rows: readonly ScoreRow[], departure: string | null): Set<string> {

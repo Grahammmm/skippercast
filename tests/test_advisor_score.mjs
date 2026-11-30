@@ -885,8 +885,8 @@ dbTest('get_best_bets: a day both reef fish are closed is never a best bet; one 
 // on a Sunday evening) and L01. Contract: a day whose blocks have all passed is REPORTED, not dropped.
 //   go_no_go gets {date, call: 'day-over', day: 'today', why: ["today's fishing hours (06:00-18:00) have passed"]}, and the note
 //   tells the friend to say so and offer tomorrow. Nothing else changes before the last block ends.
-test('[F05b] get_best_bets after the last block of today: today is reported as day-over, never silently dropped', async () => {
-  const evening = Date.parse('2026-09-29T02:30:00Z');            // 19:30 local on DATE (PDT): every block of DATE has ended
+test('[F05b] get_best_bets at the 18:00 cutoff: today is day-over and the reason displays 06:00-18:00', async () => {
+  const evening = Date.parse('2026-09-29T01:00:00.000Z');       // 18:00 local on DATE (PDT): the final block has just ended
   const r = await TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', date: 'today'}, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
     deps: {feeds: feeds({})}, language: 'en', settings: ON, now: evening}).then(o => o.result);
   assert.deepEqual(r.dates, [DATE], 'the question is about today');
@@ -895,13 +895,14 @@ test('[F05b] get_best_bets after the last block of today: today is reported as d
   assert.equal(r.go_no_go[0].date, DATE);
   assert.equal(r.go_no_go[0].call, 'day-over');
   assert.equal(r.go_no_go[0].day, 'today');
-  assert.match(r.go_no_go[0].why.join(' '), /passed|ended|over/);
+  // Using the final forecast hour's inclusive index as the close displays 17:00 instead of 18:00.
+  assert.deepEqual(r.go_no_go[0].why, ["today's fishing hours (06:00-18:00) have passed"]);
   assert.match(r.note, /passed|ended|over/, 'the note names the cause instead of asking for reasons that do not exist');
   assert.doesNotMatch(r.note, /No open block on these days: say so, with go_no_go's reasons/);
 });
 
-test('[F05b] negative control: before the last block ends, today keeps its ordinary call (no day-over)', async () => {
-  const afternoon = Date.parse('2026-09-28T22:30:00Z');          // 15:30 local on DATE: the 15:00-18:00 block is still open
+test('[F05b] negative control: at the last instant before 18:00 today keeps its ordinary call', async () => {
+  const afternoon = Date.parse('2026-09-29T00:59:59.999Z');     // 17:59:59.999 local on DATE: the final block is still open
   const r = await TOOL_BY_NAME.get('get_best_bets').run({port: 'morro-bay', date: 'today'}, {env: {}, contact: person(), message: {id: 'in1'}, db: null,
     deps: {feeds: feeds({})}, language: 'en', settings: ON, now: afternoon}).then(o => o.result);
   assert.deepEqual(r.dates, [DATE]);
