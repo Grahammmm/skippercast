@@ -152,7 +152,7 @@ test('no_false_whole_map_failure: only a failed Chart that is the shown presenta
   assert.equal(a.mapUnavailable.value, false, 'a Chart failure does not fail a shown 2D terrain');
   assert.match(stage(), /app-presentation/);
   assert.doesNotMatch(stage(), /app-stage-failed/);
-  assert.match(a.render(a.h(a.Mobile, {now})), /aria-label="Layers"/);
+  assert.match(a.render(a.h(a.Mobile, {now})), /aria-expanded="false">Map options<\/button>/);
   a.terrainFailed.value = true;
   assert.equal(a.mapUnavailable.value, true, 'terrain that failed too leaves Chart shown and failed');
   a.terrainFailed.value = false; a.chartFailed.value = false;

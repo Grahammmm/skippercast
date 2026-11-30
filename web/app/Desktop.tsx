@@ -19,7 +19,7 @@
 // Mobile.tsx (FE-06) composes the same pieces into
 // the sheet in its own order. The Reports view (FE-52) covers the brief and
 // the map; the stage stays mounted beneath it.
-import {BriefFooter, PrintBrief, BriefLinks, BriefTiles, Details, LowerExposure, Verdict, currentBrief, leadDayText, shownRegion} from '../brief/Brief.tsx';
+import {BriefFooter, PrintBrief, PrintBriefButton, BriefLinks, BriefTiles, Details, LowerExposure, Verdict, currentBrief, leadDayText, shownRegion} from '../brief/Brief.tsx';
 import {TideSpark} from '../brief/TideSpark.tsx';
 import {WhereToLook, type Ranking} from '../brief/WhereToLook.tsx';
 import {RunLine} from '../brief/Run.tsx';
@@ -79,8 +79,9 @@ function PrototypeDesktopBrief({now}: {now: Date}) {
   useEffect(() => { if (open) detail.current?.focus(); }, [open]);
   return <div class="app-prototype-column" id={BRIEF_ID} tabIndex={-1} data-prototype={prototypeLayout}
     onKeyDown={event => { if (open && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); setOpen(false); trigger.current?.focus(); } }}>
-    <PrototypeAnswer now={now} onDetails={() => setOpen(!open)} detailsOpen={open} detailsRef={trigger} panelId="desktop-answer-details" />
-    {open ? <div id="desktop-answer-details" ref={detail} tabIndex={-1}><Brief now={now} nested /></div> : null}
+    <PrototypeAnswer now={now} onDetails={() => setOpen(!open)} detailsOpen={open} detailsRef={trigger} panelId="desktop-answer-details" primary={false} />
+    {!open && <PrintBriefButton />}
+    <div id="desktop-answer-details" class={open ? undefined : 'app-coast-print-brief'} ref={detail} tabIndex={-1}><Brief now={now} nested /></div>
   </div>;
 }
 

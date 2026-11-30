@@ -19,7 +19,7 @@ async function load() {
   const out = join(await mkdtemp(join(tmpdir(), 'print-')), 'print.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
-      export {PrintBrief, BriefFooter, printedText, printedAt, beforePrint, afterPrint} from './web/brief/Brief.tsx';
+      export {PrintBrief, PrintBriefButton, BriefFooter, printedText, printedAt, beforePrint, afterPrint} from './web/brief/Brief.tsx';
       export {regionInfo} from './web/app/region-info.ts';
       export {language, setLanguage} from './web/i18n.ts';
       export {profile} from './web/state.ts';
@@ -32,20 +32,17 @@ async function load() {
   return mod;
 }
 const NOW = new Date('2026-11-01T08:30:00Z'); // 01:30 PDT, the hour before the zone falls back at 09:00Z
-const walk = (v, f) => { if (v && typeof v === 'object') { f(v); [].concat(v.props?.children ?? []).forEach(c => walk(c, f)); } };
 
 test('Print this brief calls window.print exactly once', async () => {
-  const {PrintBrief, h} = await load();
+  const {PrintBriefButton} = await load();
   let calls = 0;
   globalThis.window = {print: () => { calls += 1; }};
   try {
-    let onClick;
-    walk(PrintBrief({now: NOW}), v => { if (v.props?.class === 'app-print-button') onClick = v.props.onClick; });
-    assert.equal(typeof onClick, 'function');
-    onClick();
+    const button = PrintBriefButton();
+    assert.equal(button.props.class, 'app-print-button');
+    button.props.onClick();
     assert.equal(calls, 1);
   } finally { delete globalThis.window; }
-  assert.ok(h);
 });
 
 test('the stylesheet hides each named region in print and keeps URLs out', () => {
@@ -206,9 +203,13 @@ for (const view of ['plan', 'reports']) {
 
 test('the ordinary desktop brief still prints the brief, and not Plan or Reports rows', needsChromium, async () => {
   await printed(await desktopHtml(null), async page => {
+    await page.emulateMedia({media: 'screen'});
+    assert.equal(await page.getByRole('button', {name: 'Print this brief'}).count(), 1, 'direct print is reachable with Details closed');
+    assert.equal(await page.getByRole('complementary', {name: 'Brief'}).count(), 0, 'closed brief is not in the screen accessibility tree');
     await page.emulateMedia({media: 'print'});
     const p = await look(page);
     assert.ok(p.brief && p.answer, 'the brief and its first answer show');
+    assert.ok(await page.locator('.app-brief .app-tiles').isVisible(), 'print includes the full evidence tiles');
     assert.ok(!p.stage && !p.heading && !p.last, 'no stage and no overlay page');
     assert.equal(await pdfPages(page), 1);
   });

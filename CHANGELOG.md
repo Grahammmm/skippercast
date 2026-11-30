@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Coast’s map answer card keeps the saved-data notice visible, and desktop users can print the full brief without opening Details.
+
 - Fishing Friend no longer includes monthly fleet activity in port reports. Current landing-report notices are unchanged.
 
 - The daily publisher strips withheld charter reports from carried-forward and freshly collected feeds, then checks the staged snapshot before writing it to either destination.

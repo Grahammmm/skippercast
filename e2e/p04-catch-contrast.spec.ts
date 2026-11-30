@@ -230,7 +230,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // SC1922-08: Masthead.tsx's FreshnessDot gains a Refresh Button and a status line inside the chip, beside the unchanged age span; BODY09 mounts Reports/CatchCards, never Masthead. No token, catch markup or catch paint change (the CSS is the app.css chip rule and appended block, bound below). Rebind only Masthead.tsx.
   // SC-NEXT-01: inject the unchanged app reader into the shared notice; BODY09 never mounts Masthead.
   // No markup, CSS, token, paint, contrast assertion or threshold changes; refresh only this source hash.
-  "web/app/Masthead.tsx": "9489af976eeb801dbf0d9309d1f49db0da4773b5a7ff987d7168fde7316c61f7",
+  // F49: the Coast-only compact Preview disclosure leaves the Reports masthead unchanged.
+  "web/app/Masthead.tsx": "e6bd15a6e7c9b632e86af9f779e94197e85039f4633dc799459ad4dc4ad475f7",
   // BF-helm-mode (layer presets, Helm view): LayerRail.tsx imports Presets.tsx and renders it in the rail header after
   // LookFor. BODY09 mounts Reports, not the rail; Presets.tsx imports no CSS (helm.css is linked from dist/app.html,
   // every rule under html.helm). contrast(), assertions and thresholds are untouched. Rebind only LayerRail.tsx.
@@ -285,7 +286,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // MSK-2: MapStage only passes the relief look and nearshore flags to the legend; Reports never mounts it. Rebind only MapStage.tsx.
   // Gap 3 (terrain-only regions): MapStage.tsx stops dimming the depth colours when the region has no seafloor publication (a condition, Chart only). BODY09 mounts Reports, never MapStage; no CSS, token or catch markup change. Rebind only the hash.
   // Gap 3 follow-up (held seafloor): MapStage.tsx also stops dimming the depth colours while the region's seafloor publication is held (a condition, Chart only). BODY09 never mounts MapStage; no CSS, token or catch markup change. Rebind only the hash.
-  "web/app/MapStage.tsx": "3ee0cbd6a98104bf948bc769b47730984607a1a350e9f7ec7ce2a9e46520d618",
+  // F49: the phone Coast scale width is passed to Chart; no Reports count/backdrop paint changes.
+  "web/app/MapStage.tsx": "b76622c2b216b6796ffe6b48e38ff8263a3b7e4e3f805137b20c186e13609d16",
   // MGL-15: web/tokens.css adds only map-only roles (--map-*, --hab-*, --mark-ring) with the four habitat classes' own colours; no chrome token, Reports catch colour or backdrop changed.
   // MB-05: light map-only colours and habitat opacity change; Reports catch text and backing do not use these roles.
   // MB-20: only light-theme overlay roles (--flow*, --mpa-fill/line, --swell-0..3, --contrast-1/2) change; Reports catch text and backing do not use them.
@@ -335,7 +337,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // MAIN-RED-7: app.css adds one landscape-phone sheet-footer link spacing rule (the Reports catch sheet mounts no sheet footer); no colour, backing or catch paint changed. Rebound from the final bytes.
   // MB-11: adds only .legend-* / chip rules for the Chart legend; no Reports catch class, colour or backdrop changes. Rebind only app.css.
   // SC2052-02: only the mobile profile chip width rules; no Reports catch paint, backing or threshold changes (layout only). Rebound from the final bytes.
-  "web/app/app.css": "889eb4831ee826339f925f3505694b690d5666d8ded07559ec72fc8e20abf186",
+  // F49: Coast answer/layout selectors only; existing legend and Reports count/backdrop paint is unchanged.
+  "web/app/app.css": "b1b11f032609458e2b17824e809f78a3da3693d6bda1f627f4180eb99326b53d",
   // SCA-479: app.css deletes only the earlier of two byte-identical phone account-trigger blocks (the .app-account[data-top] rules); the surviving copy is unchanged, the Reports catch sheet mounts no account menu, and no catch paint or backing changes. Rebound from the final bytes.
   // SC1407-15: decorative route swatch only; no Reports count paint/backing or threshold change.
   // UXFIX-10: app.css appends only a scoped .app-account[data-top] block (the phone top-card account button: icon size, visually hidden label, open-state colour, z-index while its panel is open); the Reports catch sheet mounts no account menu, so no catch paint or backing changes. Rebound from the final bytes.
@@ -349,7 +352,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // SC2037-04: Brief.tsx imports brief-print.css (only a hidden .app-print-only class and an @media print block; no screen paint); Reports bundles Brief.
   // SC1407-05: brief-print.css adds only .app-hour-guard/.app-hour-settled (display: contents) and .app-hour-updating (muted margin-less line) screen rules plus print-hide rules for the pending dock hour; the Reports catch sheet mounts none of those classes (they wrap the desktop/phone brief verdict), so no counted catch paint changes. Rebound from the final bytes.
   // SCB2222-13: brief-print.css appends only rules inside its existing @media print block (the desktop Plan/Reports overlay prints in normal flow, and its first answer is hidden in print); no screen paint, so no counted Reports catch paint, overlap or backing changes. Rebound from the final bytes.
-  "web/brief/brief-print.css": "a1840c3bf5e145c049a55133150c4284325ab9afb068a17d357e5bcfddffd1aa",
+  // F49: screen-only hiding of the closed Coast brief; no effect on Reports.
+  "web/brief/brief-print.css": "35997385c681e1379916db7177edb5b3ccaf2208e213c74fd66a1d1ca667deec",
   "web/app/views/model-disagreement.css": "c6edfd6e81395b8d5e9fe67e982e399989172765490456f6a28ec036c115b72c",
   // SCB-16: scoped picker rules only; never mounted or requested by Reports.
   "web/region-picker.css": "ebc4fcaed679f3017e83921334f5c9ef5a10e70b7aed04eef6a995a0da75e6af",
@@ -452,7 +456,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // Gap 3 (terrain-only regions): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx hides the dimmed-depth note when the region has no seafloor publication; condition only, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
   // Gap 1 (survey key): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx lists only the survey classes the loaded file carries; existing chip markup, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
   // Gap 3 follow-up (held seafloor): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx also hides the dimmed-depth note while the region's seafloor publication is held; condition only, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
-  "scripts/check_contrast.mjs": "aa8d7008b48cca8cc357cf045576f74cfc1739d1dc64aa3037b6a993dc859f1e",
+  // F49: the app CSS source digest is rebound; contrast maths, samples and limits are unchanged.
+  "scripts/check_contrast.mjs": "2a0fe36e4be4b511fdecec290754fe597b35c25e515fcc5313caed2d12871897",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.

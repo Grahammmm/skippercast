@@ -1002,6 +1002,10 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('afterprint', afterPrint);
 }
 
+export function PrintBriefButton() {
+  return <Button class="app-print-button" onClick={() => window.print()}>{t('brief.print', language.value)}</Button>;
+}
+
 /** The button (screen only) and the print-only block: where and when, the printed-at time, the no-update line. */
 export function PrintBrief({now}: {now: Date}) {
   const tz = shownRegion()?.timezone ?? DEFAULT_ZONE, lang = language.value;
@@ -1009,7 +1013,7 @@ export function PrintBrief({now}: {now: Date}) {
   const place = [shownRegion()?.name, port.value ? port.value.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : null, lang === 'en' ? PROFILE_TABLE[profile.value].label : t(`where.profile.${profile.value}`, lang)].filter(Boolean).join(' · ');
   return (
     <>
-      <Button class="app-print-button" onClick={() => window.print()}>{t('brief.print', lang)}</Button>
+      <PrintBriefButton />
       <div class="app-print-only" data-print="brief">
         <p class="app-print-place">{place}</p>
         <p class="app-print-when ui-mono">{leadDayText(date, now, tz, lang)}, {clock(when.getTime(), tz, lang)}</p>

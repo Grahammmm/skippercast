@@ -442,10 +442,12 @@ const hourControl = html => html.match(/aria-label="Hour" aria-valuetext="([^"]*
 test('shared_clock_crosses_hour_without_navigation: the desktop dock, the phone hour edge and the map stage move together from one injected clock', async () => {
   const {App, createHourClock, createStage, dockState, narrow, render, h, state} = await load();
   state.configureStore({v2: true, storage: memory()});
-  state.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=3d`);
+  // History keeps the hour edge mounted when Coast Details is closed.
+  const shared = `${ORIGIN}?region=morro-bay&presentation=3d&view=history`;
+  state.syncFromURL(shared);
   // A browser just big enough for the stage: an address, a history that records writes, no-op events.
   const writes = [];
-  globalThis.location = {href: `${ORIGIN}?region=morro-bay&presentation=3d`};
+  globalThis.location = {href: shared};
   globalThis.history = {state: null, pushState: (...a) => writes.push(a), replaceState: (...a) => writes.push(a)};
   const calls = [], handle = new Proxy({load: async () => true, destroy() {}}, {get: (target, name) => name in target ? target[name] : (...args) => { calls.push([name, ...args]); return true; }});
   const host = {dataset: {}, shadowRoot: {children: [], replaceChildren() { this.children = []; }}};
@@ -521,7 +523,7 @@ test('the shell has the masthead, the command bar, the brief column and the map 
   assert.match(html, /class="app-location ui-mono" data-region="morro-bay">Morro Bay —</, 'the location names the region and leaves the centre blank until it loads');
   assert.match(html, /<nav aria-label="Views">/);
   assert.match(html, /<section class="app-command" aria-label="Command bar">/);
-  assert.match(html, /<main class="app-main"><aside/);
+  assert.match(html, /<main class="app-main"><div class="app-prototype-column"/);
   assert.deepEqual(attrs(html, /data-view="([a-z]+)"/g), ['coast', 'conditions', 'history', 'fleet', 'reports']);
   assert.match(html, /class="app-fresh" role="status" data-state="unknown" aria-label="Freshness: No readings yet"/);
   // FE-50: sign in is the account menu's button, closed until pressed.
@@ -533,7 +535,8 @@ test('the shell has the masthead, the command bar, the brief column and the map 
   assert.match(html, /<output class="app-window ui-mono" aria-label="Time window">Today · 1 pm<\/output>/);
   assert.deepEqual(dayChips(html), [['Today', true], ...CHIPS.slice(1).map(label => [label, false])], 'no ?day= means today, at the fixed clock');
   assert.match(html, /aria-label="Hour" aria-valuetext="Today · 1 pm" min="0" max="10" step="1" value="0"/, 'today runs from the current hour to 11 pm');
-  assert.match(html, /<aside class="app-brief" id="app-brief-content" tabindex="-1" aria-label="Brief">/);
+  assert.match(html, /id="app-brief-content" tabindex="-1"/);
+  assert.match(html, /class="app-coast-print-brief"[^>]*><aside class="app-brief" tabindex="-1" aria-label="Brief">/);
   assert.match(html, /^<div class="app"[^>]*><a class="app-skip-link" href="#app-brief-content">Skip to brief<\/a><a class="app-skip-link" href="#app-map-content">Skip to map<\/a><header class="app-masthead">/, 'the two skip links come before the masthead and the command bar');
   assert.equal(count(html, /class="app-skip-link"/g), 2, 'one pair on the desktop');
   assert.match(html, /class="ui-eyebrow">Today's brief</);
@@ -683,13 +686,13 @@ async function renderMobile(href) {
   }
 }
 
-test('under 1,024 px the shell is the map, a top strip, one sheet at peek and a four-tab nav', async () => {
-  const html = await renderMobile(`${ORIGIN}?region=morro-bay`);
-  assert.match(html, /^<main class="app-mobile"><a class="app-skip-link" href="#app-brief-content">Skip to brief<\/a><a class="app-skip-link" href="#app-map-content">Skip to map<\/a><header class="app-top">/, 'the two skip links, then the top strip (UXFIX-09: it precedes the map in the DOM, as on screen); the root is the page\'s one main (S4-46)');
-  assert.match(html, /<\/header><section class="app-stage" tabindex="-1" aria-label="Map" id="app-map-content">/, 'the map stage that fills the viewport follows the top strip');
+test('without a selected port, mobile Coast keeps its ordinary peek sheet and four-tab nav', async () => {
+  const html = await renderMobile(ORIGIN);
+  assert.match(html, /^<div class="app-coast-envelope"><main class="app-mobile"><a class="app-skip-link" href="#app-brief-content">Skip to brief<\/a><a class="app-skip-link" href="#app-map-content">Skip to map<\/a><header class="app-top">/, 'the two skip links, then the top strip (UXFIX-09: it precedes the map in the DOM, as on screen); the root is the page\'s one main (S4-46)');
+  assert.match(html, /<\/header><div class="app-coast-frame"><section class="app-stage" tabindex="-1" aria-label="Map" id="app-map-content">/, 'the map stage that fills the viewport follows the top strip');
   assert.doesNotMatch(html, /app-masthead|app-command|app-main|app-brief"|app-dock/, 'no desktop chrome');
   // Top strip: the brand and location card, the layers button, then the full-width profile switch.
-  assert.match(html, /<header class="app-top"><div class="app-top-row"><div class="app-top-card"><a class="app-brand" href="\/">.*?<span class="app-location ui-mono" data-region="morro-bay">Morro Bay —<\/span><\/div><button[^>]*aria-label="Layers"[^>]*aria-pressed="false"/s);
+  assert.match(html, /<header class="app-top"><div class="app-top-row"><div class="app-top-card"><a class="app-brand" href="\/">.*?<span class="app-location ui-mono" data-region>No port chosen<\/span><\/div><button[^>]*aria-label="Layers"[^>]*aria-pressed="false"/s);
   assert.match(html, /role="group" aria-label="Profile" class="ui-segmented app-profile"/);
   assert.equal(count(html, /(?:Boat|Shore|Spear|Kayak)<\/button>/g), 4);
   // One sheet at peek with the hour slider at its edge, then the brief in sheet order.
@@ -1047,7 +1050,8 @@ test('map_chrome_es_unavailable_and_placement: the toggle, groups, terrain butto
     state.syncFromURL(`${ORIGIN}?region=another-region&presentation=chart`);
     setLanguage('es', {storage: none, doc: null});
     let html = render(h(PresentationToggle, {}));
-    assert.ok(html.includes('>Aún no hay terreno costero revisado que cubra esta región.</p>'), html);
+    assert.ok(html.includes('>Las vistas 2D y 3D aún no están disponibles aquí. Esto no afecta la cobertura de la carta.</p>'), html);
+    assert.ok(html.includes(`>${terrainReason(NO_TERRAIN, 'es')}</p>`), 'the localized reason is also the visible description');
     assert.equal((html.match(/disabled/g) ?? []).length, 2, '2D and 3D stay disabled');
     assert.equal((html.match(/aria-describedby="app-stage-note"/g) ?? []).length, 2);
     state.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart`);
@@ -1116,6 +1120,7 @@ test('one_main_all_views_en_es: every app view has exactly one top-level main on
             assert.equal(report.mains, 1, `${label}: exactly one main`);
             assert.equal(report.nested, 0, `${label}: the main is top level`);
             assert.deepEqual(report.duplicates, [], `${label}: no two regions share a name`);
+            if (view === "coast") assert.equal(report.names.filter(n => n === (lang === "en" ? "The answer" : "La respuesta")).length, 1, `${label}: one primary answer`);
             assert.doesNotMatch(html, /class="app-mobile-page"[^>]*><main|<main[^>]*class="app-mobile-page"/, `${label}: Reports and Plan own no main of their own`);
             real[layout]++;
           }
@@ -1125,7 +1130,7 @@ test('one_main_all_views_en_es: every app view has exactly one top-level main on
   } finally { narrow.value = false; setLanguage('en', {storage: none, doc: null}); }
   assert.deepEqual(real, {mobile: 36, desktop: 36}, 'every case rendered');
   const mobile = await renderMobile(`${ORIGIN}?region=morro-bay&view=reports`);
-  assert.match(mobile, /^<main class="app-mobile">/, 'the phone root is the main and keeps its class');
+  assert.match(mobile, /<main class="app-mobile">/, 'the phone main keeps its class');
   assert.match(mobile, /<div class="app-mobile-page"><section class="app-firstrun"/, 'the first-run prompt keeps its place in the Reports page');
 });
 
@@ -1152,7 +1157,8 @@ test('conditions_named_region_once: the phone Conditions view has one Conditions
     // Brief and Conditions sheets alike are named groups.
     setLanguage('en', {storage: none, doc: null});
     for (const view of ['coast', 'conditions']) {
-      const html = await renderMobile(`${ORIGIN}?region=morro-bay&view=${view}`);
+      // The no-region Coast fallback still has its ordinary sheet; selected Coast uses the answer card.
+      const html = await renderMobile(`${ORIGIN}?view=${view}${view === 'conditions' ? '&region=morro-bay' : ''}`);
       assert.match(html, /<section class="ui-sheet app-sheet[^"]*" data-detent="[a-z]+" role="group" aria-label="(Brief|Conditions)">/);
     }
   } finally { narrow.value = false; setLanguage('en', {storage: none, doc: null}); }

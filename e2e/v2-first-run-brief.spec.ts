@@ -396,6 +396,32 @@ test('UX prototype: existing map controls, keyboard and Sources remain reachable
   }
 });
 
+// Coast moved Port and Area into Details. A closed card must not strand either control.
+for (const [lang, details, group, port, area, whole] of [
+  ['en', 'Details', 'Area and port', 'Choose port', 'Area', 'Whole region'],
+  ['es', 'Detalles', 'Área y puerto', 'Elegir puerto', 'Área', 'Toda la región'],
+]) {
+  test(`UX prototype: Coast Details keeps Port and Area reachable (${lang})`, async ({page, isMobile}) => {
+    test.skip(!isMobile, 'desktop keeps its command bar');
+    await prepareFeeds(page);
+    await page.addInitScript(lang => localStorage.setItem('skippercast-language-v1', lang), lang);
+    for (const selected of [false, true]) {
+      await page.goto(`/map?region=morro-bay${selected ? '&area=estero' : ''}`);
+      await page.locator('.app-prototype-answer').getByRole('button', {name: details, exact: true}).click();
+      const controls = page.getByRole('group', {name: group, exact: true});
+      await controls.getByRole('button', {name: port, exact: true}).click({trial: true});
+      const picker = controls.getByRole('combobox', {name: area, exact: true});
+      if (selected) {
+        await expect(picker).toHaveValue('estero');
+        await expect(picker.locator('option')).toHaveText([whole, 'Estero']);
+      } else {
+        await expect(picker).toHaveCount(0);
+        await expect(controls.locator('label')).toHaveCount(0);
+      }
+    }
+  });
+}
+
 // Shared view is a public guest URL, not a copied account or catch record. On resize and reload
 // the requested camera must not fall back to the new layout's default port or the Boat method.
 test('UX prototype: another port restores shared and returning state through resize', async ({page}) => {

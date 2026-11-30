@@ -33,7 +33,7 @@ async function shell(mobile, view = '') {
 }
 
 test('the mobile prompt is inside the sheet scroll body in every sheet view', async () => {
-  for (const view of ['', 'conditions', 'history', 'fleet']) {
+  for (const view of ['conditions', 'history', 'fleet']) {
     const html = await shell(true, view);
     assert.match(html, /class="ui-sheet-body"><section class="app-firstrun"/);
     assert.equal((html.match(/class="app-firstrun"/g) || []).length, 1);
@@ -60,7 +60,7 @@ test('the desktop keeps its standalone first-run prompt', async () => {
 // and every BL-SC-2 sheet rule for the card is scoped to peek, so half, full, desktop and Reports keep their layout
 // (the choices' focus scroll margin alone applies at every detent; it changes no layout).
 test('the compact peek row keeps the card markup and only peek-scoped rules', async () => {
-  const html = await shell(true);
+  const html = await shell(true, 'conditions');
   assert.match(html, /class="ui-sheet[^"]*" data-detent="peek"/);
   const card = html.slice(html.indexOf('<section class="app-firstrun"'));
   for (const part of [/class="ui-eyebrow"/, /<h2 id="first-run-title" tabindex="-1">/, /<p>The profile sets/, /Keep Boat for now/]) assert.match(card, part);

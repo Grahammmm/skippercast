@@ -313,6 +313,7 @@ export function Mobile({now: fixedNow, clock, firstRun}: {now?: Date; clock?: Ho
       <div class="app-coast-frame" ref={coastFrame}>
       {usePrototype ? <div class="app-prototype-dock" ref={answerDock} id={BRIEF_ID} tabIndex={-1} hidden={protoOpen}>
         <PrototypeAnswer now={now} detailsOpen={detailsOpen} onDetails={toggleDetails} detailsRef={detailTrigger} panelId="mobile-prototype-panel" />
+        <DegradedNotice />
       </div> : null}
         <MapStage clock={clock} scaleWidth={scaleWidth} />
       </div>

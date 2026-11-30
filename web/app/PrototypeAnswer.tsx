@@ -6,12 +6,12 @@ import {Guard} from '../ui/Guard.tsx';
 
 export const prototypeLayout: string = 'card';
 
-export function PrototypeAnswer({now, onDetails, detailsOpen, panelId, detailsRef}: {
-  now: Date; onDetails: () => void; detailsOpen: boolean; panelId: string; detailsRef: Ref<HTMLButtonElement>;
+export function PrototypeAnswer({now, onDetails, detailsOpen, panelId, detailsRef, primary = true}: {
+  now: Date; onDetails: () => void; detailsOpen: boolean; panelId: string; detailsRef: Ref<HTMLButtonElement>; primary?: boolean;
 }) {
   const lang = language.value;
   return (
-    <section class="app-prototype-answer" aria-label={t('fa.aria', lang)}>
+    <section class="app-prototype-answer" aria-label={primary ? t('fa.aria', lang) : undefined}>
       <Guard name="verdict"><Verdict now={now} compact /></Guard>
       <div class="app-prototype-answer-actions">
         <p class="app-prototype-warning">{t('brief.skill.nav', lang)}</p>
