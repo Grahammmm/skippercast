@@ -4,8 +4,11 @@ import hashlib
 import json
 import math
 import socket
+from zipfile import ZipFile
 
 import pytest
+from pyproj import CRS
+import shapefile
 from shapely.geometry import LineString, Point, shape
 
 from scripts.relief import region as cli
@@ -353,3 +356,50 @@ def test_C3_receipt_no_op_and_clean_output_bytes(held, tmp_path, capsys, monkeyp
     )
     assert _receipt_path(held.region).read_bytes() == receipt_bytes
     assert [path.read_bytes() for path in _output_paths(held.region)] == expected
+
+
+@pytest.mark.parametrize('case', ['approved clip', 'wrong archive SHA', 'no admitted lines'])
+def test_bulk_cusp(held, monkeypatch, case):
+    """Refuse substituted bytes; exclude unapproved or off-frame lines before scoring and retain custody."""
+    base = held.dir / 'N35W125'
+    with shapefile.Writer(str(base), shapeType=shapefile.POLYLINE) as writer:
+        for field in ('DAT_SET_CR', 'SOURCE_ID', 'SRC_CITA', 'SRC_DATE', 'HOR_ACC'):
+            writer.field(field, 'C')
+        for x, south, north, creator, source, citation, accuracy in (
+            (-119.962, 37.99, 38.06, 'NOAA', 'A', 'Survey A', '18'),
+            (-119.980, 37.99, 38.06, 'USFWS', 'B', 'Survey B', '300'),
+            (-119.980, 37.99, 38.06, 'NOAA', '', 'Survey C', '300'),
+            (-119.980, 37.99, 38.06, 'NOAA', 'D', '', '300'),
+            (-119.962, 38.08, 38.10, 'NOAA', 'E', 'Survey E', '300'),
+        ):
+            writer.line([[(x, south), (x, north)]])
+            writer.record('USFWS' if case == 'no admitted lines' else creator, source, citation, '2020-01-01', accuracy)
+    archive = base.with_suffix('.zip')
+    with ZipFile(archive, 'w') as zip_file:
+        zip_file.writestr(base.name + '.prj', CRS.from_epsg(4269).to_wkt())
+        for ext in ('.shp', '.shx', '.dbf'):
+            zip_file.write(base.with_suffix(ext), base.name + ext)
+    pin = _sha(archive)
+    monkeypatch.setattr(water, '_BULK_ARCHIVES', {base.name: ([-121, 37, -119, 39],
+                                                           '0' * 64 if case == 'wrong archive SHA' else pin)})
+    assert cli.main(['water', '--out', str(held.out), '--region', _REGION, '--region-config', str(held.config),
+                     '--shoreline-bulk', str(held.dir)]) == (0 if case == 'approved clip' else 4)
+    receipt = _receipt(held.region)
+    if case != 'approved clip':
+        reason = 'SHA-256 mismatch' if case == 'wrong archive SHA' else 'no shoreline lines in the frame'
+        assert receipt['status'] == 'held' and reason in receipt['held_reason']
+        _no_output(held.region)
+        return
+    geojson, report_path = _output_paths(held.region)
+    report = json.loads(report_path.read_bytes())
+    assert set(report) == {'region', 'region_bounds_wgs84', 'frame_wgs84', 'close_m', 'connect_m',
+                           'hor_acc_values_m', 'unavailable_tiles', 'report', 'inputs'}
+    assert receipt['inputs'][1] == {'path': str(archive), 'role': 'shoreline-bulk-archive', 'sha256': pin}
+    assert [row['sha256'] for row in receipt['outputs']] == [_sha(geojson), _sha(report_path)]
+    assert report['hor_acc_values_m'] == [18.0] and report['unavailable_tiles'] == []
+    assert report['inputs']['archives'] == [{'cell': base.name, 'sha256': pin}]
+    assert report['inputs']['records'] == [{'cell': base.name, 'index': 0, 'DAT_SET_CR': 'NOAA', 'SOURCE_ID': 'A',
+                                            'SRC_CITA': 'Survey A', 'SRC_DATE': '2020-01-01', 'HOR_ACC': '18'}]
+    ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
+    assert ocean.bounds == pytest.approx((-120.0, 38.0, -119.962, 38.04), abs=0.0004)
+    assert ocean.contains(Point(-119.97, 38.02)) and not ocean.contains(Point(-119.955, 38.02))
