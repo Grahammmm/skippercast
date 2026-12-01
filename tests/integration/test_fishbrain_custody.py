@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from scripts import fishbrain_custody
 from tests._support import ROOT
 
 
@@ -18,7 +20,7 @@ class FishBrainCustodyTests(unittest.TestCase):
         self.store.mkdir(mode=0o700)
         manifests = self.store / "manifests"
         manifests.mkdir(mode=0o700)
-        self.source = self.root / "example.csv"
+        self.source = self.store / "example.csv"
         self.source.write_bytes(b"species,count\nSynthetic Fish,2\n")
         self.source.chmod(0o600)
         self.path = manifests / "local.json"
@@ -32,9 +34,12 @@ class FishBrainCustodyTests(unittest.TestCase):
             "sha256": hashlib.sha256(self.source.read_bytes()).hexdigest(),
         }
 
-    def run_gate(self, code):
+    def write_manifest(self):
         self.path.write_text(json.dumps(self.record), encoding="utf-8")
         self.path.chmod(0o600)
+
+    def run_gate(self, code):
+        self.write_manifest()
         run = subprocess.run(
             [sys.executable, str(ROOT / "scripts/fishbrain_custody.py"), str(self.path), str(self.store)],
             capture_output=True, text=True, check=False,
@@ -71,3 +76,58 @@ class FishBrainCustodyTests(unittest.TestCase):
         link.symlink_to(self.source)
         self.record["source"] = str(link)
         self.run_gate(1)
+
+    def outside_copy(self):
+        neighbor = self.root / "private-neighbor"
+        neighbor.mkdir(mode=0o700)
+        copy = neighbor / self.source.name
+        copy.write_bytes(self.source.read_bytes())
+        copy.chmod(0o600)
+        return copy
+
+    def assert_refused_before_source_open(self, candidate):
+        self.record["source"] = str(candidate)
+        self.write_manifest()
+        original_open = Path.open
+
+        def manifest_only(path, *args, **kwargs):
+            self.assertEqual(path, self.path, "source opened before exclusion was established")
+            return original_open(path, *args, **kwargs)
+
+        with patch.object(Path, "open", manifest_only), self.assertRaises(ValueError):
+            fishbrain_custody.verify(self.path, self.store)
+
+    def test_same_digest_and_mode_do_not_extend_store_exclusions(self):
+        # A same-prefix sibling is not a descendant, even with identical bytes and mode.
+        self.assert_refused_before_source_open(self.outside_copy())
+
+    def test_escaping_symlink_and_its_canonical_destination_are_refused(self):
+        # Neither an alias inside the store nor its resolved target may inherit store receipts.
+        outside = self.outside_copy()
+        link = self.store / "outside-link.csv"
+        link.symlink_to(outside)
+        with self.subTest(path="alias"):
+            self.assert_refused_before_source_open(link)
+        with self.subTest(path="canonical target"):
+            self.assert_refused_before_source_open(link.resolve(strict=True))
+
+    def test_distinct_source_scope_must_cover_the_source_and_have_all_receipts(self):
+        outside = self.outside_copy()
+        self.record["source"] = str(outside)
+        self.record["source_scope"] = {
+            "root": str(outside.parent),
+            "exclusion_evidence": {
+                key: "synthetic external-scope fixture" for key in self.record["exclusion_evidence"]
+            },
+        }
+        self.run_gate(0)
+        scope = self.record["source_scope"]
+        mirror = scope["exclusion_evidence"].pop("mirror")
+        self.assert_refused_before_source_open(outside)
+        scope["exclusion_evidence"]["mirror"] = mirror
+        scope["root"] = str(self.store)
+        self.assert_refused_before_source_open(outside)
+        alias = self.root / "alias-root"
+        alias.symlink_to(outside.parent, target_is_directory=True)
+        scope["root"] = str(alias)
+        self.assert_refused_before_source_open(outside)

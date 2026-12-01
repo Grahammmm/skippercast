@@ -2,8 +2,10 @@
 """Validate a local-only research source manifest without printing its contents.
 
 The manifest is written by the host custodian after inspecting the active
-mirror, backup, sync and indexing policies. This validator checks the receipt
-and filesystem boundary; it does not discover or attest host policy itself.
+mirror, backup, sync and indexing policies. The top-level exclusion_evidence
+applies to store. A source outside store requires source_scope with its own
+canonical root and exclusion_evidence for that root. This validator checks
+receipt structure and path coverage; it does not attest host policy itself.
 """
 
 import argparse
@@ -33,6 +35,15 @@ def local_path(path: Path, *, directory: bool) -> Path:
     return path
 
 
+def verify_exclusions(evidence: object) -> None:
+    if (
+        not isinstance(evidence, dict)
+        or evidence.keys() != EXCLUSIONS
+        or any(not isinstance(note, str) or not note.strip() for note in evidence.values())
+    ):
+        raise ValueError("an exclusion receipt is missing")
+
+
 def verify(manifest: Path, store: Path) -> None:
     store = local_path(store, directory=True)
     if manifest.parent != store / "manifests":
@@ -48,18 +59,20 @@ def verify(manifest: Path, store: Path) -> None:
         or record.get("store") != str(store)
     ):
         raise ValueError("manifest has no matching internal store and rights")
-    evidence = record.get("exclusion_evidence")
-    if (
-        not isinstance(evidence, dict)
-        or evidence.keys() != EXCLUSIONS
-        or any(not isinstance(note, str) or not note.strip() for note in evidence.values())
-    ):
-        raise ValueError("an exclusion receipt is missing")
+    verify_exclusions(record.get("exclusion_evidence"))
     digest = record.get("sha256")
     name = record.get("source")
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest) or not isinstance(name, str):
         raise ValueError("invalid source pin")
     source = local_path(Path(name), directory=False)
+    if not source.is_relative_to(store):
+        scope = record.get("source_scope")
+        if not isinstance(scope, dict) or not isinstance(scope.get("root"), str):
+            raise ValueError("source is outside the demonstrated exclusion scope")
+        root = local_path(Path(scope["root"]), directory=True)
+        verify_exclusions(scope.get("exclusion_evidence"))
+        if not source.is_relative_to(root):
+            raise ValueError("source is outside the demonstrated exclusion scope")
     with source.open("rb") as data:
         if hashlib.file_digest(data, "sha256").hexdigest() != digest:
             raise ValueError("source digest does not match")
