@@ -7,6 +7,7 @@ release bytes and the basemap; upstream: package) is what lets `region.py qa` tr
 accepts only a shots.json and PNGs that this stage recorded for the exact release it measures.
 """
 from pathlib import Path
+import re
 import subprocess
 
 from skippercast.paths import repo_root
@@ -40,6 +41,18 @@ def camera(ctx):
     return [] if lon is None else [lon, lat]
 
 
+def node_major():
+    # Match capture's PATH lookup and working directory.
+    try:
+        version = subprocess.check_output(['node', '--version'], cwd=repo_root(), text=True, timeout=10).strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise receipts.ReceiptError('shots needs Node >= 22 (CI pins 22); node --version failed') from exc
+    match = re.fullmatch(r'v([0-9]+)\.[0-9]+\.[0-9]+', version)
+    if not match or int(match[1]) < 22:
+        raise receipts.ReceiptError(f'shots needs Node >= 22 (CI pins 22); found {version}')
+    return int(match[1])
+
+
 def plan(ctx):
     release = release_path(ctx)
     doc = package.decode_document(release.read_bytes())
@@ -48,7 +61,7 @@ def plan(ctx):
     if doc.get('generation') != ctx.upstream['package']['generation']:
         raise receipts.ReceiptError('release.json generation does not match the package receipt')
     return receipts.Plan([receipts.Input(release, 'release'), receipts.Input(ctx.args.basemap, 'basemap')],
-                         {'camera': camera(ctx)})
+                         {'camera': camera(ctx), 'node_major': node_major()})
 
 
 def capture(command, **kwargs):
