@@ -364,6 +364,7 @@ def _bulk_lines(ctx, frame):
     pending = receipts.read_receipt(ctx.region.receipt_path('water', ctx.scope))
     assert pending is not None
     attempt_pins = {row['path']: row['sha256'] for row in pending['inputs'] if row['role'] == 'shoreline-bulk-archive'}
+    source_date = _cusp().source_date
     lines, records, archives = [], [], []
     for cell, path, expected in jobs:
         data = path.read_bytes()
@@ -383,9 +384,7 @@ def _bulk_lines(ctx, frame):
                     raise receipts.Held(f'CUSP bulk cell {cell} lacks the expected shoreline geometry or fields')
                 for index, row in enumerate(reader.iterShapeRecords()):
                     props = {k: row.record[k] for k in _BULK_FIELDS}
-                    if props['DAT_SET_CR'] != 'NOAA' or any(
-                        props[k] is None or not str(props[k]).strip() for k in ('SOURCE_ID', 'SRC_CITA')
-                    ) or not row.shape.points:
+                    if props['DAT_SET_CR'] != 'NOAA' or not source_date(props['SRC_DATE']) or not row.shape.points:
                         continue
                     geometry = _project(shape(row.shape.__geo_interface__), forward)
                     clipped = list(_line_parts(geometry.intersection(scope)))
