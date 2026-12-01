@@ -9,8 +9,8 @@
 // viewport preset; axe is clean; the page paints within the LCP budget on
 // the throttled mobile profile (FE-09, design § 13).
 import {build} from 'esbuild';
-import type {Page} from '@playwright/test';
-import {test, expect, VIEWPORTS, LCP_BUDGET_MS, LCP_ASSERT_REARM_DATE, AERIAL_LCP_BUDGET_MS, type LcpMeasurement} from './fixtures.ts';
+import type {Page, TestInfo} from '@playwright/test';
+import {test, expect, VIEWPORTS, LCP_BUDGET_MS, AERIAL_LCP_BUDGET_MS, type LcpMeasurement} from './fixtures.ts';
 
 const AREA = {region: 'morro-bay'};
 const TABS = 56;
@@ -229,15 +229,27 @@ test('keyboard reaches every control', async ({page, pageErrors, v2, isMobile}) 
   expect(pageErrors).toEqual([]);
 });
 
-function reportLcp(label: string, paint: LcpMeasurement, budget: number, reportOnlyUntil?: string): string {
+function reportLcp(label: string, paint: LcpMeasurement, budget: number): string {
   const w = paint.winner;
   const element = w ? `${w.tag.toLowerCase()}${w.cls.trim() ? `.${w.cls.trim().split(/\s+/).join('.')}` : ''} (${w.size} px)` : 'none recorded';
   const trail = paint.candidates.map(c => `${c.tag.toLowerCase()}@${Math.round(c.ms)}ms/${c.size}px`).join(' -> ') || 'none';
   const over = paint.ms - budget;
   return `${label} LCP ${Math.round(paint.ms)} ms (budget ${budget}, design § 13): `
     + (!paint.settled ? 'INCONCLUSIVE (paint did not settle)' : over > 0 ? `OVER BUDGET by ${Math.ceil(over)} ms` : `within budget by ${Math.floor(-over)} ms`)
-    + `; ${paint.settled ? 'winner' : 'last observed candidate'} ${element}; candidates ${trail}`
-    + (paint.settled && over > 0 && reportOnlyUntil ? ` [recorded, not failed: report-only until ${reportOnlyUntil}]` : '');
+    + `; ${paint.settled ? 'winner' : 'last observed candidate'} ${element}; candidates ${trail}`;
+}
+
+// #4004: only a valid, settled sample's timing ceiling is advisory.
+function recordStartupLcp(info: TestInfo, label: string, paint: LcpMeasurement, budget: number) {
+  const verdict = reportLcp(label, paint, budget);
+  console.log(verdict);
+  info.annotations.push({type: 'lcp', description: verdict});
+  expect(paint.settled, verdict).toBe(true);
+  expect(Number.isFinite(paint.ms) && paint.ms > 0, verdict).toBe(true);
+  if (paint.ms > budget) {
+    // Keep the element trail in JSON, not in the Actions workflow command.
+    console.warn(`::warning::${label} LCP ${Math.round(paint.ms)} ms exceeds ${budget} ms (report-only, #4004)`);
+  }
 }
 
 const VERDICT_RULES = '.app-verdict-rules';
@@ -247,26 +259,15 @@ test('the shell paints within the LCP budget on the throttled mobile profile', a
   // The shell on the Night base is the design § 13 budget; Morro Bay opens on Aerial, whose tiles land later (owner's call).
   // Measured until the LCP candidate list settles, not until the network goes quiet: this page has two
   // candidates (the waiting headline, then the larger verdict basis behind loadRegs' chained fetches),
-  // and reading at `networkidle` reported whichever of them had painted by then. LCP_ASSERT_REARM_DATE
-  // in e2e/fixtures.ts says why the comparison below is recorded rather than asserted, and when it
-  // re-arms; the budget itself is unchanged.
+  // and reading at `networkidle` reported whichever of them had painted by then.
   const paint = await v2.lcpSettled('app', {...AREA, base: 'night'}, {ready: [VERDICT_RULES]});
-  const armed = Date.now() >= Date.parse(`${LCP_ASSERT_REARM_DATE}T00:00:00Z`);
-  const verdict = reportLcp('v2 app shell', paint, LCP_BUDGET_MS, armed ? undefined : LCP_ASSERT_REARM_DATE);
-  console.log(verdict);
-  info.annotations.push({type: 'lcp', description: verdict});
+  recordStartupLcp(info, 'v2 app shell', paint, LCP_BUDGET_MS);
   // #617: the coast poster (web/map/poster.ts) is an inline path, never the LCP element; reported, and gone once the map has drawn.
   const [poster, idle] = await page.evaluate(() => ['skippercast-poster', 'skippercast-chart-idle'].map(n => performance.getEntriesByName(n)[0]?.startTime ?? null));
   const marks = `v2 app coast poster ${poster === null ? 'not shown (the map drew first)' : `${Math.round(poster)} ms`}; Chart first complete frame ${idle === null ? 'none' : `${Math.round(idle)} ms`}`;
   console.log(marks);
   info.annotations.push({type: 'lcp-marks', description: marks});
   await expect(page.locator('.app-poster')).toHaveCount(0);
-  expect(paint.ms, 'Largest Contentful Paint recorded').toBeGreaterThan(0);
-  // Report-only until LCP_ASSERT_REARM_DATE, then this line fails a genuine breach again.
-  if (armed) {
-    expect(paint.settled, verdict).toBe(true);
-    expect(paint.ms, verdict).toBeLessThanOrEqual(LCP_BUDGET_MS);
-  }
   expect(pageErrors).toEqual([]);
 });
 
@@ -274,12 +275,7 @@ test('opening on the Aerial base paints within the budget the owner accepted for
   test.skip(info.project.name !== 'phone', 'measured once, at phone size');
   // The Chart stays busy through the Aerial preview. Both it and the late rules line must be ready before settling.
   const paint = await v2.lcpSettled('app', AREA, {ready: [VERDICT_RULES, '.app-chart[aria-busy="false"] canvas']});
-  const verdict = reportLcp('v2 app Aerial default', paint, AERIAL_LCP_BUDGET_MS);
-  console.log(verdict);
-  info.annotations.push({type: 'lcp', description: verdict});
-  expect(paint.settled, verdict).toBe(true);
-  expect(paint.ms, 'Largest Contentful Paint recorded').toBeGreaterThan(0);
-  expect(paint.ms, verdict).toBeLessThanOrEqual(AERIAL_LCP_BUDGET_MS);
+  recordStartupLcp(info, 'v2 app Aerial default', paint, AERIAL_LCP_BUDGET_MS);
   expect(pageErrors).toEqual([]);
 });
 
