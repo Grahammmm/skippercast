@@ -365,15 +365,17 @@ def test_bulk_cusp(held, monkeypatch, case):
     with shapefile.Writer(str(base), shapeType=shapefile.POLYLINE) as writer:
         for field in ('DAT_SET_CR', 'SOURCE_ID', 'SRC_CITA', 'SRC_DATE', 'HOR_ACC'):
             writer.field(field, 'C')
-        for x, south, north, creator, source, citation, accuracy in (
-            (-119.962, 37.99, 38.06, 'NOAA', 'A', 'Survey A', '18'),
-            (-119.980, 37.99, 38.06, 'USFWS', 'B', 'Survey B', '300'),
-            (-119.980, 37.99, 38.06, 'NOAA', '', 'Survey C', '300'),
-            (-119.980, 37.99, 38.06, 'NOAA', 'D', '', '300'),
-            (-119.962, 38.08, 38.10, 'NOAA', 'E', 'Survey E', '300'),
+        # Optional attribution must survive as-is; a blank or invalid date must not admit a line.
+        for x, south, north, creator, source, citation, date, accuracy in (
+            (-119.962, 37.99, 38.06, 'NOAA', '', 'Survey A', '20200101', '18'),
+            (-119.980, 37.99, 38.06, 'USFWS', 'B', 'Survey B', '20200101', '300'),
+            (-119.962, 37.99, 38.06, 'NOAA', 'C', '', '20200102', '18'),
+            (-119.980, 37.99, 38.06, 'NOAA', 'D', 'Survey D', '', '300'),
+            (-119.962, 38.08, 38.10, 'NOAA', 'E', 'Survey E', '20200101', '300'),
+            (-119.980, 37.99, 38.06, 'NOAA', 'F', 'Survey F', '20200230', '300'),
         ):
             writer.line([[(x, south), (x, north)]])
-            writer.record('USFWS' if case == 'no admitted lines' else creator, source, citation, '2020-01-01', accuracy)
+            writer.record('USFWS' if case == 'no admitted lines' else creator, source, citation, date, accuracy)
     archive = base.with_suffix('.zip')
     with ZipFile(archive, 'w') as zip_file:
         zip_file.writestr(base.name + '.prj', CRS.from_epsg(4269).to_wkt())
@@ -398,8 +400,12 @@ def test_bulk_cusp(held, monkeypatch, case):
     assert [row['sha256'] for row in receipt['outputs']] == [_sha(geojson), _sha(report_path)]
     assert report['hor_acc_values_m'] == [18.0] and report['unavailable_tiles'] == []
     assert report['inputs']['archives'] == [{'cell': base.name, 'sha256': pin}]
-    assert report['inputs']['records'] == [{'cell': base.name, 'index': 0, 'DAT_SET_CR': 'NOAA', 'SOURCE_ID': 'A',
-                                            'SRC_CITA': 'Survey A', 'SRC_DATE': '2020-01-01', 'HOR_ACC': '18'}]
+    assert report['inputs']['records'] == [
+        {'cell': base.name, 'index': 0, 'DAT_SET_CR': 'NOAA', 'SOURCE_ID': '',
+         'SRC_CITA': 'Survey A', 'SRC_DATE': '20200101', 'HOR_ACC': '18'},
+        {'cell': base.name, 'index': 2, 'DAT_SET_CR': 'NOAA', 'SOURCE_ID': 'C',
+         'SRC_CITA': '', 'SRC_DATE': '20200102', 'HOR_ACC': '18'},
+    ]
     ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
     assert ocean.bounds == pytest.approx((-120.0, 38.0, -119.962, 38.04), abs=0.0004)
     assert ocean.contains(Point(-119.97, 38.02)) and not ocean.contains(Point(-119.955, 38.02))
