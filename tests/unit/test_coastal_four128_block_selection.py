@@ -13,7 +13,6 @@ import importlib.util
 import io
 import json
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,7 +21,7 @@ import pytest
 
 from skippercast.coastal.authenticated_v1.profiles import CONTAINED, LARGER, grant_identity
 from skippercast.coastal.coordinator.ordered_trial import LARGER_AFFINE, LARGER_BOUNDS, LARGER_WINDOWS
-from tests._support import FIXTURES, ROOT
+from tests._support import ROOT
 
 SCRIPT = ROOT / "research" / "scripts" / "coastal_four128_window_scan.py"
 PRESCAN = Path.home() / "skippercast-data/2026-10-07-pge-south/outputs/t08-four128-20261019/window-prescan"
@@ -158,10 +157,13 @@ class BlockRule(unittest.TestCase):
 class SelectBlockMode(unittest.TestCase):
     """--select-block reads a pinned receipt and its erratum and never opens the source."""
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def selection_inputs(self, tmp_path, request):
         self.scan = load_scan()
-        self.tmp = tempfile.TemporaryDirectory(dir=FIXTURES)  # TMPDIR may sit under a scratch dir
-        self.dir = Path(self.tmp.name)
+        request.addfinalizer(lambda: sys.modules.pop("coastal_four128_window_scan", None))
+        # Keep the physical receipt in pytest's per-test directory, not the checkout.
+        # A runner under 'scratch' or 'mission*' must supply a permitted pytest base.
+        self.dir = tmp_path.resolve()
         valid = {**block(3762, 3360, 0.388), **block(3762, 3488, 0.388)}
         rows = table(valid)
         reference = [r for r in rows if r["window"][:2] in ([3890, 3488], [3890, 3360], [4018, 3360])]
@@ -176,10 +178,6 @@ class SelectBlockMode(unittest.TestCase):
         (self.dir / self.scan.ERRATUM_NAME).write_bytes(json.dumps(erratum).encode())
         self.erratum_sha = hashlib.sha256((self.dir / self.scan.ERRATUM_NAME).read_bytes()).hexdigest()
 
-    def tearDown(self):
-        self.tmp.cleanup()
-        sys.modules.pop("coastal_four128_window_scan", None)
-
     def pinned(self, receipt=None, erratum=None):
         return mock.patch.multiple(self.scan, RECEIPT_SHA256=receipt or self.receipt_sha,
                                    ERRATUM_SHA256=erratum or self.erratum_sha)
@@ -191,6 +189,7 @@ class SelectBlockMode(unittest.TestCase):
         self.assertEqual(self.scan.OPENS, [])
         printed = json.loads(out.getvalue())
         self.assertIs(printed["source_opened"], False)
+        self.assertEqual(printed["block_selection"], str(self.dir / "block-selection.json"))
         data = (self.dir / "block-selection.json").read_bytes()
         self.assertEqual(printed["sha256"], hashlib.sha256(data).hexdigest())
         doc = json.loads(data)
@@ -207,6 +206,20 @@ class SelectBlockMode(unittest.TestCase):
         # Never overwritten.
         with self.pinned(), self.assertRaisesRegex(ValueError, "overwrite"):
             self.scan.main(["--select-block", str(self.receipt)])
+        self.assertEqual((self.dir / "block-selection.json").read_bytes(), data)
+
+    def test_forbidden_ancestors_are_refused(self):
+        for forbidden in ("scratch", "mission-test"):
+            with self.subTest(forbidden=forbidden):
+                relative = Path(forbidden) / "prescan"
+                directory = self.dir / relative
+                directory.mkdir(parents=True)
+                for name in (self.receipt.name, self.scan.ERRATUM_NAME):
+                    (directory / name).write_bytes((self.dir / name).read_bytes())
+                with self.pinned(), self.assertRaisesRegex(ValueError, "mission root or scratch"):
+                    self.scan.main(["--select-block", str(directory / self.receipt.name)])
+                self.assertFalse((directory / "block-selection.json").exists())
+        self.assertEqual(self.scan.OPENS, [])
 
     def test_unpinned_receipt_or_erratum_is_refused(self):
         with self.pinned(receipt="0" * 64), self.assertRaisesRegex(ValueError, "charged-run receipt"):
@@ -260,4 +273,4 @@ class RealReceiptOnThisMachine(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    raise SystemExit(pytest.main([__file__]))
