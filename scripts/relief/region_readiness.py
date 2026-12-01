@@ -130,12 +130,18 @@ def _row(root, region_id):
 
 
 def _stages():
-    """The runner's stage order and scoped stages (imported lazily; this file also runs as a script)."""
+    """The runner's stage order and scoped stages (imported lazily; this file also runs as a script).
+
+    The opt-in survey stages (run_region.py --survey) get no place of their own, as in
+    relief_rollout_status.py: receipts do not say which survey choice a run made, so a region run
+    with the default ``--survey none`` would otherwise never be complete. A survey stage that
+    inventory takes is still checked as inventory's upstream by the receipts done rule.
+    """
     try:
-        from .run_region import SCOPED_STAGES, STAGES
+        from .run_region import SCOPED_STAGES, STAGES, SURVEY_STAGES
     except ImportError:
-        from run_region import SCOPED_STAGES, STAGES
-    return STAGES, SCOPED_STAGES
+        from run_region import SCOPED_STAGES, STAGES, SURVEY_STAGES
+    return tuple(stage for stage in STAGES if stage not in SURVEY_STAGES), SCOPED_STAGES
 
 
 def _census(region):

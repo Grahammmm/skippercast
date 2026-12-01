@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-from scripts.relief import region_readiness
+from scripts.relief import region_readiness, run_region
 from skippercast.relief import receipts
 from tests._support import ROOT, FakeClock
 from tests.unit.test_region_readiness import FIRST, SECOND, expected, repo, write_json  # noqa: F401  (repo: fixture)
@@ -40,7 +40,8 @@ def run_stage(region, stage, upstream=None, *, hold=False, scope='default', para
             raise receipts.Held(f'{stage} held for review')
         (target / f'{stage}.txt').write_text(stage, encoding='utf-8')
 
-    run = receipts.StageRun(region, stage, build, 'c' * 64, scope=scope, upstream=[upstream] if upstream else [],
+    refs = upstream if isinstance(upstream, list) else [upstream] if upstream else []
+    run = receipts.StageRun(region, stage, build, 'c' * 64, scope=scope, upstream=refs,
                             plan=receipts.Plan(params=params or {}))
     result = receipts.run_stage(run, clock=FakeClock(), host=host, repo_sha=sha)
     assert result.state == ('held' if hold else 'ok')
@@ -184,6 +185,26 @@ def test_c1_complete_chain_with_passing_live_check(repo, capsys, out):
     write_live(out, FIRST, 'PASS', LIVE_DAY)
     assert report(repo, capsys, out) == cells(census='ok 44136fa355b3', chain='envelope',
                                               live='PASS 2026-11-20', following=COMPLETE)
+
+
+def test_c2_default_run_without_survey_stages_is_complete(repo, capsys, out):
+    """C2: run_region's default `--survey none` chain skips the opt-in survey stages; counting them
+    would leave every such region at `zone` with survey_detail next forever."""
+    region = receipts.Region(out, FIRST)
+    upstream = None
+    for stage in run_region.chain_through(run_region.STAGES[-1], run_region.SURVEY_SKIPS['none']):
+        upstream = run_stage(region, stage, upstream)
+    assert report(repo, capsys, out) == cells(chain='envelope', following=COMPLETE)
+
+
+def test_c1_changed_survey_stage_makes_inventory_stale(repo, capsys, out):
+    """C1: a survey stage has no place of its own, but inventory takes it upstream, so a newer held
+    survey_detail is still seen through the receipts done rule."""
+    region = build_chain(out, FIRST, 'digests')
+    survey = run_stage(region, 'survey_detail', receipts.Ref('zone', 'public'))
+    run_stage(region, 'inventory', [receipts.Ref('digests'), survey])
+    run_stage(region, 'survey_detail', receipts.Ref('zone', 'public'), hold=True, params={'revision': 2})
+    assert report(repo, capsys, out) == cells(chain='digests stale:inventory', following='inventory')
 
 
 def test_c1_live_uses_the_newest_receipt(repo, capsys, out):
