@@ -31,6 +31,8 @@ The root `conftest.py` turns bytecode writing off (`sys.dont_write_bytecode`, an
 
 The classes still run under `unittest` (the research workflows use `python -m unittest research.tests.gis.test_<name>`).
 
+The Four128 synthetic receipt tests call the real path guard. If the runner's default temporary directory is in the checkout or has a `scratch` or `mission*` ancestor, export `SKIPPERCAST_TEST_RECEIPT_ROOT` at runner entry (including prepush) to an existing, writable, absolute directory in approved test evidence storage outside those trees. Both pytest and unittest create and clean up unique children there. This setting does not move other tests' temporary files or change the production guard.
+
 ### Parallel runs
 
 CI runs pytest in 4 parallel workers ([pytest-xdist](https://pytest-xdist.readthedocs.io/), pinned in the `test` extra and `requirements-test.txt`) with `-n 4 --dist load` in the `check` job and in the pull-request GIS step of `survey-tests` (the full suite on `main` and nightly still runs in one process). Run the suite the way CI does with:
