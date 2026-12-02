@@ -258,8 +258,17 @@ export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, se
         ADVISOR_BEST_BETS: 'true', ADVISOR_HOWD_IT_GO: 'true'}, contact, message, now, deps: {fetcher: api.fetcher}});
       row.reply = result.actions.filter(a => a.type === 'send_text').map(a => a.text).join('\n');
       row.intent = result.intent;
-      row.status = row.reply.trim() ? 'completed' : 'failed';
-      row.problems = row.status === 'completed' ? judgeQuestion(spec, row.reply) : ['no reply'];
+      // The engine never throws on its turn budget or a fifth tool_use: it sends a canned reply and opens a review.
+      // A model timeout is an execution failure; any other engine review is named on the completed row.
+      const reviews = result.actions.filter(a => a.type === 'review_open' && a.refId === message.id).map(a => a.reason);
+      row.engine_reviews = reviews;
+      if (reviews.includes('model_timeout')) {
+        row.status = 'failed';
+        row.problems = ['engine outcome: model_timeout (canned reply, not a model answer)'];
+      } else {
+        row.status = row.reply.trim() ? 'completed' : 'failed';
+        row.problems = row.status === 'completed' ? [...judgeQuestion(spec, row.reply), ...reviews.map(r => `engine review: ${r}`)] : ['no reply'];
+      }
     } catch (error) {
       row.status = 'failed';
       row.problems = [`error: ${String(error?.message ?? error).slice(0, 200)}`];
