@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.fishbrain_keys import PortKey, TaxonKey, port_key, taxon_key
+from research.lib.fishbrain_keys import PortKey, TaxonKey, port_key, taxon_key
 
 
 @pytest.mark.parametrize(

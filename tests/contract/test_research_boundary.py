@@ -15,7 +15,7 @@ from tests._support import ROOT
 # Research prefixes; a product tool that happens to share one is listed explicitly.
 RESEARCH_PREFIXES = ('audit_', 'screen_', 'triage_', 'review_', 'discover_', 'inspect_', 'summarize_',
                      'queue_', 'compile_', 'reconcile_', 'measure_', 'qualify_', 'merge_', 'split_',
-                     'assess_', 'fetch_', 'import_', 'inventory_')
+                     'assess_', 'fetch_', 'import_', 'inventory_', 'fishbrain_')
 # Run by daily-data.yml; their outputs (survey-discovery.json, survey-products.json) are loaded by the app.
 # measure_startup.mjs measures the app itself; the startup budget browser test (e2e/startup.spec.ts) runs it.
 PRODUCT_EXCEPTIONS = {'audit_noaa_survey_products.py', 'discover_noaa_surveys.py', 'measure_startup.mjs'}
