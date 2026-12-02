@@ -473,8 +473,8 @@ def _capture_outputs(region, manifest, digest, package_generation):
 def _check_rendering(data, row):
     """Decode a capture and require visible chart content and an inked navigation notice.
 
-    The capture script records the notice element's box. Pixels must show text-like ink there and
-    non-uniform rendering elsewhere, so a blank or placeholder image cannot carry the claim.
+    The capture records the notice and DOM chrome boxes. Pixels must show text-like ink in the
+    notice and non-uniform rendering outside all those boxes; controls alone are not Chart content.
     """
     import numpy as np
     from rasterio.errors import NotGeoreferencedWarning
@@ -487,11 +487,17 @@ def _check_rendering(data, row):
             if image.dtypes[0] != 'uint8' or image.count not in (3, 4) or image.shape != (height, width):
                 raise ValueError('shots: expected an 8-bit RGB or RGBA capture at the viewport size')
             rgb = image.read([1, 2, 3])
+    def valid_box(box, minimum=(1, 1)):
+        return (isinstance(box, list) and len(box) == 4 and all(type(v) is int for v in box)
+                and box[0] >= 0 and box[1] >= 0 and box[2] >= minimum[0] and box[3] >= minimum[1]
+                and box[0] + box[2] <= width and box[1] + box[3] <= height)
+
     box = row.get('notice_box')
-    if (not isinstance(box, list) or len(box) != 4 or any(type(v) is not int for v in box)
-            or box[2] < NOTICE_MIN[0] or box[3] < NOTICE_MIN[1] or box[0] < 0 or box[1] < 0
-            or box[0] + box[2] > width or box[1] + box[3] > height):
+    if not valid_box(box, NOTICE_MIN):
         raise ValueError('shots: capture has no usable navigation notice box')
+    chrome = row.get('chrome_boxes')
+    if not isinstance(chrome, list) or not all(valid_box(b) for b in chrome):
+        raise ValueError('shots: capture has no usable chrome_boxes list')
     x, y, w, h = box
     light = _lstar(rgb)
     notice = light[y:y + h, x:x + w]
@@ -500,6 +506,10 @@ def _check_rendering(data, row):
         raise ValueError('shots: capture shows no navigation notice text in its notice box')
     chart = np.ones(light.shape, dtype=bool)
     chart[y:y + h, x:x + w] = False
+    for cx, cy, cw, ch in chrome:
+        chart[cy:cy + ch, cx:cx + cw] = False
+    if chart.mean() < 0.25:
+        raise ValueError('shots: chrome covers the Chart')
     rest = light[chart]
     packed = (rgb[0].astype('uint32') << 16) | (rgb[1].astype('uint32') << 8) | rgb[2]
     colours = np.unique(packed[chart]).size
