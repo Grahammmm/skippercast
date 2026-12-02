@@ -50,13 +50,13 @@ const build = (opts = {}, extra = {}) => buildScores({region: REGION, intel: fee
 const row = (file, area, date, block) => file.rows.find(r => r.area === area && r.date === date && r.block === block);
 const H = Object.fromEntries(GROUNDS.map(g => [g.name, habitatFit(g, TARGETS).value]));
 
-test('the three allowlisted reef grounds map to their nearest coastal forecast point; offshore points are never used', () => {
-  assert.deepEqual(GROUNDS.map(g => [g.name, g.point]), [['Pecho Rock', 'avila'], ['Diablo coast', 'avila'], ['Morro Bay coast', 'central']]);
+test('the two allowlisted reef grounds map to their nearest coastal forecast point; offshore points are never used', () => {
+  assert.deepEqual(GROUNDS.map(g => [g.name, g.point]), [['Diablo coast', 'avila'], ['Morro Bay coast', 'central']]);
   // On top of an offshore point: still the nearest coastal one.
   assert.equal(nearestPoint(REGION, 35.3, -121.5), 'north');
   assert.equal(nearestPoint({...REGION, forecast_points: REGION.forecast_points.filter(p => p.offshore)}, 35.3, -121.5), null);
   // A ground missing from the charter list, or not a reef ground, is dropped; nothing is invented.
-  assert.deepEqual(reefGrounds(REGION, [...PUBLIC, {name: 'Nowhere', charter_ground_id: 'CHARTER-NONE', species: ['lingcod']}], CHARTER).length, 3);
+  assert.deepEqual(reefGrounds(REGION, [...PUBLIC, {name: 'Nowhere', charter_ground_id: 'CHARTER-NONE', species: ['lingcod']}], CHARTER).length, 2);
   assert.deepEqual(reefGrounds(REGION, [{...PUBLIC[0], species: ['halibut']}], CHARTER), []);
 });
 
@@ -75,8 +75,8 @@ test('a calm forecast opens every block and ranks by conditions then habitat; th
   const file = build();
   assert.equal(file.rows.length, GROUNDS.length * BLOCKS.length * 2);
   assert.ok(file.rows.every(r => r.gate === 'pass' && r.conditions.comfort === 'comfortable' && r.conditions.value === 1 && r.conditions.evidence === 'Moderate'));
-  const r = row(file, 'Pecho Rock', DATE, 'morning');
-  assert.equal(r.rank, Math.round((WEIGHTS_V1.conditions + WEIGHTS_V1.habitat * H['Pecho Rock']) * 1000) / 1000);
+  const r = row(file, 'Diablo coast', DATE, 'morning');
+  assert.equal(r.rank, Math.round((WEIGHTS_V1.conditions + WEIGHTS_V1.habitat * H['Diablo coast']) * 1000) / 1000);
   const top = bestBets(file, {n: 3});
   const byHabitat = Object.entries(H).sort((a, b) => b[1] - a[1]).map(([n]) => n);
   assert.deepEqual(top.map(t => [t.area, t.date, t.block]), [[byHabitat[0], DATE, 'morning'], [byHabitat[0], DATE, 'midday'], [byHabitat[0], DATE, 'afternoon']]);
@@ -88,17 +88,15 @@ test('a calm forecast opens every block and ranks by conditions then habitat; th
 test('a Rough afternoon at the southern point closes those grounds for that block only; best bets skip closed rows', () => {
   const rough = (p, t) => p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t) ? ROUGH : {};
   const file = build({by: rough});
-  for (const area of ['Pecho Rock', 'Diablo coast']) {
-    const r = row(file, area, DATE, 'afternoon');
-    assert.deepEqual([r.gate, r.rank, r.conditions.comfort], ['rough', null, 'rough']);
-    assert.equal(row(file, area, DATE, 'midday').gate, 'pass');
-  }
+  const r = row(file, 'Diablo coast', DATE, 'afternoon');
+  assert.deepEqual([r.gate, r.rank, r.conditions.comfort], ['rough', null, 'rough']);
+  assert.equal(row(file, 'Diablo coast', DATE, 'midday').gate, 'pass');
   assert.equal(row(file, 'Morro Bay coast', DATE, 'afternoon').gate, 'pass');
   assert.ok(bestBets(file, {n: 50}).every(r => r.gate === 'pass' && r.rank !== null));
   // Bumpy beats nothing but loses to Comfortable: a choppy morning at the north ground ranks below calm grounds.
   const bumpy = build({by: (p, t) => p === 'central' && [6, 7, 8].some(h => at(DATE, h) === t) ? {wind_speed_10m: 16, ecmwf_wind: 16, wind_gusts_10m: 20, ecmwf_gust: 20} : {}});
   const m = row(bumpy, 'Morro Bay coast', DATE, 'morning');
-  assert.ok(m.conditions.value < 1 && m.rank < row(bumpy, 'Pecho Rock', DATE, 'morning').rank, JSON.stringify(m.conditions));
+  assert.ok(m.conditions.value < 1 && m.rank < row(bumpy, 'Diablo coast', DATE, 'morning').rank, JSON.stringify(m.conditions));
 });
 
 test('a small craft advisory closes every overlapping block, even when the forecast is too old to use', () => {
@@ -247,7 +245,7 @@ test('the offline script writes the score file and prints the top three bets', t
     '--daily', join(dir, 'daily.json'), '--now', new Date(NOW).toISOString(), '--days', '2', '--out', join(dir, 'scores.json')], {encoding: 'utf8'});
   const file = JSON.parse(readFileSync(join(dir, 'scores.json')));
   assert.deepEqual(file.rows.length, GROUNDS.length * BLOCKS.length * 2);
-  assert.match(out, /^morro-bay v1: 24 rows \(24 open\)/);
+  assert.match(out, /^morro-bay v1: 16 rows \(16 open\)/);
   assert.equal(out.trim().split('\n').length, 4);
 });
 
@@ -310,7 +308,7 @@ test('get_best_bets: one clear call per open block, reasons and confidence in wo
   assert.ok(first.factors.find(f => f.factor === 'sea comfort').reading.includes('wind ')
     && first.factors.find(f => f.factor === 'reef structure').reading.includes('terrain grade measures structure, not fish'));
   assert.deepEqual([r.angler, r.go_no_go[0], r.advisories_checked], ['small_boat', {date: DATE, call: 'go', day: 'today',
-    why: ['Pecho Rock, Diablo coast, Morro Bay coast: comfortable 06:00-18:00']}, true]);
+    why: ['Diablo coast, Morro Bay coast: comfortable 06:00-18:00']}, true]);
   const text = JSON.stringify(r), data = JSON.stringify({...r, note: undefined});   // the note itself says "Never a percentage"
   assert.equal(/\d\s*%/.test(text), false, text);
   assert.equal(/percent|probability|hotspot|rank|latitude|longitude|SC26-/i.test(data), false, data);
@@ -471,13 +469,13 @@ test('can I go: a go is tied to its area and hours and to the departure coast, b
   // that names only the Avila-side grounds.
   assert.deepEqual(callsFor(roughAt('central'), 'small_boat')[DATE], {date: DATE, call: 'no-go', why: [ROUGH_DEPARTURE]});
   assert.deepEqual(callsFor(roughAt('central'), 'small_boat', 'avila')[DATE].why,
-    ['Pecho Rock, Diablo coast: comfortable 06:00-18:00']);
+    ['Diablo coast: comfortable 06:00-18:00']);
   // The reverse: Avila Rough, Morro Bay coast calm.
   assert.deepEqual(callsFor(roughAt('avila'), 'small_boat')[DATE], {date: DATE, call: 'go', why: ['Morro Bay coast: comfortable 06:00-18:00']});
   assert.deepEqual(callsFor(roughAt('avila'), 'small_boat', 'avila')[DATE], {date: DATE, call: 'no-go', why: [ROUGH_DEPARTURE]});
   // Only the hours both coasts are open: Morro Bay Rough in the morning, Avila Rough in the afternoon.
   const split = build({by: (p, t) => (p === 'central' && [6, 7, 8].some(h => at(DATE, h) === t)) || (p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t)) ? ROUGH : {}});
-  assert.deepEqual(callsFor(split, 'small_boat')[DATE].why, ['Pecho Rock, Diablo coast: comfortable 09:00-12:00, 15:00-18:00',
+  assert.deepEqual(callsFor(split, 'small_boat')[DATE].why, ['Diablo coast: comfortable 09:00-12:00, 15:00-18:00',
     'Morro Bay coast: comfortable 09:00-18:00']);
   // A kayak leaving a Rough coast is a no-go; a charter's sea reading is its port's.
   assert.equal(callsFor(roughAt('central'), 'kayak')[DATE].call, 'no-go');
@@ -530,14 +528,15 @@ test('get_best_bets: with an explicit port, the model gets only that port\'s go,
   assert.equal(fromMorro.bar_check, BAR_CHECK, 'Morro Bay has a regulated bar: the bar line rides along');
   // The same forecast from Port San Luis: a go naming only the Avila-side grounds, best bets there only, no bar line.
   const fromAvila = await bets({port: 'port-san-luis', date: DATE}, {intel: roughAt('central')});
-  assert.deepEqual(fromAvila.go_no_go[0].why, ['Pecho Rock, Diablo coast: comfortable 06:00-18:00']);
-  assert.ok(fromAvila.best_bets.length === 3 && fromAvila.best_bets.every(b => b.area !== 'Morro Bay coast'));
+  assert.deepEqual(fromAvila.go_no_go[0].why, ['Diablo coast: comfortable 06:00-18:00']);
+  assert.ok(fromAvila.best_bets.length === 3 && fromAvila.best_bets.every(b => b.area === 'Diablo coast'));
   assert.equal('bar_check' in fromAvila, false);
   // The reverse: Avila Rough, Morro Bay calm.
   const reverse = await bets({port: 'morro-bay', date: DATE}, {intel: roughAt('avila')});
   assert.deepEqual(reverse.go_no_go[0], {date: DATE, call: 'go', why: ['Morro Bay coast: comfortable 06:00-18:00'], day: 'today'});
   assert.ok(reverse.best_bets.length === 3 && reverse.best_bets.every(b => b.area === 'Morro Bay coast'));
-  assert.equal(JSON.stringify(reverse.go_no_go).includes('Pecho') || JSON.stringify(reverse.go_no_go).includes('Diablo'), false);
+  assert.doesNotMatch(JSON.stringify(reverse.go_no_go), /Pecho|Diablo/);
+  assert.doesNotMatch(JSON.stringify([fromMorro, fromAvila, reverse]), /Pecho Rock/);
   assert.deepEqual((await bets({port: 'port-san-luis', date: DATE}, {intel: roughAt('avila')})).go_no_go[0].call, 'no-go');
   // The two directions are different answers (the checker's probe: before the fix they were the same go).
   assert.notDeepEqual(fromMorro.go_no_go, reverse.go_no_go);
@@ -587,13 +586,13 @@ const NAMES = ['sea comfort', 'forecast agreement', 'marine alerts', 'reef struc
 const effects = fs => Object.fromEntries(fs.map(f => [f.factor, f.effect]));
 
 test('explainer: a calm, agreed, checked block on grade A reef shows every input helping, and moon/pressure as untested', () => {
-  const r = row(build(), 'Pecho Rock', DATE, 'morning');
+  const r = row(build(), 'Diablo coast', DATE, 'morning');
   const fs = factorsFor(r);
   assert.deepEqual(fs.map(f => f.factor), NAMES);
-  assert.ok(H['Pecho Rock'] >= GRADE_A, 'the fixture ground is grade A on the atlas cut-offs');
+  assert.ok(H['Diablo coast'] >= GRADE_A, 'the fixture ground is grade A on the atlas cut-offs');
   assert.deepEqual(effects(fs), {'sea comfort': 'helps', 'forecast agreement': 'helps', 'marine alerts': 'helps', 'reef structure': 'helps', 'moon and pressure': 'neutral'});
   assert.match(fs[0].reading, /^comfortable, wind 6 kt NW, seas /);
-  assert.match(fs[3].reading, /^best reef marks average grade A, 11 mapped reef search targets/);
+  assert.match(fs[3].reading, /^best reef marks average grade A, 8 mapped reef search targets/);
   assert.deepEqual(fs[4], UNTESTED);
   assert.ok(fs.every(f => typeof f.source === 'string' && f.source.length && ['helps', 'neutral', 'hurts'].includes(f.effect)));
   assert.equal(/\d\s*%|0\.\d|rank|latitude|longitude/i.test(JSON.stringify(fs)), false, JSON.stringify(fs));
@@ -638,7 +637,7 @@ test('explainer: marine alerts describe the last NWS check, not a live all-clear
     [`alerts-${z}`, {status: 'ok', checked_at: new Date(NOW - 20 * 3600000).toISOString(), data: {alerts: []}}]))};
   const file = build({}, {daily: old});
   assert.equal(file.advisories_checked, true);
-  const later = row(file, 'Pecho Rock', NEXT, 'afternoon');
+  const later = row(file, 'Diablo coast', NEXT, 'afternoon');
   assert.notEqual(later.rank, null);
   const alerts = factorsFor(later)[2];
   assert.deepEqual([alerts.factor, alerts.reading, alerts.effect], ['marine alerts', ALERTS_AT_LAST_CHECK, 'helps']);
@@ -651,7 +650,7 @@ test('explainer: marine alerts describe the last NWS check, not a live all-clear
 
 test('explainer: a row a gate closed or that has no rank explains nothing (no call, no reasons for one)', () => {
   const rough = build({by: (p, t) => p === 'avila' && [12, 13, 14].some(h => at(DATE, h) === t) ? ROUGH : {}});
-  assert.deepEqual(factorsFor(row(rough, 'Pecho Rock', DATE, 'afternoon')), []);
+  assert.deepEqual(factorsFor(row(rough, 'Diablo coast', DATE, 'afternoon')), []);
   assert.ok(build({ageH: 40}).rows.every(r => factorsFor(r).length === 0));
   const unchecked = buildScores({region: REGION, intel: feed(), daily: {sources: {}}, grounds: GROUNDS, targets: TARGETS, dates: [DATE], now: NOW});
   assert.ok(unchecked.rows.every(r => r.gate === 'unchecked' && factorsFor(r).length === 0));
