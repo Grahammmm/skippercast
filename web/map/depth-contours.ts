@@ -134,6 +134,8 @@ export function omittedNote(omitted: readonly OmittedSource[]): string {
 }
 /** SC0922-10: the card wording for a bound survey the file leaves out, as catalogue parts; empty exactly when `omittedNote` is ''. */
 const cid = (key: string): StringId => `mark.layer.contour.${key}` as StringId;
+/** RMSC-36: the producer's token for a source that states no survey date (platform/depth_contours.py UNSTATED_SURVEY_DATE). */
+export const UNSTATED_SURVEY_DATE = 'unstated';
 export function omittedCopy(omitted: readonly OmittedSource[]): MarkCopyPart[] {
   const unreviewed = omitted.filter(o => o.review_status !== 'approved'), untraced = omitted.filter(o => o.review_status === 'approved');
   const n = unreviewed.length, m = untraced.length;
@@ -330,14 +332,16 @@ export function contourMark(properties: Record<string, unknown> | null | undefin
   if (!s || !KINDS.includes(p.kind as string)) return null;
   const v2 = v2Zoom !== undefined;
   if (v2 && !visibleAt(p, v2Zoom) || tierSet && p.tier === tierSet.pier) return null;
-  const source = `Surveyed ${s.survey_date} · ${s.vertical_datum}`;
+  // RMSC-36: a source that states no date says so where the date would be; no year comes from its id, name, file or URL.
+  const unstated = s.survey_date === UNSTATED_SURVEY_DATE;
+  const source = unstated ? `Survey date not stated by the source · ${s.vertical_datum}` : `Surveyed ${s.survey_date} · ${s.vertical_datum}`;
   // The v1 basis describes 16 m blocks and the old 600 ft shelf limit; neither applies to v2.
   const basis = v2 ? 'Not for navigation.' : layerEntry(REGISTRY_ID).basis;
   const terms = /^https:\/\//.test(s.url) ? [{href: s.url, label: 'Survey data release'}] : undefined;
   const note = omittedNote(omitted), more = note ? ` ${note}` : '';
   // The card's words as catalogue parts: the registry's own basis sentence, the code's wrappers; names, ids and dates stay as published.
   const moreCopy: MarkCopyPart[] = note ? [' ', ...omittedCopy(omitted)] : [];
-  const sourceCopy = [cp(cid('source'), {date: s.survey_date, datum: s.vertical_datum})];
+  const sourceCopy = [unstated ? cp(cid('sourceUnstated'), {datum: s.vertical_datum}) : cp(cid('source'), {date: s.survey_date, datum: s.vertical_datum})];
   const common = {source: sourceCopy, basis: [cp(v2 ? 'brief.skill.nav' : 'layer.depth-contours.basis')]};
   const copyTerms = terms ? {copyTerms: [[cp(cid('release'))]]} : {};
   if (p.kind === 'unresolved-area') {

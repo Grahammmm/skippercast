@@ -108,6 +108,7 @@ function contourCards() {
   cards['contour 150 one untraced'] = contourMark({kind: 'contour', source_id: 'usgs-test', depth_ft: 150}, [SRC], [{source_id: 'ok', review_status: 'approved'}, {source_id: 'c', review_status: 'candidate'}]);
   cards['contour 60 filled'] = contourMark({kind: 'contour', source_id: 'usgs-test', depth_ft: 60, provenance: 'filled'}, [SRC], OMITTED.one);
   cards['contour 90 verified'] = contourMark({kind: 'contour', source_id: 'usgs-test', depth_ft: 90, provenance: 'verified'}, [SRC]);
+  cards['contour 150 unstated survey date'] = contourMark({kind: 'contour', source_id: 'usgs-test', depth_ft: 150}, [{...SRC, survey_date: 'unstated'}]);
   for (const reason of ['hole', 'ring-range', 'datum-suspect', 'nodata']) cards[`unresolved ${reason}`] = contourMark({kind: 'unresolved-area', source_id: 'usgs-test', reason}, [SRC], OMITTED.many);
   cards['unresolved conflict'] = contourMark({kind: 'unresolved-area', source_id: 'usgs-test', reason: 'conflict', shoal_hint_ft: 42}, [SRC]);
   return cards;
