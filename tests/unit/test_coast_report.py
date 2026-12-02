@@ -422,7 +422,8 @@ class Publication(TestCase):
             (root / "regions/morro-bay/latest.json").write_text(json.dumps(live()))
             with patch.object(cr.http, "Session", side_effect=default_session) as constructor, \
                     patch.object(cr, "assemble", side_effect=assemble):
-                self.assertEqual(cr.main(["--root", tmp], now=NOW), 0)
+                with patch.object(cr, "HIDE_RESTRICTED_CATCH", False):
+                    self.assertEqual(cr.main(["--root", tmp], now=NOW), 0)
             constructor.assert_called_once_with(allowed_hosts=cr.HOSTS, min_interval={"api.weather.gov": 1.0})
             self.assertEqual(json.loads((root / "regions/morro-bay/coast-report.json").read_text()), expected)
         self.assertEqual(sleeps, [1.0, 1.0])
@@ -438,11 +439,28 @@ class Publication(TestCase):
                 self.assertEqual(cr.main(["--root", tmp], session=http.FakeSession(routes()), now=NOW), 0)
             constructor.assert_not_called()
             path = root / "regions/morro-bay/coast-report.json"
-            self.assertEqual(json.loads(path.read_text()), json.loads(FIXTURE.read_text()))
+            raw = json.loads(FIXTURE.read_text())
+            expected = {k: v for k, v in raw.items() if k != "catchContext"}
+            expected.update(catches=[], catchStatus="No local charter reports are available for this area.",
+                            sources=[s for s in raw["sources"] if s["id"] != "landing-reports"])
+            self.assertEqual(json.loads(path.read_text()), expected)
+            clean = path.read_bytes()
             down = {url: http.TransportError("offline") for url in routes()}
             (root / "regions/morro-bay/latest.json").write_text(json.dumps({**live(), "sources": {}}))
-            self.assertEqual(cr.main(["--root", tmp], session=http.FakeSession(down), now=NOW), 1)
-            self.assertEqual(json.loads(path.read_text()), json.loads(FIXTURE.read_text()))  # untouched
+            # A failed refresh must not republish the restricted fields of a carried-over report.
+            path.write_text(json.dumps(raw))
+            self.assertEqual(cr.main(["--root", tmp], session=http.FakeSession(down), now=NOW), 3)
+            self.assertEqual(path.read_bytes(), clean)
+            with patch.object(cr, "atomic_json", side_effect=AssertionError("clean retry rewrites report")):
+                self.assertEqual(cr.main(["--root", tmp], session=http.FakeSession(down), now=NOW), 3)
+            self.assertEqual(path.read_bytes(), clean)
+            # A readable but uncheckable carry-over must also stop publication.
+            for bad, error in [("{", json.JSONDecodeError), ('{"previous":"useful edition"}', ValueError)]:
+                with self.subTest(carry_over=bad):
+                    path.write_text(bad)
+                    with self.assertRaises(error):
+                        cr.main(["--root", tmp], session=http.FakeSession(down), now=NOW)
+                    self.assertEqual(path.read_text(), bad)
 
     def test_inputs_are_not_changed(self):
         feed = live()
