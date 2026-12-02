@@ -2130,6 +2130,7 @@
 "mark.layer.contour.minor":{"en":"Depth contour · every {n} ft"},
 "mark.layer.contour.release":{"en":"Survey data release"},
 "mark.layer.contour.source":{"en":"Surveyed {date} · {datum}"},
+"mark.layer.contour.sourceUnstated":{"en":"Survey date not stated by the source · {datum}"},
 "mark.layer.contour.reading.hole":{"en":"The survey has no usable measurement here; the gap is too large to fill safely."},
 "mark.layer.contour.reading.conflict":{"en":"Two surveys disagree here; the shallower reading is {depth} ft. Treat as a possible shoal."},
 "mark.layer.contour.reading.ringRange":{"en":"A small gap on a steep or rough bottom; not filled."},

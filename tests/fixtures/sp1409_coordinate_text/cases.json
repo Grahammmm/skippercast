@@ -40,6 +40,6 @@
     "input": "Keep the first sentence. Fish at 35 10.5 N, 120 49.0 W. Keep the last sentence!",
     "expected": "Keep the first sentence. Keep the last sentence!"
   },
-  "public_areas": ["Pecho Rock", "Diablo coast", "Morro Bay coast"],
+  "public_areas": ["Diablo coast", "Morro Bay coast"],
   "excluded_names": ["Secret Hole", "SC-AREA-001", "Estero Bay shallow sand & mud"]
 }

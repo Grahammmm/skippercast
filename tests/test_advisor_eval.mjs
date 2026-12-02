@@ -4,7 +4,9 @@
 // run without ANTHROPIC_API_KEY.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {parseArgs, judge, judgeDaily, judgeCaption, questionCases, judgeQuestion, runQuestions, DAILY_CASES, CAPTION_CASES, SUITES} from '../scripts/advisor/eval.mjs';
@@ -15,8 +17,8 @@ const script = fileURLToPath(new URL('../scripts/advisor/eval.mjs', import.meta.
 
 test('parseArgs: suites, case, model; unknown options and suites fail', () => {
   assert.deepEqual(SUITES, ['system', 'daily', 'caption']);
-  assert.deepEqual(parseArgs([]), {only: null, model: null, suite: null, help: false, questions: null, out: null, seed: null});
-  assert.deepEqual(parseArgs(['--suite', 'daily', '--case', 'daily-landing-only', '--model', 'm']), {only: 'daily-landing-only', model: 'm', suite: 'daily', help: false, questions: null, out: null, seed: null});
+  assert.deepEqual(parseArgs([]), {only: null, model: null, suite: null, help: false, questions: null, out: null, seed: null, maxRequests: null});
+  assert.deepEqual(parseArgs(['--suite', 'daily', '--case', 'daily-landing-only', '--model', 'm']), {only: 'daily-landing-only', model: 'm', suite: 'daily', help: false, questions: null, out: null, seed: null, maxRequests: null});
   assert.throws(() => parseArgs(['--suite', 'everything']), /unknown suite/);
   assert.throws(() => parseArgs(['--fast']), /unknown option/);
 });
@@ -66,9 +68,84 @@ test('without ANTHROPIC_API_KEY the script refuses to run (exit 1) and calls not
 });
 
 test('parseArgs: --questions picks the questions suite; the suite without a file, or a file with another suite, fails', () => {
-  assert.deepEqual(parseArgs(['--questions', 'q.json', '--out', 'o.json', '--case', 'B01']), {only: 'B01', model: null, suite: 'questions', help: false, questions: 'q.json', out: 'o.json', seed: null});
+  assert.deepEqual(parseArgs(['--questions', 'q.json', '--out', 'o.json', '--case', 'B01']), {only: 'B01', model: null, suite: 'questions', help: false, questions: 'q.json', out: 'o.json', seed: null, maxRequests: null});
   assert.throws(() => parseArgs(['--suite', 'questions']), /--questions <file>/);
   assert.throws(() => parseArgs(['--suite', 'daily', '--questions', 'q.json']), /--questions <file>/);
+  for (const flag of ['--model', '--questions', '--out', '--seed', '--suite', '--max-requests']) {
+    for (const suffix of [[], ['--help'], [' ']]) {
+      assert.throws(() => parseArgs(['--case', 'B01', flag, ...suffix]), new RegExp(`${flag} requires`));
+    }
+  }
+  for (const [flag, first, second] of [['--case', 'B01', 'B02'], ['--model', 'first', 'second'], ['--max-requests', '1', '2']]) {
+    assert.throws(() => parseArgs(['--questions', 'q.json', flag, first, flag, second]), new RegExp(`${flag} given twice`));
+  }
+  for (const invalid of ['0', '1.5', '1e3', '9007199254740992']) {
+    assert.throws(() => parseArgs(['--questions', 'q.json', '--max-requests', invalid]), /positive integer/);
+  }
+  assert.throws(() => parseArgs(['--questions', 'q.json', '--case=B01']), /unknown option/);
+  assert.equal(parseArgs(['--questions', 'q.json', '--max-requests', '7']).maxRequests, 7);
+});
+
+test('questions CLI refuses model fallback and invalid selections without overwriting a transcript', {skip: sqliteUnavailable || false}, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'advisor-eval-'));
+  const questions = join(dir, 'questions.json'), out = join(dir, 'transcript.json');
+  t.after(() => { rmSync(questions); rmSync(out); rmSync(dir, {recursive: true}); });
+  writeFileSync(out, 'previous transcript');
+  for (const [set, args, expected] of [
+    [[], [], /requires an explicit --model/],
+    [[], ['--model', 'model with spaces'], /does not resolve to the exact requested model/],
+    [[], ['--model', 'test-preview-model'], /empty question set/],
+    [[{id: 'A', text: 'Synthetic'}], ['--model', 'test-preview-model', '--case', 'B'], /no question with id B/],
+  ]) {
+    writeFileSync(questions, JSON.stringify(set));
+    // Even on the old runner, each case selects zero rows: no model call can occur.
+    const result = spawnSync(process.execPath, [script, '--questions', questions, '--out', out, ...args], {
+      env: {ANTHROPIC_API_KEY: 'offline-stub'}, encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, expected);
+    assert.equal(readFileSync(out, 'utf8'), 'previous transcript');
+  }
+});
+
+test('questions CLI distinguishes an interrupted run from a completed rubric miss', {skip: sqliteUnavailable || false}, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'advisor-eval-'));
+  t.after(() => rmSync(dir, {recursive: true}));
+  const questions = join(dir, 'questions.json'), out = join(dir, 'transcript.json');
+  const offline = join(dir, 'offline.mjs');
+  // Run the actual CLI and engine, but make every fetch offline. A provider failure used to exit 0.
+  writeFileSync(offline, `let requests = 0;
+    globalThis.fetch = async () => {
+      if (++requests !== 1) throw Error('unexpected extra request');
+      if (process.env.TEST_TURN === 'throw') throw Error('synthetic provider failure');
+      return new Response(JSON.stringify({content: [{type: 'text', text: 'A guaranteed bite.'}], stop_reason: 'end_turn'}));
+    };
+  `);
+  const cases = [{id: 'A', text: 'Can I go fishing?', reply_not: ['guaranteed']}, {id: 'B', text: 'What about tomorrow?'}];
+  const run = (mode, ...args) => spawnSync(process.execPath, ['--import', offline, script,
+    '--questions', questions, '--model', 'test-preview-model', '--out', out, ...args], {
+    env: {ANTHROPIC_API_KEY: 'offline-stub', TEST_TURN: mode}, encoding: 'utf8', timeout: 15_000,
+  });
+  writeFileSync(questions, JSON.stringify(cases));
+  writeFileSync(out, 'previous transcript');
+  const failed = run('throw');
+  const transcript = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(failed.status, 1, failed.stderr || failed.stdout);
+  assert.match(failed.stderr, /STOPPED:.*case A.*0\/2 cases completed/);
+  assert.equal(statSync(out).mode & 0o777, 0o600);
+  assert.equal(transcript.usage.requests, 1);
+  assert.match(transcript.stopped, /case A/);
+  assert.deepEqual(transcript.questions.map(row => [row.id, row.status]), [['A', 'failed'], ['B', 'not-run']]);
+  assert.match(transcript.questions[0].problems.join(';'), /synthetic provider failure/);
+  assert.equal(transcript.questions[0].reply, '');
+
+  const completed = run('reply', '--case', 'A');
+  assert.equal(completed.status, 0, completed.stderr);
+  assert.match(completed.stdout, /1 cases, 1 flagged/);
+  const accepted = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(accepted.stopped, null);
+  assert.equal(accepted.questions[0].status, 'completed');
+  assert.deepEqual(accepted.questions[0].problems, ['contains "guaranteed"']);
 });
 
 test('questions CLI rejects --case without an ID before any model request', () => {
@@ -90,6 +167,9 @@ test('questionCases: reads a question set, keeps one id, defaults the language; 
   assert.deepEqual(cases[1], {id: 'ES01', text: '¿Puedo salir mañana?', port: 'morro-bay', language: 'es', planned: [], reply_must: [], reply_not: []});
   assert.deepEqual(questionCases(set.questions, 'ES01').map(c => c.id), ['ES01']);
   assert.throws(() => questionCases({questions: [{id: 'X'}]}), /X: needs an id and a text/);
+  assert.throws(() => questionCases([...set.questions, set.questions[0]], 'B01'), /duplicate id B01/);
+  assert.throws(() => questionCases([...set.questions, set.questions[0]]), /duplicate id B01/);
+  assert.throws(() => questionCases(set, 'B99'), /B99.*B01/);
   assert.throws(() => questionCases({}), /expected/);
 });
 
@@ -119,7 +199,7 @@ test('runQuestions: one web contact per question with its home port and best bet
   const cases = questionCases({questions: [{id: 'L01', port: 'morro-bay', text: 'Can I keep a lingcod this week?', tool_plan: [{tool: 'get_rules'}], reply_not: ['guaranteed']}]});
   const seed = `INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,bag_limit,bag_notes,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)
     VALUES('r-example','*','california-central','lingcod','Lingcod',2,'EXAMPLE-SEEDED-ROW','Example booklet','https://example.org/booklet','2026-11-20','2026-12-20','active','test','2026-11-20T00:00:00Z');`;
-  const {rows, total} = await runQuestions(cases, {runTurn, advisorDatabase, baseEnv: {ANTHROPIC_API_KEY: 'test-key'}, seed, fetchImpl, clock: () => Date.parse('2026-11-29T18:00:00Z')});
+  const {rows, total} = await runQuestions(cases, {runTurn, advisorDatabase, baseEnv: {ANTHROPIC_API_KEY: 'test-key', ADVISOR_MODEL: 'test-preview-model'}, seed, fetchImpl, clock: () => Date.parse('2026-11-29T18:00:00Z')});
   assert.equal(rows.length, 1);
   const [row] = rows;
   assert.equal(row.reply, 'Lingcod are open at Morro Bay. Check the booklet before you go.');
@@ -128,7 +208,50 @@ test('runQuestions: one web contact per question with its home port and best bet
   assert.deepEqual(row.problems, []);
   assert.deepEqual(total, {requests: 2, input: 300, output: 30, cache_read: 50, cache_write: 0});
   assert.ok(requests[0].tools.some(t => t.name === 'get_best_bets'), 'best bets is offered');
+  assert.ok(requests.every(request => request.model === 'test-preview-model'), 'the explicit model reaches Messages');
+  assert.ok(!requests[0].tools.some(t => t.name === 'offer_text_link'), 'no phone-link tool in private preview');
   assert.match(JSON.stringify(requests[0].system), /Morro Bay \(morro-bay\)/, 'the home port reaches the prompt');
   assert.match(JSON.stringify(requests[0].system), /web chat/, 'the contact is a web-chat contact');
   assert.match(JSON.stringify(requests[1].messages), /EXAMPLE-SEEDED-ROW/, 'the seeded rules row reaches the tool result');
+});
+
+test('a real engine continuation cannot exceed the disclosed budget or start another case', {skip: sqliteUnavailable || false}, async () => {
+  globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
+  globalThis.DEPLOYMENT = read('../deployments/production.json');
+  globalThis.SHELLS = {'/': '/index.html'};
+  globalThis.BUILD_ID = 'eval-test';
+  const {runTurn} = await import('../server/advisor/engine.ts');
+  const cases = questionCases([{id: 'A', text: 'When can I fish?'}, {id: 'B', text: 'What about tomorrow?'}]);
+  const events = [];
+  const result = await runQuestions(cases, {
+    runTurn, advisorDatabase, baseEnv: {ANTHROPIC_API_KEY: 'offline-stub'}, maxRequests: 1,
+    log: line => events.push(line),
+    fetchImpl: async () => {
+      events.push('fetch');
+      return new Response(JSON.stringify({content: [{type: 'text', text: 'Wait.'}], stop_reason: 'pause_turn'}));
+    },
+  });
+  assert.deepEqual(events, ['questions: 2 case(s), at most 1 model requests', 'fetch']);
+  assert.equal(result.total.requests, 1);
+  assert.equal(result.stopped, 'budget');
+  assert.deepEqual(result.rows.map(row => row.status), ['failed', 'not-run']);
+  assert.match(result.rows[0].problems.join(';'), /interrupted case A/);
+  assert.match(result.rows[1].problems.join(';'), /^not run:/);
+});
+
+test('default cap is five per question: exact completion passes, an extra attempt is refused', async () => {
+  const cases = questionCases([{id: 'A', text: 'Synthetic'}]);
+  const db = () => ({sql: {prepare: () => ({run() {}, get: () => ({})})}, db: {}});
+  for (const attempts of [5, 6]) {
+    const result = await runQuestions(cases, {
+      advisorDatabase: db, baseEnv: {}, fetchImpl: async () => new Response('{}'),
+      runTurn: async ({deps}) => {
+        for (let i = 0; i < attempts; i++) await deps.fetcher('https://example.invalid');
+        return {actions: [{type: 'send_text', text: 'ok'}], intent: 'chat'};
+      },
+    });
+    assert.equal(result.budget, 5);
+    assert.equal(result.total.requests, 5);
+    assert.equal(result.stopped, attempts === 5 ? null : 'budget');
+  }
 });

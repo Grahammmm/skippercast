@@ -369,6 +369,17 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+      - name: Public tree metadata scan (report only)
+        if: matrix.python == '3.11'
+        continue-on-error: true
+        run: |
+          # Rule H derives identity from commit metadata, not the CI runner.
+          # Only this matrix leg needs full ancestry; don't fetch historical blobs.
+          if ! git -c protocol.version=2 fetch --no-tags --unshallow --filter=blob:none origin "$GITHUB_SHA" >/dev/null 2>&1; then
+            echo 'Public tree privacy scan incomplete: commit ancestry unavailable.' >&2
+            exit 2
+          fi
+          python tools/check_public_tree.py
       - name: Package installs and imports outside the checkout
         run: |
           python -m pip install -e .
