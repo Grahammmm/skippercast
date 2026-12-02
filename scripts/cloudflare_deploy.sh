@@ -128,10 +128,20 @@ if ! out=$($WRANGLER r2 bucket create "$BACKUP_BUCKET" 2>&1); then
 fi
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 backup="var/d1-$stamp.sql"
-$WRANGLER d1 export "$DB_NAME" --remote --output "$backup" --config "$CONFIG"
-$WRANGLER r2 object put "$BACKUP_BUCKET/d1/$stamp-${DEPLOY_SHA:-${GITHUB_SHA:-local}}.sql" --file "$backup" --remote --config "$CONFIG" >/dev/null
+# Wrangler can print a signed export URL on either stream. Never forward or
+# persist its diagnostics in Actions; log only the failed stage.
+if ! $WRANGLER d1 export "$DB_NAME" --remote --output "$backup" --config "$CONFIG" >/dev/null 2>&1; then
+  rm -f "$backup"
+  echo '::error::D1 backup export failed; migrations not started' >&2
+  exit 1
+fi
+if ! $WRANGLER r2 object put "$BACKUP_BUCKET/d1/$stamp-${DEPLOY_SHA:-${GITHUB_SHA:-local}}.sql" --file "$backup" --remote --config "$CONFIG" >/dev/null 2>&1; then
+  rm -f "$backup"
+  echo '::error::D1 backup upload failed; migrations not started' >&2
+  exit 1
+fi
 rm -f "$backup"
-echo "D1 export saved to r2://$BACKUP_BUCKET/d1/$stamp-${DEPLOY_SHA:-${GITHUB_SHA:-local}}.sql"
+echo 'D1 backup saved to the private backup bucket.'
 
 $WRANGLER d1 migrations apply "$DB_NAME" --remote --config "$CONFIG"
 # Record the version serving traffic now, so a failed smoke test can roll back to it.
