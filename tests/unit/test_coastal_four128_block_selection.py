@@ -21,7 +21,7 @@ import pytest
 
 from skippercast.coastal.authenticated_v1.profiles import CONTAINED, LARGER, grant_identity
 from skippercast.coastal.coordinator.ordered_trial import LARGER_AFFINE, LARGER_BOUNDS, LARGER_WINDOWS
-from tests._support import ROOT
+from tests._support import ROOT, four128_tempdir
 
 SCRIPT = ROOT / "research" / "scripts" / "coastal_four128_window_scan.py"
 PRESCAN = Path.home() / "skippercast-data/2026-10-07-pge-south/outputs/t08-four128-20261019/window-prescan"
@@ -157,13 +157,13 @@ class BlockRule(unittest.TestCase):
 class SelectBlockMode(unittest.TestCase):
     """--select-block reads a pinned receipt and its erratum and never opens the source."""
 
-    @pytest.fixture(autouse=True)
-    def selection_inputs(self, tmp_path, request):
+    def setUp(self):
+        directory = four128_tempdir()
+        self.addCleanup(directory.cleanup)
+        self.dir = Path(directory.name).resolve()
+
         self.scan = load_scan()
-        request.addfinalizer(lambda: sys.modules.pop("coastal_four128_window_scan", None))
-        # Keep the physical receipt in pytest's per-test directory, not the checkout.
-        # A runner under 'scratch' or 'mission*' must supply a permitted pytest base.
-        self.dir = tmp_path.resolve()
+        self.addCleanup(sys.modules.pop, self.scan.__name__, None)
         valid = {**block(3762, 3360, 0.388), **block(3762, 3488, 0.388)}
         rows = table(valid)
         reference = [r for r in rows if r["window"][:2] in ([3890, 3488], [3890, 3360], [4018, 3360])]
