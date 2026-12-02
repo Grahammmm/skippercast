@@ -99,6 +99,7 @@ test('a directory that fails to load keeps the port in the address and the contr
 });
 
 test('a dismissed share sheet does nothing; a refused one falls through to the clipboard', async ({page, context, pageErrors}) => {
+  await page.clock.install();
   await stubShare(context, {sheet: true, reject: 'AbortError'});
   await page.goto(`/map?ui=v2&region=${SOCAL}&port=san-diego`);
   await press(page);
@@ -107,9 +108,14 @@ test('a dismissed share sheet does nothing; a refused one falls through to the c
   await expect(status(page)).toHaveText('');
   await expect(page.getByLabel('Link to copy')).toHaveCount(0);
   await page.evaluate(() => Object.defineProperty(navigator, 'share', {value: async () => { throw new DOMException('x', 'NotAllowedError'); }}));
+  // Observe the transient confirmation before its three-second timer can win on a busy runner.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await press(page);
   await expect(status(page)).toHaveText('Link copied');
   expect((await copies(page)).length).toBe(1);
+  await page.clock.runFor(3000);
+  await expect(status(page)).toBeEmpty();
+  await page.clock.resume();
 });
 
 test('without a clipboard the link opens selected in a field; Escape closes it and returns to Share; no prompt', async ({page, context, pageErrors}) => {
