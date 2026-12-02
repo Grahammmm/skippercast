@@ -241,8 +241,8 @@ def to_geojson(geometry: Polygon | MultiPolygon, region: str) -> dict:
 
 # --- region.py water ---------------------------------------------------------------------------
 
-# X1-CUSP-1923: Terra approved these bytes and the NOAA-only provenance rule,
-# not the resulting water geometry. Cell extents are the official 5° bins.
+# X1-CUSP-1923 approved these bytes and the NOAA subset with populated SOURCE_ID
+# and SRC_CITA, not the resulting water geometry. Cell extents are the official 5° bins.
 _BULK_ARCHIVES = {
     'N30W120': ((-120, 30, -115, 35), '5ef275e0da2f2ad5c535df6f112d44d07887706994bc9f22e557e2adcb6de2eb'),
     'N30W125': ((-125, 30, -120, 35), 'c7534557b9ba9e0277fbc816d9a4f6d2d0c576c573caef85496b2fe95bc87826'),
@@ -384,7 +384,10 @@ def _bulk_lines(ctx, frame):
                     raise receipts.Held(f'CUSP bulk cell {cell} lacks the expected shoreline geometry or fields')
                 for index, row in enumerate(reader.iterShapeRecords()):
                     props = {k: row.record[k] for k in _BULK_FIELDS}
-                    if props['DAT_SET_CR'] != 'NOAA' or not source_date(props['SRC_DATE']) or not row.shape.points:
+                    if (props['DAT_SET_CR'] != 'NOAA'
+                            or not all(props[key] is not None and str(props[key]).strip()
+                                       for key in ('SOURCE_ID', 'SRC_CITA'))
+                            or not source_date(props['SRC_DATE']) or not row.shape.points):
                         continue
                     geometry = _project(shape(row.shape.__geo_interface__), forward)
                     clipped = list(_line_parts(geometry.intersection(scope)))
