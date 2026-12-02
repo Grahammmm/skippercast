@@ -133,6 +133,38 @@ test('the card names the depth, interval, survey date and datum, and no source n
   assert.equal(contourMark(null, sources), null);
 });
 
+// RMSC-36 (the ROLL-A contour survey-date disposition): the contour stage writes survey_date "unstated" when a source
+// states no date. Believable bugs: the card prints "Surveyed unstated" or a blank, or lifts a year from the id or name.
+const UNSTATED_ID = 'noaa-morro-bay-topobathy-2022-9630';
+const unstatedFile = () => {
+  const d = clone(FULL), rename = id => id === 'usgs-morro-bay' ? UNSTATED_ID : id;
+  for (const s of d.provenance.sources) { s.source_id = rename(s.source_id); s.survey_date = 'unstated'; s.name = `${s.name} 2022`; }
+  for (const f of d.features) { f.properties.source_id = rename(f.properties.source_id); f.properties.survey_date = 'unstated'; }
+  return d;
+};
+
+test('C1: an unstated survey date draws, and every card says the source states none, in English and Spanish, with no year', async () => {
+  await prepareCatalogue('es');
+  const r = assessContours(unstatedFile(), 'morro-bay', TODAY);
+  assert.equal(r.status, 'drawn', 'the explicit token is a valid survey date');
+  const f150 = FULL.features.find(f => f.properties.kind === 'contour' && f.properties.depth_ft === 150);
+  const edge = FULL.features.find(f => f.properties.kind === 'survey-edge');
+  for (const props of [f150.properties, edge.properties, {kind: 'unresolved-area', reason: 'hole'}, {kind: 'unresolved-area', reason: 'conflict', shoal_hint_ft: 40}]) {
+    const m = contourMark({...props, source_id: UNSTATED_ID}, r.sources);
+    assert.equal(m.source, 'Survey date not stated by the source · unverified source datum', props.kind);
+    assert.equal(resolveMarkCopy(m, 'es').source, 'Fecha del levantamiento no indicada por la fuente · unverified source datum', props.kind);
+  }
+});
+
+test('C2: a dated survey keeps its own date on the card, in English and Spanish', async () => {
+  await prepareCatalogue('es');
+  const sources = assessContours(FULL, 'morro-bay', TODAY).sources;
+  const f150 = FULL.features.find(f => f.properties.kind === 'contour' && f.properties.depth_ft === 150);
+  const m = contourMark(f150.properties, sources);
+  assert.equal(m.source, 'Surveyed 2008 · unverified source datum');
+  assert.equal(resolveMarkCopy(m, 'es').source, 'Levantado el 2008 · unverified source datum');
+});
+
 test('the registry entry: always on, Chart only, every zoom; the basis says not for navigation, names the datum and where lines stop', () => {
   const e = layerEntry('depth-contours');
   assert.equal(e.control, 'always');

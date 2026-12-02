@@ -2146,6 +2146,7 @@
     "mark.layer.contour.minor": {"en": "Depth contour · every {n} ft", "es": "Curva de profundidad · cada {n} ft"},
     "mark.layer.contour.release": {"en": "Survey data release", "es": "Publicación de datos del levantamiento"},
     "mark.layer.contour.source": {"en": "Surveyed {date} · {datum}", "es": "Levantado el {date} · {datum}"},
+    "mark.layer.contour.sourceUnstated": {"en": "Survey date not stated by the source · {datum}", "es": "Fecha del levantamiento no indicada por la fuente · {datum}"},
     "mark.layer.contour.reading.hole": {"en": "The survey has no usable measurement here; the gap is too large to fill safely.", "es": "El levantamiento no tiene una medición utilizable aquí; el vacío es demasiado grande para rellenarlo de forma prudente."},
     "mark.layer.contour.reading.conflict": {"en": "Two surveys disagree here; the shallower reading is {depth} ft. Treat as a possible shoal.", "es": "Dos levantamientos discrepan aquí; la lectura menos profunda es de {depth} ft. Trátalo como un posible bajo."},
     "mark.layer.contour.reading.ringRange": {"en": "A small gap on a steep or rough bottom; not filled.", "es": "Un vacío pequeño en un fondo empinado o irregular; no se rellenó."},
