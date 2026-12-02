@@ -85,6 +85,16 @@ const layer = {layout: {"text-field": ['concat', t("spot.unnamed", 'es'), t("spo
                  "const f = {properties: {name: label}};", id='bound fallback in feature properties'),
     pytest.param("const name = t('spot.unnamed', lang);\nconst layer = {layout: {'text-field': ['get', 'name']}};\n"
                  "const f = {properties: {key: 1, name}};", id='shorthand property'),
+    pytest.param("const label: string = t('spot.unnamed', lang);\n"
+                 "const layer = {layout: {'text-field': label}};", id='typed local'),
+    pytest.param("const label: ReturnType<() => Record<string, string>['label']> = t('spot.unnamed', lang);\n"
+                 "const layer = {layout: {'text-field': label}};", id='generic annotation with an arrow'),
+    pytest.param("const field: ['get', string] = ['get', 'name']; const alias = field;\n"
+                 "const layer = {layout: {'text-field': alias}};\n"
+                 "const f = {properties: {name: t('spot.unnamed', lang), note: t('credit', lang)}};",
+                 id='typed bound get through an alias, unrelated property ignored'),
+    pytest.param("const field = ['get', 'name']; const layer = {layout: {'text-field': field}};\n"
+                 "const f = {properties: {name: t('spot.unnamed', lang)}};", id='bound get'),
 ])
 def test_c1_follows_local_binding(tree, capsys, source):
     """C1: a lookup assigned to a local before it is drawn is still selected (else a source name slips through)."""
@@ -105,6 +115,16 @@ def test_c1_follows_local_binding(tree, capsys, source):
     pytest.param("const label = t('credit', lang);\n"
                  "function map() { const label = 'Harbor'; return {layout: {'text-field': label}}; }",
                  set(), id='inner binding shadows an outer one'),
+    pytest.param("const label = t('credit', lang);\n"
+                 "function map() { let label: string; return {layout: {'text-field': label}}; }",
+                 set(), id='uninitialized typed declaration still shadows'),
+    pytest.param("const label = t('credit', lang);\n"
+                 "function map() { let label: string = t('credit', lang); return {layout: {'text-field': string}}; }",
+                 set(), id='type name is not a second binding'),
+    pytest.param("const field = ['get', 'name'];\n"
+                 "function map(field) { return {layout: {'text-field': field}}; }\n"
+                 "const f = {properties: {name: t('credit', lang)}};",
+                 set(), id='shadowed bound get does not select properties'),
     pytest.param("const label = t('spot.unnamed', lang);\n"
                  "function map() { if (ok) { return {layout: {'text-field': label}}; } }",
                  {KEY}, id='outer binding reaches a nested block'),

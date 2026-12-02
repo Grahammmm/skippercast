@@ -202,28 +202,54 @@ def parameter_scopes(tokens: list[str], spans: list[Span]) -> Iterator[tuple[str
                 yield name, first + k, body
 
 
+def type_annotation_end(tokens: list[str], start: int) -> int:
+    """Skip the annotation of a simple named local, stopping at its initializer or boundary."""
+    groups = {**TS_GROUPS, '<': '>'}
+    stack: list[str] = []
+    for i in range(start, len(tokens)):
+        token = tokens[i]
+        if token == '=' and tokens[i + 1:i + 2] == ['>']:
+            continue  # function type arrow, not an initializer
+        if token == '>' and tokens[i - 1] == '=':
+            continue
+        if token in groups:
+            stack.append(groups[token])
+        elif stack and token == stack[-1]:
+            stack.pop()
+        elif not stack and token in ('=', ',', ';', ')', '}', ']', 'const', 'let', 'var', 'return'):
+            return i
+    return len(tokens)
+
+
 def local_bindings(tokens: list[str], spans: list[Span]) -> dict[str, list[Binding]]:
     """Map each local name to the values assigned to it, each tagged with its block scope."""
     declared: dict[str, list[Binding]] = {}
     assigned: list[tuple[str, int, int, int]] = []
     for name, i, body in parameter_scopes(tokens, spans):  # a parameter is a local with no lookup
         declared.setdefault(name, []).append((body, i, i))
+    skip_until = 0
     for i in range(len(tokens) - 1):
+        if i < skip_until:
+            continue
         name = tokens[i]
         if not IDENTIFIER.fullmatch(name):
             continue
         declaration = i > 0 and tokens[i - 1] in ('const', 'let', 'var')
-        if tokens[i + 1] != '=' or (i + 2 < len(tokens) and tokens[i + 2] in ('=', '>')):
+        equals = i + 1
+        if declaration and tokens[equals] == ':':
+            equals = skip_until = type_annotation_end(tokens, equals + 1)
+        if tokens[equals:equals + 1] != ['='] or tokens[equals + 1:equals + 2] in (['='], ['>']):
             if declaration:  # `let label;` still opens a local of that name
                 declared.setdefault(name, []).append((scope_at(spans, i), i, i))
             continue  # not a binding: ==, === or an arrow function (x => ...)
         if i and tokens[i - 1] in ('.', '=', '!', '<', '>'):
             continue  # a member store or a comparison, not a local binding
-        end = ts_value_end(tokens, i + 2)
+        start = equals + 1
+        end = ts_value_end(tokens, start)
         if declaration:
-            declared.setdefault(name, []).append((scope_at(spans, i), i + 2, end))
+            declared.setdefault(name, []).append((scope_at(spans, i), start, end))
         else:
-            assigned.append((name, i, i + 2, end))
+            assigned.append((name, i, start, end))
     bindings = {name: list(rows) for name, rows in declared.items()}
     for name, i, start, end in assigned:  # a bare `label = ...` updates the nearest declared local
         scopes = [row[0] for row in declared.get(name, []) if row[0][0] < i < row[0][1]]
@@ -232,14 +258,13 @@ def local_bindings(tokens: list[str], spans: list[Span]) -> dict[str, list[Bindi
     return bindings
 
 
-def value_keys(tokens: list[str], start: int, end: int, bindings: dict[str, list[Binding]]) -> set[str]:
-    """Literal t() keys in tokens[start:end], following each local name to what its scope assigned."""
-    keys: set[str] = set()
+def value_spans(tokens: list[str], start: int, end: int, bindings: dict[str, list[Binding]]) -> Iterator[Span]:
+    """Follow the value and its visible local aliases, with each binding visited at most once."""
     seen: set[Binding] = set()
     pending = [(start, end)]
     while pending:
         begin, stop = pending.pop()
-        keys.update(lookup_keys(tokens[begin:stop]))
+        yield begin, stop
         for i in range(begin, stop):
             token = tokens[i]
             if (token not in bindings or (i > begin and tokens[i - 1] == '.')
@@ -253,7 +278,10 @@ def value_keys(tokens: list[str], start: int, end: int, bindings: dict[str, list
                 if row[0][1] - row[0][0] == innermost and row not in seen:
                     seen.add(row)
                     pending.append((row[1], row[2]))
-    return keys
+
+
+def value_keys(tokens: list[str], start: int, end: int, bindings: dict[str, list[Binding]]) -> set[str]:
+    return {key for begin, stop in value_spans(tokens, start, end, bindings) for key in lookup_keys(tokens[begin:stop])}
 
 
 def drawn_string_keys(source: str) -> set[str]:
@@ -274,11 +302,12 @@ def drawn_string_keys(source: str) -> set[str]:
             continue
         if name in ('"text-field"', "'text-field'"):
             end = ts_value_end(tokens, i + 2)
-            value = tokens[i + 2:end]
-            keys.update(value_keys(tokens, i + 2, end, bindings))
-            for opening, op, comma, field in zip(value, value[1:], value[2:], value[3:]):
-                if opening == '[' and op in ('"get"', "'get'") and comma == ',' and field.startswith(('"', "'")):
-                    fields.add(field[1:-1])
+            for begin, stop in value_spans(tokens, i + 2, end, bindings):
+                value = tokens[begin:stop]
+                keys.update(lookup_keys(value))
+                for opening, op, comma, field in zip(value, value[1:], value[2:], value[3:]):
+                    if opening == '[' and op in ('"get"', "'get'") and comma == ',' and field.startswith(('"', "'")):
+                        fields.add(field[1:-1])
         elif name in ('properties', '"properties"', "'properties'") and start == '{':
             properties.append(i + 3)
     for i in properties:
