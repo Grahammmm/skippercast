@@ -260,11 +260,15 @@ def test_c2_ready_ignores_the_pipeline_output(repo, capsys, out):
         (FIRST, 'no', COMPLETE), (SECOND, 'yes', 'select')]
 
 
-def test_c2_invalid_receipt(repo, capsys, out):
-    """C2: a receipt that does not parse is `invalid:<stage>` in next, and the chain stops before it."""
+@pytest.mark.parametrize('payload', [pytest.param(b'{not json', id='json'),
+                                      pytest.param(b'\xff', id='utf8')])
+def test_c2_invalid_receipt(repo, capsys, out, payload):
+    """C2: a bad receipt stops at its stage, even if decoding fails before JSON parsing."""
     region = build_chain(out, FIRST, 'select')
-    region.receipt_path('mosaic', 'public').write_text('{not json', encoding='utf-8')
+    region.receipt_path('mosaic', 'public').write_bytes(payload)
+    before = snapshot(out)
     assert report(repo, capsys, out) == cells(chain='select invalid:mosaic', following='invalid:mosaic')
+    assert snapshot(out) == before
 
 
 def test_c2_unreadable_chain_is_invalid_not_a_crash(repo, capsys, out, monkeypatch):

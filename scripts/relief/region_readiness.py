@@ -161,8 +161,19 @@ def _chain(region):
     so the probe is answered "not locked" for this read: a running attempt shows as failed.
     """
     stages, scoped = _stages()
+    read_receipt = receipts.read_receipt
+
+    def read_for_status(path):
+        # Decode errors happen before the receipt reader's JSON error handler.
+        # Give the done rule its usual per-receipt error so it retains the stage and scope.
+        try:
+            return read_receipt(path)
+        except UnicodeDecodeError:
+            raise receipts.ReceiptError(f'{path.name}: not UTF-8') from None
+
     try:
-        with patch.object(receipts, 'is_locked', lambda path: False):
+        with (patch.object(receipts, 'is_locked', lambda path: False),
+              patch.object(receipts, 'read_receipt', read_for_status)):
             verdicts = dict(receipts.chain(region))
     except (OSError, receipts.ReceiptError) as error:
         return _invalid(error), _invalid(error)
