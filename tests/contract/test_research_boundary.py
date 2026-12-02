@@ -15,7 +15,9 @@ from tests._support import ROOT
 # Research prefixes; a product tool that happens to share one is listed explicitly.
 RESEARCH_PREFIXES = ('audit_', 'screen_', 'triage_', 'review_', 'discover_', 'inspect_', 'summarize_',
                      'queue_', 'compile_', 'reconcile_', 'measure_', 'qualify_', 'merge_', 'split_',
-                     'assess_', 'fetch_', 'import_', 'inventory_', 'fishbrain_')
+                     'assess_', 'fetch_', 'import_', 'inventory_')
+# Guard the pilot join helper without classifying unrelated Fishbrain tools by prefix.
+RESEARCH_ONLY_FILENAMES = {'fishbrain_keys.py'}
 # Run by daily-data.yml; their outputs (survey-discovery.json, survey-products.json) are loaded by the app.
 # measure_startup.mjs measures the app itself; the startup budget browser test (e2e/startup.spec.ts) runs it.
 PRODUCT_EXCEPTIONS = {'audit_noaa_survey_products.py', 'discover_noaa_surveys.py', 'measure_startup.mjs'}
@@ -88,8 +90,9 @@ class ResearchBoundaryTest(unittest.TestCase):
 
     def test_new_research_scripts_do_not_land_in_scripts(self):
         misplaced = [p.name for p in sorted((ROOT / 'scripts').iterdir())
-                     if p.name.startswith(RESEARCH_PREFIXES) and p.name not in PRODUCT_EXCEPTIONS]
-        self.assertEqual(misplaced, [], 'put dated audit/research tooling in research/scripts/')
+                     if p.name in RESEARCH_ONLY_FILENAMES
+                     or (p.name.startswith(RESEARCH_PREFIXES) and p.name not in PRODUCT_EXCEPTIONS)]
+        self.assertEqual(misplaced, [], 'put research tooling under research/')
 
     def test_research_scripts_compile(self):
         # Import needs the GIS packages; syntax is checked everywhere so a moved
