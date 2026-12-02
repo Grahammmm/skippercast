@@ -2,8 +2,8 @@
 // § rigging and area advice; AD-1, AD-2, principle 7). Sources: the method
 // catalogs (catalog/primary-strategies.json, catalog/search-methods.json,
 // catalog/targets.json, catalog/species.json) and, for places, only the named
-// public grounds in catalog/advisor/public-grounds.json (taken from
-// dist/data/charter-grounds.json labels). The region's search-plans.json spot
+// public grounds with a public_basis in catalog/advisor/public-grounds.json.
+// The region's search-plans.json spot
 // names are offered to the filter too, and every name that is not on the
 // allowlist is dropped. Nothing here carries a coordinate, a radius or a
 // waypoint, and publicOnly() strips any number that looks like one.

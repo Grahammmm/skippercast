@@ -536,13 +536,13 @@ test('get_species: catalog claims with sources, look-alike cues, the group, and 
   assert.equal(es.lookalikes[0].cues.at(-1), 'mandíbula inferior lisa');
 });
 
-test('public grounds: every allowlisted name is a charter-grounds label and carries no coordinate', () => {
-  const labels = new Set(read('../dist/data/charter-grounds.json').grounds.map(g => g.label));
+test('public grounds: every allowlisted name joins its offline scoring ground and carries no coordinate', () => {
+  const labels = new Map(read('../dist/data/charter-grounds.json').grounds.map(g => [g.id, g.label]));
   const allow = read('../catalog/advisor/public-grounds.json');
   for (const [region, list] of Object.entries(allow.regions)) {
     assert.ok(REGIONS[region] || region === 'morro-bay', region);
     for (const g of list) {
-      assert.ok(labels.has(g.name), `${g.name} is a published charter-ground name`);
+      assert.equal(labels.get(g.charter_ground_id), g.name);
       assert.ok(['reef', 'bank', 'edge'].includes(g.kind));
       assert.doesNotMatch(JSON.stringify(g), COORD, g.name);
       assert.equal(g.general_depth_ft.length, 2);
@@ -562,17 +562,17 @@ test('get_strategy: rig and areas from the catalogs; only allowlisted names; nev
     for (const a of s.areas) assert.ok(read('../catalog/advisor/public-grounds.json').regions['morro-bay'].some(g => g.name === a.name), `${a.name} is allowlisted`);
     const text = JSON.stringify(s);
     assert.doesNotMatch(text, COORD, key);
-    for (const n of ['SC-AREA', 'Secret Hole', 'pinnacle', 'Estero Bay shallow sand & mud']) assert.ok(!text.includes(n), `${n} dropped for ${key}`);
+    for (const n of ['SC-AREA', 'Secret Hole', 'pinnacle', 'Estero Bay shallow sand & mud', 'Pecho Rock']) assert.ok(!text.includes(n), `${n} dropped for ${key}`);
   }
   const ling = all[0];
-  assert.deepEqual(ling.areas.map(a => a.name), ['Pecho Rock', 'Diablo coast', 'Morro Bay coast']);
+  assert.deepEqual(ling.areas.map(a => a.name), ['Diablo coast', 'Morro Bay coast']);
   assert.match(ling.rig, /dropper-loop/);
   assert.match(ling.bait_or_lure, /swimbait/);
   assert.equal(ling.line, null, 'the catalogs give no line spec: null, never invented');
   assert.deepEqual(ling.depth_band_ft, [25, 195]);
   assert.ok(ling.source_notes.length);
   assert.deepEqual(all[3].areas, [], 'no public halibut ground: no area names');
-  assert.deepEqual(advice.publicAreas('southern-california', 'lingcod', ['Pecho Rock']), [], 'the allowlist is per region');
+  assert.deepEqual(advice.publicAreas('southern-california', 'lingcod', ['Diablo coast']), [], 'the allowlist is per region');
   assert.equal(advice.publicOnly('Fish 35.17938, -120.81661 at dawn. Drift the edge.'), 'Drift the edge.');
   assert.equal(advice.publicOnly('Try 35° 10.5′ N.'), null);
 });
@@ -593,10 +593,10 @@ dbTest('get_strategy: first_time until the contact has asked a strategy question
   assert.ok(REQUIRED_PHRASES.includes(AD2_LINE));
   assert.ok(systemPrompt('en').includes(AD2_LINE) && systemPrompt('es').includes(AD2_LINE));
   // Search-plan names read from ASSETS pass through the allowlist too.
-  const assets = {fetch: async () => Response.json({features: [{properties: {name: 'SC-AREA-007', species: ['reef']}}, {properties: {name: 'Pecho Rock', species: ['reef']}}]})};
+  const assets = {fetch: async () => Response.json({features: [{properties: {name: 'SC-AREA-007', species: ['reef']}}, {properties: {name: 'Pecho Rock', species: ['reef']}}, {properties: {name: 'Morro Bay coast', species: ['reef']}}]})};
   const viaAssets = (await tool.run({species_key: 'rockfish'}, {...dataCtx({db}), env: {ASSETS: assets}})).result;
   assert.ok(!JSON.stringify(viaAssets).includes('SC-AREA'));
-  assert.equal(viaAssets.areas[0].name, 'Pecho Rock', 'a named plan area that is allowlisted comes first');
+  assert.deepEqual(viaAssets.areas.map(a => a.name), ['Morro Bay coast', 'Diablo coast'], 'only allowlisted names, with the named plan area first');
 });
 
 // ---- TA-A2: the planning brief (06 § planning, FR-2, AD-4) --------------------------------------
