@@ -209,3 +209,48 @@ test('7. rockfish members (v1.2): portal spawning/prey/common depth for six Morr
   // Fish Brain v2 temperatures for these fish are lab, aggregator or out-of-region values, never a fishing temperature.
   for (const key of PORTAL_MEMBERS) assert.equal(kbFor(key).facts.temperature, null, `${key}.temperature stays null`);
 });
+
+// #3845 F3 (Fable ADVISOR-EVAL): the KB reaches the reply path through get_species.life_history.
+const {TOOL_RESULT_MAX} = await import('../server/advisor/tools/tool.ts');
+const {LIFE_HISTORY_NOTE, getSpecies} = await import('../server/advisor/tools/get_species.ts');
+const species = async (key, language) => (await getSpecies.run({species_key: key}, {language})).result;
+
+test('get_species carries the KB life history with its sources; nulls stay null; labelled not-where-today', async () => {
+  const ling = await species('lingcod');
+  assert.equal(ling.life_history.note, LIFE_HISTORY_NOTE);
+  assert.match(ling.life_history.note, /not where fish are today/);
+  assert.equal(ling.life_history.spawning.value, kbFor('lingcod').facts.spawning.value);
+  assert.equal(ling.life_history.spawning.source, kbFor('lingcod').facts.spawning.source_url);
+  assert.equal(ling.life_history.tactics, null, 'a KB null stays null, never filled in');
+  assert.equal(ling.life_history.season, null);
+  const hal = await species('California halibut');
+  assert.deepEqual(hal.life_history.common_depth, {value: [0, 197], unit: 'ft', source: 'https://marinespecies.wildlife.ca.gov/california-halibut/the-species/'});
+  assert.deepEqual(hal.life_history.primary_depth.value, [0, 300]);
+  assert.equal(hal.life_history.temperature, null);
+  const verm = await species('vermilion');
+  assert.equal(verm.life_history.spawning.value, kbFor('vermilion').facts.spawning.value, 'a group member gets its own facts');
+  const olive = await species('olive rockfish');
+  assert.equal(olive.species_key, 'rockfish', 'the resolver folds olive rockfish into the group');
+  assert.equal(olive.life_history.about, 'olive-rockfish', 'but its life history is the member\'s own');
+  assert.deepEqual(olive.life_history.primary_depth.value, kbFor('olive-rockfish').facts.primary_depth.value);
+  for (const r of [ling, hal, verm]) {
+    for (const [name, f] of Object.entries(r.life_history)) if (f && name !== 'note' && name !== 'about') assert.match(f.source, /^https:\/\//, `${r.species_key}.${name}`);
+  }
+});
+
+test('get_species: no KB facts -> life_history null, rest unchanged; every key fits one read with room to spare', async () => {
+  assert.equal((await species('rockfish')).life_history, null, 'the group record has no facts of its own');
+  const keys = new Set([...CATALOG_IDS, ...EXTRA.keys(), ...SPECIES_KB.species.flatMap(s => [s.id, ...s.members.map(m => m.key)])]);
+  let withKb = 0;
+  for (const key of keys) {
+    for (const language of ['en', 'es']) {
+      const r = await species(key, language);
+      if (r.error) continue;
+      const size = JSON.stringify(r).length;
+      assert.ok(size <= TOOL_RESULT_MAX - 100, `${key}/${language}: ${size} chars`);
+      if (!kbFor(r.species_key)) assert.equal(r.life_history, null, `${key}: no KB row, no life history`);
+      if (r.life_history && language === 'en') withKb++;
+    }
+  }
+  assert.ok(withKb >= 15, `KB facts reach get_species for ${withKb} keys`);
+});

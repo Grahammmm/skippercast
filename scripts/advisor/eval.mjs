@@ -15,10 +15,18 @@
 //   caption  the social caption line (prompts/caption.ts) for three fixed fact sets through
 //            social/drafts.ts captionLine (the recorded line is the drafts test's).
 //
-//   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]
+//   questions  only with --questions <file>: a question set kept outside the repo ({questions: [{id, text, port,
+//            lang, tool_plan, reply_must, reply_not}]}), one fresh web-chat contact per question (home port and
+//            language from the question) with private-preview tools. Prints each reply with the tools it called vs the plan
+//            and the token totals; --out <file> also writes the transcript as JSON for a reader to score; --seed <file>
+//            is SQL run on each fresh database first (e.g. the reviewed rules rows, as the deployment has them).
 //
-// Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error.
-import {readFileSync, readdirSync} from 'node:fs';
+//   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]
+//   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]
+//
+// Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error or an incomplete questions run.
+import {mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {addDays, localDate, realDate} from '../../server/advisor/answers/time.ts';
 
@@ -27,14 +35,28 @@ const read = p => JSON.parse(readFileSync(new URL(p, root)));
 export const SUITES = ['system', 'daily', 'caption'];
 
 export function parseArgs(argv) {
-  const out = {only: null, model: null, suite: null, help: false};
+  const out = {only: null, model: null, suite: null, help: false, questions: null, out: null, seed: null, maxRequests: null};
+  const options = new Map([['--case', 'only'], ['--model', 'model'], ['--questions', 'questions'],
+    ['--out', 'out'], ['--seed', 'seed'], ['--suite', 'suite'], ['--max-requests', 'maxRequests']]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--case') out.only = argv[++i];
-    else if (a === '--model') out.model = argv[++i];
-    else if (a === '--suite') { out.suite = argv[++i]; if (!SUITES.includes(out.suite)) throw Error(`unknown suite ${out.suite} (${SUITES.join(', ')})`); }
-    else if (a === '--help' || a === '-h') out.help = true;
-    else throw Error(`unknown option ${a}`);
+    if (a === '--help' || a === '-h') { out.help = true; continue; }
+    const key = options.get(a);
+    if (!key) throw Error(`unknown option ${a}`);
+    if (out[key] !== null) throw Error(`${a} given twice`);
+    const value = argv[++i];
+    if (!value?.trim() || value.trimStart().startsWith('-')) throw Error(`${a} requires ${key === 'only' ? 'a case ID' : 'a value'}`);
+    out[key] = value;
+  }
+  if (out.suite && ![...SUITES, 'questions'].includes(out.suite)) throw Error(`unknown suite ${out.suite} (${SUITES.join(', ')}, questions)`);
+  if (out.questions && !out.suite) out.suite = 'questions';
+  if ((out.suite === 'questions') !== Boolean(out.questions)) throw Error('--questions <file> goes with the questions suite only');
+  if (out.maxRequests !== null) {
+    if (out.suite !== 'questions') throw Error('--max-requests requires --questions');
+    if (!/^\d+$/.test(out.maxRequests) || !Number.isSafeInteger(Number(out.maxRequests)) || Number(out.maxRequests) < 1) {
+      throw Error('--max-requests requires a positive integer');
+    }
+    out.maxRequests = Number(out.maxRequests);
   }
   return out;
 }
@@ -175,6 +197,128 @@ export function judgeCaption(spec, raw, result, {lineMax = 150} = {}) {
   return problems;
 }
 
+// ---- questions --------------------------------------------------------------------------------
+
+/** The cases of a question set ({questions: [...]} or a bare list); `only` keeps one id. */
+export function questionCases(set, only = null) {
+  const list = Array.isArray(set) ? set : set?.questions;
+  if (!Array.isArray(list)) throw Error('question set: expected {questions: [...]} or a list');
+  const ids = new Set();
+  for (const q of list) {
+    if (typeof q?.id !== 'string' || !q.id.trim()) throw Error('question set: needs a nonblank id');
+    if (ids.has(q.id)) throw Error(`question set: duplicate id ${q.id}`);
+    ids.add(q.id);
+  }
+  if (only !== null && !ids.has(only)) throw Error(`no question with id ${only} (ids: ${[...ids].join(', ')})`);
+  if (!ids.size) throw Error('no matching case: empty question set');
+  return list.filter(q => only === null || q.id === only).map(q => {
+    if (typeof q?.id !== 'string' || typeof q?.text !== 'string' || !q.text.trim()) throw Error(`question ${q?.id ?? '?'}: needs an id and a text`);
+    return {id: q.id, text: q.text, port: q.port ?? null, language: q.lang ?? 'en',
+      planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? []};
+  });
+}
+
+/** Mechanical problems with a live answer to a question. reply_must is prose for the reader, so it is printed, not judged. */
+export function judgeQuestion(spec, reply) {
+  const problems = [], text = String(reply ?? '');
+  if (!text) problems.push('no reply');
+  if (text.length > 480) problems.push(`over 480 characters (${text.length})`);
+  if (/\*\*|^#|\{\{/m.test(text)) problems.push('markdown or an unresolved placeholder');
+  for (const s of spec.reply_not) if (text.toLowerCase().includes(String(s).toLowerCase())) problems.push(`contains "${s}"`);
+  return problems;
+}
+
+/** A fetcher on `fetchImpl` (the real API by default) that records every tool the model asked for and the tokens each response used. */
+const REQUESTS_PER_QUESTION = 5; // Default spend policy, not a bound on engine retries or continuations.
+const emptyUsage = () => ({requests: 0, input: 0, output: 0, cache_read: 0, cache_write: 0});
+
+function recording(fetchImpl, budget) {
+  const tools = [], usage = emptyUsage();
+  let refused = false;
+  const fetcher = async (url, init) => {
+    if (budget.used >= budget.limit) {
+      refused = true;
+      throw Error(`request budget of ${budget.limit} exhausted`);
+    }
+    budget.used++;
+    usage.requests++;
+    const response = await fetchImpl(url, init);
+    const body = await response.clone().json().catch(() => null);
+    usage.input += body?.usage?.input_tokens ?? 0; usage.output += body?.usage?.output_tokens ?? 0;
+    usage.cache_read += body?.usage?.cache_read_input_tokens ?? 0; usage.cache_write += body?.usage?.cache_creation_input_tokens ?? 0;
+    for (const b of body?.content ?? []) if (b.type === 'tool_use') tools.push(b.name);
+    return response;
+  };
+  return {tools, usage, fetcher, get refused() { return refused; }};
+}
+
+export async function questionModel(model) {
+  const {advisorSettings} = await import(new URL('server/advisor/settings.ts', root));
+  if (!model) throw Error('--questions requires an explicit --model');
+  const effective = advisorSettings({ADVISOR_MODEL: model}).model;
+  if (effective !== model) throw Error('--model does not resolve to the exact requested model');
+  return effective;
+}
+
+/**
+ * Each question through the real engine: a fresh in-memory D1, one web-chat contact with the question's home port
+ * and language (one earlier "hi", so it is not a first visit), best bets on. Returns a transcript row per question
+ * and the token totals. `seed`: SQL run on each fresh database first. `fetchImpl` stands in for the Messages API in the offline test.
+ */
+export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, seed = null, fetchImpl = fetch, clock = Date.now, maxRequests = null, log = null}) {
+  if (maxRequests !== null && (!Number.isSafeInteger(maxRequests) || maxRequests < 1)) throw Error('invalid request budget');
+  const rows = [], total = emptyUsage();
+  const ceiling = cases.length * REQUESTS_PER_QUESTION;
+  const budget = {used: 0, limit: Math.min(maxRequests ?? ceiling, ceiling)};
+  log?.(`questions: ${cases.length} case(s), at most ${budget.limit} model requests`);
+  let stopped = null, stoppedReason = null;
+  for (const spec of cases) {
+    const row = {id: spec.id, text: spec.text, port: spec.port, language: spec.language, intent: '', reply: '',
+      status: 'not-run', tools_called: [], tools_planned: spec.planned, reply_must: spec.reply_must, problems: [], usage: emptyUsage()};
+    rows.push(row);
+    if (stopped || budget.used >= budget.limit) {
+      stopped ??= 'budget';
+      stoppedReason ??= `request budget of ${budget.limit} exhausted before case ${spec.id}`;
+      row.problems.push(`not run: ${stoppedReason}`);
+      continue;
+    }
+    const {sql, db} = advisorDatabase(), now = clock(), at = new Date(now).toISOString();
+    if (seed) sql.exec(seed);
+    sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,language,home_port,last_seen_at,created_at,updated_at) VALUES('eval','eval-session','web',?,?,?,?,?)`)
+      .run(spec.language, spec.port, at, at, at);
+    sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('prev','eval','in','web','hi','done',?)`).run(new Date(now - 3600000).toISOString());
+    sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('cur','eval','in','web',?,'processing',?)`).run(spec.text, at);
+    const contact = sql.prepare("SELECT * FROM advisor_contacts WHERE id='eval'").get();
+    const message = sql.prepare("SELECT * FROM advisor_messages WHERE id='cur'").get();
+    const api = recording(fetchImpl, budget);
+    row.usage = api.usage;
+    row.tools_called = api.tools;
+    try {
+      const result = await runTurn({env: {...baseEnv, DB: db, ADVISOR_WEB_INVITE: 'synthetic-eval-preview',
+        ADVISOR_BEST_BETS: 'true', ADVISOR_HOWD_IT_GO: 'true'}, contact, message, now, deps: {fetcher: api.fetcher}});
+      row.reply = result.actions.filter(a => a.type === 'send_text').map(a => a.text).join('\n');
+      row.intent = result.intent;
+      row.status = row.reply.trim() ? 'completed' : 'failed';
+      row.problems = row.status === 'completed' ? judgeQuestion(spec, row.reply) : ['no reply'];
+    } catch (error) {
+      row.status = 'failed';
+      row.problems = [`error: ${String(error?.message ?? error).slice(0, 200)}`];
+    }
+    // A budget refusal takes precedence even if the engine threw or returned fallback text.
+    if (api.refused) {
+      stopped = 'budget';
+      stoppedReason = `request budget of ${budget.limit} interrupted case ${spec.id}`;
+      row.status = 'failed';
+      row.problems.push(stoppedReason);
+    } else if (row.status === 'failed') {
+      stopped = 'error';
+      stoppedReason = `case ${spec.id} did not complete`;
+    }
+    for (const k of Object.keys(total)) total[k] += api.usage[k];
+  }
+  return {rows, total, budget: budget.limit, stopped, stopped_reason: stoppedReason};
+}
+
 /** A fetcher on the real API that keeps each response's forced tool input for the printout. */
 function capturing(tool) {
   const inputs = [];
@@ -189,9 +333,22 @@ function capturing(tool) {
 
 // ---- runner -------------------------------------------------------------------------------------
 
+// Replace only after writing the full private transcript. An older file's permissions are not inherited.
+function writeTranscript(path, value) {
+  const stage = mkdtempSync(join(dirname(path), '.advisor-eval-'));
+  const file = join(stage, 'transcript.json');
+  try {
+    writeFileSync(file, JSON.stringify(value, null, 2) + '\n', {mode: 0o600});
+    renameSync(file, path);
+  } finally {
+    rmSync(file, {force: true});
+    rmSync(stage, {recursive: true});
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]'); return 0; }
+  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]\n   or: ... --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]'); return 0; }
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY is not set; this eval calls the real model and never runs in CI.'); return 1; }
   globalThis.REGIONS = {'morro-bay': read('regions/morro-bay/region.json'), 'southern-california': read('regions/southern-california/region.json')};
   globalThis.DEPLOYMENT = read('deployments/production.json');
@@ -203,8 +360,8 @@ async function main() {
   const baseEnv = {ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, ADVISOR_NUMBER: '+15555550199', ...(args.model ? {ADVISOR_MODEL: args.model} : {})};
   const wanted = name => !args.only || name === args.only;
   let ran = 0, flagged = 0;
-  const report = (name, description, input, recorded, live, problems) => {
-    ran++; if (problems.length) flagged++;
+  const report = (name, description, input, recorded, live, problems, completed = true) => {
+    if (completed) { ran++; if (problems.length) flagged++; }
     console.log(`\n=== ${name} (${description})${input ? `\n> ${input}` : ''}\n--- recorded\n${recorded || '(none recorded)'}\n+++ live\n${live}`);
     console.log(problems.length ? `!!! ${problems.join('; ')}` : 'checks: ok');
   };
@@ -273,6 +430,24 @@ async function main() {
       } catch (error) { problems = [`error: ${String(error?.message ?? error).slice(0, 200)}`]; }
       report(`caption/${spec.name}`, JSON.stringify(spec.facts), null, spec.recorded, `${api.inputs.at(-1)?.line ?? '-'}\n(used, ${result?.source ?? '-'}) ${result?.line ?? '-'}`, problems);
     }
+  }
+
+  if (suites.includes('questions')) {
+    const model = await questionModel(args.model);
+    const cases = questionCases(JSON.parse(readFileSync(args.questions, 'utf8')), args.only);
+    const seed = args.seed ? readFileSync(args.seed, 'utf8') : null;
+    const {runTurn} = await import(new URL('server/advisor/engine.ts', root));
+    console.log(`questions: model ${model}; ${args.only ? `case ${args.only}` : `all ${cases.length} cases`}`);
+    const {rows, total, budget, stopped_reason} = await runQuestions(cases, {
+      runTurn, advisorDatabase, baseEnv, seed, maxRequests: args.maxRequests, log: console.log,
+    });
+    for (const row of rows) {
+      const plan = `tools called: ${row.tools_called.join(', ') || 'none'}; planned: ${row.tools_planned.join(', ') || 'none'}`;
+      report(`questions/${row.id}`, `${row.port ?? 'no port'}, ${row.language}; must: ${row.reply_must.join(' | ') || '-'}`, row.text, null, `(intent ${row.intent || '-'}; ${plan})\n${row.reply}`, row.problems, row.status === 'completed');
+    }
+    console.log(`\nquestions: ${total.requests} model requests of at most ${budget}, tokens in ${total.input} / out ${total.output} / cache read ${total.cache_read} / cache write ${total.cache_write}`);
+    if (args.out) writeTranscript(args.out, {run_at: new Date().toISOString(), model, usage: total, budget, stopped: stopped_reason, questions: rows});
+    if (stopped_reason) { console.error(`STOPPED: ${stopped_reason} (${ran}/${cases.length} cases completed)`); return 1; }
   }
 
   if (!ran) { console.error('no matching case'); return 1; }

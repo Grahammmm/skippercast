@@ -256,6 +256,12 @@ test('dates: weekdays in English and Spanish, tomorrow/mañana, the weekend as t
   assert.equal(d('2026-10-08').beyond_horizon, true, 'eight days out');
   assert.equal(d('next thursday').beyond_horizon, true);
   assert.equal(d('2026-09-29').past, true);
+  // A retrospective request must not roll forward to a forecast for a different day.
+  for (const [text, date] of [['yesterday morning', '2026-09-29'], ['Ayer', '2026-09-29'], ['last Saturday', '2026-09-26']]) {
+    const result = d(text);
+    assert.deepEqual([result.dates, result.past, result.parsed], [[date], true, true], text);
+  }
+  assert.deepEqual(d('last Saturday', sat).dates, ['2026-09-26']);
 });
 
 test('singleDay (slice 8): one named day only; a weekend (even on its Sunday) or two different days is null', () => {
@@ -463,8 +469,11 @@ dbTest('get_port_report: the day\'s answer (composed when none is stored, never 
   assert.equal(out.freshness.newest_landing_report, '2026-09-27');
   assert.equal(out.catch_probability, null);
   assert.doesNotMatch(JSON.stringify(out), /\d\s*%|probab(?!ility":null)/i);
+  // Port reports describe current inputs, not monthly fleet activity.
+  assert.equal('fleet_months' in out, false);
   const psl = (await TOOL_BY_NAME.get('get_port_report').run({port: 'port-san-luis'}, dataCtx({db}))).result;
   assert.deepEqual(psl.landing.reports.map(r => r.boat), ['Example Day'], 'the feed\'s "Avila Beach" is Port San Luis');
+  assert.equal('fleet_months' in psl, false);
   const offline = (await TOOL_BY_NAME.get('get_port_report').run({port: 'morro-bay'}, dataCtx({db, feeds: async () => { throw Error('down'); }}))).result;
   assert.deepEqual(offline.landing, {available: false});
   // A stored answer whose inputs are current is returned as it is.
@@ -491,7 +500,10 @@ dbTest('get_port_report + daily inputs: a feed whose publisher covers no port of
   const at = {...DAILY(), generated_at: '2026-09-28T18:00:00Z'};
   const run = async feed => (await TOOL_BY_NAME.get('get_port_report').run({port: 'morro-bay'}, dataCtx({db, feeds: feedsFrom(feed)}))).result;
   const uncovered = await run({...at, report_ports: [], reports: []});
-  assert.deepEqual(uncovered.landing, {available: false, covered: false, note: 'Landing reports: Not available.'});
+  // Withheld is not zero trips or a feed outage, and must not invent a count or a landing.
+  assert.deepEqual(uncovered.landing, {available: false, covered: false, note: 'Landing reports: counts are private for now.'});
+  const otherPortOnly = await run({...at, report_ports: ['Avila Beach'], reports: []});
+  assert.equal(otherPortOnly.landing.note, 'Landing reports: Not available.');
   assert.equal(uncovered.freshness.newest_landing_report, null);
   const empty = await run({...at, report_ports: ['Morro Bay', 'Avila Beach'], reports: []});
   assert.equal(empty.landing.available, true, 'a covered port whose pages held no trips is still covered');
@@ -524,13 +536,13 @@ test('get_species: catalog claims with sources, look-alike cues, the group, and 
   assert.equal(es.lookalikes[0].cues.at(-1), 'mandíbula inferior lisa');
 });
 
-test('public grounds: every allowlisted name is a charter-grounds label and carries no coordinate', () => {
-  const labels = new Set(read('../dist/data/charter-grounds.json').grounds.map(g => g.label));
+test('public grounds: every allowlisted name joins its offline scoring ground and carries no coordinate', () => {
+  const labels = new Map(read('../dist/data/charter-grounds.json').grounds.map(g => [g.id, g.label]));
   const allow = read('../catalog/advisor/public-grounds.json');
   for (const [region, list] of Object.entries(allow.regions)) {
     assert.ok(REGIONS[region] || region === 'morro-bay', region);
     for (const g of list) {
-      assert.ok(labels.has(g.name), `${g.name} is a published charter-ground name`);
+      assert.equal(labels.get(g.charter_ground_id), g.name);
       assert.ok(['reef', 'bank', 'edge'].includes(g.kind));
       assert.doesNotMatch(JSON.stringify(g), COORD, g.name);
       assert.equal(g.general_depth_ft.length, 2);
@@ -550,17 +562,17 @@ test('get_strategy: rig and areas from the catalogs; only allowlisted names; nev
     for (const a of s.areas) assert.ok(read('../catalog/advisor/public-grounds.json').regions['morro-bay'].some(g => g.name === a.name), `${a.name} is allowlisted`);
     const text = JSON.stringify(s);
     assert.doesNotMatch(text, COORD, key);
-    for (const n of ['SC-AREA', 'Secret Hole', 'pinnacle', 'Estero Bay shallow sand & mud']) assert.ok(!text.includes(n), `${n} dropped for ${key}`);
+    for (const n of ['SC-AREA', 'Secret Hole', 'pinnacle', 'Estero Bay shallow sand & mud', 'Pecho Rock']) assert.ok(!text.includes(n), `${n} dropped for ${key}`);
   }
   const ling = all[0];
-  assert.deepEqual(ling.areas.map(a => a.name), ['Pecho Rock', 'Diablo coast', 'Morro Bay coast']);
+  assert.deepEqual(ling.areas.map(a => a.name), ['Diablo coast', 'Morro Bay coast']);
   assert.match(ling.rig, /dropper-loop/);
   assert.match(ling.bait_or_lure, /swimbait/);
   assert.equal(ling.line, null, 'the catalogs give no line spec: null, never invented');
   assert.deepEqual(ling.depth_band_ft, [25, 195]);
   assert.ok(ling.source_notes.length);
   assert.deepEqual(all[3].areas, [], 'no public halibut ground: no area names');
-  assert.deepEqual(advice.publicAreas('southern-california', 'lingcod', ['Pecho Rock']), [], 'the allowlist is per region');
+  assert.deepEqual(advice.publicAreas('southern-california', 'lingcod', ['Diablo coast']), [], 'the allowlist is per region');
   assert.equal(advice.publicOnly('Fish 35.17938, -120.81661 at dawn. Drift the edge.'), 'Drift the edge.');
   assert.equal(advice.publicOnly('Try 35° 10.5′ N.'), null);
 });
@@ -581,10 +593,10 @@ dbTest('get_strategy: first_time until the contact has asked a strategy question
   assert.ok(REQUIRED_PHRASES.includes(AD2_LINE));
   assert.ok(systemPrompt('en').includes(AD2_LINE) && systemPrompt('es').includes(AD2_LINE));
   // Search-plan names read from ASSETS pass through the allowlist too.
-  const assets = {fetch: async () => Response.json({features: [{properties: {name: 'SC-AREA-007', species: ['reef']}}, {properties: {name: 'Pecho Rock', species: ['reef']}}]})};
+  const assets = {fetch: async () => Response.json({features: [{properties: {name: 'SC-AREA-007', species: ['reef']}}, {properties: {name: 'Pecho Rock', species: ['reef']}}, {properties: {name: 'Morro Bay coast', species: ['reef']}}]})};
   const viaAssets = (await tool.run({species_key: 'rockfish'}, {...dataCtx({db}), env: {ASSETS: assets}})).result;
   assert.ok(!JSON.stringify(viaAssets).includes('SC-AREA'));
-  assert.equal(viaAssets.areas[0].name, 'Pecho Rock', 'a named plan area that is allowlisted comes first');
+  assert.deepEqual(viaAssets.areas.map(a => a.name), ['Morro Bay coast', 'Diablo coast'], 'only allowlisted names, with the named plan area first');
 });
 
 // ---- TA-A2: the planning brief (06 § planning, FR-2, AD-4) --------------------------------------
@@ -752,6 +764,8 @@ dbTest('get_trips: verified boats only, by most recent report; trip types from 6
   assert.match(psl.note, /the boats I work with so far/);
   const none = (await tool.run({port: 'monterey'}, dataCtx({db}))).result;
   assert.deepEqual([none.boats, none.few, none.link], [[], true, '{{link:port:monterey}}']);
+  // Zero is not a short list: never prompt the model to name an unlisted landing.
+  assert.equal(none.note, 'Say "no landings listed yet" and link the port page. Do not name any boat or landing.');
 });
 
 // ---- TA-A5: get_trips, clause by clause (06 § trips for newcomers, AD-3) ------------------------

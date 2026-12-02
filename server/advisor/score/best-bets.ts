@@ -10,8 +10,8 @@
 //    old (ALERT_CHECK_MAX_HOURS) marine alert check, or a block with any hour of no
 //    rated forecast, abstains: never ranked.
 //  - H, habitat: the mean of the three best terrain scores among the reef search
-//    targets mapped inside the ground (dist/data/atlas.json habitat_score via
-//    dist/data/charter-grounds.json nearby_target_ids). Structure, not abundance.
+//    targets mapped inside each already-allowlisted ground (dist/data/atlas.json
+//    habitat_score, joined offline by ground ID). Structure, not abundance.
 // rank = w_C * C + w_H * H (weights versioned, WEIGHTS_V1). Recent catch evidence (E),
 // season gates, the harbour bar and kayak/shore modes are later slices; the file says so.
 //

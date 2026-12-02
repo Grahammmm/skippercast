@@ -474,7 +474,9 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // markup input changes; contrast(), assertions and thresholds are untouched. Rebind only these two.
   // #3824 (fast local check): package.json gains only the "check:fast" script line; no dependency, CSS, token, font or
   // catch markup input changes and pnpm-lock.yaml is untouched; contrast(), assertions and thresholds unchanged. Rebind package.json only.
-  "package.json": "9ff96b7c064a30145df28566e125c916745799b4fcfe6c0bfcd37248fe9c0671",
+  // #3948 (class probes): package.json gains only the "check:probes" script line and check:fast runs it first; no
+  // dependency, CSS, token, font or catch markup input changes and pnpm-lock.yaml is untouched. Rebind package.json only.
+  "package.json": "55bb57c01828eafc6152ddbe8c8a20013d22fa25f52fa9221258668d5cdd55a7",
   // SCA-026: The dev-only esbuild lock resolution changes no contrast or catch-sheet inputs.
   "pnpm-lock.yaml": "23341b4b4685f91021792a746016e33fe1fd09984e0c2ecb352d6e85b95fd43b",
   "e2e/coast-report-fixture.ts": "2746e2ac1ff9fbce2a96925a7088180e682060e79dfb1330efea4ac0e2ca65c1"

@@ -6,6 +6,7 @@ import unittest
 import numpy as np
 from scipy.io import netcdf_file
 
+from skippercast.pipeline import habitat_dynamics
 from skippercast.pipeline.noaa_sst import fetch, read_subset
 from tests.gis.test_noaa_sst_fetch import GOOD, FakeClient, catalog, name
 
@@ -51,6 +52,17 @@ class NoaaSstTests(unittest.TestCase):
         self.assertIsNone(data["samples"][1]["analysed_sst"])
         self.assertIsNone(data["samples"][2]["analysed_sst"])
         self.assertEqual(data["samples"][3]["analysis_error"], .5)
+
+    def test_regional_extent_error_keeps_raw_netcdf_axis_metadata(self):
+        client = FakeClient(catalog(2026, "20260101000000"), self.fixture())
+        # The upstream full-cell guard accepts the body; habitat rejects its north edge.
+        region = {"bounds": [-121.05, 34.95, -120.95, 34.99]}
+        with self.assertRaises(ValueError) as raised:
+            habitat_dynamics.satellite(client, region, {"adapter": "noaa-ncss-sst"}, "sst")
+        for part in ("lat=35.025", "north=34.99", "tolerance=0.025001",
+                     "native lat float32 34.974998..35.025002 n_lat=2",
+                     "native lon float32 -121.025002..-120.974998 n_lon=2"):
+            self.assertIn(part, str(raised.exception))
 
     def test_wrong_units_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "NetCDF classic"):

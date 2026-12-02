@@ -140,7 +140,10 @@ def test_v3_estimated_blocks_match_whole_window(tmp_path, tracer):
     whole_length = block_length = 0
     for a, b in zip(whole, blocked, strict=True):
         ga, gb = _projected(a), _projected(b)
-        assert hausdorff_distance(ga, gb, densify=0.25) <= min(1, tracer[0].CONTOUR_TOLERANCE_M), a['id']
+        # An overview tier's lines are simplified per block to its half-pixel step; the native tier keeps the old bound.
+        lat = max(abs(y) for line in a['geometry']['coordinates'] for _, y in line)
+        step = tracer[0].v3_line_tolerances(a['properties'].get('maxzoom'), 1, (0, lat, 0, lat))[0]
+        assert hausdorff_distance(ga, gb, densify=0.25) <= max(step, min(1, tracer[0].CONTOUR_TOLERANCE_M)), a['id']
         whole_length += ga.length
         block_length += gb.length
     assert block_length == pytest.approx(whole_length, rel=0.01)

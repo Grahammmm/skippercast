@@ -145,7 +145,7 @@ const cases = [
     assert.equal(few.link, '{{link:port:port-san-luis}}');
     const empty = await trips(db, {port: 'monterey'});
     assert.deepEqual([empty.boats, empty.few], [[], true]);
-    assert.match(empty.note, /the boats I work with so far/);
+    assert.match(empty.note, /no landings listed yet/); assert.doesNotMatch(empty.note, /Example Landing|https|insecure/);
   }],
 ];
 const selection = process.env.SP1809_CASE ?? 'all';
