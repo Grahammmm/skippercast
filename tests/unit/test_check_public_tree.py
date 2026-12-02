@@ -52,7 +52,7 @@ class RuleH(unittest.TestCase):
     def test_shared_module_matches_rule_h_pin(self):
         # An uncoordinated edit would make the same scan mean different things across repos.
         self.assertEqual(hashlib.sha256(Path(hi.__file__).read_bytes()).hexdigest(),
-                         "25b39a42e82eb1c81c4d2f790b8f1323ac500f8b81eeebcee271c89700e1bad6")
+                         "542d17880bbe8e60cdc02540f2a892e45835f4fb1c52280bfef2b7b74630764f")
 
     def test_T1_no_resolver_on_any_path(self):
         stack, patches = forbid_resolver()
@@ -168,6 +168,40 @@ class RuleH(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("scan: 2 matching", out.getvalue())
         self.assertIn("box=0", out.getvalue())
+
+
+    def test_T13_shallow_history_cannot_pass_with_box_coverage(self):
+        # Box identity alone used to mask a truncated history (and certify a partial scan).
+        self._assert_incomplete_history(shallow="true\n", log_rc=0, expected_commands=["rev-parse"])
+
+    def test_T14_failed_history_log_cannot_pass_with_box_coverage(self):
+        # A failed log used to be treated as an empty but readable history.
+        self._assert_incomplete_history(shallow="false\n", log_rc=128, expected_commands=["rev-parse", "log"])
+
+    def _assert_incomplete_history(self, *, shallow, log_rc, expected_commands):
+        out, err = io.StringIO(), io.StringIO()
+        commands = []
+
+        def git_result(args, **kwargs):
+            commands.append(args[1])
+            if args[1] == "rev-parse":
+                self.assertEqual(args[2:], ["--is-shallow-repository"])
+                result = subprocess.CompletedProcess(args, 0, stdout=shallow, stderr="")
+            else:
+                self.assertEqual(args[1], "log")
+                result = subprocess.CompletedProcess(args, log_rc, stdout="u@" + FQDN_TS, stderr=FQDN_HOSTS)
+            if kwargs.get("check"):
+                result.check_returncode()
+            return result
+
+        with patch.object(hi.subprocess, "run", side_effect=git_result), patch.object(hi, "count_findings", return_value=0) as scan:
+            code = hi.run(Path("."), env={"HOME": "/home/fixture.person"}, nodename=NODE, hosts_path="/nonexistent",
+                          out=out, err=err)
+        self.assertEqual(code, 2)
+        self.assertEqual(out.getvalue(), "")
+        self.assertEqual(err.getvalue(), "Public tree privacy scan incomplete: shallow/unreadable history.\n")
+        self.assertEqual(commands, expected_commands)
+        scan.assert_not_called()
 
 
 if __name__ == "__main__":
