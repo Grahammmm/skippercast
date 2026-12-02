@@ -29,6 +29,7 @@ import inspect
 import io
 import json
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -117,6 +118,7 @@ class _RenderCase(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix='bm1-render-'))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.outputs = 0
 
     def produce(self, *, kind='ready'):
@@ -435,6 +437,7 @@ class GateControl(unittest.TestCase):
     def setUpClass(cls):
         cls.source = Path(render.__file__).read_text()
         cls.workdir = Path(tempfile.mkdtemp(prefix='bm1-gate-control-'))
+        cls.addClassCleanup(shutil.rmtree, cls.workdir, ignore_errors=True)
         if cls.source.count(GATE_LINES) != 1:
             raise AssertionError('candidate gate text not found exactly once')
         cls.mutant_path = cls.workdir / 'render_bm1_gate_removed.py'

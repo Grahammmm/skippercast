@@ -22,22 +22,6 @@ export type V2Page = 'app' | 'landing';
 /** Lighthouse's mobile profile: 4× slower CPU, 1.6 Mb/s down, 750 kb/s up, 150 ms round trip. */
 export const THROTTLED_MOBILE = {cpu: 4, latency: 150, downloadThroughput: 1.6e6 / 8, uploadThroughput: 750e3 / 8};
 export const LCP_BUDGET_MS = 2500;
-/**
- * Until this date the shell's LCP comparison (e2e/v2-shell.spec.ts) is recorded, not asserted.
- * The budget above is NOT raised and the assertion is NOT loosened or skipped.
- *
- * Why: the shell's real largest element is the verdict basis `p.app-verdict-rules` (12,913 px,
- * web/brief/Brief.tsx:279), rendered by LeadRules once `regionInfo` has loaded and the two
- * sequential `get()` calls in loadRegs (web/regs.ts:238-259) have answered. It paints about 1.6 s
- * after the waiting headline (7,339 px), so the honest LCP is 2,348-2,388 ms on a developer box and
- * 2,920-3,968 ms on a GitHub-hosted runner - over this budget. The measurement used to stop at
- * `networkidle`, which lands between those chained requests often enough that it reported whichever
- * candidate had painted by then: the headline (908-1,636 ms, 28 of 43 runs on main) or the paragraph
- * (2,920-3,968 ms, 15 runs), with nothing in between and the same runner producing both bands 11 s
- * apart (job 125980098031: 3,968 ms, then 1,260 ms on retry #1). The measurement is honest now, so
- * the comparison is report-only while the paint itself is fixed, and re-arms by itself on this date.
- */
-export const LCP_ASSERT_REARM_DATE = '2026-12-01';
 /** Once the intended content is ready, require this long without a new candidate. */
 const LCP_QUIET_MS = 2_000;
 /** Stop waiting for the list to settle after this long, and say in the result that it had not. */
