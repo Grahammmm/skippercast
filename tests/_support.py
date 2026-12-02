@@ -8,10 +8,22 @@ See docs/engineering/testing.md.
 from datetime import datetime, timedelta, timezone
 import importlib.util
 import os
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures'
+
+
+def four128_tempdir():
+    """Make an isolated physical directory for a guarded synthetic receipt."""
+    key = 'SKIPPERCAST_TEST_RECEIPT_ROOT'
+    raw = Path(os.environ[key] if key in os.environ else tempfile.gettempdir())
+    root = raw.resolve()
+    if (not raw.is_absolute() or not root.is_dir() or root.is_relative_to(ROOT)
+            or any(part == 'scratch' or part.startswith('mission') for part in root.parts)):
+        raise ValueError(f'Set {key} to a permitted writable directory outside the checkout: {root}')
+    return tempfile.TemporaryDirectory(prefix='four128-', dir=root)
 
 # A fixed, timezone-aware instant for tests. Never use the real clock in a test: a
 # date or cycle boundary crossed mid-run makes the result depend on when CI ran.
