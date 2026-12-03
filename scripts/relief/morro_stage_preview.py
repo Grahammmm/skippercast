@@ -31,7 +31,7 @@ REGION = 'morro-bay'
 # The six Central Coast regions share ONE separate preview Worker and bucket of their own
 # (.github/workflows/central-stage-preview.yml), one region per run; Morro keeps its own. Contour-bearing
 # regions pin and serve a detail + overview contour pair; terrain-only regions carry no contour files.
-# Monterey is eligible for a paired preview before a contour style is published. Statewide regions beyond the
+# Monterey and Santa Cruz are eligible for paired previews before a contour style is published. Statewide regions beyond the
 # Central Coast are staged the same way on the same Central preview target, one at a time as their
 # pipeline runs finish: each is listed in STATEWIDE_REGIONS and also in CENTRAL_REGIONS (contour-bearing)
 # or TERRAIN_ONLY_REGIONS (no reviewed contours yet). A North Coast region stays terrain-only until the native
@@ -41,8 +41,8 @@ REGION = 'morro-bay'
 STATEWIDE_REGIONS = ('fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino')
 CENTRAL_REGIONS = ('big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception',
                    'fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino',
-                   'monterey-point-sur')
-TERRAIN_ONLY_REGIONS = ('santa-cruz-monterey-bay',)
+                   'monterey-point-sur', 'santa-cruz-monterey-bay')
+TERRAIN_ONLY_REGIONS: tuple[str, ...] = ()
 STAGE_REGIONS = (*CENTRAL_REGIONS, *TERRAIN_ONLY_REGIONS)
 REGIONS = (REGION, *STAGE_REGIONS)
 # Each region may be previewed only on its own group's Worker and bucket, so a Central run can never

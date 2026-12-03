@@ -267,11 +267,11 @@ def test_c1_designation_needs_the_pointer_to_be_that_region(terrain):
     ('big-sur-coast', 'missing catalog/depth-contours/big-sur-coast.geojson'),
     ('morro-bay', 'missing catalog/depth-contours/morro-bay.geojson'),
     ('monterey-point-sur', 'missing catalog/depth-contours/monterey-point-sur.geojson'),
-    ('santa-cruz-monterey-bay', None),
+    ('santa-cruz-monterey-bay', 'missing catalog/depth-contours/santa-cruz-monterey-bay.geojson'),
 ])
 def test_c1_repository_designation_null_style_without_contours(tree, region, reason):
     """C1: With the stage tooling's TERRAIN_ONLY_REGIONS, a null contour style excuses a missing contour
-    file only for Santa Cruz; contour regions (including Monterey) still fail under this designation alone."""
+    file only for terrain-only stage regions. All listed stage regions now require a pair for preview."""
     shutil.copyfile(ROOT / INDEX, tree / INDEX)
     write_json(tree / RELIEF / f'{region}.json', {**pointer(), 'region': region, 'style': STYLE})
     rows = check_catalog(tree, terrain_only=TERRAIN_ONLY_REGIONS)
@@ -330,8 +330,8 @@ def test_c3_current_repository(capsys, monkeypatch):
     assert 'morro-bay' in regions
     rows = [row for region in regions for row in expected(region)]
     # Eligible for paired staging does not mean published. Like the North Coast code-first moves,
-    # Monterey can keep its null production pin and no import until its data PR is ready.
-    designated = (*TERRAIN_ONLY_REGIONS, *STATEWIDE_REGIONS, 'monterey-point-sur')
+    # Monterey and Santa Cruz can keep a null production pin and no import until their data PRs are ready.
+    designated = (*TERRAIN_ONLY_REGIONS, *STATEWIDE_REGIONS, 'monterey-point-sur', 'santa-cruz-monterey-bay')
     assert check_catalog(ROOT, terrain_only=designated) == rows
     assert not set(designated) & {'morro-bay', 'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon',
                                   'point-arguello-conception'}
