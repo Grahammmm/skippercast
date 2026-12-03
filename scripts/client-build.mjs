@@ -253,9 +253,19 @@ export async function buildClient({root = 'dist', out = join(root, 'client'), co
   await build({configFile: false, ...clientConfig({root, outDir: out})});
   const manifest = JSON.parse(await readFile(join(out, MANIFEST), 'utf8'));
   await copyStatic(root, out, {only: copy});
-  await copyReliefPointers(relief, out);
+  const pointers = await copyReliefPointers(relief, out);
+  const pageNames = pages(root);
+  if (pageNames.includes('coverage.html')) {
+    // Put the deployment's inventory in its own fingerprinted shell. A separately
+    // cached JSON index could report false absences across publishes or rollbacks.
+    const coverage = join(out, 'coverage.html');
+    const html = await readFile(coverage, 'utf8');
+    const marker = 'data-relief-inventory="development"';
+    if (html.split(marker).length !== 2) throw Error('coverage.html must have exactly one relief inventory marker');
+    await writeFile(coverage, html.replace(marker, `data-relief-inventory="v1:${pointers.map(name => name.slice(0, -5)).join(',')}"`));
+  }
   await versionGlyphs(out);
-  const {buildId, shells} = await hashPages(out, pages(root));
+  const {buildId, shells} = await hashPages(out, pageNames);
   await writeFile(join(out, '_headers'), headers + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES);
   await writeFile(join(out, '.assetsignore'), '.vite\n');
   await writePrecache(out, buildId);
