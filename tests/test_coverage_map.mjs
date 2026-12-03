@@ -23,9 +23,10 @@ const pointer = id => ({
 
 // Model only the DOM boundary of the page: installing markup creates the row
 // labels, and updating their contents leaves each surrounding row intact.
-function listHost() {
+function listHost(inventory = 'development') {
   let html = '', labels = [];
   return {
+    dataset: {reliefInventory: inventory},
     set innerHTML(value) {
       html = value;
       labels = [...html.matchAll(/<span data-depth-region="([^"]+)">([^<]*)<\/span>/g)]
@@ -256,6 +257,35 @@ test('C2: Coverage shows a generic credits link without source names or IDs', as
     ? json({regions: [region('port', bounds)]}) : json(pointer('port')));
   assert.equal(list.innerHTML, '<ul><li><a href="/map?region=port">port — Preview (not fully reviewed; see its banner)</a> — <span data-depth-region="port">Depth map: live — <a href="/sources#region-port">Sources</a></span></li></ul>');
   assert.doesNotMatch(svg, /Fictional Survey Institute|fixture-survey/);
+});
+
+test('built Coverage skips known absences and treats a listed 404 as unreadable', async ({mock}) => {
+  const requests = [];
+  const list = listHost('v1:gone,port');
+  await loadPage(mock, 'built-inventory', async url => {
+    requests.push(url);
+    if (url === '/regions/index.json') return json({regions: ['port', 'missing', 'gone', 'port'].map(id => region(id, bounds))});
+    if (url === '/catalog/relief/port.json') return json(pointer('port'));
+    if (url === '/catalog/relief/gone.json') return new Response(null, {status: 404});
+    throw Error(`unexpected ${url}`);
+  }, {list});
+  assert.deepEqual(requests, ['/regions/index.json', '/catalog/relief/port.json', '/catalog/relief/gone.json']);
+  assert.deepEqual(list.states(), [['port', 'Depth map: live — Sources'], ['missing', 'Depth map: not yet'],
+    ['gone', 'Cannot be read'], ['port', 'Depth map: live — Sources']]);
+});
+
+test('an empty inventory proves absence; malformed or missing inventories do not', async t => {
+  for (const [i, inventory] of ['v1:', 'v2:port', 'v1:port,port', 'v1:../port', ''].entries()) {
+    await t.test(String(i), async ({mock}) => {
+      const list = listHost(inventory), requests = [];
+      await loadPage(mock, `inventory-${i}`, async url => {
+        requests.push(url);
+        return json({regions: [region('port', bounds)]});
+      }, {list});
+      assert.deepEqual(requests, ['/regions/index.json']);
+      assert.deepEqual(list.states(), [['port', i === 0 ? 'Depth map: not yet' : 'Cannot be read']]);
+    });
+  }
 });
 
 test('coverage English map, region links and messages retain their existing copy', () => {

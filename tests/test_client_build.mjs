@@ -550,13 +550,19 @@ test('a relief pointer that breaks catalog/relief/pointer.schema.json fails the 
   assert.deepEqual(await copyReliefPointers(okSrc, okOut), ['morro-bay.json']);
 });
 
-test('the client build serves the reviewed relief pointers', async t => {
+test('the client build serves the reviewed pointers and fingerprints the Coverage inventory with them', async t => {
   const root = await site(t);
   const out = join(root, 'client');
   const relief = await reliefDir(t, {'morro-bay.json': JSON.stringify(POINTER('morro-bay'))});
-  await buildClient({root, out, headers: '/*\n', relief});
+  await writeFile(join(root, 'coverage.html'), '<html><head></head><body data-relief-inventory="development"></body></html>');
+  const built = await buildClient({root, out, headers: '/*\n', relief});
   assert.deepEqual(JSON.parse(await readFile(join(out, 'catalog/relief/morro-bay.json'), 'utf8')), POINTER('morro-bay'));
   const precache = JSON.parse(await readFile(join(out, 'precache.json'), 'utf8'));
   assert.ok(!JSON.stringify(precache).includes('catalog/relief'), 'a pointer is never precached; a rollback must reach the next load');
+  assert.match(await readFile(join(out, built.shells['/coverage.html']), 'utf8'), /data-relief-inventory="v1:morro-bay"/);
+  const empty = await buildClient({root, out, relief: join(relief, 'missing')});
+  assert.notEqual(empty.buildId, built.buildId);
+  assert.match(await readFile(join(out, empty.shells['/coverage.html']), 'utf8'), /data-relief-inventory="v1:"/);
+  await assert.rejects(readdir(join(out, 'catalog/relief')), {code: 'ENOENT'});
   await rm(out, {recursive: true, force: true});
 });
