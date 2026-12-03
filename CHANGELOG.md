@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The chart legend and depth contour details count omitted surveys without naming them. Survey provenance and the navigation warning are unchanged.
+
 - Fishing Friend no longer includes monthly fleet activity in port reports. Current landing-report notices are unchanged.
 
 - The daily publisher strips withheld charter reports from carried-forward and freshly collected feeds, then checks the staged snapshot before writing it to either destination.
