@@ -319,14 +319,14 @@ test('contour_all_uncertainty_and_omissions: every unresolved reason, provenance
   assert.equal(c30.reading, '30 ft bajo el datum unverified source datum del levantamiento, trazados a partir de bloques promediados de 16 m de su cuadrícula; no es un sondeo ni una profundidad de carta.');
   assert.ok(es('contour 60 filled').reading.includes(' Línea discontinua: se rellenó aquí un vacío pequeño con la profundidad menos profunda de las celdas vecinas; no se midió en este lugar.'));
   assert.ok(es('contour 90 verified').reading.endsWith(' Dos levantamientos independientes coinciden aquí dentro de la tolerancia publicada.'));
-  // Omissions: singular/plural, the review status words, unknown statuses raw, untraced; and the original predicate (nothing when none is unapproved).
-  assert.ok(es('contour 150 one').reading.endsWith(' No se muestra 1 levantamiento vinculado: cand-1 (aún no revisado).'));
-  assert.ok(es('contour 150 many').reading.endsWith(' No se muestran 3 levantamientos vinculados: cand-1 (aún no revisado), rest-1 (restringido), odd-1 (pending). No se trazaron 2 levantamientos revisados en este archivo: ok-1, ok-2.'));
+  // Omission summaries take counts, not survey identifiers or raw status strings.
+  assert.ok(es('contour 150 one').reading.endsWith(' No se muestra 1 levantamiento porque no está aprobado.'));
+  assert.ok(es('contour 150 many').reading.endsWith(' No se muestran 3 levantamientos porque no están aprobados. No se trazaron 2 levantamientos revisados en este archivo.'));
   assert.ok(!/ No se (muestra|muestran|traz)/.test(es('contour 150 none').reading) && !/ No se (muestra|muestran|traz)/.test(es('contour 150 untracedOnly').reading), 'unchanged predicate');
   assert.equal(omittedNote(OMITTED.untracedOnly), '');
   assert.deepEqual(omittedCopy(OMITTED.untracedOnly), []);
   const one = es('contour 150 one untraced');
-  assert.ok(one.reading.endsWith('No se muestra 1 levantamiento vinculado: c (aún no revisado). No se trazó 1 levantamiento revisado en este archivo: ok.'));
+  assert.ok(one.reading.endsWith('No se muestra 1 levantamiento porque no está aprobado. No se trazó 1 levantamiento revisado en este archivo.'));
   // Rejected inputs stay rejected.
   assert.equal(contourMark({kind: 'unresolved-area', source_id: 'usgs-test', reason: 'conflict'}, [SRC]), null);
   assert.equal(contourMark({kind: 'unresolved-area', source_id: 'usgs-test', reason: 'bogus'}, [SRC]), null);
@@ -338,14 +338,35 @@ test('card_renders_in_the_language: MarkCard shows the Spanish words, English re
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {MarkCard} from './web/app/MarkCard.tsx';
+      export {DepthContoursRow} from './web/app/Legend.tsx';
+      export {contourState, omittedNote} from './web/map/depth-contours.ts';
+      export {presentation} from './web/state.ts';
       export {language} from './web/i18n.ts';
       export {render} from 'preact-render-to-string';
       export {h} from 'preact';`},
     bundle: true, format: 'esm', platform: 'node', outfile: out, write: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact', plugins: preparedRendererPlugins,
   });
-  const {MarkCard, language, render, h} = await import(pathToFileURL(out).href);
+  const {MarkCard, DepthContoursRow, contourState, omittedNote, presentation, language, render, h} = await import(pathToFileURL(out).href);
   const cards = {...contourCards(), ...habitatCards(), ...seafloorCards()};
   try {
+    const ids = /cand-1|rest-1|odd-1|ok-1|ok-2/;
+    presentation.value = 'chart';
+    contourState.value = {status: 'drawn', sources: [SRC], omitted: OMITTED.many, note: omittedNote(OMITTED.many)};
+    for (const [lang, count, warning] of [
+      ['en', /3 surveys not drawn because they are not approved/, /not for navigation/i],
+      ['es', /No se muestran 3 levantamientos porque no están aprobados/, /no (?:son )?(?:apt[oa]s? )?para (?:la )?navega/i],
+    ]) {
+      language.value = lang;
+      const legend = render(h(DepthContoursRow));
+      const card = render(h(MarkCard, {mark: cards['contour 150 many']}));
+      assert.doesNotMatch(legend, ids);
+      assert.doesNotMatch(card, ids);
+      // The legend's EnglishDetail fallback is unchanged, including on Spanish pages.
+      assert.match(legend, /3 surveys not drawn because they are not approved/);
+      assert.match(card, count);
+      assert.match(legend, warning);
+      assert.match(card, /150 ft/);
+    }
     for (const name of ['unresolved hole', 'edge many', 'withheld mpa', 'atlas lingcod', 'cell named', 'candidate fit 3', 'geology']) {
       const mark = cards[name], frozen = JSON.stringify(mark);
       language.value = 'en'; const en = render(h(MarkCard, {mark}));
