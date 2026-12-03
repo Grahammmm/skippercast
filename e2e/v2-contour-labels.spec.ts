@@ -27,12 +27,16 @@ for (const [zoom, view] of [[11, '34.66000,-120.80000,11'], [13, '35.04500,-120.
     const anchor = () => page.evaluate(layer => {
       const map = (window as TestWindow).__contourTestMap;
       if (!map?.getLayer(layer) || !map.getLayer('depth-contours-line-index')) return null;
-      const depths = new Set(map.queryRenderedFeatures({layers: ['depth-contours-line-index']}).map(f => f.properties.depth_ft));
       const canvas = map.getCanvas(), bounds = canvas.getBoundingClientRect();
       for (const f of map.queryRenderedFeatures({layers: [layer]})) {
-        if (f.geometry.type !== 'Point' || !depths.has(f.properties.depth_ft)) continue;
+        if (f.geometry.type !== 'Point') continue;
         const [lon, lat] = f.geometry.coordinates;
         const pos = map.project([lon!, lat!]);
+        // Check the line at the label anchor, not an unrelated line of the same depth across the chart.
+        const nearby = map.queryRenderedFeatures([[pos.x - 2, pos.y - 2], [pos.x + 2, pos.y + 2]], {
+          layers: ['depth-contours-line-index'],
+        });
+        if (!nearby.some(line => line.properties.depth_ft === f.properties.depth_ft)) continue;
         const x = Math.round(bounds.left + pos.x), y = Math.round(bounds.top + pos.y);
         if (document.elementFromPoint(x, y) === canvas) return {x, y};
       }
