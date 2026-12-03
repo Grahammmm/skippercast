@@ -9,6 +9,7 @@ export const WINDOWS = Object.freeze([7, 30]);
 export const LEADS = Object.freeze({24: t('lead.24'), 48: t('lead.48'), 72: t('lead.72')});
 export const VARIABLES = Object.freeze({wind_speed_10m: t('variable.wind_speed_10m'), wave_height: t('variable.wave_height')});
 const FUTURE_TOLERANCE = 10 * 60_000;   // as dist/status-page.js: a stamp further ahead than this is a clock or stamp error
+const MAX_AGE = 14 * 86_400_000; // Matches the map's forecast-skill freshness limit.
 
 const text = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const clock = value => (typeof value === 'string' && /(Z|[+-]\d\d:?\d\d)$/.test(value) ? Date.parse(value) : NaN);
@@ -48,6 +49,9 @@ export function cell(row, minimum, window, lang = 'en') {
 export function renderScorecard(card, lang = 'en') {
   const stamp = card.future ? text(t('future', lang))
     : `${text(t('published', lang))} <time datetime="${text(new Date(card.generated).toISOString())}">${text(new Date(card.generated).toISOString().slice(0, 16).replace('T', ' '))} UTC</time>.`;
+  const formatTime = ms => new Date(ms).toISOString().replace('T', ' ').replace(/\.000Z$/, ' UTC').replace(/Z$/, ' UTC');
+  const context = card.future ? '' : `<p>${text(t('anchored', lang))}</p>${card.now - card.generated > MAX_AGE ? `<p role="status"><strong>${text(t('stale', lang))}</strong></p>` : ''}`
+    + WINDOWS.map(days => `<p>${text(t('bounds', lang, {days, start: formatTime(card.generated - days * 86_400_000), end: formatTime(card.generated)}))}</p>`).join('');
   const skipped = [card.skippedPorts && t('skippedPorts', lang, {n: card.skippedPorts}), card.skippedRows && t('skippedRows', lang, {n: card.skippedRows})].filter(Boolean);
   const body = card.ports.map(port => `<h2>${text(port.name)}</h2>\n${port.stations.map(station => {
     const find = (variable, lead, window) => station.rows.find(r => r.variable === variable && Number(r.lead_hours) === Number(lead) && r.window_days === window);
@@ -58,7 +62,7 @@ export function renderScorecard(card, lang = 'en') {
     }));
     return `<h3>${text(station.name)} <small>(${text(t('buoy', lang, {id: station.id}))})</small></h3>\n${rows.length ? `<table class="evidence-table skill-table"><thead><tr>${['forecast', 'lead', 'tolerance', 'week', 'month'].map(key => `<th scope="col">${text(t('column.' + key, lang))}</th>`).join('')}</tr></thead><tbody>\n${rows.join('\n')}\n</tbody></table>` : `<p>${text(t('noScores', lang))}</p>`}`;
   }).join('\n') || `<p>${text(t('noBuoy', lang))}</p>`}`).join('\n');
-  return `<p>${stamp}</p>${skipped.length ? `<p>${text(skipped.join('; '))}.</p>` : ''}\n${body || `<p>${text(t('noRecord', lang))}</p>`}`;
+  return `<p>${stamp}</p>${context}${skipped.length ? `<p>${text(skipped.join('; '))}.</p>` : ''}\n${body || `<p>${text(t('noRecord', lang))}</p>`}`;
 }
 
 const unreadable = lang => `<p>${text(t('unreadable', lang))}</p>`;
