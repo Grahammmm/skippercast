@@ -3,9 +3,8 @@ name: Central stage preview
 # Manual, stage-only preview of ONE Central Coast region's data candidate (that region's unmerged
 # data-pointer PR head) on the Central preview Worker and its own feeds bucket. Statewide regions beyond the
 # Central Coast (the North Coast regions in morro_stage_preview.STATEWIDE_REGIONS) use this same preview.
-# The contour-bearing regions (incl. the three North Coast regions) pin and serve a detail + overview contour pair; the terrain-only regions
-# (currently santa-cruz-monterey-bay) dispatch with both contour pins EMPTY and serve only
-# their relief pointer, region.json and /sources (no contour file is pinned, built or checked). Same guards, same
+# All currently listed regions pin and serve a detail + overview contour pair. If a terrain-only region is
+# added, its contour pins must be empty and preview serves only its pointer, region.json and /sources. Same guards, same
 # controller scripts and same checks as the Morro stage preview (stage-preview.yml), with the
 # region as a dispatch input; never runs on a push, a schedule or a PR, never touches the production
 # Worker, bucket, routes, D1 or queues, and never merges or publishes anything.
@@ -197,8 +196,7 @@ jobs:
           # CONTOURS (yes/no) is fixed here from the region alone; later steps pin, render and check contours
           # only for a contour-bearing region.
           case "$REGION" in
-            big-sur-coast|cambria-san-simeon|south-big-sur-san-simeon|point-arguello-conception|fort-bragg-point-arena|shelter-cove-north-mendocino|humboldt-bay-cape-mendocino|monterey-point-sur) contours=yes;;
-            santa-cruz-monterey-bay) contours=no;;
+            big-sur-coast|cambria-san-simeon|south-big-sur-san-simeon|point-arguello-conception|fort-bragg-point-arena|shelter-cove-north-mendocino|humboldt-bay-cape-mendocino|monterey-point-sur|santa-cruz-monterey-bay) contours=yes;;
             *) echo "::error::Central stage preview held: region is not a Central Coast stage region."; exit 1;;
           esac
           # Whole-value matches (bash [[ =~ ]]), never line-oriented grep -x: a multi-line value with one
