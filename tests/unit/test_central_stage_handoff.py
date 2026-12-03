@@ -98,11 +98,9 @@ def _chain(out, region, package_links_contours, qa_links_contours=True):
     return save('envelope', package, qa)
 
 
-@pytest.mark.parametrize('region', [MONTEREY, SANTA_CRUZ])
-def test_terrain_only_chain_reaches_envelope_without_a_package_contour_edge(tmp_path, capsys, region):
-    # Invariant: the handoff report follows run_region's terrain-only package (no contour style).
-    # Regression: every complete terrain-only chain was reported as package/stale.
-    envelope = _chain(tmp_path, region, package_links_contours=False)
+@pytest.mark.parametrize(('region', 'has_contours'), [(MONTEREY, True), (SANTA_CRUZ, False)])
+def test_each_region_reaches_envelope_with_its_required_package_edges(tmp_path, capsys, region, has_contours):
+    envelope = _chain(tmp_path, region, package_links_contours=has_contours)
     row = _triage(tmp_path, capsys)[region]
     assert (row['first_unresolved'], row['reason']) == (None, None)
     assert row['last_verified'] == _last(region, 'envelope', envelope)
@@ -111,14 +109,14 @@ def test_terrain_only_chain_reaches_envelope_without_a_package_contour_edge(tmp_
 @pytest.mark.parametrize(('region', 'package_links', 'qa_links', 'stop', 'detail'), [
     (BIG_SUR, False, True, 'package', 'required direct upstream omitted: contours'),
     (CAMBRIA, False, True, 'package', 'required direct upstream omitted: contours'),
-    (MONTEREY, True, True, 'package', 'terrain-only release links a contour style: contours'),
+    (MONTEREY, False, True, 'package', 'required direct upstream omitted: contours'),
     (SANTA_CRUZ, True, True, 'package', 'terrain-only release links a contour style: contours'),
-    (MONTEREY, False, False, 'qa', 'required direct upstream omitted: contours'),
+    (MONTEREY, True, False, 'qa', 'required direct upstream omitted: contours'),
     (BIG_SUR, True, False, 'qa', 'required direct upstream omitted: contours'),
 ])
 def test_package_contour_edge_follows_region_kind_and_qa_always_binds_contours(
         tmp_path, capsys, region, package_links, qa_links, stop, detail):
-    # Invariant: only the two terrain-only regions drop (and must drop) package's contour edge;
+    # Invariant: only the terrain-only region drops (and must drop) package's contour edge;
     # QA keeps contour evidence for both kinds of release.
     _chain(tmp_path, region, package_links, qa_links)
     row = _triage(tmp_path, capsys)[region]

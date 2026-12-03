@@ -1387,11 +1387,14 @@ def test_terrain_only_region_packages_without_a_contour_style(box, capsys, regio
     assert RR.TERRAIN_ONLY_REGIONS is PREVIEW.TERRAIN_ONLY_REGIONS  # one list: what is staged is what is packaged
 
 
-def test_terrain_only_package_as_a_command_omits_contours(box):
+@pytest.mark.parametrize(('region', 'has_contours'), [('monterey-point-sur', True), ('santa-cruz-monterey-bay', False)])
+def test_package_as_a_command_follows_stage_region_kind(box, region, has_contours):
     # Contract: the sibling import also works when run as `python3 run_region.py` (no package).
     import subprocess
-    done = subprocess.run([sys.executable, str(ROOT / 'scripts/relief/run_region.py'), 'monterey-point-sur',
+    done = subprocess.run([sys.executable, str(ROOT / 'scripts/relief/run_region.py'), region,
                            '--out', str(box.out), '--dry-run'], cwd=box.root, capture_output=True, text=True)
+    assert (done.returncode, done.stderr) == (0, '')
     package_line, = [line for line in done.stdout.splitlines()
                      if re.match(r'\s+\d+\. ', line) and ' package --region ' in line]
-    assert '--upstream inventory' in package_line and '--upstream contours' not in package_line
+    assert '--upstream inventory' in package_line
+    assert ('--upstream contours' in package_line) is has_contours
