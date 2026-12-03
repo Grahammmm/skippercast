@@ -29,7 +29,7 @@ import {advisoriesFrom, advisoryCheckTime, parseTripDate, regionZones, requestBo
 import {forecastClock} from './forecast-clock.ts';
 import {advisorBarCheck, withBarHold} from './bar.ts';
 import type {Advisory, DayConditions, Window} from './conditions.ts';
-import {reportEvidence, CONFIDENCE_WORDS} from './confidence.ts';
+import {coversLanding, reportEvidence, CONFIDENCE_WORDS} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
 import {lookupRules} from './rules.ts';
 import {dailyInputs, seasonOpen} from './reports.ts';
@@ -116,7 +116,7 @@ export async function tripConditions(input: ConditionsInput, opts: PlanningOptio
   const byDay = when.dates.map(date => { const [from, to] = windowEpochs(date, tz, window); return {date, advisories: daily ? advisoriesFrom(daily, zones, from, to) : []}; });
   // SC0022-08: the brief's harbour-bar hold (bar.ts), once per day, before the clock; an unusable run is read as no forecast, so its bar is unjudged.
   const bars = byDay.map(d => advisorBarCheck({intel: clock.state === 'unusable' ? null : intel, daily, region, port, pointId, date: d.date, window}));
-  const days: DayConditions[] = byDay.map((d, i) => withForecastClock(withBarHold(windowConditions(intel, region, pointId, d.date, window, boat, d.advisories, advisoriesAsOf !== null), bars[i], tz), clock));
+  const days: DayConditions[] = byDay.map((d, i) => withForecastClock(withBarHold(windowConditions(intel, region, pointId, d.date, window, boat, d.advisories, advisoriesAsOf !== null, clock.stale), bars[i], tz), clock));
   const [from] = windowEpochs(when.dates[0]!, tz, window), [, to] = windowEpochs(when.dates.at(-1)!, tz, window);
   const alerts = daily ? advisoriesFrom(daily, zones, from, to) : null;
   const line = alerts?.length ? advisoryLine(byDay, today, language) : null;
@@ -198,8 +198,8 @@ export async function planningBrief(env: Env, args: {port: string; date?: string
   let landing: Activity['landing'] = {available: false, label: t(language, 'landing_label'), trips: 0, boats: 0, days: 0, window: null};
   let confidence: Confidence = 'Insufficient';
   const daily = await dailyFeed(region, read);
-  // A feed that marks its charter section not available has no trip facts: never report zero trips from it.
-  const chartersGone = (daily as {charter_reports?: {status?: unknown}} | null)?.charter_reports?.status === 'not_available';
+  // A feed that marks its charter section not available, or whose publisher does not cover this port, has no trip facts: never report zero trips from it.
+  const chartersGone = (daily as {charter_reports?: {status?: unknown}} | null)?.charter_reports?.status === 'not_available' || !coversLanding(daily, landingNames(port));
   if (daily && !chartersGone && feedKey && feedKey !== 'dungeness') {
     const names = new Set(landingNames(port).map(n => n.toLowerCase()));
     const portFeed = {...daily, reports: (daily.reports as LandingReport[]).filter(r => names.has(String(r.port ?? '').toLowerCase()))};

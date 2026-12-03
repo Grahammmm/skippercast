@@ -4,7 +4,12 @@ import {readFileSync} from 'node:fs';
 import catalog from '../catalog/sources.json' with {type: 'json'};
 globalThis.REGIONS = {};
 globalThis.DEPLOYMENT = {allowed_origins:['https://skippercast.com']};
-const {coastTarget, coastFeeds, serveCoastData} = await import('../server/coast-data.ts');
+const {coastTarget, coastFeeds: registerFeeds, serveCoastData} = await import('../server/coast-data.ts');
+// #3871: the checked-in register refuses the report feed while landing-reports is internal-only (see the COAST_FEEDS
+// test and test_report_rights_readiness.mjs). The switching tests here judge feed mechanics, so by default they read a
+// register with that one row cleared; tests that pass their own register are unchanged.
+const cleared = catalog.sources.map(s => s.id === 'landing-reports' ? {...s, review_status: 'approved', rights: {...s.rights, commercial_use: 'allowed'}} : s);
+const coastFeeds = (value, sources = cleared) => registerFeeds(value, sources);
 
 const request = (path, init) => new Request('https://skippercast.com' + path, init);
 const snapshot = {schemaVersion:1, countyId:'slo', generatedAt:'2026-10-06T12:00:00Z', observations:[]};
@@ -363,12 +368,17 @@ test('W10A: two viewers can each overlap four tiles and three evidence reads col
 test('W10A: stalled abort-honouring Fish enrichment preserves the owned report', {timeout: 1000}, async () => {
   const owned = reportFeed();
   let aborted = false;
+  // Hold the request: undici's Request follows the caller's signal through a WeakRef, so an
+  // otherwise unreferenced stalled request can be collected before the deadline and never see the abort.
+  const held = [];
   const stalled = req => new Promise((_resolve, reject) => {
+    held.push(req);
     req.signal.addEventListener('abort', () => { aborted = true; reject(req.signal.reason); }, {once: true});
   });
   const result = await serveCoastData(request('/api/coast/report'), stalled,
     feedStore({[REPORT]: owned}), coastFeeds('report'), {timeoutMs: 200});
   assert.equal(result.status, 200);
+  assert.equal(held.length, 1);
   assert.equal(aborted, true);
   assert.equal(result.headers.get('X-Coast-Upstream'), 'report=skippercast, fish=unavailable');
   assert.deepEqual(await result.json(), served(owned));
@@ -448,14 +458,19 @@ const all = coastFeeds('nearshore,water-quality,ocean,history');
 // FE-87: coast_report.py's assembled fixture (tests/unit/test_coast_report.py), re-dated only for the Worker's age check.
 const skippercastReport = JSON.parse(readFileSync(new URL('./fixtures/coast/skippercast-report.json', import.meta.url), 'utf8'));
 const reportFeed = (generated = ago(0.4)) => ({...skippercastReport, generatedAt: generated});
-// SCB-11: what the route serves of a report: everything but the unread protected-area copy under spatial.
-const served = report => { const {protectedAreas: _unread, ...spatial} = report.spatial; return {...report, spatial}; };
+// SCB-11 + #3871: what the route serves of a report: everything but the unread protected-area copy under spatial
+// and the internal-only charter catch rows (trips, their context and the landing-reports source row).
+const served = report => {
+  const {protectedAreas: _unread, ...spatial} = report.spatial, {catchContext: _held, ...rest} = report;
+  return {...rest, spatial, catches: [], catchStatus: 'No local charter reports are available for this area.', sources: report.sources.filter(s => s.id !== 'landing-reports')};
+};
 const every = coastFeeds('report,nearshore,water-quality,ocean,history');
 
 test('COAST_FEEDS names the switched sources; unset, empty and unknown names switch nothing', () => {
   assert.deepEqual([...coastFeeds(' Nearshore, bogus ,history,')], ['nearshore', 'history']);
   for (const value of [undefined, '', 'fish,reports']) assert.equal(coastFeeds(value).size, 0);
-  assert.deepEqual([...every], ['report', 'nearshore', 'water-quality', 'ocean', 'history'], 'no committed catalog row refuses a feed today');
+  assert.deepEqual([...registerFeeds('report,nearshore,water-quality,ocean,history')], ['nearshore', 'water-quality', 'ocean', 'history'],
+    'the committed register refuses only the report feed today: landing-reports is internal-only (#3871)');
 });
 
 test('a feed name is honoured only while no catalog source behind it is refused by the rights register', async () => {
@@ -602,7 +617,7 @@ test('with every source switched and published, the snapshots make no Fish reque
   const report = await r.json();
   for (const key of ['generatedAt', 'forecasts', 'observations', 'tides', 'tideEvents', 'alerts', 'catches', 'catchContext', 'catchStatus', 'spatial', 'visibility'])
     assert.deepEqual(report[key], served(own)[key], key);
-  assert.deepEqual(report.sources, [...own.sources, ...near.sources, ...beach.sources]);
+  assert.deepEqual(report.sources, [...served(own).sources, ...near.sources, ...beach.sources]);
   assert.deepEqual([report.nearshore, report.waterQuality], [near.nearshore, beach.waterQuality]);
   assert.equal(calls, 0);
 });
@@ -613,12 +628,12 @@ test('a SkipperCast report keeps Fish nearshore and beach rows only for the sour
   assert.equal(r.headers.get('X-Coast-Upstream'), 'report=skippercast, nearshore=fish (missing), water-quality=skippercast');
   const report = await r.json();
   assert.deepEqual([report.nearshore, report.waterQuality, report.forecasts], [fishReport.nearshore, beach.waterQuality, own.forecasts]);
-  assert.deepEqual(report.sources, [...own.sources, fishReport.sources[1], ...beach.sources]);
+  assert.deepEqual(report.sources, [...served(own).sources, fishReport.sources[1], ...beach.sources]);
   // Fish down: still SkipperCast's report, without rows it cannot vouch for.
   const down = await serveCoastData(request('/api/coast/report'), async () => new Response('down', {status: 503}), store, coastFeeds('report'));
   assert.equal(down.status, 200); assert.equal(down.headers.get('X-Coast-Upstream'), 'report=skippercast, fish=unavailable');
   const alone = await down.json();
-  assert.deepEqual([alone.nearshore, alone.waterQuality, alone.sources], [undefined, undefined, own.sources]);
+  assert.deepEqual([alone.nearshore, alone.waterQuality, alone.sources], [undefined, undefined, served(own).sources]);
 });
 
 test('Fish enrichment preserves processing failure provenance with successful and failed source rows', async () => {
@@ -635,7 +650,7 @@ test('Fish enrichment preserves processing failure provenance with successful an
     const r = await serveCoastData(request('/api/coast/report'), async () => response(packet), store, coastFeeds('report'));
     assert.equal(r.status, 200);
     const report = await r.json();
-    assert.deepEqual(report.sources, [...own.sources, ...sources]);
+    assert.deepEqual(report.sources, [...served(own).sources, ...sources]);
     assert.deepEqual(report.nearshore, outcome === 'ok' ? fishReport.nearshore : []);
     assert.deepEqual(report.waterQuality, []);
   }
@@ -653,12 +668,12 @@ test('SCB-11: the report route leaves out the unread protected-area copy and kee
     ['SkipperCast', fish, feedStore({[REPORT]: own}), coastFeeds('report')]]) {
     const r = await serveCoastData(request('/api/coast/report'), fetcher, store, feeds);
     assert.equal(r.status, 200, name);
-    const report = await r.json(), source = name === 'Fish' ? fishWith : own;
+    const report = await r.json(), source = name === 'Fish' ? fishWith : own, expected = name === 'Fish' ? fishWith : served(own);
     assert.equal(Object.hasOwn(report.spatial, 'protectedAreas'), false, name);
     assert.deepEqual(report.spatial.surfaceTemperature, own.spatial.surfaceTemperature, name);
     assert.equal(r.headers.get('Content-Length'), String(new TextEncoder().encode(JSON.stringify(report)).byteLength), name);
     const enriched = name === 'Fish' ? ['spatial', 'sources'] : ['spatial', 'sources', 'nearshore', 'waterQuality'];
-    for (const key of Object.keys(source).filter(k => !enriched.includes(k))) assert.deepEqual(report[key], source[key], `${name} ${key}`);
+    for (const key of Object.keys(source).filter(k => !enriched.includes(k))) assert.deepEqual(report[key], expected[key], `${name} ${key}`);
     if (name === 'Fish') assert.deepEqual(report.sources, fishWith.sources);
   }
   // A report with no protected-area copy, and every other snapshot, pass through byte for byte; HEAD names no length it would not send.
@@ -686,13 +701,15 @@ test('#422: history needs a positive recentWindowDays; a merged report over 8 MB
   assert.equal((await serveCoastData(request('/api/coast/report'), async () => response(big), feedStore({}), coastFeeds('nearshore'))).status, 200);
   assert.equal((await serveCoastData(request('/api/coast/report'), async () => response(big), feedStore({[NEARSHORE]: many}), coastFeeds('nearshore'))).status, 503);
   // SkipperCast's own report is read (just under its limit), merged, then refused without a bridge call.
+  // It carries no charter catch rows, so withholding them (#3871) does not shrink it back under the limit.
   let calls = 0;
   const counting = async () => { calls++; throw Error('Must not reach the bridge'); };
-  const store = feedStore({[REPORT]: pad(reportFeed(), 8 * 1024 * 1024), [NEARSHORE]: many, [BEACH]: beachFeed()});
+  const {catchContext: _held, ...noCatch} = {...reportFeed(), catches: [], sources: reportFeed().sources.filter(s => s.id !== 'landing-reports')};
+  const store = feedStore({[REPORT]: pad(noCatch, 8 * 1024 * 1024), [NEARSHORE]: many, [BEACH]: beachFeed()});
   assert.equal((await serveCoastData(request('/api/coast/report'), counting, store, every)).status, 503);
   assert.equal((await serveCoastData(request('/api/coast/report'), counting, store, coastFeeds('report,water-quality'))).status, 503, 'merged with the beach rows alone');
   assert.equal(calls, 1, 'only the second call asks Fish, for its nearshore rows');
-  const fits = feedStore({[REPORT]: pad(reportFeed(), 8 * 1024 * 1024), [BEACH]: beachFeed()});
+  const fits = feedStore({[REPORT]: pad(noCatch, 8 * 1024 * 1024), [BEACH]: beachFeed()});
   assert.equal((await serveCoastData(request('/api/coast/report'), counting, fits, coastFeeds('report'))).status, 200, 'the unmerged packet fits');
 });
 

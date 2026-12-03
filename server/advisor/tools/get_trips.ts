@@ -2,8 +2,8 @@
 // newcomers; AD-3): verified boats for a port from advisor_boats with their
 // landing, booking link, boat page placeholder and the trip types seen in
 // their reports of the last 60 days. Ordered by most recent report, never
-// ranked. With fewer than two verified boats `few: true`, and the reply says
-// "the boats I work with so far" and links the port page.
+// ranked. With fewer than two verified boats `few: true`; link the port page
+// and distinguish an empty list from one verified boat.
 import type {AdvisorTool} from './tool.ts';
 import {PORT_IDS, portName} from '../links.ts';
 import {resolvePort} from '../answers/resolve.ts';
@@ -43,7 +43,8 @@ export const getTrips: AdvisorTool = {
     return {result: {
       port, port_name: portName(port), boats: list, few, ...(more > 0 ? {more} : {}),
       // TA-A6: the few-boats phrase in the reply language.
-      note: few ? `Say "${t(ctx.language, 'trips_few')}" and link the port page. Never recommend one boat over another.`
+      note: !list.length ? `Say "${ctx.language === 'es' ? 'aún no hay muelles en la lista' : 'no landings listed yet'}" and link the port page. Do not name any boat or landing.`
+        : few ? `Say "${t(ctx.language, 'trips_few')}" and link the port page. Never recommend one boat over another.`
         : more > 0 ? `${listed} ${more} more verified boat${more === 1 ? ' is' : 's are'} on the port page; say so and link it.` : listed,
       link: `{{link:port:${port}}}`,
     }};

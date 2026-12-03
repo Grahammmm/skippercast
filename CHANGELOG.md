@@ -2,8 +2,30 @@
 
 ## Unreleased
 
+- Depth numbers can appear on tight index contours where curved text would not fit. The contour lines and navigation warning are unchanged.
+
+- The chart legend and depth contour details count omitted surveys without naming them. Survey provenance and the navigation warning are unchanged.
+
+- Fishing Friend no longer includes monthly fleet activity in port reports. Current landing-report notices are unchanged.
+
+- The daily publisher strips withheld charter reports from carried-forward and freshly collected feeds, then checks the staged snapshot before writing it to either destination.
+
+- Fishing Friend explains when the day's fishing hours have passed and offers to check the next day, rather than silently leaving the day out.
+
+- Fishing Friend recommends only grounds named in approved public sources.
+
+- Fishing Friend treats yesterday and past weekdays as past, explains why Morro Bay landing counts are withheld, and distinguishes no listed boats from a short list. It no longer presents a rig description as a specified weight.
+- Pause automated collection of Morro Bay and Avila Beach charter reports while publisher permissions are unresolved. Reports shows no local charter reports are available, not zero trips; weather and tides continue updating.
+- The site no longer shows or serves Morro Bay and Avila Beach charter catch reports: the current daily feeds, every dated history snapshot and the site's own pages and API leave them out, and Reports says no local charter reports are available for the area. Weather, tides and every other feed are unchanged.
+
+- SCB2222-13: with the Plan or Reports page open on a desktop, Print or Save as PDF prints that page through its last row instead of the brief under it. The ordinary brief print, the phone layout and the screen are unchanged.
+- SCB2222-04: the readable report labels its time line "Selected hour" (the local time and the UTC code are unchanged), and says "issue time not published by the source" or "sample date not published" where a source has none, instead of "Issued Unknown time" or "sample Unknown time". Every clock value is unchanged.
+- SCB2222-01: the Boat brief's entrance current line judges flood or ebb in the evening and early morning too, using the reference tide station's high or low from the neighbouring day, instead of "not judged" after the day's last turn. The turns list, tide tile and a tide station you pick are unchanged; the entrance still keeps the reference station.
+- SCB2222-10: a seafloor manifest check that stalls now ends after 15 seconds as "unavailable" instead of staying on "checking"; the not-published, held and expired answers and the screening and rights handling are unchanged.
+- SC2052-08: the trip planner's ranked-reef cards read the relief and reef area in Spanish, with the page's number format, when the page does; English and the exported notes are unchanged.
 - SC2052-06: the Trip dialog's saved-pack forecast end and browser-storage answer read Spanish when the page does, with the day and hour in the region's time zone; English is unchanged.
 - SC2052-05: the landing and the map show a Spanish browser-tab title when the page is Spanish. The English titles, search description and link previews are unchanged.
+- SC2052-09: a "Shorter run order" button beside "Your stops in order" puts the chosen stops in a shorter run on straight-line distance, only when you tap it. It keeps the same stops and your launch ramp, says when the order is already the shortest it finds, and counts as your own stop order.
 - SC2022-02: the brief's fleet and local-report lines read Spanish when the page does; port names stay as published and English is unchanged.
 - SC2022-08: the harbor entrance block shows the bar swell in the height unit you chose (metres or feet). The bar judgement and the WCOFS current speed (knots) are unchanged.
 - SC2052-02: on phones the Boat / Shore / Spear / Kayak chips fit their icons and labels in English and Spanish, in portrait and landscape; "Pesca submarina" wraps instead of running over its neighbour.

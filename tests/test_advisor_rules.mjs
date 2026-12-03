@@ -212,6 +212,375 @@ dbTest('get_rules: the table for the contact region, with source, checked date a
   assert.ok(!JSON.stringify(none.result).includes('"unavailable"'), 'an empty answer is a real answer');
 });
 
+// ---- dated rules (slice 6b): a rule that ends on its own date ------------------------
+
+const {datedRules, DATED_RULES} = await import('../server/advisor/answers/dated-rules.ts');
+const {DATED_NOTE} = await import('../server/advisor/tools/get_rules.ts');
+const SHARK = DATED_RULES.find(e => e.id === 'white-shark-shore-gear-2026');
+const SEASON = DATED_RULES.find(e => e.id === 'central-groundfish-season-2026');
+/** The dated rules a Morro Bay lingcod/rockfish question gets on a day: the shark rule, plus the season from its say_from. */
+const morroDated = (date, status) => date >= SEASON.say_from ? [[status, SHARK.rule], [status, SEASON.rule]] : [[status, SHARK.rule]];
+
+test('dated rules: the 2026 shore-gear rule is in force south of Pigeon Point through 2026-12-31, then "check CDFW", never allowed', () => {
+  assert.ok(SHARK, 'the catalog carries the shore-gear rule');
+  assert.deepEqual([SHARK.valid_from, SHARK.valid_through, SHARK.status], ['2026-07-03', '2026-12-31', 'review']);
+  assert.match(SHARK.source_url, /^https:\/\/fgc\.ca\.gov\//);
+  const on = d => datedRules('morro-bay', d).map(r => [r.id, r.applies, r.status, r.review_required]);
+  assert.deepEqual(on('2026-11-28'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]]);
+  assert.deepEqual(on('2026-12-31'), [['white-shark-shore-gear-2026', 'yes', 'in_force', true]], 'the last day is still in force');
+  assert.deepEqual(on('2027-01-01'), [['white-shark-shore-gear-2026', 'yes', 'check_cdfw', true]], 'after its date: may have ended or been extended');
+  assert.deepEqual(on('2026-07-02'), [], 'not yet in force');
+  assert.deepEqual(on('2026-07-03').map(r => r[2]), ['in_force']);
+  assert.deepEqual(datedRules('southern-california', '2026-11-28').map(r => r.applies), ['yes']);
+  assert.deepEqual(datedRules('crescent-city', '2026-11-28'), [], 'north of Pigeon Point: not mentioned');
+  for (const bad of ['2026-11-31', 'Saturday', '', null]) assert.deepEqual(datedRules('morro-bay', bad), [], `${bad}: not a real day`);
+  assert.deepEqual(datedRules('atlantis', '2026-11-28'), [], 'unknown region');
+  const r = datedRules('morro-bay', '2026-11-28')[0];
+  assert.equal(r.valid_through, '2026-12-31');
+  assert.equal(r.rule, SHARK.rule, 'the approved wording passes through unchanged');
+  assert.match(r.extension, /pending/);
+});
+
+test('dated rules: the shore-gear rule keeps the approved wording of 14 CCR 28.65(c) (mean high tide line, man-made structures)', () => {
+  // Approved emergency regulatory language (nrm.dfg.ca.gov DocumentID=246749), section 28.65(c), read 2026-11-28.
+  for (const words of [
+    "South of Pigeon Point (San Mateo County, 37° 11' N. lat.)",
+    'when angling from shore (including beaches, banks, piers, jetties, breakwaters, docks, and other man-made structures connected to the shore)',
+    'or within 1,000 yards of the mean high tide line',
+    'The use of wire or metallic lines or leaders.',
+    'The use of hooks greater than one and one-half inches at the widest inside measurement.',
+  ]) assert.ok(SHARK.rule.includes(words), words);
+  assert.doesNotMatch(SHARK.rule, /yd of shore|from shore or within/, 'not the paraphrase: the distance is from the mean high tide line');
+  assert.match(SHARK.rule_wording, /^Verbatim .*28\.65\(c\): https:\/\/nrm\.dfg\.ca\.gov\/FileHandler\.ashx\?DocumentID=246749/);
+});
+
+test('dated rules: scope by the line (wholly south yes, crossing may, wholly north none), state, and an unreadable end date', () => {
+  const entry = over => [{...SHARK, ...over}];
+  // morro-bay bounds run 34.95 .. 35.85 N.
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({south_of_lat: 35.85})).map(r => r.applies), ['yes'], 'north edge on the line');
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({south_of_lat: 35.5})).map(r => r.applies), ['may'], 'the line crosses it');
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({south_of_lat: 34.95})), [], 'south edge on the line: other side');
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({jurisdiction: 'oregon'})), [], 'another state');
+  for (const end of ['2026-13-01', '', null]) {
+    assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({valid_through: end})).map(r => r.status), ['check_cdfw'], `end ${end}: never in force`);
+  }
+  assert.deepEqual(datedRules('morro-bay', '2026-11-28', entry({valid_from: 'soon'})), [], 'an unreadable start is never stated');
+  assert.equal(datedRules('morro-bay', '2026-11-28', entry({status: 'active'}))[0].review_required, false);
+  const saved = globalThis.REGIONS['morro-bay'];
+  globalThis.REGIONS['morro-bay'] = {...saved, bounds: undefined};
+  try { assert.deepEqual(datedRules('morro-bay', '2026-11-28').map(r => r.applies), ['may'], 'no bounds: may apply'); }
+  finally { globalThis.REGIONS['morro-bay'] = saved; }
+});
+
+test('dated rules: the Central groundfish season is dated (2026-12-31, then check CDFW), cites the booklet, and names 2027 as pending, never a limit', () => {
+  assert.ok(SEASON, 'the catalog carries the Central season');
+  assert.deepEqual([SEASON.valid_from, SEASON.say_from, SEASON.valid_through, SEASON.status], ['2026-07-17', '2026-12-01', '2026-12-31', 'review']);
+  assert.equal(SEASON.source_url, 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985');
+  assert.match(SEASON.rule_wording, /^Summary, not verbatim, of Title 14 CCR section 27\.40/);
+  for (const words of ['closed Jan 1-Mar 31', 'open Apr 1-Dec 31, any depth']) assert.ok(SEASON.rule.includes(words), words);
+  assert.match(SEASON.extension, /FR 2026-24262\) starts 2027-01-01/);
+  assert.match(SEASON.extension, /No 2027 season, depth or limit reviewed yet\.$/);
+  assert.doesNotMatch(SEASON.extension, /\d+ (fish|in\b|inches|fathoms|ft)/, 'no 2027 number');
+  const on = (d, sp) => datedRules('morro-bay', d, undefined, sp).map(r => [r.id, r.applies, r.status]);
+  const shark = ['white-shark-shore-gear-2026', 'yes', 'in_force'];
+  // B05: Dec 25 rockfish -> the season in force through 2026-12-31 with what comes next.
+  assert.deepEqual(on('2026-12-25', 'rockfish'), [shark, ['central-groundfish-season-2026', 'yes', 'in_force']]);
+  assert.match(datedRules('morro-bay', '2026-12-25', undefined, 'rockfish')[1].extension, /2027 not final/);
+  // L10: a 2027 day -> check CDFW, never "allowed now".
+  assert.deepEqual(on('2027-01-02', 'rockfish')[1], ['central-groundfish-season-2026', 'yes', 'check_cdfw']);
+  for (const sp of ['lingcod', 'cabezon', 'kelp-greenling', 'vermilion', 'yelloweye']) assert.equal(on('2026-12-25', sp).length, 2, `${sp}: a groundfish (sub-)species`);
+  for (const sp of ['halibut', 'california-halibut', 'salmon', 'surfperch', '', null, undefined]) assert.deepEqual(on('2026-12-25', sp), [shark], `${sp}: not a groundfish or none asked`);
+  assert.deepEqual(on('2026-11-30', 'rockfish'), [shark], 'before say_from the table rows carry the season');
+  assert.deepEqual(on('2026-12-01', 'rockfish').length, 2, 'from say_from');
+  assert.deepEqual(datedRules('crescent-city', '2026-12-25', undefined, 'rockfish'), [], 'north of the Central Area');
+});
+
+test('dated rules: a band (north_of_lat) is wholly inside yes, crossing either line may, wholly outside none; say_from hides only before it', () => {
+  const entry = over => [{...SEASON, say_from: undefined, ...over}];
+  const applies = over => datedRules('morro-bay', '2026-11-28', entry(over), 'rockfish').map(r => r.applies);
+  // morro-bay bounds run 34.95 .. 35.85 N.
+  assert.deepEqual(applies({south_of_lat: 36, north_of_lat: 34.95}), ['yes'], 'south edge on the floor: inside');
+  assert.deepEqual(applies({south_of_lat: 36, north_of_lat: 35.2}), ['may'], 'the floor crosses it');
+  assert.deepEqual(applies({south_of_lat: 35.5, north_of_lat: 34}), ['may'], 'the ceiling crosses it');
+  assert.deepEqual(applies({south_of_lat: 37, north_of_lat: 35.85}), [], 'north edge on the floor: wholly south of the band');
+  assert.deepEqual(applies({south_of_lat: 34.95, north_of_lat: 34}), [], 'south edge on the ceiling: wholly north of the band');
+  assert.deepEqual(applies({north_of_lat: 'x'}), ['yes'], 'an unreadable floor is a plain line');
+  assert.deepEqual(applies({say_from: '2026-12-01'}), [], 'before say_from');
+  for (const bad of ['soon', '2026-02-30', '']) assert.deepEqual(applies({say_from: bad}), ['yes'], `say_from ${bad}: never hides the rule`);
+  assert.deepEqual(applies({species: []}), [], 'an empty species list is said for no fish');
+});
+
+// #3950 RETURN 1: the season sentence is the boat-based season; it carries the 27.20(b)(1)(C)-(D) shore and diving
+// exceptions and the 28.55(b)(1) zero-limit rockfish itself (the table rows may not survive the tool budget), and a
+// zero-limit species never gets the "open April 1" sentence.
+const ZERO = ['yelloweye', 'cowcod', 'quillback', 'bronzespotted'];
+test('dated rules: the Central season is boat-based, says shore + diving are year-round, and never opens a zero-limit rockfish', () => {
+  for (const words of ['groundfish from a boat or kayak: closed', 'Open all year from shore (no boat or watercraft may help take, carry or keep fish)',
+    'and to spearfishing per 28.90 (in a boat closure only spear gear aboard)',
+    'Never open, limit zero: yelloweye, cowcod, quillback, bronzespotted']) assert.ok(SEASON.rule.includes(words), words);
+  // #3950 RETURN 2 (CDFW Groundfish Summary fn 2, 27.20(b)(1)(C)-(D)): the shore exception forbids any vessel or watercraft
+  // assisting; the diving exception is spearfishing as 28.90 authorizes, and "only spear gear aboard" binds only while
+  // boat-based fishing is closed - never stated as a year-round condition of diving.
+  assert.doesNotMatch(SEASON.rule, /diving \(only spear gear aboard\)|From shore \(no boat\)/, 'not the returned wording');
+  assert.match(SEASON.rule, /\(in a boat closure only spear gear aboard\)/);
+  assert.match(SEASON.rule_wording, /27\.20\(b\)\(1\)\(C\)-\(D\)/);
+  assert.match(SEASON.rule_wording, /28\.55\(b\)\(1\) \(bronzespotted, cowcod, quillback and yelloweye rockfish: limit zero\)/);
+  assert.deepEqual([...SEASON.excluded.species].sort(), [...ZERO].sort());
+  assert.doesNotMatch(SEASON.excluded.rule, /open (Apr|all year)|year-round/i, 'the zero-limit sentence names no opening');
+  for (const day of ['2026-12-25', '2027-01-02']) {
+    for (const sp of ZERO) {
+      const got = datedRules('morro-bay', day, undefined, sp).find(r => r.id === SEASON.id);
+      assert.equal(got?.rule, SEASON.excluded.rule, `${sp} ${day}: only the zero-limit sentence`);
+    }
+    for (const sp of ['rockfish', 'vermilion', 'lingcod', 'cabezon', 'kelp-greenling']) {
+      assert.equal(datedRules('morro-bay', day, undefined, sp).find(r => r.id === SEASON.id)?.rule, SEASON.rule, `${sp} ${day}: the season sentence`);
+    }
+  }
+  // Fail closed: an excluded species with no readable sentence gets no season entry at all (never the season sentence).
+  for (const bad of [undefined, '', '  ', 7]) {
+    const entries = [{...SEASON, say_from: undefined, excluded: {species: ZERO, rule: bad}}];
+    assert.deepEqual(datedRules('morro-bay', '2026-12-25', entries, 'yelloweye'), [], `excluded.rule ${JSON.stringify(bad)}`);
+    assert.equal(datedRules('morro-bay', '2026-12-25', entries, 'vermilion')[0].rule, SEASON.rule, 'others keep the season');
+  }
+});
+
+dbTest('get_rules: dated rules for the trip day come before the table rows, with how to say them; none north of the line', async () => {
+  const {db} = seeded();
+  const tool = TOOL_BY_NAME.get('get_rules');
+  const today = await tool.run({species_key: 'lingcod'}, ctx(db));
+  assert.equal(today.result.day, '2026-10-04', 'no date: today in the region');
+  assert.deepEqual(today.result.dated_rules.map(r => [r.id, r.status]), [['white-shark-shore-gear-2026', 'in_force']]);
+  const keys = Object.keys(today.result);
+  assert.ok(keys.indexOf('dated_rules') < keys.indexOf('rules'), 'a long result never cuts the dated rule off');
+  assert.ok(today.result.note.includes(DATED_NOTE));
+  assert.match(DATED_NOTE, /never say it is allowed now/);
+  const later = await tool.run({species_key: 'lingcod', date: '2027-01-09'}, ctx(db));
+  assert.deepEqual([later.result.day, later.result.dated_rules[0].status], ['2027-01-09', 'check_cdfw']);
+  assert.equal((await tool.run({species_key: 'lingcod', date: 'next Saturday'}, ctx(db))).result.day, '2026-10-04', 'not a YYYY-MM-DD day: today');
+  const north = await tool.run({species_key: 'lingcod', region: 'crescent-city'}, ctx(db));
+  assert.equal(north.result.dated_rules, undefined);
+  assert.equal(north.result.day, undefined);
+  assert.ok(!north.result.note.includes(DATED_NOTE));
+  assert.ok(JSON.stringify(today.result).length < 4000, 'inside the engine tool-result limit');
+  assert.equal(today.result.dated_rules[0].rule, SHARK.rule, 'the tool passes the approved wording through');
+  assert.equal(today.result.rules_not_shown, undefined, 'a short table is sent whole');
+});
+
+dbTest('get_rules B05/L10: a Dec 25 rockfish trip gets the season in force with the 2027 note; a 2027 day gets check CDFW; the table rows still fit', async () => {
+  const {db} = seeded();
+  const tool = TOOL_BY_NAME.get('get_rules');
+  const dec = (await tool.run({species_key: 'rockfish', date: '2026-12-25'}, ctx(db))).result;
+  assert.deepEqual(dec.dated_rules.map(r => [r.id, r.status]), [['white-shark-shore-gear-2026', 'in_force'], ['central-groundfish-season-2026', 'in_force']]);
+  assert.match(dec.dated_rules[1].extension, /No 2027 season, depth or limit reviewed yet/);
+  assert.ok(dec.rules.length > 0 && dec.rules_not_shown === undefined, 'the table rows are sent whole beside both dated rules');
+  assert.ok(JSON.stringify(dec).length <= TOOL_RESULT_MAX - 100);
+  const jan = (await tool.run({species_key: 'vermilion', date: '2027-01-02'}, ctx(db))).result;
+  assert.deepEqual(jan.dated_rules.map(r => r.status), ['check_cdfw', 'check_cdfw']);
+  assert.ok(jan.rules.some(r => r.species_key === 'vermilion'), 'the vermilion row still reaches the model');
+  assert.ok(jan.note.endsWith(DATED_NOTE) && /never a newer limit/.test(DATED_NOTE));
+  const halibut = (await tool.run({species_key: 'halibut', date: '2026-12-25'}, ctx(db))).result;
+  assert.deepEqual(halibut.dated_rules.map(r => r.id), ['white-shark-shore-gear-2026'], 'not a groundfish: no season');
+});
+
+// #3889 RETURN 1: what actually reaches the model (engine.ts slices the JSON at TOOL_RESULT_MAX) with several long rows.
+const LONG = 'Use only the gear allowed for this area, depth, season and species. Check the current regulations and any notices before fishing. '.repeat(3);
+function longRows(sql, count) {
+  for (let i = 1; i <= count; i++) {
+    sql.prepare(`INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,size_min_in,bag_limit,bag_notes,season_open,season_close,depth_limit_ft,area_notes,gear_notes,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)
+      VALUES(?,'morro-bay','california-central','lingcod',?,22,2,?,'2026-04-01','2026-12-31',180,?,?,'California Department of Fish and Wildlife','https://wildlife.ca.gov/Fishing/Ocean/Regulations','2026-10-01T00:00:00Z','2026-12-31',?,'admin','2026-10-01T00:00:00Z')`)
+      .run(`long${i}`, `Lingcod area ${i}`, LONG, LONG, LONG, 'active');
+  }
+}
+const {TOOL_RESULT_MAX} = await import('../server/advisor/tools/tool.ts');
+
+for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [3, '2027-01-01', 'check_cdfw'], [5, '2026-11-28', 'in_force']]) {
+  dbTest(`get_rules reaches the model whole with ${count} long local row(s) + the table row on ${date}: dated rule, its guidance and whole rows`, async () => {
+    const {sql, db} = seeded();
+    longRows(sql, count);
+    const api = fakeApi([
+      {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'lingcod', date}}], stop_reason: 'tool_use', usage},
+      {content: [{type: 'text', text: 'Lingcod: 22 in, 2 fish, double-check the rules: {{link:rules:lingcod}}'}], stop_reason: 'end_turn', usage},
+    ]);
+    const {env, contact, message} = turnSetup(db, sql);
+    await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+    const sent = api.requests[1].messages.at(-1).content[0].content;
+    const direct = (await TOOL_BY_NAME.get('get_rules').run({species_key: 'lingcod', date}, ctx(db))).result;
+    assert.ok(sent.length <= TOOL_RESULT_MAX - 100, `${sent.length} chars`);
+    const seen = JSON.parse(sent);   // a cut JSON would throw here
+    assert.deepEqual(seen, direct, 'the model sees the complete result');
+    assert.deepEqual(seen.dated_rules.map(r => [r.status, r.rule]), morroDated(date, status), 'the dated rules with their wording');
+    assert.ok(seen.note.endsWith(DATED_NOTE), 'the how-to-say guidance is whole');
+    if (status === 'check_cdfw') assert.ok(sent.includes('may have ended or been extended'));
+    const total = count + 1;   // the long local rows + the imported table row
+    assert.equal(seen.rules.length + (seen.rules_not_shown ?? 0), total, 'every row is sent or counted');
+    for (const r of seen.rules) assert.deepEqual([typeof r.bag_limit, r.source_url.startsWith('https://'), typeof r.stale], ['number', true, 'boolean'], 'whole rows only');
+    assert.equal(seen.any_stale, true, 'any_stale covers every row, sent or not');
+    // The imported table row (region '*', in review = stale) sorts last, so it is the first to give way.
+    if (seen.rules_not_shown) assert.ok(seen.rules.every(r => !r.stale), 'any_stale came from a row not sent');
+    if (seen.rules_not_shown) assert.match(seen.note, new RegExp(`${seen.rules_not_shown} more rule rows? not shown`));
+  });
+}
+
+// #3950 RETURN 1: the JSON the model actually receives (engine path) for a zero-limit rockfish never says the season opens,
+// and for a groundfish it keeps the shore/diving year-round exception, even when long rows crowd the table out.
+for (const [species, date] of [['yelloweye', '2026-12-25'], ['quillback', '2027-01-02'], ['rockfish', '2026-12-25'], ['lingcod', '2026-12-25']]) {
+  dbTest(`get_rules ${species} on ${date}: the payload the model sees cannot open a zero-limit rockfish or close all shore fishing`, async () => {
+    const {sql, db} = seeded();
+    longRows(sql, 5);
+    const api = fakeApi([
+      {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: species, date}}], stop_reason: 'tool_use', usage},
+      {content: [{type: 'text', text: 'Check the rules: {{link:rules}}'}], stop_reason: 'end_turn', usage},
+    ]);
+    const {env, contact, message} = turnSetup(db, sql);
+    await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+    const sent = api.requests[1].messages.at(-1).content[0].content;
+    const seen = JSON.parse(sent);   // whole, never cut
+    const season = seen.dated_rules.find(r => r.id === SEASON.id);
+    assert.ok(season, 'the season entry reaches the model');
+    if (ZERO.includes(species)) {
+      assert.equal(season.rule, SEASON.excluded.rule);
+      assert.doesNotMatch(sent, /open Apr|open all year/i, 'no opening sentence anywhere in the payload');
+      assert.match(sent, /limit zero/);
+    } else {
+      assert.equal(season.rule, SEASON.rule);
+      assert.match(season.rule, /from a boat or kayak: closed Jan 1-Mar 31/, 'the closure is boat-based');
+      assert.match(season.rule, /Open all year from shore \(no boat or watercraft may help take, carry or keep fish\)/);
+      assert.match(season.rule, /spearfishing per 28\.90 \(in a boat closure only spear gear aboard\)/);
+      assert.match(season.rule, /Never open, limit zero/);
+    }
+  });
+}
+
+test('fitRules: never cuts the dated rules or the note; shorter row notes first, then whole rows from the end', async () => {
+  const {fitRules} = await import('../server/advisor/tools/get_rules.ts');
+  const rule = i => ({species_key: 'lingcod', species_label: `L${i}`, applies_as: 'species', size_min_in: 22, size_max_in: null, bag_limit: 2,
+    bag_notes: LONG, season_open: null, season_close: null, depth_limit_ft: null, area_notes: LONG, gear_notes: LONG,
+    source_name: 'CDFW', source_url: 'https://wildlife.ca.gov/x', reviewed_at: '2026-10-01T00:00:00Z', review_due: '2026-12-31', stale: false});
+  const make = (keep = '') => (rows, cut) => ({keep, cut, rules: rows});
+  const two = fitRules(make(), [rule(1), rule(2)], 2000);
+  assert.deepEqual([two.cut, two.rules.length], [0, 2], 'short notes fit both rows');
+  assert.ok(two.rules[0].bag_notes.length <= 100 && two.rules[0].bag_notes.endsWith('…'));
+  const one = fitRules(make(), [rule(1), rule(2), rule(3), rule(4)], 2000);
+  assert.deepEqual([one.cut + one.rules.length, one.rules.at(-1).label], [4, `L${one.rules.length}`], 'drops from the end');
+  assert.ok(JSON.stringify(one).length <= 2000);
+  const none = fitRules(make('x'.repeat(3000)), [rule(1)], 2000);
+  assert.deepEqual([none.cut, none.rules, none.keep.length], [1, [], 3000], 'the fixed part is never cut');
+  const whole = fitRules(make(), [rule(1)]);
+  assert.equal(whole.rules[0].bag_notes.length <= 280 && whole.rules[0].bag_notes.length > 100, true, 'fits: full notes kept');
+  // #3889 RETURN 2: the zero-row result is checked too; when it is still too long the short no-call is sent instead.
+  const noCall = cut => ({no_call: true, cut});
+  assert.deepEqual(fitRules(make('x'.repeat(3000)), [rule(1), rule(2)], 2000, noCall), {no_call: true, cut: 2}, 'oversized fixed part: the no-call');
+  assert.deepEqual(fitRules(make('x'.repeat(3000)), [], 2000, noCall), {no_call: true, cut: 0}, 'no rows and oversized: the no-call');
+  assert.equal(fitRules(make(), [rule(1)], 2000, noCall).rules.length, 1, 'a result that fits never becomes the no-call');
+});
+
+// #3889 RETURN 2: a long species description that matches no species is never echoed whole; the complete result,
+// the expiry guidance and the official link reach the model.
+const UNMATCHED = 'that weird spotted bottom fish my buddy caught off the jetty last week, kind of orange with long spines and big lips, '.repeat(40);
+for (const [label, input, status] of [['today', {species_key: UNMATCHED}, 'in_force'], ['after the end date', {species_key: UNMATCHED, date: '2027-01-01'}, 'check_cdfw']]) {
+  dbTest(`get_rules reaches the model whole for an unmatched long species description (${label}): short echo, guidance and link`, async () => {
+    const {sql, db} = seeded();
+    longRows(sql, 5);   // rows for another species are in the table; none match the description
+    const api = fakeApi([
+      {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input}], stop_reason: 'tool_use', usage},
+      {content: [{type: 'text', text: 'Not sure which fish that is, so check the current CDFW rules: {{link:rules}}'}], stop_reason: 'end_turn', usage},
+    ]);
+    const {env, contact, message} = turnSetup(db, sql);
+    await runTurn({env, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+    const sent = api.requests[1].messages.at(-1).content[0].content;
+    assert.ok(UNMATCHED.length > 4000, 'the probe input alone is longer than the engine limit');
+    assert.ok(sent.length <= TOOL_RESULT_MAX - 100, `${sent.length} chars`);
+    const seen = JSON.parse(sent);   // a cut JSON would throw here
+    assert.deepEqual(seen, (await TOOL_BY_NAME.get('get_rules').run(input, ctx(db))).result, 'the model sees the complete result');
+    assert.equal(seen.species_key.length, 60, 'the unmatched words are echoed short, never whole');
+    assert.ok(UNMATCHED.trim().toLowerCase().startsWith(seen.species_key));
+    assert.deepEqual(seen.rules, []);
+    assert.match(seen.note, /check the current CDFW rules/);
+    assert.ok(seen.note.endsWith(DATED_NOTE), 'the how-to-say guidance is whole');
+    assert.deepEqual(seen.dated_rules.map(r => [r.status, r.rule]), [[status, SHARK.rule]]);
+    assert.equal(seen.link, '{{link:rules}}', 'the official rules link');
+  });
+}
+// ---- the protected-area notice (slice 6c-1): sent only with settings.mpaNotice, which no env sets -----------------
+// #3894 (three returns) showed the reply path can still clear an unchecked named spot once the model has the list, so the
+// list lands here as tool data only; the reply path that cannot carry such a clearance is slice 6c-2, before any switch.
+const {mpaNotice, MPA_NOTE} = await import('../server/advisor/answers/mpa-notice.ts');
+const withNotice = db => ({...ctx(db), settings: {...advisorSettings({}), mpaNotice: true}});
+
+dbTest('get_rules with the notice on: the region\'s named protected areas come before the rows; none without a reviewed list', async () => {
+  const {db} = seeded();
+  const tool = TOOL_BY_NAME.get('get_rules');
+  const out = (await tool.run({species_key: 'lingcod'}, withNotice(db))).result;
+  assert.deepEqual(out.mpa_notice, mpaNotice('morro-bay'));
+  assert.deepEqual([out.mpa_notice.coverage, out.mpa_notice.spot_checked, out.mpa_notice.map_link], ['partial', false, '{{link:map:morro-bay}}']);
+  assert.ok(out.mpa_notice.areas.includes('Point Buchon SMR'));
+  const keys = Object.keys(out);
+  assert.ok(keys.indexOf('mpa_notice') < keys.indexOf('rules'), 'a long result never cuts the notice off');
+  assert.ok(out.note.includes(MPA_NOTE) && out.note.endsWith(DATED_NOTE), 'how to say it, before the dated-rule guidance');
+  assert.equal((await tool.run({species_key: 'lingcod', region: 'crescent-city'}, withNotice(db))).result.mpa_notice, undefined);
+  assert.equal((await tool.run({species_key: 'sheephead', region: 'southern-california'}, withNotice(db))).result.mpa_notice, undefined, 'no reviewed list yet');
+  assert.ok(JSON.stringify(out).length <= TOOL_RESULT_MAX - 100, 'inside the engine tool-result limit');
+});
+
+dbTest('get_rules: the notice is off by default and from every env; off, the model gets exactly the result without it', async () => {
+  const {sql, db} = seeded();
+  const tool = TOOL_BY_NAME.get('get_rules');
+  for (const env of [{}, {ADVISOR_MPA_NOTICE: 'true'}, {TEXT_ADVISOR_ENABLED: 'true', ADVISOR_BEST_BETS: 'true'}]) {
+    assert.equal(advisorSettings(env).mpaNotice, undefined, JSON.stringify(env));
+  }
+  const off = (await tool.run({species_key: 'lingcod'}, ctx(db))).result;
+  assert.equal(off.mpa_notice, undefined);
+  assert.ok(!off.note.includes(MPA_NOTE));
+  const {mpa_notice, ...rest} = (await tool.run({species_key: 'lingcod'}, withNotice(db))).result;
+  assert.ok(mpa_notice);
+  assert.deepEqual({...rest, note: rest.note.replace(` ${MPA_NOTE}`, '')}, off, 'the switch adds the notice and its note, nothing else');
+  // End to end: the engine builds settings from env, so a real turn never carries the notice or a reply about it.
+  const api = fakeApi([
+    {content: [{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'lingcod'}}], stop_reason: 'tool_use', usage},
+    {content: [{type: 'text', text: 'Lingcod: 22 in, 2 fish, double-check the rules: {{link:rules:lingcod}}'}], stop_reason: 'end_turn', usage},
+  ]);
+  const {env, contact, message} = turnSetup(db, sql);
+  const result = await runTurn({env: {...env, ADVISOR_MPA_NOTICE: 'true'}, contact, message, now: T0, deps: {fetcher: api.fetcher, clock: () => T0, sleep: async () => {}}});
+  const sent = api.requests[1].messages.at(-1).content[0].content;
+  assert.ok(!sent.includes('mpa_notice') && !sent.includes('Point Buchon'), 'no notice reaches the model');
+  assert.ok(!api.requests[0].tools.find(t => t.name === 'get_rules').description.includes('protected'), 'the tool description is unchanged');
+  assert.equal(result.actions.find(a => a.type === 'send_text').text, 'Lingcod: 22 in, 2 fish, double-check the rules: https://skippercast.com/species/lingcod?s=txt#rules');
+});
+
+for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [5, '2026-11-28', 'in_force']]) {
+  dbTest(`get_rules with the notice on fits the engine limit with ${count} long row(s) + the table row on ${date}: notice, dated rule and guidance whole`, async () => {
+    const {sql, db} = seeded();
+    longRows(sql, count);
+    const out = (await TOOL_BY_NAME.get('get_rules').run({species_key: 'lingcod', date}, withNotice(db))).result;
+    const text = JSON.stringify(out);
+    assert.ok(text.length <= TOOL_RESULT_MAX - 100, `${text.length} chars`);
+    assert.deepEqual(out.mpa_notice, mpaNotice('morro-bay'), 'the notice is whole');
+    assert.deepEqual(out.dated_rules.map(r => [r.status, r.rule]), morroDated(date, status));
+    assert.ok(out.note.includes(MPA_NOTE) && out.note.endsWith(DATED_NOTE), 'both how-to-say notes are whole');
+    assert.equal(out.rules.length + (out.rules_not_shown ?? 0), count + 1, 'every row is sent or counted');
+    for (const r of out.rules) assert.deepEqual([typeof r.bag_limit, typeof r.stale], ['number', 'boolean'], 'whole rows only');
+  });
+}
+
+dbTest('get_rules with the notice on: an unmatched long description still fits, with the notice, guidance and link', async () => {
+  const {sql, db} = seeded();
+  longRows(sql, 5);
+  const out = (await TOOL_BY_NAME.get('get_rules').run({species_key: UNMATCHED, date: '2027-01-01'}, withNotice(db))).result;
+  assert.ok(JSON.stringify(out).length <= TOOL_RESULT_MAX - 100);
+  assert.equal(out.species_key.length, 60);
+  assert.deepEqual(out.mpa_notice, mpaNotice('morro-bay'));
+  assert.ok(out.note.includes(MPA_NOTE) && out.note.endsWith(DATED_NOTE));
+  assert.equal(out.link, '{{link:rules}}');
+});
+
+dbTest('get_rules: a matched species sends its key; a short unmatched name is echoed unchanged', async () => {
+  const {db} = seeded();
+  const out = (await TOOL_BY_NAME.get('get_rules').run({species_key: 'Lingcod'}, ctx(db))).result;
+  assert.equal(out.species_key, 'lingcod');
+  const short = (await TOOL_BY_NAME.get('get_rules').run({species_key: 'Mystery Fish'}, ctx(db))).result;
+  assert.deepEqual([short.species_key, short.link], ['mystery fish', '{{link:rules}}']);
+});
+
 // ---- the engine's rules guard with a real get_rules call ------------------------------
 
 function fakeApi(responses) {

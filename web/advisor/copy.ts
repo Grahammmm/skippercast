@@ -56,13 +56,29 @@ export const CHAT_COPY = {
   removePhoto: 'Remove photo',
   uploading: 'Adding the photo…',
   thinking: 'Thinking…',
+  /** 1c-2 (acknowledge, then answer): the 👀 reaction's spoken name on a message still being answered. */
+  ackLabel: 'SkipperCast saw this and is looking it up',
   stillThinking: 'Still thinking. This one takes a moment.',
   pending: 'The reply took too long to finish.',
+  /** A finished answer that came back with nothing to show (1c-2: never silence after a send). */
+  noReply: 'No answer came back that time. Try asking again.',
+  /** Slice 8: "how'd it go?" after a trip day the friend gave a call for; one tap, stored privately. */
+  howdItGo: (day: string): string => `How'd ${day} go? Tap one:`,
+  howdItGoLabel: 'How did your trip go',
+  outcomes: {good: '🐟 Good', slow: '🤏 Slow', skunked: '❌ Skunked', didnt_go: "🚫 Didn't go"},
+  outcomeThanks: 'Thanks, that helps the next person.',
+  outcomeFailed: 'That did not save. Try again.',
   failed: 'The message did not go through. Check your connection and try again.',
   limited: 'Too many messages at once. Wait a minute, then try again.',
   photoTooLarge: 'That photo is over 8 MB. Pick a smaller one.',
   photoType: 'Send a photo: JPEG, PNG, HEIC, GIF or WebP.',
   photoFailed: 'The photo did not upload. Try again.',
+  /** Slice P1b: the chat is a private preview (ADVISOR_WEB_INVITE) and this browser has not opened the invite link. */
+  privatePreview: 'This chat is a private preview right now. Open it from your invite link.',
+  inviteOpening: 'Opening your invite.',
+  inviteRefused: "That invite link didn't work. Ask for a fresh one.",
+  inviteFailed: "Couldn't open your invite just now.",
+  inviteRetry: 'Try again',
   you: 'You',
   skippercast: 'SkipperCast',
   continueHeading: 'Continue by text',
@@ -76,7 +92,12 @@ export const CHAT_COPY = {
 export const CHAT_MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 /** When the chat says "still thinking", and when it stops waiting (08: 40 s on the server). */
 export const CHAT_STILL_THINKING_MS = 8000;
+/** 1c-2: a message not answered within this time gets the 👀 reaction (an answer that comes sooner needs none). */
+export const CHAT_ACK_MS = 800;
+export const CHAT_ACK_EMOJI = '👀';
 export const CHAT_TIMEOUT_MS = 45000;
+/** Slice P1b: how long the invite link's admit call may take before the chat stops waiting and offers Try again. */
+export const CHAT_ADMIT_TIMEOUT_MS = 10000;
 
 // TA-W2: the admin app (dist/admin.html, web/admin/; 08 § Admin). English only; still under the copy lint.
 /** The admin app's strings: shell, Queue and Health views. */

@@ -1,8 +1,34 @@
 """COAST-INVENTORY-1: tier, extent and coverage rules of research/scripts/inventory_coast_seafloor.py."""
 import unittest
 
+from research.scripts import inventory_coast_seafloor as inventory
 from research.scripts.inventory_coast_seafloor import (
     albers_3310_to_lonlat, classify_shallow, ledger_tier_proxy, sector_of_bbox)
+
+
+def test_inventory_report_is_local_and_check_works_without_it(tmp_path, monkeypatch):
+    # A clean checkout has no private Markdown; it must still check the public JSON.
+    root = inventory.ROOT
+    json_path = tmp_path / inventory.OUT_JSON.relative_to(root)
+    md_path = tmp_path / inventory.OUT_MD.relative_to(root)
+    monkeypatch.setattr(inventory, 'ROOT', tmp_path)
+    monkeypatch.setattr(inventory, 'OUT_JSON', json_path)
+    monkeypatch.setattr(inventory, 'OUT_MD', md_path)
+    inv = {'summary': dict(shallow_tier_counts={}, finest_grid_any_depth_counts={},
+                           tier_uncertain_sectors=[], review_status_counts={})}
+    monkeypatch.setattr(inventory, 'build', lambda: inv)
+    monkeypatch.setattr(inventory, 'render_md', lambda _: 'local report\n')
+    json_path.parent.mkdir()
+    assert inventory.main([]) == 0
+    assert md_path == tmp_path / 'var/private-reports/COAST-SEAFLOOR-INVENTORY.md'
+    assert md_path.read_text() == 'local report\n'
+    assert not (tmp_path / 'reports').exists()
+    md_path.write_text('stale')
+    assert inventory.main(['--check']) == 1
+    md_path.unlink()
+    assert inventory.main(['--check']) == 0
+    json_path.write_text('stale')
+    assert inventory.main(['--check']) == 1
 
 
 def grid(res, depth, family='CSUMB', extent=None, rng=None):

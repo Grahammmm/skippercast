@@ -12,7 +12,7 @@ import {PORT_IDS, portName, portRegion} from '../links.ts';
 import {resolvePort, landingNames} from '../answers/resolve.ts';
 import {regionConfig} from '../answers/regions.ts';
 import {dailyFeed, feedReader} from '../answers/feeds.ts';
-import {isFreshDailyFeed, reportEvidence, targetSpecies} from '../answers/confidence.ts';
+import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from '../answers/confidence.ts';
 import type {LandingReport} from '../answers/confidence.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from '../answers/time.ts';
 // TA-I1: the verified/unverified contract (05 § Verification) is shared with get_trips.
@@ -41,7 +41,7 @@ const weekday = (date: string): string => new Date(`${date}T12:00:00Z`).toLocale
 
 export const getPortReport: AdvisorTool = {
   name: 'get_port_report',
-  description: "Recent fish reports for a port: the day's summary, the latest skipper reports (date, boat, counts, whether the boat is verified) and the landing's reports labelled as such, with how fresh they are. Use it for \"what's biting\" and before mentioning any catch. Never turn it into odds.",
+  description: "Recent fish reports for a port: the day's summary, the latest skipper reports (date, boat, counts, whether the boat is verified) and the landing's reports labelled as such, with how fresh they are, and in words how often the port's boats usually go out each month. Use it for \"what's biting\", \"when do boats usually run\" and before mentioning any catch. Never turn it into odds.",
   input_schema: {type: 'object', additionalProperties: false, required: ['port'], properties: {port: {type: 'string', enum: [...PORT_IDS], description: 'Port id'}}},
   roles: ['angler', 'skipper', 'crew'],
   intent: 'reports',
@@ -64,7 +64,8 @@ export const getPortReport: AdvisorTool = {
     // Landing reports (the scraped daily feed, cited as the landing's): this port's names, the last seven days.
     let landing: Record<string, unknown> = {available: false};
     const feed = region ? await dailyFeed(region, feedReader(ctx.deps)) : null;
-    if (feed && region && isFreshDailyFeed(feed, ctx.now)) {
+    const covered = coversLanding(feed, landingNames(port));
+    if (feed && region && covered && isFreshDailyFeed(feed, ctx.now)) {
       const names = new Set(landingNames(port).map(n => n.toLowerCase()));
       const portFeed = {...feed, reports: (feed.reports as LandingReport[]).filter(r => names.has(String(r.port ?? '').toLowerCase()))};
       const targets = [...new Set(region.species.filter(t => t !== 'dungeness'))];
@@ -78,6 +79,12 @@ export const getPortReport: AdvisorTool = {
         reports: recent.map(r => ({date: r.date, age: ago(today, String(r.date)), boat: r.boat, trip_type: r.trip_type ?? null,
           catches: (r.catches ?? []).filter(c => (c.count ?? 0) > 0).slice(0, 8).map(c => ({label: (c as {label?: string}).label ?? c.species, count: c.count}))})),
       };
+    } else if (feed && !covered) {
+      // An explicit empty coverage list is how Morro's published feed signals withheld charter counts.
+      const withheld = port === 'morro-bay' && Array.isArray(feed.report_ports) && feed.report_ports.length === 0;
+      const note = withheld ? (ctx.language === 'es' ? 'Reportes del muelle: los conteos son privados por ahora.'
+        : 'Landing reports: counts are private for now.') : landingUnavailableText(ctx.language);
+      landing = {available: false, covered: false, note};
     } else if (feed) landing.note = landingUnavailableText(ctx.language);
 
     const answer = await dailyAnswer(ctx.env.DB ? ctx.env : {...ctx.env, DB: ctx.db}, port, today, ctx.language, {...ctx.deps, clock: ctx.deps.clock ?? (() => ctx.now)}, {generate: false});

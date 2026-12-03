@@ -242,8 +242,10 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // SC1922-07: LayerRail.tsx sets disabled and a catalogue note on its existing rail buttons while the Chart cannot start (a state the contrast pages never reach). No CSS, token or catch markup change. Rebind only LayerRail.tsx.
   // MB-13 regroups rail rows, adds a theme row and 24px checkbox targets; MSK-7 changes terrain fixed-ramp and readout states.
   // BODY09 mounts Reports/CatchCards, not the rail or terrain options; catch markup, CSS, tokens and contrast thresholds are unchanged.
-  // SC2137-04: LayerRail.tsx's Currents source select renders each option's text through the catalogue (t(s.labelId, lang)) instead of the English label. Same option elements; no CSS, token or catch markup change; BODY09 mounts Reports, not the rail. Rebind only LayerRail.tsx.
-  "web/app/LayerRail.tsx": "fbe3e5b18b28a8d83c98df44d1c4324e4e64aa0e4403779dc2b66fdf4f131c9e",
+  // Gap 3 (terrain-only regions): LayerRail.tsx shows Depth lines / Seafloor type off with a catalogue note where the region publishes no contour file or seafloor (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
+  // Gap 3 follow-up (held seafloor): LayerRail.tsx also shows Seafloor type off with a catalogue note while the region's seafloor publication is held (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
+  // SC2137-04: the Currents source select localizes option text only. BODY09 mounts Reports, not the rail; no CSS, token or catch markup change.
+  "web/app/LayerRail.tsx": "bd6332ecf8bf79d9aefa1297e1397b67911fc976c3ad36399939f2895d2c0cc0",
   // SC-MAIN-FLAKE (#1400, contours drawn signal): MapStage.tsx only passes host: chartHost.current! to
   // createDepthContours, which sets data-contours-drawn on that host only with the exact ?diagnostics=1 parameter.
   // No class, colour, token or paint change; BODY09 mounts Reports/CatchCards, never MapStage. contrast(),
@@ -282,7 +284,9 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // MB-11: the Chart legend gains depth-ramp/survey-detail chips; BODY09 mounts Reports/CatchCards, never MapStage. No catch
   // markup, paint, contrast(), assertion or threshold change. Rebind only MapStage.tsx.
   // MSK-2: MapStage only passes the relief look and nearshore flags to the legend; Reports never mounts it. Rebind only MapStage.tsx.
-  "web/app/MapStage.tsx": "f86a708fad5104448bbccb1b78991ad1dbf85e2d1e322be690d75728acd27910",
+  // Gap 3 (terrain-only regions): MapStage.tsx stops dimming the depth colours when the region has no seafloor publication (a condition, Chart only). BODY09 mounts Reports, never MapStage; no CSS, token or catch markup change. Rebind only the hash.
+  // Gap 3 follow-up (held seafloor): MapStage.tsx also stops dimming the depth colours while the region's seafloor publication is held (a condition, Chart only). BODY09 never mounts MapStage; no CSS, token or catch markup change. Rebind only the hash.
+  "web/app/MapStage.tsx": "3ee0cbd6a98104bf948bc769b47730984607a1a350e9f7ec7ce2a9e46520d618",
   // MGL-15: web/tokens.css adds only map-only roles (--map-*, --hab-*, --mark-ring) with the four habitat classes' own colours; no chrome token, Reports catch colour or backdrop changed.
   // MB-05: light map-only colours and habitat opacity change; Reports catch text and backing do not use these roles.
   // MB-20: only light-theme overlay roles (--flow*, --mpa-fill/line, --swell-0..3, --contrast-1/2) change; Reports catch text and backing do not use them.
@@ -299,7 +303,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // UXFIX-04: ui.css folds the shared focus ring onto form controls and tabindex headings and adds a zero-specificity input/select/textarea --line-strong border; the catch sheet has no text field, and focus paint only appears on :focus-visible, so unfocused catch text and contrast are unchanged.
   // UXFIX-03: ui.css also adds the `.ui-scroll-cue[data-more="true"]` bottom-fade mask rule (dialogs and the port list; no catch element carries the class). No paint, token, contrast(), assertion or threshold change. Rebind only ui.css.
   // CI-1: ui.css drops only the tab-bar term from .ui-sheet-body's end padding (layout, no paint); the catch sheet has no sheet. Rebound from the final bytes.
-  "web/ui/ui.css": "d9e5b355c24e8b33b5a98be6058fea34173ae90302b18413c8fce19378699414",  // SC1722-07: ui.css only adds the sheet's --sheet-hidden-offset property, a settled-detent bottom padding and overscroll containment on .ui-sheet-body; the catch sheet has no sheet and no paint changed. #600: only .ui-icon-button min sizes changed; the catch sheet has no icon button. SC2222-06: aria-disabled ui-button rules; no catch button
+  // M36: ui.css adds only scroll-padding-bottom on .ui-sheet-body, equal to its existing end padding (scroll snap/focus inset, no layout box or paint change); the catch sheet has no sheet. Rebound from the final bytes.
+  "web/ui/ui.css": "629c2e3f32f196d0fa11f4e5e22d818699def99237b4cd41217b314267a7392d",  // SC1722-07: ui.css only adds the sheet's --sheet-hidden-offset property, a settled-detent bottom padding and overscroll containment on .ui-sheet-body; the catch sheet has no sheet and no paint changed. #600: only .ui-icon-button min sizes changed; the catch sheet has no icon button. SC2222-06: aria-disabled ui-button rules; no catch button
   // BF-wcag: app.css and panel.css add only 24 px min-height target floors (no paint); app.css merged with SC2222-07.
   // SC-E2E-GREEN: the legend shrinks and scrolls beside a mark-card min height, the phone .app-area row wraps, and the
   // brief's .app-verdict-rules line gets margins, size and the existing .app-mark-regs a link rule; Reports' catch sheet
@@ -344,7 +349,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   "web/ui/guard.css": "8e53f065f8f7af23121f7eb346ebeefe571baa21eebf1b6179e27a8b86b74d11",
   // SC2037-04: Brief.tsx imports brief-print.css (only a hidden .app-print-only class and an @media print block; no screen paint); Reports bundles Brief.
   // SC1407-05: brief-print.css adds only .app-hour-guard/.app-hour-settled (display: contents) and .app-hour-updating (muted margin-less line) screen rules plus print-hide rules for the pending dock hour; the Reports catch sheet mounts none of those classes (they wrap the desktop/phone brief verdict), so no counted catch paint changes. Rebound from the final bytes.
-  "web/brief/brief-print.css": "859660d0a399f688ba5a61661c52c9ae3e5ce8be9c46d934dae8cde19600393f",
+  // SCB2222-13: brief-print.css appends only rules inside its existing @media print block (the desktop Plan/Reports overlay prints in normal flow, and its first answer is hidden in print); no screen paint, so no counted Reports catch paint, overlap or backing changes. Rebound from the final bytes.
+  "web/brief/brief-print.css": "a1840c3bf5e145c049a55133150c4284325ab9afb068a17d357e5bcfddffd1aa",
   "web/app/views/model-disagreement.css": "c6edfd6e81395b8d5e9fe67e982e399989172765490456f6a28ec036c115b72c",
   // SCB-16: scoped picker rules only; never mounted or requested by Reports.
   "web/region-picker.css": "ebc4fcaed679f3017e83921334f5c9ef5a10e70b7aed04eef6a995a0da75e6af",
@@ -364,7 +370,9 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // RF2115-7: Reports.tsx only passes the matching region's zone to its timestamp labels (date-only dates stay UTC); catch markup, paint and contrast are unchanged. Rebound.
   // SC-FEED-DEGRADE-1: EvidenceSection adds a stale-source unavailable message; CatchCards,
   // catch markup, styles, paint, contrast thresholds and fail-closed controls remain unchanged.
-  "web/app/views/Reports.tsx": "83d974c8c816c88db815aa250a11c45ef09bc184f421118ad08a52211b734578",
+  // Region coverage (#3821): EvidenceSection picks a 'no local charter reports for this area' line for an uncovered region (text in the
+  // same <p>); CatchCards, catch markup, styles, paint and contrast thresholds are unchanged. Rebind only the hash.
+  "web/app/views/Reports.tsx": "b21ef6fb336e7200d1f832356201c48d3108f612c46312ee601e7c116a7cb049",
   "web/app/CoastMarkup.tsx": "3d318379ff1194b26f68adadb523db08c21829ff71cf5e7cfe2ac903821f0efc",
   "packages/coast/src/ui/catches.ts": "a25442909c360171a11e5087f629de8cec94a358fc7bff877adce9dffbc0999f",
   "packages/coast/src/counties.ts": "975f2de9b300bf290841cabb061478080b2b61cf44154c83484a2ea9c1851ba2",
@@ -441,7 +449,11 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // MSK-2: only the legendTsx surface hash and its comment changed; contrast() untouched. Rebound from the final bytes.
   // MSKL-1: only the tokensCss surface hash and applicability comment changed; contrast() and all gates are unchanged.
   // SC2052-02: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
-  "scripts/check_contrast.mjs": "a082d33835d547cb3ab45323ad1edcdae28edc9aede4dae05a50ec525a1f2377",
+  // M41: check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx names a failed depth-shading overlay in its unavailable line by rail name, copy only); contrast(), every gate and every threshold are unchanged, the Reports catch flow never mounts the Legend, and the unmodified-backing negative control is untouched. Rebound from the final bytes.
+  // Gap 3 (terrain-only regions): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx hides the dimmed-depth note when the region has no seafloor publication; condition only, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
+  // Gap 1 (survey key): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx lists only the survey classes the loaded file carries; existing chip markup, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
+  // Gap 3 follow-up (held seafloor): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx also hides the dimmed-depth note while the region's seafloor publication is held; condition only, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
+  "scripts/check_contrast.mjs": "aa8d7008b48cca8cc357cf045576f74cfc1739d1dc64aa3037b6a993dc859f1e",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
@@ -457,9 +469,17 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // bundles and measures the real Reports paint with unchanged inputs and gates.
   // Rebind both manifests and rerun the rendered contrast and fail-closed controls.
   // SCA-026: The dev-only esbuild advisory override changes no contrast or catch-sheet inputs.
-  "package.json": "352415f5bf7a630374c314e90cb584e2348401319ac678ca531ecaf7a5791ed3",
+  // Dependabot #3710 (npm-minor-and-patch, 3 updates: hono 4.13.19, maplibre-gl 6.19.0, @cloudflare/workers-types 5.20261121.1,
+  // plus transitive maplibre entries): only dependency pins change. BODY09 renders Reports with preact; hono is server-only,
+  // workers-types is type-only and Reports never mounts MapStage, so maplibre-gl is not loaded. No CSS, token, font or catch
+  // markup input changes; contrast(), assertions and thresholds are untouched. Rebind only these two.
+  // #3824 (fast local check): package.json gains only the "check:fast" script line; no dependency, CSS, token, font or
+  // catch markup input changes and pnpm-lock.yaml is untouched; contrast(), assertions and thresholds unchanged. Rebind package.json only.
+  // #3948 (class probes): package.json gains only the "check:probes" script line and check:fast runs it first; no
+  // dependency, CSS, token, font or catch markup input changes and pnpm-lock.yaml is untouched. Rebind package.json only.
+  "package.json": "55bb57c01828eafc6152ddbe8c8a20013d22fa25f52fa9221258668d5cdd55a7",
   // SCA-026: The dev-only esbuild lock resolution changes no contrast or catch-sheet inputs.
-  "pnpm-lock.yaml": "fc12ec668d88f564cc828f9e54e863fa990fc8e7bf7afd46923a84d5e7c53075",
+  "pnpm-lock.yaml": "23341b4b4685f91021792a746016e33fe1fd09984e0c2ecb352d6e85b95fd43b",
   "e2e/coast-report-fixture.ts": "2746e2ac1ff9fbce2a96925a7088180e682060e79dfb1330efea4ac0e2ca65c1"
 };
 function qualifiedInputs() {

@@ -24,6 +24,7 @@ import type {StringId} from '../i18n.ts';
 import {cp} from '../mark-copy.ts';
 import {PROFILE_TABLE, withinDepth, type Profile} from '../profile.ts';
 import {layers, profile, region, species} from '../state.ts';
+import {chartersWithheld} from '../../server/catch-boundary.ts';
 import type {ChartMark} from './coastline.ts';
 import {cloudLayerIds} from './clouds.ts';
 import type {Engine, Overlay} from './engine.ts';
@@ -67,13 +68,14 @@ export const NOTES = {
   species: 'Only lingcod and rockfish are supported by this layer.',
   loading: 'Loading charter grounds.',
   filtered: 'Charter grounds · filtered',
+  withheld: 'Local charter reports: coming soon',
 } as const;
 /** SC1352-07: a catalogue id for this module's card and status words (mark.layer.grounds.<key>). */
 const gid = (key: string): StringId => `mark.layer.grounds.${key}` as StringId;
 /** The catalogue parts of each NOTES line (display only; the English strings above stay what the state holds). */
 export const NOTE_COPY: Readonly<Record<keyof typeof NOTES, readonly StatusPart[]>> = {
   none: [sp(gid('status.none'))], failed: [sp(gid('status.failed'))], species: [sp(gid('status.species'))],
-  loading: [sp(gid('status.loading'))], filtered: [sp(gid('status.filtered'))],
+  loading: [sp(gid('status.loading'))], filtered: [sp(gid('status.filtered'))], withheld: [sp(gid('status.withheld'))],
 };
 
 type Json = Record<string, unknown>;
@@ -225,15 +227,20 @@ export function assetLoader<T>(fetchFn: typeof fetch, page: () => string, valid:
   };
 }
 
-/** Draws the grounds while the Fleet entry is on; created with the Chart (web/map/chart.ts `layers`). */
-export function createCharterGrounds({engine, fetchFn = (...a) => fetch(...a), page = () => location.href, palette = () => readPalette()}: FleetLayerOptions) {
+/** Draws the grounds while the Fleet entry is on; created with the Chart (web/map/chart.ts `layers`).
+ *  `withheld` names grounds files that are internal-only (default: the catch boundary's list); tests of drawing pass none. */
+export function createCharterGrounds({engine, fetchFn = (...a) => fetch(...a), page = () => location.href, palette = () => readPalette(),
+  withheld: isWithheld = chartersWithheld}: FleetLayerOptions & {withheld?: (path: unknown) => boolean}) {
   const load = assetLoader<Evidence>(fetchFn, page, d => Array.isArray((d as Evidence | null)?.grounds) && (d as Evidence).grounds.every(g =>
     typeof g?.id === 'string' && Number.isFinite(g.latitude) && Number.isFinite(g.longitude) && Array.isArray(g.depth_ft)
     && Array.isArray(g.map_species) && Array.isArray(g.reports) && g.reports.every(r => Array.isArray(r?.species)) && groundGeometryOk(g.geometry)));
   const loaded = signal<{binding: NonNullable<typeof markData.value>; data: Evidence | null} | null>(null);
   const on = computed(() => layers.value.includes('fleet'));
   const binding = computed(() => { const m = markData.value; return m?.region.id === region.value ? m : null; });
-  const path = computed(() => binding.value ? binding.value.region.assets?.charters ?? '' : null);
+  // A withheld grounds file (internal-only catch rows) is never fetched; the note says local reports are coming.
+  const named = computed(() => binding.value ? binding.value.region.assets?.charters ?? '' : null);
+  const withheld = computed(() => isWithheld(named.value));
+  const path = computed(() => withheld.value ? '' : named.value);
   const evidence = computed(() => { const e = loaded.value; return e?.binding === binding.value ? e : null; });
   const target = computed(() => species.value ?? PROFILE_TABLE[profile.value].defaultTarget);
   const shown = computed(() => {
@@ -259,7 +266,7 @@ export function createCharterGrounds({engine, fetchFn = (...a) => fetch(...a), p
       const supported = ['lingcod', 'rockfish'].some(s => matchesTargetSpecies(s, target.value)), screen = markScreen.value;
       groundsCheck.value = p === null ? (markMetadataFailed.value ? 'failed' : null) : !p ? 'no-product'
         : !e ? null : !e.data ? 'failed' : screenedAvailability(e.data.grounds.length, list.length, screen);
-      const key: keyof typeof NOTES | 'screen' | '' = !on.value ? '' : p === null ? 'loading' : !p ? 'none' : !ready ? 'loading' : !e.data ? 'failed'
+      const key: keyof typeof NOTES | 'screen' | '' = !on.value ? '' : p === null ? 'loading' : !p ? (withheld.value ? 'withheld' : 'none') : !ready ? 'loading' : !e.data ? 'failed'
         : !supported ? 'species' : screen.status !== 'ready' ? 'screen' : list.length ? '' : 'filtered';
       const note = key === '' ? '' : key === 'screen' ? screen.note : NOTES[key];
       // SC1352-07: the same line as catalogue parts (a borrowed screen note keeps the screen's own parts, or none).

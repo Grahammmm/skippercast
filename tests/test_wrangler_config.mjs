@@ -261,7 +261,7 @@ test('trip and advisor queues together: producers and consumers are concatenated
 });
 
 test('a secret named as a deploy variable is refused, never copied into vars', () => {
-  for (const key of ['ADVISOR_WEBHOOK_TOKEN', 'ADVISOR_PHONE_KEY'])
+  for (const key of ['ADVISOR_WEBHOOK_TOKEN', 'ADVISOR_PHONE_KEY', 'ADVISOR_WEB_INVITE'])
     assert.throws(() => deployConfig(committed(), ID, 'skippercast-feeds', '', {advisor: true, environ: {[key]: 'secret-value'}}), new RegExp(key));
   // Non-advisor secret names are not vars candidates at all, so they are simply ignored.
   assert.deepEqual(advisorVars({ANTHROPIC_API_KEY: 'k', TWILIO_AUTH_TOKEN: 't', META_IG_TOKEN: 'm'}), {});
@@ -306,7 +306,8 @@ test('the deploy script creates the advisor bucket and queues only with ENABLE_A
   for (const name of ['ENABLE_ADVISOR', 'TEXT_ADVISOR_ENABLED', 'ADVISOR_CHANNEL', 'ADVISOR_REPLIES_ENABLED', 'ADVISOR_SOCIAL_ENABLED', 'ADVISOR_INBOX_ENABLED',
     'ADVISOR_NUMBER', 'ADVISOR_PUBLIC_BASE', 'ADVISOR_REGION_DEFAULT', 'ADVISOR_BETA_REGIONS', 'ADVISOR_BETA_LANGS', 'ADVISOR_MODEL', 'ADVISOR_VISION_MODEL', 'ADVISOR_VISION_PROVIDERS',
     'ADVISOR_DAILY_MESSAGES_PER_CONTACT', 'ADVISOR_DAILY_LLM_PER_CONTACT', 'ADVISOR_GLOBAL_DAILY_LLM', 'ADVISOR_GLOBAL_DAILY_VISION', 'ADVISOR_DAILY_LLM_PER_IP', 'ADVISOR_GLOBAL_DAILY_LLM_WEB', 'ADVISOR_GLOBAL_DAILY_COLD',
-    'ADVISOR_AUTO_PUBLISH_AFTER', 'ADVISOR_ADMIN_CONTACT_ID', 'ADVISOR_INBOX_PUBLIC_REPLIES', 'BLUEBUBBLES_PRIVATE_API'])
+    'ADVISOR_AUTO_PUBLISH_AFTER', 'ADVISOR_ADMIN_CONTACT_ID', 'ADVISOR_INBOX_PUBLIC_REPLIES', 'BLUEBUBBLES_PRIVATE_API',
+    'ADVISOR_BEST_BETS', 'ADVISOR_HOWD_IT_GO'])
     assert.match(workflow, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, 'm'), name);
   for (const secret of ADVISOR_SECRETS) assert.doesNotMatch(workflow, new RegExp(`\\b${secret}: \\$\\{\\{ vars\\.`), `${secret} is never a variable`);
 });

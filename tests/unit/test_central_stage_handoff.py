@@ -80,6 +80,59 @@ def test_cli_complete_through_envelope_and_reports_every_central_release(tmp_pat
                and row['last_verified'] is None for row in rows[1:])
 
 
+def _chain(out, region, package_links_contours, qa_links_contours=True):
+    def save(step, *upstream):
+        return _saved(out, region, step, *upstream)
+
+    select = save('select')
+    mosaic = save('mosaic.public', select)
+    tiles = save('tiles.public', select, mosaic)
+    zone = save('zone.public', select, mosaic)
+    digests = save('digests', tiles)
+    inventory = save('inventory', select, tiles, digests, zone)
+    contours = save('contours', select, mosaic)
+    nearshore = save('nearshore_vectors.public', select, mosaic)
+    package = save('package', tiles, digests, zone, inventory, *([contours] if package_links_contours else []))
+    save('shots', package)
+    qa = save('qa', package, mosaic, nearshore, *([contours] if qa_links_contours else []))
+    return save('envelope', package, qa)
+
+
+@pytest.mark.parametrize(('region', 'terrain_only'), [(MONTEREY, False), (SANTA_CRUZ, False), (SANTA_CRUZ, True)])
+def test_each_region_reaches_envelope_with_its_required_package_edges(tmp_path, capsys, monkeypatch, region, terrain_only):
+    if terrain_only:  # Keep the unassigned terrain-only path covered without changing stage eligibility.
+        monkeypatch.setattr(central_stage_handoff, 'TERRAIN_ONLY_REGIONS', (region,))
+    envelope = _chain(tmp_path, region, package_links_contours=not terrain_only)
+    row = _triage(tmp_path, capsys)[region]
+    assert (row['first_unresolved'], row['reason']) == (None, None)
+    assert row['last_verified'] == _last(region, 'envelope', envelope)
+
+
+@pytest.mark.parametrize(('region', 'package_links', 'qa_links', 'stop', 'detail'), [
+    (BIG_SUR, False, True, 'package', 'required direct upstream omitted: contours'),
+    (CAMBRIA, False, True, 'package', 'required direct upstream omitted: contours'),
+    (MONTEREY, False, True, 'package', 'required direct upstream omitted: contours'),
+    (SANTA_CRUZ, False, True, 'package', 'required direct upstream omitted: contours'),
+    (MONTEREY, True, False, 'qa', 'required direct upstream omitted: contours'),
+    (BIG_SUR, True, False, 'qa', 'required direct upstream omitted: contours'),
+])
+def test_package_contour_edge_follows_region_kind_and_qa_always_binds_contours(
+        tmp_path, capsys, region, package_links, qa_links, stop, detail):
+    # The paired package and its QA both require the contour evidence.
+    _chain(tmp_path, region, package_links, qa_links)
+    row = _triage(tmp_path, capsys)[region]
+    assert (row['first_unresolved'], row['reason'], row['detail']) == (stop, 'stale', detail)
+    assert row['last_verified']['step'] == ('nearshore_vectors.public' if stop == 'package' else 'shots')
+
+
+def test_terrain_only_package_must_not_link_contour_style(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(central_stage_handoff, 'TERRAIN_ONLY_REGIONS', (SANTA_CRUZ,))
+    _chain(tmp_path, SANTA_CRUZ, package_links_contours=True)
+    row = _triage(tmp_path, capsys)[SANTA_CRUZ]
+    assert (row['first_unresolved'], row['reason'], row['detail']) == (
+        'package', 'stale', 'terrain-only release links a contour style: contours')
+
+
 def test_matching_stale_held_and_failed_neighbors_stay_separate(tmp_path, capsys, monkeypatch):
     # Invariant: first unresolved stops the cursor per region, with no lock probe.
     # Regressions: trusting older history, skipping a held step for a later ok,

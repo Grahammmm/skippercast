@@ -20,6 +20,26 @@ admin view's rules, ``server/fleet/admin/labels.ts``, plus each trip's export wi
 posts nothing; a Worker refusal stops at that trip and leaves the earlier ones imported, and a
 re-run is safe. Posting needs ``fleet-ais.yml``'s job token; ``--dry-run`` only checks. Errors
 and output name entries and labels by position, never by trip id or time.
+An ``uncertain`` hand label is for offline validation only; importing or approving it is not supported.
+
+``label approve <file.json>`` posts a SECOND agent's approval: a list of ``{trip_id, labeller:
+"agent:<proposer>", approver: "agent:<other>", labels: [{started_at, ended_at, label}]}``, the exact set
+the approver reviewed, to ``POST /api/fleet/jobs/labels/approve``. The Worker approves a trip only when the
+proposer's labels on it are exactly that set, and records them as ``agent-approved:<approver>``, apart from
+admin labels. The approver must differ from the proposer. ``--dry-run`` as ``import``; posting needs the
+label-approval job's token (``fleet-label-approve.yml`` in the private scheduler repository): the Worker
+refuses an approval from any other job identity, ``fleet-ais.yml`` (the proposer's import) included.
+Posting also needs ``--verdict <verdict.md>``, the independent reviewer's verdict: one ``<KEY> <commitment>
+APPROVE`` or ``<KEY> <commitment> REJECT <reason>`` line per reviewed label (KEY like ``A1``; the commitment is
+the one the blind packet shows next to that label) and one ``BATCH <n> approver=<name> approved=<k>
+rejected=<m>`` line. With it every label in the file carries its ``review_key``; the file must hold exactly the
+verdict's APPROVEd keys, once each (no REJECTed or unreviewed label, none left out), every entry's approver must
+be the verdict's approver (``agent:`` + the name, characters outside ``[A-Za-z0-9._-]`` as ``-``), and each
+label's ``review_commitment(batch, key, trip id, label)`` must equal the commitment the reviewer approved, so a
+trip, span, label type, key or batch changed after the review is refused before anything is posted. The
+``review_key`` is checked and dropped before posting. Limit: the reviewer sees the packet's relative minutes and
+the commitment, not the trip id or times; the commitment fixes the payload at packet time, and the packet builder
+(the proposer) computes it.
 """
 from __future__ import annotations
 
@@ -27,11 +47,13 @@ import argparse
 from bisect import bisect_right
 from collections import defaultdict
 from datetime import date, datetime, time as dtime, timedelta
+import hashlib
 import json
 import re
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from ...paths import repo_root
@@ -43,13 +65,36 @@ from .segment import BASIS, ActivityThresholds, offshore_nm, prepare, split_trip
 from .store import ais_root, fleet_var
 from .validate import LABELS, LABELS_FILE, TRIP_ID, _ms, _write_json, job_worker, validation_dir
 
-__all__ = ["COLUMNS", "check", "export", "import_labels", "main", "refusal", "summary"]
+__all__ = ["COLUMNS", "Verdict", "approve_check", "approve_labels", "check", "export", "import_labels", "main",
+           "read_verdict", "refusal", "review_commitment", "summary"]
 
 COLUMNS = ("t", "sog_kn", "course_change_deg", "port_nm", "local_hour", "classifier_hint")
 HINT = "classifier_hint is the classifier's current kind: a hint, do not copy it as a label"
 LABELLER = re.compile(r"^agent:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?Z$")
 MAX_LABELS, MAX_BASIS, MIN_LABEL_MS = 200, 500, 60_000   # labels.ts
+VERDICT_LINE = re.compile(r"(?P<key>[A-Z]{1,3}[0-9]{1,4}) (?P<commit>[0-9a-f]{32}) (?P<decision>APPROVE|REJECT)"
+                          r"(?: (?P<reason>.+))?")
+VERDICT_BATCH = re.compile(r"BATCH (?P<batch>[1-9][0-9]{0,5}) approver=(?P<approver>\S+) approved=(?P<approved>[0-9]+) "
+                           r"rejected=(?P<rejected>[0-9]+)")
+REVIEW_SALT = "skippercast-fleet-review-v1"
+
+
+class Verdict(NamedTuple):
+    """A reviewer's verdict: ``agent:<approver>``, the batch number and ``{key: (decision, commitment)}``."""
+    approver: str
+    batch: int
+    decisions: dict[str, tuple[str, str]]
+
+
+def review_commitment(batch: int, key: str, trip: str, label: dict) -> str:
+    """The reviewed payload's commitment: 32 hex characters of SHA-256 over the batch, the review key, the
+    trip id and the normalised span and label. The blind packet shows it next to each label and the reviewer
+    copies it onto its decision line, so the reviewer attests to it without seeing the trip id or times;
+    ``label approve`` recomputes it from the file, and a changed payload, key or batch no longer matches."""
+    fields = (REVIEW_SALT, str(int(batch)), key, trip, iso_utc(_ms(label["started_at"])),
+              iso_utc(_ms(label["ended_at"])), label["label"])
+    return hashlib.sha256("\n".join(fields).encode("utf-8")).hexdigest()[:32]
 
 
 def _turn(a: float | None, b: float | None) -> float | None:
@@ -223,6 +268,128 @@ def import_labels(path: Path, worker=None, exports: Path | None = None) -> dict:
             "posted": 0 if worker is None else len(bodies)}
 
 
+def read_verdict(text: str) -> Verdict:
+    """The reviewer's verdict: approver (as ``agent:<name>``), batch number and ``{key: (decision, commitment)}``.
+
+    Refuses a verdict without exactly one BATCH line, a decision line without its commitment, a key decided
+    twice, a REJECT without a reason, counts that differ from its decision lines, or no decision at all.
+    Errors never quote the text."""
+    decisions, batch = {}, []
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        found = VERDICT_LINE.fullmatch(line)
+        if found:
+            key, decision, reason = found["key"], found["decision"], (found["reason"] or "").strip()
+            if key in decisions:
+                raise ValueError(f"verdict line {n}: a key decided twice")
+            if decision == "REJECT" and not reason:
+                raise ValueError(f"verdict line {n}: a REJECT needs its reason")
+            decisions[key] = (decision, found["commit"])
+            continue
+        found = VERDICT_BATCH.fullmatch(line)
+        if not found:
+            raise ValueError(f"verdict line {n}: neither '<KEY> <commitment> APPROVE|REJECT [reason]' nor the BATCH line")
+        batch.append(found)
+    if len(batch) != 1:
+        raise ValueError("the verdict needs exactly one 'BATCH <n> approver=<name> approved=<k> rejected=<m>' line")
+    counts = [sum(1 for d, _ in decisions.values() if d == kind) for kind in ("APPROVE", "REJECT")]
+    if not decisions or counts != [int(batch[0]["approved"]), int(batch[0]["rejected"])]:
+        raise ValueError("the verdict's BATCH counts differ from its decision lines")
+    approver = "agent:" + re.sub(r"[^A-Za-z0-9._-]", "-", batch[0]["approver"])
+    if not LABELLER.fullmatch(approver):
+        raise ValueError("the verdict's approver is not a usable agent name")
+    return Verdict(approver, int(batch[0]["batch"]), decisions)
+
+
+def approve_check(entries, verdict: Verdict | None = None) -> tuple[list[dict], list[str]]:
+    """Request bodies for ``label approve`` and every error by entry position (never by trip id or time).
+
+    Each entry: ``{trip_id, labeller: "agent:<proposer>", approver: "agent:<other>", labels: [{started_at,
+    ended_at, label}]}``, the exact set the approver reviewed (the Worker approves it only if the proposer's
+    labels on the trip are exactly that set). With ``verdict`` (``read_verdict``) each label also carries its
+    ``review_key``, and the file must be bound to that verdict: its approver, exactly its APPROVEd keys, and
+    for each key the payload whose ``review_commitment`` (verdict batch, key, trip id, span, label) is the
+    commitment the reviewer approved."""
+    bodies, errors, seen, keys = [], [], set(), []
+    fields = {"started_at", "ended_at", "label"} | ({"review_key"} if verdict else set())
+    for n, entry in enumerate(entries if isinstance(entries, list) else [entries], 1):
+        where = f"entry {n}"
+        if not isinstance(entry, dict) or set(entry) != {"trip_id", "labeller", "approver", "labels"}:
+            errors.append(f"{where}: an object with trip_id, labeller, approver and labels only")
+            continue
+        tid, labeller, approver, labels = (entry[k] for k in ("trip_id", "labeller", "approver", "labels"))
+        if not isinstance(tid, str) or not TRIP_ID.fullmatch(tid) or tid in seen:
+            errors.append(f"{where}: trip_id must be 32 hex characters, once per file")
+            continue
+        seen.add(tid)
+        if not all(isinstance(x, str) and LABELLER.fullmatch(x) for x in (labeller, approver)):
+            errors.append(f"{where}: labeller and approver must be agent:<name>")
+            continue
+        if approver == labeller:
+            errors.append(f"{where}: the approver must be a different agent from the labeller")
+            continue
+        if verdict and approver != verdict.approver:
+            errors.append(f"{where}: the approver must be the verdict's approver")
+            continue
+        if not isinstance(labels, list) or not 1 <= len(labels) <= MAX_LABELS:
+            errors.append(f"{where}: labels must list 1 to {MAX_LABELS} reviewed labels")
+            continue
+        done = []
+        for k, x in enumerate(labels, 1):
+            try:
+                if not isinstance(x, dict) or set(x) != fields or x["label"] not in LABELS \
+                        or not all(isinstance(x[t], str) and ISO.match(x[t]) for t in ("started_at", "ended_at")):
+                    raise ValueError
+                label = {"started_at": iso_utc(_ms(x["started_at"])), "ended_at": iso_utc(_ms(x["ended_at"])),
+                         "label": x["label"]}
+            except (ValueError, KeyError):
+                errors.append(f"{where} label {k}: started_at, ended_at (ISO UTC) and a known label only"
+                              + (", with its review_key" if verdict else ""))
+                continue
+            if verdict:
+                key = x["review_key"]
+                decided = verdict.decisions.get(key) if isinstance(key, str) else None
+                if decided is None or decided[0] != "APPROVE":
+                    errors.append(f"{where} label {k}: its review_key is not an APPROVEd key of the verdict")
+                elif review_commitment(verdict.batch, key, tid, label) != decided[1]:
+                    errors.append(f"{where} label {k}: its trip, span or label is not the payload the reviewer "
+                                  "approved (commitment differs)")
+                keys.append(key)
+            done.append(label)
+        if len(done) == len(labels):
+            bodies.append({"trip_id": tid, "labeller": labeller, "approver": approver, "labels": done})
+    if verdict and not errors:
+        approved = {key for key, (decision, _) in verdict.decisions.items() if decision == "APPROVE"}
+        if len(keys) != len(set(keys)):
+            errors.append("a review_key is used twice")
+        elif set(keys) != approved:
+            errors.append(f"{len(approved - set(keys))} APPROVEd label(s) of the verdict are missing from the file")
+    return bodies, errors
+
+
+def approve_labels(path: Path, worker=None, verdict: Path | None = None) -> dict:
+    """Check the file (bound to the reviewer's ``verdict`` file when given); post each trip's approval unless
+    ``worker`` is None (a dry run). Posting needs the verdict. A failed check posts nothing; a Worker refusal
+    stops at that trip (the earlier approvals stand; a re-run gets 409 for them)."""
+    if worker is not None and verdict is None:
+        raise ValueError("posting needs --verdict, the independent reviewer's verdict for this exact set")
+    decided = None if verdict is None else read_verdict(Path(verdict).read_text(encoding="utf-8"))
+    bodies, errors = approve_check(json.loads(Path(path).read_text(encoding="utf-8")), decided)
+    if errors:
+        raise ValueError("; ".join(errors))
+    approved = 0
+    for posted, body in enumerate(bodies if worker is not None else ()):
+        try:
+            approved += int(worker.post("labels/approve", body).get("approved") or 0)  # type: ignore[union-attr]
+        except WorkerError as error:
+            raise WorkerError(f"{refusal(str(error))} at entry {posted + 1}; {posted} of {len(bodies)} trips approved "
+                              "before it") from None
+    return {"trips": len(bodies), "labels": sum(len(b["labels"]) for b in bodies),
+            "approved": approved, "posted": 0 if worker is None else len(bodies)}
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m skippercast.fleet.ais label", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -236,9 +403,18 @@ def main(argv=None) -> int:
     im.add_argument("file")
     im.add_argument("--exports", help="the export files' directory (default: the proposals file's own)")
     im.add_argument("--dry-run", action="store_true", help="check only; no Worker call")
+    ap = sub.add_parser("approve", help="post a second agent's approval of reviewed agent label sets")
+    ap.add_argument("file")
+    ap.add_argument("--verdict", help="the independent reviewer's verdict file (needed to post)")
+    ap.add_argument("--dry-run", action="store_true", help="check only; no Worker call")
     args = parser.parse_args(argv)
     try:
-        if args.command == "import":
+        if args.command == "approve":
+            if not args.dry_run and args.verdict is None:
+                raise ValueError("posting needs --verdict, the independent reviewer's verdict for this exact set")
+            counts = approve_labels(Path(args.file), None if args.dry_run else job_worker("use --dry-run to check only"),
+                                    None if args.verdict is None else Path(args.verdict))
+        elif args.command == "import":
             counts = import_labels(Path(args.file), None if args.dry_run else job_worker("use --dry-run to check only"),
                                    args.exports)
         else:

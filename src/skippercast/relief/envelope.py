@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 from skippercast.paths import repo_root
-from skippercast.relief import package, receipts
+from skippercast.relief import package, receipts, survey_delivery
 from skippercast.relief.package import ReleaseError
 
 ENVELOPE_SCHEMA = 'sc-relief-envelope/1'
@@ -132,6 +132,18 @@ def verify_chain(approval: Path, envelope: Path) -> VerifiedRelease:
         raise ReleaseError(str(exc)) from exc
 
 
+def survey_pointer_member(release: dict) -> dict:
+    """Only the exact public survey pairs in the verified release can supply pins.
+
+    Original releases have no survey-detail pair; others have the detail pair, optionally with its derived
+    no-survey companion (``survey_gap``, checked against the detail at package time)."""
+    rows = {r['path']: r for r in package.release_layers(release) if survey_delivery.is_survey_path(r['path'])}
+    try:
+        return survey_delivery.pointer_members(rows)
+    except ValueError as exc:
+        raise ReleaseError(str(exc)) from None
+
+
 def build_pointer(approval: Path, envelope: Path, *, previous: dict | None = None) -> dict:
     """Build a repo-pointer candidate, without writing it or authorizing upload."""
     verified = verify_chain(approval, envelope)
@@ -154,6 +166,7 @@ def build_pointer(approval: Path, envelope: Path, *, previous: dict | None = Non
                    sha256=archive['sha256'], bytes=archive['bytes'], previous=prior)
     if 'style' in release:
         pointer['style'] = release['style']
+    pointer.update(survey_pointer_member(release))
     package.validate_schema(pointer, schema)
     return pointer
 

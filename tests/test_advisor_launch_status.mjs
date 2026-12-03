@@ -2,9 +2,9 @@
 // offline against a fake deployment and a temporary checkout. Every plan row and owner item gets exactly one of
 // pass / fail / owner-only / blocked; nothing is "unknown", omitted or printed as a secret; a check never reads
 // more ready than its evidence.
-import test from 'node:test';
+import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -17,6 +17,7 @@ const GOLDEN = n => () => ({status: 0, stdout: `# pass ${n}\n# fail 0\n`});
 
 function checkout({plan = PLAN, runbooks = RUNBOOKS} = {}) {
   const root = mkdtempSync(join(tmpdir(), 'launch-status-'));
+  after(() => rmSync(root, {recursive: true, force: true}));
   for (const d of ['docs/operations/runbooks', 'docs/legal', 'docs/plans/text-advisor']) mkdirSync(join(root, d), {recursive: true});
   for (const name of runbooks) writeFileSync(join(root, `docs/operations/runbooks/${name}.md`), '# x\n');
   writeFileSync(join(root, 'docs/legal/threat-model.md'), '## Text Advisor\n');
@@ -28,7 +29,7 @@ function deployment(overrides = {}, boats = ['one', 'two', 'three']) {
     caps: {llm: {used: 1, limit: 2000}, vision: {used: 1, limit: 400}}, media_jobs: {pending: 0}, meta: {configured: true, quota_usage: 1, quota_total: 50, page_token: 'EAAB' + 'q9Z'.repeat(20)}, inbox: {webhook_ready: true}};
   const routes = {
     '/api/health': [200, {build: 'b1'}], '/api/advisor/health': [200, {enabled: true, channel: 'bluebubbles', providers: ['claude']}], '/api/admin/health': [200, health],
-    '/api/admin/rules?jurisdiction=california-central': [200, {rules: PILOT_SPECIES.map(k => ({species_key: k, status: 'active', due: false, reviewed_at: '2026-10-10T00:00:00Z', source_url: 'https://wildlife.ca.gov/x'}))}],
+    '/api/admin/rules?jurisdiction=california-central': [200, {rules: PILOT_SPECIES.map(k => ({species_key: k, jurisdiction: 'california-central', region: '*', status: 'active', due: false, reviewed_at: '2026-10-10T00:00:00Z', source_url: 'https://wildlife.ca.gov/x'}))}],
     '/api/admin/boats': [200, {boats: boats.map(slug => ({slug, status: 'verified'})).concat([{slug: 'invited', status: 'pending'}])}],
     '/contact.vcf': [200, 'BEGIN:VCARD'], '/text': [302, '', {location: 'sms:+15550100'}],
     '/privacy.html': [200, '<h2 id="text-advisor">x</h2><p>Automatic deletion.</p>'], ...Object.fromEntries(boats.map(s => [`/boats/${s}`, [200, '<html>']])), ...overrides,

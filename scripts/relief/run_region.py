@@ -2,7 +2,7 @@
 """Guarded per-region runner for the relief pipeline (DATA-LIVE-6; E2E-PIPELINE §1-§3).
 
     run_region.py <region> --out <OUT> --through <stage> [--norm <NORM>]
-                  [--scope public] [--region-config FILE]
+                  [--scope public] [--region-config FILE] [--provenance FILE]
                   [--census FILE --census-sha256 HEX]
                   [--coarse TIF --water GEOJSON --coarse-source ID [--coarse-date D]]
                   [--basemap PMTILES] [--qa-support TIF] [--qa-fine-proof ZOOM TIF ...]
@@ -11,18 +11,31 @@
 
 Runs ``region.py <stage> --region <region> --out <OUT>`` through the requested stage::
 
-    select mosaic tiles zone digests inventory contours nearshore_vectors package shots qa envelope
+    select mosaic tiles zone survey_detail survey_gap digests inventory contours nearshore_vectors
+    package shots qa envelope
+
+The survey stages (public only) are opt-in. They derive the Chart's survey-confidence detail and its
+no-survey gap companion from the zone output; inventory lists their pairs as release layers and
+package takes them as upstream. ``--survey detail-and-gap`` runs both (Morro Bay); ``--survey
+detail`` runs survey_detail only (a region whose detail has no unsurveyed area, e.g. Big Sur); the
+default ``--survey none`` skips both and packages relief without survey layers, as before.
 
 With --census, census-bind runs before select. Normalize separately, per source. Select reads
-the resulting cache. Zone fills omitted coarse and water paths from done stage receipts;
+the resulting cache and the source-label file given by --provenance (without it, select falls
+back to $SC_RELIEF_PROVENANCE, else PROVENANCE-LABELS.json in the working directory; an --inputs
+record can SHA-256 pin it). Zone fills omitted coarse and water paths from done stage receipts;
 when using stage coarse it defaults the source ID to the family in the receipted coarse.json.
 Package reads the inventory and its public producer receipts, including the unscoped contours receipt
-for style provenance. Contour files remain QA evidence, not release layers. A held
+for style provenance, except for a terrain-only region (morro_stage_preview.TERRAIN_ONLY_REGIONS): it
+publishes no contours, so its package omits that upstream and its release style pins no contours.
+Contour files remain QA evidence, not release layers. A held
 contours stage stops the chain before package. Shots needs a local basemap and performs receipt-bound MB-08
 capture. The runner checks ``region.py status --json`` after package and shots: QA uses
 the exact package release hash and the shots stage's own generation, while the envelope
 uses the package generation. No caller-supplied manifest, evidence path for shots, or
 release identity can replace these handoffs.
+After a successful envelope stage, the runner prints that region's read-only R8 packet.
+A NOT READY packet exits 1 without changing the written envelope.
 
 --inputs loads a sc-run-inputs/1 JSON record for the positional region. Listed files are
 SHA-256 checked as a group before any stage, even if the chain stops early. Paths use the
@@ -44,7 +57,11 @@ Before every stage (and so before the first) the run is refused, exit 3, while a
   free space of the directory's parent filesystem is);
 * ``--out`` or the effective normalized cache (``--norm``, else ``$SC_RELIEF_NORM`` even when
   empty, i.e. the working directory, else the built-in default) is, or resolves to, a path under
-  ``/mnt/privatevault``.
+  ``/mnt/privatevault``;
+* the open-file limit cannot reach 4096: mosaic holds many source rasters open at once, and a
+  systemd user unit starts with a soft limit of 1024, so mosaic failed 'Too many open files'. Before the
+  first stage a real run raises its soft limit to 4096 when the hard limit allows; every stage
+  inherits it. A hard limit under 4096, or a limit that cannot be read or raised, refuses the run.
 
 Before the first stage, the run is refused with exit 5 when this region already has a run
 (an exclusive lock on ``OUT/<region>/.run_region.lock``, released by the kernel if the
@@ -56,11 +73,30 @@ processes (``python3 -u run_region.py`` included) is repeated before every stage
 When the cap state cannot be established (``/proc`` unreadable, slot directory not safely
 ours) the run is refused, exit 3.
 
+Every run that takes the region lock writes a run log ``OUT/<region>/runs/<UTC stamp>-p<pid>.json``
+(schema ``sc-run-log/1``): one row per step with its exit code, state and seconds, and the run's
+outcome (``complete``, ``stopped``, ``refused``, ``interrupted``; ``running`` while it runs). It is
+rewritten atomically after every step, so a killed run leaves the steps it finished. A step's
+state comes from its exit code: 0 ``ok``, 1 ``failed``, 2 ``not available``, 3 ``blocked``,
+4 ``held``, 5 ``busy`` (any other code ``failed``). The log is written only inside a real
+``OUT/<region>/runs`` directory (never through a symlink), via an exclusively created temporary
+file in that directory. The run ends by printing the log as a step / state / seconds table.
+
+Re-running resumes. A stage whose receipt is done is a no-op (``skippercast.relief.receipts``), so
+after a failure the same command passes the finished stages and rebuilds from the first stage
+that has work. An exit-0 step whose receipt shows no new attempt (the same generation, attempt and
+start as one the receipt already held before the step) is logged ``unchanged``, not ``ok``. A run
+whose every stage is unchanged completes with "nothing to do". A step without a readable receipt
+of that kind stays ``ok``.
+
 ``--dry-run`` prints the chain and the state of every guard. With an output root it also
-previews the region's receipt-based rebuild plan. It runs nothing and creates no file or
+previews the region's rebuild plan from its receipts and this run's own upstream links (a stage
+whose link set changes, such as inventory with a new ``--survey`` or a terrain-only package
+without contours, rebuilds). It runs nothing and creates no file or
 directory. Nothing here downloads, uploads, pushes or publishes, and this script writes
-only the lock file inside ``OUT/<region>/`` and the two slot files. The stages themselves keep
-their own receipts.
+only the lock file and the run logs inside ``OUT/<region>/`` and the two slot files. The stages
+themselves keep their own receipts. A run log that cannot be written is reported on stderr and does
+not stop the chain.
 
 Exit codes: 0 chain complete (or dry run), 2 usage error or stage not available, 3 a guard
 or input check refused, 5 region already running or two runs already on the box (3 when
@@ -68,6 +104,7 @@ that cannot be established), anything else is the code of the stage that failed.
 """
 import argparse
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import errno
 import fcntl
 import hashlib
@@ -75,23 +112,37 @@ import json
 import os
 from pathlib import Path
 import re
+import resource
 import shutil
 import stat
 import subprocess
 import sys
 import time
 
+if __package__:
+    from .morro_stage_preview import TERRAIN_ONLY_REGIONS
+else:  # run as a command: its sibling import must not leave bytecode in a cold checkout
+    sys.dont_write_bytecode = True
+    from morro_stage_preview import TERRAIN_ONLY_REGIONS
+
 DEFAULT_NORM = '/mnt/agentorange-backup/seafloor-relief-cache/_norm'  # select's --cache default
-SCOPED_STAGES = ('mosaic', 'tiles', 'zone', 'nearshore_vectors')
-STAGES = ('select', 'mosaic', 'tiles', 'zone', 'digests', 'inventory', 'contours', 'nearshore_vectors',
-          'package', 'shots', 'qa', 'envelope')
+SURVEY_STAGES = ('survey_detail', 'survey_gap')
+SCOPED_STAGES = ('mosaic', 'tiles', 'zone', *SURVEY_STAGES, 'nearshore_vectors')
+STAGES = ('select', 'mosaic', 'tiles', 'zone', *SURVEY_STAGES, 'digests', 'inventory', 'contours',
+          'nearshore_vectors', 'package', 'shots', 'qa', 'envelope')
+# --survey choice -> the survey stages it skips; inventory and package take the rest.
+SURVEY_SKIPS = {'detail-and-gap': (), 'detail': ('survey_gap',), 'none': SURVEY_STAGES}
+SKIP = 'skip'  # stage_extras key: stages left out of this run's chain (never a stage name)
 ZONE_STAGE_INPUTS = {'--coarse': 'coarse', '--water': 'water', '--coarse-source': 'coarse'}
 REGION_ID = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')  # the same rule as skippercast.relief.receipts
 HEX64 = re.compile(r'[0-9a-f]{64}')
 LOCK_NAME = '.run_region.lock'
+RUNS_DIR = 'runs'
+RUN_LOG_SCHEMA = 'sc-run-log/1'
+EXIT_STATES = {1: 'failed', 2: 'not available', 3: 'blocked', 4: 'held', 5: 'busy'}
 # file-valued options: the guard and the stage see the same spelling
-PATH_OPTIONS = ('region_config', 'coarse', 'water', 'basemap', 'qa_support', 'census')
-RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config'}
+PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa_support', 'census', 'survey_seams')
+RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config', 'survey_seams'}
 RECORD_METADATA = ('coarse_source', 'coarse_date', 'norm')
 GB = 10 ** 9
 STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
@@ -119,6 +170,14 @@ def _default_free_bytes(path):
     return shutil.disk_usage(path).free
 
 
+def _get_open_files():
+    return resource.getrlimit(resource.RLIMIT_NOFILE)
+
+
+def _set_open_files(limits):
+    resource.setrlimit(resource.RLIMIT_NOFILE, limits)
+
+
 @dataclass
 class Config:
     """Every host-dependent value, so a test can point it at a temporary directory."""
@@ -138,7 +197,12 @@ class Config:
     prefix: tuple = ('nice', '-n', '19', 'ionice', '-c3')
     python: str = sys.executable
     free_bytes: object = field(default=_default_free_bytes)
+    open_files_min: int = 4096  # soft RLIMIT_NOFILE a run needs (mosaic); systemd user units start at 1024
+    get_open_files: object = field(default=_get_open_files)
+    set_open_files: object = field(default=_set_open_files)
     pid: int = field(default_factory=os.getpid)
+    r8_packet_py: Path = Path(__file__).resolve().with_name('r8_packet.py')
+    clock: object = field(default=lambda: datetime.now(timezone.utc))
 
 
 def effective_norm(option, environ=None):
@@ -262,19 +326,23 @@ def input_problem(cfg, name, path, digest):
     return None if actual == digest else f'{path} expected sha256 {digest}, got {actual}'
 
 
-def chain_through(through):
-    return STAGES[:STAGES.index(through) + 1]
+def chain_through(through, skip=()):
+    return tuple(stage for stage in STAGES[:STAGES.index(through) + 1] if stage not in skip)
+
+
+def stage_argv(stage, region, out, extra=None):
+    """The arguments region.py gets after the stage name."""
+    return ['--region', region, '--out', str(out), *(extra or {}).get(stage, ())]
 
 
 def stage_command(cfg, stage, region, out, extra=None):
-    return [*cfg.prefix, cfg.python, str(cfg.region_py), stage, '--region', region, '--out', str(out),
-            *(extra or {}).get(stage, ())]
+    return [*cfg.prefix, cfg.python, str(cfg.region_py), stage, *stage_argv(stage, region, out, extra)]
 
 
 def steps_through(through, extra):
     if 'census-bind' in extra:
         yield 'census-bind', None
-    for stage in chain_through(through):
+    for stage in chain_through(through, extra.get(SKIP, ())):
         yield stage, None
         if stage in ('package', 'shots'):
             yield 'status', stage
@@ -288,7 +356,9 @@ def stage_extras(args, out):
         'select': ['--cache', str(args.norm)],
         'package': ['--manifest', str(root / 'inventory/manifest.json'),
                     '--upstream', 'tiles:public', '--upstream', 'digests',
-                    '--upstream', 'zone:public', '--upstream', 'inventory', '--upstream', 'contours'],
+                    '--upstream', 'zone:public', '--upstream', 'inventory',
+                    # A terrain-only region publishes no contours, so its release must not pin a contour style.
+                    *(() if args.region in TERRAIN_ONLY_REGIONS else ('--upstream', 'contours'))],
         'shots': ['--basemap', args.basemap or '<basemap>'],
         'status': ['--json'],
         'qa': ['--generation', '<generation>', '--release-sha256', '<release-sha256>',
@@ -303,7 +373,20 @@ def stage_extras(args, out):
         extra[stage] = ['--scope', args.scope]
     if args.region_config:
         for stage in ('select', *SCOPED_STAGES):
-            extra[stage] += ['--region-config', args.region_config]
+            if stage not in SURVEY_STAGES:  # they read only receipted zone/select outputs
+                extra[stage] += ['--region-config', args.region_config]
+    extra[SKIP] = SURVEY_SKIPS[args.survey]
+    surveyed = [stage for stage in SURVEY_STAGES if stage not in extra[SKIP]]
+    if surveyed:
+        extra['inventory'] = ['--survey', args.survey]
+    for stage in surveyed:
+        extra['package'] += ['--upstream', f'{stage}:public']
+    if args.survey_seams and 'survey_detail' in surveyed:
+        extra['survey_detail'] += ['--reviewed-seams', args.survey_seams]
+    if args.provenance:
+        extra['select'] += ['--provenance', args.provenance]
+    for source_id in args.exclude_source or ():
+        extra['select'] += ['--exclude-source', source_id]
     for name in ('coarse', 'water', 'coarse-source', 'coarse-date'):
         if value := getattr(args, name.replace('-', '_')):
             extra['zone'] += [f'--{name}', value]
@@ -446,7 +529,47 @@ def check_guards(cfg, out, norm, inputs=(), *, basemap=None):
         except OSError:
             ok = False
         checks.append(('basemap', ok, f'{basemap} must be an existing file in an allowed read root'))
+    checks.append(open_files_check(cfg))
     return checks
+
+
+def _limit(value):
+    return 'unlimited' if value == resource.RLIM_INFINITY else str(value)
+
+
+def open_files_check(cfg):
+    """Whether this run's soft open-file limit is, or can be raised to, ``cfg.open_files_min``."""
+    need = cfg.open_files_min
+    try:
+        soft, hard = cfg.get_open_files()
+    except (OSError, ValueError) as exc:
+        return 'open-files', False, f'cannot read the open-file limit: {exc}'
+    state = f'soft {_limit(soft)}, hard {_limit(hard)}'
+    if soft == resource.RLIM_INFINITY or soft >= need:
+        return 'open-files', True, f'{state} (a run needs {need})'
+    if hard == resource.RLIM_INFINITY or hard >= need:
+        return 'open-files', True, f'{state}; a run raises the soft limit to {need}'
+    return 'open-files', False, f'{state}: the hard limit is under the {need} a run needs (raise LimitNOFILE)'
+
+
+def raise_open_files(cfg):
+    """Raise the soft open-file limit to ``cfg.open_files_min`` for this run and the stages it
+    starts (children inherit it). Returns a refusal detail, or None when the limit is enough."""
+    need = cfg.open_files_min
+    try:
+        soft, hard = cfg.get_open_files()
+        if soft == resource.RLIM_INFINITY or soft >= need:
+            return None
+        if hard != resource.RLIM_INFINITY and hard < need:
+            return f'open-files: hard limit {hard} is under the {need} a run needs (raise LimitNOFILE)'
+        cfg.set_open_files((need, hard))
+        soft, _ = cfg.get_open_files()
+    except (OSError, ValueError) as exc:
+        return f'open-files: cannot raise the soft limit to {need}: {exc}'
+    if soft != resource.RLIM_INFINITY and soft < need:
+        return f'open-files: soft limit is still {soft} after raising it to {need}'
+    say(f'run_region: open-file soft limit raised to {need} for this run')
+    return None
 
 
 def runs_script(argv):
@@ -594,7 +717,181 @@ def say(text):
     print(text, flush=True)
 
 
-def show_rebuild_plan(cfg, out, region):
+def _iso(moment):
+    return moment.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def step_state(code):
+    """The run-log state of one finished step from its exit code (module docstring)."""
+    return EXIT_STATES.get(code, 'failed') if code else 'ok'
+
+
+def receipt_file(out, region, stage, extra):
+    """The receipt a stage step writes: ``OUT/<region>/stages/<stage>[.<scope>].json``."""
+    args = list((extra or {}).get(stage, ()))
+    scope = args[args.index('--scope') + 1] if '--scope' in args[:-1] else None
+    name = stage.replace('-', '_')  # region.py's module name, which is the receipt's stage name
+    return Path(out) / region / 'stages' / (f'{name}.json' if scope is None else f'{name}.{scope}.json')
+
+
+def _attempt(doc):
+    """(generation, attempt, started) of one receipt record, or None when any of them is missing or malformed."""
+    if not isinstance(doc, dict):
+        return None
+    mark = doc.get('generation'), doc.get('attempt'), doc.get('started')
+    return mark if isinstance(mark[0], str) and type(mark[1]) is int and isinstance(mark[2], str) else None
+
+
+def read_receipt_doc(path):
+    """A receipt's JSON object, or None when it is absent, a symlink, unreadable or not an object."""
+    try:
+        if path.is_symlink():
+            return None
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def attempts_on_record(doc):
+    """Every attempt a receipt records, current and ``generation_history``, as (generation, attempt, started)."""
+    if doc is None:
+        return set()
+    history = doc.get('generation_history')
+    rows = [doc, *(history.values() if isinstance(history, dict) else ())]
+    return {mark for mark in map(_attempt, rows) if mark is not None}
+
+
+def exit_zero_state(before, after):
+    """``unchanged`` when the receipt after an exit-0 step is ok and records an attempt it already held before, else ``ok``."""
+    mark = _attempt(after)
+    if mark is not None and after.get('status') == 'ok' and mark in attempts_on_record(before):
+        return 'unchanged'
+    return 'ok'
+
+
+class RunLog:
+    """``OUT/<region>/runs/<stamp>-p<pid>.json``, rewritten atomically after every step.
+
+    Every write goes through a descriptor of the verified ``runs`` directory: the directory
+    and the region directory are opened without following symlinks, the temporary file is
+    created exclusively (``O_EXCL | O_NOFOLLOW``) inside it and renamed in it, so neither a
+    redirected ``runs`` nor a planted temporary path can send the log elsewhere.
+    """
+
+    def __init__(self, cfg, out, region, through):
+        self.cfg = cfg
+        started = cfg.clock()
+        self.path = out / region / RUNS_DIR / f'{started.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}-p{cfg.pid}.json'
+        self.doc = {'schema': RUN_LOG_SCHEMA, 'region': region, 'through': through, 'started': _iso(started),
+                    'ended': None, 'outcome': 'running', 'exit': None, 'reason': None, 'steps': []}
+        self.broken = False
+        self.dir_fd = None
+        try:
+            self.dir_fd = self._open_runs_dir(out, region)
+        except OSError as exc:
+            self._warn(exc)
+        self.save()
+
+    @staticmethod
+    def _open_runs_dir(out, region):
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        region_fd = os.open(Path(out) / region, flags)
+        try:
+            try:
+                os.mkdir(RUNS_DIR, 0o755, dir_fd=region_fd)
+            except FileExistsError:
+                pass
+            return os.open(RUNS_DIR, flags, dir_fd=region_fd)
+        finally:
+            os.close(region_fd)
+
+    def _warn(self, exc):
+        # stderr: stdout's last line is the run's result (completion, stop reason or R8 packet),
+        # and the final log write happens after it.
+        self.broken = True
+        print(f'run_region: warning: cannot write the run log {self.path}: {exc} (the chain continues)',
+              file=sys.stderr, flush=True)
+
+    def step(self, name, code, state, seconds):
+        self.doc['steps'].append({'step': name, 'exit': code, 'state': state, 'seconds': round(seconds, 1)})
+        self.save()
+
+    def finish(self, outcome, code, reason=None):
+        self.doc.update(ended=_iso(self.cfg.clock()), outcome=outcome, exit=code, reason=reason)
+        self.save()
+
+    def save(self):
+        if self.broken:
+            return
+        tmp = f'.{self.path.name}.tmp-{os.urandom(6).hex()}'
+        data = (json.dumps(self.doc, indent=1) + '\n').encode()
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=self.dir_fd)
+            try:
+                with os.fdopen(fd, 'wb') as handle:
+                    handle.write(data)
+                os.replace(tmp, self.path.name, src_dir_fd=self.dir_fd, dst_dir_fd=self.dir_fd)
+            except OSError:
+                try:
+                    os.unlink(tmp, dir_fd=self.dir_fd)
+                except OSError:
+                    pass
+                raise
+        except OSError as exc:
+            self._warn(exc)
+
+    def close(self):
+        if self.dir_fd is not None:
+            os.close(self.dir_fd)
+            self.dir_fd = None
+
+    def table(self):
+        rows = [(s['step'], s['state'], f'{s["seconds"]:.1f}') for s in self.doc['steps']]
+        width = max([len('step'), *(len(r[0]) for r in rows)])
+        lines = [f'run log {self.path}', f'  {"step":<{width}}  {"state":<13}  seconds']
+        lines += [f'  {step:<{width}}  {state:<13}  {seconds:>7}' for step, state, seconds in rows]
+        return '\n'.join(lines)
+
+
+def planned_links(region, out, extra):
+    """The direct upstream keys this run's stages will record, where its arguments fix them.
+
+    Build stages record region.py's links for their argv (inventory's follow --survey); package
+    records exactly its --upstream flags (a terrain-only region drops contours). The other main()
+    stages fix theirs in code, so their receipts' links stand.
+    """
+    if __package__:
+        from . import region as region_cli
+    else:
+        import region as region_cli
+    from skippercast.relief import receipts
+
+    links = {}
+    for stage in chain_through(STAGES[-1], extra.get(SKIP, ())):
+        argv = stage_argv(stage, region, out, extra)
+        if stage == 'package':
+            links[stage] = {receipts.Ref.parse(value).key
+                            for flag, value in zip(argv, argv[1:]) if flag == '--upstream'}
+            continue
+        try:
+            module = region_cli.resolve_stage(stage)
+        except ImportError:
+            # A dry run needs no GIS: select (a main() stage) imports Rasterio, which a no-GIS lane
+            # lacks, so a stage this lane cannot import keeps its receipt's links.
+            continue
+        if not callable(getattr(module, 'build', None)):
+            continue
+        if callable(getattr(module, 'upstream', None)):
+            args = region_cli.stage_parser(stage, module).parse_args(argv)
+        else:  # fixed UPSTREAM: only the scope matters, so a dry run's unbound inputs need not parse
+            scopes = [value for flag, value in zip(argv, argv[1:]) if flag == '--scope']
+            args = argparse.Namespace(scope=scopes[-1] if scopes else None)
+        links[receipts.Ref(stage, args.scope).key] = {ref.key for ref in region_cli.stage_upstream(module, args)}
+    return links
+
+
+def show_rebuild_plan(cfg, out, region, extra):
     if __package__:
         from . import rebuild_plan as report
     else:
@@ -609,11 +906,13 @@ def show_rebuild_plan(cfg, out, region):
         if any(under(path, cfg.forbidden_root) for path in stages.glob('*.json')):
             say('rebuild plan unavailable: receipt is under the forbidden root')
             return
-        rows = report._region_plan(out, region, report._stage_digests())
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        survey = tuple(stage for stage in SURVEY_STAGES if stage not in extra.get(SKIP, ()))
+        rows = report._region_plan(out, region, report._stage_digests(), survey=survey,
+                                   upstream=planned_links(region, out, extra))
+    except (OSError, ValueError, TypeError, LookupError, AttributeError, ImportError) as exc:
         say(f'rebuild plan unavailable: {exc}')
         return
-    say('rebuild plan (from receipts):')
+    say("rebuild plan (from receipts and this run's upstream links):")
     for row in rows:
         reasons = ', '.join(row['reasons']) or '-'
         say(f"  {row['stage']} {row['action']} ({reasons})")
@@ -653,9 +952,14 @@ def dry_run(cfg, region, out, norm, through, extra, inputs, missing, basemap, *,
     for index, (stage, attest) in enumerate(steps_through(through, extra), 1):
         note = f'  # verify {attest}' if attest else ''
         say(f'  {index:>2}. {" ".join(stage_command(cfg, stage, region, out, extra))}{note}')
-    say('not run: ' + ', '.join(STAGES[STAGES.index(through) + 1:]) if through != STAGES[-1] else 'not run: (none)')
+    later = chain_through(STAGES[-1], extra.get(SKIP, ()))[len(chain_through(through, extra.get(SKIP, ()))):]
+    say('not run: ' + (', '.join(later) or '(none)'))
+    if extra.get(SKIP):
+        say('skipped (--survey): ' + ', '.join(extra[SKIP]))
+    if through == 'envelope':
+        say('r8 packet: after envelope')
     if show_plan:
-        show_rebuild_plan(cfg, out, region)
+        show_rebuild_plan(cfg, out, region, extra)
     say('guards (re-checked before every stage):')
     refused = bool(missing)
     for stage, flags in missing:
@@ -706,6 +1010,9 @@ def run_chain(cfg, region, out, norm, through, extra, inputs, basemap):
         first = 'census-bind' if 'census-bind' in extra else STAGES[0]
         say(f'run_region: refused before {first}: ' + '; '.join(problems))
         return EXIT_REFUSED
+    if problem := raise_open_files(cfg):  # before any lock or slot; every stage inherits the raised limit
+        say(f'run_region: refused: {problem}')
+        return EXIT_REFUSED
     try:
         slot = acquire_slot(cfg)  # the atomic box-wide cap; the /proc scan above is only a second check
     except OSError as exc:
@@ -720,6 +1027,23 @@ def run_chain(cfg, region, out, norm, through, extra, inputs, basemap):
         os.close(slot)
 
 
+def print_r8_packet(cfg, region, out):
+    command = [*cfg.prefix, cfg.python, '-B', str(cfg.r8_packet_py), '--out', str(out), region]
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace')
+    except OSError as exc:
+        reason = f'cannot start the command: {exc}'
+    else:
+        print(result.stdout, end='', flush=True)
+        if not result.returncode:
+            return 0
+        heading = f'NOT READY {region}: '
+        reason = (result.stdout.rstrip('\n').removeprefix(heading) if result.stdout.startswith(heading)
+                  else result.stderr.strip() or f'r8_packet.py exit {result.returncode}')
+    say(f'run_region: envelope written but R8 packet NOT READY: {reason}')
+    return 1
+
+
 def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
     try:
         fd = acquire_lock(cfg, out, region)
@@ -729,52 +1053,74 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
     if fd is None:
         say(f'run_region: refused: region {region} already has a run (lock {lock_path(out, region)})')
         return EXIT_RUNNING
+    log = RunLog(cfg, out, region, through)
+
+    def end(outcome, code, reason):
+        # The table comes first, so the run's last line stays the reason it stopped.
+        log.finish(outcome, code, reason)
+        say(log.table())
+        say(f'run_region: {reason}')
+        return code
+
     try:
         for stage, attest in steps_through(through, extra):
             problems = refusal(cfg, out, norm, inputs, basemap)
             if problems:
-                say(f'run_region: refused before {stage}: ' + '; '.join(problems))
-                return EXIT_REFUSED
+                return end('refused', EXIT_REFUSED, f'refused before {stage}: ' + '; '.join(problems))
             if cap := run_cap_refusal(cfg):
                 code, detail = cap
-                say(f'run_region: refused before {stage}: {detail}')
-                return code
+                return end('refused', code, f'refused before {stage}: {detail}')
             if stage == 'zone':
                 try:
                     bind_zone_inputs(cfg, out, region, extra['zone'])
                 except (OSError, ValueError) as exc:
-                    say(f'run_region: refused before zone: {exc}')
-                    return EXIT_REFUSED
+                    return end('refused', EXIT_REFUSED, f'refused before zone: {exc}')
             command = stage_command(cfg, stage, region, out, extra)
             label = f'status for {attest}' if attest else stage
+            step = f'status:{attest}' if attest else stage
+            receipt = None if attest else receipt_file(out, region, stage, extra)
+            before = read_receipt_doc(receipt) if receipt else None
             say(f'run_region: stage {label}: ' + ' '.join(command))
             started = time.monotonic()
             try:
                 result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=bool(attest))
             except OSError as exc:
-                say(f'run_region: STOPPED at {label}: cannot start the command: {exc}')
-                return 1
+                log.step(step, None, 'failed', time.monotonic() - started)
+                return end('stopped', 1, f'STOPPED at {label}: cannot start the command: {exc}')
             code = result.returncode
+            seconds = time.monotonic() - started
             if code == 0:
                 if attest:
                     try:
                         bind_handoff(cfg, out, region, extra, result.stdout, attest)
                     except (OSError, ValueError) as exc:
-                        say(f'run_region: STOPPED at {label}: {exc}')
-                        return EXIT_REFUSED
-                say(f'run_region: stage {label}: exit 0 ({time.monotonic() - started:.1f}s)')
+                        log.step(step, 0, 'failed', seconds)
+                        return end('stopped', EXIT_REFUSED, f'STOPPED at {label}: {exc}')
+                state = exit_zero_state(before, read_receipt_doc(receipt)) if receipt else step_state(0)
+                log.step(step, 0, state, seconds)
+                say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)' + (', unchanged' if state == 'unchanged' else ''))
                 continue
+            log.step(step, code, step_state(code), seconds)
             if attest and result.stderr:
                 say(result.stderr.decode(errors='replace').rstrip())
             if code == EXIT_USAGE:
-                say(f'run_region: STOPPED at {label}: not available (region.py exit 2: no such stage module '
-                    f'on this checkout, or a usage error; see its message above)')
-                return EXIT_USAGE
-            say(f'run_region: STOPPED at {label}: exit {code}')
-            return code if 0 < code < 256 else 1
-        say(f'run_region: {region} complete through {through}')
-        return 0
+                return end('stopped', EXIT_USAGE, f'STOPPED at {label}: not available (region.py exit 2: no such '
+                           f'stage module on this checkout, or a usage error; see its message above)')
+            return end('stopped', code if 0 < code < 256 else 1, f'STOPPED at {label}: exit {code}')
+        say(log.table())
+        stages = [s['state'] for s in log.doc['steps'] if not s['step'].startswith('status:')]
+        idle = bool(stages) and all(state == 'unchanged' for state in stages)
+        say(f'run_region: {region} complete through {through}' + (': nothing to do, every stage unchanged' if idle else ''))
+        # Keep the region lock until the packet has read the just-built evidence.
+        code = print_r8_packet(cfg, region, out) if through == 'envelope' else 0
+        log.finish('complete' if code == 0 else 'stopped', code,
+                   ('nothing to do' if idle else None) if code == 0 else 'envelope written but R8 packet NOT READY')
+        return code
+    except KeyboardInterrupt:
+        log.finish('interrupted', 130, 'interrupted')
+        raise
     finally:
+        log.close()
         os.close(fd)  # releases the lock
 
 
@@ -790,12 +1136,21 @@ def parse(argv):
                         f'to select as --cache (default $SC_RELIEF_NORM when set, else {DEFAULT_NORM})')
     parser.add_argument('--scope', default='public', choices=('public', 'private'),
                         help='scope of the scoped stages mosaic, tiles and zone (default public)')
+    parser.add_argument('--survey', default='none', choices=tuple(SURVEY_SKIPS),
+                        help='survey layers in the release: none (default; no survey stage), detail '
+                        '(survey_detail only) or detail-and-gap (survey_detail and survey_gap)')
+    parser.add_argument('--survey-seams', help='survey_detail input: reviewed sc-survey-seams/1 record of no-survey '
+                        'clip seams to leave out (needs --survey detail or detail-and-gap)')
     parser.add_argument('--basemap', help='local basemap PMTiles (required for shots, qa and envelope)')
     parser.add_argument('--qa-support', help='qa option: mosaic support_class TIFF')
     parser.add_argument('--qa-fine-proof', nargs=2, action='append', metavar=('ZOOM', 'PATH'),
                         help='qa option: fine-support raster for zoom 16 or 17 (z16/z17 also accepted; qa receives 16/17); repeat per zoom')
     parser.add_argument('--region-config', help='region config file for select, mosaic, tiles and zone (default: regions/<id>/region.json)')
+    parser.add_argument('--provenance', help='select input: source-label file (PROVENANCE-LABELS.json); default is '
+                        "select's own ($SC_RELIEF_PROVENANCE, else the working directory)")
     parser.add_argument('--census', help='local census to bind before select')
+    parser.add_argument('--exclude-source', action='append', default=[], metavar='REGISTRY_ID',
+                        help='select option: skip census rows bound to this registry source id (repeatable)')
     parser.add_argument('--census-sha256', help='expected SHA-256 of --census (required with --census)')
     parser.add_argument('--coarse', help='zone input: EPSG:3310 elevation TIFF (defaults to done coarse output)')
     parser.add_argument('--water', help='zone input: WGS84 ocean-water GeoJSON (defaults to done water output)')
@@ -837,6 +1192,15 @@ def main(argv=None, cfg=None):
                      'once per held source before starting run_region.py')
     if args.through not in STAGES:
         parser.error(f'unknown stage {args.through!r}; stages: {", ".join(STAGES)}')
+    if args.through in SURVEY_SKIPS[args.survey]:
+        parser.error(f'--survey {args.survey} skips {args.through}; choose a stage this chain runs '
+                     '(survey stages run only with --survey detail or detail-and-gap)')
+    if args.survey_seams and args.survey == 'none':
+        parser.error('--survey-seams is a survey_detail input; use --survey detail or detail-and-gap')
+    if args.scope != 'public' and any(stage in chain_through(args.through, SURVEY_SKIPS[args.survey])
+                                      for stage in SURVEY_STAGES):
+        parser.error(f'the chain reaches the public-only survey stages; with --scope {args.scope} '
+                     'use --survey none or stop before survey_detail')
     if args.out is None and not args.dry_run:
         parser.error('the following arguments are required: --out')
     out = Path(os.path.abspath(os.path.expanduser(args.out))) if args.out is not None else Path('<OUT>')

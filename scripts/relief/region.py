@@ -112,14 +112,26 @@ def status(argv):
     return 0
 
 
-def run_module(name, module, argv):
-    if not callable(getattr(module, 'build', None)):
-        return int(module.main(argv) or 0)
-    stage = module.__name__.rsplit('.', 1)[-1]
+def stage_parser(name, module):
+    """The argument parser region.py gives a build stage."""
     parser = argparse.ArgumentParser(prog=f'region.py {name}', description=(module.__doc__ or '').strip() or None)
     add_common(parser)
     if callable(getattr(module, 'add_arguments', None)):
         module.add_arguments(parser)
+    return parser
+
+
+def stage_upstream(module, args):
+    """The upstream refs a build stage records for these arguments."""
+    upstream = module.upstream(args) if callable(getattr(module, 'upstream', None)) else getattr(module, 'UPSTREAM', ())
+    return [receipts.Ref.parse(text, args.scope) for text in upstream]
+
+
+def run_module(name, module, argv):
+    if not callable(getattr(module, 'build', None)):
+        return int(module.main(argv) or 0)
+    stage = module.__name__.rsplit('.', 1)[-1]
+    parser = stage_parser(name, module)
     args = parser.parse_args(argv)
     scopes = getattr(module, 'SCOPES', None)
     if scopes is None and args.scope is not None:
@@ -128,7 +140,7 @@ def run_module(name, module, argv):
         parser.error(f'stage {stage} needs --scope, one of {", ".join(scopes)}')
     try:
         region = receipts.Region(args.out, args.region)
-        refs = [receipts.Ref.parse(text, args.scope) for text in getattr(module, 'UPSTREAM', ())]
+        refs = stage_upstream(module, args)
         digest = receipts.stage_digest(receipts.module_code_files(module))
     except receipts.ReceiptError as exc:
         parser.error(str(exc))

@@ -382,6 +382,9 @@ jobs:
           ADVISOR_AUTO_PUBLISH_AFTER: ${{ vars.ADVISOR_AUTO_PUBLISH_AFTER }}
           ADVISOR_ADMIN_CONTACT_ID: ${{ vars.ADVISOR_ADMIN_CONTACT_ID }}
           ADVISOR_INBOX_PUBLIC_REPLIES: ${{ vars.ADVISOR_INBOX_PUBLIC_REPLIES }}
+          # Fishing friend switches (default off); private preview order: docs/operations/runbooks/advisor-private-preview.md.
+          ADVISOR_BEST_BETS: ${{ vars.ADVISOR_BEST_BETS }}
+          ADVISOR_HOWD_IT_GO: ${{ vars.ADVISOR_HOWD_IT_GO }}
           BLUEBUBBLES_PRIVATE_API: ${{ vars.BLUEBUBBLES_PRIVATE_API }}
           # Charter fleet runtime switches, copied into the Worker's vars whenever set (no bindings);
           # unset means off (server/fleet/settings.ts). docs/plans/charter-fleet/design.md § 16.

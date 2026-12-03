@@ -5,7 +5,7 @@
 // path such as /ports/x never falls through to the static site while dark.
 import {Hono} from 'hono';
 import type {Context} from 'hono';
-import {gate, boatsGate, pagesGate} from '../advisor/gate.ts'; import {publicPagesSettings} from '../pages-settings.ts';
+import {gate, boatsGate, pagesGate, advisorPublicOn} from '../advisor/gate.ts'; import {publicPagesSettings} from '../pages-settings.ts';
 import {fleetSettings} from '../fleet/settings.ts';
 import {advisorSettings} from '../advisor/settings.ts';
 import {relayState} from '../advisor/relay.ts';
@@ -31,6 +31,8 @@ import {qrSvg} from '../advisor/pages/qr.ts';
 import {SOURCE_PATTERN} from '../advisor/intents.ts';
 // TA-C3: the web chat channel and its inline turn.
 import {normalizeWeb, createWebCollector, newWebSession, webSessionOf, webSessionCookie} from '../advisor/channels/web.ts';
+// Fishing friend slice P1: the private preview invite.
+import {webAdmitted, webAdmitCookie, webAdmitValue, webInviteMatches, webInviteOn, WEB_INVITE_CHARS} from '../advisor/channels/web.ts';
 import type {InboundMessage} from '../advisor/channels/index.ts';
 import {runInline} from '../advisor/consumer.ts';
 import {findOrCreateContact} from '../advisor/contacts.ts';
@@ -43,6 +45,8 @@ import {engineHandler} from '../advisor/engine.ts';
 import {verifyExportToken, readExportToken, EXPORT_PAGE} from '../advisor/exports.ts';
 // Hardening: the hashed client address for the per-address limits.
 import {ipHash} from '../advisor/outbound-guard.ts';
+import {pendingFollowUp, recordOutcome} from '../advisor/outcomes.ts';
+import {localDate} from '../advisor/answers/time.ts';
 // TA-M1: the advisor-media runner job's two endpoints, behind a GitHub Actions identity.
 import {verifyJobToken} from '../job-auth.ts';
 import type {JobClaims, JobScope} from '../job-auth.ts';
@@ -469,10 +473,32 @@ const withCookie = (response: Response, cookie: string | null): Response => { if
 /** A derived public image key (advisor/derived/<id>/public.jpg) as its /media URL; other keys are not public. */
 const mediaUrl = (key: string): string | null => { const m = /^advisor\/derived\/([\w-]{1,64})\/public\.jpg$/.exec(key); return m ? `/media/${m[1]}.jpg` : null; };
 
+// Fishing friend slice P1 (ADVISOR_WEB_INVITE set): only a browser admitted with the invite code may chat; the others get this and nothing is stored.
+const PRIVATE_PREVIEW = (): Response => json({error: 'This chat is a private preview right now.'}, 403);
+
+/** The invite link's one call: the right code admits this browser (session + admit cookie), a wrong one is refused. */
+advisorPublic.post('/api/advisor/web/admit', async c => {
+  const env = c.env;
+  requireOrigin(c.req.raw, c.var.extraOrigins);
+  if (await overLimit(env.PUBLIC_LIMITER, 'advisor-admit:' + clientIP(c.req.raw))) return tooManyRequests();
+  if (!webInviteOn(env)) return json({admitted: true});
+  const input = await body(c.req.raw, WEB_INVITE_CHARS + 64);
+  if (!await webInviteMatches(env, typeof input.code === 'string' ? input.code : '')) {
+    advisorLog('warn', 'advisor_web_admit_refused', {count: 1});
+    return PRIVATE_PREVIEW();
+  }
+  const {session, cookie} = webSession(c);
+  const response = withCookie(json({admitted: true}), cookie);
+  response.headers.append('Set-Cookie', webAdmitCookie(await webAdmitValue(env.ADVISOR_WEB_INVITE!, session)));
+  advisorLog('info', 'advisor_web_admitted', {count: 1});
+  return response;
+});
+
 advisorPublic.post('/api/advisor/web/message', async c => {
   const env = c.env;
   requireOrigin(c.req.raw, c.var.extraOrigins);
   if (await overLimit(env.PUBLIC_LIMITER, 'advisor-web:' + clientIP(c.req.raw))) return tooManyRequests();
+  if (!await webAdmitted(env, c.req.raw)) return PRIVATE_PREVIEW();
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
   const {session, cookie} = webSession(c);
   const [message] = await normalizeWeb(c.req.raw, env, session) as InboundMessage[];
@@ -499,6 +525,31 @@ advisorPublic.post('/api/advisor/web/message', async c => {
   // TA-E1: `linked` is true once the session belongs to a phone contact (the web phone link merged it).
   const contact = await env.DB.prepare('SELECT language,phone_hash FROM advisor_contacts WHERE web_session=?').bind(await sha256(session)).first<{language: string; phone_hash: string | null}>();
   return withCookie(json({replies, contact: {language: contact?.language ?? 'en', linked: Boolean(contact?.phone_hash)}}), cookie);
+});
+
+// Slice 8, "how'd it go?" (ADVISOR_HOWD_IT_GO): the question waiting for this web visitor, and their one-tap answer.
+// Only the visitor's own trips (by the session cookie); no cookie or the switch off -> nothing to ask. A GET never sets a cookie.
+const webContactId = async (env: Env, session: string | null): Promise<string | null> => !session || !env.DB ? null
+  : (await env.DB.prepare('SELECT id FROM advisor_contacts WHERE web_session=?').bind(await sha256(session)).first<{id: string}>())?.id ?? null;
+
+advisorPublic.get('/api/advisor/web/followup', async c => {
+  const env = c.env;
+  if (!advisorSettings(env).howdItGo || !await webAdmitted(env, c.req.raw)) return json({follow_up: null});
+  const contactId = await webContactId(env, webSessionOf(c.req.raw));
+  return json({follow_up: contactId ? await pendingFollowUp(env.DB!, contactId, localDate(Date.now())) : null});
+});
+
+advisorPublic.post('/api/advisor/web/outcome', async c => {
+  const env = c.env;
+  requireOrigin(c.req.raw, c.var.extraOrigins);
+  if (!advisorSettings(env).howdItGo) return json({error: 'Not found.'}, 404);
+  if (await overLimit(env.PUBLIC_LIMITER, 'advisor-outcome:' + clientIP(c.req.raw))) return tooManyRequests();
+  if (!await webAdmitted(env, c.req.raw)) return PRIVATE_PREVIEW();
+  const contactId = await webContactId(env, webSessionOf(c.req.raw));
+  if (!contactId) return json({error: 'Not found.'}, 404);
+  const input = await body(c.req.raw, 512);
+  const stored = await recordOutcome(env.DB!, contactId, String(input.id ?? ''), String(input.result ?? ''), new Date().toISOString());
+  return stored ? json({ok: true}) : json({error: 'Not found.'}, 404);
 });
 
 /** The upload body as a stream that errors past `limit` bytes or when its first bytes are not an image. */
@@ -529,6 +580,7 @@ advisorPublic.post('/api/advisor/web/upload', async c => {
   const env = c.env;
   requireOrigin(c.req.raw, c.var.extraOrigins);
   if (await overLimit(env.PUBLIC_LIMITER, 'advisor-web:' + clientIP(c.req.raw))) return tooManyRequests();
+  if (!await webAdmitted(env, c.req.raw)) return PRIVATE_PREVIEW();
   if (!env.DB || !env.ADVISOR_MEDIA) return json({error: 'This service is temporarily unavailable.'}, 503);
   if (Number(c.req.header('content-length')) > WEB_UPLOAD_BYTES + 64 * 1024) return json({error: 'That photo is too large.'}, 413);
   const {session, cookie} = webSession(c);
@@ -640,12 +692,13 @@ export const pageCacheKey = (url: URL, language: PageLanguage, version: string):
  * fleet is off, so the advisor's keys stay as they were.
  */
 export const flagsVersion = (env: Env, version: string): string =>
-  (fleetSettings(env).enabled ? `${version}:fleet${advisorSettings(env).enabled ? '' : '-solo'}` : version) + (publicPagesSettings(env).enabled ? `:public-pages${advisorSettings(env).enabled ? '-advisor' : ''}` : '');
+  (fleetSettings(env).enabled ? `${version}:fleet${advisorPublicOn(env) ? '' : '-solo'}` : version) + (publicPagesSettings(env).enabled ? `:public-pages${advisorPublicOn(env) ? '-advisor' : ''}` : '');
 
 async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Promise<Response> {
   const env = c.env, url = new URL(c.req.url);
   const language = pageLanguage(url, c.req.header('accept-language'));
-  const settings = advisorSettings(env);
+  // P2: during the private preview the pages render as with the advisor off (no chat or text call to action).
+  const settings = {...advisorSettings(env), enabled: advisorPublicOn(env)};
   try {
     if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
     const key = pageCacheKey(url, language, flagsVersion(env, await pagesVersion(env.DB)));
@@ -682,15 +735,15 @@ advisorPublic.get(SITEMAP_PATH, async c => {
   const env = c.env;
   if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
   const key = cacheKey(new URL(SITEMAP_PATH, c.req.url), {params: [], build: `${build()}:${flagsVersion(env, await pagesVersion(env.DB))}`});
-  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorSettings(env).enabled}), {status: 200, headers: {
+  return cached(key, waitUntil(c), async () => ({response: new Response(await sitemapXml(env.DB!, advisorSettings(env).publicBase, {fleet: fleetSettings(env).enabled, advisor: advisorPublicOn(env)}), {status: 200, headers: {
     'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': `public, max-age=${SITEMAP_MAX_AGE}`, 'X-Content-Type-Options': 'nosniff'}})}));
 });
 
 // While the advisor and the public pages are both dark the request falls through to the
 // static site exactly as before; when either is on, the Worker answers with the sitemap line.
 advisorPublic.get('/robots.txt', async (c, next) => {
-  const settings = advisorSettings(c.env);
-  if (!settings.enabled && !publicPagesSettings(c.env).enabled) { await next(); return; }
-  return new Response(robotsTxt(settings.publicBase), {status: 200, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600'}});
+  // Slice P2: the same predicate as the advisor sitemap's gate, so robots.txt never names a sitemap that answers 404.
+  if (!advisorPublicOn(c.env) && !publicPagesSettings(c.env).enabled) { await next(); return; }
+  return new Response(robotsTxt(advisorSettings(c.env).publicBase), {status: 200, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600'}});
 });
 // TA-W1 end.

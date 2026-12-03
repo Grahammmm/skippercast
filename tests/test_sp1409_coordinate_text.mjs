@@ -40,8 +40,11 @@ if (process.env.SP1409_SUITE !== 'baseline') {
   });
   test('A3 publicAreas keeps committed public catalog and excludes invented grounds', () => {
     const areas = advice.publicAreas('morro-bay', 'lingcod', fixture.excluded_names);
-    assert.deepEqual(areas.map(a => a.name), fixture.public_areas);
-    assert.deepEqual(areas.map(a => a.general_depth_ft), [[25, 125], [25, 195], [25, 195]]);
+    const names = areas.map(a => a.name);
+    // A catalog restore must not make a ground without a reviewed public basis reappear.
+    assert.ok(!names.includes('Pecho Rock'), 'a dropped ground must not reappear in publicAreas');
+    assert.deepEqual(names, fixture.public_areas);
+    assert.deepEqual(areas.map(a => a.general_depth_ft), [[25, 195], [25, 195]]);
     assert.deepEqual(advice.publicAreas('southern-california', 'lingcod', ['Pecho Rock']), []);
     assert.deepEqual(advice.publicAreas('morro-bay', 'halibut'), []);
     assert.equal(advice.publicAreas('morro-bay', 'lingcod', ['Diablo coast'])[0].name, 'Diablo coast');
@@ -55,7 +58,9 @@ if (process.env.SP1409_SUITE !== 'baseline') {
     assert.match(strategy.bait_or_lure, /swimbait/);
     assert.equal(strategy.line, null);
     assert.deepEqual(strategy.depth_band_ft, [25, 195]);
-    assert.deepEqual(strategy.areas.map(a => a.name), fixture.public_areas);
+    const names = strategy.areas.map(a => a.name);
+    assert.ok(!names.includes('Pecho Rock'), 'a dropped ground must not reappear in strategyFor');
+    assert.deepEqual(names, fixture.public_areas);
     assert.ok(strategy.source_notes.length);
     for (const name of fixture.excluded_names) assert.ok(!JSON.stringify(strategy).includes(name));
     assert.equal(advice.strategyFor('invented-sp1409-species', 'morro-bay'), null);

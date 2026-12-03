@@ -95,7 +95,7 @@ export interface Overlay extends Provider {
   readonly pattern?: {readonly id: string; readonly image: ImageData; readonly pixelRatio: number};
   readonly control?: HTMLElement;
   /** Open-water fallback, after the existing Chart pick and its waypoint handling. */
-  readonly inspect?: {readonly layer: string; show(properties: Record<string, unknown>): void};
+  readonly inspect?: {readonly layer: string; readonly alongside?: string; show(properties: Record<string, unknown>): void};
   /** RF1935-3: the first source error removes this overlay's layers and sources and is reported once; nothing re-adds the same object. */
   readonly stopOnError?: boolean;
 }
@@ -273,7 +273,8 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
       const feature = query(options.pickFirst?.() ?? []) ?? query(options.pickLayers ?? []);
       const layer = feature?.layer.id ?? null, properties = feature ? feature.properties as Record<string, unknown> : null;
       let inspect: (() => void) | undefined;
-      if (!feature) for (const [owner, {inspect: candidate}] of overlays) {
+      for (const [owner, {inspect: candidate}] of overlays) {
+        if (feature && candidate?.alongside !== layer) continue;
         const hit = candidate && query([candidate.layer]);
         if (hit) {
           inspect = () => { if (overlays.get(owner)?.inspect === candidate) candidate.show(hit.properties); };
@@ -335,6 +336,14 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
   }
   const show = (layerId: string, visible: boolean): void => { if (map.getLayer(layerId)) map.setLayoutProperty(layerId, 'visibility', visible ? 'visible' : 'none'); };
   const fill = (sourceId: string, data: SourceData): void => { (map.getSource(sourceId) as MapLibre.GeoJSONSource | undefined)?.setData(data); };
+  type Layout = Readonly<Record<string, unknown>>;
+  // Visibility belongs to show()/setVisible; every other layout property that changed is applied to the mounted layer.
+  const relayout = (id: string, was: Layout = {}, next: Layout = {}): void => {
+    for (const key of new Set([...Object.keys(was), ...Object.keys(next)])) {
+      if (key === 'visibility' || JSON.stringify(was[key]) === JSON.stringify(next[key])) continue;
+      (map.setLayoutProperty as (id: string, name: string, value: unknown) => void)(id, key, next[key] ?? null);
+    }
+  };
   const draw = (layer: string, overlay: Overlay | null, before?: string | readonly string[]): void => {
     if (overlay && failed.has(overlay)) return;
     for (const id of Object.keys(overlay?.sources ?? {})) retired.delete(id);
@@ -350,7 +359,12 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
     for (const id of Object.keys(old?.sources ?? {})) if (!(id in next.sources) && map.getSource(id)) map.removeSource(id);
     for (const [id, source] of Object.entries(next.sources)) if (!map.getSource(id)) map.addSource(id, source);
     const under = ([] as string[]).concat(before ?? []).find(id => map.getLayer(id));
-    for (const l of next.layers) if (!map.getLayer(l.id)) map.addLayer(l, under);
+    for (const l of next.layers) {
+      if (!map.getLayer(l.id)) { map.addLayer(l, under); continue; }
+      // A kept layer follows its new layout (a label's text after a language change); paint is restyled below.
+      const was = old?.layers.find(o => o.id === l.id);
+      if (was) relayout(l.id, (was as {layout?: Layout}).layout, (l as {layout?: Layout}).layout);
+    }
     if (palette && overlay?.themePaint) restyle(restylable, palette, [{themePaint: overlay.themePaint.bind(overlay)}]);
     if (old?.control !== overlay?.control) {
       removeControl(layer);

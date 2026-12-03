@@ -8,7 +8,7 @@
 // for longer interaction sequences, or failed to check Chart fallback with v1's message.
 import {createHash} from 'node:crypto';
 import {syntheticTerrain} from './terrain-keyboard-fixture.ts';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {inflateSync} from 'node:zlib';
 import type {Locator, Page, Route} from '@playwright/test';
 import {chartCentre, expect, PIXEL, test, type V2} from './fixtures.ts';
@@ -25,6 +25,32 @@ test.beforeEach(async ({page, v2: _v2}) => {
 /** Hold every coast data request open: the renderer mounts and waits for its terrain. */
 const holdCoastData = (page: Page) => page.route(/\/(?:api\/coast|coast-data)\//, () => { /* never answered */ });
 const failCoastData = (page: Page) => page.route(/\/(?:api\/coast|coast-data)\//, route => route.fulfill({status: 503, json: {error: 'Offline map test'}}));
+// M42: specs must not depend on which Morro Bay release is committed. When the repo commits a reviewed public relief
+// pointer (catalog/relief/morro-bay.json, the go-live data), the Chart's always-on Depth shading draws from it; this server
+// has no relief archive (its /feeds/ are stubs), so the first failed tile read honestly says "Depth shading unavailable.".
+// Whether that happens before an assertion depends on the viewport, so a spec about another layer may allow that one row,
+// and only when such a pointer is committed. With no pointer (today's v1) the row is never allowed.
+const MORRO_POINTER = new URL('../catalog/relief/morro-bay.json', import.meta.url);
+const PUBLIC_RELIEF = existsSync(MORRO_POINTER) && ((p: Record<string, unknown>) => p.region === 'morro-bay' && p.private === false && p.status === 'reviewed')(JSON.parse(readFileSync(MORRO_POINTER, 'utf8')));
+/** `layer` is unavailable and no other layer is, except Depth shading's missing test archive when a public pointer is committed. */
+async function onlyUnavailable(page: Page, layer: string) {
+  const rows = page.locator('[data-unavailable]');
+  await expect(page.locator(`[data-unavailable="${layer}"]`)).toHaveCount(1);
+  const others = (await rows.evaluateAll(els => els.map(e => e.getAttribute('data-unavailable')))).filter(id => id !== layer);
+  expect(others, 'other unavailable layers').toEqual(PUBLIC_RELIEF && others.length ? ['bottom-relief'] : []);
+  if (others.length) await expect(page.locator('[data-unavailable="bottom-relief"]')).toHaveText('Depth shading unavailable.');
+}
+/** M45: no layer is unavailable, except Depth shading's missing test archive when a public pointer is committed. */
+async function noneUnavailable(page: Page) {
+  const ids = await page.locator('[data-unavailable]').evaluateAll(els => els.map(e => e.getAttribute('data-unavailable')));
+  expect(ids, 'unavailable layers').toEqual(PUBLIC_RELIEF && ids.length ? ['bottom-relief'] : []);
+  if (ids.length) await expect(page.locator('[data-unavailable="bottom-relief"]')).toHaveText('Depth shading unavailable.');
+}
+// M42: the contour click spec reads the ft-v1 contract (30 ft interval, survey edge, 2008 surveys) from a pinned copy of
+// the ft-v1 overview committed on main d649d5b7 (sha256 187561c0…), not from whichever release the repo commits.
+const CONTOURS_V1_OVERVIEW = readFileSync(new URL('../tests/fixtures/depth-contours/morro-bay-ft-v1-overview.geojson', import.meta.url));
+const serveV1Contours = (page: Page) => page.route('**/regions/morro-bay/depth-contours-overview.geojson',
+  route => route.fulfill({body: CONTOURS_V1_OVERVIEW, contentType: 'application/geo+json'}));
 const TINY = readFileSync(new URL('../tests/fixtures/basemap/tiny.pmtiles', import.meta.url));
 const ARCHIVE = 'tiles/basemap/ca-coast-fixture.pmtiles';
 /** FE-10's manifest and archive, answered by byte range as R2 answers the PMTiles reader. */
@@ -367,7 +393,7 @@ test('the Chart draws the basemap and the Morro Bay coastline with a Sources lin
   await expect.poll(() => fetched).toContain('200 /regions/morro-bay/shoreline-overview.geojson');
   expect(fetched.filter(f => f.endsWith('/shoreline.geojson')), 'no full shoreline at the opening zoom').toEqual([]);
   await expect(chart).toHaveAttribute('data-view', '35.38000,-120.88000,11');
-  await expect(page.locator('[data-unavailable]')).toHaveCount(0);
+  await noneUnavailable(page);
   await v2.a11y('v2-map-chart-engine');
   // At ?view= zoom 13 (MapLibre 12) it opens on the full shoreline, read once.
   fetched.length = 0;
@@ -387,7 +413,7 @@ test('a failing coastline marks only its layer unavailable; the basemap keeps dr
   await v2.open('app', {region: 'morro-bay', presentation: 'chart'});
   if (page.viewportSize()!.width < 1024) await page.getByRole('button', {name: 'Layers'}).click();
   await expect(page.locator('[data-unavailable="coastline"]')).toHaveText('Coastline unavailable.');
-  await expect(page.locator('[data-unavailable]')).toHaveCount(1);
+  await onlyUnavailable(page, 'coastline');
   await sourcesLinkOnly(page);
   await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
   expect(asked).toEqual(['/regions/morro-bay/shoreline-overview.geojson', '/regions/morro-bay/shoreline.geojson']);
@@ -433,7 +459,7 @@ test('RF2205-9: an overview-only region never asks for the full shoreline, even 
   await v2.open('app', {region: 'morro-bay', presentation: 'chart', view: '35.38000,-120.88000,13'});
   if (page.viewportSize()!.width < 1024) await page.getByRole('button', {name: 'Layers'}).click();
   await expect(page.locator('[data-unavailable="coastline"]')).toHaveText('Coastline unavailable.');
-  await expect(page.locator('[data-unavailable]')).toHaveCount(1);
+  await onlyUnavailable(page, 'coastline');
   await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
   await page.waitForTimeout(500);
   expect(asked.filter(path => path.endsWith('/shoreline.geojson')), 'the unlisted full shoreline is never asked for').toEqual([]);
@@ -771,7 +797,7 @@ const CURRENT_VIEW = '35.32000,-120.90000,11';
 const SST_POINT = {lon: -121.00, lat: 35.34};
 const CURRENT_POINT = {lon: -120.99, lat: 35.33};
 const SWELL_POINT = {lon: -120.98, lat: 35.35};
-// A deeper contour (270 ft) and a survey edge from that overview: the shallow contours run under the ranked
+// A deeper contour (270 ft) and a survey edge from the ft-v1 overview (pinned by serveV1Contours in the contour click spec): the shallow contours run under the ranked
 // reef marks and the protected areas, so a deep open-water contour and a clear edge are the reliable pick targets.
 const CONTOUR_POINT = {lon: -120.9499, lat: 35.2903};
 const EDGE_POINT = {lon: -120.9681, lat: 35.2592};
@@ -989,24 +1015,22 @@ test('Aerial draws NAIP tiles from the fixed USGS service only while chosen, lab
 
 // FE-21: inside the Pecho Rock outline, 352 m from the nearest reef mark (45 px at zoom 14, clear of its 44 px target).
 const PECHO_VIEW = '35.17586,-120.82186,14';
-test('Charter fleet draws the charter grounds from the committed file, opens a ground\'s card, offers commercial AIS 2024 and leaves when off', async ({page, pageErrors, v2}) => {
+// #3871: the charter grounds come from internal-only landing reports, so the site neither ships nor reads the file.
+test('Charter fleet on Morro reads no grounds file and says local charter reports are coming, offers commercial AIS 2024 and leaves when off', async ({page, pageErrors, v2}) => {
   await holdCoastData(page);
+  const grounds: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/charter-grounds.json')) grounds.push(request.url()); });
   await v2.open('app', {region: 'morro-bay', presentation: 'chart', profile: 'boat', target: 'lingcod', view: PECHO_VIEW, layers: 'fleet'});
   const chart = page.locator('.app-chart'), row = page.locator('.app-legend-fleet');
   await expect(chart.locator('canvas.maplibregl-canvas')).toBeVisible();
-  const card = page.getByRole('region', {name: 'Selected mark'});
-  await expect(async () => {
-    await clickCentre(page);
-    await expect(card.getByRole('heading', {name: 'Pecho Rock'})).toBeVisible({timeout: 1000});
-  }).toPass({timeout: 20_000, intervals: [1000]});
-  await expect(card.locator('.app-mark-kind')).toHaveText('Charter-reported ground · Named landmark vicinity');
-  await card.getByRole('button', {name: 'Clear selection'}).click();
 
   // The phone's rail and legend are the sheet's layers panel; the full sheet shows both.
   await showLayers(page);
   if (narrow(page)) { await page.locator('.ui-sheet-handle').focus(); await page.keyboard.press('End'); }
-  await expect(row.locator('[data-stamp="charter-grounds"]')).toHaveText('2 named vicinities · no verified charter AIS');
-  await expect(row.locator('.app-swatch[data-layer="charter-grounds"]')).toHaveCount(1);
+  await expect(row.locator('[data-reason="charter-grounds"]')).toHaveText('Local charter reports: coming soon');
+  await expect(row.locator('[data-stamp="charter-grounds"]')).toHaveCount(0);
+  await expect(row.locator('.app-swatch[data-layer="charter-grounds"]')).toHaveCount(0);
+  expect(grounds, 'the grounds file is never requested').toEqual([]);
   const option = page.getByRole('checkbox', {name: 'Commercial AIS 2024'});
   await expect(option).not.toBeChecked();
   await expect(page.getByRole('checkbox', {name: /· admin$/}), 'FE-24: no activity layers for a visitor').toHaveCount(0);
@@ -1125,6 +1149,8 @@ const pressedEntries = (page: Page) => page.locator('.ui-rail-toggle[aria-presse
 
 test('?layers= restores the rail, a Fish ?layer= opens its entry, and a profile switch applies that profile\'s layers', async ({page, pageErrors, v2}) => {
   await holdCoastData(page);
+  // Gap 3: a region with no seafloor publication shows Seafloor type off; this test is about the list, so the gate never answers.
+  await page.route(/\/feeds\/tiles\/seafloor\//, () => { /* never answered */ });
   await v2.open('app', {region: 'morro-bay', presentation: 'chart', layers: 'seafloor,currents'});
   await showLayers(page);
   // MB-13 (D5): Depth shading is always on, and Depth lines and Spots draw unless the list carries their off markers, so a link
@@ -1154,6 +1180,8 @@ test('?layers= restores the rail, a Fish ?layer= opens its entry, and a profile 
 });
 
 test('in 3D the Chart\'s entries and the base read "Chart only" and never toggle hidden layers', async ({page, pageErrors, v2}) => {
+  // Gap 3: a region with no seafloor publication shows Seafloor type off on the Chart; this test is about the 3D entries, so the gate never answers.
+  await page.route(/\/feeds\/tiles\/seafloor\//, () => { /* never answered */ });
   // Keep 3D available throughout the rail and axe checks, not just until the fetch deadline.
   await terrain3d(page, v2);
   await expect(page.locator('.app-terrain')).toBeVisible();
@@ -1292,6 +1320,7 @@ test('Water temp draws nothing for a stale analysis or a region no report covers
 test('the always-on depth contours read on click: a contour names its depth, the survey edge its limit, and off-contour water still reads the field', async ({page, pageErrors, v2}) => {
   await holdCoastData(page);
   await serveReport(page);
+  await serveV1Contours(page);
   await v2.open('app', {region: 'morro-bay', presentation: 'chart', view: CURRENT_VIEW, layers: 'water-temp', diagnostics: '1'});
   // The always-on contours draw and key themselves while the water-temp field is on (the phone's legend lives in the Layers sheet).
   await showLayers(page);
@@ -1323,12 +1352,33 @@ test('the always-on depth contours read on click: a contour names its depth, the
   expect(pageErrors).toEqual([]);
 });
 
-test('a region without published contours shows no depth-contour key', async ({page, pageErrors, v2}) => {
-  await v2.open('app', {region: 'santa-cruz-monterey-bay', presentation: 'chart', layers: 'seafloor'});
+test('Santa Cruz without advertised contour files shows no depth-contour key', async ({page, pageErrors, v2}) => {
+  const region = 'santa-cruz-monterey-bay';
+  const contourRequests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith(`/regions/${region}/depth-contours`)) contourRequests.push(path);
+  });
+  // Pin the terrain-only Chart index for this negative case even after Santa Cruz publishes its pair.
+  // Other metadata and all real assets still come from the local app.
+  let servedIndex = false;
+  await page.route(`**/regions/${region}/region.json`, async route => {
+    const response = await route.fetch();
+    expect(response.ok(), 'the Santa Cruz region index exists').toBe(true);
+    const index = await response.json();
+    index.chart_files = (index.chart_files ?? []).filter((name: string) =>
+      name !== 'depth-contours.geojson' && name !== 'depth-contours-overview.geojson');
+    await route.fulfill({response, json: index});
+    servedIndex = true;
+  });
+  await v2.open('app', {region, presentation: 'chart', layers: 'seafloor'});
+  await expect.poll(() => servedIndex).toBe(true);
+  await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
   await showLayers(page);
   await expect(page.locator('.app-legend-depth-contours')).toHaveCount(0);
   await expect(page.locator('.app-legend .app-swatch[data-layer="depth-contours"]')).toHaveCount(0);
   await expect(page.locator('.app-legend .app-swatch[data-layer="depth-contours-edge"]')).toHaveCount(0);
+  expect(contourRequests, 'unadvertised contour files are not requested').toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 

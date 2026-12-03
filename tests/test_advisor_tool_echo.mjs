@@ -57,14 +57,20 @@ test('get_strategy: an unresolvable species echoes cleaned, lower-cased text', a
   assert.equal((await strategy({species_key: 'Q'.repeat(60)})).species_key, 'q'.repeat(40));
 });
 
-test('known species: both tools answer exactly as on origin/main', async () => {
-  // Golden: sha256 prefix of the JSON each tool returned for lingcod on origin/main f98d95e8 with this ctx.
+test('known species: tool echo cleanup leaves known answers intact except for the unspecified weight', async () => {
+  // Pin the answer to the original golden, restoring only its intentionally removed weight field.
   const sp = await species({species_key: 'lingcod'});
   const st = await strategy({species_key: 'lingcod'});
   assert.equal(sp.species_key, 'lingcod');
   assert.equal(st.species_key, 'lingcod');
-  assert.equal(digest(sp), '060232fa4de4a114', 'get_species lingcod result changed');
-  assert.equal(digest(st), '3c099be77f699991', 'get_strategy lingcod result changed');
+  // #3845 F3 added life_history (species KB facts; tests/test_advisor_species_kb.mjs); the rest is pinned to the golden.
+  const {life_history: kbFacts, ...spRest} = sp;
+  assert.equal(kbFacts.about, 'lingcod');
+  assert.equal(digest(spRest), '060232fa4de4a114', 'get_species lingcod result changed');
+  assert.equal(st.weight, null, 'a rig sentence mentioning weight is not a weight specification');
+  // Re-pin after the public grounds change; the two named areas are also asserted in test_advisor_tools.mjs.
+  assert.equal(digest({...st, weight: 'Start with one rod and a two-hook dropper-loop rig with bait or soft plastics and enough weight to maintain intermittent bottom contact.'}),
+    'c12c7642dcadfccb', 'get_strategy lingcod result changed outside weight');
   assert.equal((await species({species_key: 'lings'})).species_key, 'lingcod', 'resolution is untouched');
   assert.equal((await strategy({species_key: 'LINGS'})).species_key, 'lingcod');
 });

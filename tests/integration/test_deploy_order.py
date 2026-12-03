@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import textwrap
 import unittest
@@ -254,6 +255,58 @@ class SourceSelectionTests(unittest.TestCase):
         self.assertNotIn('needs: source', ROLLBACK)
         self.assertNotIn('check_deploy_source', ROLLBACK)
         self.assertIn("inputs.action == 'rollback'", ROLLBACK)
+
+
+class BackupOutputTests(unittest.TestCase):
+    def test_backup_commands_do_not_log_vendor_output_and_fail_closed(self):
+        # The vendor may print a signed download URL even when export succeeds.
+        # Run the production backup block, substituting a local Wrangler fixture.
+        source = (ROOT / 'scripts/cloudflare_deploy.sh').read_text()
+        start = source.index('stamp=$(date -u ')
+        end = source.index('$WRANGLER d1 migrations apply', start)
+        stub = textwrap.dedent('''\
+            set -euo pipefail
+            WRANGLER=fake_wrangler
+            DB_NAME=fixture
+            CONFIG=fixture.json
+            BACKUP_BUCKET=fixture-private
+            DEPLOY_SHA=fixture
+            fake_wrangler() {
+              printf '%s\\n' 'https://example.invalid/export?signature=DUMMY_ONLY' >&1
+              printf '%s\\n' 'https://example.invalid/export?signature=DUMMY_ONLY' >&2
+              case "$*" in
+                'd1 export '*)
+                  [ "$FAIL_AT" != export ] || return 17
+                  printf '%s\\n' 'fixture-only SQL' > "$6"
+                  ;;
+                'r2 object put '*)
+                  [ "$FAIL_AT" != upload ] || return 18
+                  cp "$6" uploaded.sql
+                  ;;
+                *) return 99 ;;
+              esac
+            }
+        ''')
+        for fail_at, status in (('', 0), ('export', 1), ('upload', 1)):
+            with self.subTest(fail_at=fail_at), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                (folder / 'var').mkdir()
+                script = folder / 'backup-fixture.sh'
+                script.write_text(stub + source[start:end] + '\nprintf "%s\\n" migrated\n')
+                result = subprocess.run(['bash', str(script)], cwd=tmp, text=True,
+                                        capture_output=True, timeout=10,
+                                        env={'PATH': os.defpath, 'FAIL_AT': fail_at})
+                self.assertNotIn('DUMMY_ONLY', result.stdout, 'vendor stdout leaked')
+                self.assertNotIn('DUMMY_ONLY', result.stderr, 'vendor stderr leaked')
+                self.assertEqual(result.returncode, status)
+                self.assertFalse(list((folder / 'var').iterdir()), 'local backup must be cleaned up')
+                if fail_at:
+                    self.assertNotIn('migrated', result.stdout)
+                    self.assertFalse((folder / 'uploaded.sql').exists())
+                    self.assertIn(f'D1 backup {fail_at} failed', result.stderr)
+                else:
+                    self.assertIn('migrated', result.stdout)
+                    self.assertEqual((folder / 'uploaded.sql').read_text(), 'fixture-only SQL\n')
 
 
 class ReportTests(unittest.TestCase):

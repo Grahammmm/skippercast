@@ -102,6 +102,7 @@ Every item here must be closed, licensed or removed before SkipperCast charges m
 - **Action:** counsel review of the publisher's terms; consider asking the publisher for permission.
 - **Owner:** Owner (counsel).
 - **Resolved (R4-SC-05):** the owner accepted facts-only use of the dated catch facts for a paid product without publisher permission. The publisher has no terms-of-use page; this is the owner's decision, not a licence. The TECK.net row below still says paid use of the fleet registry needs permission.
+- **Reopened 2026-11-28:** the publisher's terms were found on its parent site; see [Blocker B7](#b7--landing-report-facts-publisher-permission-required).
 
 ### B6 — OpenStreetMap tile service
 
@@ -110,6 +111,14 @@ Every item here must be closed, licensed or removed before SkipperCast charges m
 - **Where:** fallback basemap in `dist/chart-map.js` (and the unused `dist/map-test-common.js`).
 - **Action:** self-hosted PMTiles basemap or a commercial tile provider before paid launch (guide P4-05).
 - **Owner:** Engineering.
+
+### B7 — Landing-report facts: publisher permission required
+
+- **Source:** `landing-reports` (SoCalFishReports; its terms live on the parent publisher's site, [sportfishingreport.com/terms.php](https://www.sportfishingreport.com/terms.php)).
+- **Terms:** the publisher's terms require prior written permission for automated access and for redistribution. No permission is recorded, so [Blocker B5](#b5--landing-report-facts-resolved) no longer holds.
+- **Where:** `data/charter-grounds.json`, `data/daily-evidence.json` (Morro Bay). The catalog row is internal-only (`publication_allowed` false, `public_display` excluded): the public daily collector runs no catch jobs and the Worker withholds catch rows from every public feed path.
+- **Action:** keep the rows out of every public surface; remove these two assets from public use, or record written permission and re-review the row.
+- **Owner:** Owner (permission) · Engineering (public surfaces).
 
 ## Runtime services outside the catalog
 
@@ -208,7 +217,7 @@ One row per entry in `catalog/sources.json`, except for the grouped CSUMB NCEI w
 | FRAM fishery-independent groundfish surveys | `noaa-survey-catches` | dataset-review-needed | no (credit requested) | **unknown** | Not shipped (catalog or research only) | Rights review before any use | Owner |
 | OBIS species occurrence records | `obis-occurrences` | dataset-review-needed | yes | **unknown** | Not shipped (catalog or research only) | Rights review before any use | Owner |
 | West Coast recreational fisheries statistics | `recfin` | dataset-review-needed | no (credit requested) | **unknown** | Not shipped (catalog or research only) | Rights review before any use | Owner |
-| Published local landing trip facts | `landing-reports` | Facts only | yes | yes, accepted by the owner (R4-SC-05): facts only, no publisher permission | `data/charter-grounds.json`<br>`data/daily-evidence.json` | [Blocker B5](#b5--landing-report-facts-resolved) (resolved) | Owner |
+| Local landing trip facts (internal only) | `landing-reports` | Written permission required | yes | **needs permission**; internal-only, not shown publicly | `data/charter-grounds.json`<br>`data/daily-evidence.json` | [Blocker B7](#b7--landing-report-facts-publisher-permission-required) | Owner |
 | Official local sportfishing fleet pages | `operator-identities` | Facts only | no (credit requested) | yes | `data/ais-evidence.json`<br>`data/charter-grounds.json` | Superseded by `fleet-registry` on 2026-10-05 (CF-17): no region binds it; kept for the history of the assets above | Engineering |
 | MarineCadastre historical AIS broadcasts | `noaa-ais` | CC0 1.0 | no (credit requested) | yes | `data/ais-evidence.json` | The catalog values predate NOAA's June 2026 FAQ conditions (planning purposes only, citation, no fee for usage): see [Charter fleet registry and AIS](#charter-fleet-registry-and-ais); correct the catalog record, **owner/counsel to confirm** | Owner (counsel) · Engineering |
 | Apparent fishing effort from AIS | `gfw-effort` | CC BY-NC 4.0 | yes | **no** | `data/commercial-ais-effort.geojson` | [Blocker B2](#b2--global-fishing-watch-cc-by-nc) | Owner |

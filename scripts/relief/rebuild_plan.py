@@ -6,13 +6,20 @@ from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
+import stat
+import sys
 
-from skippercast.relief import rebuild_plan, receipts
+# Hash this checkout's code, as region.py writes receipts from it, not another editable install.
+source_root = Path(__file__).resolve().parents[2] / 'src'
+if (source_root / 'skippercast' / 'relief' / 'receipts.py').is_file():
+    sys.path.insert(0, str(source_root))
+
+from skippercast.relief import rebuild_plan, receipts  # noqa: E402
 
 if __package__:
-    from .run_region import STAGES
+    from .run_region import STAGES, SURVEY_STAGES
 else:
-    from run_region import STAGES
+    from run_region import STAGES, SURVEY_STAGES
 
 HEAVY = {'mosaic', 'tiles'}
 
@@ -33,7 +40,7 @@ def _stage_digests():
             continue
         module = import_module(f'skippercast.relief.{stage}')
         if stage == 'package':
-            files = [package_file]
+            files = package.code_files()
         elif stage in ('digests', 'envelope'):
             files = [(f'{stage}.py', module.__file__), package_file]
         elif stage == 'qa':
@@ -48,7 +55,34 @@ def _stage_digests():
     return current
 
 
-def _region_plan(out, region, current, *, default=None, pin=None):
+def _input_hasher(location, memo):
+    """Read-only sha256 of a recorded input, ``None`` when it is no file; memoised by real path.
+
+    Only a genuinely absent path (or a non-file) is ``None``. Path.is_file() would also turn a
+    PermissionError into False, so stat directly and let access errors reach the CLI.
+    """
+    def hasher(recorded):
+        path = location.resolve(recorded)
+        if path not in memo:
+            try:
+                is_file = stat.S_ISREG(os.stat(path).st_mode)
+            except (FileNotFoundError, NotADirectoryError):
+                is_file = False
+            memo[path] = receipts.sha256_file(path) if is_file else None
+        return memo[path]
+    return hasher
+
+
+def _region_plan(out, region, current, memo=None, *, default=None, pin=None, survey=(), upstream=None):
+    """``survey`` names the opt-in survey stages this run selects (run_region's ``--survey``).
+
+    A survey stage is planned only when it is selected, has a receipt, or a receipt takes it
+    upstream (plan() adds such links itself, as ``missing`` without a receipt); otherwise a
+    region that never runs them would always show two missing rebuilds. ``upstream`` is the
+    run's own direct links per stage (rebuild_plan.plan's ``current['upstream']``).
+    """
+    # run_region's dry run calls this without a memo; each call then hashes for itself.
+    memo = {} if memo is None else memo
     # Region.keys() globs, which can hide permission errors as an empty directory.
     # A missing stages directory is normal for a region that has not been run.
     location = receipts.Region(out, region)
@@ -61,12 +95,14 @@ def _region_plan(out, region, current, *, default=None, pin=None):
     styles = rebuild_plan.style_digests(region, default=default, pin=pin)
     # Compare existing scoped receipts too, even if the current runner doesn't emit that scope.
     by_stage = {key.partition('.')[0]: digest for key, digest in current.items()}
-    digests = dict(current)
+    digests = {key: digest for key, digest in current.items()
+               if key.partition('.')[0] not in SURVEY_STAGES or key.partition('.')[0] in survey}
     for key in docs:
         stage = key.partition('.')[0]
         if stage in by_stage:
             digests[key] = by_stage[stage]
-    return rebuild_plan.plan(docs, {'stage_digest': digests, 'style': styles})
+    return rebuild_plan.plan(docs, {'stage_digest': digests, 'style': styles, 'upstream': upstream or {}},
+                             _input_hasher(location, memo))
 
 
 def main(argv=None):
@@ -95,8 +131,9 @@ def main(argv=None):
         with os.scandir(out):
             pass
         current = _stage_digests()
+        memo = {}
         blocks = [
-            {'region': region, 'stages': _region_plan(out, region, current,
+            {'region': region, 'stages': _region_plan(out, region, current, memo,
                                                      default=args.style_default, pin=pins.get(region))}
             for region in args.regions
         ]

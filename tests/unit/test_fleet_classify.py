@@ -319,7 +319,10 @@ class ClassifyTest(unittest.TestCase):
 
     def test_transit_sprint_between_pelagic_runs_is_not_bridged(self):
         def search(track):
-            track.step(90, 7.0, 40).step(90, 12.0, 25).step(90, 7.0, 40)
+            # 50-minute searches: the centred window blends each side of the 12 kn sprint above the 8 kn
+            # pelagic top for a few minutes, and each search must still last troll_pelagic.min_minutes.
+            # Heading north keeps the longer track beyond offshore_min_nm of port B.
+            track.step(0, 7.0, 50).step(0, 12.0, 25).step(0, 7.0, 50)
         _, (result,) = classified(fishing_trip(search))
         self.assertEqual(fishing(result), ['troll-pelagic', 'troll-pelagic'])
         self.assertIn('transit', [s.kind for s in result.segments[1:-1]])
@@ -565,7 +568,8 @@ def test_derived_speed_above_ceiling_is_not_fishing(speed, drifting):
     (2.2 - EPS, 'uncertain'), (2.2, 'troll-slow'),             # slow minimum (turning courses)
     (3.5, 'troll-slow'), (3.5 + EPS, 'transit'),               # slow maximum; straight track above it is transit
     (5.0 - EPS, 'transit'), (5.0, 'troll-pelagic'),            # pelagic minimum
-    (9.0, 'troll-pelagic'), (9.0 + EPS, 'transit'),            # pelagic maximum
+    (8.0, 'troll-pelagic'), (8.0 + EPS, 'transit'),            # pelagic maximum
+    (8.5, 'transit'),                                          # a steady 8-9 kn run home offshore is not a troll
 ])
 def test_band_edges_do_not_expand_from_rounding(sog, expected):
     rows = edge_rows(sog, cogs=(0.0, 180.0))  # opposite courses: heading variance 1, so the slow arm is open

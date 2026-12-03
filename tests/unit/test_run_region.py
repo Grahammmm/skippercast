@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.relief import rebuild_plan as report_cli, run_region as RR
+from scripts.relief import morro_stage_preview as PREVIEW, rebuild_plan as report_cli, run_region as RR
 from skippercast.relief import receipts
 from tests._support import ROOT
 
@@ -25,12 +25,14 @@ GEN = 'a' * 64
 SHOT_GEN = 'b' * 64
 RELEASE = b'{"example":true}\n'
 STUB = '''\
-import json, os, sys
+import json, os, resource, sys
 from pathlib import Path
 here = os.path.dirname(os.path.abspath(__file__))
 stage = sys.argv[1]
 with open(os.path.join(here, 'calls.jsonl'), 'a') as log:
     log.write(json.dumps(sys.argv[1:]) + '\\n')
+with open(os.path.join(here, 'nofile.jsonl'), 'a') as log:  # the open-file limit the stage inherited
+    log.write(json.dumps([stage, *resource.getrlimit(resource.RLIMIT_NOFILE)]) + '\\n')
 plan = json.load(open(os.path.join(here, 'codes.json')))
 trip = plan.get('trip_after')
 if trip == stage:  # a guard condition appearing while the stage runs
@@ -50,6 +52,23 @@ if stage == 'status':
     print(json.dumps({'region': region, 'stages': rows}))
 sys.exit(plan.get('codes', {}).get(stage, 0))
 '''
+PACKET_STUB = '''\
+import json, sys
+from pathlib import Path
+here = Path(sys.argv[0]).parent
+with (here / 'calls.jsonl').open('a') as log:
+    log.write(json.dumps(['r8 packet', *sys.argv[1:]]) + '\\n')
+code = json.loads((here / 'codes.json').read_text())['codes'].get('r8 packet', 0)
+if code == 0:
+    region = sys.argv[-1]
+    print(f'READY {region}\\n  qa.json sha256: {"b" * 64}\\n  land_leak_pct: 0\\n'
+          f'APPROVED release {region} envelope={"a" * 64}')
+elif code == 1:
+    print(f'NOT READY {sys.argv[-1]}: qa.json does not match envelope')
+elif code == 2:
+    print('packet could not read the evidence', file=sys.stderr)
+sys.exit(code)
+'''
 
 
 class Box:
@@ -62,6 +81,7 @@ class Box:
         self.stub_dir = root / 'stub'
         self.stub_dir.mkdir()
         (self.stub_dir / 'region.py').write_text(STUB)
+        (self.stub_dir / 'r8_packet.py').write_text(PACKET_STUB)
         self.codes({})
         self.basemap = root / 'basemap.pmtiles'
         self.basemap.touch()
@@ -74,11 +94,19 @@ class Box:
         self.pressure_cpu.write_text('some avg10=1.00 avg60=1.00 avg300=1.00 total=1000\n')
         self.slots = root / 'slots'
         self.free = {'/': 900 * RR.GB, '/mnt/agentorange-backup': 900 * RR.GB}
+        self.nofile = (65536, 65536)  # a scripted RLIMIT_NOFILE: no test changes pytest's own limit by default
+        self.nofile_sets = []
         self.cfg = RR.Config(region_py=self.stub_dir / 'region.py', stop_files=(self.local_stop, self.unitfeed_stop),
+                             r8_packet_py=self.stub_dir / 'r8_packet.py',
                              proc_root=str(self.proc), prefix=(), pid=424242, slot_dir=self.slots,
                              basemap_roots=(self.root,),
                              free_bytes=lambda path: self.free[path],
+                             get_open_files=lambda: self.nofile, set_open_files=self.set_nofile,
                              is_mount=lambda path: True)
+
+    def set_nofile(self, limits):
+        self.nofile_sets.append(limits)
+        self.nofile = limits
 
     def codes(self, codes, **extra):
         (self.stub_dir / 'codes.json').write_text(json.dumps({'codes': codes, **extra}))
@@ -96,9 +124,9 @@ class Box:
         (directory / 'cmdline').write_bytes(b'\0'.join(a.encode() for a in argv) + b'\0')
 
     def run(self, *args, region='morro-bay', through='envelope'):
-        stage = STAGE_ORDER.index(through)
-        required = [*(ZONE_ARGS if stage >= STAGE_ORDER.index('zone') else []),
-                    *(['--basemap', str(self.basemap)] if stage >= STAGE_ORDER.index('shots') else [])]
+        stage = RR.STAGES.index(through)
+        required = [*(ZONE_ARGS if stage >= RR.STAGES.index('zone') else []),
+                    *(['--basemap', str(self.basemap)] if stage >= RR.STAGES.index('shots') else [])]
         return RR.main([region, '--out', str(self.out), '--through', through, *required, *args], self.cfg)
 
     def out_tree(self):
@@ -176,12 +204,12 @@ def test_c1_record_must_be_readable(box, capsys, no_record_guards, monkeypatch, 
     assert box.calls() == [] and box.out_tree() == []
 
 
-@pytest.mark.parametrize('field', ['census', 'census_sha256', 'coarse', 'water', 'basemap', 'qa_support',
+@pytest.mark.parametrize('field', ['census', 'census_sha256', 'coarse', 'water', 'basemap', 'qa_support', 'provenance',
                                    'coarse_source', 'coarse_date', 'norm'], ids=lambda name: f'C3: duplicate {name}')
 def test_c3_record_and_cli_overlap_is_usage_error(box, capsys, no_record_guards, field):
     # C3: even identical or empty explicit flag values must not silently win or lose.
     doc = record_doc(coarse_source='family', coarse_date='2026-01-01', norm='cache', inputs={
-        name: {'path': name, 'sha256': GEN} for name in ('census', 'coarse', 'water', 'basemap', 'qa_support')
+        name: {'path': name, 'sha256': GEN} for name in ('census', 'coarse', 'water', 'basemap', 'qa_support', 'provenance')
     })
     flag = '--' + field.replace('_', '-')
     with pytest.raises(SystemExit) as stop:
@@ -336,10 +364,23 @@ def test_c3_dry_run_reports_exact_record_hash_and_every_verdict(box, capsys, mon
     assert box.calls() == [] and box.out_tree() == [] and not box.slots.exists()
 
 
-def test_chain_order_and_stage_arguments(box, capsys):
+@pytest.mark.parametrize('packet_code,expected', [
+    pytest.param(0, ['READY morro-bay', f'  qa.json sha256: {SHOT_GEN}', '  land_leak_pct: 0',
+                     f'APPROVED release morro-bay envelope={GEN}'], id='C1: print ready packet after envelope'),
+    pytest.param(1, ['NOT READY morro-bay: qa.json does not match envelope',
+                     'run_region: envelope written but R8 packet NOT READY: qa.json does not match envelope'],
+                 id='C1: not-ready packet makes the run fail'),
+    pytest.param(2, ['run_region: envelope written but R8 packet NOT READY: packet could not read the evidence'],
+                 id='C1: packet failure relays stderr when no report was printed'),
+    pytest.param(3, ['run_region: envelope written but R8 packet NOT READY: r8_packet.py exit 3'],
+                 id='C1: packet failure without a report makes the run fail'),
+])
+def test_chain_order_and_stage_arguments(box, capsys, packet_code, expected):
     # CI-ARTICLE-1: a wrong producer, a hash of transformed JSON, or confusing the two
     # generations would break the consumer handoff. Inspect the actual argv at the process boundary.
-    assert box.run() == 0
+    # C1: a misplaced packet or a dropped stdout/exit status sends the wrong evidence to review.
+    box.codes({'r8 packet': packet_code})
+    assert box.run() == (0 if packet_code == 0 else 1)
     root = box.out / 'morro-bay'
     mosaic = root / 'mosaic/public'
     extras = {
@@ -356,15 +397,113 @@ def test_chain_order_and_stage_arguments(box, capsys):
                '--shots', str(root / 'shots' / SHOT_GEN / 'shots.json')],
         'envelope': ['--generation', GEN],
     }
-    assert box.calls() == [[stage, '--region', 'morro-bay', '--out', str(box.out), *extras.get(stage, [])]
-                           for stage in STAGE_ORDER]
-    assert 'complete through envelope' in capsys.readouterr().out
+    stages = [[stage, '--region', 'morro-bay', '--out', str(box.out), *extras.get(stage, [])]
+              for stage in STAGE_ORDER]
+    assert box.calls() == [*stages, ['r8 packet', '--out', str(box.out), 'morro-bay']]
+    out = capsys.readouterr().out.splitlines()
+    assert out[out.index('run_region: morro-bay complete through envelope'):] == [
+        'run_region: morro-bay complete through envelope', *expected]
+
+
+@pytest.mark.parametrize('failure', [pytest.param('stub launch failure', id='C1: packet cannot start')])
+def test_r8_packet_launch_failure(box, capsys, monkeypatch, failure):
+    # A launch error must still distinguish the successful write from the failed readback.
+    run = RR.subprocess.run
+
+    def dispatch(command, **kwargs):
+        if str(box.cfg.r8_packet_py) in command:
+            assert command[:5] == ['nice', '-n', '19', 'ionice', '-c3']
+            assert RR.lock_is_held(box.out, 'morro-bay')
+            raise OSError(failure)
+        return run(command, **kwargs)
+
+    box.cfg.prefix = RR.Config().prefix
+    monkeypatch.setattr(RR.subprocess, 'run', dispatch)
+    assert box.run() == 1
+    assert box.ran() == STAGE_ORDER
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        'run_region: morro-bay complete through envelope',
+        f'run_region: envelope written but R8 packet NOT READY: cannot start the command: {failure}',
+    ]
+
+
+@pytest.mark.parametrize('through,stage_code,expected', [
+    pytest.param('qa', 0, 0, id='C2: stopping before envelope skips packet'),
+    pytest.param('envelope', 7, 7, id='C1: failed envelope skips packet'),
+])
+def test_r8_packet_skipped_without_successful_envelope(box, capsys, through, stage_code, expected):
+    # A partial or failed chain must not print stale evidence from a previous run.
+    box.codes({'envelope': stage_code})
+    assert box.run(through=through) == expected
+    assert box.ran() == STAGE_ORDER[:STAGE_ORDER.index(through) + 1]
+    assert 'R8 packet' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('through,expected', [
+    pytest.param('envelope', ['r8 packet: after envelope'], id='C2: envelope dry run previews packet'),
+    pytest.param('qa', [], id='C2: earlier dry run does not preview packet'),
+])
+def test_r8_packet_dry_run(box, capsys, through, expected):
+    # Dry-run must announce the planned read without executing the chain or packet.
+    assert box.run('--dry-run', through=through) == 0
+    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith('r8 packet:')] == expected
+    assert (box.calls(), box.out_tree(), box.slots.exists()) == ([], [], False)
 
 
 def test_through_stops_after_that_stage(box):
     # Contract: --through is inclusive and does not require later inputs. Bug caught: an off-by-one slice.
     assert RR.main(['morro-bay', '--out', str(box.out), '--through', 'tiles'], box.cfg) == 0
     assert box.ran() == ['select', 'mosaic', 'tiles']
+
+
+def test_exclude_source_goes_to_select_only(box):
+    # Contract: --exclude-source (repeatable) reaches select and no other stage. Bug caught: the
+    # option parsed but dropped, or leaked into mosaic/tiles/zone, which reject unknown flags.
+    assert box.run('--exclude-source', 'src-a', '--exclude-source', 'src-b', through='zone') == 0
+    for call in box.calls():
+        stage, tail = call[0], call[5:]
+        if stage == 'select':
+            assert tail == ['--cache', RR.DEFAULT_NORM, '--exclude-source', 'src-a', '--exclude-source', 'src-b']
+        else:
+            assert '--exclude-source' not in tail
+
+
+def test_provenance_reaches_select_only_as_an_absolute_path(box, monkeypatch):
+    # Contract: --provenance names select's source-label file, fixed once against the start directory.
+    # Bug caught: select falling back to a cwd-relative PROVENANCE-LABELS.json, so the same chain
+    # silently depended on where it was started (a background unit has another working directory).
+    monkeypatch.chdir(box.root)
+    assert box.run('--provenance', 'labels/PROVENANCE-LABELS.json', through='tiles') == 0
+    calls = box.calls()
+    assert [call[0] for call in calls] == ['select', 'mosaic', 'tiles']
+    assert calls[0][5:] == ['--cache', RR.DEFAULT_NORM, '--provenance', str(box.root / 'labels/PROVENANCE-LABELS.json')]
+    assert all('--provenance' not in call for call in calls[1:])
+
+
+def test_provenance_under_the_forbidden_root_is_refused_before_select(box, capsys):
+    # Contract: the source-label file obeys the same read boundary as every other input.
+    vault = box.root / 'vault'
+    box.cfg.forbidden_root = str(vault)
+    labels = vault / 'PROVENANCE-LABELS.json'
+    assert box.run('--provenance', str(labels), through='select') == 3
+    assert f'input-path: {labels} is under {vault}' in capsys.readouterr().out
+    assert box.calls() == []
+
+
+@pytest.mark.parametrize('good', [True, False], ids=['pinned provenance reaches select', 'wrong provenance bytes refused'])
+def test_pinned_provenance_is_checked_then_forwarded(box, capsys, good):
+    # Contract: an --inputs record can SHA-256 pin the source-label file; a changed file stops the run.
+    pin = pinned_file(box.root / 'PROVENANCE-LABELS.json', b'{"labels": []}\n')
+    if not good:
+        (box.root / 'PROVENANCE-LABELS.json').write_bytes(b'{"labels": ["edited"]}\n')
+    code = run_record(box, record_doc(inputs={'provenance': pin}))
+    if good:
+        assert code == 0
+        assert box.calls() == [['select', '--region', 'morro-bay', '--out', str(box.out),
+                                '--cache', RR.DEFAULT_NORM, '--provenance', pin['path']]]
+    else:
+        assert code == 3 and box.calls() == []
+        assert capsys.readouterr().out.startswith(f'run_region: refused input provenance: {pin["path"]} expected sha256')
 
 
 def test_scoped_stages_get_scope_config_and_zone_inputs_only(box):
@@ -974,6 +1113,65 @@ def test_unsafe_slot_directory_refuses(box, capsys, make):
     assert box.ran() == [] and 'cannot take a run slot' in capsys.readouterr().out
 
 
+def stage_open_files(box):
+    log = box.stub_dir / 'nofile.jsonl'
+    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def test_open_file_limit_is_raised_for_every_stage(box, capsys):
+    # Contract: a run started with the systemd user-unit soft limit (1024) raises its soft limit to
+    # 4096 before the first stage, so mosaic does not fail 'Too many open files' mid-run, and every
+    # stage process inherits the raised limit. Uses the real limit of this process, restored after.
+    # Bug caught: the run inherited 1024 from its unit and mosaic stopped half way (first Morro rehearsal).
+    saved = RR.resource.getrlimit(RR.resource.RLIMIT_NOFILE)
+    if saved[1] != RR.resource.RLIM_INFINITY and saved[1] < 4096:
+        pytest.skip('hard open-file limit under 4096 on this host')
+    box.cfg.get_open_files, box.cfg.set_open_files = RR._get_open_files, RR._set_open_files
+    RR.resource.setrlimit(RR.resource.RLIMIT_NOFILE, (1024, saved[1]))
+    try:
+        assert box.run(through='mosaic') == 0
+        assert [row[:2] for row in stage_open_files(box)] == [['select', 4096], ['mosaic', 4096]]
+        assert 'open-file soft limit raised to 4096 for this run' in capsys.readouterr().out
+    finally:
+        RR.resource.setrlimit(RR.resource.RLIMIT_NOFILE, saved)
+
+
+def test_open_file_limit_already_enough_is_left_alone(box):
+    # Contract: a soft limit at or over 4096 (or unlimited) is never lowered or rewritten.
+    for limits in ((8192, 8192), (RR.resource.RLIM_INFINITY, RR.resource.RLIM_INFINITY)):
+        box.nofile = limits
+        assert box.run(through='select') == 0
+    assert box.nofile_sets == [] and box.ran() == ['select', 'select']
+
+
+@pytest.mark.parametrize('case', ['hard-too-low', 'unreadable', 'raise-fails', 'raise-ignored'])
+def test_open_file_limit_that_cannot_reach_4096_refuses(box, capsys, case):
+    # Contract: when the soft limit cannot be made 4096 the run is refused (exit 3) before any lock,
+    # slot, run log or stage, and the dry run says REFUSE open-files where the cause is visible up front.
+    # Bug caught: starting a long chain that is bound to fail in mosaic, or trusting a raise that did not take.
+    box.nofile = (1024, 1024 if case == 'hard-too-low' else 524288)
+    if case == 'unreadable':
+        def unreadable():
+            raise OSError('no limits here')
+        box.cfg.get_open_files = unreadable
+    elif case == 'raise-fails':
+        def refused(limits):
+            raise ValueError('not allowed')
+        box.cfg.set_open_files = refused
+    elif case == 'raise-ignored':
+        box.cfg.set_open_files = box.nofile_sets.append
+    assert box.run(through='select') == 3
+    text = capsys.readouterr().out
+    assert 'open-file' in text and box.ran() == [] and box.out_tree() == [] and not box.slots.exists()
+    assert box.run('--dry-run', through='select') == 0
+    text = capsys.readouterr().out
+    if case in ('hard-too-low', 'unreadable'):
+        assert 'REFUSE open-files' in text and 'a real run would be refused now' in text
+    else:  # the limit looks raisable; only the real raise can show that it did not take
+        assert 'ok     open-files: soft 1024, hard 524288; a run raises the soft limit to 4096' in text
+    assert box.ran() == [] and box.out_tree() == []
+
+
 def test_c2_dry_run_prints_chain_and_guard_state_and_touches_nothing(box, capsys):
     """C2: Preview preserves commands and guards without starting a stage or taking a slot."""
     assert box.run('--dry-run', through='mosaic') == 0
@@ -982,7 +1180,8 @@ def test_c2_dry_run_prints_chain_and_guard_state_and_touches_nothing(box, capsys
     assert [line.split()[3] for line in lines] == ['select', 'mosaic']  # '<n>. python region.py <stage>'
     assert '--scope public' in lines[1] and '--scope' not in lines[0]
     assert 'not run: tiles, zone, digests, inventory, contours, nearshore_vectors, package, shots, qa, envelope' in text
-    for name in ('stop-file', 'cpu-pressure', 'disk-root', 'disk-backup', 'out-root', 'norm-root', 'region-lock', 'run-cap'):
+    for name in ('stop-file', 'cpu-pressure', 'disk-root', 'disk-backup', 'out-root', 'norm-root', 'region-lock', 'run-cap',
+                 'open-files'):
         assert f'ok     {name}' in text
     assert text.splitlines()[-1] == 'dry run: a real run would start; nothing was run and nothing was written'
     assert box.ran() == [] and box.out_tree() == [] and not box.slots.exists()
@@ -1007,7 +1206,8 @@ def test_c1_dry_run_rebuild_plan(box, capsys, saved):
         location.stages_dir.mkdir(parents=True)
         for stage, scope, digest, params, upstream in (
             ('select', None, current, {}, []),
-            ('tiles', 'public', '0' * 64, {'baked': '0' * 64}, []),
+            ('tiles', 'public', '0' * 64, {'baked': '0' * 64},
+             [{'stage': 'select', 'scope': None, 'generation': GEN}, {'stage': 'mosaic', 'scope': 'public', 'generation': GEN}]),
             ('digests', None, '0' * 64, {}, [{'stage': 'tiles', 'scope': 'public', 'generation': GEN}]),
         ):
             location.receipt_path(stage, scope).write_bytes(receipts.canonical(dict(
@@ -1016,7 +1216,7 @@ def test_c1_dry_run_rebuild_plan(box, capsys, saved):
                 params=params, upstream=upstream, outputs=[],
             )))
         expected[0] = 'select reuse (-)'
-        expected[2] = 'tiles.public rebuild (code, style:baked)'
+        expected[2] = 'tiles.public rebuild (code, style:baked, upstream:mosaic.public)'
         expected[4] = 'digests rebuild (code, upstream:tiles.public)'
 
     def snapshot():
@@ -1168,4 +1368,40 @@ def test_c2_dry_run_as_a_command_leaves_no_planner_bytecode(box):
     assert [line for line in done.stdout.splitlines() if line.startswith('  select rebuild')] == [
         '  select rebuild (missing)',
     ]
-    assert (list(cache.rglob('rebuild_plan.*.pyc')), box.out_tree()) == ([], [])
+    assert (list(cache.rglob('rebuild_plan.*.pyc')), list(cache.rglob('morro_stage_preview.*.pyc')),
+            box.out_tree()) == ([], [], [])
+
+
+@pytest.mark.parametrize('region', ['morro-bay', *PREVIEW.STAGE_REGIONS])
+def test_terrain_only_region_packages_without_a_contour_style(box, capsys, region):
+    # Contract: a terrain-only region publishes no contours, so package must not take the contours
+    # receipt (package.style_from_receipts would then pin style.contours, and the terrain-only stage
+    # overlay refuses that pointer). Contour regions keep the contour style. Bug caught: the chain
+    # always passed --upstream contours, so no terrain-only release could be staged.
+    assert RR.main([region, '--out', str(box.out), '--dry-run'], box.cfg) == 0
+    package_line, = [line for line in capsys.readouterr().out.splitlines()
+                     if re.match(r'\s+\d+\. ', line) and ' package --region ' in line]
+    upstream = re.findall(r'--upstream (\S+)', package_line)
+    terrain_only = region in PREVIEW.TERRAIN_ONLY_REGIONS
+    assert upstream == ['tiles:public', 'digests', 'zone:public', 'inventory', *([] if terrain_only else ['contours'])]
+    assert RR.TERRAIN_ONLY_REGIONS is PREVIEW.TERRAIN_ONLY_REGIONS  # one list: what is staged is what is packaged
+
+
+def test_hypothetical_terrain_only_package_omits_contours(box, capsys, monkeypatch):
+    monkeypatch.setattr(RR, 'TERRAIN_ONLY_REGIONS', ('santa-cruz-monterey-bay',))
+    assert RR.main(['santa-cruz-monterey-bay', '--out', str(box.out), '--dry-run'], box.cfg) == 0
+    package_line, = [line for line in capsys.readouterr().out.splitlines()
+                     if re.match(r'\s+\d+\. ', line) and ' package --region ' in line]
+    assert '--upstream inventory' in package_line and '--upstream contours' not in package_line
+
+
+@pytest.mark.parametrize('region', ['monterey-point-sur', 'santa-cruz-monterey-bay'])
+def test_package_as_a_command_follows_stage_region_kind(box, region):
+    # Contract: the sibling import also works when run as `python3 run_region.py` (no package).
+    import subprocess
+    done = subprocess.run([sys.executable, str(ROOT / 'scripts/relief/run_region.py'), region,
+                           '--out', str(box.out), '--dry-run'], cwd=box.root, capture_output=True, text=True)
+    assert (done.returncode, done.stderr) == (0, '')
+    package_line, = [line for line in done.stdout.splitlines()
+                     if re.match(r'\s+\d+\. ', line) and ' package --region ' in line]
+    assert '--upstream inventory' in package_line and '--upstream contours' in package_line

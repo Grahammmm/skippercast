@@ -53,6 +53,9 @@ export const offerTextLink: AdvisorTool = {
   roles: ['web'],
   intent: 'link',
   async run(input, ctx: ToolContext): Promise<ToolOutput> {
+    // Slice P2: nothing is texted during the private preview (the consumer refuses link_start too). Same test as
+    // channels/web.ts webInviteOn, inlined: that module needs the Worker's build-time globals.
+    if (ctx.env.ADVISOR_WEB_INVITE?.trim()) return {result: {sent: false, reason: 'texting is off in this private preview'}};
     const number = e164(input.phone);
     if (!number) return {result: {sent: false, reason: 'not a US mobile number'}};
     if (!ctx.env.ADVISOR_PHONE_KEY) return {result: {sent: false, reason: 'texting is not set up yet'}};

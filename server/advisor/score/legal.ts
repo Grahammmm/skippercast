@@ -1,0 +1,101 @@
+// "Is it legal?" for the fishing friend (slice 6a, issue #3845; G 2026-11-28 ~13:4x: the legal check is a core v1 answer,
+// dated and exact). Pure: it reads only rule rows the rules table already returned (answers/rules.ts lookupRules, the one
+// place the advisor reads a regulation from) and says, for each trip day, whether that table has the species open, closed
+// or to double-check. It never adds a rule of its own and never guesses: no row, a row in review or past its review date, a
+// day after the row's review date, or season bounds that are not real calendar dates is "double-check" with the source,
+// never "open" and never "closed" (06-angler-answers.md: stale -> "double-check"). Which days get no best bet is a separate,
+// conservative answer (seasonShut): a day outside the table's season gets no best bet even when the row is stale.
+import type {Rule} from '../answers/rules.ts';
+
+/** The reef fish best bets are made for, in the order the friend answers them. */
+export const REEF_SPECIES = ['rockfish', 'lingcod'] as const;
+
+export type DayStatus = 'open' | 'closed' | 'double_check';
+export interface SpeciesLegal {
+  species: string;
+  /** The date a person last checked the species' row; null without a row. Season, limits and source come from get_rules. */
+  checked: string | null;
+  /**
+   * The trip days that are not open, in the trip's day order, each list left out when empty; every other trip day (the
+   * result's `dates`) is open. Open days and empty lists are left out so the whole get_best_bets result stays inside the
+   * engine's tool-result limit with its first call (the calm charter week had about 120 characters to spare before this block).
+   */
+  closed?: string[]; double_check?: string[];
+}
+
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/, MONTH_DAY = /^(\d{2})-(\d{2})$/;
+
+/** A real calendar day YYYY-MM-DD (2026-11-31 and 2026-02-29 are not). */
+export function isDate(value: string | null | undefined): value is string {
+  const m = DATE.exec(value ?? '');
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
+  return d.getUTCFullYear() === +m[1]! && d.getUTCMonth() === +m[2]! - 1 && d.getUTCDate() === +m[3]!;
+}
+
+/** A real day of the year MM-DD in any year (02-29 counts: it is a day in leap years). */
+function isMonthDay(value: string | null | undefined): value is string {
+  const m = MONTH_DAY.exec(value ?? '');
+  return !!m && isDate(`2024-${m[1]}-${m[2]}`);
+}
+
+/**
+ * Whether a trip day is inside a row's season, or null when the bounds cannot be read. The rules table's forms
+ * (02-data-model.md § advisor_rules, admin/rules.ts ruleFields): both empty = year-round; YYYY-MM-DD = dated bounds, which
+ * must be real dates with the open on or before the close; MM-DD = every year, wrapping the new year when the close is
+ * before the open (Nov 1 - Mar 31). Mixed forms, impossible dates and reversed dated bounds are not read.
+ */
+export function inSeason(open: string | null, close: string | null, date: string): boolean | null {
+  if (!isDate(date)) return null;
+  if (open === null && close === null) return true;
+  if (isDate(open) && isDate(close)) return open <= close ? date >= open && date <= close : null;
+  if (isMonthDay(open) && isMonthDay(close)) {
+    const day = date.slice(5);
+    return open <= close ? day >= open && day <= close : day >= open || day <= close;
+  }
+  return null;
+}
+
+/** The importer writes a species closed all year as no bounds and a 0 bag ("Closed: ..."); no bounds with a bag is year-round. */
+const closedAllYear = (row: Rule) => row.season_open === null && row.season_close === null && row.bag_limit === 0;
+
+/** Whether the row was reviewed and is still in date for this trip day: only then can the friend say open or closed. */
+const current = (row: Rule, date: string) => !row.stale && isDate(row.review_due) && date <= row.review_due;
+
+/** One trip day for one rule row (or none), as the friend says it. */
+export function dayStatus(row: Rule | null, date: string): DayStatus {
+  if (!row || !isDate(date) || !current(row, date)) return 'double_check';
+  if (closedAllYear(row)) return 'closed';
+  const season = inSeason(row.season_open, row.season_close, date);
+  return season === null ? 'double_check' : season ? 'open' : 'closed';
+}
+
+/**
+ * Whether the table's season leaves this trip day out, whatever the row's review state: the conservative test for best
+ * bets only (a day the table has out of season is never suggested, even while the row is due for a check). It is not a
+ * legal answer: on a stale row the friend still says "double-check" (dayStatus).
+ */
+export function seasonShut(row: Rule | null, date: string): boolean {
+  if (!row || !isDate(date)) return false;
+  return closedAllYear(row) || inSeason(row.season_open, row.season_close, date) === false;
+}
+
+/** The species' own row (lookupRules returns region-specific rows first), or null. */
+export function speciesRow(rules: readonly Rule[], species: string): Rule | null {
+  return rules.find(r => r.species_key === species && r.applies_as === 'species') ?? null;
+}
+
+/** The species' status for each trip day from its own row. */
+export function speciesLegal(rules: readonly Rule[], species: string, dates: readonly string[]): SpeciesLegal {
+  const row = speciesRow(rules, species);
+  const closed: string[] = [], double_check: string[] = [];
+  for (const date of dates) { const status = dayStatus(row, date); if (status !== 'open') (status === 'closed' ? closed : double_check).push(date); }
+  return {species, checked: row ? row.reviewed_at.slice(0, 10) : null, ...(closed.length ? {closed} : {}), ...(double_check.length ? {double_check} : {})};
+}
+
+/** The trip days on which the table's season leaves out every reef species (each species' rules): no best bet those days. */
+export function shutDays(rulesBySpecies: readonly (readonly Rule[])[], species: readonly string[], dates: readonly string[]): Set<string> {
+  if (!species.length) return new Set();
+  const rows = species.map((s, i) => speciesRow(rulesBySpecies[i] ?? [], s));
+  return new Set(dates.filter(date => rows.every(row => seasonShut(row, date))));
+}

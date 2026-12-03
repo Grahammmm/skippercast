@@ -21,7 +21,14 @@ export function reliefVerifier(archive: {object_key: string; digest_root_sha256:
 
   async function read(path: string, expected: string): Promise<unknown> {
     signal.throwIfAborted();
-    const response = await fetchFn(new URL(path, index), {signal, redirect: 'error'});
+    const url = new URL(path, index);
+    const options: RequestInit = {signal, redirect: 'error'};
+    let response = await fetchFn(url, options);
+    // Recover inside the shared read, before a 503 can tear down the overlay.
+    if (response.status === 503) {
+      signal.throwIfAborted();
+      response = await fetchFn(url, options);
+    }
     if (!response.ok) throw new Error(`Relief digest ${path} unavailable (HTTP ${response.status})`);
     const bytes = await response.arrayBuffer();
     if (await hash(bytes) !== expected) throw new Error(`Relief digest ${path} hash mismatch`);
@@ -54,9 +61,11 @@ export function reliefVerifier(archive: {object_key: string; digest_root_sha256:
   }
 
   return async (z: number, x: number, y: number, data: ArrayBuffer | undefined) => {
+    signal.throwIfAborted();
     const blockX = Math.floor(x / blockSize), blockY = Math.floor(y / blockSize);
     const path = `${z}/${blockX}_${blockY}.json`;
     const doc = await (root ??= loadRoot());
+    signal.throwIfAborted();
     let digest: string | undefined;
     if (Object.hasOwn(doc, path)) {
       const expected = doc[path];
@@ -66,7 +75,9 @@ export function reliefVerifier(archive: {object_key: string; digest_root_sha256:
         chunk = loadChunk(path, expected, z, blockX, blockY);
         chunks.set(path, chunk);
       }
-      digest = (await chunk).get(`${x}/${y}`);
+      const entries = await chunk;
+      signal.throwIfAborted();
+      digest = entries.get(`${x}/${y}`);
     }
     // Sparse holes are normal only if the authenticated index agrees. A
     // directory change must not turn an indexed tile into an apparent hole.
@@ -74,5 +85,6 @@ export function reliefVerifier(archive: {object_key: string; digest_root_sha256:
     if (digest === undefined) throw new Error('Missing relief tile digest');
     if (data === undefined) throw new Error('Indexed relief tile missing from archive');
     if (await hash(data) !== digest) throw new Error('Relief tile hash mismatch');
+    signal.throwIfAborted();
   };
 }

@@ -19,8 +19,9 @@ instead of the run's discovery output, and a refused profile makes the step
 ``partial``. ``validate-profile`` checks OSINT profiles
 (``fleet.profile``), ``coverage-status`` the regions' charter identity
 coverage (``fleet.coverage``), ``confirm add|withdraw|list`` the private
-operator-confirmed identity ledger (``fleet.confirm``) and ``report`` writes
-the fleet report (``fleet.report``).
+operator-confirmed identity ledger (``fleet.confirm``), ``report`` writes
+the fleet report (``fleet.report``) and ``review decide`` posts reviewer-approved
+agent decisions on registry reviews (``fleet.review``).
 """
 from __future__ import annotations
 
@@ -123,8 +124,11 @@ def main(argv=None) -> int:
         return confirm.main(argv[1:])
     if argv and argv[0] == "report":
         return fleet_report.main(argv[1:])
+    if argv and argv[0] == "review":
+        from . import review   # imports the AIS Worker client only when used
+        return review.main(argv[1:])
     parser = argparse.ArgumentParser(prog="python -m skippercast.fleet", description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=[*STEPS, "run", "validate-profile", "coverage-status", "confirm", "report"])
+    parser.add_argument("step", choices=[*STEPS, "run", "validate-profile", "coverage-status", "confirm", "report", "review"])
     parser.add_argument("--region", required=True, help="fleet region id, e.g. CA")
     parser.add_argument("--sink", choices=["staging", "worker"], default="staging")
     parser.add_argument("--run-id", help="resume this run (default: a new run)")

@@ -17,6 +17,8 @@ import {markData, markScreen} from '../web/map/marks.ts';
 import {readPalette} from '../web/map/palette.ts';
 import {resolveStatusText, statusIn, statusText} from '../web/map/status-copy.ts';
 import {configureStore, species, syncFromURL} from '../web/state.ts';
+/** Drawing tests bind the committed Morro grounds file as if it were published (the catch boundary withholds it on the site). */
+const PUBLISHED = () => false;
 
 const ROOT = new URL('..', import.meta.url);
 const json = path => JSON.parse(readFileSync(new URL(path, ROOT), 'utf8'));
@@ -162,7 +164,7 @@ test('evidence_status_sinks: the rail and state carry parts; a borrowed screen n
   const engine = signal({setOverlay() {}, setData() {}});
   markScreen.value = CHECKING;
   markData.value = {region: {...REGION, id: 'morro-bay'}, atlas: null, survey: null, geology: null};
-  const grounds = createCharterGrounds({engine, fetchFn, page: () => location.href, palette: () => sentinel});
+  const grounds = createCharterGrounds({engine, fetchFn, page: () => location.href, palette: () => sentinel, withheld: PUBLISHED});
   const ais = createCommercialAis({engine, fetchFn, page: () => location.href, palette: () => sentinel});
   aisOn.value = true;
   t.after(() => { grounds.destroy(); ais.destroy(); markData.value = null; markScreen.value = CHECKING; aisOn.value = false; species.value = null; });

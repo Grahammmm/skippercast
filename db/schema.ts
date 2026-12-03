@@ -197,6 +197,16 @@ export const advisorReviewEvents=sqliteTable('advisor_review_events',{
   intent:text('intent'),followup:text('followup'),
 },t=>[index('review_event_review').on(t.reviewId)]);
 
+// Fishing friend slice 8 (how'd it go?, migration 0022): a trip day the friend gave a call for
+// (get_best_bets with one day, port and angler type) and the person's own one-tap answer after
+// it. Private outcome log: never shown to anyone else, deleted by FORGET ME, moved by the web
+// phone link. result is null until answered: good | slow | skunked | didnt_go.
+export const advisorTripOutcomes=sqliteTable('advisor_trip_outcomes',{
+  id:text('id').primaryKey(),contactId:text('contact_id').notNull(),port:text('port').notNull(),
+  tripDate:text('trip_date').notNull(),angler:text('angler').notNull(),result:text('result'),
+  createdAt:text('created_at').notNull(),answeredAt:text('answered_at'),
+},t=>[uniqueIndex('trip_outcome_day').on(t.contactId,t.port,t.tripDate),index('trip_outcome_contact').on(t.contactId,t.tripDate)]);
+
 // Text Advisor answers (docs/plans/text-advisor/02-data-model.md, migration 0008).
 // advisor_rules is the only source of regulations the advisor may quote (OP-6,
 // principle 4). Seeded by scripts/advisor/import-rules.mjs as status 'review'

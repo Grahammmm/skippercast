@@ -8,14 +8,19 @@
 // on the site's pages.
 import {render} from 'preact';
 import {useEffect, useRef, useState} from 'preact/hooks';
-import {CHAT_COPY as COPY, CHAT_MAX_PHOTO_BYTES, CHAT_STILL_THINKING_MS, CHAT_TIMEOUT_MS} from './copy.ts';
+import {CHAT_ACK_EMOJI, CHAT_ACK_MS, CHAT_ADMIT_TIMEOUT_MS, CHAT_COPY as COPY, CHAT_MAX_PHOTO_BYTES, CHAT_STILL_THINKING_MS, CHAT_TIMEOUT_MS} from './copy.ts';
 
 export const OPEN_KEY = 'skippercast-chat-open';
 
 export interface ChatReply {id: string; text: string; links: string[]; media: string[]}
 export interface ChatResponse {replies?: ChatReply[]; pending?: boolean; contact?: {language: string; linked: boolean}; error?: string}
-interface Line {id: string; from: 'you' | 'skippercast'; text: string; media?: string[]; photo?: string}
+// ack: 1c-2 (acknowledge, then answer) the 👀 reaction on a message the answer is still being looked up for.
+interface Line {id: string; from: 'you' | 'skippercast'; text: string; media?: string[]; photo?: string; ack?: boolean}
 interface Photo {id: string; name: string}
+/** Slice 8: the trip day waiting for a "how'd it go?" answer (GET /api/advisor/web/followup) and the one-tap answers, in order. */
+interface FollowUp {id: string; trip_date: string; day: string}
+const OUTCOMES = ['good', 'slow', 'skunked', 'didnt_go'] as const;
+type Outcome = typeof OUTCOMES[number];
 
 function readOpen(fallback: boolean): boolean {
   try { const v = localStorage.getItem(OPEN_KEY); return v === null ? fallback : v === '1'; } catch { return fallback; }
@@ -27,6 +32,7 @@ function writeOpen(open: boolean): void {
 /** The message a failed request shows. */
 export function errorText(status: number): string {
   if (status === 429) return COPY.limited;
+  if (status === 403) return COPY.privatePreview;
   if (status === 413) return COPY.photoTooLarge;
   if (status === 415) return COPY.photoType;
   return COPY.failed;
@@ -34,6 +40,31 @@ export function errorText(status: number): string {
 
 const post = (path: string, body: BodyInit, signal?: AbortSignal, json = true): Promise<Response> =>
   fetch(path, {method: 'POST', body, credentials: 'same-origin', signal, ...(json ? {headers: {'Content-Type': 'application/json'}} : {})});
+
+/** Slice P1b: the invite code in the page address (chat.html#invite=<code>), or null. The fragment never reaches the server on its own. */
+export function inviteCode(hash: string): string | null {
+  const code = new URLSearchParams(hash.replace(/^#/, '')).get('invite')?.trim();
+  return code ? code : null;
+}
+
+/** Slice P1b: read the invite code once and take it out of the address bar (not left in history or a shared screenshot). */
+function takeInviteCode(): string | null {
+  const code = typeof location === 'undefined' ? null : inviteCode(location.hash);
+  if (code) { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* address left as is */ } }
+  return code;
+}
+
+/** 'none' = no invite link; 'admitting' = the admit call is out; 'refused' = wrong code (final); 'failed' = no answer in time, network error or another status. */
+export type Admission = 'none' | 'admitting' | 'admitted' | 'refused' | 'failed';
+
+/** Slice P1b: one admit call (POST /api/advisor/web/admit sets the cookies), ended after `timeoutMs`. */
+export function admitInvite(code: string, timeoutMs = CHAT_ADMIT_TIMEOUT_MS): Promise<Admission> {
+  const controller = new AbortController();
+  const stop = setTimeout(() => controller.abort(), timeoutMs);
+  return post('/api/advisor/web/admit', JSON.stringify({code}), controller.signal)
+    .then((r): Admission => r.ok ? 'admitted' : r.status === 403 ? 'refused' : 'failed', (): Admission => 'failed')
+    .finally(() => clearTimeout(stop));
+}
 
 let lineSeq = 0;
 const nextId = (): string => `line-${++lineSeq}`;
@@ -51,6 +82,46 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
 
   useEffect(() => { writeOpen(open); if (open) input.current?.focus(); }, [open]);
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [lines, busy]);
+  // Slice P1b: an invite link is used once, when the page opens. Until that admit call ends (or after it failed) Send, photo
+  // and the trip question wait; nothing typed is taken from the composer for it. A failed admit offers Try again.
+  const [code] = useState(takeInviteCode);
+  const [admission, setAdmission] = useState<Admission>(code ? 'admitting' : 'none');
+  const admitting = useRef(false);
+  const runAdmit = (): void => {
+    if (!code || admitting.current) return;
+    admitting.current = true;
+    setAdmission('admitting'); setNotice('');
+    void admitInvite(code).then(result => {
+      admitting.current = false;
+      setAdmission(result);
+      if (result === 'refused') setNotice(COPY.inviteRefused); else if (result === 'failed') setNotice(COPY.inviteFailed);
+    });
+  };
+  useEffect(runAdmit, []);
+  const gated = admission === 'admitting' || admission === 'failed';
+  // Slice 8: on first open, ask about a finished trip day the friend gave a call for (nothing when the switch is off).
+  const [followUp, setFollowUp] = useState<FollowUp | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!open || asked.current || gated) return;
+    asked.current = true;
+    fetch('/api/advisor/web/followup', {credentials: 'same-origin'}).then(r => r.ok ? r.json() as Promise<{follow_up?: FollowUp | null}> : null)
+      .then(data => { if (data?.follow_up?.id) setFollowUp(data.follow_up); }).catch(() => { /* no question this time */ });
+  }, [open, gated]);
+
+  async function answer(result: Outcome): Promise<void> {
+    if (!followUp) return;
+    try {
+      const response = await post('/api/advisor/web/outcome', JSON.stringify({id: followUp.id, result}));
+      // Already answered (another tab) or gone: drop the question; anything else keeps it to try again.
+      if (response.status === 404) { setFollowUp(null); return; }
+      if (!response.ok) { setNotice(COPY.outcomeFailed); return; }
+      const asked = followUp;
+      setFollowUp(null); setNotice('');
+      setLines(all => [...all, {id: nextId(), from: 'skippercast', text: COPY.howdItGo(asked.day)},
+        {id: nextId(), from: 'you', text: COPY.outcomes[result]}, {id: nextId(), from: 'skippercast', text: COPY.outcomeThanks}]);
+    } catch { setNotice(COPY.outcomeFailed); }
+  }
 
   const close = (): void => { setOpen(false); requestAnimationFrame(() => launcher.current?.focus()); };
 
@@ -58,6 +129,7 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
     const picked = (event.currentTarget as HTMLInputElement).files?.[0];
     (event.currentTarget as HTMLInputElement).value = '';
     if (!picked) return;
+    if (gated) return;
     if (picked.size > CHAT_MAX_PHOTO_BYTES) { setNotice(COPY.photoTooLarge); return; }
     setNotice(''); setBusy('uploading');
     try {
@@ -74,23 +146,30 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
   async function send(event?: Event): Promise<void> {
     event?.preventDefault();
     const message = text.trim();
-    if ((!message && !photo) || busy !== 'idle') return;
+    if ((!message && !photo) || busy !== 'idle' || gated) return;
     const mine: Line = {id: nextId(), from: 'you', text: message, ...(photo ? {photo: photo.name} : {})};
     setLines(all => [...all, mine]);
     setText(''); setNotice(''); setBusy('thinking');
     const sentPhoto = photo; setPhoto(null);
     const controller = new AbortController();
+    // 1c-2: no answer within CHAT_ACK_MS -> 👀 on the message; a sooner answer gets none; a failed send loses it.
+    // The answer is in when its body has been read: headers alone can arrive long before it.
+    const marked = (ack: boolean) => setLines(all => all.map(l => l.id === mine.id ? {...l, ack} : l));
+    const ack = setTimeout(() => marked(true), CHAT_ACK_MS);
     const still = setTimeout(() => setBusy('still'), CHAT_STILL_THINKING_MS);
     const stop = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
     try {
       const response = await post('/api/advisor/web/message', JSON.stringify({text: message, ...(sentPhoto ? {media_ids: [sentPhoto.id]} : {})}), controller.signal);
-      if (!response.ok) { setNotice(errorText(response.status)); return; }
+      if (!response.ok) { clearTimeout(ack); marked(false); setNotice(errorText(response.status)); return; }
       const data = await response.json() as ChatResponse;
+      clearTimeout(ack);
       const replies = (data.replies ?? []).filter(r => r.text || r.media.length);
       if (replies.length) setLines(all => [...all, ...replies.map(r => ({id: nextId(), from: 'skippercast' as const, text: r.text, media: r.media}))]);
+      else marked(false);
       if (data.pending) setNotice(COPY.pending);
-    } catch { setNotice(controller.signal.aborted ? COPY.pending : COPY.failed); }
-    finally { clearTimeout(still); clearTimeout(stop); setBusy('idle'); input.current?.focus(); }
+      else if (!replies.length) setNotice(COPY.noReply);
+    } catch { marked(false); setNotice(controller.signal.aborted ? COPY.pending : COPY.failed); }
+    finally { clearTimeout(ack); clearTimeout(still); clearTimeout(stop); setBusy('idle'); input.current?.focus(); }
   }
 
   function onKey(event: KeyboardEvent): void {
@@ -119,12 +198,24 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
             {line.photo ? <p class="chat-photo">{COPY.attached(line.photo)}</p> : null}
             {line.text ? <p>{line.text}</p> : null}
             {(line.media ?? []).map(src => <img key={src} src={src} alt="" class="chat-image" loading="lazy" />)}
+            {line.ack ? <span class="chat-ack" role="img" aria-label={COPY.ackLabel}>{CHAT_ACK_EMOJI}</span> : null}
           </li>
         ))}
+        {followUp ? (
+          <li class="chat-line is-skippercast chat-followup">
+            <span class="chat-who">{COPY.skippercast}</span>
+            <p>{COPY.howdItGo(followUp.day)}</p>
+            <div class="chat-outcomes" role="group" aria-label={COPY.howdItGoLabel}>
+              {OUTCOMES.map(o => <button key={o} type="button" class="chat-outcome" onClick={() => void answer(o)}>{COPY.outcomes[o]}</button>)}
+            </div>
+          </li>
+        ) : null}
       </ol>
       <p class="chat-status" role="status">
-        {busy === 'uploading' ? COPY.uploading : busy === 'thinking' ? COPY.thinking : busy === 'still' ? COPY.stillThinking : notice}
+        {busy === 'uploading' ? COPY.uploading : busy === 'thinking' ? COPY.thinking : busy === 'still' ? COPY.stillThinking
+          : admission === 'admitting' ? COPY.inviteOpening : notice}
       </p>
+      {admission === 'failed' ? <button type="button" class="chat-link-button chat-retry" onClick={runAdmit}>{COPY.inviteRetry}</button> : null}
       <div class="chat-compose">
         {photo ? (
           <p class="chat-attached">
@@ -138,9 +229,9 @@ export function Chat({defaultOpen = false}: {defaultOpen?: boolean}) {
         <div class="chat-actions">
           <label class="chat-attach">
             <span>{COPY.attach}</span>
-            <input type="file" accept="image/*" disabled={busy !== 'idle'} onChange={attach} />
+            <input type="file" accept="image/*" disabled={busy !== 'idle' || gated} onChange={attach} />
           </label>
-          <button type="button" class="chat-send" disabled={waiting || busy === 'uploading' || (!text.trim() && !photo)} onClick={() => void send()}>{COPY.send}</button>
+          <button type="button" class="chat-send" disabled={waiting || busy === 'uploading' || gated || (!text.trim() && !photo)} onClick={() => void send()}>{COPY.send}</button>
         </div>
       </div>
       <footer class="chat-foot">

@@ -120,7 +120,9 @@ test('past the ceiling a feed is served from its last-known copy and says so, wi
   assert.equal(readsToday(), 3, 'release pointer, release manifest and the object are all counted');
   assert.equal(FEEDS.reads.length, 3);
   // Two more requests take the count past 6; each was under the ceiling when it started, so each is normal.
-  assert.equal((await fetchSettled(get('/feeds/data/regions/morro-bay/latest.json'), env)).headers.get('X-SC-Cache'), 'hit');
+  // (The daily data feed is never an edge-cache hit: its stored bytes may hold withheld catch rows.)
+  const again = await fetchSettled(get('/feeds/data/regions/morro-bay/latest.json'), env);
+  assert.equal(again.status, 200); assert.equal(again.headers.get('X-SC-Cache'), null);
   assert.equal((await fetchSettled(get('/feeds/conditions/regions/morro-bay/latest.json'), env)).status, 200);
   assert.ok(readsToday() >= 6, `count ${readsToday()}`);
   const before = FEEDS.reads.length;
@@ -347,16 +349,16 @@ test('ordinary_range_variants_stay_separate: absent and empty Range, different r
   assert.equal(await lastKnown(lkReq(PART, {Range: 'bytes=0-7'})), null);
 }));
 
-test('legacy_cache_is_not_a_fallback: an ambiguous entry in the v1 named cache is never read; a v2 save then replays exactly', () => withWorld(async () => {
-  assert.equal(LAST_KNOWN_CACHE, 'skippercast-last-known-v2');
+test('legacy_cache_is_not_a_fallback: an entry in an older named cache (v1, or v2 copies that may hold withheld catch rows) is never read; a v3 save then replays exactly', () => withWorld(async () => {
+  assert.equal(LAST_KNOWN_CACHE, 'skippercast-last-known-v3');
   const legacy = new FakeCache(), current = new FakeCache(), opened = [], originalCaches = globalThis.caches;
-  globalThis.caches = {default: new FakeCache(), async open(name) { opened.push(name); if (name === 'skippercast-last-known-v1') return legacy; if (name === LAST_KNOWN_CACHE) return current; throw Error('named caches unavailable'); }};
+  globalThis.caches = {default: new FakeCache(), async open(name) { opened.push(name); if (/^skippercast-last-known-v[12]$/.test(name)) return legacy; if (name === LAST_KNOWN_CACHE) return current; throw Error('named caches unavailable'); }};
   try {
     legacy.entries.set('https://synthetic.example/__sc-last-known' + PART + '?sc-range=bytes%3D0-3',
       {status: 200, headers: [['X-SC-LK-Status', '206'], ['Content-Range', 'bytes 0-3/8']], body: new TextEncoder().encode('OLD!')});
     const queried = lkReq(PART + '?sc-range=bytes%3D0-3'), ranged = lkReq(PART, {Range: 'bytes=0-3'});
     assert.equal(await lastKnown(queried), null); assert.equal(await lastKnown(ranged), null);
-    assert.ok(!opened.includes('skippercast-last-known-v1'), 'the v1 namespace is never opened');
+    assert.ok(!opened.includes('skippercast-last-known-v1') && !opened.includes('skippercast-last-known-v2'), 'older namespaces are never opened');
     await saved(ranged, partial('PART', 'bytes 0-3/8'));
     assert.equal(await text(await lastKnown(ranged)), 'PART'); assert.equal(await lastKnown(queried), null);
   } finally { globalThis.caches = originalCaches; }

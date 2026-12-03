@@ -8,6 +8,7 @@
 import {edgeCache, cacheKey, store, tagged} from './edge-cache.ts';
 import type {WaitUntil} from './edge-cache.ts';
 import type {ExternalJSON} from './types.ts';
+import {withholdsCatch, withoutCatchAt} from './catch-boundary.ts';
 export const RAW = 'https://raw.githubusercontent.com/Grahammmm/skippercast/';
 const BRANCHES = new Set(['conditions', 'data', 'forecasts', 'tiles']);
 const SAFE = /^(conditions|data|forecasts|tiles)\/(?!.*\.\.)[A-Za-z0-9._\/-]{1,300}$/;
@@ -142,7 +143,7 @@ export function createFeedReader(): (url: string) => Promise<ExternalJSON> {
     const target = await resolve(key);
     if (target.missing) throw Error('Feed absent from current release');
     const object = await selected.get(target.key);
-    if (object) return object.json();
+    if (object) return withholdsCatch(key) ? withoutCatchAt(key, await object.json()) : object.json();
     throw Error(target.generation ? 'Feed release object unavailable' : 'Feed unavailable');
   };
 }
@@ -154,7 +155,7 @@ export async function readBucketJSON(url: string): Promise<ExternalJSON | undefi
   const target = await resolver(selected)(key);
   if (target.missing) throw Error('Feed absent from current release');
   const object = await selected.get(target.key);
-  if (object) return object.json();
+  if (object) return withholdsCatch(key) ? withoutCatchAt(key, await object.json()) : object.json();
   if (target.generation) throw Error('Feed release object unavailable');
   return undefined;
 }
@@ -312,11 +313,14 @@ function positiveFails(request: Request, object: {httpEtag?: string; uploaded?: 
 export async function serveFeed(request: Request, path: string, assets: Fetcher | undefined, {ctx, build}: {ctx?: WaitUntil; build?: string} = {}): Promise<Response | null> {
   const logicalKey = feedKey(path);
   if (!logicalKey) return null;
+  const survey = /^tiles\/relief\/[a-z0-9-]+\/[a-f0-9]{64}\/survey\/[a-f0-9]{64}\.geojson\.br$/.test(logicalKey);
   const selected = bucket;
   // A non-seafloor edge-cache hit answers before any R2 read; seafloor stays resolve-first and uncached.
   // If-Match / If-Unmodified-Since need the current object's metadata, so they never use the edge cache.
   const positive = POSITIVE.some(name => request.headers.has(name));
-  const edge: {cache: Cache | null; hit?: Response} = selected && !positive && !logicalKey.startsWith('tiles/seafloor/') ? await edgeLookup(request, logicalKey, build) : {cache: null};
+  // A daily data feed is never answered from stored bytes (they may hold withheld catch rows): no edge-cache hit.
+  const withheld = withholdsCatch(logicalKey);
+  const edge: {cache: Cache | null; hit?: Response} = selected && !survey && !positive && !withheld && !logicalKey.startsWith('tiles/seafloor/') ? await edgeLookup(request, logicalKey, build) : {cache: null};
   if (edge.hit) return edge.hit;
   const target = await resolver(selected)(logicalKey);
   if (target.missing) return new Response('Not found', {status: 404, headers: {'Cache-Control': 'no-store'}});
@@ -349,6 +353,29 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
     'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*',
     'Access-Control-Expose-Headers': 'ETag, Content-Range, Content-Length, Accept-Ranges, X-Feed-Generation'});
   if (target.generation) headers.set('X-Feed-Generation', target.generation);
+  if (withheld) {
+    // Parsed, catch rows removed and re-encoded; validators name the served bytes, never the stored ones.
+    // Every outcome ends here: stored bytes and stored validators are never served for a withheld key.
+    const unavailable = (status: number) => new Response(JSON.stringify({error: 'Feed unavailable'}), {status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
+    if (!selected) return unavailable(503);
+    let bytes: Uint8Array;
+    try {
+      const object = await selected.get(key);
+      if (!object) return unavailable(target.generation ? 503 : 404);
+      bytes = new TextEncoder().encode(JSON.stringify(withoutCatchAt(logicalKey, await object.json())));
+    } catch { return unavailable(503); }
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
+    const etag = `"pc-${digest.slice(0, 32)}"`;
+    headers.set('ETag', etag);
+    headers.set('X-Feed-Source', 'r2');
+    const none = request.headers.get('If-None-Match');
+    if (none !== null && (none.trim() === '*' || none.split(',').some(tag => tag.trim().replace(/^W\//, '') === etag))) return new Response(null, {status: 304, headers});
+    if (request.headers.has('If-Match') && !ifMatchHolds(request.headers.get('If-Match')!, etag)) {
+      headers.set('Cache-Control', 'no-store');
+      return new Response(null, {status: 412, headers});
+    }
+    return rangeResponse(bytes, request, headers);
+  }
   if (selected) {
     // Seafloor archives are gated on a live publication receipt and never cached.
     const fill = edge.cache && !seafloor ? edgeFill(edge.cache, request, key, logicalKey, headers, ctx, build, selected) : undefined;
@@ -379,14 +406,24 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
         }
         object = whole;
       }
+      // These bytes are already encoded. Only successful R2 bodies get representation headers.
+      const representation: ResponseInit = {};
+      if (survey) {
+        headers.set('Content-Type', 'application/geo+json');
+        headers.set('Content-Encoding', 'br');
+        representation.encodeBody = 'manual';
+      }
       if (object.range && request.headers.has('Range')) {
-        const range = object.range;
-        const {offset = 0, length = object.size - offset} = 'suffix' in range
-          ? {offset: Math.max(0, object.size - range.suffix)} : range;
+        // The Workers runtime reports every R2Range key, unset ones as undefined ({offset, length, suffix: undefined}),
+        // so test the suffix value, not the key: `'suffix' in range` labelled every cold offset read "bytes NaN-NaN".
+        const range = object.range as {offset?: number | null; length?: number | null; suffix?: number | null};
+        const suffix = typeof range.suffix === 'number';
+        const offset = suffix ? Math.max(0, object.size - range.suffix!) : range.offset ?? 0;
+        const length = suffix ? object.size - offset : range.length ?? object.size - offset;
         headers.set('Content-Range', `bytes ${offset}-${offset + length - 1}/${object.size}`);
         headers.set('Content-Length', String(length));
         if (fill) { const filled = fill({size: object.size, range: object.range}).catch(() => {}); if (ctx?.waitUntil) ctx.waitUntil(filled); else await filled; }
-        return new Response((object as R2ObjectBody).body, {status: 206, headers});
+        return new Response((object as R2ObjectBody).body, {status: 206, headers, ...representation});
       }
       headers.set('Content-Length', String(object.size));
       if (fill && object.size <= EDGE_CACHE_MAX_BYTES) {
@@ -394,14 +431,14 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
         await fill({size: object.size, httpEtag: object.httpEtag, body: keep});
         return new Response(reply, {status: 200, headers});
       }
-      return new Response((object as R2ObjectBody).body, {status: 200, headers});
+      return new Response((object as R2ObjectBody).body, {status: 200, headers, ...representation});
     }
   }
   if (target.generation) return new Response('Feed release object unavailable', {status: 503, headers: {'Cache-Control': 'no-store'}});
   // Only a successful archive response keeps the year-long immutable policy: every miss or error is no-store,
   // so a request during a temporary outage can never pin "Not found" for the content-named archive.
   headers.set('Cache-Control', 'no-store');
-  if (seafloor) return new Response('Not found', {status: 404, headers});
+  if (seafloor || survey) return new Response('Not found', {status: 404, headers});
   if (key.startsWith('tiles/')) {  // map tiles ship with the site until R2 is connected
     const response = assets ? await assets.fetch(new Request(new URL('/' + key, request.url))) : null;
     if (!response?.ok) return new Response('Not found', {status: 404, headers});

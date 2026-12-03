@@ -27,7 +27,7 @@ from . import receipts, select
 CODE_FILES = ('skippercast.relief.select',)
 
 _CRS = "EPSG:3310"
-_FINE_M = 2  # Common refinement of the reviewed, even-metre UTM pixel edges.
+_DEFAULT_FINE_M = 2  # Preserve the reviewed refinement for every previously accepted grid.
 _ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_PAM_ENABLED="NO", GDAL_NUM_THREADS="1")
 
 
@@ -36,7 +36,7 @@ def _signature(path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def _native_mosaic(tiles):
+def _native_groups(tiles):
     # Verify every pin before GDAL opens any tile (including lazy VRT reads).
     pins = {}
     for path, expected_sha256, vertical in tiles:
@@ -50,8 +50,7 @@ def _native_mosaic(tiles):
             raise ValueError(f"SHA-256 mismatch for {path.name}")
         pins[path] = sig
 
-    layers = []
-    native_crs = None
+    groups = {}
     for path in pins:
         with rio.open(path, driver="GTiff") as src:
             crs = CRS.from_user_input(src.crs) if src.crs else None
@@ -59,42 +58,66 @@ def _native_mosaic(tiles):
                 crs, vertical = crs.sub_crs_list
                 if vertical.to_epsg() != 5703:
                     raise ValueError(f"Expected NAVD88-up for {path.name}")
-            if not crs or not crs.utm_zone or (native_crs is not None and crs != native_crs):
-                raise ValueError("Planning tiles must share one horizontal UTM CRS")
-            native_crs = crs
+            if not crs or not crs.utm_zone or not crs.is_projected or crs.axis_info[0].unit_conversion_factor != 1:
+                raise ValueError("Planning tiles must share one horizontal UTM CRS per metre grid")
+            layers = groups.setdefault(crs, [])
             t = src.transform
             if (t.a <= 0 or (t.b, t.d, t.e) != (0, 0, -t.a)
-                    or any(v % _FINE_M for v in (t.a, t.c, t.f))
+                    or not all(v.is_integer() for v in (t.a, t.c, t.f))
                     or src.dtypes[0] != "float32" or src.units[0] not in (None, "m", "metre")
                     or src.scales[0] != 1 or src.offsets[0] != 0
                     or any(flag not in (MaskFlags.nodata, MaskFlags.all_valid) for flag in src.mask_flag_enums[0])):
                 raise ValueError(f"Unsupported native elevation grid: {path.name}")
             stamp = re.search(r"_(\d{8})$", path.stem)
             layers.append((-t.a, stamp[1] if stamp else "", str(path), src.bounds, src.shape, src.nodatavals[0]))
+    if len(groups) > 1 and not (len(groups) == 2 and {c.utm_zone for c in groups} == {'10N', '11N'}
+                                 and len({c.geodetic_crs for c in groups}) == 1):
+        raise ValueError('Unsupported combination of horizontal UTM grids')
+    return groups, pins
 
+
+def _native_mosaic(native_crs, layers):
+    fine_m = _DEFAULT_FINE_M
+    for spacing, _, _, bounds, _, _ in layers:
+        fine_m = math.gcd(fine_m, int(spacing), int(bounds.left), int(bounds.top))
     west = min(bounds.left for _, _, _, bounds, _, _ in layers)
     north = max(bounds.top for _, _, _, bounds, _, _ in layers)
     east = max(bounds.right for _, _, _, bounds, _, _ in layers)
     south = min(bounds.bottom for _, _, _, bounds, _, _ in layers)
-    vrt = ET.Element("VRTDataset", rasterXSize=str(int((east - west) / _FINE_M)),
-                     rasterYSize=str(int((north - south) / _FINE_M)))
+    vrt = ET.Element("VRTDataset", rasterXSize=str(int((east - west) / fine_m)),
+                     rasterYSize=str(int((north - south) / fine_m)))
     assert native_crs is not None  # Every nonempty tile list supplies a validated CRS.
     ET.SubElement(vrt, "SRS").text = native_crs.to_wkt()
-    ET.SubElement(vrt, "GeoTransform").text = f"{west},{_FINE_M},0,{north},0,{-_FINE_M}"
+    ET.SubElement(vrt, "GeoTransform").text = f"{west},{fine_m},0,{north},0,{-fine_m}"
     dest = ET.SubElement(vrt, "VRTRasterBand", dataType="Float32", band="1")
     ET.SubElement(dest, "NoDataValue").text = "nan"
     # Later valid pixels win: finest spacing, newest filename date, then path.
     # Replicate each native pixel exactly within its footprint; never average overlaps.
     for spacing, _, path, b, (height, width), nodata in sorted(layers):
-        scale = int(-spacing / _FINE_M)
+        scale = int(-spacing / fine_m)
         source = ET.SubElement(dest, "ComplexSource", resampling="nearest")
         ET.SubElement(source, "SourceFilename", relativeToVRT="0").text = path
         ET.SubElement(source, "SourceBand").text = "1"
         ET.SubElement(source, "SrcRect", xOff="0", yOff="0", xSize=str(width), ySize=str(height))
-        ET.SubElement(source, "DstRect", xOff=str(int((b.left - west) / _FINE_M)),
-                      yOff=str(int((north - b.top) / _FINE_M)), xSize=str(width * scale), ySize=str(height * scale))
+        ET.SubElement(source, "DstRect", xOff=str(int((b.left - west) / fine_m)),
+                      yOff=str(int((north - b.top) / fine_m)), xSize=str(width * scale), ySize=str(height * scale))
         ET.SubElement(source, "NODATA").text = str(nodata) if nodata is not None else "nan"
-    return ET.tostring(vrt), pins
+    return ET.tostring(vrt), fine_m
+
+
+def _zone_order(groups, region):
+    if len(groups) == 1:
+        return list(groups)
+
+    def priority(crs):
+        project = Transformer.from_crs(crs, _CRS, always_xy=True).transform
+        # Compare unique footprint area inside the region, not tier count or halo.
+        footprints = [shapely.transform(box(*bounds).segmentize(1000), project, interleaved=False)
+                      for _, _, _, bounds, _, _ in groups[crs]]
+        area = shapely.union_all(footprints).intersection(region).area
+        return area, -int(crs.utm_zone[:-1])
+
+    return sorted(groups, key=priority)  # last valid pixel wins
 
 
 def _hole_report(array, transform):
@@ -148,10 +171,16 @@ def _hole_report(array, transform):
 def build_coarse(tiles, bounds, *, cell_m):
     """Return (elevation, affine, hole report) for WGS84 (west, south, east, north).
 
-    Tiles are local (path, SHA-256, 'NAVD88-up') triples on a common UTM
-    projection. Mosaic band 1 on the exact 2 m refinement, then apply the
-    reviewed single horizontal bilinear warp, with no additional smoothing.
+    Tiles are pinned local (path, SHA-256, 'NAVD88-up') triples. Mosaic each
+    native grid on its whole-metre refinement, then warp each once to EPSG:3310.
+    At the California 10N/11N seam, prefer valid data from the zone whose tile
+    footprints cover more of the unbuffered region (lower zone breaks ties).
     """
+    array, transform, report, _ = _build_coarse(tiles, bounds, cell_m=cell_m)
+    return array, transform, report
+
+
+def _build_coarse(tiles, bounds, *, cell_m):
     west, south, east, north = bounds
     if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
         raise ValueError("Expected ordered WGS84 bounds")
@@ -167,11 +196,22 @@ def build_coarse(tiles, bounds, *, cell_m):
     transform = rio.Affine(cell_m, 0, left * cell_m, 0, -cell_m, top * cell_m)
     array = np.full((top - bottom, right - left), np.nan, dtype="float32")
     with rio.Env(**_ENV):
-        vrt, pins = _native_mosaic(tiles)
-        with MemoryFile(vrt, ext=".vrt") as memory, memory.open() as source:
-            reproject(rio.band(source, 1), array, dst_transform=transform, dst_crs=_CRS,
-                      src_nodata=np.nan, dst_nodata=np.nan, resampling=Resampling.bilinear,
-                      num_threads=1, warp_mem_limit=128)
+        groups, pins = _native_groups(tiles)
+        order = _zone_order(groups, region)
+        digests = {str(Path(path).resolve()): sha for path, sha, _ in tiles}
+        zones = []
+        for idx, crs in enumerate(order):
+            layers = groups[crs]
+            vrt, fine_m = _native_mosaic(crs, layers)
+            zones.append(dict(crs=crs.to_string(), zone=crs.utm_zone, tiles=len(layers), fine_m=fine_m,
+                              pins=sorted(digests[row[2]] for row in layers)))
+            with MemoryFile(vrt, ext=".vrt") as memory, memory.open() as source:
+                reproject(rio.band(source, 1), array, dst_transform=transform, dst_crs=_CRS,
+                          src_nodata=np.nan, dst_nodata=np.nan, resampling=Resampling.bilinear,
+                          init_dest_nodata=(idx == 0), num_threads=1, warp_mem_limit=128)
+        metadata = ({'fine_m': zones[0]['fine_m']} if len(zones) == 1 else
+                    dict(zones=sorted(zones, key=lambda z: z['zone']), home_zone=order[-1].utm_zone,
+                         overlap_rule='Valid home-zone elevations win; other zone fills home nodata only.'))
         for path, signature in pins.items():
             if _signature(path) != signature:
                 raise ValueError(f"Input changed during build: {path.name}")
@@ -180,7 +220,7 @@ def build_coarse(tiles, bounds, *, cell_m):
     window = from_bounds(*region.bounds, transform=transform)
     rows, cols = window.toslices()
     report = _hole_report(array[rows, cols], transform @ rio.Affine.translation(cols.start, rows.start))
-    return array, transform, report
+    return array, transform, report, metadata
 
 
 def write_coarse(path, array, transform):
@@ -248,9 +288,9 @@ def build(ctx, out_dir):
         tiles.append((path, expected, 'NAVD88-up'))
 
     bounds = summary['bbox']
-    array, transform, report = build_coarse(tiles, bounds, cell_m=cell_m)
+    array, transform, report, metadata = _build_coarse(tiles, bounds, cell_m=cell_m)
     write_coarse(out_dir / 'coarse-3310.tif', array, transform)
     (out_dir / 'coarse.json').write_bytes(receipts.canonical({
-        'region': ctx.region.id, 'bbox': bounds, 'family': family, 'cell_m': cell_m,
+        'region': ctx.region.id, 'bbox': bounds, 'family': family, 'cell_m': cell_m, **metadata,
         'hole_report': report, 'inputs': {'census_sha256': census_sha, 'tiles': pins},
     }) + b'\n')

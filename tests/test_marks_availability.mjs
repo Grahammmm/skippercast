@@ -8,6 +8,8 @@ import {MARKS_SOURCE, SELECTION_SOURCE, terrainLayers} from '../web/map/layers.t
 import {createMarks, marksAvailability, markScreen, markSources, spotCard} from '../web/map/marks.ts';
 import {markFeatures} from '../web/map/habitat.ts';
 import {configureStore, syncFromURL} from '../web/state.ts';
+/** Drawing tests bind the committed Morro grounds file as if it were published (the catch boundary withholds it on the site). */
+const PUBLISHED = () => false;
 
 const PAGE = 'https://s.test/map';
 const MORRO = 'morro-bay', CAMBRIA = 'cambria-san-simeon', SOUTH = 'southern-california';
@@ -40,7 +42,7 @@ function setup(t, id, overrides = {}, {spot, start = true} = {}) {
     catch { return new Response(null, {status: 404}); }
   };
   const engine = signal({setOverlay(key, data) { if (data) overlays.set(key, data); else overlays.delete(key); }, setData() {}});
-  const opts = {engine, fetchFn, page: () => PAGE, palette: () => ({amber: 'amber', bg: 'black'})};
+  const opts = {engine, fetchFn, page: () => PAGE, palette: () => ({amber: 'amber', bg: 'black'}), withheld: PUBLISHED};
   const marks = createMarks({...opts, now: () => NOW, liveMpaRead: async () => ({data: snapshot, checkedAt: new Date(NOW).toISOString()})});
   aisOn.value = start;
   const grounds = createCharterGrounds(opts), ais = createCommercialAis(opts);

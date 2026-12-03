@@ -353,7 +353,7 @@ def trace(job):
 
 def trace_v3(job, view):
     tool, region, sources, entries, native_ids, _, _ = job
-    listed, features = {}, []
+    listed, features, footprints = {}, [], {}
     for i, (row, path, sidecar, side_pin, support) in enumerate(entries):
         ident = row['source_id']
         source = sources[ident]
@@ -393,6 +393,12 @@ def trace_v3(job, view):
                 native = None
             lines = list(tool.v3_grid(grid, region, view, common, native, support=measured, certified=certified,
                                       positive_down=convention == 'depth_positive_down'))
+            # Every traceable tile of a survey adds its measured water to the survey's outline, even one that crosses
+            # no contour level; a tile whose contours are withheld adds nothing.
+            area = tool.v3_measured_support(grid, region, view, native, support=measured, certified=certified,
+                                            positive_down=convention == 'depth_positive_down')
+            if area is not None:
+                footprints.setdefault(ident, []).append((common['vertical_datum'], area))
             if not lines:
                 continue
             entry = listed.setdefault(ident, {**common, 'name': source['name'], 'url': source['documentation_url'],
@@ -411,6 +417,11 @@ def trace_v3(job, view):
         if len(hashes) > 1:
             entry['original_sha256s'] = hashes
     omitted = dc.omitted_selected_sources({row['source_id'] for row, *_ in entries}, sources, listed)
+    # Only surveys that draw contours bound them: a withheld or silent survey's water is not where they continue.
+    edges = [({key: listed[ident][key] for key in ('source_id', 'survey_date', 'vertical_datum')},
+              [area for datum, area in areas if datum == listed[ident]['vertical_datum']])
+             for ident, areas in footprints.items() if ident in listed]
+    features.extend(tool.v3_survey_edges(region, view, edges))
     return tool.v3_collection(region, view, features, list(listed.values()), omitted)
 
 
@@ -445,10 +456,24 @@ def _budget_error(filename, size, budget):
 
 
 _PAIR_NAMES = ('contours.geojson', 'contours-overview.geojson')
+# Regions whose ft-v3 pair may be fitted to the byte budget by retaining whole estimated lines. Morro Bay
+# was first; the Central Coast release regions trace lidar-dense shelves (Cambria: 36 MB against a 3 MB
+# budget) and otherwise stop the whole release chain at `contours`; statewide regions staged the same way
+# (morro_stage_preview.STATEWIDE_REGIONS; Fort Bragg: 103 MB once its native resolutions were reviewed) get
+# the same fit. Any other region still fails closed.
+WHOLE_LINE_BUDGET_REGIONS = frozenset({
+    'morro-bay', 'big-sur-coast', 'cambria-san-simeon', 'monterey-point-sur',
+    'point-arguello-conception', 'santa-cruz-monterey-bay', 'south-big-sur-san-simeon',
+    'fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino'})
 
 
-def _compact_morro(full, overview, budgets, sizes, view):
-    """Reserve one original part per uncovered group before preferring wider parts."""
+def _compact_morro(full, overview, budgets, sizes, view, drop_groups=False):
+    """Reserve one original part per uncovered group before preferring wider parts.
+
+    With ``drop_groups`` (the Central Coast regions) a group whose shortest whole line no longer fits is
+    left out instead of failing the stage; Morro Bay keeps the refusal. Dropped groups show in the
+    retention metrics.
+    """
     # The ft-v3 projection keeps the original feature objects, unmodified.
     visible = {id(feature) for feature in overview['features']}
     pier = view['pier_view']['contours_tier']
@@ -458,6 +483,10 @@ def _compact_morro(full, overview, budgets, sizes, view):
                     if size > cap)
     for i, feature in enumerate(full['features']):
         p, geometry = feature['properties'], feature['geometry']
+        if p.get('kind') == 'survey-edge' and geometry['type'] in ('LineString', 'MultiLineString'):
+            # Where the measured grids stop is kept whole, like a protected contour, never thinned to fit.
+            protected[i] = feature
+            continue
         if p.get('kind') != 'contour' or geometry['type'] not in ('LineString', 'MultiLineString'):
             raise receipts.ReceiptError(f'{overflow}; cannot compact protected feature {feature.get("id")}')
         group = _line_group(feature)
@@ -492,7 +521,8 @@ def _compact_morro(full, overview, budgets, sizes, view):
 
     for k, document in enumerate(floor_pair):
         if used[k] > budgets[k]:
-            groups = list(dict.fromkeys(_line_group(f) for f in document['features']))
+            groups = list(dict.fromkeys(_line_group(f) if f['properties'].get('kind') == 'contour' else f.get('id')
+                                        for f in document['features']))
             check(k, f'protected {groups}')
 
     choices = []
@@ -500,12 +530,16 @@ def _compact_morro(full, overview, budgets, sizes, view):
         least = min(parts, key=lambda part: part[-1])
         _, _, _, i, cost = least
         indices = (1, 0) if id(full['features'][i]) in visible else (0,)
+        adds = {k: cost + int(counts[k] > 0) + len(str(counts[k] + 1)) - len(str(counts[k])) for k in indices}
+        if drop_groups and any(used[k] + adds[k] > budgets[k] for k in indices):
+            continue  # this group's shortest whole line no longer fits: drop it (the retention metrics list it)
         for k in indices:
-            n = counts[k]
-            used[k] += cost + int(n > 0) + len(str(n + 1)) - len(str(n))
+            used[k] += adds[k]
             counts[k] += 1
             check(k, _line_group(full['features'][i]))
         choices.append((parts, least, indices))
+    if not choices and not protected:
+        raise receipts.ReceiptError(f'{overflow}; no contour group fits the budget')
 
     # Share the remaining bytes among the groups, without spending a later
     # group's reserved minimum. Stable span/ID/part order breaks ties.
@@ -538,13 +572,14 @@ def _selected_pair(collection, region, view):
     overview = dc.overview_contours(collection)
     budgets = dc.size_budgets(collection)
     metrics = {}
-    if (view is not None and region.get('id') == 'morro-bay'
+    if (view is not None and region.get('id') in WHOLE_LINE_BUDGET_REGIONS
             and collection['provenance'].get('set') == dc.FT_V3):
         original = (collection, overview)
         sizes = tuple(_json_bytes(document) + 1 for document in original)
         compacted = any(size > cap for size, cap in zip(sizes, budgets))
         if compacted:
-            collection = _compact_morro(collection, overview, budgets, sizes, view)
+            collection = _compact_morro(collection, overview, budgets, sizes, view,
+                                        drop_groups=region.get('id') != 'morro-bay')
             overview = dc.overview_contours(collection)
         metrics['compacted'] = compacted
         for name, before, after in zip(('full', 'overview'), original, (collection, overview)):

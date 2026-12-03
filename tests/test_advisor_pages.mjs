@@ -376,6 +376,23 @@ dbTest('the sitemap lists active ports, every species and verified boats only; r
   assert.equal((await get('/ports/morro-bay', ON)).status, 503, 'no D1');
 });
 
+dbTest('P2: robots.txt follows the advisor sitemap\'s gate: preview alone keeps the static file; public pages on, or a blank invite, name both sitemaps', async () => {
+  noCache();
+  const {db} = seed();
+  const preview = {...ON, DB: db, ADVISOR_WEB_INVITE: 'preview-invite-code-0001'};
+  const both = 'User-agent: *\nAllow: /\n\nSitemap: https://skippercast.com/sitemap.xml\nSitemap: https://skippercast.com/sitemap-advisor.xml\n';
+  const alone = await get('/robots.txt', preview);
+  assert.equal(alone.status, 299, 'preview alone: the static robots.txt, as with the advisor off');
+  assert.equal(await alone.text(), '/robots.txt');
+  assert.equal((await get('/sitemap-advisor.xml', preview)).status, 404, 'and the advisor sitemap stays dark');
+  for (const env of [{...preview, PUBLIC_PAGES_ENABLED: 'true'}, {...preview, ADVISOR_WEB_INVITE: '  '}, {DB: db, PUBLIC_PAGES_ENABLED: 'true'}]) {
+    const robots = await get('/robots.txt', env);
+    assert.equal(robots.status, 200, JSON.stringify(Object.keys(env)));
+    assert.equal(await robots.text(), both);
+    assert.equal((await get('/sitemap-advisor.xml', env)).status, 200, 'the sitemap it names answers');
+  }
+});
+
 dbTest('without a number the call to action opens the web chat', async () => {
   noCache();
   const {db} = seed();

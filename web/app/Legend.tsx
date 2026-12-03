@@ -55,12 +55,12 @@ import {aisOn, aisState} from '../map/commercial-ais.ts';
 import {ACTIVITY, ACTIVITY_ENTRY, activityAccess, activityOn, activityStatus} from '../map/fleet.ts';
 import {currentsState} from '../map/currents.ts';
 import {contourState} from '../map/depth-contours.ts';
-import {chartOnly, drawsIn, layerCopy, layerEntry} from '../map/layers.ts';
+import {BOTTOM_RELIEF, chartOnly, drawsIn, layerCopy, layerEntry} from '../map/layers.ts';
 import {contourCopy, lookDepthKey, nearshoreRows, surveyDetailChips, SURVEY_DETAIL_TITLE_ID} from '../map/legend-model.ts';
 import {reliefDrawn, reliefFeatures, reliefLook, reliefSurveyView} from './MapStage.tsx';
 import {densityShown, markNote, markScreen} from '../map/marks.ts';
 import {CDFW_MPA_PAGE, TRANSIENT_DETAILS, mpaState, shownMpaState} from '../map/mpa.ts';
-import {legendKey, seafloorState, seafloorView, surveySummary} from '../map/seafloor.ts';
+import {legendKey, seafloorHeld, seafloorState, seafloorUnpublished, seafloorView, surveySummary} from '../map/seafloor.ts';
 import {waterTempState} from '../map/sst.ts';
 import {chlorophyllState} from '../map/chlorophyll.ts';
 import {PALETTE_TOKENS} from '../map/palette.ts';
@@ -452,15 +452,15 @@ function ReliefRow() {
       <strong>{t(SURVEY_DETAIL_TITLE_ID, lang)}</strong>
       <button class="app-relief-survey" type="button" aria-pressed={survey.shown} onClick={survey.toggle}>
         <span>{t('legend.surveyDetail.show', lang)}</span>
-        <span class="app-relief-chips">{surveyDetailChips(survey.classes).map(chip => {
+        {survey.carried ? <span class="app-relief-chips">{surveyDetailChips(survey.classes, undefined, undefined, survey.carried).map(chip => {
           const label = t(chip.labelId as StringId, lang);
           return <span key={chip.id} data-survey-chip={chip.id}>
             <span class="app-relief-survey-swatch" aria-hidden="true" />{chip.bold ? <strong>{label}</strong> : label}
           </span>;
-        })}</span>
+        })}</span> : null}
       </button>
     </> : null}
-    {layers.value.includes('seafloor') ? <p class="app-legend-note">{t('legend.relief.dimmed', lang)}</p> : null}
+    {layers.value.includes('seafloor') && !seafloorUnpublished.value && !seafloorHeld.value ? <p class="app-legend-note">{t('legend.relief.dimmed', lang)}</p> : null}
   </li>;
 }
 
@@ -475,6 +475,11 @@ function legendRow(e: ReturnType<typeof railEntries>[number], shown: ReturnType<
     : e.id === 'fleet' ? <FleetRow key={e.id} />
     : e.id === 'stations' ? <StationsRow key={e.id} />
     : <PlainRow key={e.id} id={e.id} label={e.label} reason={t('rail.notDrawn', lang)} />;
+}
+
+/** An unavailable entry's name: the Chart's depth-shading overlay is not a registry entry (layers.ts BOTTOM_RELIEF), so it uses its rail name. */
+export function unavailableLabel(id: string, lang: Language): string {
+  return id === BOTTOM_RELIEF ? t('rail.depth', lang) : layerCopy(id, lang).label;
 }
 
 export function Legend() {
@@ -496,7 +501,7 @@ export function Legend() {
         <MpaRow />
         <Cadence id="mpas" lang={lang} />
       </ul>
-      {unavailable.value.filter(id => id !== 'mpas' && !id.startsWith('preview-')).map(id => <p key={id} class="app-empty" data-unavailable={id}>{t('rail.unavailable', lang, {label: layerCopy(id, lang).label})}</p>)}
+      {unavailable.value.filter(id => id !== 'mpas' && !id.startsWith('preview-')).map(id => <p key={id} class="app-empty" data-unavailable={id}>{t('rail.unavailable', lang, {label: unavailableLabel(id, lang)})}</p>)}
       <footer class="app-legend-note app-legend-warning">{t('legend.notForNav', lang)}</footer>
     </section>
   );
