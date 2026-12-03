@@ -400,7 +400,9 @@ function watchLabelPoints(e: Engine, host: HTMLElement, visible: ContourCollecti
     const doc = host.ownerDocument;
     const local = (box: DOMRect) => ({left: box.left - rect.left, top: box.top - rect.top,
       right: box.right - rect.left, bottom: box.bottom - rect.top});
-    const data = !rect.width || !rect.height || !parts.length || e.rendered(DEPTH_LABEL) !== 0 ? NO_LABELS
+    // A native label on one stroke must not suppress a different stroke's
+    // fallback. Native symbols are placed first by the layer order above.
+    const data = !rect.width || !rect.height || !parts.length ? NO_LABELS
       : contourLabelPoints(parts, e.view, {left: Math.max(0, -rect.left), top: Math.max(0, -rect.top),
         right: Math.min(rect.width, doc.documentElement.clientWidth - rect.left),
         bottom: Math.min(rect.height, doc.documentElement.clientHeight - rect.top)},
