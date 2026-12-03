@@ -11,6 +11,7 @@ import {SOURCE_NAMES} from './status-names.js';
 import english from './status-strings.generated.json' with {type: 'json'};
 import {lookup} from '../web/i18n-core.ts';
 import {bilingual, initReadyLanguage} from '../web/i18n-catalogue.ts';
+import {HISTORY_DISPLAY_MAX_AGE_HOURS} from '../packages/coast/src/history-types.ts';
 const STRINGS = bilingual(english);
 const t = (id, lang = 'en', vars = {}) => lookup(STRINGS, 'status.' + id, lang, vars);
 const providerLabel = (value, lang) => STRINGS['status.provider.' + String(value).replaceAll(' ', '-')] ? t('provider.' + String(value).replaceAll(' ', '-'), lang) : value;
@@ -156,7 +157,12 @@ export function coastRows(coast, now = Date.now(), lang = 'en') {
     for (const id of config.sources) {
       const name = SOURCE_NAMES[id] || id;
       if (!feed || typeof feed !== 'object' || Array.isArray(feed)) { rows.push(unreadable(COAST, name, limit)); continue; }
-      if (feedName === 'history') { rows.push(row(COAST, name, clock(feed.generatedAt), limit, now, {lang})); continue; }
+      if (feedName === 'history') {
+        const generated = clock(feed.generatedAt), hours = HISTORY_DISPLAY_MAX_AGE_HOURS;
+        const note = now - generated >= hours * HOUR ? t('historyDisplayCutoff', lang, {hours}) : '';
+        rows.push(row(COAST, name, generated, limit, now, {lang, note}));
+        continue;
+      }
       // The nearshore feed lists one entry per CDIP site (cdip-<site>); they roll up into the one catalog row.
       const members = (Array.isArray(feed.sources) ? feed.sources : []).filter(s => s && typeof s === 'object' &&
         (feedName === 'nearshore' ? String(s.id).startsWith('cdip-') : s.id === id));

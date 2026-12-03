@@ -55,6 +55,7 @@
 "status.last":{"en":"Last successful publish (UTC)"},
 "status.loading":{"en":"Loading the published feeds…"},
 "status.missingMember":{"en":"not in the feed"},
+"status.historyDisplayCutoff":{"en":"The interval tracks publication. The map’s History hides snapshots at {hours} hours, even when a feed is inside its publication interval."},
 "status.names.daily":{"en":"Daily evidence feed"},
 "status.names.empty":{"en":"Daily evidence sources"},
 "status.names.live":{"en":"Live conditions feed"},

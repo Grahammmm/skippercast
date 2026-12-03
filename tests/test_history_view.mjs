@@ -47,7 +47,8 @@ test('acceptance 1: a region without a history binding shows the unavailable sta
   assert.doesNotMatch(html, /app-coast-markup/, 'no renderer mounts without a snapshot');
   assert.deepEqual(v.historyState(null, 'unbound'), {kind: 'unbound'});
   assert.deepEqual(v.historyState(null, 'loading'), {kind: 'loading'});
-  for (const status of ['error', 'invalid', 'expired']) assert.deepEqual(v.historyState(null, status), {kind: 'unavailable'}, status);
+  for (const status of ['error', 'invalid']) assert.deepEqual(v.historyState(null, status), {kind: 'unavailable'}, status);
+  assert.deepEqual(v.historyState(null, 'expired'), {kind: 'expired'});
   // A snapshot for a county packages/coast does not know is not shown either.
   assert.equal(v.historyState(snapshot({...bundle, countyId: 'elsewhere'}), 'ready').kind, 'unavailable');
 });
@@ -136,4 +137,10 @@ test('SC1722-04: a failed read shows Try again; a successful retry draws the cha
   const drawn = v.render(v.h(v.History, {now: new Date(GEN)}));
   assert.match(drawn, /app-coast-markup/);
   assert.doesNotMatch(drawn, /Try again|unavailable/);
+  const expiredAt = Date.parse(fixture.generatedAt) + 36 * 3_600_000;
+  mock.timers.tick(expiredAt - GEN);
+  const expired = v.render(v.h(v.History, {now: new Date(expiredAt)}));
+  assert.match(expired, /This snapshot is at least 36 hours old/);
+  assert.match(expired, /href="\/status">Data status<\/a>/);
+  assert.doesNotMatch(expired, /app-coast-markup|Try again/);
 });
