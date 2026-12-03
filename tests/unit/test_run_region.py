@@ -1387,8 +1387,16 @@ def test_terrain_only_region_packages_without_a_contour_style(box, capsys, regio
     assert RR.TERRAIN_ONLY_REGIONS is PREVIEW.TERRAIN_ONLY_REGIONS  # one list: what is staged is what is packaged
 
 
-@pytest.mark.parametrize(('region', 'has_contours'), [('monterey-point-sur', True), ('santa-cruz-monterey-bay', False)])
-def test_package_as_a_command_follows_stage_region_kind(box, region, has_contours):
+def test_hypothetical_terrain_only_package_omits_contours(box, capsys, monkeypatch):
+    monkeypatch.setattr(RR, 'TERRAIN_ONLY_REGIONS', ('santa-cruz-monterey-bay',))
+    assert RR.main(['santa-cruz-monterey-bay', '--out', str(box.out), '--dry-run'], box.cfg) == 0
+    package_line, = [line for line in capsys.readouterr().out.splitlines()
+                     if re.match(r'\s+\d+\. ', line) and ' package --region ' in line]
+    assert '--upstream inventory' in package_line and '--upstream contours' not in package_line
+
+
+@pytest.mark.parametrize('region', ['monterey-point-sur', 'santa-cruz-monterey-bay'])
+def test_package_as_a_command_follows_stage_region_kind(box, region):
     # Contract: the sibling import also works when run as `python3 run_region.py` (no package).
     import subprocess
     done = subprocess.run([sys.executable, str(ROOT / 'scripts/relief/run_region.py'), region,
@@ -1396,5 +1404,4 @@ def test_package_as_a_command_follows_stage_region_kind(box, region, has_contour
     assert (done.returncode, done.stderr) == (0, '')
     package_line, = [line for line in done.stdout.splitlines()
                      if re.match(r'\s+\d+\. ', line) and ' package --region ' in line]
-    assert '--upstream inventory' in package_line
-    assert ('--upstream contours' in package_line) is has_contours
+    assert '--upstream inventory' in package_line and '--upstream contours' in package_line
