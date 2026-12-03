@@ -266,12 +266,12 @@ def test_c1_designation_needs_the_pointer_to_be_that_region(terrain):
 @pytest.mark.parametrize('region, reason', [
     ('big-sur-coast', 'missing catalog/depth-contours/big-sur-coast.geojson'),
     ('morro-bay', 'missing catalog/depth-contours/morro-bay.geojson'),
-    ('monterey-point-sur', None),
-    ('santa-cruz-monterey-bay', None),
+    ('monterey-point-sur', 'missing catalog/depth-contours/monterey-point-sur.geojson'),
+    ('santa-cruz-monterey-bay', 'missing catalog/depth-contours/santa-cruz-monterey-bay.geojson'),
 ])
 def test_c1_repository_designation_null_style_without_contours(tree, region, reason):
     """C1: With the stage tooling's TERRAIN_ONLY_REGIONS, a null contour style excuses a missing contour
-    file only for Monterey and Santa Cruz; contour regions (Big Sur, Morro Bay) still fail."""
+    file only for terrain-only stage regions. All listed stage regions now require a pair for preview."""
     shutil.copyfile(ROOT / INDEX, tree / INDEX)
     write_json(tree / RELIEF / f'{region}.json', {**pointer(), 'region': region, 'style': STYLE})
     rows = check_catalog(tree, terrain_only=TERRAIN_ONLY_REGIONS)
@@ -329,10 +329,9 @@ def test_c3_current_repository(capsys, monkeypatch):
     regions = sorted(path.stem for path in (ROOT / RELIEF).glob('*.json') if path.name != 'pointer.schema.json')
     assert 'morro-bay' in regions
     rows = [row for region in regions for row in expected(region)]
-    # A North Coast region may already stage as contour-bearing while its contour data PR is still open; until
-    # that PR pins style.contours, its null pointer may go without a contour file. Once pinned, the file is
-    # required as for every other region (a designation never excuses a non-null contour style).
-    designated = (*TERRAIN_ONLY_REGIONS, *(r for r in STATEWIDE_REGIONS if r not in TERRAIN_ONLY_REGIONS))
+    # Eligible for paired staging does not mean published. Like the North Coast code-first moves,
+    # Monterey and Santa Cruz can keep a null production pin and no import until their data PRs are ready.
+    designated = (*TERRAIN_ONLY_REGIONS, *STATEWIDE_REGIONS, 'monterey-point-sur', 'santa-cruz-monterey-bay')
     assert check_catalog(ROOT, terrain_only=designated) == rows
     assert not set(designated) & {'morro-bay', 'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon',
                                   'point-arguello-conception'}

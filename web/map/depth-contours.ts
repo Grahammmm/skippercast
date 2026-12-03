@@ -19,7 +19,7 @@
 import {computed, effect, signal, type ReadonlySignal} from '@preact/signals';
 import type * as MapLibre from 'maplibre-gl';
 import type {StringId} from '../i18n.ts';
-import {cp, type CopyVar, type MarkCopyPart} from '../mark-copy.ts';
+import {copyText, cp, type MarkCopyPart} from '../mark-copy.ts';
 import {layers, region} from '../state.ts';
 import {chartFileListed, chartFilesPending} from '../chart-files.ts';
 import type {ChartMark} from './coastline.ts';
@@ -121,27 +121,17 @@ export const NOTES = {
 } as const;
 const IDLE: ContourState = Object.freeze({status: 'idle', note: '', sources: [], omitted: []});
 const FAILED: ContourAssessment = Object.freeze({status: 'failed', data: null, sources: [], expires: null, omitted: []});
-const PHRASE = new Map([['candidate', 'not yet reviewed'], ['restricted', 'restricted']]);
-
-/** What a drawn file leaves out: its bound surveys that are not approved, then any approved ones it did not trace ('' if none are unapproved). */
-export function omittedNote(omitted: readonly OmittedSource[]): string {
-  const unreviewed = omitted.filter(o => o.review_status !== 'approved'), untraced = omitted.filter(o => o.review_status === 'approved');
-  const n = unreviewed.length, m = untraced.length;
-  if (!n) return '';
-  const items = unreviewed.map(o => `${o.source_id} (${PHRASE.get(o.review_status) ?? o.review_status})`).join(', ');
-  return `${n} bound survey${n === 1 ? '' : 's'} not drawn: ${items}.`
-    + (m ? ` ${m} reviewed survey${m === 1 ? '' : 's'} not traced in this file: ${untraced.map(o => o.source_id).join(', ')}.` : '');
-}
-/** SC0922-10: the card wording for a bound survey the file leaves out, as catalogue parts; empty exactly when `omittedNote` is ''. */
 const cid = (key: string): StringId => `mark.layer.contour.${key}` as StringId;
+/** RMSC-36: the producer's token for a source that states no survey date (platform/depth_contours.py UNSTATED_SURVEY_DATE). */
+export const UNSTATED_SURVEY_DATE = 'unstated';
+/** Report omission counts, not source identities. When all omissions are approved, no notice is needed. */
 export function omittedCopy(omitted: readonly OmittedSource[]): MarkCopyPart[] {
-  const unreviewed = omitted.filter(o => o.review_status !== 'approved'), untraced = omitted.filter(o => o.review_status === 'approved');
-  const n = unreviewed.length, m = untraced.length;
+  const n = omitted.filter(o => o.review_status !== 'approved').length, m = omitted.length - n;
   if (!n) return [];
-  const items = unreviewed.flatMap((o, i): CopyVar[] => [...i ? [', '] : [], o.source_id, ' (', PHRASE.has(o.review_status) ? {id: cid(`status.${o.review_status}`)} : o.review_status, ')']);
-  return [cp(cid(n === 1 ? 'omitted.one' : 'omitted.many'), {n, items}),
-    ...m ? [' ', cp(cid(m === 1 ? 'untraced.one' : 'untraced.many'), {n: m, ids: untraced.map(o => o.source_id).join(', ')})] : []];
+  return [cp(cid(n === 1 ? 'omitted.one' : 'omitted.many'), {n}),
+    ...m ? [' ', cp(cid(m === 1 ? 'untraced.one' : 'untraced.many'), {n: m})] : []];
 }
+export const omittedNote = (omitted: readonly OmittedSource[]): string => copyText(omittedCopy(omitted), 'en');
 /** What the legend shows for the contours. */
 export const contourState = signal<ContourState>(IDLE);
 
@@ -323,21 +313,21 @@ const UNRESOLVED_READING = new Map([
   ['datum-suspect', 'The two surveys may use different vertical datums; not compared.'],
   ['nodata', 'No data.']]);
 
-/** The card for a clicked line, from its own properties and its listed survey: depth, interval, survey, date and datum,
- * then any bound survey the file does not draw (`omittedNote`). */
+/** The card for a clicked line: depth, interval, survey date and datum, then the anonymous omission summary. */
 export function contourMark(properties: Record<string, unknown> | null | undefined, sources: readonly ContourSource[], omitted: readonly OmittedSource[] = [], v2Zoom?: number, tierSet?: TierSet): ChartMark | null {
   const p = properties ?? {}, s = sources.find(x => x.source_id === p.source_id);
   if (!s || !KINDS.includes(p.kind as string)) return null;
   const v2 = v2Zoom !== undefined;
   if (v2 && !visibleAt(p, v2Zoom) || tierSet && p.tier === tierSet.pier) return null;
-  const source = `Surveyed ${s.survey_date} · ${s.vertical_datum}`;
+  // RMSC-36: a source that states no date says so where the date would be; no year comes from its id, name, file or URL.
+  const unstated = s.survey_date === UNSTATED_SURVEY_DATE;
+  const source = unstated ? `Survey date not stated by the source · ${s.vertical_datum}` : `Surveyed ${s.survey_date} · ${s.vertical_datum}`;
   // The v1 basis describes 16 m blocks and the old 600 ft shelf limit; neither applies to v2.
   const basis = v2 ? 'Not for navigation.' : layerEntry(REGISTRY_ID).basis;
   const terms = /^https:\/\//.test(s.url) ? [{href: s.url, label: 'Survey data release'}] : undefined;
-  const note = omittedNote(omitted), more = note ? ` ${note}` : '';
-  // The card's words as catalogue parts: the registry's own basis sentence, the code's wrappers; names, ids and dates stay as published.
-  const moreCopy: MarkCopyPart[] = note ? [' ', ...omittedCopy(omitted)] : [];
-  const sourceCopy = [cp(cid('source'), {date: s.survey_date, datum: s.vertical_datum})];
+  const omission = omittedCopy(omitted), moreCopy = omission.length ? [' ', ...omission] : [];
+  const more = copyText(moreCopy, 'en');
+  const sourceCopy = [unstated ? cp(cid('sourceUnstated'), {datum: s.vertical_datum}) : cp(cid('source'), {date: s.survey_date, datum: s.vertical_datum})];
   const common = {source: sourceCopy, basis: [cp(v2 ? 'brief.skill.nav' : 'layer.depth-contours.basis')]};
   const copyTerms = terms ? {copyTerms: [[cp(cid('release'))]]} : {};
   if (p.kind === 'unresolved-area') {

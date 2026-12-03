@@ -133,6 +133,38 @@ test('the card names the depth, interval, survey date and datum, and no source n
   assert.equal(contourMark(null, sources), null);
 });
 
+// RMSC-36 (the ROLL-A contour survey-date disposition): the contour stage writes survey_date "unstated" when a source
+// states no date. Believable bugs: the card prints "Surveyed unstated" or a blank, or lifts a year from the id or name.
+const UNSTATED_ID = 'noaa-morro-bay-topobathy-2022-9630';
+const unstatedFile = () => {
+  const d = clone(FULL), rename = id => id === 'usgs-morro-bay' ? UNSTATED_ID : id;
+  for (const s of d.provenance.sources) { s.source_id = rename(s.source_id); s.survey_date = 'unstated'; s.name = `${s.name} 2022`; }
+  for (const f of d.features) { f.properties.source_id = rename(f.properties.source_id); f.properties.survey_date = 'unstated'; }
+  return d;
+};
+
+test('C1: an unstated survey date draws, and every card says the source states none, in English and Spanish, with no year', async () => {
+  await prepareCatalogue('es');
+  const r = assessContours(unstatedFile(), 'morro-bay', TODAY);
+  assert.equal(r.status, 'drawn', 'the explicit token is a valid survey date');
+  const f150 = FULL.features.find(f => f.properties.kind === 'contour' && f.properties.depth_ft === 150);
+  const edge = FULL.features.find(f => f.properties.kind === 'survey-edge');
+  for (const props of [f150.properties, edge.properties, {kind: 'unresolved-area', reason: 'hole'}, {kind: 'unresolved-area', reason: 'conflict', shoal_hint_ft: 40}]) {
+    const m = contourMark({...props, source_id: UNSTATED_ID}, r.sources);
+    assert.equal(m.source, 'Survey date not stated by the source · unverified source datum', props.kind);
+    assert.equal(resolveMarkCopy(m, 'es').source, 'Fecha del levantamiento no indicada por la fuente · unverified source datum', props.kind);
+  }
+});
+
+test('C2: a dated survey keeps its own date on the card, in English and Spanish', async () => {
+  await prepareCatalogue('es');
+  const sources = assessContours(FULL, 'morro-bay', TODAY).sources;
+  const f150 = FULL.features.find(f => f.properties.kind === 'contour' && f.properties.depth_ft === 150);
+  const m = contourMark(f150.properties, sources);
+  assert.equal(m.source, 'Surveyed 2008 · unverified source datum');
+  assert.equal(resolveMarkCopy(m, 'es').source, 'Levantado el 2008 · unverified source datum');
+});
+
 test('the registry entry: always on, Chart only, every zoom; the basis says not for navigation, names the datum and where lines stop', () => {
   const e = layerEntry('depth-contours');
   assert.equal(e.control, 'always');
@@ -240,7 +272,7 @@ test('a region without contours draws none and shows no row; expired contours ar
 });
 
 const NOAA_BAG = [{source_id: 'noaa-bag', review_status: 'candidate'}];
-const BAG_NOTE = '1 bound survey not drawn: noaa-bag (not yet reviewed).';
+const BAG_NOTE = '1 survey not drawn because it is not approved.';
 // Morro Bay's committed files now carry noaa-bag as approved (G, 2026-10-30), so the unreviewed wording
 // is exercised on copies that state the survey as a candidate, as before.
 const withBagCandidate = file => { const d = clone(file); d.provenance.sources_omitted = clone(NOAA_BAG); return d; };
@@ -258,7 +290,8 @@ test('the file names the bound surveys it does not draw; the card and the drawn 
   assert.deepEqual(r.omitted, NOAA_BAG);
   const f150 = BAG_FULL.features.find(f => f.properties.kind === 'contour' && f.properties.depth_ft === 150);
   const m = contourMark(f150.properties, r.sources, r.omitted);
-  assert.match(m.reading, /1 bound survey not drawn: noaa-bag \(not yet reviewed\)\./);
+  assert.ok(m.reading.endsWith(BAG_NOTE));
+  assert.doesNotMatch(m.reading, /noaa-bag/);
   assert.match(m.reading, /150 ft below the survey's unverified source datum/);
   assert.equal(m.name, '150 ft depth contour');
   const edge = contourMark(BAG_FULL.features.find(f => f.properties.kind === 'survey-edge').properties, r.sources, r.omitted);
@@ -268,7 +301,7 @@ test('the file names the bound surveys it does not draw; the card and the drawn 
   await flush(); await flush();
   assert.equal(contourState.value.status, 'drawn');
   assert.equal(contourState.value.note, BAG_NOTE);
-  assert.match(layer.pick.mark(DEPTH_HIT, f150.properties).reading, /not yet reviewed/);
+  assert.ok(layer.pick.mark(DEPTH_HIT, f150.properties).reading.endsWith(BAG_NOTE));
 });
 
 test('a file without a well-formed omitted list fails; the note counts only unapproved surveys', () => {
@@ -282,9 +315,9 @@ test('a file without a well-formed omitted list fails; the note counts only unap
   assert.deepEqual(assessContours(none, 'morro-bay', TODAY).omitted, []);
   assert.equal(omittedNote([]), '');
   assert.equal(omittedNote([{source_id: 'usgs-x', review_status: 'approved'}]), '');
-  assert.equal(omittedNote([{source_id: 'nos-r', review_status: 'restricted'}]), '1 bound survey not drawn: nos-r (restricted).');
+  assert.equal(omittedNote([{source_id: 'nos-r', review_status: 'restricted'}]), BAG_NOTE);
   assert.equal(omittedNote([...NOAA_BAG, {source_id: 'nos-r', review_status: 'restricted'}, {source_id: 'usgs-x', review_status: 'approved'}]),
-    '2 bound surveys not drawn: noaa-bag (not yet reviewed), nos-r (restricted). 1 reviewed survey not traced in this file: usgs-x.');
+    '2 surveys not drawn because they are not approved. 1 reviewed survey not traced in this file.');
   assert.equal(contourMark(FULL.features[0].properties, assessContours(FULL, 'morro-bay', TODAY).sources).reading.includes('not drawn'), false);
 });
 

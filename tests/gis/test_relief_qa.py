@@ -32,7 +32,7 @@ def raster(path, grid, values, nodata):
         ds.write(values)
 
 
-def shot_png(width, height, seed, *, canvas=True, notice=True):
+def shot_png(width, height, seed, *, canvas=True, notice=True, chrome=None):
     """A stand-in for a Chart capture: noisy chart pixels plus a dark panel with light lettering."""
     img = np.zeros((height, width, 4), dtype='uint8')
     img[:, :, 3] = 255
@@ -43,7 +43,30 @@ def shot_png(width, height, seed, *, canvas=True, notice=True):
     img[y:y + h, x:x + w, :3] = 20
     if notice:
         img[y + 8:y + 20:2, x + 8:x + w - 8, :3] = 235
+    if chrome is not None:
+        x, y, w, h = chrome
+        img[y:y + h, x:x + w, :3] = np.random.default_rng(seed).integers(0, 256, (h, w, 3))
     return tiles.encode_png(img), box
+
+
+@pytest.mark.parametrize(('chrome_boxes', 'canvas', 'error'), [
+    ([[16, 16, 160, 80]], False, 'no rendered Chart content'),
+    ([[16, 16, 160, 80]], True, None),
+    ([[0, 0, 1200, 640]], True, 'chrome covers the Chart'),
+    (None, True, 'no usable chrome_boxes'),
+    ([[1190, 0, 20, 5]], True, 'no usable chrome_boxes'),
+])
+def test_chart_oracle_masks_chrome(chrome_boxes, canvas, error):
+    # Textured controls alone passed the old chart-pixel threshold on a blank canvas.
+    png, notice = shot_png(1200, 800, 102, canvas=canvas, chrome=[16, 16, 160, 80])
+    row = dict(device='desktop', notice_box=notice)
+    if chrome_boxes is not None:
+        row['chrome_boxes'] = chrome_boxes
+    if error:
+        with pytest.raises(ValueError, match=error):
+            qa._check_rendering(png, row)
+    else:
+        qa._check_rendering(png, row)
 
 
 def fake_capture(fault):
@@ -63,7 +86,8 @@ def fake_capture(fault):
                 path = f'shots/{theme}-{device}-z{z}.png'
                 (out / path).write_bytes(png)
                 rows.append(dict(path=path, zoom=z, theme=theme, device=device, viewport=[width, height],
-                                 sha256=receipts.sha256_bytes(png), navigation_visible=True, notice_box=box))
+                                 sha256=receipts.sha256_bytes(png), navigation_visible=True, notice_box=box,
+                                 chrome_boxes=[]))
         w, s, e, n = doc['bounds']
         write_json(out / 'shots.json', {'renderer': 'mb08-chart', 'release_sha256': digest, 'cameras': [z],
                                         'shots': rows, 'center': [(w + e) / 2, (s + n) / 2]})
