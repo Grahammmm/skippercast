@@ -63,6 +63,7 @@ test('shell_es_views_sheet_and_aria: names, aria labels and the phone sheet foll
   const en = await inLanguage('en', m => ({nav: m.render(m.h(m.ViewNav, {})), tabs: m.render(m.h(m.ViewNav, {icons: true})), labels: {...m.VIEW_LABELS}, mobile: m.render(m.h(m.Mobile, {now: NOW}))}));
   assert.deepEqual(en.labels, {coast: 'Coast', conditions: 'Conditions', history: 'History', fleet: 'Fleet', reports: 'Reports', plan: 'Plan'}, 'the public English names are unchanged');
   const es = await inLanguage('es', m => ({nav: m.render(m.h(m.ViewNav, {})), tabs: m.render(m.h(m.ViewNav, {icons: true})), mobile: m.render(m.h(m.Mobile, {now: NOW})), layers: m.render(m.h(m.LayersPanel, {onClose() {}})),
+    legacy: (() => { m.state.syncFromURL(ORIGIN); return m.render(m.h(m.Mobile, {now: NOW})); })(),
     reports: m.render(m.h(m.ReportsLink, {})), views: ['coast', 'conditions', 'history', 'fleet', 'reports', 'plan'].map(v => m.viewLabel(v, 'es'))}));
   assert.deepEqual(es.views, ['Costa', 'Condiciones', 'Historial', 'Flota', 'Informes', 'Plan']);
   assert.match(es.nav, /<nav aria-label="Vistas">/);
@@ -71,12 +72,14 @@ test('shell_es_views_sheet_and_aria: names, aria labels and the phone sheet foll
   const keys = html => [...html.matchAll(/href="([^"]+)"[^>]*data-view="(\w+)"|data-view="(\w+)"/g)].map(x => (x[1] ?? '') + (x[2] ?? x[3]));
   assert.deepEqual(keys(es.nav), keys(en.nav), 'hrefs and data-view keys are the English ones');
   assert.deepEqual(keys(es.tabs), keys(en.tabs));
-  assert.match(es.mobile, /aria-label="Capas"/);
-  assert.match(es.mobile, /<section class="ui-sheet app-sheet" data-detent="peek" role="group" aria-label="Resumen">/);
-  assert.match(es.mobile, /role="group" aria-label="Tiempo"/);
-  assert.match(es.mobile, /aria-label="Hora"/);
-  assert.match(es.mobile, /role="group" aria-label="Área y puerto"/);
-  assert.match(es.mobile, /aria-label="Día"/);
+  assert.match(es.mobile, />Opciones del mapa<\/button>/);
+  assert.match(es.mobile, /aria-label="La respuesta"/);
+  assert.match(es.legacy, /aria-label="Capas"/);
+  assert.match(es.legacy, /<section class="ui-sheet app-sheet" data-detent="peek" role="group" aria-label="Resumen">/);
+  assert.match(es.legacy, /role="group" aria-label="Tiempo"/);
+  assert.match(es.legacy, /aria-label="Hora"/);
+  assert.match(es.legacy, /role="group" aria-label="Área y puerto"/);
+  assert.match(es.legacy, /aria-label="Día"/);
   assert.match(es.layers, />Capas<\/span>.*>Listo<\/button>/s);
   assert.match(es.reports, />Informes<\/a>/);
   assert.doesNotMatch(es.mobile, /aria-label="(?:Layers|Brief|Time|Hour|Day|Profile|Area and port)"/, 'no English aria label survives');

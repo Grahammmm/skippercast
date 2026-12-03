@@ -824,16 +824,25 @@ export function DockVerdictGuard({children, now = new Date()}: {children: Compon
  * the day after tomorrow) says so in the verdict line itself. Before there is a brief, the waiting
  * headline. Guarded while the dock's hour settles (SC1407-05).
  */
-export const Verdict = ({now}: {now: Date}) => <DockVerdictGuard now={now}><SettledVerdict now={now} /></DockVerdictGuard>;
+export const Verdict = ({now, compact = false}: {now: Date; compact?: boolean}) => <DockVerdictGuard now={now}><SettledVerdict now={now} compact={compact} /></DockVerdictGuard>;
+
+function CompactRefresh() {
+  const lang = language.value, state = manualRefresh.value, busy = state === 'refreshing';
+  const line = state === 'failed' ? 'forecast.failed' : state === 'offline' ? 'shell.fresh.offline' : null;
+  return <>
+    <Button variant="quiet" class="app-fresh-refresh" aria-disabled={busy || undefined} onClick={() => { if (!busy) void refreshBriefNow(); }}>{t(busy ? 'dock.updating' : 'shell.refresh', lang)}</Button>
+    <p class="app-prototype-basis" role="status" data-refresh-line={line ? state : undefined}>{line ? t(line, lang) : ''}</p>
+  </>;
+}
 
 /** The verdict for the settled day and hour. */
-function SettledVerdict({now}: {now: Date}) {
+function SettledVerdict({now, compact}: {now: Date; compact: boolean}) {
   const view = verdictPresentation(now), {brief, verdict: v} = view, lang = language.value;
   const tz = view.info?.timezone ?? DEFAULT_ZONE, date = leadDate(now, brief), rulesLine = <LeadRules date={date} now={now} />;
   // Source pending: the guard shows Updating; the hidden settled slot keeps the page's waiting headline, never a weather word.
   if (view.state === 'pending') return <><h1>{t('common.waiting', lang)}</h1>{rulesLine}</>;
   if (view.state === 'failed') return <div class="app-verdict app-verdict-failed"><ForecastFailure failure={view} />{rulesLine}</div>;
-  if (!v) return <><h1>{t('brief.unavailable', lang)}</h1>{rulesLine}</>;
+  if (!v) return <><h1>{t('brief.unavailable', lang)}</h1>{compact ? <CompactRefresh /> : rulesLine}</>;
   const when = leadDayText(date, now, tz, lang);
   const window = lang === 'es' && v.windowBounds ? v.windowBounds.map(ms => clock(ms, tz, lang)).join('–') : v.window;
   const provisional = !!brief?.provisional;
@@ -847,16 +856,18 @@ function SettledVerdict({now}: {now: Date}) {
     <div class="app-verdict" data-verdict={v.verdict} data-provisional={provisional ? 'true' : undefined}>
       <div class="app-verdict-head">
         <h1><span class="app-verdict-word">{t(`brief.verdict.${v.verdict}` as StringId, lang)}</span>{' '}<span class="app-verdict-window ui-mono" data-day={date}>{window ? `${when}, ${window}` : when}</span>{provisional ? ' ' : null}{provisional ? <span class="app-verdict-window app-verdict-provisional ui-mono">{t('brief.provisional', lang)}</span> : null}</h1>
-        <Popover align="end" accessibleName={t('a11y.basis.verdict', lang)}>{v.basis === 'comfort-score' ? comfortBasis(boat, lang) : t('brief.basis.profile', lang)}{rangeNote ? ` ${rangeNote}` : ''}{provisional ? ` ${t('brief.provisional.basis', lang)}` : ''}{v.score !== null ? ` ${t('brief.worst', lang, {score: num(v.score, lang, 20)})}` : ''}</Popover>
+        {compact ? null : <Popover align="end" accessibleName={t('a11y.basis.verdict', lang)}>{v.basis === 'comfort-score' ? comfortBasis(boat, lang) : t('brief.basis.profile', lang)}{rangeNote ? ` ${rangeNote}` : ''}{provisional ? ` ${t('brief.provisional.basis', lang)}` : ''}{v.score !== null ? ` ${t('brief.worst', lang, {score: num(v.score, lang, 20)})}` : ''}</Popover>}
       </div>
       <SavedLine now={now} snapshot={view} />
       {view.state === 'saved' && view.forecastFailed ? <ForecastFailure as="p" failure={view} /> : null}
       <p class="app-verdict-limit">{v.limit}{v.held ? ` ${v.held}` : ''}</p>
-      {rangeNote ? <p class="app-verdict-boat-note">{rangeNote}</p> : null}
-      {models ? <p class="app-verdict-models ui-mono" data-agreement={a!.state}>{models}</p> : null}
-      {modelHour ? <details class="app-verdict-models-detail"><summary>{t('brief.models.detail', lang)}</summary>{t('brief.models.readings', lang, {w1: gap(modelHour.wind!), w2: gap(modelHour.other_wind!), s1: gap(modelHour.sea!), s2: gap(modelHour.other_sea!)})}</details> : null}
-      <SkillLine now={now} lang={lang} />
-      {rulesLine}
+      {compact ? <p class="app-prototype-basis">{t(`where.profile.${profile.value}`, lang)}{v.verdict !== 'unknown' ? ` · ${t('brief.prototype.estimate', lang)}` : ''}</p> : <>
+        {rangeNote ? <p class="app-verdict-boat-note">{rangeNote}</p> : null}
+        {models ? <p class="app-verdict-models ui-mono" data-agreement={a!.state}>{models}</p> : null}
+        {modelHour ? <details class="app-verdict-models-detail"><summary>{t('brief.models.detail', lang)}</summary>{t('brief.models.readings', lang, {w1: gap(modelHour.wind!), w2: gap(modelHour.other_wind!), s1: gap(modelHour.sea!), s2: gap(modelHour.other_sea!)})}</details> : null}
+        <SkillLine now={now} lang={lang} />
+        {rulesLine}
+      </>}
     </div>
   );
 }
@@ -991,6 +1002,10 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('afterprint', afterPrint);
 }
 
+export function PrintBriefButton() {
+  return <Button class="app-print-button" onClick={() => window.print()}>{t('brief.print', language.value)}</Button>;
+}
+
 /** The button (screen only) and the print-only block: where and when, the printed-at time, the no-update line. */
 export function PrintBrief({now}: {now: Date}) {
   const tz = shownRegion()?.timezone ?? DEFAULT_ZONE, lang = language.value;
@@ -998,7 +1013,7 @@ export function PrintBrief({now}: {now: Date}) {
   const place = [shownRegion()?.name, port.value ? port.value.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : null, lang === 'en' ? PROFILE_TABLE[profile.value].label : t(`where.profile.${profile.value}`, lang)].filter(Boolean).join(' · ');
   return (
     <>
-      <Button class="app-print-button" onClick={() => window.print()}>{t('brief.print', lang)}</Button>
+      <PrintBriefButton />
       <div class="app-print-only" data-print="brief">
         <p class="app-print-place">{place}</p>
         <p class="app-print-when ui-mono">{leadDayText(date, now, tz, lang)}, {clock(when.getTime(), tz, lang)}</p>

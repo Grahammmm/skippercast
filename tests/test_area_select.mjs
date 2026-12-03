@@ -22,7 +22,7 @@ async function load() {
   const out = join(await mkdtemp(join(tmpdir(), 'area-select-')), 'area.mjs');
   await build({stdin: {resolveDir: ROOT, loader: 'ts', contents: `
     export {AreaSelect, CommandBar} from './web/app/CommandBar.tsx';
-    export {Mobile} from './web/app/Mobile.tsx';
+    export {SheetBrief} from './web/app/Mobile.tsx';
     export {language, setLanguage} from './web/i18n.ts';
     export * as state from './web/state.ts';
     export {render} from 'preact-render-to-string';
@@ -65,7 +65,7 @@ test('area_absent_and_empty: no ?area= (or an empty one) draws no Area label, se
       await withAddress(lang, link, m => {
         assert.equal(m.AreaSelect(), null, `${lang} ${link}: the component returns nothing`);
         assert.equal(m.render(m.h(m.AreaSelect, {})), '', `${lang} ${link}: nothing is rendered`);
-        for (const C of [m.CommandBar, m.Mobile]) {
+        for (const C of [m.CommandBar, m.SheetBrief]) {
           const html = m.render(m.h(C, {now: NOW}));
           assert.doesNotMatch(html, /<option value>(?:Whole region|Toda la región)<\/option>/, `${lang} ${C.name}: no Whole region option`);
           assert.doesNotMatch(html, /<label>(?:Area|Área)</, `${lang} ${C.name}: no Area label`);
@@ -84,7 +84,7 @@ test('area_link_has_two_options: ?area=estero gives Whole region and the selecte
       const html = m.render(m.h(m.AreaSelect, {}));
       assert.ok(html.startsWith(`<label>${label}<select>`), html);
       assert.ok(util.isDeepStrictEqual(options(html), [['value', whole], ['selected value="estero"', 'Estero']]), `${lang}: ${html}`);
-      for (const C of [m.CommandBar, m.Mobile]) assert.ok(m.render(m.h(C, {now: NOW})).includes(html), `${lang} ${C.name} draws the same picker`);
+      for (const C of [m.CommandBar, m.SheetBrief]) assert.ok(m.render(m.h(C, {now: NOW})).includes(html), `${lang} ${C.name} draws the same picker`);
     });
   }
   // An unlinked or odd area keeps both options, shown as written and escaped.

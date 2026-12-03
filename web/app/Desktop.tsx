@@ -19,14 +19,16 @@
 // Mobile.tsx (FE-06) composes the same pieces into
 // the sheet in its own order. The Reports view (FE-52) covers the brief and
 // the map; the stage stays mounted beneath it.
-import {BriefFooter, PrintBrief, BriefLinks, BriefTiles, Details, LowerExposure, Verdict, currentBrief, leadDayText, shownRegion} from '../brief/Brief.tsx';
+import {BriefFooter, PrintBrief, PrintBriefButton, BriefLinks, BriefTiles, Details, LowerExposure, Verdict, currentBrief, leadDayText, shownRegion} from '../brief/Brief.tsx';
 import {TideSpark} from '../brief/TideSpark.tsx';
 import {WhereToLook, type Ranking} from '../brief/WhereToLook.tsx';
 import {RunLine} from '../brief/Run.tsx';
 import {Guard} from '../ui/Guard.tsx';
 import {LayerRail} from './LayerRail.tsx';
 import {Legend} from './Legend.tsx';
+import {useEffect, useRef, useState} from 'preact/hooks';
 import {MapStage, mapUnavailable} from './MapStage.tsx';
+import {PrototypeAnswer, prototypeLayout} from './PrototypeAnswer.tsx';
 import {MarkCard} from './MarkCard.tsx';
 import {TimeDock} from './TimeDock.tsx';
 import {Conditions} from './views/Conditions.tsx';
@@ -34,7 +36,7 @@ import {Fleet} from './views/Fleet.tsx';
 import {History} from './views/History.tsx';
 import {Reports} from './views/Reports.tsx';
 import {PlanView} from './PlanView.tsx';
-import {appView} from '../state.ts';
+import {appView, region} from '../state.ts';
 import {useHourNow, type HourClock} from '../clock.ts';
 import {BRIEF_ID} from './SkipLinks.tsx';
 import {language, t, type Language} from '../i18n.ts';
@@ -51,10 +53,10 @@ export function briefHeading(brief: {label: string; date: string} | null, now: D
   return day.charAt(0).toUpperCase() + day.slice(1);
 }
 
-export function Brief({ranking, now = new Date()}: {ranking?: Ranking; now?: Date} = {}) {
+export function Brief({ranking, now = new Date(), nested = false}: {ranking?: Ranking; now?: Date; nested?: boolean} = {}) {
   const brief = currentBrief(now);
   return (
-    <aside class="app-brief" id={BRIEF_ID} tabIndex={-1} aria-label={t('shell.brief', language.value)} data-basis={brief?.basis}>
+    <aside class="app-brief" id={nested ? undefined : BRIEF_ID} tabIndex={-1} aria-label={t('shell.brief', language.value)} data-basis={brief?.basis}>
       {/* SC-LAUNCH-3: the lead names its own day (tomorrow until a time is chosen); the eyebrow heads the evidence for the dock's day. */}
       <Guard name="verdict"><Verdict now={now} /></Guard>
       <span class="ui-eyebrow">{briefHeading(brief, now, language.value)}</span>
@@ -71,11 +73,23 @@ export function Brief({ranking, now = new Date()}: {ranking?: Ranking; now?: Dat
   );
 }
 
+function PrototypeDesktopBrief({now}: {now: Date}) {
+  const [open, setOpen] = useState(false), trigger = useRef<HTMLButtonElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (open) detail.current?.focus(); }, [open]);
+  return <div class="app-prototype-column" id={BRIEF_ID} tabIndex={-1} data-prototype={prototypeLayout}
+    onKeyDown={event => { if (open && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); setOpen(false); trigger.current?.focus(); } }}>
+    <PrototypeAnswer now={now} onDetails={() => setOpen(!open)} detailsOpen={open} detailsRef={trigger} panelId="desktop-answer-details" primary={false} />
+    {!open && <PrintBriefButton />}
+    <div id="desktop-answer-details" class={open ? undefined : 'app-coast-print-brief'} ref={detail} tabIndex={-1}><Brief now={now} nested /></div>
+  </div>;
+}
+
 export function Desktop({now: fixedNow, clock}: {now?: Date; clock?: HourClock} = {}) {
-  const now = useHourNow(fixedNow, clock);
+  const now = useHourNow(fixedNow, clock), usePrototype = appView.value === 'coast' && !!region.value;
   return (
     <main class="app-main" data-overlay={appView.value === 'plan' || appView.value === 'reports' ? appView.value : undefined}>
-      {appView.value === 'fleet' ? <aside class="app-brief" aria-label={t('shell.fleet', language.value)}><Guard name="fleet"><Fleet /></Guard></aside> : <Brief now={now} />}
+      {usePrototype ? <PrototypeDesktopBrief now={now} /> : appView.value === 'fleet' ? <aside class="app-brief" aria-label={t('shell.fleet', language.value)}><Guard name="fleet"><Fleet /></Guard></aside> : <Brief now={now} />}
       <MapStage clock={clock}>
         {appView.value === 'conditions' ? <Guard name="conditions"><Conditions now={now} /></Guard> : appView.value === 'history' ? <Guard name="history"><History now={now} /></Guard> : <>{mapUnavailable.value ? null : <div class="app-chrome-left"><Guard name="mark-card"><MarkCard /></Guard><Guard name="legend"><Legend /></Guard></div>}<Guard name="layer-rail"><LayerRail /></Guard></>}
         <Guard name="time-dock"><TimeDock now={now} /></Guard>

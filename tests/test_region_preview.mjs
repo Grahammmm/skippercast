@@ -28,6 +28,9 @@ await s.prepareCatalogue('es');
 const at = id => s.state.syncFromURL(`https://s.test/map?region=${id}&profile=shore`);
 const ready = (id, list = directory.ports) => ({region: id, state: 'ready', list});
 const render = component => s.render(s.h(component, {}));
+// The compact badge is an operable native disclosure with its own reason.
+const mobilePreview = (html, label, reason, id) =>
+  html.includes(`data-region="${id}"`) && html.includes(`<details class="app-region-preview-label"><summary>${label}</summary><span class="app-region-preview-reason">${reason}</span></details>`);
 
 test('ready matching preview wins disagreement; foreign/loading/failed/empty/unknown never assert coverage', () => {
   const preview = directory.ports.find(p => p.region === 'monterey-point-sur');
@@ -49,7 +52,7 @@ test('actual preview/active, en/es: Location and Mobile badge; same reason befor
       for (const html of [location, mobile, where]) assert.equal(html.includes(reason), id === 'monterey-point-sur');
       if (id === 'monterey-point-sur') {
         assert.ok(location.includes(`class="app-region-preview-label">${label}`));
-        assert.ok(mobile.includes(`class="app-region-preview-label">${label}`));
+        assert.ok(mobilePreview(mobile, label, reason, id));
         assert.ok(where.indexOf(reason) < where.indexOf('<h2'));
       } else assert.doesNotMatch(location + mobile + where, /app-region-preview-label|app-region-preview-reason/);
     }
@@ -126,7 +129,7 @@ const badged = async (id, body, list) => {
   for (const lang of ['en', 'es']) {
     const reason = s.t('shell.regionPreview.reason', lang), label = s.t('shell.regionPreview.label', lang);
     const [location, mobile, where] = surfaces(lang);
-    const says = [location.includes(`class="app-region-preview-label">${label}`), mobile.includes(`class="app-region-preview-label">${label}`),
+    const says = [location.includes(`class="app-region-preview-label">${label}`), mobilePreview(mobile, label, reason, id),
       location.includes(reason), mobile.includes(reason), where.includes(reason)];
     out.push(says.every(Boolean) ? true : says.some(Boolean) ? 'partial' : false);
   }

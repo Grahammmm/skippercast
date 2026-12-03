@@ -134,6 +134,8 @@ export interface Engine {
   stopFlyover(): void;
   /** MapLibre's padding (RF0905-1: the phone's open band); the centre stays put. A library without setPadding ignores it. */
   setPadding(p: {top: number; bottom: number; left: number; right: number}): void;
+  /** Recompute an honest nautical distance for the available control width. */
+  fitScale(px: number): void;
   destroy(): void;
 }
 
@@ -191,9 +193,10 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
   const map = new lib.Map(mapOptions(host, options.style, options.camera, options.still, lang));
   map.keyboard.disableRotation();
   map.touchZoomRotate.disableRotation();
-  if (!options.still) {
+  const scale = options.still ? null : new lib.ScaleControl({unit: 'nautical', maxWidth: 120});
+  if (scale) {
     map.addControl(new lib.NavigationControl({showCompass: false}), 'bottom-right');
-    map.addControl(new lib.ScaleControl({unit: 'nautical', maxWidth: 120}), 'bottom-right');
+    map.addControl(scale, 'bottom-right');
     map.addControl(new SourcesLinkControl(lang), 'bottom-right');
   }
 
@@ -434,6 +437,12 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
     flyover,
     stopFlyover() { flight?.(); },
     setPadding(p) { if (typeof map.setPadding === 'function') map.setPadding(p); },
+    fitScale(px) {
+      const maxWidth = Math.min(120, Math.max(40, Math.floor(px)));
+      if (!scale || destroyed || scale.options.maxWidth === maxWidth) return;
+      scale.options.maxWidth = maxWidth;
+      scale.setUnit('nautical');
+    },
     setCamera(c) { flight?.(); cancelPick(); map.jumpTo({center: [c.longitude, c.latitude], zoom: c.zoom - ZOOM_OFFSET}); },
     setVisible(layerId, visible) {
       if (early && !map.getLayer(layerId)) early.visible.set(layerId, visible);

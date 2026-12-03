@@ -50,7 +50,7 @@ test('every other view keeps its detent at all three detents', async () => {
 
 test('the sheet applies viewDetent only when the view changes, so a later drag down is not forced back up', async () => {
   const source = await readFile(join(ROOT, 'web/app/Mobile.tsx'), 'utf8');
-  const effects = source.match(/useEffect\([^\n]*\);/g) ?? [];
+  const effects = source.match(/useEffect\([^\n]*setDetent[^\n]*\);/g) ?? [];
   assert.equal(effects.length, 2);
   assert.match(effects[0], /setDetent\(d => viewDetent\(appView\.value, d\)\), \[appView\.value\]\)/);
   // SC-LANDING-ORDER: the boat step opens a peeked sheet the same way, only when it is shown or closed.
