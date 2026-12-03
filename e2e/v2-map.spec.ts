@@ -1352,12 +1352,33 @@ test('the always-on depth contours read on click: a contour names its depth, the
   expect(pageErrors).toEqual([]);
 });
 
-test('a region without published contours shows no depth-contour key', async ({page, pageErrors, v2}) => {
-  await v2.open('app', {region: 'santa-cruz-monterey-bay', presentation: 'chart', layers: 'seafloor'});
+test('Santa Cruz without advertised contour files shows no depth-contour key', async ({page, pageErrors, v2}) => {
+  const region = 'santa-cruz-monterey-bay';
+  const contourRequests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith(`/regions/${region}/depth-contours`)) contourRequests.push(path);
+  });
+  // Pin the terrain-only Chart index for this negative case even after Santa Cruz publishes its pair.
+  // Other metadata and all real assets still come from the local app.
+  let servedIndex = false;
+  await page.route(`**/regions/${region}/region.json`, async route => {
+    const response = await route.fetch();
+    expect(response.ok(), 'the Santa Cruz region index exists').toBe(true);
+    const index = await response.json();
+    index.chart_files = (index.chart_files ?? []).filter((name: string) =>
+      name !== 'depth-contours.geojson' && name !== 'depth-contours-overview.geojson');
+    await route.fulfill({response, json: index});
+    servedIndex = true;
+  });
+  await v2.open('app', {region, presentation: 'chart', layers: 'seafloor'});
+  await expect.poll(() => servedIndex).toBe(true);
+  await expect(page.locator('.app-chart canvas.maplibregl-canvas')).toBeVisible();
   await showLayers(page);
   await expect(page.locator('.app-legend-depth-contours')).toHaveCount(0);
   await expect(page.locator('.app-legend .app-swatch[data-layer="depth-contours"]')).toHaveCount(0);
   await expect(page.locator('.app-legend .app-swatch[data-layer="depth-contours-edge"]')).toHaveCount(0);
+  expect(contourRequests, 'unadvertised contour files are not requested').toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 
