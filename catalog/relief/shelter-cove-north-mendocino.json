@@ -1,1 +1,132 @@
-{"bounds": [-124.8, 39.45, -123.6, 40.166666666666664], "bytes": 28350986, "detail_summary": {"depth_bands": [{"max_depth_m": 91.44, "min_depth_m": 0, "resolution_m": 4.0, "source_id": "noaa-bluetopo", "support_class": 2}, {"max_depth_m": 91.44, "min_depth_m": 0, "resolution_m": 16.0, "source_id": "noaa-bluetopo", "support_class": 2}], "mask": "transparent-nodata"}, "digest_root_sha256": "f7150a8b167deb218e044a8ae1c25727e41a057a9371be25c47656df0c23f22f", "envelope_sha256": "4e02a46bd4583457def9637ee69064e6a66c8c6ff2af527b722882e2d90f440b", "generation": "1e3263294a51a64da01c54aca0303be65b6acf15526c259a8b1a7964fa48552c", "maxzoom": 13, "minzoom": 8, "native_support_by_zoom": {"10": {"limit_m": 91.44, "sources": [], "tiles": 9}, "11": {"limit_m": 91.44, "sources": [], "tiles": 34}, "12": {"limit_m": 91.44, "sources": [], "tiles": 120}, "13": {"limit_m": 91.44, "sources": [], "tiles": 466}, "8": {"limit_m": 91.44, "sources": [], "tiles": 2}, "9": {"limit_m": 91.44, "sources": [], "tiles": 4}}, "previous": null, "private": false, "region": "shelter-cove-north-mendocino", "release_sha256": "ec4093c231fd3bc8a7683a292ec743cd3cddfc3c04ddb3ed8f36dbe7e5eb65f6", "schema": "sc-relief-pointer/1", "sha256": "2e62aa1a9f64f5665e456343728a429ef527fb6e505dd5cb3c7c4ef2a37bb948", "sources": [{"attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors", "estimated": true, "id": "noaa-bluetopo", "label": "estimated", "provider": "NOAA National Ocean Service, Office of Coast Survey", "rights": {"attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors", "attribution_required": false, "commercial_use": "unknown", "license": "U.S. public domain/CC0-1.0 product; check each contributor RAT for source restrictions", "public_display": "allowed", "terms_url": "https://nauticalcharts.noaa.gov/data/bluetopo_faq.html"}, "rights_class": "public", "source_url": "https://nauticalcharts.noaa.gov/data/bluetopo_specs.html", "survey_dates": ["unstated"], "vertical_datum": "NAVD88"}], "status": "reviewed", "style": {"baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b", "built_with": "nearshore-v1.0.0", "contours": null, "habitat": null}, "survey_detail": {"decoded": {"bytes": 1159016, "sha256": "c5565a4822e11195dcc677ec9caad87f4c8aa94a25af423ebc52bb433337ce0b"}, "wire": {"bytes": 194158, "sha256": "7e9ddc3f2242e2154d44b7295ba1b2fb9939e803864c55a3ecabf18fd096bd56"}}, "survey_gap": {"decoded": {"bytes": 16485, "sha256": "990465658eaab8986a599b7d4e55c79c29e7ba8c473d70e1d05cbbf1173edb30"}, "wire": {"bytes": 4155, "sha256": "6b1b0b30b5afba249c6dfd6efc6cc65a7b0d4db025c4e061bb8dd007a74d5e7e"}}}
+{
+  "region": "shelter-cove-north-mendocino",
+  "bounds": [
+    -124.8,
+    39.45,
+    -123.6,
+    40.166666666666664
+  ],
+  "minzoom": 8,
+  "maxzoom": 13,
+  "sources": [
+    {
+      "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+      "estimated": true,
+      "id": "noaa-bluetopo",
+      "label": "estimated",
+      "provider": "NOAA National Ocean Service, Office of Coast Survey",
+      "rights": {
+        "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+        "attribution_required": false,
+        "commercial_use": "unknown",
+        "license": "U.S. public domain/CC0-1.0 product; check each contributor RAT for source restrictions",
+        "public_display": "allowed",
+        "terms_url": "https://nauticalcharts.noaa.gov/data/bluetopo_faq.html"
+      },
+      "rights_class": "public",
+      "source_url": "https://nauticalcharts.noaa.gov/data/bluetopo_specs.html",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "NAVD88"
+    }
+  ],
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 4.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 16.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 9
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 34
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 120
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 466
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 2
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 4
+    }
+  },
+  "generation": "95055f0ae790855bd89122b06e8f60cb5a42373e88b83e760ec30a90e2f51dfe",
+  "digest_root_sha256": "f7150a8b167deb218e044a8ae1c25727e41a057a9371be25c47656df0c23f22f",
+  "schema": "sc-relief-pointer/1",
+  "status": "reviewed",
+  "private": false,
+  "release_sha256": "4a90f257fb992926050d3d26ecacf3915e36d29871987128c1ae4d5053321cb5",
+  "envelope_sha256": "75f7457dda3c4a9bff65d5dc104512474e27b9d73216cef0ac5bf87f1a926c26",
+  "sha256": "2e62aa1a9f64f5665e456343728a429ef527fb6e505dd5cb3c7c4ef2a37bb948",
+  "bytes": 28350986,
+  "previous": {
+    "generation": "1e3263294a51a64da01c54aca0303be65b6acf15526c259a8b1a7964fa48552c",
+    "release_sha256": "ec4093c231fd3bc8a7683a292ec743cd3cddfc3c04ddb3ed8f36dbe7e5eb65f6",
+    "envelope_sha256": "4e02a46bd4583457def9637ee69064e6a66c8c6ff2af527b722882e2d90f440b",
+    "sha256": "2e62aa1a9f64f5665e456343728a429ef527fb6e505dd5cb3c7c4ef2a37bb948",
+    "style": {
+      "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+      "built_with": "nearshore-v1.0.0",
+      "contours": null,
+      "habitat": null
+    }
+  },
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  },
+  "survey_detail": {
+    "decoded": {
+      "bytes": 1159016,
+      "sha256": "c5565a4822e11195dcc677ec9caad87f4c8aa94a25af423ebc52bb433337ce0b"
+    },
+    "wire": {
+      "bytes": 194158,
+      "sha256": "7e9ddc3f2242e2154d44b7295ba1b2fb9939e803864c55a3ecabf18fd096bd56"
+    }
+  },
+  "survey_gap": {
+    "decoded": {
+      "bytes": 16485,
+      "sha256": "990465658eaab8986a599b7d4e55c79c29e7ba8c473d70e1d05cbbf1173edb30"
+    },
+    "wire": {
+      "bytes": 4155,
+      "sha256": "6b1b0b30b5afba249c6dfd6efc6cc65a7b0d4db025c4e061bb8dd007a74d5e7e"
+    }
+  }
+}
