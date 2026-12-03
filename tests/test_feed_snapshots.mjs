@@ -232,63 +232,58 @@ test('an oversized table in flight does not make a resolving miss evict an extra
   } finally { useBucket(null); }
 });
 
-// Contract: actual release-table GETs are bounded and overflow waits FIFO. Bug: capping only tracked promises
-// lets uncached misses start GETs immediately even when all slots are occupied.
-test('release GETs are capped; overflow waits FIFO and reads uncached', async () => {
+// Contract: pending reads neither block other requests nor consume held-table capacity.
+// Bug: a cross-request queue would delay overflow, or pending entries would evict verified tables.
+test('release GETs start independently while only completed tables are held', async () => {
   const f = fixture(), cap = RELEASE_CACHE_ENTRIES;
   const gens = Array.from({length: cap + 2}, (_, i) => f.release('p' + i).generation);
   const keys = gens.map(g => `forecasts/.r2-releases/${g}.json`);
   const started = [], gates = new Map(), fetches = [];
   const turn = () => new Promise(resolve => setImmediate(resolve));
   const get = f.bucket.get;
-  let holding = true, active = 0, peak = 0;
+  let holding = true;
   f.bucket.get = async key => {
     if (!holding || !key.includes('/.r2-releases/')) return get(key);
-    started.push(key); peak = Math.max(peak, ++active);
-    try {
-      if (!gates.has(key)) {
-        let release;
-        const wait = new Promise(resolve => release = resolve);
-        gates.set(key, {wait, release});
-      }
-      await gates.get(key).wait;
-      return await get(key);
-    } finally { active--; }
+    started.push(key);
+    if (!gates.has(key)) {
+      let release;
+      const wait = new Promise(resolve => release = resolve);
+      gates.set(key, {wait, release});
+    }
+    await gates.get(key).wait;
+    return get(key);
   };
   const request = g => { point(f, g); const fetch = readBucketJSON(MANIFEST); fetches.push(fetch); return fetch; };
   useBucket({FEEDS: f.bucket});
   try {
     for (const g of gens.slice(0, cap)) request(g);
     await turn();
-    assert.deepEqual(started, keys.slice(0, cap), 'the first batch occupies every slot');
+    assert.deepEqual(started, keys.slice(0, cap), 'the first batch is still in flight');
 
     const duplicate = request(gens[0]);
     request(gens[cap]);
     useBucket({FEEDS: Object.freeze({get: f.bucket.get})});
-    request(gens[cap + 1]);  // an untaggable bucket must use the same cap and queue
+    request(gens[cap + 1]);
     useBucket({FEEDS: f.bucket});
     await turn();
-    assert.equal(started.length, cap, 'neither overflow GET starts while full, and the duplicate coalesces');
+    assert.deepEqual(started, [...keys.slice(0, cap), keys[0], ...keys.slice(cap)],
+      'the duplicate and both overflow requests start their own reads without waiting');
 
-    gates.get(keys[0]).release();
-    assert.equal((await fetches[0]).cycle, 'p0');
+    for (const key of keys.slice(0, cap)) gates.get(key).release();
+    await Promise.all(fetches.slice(0, cap));
     assert.equal((await duplicate).cycle, 'p0');
-    await turn();
-    assert.deepEqual(started, keys.slice(0, cap + 1), 'only the first waiter starts when one slot opens');
-    gates.get(keys[1]).release();
-    await fetches[1];
-    await turn();
-    assert.deepEqual(started, keys, 'the second waiter starts next, even though it cannot be cached');
-    for (const {release} of gates.values()) release();
-    await Promise.all(fetches);
-    assert.equal(peak, cap, 'actual concurrent GETs never exceeded the cap');
-
-    holding = false;
     const reads = tableReads(f);
     for (const g of gens.slice(0, cap)) { point(f, g); await readBucketJSON(MANIFEST); }
-    assert.equal(tableReads(f), reads, 'the first entry-bound fetches were held');
+    assert.equal(tableReads(f), reads, 'the first completed tables are held while later reads are pending');
+
+    for (const key of keys.slice(cap)) gates.get(key).release();
+    await Promise.all(fetches);
+    holding = false;
+    const after = tableReads(f);
     point(f, gens[cap]); await readBucketJSON(MANIFEST);
-    assert.equal(tableReads(f), reads + 1, 'a fetch past the in-flight bound was not held');
+    assert.equal(tableReads(f), after, 'a completed overflow table is now held');
+    point(f, gens[cap + 1]); await readBucketJSON(MANIFEST);
+    assert.equal(tableReads(f), after + 1, 'the untaggable bucket cannot reuse its table');
   } finally {
     holding = false;
     for (const {release} of gates.values()) release();

@@ -52,20 +52,11 @@ async function loadRelease(selected: Pick<R2Bucket, 'get'>, prefix: string, gene
  */
 export const RELEASE_CACHE_ENTRIES = 8;
 export const RELEASE_CACHE_BYTES = 8 * 1024 * 1024;
-const releases = new Map<string, {table: Promise<Snapshot>; bytes: number}>();  // held: verified, sized, counted against both bounds
-const loading = new Map<string, Promise<Snapshot>>();  // in flight: not held, so never counted against (or evicting from) the cache
-let activeReleaseLoads = 0;
-const releaseWaiters: Array<() => void> = [];
-async function withReleaseSlot<T>(load: () => Promise<T>): Promise<T> {
-  if (activeReleaseLoads < Math.max(1, RELEASE_CACHE_ENTRIES)) activeReleaseLoads++;
-  else await new Promise<void>(ready => releaseWaiters.push(ready));
-  try { return await load(); } finally {
-    const next = releaseWaiters.shift();
-    // Hand the slot directly to the oldest waiter so a new arrival cannot jump the queue.
-    if (next) next();
-    else activeReleaseLoads--;
-  }
-}
+// INC-300: only FULFILLED tables are shared. A request never awaits a promise another request created and has not
+// settled (an in-flight load or a slot handed over by another request): workerd cancels such a request as hung
+// ("The script will never generate a response", error 1101 -> HTTP 500 with no X-Feed-Generation). Each request
+// loads a table it does not find held, itself.
+const releases = new Map<string, {table: Snapshot; bytes: number}>();  // held: verified, sized, counted against both bounds
 // The per-request cost meter (cost-ceiling.ts) wraps the bound bucket in a fresh Proxy with only a `get` trap, so
 // own-property definition and lookup reach the bucket itself: the tag names the bucket, not the wrapper.
 const NAMESPACE = Symbol('skippercast.feedReleaseNamespace');
@@ -86,23 +77,15 @@ function trimReleases(): void {
   }
 }
 function releaseTable(selected: Pick<R2Bucket, 'get'>, prefix: string, generation: string): Promise<Snapshot> {
-  const load = () => loadRelease(selected, prefix, generation);
   const id = RELEASE_CACHE_ENTRIES > 0 ? namespaceOf(selected) : null;
-  if (id === null) return withReleaseSlot(load);
-  const name = `${id}/${prefix}/${generation}`, held = releases.get(name);
-  if (held) { releases.delete(name); releases.set(name, held); return held.table; }
-  const pending = loading.get(name);
-  if (pending) return pending;
-  // Overflow waits for a slot and reads uncached; it never enters the coalescing map or the held cache.
-  if (activeReleaseLoads >= RELEASE_CACHE_ENTRIES) return withReleaseSlot(load);
-  const table = withReleaseSlot(() => load().then(({bytes, ...snapshot}) => {
-    loading.delete(name);
-    // Held only once its size is known; an oversized table is served but never held and evicts nothing.
-    if (bytes <= RELEASE_CACHE_BYTES) { releases.set(name, {table: Promise.resolve(snapshot), bytes}); trimReleases(); }
+  const name = id === null ? null : `${id}/${prefix}/${generation}`, held = name === null ? undefined : releases.get(name);
+  if (name !== null && held) { releases.delete(name); releases.set(name, held); return Promise.resolve(held.table); }
+  // Not held: this request reads and checks the table itself (never another request's in-flight load).
+  return loadRelease(selected, prefix, generation).then(({bytes, ...snapshot}) => {
+    // Held only once verified and sized; an oversized table is served but never held and evicts nothing.
+    if (name !== null && bytes <= RELEASE_CACHE_BYTES && !releases.has(name)) { releases.set(name, {table: snapshot, bytes}); trimReleases(); }
     return snapshot;
-  }, (error: unknown) => { loading.delete(name); throw error; }));
-  loading.set(name, table);
-  return table;
+  });
 }
 
 /** Capture the bucket and pin each prefix once for a multi-file operation. */
@@ -322,7 +305,11 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
   const withheld = withholdsCatch(logicalKey);
   const edge: {cache: Cache | null; hit?: Response} = selected && !survey && !positive && !withheld && !logicalKey.startsWith('tiles/seafloor/') ? await edgeLookup(request, logicalKey, build) : {cache: null};
   if (edge.hit) return edge.hit;
-  const target = await resolver(selected)(logicalKey);
+  // INC-300: a storage failure while resolving the release is a fail-closed 503, never an exception that escapes
+  // to the runtime (onError rethrows outside /api/ -> HTTP 500, no generation, not retryable by the reader).
+  const storageUnavailable = () => new Response(JSON.stringify({error: 'Feed unavailable'}), {status: 503, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '1'}});
+  let target: Awaited<ReturnType<ReturnType<typeof resolver>>>;
+  try { target = await resolver(selected)(logicalKey); } catch { return storageUnavailable(); }
   if (target.missing) return new Response('Not found', {status: 404, headers: {'Cache-Control': 'no-store'}});
   const key = target.key;
   // Seafloor source/cache/review prefixes are never feeds. Public archives
@@ -380,7 +367,9 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
     // Seafloor archives are gated on a live publication receipt and never cached.
     const fill = edge.cache && !seafloor ? edgeFill(edge.cache, request, key, logicalKey, headers, ctx, build, selected) : undefined;
     const conditional = conditionalHeaders(request);
-    let object = await selected.get(key, {range: request.headers, onlyIf: conditional}) as R2Object | R2ObjectBody | null;
+    let object: R2Object | R2ObjectBody | null;
+    try { object = await selected.get(key, {range: request.headers, onlyIf: conditional}) as R2Object | R2ObjectBody | null; }
+    catch { return storageUnavailable(); }
     if (object) {
       if (publication && object.customMetadata?.sha256 !== expectedHash) {
         return new Response('Seafloor archive revision unavailable', {status: 503, headers});
@@ -399,7 +388,9 @@ export async function serveFeed(request: Request, path: string, assets: Fetcher 
       if (object.range && request.headers.has('Range') && !ifRangeHolds(request.headers.get('If-Range'), object.httpEtag, object.uploaded instanceof Date ? object.uploaded.getTime() : undefined)) {
         // If-Range failed: ignore Range and send the whole file, read only at the ETag just checked so no two versions are joined.
         await (object.body as ReadableStream | null)?.cancel().catch(() => {});
-        const whole = await selected.get(key, {onlyIf: new Headers({'If-Match': object.httpEtag})}) as R2Object | R2ObjectBody | null;
+        let whole: R2Object | R2ObjectBody | null;
+        try { whole = await selected.get(key, {onlyIf: new Headers({'If-Match': object.httpEtag})}) as R2Object | R2ObjectBody | null; }
+        catch { return storageUnavailable(); }
         if (!whole || !('body' in whole) || whole.httpEtag !== object.httpEtag) {
           if (whole && 'body' in whole) await (whole.body as ReadableStream | null)?.cancel().catch(() => {});
           return new Response('Feed object changed; retry', {status: 503, headers: {'Cache-Control': 'no-store', 'Retry-After': '1'}});
