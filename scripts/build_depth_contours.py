@@ -78,7 +78,8 @@ OVERVIEW_TOLERANCE_NOTE = ('ft-v3 tiers that stop at a zoom: traced lines simpli
                            'a one-sided shortcut at the same tolerance that cuts off no unknown cell shallower than the '
                            'line (same shoal guard) is tried next, at each tolerance; the native tolerance is used instead where these '
                            'would leave measured water or cross an unknown-support shoal, else the traced line. '
-                           'The native tier is unchanged. Shortcuts only between vertices strictly inside the region; '
+                           'The native tolerance stays at 3 m; native and overview shortcuts preserve the side of shallow cells in the raster frame '
+                           'and reject shortcuts too close to their centres. Shortcuts only between vertices strictly inside the region; '
                            'every segment touching the region edge is kept, so published part count and edge crossings '
                            'equal the unsimplified trace.')
 V2_COARSE_TOLERANCE_M = 6
@@ -493,7 +494,6 @@ def line_parts(geometry):
 def _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat):
     """Keep a shortcut only if it cannot move a raw unknown-support shoal across the line."""
     from shapely import intersects_xy, transform
-    from shapely.ops import polygonize
 
     x0, y0, x1, y1 = original.bounds
     sx0, sy0, sx1, sy1 = short.bounds
@@ -517,13 +517,54 @@ def _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat):
     if not rr.size:
         return short
 
-    x, y = lonlat.transform(*(centres @ (cc + col0, rr + row0)))
+    px, py = (np.asarray(v, dtype=float) for v in centres @ (cc + col0, rr + row0))
+    # A segment is straight in the raster frame, but its lon/lat (and Web Mercator) image is a different straight
+    # segment between the transformed ends; the two bow apart by about L^2/(8R) for a segment of length L. A shallow
+    # centre that close to the shortcut can sit on different sides in different frames, so refuse it in every frame:
+    # keep a band of L^2/(4R) (twice the largest separation measured across California) plus 1 um around each
+    # segment. Exact and sub-micrometre hits are the near-zero case. A wider band (4x + 1 mm) cost +41%/+59% vertices
+    # at tiers 0/1 on Fort Bragg tile set 2 for no safety gain in the G45 matrix; this band costs none there.
+    if _v3_near_shortcut(short, px, py):
+        return original
+    if not _v3_sides_kept(original, short, px, py):
+        return original
+    x, y = lonlat.transform(px, py)
     # Compare before the lon/lat clip: clipping can open the faces between
     # the two lines and make a shoal on the inside of the clip undetectable.
-    if intersects_xy(short_ll, x, y).any() or any(
-            intersects_xy(face, x, y).any() for face in polygonize(unary_union([orig_ll, short_ll]))):
+    if intersects_xy(short_ll, x, y).any() or not _v3_sides_kept(orig_ll, short_ll, x, y):
         return original
     return short
+
+
+def _v3_near_shortcut(short, px, py):
+    """True if a centre lies within the frame-disagreement band of a segment of the shortcut."""
+    from shapely import distance, dwithin, linestrings, points
+
+    coords = np.asarray(short.coords)
+    seg_len = np.hypot(*np.diff(coords, axis=0).T)
+    radius = EARTH_CIRCUMFERENCE_M / (2 * np.pi)
+    bands = 1e-6 + seg_len ** 2 / (4 * radius)
+    pts = points(px, py)
+    near = distance(short, pts) <= bands.max()
+    if not near.any():
+        return False
+    segs = linestrings(np.stack([coords[:-1], coords[1:]], axis=1))
+    return bool(dwithin(segs[:, None], pts[near][None, :], bands[:, None]).any())
+
+
+def _v3_sides_kept(original, short, x, y):
+    """True if no point lies between the two lines (same frame for all three)."""
+    from shapely import intersects_xy
+    from shapely.geometry import Polygon
+    from shapely.ops import polygonize
+
+    if original.is_closed:
+        # A ring: the faces between the two lines are the symmetric difference of their interiors. The common
+        # interior (the shoal the ring surrounds) does not change side and must not count against the shortcut.
+        inner_o, inner_s = Polygon(original.coords), Polygon(short.coords)
+        if inner_o.is_valid and inner_s.is_valid:
+            return not intersects_xy(inner_o.symmetric_difference(inner_s), x, y).any()
+    return not any(intersects_xy(face, x, y).any() for face in polygonize(unary_union([original, short])))
 
 
 def v3_line_tolerances(stop, cell, bounds):
