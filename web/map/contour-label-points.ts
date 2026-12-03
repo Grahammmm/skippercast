@@ -7,10 +7,20 @@ export type ScreenRect = {left: number; top: number; right: number; bottom: numb
 export type LabelPoints = {type: 'FeatureCollection'; features: {type: 'Feature'; properties: {depth_ft: number};
   geometry: {type: 'Point'; coordinates: [number, number]}}[]};
 type LonLat = [number, number];
-type Part = {depth: number; line: readonly LonLat[]};
+type Bounds = {west: number; south: number; east: number; north: number};
+type Part = {depth: number; line: readonly LonLat[]; bounds: Bounds};
 const HALF_WIDTH = 24, HALF_HEIGHT = 10, MIN_RUN = 44;
 const MAX_PROJECTED_VERTICES = 50_000, MAX_LABELS = 32;
 const mix = (a: XY, b: XY, t: number): XY => ({x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t});
+
+function boundsOf(line: readonly LonLat[]): Bounds {
+  let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+  for (const [lon, lat] of line) {
+    west = Math.min(west, lon); south = Math.min(south, lat);
+    east = Math.max(east, lon); north = Math.max(north, lat);
+  }
+  return {west, south, east, north};
+}
 
 /** Keep separate components separate. Minor contours, edges and areas never get these labels. */
 export function indexParts(features: readonly Record<string, unknown>[]): Part[] {
@@ -18,8 +28,9 @@ export function indexParts(features: readonly Record<string, unknown>[]): Part[]
   for (const f of features) {
     const p = f.properties as Record<string, unknown>, g = f.geometry as {type: string; coordinates: unknown};
     if (p.kind !== 'contour' || p.index !== true || !Number.isInteger(p.depth_ft) || (p.depth_ft as number) <= 0) continue;
-    if (g.type === 'LineString') parts.push({depth: p.depth_ft as number, line: g.coordinates as LonLat[]});
-    if (g.type === 'MultiLineString') for (const line of g.coordinates as LonLat[][]) parts.push({depth: p.depth_ft as number, line});
+    const lines = g.type === 'LineString' ? [g.coordinates as LonLat[]] : g.type === 'MultiLineString' ? g.coordinates as LonLat[][] : [];
+    // Cache per-component extents once for this tier, not on every camera idle.
+    for (const line of lines) if (line.length >= 2) parts.push({depth: p.depth_ft as number, line, bounds: boundsOf(line)});
   }
   return parts;
 }
@@ -46,9 +57,14 @@ export function contourLabelPoints(parts: readonly Part[], view: Pick<MapView, '
   const r = {left: viewport.left + HALF_WIDTH, right: viewport.right - HALF_WIDTH,
     top: viewport.top + HALF_HEIGHT, bottom: viewport.bottom - HALF_HEIGHT};
   if (r.right <= r.left || r.bottom <= r.top || spacing <= 0) return result;
+  // Compare geographic bounds before projecting vertices. Overlap is only a coarse
+  // test: a crossing with both endpoints outside still needs exact screen clipping.
+  const corners = [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]] as const;
+  const visible = boundsOf(corners.map(([x, y]) => { const {lon, lat} = view.unproject(x, y); return [lon, lat]; }));
   let vertices = 0, probes = 0;
-  for (const {depth, line} of parts) {
+  for (const {depth, line, bounds} of parts) {
     if (result.features.length >= MAX_LABELS || probes >= 512) break;
+    if (bounds.east < visible.west || bounds.west > visible.east || bounds.north < visible.south || bounds.south > visible.north) continue;
     if (line.length > MAX_PROJECTED_VERTICES - vertices) continue;
     vertices += line.length;
     let run: Segment[] = [], length = 0;
@@ -82,7 +98,6 @@ export function contourLabelPoints(parts: readonly Part[], view: Pick<MapView, '
       }
       run = []; length = 0;
     };
-    if (line.length < 2) continue;
     let prev = view.project(...line[0]!);
     for (let i = 1; i < line.length; i++) {
       const next = view.project(...line[i]!);
