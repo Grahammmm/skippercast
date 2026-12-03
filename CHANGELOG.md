@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Depth contour generation simplifies closed rings around shoals without moving the contour across shallow cells with unknown survey support.
+- Depth numbers can appear on tight index contours where curved text would not fit. The contour lines and navigation warning are unchanged.
 
 - The chart legend and depth contour details count omitted surveys without naming them. Survey provenance and the navigation warning are unchanged.
 
