@@ -244,7 +244,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // BODY09 mounts Reports/CatchCards, not the rail or terrain options; catch markup, CSS, tokens and contrast thresholds are unchanged.
   // Gap 3 (terrain-only regions): LayerRail.tsx shows Depth lines / Seafloor type off with a catalogue note where the region publishes no contour file or seafloor (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
   // Gap 3 follow-up (held seafloor): LayerRail.tsx also shows Seafloor type off with a catalogue note while the region's seafloor publication is held (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
-  "web/app/LayerRail.tsx": "27d5789fe776642723c5ca24a8d133906eaa7581206e6a254ad34ee7c4aa6cd0",
+  // SC2137-04: the Currents source select localizes option text only. BODY09 mounts Reports, not the rail; no CSS, token or catch markup change.
+  "web/app/LayerRail.tsx": "bd6332ecf8bf79d9aefa1297e1397b67911fc976c3ad36399939f2895d2c0cc0",
   // SC-MAIN-FLAKE (#1400, contours drawn signal): MapStage.tsx only passes host: chartHost.current! to
   // createDepthContours, which sets data-contours-drawn on that host only with the exact ?diagnostics=1 parameter.
   // No class, colour, token or paint change; BODY09 mounts Reports/CatchCards, never MapStage. contrast(),
