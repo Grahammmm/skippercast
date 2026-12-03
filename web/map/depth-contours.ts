@@ -33,6 +33,7 @@ import {readPalette, sknColor, type Palette} from './palette.ts';
 import {camera} from './stage.ts';
 import {LABEL_FONT, PLACE_LABELS, mapControl} from './style.ts';
 import {paintEdits} from './theme-restyle.ts';
+import {contourLabelPoints, indexParts, type LabelPoints} from './contour-label-points.ts';
 
 const REGISTRY_ID = 'depth-contours';
 /** EC6 (docs/seafloor-ec.md): where the survey could not be verified, a muted area under a dashed outline. */
@@ -46,6 +47,9 @@ export const DEPTH_LINE_INDEX = 'depth-contours-line-index';
 export const DEPTH_HIT = 'depth-contours-hit';
 /** Labels on the index contours only, at every zoom (MSK-2, G's nearshore kit). */
 export const DEPTH_LABEL = 'depth-contours-label';
+export const DEPTH_LABEL_FALLBACK = 'depth-contours-label-fallback';
+const LABEL_POINTS_SOURCE = 'depth-contours-label-points';
+const NO_LABELS: LabelPoints = {type: 'FeatureCollection', features: []};
 /** The overlay's bottom layer: the fields below it (water temperature, swell) draw under it (§ 9 order). */
 export const DEPTH_BOTTOM = DEPTH_UNRESOLVED_FILL;
 /** The MapLibre zoom the full contours load from (depth_contours.py OVERVIEW_MAX_ZOOM); `?view=` zooms are ZOOM_OFFSET more. */
@@ -264,16 +268,20 @@ function contoursAt(data: ContourCollection, zoom: number, inPierWindow?: (featu
  * (web/map/nearshore-style.gen.ts), the same in both themes; `style` is that module unless a test hands in an edited copy. */
 export function contoursOverlay(p: Palette, data: ContourCollection, style: NearshoreStyle = NEARSHORE_STYLE): Overlay {
   return {
-    sources: {[DEPTH_CONTOURS_SOURCE]: {type: 'geojson', data, attribution: layerEntry(REGISTRY_ID).attribution} as MapLibre.SourceSpecification},
-    layers: contourLayers(p, style),
-    themePaint: palette => paintEdits(contourLayers(palette, style)),
+    sources: {[DEPTH_CONTOURS_SOURCE]: {type: 'geojson', data, attribution: layerEntry(REGISTRY_ID).attribution} as MapLibre.SourceSpecification,
+      ...data.set === FT_V3 ? {[LABEL_POINTS_SOURCE]: {type: 'geojson', data: NO_LABELS}} : {}},
+    layers: contourLayers(p, style, data.set === FT_V3),
+    themePaint: palette => paintEdits(contourLayers(palette, style, data.set === FT_V3)),
   };
 }
 
-function contourLayers(p: Palette, style: NearshoreStyle): MapLibre.LayerSpecification[] {
+function contourLayers(p: Palette, style: NearshoreStyle, fallback: boolean): MapLibre.LayerSpecification[] {
   const contour = ['==', ['get', 'kind'], 'contour'], index = ['==', ['get', 'index'], true];
   const unresolved = ['==', ['get', 'kind'], 'unresolved-area'];
   const c = style.contours, type = style.typography;
+  const labelLayout = {'text-field': ['concat', ['to-string', ['get', 'depth_ft']], ' ft'], 'text-font': [LABEL_FONT],
+    'text-size': kitZoom(type.contour_label.size_px)};
+  const labelPaint = {'text-color': sknColor(p, type.ink), 'text-halo-color': sknColor(p, type.halo), 'text-halo-width': type.contour_label.halo_px};
   const wk = mapControl(p.mapContourWidth, 'map-contour-width', 'positive');  // 1 = the kit's widths as drawn
   // A zoom curve must stay the outermost expression, so the verified factor multiplies each stop.
   const width = (pairs: readonly (readonly [number, number])[]) => {
@@ -293,11 +301,11 @@ function contourLayers(p: Palette, style: NearshoreStyle): MapLibre.LayerSpecifi
     line(DEPTH_LINE, ['!', index], sknColor(p, c.ink), c.minor),
     line(DEPTH_LINE_INDEX, index, sknColor(p, c.index_ink), c.index),
     {id: DEPTH_HIT, type: 'line', source: DEPTH_CONTOURS_SOURCE, paint: {'line-color': p.mapContour, 'line-width': 12, 'line-opacity': 0}},
+    // Native text retains priority; fallback symbols do not bypass ordinary map collisions.
+    ...fallback ? [{id: DEPTH_LABEL_FALLBACK, type: 'symbol', source: LABEL_POINTS_SOURCE, layout: labelLayout, paint: labelPaint}] : [],
     // Labels on index lines only (kit `contours.tiers[].label`); DM Sans Medium stays the map font (kit conflict C13).
     {id: DEPTH_LABEL, type: 'symbol', source: DEPTH_CONTOURS_SOURCE, filter: ['all', contour, index],
-      layout: {'symbol-placement': 'line', 'text-field': ['concat', ['to-string', ['get', 'depth_ft']], ' ft'], 'text-font': [LABEL_FONT],
-        'text-size': kitZoom(type.contour_label.size_px), 'symbol-spacing': c.label.symbol_spacing_px, 'text-max-angle': 30},
-      paint: {'text-color': sknColor(p, type.ink), 'text-halo-color': sknColor(p, type.halo), 'text-halo-width': type.contour_label.halo_px}},
+      layout: {...labelLayout, 'symbol-placement': 'line', 'symbol-spacing': c.label.symbol_spacing_px, 'text-max-angle': 30}, paint: labelPaint},
   ] as MapLibre.LayerSpecification[];
 }
 
@@ -383,6 +391,29 @@ export interface DepthContourOptions {
 export const CONTOUR_RETRY_MS = 60_000;
 type Loaded = {region: string; path: string; result: ContourAssessment | 'none'; retryAt?: number};
 
+/** Only the settled view is sampled. Read the chrome boxes once, not once per label candidate. */
+function watchLabelPoints(e: Engine, host: HTMLElement, visible: ContourCollection) {
+  const parts = indexParts(visible.features);
+  let key = '';
+  const stop = e.view.on('idle', () => {
+    const rect = host.getBoundingClientRect();
+    const doc = host.ownerDocument;
+    const local = (box: DOMRect) => ({left: box.left - rect.left, top: box.top - rect.top,
+      right: box.right - rect.left, bottom: box.bottom - rect.top});
+    const data = !rect.width || !rect.height || !parts.length || e.rendered(DEPTH_LABEL) !== 0 ? NO_LABELS
+      : contourLabelPoints(parts, e.view, {left: Math.max(0, -rect.left), top: Math.max(0, -rect.top),
+        right: Math.min(rect.width, doc.documentElement.clientWidth - rect.left),
+        bottom: Math.min(rect.height, doc.documentElement.clientHeight - rect.top)},
+        Array.from(doc.querySelectorAll('.app-top, .ui-sheet, .app-dock, .app-rail, .maplibregl-ctrl'),
+          element => element.getBoundingClientRect()).filter(box => box.width && box.height).map(local),
+        NEARSHORE_STYLE.contours.label.symbol_spacing_px);
+    const next = data.features.length ? JSON.stringify(data.features) : '';
+    // setData triggers another idle; never publish the same point set again.
+    if (next !== key) { key = next; e.setData(LABEL_POINTS_SOURCE, data); }
+  });
+  return () => { stop(); if (key) e.setData(LABEL_POINTS_SOURCE, NO_LABELS); };
+}
+
 /** Loads, checks and draws the region's contours; created with the Chart (web/app/MapStage.tsx `layers`). */
 export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), page = () => location.href, palette = () => readPalette(), now = () => Date.now(), host, diagnostics}: DepthContourOptions) {
   const loaded = signal<Loaded | null>(null);
@@ -457,6 +488,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       }
       e.setData(DEPTH_CONTOURS_SOURCE, visible as never);
       drawn = true; drawnOn = e;
+      if (host?.getBoundingClientRect && data.set === FT_V3) return watchLabelPoints(e, host, visible);
     }),
     // Diagnostics only (the count is a rendered-feature query): what a click can pick, as MapLibre last drew it.
     effect(() => {
