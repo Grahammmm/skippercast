@@ -16,9 +16,16 @@ from pathlib import Path
 import re
 import sys
 
-CONTOUR = {'big-sur-coast', 'cambria-san-simeon', 'point-arguello-conception', 'south-big-sur-san-simeon'}
-TERRAIN = {'monterey-point-sur', 'santa-cruz-monterey-bay'}
-REGIONS = CONTOUR | TERRAIN
+ROOT = Path(__file__).resolve().parents[2]
+if not __package__:
+    sys.path[:0] = [str(ROOT), str(ROOT / 'src')]
+
+from scripts.relief.central_preview_identities import TERRAIN_ONLY as TERRAIN  # noqa: E402
+from scripts.relief.central_region_packet_compare import REGIONS as REHEARSAL_REGIONS  # noqa: E402
+
+# This is the pinned rehearsal packet, not a stage dispatch list.
+REGIONS = set(REHEARSAL_REGIONS)
+CONTOUR = REGIONS - TERRAIN
 SUFFIXES = ('', '-overview')
 BASELINE = {f'/regions/morro-bay/depth-contours{s}.geojson' for s in SUFFIXES}
 PROBES = ({f'/regions/{r}/depth-contours{s}.geojson' for r in TERRAIN for s in SUFFIXES}

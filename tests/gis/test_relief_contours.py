@@ -708,8 +708,12 @@ def test_region_stage_preserves_siblings_and_refuses_ineligible_mosaic_cells(tmp
         tokens = json.loads((root / 'style' / default['file']).read_bytes())
         rules = json.loads((root / 'style/groups.json').read_bytes())
         c = default['digests']['contours']
-        assert receipt['params'].keys() == {'set', 'refused_sources', 'contours'}
+        assert receipt['params'].keys() == {'set', 'refused_sources', 'contours', 'fit_whole_line'}
         assert receipt['params']['contours'] == c and receipt['params']['set'] == 'ft-v3'
+        # A lost declaration lookup must not silently put the wrong fitting policy in the receipt.
+        declared = json.loads((ROOT / 'catalog/stage-regions.json').read_bytes())['regions']
+        assert r.id in declared  # Morro Bay is the declared-region case.
+        assert receipt['params']['fit_whole_line'] is (r.id in declared)
         assert receipt['metrics']['style'] == {'built_with': base_version, 'sha256': default['sha256'], 'contours': c}
         assert all('style/' not in item['path'] for item in receipt['inputs'])
         v3 = json.loads((r.dir / 'layers/contours/contours.geojson').read_bytes())
@@ -760,6 +764,8 @@ def test_region_stage_preserves_siblings_and_refuses_ineligible_mosaic_cells(tmp
                 release = json.loads((r.dir / 'release' / gen / 'release.json').read_bytes())
                 assert release['style']['contours'] == new_entry['digests']['contours']
         return
+    assert receipt['params'].keys() == {'set', 'refused_sources'}
+    assert receipt['params']['set'] == dc.FT_V2
     # Selection may bind the owner-cleared original, but neither a valid mosaic nor an owner marker
     # grants clearance to nonpublic, MBARI, excluded or unlicensed rows.
     assert {entry['source_id']: entry['reason'] for entry in receipt['params']['refused_sources']} == {

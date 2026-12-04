@@ -24,31 +24,31 @@ import re
 import subprocess
 import sys
 
-if __name__ == '__main__':
+ROOT = Path(__file__).resolve().parents[2]
+if __name__ == '__main__' or not __package__:
     sys.dont_write_bytecode = True
+    sys.path.insert(0, str(ROOT / 'src'))
+
+from skippercast.relief import stage_regions  # noqa: E402
 
 REGION = 'morro-bay'
-# The six Central Coast regions share ONE separate preview Worker and bucket of their own
-# (.github/workflows/central-stage-preview.yml), one region per run; Morro keeps its own. The four
-# contour-bearing regions pin and serve a detail + overview contour pair; the two terrain-only regions
-# (no contours to pin) carry only their relief pointer and /sources credits. Statewide regions beyond the
-# Central Coast are staged the same way on the same Central preview target, one at a time as their
-# pipeline runs finish: each is listed in STATEWIDE_REGIONS and also in CENTRAL_REGIONS (contour-bearing)
-# or TERRAIN_ONLY_REGIONS (no reviewed contours yet). A North Coast region stays terrain-only until the native
-# resolution of its source originals is reviewed and its own contour data PR moves it to CENTRAL_REGIONS
-# (all three North Coast regions now: their BlueTopo native resolutions are pinned); until that data PR
-# pins a contour style the region still serves terrain only.
-STATEWIDE_REGIONS = ('fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino')
-CENTRAL_REGIONS = ('big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception',
-                   'fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino')
-TERRAIN_ONLY_REGIONS = ('monterey-point-sur', 'santa-cruz-monterey-bay')
-STAGE_REGIONS = (*CENTRAL_REGIONS, *TERRAIN_ONLY_REGIONS)
-REGIONS = (REGION, *STAGE_REGIONS)
-# Each region may be previewed only on its own group's Worker and bucket, so a Central run can never
-# overwrite the Morro preview (or the other way round).
-STAGE_TARGETS = {REGION: ('skippercast-morro-stage', 'skippercast-feeds-stage'),
-                 **{region: ('skippercast-central-stage', 'skippercast-feeds-central-stage')
-                    for region in STAGE_REGIONS}}
+_DECLARATIONS = stage_regions.declarations(ROOT)
+STAGE_REGIONS = tuple(region for region, facts in _DECLARATIONS.items() if facts.group == 'central')
+TERRAIN_ONLY_REGIONS = tuple(region for region in STAGE_REGIONS if _DECLARATIONS[region].terrain_only)
+CENTRAL_REGIONS = tuple(region for region in STAGE_REGIONS if region not in TERRAIN_ONLY_REGIONS)
+REGIONS = tuple(_DECLARATIONS)
+_TARGETS = {'morro': ('skippercast-morro-stage', 'skippercast-feeds-stage'),
+            'central': ('skippercast-central-stage', 'skippercast-feeds-central-stage')}
+STAGE_TARGETS = {region: _TARGETS[facts.group] for region, facts in _DECLARATIONS.items()}
+
+
+def stage_facts(region: str, trusted_root: Path | None = None):
+    return stage_regions.read(region, ROOT if trusted_root is None else trusted_root)
+
+
+def terrain_only(region: str, trusted_root: Path | None = None) -> bool:
+    facts = stage_facts(region, trusted_root)
+    return facts is not None and facts.terrain_only
 
 
 def pointer_path(region: str) -> str:

@@ -1,3 +1,6 @@
+/** Owner-set client display cutoff (PR #425), not the publication interval. */
+export const HISTORY_DISPLAY_MAX_AGE_HOURS = 36;
+
 export type HistoryMetric='waterTempF'|'airTempF'|'windKnots'|'gustKnots'|'waveFt'|'periodS';
 export type HistoryValues=Record<HistoryMetric,number|null>;
 export type HistoricalObservation=HistoryValues&{at:string};

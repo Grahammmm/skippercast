@@ -239,5 +239,63 @@ class RobotsRedirectTests(unittest.TestCase):
         self.assertEqual(self.server.paths.count(("loop.example.gov", "/robots.txt")), 6)  # 1 + 5 hops
 
 
+def test_robots_refusal_retries_and_only_serves_fresh_cache(tmp_path, monkeypatch):
+    # A transient denial must not suppress the run; a persistent one must never
+    # open a content connection, refresh cache age, or override an actual rule.
+    from datetime import datetime, timezone
+    from unittest.mock import Mock
+
+    import pytest
+
+    from skippercast import http
+
+    url = "https://reports.example.org/boats"
+    now = datetime(2026, 11, 29, tzinfo=timezone.utc).timestamp()
+    for label, statuses, stored, expected in (
+        ("recovers", (403, 403, 200), None, b"live"),
+        ("cached", (401, 403, 403), "2026-11-15T00:00:00Z", b"previous"),
+        ("missing", (403, 403, 403), None, None),
+        ("expired", (403, 403, 403), "2026-11-14T23:59:59Z", None),
+        ("explicit rule", (200,), "2026-11-28T00:00:00Z", None),
+        ("corrupt", (403, 403, 403), "2026-11-28T00:00:00Z", None),
+        ("oversized", (403, 403, 403), "2026-11-28T00:00:00Z", None),
+    ):
+        cache = http.HTTPCache(tmp_path / label)
+        if stored:
+            monkeypatch.setattr(http, "stamp", lambda: stored)
+            cache.store(url, b"previous", http.Headers([("ETag", '"prior"')]))
+            if label == "corrupt":
+                next(cache.directory.glob("*.body")).write_bytes(b"corrupt")
+        sleep = Mock()
+        net = FleetSession({"reports.example.org"}, (), cache=cache,
+                           wall_clock=lambda: now, sleep=sleep)
+        robots = b"User-agent: *\nDisallow: /boats\n" if label == "explicit rule" else ROBOTS
+        fetch_robots = Mock(side_effect=[http.Response(url, url, code, http.Headers(), robots, http.Receipt(url))
+                                        for code in statuses])
+        live = Mock(return_value=http.Response(url, url, 200, http.Headers(), b"live", http.Receipt(url)))
+        monkeypatch.setattr(net.session, "get", fetch_robots)
+        monkeypatch.setattr(net.session, "request", live)
+        options = {"max_bytes": 4} if label == "oversized" else {}
+        if expected is None:
+            with pytest.raises(Skipped):
+                net.get(url, **options)
+        else:
+            response = net.get(url, **options)
+            assert response.body == expected
+            assert response.receipt.from_cache == (label == "cached")
+        assert fetch_robots.call_count == len(statuses), label
+        assert [call.args[0] for call in sleep.call_args_list] == [1, 2][:len(statuses) - 1], label
+        assert live.call_count == (label == "recovers"), label
+        if label == "cached":
+            assert net.skips[-1]["reason"] == "robots-unavailable-used-cache 2026-11-15"
+            assert net.get(url).body == expected  # same run: reuse the denial, not the live endpoint
+            assert fetch_robots.call_count == 3 and live.call_count == 0
+            with pytest.raises(Skipped):
+                net.get(url, use_cache=False)
+            assert live.call_count == 0
+            meta = cache.lookup(url)
+            assert meta is not None and meta["stored_at"] == stored
+
+
 if __name__ == "__main__":
     unittest.main()

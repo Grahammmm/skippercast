@@ -7,6 +7,7 @@ import pytest
 
 from scripts.relief import central_region_undo_plan as undo
 from scripts.relief import central_stage_handoff
+from scripts.relief.central_preview_identities import REGIONS as REHEARSAL_REGIONS, TERRAIN_ONLY
 
 CONTOUR = 'cambria-san-simeon'
 TERRAIN = 'monterey-point-sur'
@@ -41,9 +42,10 @@ def _apply_release(tree, region):
         _write(tree, rel, b'NEW ' + rel.encode())
 
 
-def test_regions_match_stage_handoff_and_kinds():
-    assert undo.REGIONS == tuple(sorted(undo.REGIONS, key=undo.REGIONS.index))
-    assert set(undo.REGIONS) == set(central_stage_handoff.CENTRAL_RELEASES)
+def test_regions_and_kinds_match_the_rehearsal_packet_not_the_dispatch_inventory():
+    assert len(undo.REGIONS) == len(set(undo.REGIONS))
+    assert set(undo.REGIONS) == set(REHEARSAL_REGIONS) <= set(central_stage_handoff.CENTRAL_RELEASES)
+    assert set(undo.TERRAIN_ONLY_REGIONS) == TERRAIN_ONLY
     assert len(undo.owned_paths(CONTOUR)) == 4 and undo.kind(CONTOUR) == 'terrain+contours'
     assert undo.owned_paths(TERRAIN) == (f'catalog/relief/{TERRAIN}.json',) and undo.kind(TERRAIN) == 'terrain-only'
     with pytest.raises(ValueError):

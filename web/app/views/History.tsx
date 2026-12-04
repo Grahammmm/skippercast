@@ -8,7 +8,7 @@
 // failed read, the view says recorded history is unavailable and why.
 import {useEffect} from 'preact/hooks';
 import {counties} from '../../../packages/coast/src/counties.ts';
-import type {HistoryBundle, HistoryMetric} from '../../../packages/coast/src/history-types.ts';
+import {HISTORY_DISPLAY_MAX_AGE_HOURS, type HistoryBundle, type HistoryMetric} from '../../../packages/coast/src/history-types.ts';
 import type {HistorySelection} from '../../../packages/coast/src/ui/history.ts';
 import type {County} from '../../../packages/coast/src/types.ts';
 import {coastData, coastHistory, coastStatus, type CoastSnapshot, type CoastStatus} from '../../coast-data.ts';
@@ -46,7 +46,7 @@ export function historyPatch(choice: CoastSelection): Partial<Record<UrlKey, str
 
 export type HistoryState =
   | {kind: 'ready'; bundle: HistoryBundle; county: County}
-  | {kind: 'unbound' | 'loading' | 'unavailable'};
+  | {kind: 'unbound' | 'loading' | 'unavailable' | 'expired'};
 
 /** What the view shows for a snapshot and its status: the record, or which unavailable state. */
 export function historyState(snapshot: CoastSnapshot<'history'> | null, status: CoastStatus): HistoryState {
@@ -54,6 +54,7 @@ export function historyState(snapshot: CoastSnapshot<'history'> | null, status: 
   if (bundle && county && isRenderableHistory(bundle)) return {kind: 'ready', bundle, county};
   if (status === 'unbound') return {kind: 'unbound'};
   if (status === 'idle' || status === 'loading') return {kind: 'loading'};
+  if (status === 'expired') return {kind: 'expired'};
   return {kind: 'unavailable'};
 }
 
@@ -61,6 +62,7 @@ const NOTES: Record<Exclude<HistoryState['kind'], 'ready'>, StringId> = {
   unbound: 'history.note.unbound',
   loading: 'history.note.loading',
   unavailable: 'history.note.unavailable',
+  expired: 'history.note.expired',
 };
 
 /** Ask for the history snapshot for the region's place while the view is shown. */
@@ -90,7 +92,10 @@ export function History({now = new Date()}: {now?: Date} = {}) {
       {state.kind === 'ready'
         ? <CoastMarkup renderer="historyView" args={[{county: state.county, now}, state.bundle, selection, historyCopy(lang), units.value]} onSelect={choose} />
         : <>
-          <p class="app-empty" role="status">{t(NOTES[state.kind], lang)}</p>
+          <p class="app-empty" role="status">
+            {t(NOTES[state.kind], lang, {hours: HISTORY_DISPLAY_MAX_AGE_HOURS})}
+            {state.kind === 'expired' ? <> <a href={lang === 'es' ? '/status?lang=es' : '/status'}>{t('status.heading', lang)}</a></> : null}
+          </p>
           {failed ? <button type="button" class="app-history-retry" onClick={() => { void coastData.load('history'); }}>{t('history.retry', lang)}</button> : null}
         </>}
     </section>
