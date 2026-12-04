@@ -80,23 +80,47 @@ const inside = (path, root) => path === root || path.startsWith(root + sep);
 
 function linkDependencies(source, root) {
   const deps = join(source, 'node_modules');
-  if (!existsSync(deps) || existsSync(join(root, 'node_modules'))) return;
-  const check = entry => {
-    const path = join(deps, entry);
-    if (!existsSync(path)) return false; // Unresolvable optional dependency.
-    const target = realpathSync(path);
+  const bound = join(root, 'node_modules');
+  if (existsSync(bound)) return;
+  const optionalRealpath = path => {
+    try {
+      return realpathSync(path);
+    } catch (err) {
+      if (err.code === 'ENOENT') return null; // Absent optional dependency.
+      throw err;
+    }
+  };
+  const depsTarget = optionalRealpath(deps);
+  if (depsTarget === null) return;
+
+  // Check links throughout the dependency graph before spawning. The ESM
+  // readback alone does not check CommonJS loads. Use canonical directories
+  // to scan shared package stores once and terminate directory-link cycles.
+  const pending = [];
+  const seen = new Set();
+  const enqueue = (target, entry, linked = false) => {
     if (inside(target, source) && !inside(target, deps)) {
       throw new Error(`node_modules links into the caller checkout: ${entry || '.'}`);
     }
-    return statSync(path).isDirectory();
+    if (!seen.has(target) && (!linked || statSync(target).isDirectory())) {
+      seen.add(target);
+      pending.push([target, entry]);
+    }
   };
-  check('');
-  for (const entry of readdirSync(deps)) {
-    if (check(entry) && entry.startsWith('@')) {
-      for (const pkg of readdirSync(join(deps, entry))) check(join(entry, pkg));
+  enqueue(depsTarget, '');
+  while (pending.length) {
+    const [dir, entry] = pending.pop();
+    for (const child of readdirSync(dir, {withFileTypes: true})) {
+      const path = join(dir, child.name);
+      const name = join(entry, child.name);
+      if (child.isDirectory()) enqueue(path, name);
+      else if (child.isSymbolicLink()) {
+        const target = optionalRealpath(path);
+        if (target !== null) enqueue(target, name, true);
+      }
     }
   }
-  symlinkSync(deps, join(root, 'node_modules'), 'dir');
+  symlinkSync(depsTarget, bound, 'dir');
 }
 
 function writeReadback(root) {

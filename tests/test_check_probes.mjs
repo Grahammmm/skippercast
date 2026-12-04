@@ -97,6 +97,28 @@ test('catch', () => assert.equal(value, 17));\n`);
   }, /REFUSE-GIT.*node_modules links into the caller checkout: @fx\/pkg/, [], 'HEAD', ({out}) => {
     assert.doesNotMatch(out, /Probe ok|PROBE FAILED/);
   }],
+  ['a nested dependency link to caller files is refused before probes run', 4, ({dir, write}) => {
+    write('.gitignore', 'node_modules/\n');
+    write(sw, '// select the probe\n');
+    write('server/provenance-fixture.txt', 'inert fixture\n');
+    write('node_modules/fx/package.json', '{}\n');
+    symlinkSync('../../server/provenance-fixture.txt', join(dir, 'node_modules', 'fx', 'fixture.txt'));
+  }, /REFUSE-GIT.*node_modules links into the caller checkout: fx\/fixture\.txt/, [], 'HEAD', ({out}) => {
+    assert.doesNotMatch(out, /SELECTED|Probe ok|PROBE FAILED/);
+  }],
+  ['an internal dependency link and absent optional link do not block probes', 0, ({dir, write}) => {
+    write('.gitignore', 'node_modules/\n');
+    write('node_modules/.store/fx/index.cjs', 'module.exports = 17;\n');
+    symlinkSync('.store/fx', join(dir, 'node_modules', 'fx'));
+    symlinkSync('missing', join(dir, 'node_modules', 'optional'));
+    symlinkSync('.', join(dir, 'node_modules', '.store', 'fx', 'back'));
+    write(probe, `import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import test from 'node:test';
+const require = createRequire(import.meta.url);
+test('catch fixture', () => assert.equal(require('fx/index.cjs'), 17));
+`);
+  }, /RESULT PASS exit=0: 1 of 1 probes passed/],
   ['a checkout save during a probe does not change its input bytes', 0, ({dir, write, git}) => {
     // Simulate an editor save once the probe starts. The certified HEAD has
     // the committed bytes, not the new bytes in the caller's checkout.
