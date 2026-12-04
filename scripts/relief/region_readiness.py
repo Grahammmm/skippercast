@@ -151,13 +151,15 @@ def _stages():
 class _OutRegion(receipts.Region):
     """Read from an admitted OUT descriptor. Refuse all symlinks below it."""
 
+    out_fd: int | None = None
+
     @contextmanager
     def open(self):
-        self.out_fd = os.open(self.out_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        fd = self.out_fd = os.open(self.out_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             yield
         finally:
-            os.close(self.out_fd)
+            os.close(fd)
             self.out_fd = None
 
     def locked(self, stage, scope):
@@ -181,7 +183,10 @@ class _OutRegion(receipts.Region):
         parts = self._parts(path)
         # Each open is relative to a pinned directory, with O_NOFOLLOW even if
         # an entry changed after _info. Never re-open a checked pathname.
-        fd = os.dup(self.out_fd)
+        root_fd = self.out_fd
+        if root_fd is None:
+            raise receipts.ReceiptError('OUT is not open')
+        fd = os.dup(root_fd)
         try:
             for part in parts:
                 self._info(fd, part)
