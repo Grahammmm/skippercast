@@ -3,16 +3,20 @@
 
 With --out OUT it also reads the pipeline output, read only: census (staged or missing), chain (the
 furthest done stage, then the first non-done one), live (the newest live-check verdict) and next (the
-first stage to run). `ready` stays config-only.
+first stage to run). Output paths must stay inside OUT without traversing symlinks below it.
+`ready` stays config-only.
 """
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 from unittest.mock import patch
 
 from skippercast import validate
@@ -144,37 +148,119 @@ def _stages():
     return tuple(stage for stage in STAGES if stage not in SURVEY_STAGES), SCOPED_STAGES
 
 
+class _OutRegion(receipts.Region):
+    """Read from an admitted OUT descriptor. Refuse all symlinks below it."""
+
+    @contextmanager
+    def open(self):
+        self.out_fd = os.open(self.out_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            yield
+        finally:
+            os.close(self.out_fd)
+            self.out_fd = None
+
+    def locked(self, stage, scope):
+        # The normal probe can flock/create a lock. Status never takes one.
+        return False
+
+    @staticmethod
+    def _info(directory, name):
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if stat.S_ISLNK(info.st_mode):
+            raise receipts.ReceiptError('symlink below OUT')
+        return info
+
+    def _parts(self, path):
+        if not path.is_relative_to(self.out_root) or '..' in path.parts or '\0' in str(path):
+            raise receipts.ReceiptError('path is not confined to OUT')
+        return path.relative_to(self.out_root).parts
+
+    @contextmanager
+    def directory(self, path):
+        parts = self._parts(path)
+        # Each open is relative to a pinned directory, with O_NOFOLLOW even if
+        # an entry changed after _info. Never re-open a checked pathname.
+        fd = os.dup(self.out_fd)
+        try:
+            for part in parts:
+                self._info(fd, part)
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            yield fd
+        finally:
+            os.close(fd)
+
+    def names(self, path):
+        try:
+            with self.directory(path) as fd:
+                return os.listdir(fd)
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+
+    def _receipt_names(self):
+        return (name for name in self.names(self.stages_dir) if name.endswith('.json'))
+
+    def file_info(self, path):
+        with self.directory(path.parent) as directory:
+            info = self._info(directory, path.name)
+            if not stat.S_ISREG(info.st_mode):
+                raise FileNotFoundError
+            return info
+
+    @contextmanager
+    def file(self, path):
+        with self.directory(path.parent) as directory:
+            if not stat.S_ISREG(self._info(directory, path.name).st_mode):
+                raise FileNotFoundError
+            fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise receipts.ReceiptError('not a regular OUT file')
+            yield stream, info
+
+    def read(self, path):
+        try:
+            with self.file(path) as (stream, _):
+                return receipts._decode_receipt(path, stream.read().decode('utf-8'))
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except UnicodeDecodeError:
+            raise receipts.ReceiptError(f'{path.name}: not UTF-8') from None
+
+    def output_problem(self, output):
+        path = self.resolve(output['path'])
+        self._parts(path)
+        try:
+            with self.file(path) as (stream, info):
+                if (info.st_size != output['bytes']
+                        or hashlib.file_digest(stream, 'sha256').hexdigest() != output['sha256']):
+                    return 'output changed'
+        except (FileNotFoundError, NotADirectoryError):
+            return 'output missing'
+        return None
+
+
 def _census(region):
-    path = region.dir / 'census.json'
-    if not path.is_file():
-        return 'missing'
     try:
-        return f'ok {receipts.sha256_file(path)[:12]}'
-    except OSError as error:
+        with region.file(region.dir / 'census.json') as (stream, _):
+            return f'ok {hashlib.file_digest(stream, "sha256").hexdigest()[:12]}'
+    except (FileNotFoundError, NotADirectoryError):
+        return 'missing'
+    except (OSError, receipts.ReceiptError) as error:
         return _invalid(error)
 
 
 def _chain(region):
     """(chain, next) from the receipts module's done rule; nothing is re-derived here.
 
-    ``receipts.chain`` probes a failed attempt's stage lock with flock. That would take a lock,
-    so the probe is answered "not locked" for this read: a running attempt shows as failed.
+    The read-only region never probes a stage lock: a running attempt shows as failed.
     """
     stages, scoped = _stages()
-    read_receipt = receipts.read_receipt
-
-    def read_for_status(path):
-        # Decode errors happen before the receipt reader's JSON error handler.
-        # Give the done rule its usual per-receipt error so it retains the stage and scope.
-        try:
-            return read_receipt(path)
-        except UnicodeDecodeError:
-            raise receipts.ReceiptError(f'{path.name}: not UTF-8') from None
-
     try:
-        with (patch.object(receipts, 'is_locked', lambda path: False),
-              patch.object(receipts, 'read_receipt', read_for_status)):
-            verdicts = dict(receipts.chain(region))
+        verdicts = dict(receipts.chain(region))
     except (OSError, receipts.ReceiptError) as error:
         return _invalid(error), _invalid(error)
     furthest = 'none'
@@ -194,15 +280,21 @@ def _live(region):
 
     live.json carries no timestamp, so the date is the file's modification date: a hint, not an attestation.
     """
-    found = []
-    for path in region.dir.glob('live/*/live.json'):
-        if path.is_file():
-            found.append((path.stat().st_mtime_ns, str(path), path))
-    if not found:
-        return 'unchecked'
-    mtime_ns, _, path = max(found)
     try:
-        doc = json.loads(path.read_text(encoding='utf-8'))
+        found = []
+        live = region.dir / 'live'
+        for generation in region.names(live):
+            path = live / generation / 'live.json'
+            try:
+                found.append((region.file_info(path).st_mtime_ns, path))
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+        if not found:
+            return 'unchecked'
+        _, path = max(found)
+        with region.file(path) as (stream, info):
+            doc = json.loads(stream.read().decode('utf-8'))
+        mtime_ns = info.st_mtime_ns
     except (OSError, ValueError) as error:
         return _invalid(error)
     if not isinstance(doc, dict) or doc.get('region') != region.id or doc.get('verdict') not in ('PASS', 'FAIL'):
@@ -211,9 +303,13 @@ def _live(region):
 
 
 def _pipeline(out, region_id):
-    region = receipts.Region(out, region_id)
-    chain, following = _chain(region)
-    return dict(zip(OUT_COLUMNS, (_census(region), chain, _live(region), following)))
+    region = _OutRegion(out, region_id)
+    try:
+        with region.open():
+            chain, following = _chain(region)
+            return dict(zip(OUT_COLUMNS, (_census(region), chain, _live(region), following)))
+    except OSError as error:
+        return dict.fromkeys(OUT_COLUMNS, _invalid(error))
 
 
 def _print_table(rows, columns=COLUMNS):

@@ -4,6 +4,8 @@ The receipts are real ones written by receipts.run_stage with stub builders, so 
 test is the receipts module's done rule, not a copy of it.
 """
 from datetime import datetime, timezone
+import builtins
+import io
 import json
 import os
 import subprocess
@@ -130,9 +132,9 @@ def test_c1_unreadable_census_is_invalid_not_a_crash(repo, capsys, out, monkeypa
     (out / FIRST).mkdir()
     (out / FIRST / 'census.json').write_bytes(b'{}')
 
-    def denied(path):
+    def denied(stream, algorithm):
         raise PermissionError('denied')
-    monkeypatch.setattr(receipts, 'sha256_file', denied)
+    monkeypatch.setattr(region_readiness.hashlib, 'file_digest', denied)
     assert report(repo, capsys, out) == cells(census='invalid: denied')
 
 
@@ -169,6 +171,116 @@ def test_c1_tampered_output_is_unproved(repo, capsys, out):
     region = build_chain(out, FIRST, 'tiles')
     (region.dir / 'tiles' / 'public' / 'tiles.txt').write_text('edited', encoding='utf-8')
     assert report(repo, capsys, out) == cells(chain='mosaic unproved:tiles', following='tiles')
+
+
+@pytest.fixture
+def refuse_sentinel_reads(monkeypatch):
+    """Fail before a content open, even through an alias or an fd-relative walk."""
+    def protect(sentinel):
+        identity = sentinel.stat()
+
+        def guard(open_file):
+            def checked(path, *args, **kwargs):
+                if not isinstance(path, int):
+                    follow = not (open_file is native_open and args[0] & os.O_NOFOLLOW)
+                    try:
+                        info = os.stat(path, dir_fd=kwargs.get('dir_fd'), follow_symlinks=follow)
+                    except OSError:
+                        pass
+                    else:
+                        if os.path.samestat(info, identity):
+                            pytest.fail('attempted to open the outside-OUT sentinel')
+                return open_file(path, *args, **kwargs)
+            return checked
+
+        native_open = os.open
+        monkeypatch.setattr(os, 'open', guard(native_open))
+        monkeypatch.setattr(io, 'open', guard(io.open))
+        monkeypatch.setattr(builtins, 'open', guard(builtins.open))
+    return protect
+
+
+@pytest.mark.parametrize('kind', ['absolute', 'absolute-parent', 'relative-parent', 'symlink', 'symlink-parent'])
+def test_outside_stage_output_is_invalid(repo, capsys, out, refuse_sentinel_reads, kind):
+    region = build_chain(out, FIRST, 'select')
+    receipt = region.receipt_path('select')
+    doc = json.loads(receipt.read_bytes())
+    member = region.dir / 'select' / 'select.txt'
+    # Use a sibling with the same prefix and the same size/hash as the original.
+    outside = out.with_name(out.name + '-other')
+    outside.mkdir()
+    sentinel = outside / member.name
+    sentinel.write_bytes(member.read_bytes())
+    if kind == 'symlink':
+        member.unlink()
+        member.symlink_to(sentinel)
+    elif kind == 'symlink-parent':
+        member.unlink()
+        member.parent.rmdir()
+        member.parent.symlink_to(outside, target_is_directory=True)
+    else:
+        doc['outputs'][0]['path'] = {
+            'absolute': str(sentinel),
+            'absolute-parent': str(out / '..' / outside.name / sentinel.name),
+            'relative-parent': f'../../{outside.name}/{sentinel.name}',
+        }[kind]
+        write_json(receipt, doc)
+    refuse_sentinel_reads(sentinel)
+    assert report(repo, capsys, out) == cells(chain='none invalid:select', following='invalid:select')
+
+
+@pytest.mark.parametrize('location', ['census', 'stage', 'live-file', 'live-generation', 'live-root', 'region', 'stages'])
+def test_outside_receipt_or_directory_is_invalid(repo, capsys, out, refuse_sentinel_reads, location):
+    region = build_chain(out, FIRST, 'select')
+    census = region.dir / 'census.json'
+    census.write_bytes(b'{}')
+    stage = region.receipt_path('select')
+    write_live(out, FIRST, 'PASS', LIVE_DAY, generation='1' * 64)
+    live = write_live(out, FIRST, 'FAIL', LATER_DAY)
+    alias, leaf, cell = {
+        'census': (census, census, 'census'), 'stage': (stage, stage, 'chain'),
+        'live-file': (live, live, 'live'), 'live-generation': (live.parent, live, 'live'),
+        'live-root': (live.parent.parent, live, 'live'), 'region': (region.dir, stage, 'chain'),
+        'stages': (stage.parent, stage, 'chain'),
+    }[location]
+    outside = out.parent / 'outside'
+    sentinel = outside / leaf.relative_to(alias)
+    is_dir = alias.is_dir()
+    alias.rename(outside)
+    alias.symlink_to(outside, target_is_directory=is_dir)
+    refuse_sentinel_reads(sentinel)
+    assert 'invalid' in report(repo, capsys, out)[cell]
+
+
+def test_absolute_output_inside_out_is_still_verified(repo, capsys, out):
+    region = build_chain(out, FIRST, 'select')
+    receipt = region.receipt_path('select')
+    doc = json.loads(receipt.read_bytes())
+    output = doc['outputs'][0]
+    output['path'] = str(region.resolve(output['path']))
+    write_json(receipt, doc)
+    assert report(repo, capsys, out) == cells(chain='select', following='mosaic')
+
+
+def test_out_file_replaced_by_symlink_after_stat(repo, capsys, out, monkeypatch, refuse_sentinel_reads):
+    """A leaf switched after the metadata check must still not be opened for hashing."""
+    region = build_chain(out, FIRST, 'select')
+    member = region.dir / 'select' / 'select.txt'
+    sentinel = out.parent / 'sentinel.txt'
+    sentinel.write_bytes(member.read_bytes())
+    original = region_readiness._OutRegion._info
+
+    def swapped(directory, name):
+        info = original(directory, name)
+        if name == member.name:
+            member.unlink()
+            member.symlink_to(sentinel)
+        return info
+
+    monkeypatch.setattr(region_readiness._OutRegion, '_info', staticmethod(swapped))
+    refuse_sentinel_reads(sentinel)
+    assert report(repo, capsys, out)['chain'].startswith('invalid:')
+    assert member.is_symlink()
 
 
 def test_c1_only_the_release_scope_counts(repo, capsys, out):
