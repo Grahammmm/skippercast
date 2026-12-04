@@ -2,6 +2,7 @@
 import json
 from os import replace
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -145,14 +146,49 @@ class WithholdTests(unittest.TestCase):
         self.assertEqual(self.run_script("data_branch_census").returncode, 2)
 
     def test_workflow_checks_before_both_publishers(self):
-        # Checking after either publisher would report an exposure instead of preventing it.
-        workflow = (ROOT / ".github/workflows/daily-data.yml").read_text()
-        load = workflow.index("publish_branch_snapshot.sh --load data var/published")
+        # A second publisher or a lease retry must not reuse an unchecked snapshot.
+        folder = ROOT / ".github/workflows"
+        # Discover writers independently of the snapshot path. Loading a snapshot
+        # is read-only; any R2 invocation or Git write to data needs this check.
+        publish = re.compile(r"""publish_branch_snapshot\.sh (?:data|"data"|'data')(?= )""")
+        r2 = re.compile(r"publish_branch_r2\.sh\b")
+        load = "publish_branch_snapshot.sh --load data var/published"
         scrub = "python scripts/withhold_catch.py var/published"
-        first = workflow.index(scrub, load)
-        self.assertLess(first, workflow.index("cp var/published/latest.json var/previous.json"))
-        last = workflow.index(scrub, first + 1)
-        census = workflow.index("python scripts/data_branch_census.py var/published", last)
-        self.assertLess(workflow.index("cp docs/data-feed-readme.md"), last)
-        self.assertLess(census, workflow.index("publish_branch_snapshot.sh data var/published"))
-        self.assertLess(census, workflow.index("publish_branch_r2.sh var/published data"))
+        census = "python scripts/data_branch_census.py var/published"
+        found = []
+        for path in sorted(folder.glob("*.y*ml")):
+            workflow = path.read_text()
+            if path.name == "buoy-history.yml":
+                self.assertEqual(sum(scrub in line or census in line
+                                     for line in workflow.splitlines()), 2)
+            workflow = " ".join(workflow.replace("\\\n", "").split())
+            git_writes = list(publish.finditer(workflow))
+            r2_writes = list(r2.finditer(workflow))
+            if not (git_writes or r2_writes):
+                continue
+            found.append(path.name)
+            with self.subTest(workflow=path.name):
+                self.assertEqual(len(git_writes), 1, "expected exactly one Git data publisher")
+                self.assertEqual(len(r2_writes), 1, "expected exactly one R2 data publisher")
+                git_write, = git_writes
+                r2_write, = r2_writes
+                self.assertTrue(workflow.startswith(" var/published ", git_write.end()))
+                self.assertEqual(workflow[r2_write.end():].split()[:2], ["var/published", "data"])
+                # If the writer reloads on a lost lease, both checks must be inside
+                # the loop, after the last mutation and before either publisher.
+                start = (workflow.index("for attempt in 1 2 3; do")
+                         if "for attempt in 1 2 3; do" in workflow else workflow.index(load))
+                if path.name == "daily-data.yml":
+                    self.assertLess(workflow.index(scrub, start),
+                                    workflow.index("cp var/published/latest.json var/previous.json"))
+                    start = workflow.index("cp docs/data-feed-readme.md")
+                elif path.name == "buoy-history.yml":
+                    start = workflow.index("cp var/history/regions/morro-bay/history.json", start)
+                if "for attempt in 1 2 3; do" in workflow:
+                    checked = workflow.find(scrub + " && " + census + " || exit 1", start)
+                else:
+                    checked = workflow.find(census, workflow.index(scrub, start))
+                self.assertNotEqual(checked, -1, "missing final catch gate")
+                self.assertLess(checked, min(git_write.start(), r2_write.start()))
+        self.assertIn("daily-data.yml", found)
+        self.assertIn("buoy-history.yml", found)
