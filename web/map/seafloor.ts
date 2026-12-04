@@ -323,6 +323,17 @@ export interface SeafloorState {
 }
 const OFF: SeafloorState = Object.freeze({status: 'off', note: '', view: 'terrain', fit: null, surveys: [], credits: [], drawn: 0});
 export const seafloorState = signal<SeafloorState>(OFF);
+/** The region whose seafloor gate last said "no publication" (not a fetch failure). Kept while the layer is off (a preset
+ * or profile that drops Seafloor type does not make the region publish one); cleared when that region's gate answers
+ * anything else (ready or transient), so new uncertainty fails open. */
+export const seafloorAbsent = signal<string | null>(null);
+/** The current region has no seafloor publication at all: the menu shows Seafloor type as not published, and the depth
+ * colours are not dimmed for a layer that cannot draw. Another region fails open. */
+export const seafloorUnpublished = computed(() => seafloorAbsent.value !== null && seafloorAbsent.value === region.value);
+/** The region whose seafloor gate last said its publication is held for screening review: nothing draws, so the menu shows
+ * Seafloor type as held (not pressed) and the depth colours are not dimmed. Kept and cleared exactly like `seafloorAbsent`. */
+export const seafloorHeldFor = signal<string | null>(null);
+export const seafloorHeld = computed(() => seafloorHeldFor.value !== null && seafloorHeldFor.value === region.value);
 /** R4-SC-09-F1c: true while the drawn seafloor is a rough-first archive's rough layer and its full detail has not drawn (the stage labels it). */
 export const seafloorRough = signal(false);
 /** Whether a manifest publishes a rough-first archive whose rough layer this layer can read first (src/skippercast/seafloor/rough_first.py). */
@@ -423,6 +434,10 @@ export function createSeafloor(o: SeafloorOptions): {mark(id: string): ChartMark
     if (o.startReady && !o.startReady()) return;
     const gate = await loadManifest(id, fetchFn, now()) as Gate;
     if (request !== enabling) return;
+    if (gate.published === false) seafloorAbsent.value = id;
+    else if (seafloorAbsent.peek() === id) seafloorAbsent.value = null;
+    if (gate.published !== false && gate.state === 'held') seafloorHeldFor.value = id;
+    else if (seafloorHeldFor.peek() === id) seafloorHeldFor.value = null;
     if (gate.state !== 'ready' || !gate.manifest) {
       if (gate.published === false) fail('unavailable', NO_PUBLICATION, false);
       else fail(gate.state as SeafloorStatus, gate.reason, RETRY_STATES.has(gate.state));
@@ -435,15 +450,18 @@ export function createSeafloor(o: SeafloorOptions): {mark(id: string): ChartMark
     if (key !== archiveKey) drop();
     manifest = gate.manifest;
     pub = {screened, rights: publicationRights(manifest)};
+    let head: ArchiveHeader;
     try {
       archive ??= o.open(new URL(archiveURL(id), page()).href);
       archiveKey = key;
-      header = await archive.getHeader();
+      // Read into a local: a header from a request that was superseded while it was in flight must not touch `header`.
+      head = await archive.getHeader();
     } catch {
       if (request === enabling) fail('unavailable', 'Seafloor layer unavailable · try again later', false);
       return;
     }
     if (request !== enabling) return;
+    header = head;
     attempt = 0; state = 'ready';
     if (!current()) return;
     schedule(Math.min(Date.parse(manifest.expires_at) - now(), MAX_DELAY));
@@ -590,11 +608,16 @@ export function createSeafloor(o: SeafloorOptions): {mark(id: string): ChartMark
     effect(() => { on.value; region.value; o.startReady?.(); untracked(() => void enable()); }),
     effect(() => { camera.value; shownPresentation.value; profile.value; ownSpearDepthFt.value; species.value; grade.value; seafloorView.value; untracked(() => void draw()); }),
   ];
+  // Re-judged at the click: an expired publication or another presentation reads nothing.
+  const canRead = () => current() && shownPresentation.peek() === 'chart';
   return {
-    mark(id) { const f = drawn.get(id); return f ? seafloorMark(f, view) : null; },
-    // Re-judged at the click: an expired publication or another presentation reads nothing.
+    mark(id) {
+      if (!canRead()) return null;
+      const f = drawn.get(id);
+      return f ? seafloorMark(f, view) : null;
+    },
     cellAt(at) {
-      if (!current() || shownPresentation.peek() !== 'chart') return null;
+      if (!canRead()) return null;
       const f = cells.find(c => insideGeometry(c.geometry, at.lon, at.lat));
       return f ? cellMark(f) : null;
     },

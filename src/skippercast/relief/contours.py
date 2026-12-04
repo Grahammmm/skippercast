@@ -1,11 +1,12 @@
 """R5b: trace the eligible selection into a disjoint, unpublished ft-v2 pair."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 import contextlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 import logging
 import math
 
+from skippercast.relief import stage_regions
 from skippercast.paths import repo_root
 from skippercast.platform import depth_contours as dc
 from skippercast.platform.contracts import atomic_json, load_catalogs, load_region, owner_display_cleared
@@ -16,7 +17,7 @@ TARGET = 'layers/contours'
 SCRIPT = 'scripts/build_depth_contours.py'
 CODE_FILES = (SCRIPT, 'scripts/preflight_native_grid.py', 'skippercast.platform.depth_contours',
               'skippercast.platform.contracts', 'skippercast.relief.package', 'skippercast.style',
-              'skippercast.relief.render_config')
+              'skippercast.relief.render_config', 'skippercast.relief.stage_regions')
 MOSAIC = 'mosaic/public'
 
 # Morro Bay's measured 10 m lattice is 130,452,268 cells. Larger regions that
@@ -177,7 +178,7 @@ def plan(ctx):
         digest = ctx.contour_view.digest('contours')
         entry = read(render_config.repo_root() / 'style/index.json')['versions'][version]
         ctx.contour_style = {'built_with': version, 'sha256': entry['sha256'], 'contours': digest}
-        params.update(set=dc.FT_V3, contours=digest)
+        params.update(set=dc.FT_V3, contours=digest, fit_whole_line=ctx.region.id in WHOLE_LINE_BUDGET_REGIONS)
     return receipts.Plan(inputs, params)
 
 
@@ -353,7 +354,7 @@ def trace(job):
 
 def trace_v3(job, view):
     tool, region, sources, entries, native_ids, _, _ = job
-    listed, features = {}, []
+    listed, features, footprints = {}, [], {}
     for i, (row, path, sidecar, side_pin, support) in enumerate(entries):
         ident = row['source_id']
         source = sources[ident]
@@ -393,6 +394,12 @@ def trace_v3(job, view):
                 native = None
             lines = list(tool.v3_grid(grid, region, view, common, native, support=measured, certified=certified,
                                       positive_down=convention == 'depth_positive_down'))
+            # Every traceable tile of a survey adds its measured water to the survey's outline, even one that crosses
+            # no contour level; a tile whose contours are withheld adds nothing.
+            area = tool.v3_measured_support(grid, region, view, native, support=measured, certified=certified,
+                                            positive_down=convention == 'depth_positive_down')
+            if area is not None:
+                footprints.setdefault(ident, []).append((common['vertical_datum'], area))
             if not lines:
                 continue
             entry = listed.setdefault(ident, {**common, 'name': source['name'], 'url': source['documentation_url'],
@@ -411,7 +418,168 @@ def trace_v3(job, view):
         if len(hashes) > 1:
             entry['original_sha256s'] = hashes
     omitted = dc.omitted_selected_sources({row['source_id'] for row, *_ in entries}, sources, listed)
+    # Only surveys that draw contours bound them: a withheld or silent survey's water is not where they continue.
+    edges = [({key: listed[ident][key] for key in ('source_id', 'survey_date', 'vertical_datum')},
+              [area for datum, area in areas if datum == listed[ident]['vertical_datum']])
+             for ident, areas in footprints.items() if ident in listed]
+    features.extend(tool.v3_survey_edges(region, view, edges))
     return tool.v3_collection(region, view, features, list(listed.values()), omitted)
+
+
+def _json_bytes(value):
+    # Same compact UTF-8 encoding as atomic_json, excluding the final LF.
+    return len(json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode())
+
+
+def _line_group(feature):
+    p = feature['properties']
+    # Keep distinct zoom ranges even if contributors to one tier turn off at
+    # different zooms (e.g. only some have an eligible finer tier).
+    return p['source_id'], p['tier'], p['depth_ft'], p['minzoom'], p.get('maxzoom')
+
+
+def _line_counts(document):
+    counts = Counter()
+    for feature in document['features']:
+        if feature['properties'].get('kind') == 'contour':
+            geometry = feature['geometry']
+            counts[_line_group(feature)] += (1 if geometry['type'] == 'LineString'
+                                             else len(geometry['coordinates']))
+    return counts
+
+
+def _with_features(document, features):
+    return {**document, 'features': features, 'provenance': {**document['provenance'], 'features': len(features)}}
+
+
+def _budget_error(filename, size, budget):
+    return receipts.ReceiptError(f'{filename} exceeds its byte budget ({size} bytes, budget {budget} bytes)')
+
+
+_PAIR_NAMES = ('contours.geojson', 'contours-overview.geojson')
+WHOLE_LINE_BUDGET_REGIONS = frozenset(stage_regions.declarations())
+# Every declared stage region, terrain-only included: its contours stage still runs as QA evidence
+# and must not stop the release chain at `contours` (main's invariant).
+
+
+def _compact_morro(full, overview, budgets, sizes, view, drop_groups=False):
+    """Reserve one original part per uncovered group before preferring wider parts.
+
+    With ``drop_groups`` (the Central Coast regions) a group whose shortest whole line no longer fits is
+    left out instead of failing the stage; Morro Bay keeps the refusal. Dropped groups show in the
+    retention metrics.
+    """
+    # The ft-v3 projection keeps the original feature objects, unmodified.
+    visible = {id(feature) for feature in overview['features']}
+    pier = view['pier_view']['contours_tier']
+    protected, candidates = {}, defaultdict(list)
+    covered = set()
+    overflow = next(_budget_error(name, size, cap) for name, size, cap in zip(_PAIR_NAMES, sizes, budgets)
+                    if size > cap)
+    for i, feature in enumerate(full['features']):
+        p, geometry = feature['properties'], feature['geometry']
+        if p.get('kind') == 'survey-edge' and geometry['type'] in ('LineString', 'MultiLineString'):
+            # Where the measured grids stop is kept whole, like a protected contour, never thinned to fit.
+            protected[i] = feature
+            continue
+        if p.get('kind') != 'contour' or geometry['type'] not in ('LineString', 'MultiLineString'):
+            raise receipts.ReceiptError(f'{overflow}; cannot compact protected feature {feature.get("id")}')
+        group = _line_group(feature)
+        if (p.get('estimated') is not True or p['tier'] == pier or 'provenance' in p
+                or geometry['type'] != 'MultiLineString'):
+            protected[i] = feature
+            covered.add(group)
+            continue
+        overhead = _json_bytes({**feature, 'geometry': {**geometry, 'coordinates': []}})
+        for j, line in enumerate(geometry['coordinates']):
+            xs, ys = zip(*line)
+            span = max(max(xs) - min(xs), max(ys) - min(ys))
+            candidates[group].append((-span, feature['id'], j, i, overhead + _json_bytes(line)))
+
+    # Low-zoom groups first. Keep original feature order in the serialized pair.
+    ranked = sorted((sorted(parts) for group, parts in candidates.items() if group not in covered),
+                    key=lambda parts: (id(full['features'][parts[0][3]]) not in visible, parts[0][:4]))
+    if not ranked and not protected:
+        raise receipts.ReceiptError(f'{overflow}; no original contour lines to retain')
+
+    # Start from exact protected output sizes; each new feature adds its encoded
+    # bytes, the array comma (unless first), and any growth in the count field.
+    floor_full = _with_features(full, list(protected.values()))
+    floor_pair = (floor_full, dc.overview_contours(floor_full))
+    used = [_json_bytes(document) + 1 for document in floor_pair]
+    counts = [len(document['features']) for document in floor_pair]
+
+    def check(index, group):
+        if used[index] > budgets[index]:
+            raise receipts.ReceiptError(f'{_budget_error(_PAIR_NAMES[index], used[index], budgets[index])}; '
+                                        f'cannot retain group {group}')
+
+    for k, document in enumerate(floor_pair):
+        if used[k] > budgets[k]:
+            groups = list(dict.fromkeys(_line_group(f) if f['properties'].get('kind') == 'contour' else f.get('id')
+                                        for f in document['features']))
+            check(k, f'protected {groups}')
+
+    choices = []
+    for parts in ranked:
+        least = min(parts, key=lambda part: part[-1])
+        _, _, _, i, cost = least
+        indices = (1, 0) if id(full['features'][i]) in visible else (0,)
+        adds = {k: cost + int(counts[k] > 0) + len(str(counts[k] + 1)) - len(str(counts[k])) for k in indices}
+        if drop_groups and any(used[k] + adds[k] > budgets[k] for k in indices):
+            continue  # this group's shortest whole line no longer fits: drop it (the retention metrics list it)
+        for k in indices:
+            used[k] += adds[k]
+            counts[k] += 1
+            check(k, _line_group(full['features'][i]))
+        choices.append((parts, least, indices))
+    if not choices and not protected:
+        raise receipts.ReceiptError(f'{overflow}; no contour group fits the budget')
+
+    # Share the remaining bytes among the groups, without spending a later
+    # group's reserved minimum. Stable span/ID/part order breaks ties.
+    remaining = [cap - size for cap, size in zip(budgets, used)]
+    pending = [len(choices), sum(1 in indices for _, _, indices in choices)]
+    for parts, least, indices in choices:
+        ceiling = least[-1] + min(remaining[k] // pending[k] for k in indices)
+        _, _, j, i, cost = next(part for part in parts if part[-1] <= ceiling)
+        for k in indices:
+            remaining[k] -= cost - least[-1]
+            pending[k] -= 1
+        feature = full['features'][i]
+        geometry = feature['geometry']
+        protected[i] = {**feature, 'geometry': {**geometry, 'coordinates': [geometry['coordinates'][j]]}}
+    return _with_features(full, [protected[i] for i in sorted(protected)])
+
+
+def _retention_metrics(before, after):
+    original, retained = _line_counts(before), _line_counts(after)
+    fields = ('source_id', 'tier', 'depth_ft', 'minzoom', 'maxzoom')
+    return {'original_lines': sum(original.values()), 'retained_lines': sum(retained.values()),
+            'original_groups': len({key[:3] for key in original}),
+            'retained_groups': len({key[:3] for key in retained}),
+            'dropped_lines_by_group': [dict(zip(fields, key), dropped=count - retained[key])
+                                       for key, count in original.items() if count != retained[key]]}
+
+
+def _selected_pair(collection, region, view):
+    """The serializer boundary shared by the stage and the read-only replay."""
+    overview = dc.overview_contours(collection)
+    budgets = dc.size_budgets(collection)
+    metrics = {}
+    if (view is not None and region.get('id') in WHOLE_LINE_BUDGET_REGIONS
+            and collection['provenance'].get('set') == dc.FT_V3):
+        original = (collection, overview)
+        sizes = tuple(_json_bytes(document) + 1 for document in original)
+        compacted = any(size > cap for size, cap in zip(sizes, budgets))
+        if compacted:
+            collection = _compact_morro(collection, overview, budgets, sizes, view,
+                                        drop_groups=region.get('id') != 'morro-bay')
+            overview = dc.overview_contours(collection)
+        metrics['compacted'] = compacted
+        for name, before, after in zip(('full', 'overview'), original, (collection, overview)):
+            metrics[name] = _retention_metrics(before, after)
+    return collection, overview, budgets, metrics
 
 
 def build(ctx, out):
@@ -426,13 +594,12 @@ def build(ctx, out):
             metrics = {'style': ctx.contour_style}
     except SystemExit as exc:
         raise receipts.ReceiptError(str(exc)) from None
-    overview = dc.overview_contours(collection)
-    full_budget, overview_budget = dc.size_budgets(collection)
+    collection, overview, budgets, size_metrics = _selected_pair(collection, region, ctx.contour_view)
+    metrics.update(size_metrics)
     selected = {row['source_id'] for row, *_ in entries}
-    for filename, value, budget in (('contours.geojson', collection, full_budget),
-                                    ('contours-overview.geojson', overview, overview_budget)):
+    for filename, value, budget in zip(_PAIR_NAMES, (collection, overview), budgets):
         dc.check_selected_contours(value, region, sources, selected, view=ctx.contour_view)
         size = atomic_json(out / filename, value)['bytes']
         if size > budget:
-            raise receipts.ReceiptError(f'{filename} exceeds its byte budget ({size} bytes, budget {budget} bytes)')
+            raise _budget_error(filename, size, budget)
     return metrics

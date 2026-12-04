@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Collection
 import json
 from pathlib import Path
 import sys
 
 from skippercast.paths import repo_root
-from skippercast.relief import package
+from skippercast.relief import package, stage_regions
 
 _RELIEF = Path('catalog/relief')
 _SCHEMA = 'pointer.schema.json'
@@ -33,11 +34,19 @@ def _release_regions(path: Path) -> set[str]:
         return set()
 
 
-def _contours_error(path: Path, region: object) -> str:
+def _no_contours_expected(doc: dict, region_id: str, terrain_only: Collection[str]) -> bool:
+    """A designated terrain-only region whose own pointer explicitly pins no contour style."""
+    style = doc.get('style')
+    return (region_id in terrain_only and doc.get('region') == region_id
+            and isinstance(style, dict) and 'contours' in style and style['contours'] is None)
+
+
+def _contours_error(path: Path, region: object, no_contours: bool) -> str:
     try:
         provenance = _read_object(path).get('provenance')
     except FileNotFoundError:
-        return f'missing catalog/depth-contours/{path.name}'
+        # Terrain-only regions ship relief shading alone, so they have no contour file.
+        return '' if no_contours and not path.is_symlink() else f'missing catalog/depth-contours/{path.name}'
     except (OSError, ValueError):
         return f'cannot read contours object for {path.stem}'
     if not isinstance(region, str) or not isinstance(provenance, dict) or provenance.get('region_id') != region:
@@ -45,9 +54,20 @@ def _contours_error(path: Path, region: object) -> str:
     return ''
 
 
-def check_catalog(root: str | Path) -> list[dict]:
-    """Return five rows per pointer, ordered by filename; contours alone are allowed."""
+def check_catalog(root: str | Path, terrain_only: Collection[str] | None = None, *,
+                  trusted_root: Path = stage_regions.TRUSTED_ROOT) -> list[dict]:
+    """Return five rows per pointer, using the trusted checkout to designate terrain-only regions.
+
+    A checked snapshot may claim a null contour style, but cannot designate itself. The explicit
+    terrain_only argument is retained for callers replaying earlier, independently pinned designations.
+    """
     root = Path(root)
+    if terrain_only is None:
+        terrain_only = {region for region, facts in stage_regions.declarations(trusted_root).items()
+                        if facts.terrain_only}
+    if isinstance(terrain_only, (str, bytes)):
+        raise TypeError('terrain_only must be a collection of region ids, not one string')
+    terrain_only = frozenset(terrain_only)
     pointers = sorted(path for path in (root / _RELIEF).glob('*.json') if path.name != _SCHEMA)
     if not pointers:
         return []
@@ -77,7 +97,8 @@ def check_catalog(root: str | Path) -> list[dict]:
             ('schema', schema_error),
             ('filename', '' if region == region_id else 'filename id does not match pointer region'),
             ('release-region', '' if listed else f'pointer region not listed in {_INDEX.as_posix()}'),
-            ('contours', _contours_error(root / 'catalog/depth-contours' / f'{region_id}.geojson', region)),
+            ('contours', _contours_error(root / 'catalog/depth-contours' / f'{region_id}.geojson', region,
+                                         _no_contours_expected(doc, region_id, terrain_only))),
             ('lineage', 'previous must be null or match the pointer lineage schema'
              if _validation_error(doc, lineage_schema) else ''),
         )
@@ -90,12 +111,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, help='SkipperCast checkout (default: package checkout)')
     parser.add_argument('--json', action='store_true', help='emit JSON rows on stdout and the summary on stderr')
+    parser.add_argument('--terrain-only', action='append', metavar='REGION',
+                        help='designated terrain-only region (repeatable): may have no contour file')
     args = parser.parse_args(argv)
     root = args.root if args.root is not None else repo_root()
     if not (root / _RELIEF / _SCHEMA).is_file():
         parser.error(f'--root must contain {_RELIEF / _SCHEMA}')
 
-    rows = check_catalog(root)
+    rows = check_catalog(root, terrain_only=args.terrain_only)
     if args.json:
         print(json.dumps(rows, indent=2))
     else:

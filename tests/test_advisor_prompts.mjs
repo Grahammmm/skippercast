@@ -15,7 +15,7 @@ globalThis.DEPLOYMENT = json('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 
-const {systemPrompt, REQUIRED_PHRASES, REFUSAL_EN, ABUSE_EN, LANGUAGE_NAMES} = await import('../server/advisor/prompts/system.ts');
+const {systemPrompt, REQUIRED_PHRASES, REFUSAL_EN, ABUSE_EN, LANGUAGE_NAMES, TEXT_LINK_RULE} = await import('../server/advisor/prompts/system.ts');
 const {EXAMPLES, examplesFor} = await import('../server/advisor/prompts/examples.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {statesRuleNumber} = await import('../server/advisor/engine.ts');
@@ -42,6 +42,17 @@ test('the prompt is stable per language (so caching works) and tells the model t
   assert.notEqual(systemPrompt('en'), systemPrompt('es'));
   for (const p of ['{{link:port:<port-id>}}', '{{link:species:<species-key>}}', '{{link:boat:<boat-slug>}}', '{{link:rules}}', '{{link:rules:<species-key>}}', '{{link:map:<port-id>}}', '{{link:home}}'])
     assert.ok(systemPrompt('en').includes(p), p);
+});
+
+test('P2: the text-link FUNNEL line is in the prompt unless textLink is false (private preview); nothing else changes', () => {
+  for (const language of ['en', 'es']) {
+    const full = systemPrompt(language), preview = systemPrompt(language, {textLink: false});
+    assert.ok(full.includes(TEXT_LINK_RULE) && full.includes('call offer_text_link'));
+    assert.ok(!preview.includes('offer_text_link') && !preview.includes('offer once to text it'));
+    assert.equal(preview, full.replace(TEXT_LINK_RULE, ''));
+    assert.equal(systemPrompt(language, {textLink: true}), full, 'default and true are byte for byte the same');
+    assert.equal(systemPrompt(language, {bestBets: true, textLink: false}), systemPrompt(language, {bestBets: true}).replace(TEXT_LINK_RULE, ''));
+  }
 });
 
 test('few-shots: six English cases and Spanish versions of the first three and the fish ID (TA-A6)', () => {

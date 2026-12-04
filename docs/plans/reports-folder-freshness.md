@@ -1,5 +1,7 @@
 # Reports folder: readers and freshness
 
+Historical audit: the reports cited below are now private reports (kept on AgentOrange). The counts and paths refer to the audited commit, not the current checkout.
+
 | Area | Tracked files | What the audit found |
 | --- | ---: | --- |
 | Top level | 13 | Two files cited by `docs/`; one more cited by another report; the coast inventory has a generator that also checks its bytes. Nine had no named reader or citation found. |

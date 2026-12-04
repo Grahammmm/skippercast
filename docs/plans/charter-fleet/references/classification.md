@@ -37,8 +37,8 @@ The modes are listed in precedence order. Kinds are written exactly as stored.
 | `in-port` | inside a port geofence | no |
 | `drift-anchor` | mean SOG ≤ `drift.max_sog_kn` (2.0) | yes |
 | `troll-slow` | `troll_slow` band 2.2–3.5 kn and (straightness ≤ 0.9 or heading variance ≥ 0.05) | yes |
-| `troll-pelagic` | `troll_pelagic` band 5–9 kn at ≥ `offshore_min_nm` (5 nm), straight or not | yes |
-| `transit` | SOG > 9 kn, or > 3.5 kn with straightness ≥ `transit.min_straightness` (0.8) | no |
+| `troll-pelagic` | `troll_pelagic` band 5–8 kn at ≥ `offshore_min_nm` (5 nm), straight or not | yes |
+| `transit` | SOG > 8 kn, or > 3.5 kn with straightness ≥ `transit.min_straightness` (0.8) | no |
 | `uncertain` | anything else | no |
 | `gap` | a silence over `gap_unknown_min` (30 min) | not scored |
 
@@ -96,11 +96,14 @@ totals are unchanged.
   at 3 kn may exceed 0.05, so a straight slow passage could still read
   `troll-slow`. The synthetic test uses noise-free COG. N7 must check this
   against real tracks.
-- **Pelagic troll 5–9 kn offshore.** NOAA describes the WA/OR/CA albacore
+- **Pelagic troll 5–8 kn offshore.** NOAA describes the WA/OR/CA albacore
   troll fishery as pulling lines through surface water at 4–8 kn. UCSB's
   Discover West Coast Seafood describes the same troll at 3–6 mph. The band
-  covers the faster part of that range (its 9 kn top is above both sources'
-  tops, NOAA's 8 kn and UCSB's about 5.2 kn, and is a starting point for N7), where a charter boat searches for
+  covers the faster part of that range. Its top is NOAA's 8 kn: the first
+  starting point was 9 kn, but in CA validation (tuning split only) steady
+  8–9 kn runs home were labelled transit and the classifier called them
+  `troll-pelagic`, while every labelled pelagic troll ran at or below 8 kn,
+  so the top came down to the source's value. The band is where a charter boat searches for
   tuna, yellowtail or dorado, and tops out below a charter boat's usual
   cruise. Offshore, these searches run straight, so straightness is not
   required. Inshore, a straight run at the same speed is `transit`, and a

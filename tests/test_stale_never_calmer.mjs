@@ -13,11 +13,11 @@ import {assessTrip} from '../server/alert-policy.ts';
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
 globalThis.DEPLOYMENT = read('../deployments/production.json');
-const {forecastClock} = await import('../server/advisor/answers/forecast-clock.ts');
+const {forecastClock, SECOND_STALE} = await import('../server/advisor/answers/forecast-clock.ts');
 const {withForecastClock, windowConditions} = await import('../server/advisor/answers/conditions.ts');
 const {COMFORT_WORD} = await import('../server/advisor/answers/comfort.ts');
 const {tripConditions} = await import('../server/advisor/answers/planning.ts');
-const {dailyInputs} = await import('../server/advisor/answers/reports.ts');
+const {dailyInputs, conditionsText} = await import('../server/advisor/answers/reports.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
 
 const H = 3600;
@@ -145,22 +145,74 @@ test('text advisor: comfortable through 18 h, held at unknown to 36 h, unavailab
   assert.deepEqual((await daily(intelAt(40 * H))).conditions, {available: false, advisories: (await daily(intelAt(H))).conditions.advisories, day: null});
 });
 
-test('mixed ages: the oldest run governs; a model with an error is missing, not stale', async () => {
-  const ages = {gfs_global: H, ecmwf_ifs025: H, ncep_gfswave016: H, ecmwf_wam: 20 * H};
-  assert.equal(briefAt(H, {ages}), 'marginal');
-  assert.deepEqual(forecastClock(intelAt(H, {ages}), A_NOW), {state: 'held', ageHours: 20});
-  assert.equal(await advisorWord(H, {ages}), 'unknown');
-  const errored = intelAt(H, {ages, edit: i => { i.forecast.models.ecmwf_wam.error = 'timeout'; }});
-  assert.deepEqual(forecastClock(errored, A_NOW), {state: 'fresh', ageHours: 1});
-  const day = (await trip(errored)).days[0];
-  assert.deepEqual(day, windowConditions(errored, globalThis.REGIONS['morro-bay'], 'central', A_DATE, {start: 6, end: 14}), 'unchanged when fresh');
-  assert.deepEqual(forecastClock(intelAt(H, {edit: i => { for (const m of Object.values(i.forecast.models)) m.error = 'down'; }}), A_NOW), {state: 'unusable', ageHours: null});
+test('mixed ages (advisor eval F1): the GFS runs govern; an old second-opinion run is never a hold and never vouches for calm; an errored model is missing', async () => {
+  // ECMWF IFS/WAM run 00Z/12Z and reach the feed ~8 h late, so their age cycles 8-20 h while GFS stays current.
+  const ages = {gfs_global: 11 * H, ecmwf_ifs025: 19 * H, ncep_gfswave016: 11 * H, ecmwf_wam: 19 * H};
+  assert.equal(briefAt(H, {ages: {...ages, ecmwf_wam: 20 * H}}), 'marginal', 'the brief (web) keeps its oldest-run rule; unchanged here');
+  assert.deepEqual(forecastClock(intelAt(H, {ages}), A_NOW), {state: 'fresh', ageHours: 11, stale: ['ecmwf_ifs025', 'ecmwf_wam']});
+  const fresh = (await trip(intelAt(H))).days[0], day = (await trip(intelAt(H, {ages}))).days[0];
+  assert.deepEqual([fresh.comfort, fresh.models_agree], ['comfortable', true], 'control: all four runs current');
+  assert.deepEqual([day.available, day.wind_kt, day.seas_ft, day.comfort, day.comfort_held, day.models_agree],
+    [true, fresh.wind_kt, fresh.seas_ft, 'bumpy', SECOND_STALE, null], 'rated, same readings; the old second opinion vouches for no calm word or agreement');
+  // The old second opinion still counts toward rough: ECMWF/WAM rough at 19 h with GFS calm is a rough day, never Bumpy.
+  const ecmwfRough = intelAt(H, {ages, edit: i => { for (const id of ['ecmwf_ifs025', 'ecmwf_wam']) for (const p of i.forecast.models[id].data)
+    for (const k of Object.keys(p.hourly)) if (k !== 'time') p.hourly[k] = p.hourly[k].map(() => k.startsWith('wave') ? 12 : k.startsWith('wind_speed') ? 30 : k.startsWith('wind_gusts') ? 38 : p.hourly[k][0]); }});
+  assert.equal((await trip(ecmwfRough)).days[0].comfort, 'rough');
+  // Checker RETURN 1 at 2bcc5f12: a calm old WAM never stands in for missing GFS-Wave seas (no model, or no samples): Unknown, as with no WAM at all.
+  for (const cut of [i => { delete i.forecast.models.ncep_gfswave016; }, i => { for (const p of i.forecast.models.ncep_gfswave016.data) p.hourly.wave_height = p.hourly.wave_height.map(() => null); }]) {
+    const lone = (await trip(intelAt(H, {ages, edit: cut}))).days[0], none = (await trip(intelAt(H, {ages, edit: i => { cut(i); delete i.forecast.models.ecmwf_wam; }}))).days[0];
+    assert.deepEqual([lone.comfort, none.comfort], ['unknown', 'unknown']);
+  }
+  const errored = intelAt(H, {ages, edit: i => { for (const id of ['ecmwf_ifs025', 'ecmwf_wam']) i.forecast.models[id].error = 'timeout'; }});
+  assert.deepEqual(forecastClock(errored, A_NOW), {state: 'fresh', ageHours: 11, stale: []});
+  assert.deepEqual(forecastClock(intelAt(H, {ages: {ecmwf_wam: 20 * H}}), A_NOW), {state: 'fresh', ageHours: 1, stale: ['ecmwf_wam']});
+  // A GFS run past the hold still holds the whole forecast, whatever ECMWF says; the cause is named.
+  const old = intelAt(H, {ages: {gfs_global: 19 * H}});
+  assert.deepEqual(forecastClock(old, A_NOW), {state: 'held', ageHours: 19, stale: []});
+  assert.equal((await trip(old)).days[0].comfort_held, 'forecast run is 19 h old');
+  assert.deepEqual(forecastClock(intelAt(H, {edit: i => { for (const m of Object.values(i.forecast.models)) m.error = 'down'; }}), A_NOW), {state: 'unusable', ageHours: null, stale: []});
+  assert.deepEqual(forecastClock(intelAt(H, {edit: i => { for (const id of ['gfs_global', 'ncep_gfswave016']) i.forecast.models[id].error = 'down'; }}), A_NOW).state, 'unusable', 'ECMWF alone is never the reading');
+});
+
+test('conditions text (checker RETURN 2 at 26d88f8d): a stale-only sea rejected for scoring is never shown as a current height; a rough one still is', () => {
+  // GFS wind 6 kt from an 11 h run; GFS-Wave per case; ECMWF WAM from a 19 h (stale) or 11 h (current) run. Synthetic, values invented.
+  const region = REGIONS['morro-bay'], date = '2026-09-28', now = Date.parse(`${date}T12:00:00Z`);
+  const time = Array.from({length: 24}, (_, i) => Date.parse(`${date}T07:00:00Z`) / 1000 + i * H);
+  const model = (age, key, value) => ({meta: {last_run_initialisation_time: now / 1000 - age},
+    data: region.forecast_points.map(() => ({hourly: {time, [key]: time.map((_, i) => typeof value === 'function' ? value(i) : value)}, hourly_units: {time: 'unixtime', [key]: key === 'wave_height' ? 'ft' : 'kn'}}))});
+  const render = ({wam = null, wamAge = 19 * H, wave = null}) => {
+    const models = {gfs_global: model(11 * H, 'wind_speed_10m', 6)};
+    if (wam !== null) models.ecmwf_wam = model(wamAge, 'wave_height', wam);
+    if (wave !== null) models.ncep_gfswave016 = model(11 * H, 'wave_height', wave);
+    const intel = {region_id: region.id, forecast: {requested_points: region.forecast_points.map(p => [p.id, p.latitude, p.longitude]), models}};
+    const clock = forecastClock(intel, now);
+    const day = withForecastClock(windowConditions(intel, region, 'central', date, undefined, null, [], true, clock.stale), clock);
+    return {seas: day.seas_ft, comfort: day.comfort, en: conditionsText({available: day.available, advisories: [], day}, 'en'), es: conditionsText({available: day.available, advisories: [], day}, 'es')};
+  };
+  const mixed = i => i >= 6 && i <= 8 ? 4 : null;
+  // (a) calm stale WAM alone: the same text as no WAM at all - no seas, no calm word.
+  const calm = render({wam: 2}), none = render({});
+  assert.deepEqual(calm, none);
+  assert.equal(calm.seas, null);
+  assert.doesNotMatch(calm.en, /seas/);
+  // (b) mixed coverage: only the covered hours' 4 ft, never the rejected 2 ft.
+  const part = render({wam: 2, wave: mixed});
+  assert.deepEqual(part, render({wave: mixed}));
+  assert.deepEqual(part.seas, [4, 4]);
+  assert.doesNotMatch(part.en, /\b2\b/);
+  // (c) a rough stale WAM alone still shows its height and reads rough (a warning stays conservative).
+  const rough = render({wam: 12});
+  assert.equal(rough.comfort, 'rough');
+  assert.equal(rough.seas?.[1], 12);
+  assert.match(rough.en, /12 ft/);
+  // (d) control: a current WAM filling in for missing GFS-Wave is unchanged (shown).
+  assert.deepEqual(render({wam: 2, wamAge: 11 * H}).seas, [2, 2]);
 });
 
 test('missing clock: no meta or a non-finite run time on a model with data is unusable, never fresh', async () => {
   for (const edit of [i => { delete i.forecast.models.gfs_global.meta; }, i => { i.forecast.models.ecmwf_wam.meta.last_run_initialisation_time = NaN; },
     i => { i.forecast.models.ncep_gfswave016.meta.last_run_initialisation_time = '1790618400'; }]) {
-    assert.deepEqual(forecastClock(intelAt(H, {edit}), A_NOW), {state: 'unusable', ageHours: null});
+    assert.deepEqual(forecastClock(intelAt(H, {edit}), A_NOW), {state: 'unusable', ageHours: null, stale: []});
     assert.equal(await advisorWord(H, {edit}), 'unavailable');
   }
 });
@@ -168,9 +220,9 @@ test('missing clock: no meta or a non-finite run time on a model with data is un
 test('cached and out-of-order feeds: completed_at never makes old runs new; the oldest run counts, not the first', async () => {
   assert.deepEqual(forecastClock(intelAt(20 * H, {completed: A_NOW}), A_NOW).state, 'held');
   assert.deepEqual(forecastClock(intelAt(40 * H, {completed: A_NOW}), A_NOW).state, 'unusable');
-  assert.deepEqual(forecastClock(intelAt(H, {completed: A_NOW - 30 * H}), A_NOW), {state: 'fresh', ageHours: 1}, 'an old completed_at does not age fresh runs');
+  assert.deepEqual(forecastClock(intelAt(H, {completed: A_NOW - 30 * H}), A_NOW), {state: 'fresh', ageHours: 1, stale: []}, 'an old completed_at does not age fresh runs');
   const reversed = intelAt(H, {ages: {gfs_global: 19 * H}, edit: i => { i.forecast.models = Object.fromEntries(Object.entries(i.forecast.models).reverse()); }});
-  assert.deepEqual(forecastClock(reversed, A_NOW), {state: 'held', ageHours: 19});
+  assert.deepEqual(forecastClock(reversed, A_NOW), {state: 'held', ageHours: 19, stale: []});
   assert.deepEqual(forecastClock(intelAt(H, {ages: {ecmwf_wam: -2 * H}}), A_NOW).state, 'unusable', 'one run dated ahead');
   assert.equal(feedReaderOldest(forecast(H, {ages: {ecmwf_wam: -2 * H}})), H * 1000, 'the brief reads a run dated ahead as missing, not as the freshest');
 });
@@ -198,9 +250,9 @@ test('no calm word by another route: held and unusable results carry no "comfort
 test('two dates in one turn each get their own result; the clock is pure', () => {
   const day = date => Object.freeze({date, window: '06:00-14:00', available: true, wind_kt: [5, 5], wind_from: 'NW', gusts_kt: 7, seas_ft: [2, 2], sea_period_s: 11, swell_ft: [2, 2], swell_period_s: 11, swell_from: 'W', comfort: 'comfortable', comfort_for: 'x', models_agree: true});
   const a = day('2026-09-28'), b = day('2026-09-29');
-  const held = withForecastClock(a, {state: 'held', ageHours: 20}), fresh = withForecastClock(b, {state: 'fresh', ageHours: 1});
+  const held = withForecastClock(a, {state: 'held', ageHours: 20, stale: []}), fresh = withForecastClock(b, {state: 'fresh', ageHours: 1, stale: []});
   assert.deepEqual([held.comfort, held.comfort_held, fresh.comfort, fresh.comfort_held, a.comfort], ['unknown', 'forecast run is 20 h old', 'comfortable', undefined, 'comfortable']);
   const intel = intelAt(20 * H);
   assert.deepEqual(forecastClock(intel, A_NOW), forecastClock(intel, A_NOW));
-  assert.deepEqual(forecastClock(intel, A_NOW - 10 * H * 1000), {state: 'fresh', ageHours: 10}, 'nothing cached from the call before');
+  assert.deepEqual(forecastClock(intel, A_NOW - 10 * H * 1000), {state: 'fresh', ageHours: 10, stale: []}, 'nothing cached from the call before');
 });

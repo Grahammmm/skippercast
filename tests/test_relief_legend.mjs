@@ -16,6 +16,7 @@ const {outputFiles: [out]} = await build({stdin: {resolveDir: root.pathname, loa
     export {createDepthContours, contourState, depthContoursURL} from './web/map/depth-contours.ts';
     export {camera} from './web/map/stage.ts';
     export {publishedChartFiles} from './web/chart-files.ts';
+    export {seafloorAbsent, seafloorHeldFor, seafloorState} from './web/map/seafloor.ts';
     export {language, prepareCatalogue, t} from './web/i18n.ts';
     export {configureStore, region, syncFromURL} from './web/state.ts';`},
   bundle: true, write: false, format: 'esm', platform: 'node', jsx: 'automatic', jsxImportSource: 'preact', plugins: preparedRendererPlugins});
@@ -24,7 +25,7 @@ const m = await import(`data:text/javascript;base64,${Buffer.from(out.contents).
 // The rendered row follows the validated file, not a region default.
 // A missing state projection or stale v1 legend would mislabel the ft-v2 full file.
 test('contour legend follows the loaded set in English and Spanish', async () => {
-  const v1 = JSON.parse(await readFile(new URL('dist/regions/morro-bay/depth-contours-overview.geojson', root), 'utf8'));
+  const v1 = JSON.parse(await readFile(new URL('tests/fixtures/morro-legacy-ft-v1/depth-contours-overview.geojson', root), 'utf8'));
   const v2 = {type: 'FeatureCollection', provenance: {
     region_id: 'morro-bay', units: 'ft', set: 'ft-v2', shelf_limit_ft: 300,
     index_depths_ft: [60, 150, 300], intervals: [
@@ -79,11 +80,13 @@ test('the Chart legend keys only the verified classes in view', () => {
   m.reliefLook.value = 'deep-fixed-v1';
   const render = () => m.render(m.h(m.Legend));
   const bold = html => [...html.matchAll(/data-survey-chip="([^"]+)"[^>]*><span[^>]*><\/span><strong>/g)].map(match => match[1]);
+  const listed = html => [...html.matchAll(/data-survey-chip="([^"]+)"/g)].map(match => match[1]);
+  const all = new Set(['1m-measured', '2m', '5m', '4-16m-compiled', 'estimated', 'none']);
   try {
     assert.doesNotMatch(render(), /app-relief-survey/);
     for (const lang of ['en', 'es']) {
       m.language.value = lang;
-      m.reliefSurveyView.value = {classes: new Set(['2m', 'none']), shown: false, toggle() {}};
+      m.reliefSurveyView.value = {classes: new Set(['2m', 'none']), carried: all, shown: false, toggle() {}};
       let html = render();
       assert.deepEqual(bold(html), ['2m', 'none']);
       assert.match(html, /aria-pressed="false"/);
@@ -91,10 +94,18 @@ test('the Chart legend keys only the verified classes in view', () => {
       assert.match(html, /300\+<\/li>/);
       assert.match(html, /0–66 ft \(0–20 m\)/);
       assert.ok(html.includes(m.t('legend.notForNav', lang)));
-      m.reliefSurveyView.value = {classes: new Set(['estimated']), shown: true, toggle() {}};
+      m.reliefSurveyView.value = {classes: new Set(['estimated']), carried: all, shown: true, toggle() {}};
       html = render();
       assert.deepEqual(bold(html), ['estimated']);
       assert.match(html, /aria-pressed="true"/);
+      // STYLE GAP 1: before the file loads its classes are unknown, so no class is listed (only the toggle);
+      // an all-compiled file (Big Sur) lists only its own two classes, never "1 m measured" or "no survey".
+      m.reliefSurveyView.value = {classes: new Set(), carried: null, shown: false, toggle() {}};
+      html = render();
+      assert.match(html, /app-relief-survey/);
+      assert.deepEqual(listed(html), []);
+      m.reliefSurveyView.value = {classes: new Set(), carried: new Set(['estimated', '4-16m-compiled']), shown: true, toggle() {}};
+      assert.deepEqual(listed(render()), ['4-16m-compiled', 'estimated']);
     }
   } finally {
     m.reliefDrawn.value = false;
@@ -188,4 +199,45 @@ test('MSK-2: the legend renders each nearshore row only for its own data flag', 
       assert.doesNotMatch(legendHTML(), /data-nearshore-row=/);
     }
   }
+});
+
+// Gap 3: the dimmed-depth note says Seafloor type changes the colours; with no seafloor publication nothing draws and
+// the colours stay as they are, so the note would mislead.
+test('the depth-colours-dimmed note shows only while Seafloor type can draw', t => {
+  drawnRelief(t);
+  const before = m.seafloorState.value, absent = m.seafloorAbsent.value;
+  t.after(() => { m.seafloorState.value = before; m.seafloorAbsent.value = absent; });
+  m.syncFromURL(`https://s.test/map?region=${morro}&presentation=chart&layers=seafloor`);
+  const dimmed = () => legendHTML().includes(m.t('legend.relief.dimmed', 'en'));
+  m.seafloorAbsent.value = null;
+  m.seafloorState.value = {...before, status: 'checking', note: 'Checking seafloor publication…'};
+  assert.equal(dimmed(), true, 'checking: the layer may still draw');
+  m.seafloorState.value = {...before, status: 'unavailable', note: 'Seafloor publication is incomplete · retrying in 30s'};
+  assert.equal(dimmed(), true, 'a transient failure keeps the note (the layer retries)');
+  m.seafloorAbsent.value = 'monterey-point-sur';
+  assert.equal(dimmed(), true, 'another region\'s absence keeps the note');
+  m.seafloorState.value = {...before, status: 'unavailable', note: 'No seafloor publication for this region'};
+  m.seafloorAbsent.value = morro;
+  assert.equal(dimmed(), false, 'no publication: no note');
+  m.syncFromURL(`https://s.test/map?region=${morro}&presentation=chart`);
+  m.seafloorState.value = before;
+  assert.equal(dimmed(), false, 'layer off: no note');
+});
+
+// Santa Cruz on production: a held publication draws nothing, so the colours are not dimmed and the note would mislead.
+test('the depth-colours-dimmed note is hidden while the region\'s seafloor publication is held', t => {
+  drawnRelief(t);
+  const before = m.seafloorState.value, absent = m.seafloorAbsent.value, held = m.seafloorHeldFor.value;
+  t.after(() => { m.seafloorState.value = before; m.seafloorAbsent.value = absent; m.seafloorHeldFor.value = held; });
+  m.syncFromURL(`https://s.test/map?region=${morro}&presentation=chart&layers=seafloor`);
+  const dimmed = () => legendHTML().includes(m.t('legend.relief.dimmed', 'en'));
+  m.seafloorAbsent.value = null;
+  m.seafloorState.value = {...before, status: 'held', note: 'Seafloor habitat is held for screening review'};
+  m.seafloorHeldFor.value = 'monterey-point-sur';
+  assert.equal(dimmed(), true, 'another region\'s hold keeps the note');
+  m.seafloorHeldFor.value = morro;
+  assert.equal(dimmed(), false, 'held here: no note');
+  m.seafloorHeldFor.value = null;
+  m.seafloorState.value = {...before, status: 'ready', note: '', drawn: 3};
+  assert.equal(dimmed(), true, 'ready again: the note returns');
 });

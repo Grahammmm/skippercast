@@ -9,10 +9,9 @@ from skippercast import http
 from skippercast.pipeline import parsers
 from skippercast.pipeline import coastal_watch, collect
 from skippercast.pipeline.collect import Client, source, validate
-from skippercast.pipeline.settings import settings
 from tests import http_fixture
 
-PORTS = settings('morro-bay')['report_ports']
+PORTS = {'Morro Bay, CA': 'Morro Bay', 'Avila Beach, CA': 'Avila Beach'}
 NOW = datetime(2026, 9, 24, tzinfo=timezone.utc)
 
 

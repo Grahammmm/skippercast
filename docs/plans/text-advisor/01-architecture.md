@@ -203,6 +203,8 @@ Runtime vars (all optional, read only through `advisorSettings()`):
 | `ADVISOR_AUTO_PUBLISH_AFTER` | `5` | SC-5: clean reports before auto-publish is offered. |
 | `ADVISOR_SOCIAL_ENABLED` | `false` | Publishing to Meta; off means drafts queue but nothing posts. |
 | `ADVISOR_INBOX_ENABLED` | `false` | IG DM and comment handling (needs Meta review). |
+| `ADVISOR_BEST_BETS` | `false` | Fishing friend: offers `get_best_bets` (Morro Bay reef grounds, conditions + mapped structure) and the BEST BETS prompt rule. Repository variable passed by the deploy workflow; switch-on order in the [private preview runbook](../../operations/runbooks/advisor-private-preview.md). |
+| `ADVISOR_HOWD_IT_GO` | `false` | Fishing friend slice 8: a one-day `get_best_bets` call records the person's trip and the web chat asks "how'd it go?" after it (`server/advisor/outcomes.ts`). Repository variable passed by the deploy workflow. |
 
 Secrets (uploaded by `scripts/cloudflare_deploy.sh`, each optional; a missing
 secret disables the feature that needs it with a logged warning):
@@ -220,6 +222,7 @@ secret disables the feature that needs it with a logged warning):
 | `META_IG_USER_ID`, `META_IG_TOKEN` | Instagram professional account id and long-lived token |
 | `META_PAGE_ID`, `META_PAGE_TOKEN` | Facebook Page id and non-expiring Page token |
 | `ADVISOR_PHONE_KEY` | 32-byte master key (base64); HKDF derives the phone-hash and phone-encryption subkeys (02) |
+| `ADVISOR_WEB_INVITE` | Fishing friend slice P1: set = private preview; the web chat answers only browsers admitted with this code through `/chat.html#invite=<code>` (08 § Web chat). Slice P2: while set, every other advisor surface (pages, texting, webhooks, links, schedules, the masthead hint) stays as with the advisor off (`advisorPublicOn` in `server/advisor/gate.ts`). Unset = open. Set by hand with `wrangler secret put` before the advisor switches go on ([private preview runbook](../../operations/runbooks/advisor-private-preview.md)); not passed by the deploy workflow. |
 | `CF_ANALYTICS_TOKEN` | already a GitHub secret for `ops-report.yml`; also passed to the Worker for the admin funnel's Analytics Engine SQL reads (08) |
 | `CLOUDFLARE_ACCOUNT_ID` | already a GitHub secret (the deploy's account); uploaded to the Worker with `CF_ANALYTICS_TOKEN` (TA-W4), only when that token is set, for the SQL API's URL |
 | `R2_ADVISOR_TOKEN` | GitHub secret only (never the Worker): an R2 token scoped to `skippercast-advisor-media` for the media runner job; `R2_PUBLISH_TOKEN` is scoped to the feeds bucket and is not reused |

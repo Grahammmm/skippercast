@@ -679,7 +679,8 @@ export const SURFACE_SOURCE_SHA256 = {
   // MAIN-RED-5: pointer-event routing only; no paint, backing, opacity or text role changes.
   // MAIN-RED-7: one landscape-phone (max-height: 500px) sheet-footer link spacing rule (margin, side padding, min-width); no colour, opacity, backing or text role changed. Rebound from the final bytes.
   // MB-11 changes the native legend glass and keys; both native text roles below use its new backing.
-  "appCss": "6cfd414b3a2e127db5e2545a424428bd9ee67b79e14553462f2e9f47bf43235f",
+  // SC2052-02: app.css changes only the mobile profile chip width rules (.app-profile .ui-chip sizing, landscape switch basis); no colour, opacity, backing or text role changed. Rebound from the final bytes.
+  "appCss": "889eb4831ee826339f925f3505694b690d5666d8ded07559ec72fc8e20abf186",
   // SCA-479: app.css drops only the earlier of two byte-identical phone account-trigger blocks (five lines, after the skip-link rules); the cited legend lines and every contrast role are unchanged. Rebound from the final bytes.
   // SC1407-15: one decorative dashed route swatch; existing text roles/backing unchanged. Later citations shift by one.
   // UXFIX-10 only appends a scoped .app-account[data-top] block at the end of app.css (the phone top-card account button: icon size, hidden label, open-state text/panel colour, z-index);
@@ -712,7 +713,15 @@ export const SURFACE_SOURCE_SHA256 = {
   // MB-11 adds the relief ramp, survey key and warning; no text is drawn over a swatch.
   // MSK-2: the relief depth chips follow the pointer's look (same swatch and app-legend-note roles, one new note row);
   // no backing, opacity, token or threshold changed.
-  "legendTsx": "e1cf4370d4ef8cd3dd09bdb1db90a1d0aca043df7d70aef9888fcd8f0bd3f29b"
+  // M41 names a failed depth-shading overlay in the unavailable line through its rail name (copy only, no paint); the same app-empty text
+  // role stays, and no backing, opacity, token or threshold changed.
+  // Gap 3 (terrain-only regions) hides the existing depth-colours-dimmed note when the region has no seafloor publication
+  // (a condition only, no new text or paint); no backing, opacity, token or threshold changed.
+  // Gap 1 (survey key): Legend.tsx lists only the survey classes the loaded file carries and none before it loads (which chips
+  // render, existing chip markup); no new text, backing, opacity, token or threshold changed.
+  // Gap 3 follow-up (held seafloor): the same dimmed-depth note is also hidden while the region's seafloor publication is held
+  // for screening review (a condition only, no new text or paint); no backing, opacity, token or threshold changed.
+  "legendTsx": "cb3005cdffb4a907f3e803e9a319a61e12e1e01db9854cd1cd4867e8326aae75"
 };
 export function checkSurfaceSource(sources) {
   const hashes = {}, results = [];

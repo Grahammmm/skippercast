@@ -19,7 +19,7 @@
 import {computed, effect, signal, type ReadonlySignal} from '@preact/signals';
 import type * as MapLibre from 'maplibre-gl';
 import type {StringId} from '../i18n.ts';
-import {cp, type CopyVar, type MarkCopyPart} from '../mark-copy.ts';
+import {copyText, cp, type MarkCopyPart} from '../mark-copy.ts';
 import {layers, region} from '../state.ts';
 import {chartFileListed, chartFilesPending} from '../chart-files.ts';
 import type {ChartMark} from './coastline.ts';
@@ -33,6 +33,7 @@ import {readPalette, sknColor, type Palette} from './palette.ts';
 import {camera} from './stage.ts';
 import {LABEL_FONT, PLACE_LABELS, mapControl} from './style.ts';
 import {paintEdits} from './theme-restyle.ts';
+import {contourLabelPoints, indexParts, type LabelPoints} from './contour-label-points.ts';
 
 const REGISTRY_ID = 'depth-contours';
 /** EC6 (docs/seafloor-ec.md): where the survey could not be verified, a muted area under a dashed outline. */
@@ -46,6 +47,9 @@ export const DEPTH_LINE_INDEX = 'depth-contours-line-index';
 export const DEPTH_HIT = 'depth-contours-hit';
 /** Labels on the index contours only, at every zoom (MSK-2, G's nearshore kit). */
 export const DEPTH_LABEL = 'depth-contours-label';
+export const DEPTH_LABEL_FALLBACK = 'depth-contours-label-fallback';
+const LABEL_POINTS_SOURCE = 'depth-contours-label-points';
+const NO_LABELS: LabelPoints = {type: 'FeatureCollection', features: []};
 /** The overlay's bottom layer: the fields below it (water temperature, swell) draw under it (§ 9 order). */
 export const DEPTH_BOTTOM = DEPTH_UNRESOLVED_FILL;
 /** The MapLibre zoom the full contours load from (depth_contours.py OVERVIEW_MAX_ZOOM); `?view=` zooms are ZOOM_OFFSET more. */
@@ -121,27 +125,17 @@ export const NOTES = {
 } as const;
 const IDLE: ContourState = Object.freeze({status: 'idle', note: '', sources: [], omitted: []});
 const FAILED: ContourAssessment = Object.freeze({status: 'failed', data: null, sources: [], expires: null, omitted: []});
-const PHRASE = new Map([['candidate', 'not yet reviewed'], ['restricted', 'restricted']]);
-
-/** What a drawn file leaves out: its bound surveys that are not approved, then any approved ones it did not trace ('' if none are unapproved). */
-export function omittedNote(omitted: readonly OmittedSource[]): string {
-  const unreviewed = omitted.filter(o => o.review_status !== 'approved'), untraced = omitted.filter(o => o.review_status === 'approved');
-  const n = unreviewed.length, m = untraced.length;
-  if (!n) return '';
-  const items = unreviewed.map(o => `${o.source_id} (${PHRASE.get(o.review_status) ?? o.review_status})`).join(', ');
-  return `${n} bound survey${n === 1 ? '' : 's'} not drawn: ${items}.`
-    + (m ? ` ${m} reviewed survey${m === 1 ? '' : 's'} not traced in this file: ${untraced.map(o => o.source_id).join(', ')}.` : '');
-}
-/** SC0922-10: the card wording for a bound survey the file leaves out, as catalogue parts; empty exactly when `omittedNote` is ''. */
 const cid = (key: string): StringId => `mark.layer.contour.${key}` as StringId;
+/** RMSC-36: the producer's token for a source that states no survey date (platform/depth_contours.py UNSTATED_SURVEY_DATE). */
+export const UNSTATED_SURVEY_DATE = 'unstated';
+/** Report omission counts, not source identities. When all omissions are approved, no notice is needed. */
 export function omittedCopy(omitted: readonly OmittedSource[]): MarkCopyPart[] {
-  const unreviewed = omitted.filter(o => o.review_status !== 'approved'), untraced = omitted.filter(o => o.review_status === 'approved');
-  const n = unreviewed.length, m = untraced.length;
+  const n = omitted.filter(o => o.review_status !== 'approved').length, m = omitted.length - n;
   if (!n) return [];
-  const items = unreviewed.flatMap((o, i): CopyVar[] => [...i ? [', '] : [], o.source_id, ' (', PHRASE.has(o.review_status) ? {id: cid(`status.${o.review_status}`)} : o.review_status, ')']);
-  return [cp(cid(n === 1 ? 'omitted.one' : 'omitted.many'), {n, items}),
-    ...m ? [' ', cp(cid(m === 1 ? 'untraced.one' : 'untraced.many'), {n: m, ids: untraced.map(o => o.source_id).join(', ')})] : []];
+  return [cp(cid(n === 1 ? 'omitted.one' : 'omitted.many'), {n}),
+    ...m ? [' ', cp(cid(m === 1 ? 'untraced.one' : 'untraced.many'), {n: m})] : []];
 }
+export const omittedNote = (omitted: readonly OmittedSource[]): string => copyText(omittedCopy(omitted), 'en');
 /** What the legend shows for the contours. */
 export const contourState = signal<ContourState>(IDLE);
 
@@ -274,16 +268,20 @@ function contoursAt(data: ContourCollection, zoom: number, inPierWindow?: (featu
  * (web/map/nearshore-style.gen.ts), the same in both themes; `style` is that module unless a test hands in an edited copy. */
 export function contoursOverlay(p: Palette, data: ContourCollection, style: NearshoreStyle = NEARSHORE_STYLE): Overlay {
   return {
-    sources: {[DEPTH_CONTOURS_SOURCE]: {type: 'geojson', data, attribution: layerEntry(REGISTRY_ID).attribution} as MapLibre.SourceSpecification},
-    layers: contourLayers(p, style),
-    themePaint: palette => paintEdits(contourLayers(palette, style)),
+    sources: {[DEPTH_CONTOURS_SOURCE]: {type: 'geojson', data, attribution: layerEntry(REGISTRY_ID).attribution} as MapLibre.SourceSpecification,
+      ...data.set === FT_V3 ? {[LABEL_POINTS_SOURCE]: {type: 'geojson', data: NO_LABELS}} : {}},
+    layers: contourLayers(p, style, data.set === FT_V3),
+    themePaint: palette => paintEdits(contourLayers(palette, style, data.set === FT_V3)),
   };
 }
 
-function contourLayers(p: Palette, style: NearshoreStyle): MapLibre.LayerSpecification[] {
+function contourLayers(p: Palette, style: NearshoreStyle, fallback: boolean): MapLibre.LayerSpecification[] {
   const contour = ['==', ['get', 'kind'], 'contour'], index = ['==', ['get', 'index'], true];
   const unresolved = ['==', ['get', 'kind'], 'unresolved-area'];
   const c = style.contours, type = style.typography;
+  const labelLayout = {'text-field': ['concat', ['to-string', ['get', 'depth_ft']], ' ft'], 'text-font': [LABEL_FONT],
+    'text-size': kitZoom(type.contour_label.size_px)};
+  const labelPaint = {'text-color': sknColor(p, type.ink), 'text-halo-color': sknColor(p, type.halo), 'text-halo-width': type.contour_label.halo_px};
   const wk = mapControl(p.mapContourWidth, 'map-contour-width', 'positive');  // 1 = the kit's widths as drawn
   // A zoom curve must stay the outermost expression, so the verified factor multiplies each stop.
   const width = (pairs: readonly (readonly [number, number])[]) => {
@@ -303,11 +301,11 @@ function contourLayers(p: Palette, style: NearshoreStyle): MapLibre.LayerSpecifi
     line(DEPTH_LINE, ['!', index], sknColor(p, c.ink), c.minor),
     line(DEPTH_LINE_INDEX, index, sknColor(p, c.index_ink), c.index),
     {id: DEPTH_HIT, type: 'line', source: DEPTH_CONTOURS_SOURCE, paint: {'line-color': p.mapContour, 'line-width': 12, 'line-opacity': 0}},
+    // Native text retains priority; fallback symbols do not bypass ordinary map collisions.
+    ...fallback ? [{id: DEPTH_LABEL_FALLBACK, type: 'symbol', source: LABEL_POINTS_SOURCE, layout: labelLayout, paint: labelPaint}] : [],
     // Labels on index lines only (kit `contours.tiers[].label`); DM Sans Medium stays the map font (kit conflict C13).
     {id: DEPTH_LABEL, type: 'symbol', source: DEPTH_CONTOURS_SOURCE, filter: ['all', contour, index],
-      layout: {'symbol-placement': 'line', 'text-field': ['concat', ['to-string', ['get', 'depth_ft']], ' ft'], 'text-font': [LABEL_FONT],
-        'text-size': kitZoom(type.contour_label.size_px), 'symbol-spacing': c.label.symbol_spacing_px, 'text-max-angle': 30},
-      paint: {'text-color': sknColor(p, type.ink), 'text-halo-color': sknColor(p, type.halo), 'text-halo-width': type.contour_label.halo_px}},
+      layout: {...labelLayout, 'symbol-placement': 'line', 'symbol-spacing': c.label.symbol_spacing_px, 'text-max-angle': 30}, paint: labelPaint},
   ] as MapLibre.LayerSpecification[];
 }
 
@@ -323,21 +321,21 @@ const UNRESOLVED_READING = new Map([
   ['datum-suspect', 'The two surveys may use different vertical datums; not compared.'],
   ['nodata', 'No data.']]);
 
-/** The card for a clicked line, from its own properties and its listed survey: depth, interval, survey, date and datum,
- * then any bound survey the file does not draw (`omittedNote`). */
+/** The card for a clicked line: depth, interval, survey date and datum, then the anonymous omission summary. */
 export function contourMark(properties: Record<string, unknown> | null | undefined, sources: readonly ContourSource[], omitted: readonly OmittedSource[] = [], v2Zoom?: number, tierSet?: TierSet): ChartMark | null {
   const p = properties ?? {}, s = sources.find(x => x.source_id === p.source_id);
   if (!s || !KINDS.includes(p.kind as string)) return null;
   const v2 = v2Zoom !== undefined;
   if (v2 && !visibleAt(p, v2Zoom) || tierSet && p.tier === tierSet.pier) return null;
-  const source = `Surveyed ${s.survey_date} · ${s.vertical_datum}`;
+  // RMSC-36: a source that states no date says so where the date would be; no year comes from its id, name, file or URL.
+  const unstated = s.survey_date === UNSTATED_SURVEY_DATE;
+  const source = unstated ? `Survey date not stated by the source · ${s.vertical_datum}` : `Surveyed ${s.survey_date} · ${s.vertical_datum}`;
   // The v1 basis describes 16 m blocks and the old 600 ft shelf limit; neither applies to v2.
   const basis = v2 ? 'Not for navigation.' : layerEntry(REGISTRY_ID).basis;
   const terms = /^https:\/\//.test(s.url) ? [{href: s.url, label: 'Survey data release'}] : undefined;
-  const note = omittedNote(omitted), more = note ? ` ${note}` : '';
-  // The card's words as catalogue parts: the registry's own basis sentence, the code's wrappers; names, ids and dates stay as published.
-  const moreCopy: MarkCopyPart[] = note ? [' ', ...omittedCopy(omitted)] : [];
-  const sourceCopy = [cp(cid('source'), {date: s.survey_date, datum: s.vertical_datum})];
+  const omission = omittedCopy(omitted), moreCopy = omission.length ? [' ', ...omission] : [];
+  const more = copyText(moreCopy, 'en');
+  const sourceCopy = [unstated ? cp(cid('sourceUnstated'), {datum: s.vertical_datum}) : cp(cid('source'), {date: s.survey_date, datum: s.vertical_datum})];
   const common = {source: sourceCopy, basis: [cp(v2 ? 'brief.skill.nav' : 'layer.depth-contours.basis')]};
   const copyTerms = terms ? {copyTerms: [[cp(cid('release'))]]} : {};
   if (p.kind === 'unresolved-area') {
@@ -392,6 +390,31 @@ export interface DepthContourOptions {
 /** SC1737-04: a dropped read (no answer, 429 or 5xx) is asked again on the first camera move this long after it. */
 export const CONTOUR_RETRY_MS = 60_000;
 type Loaded = {region: string; path: string; result: ContourAssessment | 'none'; retryAt?: number};
+
+/** Only the settled view is sampled. Read the chrome boxes once, not once per label candidate. */
+function watchLabelPoints(e: Engine, host: HTMLElement, visible: ContourCollection) {
+  const parts = indexParts(visible.features);
+  let key = '';
+  const stop = e.view.on('idle', () => {
+    const rect = host.getBoundingClientRect();
+    const doc = host.ownerDocument;
+    const local = (box: DOMRect) => ({left: box.left - rect.left, top: box.top - rect.top,
+      right: box.right - rect.left, bottom: box.bottom - rect.top});
+    // A native label on one stroke must not suppress a different stroke's
+    // fallback. Native symbols are placed first by the layer order above.
+    const data = !rect.width || !rect.height || !parts.length ? NO_LABELS
+      : contourLabelPoints(parts, e.view, {left: Math.max(0, -rect.left), top: Math.max(0, -rect.top),
+        right: Math.min(rect.width, doc.documentElement.clientWidth - rect.left),
+        bottom: Math.min(rect.height, doc.documentElement.clientHeight - rect.top)},
+        Array.from(doc.querySelectorAll('.app-top, .ui-sheet, .app-dock, .app-rail, .maplibregl-ctrl'),
+          element => element.getBoundingClientRect()).filter(box => box.width && box.height).map(local),
+        NEARSHORE_STYLE.contours.label.symbol_spacing_px);
+    const next = data.features.length ? JSON.stringify(data.features) : '';
+    // setData triggers another idle; never publish the same point set again.
+    if (next !== key) { key = next; e.setData(LABEL_POINTS_SOURCE, data); }
+  });
+  return () => { stop(); if (key) e.setData(LABEL_POINTS_SOURCE, NO_LABELS); };
+}
 
 /** Loads, checks and draws the region's contours; created with the Chart (web/app/MapStage.tsx `layers`). */
 export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), page = () => location.href, palette = () => readPalette(), now = () => Date.now(), host, diagnostics}: DepthContourOptions) {
@@ -467,6 +490,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       }
       e.setData(DEPTH_CONTOURS_SOURCE, visible as never);
       drawn = true; drawnOn = e;
+      if (host?.getBoundingClientRect && data.set === FT_V3) return watchLabelPoints(e, host, visible);
     }),
     // Diagnostics only (the count is a rendered-feature query): what a click can pick, as MapLibre last drew it.
     effect(() => {

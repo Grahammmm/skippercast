@@ -54,6 +54,8 @@ export interface Env {
   ADVISOR_AUTO_PUBLISH_AFTER?: string; // clean reports before auto-publish is offered
   ADVISOR_SOCIAL_ENABLED?: string;   // "true": publish to Meta; otherwise drafts queue only
   ADVISOR_INBOX_ENABLED?: string;    // "true": Instagram DM and comment handling
+  ADVISOR_BEST_BETS?: string;        // "true": the get_best_bets tool and its prompt rule (fishing friend, Morro Bay reef); off by default
+  ADVISOR_HOWD_IT_GO?: string;       // "true": one-day best-bets calls recorded and the web chat asks "how'd it go?" after the day; off by default
   // Charter fleet vars (repository variables copied by scripts/wrangler_config.mjs);
   // read only through fleetSettings() in server/fleet/settings.ts (docs/plans/charter-fleet/design.md § 16).
   FLEET_ENABLED?: string;            // "true" turns the fleet on; anything else: every /api/fleet/* route 404s
@@ -87,6 +89,7 @@ export interface Env {
   META_PAGE_ID?: string;             // Facebook Page and its Page token (does not expire; serves the Page and the IG account)
   META_PAGE_TOKEN?: string;
   ADVISOR_PHONE_KEY?: string;        // 32-byte master key (base64) for phone hashing and encryption
+  ADVISOR_WEB_INVITE?: string;       // fishing friend slice P1: set = private preview, the web chat answers only browsers admitted by this invite code (chat.html#invite=...); unset = open
   CF_ANALYTICS_TOKEN?: string;       // Analytics Engine SQL reads for the admin funnel
   CLOUDFLARE_ACCOUNT_ID?: string;    // TA-W4: the account the Analytics Engine SQL API reads (uploaded with CF_ANALYTICS_TOKEN)
 }

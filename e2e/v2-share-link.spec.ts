@@ -166,17 +166,21 @@ async function fallbackGeometry(page: Page, manual: boolean) {
 for (const lang of ['en', 'es'] as const) for (const narrow of [false, true]) {
   test(`fallback geometry ${lang} ${narrow ? '320px enlarged text' : 'project viewport'}`, async ({page, context, v2, pageErrors}) => {
     if (narrow) await page.setViewportSize({width: 320, height: 844});
-    await page.clock.install();
+    // Pause before loading the app, with a fixed lead-in rather than a moving page timestamp.
+    const now = Date.parse('2026-11-30T20:00:00Z');
+    await page.clock.install({time: now - 60_000});
+    await page.clock.pauseAt(now);
     await stubShare(context);
     await storage(context, 'morro-bay', 'boat');
-    const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(new Date());
+    const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(now);
     await v2.feed('**/feeds/data/regions/morro-bay/latest.json', {
-      schema_version: 1, generated_at: new Date().toISOString(), region_id: 'morro-bay', sources: {}, landing_names: ['Morro Bay'],
+      schema_version: 1, generated_at: new Date(now).toISOString(), region_id: 'morro-bay', sources: {}, landing_names: ['Morro Bay'],
       reports: ['Gull', 'Tern', 'Finch', 'Swan', 'Lark'].map(boat => ({boat: `Fixture ${boat}`, port: 'Morro Bay', date: today})),
     });
     await page.route('**/api/coast/report*', r => r.fulfill({status: 503, json: {}}));
     await v2.open('app', {region: 'morro-bay', port: 'morro-bay', lang});
-    await expect(page.locator('.app-brief-links')).toContainText('5 boats reported');
+    // SC2022-02 scope amendment (SCOPE-3): this guard must match the selected brief language.
+    await expect(page.locator('.app-brief-links')).toContainText(lang === 'es' ? '5 barcos informaron' : '5 boats reported');
     if (narrow) {
       await page.route('**/share-text-fixture.css', r => r.fulfill({contentType: 'text/css', body: '.app-share { font-size: 200%; } .app-share-status, .app-share-popover input { font-size: inherit; }'}));
       await page.addStyleTag({url: '/share-text-fixture.css'});
@@ -185,8 +189,6 @@ for (const lang of ['en', 'es'] as const) for (const narrow of [false, true]) {
     const button = page.locator('.app-share button');
     const idleHeight = await page.locator('.app-share').evaluate(el => el.getBoundingClientRect().height);
 
-    // Keep the short-lived feedback present through both geometry snapshots even on a busy runner.
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await button.click();
     await expect(status(page)).toHaveText(lang === 'es' ? 'Enlace copiado' : 'Link copied');
     expect((await copies(page)).length).toBe(1);
@@ -197,7 +199,9 @@ for (const lang of ['en', 'es'] as const) for (const narrow of [false, true]) {
     expect(second).toBe(first);
     expect([...new URL(first!).searchParams.keys()]).toEqual(['region', 'port', 'profile', 'day']);
     await fallbackGeometry(page, false);
-    await page.clock.runFor(3000);
+    await page.clock.runFor(2999);
+    await expect(status(page)).toHaveText(lang === 'es' ? 'Enlace copiado' : 'Link copied');
+    await page.clock.runFor(1);
     await expect(status(page)).toBeEmpty({timeout: 5000});
     await page.clock.resume();
     expect(await page.locator('.app-share').evaluate(el => el.getBoundingClientRect().height)).toBe(idleHeight);

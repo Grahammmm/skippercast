@@ -17,7 +17,10 @@ function pacificFive(now: number): number {
   const hour = (ms: number) => Number(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23'}).format(ms));
   return ['-07:00', '-08:00'].map(offset => Date.parse(`${day}T05:00:00${offset}`)).find(ms => hour(ms) === 5)!;
 }
-const BASE = pacificFive(Date.now());
+// A fixed day, not today: the shortfall check needs a day with more than 10 h of daylight
+// (10 Nov 2026 has 10 h 22 min at Morro Bay); from late November to mid January today has less,
+// so 10 wanted hours read "beyond daylight" instead of "short".
+const BASE = pacificFive(Date.parse('2026-11-10T20:00:00Z'));
 const iso = (offsetMs: number) => new Date(BASE + offsetMs).toISOString();
 
 /** A quiet synthetic daily feed: a fresh buoy, tide events and a fresh, empty marine alert check. */

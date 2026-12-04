@@ -68,6 +68,20 @@ STRIP_BLOCKS = 64
 EDGE_TOLERANCE_M = 12
 EDGE_MIN_LENGTH_M = 200
 CONTOUR_TOLERANCE_M = 3
+# ft-v3 tiers that stop at a zoom are drawn simplified to half a screen pixel at that stop zoom (app zoom, the
+# 256-pixel tile convention; one more than MapLibre's), at the region's highest latitude, so the byte budget is
+# not spent on detail no screen shows. The native tier keeps CONTOUR_TOLERANCE_M.
+EARTH_CIRCUMFERENCE_M = 40_075_016.686
+OVERVIEW_TOLERANCE_NOTE = ('ft-v3 tiers that stop at a zoom: traced lines simplified (Douglas-Peucker, endpoints and '
+                           'region-boundary crossings kept) to half a screen pixel at the stop zoom (256-pixel tiles) '
+                           'at the region\'s highest latitude; where that shortcut would cross an unknown-support shoal, '
+                           'a one-sided shortcut at the same tolerance that cuts off no unknown cell shallower than the '
+                           'line (same shoal guard) is tried next, at each tolerance; the native tolerance is used instead where these '
+                           'would leave measured water or cross an unknown-support shoal, else the traced line. '
+                           'The native tolerance stays at 3 m; native and overview shortcuts preserve the side of shallow cells in the raster frame '
+                           'and reject shortcuts too close to their centres. Shortcuts only between vertices strictly inside the region; '
+                           'every segment touching the region edge is kept, so published part count and edge crossings '
+                           'equal the unsimplified trace.')
 V2_COARSE_TOLERANCE_M = 6
 V2_DECIMALS = 6
 NORMALIZED_DATUMS = {'MLLW', 'NAVD88', 'MSL', 'EGM2008', 'unstated', 'instantaneous_sea_level'}
@@ -480,7 +494,6 @@ def line_parts(geometry):
 def _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat):
     """Keep a shortcut only if it cannot move a raw unknown-support shoal across the line."""
     from shapely import intersects_xy, transform
-    from shapely.ops import polygonize
 
     x0, y0, x1, y1 = original.bounds
     sx0, sy0, sx1, sy1 = short.bounds
@@ -504,17 +517,159 @@ def _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat):
     if not rr.size:
         return short
 
-    x, y = lonlat.transform(*(centres @ (cc + col0, rr + row0)))
+    px, py = (np.asarray(v, dtype=float) for v in centres @ (cc + col0, rr + row0))
+    # A segment is straight in the raster frame, but its lon/lat (and Web Mercator) image is a different straight
+    # segment between the transformed ends; the two bow apart by about L^2/(8R) for a segment of length L. A shallow
+    # centre that close to the shortcut can sit on different sides in different frames, so refuse it in every frame:
+    # keep a band of L^2/(4R) (twice the largest separation measured across California) plus 1 um around each
+    # segment. Exact and sub-micrometre hits are the near-zero case. A wider band (4x + 1 mm) cost +41%/+59% vertices
+    # at tiers 0/1 on Fort Bragg tile set 2 for no safety gain in the G45 matrix; this band costs none there.
+    if _v3_near_shortcut(short, px, py):
+        return original
+    if not _v3_sides_kept(original, short, px, py):
+        return original
+    x, y = lonlat.transform(px, py)
     # Compare before the lon/lat clip: clipping can open the faces between
     # the two lines and make a shoal on the inside of the clip undetectable.
-    if intersects_xy(short_ll, x, y).any() or any(
-            intersects_xy(face, x, y).any() for face in polygonize(unary_union([orig_ll, short_ll]))):
+    if intersects_xy(short_ll, x, y).any() or not _v3_sides_kept(orig_ll, short_ll, x, y):
         return original
     return short
 
 
+def _v3_near_shortcut(short, px, py):
+    """True if a centre lies within the frame-disagreement band of a segment of the shortcut."""
+    from shapely import distance, dwithin, linestrings, points
+
+    coords = np.asarray(short.coords)
+    seg_len = np.hypot(*np.diff(coords, axis=0).T)
+    radius = EARTH_CIRCUMFERENCE_M / (2 * np.pi)
+    bands = 1e-6 + seg_len ** 2 / (4 * radius)
+    pts = points(px, py)
+    near = distance(short, pts) <= bands.max()
+    if not near.any():
+        return False
+    segs = linestrings(np.stack([coords[:-1], coords[1:]], axis=1))
+    return bool(dwithin(segs[:, None], pts[near][None, :], bands[:, None]).any())
+
+
+def _v3_sides_kept(original, short, x, y):
+    """True if no point lies between the two lines (same frame for all three)."""
+    from shapely import intersects_xy
+    from shapely.geometry import Polygon
+    from shapely.ops import polygonize
+
+    if original.is_closed:
+        # A ring: the faces between the two lines are the symmetric difference of their interiors. The common
+        # interior (the shoal the ring surrounds) does not change side and must not count against the shortcut.
+        inner_o, inner_s = Polygon(original.coords), Polygon(short.coords)
+        if inner_o.is_valid and inner_s.is_valid:
+            return not intersects_xy(inner_o.symmetric_difference(inner_s), x, y).any()
+    return not any(intersects_xy(face, x, y).any() for face in polygonize(unary_union([original, short])))
+
+
+def v3_line_tolerances(stop, cell, bounds):
+    """Simplification tolerances (m) for one ft-v3 tier, tried in order: the native tolerance alone for a tier with no
+    stop zoom; otherwise half a pixel at the stop zoom first (never below the native tolerance), then the native one."""
+    native = min(cell, CONTOUR_TOLERANCE_M)
+    if stop is None:
+        return (native,)
+    lat = max(abs(bounds[1]), abs(bounds[3]))
+    half_pixel = EARTH_CIRCUMFERENCE_M * np.cos(np.radians(lat)) / (256 * 2 ** stop) / 2
+    return (float(half_pixel), native) if half_pixel > native else (native,)
+
+
+def _v3_interior_runs(line, lonlat, bounds):
+    """Vertex runs safe to shorten without changing any segment at the lon/lat clip."""
+    coords = np.asarray(line.coords)
+    west, south, east, north = bounds
+    x, y = lonlat.transform(coords[:, 0], coords[:, 1])
+    # The clip is convex and joins transformed vertices with straight segments. A shortcut
+    # between strictly interior vertices stays inside; keep every segment incident to an
+    # exterior or boundary vertex verbatim, including outside-to-outside crossings.
+    inside = (west < x) & (x < east) & (south < y) & (y < north)
+    cuts = np.flatnonzero(np.diff(inside, prepend=False, append=False))
+    return coords, [(start, end) for start, end in zip(cuts[::2], cuts[1::2]) if end - start > 2]
+
+
+def _v3_simplify_interior(original, coords, runs, tolerance):
+    if not runs:
+        return original
+    if runs == [(0, len(coords))]:
+        return original.simplify(tolerance)
+    pieces, start = [], 0
+    for lo, hi in runs:
+        pieces.extend((coords[start:lo], np.asarray(LineString(coords[lo:hi]).simplify(tolerance).coords)))
+        start = hi
+    short = LineString(np.concatenate([*pieces, coords[start:]]))
+    return short if short.is_simple or not original.is_simple else original
+
+
+def _v3_deep_side_simplify(original, coords, runs, tolerance, unknown, depth, level, tf):
+    """One-sided Douglas-Peucker for unknown-support water: a shortcut is taken only where the area it cuts off holds
+    no raw unknown cell shallower than the level, so the line can only move toward deeper water. Same interior runs
+    as _v3_simplify_interior; the caller still applies _v3_shoal_safe and the footprint check to the result."""
+    from shapely import intersects_xy
+    from shapely.geometry import Polygon
+    from shapely.ops import polygonize
+
+    if not runs:
+        return original
+    centres = tf @ Affine.translation(0.5, 0.5)
+    to_index = ~centres
+    cell = tf.a
+    left, top = to_index @ (coords[:, 0].min() - cell, coords[:, 1].max() + cell)
+    right, bottom = to_index @ (coords[:, 0].max() + cell, coords[:, 1].min() - cell)
+    col0, row0 = max(0, int(np.ceil(left))), max(0, int(np.ceil(top)))
+    cols, rows = slice(col0, int(np.floor(right)) + 1), slice(row0, int(np.floor(bottom)) + 1)
+    rr, cc = np.nonzero(unknown[rows, cols] & (depth[rows, cols] < level))
+    px, py = (np.asarray(v, dtype='float64') for v in centres @ (cc + col0, rr + row0))
+
+    def cuts_no_shoal(a, b):
+        sub = coords[a:b + 1]
+        near = ((px >= sub[:, 0].min()) & (px <= sub[:, 0].max())
+                & (py >= sub[:, 1].min()) & (py <= sub[:, 1].max()))
+        if not near.any():
+            return True
+        x, y = px[near], py[near]
+        face = Polygon(sub)
+        faces = [face] if face.is_valid else polygonize(unary_union([LineString(sub), LineString([sub[0], sub[-1]])]))
+        return not any(intersects_xy(f, x, y).any() for f in faces)
+
+    def fits(a, b):
+        if b - a < 2:
+            return True
+        s, e, p = coords[a], coords[b], coords[a + 1:b]
+        d = e - s
+        span = float(d @ d)
+        if span == 0:
+            return False  # never shortcut a ring to a point
+        t = np.clip((p - s) @ d / span, 0, 1)
+        return float(np.hypot(*(p - (s + t[:, None] * d)).T).max()) <= tolerance and cuts_no_shoal(a, b)
+
+    keep = np.zeros(len(coords), dtype=bool)
+    inner = np.zeros(len(coords), dtype=bool)
+    for lo, hi in runs:
+        inner[lo + 1:hi - 1] = True
+        a, last = lo, hi - 1
+        while a < last:
+            # Greedy forward: the farthest checked vertex reachable by one shortcut (doubling, then bisection).
+            good, step = a + 1, 2
+            while a + step <= last and fits(a, a + step):
+                good, step = a + step, step * 2
+            bad = min(a + step, last + 1)
+            while bad - good > 1:
+                mid = (good + bad) // 2
+                good, bad = (mid, bad) if fits(a, mid) else (good, mid)
+            keep[good] = True
+            a = good
+    short = LineString(coords[keep | ~inner])
+    if short.is_closed and len(short.coords) < 4:
+        return original
+    return short if short.is_simple or not original.is_simple else original
+
+
 def _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, *, support, provenance, positive_down,
-                    core, lonlat):
+                    core, lonlat, tolerances, overview_bounds):
     """Trace a bounded read, returning projected lines owned by its core."""
     from scipy.ndimage import gaussian_filter, minimum_filter
     from shapely.geometry import box
@@ -571,10 +726,27 @@ def _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, *, support, 
                                       for c, r in line])
                     raw = raw.intersection(clip[0]).difference(clip[1])
                 for original in line_parts(raw):
-                    short = original.simplify(min(cell, CONTOUR_TOLERANCE_M))
-                    safe = short if footprint.covers(short) else original
-                    if not pier and unknown is not None and safe is not original:
-                        safe = _v3_shoal_safe(original, safe, unknown, depth, level, tf, lonlat)
+                    safe = original
+                    bounds = overview_bounds[i]
+                    interior = None if bounds is None else _v3_interior_runs(original, lonlat, bounds)
+                    for tolerance in tolerances[i]:
+                        short = (original.simplify(tolerance) if interior is None else
+                                 _v3_simplify_interior(original, *interior, tolerance))
+                        if short is original:
+                            break
+                        if not footprint.covers(short):
+                            continue
+                        if not pier and unknown is not None:
+                            guarded = _v3_shoal_safe(original, short, unknown, depth, level, tf, lonlat)
+                            if guarded is original and interior is not None:
+                                deep = _v3_deep_side_simplify(original, *interior, tolerance, unknown, depth, level, tf)
+                                if deep is not original and footprint.covers(deep):
+                                    guarded = _v3_shoal_safe(original, deep, unknown, depth, level, tf, lonlat)
+                            if guarded is original:
+                                continue
+                            short = guarded
+                        safe = short
+                        break
                     pieces.append(safe)
             if pieces:
                 yield (i, level), pieces
@@ -610,6 +782,7 @@ def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=
     for tier, _ in tiers:
         sigma = tier['sigma_m'] / cell
         levels_by_tier.append((sigma, round(4 * sigma), dc.v3_levels(tier)))
+    tolerances = [v3_line_tolerances(stop, cell, region['bounds']) for _, stop in tiers]
     halo = max(radius for _, radius, _ in levels_by_tier) + 2
     whole = Window(x, y, w, h)
     blocked = w * h > cap
@@ -639,13 +812,15 @@ def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=
             yield from windows(col, mid, end_col, end_row)
 
     lonlat = Transformer.from_crs(crs, 'EPSG:4326', always_xy=True)
+    overview_bounds = [region['bounds'] if stop is not None else None for _, stop in tiers]
     pier_index = next((i for i, (tier, _) in enumerate(tiers) if tier['name'] == view['pier_view']['contours_tier']), None)
 
     def trace(window, core):
         if window.width * window.height > cap:
             raise ValueError(refusal)
         return _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, support=support, provenance=provenance,
-                               positive_down=positive_down, core=core, lonlat=lonlat)
+                               positive_down=positive_down, core=core, lonlat=lonlat, tolerances=tolerances,
+                               overview_bounds=overview_bounds)
 
     if blocked:
         runs = {}
@@ -676,14 +851,161 @@ def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=
                                   'minzoom': tier['min_zoom'], **({'maxzoom': stop} if stop is not None else {})}}
 
 
+V3_EDGE_NOTE = ('Where the measured survey grids stop: one outline of the contributing surveys\' measured water together, '
+                'each part credited to the first survey (in order) it bounds; a seam or a gap narrower than the tolerance '
+                'between surveys is not an edge. A cell counts only as valid water that its own evidence calls measured '
+                '(an EC measured code and support class 3, whichever the grid carries); unknown or interpolated support never '
+                'counts, and a grid with neither has no edge. Native cells are grouped into blocks of at most half the tolerance; a block counts when at least half '
+                'of its cells count. The outline along the region clip is not an edge.')
+
+
+def v3_edge_block(cell):
+    """Native cells per side of an edge block: at most half the edge tolerance, at least one cell."""
+    return max(1, int(EDGE_TOLERANCE_M / 2 // cell))
+
+
+def v3_measured_support(grid, region, view, native_cell, *, support=None, certified=False, provenance=None,
+                        positive_down=False, block_max_pixels=None):
+    """The grid's demonstrably measured water near the region, as (crs, polygon in that crs), or None.
+
+    Only a grid v3_grid would trace counts (the same native-resolution and tier gates). A cell is measured when it is
+    valid water and every evidence raster the grid carries agrees: its EC code is `measured` (provenance) and its support
+    class is 3 (support). Unknown or interpolated cells never count, and a grid with neither a support raster nor an EC
+    provenance raster has no demonstrable measured water, so no outline here (None). Cells are
+    grouped into v3_edge_block() blocks on the read window and a block counts when at least half of its cells inside
+    the grid count. The read window is the region plus a margin, clipped to the grid, so the window's own border lies
+    outside the region and never becomes an edge. Reads are row strips within the native pixel cap.
+    """
+    from shapely.geometry import box
+
+    crs = horizontal_crs(grid)
+    cell = grid.res[0]
+    if (not crs.is_projected or any(a.unit_name != 'metre' for a in crs.axis_info[:2])
+            or (grid.transform.b, grid.transform.d, grid.transform.a, grid.transform.e) != (0, 0, cell, -cell)
+            or grid.scales[0] != 1 or grid.offsets[0] != 0):
+        raise ValueError('ft-v3 requires a north-up native metre lattice and unscaled elevations')
+    if type(native_cell) not in (int, float) or not 0 < native_cell <= cell + 1e-9:
+        return None
+    if support is None and provenance is None:
+        return None  # no measured evidence at all: valid water alone is not proof the survey measured it
+    if not list(dc.v3_tiers(view, cell, certified=certified and support is not None)):
+        return None
+    if support is not None and (support.count != 1 or support.dtypes[0] != 'uint8' or support.shape != grid.shape
+                                or support.crs != grid.crs or support.transform != grid.transform):
+        raise ValueError('support raster must be single-band uint8 aligned with the native grid')
+    n = v3_edge_block(cell)
+    margin = 2 * n + int(np.ceil(2 * EDGE_TOLERANCE_M / cell))
+    clip = from_bounds(*transform_bounds('EPSG:4326', crs, *region['bounds'], densify_pts=21), transform=grid.transform)
+    x, y = max(0, int(np.floor(clip.col_off)) - margin), max(0, int(np.floor(clip.row_off)) - margin)
+    w = min(grid.width, int(np.ceil(clip.col_off + clip.width)) + margin) - x
+    h = min(grid.height, int(np.ceil(clip.row_off + clip.height)) + margin) - y
+    if w < 1 or h < 1:
+        return None
+    cap = preflight.MAX_PIXELS if block_max_pixels is None else min(preflight.MAX_PIXELS, block_max_pixels)
+    if n * w > cap:
+        raise ValueError(f'ft-v3 native window exceeds {cap} pixels; use a smaller region window')
+    step = max(n, (cap // w) // n * n)
+    parts = []
+    for top in range(y, y + h, step):
+        window = Window(x, top, w, min(step, y + h - top))
+        values = grid.read(1, window=window, masked=True).astype('float64').filled(np.nan)
+        if positive_down:
+            values = -values
+        counted = np.isfinite(values) & (values < 0) & (values >= -3000)
+        if provenance is not None:
+            counted &= provenance.read(1, window=window, masked=True).filled(PAD) == ec.CODES['measured']
+        if support is not None:
+            counted &= support.read(1, window=window, masked=True).filled(0) == MEASURED_SUPPORT
+        if not counted.any():
+            continue
+        rows, cols = counted.shape
+        shape = (-(-rows // n), n, -(-cols // n), n)
+        padded = np.zeros((shape[0] * n, shape[2] * n), dtype='int32')
+        padded[:rows, :cols] = counted
+        inside = np.zeros_like(padded)
+        inside[:rows, :cols] = 1
+        hits, cells = padded.reshape(shape).sum(axis=(1, 3)), inside.reshape(shape).sum(axis=(1, 3))
+        blocks = (hits > 0) & (2 * hits >= cells)
+        if not blocks.any():
+            continue
+        # A part block on the window's right or bottom edge must not reach past the cells it was counted from.
+        area = polygons(blocks, grid.window_transform(window) @ Affine.scale(n))
+        parts.append(area.intersection(box(*rasterio.windows.bounds(window, grid.transform))))
+    if not parts:
+        return None
+    # Strips share exact lattice edges; the millimetre grid only removes floating-point noise along them.
+    return crs, unary_union(parts, grid_size=1e-3)
+
+
+def v3_survey_edges(region, view, footprints):
+    """survey-edge features from [(common, [(crs, polygon), ...]), ...] in source order.
+
+    The edge is the outline of all the surveys' measured water together: the union is closed by half the edge tolerance
+    so a seam or a gap narrower than the tolerance between surveys is not an edge. Each part is credited to the first
+    survey whose measured water lies within the tolerance of it. Parts outside the region (including the read margin's
+    own border) are cut away; parts shorter than EDGE_MIN_LENGTH_M are dropped; the rest are simplified to
+    EDGE_TOLERANCE_M and rounded to dc.DECIMALS. Properties follow the client's ft-v3 rule for a non-contour line:
+    the style's first tier's min_zoom, index false and no maxzoom.
+    """
+    import shapely
+    from shapely.geometry import box
+
+    footprints = [(common, parts) for common, parts in footprints if parts]
+    if not footprints:
+        return []
+    west, south, east, north = region['bounds']
+    local = CRS.from_proj4(f'+proj=aeqd +lat_0={(south + north) / 2} +lon_0={(west + east) / 2} '
+                           '+datum=WGS84 +units=m +no_defs')
+    to_lonlat_t = Transformer.from_crs(local, 'EPSG:4326', always_xy=True)
+    projections = {}
+
+    def project(crs, geometry):
+        key = CRS.from_user_input(crs).to_wkt()
+        if key not in projections:
+            projections[key] = Transformer.from_crs(crs, local, always_xy=True)
+        return shapely.transform(geometry, projections[key].transform, interleaved=False)
+
+    surveys = [(common, unary_union([project(crs, polygon) for crs, polygon in parts])) for common, parts in footprints]
+    half = EDGE_TOLERANCE_M / 2
+    union = unary_union([area for _, area in surveys]).buffer(half, quad_segs=2).buffer(-half, quad_segs=2)
+    # Keep coordinates strictly inside the region so rounding cannot move an endpoint across its bounds.
+    eps = 10 ** -dc.DECIMALS
+    inner = shapely.segmentize(box(west + eps, south + eps, east - eps, north - eps), 0.001)
+    outline = union.boundary.intersection(project('EPSG:4326', inner))
+    taken, features = None, []
+    first_zoom = view['contours']['tiers'][0]['min_zoom']
+    for common, area in surveys:
+        zone = area.buffer(EDGE_TOLERANCE_M, quad_segs=2)
+        mine = zone if taken is None else zone.difference(taken)
+        taken = zone if taken is None else taken.union(zone)
+        merged = line_merge(unary_union(list(line_parts(outline.intersection(mine)))))
+        lines = []
+        for piece in line_parts(merged):
+            if piece.length < EDGE_MIN_LENGTH_M:
+                continue
+            points = to_lonlat(to_lonlat_t, list(piece.simplify(EDGE_TOLERANCE_M).coords), dc.DECIMALS)
+            points = dedupe([[min(max(x, west), east), min(max(y, south), north)] for x, y in points])
+            if len(points) >= 2:
+                lines.append(points)
+        if lines:
+            features.append({'type': 'Feature', 'id': f"{common['source_id']}-edge",
+                             'geometry': {'type': 'MultiLineString', 'coordinates': sorted(lines)},
+                             'properties': {**common, 'kind': 'survey-edge', 'minzoom': first_zoom, 'index': False}})
+    return features
+
+
 def v3_collection(region, view, features, sources, omitted):
+    provenance = {'region_id': region['id'], 'bounds': region['bounds'], 'units': 'ft', 'set': dc.FT_V3,
+                  'contours': view.digest('contours'), 'shelf_limit_ft': dc.V2_SHELF_LIMIT_FT,
+                  'features': len(features), 'sources': sources, 'sources_omitted': omitted,
+                  'method': ('Marching squares on Gaussian-smoothed native water cells (measured or unknown '
+                             'support; unknown-support cells never drawn deeper than their own value); no resampling.'),
+                  'line_tolerance': {'native_m': CONTOUR_TOLERANCE_M, 'note': OVERVIEW_TOLERANCE_NOTE},
+                  'limitations': 'Estimated display contours. Not for navigation. No datum conversion.'}
+    if any(f['properties'].get('kind') == 'survey-edge' for f in features):
+        provenance['edge'] = {'tolerance_m': EDGE_TOLERANCE_M, 'min_length_m': EDGE_MIN_LENGTH_M, 'note': V3_EDGE_NOTE}
     return {'type': 'FeatureCollection', 'schema_version': dc.SCHEMA_VERSION, 'features': features,
-            'provenance': {'region_id': region['id'], 'bounds': region['bounds'], 'units': 'ft', 'set': dc.FT_V3,
-                           'contours': view.digest('contours'), 'shelf_limit_ft': dc.V2_SHELF_LIMIT_FT,
-                           'features': len(features), 'sources': sources, 'sources_omitted': omitted,
-                           'method': ('Marching squares on Gaussian-smoothed native water cells (measured or unknown '
-                                      'support; unknown-support cells never drawn deeper than their own value); no resampling.'),
-                           'limitations': 'Estimated display contours. Not for navigation. No datum conversion.'}}
+            'provenance': provenance}
 
 
 def v3_cli(region, sources, order, opened, identity, hashes, supports, provs, held):
@@ -693,7 +1015,7 @@ def v3_cli(region, sources, order, opened, identity, hashes, supports, provs, he
     if style is None:
         raise SystemExit('--set v3 needs a kit render style')
     view = style.view('contours')
-    features, listed = [], []
+    features, listed, footprints = [], [], []
     with ExitStack() as stack:
         for ident, grid in zip(order, opened):
             source, known = sources[ident], identity[ident]
@@ -710,6 +1032,10 @@ def v3_cli(region, sources, order, opened, identity, hashes, supports, provs, he
                                'attribution': source['rights']['attribution'], 'sha256': hashes[ident],
                                'native_cell_m': grid.res[0]})
                 features.extend(lines)
+                area = v3_measured_support(grid, region, view, known['native_cell_m'], support=measured,
+                                           certified=False, provenance=ec_grid)
+                footprints.append((common, [area] if area is not None else []))
+    features.extend(v3_survey_edges(region, view, footprints))
     doc = v3_collection(region, view, features, listed, dc.omitted_sources(region, sources, (s['source_id'] for s in listed)))
     if held:
         doc['provenance'].update(publication_held=True, held_sources=dc.held_sources(doc, sources))

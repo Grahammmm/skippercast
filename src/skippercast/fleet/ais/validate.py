@@ -25,12 +25,17 @@
    when no derived trip covers it. Minutes the classifier marks ``gap`` (no
    positions) are reported but not scored.
 3. **report**: precision and recall for fishing (the three fishing modes together:
-   a drift minute predicted troll still counts as fishing; ``uncertain`` counts
-   as not fishing) and per label, a
+   a drift minute predicted troll still counts as fishing; a prediction of
+   ``uncertain`` is not fishing, but an ``uncertain`` hand label is unscored)
+   and per scored label, a
    confusion table in minutes, trips scored and missing, labels by labeller kind
    (a person's ``users.id`` or ``agent:<name>``), and the target before any public
    use: at least 30 trips, fishing precision >= 0.8 and recall >= 0.7, and the same
-   precision and recall for each fishing mode (``target.per_mode``; N7).
+   precision and recall for each fishing mode (``target.per_mode``; N7). A mode
+   needs at least five trips with scored labels and 300 scored label minutes.
+   Both trip-bootstrap intervals must clear their targets to report ``met``;
+   an interval entirely below target is ``not met``, and unclear evidence is
+   ``insufficient``.
    ``transit_lost`` counts the labelled fishing minutes the classifier called
    ``transit``, which discarding transit would have lost, in all and per mode;
    ``coverage`` counts scored trips by dominant labelled mode (the fishing label
@@ -39,8 +44,15 @@
    carry aggregates only, no MMSI, trip id or labeller id.
 
 ``--offline`` skips the sync and scores the copies and ``labels.json`` already
-on disk; ``--labeller admin|agent`` scores one kind of labeller's labels, so the
+on disk; ``--labeller admin|agent|agent-approved`` scores one kind of labeller's labels
+(``agent-approved``: an agent's labels approved by a second, different agent), so the
 owner can review an agent-labelled set before approving it.
+
+``--split holdout|tune|all`` (default ``all``) keeps a FIXED share of labelled trips out of tuning: a
+trip is held out when ``sha256("skippercast-fleet-holdout-v1:" + trip id)``, read as an integer, mod
+100 is below ``HOLDOUT_PERCENT`` (30). The assignment of an existing trip id is fixed. Threshold work uses
+``tune`` and the score that is reported is the ``holdout`` one. The report records the split and the
+segmentation version: changed trip cuts can change trip ids and therefore held-out membership.
 
 Everything the classifier outputs is inferred from movement, never confirmed
 fishing (D10); the report says so. Standard library only.
@@ -54,10 +66,12 @@ from contextlib import closing
 from dataclasses import astuple, dataclass, fields
 from datetime import datetime
 from fractions import Fraction
+import hashlib
 import json
 import logging
 import os
 from pathlib import Path
+import random
 import re
 import sqlite3
 import sys
@@ -71,21 +85,24 @@ from ..sinks import worker_base
 from .classify import FISHING_KINDS, classifier_version, classify_trip
 from .events import iso_utc
 from .process import HOUR, MINUTE, STORES, Worker, WorkerError, downsample
-from .segment import BASIS, ActivityThresholds, prepare, split_trips
+from .segment import BASIS, ActivityThresholds, prepare, segmentation_version, split_trips
 from .sources.base import AisPosition
 from .store import ais_root
 
-__all__ = ["LABELS", "PREDICTIONS", "TARGET", "Interval", "LabelledTrip", "confusion", "dominant_mode", "fetch_labels",
-           "job_worker", "main", "markdown", "metrics", "predict", "report", "score", "sync", "target", "transit_lost",
-           "validation_dir"]
+__all__ = ["HOLDOUT_PERCENT", "LABELS", "PREDICTIONS", "SPLITS", "TARGET", "Interval", "LabelledTrip", "confusion",
+           "dominant_mode", "fetch_labels", "held_out", "job_worker", "main", "markdown", "metrics", "predict", "report",
+           "score", "sync", "target", "transit_lost", "validation_dir"]
 
 LABELS = ("in-port", "transit", "drift-anchor", "troll-slow", "troll-pelagic")
-PREDICTIONS = LABELS + ("uncertain", "gap", "none")
+UNSCORED_LABELS = ("uncertain",)
+PREDICTIONS = LABELS + UNSCORED_LABELS + ("gap", "none")
 UNSCORED = ("gap",)
 TARGET = {"trips": 30, "fishing_precision": 0.8, "fishing_recall": 0.7}   # also each mode's precision and recall
 LEAD_MS = TAIL_MS = HOUR          # positions copied around a trip, so its departure and return are seen in port
 LABELS_FILE, REPORT_JSON, REPORT_MD = "labels.json", "report.json", "report.md"
 TRIP_ID = re.compile(r"^[0-9a-f]{32}$")
+HOLDOUT_SALT, HOLDOUT_PERCENT = "skippercast-fleet-holdout-v1:", 30
+SPLITS = ("all", "holdout", "tune")
 _COLUMNS = tuple(f.name for f in fields(AisPosition))
 _COPY_DDL = """CREATE TABLE IF NOT EXISTS positions (
   mmsi INTEGER NOT NULL, ts INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL,
@@ -112,9 +129,13 @@ def _minutes(interval: Interval) -> range:
     return range(first, interval.end, MINUTE)
 
 
+def _empty_table() -> dict[str, dict[str, int]]:
+    return {label: dict.fromkeys(PREDICTIONS, 0) for label in LABELS + UNSCORED_LABELS}
+
+
 def confusion(labels: Iterable[Interval], predictions: Iterable[Interval]) -> dict[str, dict[str, int]]:
     """Minutes by label (rows) and prediction (columns). A minute two labels share counts once, for the earlier one."""
-    table = {label: {kind: 0 for kind in PREDICTIONS} for label in LABELS}
+    table = _empty_table()
     preds = sorted(predictions, key=lambda p: (p.start, p.end))
     starts = [p.start for p in preds]
     seen: set[int] = set()
@@ -142,8 +163,24 @@ def _ratio(a: int, b: int) -> float | None:
     return round(a / b, 3) if b else None
 
 
-def metrics(table: Mapping[str, Mapping[str, int]]) -> dict[str, Any]:
-    """Precision and recall for fishing and per label from a confusion table; ``gap`` minutes are not scored."""
+def _trip_bounds(counts: list[tuple[int, int, int]]) -> tuple[float, float, float, float]:
+    """95% percentile bounds for precision and recall, resampling whole trips with replacement."""
+    rng = random.Random(0)
+    population = sorted(counts)
+    precision, recall = [], []
+    for _ in range(2000):
+        agree, predicted, labelled = map(sum, zip(*rng.choices(population, k=len(population))))
+        # A draw without a denominator provides no positive evidence for passing.
+        precision.append(agree / predicted if predicted else 0.0)
+        recall.append(agree / labelled if labelled else 0.0)
+    precision.sort()
+    recall.sort()
+    return precision[50], precision[1949], recall[50], recall[1949]
+
+
+def metrics(table: Mapping[str, Mapping[str, int]], *,
+            trip_tables: Iterable[Mapping[str, Mapping[str, int]]] = ()) -> dict[str, Any]:
+    """Minute scores and, given trip tables, trip-clustered per-mode evidence. Gaps are not scored."""
     scored = [k for k in PREDICTIONS if k not in UNSCORED]
     kinds = {}
     for k in LABELS:
@@ -152,12 +189,28 @@ def metrics(table: Mapping[str, Mapping[str, int]]) -> dict[str, Any]:
         predicted = sum(table[t][k] for t in LABELS)
         kinds[k] = {"labelled_min": labelled, "predicted_min": predicted, "agree_min": tp,
                     "precision": _ratio(tp, predicted), "recall": _ratio(tp, labelled)}
+    by_mode: dict[str, list[tuple[int, int, int]]] = {k: [] for k in FISHING_KINDS}
+    for part in trip_tables:
+        for mode, counts in by_mode.items():
+            labelled = sum(part[mode][k] for k in scored)
+            predicted = sum(part[k][mode] for k in LABELS)
+            if labelled or predicted:
+                counts.append((part[mode][mode], predicted, labelled))
+    for mode, counts in by_mode.items():
+        evidence = kinds[mode]
+        trips = sum(labelled > 0 for _, _, labelled in counts)
+        lo = hi = recall_lo = recall_hi = None
+        if trips >= 5 and evidence['labelled_min'] >= 300:
+            lo, hi, recall_lo, recall_hi = _trip_bounds(counts)
+        evidence.update(trips=trips, ci_low=lo, ci_high=hi, recall_ci_low=recall_lo, recall_ci_high=recall_hi)
     tp = sum(table[t][p] for t in FISHING_KINDS for p in FISHING_KINDS)
     labelled = sum(table[t][p] for t in FISHING_KINDS for p in scored)
     predicted = sum(table[t][p] for t in LABELS for p in FISHING_KINDS)
     total = sum(sum(row.values()) for row in table.values())
     gap = sum(table[t][p] for t in LABELS for p in UNSCORED)
-    return {"minutes": {"labelled": total, "scored": total - gap, "gap_unscored": gap},
+    uncertain = sum(n for t in UNSCORED_LABELS for n in table.get(t, {}).values())
+    return {"minutes": {"labelled": total, "scored": total - gap - uncertain,
+                        "gap_unscored": gap, "uncertain_unscored": uncertain},
             "fishing": {"labelled_min": labelled, "predicted_min": predicted, "agree_min": tp,
                         "precision": _ratio(tp, predicted), "recall": _ratio(tp, labelled)},
             "kinds": kinds, "confusion": {k: dict(v) for k, v in table.items()}}
@@ -175,11 +228,23 @@ def _passes(v: Mapping) -> bool:
                 and Fraction(v["agree_min"], labelled) >= Fraction(str(TARGET["fishing_recall"])))
 
 
+def _mode_target(v: Mapping) -> dict:
+    status = 'insufficient'
+    if v['ci_low'] is not None:
+        limits = ((v['ci_low'], v['ci_high'], TARGET['fishing_precision']),
+                  (v['recall_ci_low'], v['recall_ci_high'], TARGET['fishing_recall']))
+        if all(lo >= goal for lo, _, goal in limits):
+            status = 'met'
+        elif any(hi < goal for _, hi, goal in limits):
+            status = 'not met'
+    keys = ('precision', 'recall', 'trips', 'labelled_min', 'ci_low', 'ci_high', 'recall_ci_low', 'recall_ci_high')
+    return {**{k: v[k] for k in keys}, 'status': status, 'met': status == 'met'}
+
+
 def target(result: Mapping, trips: int) -> dict[str, Any]:
-    """The overall gate (trips, fishing precision and recall) and the same ratios per fishing mode; ``met`` needs all."""
+    """The overall point targets plus the independent sample and interval gate for every mode."""
     overall = trips >= TARGET["trips"] and _passes(result["fishing"])
-    modes = {m: {"precision": result["kinds"][m]["precision"], "recall": result["kinds"][m]["recall"],
-                 "met": _passes(result["kinds"][m])} for m in FISHING_KINDS}
+    modes = {m: _mode_target(result["kinds"][m]) for m in FISHING_KINDS}
     return {**TARGET, "overall_met": overall, "per_mode": modes, "met": overall and all(v["met"] for v in modes.values())}
 
 
@@ -246,8 +311,16 @@ def _ms(iso: str) -> int:
     return round(datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp() * 1000)
 
 
+def held_out(trip_id: str) -> bool:
+    """Whether a labelled trip is in the fixed held-out set (module docstring): depends on its id only."""
+    digest = hashlib.sha256((HOLDOUT_SALT + str(trip_id)).encode("utf-8")).digest()
+    return int.from_bytes(digest, "big") % 100 < HOLDOUT_PERCENT
+
+
 def _labeller_kind(labeller) -> str:
-    return "agent" if str(labeller or "").startswith("agent:") else "admin"
+    """``agent`` (proposed), ``agent-approved`` (approved by a second agent) or ``admin`` (a person)."""
+    text = str(labeller or "")
+    return "agent" if text.startswith("agent:") else "agent-approved" if text.startswith("agent-approved:") else "admin"
 
 
 def job_worker(instead: str) -> Worker:
@@ -366,9 +439,36 @@ def sync(region, worker, root: Path | None = None, now_ms: int | None = None) ->
 
 # ---------------------------------------------------------------- the report
 
+def _trip_coverage(trip: LabelledTrip, labels: list[Interval]) -> tuple[float | None, list[Interval] | None]:
+    """Return the labelled share and, for complete trips, labels clipped to the trip window."""
+    start, end = trip.departed_ms, trip.returned_ms
+    if start is None or end is None or end <= start:
+        return None, None  # no trustworthy full window for a still-open or orphaned trip
+    window = _minutes(Interval(start, end, ""))
+    if not window:
+        return None, None
+    clipped = [Interval(max(start, x.start), min(end, x.end), x.kind) for x in labels
+               if x.end > start and x.start < end]
+    # Merge labelled minute runs, including overlaps, and measure the longest uncovered run.
+    cursor, labelled, gap = window.start, 0, 0
+    for run in sorted(filter(bool, map(_minutes, clipped)), key=lambda r: r.start):
+        stop = run[-1] + MINUTE
+        gap = max(gap, run.start - cursor)
+        labelled += max(0, stop - max(cursor, run.start)) // MINUTE
+        cursor = max(cursor, stop)
+    gap = max(gap, window[-1] + MINUTE - cursor)
+    return _ratio(labelled, len(window)), clipped if labelled and gap < 5 * MINUTE else None
+
+
+def _has_scored_minutes(table: Mapping[str, Mapping[str, int]]) -> bool:
+    return any(n for label in LABELS for kind, n in table[label].items() if kind not in UNSCORED)
+
+
 def report(region, root: Path | None = None, *, thresholds: ActivityThresholds | None = None, labeller: str = "all",
-           now_ms: int | None = None) -> dict:
-    """Score every labelled trip that has a copy (module docstring)."""
+           split: str = "all", now_ms: int | None = None) -> dict:
+    """Score every labelled trip that has a copy and is on ``split``'s side (module docstring)."""
+    if split not in SPLITS:
+        raise ValueError(f"split must be one of {', '.join(SPLITS)}")
     root = Path(root) if root is not None else ais_root(region.id)
     th = thresholds or ActivityThresholds.from_region(region)
     directory = validation_dir(root)
@@ -376,12 +476,17 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
         document = json.loads((directory / LABELS_FILE).read_text(encoding="utf-8"))
     except FileNotFoundError:
         document = {"trips": []}
-    table = {label: {kind: 0 for kind in PREDICTIONS} for label in LABELS}
+    table, whole_table = _empty_table(), _empty_table()
     scored, missing, by_labeller, ports = 0, 0, Counter(), set()
     coverage = {"modes": Counter(), "ports": Counter(), "months": Counter()}
+    shares: list[float] = []
+    unknown = 0
     zone = ZoneInfo(region.timezone)
+    parts, whole_parts = [], []
     for row in document.get("trips") or []:
         trip = LabelledTrip.from_row(row)
+        if split != "all" and held_out(trip.id) != (split == "holdout"):
+            continue
         labels = trip.intervals(labeller)
         path = directory / f"{trip.id}.sqlite"
         if not labels or (trip.orphan and not path.is_file()):   # an orphan without a copy here is another region's
@@ -394,22 +499,40 @@ def report(region, root: Path | None = None, *, thresholds: ActivityThresholds |
         if not positions:
             missing += 1
             continue
-        part = confusion(labels, predict(positions, region.ports, th))
-        add(table, part)  # Keep gap minutes in the report even for trips that don't count.
-        if not any(n for row in part.values() for kind, n in row.items() if kind not in UNSCORED):
+        predictions = predict(positions, region.ports, th)
+        part = confusion(labels, predictions)
+        add(table, part)  # Keep unscored minutes even for trips that don't count.
+        if not _has_scored_minutes(part):
             continue
+        share, complete = _trip_coverage(trip, labels)
+        if share is None:
+            unknown += 1
+        else:
+            shares.append(share)
+        if complete is not None:
+            whole = confusion(complete, predictions)
+            if _has_scored_minutes(whole):
+                add(whole_table, whole)
+                whole_parts.append(whole)
         scored += 1
+        parts.append(part)
         ports.add(trip.depart_port_id)
         coverage["modes"][dominant_mode(labels)] += 1
         coverage["ports"][trip.depart_port_id or "unknown"] += 1
         coverage["months"]["unknown" if trip.departed_ms is None
                            else datetime.fromtimestamp(trip.departed_ms / 1000, zone).strftime("%Y-%m")] += 1
-    result = metrics(table)
+    result = metrics(table, trip_tables=parts)
+    whole = metrics(whole_table, trip_tables=whole_parts)
     return {"region": region.id, "computed_at": iso_utc(round(time.time() * 1000) if now_ms is None else now_ms),
-            "classifier_version": classifier_version(th), "basis": BASIS, "labeller": labeller,
+            "classifier_version": classifier_version(th), "segmentation_version": segmentation_version(th, region.ports),
+            "basis": BASIS, "labeller": labeller, "split": split,
             "trips": {"scored": scored, "missing": missing, "ports": len(ports - {None})},
             "labels": dict(sorted(by_labeller.items())), **result, "transit_lost": transit_lost(table),
-            "coverage": {k: dict(sorted(v.items())) for k, v in coverage.items()}, "target": target(result, scored)}
+            "coverage": {**{k: dict(sorted(v.items())) for k, v in coverage.items()},
+                         "labelled_share": sorted(shares), "unknown_window_trips": unknown},
+            "target": target(result, scored),
+            "whole_trip": {"trips": len(whole_parts), "fishing": whole["fishing"],
+                           "per_mode": {m: _mode_target(whole["kinds"][m]) for m in FISHING_KINDS}}}
 
 
 def _pct(value) -> str:
@@ -420,28 +543,55 @@ def _counts(counts: Mapping[str, int]) -> str:
     return ", ".join(f"{k} {n}" for k, n in counts.items()) or "none"
 
 
+def _split_text(split: str) -> str:
+    return {"all": "all labelled trips (not a held-out score)",
+            "holdout": f"held-out trips only (fixed {HOLDOUT_PERCENT}%, never used for tuning)",
+            "tune": f"tuning trips only (the {100 - HOLDOUT_PERCENT}% outside the held-out set)"}[split]
+
+
 def markdown(r: Mapping) -> str:
     """The report as Markdown: aggregates only (no MMSI, trip id or labeller id)."""
     f, t, lost, cov = r["fishing"], r["target"], r["transit_lost"], r["coverage"]
+    version = r.get("segmentation_version")
+    segmentation = f"Segmentation `{version}`; trip ID basis: (mmsi, departed_at, source)." if version else ""
     lines = [f"## AIS classification validation, {r['region']}", "",
              f"Classifier `{r['classifier_version']}`, scored {r['computed_at']}. Segment kinds are inferred from "
-             "movement (speed and track shape), never confirmed fishing; hand labels are the reference.", "",
+             "movement (speed and track shape), never confirmed fishing; hand labels are the reference.",
+             *([segmentation] if segmentation else []), "",
              f"- Trips scored: {r['trips']['scored']} (target {t['trips']}); without positions: {r['trips']['missing']}; "
              f"departure ports: {r['trips']['ports']}",
              f"- Labels: {', '.join(f'{k} {n}' for k, n in r['labels'].items()) or 'none'}"
              + (f" (only {r['labeller']} labels scored)" if r["labeller"] != "all" else ""),
+             f"- Split: {_split_text(r.get('split', 'all'))}",
              f"- Minutes: {r['minutes']['labelled']} labelled, {r['minutes']['scored']} scored, "
-             f"{r['minutes']['gap_unscored']} in gaps (not scored)",
+             f"{r['minutes']['gap_unscored']} in gaps, {r['minutes']['uncertain_unscored']} labelled uncertain (not scored)",
              f"- **Fishing precision {_pct(f['precision'])}, recall {_pct(f['recall'])}** "
              f"(target {t['fishing_precision']} and {t['fishing_recall']}, overall and per mode): "
              f"{'met' if t['met'] else 'not met'}",
-             "- Per mode: " + "; ".join(f"{m} {_pct(v['precision'])} / {_pct(v['recall'])} {'met' if v['met'] else 'not met'}"
-                                         for m, v in t["per_mode"].items()),
+             "- Per mode (precision / recall; 95% trip bootstrap): " + "; ".join(
+                f"{m} {_pct(v['precision'])} / {_pct(v['recall'])} {v['status']} "
+                f"({v['trips']} labelled trips, {v['labelled_min']} scored label min; "
+                f"CI {_pct(v['ci_low'])}–{_pct(v['ci_high'])} / {_pct(v['recall_ci_low'])}–{_pct(v['recall_ci_high'])})"
+                for m, v in t["per_mode"].items()),
              f"- Transit lost: {lost['minutes']} labelled fishing minutes called transit (share {_pct(lost['share'])}; "
              f"{_counts(lost['modes'])})",
              f"- Trips by dominant labelled mode: {_counts(cov['modes'])}; by port: {_counts(cov['ports'])}; "
-             f"by month: {_counts(cov['months'])}", "",
-             "| Label | Precision | Recall | Labelled min | Predicted min |", "| --- | --- | --- | --- | --- |"]
+             f"by month: {_counts(cov['months'])}"]
+    if "whole_trip" in r:
+        whole = r["whole_trip"]
+        w = whole["fishing"]
+        shares = cov["labelled_share"]
+        share_range = f"{shares[0]:.1%}–{shares[-1]:.1%}" if shares else "unavailable"
+        lines.extend([
+            f"- Labelled share per scored trip with a known window: {share_range}; "
+            f"unknown windows: {cov['unknown_window_trips']}",
+            f"- Whole-trip fishing precision {_pct(w['precision'])}, recall {_pct(w['recall'])} "
+            f"(trips: {whole['trips']}; no unlabelled run of 5 minutes or longer)",
+            "- Whole-trip per mode: " + "; ".join(
+                f"{m} {_pct(v['precision'])} / {_pct(v['recall'])} {v['status']}"
+                for m, v in whole["per_mode"].items()),
+        ])
+    lines += ["", "| Label | Precision | Recall | Labelled min | Predicted min |", "| --- | --- | --- | --- | --- |"]
     lines += [f"| {k} | {_pct(v['precision'])} | {_pct(v['recall'])} | {v['labelled_min']} | {v['predicted_min']} |"
               for k, v in r["kinds"].items()]
     lines += ["", "Confusion (minutes; rows are labels, columns the classifier's output):", "",
@@ -489,7 +639,9 @@ def main(argv=None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--sync-only", action="store_true", help="copy labelled trips' positions; no report")
     mode.add_argument("--offline", action="store_true", help="score the copies on disk; no Worker call")
-    parser.add_argument("--labeller", choices=("all", "admin", "agent"), default="all")
+    parser.add_argument("--labeller", choices=("all", "admin", "agent", "agent-approved"), default="all")
+    parser.add_argument("--split", choices=SPLITS, default="all",
+                        help="score only the fixed held-out trips, only the tuning trips, or all")
     parser.add_argument("--thresholds", help="a JSON file of activity thresholds to re-test instead of the region's")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -502,7 +654,7 @@ def main(argv=None) -> int:
             print(json.dumps({"sync": counts}, sort_keys=True))
             if args.sync_only:
                 return 0
-        result = report(region, root, thresholds=thresholds, labeller=args.labeller)
+        result = report(region, root, thresholds=thresholds, labeller=args.labeller, split=args.split)
     except (FleetConfigError, WorkerError, ValueError, OSError) as error:
         print(f"fleet ais validate: {error}", file=sys.stderr)
         return 2

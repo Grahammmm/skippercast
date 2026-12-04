@@ -6,6 +6,7 @@
 // on the modules' signals with synthetic values; nothing is fetched.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import util from 'node:util';
 import {mkdtemp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -28,7 +29,8 @@ async function load() {
       export {mpaState} from './web/map/mpa.ts';
       export {RAIL_ENTRIES} from './web/app/rail.ts';
       export {CHART_ONLY, depthLinesOn, drawsIn, menuList, spotsOn, withDepthLines, withSpots} from './web/map/layers.ts';
-      export {seafloorState} from './web/map/seafloor.ts';
+      export {seafloorAbsent, seafloorHeldFor, seafloorState} from './web/map/seafloor.ts';
+      export {publishedChartFiles} from './web/chart-files.ts';
       export {currentsState, currentsStatus} from './web/map/currents.ts';
       export {waterTempState} from './web/map/sst.ts';
       export {swellState} from './web/map/swell.ts';
@@ -425,4 +427,163 @@ test('MB-13: the menu writes the lists the rules say (press the rows)', async t 
   assert.deepEqual([m.depthLinesOn(s.layers.value), m.spotsOn(s.layers.value)], [true, true]);
   press('Depth shading');
   assert.equal(m.depthLinesOn(s.layers.value), true, 'Depth shading is the base map and cannot be switched off');
+});
+
+// SC2052-01: the rail reads the Spanish table installed after the bundle was imported (a fresh module graph, no prior install).
+test('rail_uses_late_catalogue', async () => {
+  const out = join(await mkdtemp(join(tmpdir(), 'rail-cold-')), 'rail.mjs');
+  await build({
+    stdin: {resolveDir: ROOT, loader: 'ts', contents: `
+      export {LayerRail} from './web/app/LayerRail.tsx';
+      export {railEntries} from './web/app/rail.ts';
+      export {prepareCatalogue} from './web/i18n-catalogue.ts';
+      export {language} from './web/i18n.ts';
+      export {render} from 'preact-render-to-string';
+      export {h} from 'preact';`},
+    bundle: true, format: 'esm', platform: 'node', outfile: out, write: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact', plugins: rendererPlugins,
+  });
+  const m = await import(pathToFileURL(out).href);
+  assert.equal(m.railEntries('es')[0].label, 'Seafloor', 'before the install the fallback is English');
+  await m.prepareCatalogue('es');
+  const es = m.railEntries('es');
+  assert.deepEqual(es.map(e => e.label).slice(0, 3), ['Fondo marino', 'Corrientes', 'Temperatura del agua']);
+  assert.deepEqual(es.map(e => e.id), m.railEntries('en').map(e => e.id), 'order and ids do not depend on the language');
+  assert.equal(m.railEntries('en')[0].label, 'Seafloor');
+  m.language.value = 'es';
+  try {
+    const html = m.render(m.h(m.LayerRail));
+    assert.match(html, /rail-label">Corrientes</);
+    assert.doesNotMatch(html, /rail-label">Currents</);
+  } finally { m.language.value = 'en'; }
+});
+
+// SC2137-04: the one ?current= control (rail and Conditions) names its four sources in the page language.
+// Protects: a Spanish page must not show the English labels in CURRENT_SOURCES; the values, order, English text and
+// the reason sentences built from `.label` stay as published. Fails if the option text is read from `.label` again.
+const sourceOptions = html => [...html.matchAll(/<option(?: selected)? value="([^"]+)">([^<]*)<\/option>/g)].map(m => [m[1], m[2]]);
+const EN_SOURCES = [['off', 'Off'], ['wcofs', 'NOAA WCOFS forecast'], ['hfr-1', 'Observed HF radar · 1 km'], ['hfr-6', 'Observed HF radar · 6 km']];
+const ES_SOURCES = [['off', 'Desactivada'], ['wcofs', 'Pronóstico de NOAA WCOFS'], ['hfr-1', 'Observaciones de HF radar · 1 km'], ['hfr-6', 'Observaciones de HF radar · 6 km']];
+test('current_source_options_bilingual', async () => {
+  const out = join(await mkdtemp(join(tmpdir(), 'rail-src-')), 'rail.mjs');
+  await build({
+    stdin: {resolveDir: ROOT, loader: 'ts', contents: `
+      export {CurrentSource} from './web/app/LayerRail.tsx';
+      export {CURRENT_SOURCES, currentsStatus} from './web/map/currents.ts';
+      export {prepareCatalogue} from './web/i18n-catalogue.ts';
+      export {language} from './web/i18n.ts';
+      export * as state from './web/state.ts';
+      export {render} from 'preact-render-to-string';
+      export {h} from 'preact';`},
+    bundle: true, format: 'esm', platform: 'node', outfile: out, write: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact', plugins: rendererPlugins,
+  });
+  const m = await import(pathToFileURL(out).href);
+  m.state.configureStore({v2: true, storage: null});
+  m.state.syncFromURL(`${ORIGIN}?region=morro-bay&layers=currents&current=hfr-6`);
+  const show = () => m.render(m.h(m.CurrentSource));
+  assert.ok(util.isDeepStrictEqual(sourceOptions(show()), EN_SOURCES), 'English: exact [value, text] pairs, in order');
+  assert.ok(util.isDeepStrictEqual(m.CURRENT_SOURCES.map(s => [s.value, s.label]), EN_SOURCES), 'the English labels the reasons use are unchanged');
+  await m.prepareCatalogue('es');
+  m.language.value = 'es';
+  try {
+    const html = show();
+    assert.ok(util.isDeepStrictEqual(sourceOptions(html), ES_SOURCES), 'Spanish: values unchanged, text in Spanish');
+    assert.match(html, /<label class="app-rail-source">Fuente/);
+    assert.match(html, /<option selected value="hfr-6">Observaciones de HF radar · 6 km<\/option>/, '?current=hfr-6 stays the selected value');
+    assert.equal(m.state.current.value, 'hfr-6');
+    m.state.syncFromURL(`${ORIGIN}?region=morro-bay&layers=currents&current=bogus`);
+    assert.match(show(), /<option selected value="[^"]+">Fuente no compatible<\/option>/, 'the unsupported option is unchanged');
+    assert.ok(util.isDeepStrictEqual(sourceOptions(show()).slice(0, 4), ES_SOURCES), 'Spanish pairs also hold beside the unsupported option');
+    // The reason is built from `.label`, not the catalogue, even while the page is in Spanish.
+    const now = new Date('2026-10-07T12:00:00Z');
+    const status = m.currentsStatus('wcofs', 'ready', {currents: []}, now, now, 'UTC');
+    assert.equal(status.drawn, null);
+    assert.match(status.reason, /NOAA WCOFS forecast/, 'reason names the English label');
+    assert.doesNotMatch(status.reason, /Pronóstico/, 'reason is not translated by this unit');
+  } finally { m.language.value = 'en'; }
+  m.state.syncFromURL(`${ORIGIN}?region=morro-bay&layers=currents&current=hfr-6`);
+  assert.ok(util.isDeepStrictEqual(sourceOptions(show()), EN_SOURCES), 'back in English: same pairs, byte for byte');
+});
+
+// Gap 3 (terrain-only regions): a layer the region does not publish must not look active. Depth lines follow the
+// region's published chart_files (no contour file -> off, not published); Seafloor type follows the seafloor gate's
+// confirmed "no publication" for this region (seafloorAbsent; the gate logic is in test_seafloor_layer.mjs), kept when a
+// preset or profile drops the layer from the list. Unknown lists and other regions fail open.
+test('a region without contour files or a seafloor publication shows Depth lines and Seafloor type off and not published', async t => {
+  const m = await load(), s = m.state;
+  const reset = [m.seafloorState, m.seafloorAbsent, m.publishedChartFiles].map(signal => [signal, signal.value]);
+  t.after(() => { for (const [signal, value] of reset) signal.value = value; });
+  s.configureStore({v2: true, storage: null});
+  const NOT = 'Not published for this area';
+  const rows = () => { const items = railItems(m.render(m.h(m.LayerRail))); return {lines: items['Depth lines'], seafloor: items['Seafloor type']}; };
+  s.syncFromURL(`${ORIGIN}?region=monterey-point-sur&presentation=chart&layers=seafloor`);
+  m.publishedChartFiles.value = {region: 'monterey-point-sur', files: null, pending: true};
+  assert.deepEqual([rows().lines.on, rows().lines.disabled], [true, false], 'list not known yet: fail open');
+  m.publishedChartFiles.value = {region: 'monterey-point-sur', files: ['land-water.json', 'land-water-lines.json', 'shoreline.geojson']};
+  m.seafloorState.value = {...reset[0][1], status: 'unavailable', note: 'No seafloor publication for this region'};
+  m.seafloorAbsent.value = 'monterey-point-sur';
+  let r = rows();
+  assert.deepEqual([r.lines.on, r.lines.disabled, r.lines.note], [false, true, NOT], 'no contour file: Depth lines off and not published');
+  assert.deepEqual([r.seafloor.on, r.seafloor.disabled, r.seafloor.note], [false, true, NOT], 'no seafloor publication: Seafloor type off and not published');
+  // Checker RETURN at 8909c81b: a preset (Transit) drops Seafloor type from the list and the layer resets its state to off;
+  // the region still publishes nothing, so both rows keep their note.
+  s.syncFromURL(`${ORIGIN}?region=monterey-point-sur&presentation=chart&layers=currents`);
+  m.seafloorState.value = reset[0][1];
+  r = rows();
+  assert.deepEqual([r.lines.disabled, r.lines.note], [true, NOT], 'preset without Seafloor type: Depth lines still not published');
+  assert.deepEqual([r.seafloor.on, r.seafloor.disabled, r.seafloor.note], [false, true, NOT], 'preset without Seafloor type: still not published');
+  m.seafloorAbsent.value = 'morro-bay';
+  s.syncFromURL(`${ORIGIN}?region=monterey-point-sur&presentation=chart&layers=seafloor`);
+  m.seafloorState.value = {...reset[0][1], status: 'checking', note: 'Checking seafloor publication…'};
+  r = rows();
+  assert.deepEqual([r.seafloor.on, r.seafloor.disabled], [true, false], 'another region\'s absence says nothing about this one');
+  m.seafloorAbsent.value = null;
+  m.seafloorState.value = {...reset[0][1], status: 'unavailable', note: 'Seafloor publication is incomplete · retrying in 30s'};
+  r = rows();
+  assert.deepEqual([r.seafloor.on, r.seafloor.disabled], [true, false], 'a transient failure keeps the switch');
+  m.publishedChartFiles.value = {region: 'morro-bay', files: ['land-water.json']};
+  assert.deepEqual([rows().lines.on, rows().lines.disabled], [true, false], 'another region\'s list says nothing about this one');
+  s.syncFromURL(`${ORIGIN}?region=morro-bay&presentation=chart&layers=seafloor`);
+  m.publishedChartFiles.value = {region: 'morro-bay', files: ['depth-contours-overview.geojson', 'depth-contours.geojson', 'land-water.json']};
+  m.seafloorState.value = {...reset[0][1], status: 'ready', note: '', drawn: 3};
+  r = rows();
+  assert.deepEqual([r.lines.on, r.lines.disabled, r.lines.note], [true, false, ''], 'a contour region keeps Depth lines');
+  assert.deepEqual([r.seafloor.on, r.seafloor.disabled], [true, false], 'a drawn seafloor keeps Seafloor type');
+  m.publishedChartFiles.value = {region: 'morro-bay', files: ['depth-contours-overview.geojson']};
+  assert.equal(rows().lines.on, true, 'either contour file keeps Depth lines');
+  s.syncFromURL(`${ORIGIN}?region=monterey-point-sur&presentation=3d&layers=seafloor`);
+  m.publishedChartFiles.value = {region: 'monterey-point-sur', files: ['land-water.json']};
+  m.seafloorState.value = {...reset[0][1], status: 'unavailable', note: 'No seafloor publication for this region'};
+  m.seafloorAbsent.value = 'monterey-point-sur';
+  r = rows();
+  assert.equal(r.lines.note, m.CHART_ONLY, 'in the terrain the lines still read Chart only first');
+  assert.deepEqual([r.seafloor.disabled, r.seafloor.note], [false, ''], 'in the terrain Seafloor holds the terrain options (FE-80)');
+});
+
+// Santa Cruz on production: the seafloor gate says the publication is held for screening review, so nothing draws; the
+// row must not look active. Not published wins over held; another region's hold says nothing about this one.
+test('a region whose seafloor publication is held shows Seafloor type off and held', async t => {
+  const m = await load(), s = m.state;
+  const reset = [m.seafloorState, m.seafloorAbsent, m.seafloorHeldFor].map(signal => [signal, signal.value]);
+  t.after(() => { for (const [signal, value] of reset) signal.value = value; });
+  s.configureStore({v2: true, storage: null});
+  const HELD = 'Held for screening review';
+  const seafloor = () => railItems(m.render(m.h(m.LayerRail)))['Seafloor type'];
+  s.syncFromURL(`${ORIGIN}?region=santa-cruz-monterey-bay&presentation=chart&layers=seafloor`);
+  m.seafloorAbsent.value = null;
+  m.seafloorState.value = {...reset[0][1], status: 'held', note: 'Seafloor habitat is held for screening review'};
+  m.seafloorHeldFor.value = 'santa-cruz-monterey-bay';
+  let r = seafloor();
+  assert.deepEqual([r.on, r.disabled, r.note], [false, true, HELD], 'held: off, disabled, held');
+  m.seafloorAbsent.value = 'santa-cruz-monterey-bay';
+  r = seafloor();
+  assert.deepEqual([r.on, r.disabled, r.note], [false, true, 'Not published for this area'], 'not published wins');
+  m.seafloorAbsent.value = null;
+  m.seafloorHeldFor.value = 'morro-bay';
+  m.seafloorState.value = {...reset[0][1], status: 'checking', note: 'Checking seafloor publication…'};
+  r = seafloor();
+  assert.deepEqual([r.on, r.disabled], [true, false], 'another region\'s hold says nothing about this one');
+  m.seafloorHeldFor.value = 'monterey-point-sur';
+  s.syncFromURL(`${ORIGIN}?region=monterey-point-sur&presentation=3d&layers=seafloor`);
+  r = seafloor();
+  assert.deepEqual([r.disabled, r.note], [false, ''], 'in the terrain Seafloor still holds the terrain options');
 });

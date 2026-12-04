@@ -17,10 +17,10 @@ Rules (E2E-PIPELINE §3):
 
 1. **Generation.** ``generation`` is the sha256 of the canonical JSON of the stage's inputs
    (role and content sha256; a path is recorded but not hashed, so moving a file does not
-   rebuild), its upstream generations, its code (``stage_digest`` only: ``repo_sha`` is
-   recorded, not hashed, so a commit that does not touch a stage's files does not rebuild
-   it) and its params. The same inputs, upstream, code and params always give the same
-   generation, on any host and in any directory.
+   rebuild, and the no-op run re-records the new path), its upstream generations, its code
+   (``stage_digest`` only: ``repo_sha`` is recorded, not hashed, so a commit that does not
+   touch a stage's files does not rebuild it) and its params. The same inputs, upstream,
+   code and params always give the same generation, on any host and in any directory.
 2. **Done** = the receipt has status ``ok``, every output re-hashes (size and sha256) to the
    receipt, and every upstream generation equals the generation in the *current* upstream
    receipt, which is itself done. A stage run is additionally a no-op only when its newly
@@ -305,6 +305,10 @@ def read_receipt(path: Path) -> dict | None:
         text = path.read_text(encoding='utf-8')
     except FileNotFoundError:
         return None
+    return _decode_receipt(path, text)
+
+
+def _decode_receipt(path: Path, text: str) -> dict:
     try:
         doc = json.loads(text)
     except ValueError as exc:
@@ -401,11 +405,28 @@ class Region:
             raise ReceiptError(f'recorded path {recorded!r} leaves the region directory')
         return self.dir / p
 
+    def read(self, path: Path) -> dict | None:
+        return read_receipt(path)
+
+    def locked(self, stage: str, scope: str | None) -> bool:
+        return is_locked(self.lock_path(stage, scope))
+
+    def output_problem(self, output: Mapping) -> str | None:
+        path = self.resolve(output['path'])
+        if path.is_symlink() or not path.is_file():
+            return f'output missing: {output["path"]}'
+        if path.stat().st_size != output['bytes'] or sha256_file(path) != output['sha256']:
+            return f'output changed: {output["path"]}'
+        return None
+
+    def _receipt_names(self):
+        return (path.name for path in self.stages_dir.glob('*.json'))
+
     def keys(self) -> list[tuple[str, str | None]]:
         """Every (stage, scope) with a receipt file, sorted."""
         found = []
-        for path in sorted(self.stages_dir.glob('*.json')):
-            stage, _, scope = path.name[:-len('.json')].partition('.')
+        for name in sorted(self._receipt_names()):
+            stage, _, scope = name[:-len('.json')].partition('.')
             try:
                 check_names(stage, scope or None)
             except ReceiptError:
@@ -419,17 +440,15 @@ class Region:
 def _verify_ok(region: Region, doc: Mapping, memo: dict) -> Verdict:
     for out in doc['outputs']:
         try:
-            path = region.resolve(out['path'])
+            problem = region.output_problem(out)
         except ReceiptError as exc:
             return Verdict('invalid', str(exc), dict(doc))
-        if path.is_symlink() or not path.is_file():
-            return Verdict('unproved', f'output missing: {out["path"]}', dict(doc))
-        if path.stat().st_size != out['bytes'] or sha256_file(path) != out['sha256']:
-            return Verdict('unproved', f'output changed: {out["path"]}', dict(doc))
+        if problem:
+            return Verdict('unproved', problem, dict(doc))
     for up in doc['upstream']:
         ref = Ref(up['stage'], up.get('scope'))
         try:
-            current = read_receipt(region.receipt_path(ref.stage, ref.scope))
+            current = region.read(region.receipt_path(ref.stage, ref.scope))
         except ReceiptError as exc:
             return Verdict('stale', f'upstream {ref.key} unreadable: {exc}', dict(doc))
         if current is None:
@@ -456,7 +475,7 @@ def check(region: Region, stage: str, scope: str | None = None, *, memo: dict | 
 
 def _check_one(region: Region, stage: str, scope: str | None, memo: dict) -> Verdict:
     try:
-        doc = read_receipt(region.receipt_path(stage, scope))
+        doc = region.read(region.receipt_path(stage, scope))
     except ReceiptError as exc:
         return Verdict('invalid', str(exc))
     if doc is None:
@@ -467,7 +486,7 @@ def _check_one(region: Region, stage: str, scope: str | None, memo: dict) -> Ver
     if doc['status'] == 'held':
         return Verdict('held', doc.get('held_reason') or 'held', doc)
     if doc['status'] == 'failed':
-        if doc.get('error') == INTERRUPTED and is_locked(region.lock_path(stage, scope)):
+        if doc.get('error') == INTERRUPTED and region.locked(stage, scope):
             return Verdict('running', f'attempt {doc["attempt"]} running', doc)
         return Verdict('failed', f'attempt {doc["attempt"]}: {doc.get("error") or doc.get("rc")}', doc)
     return _verify_ok(region, doc, memo)
@@ -581,7 +600,12 @@ def run_stage(run: StageRun, *, clock: Callable[[], datetime] = utc_now,
             upstream_rows.append(row)
             upstream_docs[ref.key] = verdict.receipt
         upstream_rows.sort(key=lambda r: (r['stage'], r.get('scope') or ''))
-        plan = run.plan(upstream_docs) if callable(run.plan) else (run.plan or Plan())
+        try:
+            plan = run.plan(upstream_docs) if callable(run.plan) else (run.plan or Plan())
+        except ReceiptError as exc:
+            # A stage refuses a request it cannot bind (wrong region, wrong generation) before any
+            # attempt exists: report it like a missing input, with no receipt written and no traceback.
+            return result('blocked', None, f'plan refused: {exc}')
         inputs = []
         for item in plan.inputs:
             path = Path(item.path)
@@ -634,10 +658,14 @@ def run_stage(run: StageRun, *, clock: Callable[[], datetime] = utc_now,
             # it is restored as the current receipt without a rebuild or a new attempt.
             verdict = _verify_ok(region, same, memo)
             if verdict.done:
+                # Same generation = same input content; re-record where it is read now, so a moved
+                # input (another checkout) is not reported missing by the rebuild plan later.
                 if prev['generation'] != gen:
-                    save(same)
+                    save(dict(same, inputs=inputs))
                     return result('done', gen, 'no work: earlier ok receipt restored, outputs re-hash, '
                                                'upstream current')
+                if prev['inputs'] != inputs:
+                    write_json_atomic(receipt_path, dict(prev, inputs=inputs))
                 return result('done', gen, 'no work: receipt ok, outputs re-hash, upstream current')
 
         base = {

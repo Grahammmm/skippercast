@@ -1,28 +1,36 @@
 // MB-08: chart-only research depth shading. E2E-17 verifies each returned tile.
-import {computed, effect} from '@preact/signals';
+import {computed, effect, signal as cell} from '@preact/signals';
 import type {AddProtocolAction, LayerSpecification} from 'maplibre-gl';
 import {PMTiles, TileType} from 'pmtiles';
 import {waypointPlacement} from '../waypoint-placement.ts';
+import {COASTLINE_PICK} from './coastline.ts';
 import {chartMark} from './chart.ts';
 import type {Engine} from './engine.ts';
 import {BOTTOM_RELIEF} from './layers.ts';
 import {chartPick} from './marks.ts';
+import {MPA_FILL} from './mpa.ts';
 import {fieldDesaturation} from './nearshore-paint.ts';
 import {language, t, type StringId} from '../i18n.ts';
 import {readPalette, type Palette} from './palette.ts';
 import {resolveRelief} from './relief-data.ts';
 import {reliefVerifier} from './relief-verify.ts';
 import {BASEMAP_SOURCE, basemapStyle} from './style.ts';
-import {decodeSurveyDetail, surveyDetailLayers, surveyHatchPattern} from './survey-detail.ts';
+import {decodeSurveyDetail, surveyDetailLayers, surveyGapLabel, surveyHatchPattern} from './survey-detail.ts';
 import {paintEdits} from './theme-restyle.ts';
 
 export interface SurveyDetailView {
   readonly classes: ReadonlySet<string>;
+  /** Every class (tier and grid tier) the region's verified survey file carries; null until that file is loaded. */
+  readonly carried: ReadonlySet<string> | null;
   readonly shown: boolean;
   toggle(): void;
 }
 
 const SCHEME = 'bottom-relief';
+/** M35: the no-survey hatch is its own overlay, drawn above the Aerial and ENC bases (under MPAs, marks and the coastline
+ * glow). The relief overlay sits inside the basemap stack, so on Morro's default Aerial base an opaque nearshore photo
+ * covered every hatch pixel while the hatch itself was present, patterned and rendered (hosted trace 2026-11-25). */
+export const SURVEY_CUE = `${BOTTOM_RELIEF}-gap-cue`;
 const readers = new Map<string, (z: number, x: number, y: number, signal: AbortSignal) => ReturnType<AddProtocolAction>>();
 const libraries = new WeakSet<object>();
 let serial = 0;
@@ -57,15 +65,18 @@ interface ReliefOptions {
 export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
   const page = o.page ?? location.href, fetchFn = o.fetchFn ?? fetch;
   const abort = new AbortController(), token = String(++serial), source = `${BOTTOM_RELIEF}-${token}`;
-  const survey = `${source}-survey`, pattern = `${survey}-pattern`, hit = `${survey}-hit`;
+  const survey = `${source}-survey`, pattern = `${survey}-pattern`, hit = `${survey}-hit`, cueSource = `${survey}-cue`;
   const isLight = () => document.documentElement.dataset.theme === 'light';
   let disposePaint: (() => void) | undefined, disposeSurvey: (() => void) | undefined, drawn = false;
+  // The data the hatch overlay was last given (the companion, then the opted-in detail), or null while it is not drawn.
+  let cueData: unknown = null;
   function destroy() {
     abort.abort();
     readers.delete(token);
     disposePaint?.();
     disposeSurvey?.();
     o.surveyView?.(null);
+    if (cueData) { cueData = null; o.engine.setOverlay(SURVEY_CUE, null); }
     if (drawn) { drawn = false; o.engine.setOverlay(BOTTOM_RELIEF, null); }
     if (chartMark.peek()?.id === survey) chartMark.value = null;
   }
@@ -80,7 +91,8 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
     const path = `catalog/relief/${encodeURIComponent(o.region)}.json`;
     const response = await fetchFn(new URL(path, page), {signal, redirect: 'error'});
     if (!response.ok) throw new Error(`Relief pointer unavailable (HTTP ${response.status})`);
-    const selected = resolveRelief(o.region, await response.json());
+    const pointer = await response.json();
+    const selected = resolveRelief(o.region, pointer);
     if (selected.status !== 'ready') throw new Error(`Relief unavailable: ${selected.reason}`);
     signal.throwIfAborted();
     const a = selected.archive;
@@ -143,28 +155,114 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
       return {data: tile.data};
     });
 
-    // Do not read a pointer field or infer a footprint from a blank raster tile.
-    const detail = o.surveyDetail === undefined ? null : decodeSurveyDetail(o.region, o.surveyDetail, new Set(a.sources.map(s => s.id)));
-    const hasDetail = detail?.type === 'FeatureCollection' && !!detail.features.length &&
-      !!surveyHatchPattern(pattern, readPalette(), isLight()).length;
-    const control = hasDetail && !o.surveyView ? document.createElement('div') : null;
-    let detailOn = false, detailIds: string[] = [];
-    const setDetail = () => { for (const id of detailIds) o.engine.setVisible(id, detailOn); };
+    const b = pointer.survey_detail;
+    type Pair = {wire: {bytes: number; sha256: string}; decoded: {bytes: number; sha256: string}};
+    const rep = (r: unknown, max: number): r is {bytes: number; sha256: string} => {
+      if (!r || typeof r !== 'object') return false;
+      const {bytes, sha256} = r as {bytes: number; sha256: unknown};
+      return Object.keys(r).sort().join() === 'bytes,sha256' && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= max &&
+        typeof sha256 === 'string' && /^[a-f0-9]{64}$/.test(sha256);
+    };
+    const pair = (v: unknown, wire: number, decoded: number): Pair | null => {
+      const p = v as Pair | null | undefined;
+      return p && typeof p === 'object' && Object.keys(p).sort().join() === 'decoded,wire' &&
+        rep(p.wire, wire) && rep(p.decoded, decoded) ? p : null;
+    };
+    const binding = pointer.status === 'reviewed' ? pair(b, 5 * 1024 * 1024, 16 * 1024 * 1024) : null;
+    // M32: the reviewed no-survey companion (the detail's tier-none areas only, byte-derived from it at package time) is
+    // small, so it loads at start and the hatch shows with Layers closed. Only bound next to the detail it came from.
+    const gapBinding = binding ? pair(pointer.survey_gap, 256 * 1024, 2 * 1024 * 1024) : null;
+    async function verifiedSurvey(bound: Pair | null = binding): Promise<unknown> {
+      if (!bound) return undefined;
+      try {
+        const response = await fetchFn(new URL(`feeds/tiles/relief/${o.region}/${a.envelope_sha256}/survey/${bound.wire.sha256}.geojson.br`, page),
+          {signal, redirect: 'error'});
+        if (!response.ok || !response.body || response.headers.get('Content-Encoding') !== 'br' ||
+            response.headers.get('Content-Length') !== String(bound.wire.bytes)) {
+          void response.body?.cancel(); return undefined;
+        }
+        const stream = response.body.getReader(), bytes = new Uint8Array(bound.decoded.bytes);
+        let size = 0;
+        try {
+          while (true) {
+            const {done, value} = await stream.read();
+            if (done) break;
+            if (size + value.length > bytes.length) { await stream.cancel(); return undefined; }
+            bytes.set(value, size); size += value.length;
+          }
+        } finally { stream.releaseLock(); }
+        if (size !== bytes.length) return undefined;
+        const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+          n => n.toString(16).padStart(2, '0')).join('');
+        signal.throwIfAborted();
+        if (digest !== bound.decoded.sha256) return undefined;
+        return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
+      } catch { return undefined; }
+    }
+    const decode = (raw: unknown) => raw === undefined ? null : decodeSurveyDetail(o.region, raw, new Set(a.sources.map(s => s.id)));
+    const detail = cell(decode(o.surveyDetail));
+    const hatchable = () => !!surveyHatchPattern(pattern, readPalette(), isLight()).length;
+    const available = () => !!detail.peek()?.features.length && hatchable();
+    // Only the companion's hatch draws, and only until the full detail is loaded (which carries the same areas).
+    const gap = cell<ReturnType<typeof decode>>(null);
+    const gapShown = () => !available() && !!gap.peek()?.features.length && hatchable();
+    let pending = false, refused = false, detailOn = false, detailIds: string[] = [];
+    const control = available() && !o.surveyView ? document.createElement('div') : null;
+    // STYLE GAP 1: the classes the loaded file carries, so the key lists only those (computed once per decoded file).
+    let carried: {of: unknown; set: ReadonlySet<string>} | null = null;
+    const carriedClasses = (): ReadonlySet<string> | null => {
+      const file = available() ? detail.peek() : null;
+      if (!file) return null;
+      if (carried && carried.of === file) return carried.set;
+      const set = new Set<string>();
+      for (const {properties: p} of file.features) {
+        if (typeof p?.tier === 'string') set.add(p.tier);
+        if (typeof p?.grid_tier === 'string') set.add(p.grid_tier);
+      }
+      carried = {of: file, set};
+      return set;
+    };
+    // The coastline card with the survey line appended, and the card it was before that.
+    let merged: ReturnType<typeof chartMark.peek>, original: ReturnType<typeof chartMark.peek>;
+    const setDetail = () => {
+      for (const id of detailIds) o.engine.setVisible(id, detailOn);
+      if (detailOn) return;
+      // Off means off: close an open survey reading, and take the survey line back off a coastline card.
+      const open = chartMark.peek();
+      if (open?.id === survey) chartMark.value = null;
+      else if (open && open === merged) chartMark.value = original ?? null;
+      merged = original = null;
+    };
     const updateView = () => {
-      if (!o.surveyView || !hasDetail || signal.aborted) return;
-      // MB-09 already encodes source certification and the shallow-water rules
-      // in tier. A compiled grid is estimated but can also be keyed as compiled.
-      const classes = new Set(o.engine.renderedValues(hit, 'tier'));
-      for (const grid of o.engine.renderedValues(hit, 'grid_tier')) classes.add(grid);
-      o.surveyView({classes, shown: detailOn, toggle});
+      if (!o.surveyView || signal.aborted) return;
+      if (!available() && (!binding || refused)) { o.surveyView(null); return; }
+      const classes = new Set(available() ? o.engine.renderedValues(hit, 'tier') : []);
+      if (available()) for (const grid of o.engine.renderedValues(hit, 'grid_tier')) classes.add(grid);
+      o.surveyView({classes, carried: carriedClasses(), shown: detailOn, toggle});
     };
     function toggle() {
-      if (signal.aborted) return;
-      detailOn = !detailOn;
-      setDetail();
-      updateView();
+      if (signal.aborted || pending || refused) return;
+      if (available()) { detailOn = !detailOn; setDetail(); updateView(); return; }
+      if (!binding) return;
+      pending = true;
+      void verifiedSurvey().then(raw => {
+        if (signal.aborted) return;
+        pending = false;
+        const parsed = decode(raw);
+        refused = !parsed?.features.length;
+        if (parsed?.features.length) { detailOn = true; detail.value = parsed; }
+        updateView();
+      });
     }
-    if (hasDetail && o.surveyView) disposeSurvey = o.engine.view.on('idle', updateView);
+    if ((available() || binding) && o.surveyView) disposeSurvey = o.engine.view.on('idle', updateView);
+    if (gapBinding && !available()) {
+      void verifiedSurvey(gapBinding).then(raw => {
+        if (signal.aborted || available()) return;
+        const parsed = decode(raw), raws = (raw as {features?: {properties?: {tier?: unknown}}[]} | undefined)?.features;
+        // The companion may only say "no survey": any other tier refuses the whole file and nothing extra is drawn.
+        if (parsed && Array.isArray(raws) && raws.length && raws.every(f => f?.properties?.tier === 'none')) gap.value = parsed;
+      });
+    }
     if (control) {
       control.className = 'maplibregl-ctrl';
       const button = document.createElement('button');
@@ -183,7 +281,9 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
         paint: {'raster-resampling': 'linear', 'raster-fade-duration': 0, 'raster-opacity': 1,
           'raster-saturation': seafloor ? -0.8 : field ? fieldDesaturation() : 0, 'raster-brightness-min': seafloor && light ? 0.30 : 0,
           'raster-brightness-max': seafloor && !light ? 0.75 : 1}}];
-      const detailLayers = hasDetail ? surveyDetailLayers(survey, survey, pattern, p, light) : [];
+      const hasDetail = available();
+      // The hatch is not here: it is the SURVEY_CUE overlay's, above the Aerial and ENC bases.
+      const detailLayers = hasDetail ? surveyDetailLayers(survey, survey, pattern, p, light).slice(1) : [];
       if (hasDetail) layers.push(...detailLayers, {id: hit, type: 'fill', source: survey, paint: {'fill-opacity': 0}});
       layers.push(...land.map(l => ({...l, id: `${source}-${l.id}`} as LayerSpecification)),
       {id: `${source}-coast`, type: 'line', source: BASEMAP_SOURCE, 'source-layer': 'earth',
@@ -196,22 +296,34 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
     disposePaint = effect(() => {
       if (signal.aborted) return;
       const seafloor = seafloorOn.value, field = fieldOn.value;
+      const current = detail.value, gapData = gap.value, hasDetail = available(), hasGap = gapShown(), lang = language.value;
       const {layers, detailLayers} = buildLayers(readPalette(), isLight(), seafloor, field);
-      detailIds = detailLayers.slice(1).map(l => l.id); // The hatch stays visible.
+      detailIds = detailLayers.map(l => l.id); // The hatch stays visible.
       drawn = true;
       // Settings resubmit paints against the same IDs. On a theme switch the
       // engine calls only the providers, using the current effective theme.
       // No source or attribution text on the map (G 2026-11-18); credits live on the sources page.
       o.engine.setOverlay(BOTTOM_RELIEF, {stopOnError: true, sources: {[source]: {type: 'raster', tileSize: 256,
         tiles: [`${SCHEME}://${token}/{z}/{x}/{y}`], minzoom: a.minzoom, maxzoom: a.maxzoom, bounds: [...a.bounds]},
-        ...hasDetail && detail ? {[survey]: {type: 'geojson', data: detail}} : {}}, layers,
+        ...hasDetail && current ? {[survey]: {type: 'geojson', data: current}} : {}}, layers,
         themePaint: p => paintEdits(buildLayers(p, isLight(), seafloor, field).layers),
         ...control ? {control} : {},
-        ...hasDetail ? {themePatterns: p => surveyHatchPattern(pattern, p, isLight()),
-          inspect: {layer: hit, show(properties) {
+        ...hasDetail ? {inspect: {layer: hit, alongside: COASTLINE_PICK, show(properties) {
             // Refused waypoints remain armed; successful ones change the
             // engine's pick context. Neither may open a survey card instead.
-            if (chartMark.peek() || waypointPlacement.peek() || typeof properties.tier !== 'string') return;
+            if (waypointPlacement.peek() || typeof properties.tier !== 'string') return;
+            const picked = chartMark.peek();
+            if (picked) {
+              if (detailOn && picked.id.startsWith('coastline:') && properties.tier === 'none') {
+                const key = 'legend.surveyDetail.chip.none' as const;
+                const title = 'legend.surveyDetail.title' as const;
+                if (picked !== merged) original = picked;
+                chartMark.value = merged = {...picked, reading: `${picked.reading} · ${t(title, 'en')}: ${t(key, 'en')}`, copy: {...picked.copy, reading: [...(picked.copy?.reading ?? [picked.reading]), ' · ', {id:title}, ': ', {id:key}]}};
+              }
+              return;
+            }
+            // The transparent hit layer stays mounted while detail is off; it must not answer open-water taps then.
+            if (!detailOn) return;
             const lang = language.peek();
             const reading = properties.tier === 'estimated' && typeof properties.grid_m === 'number'
               ? t('legend.surveyDetail.estimateGrid', lang, {grid: properties.grid_m})
@@ -220,6 +332,20 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
               source: '',
               basis: typeof properties.date === 'string' ? properties.date : ''});
           }}} : {}}, 'boundaries');
+      // The hatch: the opted-in detail's tier-none areas once loaded, else the companion's. Reusing the source ID keeps
+      // the layer mounted, so new data goes in through setData (setOverlay adds a source only once). M37: the same areas
+      // are named in the legend's words, so a gap too narrow for the hatch to read is still marked.
+      const cue = hasDetail ? current : hasGap ? gapData : null;
+      if (cue) {
+        const hatch = surveyDetailLayers(cueSource, survey, pattern, readPalette(), isLight())[0]!;
+        const words = t('legend.surveyDetail.chip.none', lang);
+        const label = (p: Palette) => surveyGapLabel(cueSource, survey, words, p);
+        const replaced = cueData !== null && cueData !== cue;
+        cueData = cue;
+        o.engine.setOverlay(SURVEY_CUE, {sources: {[cueSource]: {type: 'geojson', data: cue}}, layers: [hatch, label(readPalette())],
+          themePatterns: p => surveyHatchPattern(pattern, p, isLight()), themePaint: p => paintEdits([label(p)])}, MPA_FILL);
+        if (replaced) o.engine.setData(cueSource, cue);
+      } else if (cueData) { cueData = null; o.engine.setOverlay(SURVEY_CUE, null); }
       setDetail();
     });
     updateView();

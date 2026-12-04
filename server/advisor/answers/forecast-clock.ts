@@ -4,29 +4,54 @@
 // that cannot be read, or more than an hour ahead) the forecast is not used. The
 // feed's completed_at is never read: a cache that rewrites it must not make old runs
 // look new. Pure; nothing is kept between calls.
+//
+// Per model (advisor eval F1, 2026-11-29): the readings come from GFS wind and GFS-Wave
+// seas (conditions.ts readHour); ECMWF wind and WAM seas are the second opinion, and the
+// comfort rating reads the worse of the two (web/score.ts rateComfort). ECMWF runs twice a
+// day and reaches the feed ~8 h late, so its age cycles 8-20 h; letting the oldest of the
+// four decide held the whole forecast twice a day while the GFS runs were current. Now the
+// GFS runs decide the state. A second-opinion run past holdHours is listed in `stale`: its
+// readings still count (so it can only make an hour rougher), but it never vouches for a
+// calmer word, so withForecastClock holds Comfortable at Bumpy and claims no agreement.
 import {FORECAST_AGE} from '../../../web/score.ts';
 
 export type ForecastClockState = 'fresh' | 'held' | 'unusable';
-export interface ForecastClock {state: ForecastClockState; ageHours: number | null}
+/** `stale`: second-opinion models whose run is past holdHours (empty when unusable). */
+export interface ForecastClock {state: ForecastClockState; ageHours: number | null; stale: readonly string[]}
 
 const HOUR = 3_600_000;
-const MODELS = ['gfs_global', 'ecmwf_ifs025', 'ncep_gfswave016', 'ecmwf_wam'] as const;
+const PRIMARY: readonly string[] = ['gfs_global', 'ncep_gfswave016'];
+const SECOND: readonly string[] = ['ecmwf_ifs025', 'ecmwf_wam'];
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+type Model = {data?: unknown; error?: unknown; meta?: {last_run_initialisation_time?: unknown}} | null;
 
-/** The oldest run among the models that carry data and no error decides; a missing clock is never fresh. */
+/** The hold reason for an old GFS run. The safety call repeats it (score/safety.ts), so the cause is never hidden. */
+export const FORECAST_HELD = 'forecast run is ';
+export const heldReason = (ageHours: number | null): string => `${FORECAST_HELD}${ageHours} h old`;
+/** Why a Comfortable word reads Bumpy while the second-opinion run is old. */
+export const SECOND_STALE = `second forecast model run is over ${FORECAST_AGE.holdHours} h old, so the models are not compared`;
+
+/**
+ * The oldest GFS run that carries data and no error decides. A missing clock on any model with data, or any run more than
+ * an hour ahead, is never fresh. A second-opinion run older than holdHours is listed in `stale` instead of holding the forecast.
+ */
 export function forecastClock(feed: unknown, now: number): ForecastClock {
-  const models = (feed as {forecast?: {models?: Record<string, {data?: unknown; error?: unknown; meta?: {last_run_initialisation_time?: unknown}} | null>}} | null)?.forecast?.models ?? {};
-  const ages: number[] = [];
-  for (const id of MODELS) {
+  const models = (feed as {forecast?: {models?: Record<string, Model>}} | null)?.forecast?.models ?? {};
+  const primary: number[] = [], stale: string[] = [];
+  let newest = Infinity;
+  for (const id of [...PRIMARY, ...SECOND]) {
     const m = models[id];
     if (!m || m.error || m.data === undefined || m.data === null) continue;
     const issued = m.meta?.last_run_initialisation_time;
-    if (!finite(issued)) return {state: 'unusable', ageHours: null};
-    ages.push(now - issued * 1000);
+    if (!finite(issued)) return {state: 'unusable', ageHours: null, stale: []};
+    const age = now - issued * 1000;
+    newest = Math.min(newest, age);
+    if (PRIMARY.includes(id)) primary.push(age);
+    else if (age > FORECAST_AGE.holdHours * HOUR) stale.push(id);
   }
-  if (!ages.length) return {state: 'unusable', ageHours: null};
-  const oldest = Math.max(...ages), newest = Math.min(...ages);
+  if (!primary.length) return {state: 'unusable', ageHours: null, stale: []};
+  const oldest = Math.max(...primary);
   const ageHours = Math.floor(oldest / HOUR);
-  if (oldest > FORECAST_AGE.dropHours * HOUR || newest < -HOUR) return {state: 'unusable', ageHours};
-  return {state: oldest > FORECAST_AGE.holdHours * HOUR ? 'held' : 'fresh', ageHours};
+  if (oldest > FORECAST_AGE.dropHours * HOUR || newest < -HOUR) return {state: 'unusable', ageHours, stale: []};
+  return {state: oldest > FORECAST_AGE.holdHours * HOUR ? 'held' : 'fresh', ageHours, stale};
 }

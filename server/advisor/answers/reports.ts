@@ -23,7 +23,7 @@ import {resolvePort, landingNames, exactPort, fold} from './resolve.ts';
 import {regionConfig} from './regions.ts';
 import {dailyFeed, intelligenceFeed, feedReader} from './feeds.ts';
 import type {FeedReader} from './feeds.ts';
-import {isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
+import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
 import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
 import {forecastClock} from './forecast-clock.ts';
@@ -121,7 +121,7 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
   const read: FeedReader = feedReader(deps);
   const [daily, intel] = region ? await Promise.all([dailyFeed(region, read), intelligenceFeed(region, read)]) : [null, null];
   let landing: DailyInputs['landing'] = {available: false, reports: [], activity: []};
-  if (daily && region) {
+  if (daily && region && coversLanding(daily, landingNames(port))) {
     const names = new Set(landingNames(port).map(n => n.toLowerCase()));
     const portFeed = {...daily, reports: (daily.reports as LandingReport[]).filter(r => names.has(String(r.port ?? '').toLowerCase()))};
     const targets = [...new Set(region.species.filter(s => s !== 'dungeness'))];
@@ -140,7 +140,8 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
     const [from, to] = windowEpochs(date, region.timezone, WINDOW);
     const zones = regionZones(region), found = daily ? advisoriesFrom(daily, zones, from, to) : [];
     const advisories = found.map(a => a.event);
-    const day = intel ? withForecastClock(windowConditions(intel, region, FORECAST_POINT.get(port) ?? region.forecast_points[0]?.id ?? '', date, WINDOW, null, found, advisoryCheckTime(daily?.sources, zones) !== null), forecastClock(intel, now)) : null;
+    const clock = intel ? forecastClock(intel, now) : null;
+    const day = intel && clock ? withForecastClock(windowConditions(intel, region, FORECAST_POINT.get(port) ?? region.forecast_points[0]?.id ?? '', date, WINDOW, null, found, advisoryCheckTime(daily?.sources, zones) !== null, clock.stale), clock) : null;
     conditions = {available: Boolean(day?.available), advisories: [...new Set(advisories)],
       day: day?.available ? {wind_kt: day.wind_kt, wind_from: day.wind_from, seas_ft: day.seas_ft, sea_period_s: day.sea_period_s, comfort: day.comfort, ...(day.comfort_held ? {comfort_held: day.comfort_held} : {})} : null};
   }

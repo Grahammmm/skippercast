@@ -309,3 +309,137 @@ test('HEAD and GET /chat.html answer 404 with the advisor off, so the masthead e
     assert.equal(on.ok, true, `${method} with the advisor on`);
   }
 });
+
+// ---- fishing friend slice P1: the private preview invite (ADVISOR_WEB_INVITE) ----
+
+const INVITE = 'fixture-invite-code-not-a-real-one';
+const admit = (env, code, cookie) => call('/api/advisor/web/admit', env, {body: JSON.stringify({code}), headers: {'Content-Type': 'application/json', ...(cookie ? {Cookie: `sc_adv=${cookie}`} : {})}});
+const setCookies = response => Object.fromEntries(response.headers.getSetCookie().map(c => /^([\w]+)=([\w-]+);/.exec(c)?.slice(1) ?? []));
+const both = (session, ok) => ({Cookie: `sc_adv=${session}; sc_adv_ok=${ok}`});
+
+dbTest('P1: with ADVISOR_WEB_INVITE set, a browser without the invite gets 403 and nothing is stored or answered', async () => {
+  const {sql, env} = setup();
+  const preview = {...env, ADVISOR_WEB_INVITE: INVITE};
+  const {value: fresh} = await quiet(() => message(preview, {text: 'Where are the rockfish?'}));
+  assert.equal(fresh.status, 403);
+  assert.deepEqual(await errorBody(fresh), {error: 'This chat is a private preview right now.'});
+  assert.equal(fresh.headers.get('Set-Cookie'), null, 'no session is handed out');
+  // An old session cookie from before the preview is not enough on its own.
+  const {value: old} = await quiet(() => message(preview, {text: 'hi'}, newWebSession()));
+  assert.equal(old.status, 403);
+  assert.equal((await quiet(() => upload(preview, jpeg(1)))).value.status, 403, 'uploads too');
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM advisor_contacts').get().n, 0);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM advisor_messages').get().n, 0);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM advisor_media').get().n, 0);
+  // Blank means off: the chat is open exactly as without the secret.
+  assert.equal((await quiet(() => message({...env, ADVISOR_WEB_INVITE: '  '}, {text: 'hi'}))).value.status, 200);
+});
+
+dbTest('P1: the right invite code admits this browser (session + admit cookie) and then the chat answers; a wrong one is refused', async () => {
+  const {sql, env} = setup();
+  const preview = {...env, ADVISOR_WEB_INVITE: INVITE};
+  for (const wrong of ['', 'nope', INVITE.slice(0, -1), INVITE + 'x', 'x'.repeat(300), 42]) {
+    const {value: refused} = await quiet(() => admit(preview, wrong));
+    assert.equal(refused.status, 403, `code ${JSON.stringify(wrong)}`);
+    assert.deepEqual(refused.headers.getSetCookie(), [], 'no cookie for a wrong code');
+  }
+  const {value: ok, lines} = await quiet(() => admit(preview, `  ${INVITE} `));
+  assert.equal(ok.status, 200); assert.deepEqual(await ok.json(), {admitted: true});
+  assert.ok(lines.some(l => l.includes('advisor_web_admitted')) && !lines.some(l => l.includes(INVITE)), 'logged without the code');
+  const jar = setCookies(ok);
+  assert.match(jar.sc_adv, /^[\w-]{43}$/); assert.match(jar.sc_adv_ok, /^[\w-]{43}$/);
+  for (const set of ok.headers.getSetCookie()) assert.match(set, /; Max-Age=7776000; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM advisor_contacts').get().n, 0, 'admitting stores nothing');
+
+  const {value: answered} = await quiet(() => message(preview, {text: 'Where are the rockfish?'}, null, both(jar.sc_adv, jar.sc_adv_ok)));
+  assert.equal(answered.status, 200);
+  assert.equal((await answered.json()).replies[0].text, WARM_UP_TEXT);
+  assert.equal(answered.headers.get('Set-Cookie'), null, 'the admitted session is reused');
+  assert.equal(sql.prepare('SELECT web_session FROM advisor_contacts').get().web_session, await sha256(jar.sc_adv));
+  assert.equal((await quiet(() => upload(preview, jpeg(2), null))).value.status, 403);
+
+  // An existing session is kept when it is admitted: only the admit cookie is added.
+  const mine = newWebSession();
+  const {value: again} = await quiet(() => admit(preview, INVITE, mine));
+  assert.deepEqual(Object.keys(setCookies(again)), ['sc_adv_ok']);
+  assert.equal((await quiet(() => message(preview, {text: 'hi'}, null, both(mine, setCookies(again).sc_adv_ok)))).value.status, 200);
+});
+
+dbTest('P1: the admit cookie belongs to one session and one code: another session, a forged value or a new code is refused', async () => {
+  const {env} = setup();
+  const preview = {...env, ADVISOR_WEB_INVITE: INVITE};
+  const jar = setCookies((await quiet(() => admit(preview, INVITE))).value);
+  const other = newWebSession();
+  assert.equal((await quiet(() => message(preview, {text: 'hi'}, null, both(other, jar.sc_adv_ok)))).value.status, 403, 'copied to another session');
+  assert.equal((await quiet(() => message(preview, {text: 'hi'}, null, both(jar.sc_adv, newWebSession())))).value.status, 403, 'forged');
+  assert.equal((await quiet(() => message({...preview, ADVISOR_WEB_INVITE: 'a-new-code'}, {text: 'hi'}, null, both(jar.sc_adv, jar.sc_adv_ok)))).value.status, 403,
+    'a new code signs everyone out');
+  // With the secret removed the same browser chats as before (the chat is open again).
+  assert.equal((await quiet(() => message(env, {text: 'hi'}, jar.sc_adv))).value.status, 200);
+});
+
+dbTest('P1: how\'d-it-go calls follow the preview too; admit with the preview off is a no-op answer', async () => {
+  const {env} = setup();
+  const preview = {...env, ADVISOR_WEB_INVITE: INVITE, ADVISOR_HOWD_IT_GO: 'true'};
+  const followup = await quiet(() => worker.fetch(new Request(ORIGIN + '/api/advisor/web/followup', {headers: {Cookie: `sc_adv=${newWebSession()}`}}), {ASSETS, ...preview}));
+  assert.deepEqual(await followup.value.json(), {follow_up: null});
+  const outcome = await quiet(() => call('/api/advisor/web/outcome', preview, {body: JSON.stringify({id: 'x', result: 'good'}), headers: {'Content-Type': 'application/json'}}));
+  assert.equal(outcome.value.status, 403);
+  const {value: off} = await quiet(() => admit(env, 'anything'));
+  assert.equal(off.status, 200); assert.deepEqual(await off.json(), {admitted: true}); assert.deepEqual(off.headers.getSetCookie(), []);
+});
+
+test('P1: the admit call keeps the Origin check and the advisor switch', async () => {
+  const preview = {...ON, ADVISOR_WEB_INVITE: INVITE};
+  const foreign = await quiet(() => worker.fetch(new Request(ORIGIN + '/api/advisor/web/admit', {method: 'POST', body: JSON.stringify({code: INVITE}), headers: {Origin: 'https://evil.example', 'Content-Type': 'application/json'}}), {ASSETS, ...preview}));
+  assert.equal(foreign.value.status, 400); assert.deepEqual(foreign.value.headers.getSetCookie(), []);
+  const dark = await quiet(() => admit({ADVISOR_WEB_INVITE: INVITE}, INVITE));
+  assert.equal(dark.value.status, 404, 'advisor off: the admit path is dark like the rest');
+});
+
+// ---- fishing friend slice P2: the private preview keeps every other advisor surface dark ----
+
+// Each path with what it answers with the advisor on and no invite (no DB, number or token here), so the 404 is the gate's.
+const PREVIEW_DARK = {'/text': 503, '/contact.vcf': 503, '/qr/text.svg': 200, '/ports/morro-bay': 503, '/species/lingcod': 503, '/boats/some-boat': 503,
+  '/sitemap-advisor.xml': 503, '/u': 404, '/u/abc': 404, '/my-data': 404, '/media/abc.jpg': 404, '/api/advisor/export/abc': 404};
+const PREVIEW_DARK_POST = {'/api/advisor/inbound/twilio/abc': 401, '/api/advisor/inbound/meta': 401, '/api/advisor/upload': 404, '/api/advisor/export': 404};
+
+test('P2: with the invite set, only the web chat, its API, health and the job routes pass; every other advisor path is dark as with the advisor off', async () => {
+  globalThis.SHELLS['/chat.html'] = '/chat.0123456789.html';
+  const assets = {fetch: async request => new Response(new URL(request.url).pathname, {status: 200})};
+  const get = (path, env) => quiet(() => worker.fetch(new Request(ORIGIN + path), {ASSETS: assets, ...env})).then(r => r.value);
+  const preview = {...ON, ADVISOR_WEB_INVITE: INVITE};
+  assert.equal((await get('/chat.html', preview)).status, 200, 'the chat page opens');
+  assert.equal((await get('/api/advisor/health', preview)).status, 200);
+  assert.equal((await quiet(() => admit(preview, 'not-the-code'))).value.status, 403, 'the admit handler answers, not the gate');
+  assert.notEqual((await quiet(() => call('/api/advisor/jobs/media-done', preview, {body: '{}'}))).value.status, 404, 'the media job route passes the gate');
+  for (const [path, open] of Object.entries(PREVIEW_DARK)) {
+    const dark = await get(path, preview);
+    assert.equal(dark.status, 404, path); assert.deepEqual(await errorBody(dark), {error: 'Not found'}, path);
+    assert.equal((await get(path, ON)).status, open, `${path} without the invite`);
+    assert.equal((await get(path, {...preview, ADVISOR_WEB_INVITE: '  '})).status, open, `${path} with a blank invite`);
+  }
+  for (const [path, open] of Object.entries(PREVIEW_DARK_POST)) {
+    const dark = (await quiet(() => call(path, preview, {body: '{}'}))).value;
+    assert.equal(dark.status, 404, path); assert.deepEqual(await errorBody(dark), {error: 'Not found'}, path);
+    assert.equal((await quiet(() => call(path, ON, {body: '{}'}))).value.status, open, `${path} without the invite`);
+  }
+});
+
+test('P2: port and species pages still follow PUBLIC_PAGES_ENABLED during the private preview; boat pages still follow the fleet', async () => {
+  const get = (path, env) => quiet(() => worker.fetch(new Request(ORIGIN + path), {ASSETS, ...env})).then(r => r.value);
+  const preview = {...ON, ADVISOR_WEB_INVITE: INVITE};
+  for (const path of ['/ports/morro-bay', '/species/lingcod', '/sitemap-advisor.xml']) {
+    assert.equal((await get(path, {...preview, PUBLIC_PAGES_ENABLED: 'true'})).status, 503, `${path}: past the gate (no DB here)`);
+  }
+  assert.equal((await get('/boats/some-boat', {...preview, FLEET_ENABLED: 'true'})).status, 503, 'boat page: past the gate (no DB here)');
+});
+
+dbTest('P2: the masthead hint says the advisor is off during the private preview, so no chat entry shows on the site', async () => {
+  const {env} = setup();
+  const hint = async extra => (await (await worker.fetch(new Request(ORIGIN + '/api/session'), {ASSETS, ...env, ...extra})).json()).advisor;
+  assert.equal(await hint({}), true);
+  assert.equal(await hint({ADVISOR_WEB_INVITE: INVITE}), false);
+  assert.equal(await hint({ADVISOR_WEB_INVITE: '  '}), true);
+  assert.equal(await hint({TEXT_ADVISOR_ENABLED: 'false', ADVISOR_WEB_INVITE: INVITE}), false);
+});

@@ -39,7 +39,8 @@ const BUILT = ['update_profile', 'escalate', 'send_upload_link', 'send_contact_c
   'register_boat', 'add_crew', 'remove_crew',                                                                           // TA-I1 (tests/test_advisor_skippers.mjs)
   'read_count_board', 'propose_report', 'edit_report',                                                                  // TA-I2 (tests/test_advisor_reports.mjs)
   'identify_fish', 'share_angler_photo',                                                                                // TA-I3 (tests/test_advisor_fishid.mjs)
-  'propose_post'];                                                                                                      // TA-S1 (tests/test_advisor_social_drafts.mjs)
+  'propose_post',                                                                                                       // TA-S1 (tests/test_advisor_social_drafts.mjs)
+  'get_best_bets'];                                                                                                     // fishing friend 1b, behind ADVISOR_BEST_BETS (tests/test_advisor_score.mjs)
 
 test('the registry has every tool in 04 § Tools, once, with a valid schema and an intent', () => {
   assert.deepEqual(TOOLS.map(t => t.name).sort(), [...STUBS, ...BUILT].sort());
@@ -75,6 +76,14 @@ test('toolsForRole: anglers, skippers, crew, admin-test and web visitors', () =>
   assert.deepEqual(admin, angler, 'admin-test is an angler to the model: no admin tool exists');
   assert.ok(web.includes('offer_text_link') && !angler.includes('offer_text_link') && !skipper.includes('offer_text_link'));
   assert.equal(isWebOnly(contact({phone_enc: null, web_session: 'w'})), true);
+});
+
+test('P2: toolsForRole never offers offer_text_link during the private preview; everything else is unchanged', () => {
+  const webContact = contact({phone_enc: null, phone_hash: null, web_session: 'w', channel: 'web'});
+  const names = s => toolsForRole(webContact, s).map(t => t.name);
+  assert.ok(names({bestBets: false}).includes('offer_text_link'));
+  assert.ok(names({bestBets: false, preview: false}).includes('offer_text_link'));
+  assert.deepEqual(names({bestBets: true, preview: true}), names({bestBets: true}).filter(n => n !== 'offer_text_link'));
 });
 
 test('stubs answer {unavailable: true, reason: "not built yet"} with no action (none are left; stubTool keeps the shape for later tools)', async () => {
@@ -247,6 +256,37 @@ test('dates: weekdays in English and Spanish, tomorrow/mañana, the weekend as t
   assert.equal(d('2026-10-08').beyond_horizon, true, 'eight days out');
   assert.equal(d('next thursday').beyond_horizon, true);
   assert.equal(d('2026-09-29').past, true);
+  // A retrospective request must not roll forward to a forecast for a different day.
+  for (const [text, date] of [['yesterday morning', '2026-09-29'], ['Ayer', '2026-09-29'], ['last Saturday', '2026-09-26']]) {
+    const result = d(text);
+    assert.deepEqual([result.dates, result.past, result.parsed], [[date], true, true], text);
+  }
+  assert.deepEqual(d('last Saturday', sat).dates, ['2026-09-26']);
+});
+
+test('singleDay (slice 8): one named day only; a weekend (even on its Sunday) or two different days is null', () => {
+  const wed = Date.parse('2026-09-30T17:00:00Z'), sun = Date.parse('2026-10-04T17:00:00Z');
+  const s = (text, now = wed) => conditions.singleDay(text, now);
+  for (const [text, day] of [['Saturday', '2026-10-03'], ['el sábado', '2026-10-03'], ['tomorrow', '2026-10-01'], ['mañana', '2026-10-01'],
+    ['mañana por la mañana', '2026-10-01'], ['pasado mañana', '2026-10-02'], ['today', '2026-09-30'], ['tonight', '2026-09-30'],
+    ['2026-10-05', '2026-10-05'], ['next thursday', '2026-10-08'], ['wednesday, today', '2026-09-30'], ['Friday (2026-10-02)', '2026-10-02']])
+    assert.equal(s(text), day, text);
+  for (const text of ['this weekend', 'Monday or Tuesday', 'el lunes o el martes', 'today or tomorrow', 'tomorrow or the day after tomorrow',
+    'Friday or Saturday', '2026-10-05 or 2026-10-06', '2026-10-05 or Saturday', 'soon', '', null])
+    assert.equal(s(text), null, String(text));
+  // Checker RETURN at 6a3b754d: the whole text must be one listed day shape; anything else fails closed (no trip row).
+  for (const text of ['tomorrow or the following day', 'tomorrow or 10/02', 'tomorrow through next week', 'tomorrow until Saturday',
+    'tomorrow and the next day', 'tomorrow, maybe later', 'maybe tomorrow', 'tomorrow-ish', 'mañana o pasado', 'esta mañana', 'la mañana',
+    'Saturday 2026-10-05', 'Saturday Sunday', 'tomorrow morning evening', '2026-02-30', 'el otro lunes'])
+    assert.equal(s(text), null, text);
+  for (const [text, day] of [['this Saturday', '2026-10-03'], ['on Sat', '2026-10-03'], ['el próximo sábado', '2026-10-10'],
+    ['next Tuesday morning', '2026-10-06'], ['tomorrow, early morning', '2026-10-01'], ['hoy por la noche', '2026-09-30'],
+    ['the day after tomorrow', '2026-10-02'], ['2026-10-03 (Saturday)', '2026-10-03'], ['  TOMORROW!  ', '2026-10-01']])
+    assert.equal(s(text), day, text);
+  assert.deepEqual(conditions.parseTripDate('this weekend', sun).dates, ['2026-10-04'], 'the parser gives Sunday alone on a Sunday');
+  assert.equal(s('this weekend', sun), null, 'but a weekend is not one trip day');
+  assert.equal(s('el fin de semana', sun), null);
+  assert.equal(s('Sunday', sun), '2026-10-04', 'Sunday named on a Sunday is one day');
 });
 
 test('ports and species: names, aliases and local words in English and Spanish', () => {
@@ -429,8 +469,11 @@ dbTest('get_port_report: the day\'s answer (composed when none is stored, never 
   assert.equal(out.freshness.newest_landing_report, '2026-09-27');
   assert.equal(out.catch_probability, null);
   assert.doesNotMatch(JSON.stringify(out), /\d\s*%|probab(?!ility":null)/i);
+  // Port reports describe current inputs, not monthly fleet activity.
+  assert.equal('fleet_months' in out, false);
   const psl = (await TOOL_BY_NAME.get('get_port_report').run({port: 'port-san-luis'}, dataCtx({db}))).result;
   assert.deepEqual(psl.landing.reports.map(r => r.boat), ['Example Day'], 'the feed\'s "Avila Beach" is Port San Luis');
+  assert.equal('fleet_months' in psl, false);
   const offline = (await TOOL_BY_NAME.get('get_port_report').run({port: 'morro-bay'}, dataCtx({db, feeds: async () => { throw Error('down'); }}))).result;
   assert.deepEqual(offline.landing, {available: false});
   // A stored answer whose inputs are current is returned as it is.
@@ -443,6 +486,32 @@ dbTest('get_port_report: the day\'s answer (composed when none is stored, never 
   assert.equal(storedEs.daily.text, 'Stored es');
   // TA-A6: the landing's attribution label in the reply language.
   assert.equal(storedEs.landing.label, 'reportado por el muelle');
+});
+
+dbTest('get_port_report + daily inputs: a feed whose publisher covers no port of ours is "not covered", never zero trips; a covered port with no trips stays available', async () => {
+  const {coversLanding} = await import('../server/advisor/answers/confidence.ts');
+  const {dailyInputs} = await import('../server/advisor/answers/reports.ts');
+  assert.equal(coversLanding({report_ports: ['Morro Bay', 'Avila Beach']}, ['morro bay']), true);
+  assert.equal(coversLanding({report_ports: []}, ['Morro Bay']), false);
+  assert.equal(coversLanding({report_ports: ['Avila Beach']}, ['Morro Bay']), false);
+  assert.equal(coversLanding({}, ['Morro Bay']), true, 'a feed written before report_ports keeps its old reading');
+  const {sql, db} = advisorDatabase();
+  seedBoats(sql);
+  const at = {...DAILY(), generated_at: '2026-09-28T18:00:00Z'};
+  const run = async feed => (await TOOL_BY_NAME.get('get_port_report').run({port: 'morro-bay'}, dataCtx({db, feeds: feedsFrom(feed)}))).result;
+  const uncovered = await run({...at, report_ports: [], reports: []});
+  // Withheld is not zero trips or a feed outage, and must not invent a count or a landing.
+  assert.deepEqual(uncovered.landing, {available: false, covered: false, note: 'Landing reports: counts are private for now.'});
+  const otherPortOnly = await run({...at, report_ports: ['Avila Beach'], reports: []});
+  assert.equal(otherPortOnly.landing.note, 'Landing reports: Not available.');
+  assert.equal(uncovered.freshness.newest_landing_report, null);
+  const empty = await run({...at, report_ports: ['Morro Bay', 'Avila Beach'], reports: []});
+  assert.equal(empty.landing.available, true, 'a covered port whose pages held no trips is still covered');
+  assert.equal(empty.landing.recent_activity.find(a => a.target === 'reef').trips, 0);
+  const inputs = async feed => (await dailyInputs({DB: db}, 'morro-bay', '2026-09-28', {feeds: feedsFrom(feed)}, FEED_NOW)).landing;
+  assert.deepEqual(await inputs({...at, report_ports: [], reports: []}), {available: false, reports: [], activity: []});
+  assert.equal((await inputs({...at, report_ports: ['Morro Bay', 'Avila Beach'], reports: []})).available, true);
+  assert.equal((await inputs(at)).available, true, 'unchanged for a feed without report_ports');
 });
 
 test('get_species: catalog claims with sources, look-alike cues, the group, and the release note; no rule', async () => {
@@ -467,13 +536,13 @@ test('get_species: catalog claims with sources, look-alike cues, the group, and 
   assert.equal(es.lookalikes[0].cues.at(-1), 'mandíbula inferior lisa');
 });
 
-test('public grounds: every allowlisted name is a charter-grounds label and carries no coordinate', () => {
-  const labels = new Set(read('../dist/data/charter-grounds.json').grounds.map(g => g.label));
+test('public grounds: every allowlisted name joins its offline scoring ground and carries no coordinate', () => {
+  const labels = new Map(read('../dist/data/charter-grounds.json').grounds.map(g => [g.id, g.label]));
   const allow = read('../catalog/advisor/public-grounds.json');
   for (const [region, list] of Object.entries(allow.regions)) {
     assert.ok(REGIONS[region] || region === 'morro-bay', region);
     for (const g of list) {
-      assert.ok(labels.has(g.name), `${g.name} is a published charter-ground name`);
+      assert.equal(labels.get(g.charter_ground_id), g.name);
       assert.ok(['reef', 'bank', 'edge'].includes(g.kind));
       assert.doesNotMatch(JSON.stringify(g), COORD, g.name);
       assert.equal(g.general_depth_ft.length, 2);
@@ -493,17 +562,17 @@ test('get_strategy: rig and areas from the catalogs; only allowlisted names; nev
     for (const a of s.areas) assert.ok(read('../catalog/advisor/public-grounds.json').regions['morro-bay'].some(g => g.name === a.name), `${a.name} is allowlisted`);
     const text = JSON.stringify(s);
     assert.doesNotMatch(text, COORD, key);
-    for (const n of ['SC-AREA', 'Secret Hole', 'pinnacle', 'Estero Bay shallow sand & mud']) assert.ok(!text.includes(n), `${n} dropped for ${key}`);
+    for (const n of ['SC-AREA', 'Secret Hole', 'pinnacle', 'Estero Bay shallow sand & mud', 'Pecho Rock']) assert.ok(!text.includes(n), `${n} dropped for ${key}`);
   }
   const ling = all[0];
-  assert.deepEqual(ling.areas.map(a => a.name), ['Pecho Rock', 'Diablo coast', 'Morro Bay coast']);
+  assert.deepEqual(ling.areas.map(a => a.name), ['Diablo coast', 'Morro Bay coast']);
   assert.match(ling.rig, /dropper-loop/);
   assert.match(ling.bait_or_lure, /swimbait/);
   assert.equal(ling.line, null, 'the catalogs give no line spec: null, never invented');
   assert.deepEqual(ling.depth_band_ft, [25, 195]);
   assert.ok(ling.source_notes.length);
   assert.deepEqual(all[3].areas, [], 'no public halibut ground: no area names');
-  assert.deepEqual(advice.publicAreas('southern-california', 'lingcod', ['Pecho Rock']), [], 'the allowlist is per region');
+  assert.deepEqual(advice.publicAreas('southern-california', 'lingcod', ['Diablo coast']), [], 'the allowlist is per region');
   assert.equal(advice.publicOnly('Fish 35.17938, -120.81661 at dawn. Drift the edge.'), 'Drift the edge.');
   assert.equal(advice.publicOnly('Try 35° 10.5′ N.'), null);
 });
@@ -524,10 +593,10 @@ dbTest('get_strategy: first_time until the contact has asked a strategy question
   assert.ok(REQUIRED_PHRASES.includes(AD2_LINE));
   assert.ok(systemPrompt('en').includes(AD2_LINE) && systemPrompt('es').includes(AD2_LINE));
   // Search-plan names read from ASSETS pass through the allowlist too.
-  const assets = {fetch: async () => Response.json({features: [{properties: {name: 'SC-AREA-007', species: ['reef']}}, {properties: {name: 'Pecho Rock', species: ['reef']}}]})};
+  const assets = {fetch: async () => Response.json({features: [{properties: {name: 'SC-AREA-007', species: ['reef']}}, {properties: {name: 'Pecho Rock', species: ['reef']}}, {properties: {name: 'Morro Bay coast', species: ['reef']}}]})};
   const viaAssets = (await tool.run({species_key: 'rockfish'}, {...dataCtx({db}), env: {ASSETS: assets}})).result;
   assert.ok(!JSON.stringify(viaAssets).includes('SC-AREA'));
-  assert.equal(viaAssets.areas[0].name, 'Pecho Rock', 'a named plan area that is allowlisted comes first');
+  assert.deepEqual(viaAssets.areas.map(a => a.name), ['Morro Bay coast', 'Diablo coast'], 'only allowlisted names, with the named plan area first');
 });
 
 // ---- TA-A2: the planning brief (06 § planning, FR-2, AD-4) --------------------------------------
@@ -569,6 +638,10 @@ dbTest('planning brief: advisory first, then the season, the recent reports, one
     [['2026-09-27', 'Example Boat One', ['vermilion']], ['2026-09-26', 'a boat', ['vermilion']]]);
   assert.equal(p.recent_activity.skipper_reports[0].day, 'Sun');
   assert.deepEqual([p.recent_activity.landing.label, p.recent_activity.landing.trips], ['reported by the landing', 1]);
+  // A feed whose publisher covers none of this port's landings has no landing facts: not "available, 0 trips".
+  const uncovered = (await plan({port: 'morro-bay', date: 'today', species: 'rockfish'},
+    {db, feeds: feedsFrom({...DAILY(), generated_at: '2026-09-28T18:00:00Z', report_ports: [], reports: []})})).planning.recent_activity.landing;
+  assert.deepEqual([uncovered.available, uncovered.trips, uncovered.window], [false, 0, null]);
   assert.deepEqual([p.confidence, p.confidence_phrase], ['Low', 'recent reported activity: Low']);
   assert.equal(p.closer, 'Check the latest NWS forecast before you go.');
   assert.match(p.note, /advisory_line first/);
@@ -691,6 +764,8 @@ dbTest('get_trips: verified boats only, by most recent report; trip types from 6
   assert.match(psl.note, /the boats I work with so far/);
   const none = (await tool.run({port: 'monterey'}, dataCtx({db}))).result;
   assert.deepEqual([none.boats, none.few, none.link], [[], true, '{{link:port:monterey}}']);
+  // Zero is not a short list: never prompt the model to name an unlisted landing.
+  assert.equal(none.note, 'Say "no landings listed yet" and link the port page. Do not name any boat or landing.');
 });
 
 // ---- TA-A5: get_trips, clause by clause (06 § trips for newcomers, AD-3) ------------------------

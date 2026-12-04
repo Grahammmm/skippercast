@@ -36,6 +36,8 @@ straightness. ``is_suspect`` is the single test.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import math
 from typing import Any, Iterable, Mapping, Protocol, Sequence
 
@@ -43,7 +45,10 @@ from .sources.aisstream import LATE_MS
 from .sources.base import AisPosition
 
 __all__ = ["BASIS", "LATE_MS", "TRIP_STATUSES", "ActivityThresholds", "Geofence", "Trip", "distance_nm",
-           "is_suspect", "offshore_nm", "port_at", "prepare", "split_trips"]
+           "is_suspect", "offshore_nm", "port_at", "prepare", "segmentation_version", "split_trips"]
+
+# Bump when preparation, sampling or trip-cutting semantics change.
+SEGMENTATION_VERSION = 1
 
 # Every trip, segment and event derived here describes movement, never a confirmed catch (D10).
 BASIS = "inferred-from-movement"
@@ -266,6 +271,21 @@ def _keep(trip: Trip, ports: Sequence[Geofence], th: ActivityThresholds) -> bool
         return False
     # Compare the unrounded distance: max_offshore_nm is a six-decimal display value.
     return any(offshore_nm(ports, p.lat, p.lon) > th.min_trip_offshore_nm for p in trip.positions)
+
+
+def segmentation_version(th: ActivityThresholds, ports: Sequence[Geofence]) -> str:
+    """Fingerprint the trip-cutting inputs, not the classifier-only settings or any AIS rows."""
+    body = json.dumps({
+        "algorithm": SEGMENTATION_VERSION,
+        "in_port_debounce_min": th.in_port_debounce_min,
+        "gap_split_hours": th.gap_split_hours,
+        "max_open_trip_hours": dict(th.max_open_trip_hours),
+        "min_trip_minutes": th.min_trip_minutes,
+        "min_trip_offshore_nm": th.min_trip_offshore_nm,
+        # Port order matters when two geofences overlap.
+        "ports": [(port.id, port.geofence) for port in ports],
+    }, sort_keys=True, separators=(",", ":"))
+    return f"s{SEGMENTATION_VERSION}-{hashlib.sha256(body.encode('utf-8')).hexdigest()[:16]}"
 
 
 def split_trips(positions: Iterable[AisPosition], ports: Sequence[Geofence], thresholds: ActivityThresholds, *,

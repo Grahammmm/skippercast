@@ -12,7 +12,7 @@ import {fold} from './resolve.ts';
 import {verdictFor, COMFORT_WORD, BOAT_PHRASE} from './comfort.ts';
 import {LONG_PERIOD_SWELL, MODEL_GAP, rateComfort, REFERENCE_BOAT, type BoatFactors, type FeedHour} from '../../../web/score.ts';
 import type {Verdict} from './comfort.ts';
-import type {ForecastClock} from './forecast-clock.ts';
+import {heldReason, SECOND_STALE, type ForecastClock} from './forecast-clock.ts';
 import type {Region} from '../../types.ts';
 
 export const HORIZON_DAYS = 7;
@@ -46,6 +46,7 @@ export function parseTripDate(text: string | null | undefined, now: number, tz =
   };
   const iso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(raw);
   if (iso && realDate(iso[1])) return out([iso[1]!]);
+  if (/ (?:yesterday|ayer) /.test(t)) return out([addDays(today.date, -1)]);
   if (/ (?:day after tomorrow|pasado manana) /.test(t)) return out([addDays(today.date, 2)]);
   if (/ (?:tomorrow|tmrw|tmr|manana) /.test(t)) return out([addDays(today.date, 1)]);
   if (/ (?:today|tonight|this morning|hoy) /.test(t)) return out([today.date]);
@@ -59,10 +60,58 @@ export function parseTripDate(text: string | null | undefined, now: number, tz =
   for (const [names, day] of WEEKDAYS) {
     if (!names.some(n => t.includes(` ${n} `))) continue;
     let ahead = (day - today.weekday + 7) % 7;
-    if (/ (?:next|proximo|el otro) /.test(t) && ahead <= 3) ahead += 7;
+    if (names.some(n => t.includes(` last ${n} `))) ahead -= 7;
+    else if (/ (?:next|proximo|el otro) /.test(t) && ahead <= 3) ahead += 7;
     return out([addDays(today.date, ahead)]);
   }
   return out([today.date], false);
+}
+
+// singleDay's allowlist (fail closed): each piece is matched at the start of the folded text and must end at a word edge.
+const ONE_DAY_ISO = /^(\d{4}) (\d{2}) (\d{2})(?= |$)/;
+const ONE_DAY_PART = /^(?:(?:(?:early|late) )?(?:in the )?(?:morning|afternoon|evening|night|am|pm)|(?:por|en) la (?:manana|tarde|noche))(?= |$)/;
+const ONE_DAY_RELATIVE: [RegExp, number][] = [
+  [/^(?:(?:the )?day after tomorrow|pasado manana)(?= |$)/, 2], [/^(?:tomorrow|tmrw|tmr|manana)(?= |$)/, 1],
+  [/^(?:today|tonight|this morning|hoy)(?= |$)/, 0],
+];
+const ONE_DAY_WEEKDAY: [string, number][] = [
+  ['sunday|sun|domingo', 0], ['monday|mon|lunes', 1], ['tuesday|tues|tue|martes', 2], ['wednesday|wed|miercoles', 3],
+  ['thursday|thurs|thur|thu|jueves', 4], ['friday|fri|viernes', 5], ['saturday|sat|sabado', 6],
+];
+
+/**
+ * The one day `text` names, or null (slice 8: only such a day records a trip for "how'd it go?"). Fail closed: the
+ * WHOLE text (folded: case, accents and punctuation dropped) must be one day from a short list — an ISO date; today,
+ * tonight, this morning, tomorrow, the day after tomorrow, hoy, mañana, pasado mañana; one weekday name (English, its
+ * short forms, or Spanish) after an optional on/this/next/este/el/el próximo/próximo — optionally with one part of the
+ * day (morning, afternoon, evening, night, por/en la mañana/tarde/noche) and at most one more of those day pieces
+ * meaning the same date ("Friday (2026-10-02)", "wednesday, today"). The date must also be parseTripDate's single date.
+ * Anything else — a weekend, two days, "or", "through", "the following day", "12/01", free text — is null: a miss costs
+ * one missing follow-up, never a wrong one. The forecast answer itself is unchanged.
+ */
+export function singleDay(text: string | null | undefined, now: number, tz = PACIFIC): string | null {
+  const when = parseTripDate(text, now, tz);
+  if (!when.parsed || when.dates.length !== 1) return null;
+  const today = localParts(now, tz);
+  let rest = fold(text);
+  const days: string[] = [];
+  let parts = 0;
+  const eat = (m: RegExpExecArray) => { rest = rest.slice(m[0].length).trimStart(); };
+  while (rest) {
+    let m = ONE_DAY_ISO.exec(rest);
+    if (m) { const iso = `${m[1]}-${m[2]}-${m[3]}`; if (!realDate(iso)) return null; days.push(iso); eat(m); continue; }
+    if ((m = ONE_DAY_PART.exec(rest))) { parts += 1; eat(m); continue; }
+    const relative = ONE_DAY_RELATIVE.find(([re]) => re.test(rest));
+    if (relative) { days.push(addDays(today.date, relative[1])); eat(relative[0].exec(rest)!); continue; }
+    const weekday = ONE_DAY_WEEKDAY.map(([names, day]) => [new RegExp(`^(?:on )?(?:(this|next|este|el proximo|proximo|el) )?(?:${names})(?= |$)`).exec(rest), day] as const)
+      .find(([hit]) => hit);
+    if (!weekday) return null;
+    const [hit, day] = weekday, ahead = (day - today.weekday + 7) % 7, next = hit![1] === 'next' || /proximo/.test(hit![1] ?? '');
+    days.push(addDays(today.date, next && ahead <= 3 ? ahead + 7 : ahead));
+    eat(hit!);
+  }
+  const date = when.dates[0]!;
+  return days.length >= 1 && days.length <= 2 && parts <= 1 && days.every(d => d === date) ? date : null;
 }
 
 // ---- the regional forecast feed ----------------------------------------------------------
@@ -106,9 +155,29 @@ export function readHour(feed: Feed, point: number, time: number): Hour {
   };
 }
 
+/** An hour where both forecast models can be compared (models_agree): GFS and ECMWF wind, GFS-Wave and WAM seas all present. */
+export const modelsPaired = (h: Hour): boolean => [h.wind, h.other_wind, h.sea, h.other_sea].every(finite);
+/** An hour with any second-model reading (ECMWF wind or WAM seas), compared or not. */
+export const hasSecondModel = (h: Hour): boolean => finite(h.other_wind) || finite(h.other_sea);
+
 /** Comfort score for one hour, as the app scores it: the full rubric when every part is there, else the limited one (capped); for `boat`'s factors (the reference boat by default). */
 export function rateHour(h: Hour, boat: BoatFactors = REFERENCE_BOAT): number | null {
   return rateComfort(h, boat)?.score ?? null;
+}
+
+/** The hour's seas come only from a stale WAM run (GFS-Wave sea missing). */
+const staleSea = (h: Hour, stale: readonly string[]): boolean => stale.includes('ecmwf_wam') && !finite(h.sea) && finite(h.other_sea);
+/** An hour whose wind or seas come only from a stale second-opinion run (forecast-clock.ts `stale`): the GFS / GFS-Wave sample is missing. */
+export const staleFill = (h: Hour, stale: readonly string[]): boolean =>
+  (stale.includes('ecmwf_ifs025') && !finite(h.wind) && finite(h.other_wind)) || staleSea(h, stale);
+
+/**
+ * rateHour under the forecast clock (checker RETURN 1 at 2bcc5f12): a stale run may make an hour rougher but never stands in for a missing
+ * current reading, so a stale-filled hour keeps only a Rough score; any calmer score reads unrated (no go, no rank).
+ */
+export function rateClockedHour(h: Hour, stale: readonly string[], boat: BoatFactors = REFERENCE_BOAT): number | null {
+  const score = rateHour(h, boat);
+  return score === null || !staleFill(h, stale) || verdictFor({conditions: score}) === 'no-go' ? score : null;
 }
 
 /**
@@ -152,12 +221,21 @@ export interface DayConditions {
   comfort_held?: string;
 }
 
-/** The day as the model run's age allows (forecast-clock.ts): fresh unchanged; held keeps the readings and a rough word but holds any calmer word at unknown; unusable reads as no forecast. */
+/** The day as the model run's age allows (forecast-clock.ts): fresh unchanged; held keeps the readings and a rough word but holds any calmer word at unknown; unusable reads as no forecast.
+ * A stale second-opinion run (clock.stale) still counts in the readings, so it can only make a day rougher; it never vouches for a calmer word:
+ * Comfortable is held at Bumpy and no model agreement is claimed. */
 export function withForecastClock(day: DayConditions, clock: ForecastClock): DayConditions {
-  if (clock.state === 'fresh' || !day.available) return day;
-  if (clock.state === 'held') return day.comfort === COMFORT_WORD['no-go'] ? day : {...day, comfort: COMFORT_WORD.unknown, comfort_held: `forecast run is ${clock.ageHours} h old`};
+  if (!day.available) return day;
+  if (clock.state === 'fresh') return clock.stale.length ? withoutSecondOpinion(day) : day;
+  if (clock.state === 'held') return day.comfort === COMFORT_WORD['no-go'] ? day : {...day, comfort: COMFORT_WORD.unknown, comfort_held: heldReason(clock.ageHours)};
   return {date: day.date, window: day.window, comfort_for: day.comfort_for, available: false, reason: 'forecast run is more than 36 hours old or has no run time',
     wind_kt: null, wind_from: null, gusts_kt: null, seas_ft: null, sea_period_s: null, swell_ft: null, swell_period_s: null, swell_from: null, comfort: COMFORT_WORD.unknown, models_agree: null};
+}
+
+/** A fresh GFS day whose second-opinion run is stale: readings unchanged, agreement unclaimed, Comfortable held at Bumpy (named in comfort_held). */
+function withoutSecondOpinion(day: DayConditions): DayConditions {
+  if (day.comfort !== COMFORT_WORD.go) return {...day, models_agree: null};
+  return {...day, models_agree: null, comfort: COMFORT_WORD.marginal, comfort_held: day.comfort_held ? `${day.comfort_held}; ${SECOND_STALE}` : SECOND_STALE};
 }
 
 /** SC0237-01: the reason a Comfortable day is held when the marine alert check is incomplete (the brief's verdict.ts hold, in the advisor's Bumpy). */
@@ -169,8 +247,10 @@ export const UNRATED_HOURS = /^\d+ of \d+ hours have no forecast/;
  * The fishing window at a forecast point on one local date; `boat` (requestBoat) rates it for the caller's boat, else the reference boat; a boating advisory overlapping
  * the window (`advisories`) makes an available day 'rough', as the brief does. `advisoriesChecked` says the marine alert check was complete (advisoryCheckTime !== null):
  * true is only the default for forecast-only callers, so production callers pass the real result. A Comfortable day with unrated hours or an incomplete alert check says Bumpy and names why.
+ * `stale` is the forecast clock's stale second-opinion runs: an hour they alone fill counts only when Rough (rateClockedHour).
  */
-export function windowConditions(feed: Feed, region: Region, pointId: string, date: string, window: Window = WINDOW, boat: BoatFactors | null = null, advisories: readonly {event: string}[] = [], advisoriesChecked = true): DayConditions {
+export function windowConditions(feed: Feed, region: Region, pointId: string, date: string, window: Window = WINDOW, boat: BoatFactors | null = null, advisories: readonly {event: string}[] = [], advisoriesChecked = true,
+  stale: readonly string[] = []): DayConditions {
   const base = {date, window: `${String(window.start).padStart(2, '0')}:00-${String(window.end).padStart(2, '0')}:00`, comfort_for: boat ? OWN_BOAT_PHRASE : BOAT_PHRASE};
   const empty = (reason: string): DayConditions => ({...base, available: false, reason, wind_kt: null, wind_from: null, gusts_kt: null, seas_ft: null, sea_period_s: null,
     swell_ft: null, swell_period_s: null, swell_from: null, comfort: COMFORT_WORD.unknown, models_agree: null});
@@ -189,7 +269,7 @@ export function windowConditions(feed: Feed, region: Region, pointId: string, da
     h.swell, h.swell_period, h.swell_from, h.secondary, h.secondary_from, h.other_wind, h.other_gust, h.other_sea].some(finite))) {
     return empty('no usable forecast measurements for this window');
   }
-  const rows = hours.map(hour => ({hour, score: rateHour(hour, boat ?? REFERENCE_BOAT)}));
+  const rows = hours.map(hour => ({hour, score: rateClockedHour(hour, stale, boat ?? REFERENCE_BOAT)}));
   const rated = rows.map(r => r.score).filter(finite);
   const verdict: Verdict = rated.length ? verdictFor({conditions: Math.min(...rated)}) : 'unknown';
   // SC1952-05: the brief's long-period swell hold (verdict.ts longPeriodHour): a Comfortable day with a rated hour in the rule says Bumpy and names the hour.
@@ -197,11 +277,13 @@ export function windowConditions(feed: Feed, region: Region, pointId: string, da
   // SC0237-01: the brief's thin-evidence holds (verdict.ts unrated hours, unavailable alert check), in a fixed order after the long-period reason; none for a raw Bumpy/Rough/Unknown word.
   const unrated = rows.length - rated.length;
   const holds = verdict === 'go' && !advisories.length ? [swell, unrated > 0 ? `${unrated} of ${rows.length} hours have no forecast` : null, advisoriesChecked ? null : ALERT_CHECK_UNAVAILABLE].filter((r): r is string => r !== null) : [];
-  const agree = hours.filter(h => [h.wind, h.other_wind, h.sea, h.other_sea].every(finite));
+  const agree = hours.filter(modelsPaired);
   return {...base, available: true,
     wind_kt: range(hours.map(h => h.wind)), wind_from: compass(meanBearing(hours.map(h => h.wind_from))),
     gusts_kt: round(Math.max(...hours.map(h => h.gust).filter(finite), -Infinity)) ?? null,
-    seas_ft: range(hours.map(h => Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity)).map(v => v === -Infinity ? null : v), 1, 'up'),
+    // Checker RETURN 2 at 26d88f8d: a stale-WAM-only sea rejected for scoring is not shown as a current height either; one that scored Rough stays (a warning).
+    seas_ft: range(rows.map(({hour: h, score}) => staleSea(h, stale) && score === null ? -Infinity : Math.max(h.sea ?? -Infinity, h.other_sea ?? -Infinity))
+      .map(v => v === -Infinity ? null : v), 1, 'up'),
     sea_period_s: round(median(hours.map(h => h.sea_period))),
     swell_ft: range(hours.map(h => h.swell)), swell_period_s: round(median(hours.map(h => h.swell_period))), swell_from: compass(meanBearing(hours.map(h => h.swell_from))),
     comfort: advisories.length ? COMFORT_WORD['no-go'] : holds.length ? COMFORT_WORD.marginal : COMFORT_WORD[verdict],

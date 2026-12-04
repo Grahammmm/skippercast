@@ -18,6 +18,7 @@ import {COASTLINE_GLOW, COASTLINE_LINE, COASTLINE_PICK, coastlineLayers, coastli
 import {VIEW_ZOOM, ZOOM_OFFSET, SOURCES_HREF, SourcesLinkControl, createEngine, mapOptions} from '../web/map/engine.ts';
 import {BASEMAP_MANIFEST, ENC_LAYER, basemapArchive, chartFailed, chartMark, chartStyle, createChart, unavailable} from '../web/map/chart.ts';
 import {readPalette} from '../web/map/palette.ts';
+import {language, prepareCatalogue} from '../web/i18n.ts';
 import {MPA_FILL, mpaLayers, mpaMark, mpaQuery} from '../web/map/mpa.ts';
 import {createDepthContours, DEPTH_BOTTOM, DEPTH_HIT, DEPTH_LABEL, DEPTH_LINE, DEPTH_LINE_INDEX} from '../web/map/depth-contours.ts';
 import {createWaterTemp, waterTempOverlay} from '../web/map/sst.ts';
@@ -227,7 +228,7 @@ function library() {
     removeLayer(id) { this.options.style.layers = this.options.style.layers.filter(l => l.id !== id); }
     addSource(id, source) { this.options.style.sources[id] = source; this.getSource(id).updateImage = () => {}; }
     removeSource(id) { delete this.options.style.sources[id]; delete this.sources[id]; }
-    setLayoutProperty(id, name, value) { this.visibility[id] = value; (this.layoutCalls ??= []).push([id, value]); }
+    setLayoutProperty(id, name, value) { this.visibility[id] = value; (this.layoutCalls ??= []).push([id, value]); (this.layoutProps ??= []).push([id, name, value]); }
     getSource(id) { return this.loaded && this.options.style.sources[id] ? this.sources[id] ??= {setData: data => { this.data[id] = data; (this.dataCalls ??= []).push([id, data]); }} : undefined; }
     queryRenderedFeatures(point, options) { const {layers} = options ?? point; return fake.features.filter(f => layers.includes(f.layer.id)); }
     resize() {}
@@ -287,7 +288,7 @@ test('MapLibre init: north up, nautical scale, worker and protocol once, and err
   assert.deepEqual(map.controls.map(([c, at]) => [c instanceof SourcesLinkControl ? 'sources' : c.kind, at]), [['navigation', 'bottom-right'], ['scale', 'bottom-right'], ['sources', 'bottom-right']]);
   assert.equal(map.controls[0][0].options.showCompass, false, 'no compass: the chart never rotates');
   assert.equal(map.controls[1][0].options.unit, 'nautical');
-  assert.deepEqual(mapOptions(host, options.style, options.camera).locale, {'Map.Title': 'Chart'});
+  assert.deepEqual(mapOptions(host, options.style, options.camera).locale, ENGLISH_LOCALE);
 
   map.fire('error', {sourceId: COASTLINE_SOURCE, error: new Error('404')});
   map.fire('error', {sourceId: 'mystery', error: new Error('glyphs')});
@@ -333,6 +334,54 @@ test('MAP-SOURCES-PAGE-1: the Chart has no attribution control; its only source 
   } finally { globalThis.document = saved; }
 });
 
+// SC2052-04. Contract: the Chart's own words (Sources link, zoom buttons' title and aria-label, canvas name) follow the page language
+// through the catalogue, English stays byte-identical, and the link still goes to /sources#data-sources. MapLibre's NavigationControl
+// reads its two zoom labels and the canvas name from the Map's `locale` option, so that option is where they are checked.
+// Believable bugs: a literal 'Sources'/'Chart' left in engine.ts, or chart.ts not passing the page language (English words on a Spanish page).
+const ENGLISH_LOCALE = {'Map.Title': 'Chart', 'NavigationControl.ZoomIn': 'Zoom in', 'NavigationControl.ZoomOut': 'Zoom out'};
+const SPANISH_LOCALE = {'Map.Title': 'Carta', 'NavigationControl.ZoomIn': 'Acercar', 'NavigationControl.ZoomOut': 'Alejar'};
+/** The Sources link a control draws, as [label, href], over a minimal document. */
+function drawnSourcesLink(control) {
+  const saved = globalThis.document;
+  globalThis.document = {createElement: tag => ({tag, className: '', textContent: '', attrs: {}, kids: [], setAttribute() {}, append(...k) { this.kids.push(...k); }, remove() {}})};
+  try { const link = control.onAdd().kids[0]; return [link.textContent, link.href]; } finally { globalThis.document = saved; }
+}
+
+test('SC2052-04: on a Spanish page the Chart\'s Sources link, zoom buttons and canvas name are Spanish, and the link still goes to /sources#data-sources', async () => {
+  await prepareCatalogue('es');
+  const fake = library(), style = {version: 8, sources: {}, layers: []}, camera = {latitude: 35.37, longitude: -120.86, zoom: 12};
+  createEngine(fake.module, {host: {}, style, camera, onMove() {}, onLayerError() {}, language: 'es'});
+  const [map] = fake.maps;
+  assert.ok(util.isDeepStrictEqual(map.options.locale, SPANISH_LOCALE), 'canvas name and both zoom labels are Spanish');
+  const sources = map.controls.find(([c]) => c instanceof SourcesLinkControl)[0];
+  assert.deepEqual(drawnSourcesLink(sources), ['Fuentes', '/sources#data-sources']);
+  assert.ok(util.isDeepStrictEqual(mapOptions({}, style, camera, false, 'es').locale, SPANISH_LOCALE), 'mapOptions takes the language');
+});
+
+test('SC2052-04: English bytes are unchanged when the language is English or absent', () => {
+  const fake = library(), style = {version: 8, sources: {}, layers: []}, camera = {latitude: 35.37, longitude: -120.86, zoom: 12};
+  createEngine(fake.module, {host: {}, style, camera, onMove() {}, onLayerError() {}});
+  createEngine(fake.module, {host: {}, style, camera, onMove() {}, onLayerError() {}, language: 'en'});
+  for (const map of fake.maps) {
+    assert.ok(util.isDeepStrictEqual(map.options.locale, ENGLISH_LOCALE), 'Chart, Zoom in, Zoom out');
+    assert.deepEqual(drawnSourcesLink(map.controls[2][0]), ['Sources', SOURCES_HREF]);
+  }
+  assert.deepEqual(drawnSourcesLink(new SourcesLinkControl()), ['Sources', SOURCES_HREF], 'the control defaults to English');
+});
+
+test('SC2052-04: the Chart hands the page language to its engine when it mounts', async t => {
+  t.mock.method(console, 'warn', () => {});
+  await prepareCatalogue('es');
+  language.value = 'es';
+  browser(`${PAGE}?region=morro-bay&presentation=chart`);
+  const {fake, stage} = chartStage();
+  try {
+    await tick(); await tick();
+    assert.ok(util.isDeepStrictEqual(fake.maps[0].options.locale, SPANISH_LOCALE));
+    assert.deepEqual(drawnSourcesLink(fake.maps[0].controls[2][0])[0], 'Fuentes');
+  } finally { language.value = 'en'; stage.destroy(); }
+});
+
 test('the engine\'s style gate: calls before style.load wait, then apply once with the latest value per layer and source', () => {
   const fake = library();
   fake.lateStyle = true;
@@ -355,6 +404,25 @@ test('the engine\'s style gate: calls before style.load wait, then apply once wi
   map.fire('style.load');
   assert.deepEqual(map.dataCalls.map(([, data]) => data), ['latest', 'after'], 'after the style loads, calls apply at once and nothing replays');
   assert.deepEqual(map.layoutCalls.map(([, value]) => value), ['visible', 'none']);
+});
+
+// M37 contract: an overlay that resubmits a layer ID with a changed layout (the no-survey label's text-field after a
+// language change) updates the layer already on the map. Believable bug: draw() only added missing layers and restyled
+// paint, so the mounted label kept the old language's words while the overlay object said otherwise.
+test('re-submitting an overlay with a changed layout updates the mounted layer, and leaves visibility and unchanged layout alone', () => {
+  const fake = library();
+  const style = {version: 8, sources: {}, layers: [{id: 'water', type: 'fill'}]};
+  const engine = createEngine(fake.module, {host: {}, style, camera: {latitude: 35.37, longitude: -120.86, zoom: 12}, onMove() {}, onLayerError() {}});
+  const [map] = fake.maps;
+  const overlay = text => ({sources: {gap: {type: 'geojson', data: {type: 'FeatureCollection', features: []}}},
+    layers: [{id: 'gap-label', source: 'gap', type: 'symbol', layout: {'text-field': text, 'text-size': 11, visibility: 'visible'}}]});
+  map.fire('style.load');
+  engine.setOverlay('cue', overlay('no survey'));
+  assert.equal(map.layoutProps, undefined, 'a first install adds the layer and sets no layout');
+  engine.setOverlay('cue', overlay('no survey'));
+  assert.equal(map.layoutProps, undefined, 'an identical resubmission sets no layout');
+  engine.setOverlay('cue', overlay('sin levantamiento'));
+  assert.deepEqual(map.layoutProps, [['gap-label', 'text-field', 'sin levantamiento']], 'only the changed text-field is applied');
 });
 
 /** A browser just big enough for navigate() (as tests/test_map_stage.mjs). */
@@ -386,8 +454,10 @@ test('MSK-2: Chart inserts real fields and contours at their current MapLibre an
   });
   camera.value = view;
   publishedChartFiles.value = {region: id, files: ['depth-contours-overview.geojson']};
+  // The pinned ft-v1 overview (byte-identical to the v1 publication), so the anchors hold whichever release is committed.
+  const v1Overview = new URL('./fixtures/morro-legacy-ft-v1/depth-contours-overview.geojson', import.meta.url);
   controllers.push(createDepthContours({engine, page: () => PAGE, now: () => now.getTime(), palette: () => sentinel,
-    fetchFn: async url => serveDist(url)}));
+    fetchFn: async url => url.endsWith('/regions/morro-bay/depth-contours-overview.geojson') ? new Response(readFileSync(v1Overview)) : serveDist(url)}));
   await tick();
   const opts = {engine, page: () => PAGE, palette: () => sentinel, now: () => now, zone: () => 'UTC'};
   const grid = [35.4, 35.5].flatMap(lat => [-121, -120.9].map(lon => ({lat, lon, tempF: 57, errorF: 1})));

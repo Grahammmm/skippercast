@@ -24,6 +24,7 @@ import {GLYPH_VERSION} from '../web/map/style.ts';
 import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
+const MONTEREY_NO_SHORELINE = [[], ['depth-contours-overview.geojson', 'depth-contours.geojson']];
 const NOW = Date.parse('2026-10-07T20:00:00Z');
 const ago = min => new Date(NOW - min * 60000).toISOString();
 const source = (name, station, units, rows, extra = {}) => ({name, status: 'ok', max_age_hours: 2, data: {station, units, observations: rows}, ...extra});
@@ -158,6 +159,7 @@ async function load() {
       export {Readout} from './web/landing/Readout.tsx';
       export {LayerDots, layerURL, DOT_CURRENT, DOT_LABELS, dotLabels} from './web/landing/LayerDots.tsx';
       export {language} from './web/landing/i18n.ts';
+      export {applyLandingCopy} from './web/landing/copy.ts';
       export {RAIL_ENTRIES, railEntries} from './web/app/rail.ts';
       export {DEFAULT_CURRENT, STORAGE_KEYS} from './web/state.ts';
       export {render} from 'preact-render-to-string';
@@ -167,6 +169,30 @@ async function load() {
   components = await import(pathToFileURL(out).href);
   return components;
 }
+
+// SC2052-05. Contract: a Spanish landing's tab title is the catalogue's Spanish line; the served English <title>, the meta description and the social
+// tags are the authored static bytes and English never writes the title. Bug caught: the title staying English on ?lang=es, a rewrite of the English
+// title (or a write that does not happen after the table is ready), or the static head being edited so search and link previews change.
+test('landing_tab_title: Spanish sets the catalogue title once, English and a failed Spanish write nothing, the static head is unchanged', async () => {
+  const {applyLandingCopy} = await load();
+  const page = readFileSync(join(ROOT, 'dist/landing.html'), 'utf8');
+  const EN = 'SkipperCast · Central Coast fishing weather, tides and seafloor map';
+  const ES = 'SkipperCast · Tiempo para la pesca, mareas y mapa del fondo marino de la Costa Central';
+  assert.ok(page.includes(`<title>${EN}</title>`), 'the served English title is the literal, byte for byte');
+  assert.equal((page.match(/<title>/g) || []).length, 1);
+  assert.ok(!page.includes(ES), 'the static page never carries the Spanish title');
+  assert.ok(page.includes(`<meta property="og:title" content="${EN}" />`) && page.includes(`<meta name="twitter:title" content="${EN}" />`), 'the social tags keep the English title');
+  assert.match(page, /<meta name="description" content="Central California fishing conditions: [^"]*" \/>/, 'the meta description stays the static English');
+  const doc = () => { const writes = []; let title = EN;
+    return {writes, querySelectorAll: () => [], get title() { return title; }, set title(v) { writes.push(v); title = v; }}; };
+  const en = doc(), failed = doc(), es = doc();
+  applyLandingCopy(en, 'en');
+  applyLandingCopy(failed, 'en');   // web/landing/main.tsx passes the language in effect: a failed Spanish load resolves English
+  assert.deepEqual([en.writes, en.title], [[], EN], 'English writes no title');
+  assert.deepEqual([failed.writes, failed.title], [[], EN], 'a failed Spanish table keeps the English title');
+  applyLandingCopy(es, 'es');
+  assert.deepEqual([es.writes, es.title], [[ES], ES], 'Spanish writes the catalogue title exactly once');
+});
 
 test('the landing page holds the hero and footer statically; its parts render the nav, port question and readout; no map engine', async () => {
   const {LandingHead, LandingApp, Shoreline, SHORELINE, NAV, render, h} = await load();
@@ -307,13 +333,15 @@ test('the region warm-up skips startup copies a region\'s chart_files lacks, and
   const full = regionWarmList('r', {});
   assert.deepEqual(full, [...head, 'regions/r/shoreline-overview.geojson', 'regions/r/poster.svg', '/api/forecast?region=r']);
   for (const bad of [undefined, null, 'poster.svg', ['poster.svg', 1], {0: 'poster.svg'}]) assert.deepEqual(regionWarmList('r', {chart_files: bad}), full, String(bad));
-  // A region that publishes no Chart files (monterey-point-sur): the warm-up asks for neither copy.
-  const bare = JSON.parse(readFileSync(join(ROOT, 'dist/regions/monterey-point-sur/region.json'), 'utf8'));
-  assert.deepEqual(bare.chart_files, []);
-  const asked = [];
-  const fetchFn = async url => { asked.push(url); return {ok: true, json: async () => bare, blob: async () => new Blob([])}; };
-  assert.equal((await warmRegion('monterey-point-sur', 'https://s.test/', fetchFn, {})).state, 'ready');
-  assert.ok(asked.length > 3 && !asked.some(u => /shoreline-overview\.geojson|poster\.svg/.test(u)), asked.join(' '));
+  // Contours belong to the Chart, not the landing warm-up. An unrelated Chart
+  // file must not opt Monterey into startup shoreline, poster, or contour fetches.
+  const monterey = JSON.parse(readFileSync(join(ROOT, 'dist/regions/monterey-point-sur/region.json'), 'utf8'));
+  for (const chart_files of MONTEREY_NO_SHORELINE) {
+    const asked = [];
+    const fetchFn = async url => { asked.push(url); return {ok: true, json: async () => ({...monterey, chart_files}), blob: async () => new Blob([])}; };
+    assert.equal((await warmRegion('monterey-point-sur', 'https://s.test/', fetchFn, {})).state, 'ready');
+    assert.ok(asked.length > 3 && !asked.some(u => /shoreline-overview\.geojson|poster\.svg|depth-contours/.test(u)), asked.join(' '));
+  }
 });
 
 test('every readout tile shows a source and an age, a stale one says stale, and the fleet line shows only when given', async () => {
@@ -511,12 +539,15 @@ test('the night map draws only the shoreline form region.json lists, and none wh
     assert.deepEqual([info.bounds, info.center], [region.bounds, region.map.center]);
   }
 
-  const bare = readFileSync(join(ROOT, 'dist/regions/monterey-point-sur/region.json'), 'utf8'), asked = [];
-  const info = await nightRegion('monterey-point-sur', async url => { asked.push(url); return {ok: true, json: async () => JSON.parse(bare)}; }, page);
-  assert.deepEqual([asked, info.chartFiles], [['https://s.test/regions/monterey-point-sur/region.json'], []]);
-  const style = nightStyle(palette, archive, page, 'monterey-point-sur', info.chartFiles);
-  assert.equal(style.sources.coastline, undefined);
-  assert.doesNotMatch(JSON.stringify(style), /shoreline/, 'a region with no Chart files: no shoreline request at all');
+  const monterey = JSON.parse(readFileSync(join(ROOT, 'dist/regions/monterey-point-sur/region.json'), 'utf8'));
+  for (const chart_files of MONTEREY_NO_SHORELINE) {
+    const asked = [];
+    const info = await nightRegion('monterey-point-sur', async url => { asked.push(url); return {ok: true, json: async () => ({...monterey, chart_files})}; }, page);
+    assert.deepEqual([asked, info.chartFiles], [['https://s.test/regions/monterey-point-sur/region.json'], chart_files]);
+    const style = nightStyle(palette, archive, page, 'monterey-point-sur', info.chartFiles);
+    assert.equal(style.sources.coastline, undefined);
+    assert.doesNotMatch(JSON.stringify(style), /shoreline/, 'no shoreline listed: no shoreline request at all');
+  }
 });
 
 test('MapLibre and the night map load only by dynamic import, after first paint (FE-25, design § 13)', () => {
