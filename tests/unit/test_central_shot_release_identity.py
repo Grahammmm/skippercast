@@ -58,14 +58,24 @@ def shot_request(tmp_path, monkeypatch):
     return make_request
 
 
-def test_matching_release_keeps_normal_capture_plan(shot_request):
-    # A fail-closed check comparing against the wrong ID could reject a good package or drop capture options.
+def test_matching_release_keeps_normal_capture_plan(shot_request, monkeypatch):
+    # A good package must preserve capture options and key the generation on the runtime major.
+    monkeypatch.setattr(shots.subprocess, 'check_output', lambda *a, **kw: 'v22.23.1\n')
     ctx, release, basemap = shot_request(REGION, GENERATION)
-
     assert shots.plan(ctx) == receipts.Plan(
         [receipts.Input(release, 'release'), receipts.Input(basemap, 'basemap')],
-        {'camera': [-123.0, 36.0]},
+        {'camera': [-123.0, 36.0], 'node_major': 22},
     )
+
+
+def test_cli_refuses_old_node_before_any_shots_attempt(shot_request, tmp_path, monkeypatch, capsys):
+    # A Node version error during capture would burn one of the two attempts for a valid package.
+    monkeypatch.setattr(shots.subprocess, 'check_output', lambda *a, **kw: 'v18.19.1\n')
+    ctx, _, basemap = shot_request(REGION, GENERATION)
+    rc = region_cli.main(['shots', '--region', REGION, '--out', str(tmp_path), '--basemap', str(basemap)])
+    assert rc == receipts.EXIT_CODES['blocked']
+    assert 'shots needs Node >= 22 (CI pins 22); found v18.19.1' in capsys.readouterr().out
+    assert not ctx.region.receipt_path('shots').exists()
 
 
 @pytest.mark.parametrize(('region', 'generation', 'field'), [

@@ -17,6 +17,7 @@ sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
 from scripts.relief.central_region_packet_compare import REGIONS, _link, _output, _read_stage  # noqa: E402
 from skippercast.relief import envelope, package, receipts  # noqa: E402
 
+# Terrain-only in the pinned rehearsal packet, independent of live preview policy.
 TERRAIN_ONLY = frozenset({'monterey-point-sur', 'santa-cruz-monterey-bay'})
 CONTOUR_PAIR = ('layers/contours/contours.geojson', 'layers/contours/contours-overview.geojson')
 SCHEMA = 'sc-central-preview-identities/1'

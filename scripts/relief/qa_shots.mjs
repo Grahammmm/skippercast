@@ -152,7 +152,29 @@ async function capture(browser, archives, device, width, height, theme, zoom) {
     const error = await page.evaluate(() => window.qaError);
     if (error || errors.length) throw new Error(error || errors[0]);
     const notice = page.getByText('NOT FOR NAVIGATION · MB-08 Chart QA', {exact: true});
-    if (!(await notice.isVisible()) || !(await page.locator('main canvas').isVisible())) throw new Error('missing notice or Chart canvas');
+    const canvas = page.locator('main canvas');
+    if (!(await notice.isVisible()) || !(await canvas.isVisible())) throw new Error('missing notice or Chart canvas');
+    // Collect DOM overlays in CSS pixels (the browser context captures at scale 1).
+    const chrome_boxes = await canvas.evaluate((chart, {width, height}) => {
+      const bounds = chart.getBoundingClientRect();
+      const boxes = new Map();
+      for (const element of document.body.querySelectorAll('*')) {
+        if (element.contains(chart) || element.closest('canvas') ||
+            !element.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
+        for (const rect of element.getClientRects()) {
+          if (rect.right <= bounds.left || rect.left >= bounds.right ||
+              rect.bottom <= bounds.top || rect.top >= bounds.bottom || !rect.width || !rect.height) continue;
+          const x = Math.max(0, Math.floor(rect.left)), y = Math.max(0, Math.floor(rect.top));
+          const w = Math.min(width, Math.ceil(rect.right)) - x;
+          const h = Math.min(height, Math.ceil(rect.bottom)) - y;
+          if (w > 0 && h > 0) {
+            const box = [x, y, w, h];
+            boxes.set(box.join(','), box);
+          }
+        }
+      }
+      return [...boxes.values()];
+    }, {width, height});
     // The box lets QA check the notice's actual pixels in the PNG rather than trust the flag below.
     const box = await notice.boundingBox();
     if (!box) throw new Error('notice has no box');
@@ -160,7 +182,8 @@ async function capture(browser, archives, device, width, height, theme, zoom) {
     const notice_box = [x, y, Math.min(width, Math.ceil(box.x + box.width)) - x, Math.min(height, Math.ceil(box.y + box.height)) - y];
     const path = `shots/${theme}-${device}-z${zoom}.png`;
     const png = await page.screenshot({path: join(folder, path)});
-    shots.push({path, sha256: sha(png), theme, device, zoom, viewport: [width, height], navigation_visible: true, notice_box});
+    shots.push({path, sha256: sha(png), theme, device, zoom, viewport: [width, height],
+      navigation_visible: true, notice_box, chrome_boxes});
   } catch (error) {
     throw new Error(`${theme}/${device}/z${zoom}: ${errors[0] || error.message}`, {cause: error});
   } finally { await ctx.close(); }

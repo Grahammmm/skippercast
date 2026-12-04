@@ -1,0 +1,45 @@
+{
+  "regions": {
+    "big-sur-coast": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "cambria-san-simeon": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "fort-bragg-point-arena": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "humboldt-bay-cape-mendocino": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "monterey-point-sur": {
+      "contours": "none",
+      "group": "central"
+    },
+    "morro-bay": {
+      "contours": "fit-whole-line",
+      "group": "morro"
+    },
+    "point-arguello-conception": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "santa-cruz-monterey-bay": {
+      "contours": "none",
+      "group": "central"
+    },
+    "shelter-cove-north-mendocino": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "south-big-sur-san-simeon": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    }
+  },
+  "schema": "sc-stage-regions/1"
+}

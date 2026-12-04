@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Triage the six Central release chains using saved public stage receipts only.
+"""Triage the declared Central stage release chains using saved public stage receipts only.
 
 Run with --out OUT against a saved receipt tree. This is neither a live snapshot
 (no locks) nor the pipeline's done rule (no input or output bytes are checked).
@@ -11,18 +11,15 @@ import json
 from pathlib import Path
 import sys
 
-from skippercast.relief import receipts
-
 if __package__:
-    from .morro_stage_preview import TERRAIN_ONLY_REGIONS
-else:  # run as a command: its sibling import must not leave bytecode in a cold checkout
+    from .morro_stage_preview import STAGE_REGIONS, terrain_only
+else:  # direct execution: use this checkout's src before importing the relief package
     sys.dont_write_bytecode = True
-    from morro_stage_preview import TERRAIN_ONLY_REGIONS
+    from morro_stage_preview import STAGE_REGIONS, terrain_only
 
-CENTRAL_RELEASES = (
-    'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon',
-    'monterey-point-sur', 'point-arguello-conception', 'santa-cruz-monterey-bay',
-)
+from skippercast.relief import receipts  # noqa: E402
+
+CENTRAL_RELEASES = STAGE_REGIONS
 
 # Public run_region.py order and the producers' required direct receipt edges.
 # The runner binds the shots artifact into QA as a file input, not a required
@@ -47,7 +44,7 @@ TERRAIN_ONLY_PACKAGE = tuple(key for key in PUBLIC_CHAIN['package'] if key != 'c
 
 
 def _required(region_id, key):
-    if key == 'package' and region_id in TERRAIN_ONLY_REGIONS:
+    if key == 'package' and terrain_only(region_id):
         return TERRAIN_ONLY_PACKAGE, ('contours',)
     return PUBLIC_CHAIN[key], ()
 

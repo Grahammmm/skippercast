@@ -1,24 +1,25 @@
 """Offline regional ocean masks using the reviewed north-B shoreline opening.
 
 Also the receipted region stage ``region.py water --region ID --out OUT
---shoreline-manifest FILE [--region-config FILE] [--us-boundary FILE]``. It reads one admitted CUSP
-custody manifest and only the tiles it lists as served (sha256-checked against
-their rows; it never fetches), decodes their shoreline accuracies with the
-merged importer, and writes ``water.geojson`` and its report ``water.json``.
+(--shoreline-manifest FILE | --shoreline-bulk DIR) [--region-config FILE]
+[--us-boundary FILE]``. The stage uses hash-checked CUSP tiles or the approved
+NOAA bulk selection offline, and writes ``water.geojson`` and ``water.json``.
 An owner-reviewed US-waters polygon can clip the ocean; any remainder is
 written as a no-survey feature in ``outside-us.geojson``.
 """
 
 from importlib.util import module_from_spec, spec_from_file_location
+from io import BytesIO
 import json
 from math import ceil, floor, isfinite
 from pathlib import Path
 from typing import Iterable, cast
+from zipfile import ZipFile
 
 import numpy as np
 import shapely
-from pyproj import Transformer
-from shapely.geometry import GeometryCollection, LineString, MultiLineString, MultiPolygon, Point, Polygon, box, mapping
+from pyproj import CRS, Transformer
+from shapely.geometry import GeometryCollection, LineString, MultiLineString, MultiPolygon, Point, Polygon, box, mapping, shape
 
 from skippercast.paths import repo_root
 from skippercast.platform import shoreline
@@ -240,14 +241,42 @@ def to_geojson(geometry: Polygon | MultiPolygon, region: str) -> dict:
 
 # --- region.py water ---------------------------------------------------------------------------
 
+# X1-CUSP-1923 approved these bytes and the NOAA subset with populated SOURCE_ID
+# and SRC_CITA, not the resulting water geometry. Cell extents are the official 5° bins.
+_BULK_ARCHIVES = {
+    'N30W120': ((-120, 30, -115, 35), '5ef275e0da2f2ad5c535df6f112d44d07887706994bc9f22e557e2adcb6de2eb'),
+    'N30W125': ((-125, 30, -120, 35), 'c7534557b9ba9e0277fbc816d9a4f6d2d0c576c573caef85496b2fe95bc87826'),
+    'N35W125': ((-125, 35, -120, 40), 'c97c4a10c48425fae554b6e4b8dea86e8b910d2ba207faee3311864f126c0756'),
+    'N40W125': ((-125, 40, -120, 45), 'f08b7001da6fab495414caa393cdc9853f82e22dedb57df24bdb53bf711e956a'),
+}
+_BULK_FIELDS = ('DAT_SET_CR', 'SOURCE_ID', 'SRC_CITA', 'SRC_DATE', 'HOR_ACC')
+
+
 def add_arguments(parser):
     mosaic.add_region_config(parser)
-    parser.add_argument('--shoreline-manifest', type=Path, required=True,
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--shoreline-manifest', type=Path,
                         help='admitted CUSP custody manifest listing the held shoreline tiles')
+    source.add_argument('--shoreline-bulk', type=Path, metavar='DIR',
+                        help='directory containing the pinned NOAA CUSP bulk ZIPs')
     parser.add_argument('--us-boundary', type=Path, help='owner-reviewed US-waters polygon GeoJSON')
 
 
 def plan(ctx):
+    if ctx.args.shoreline_bulk is not None:
+        region = mosaic.region_config(ctx)
+        inputs = [receipts.Input(region, 'region')]
+        ctx.water_job = []
+        if region.is_file():
+            frame = box(*_frame_bounds(mosaic.read_json(region)['bounds']))
+            ctx.water_job = [(cell, ctx.args.shoreline_bulk / f'{cell}.zip', pin)
+                             for cell, (bounds, pin) in sorted(_BULK_ARCHIVES.items())
+                             if frame.intersection(box(*bounds)).area > 0]
+            inputs.extend(receipts.Input(path, 'shoreline-bulk-archive') for _, path, _ in ctx.water_job)
+        if ctx.args.us_boundary is not None:
+            inputs.append(receipts.Input(ctx.args.us_boundary, 'us-boundary'))
+        return receipts.Plan(inputs, {'close_m': 'max stated HOR_ACC', 'connect_m': CONNECT_M})
+
     manifest = ctx.args.shoreline_manifest
     inputs = [receipts.Input(manifest, 'shoreline-manifest'), receipts.Input(mosaic.region_config(ctx), 'region')]
     # close_m follows from the listed tiles, which are inputs; build records the value it used.
@@ -324,16 +353,58 @@ def _reviewed_boundary(ctx):
     return boundary
 
 
-def build(ctx, out_dir):
-    boundary = _reviewed_boundary(ctx) if ctx.args.us_boundary is not None else None
-    job, region_id = ctx.water_job, ctx.region.id
+def _bulk_lines(ctx, frame):
+    import shapefile  # Optional survey dependency; not needed by the tile path.
+
+    scope = box(*frame)
+    jobs = ctx.water_job
+    coverage = shapely.union_all([box(*_BULK_ARCHIVES[cell][0]) for cell, _, _ in jobs])
+    if not coverage.covers(scope):
+        raise receipts.Held('approved CUSP bulk cells do not cover the region frame')
+    pending = receipts.read_receipt(ctx.region.receipt_path('water', ctx.scope))
+    assert pending is not None
+    attempt_pins = {row['path']: row['sha256'] for row in pending['inputs'] if row['role'] == 'shoreline-bulk-archive'}
+    source_date = _cusp().source_date
+    lines, records, archives = [], [], []
+    for cell, path, expected in jobs:
+        data = path.read_bytes()
+        observed = receipts.sha256_bytes(data)
+        if observed != expected or observed != attempt_pins.get(str(path)):
+            raise receipts.Held(f'SHA-256 mismatch for CUSP bulk cell {cell}: approved {expected}, '
+                                f'attempt {attempt_pins.get(str(path))}, observed {observed}')
+        archives.append({'cell': cell, 'sha256': expected})
+        with ZipFile(BytesIO(data)) as archive:
+            crs = CRS.from_wkt(archive.read(f'{cell}.prj').decode('ascii'))
+            if not crs.equals(CRS.from_epsg(4269), ignore_axis_order=True):
+                raise receipts.Held(f'CUSP bulk cell {cell} is not NAD83 (EPSG:4269)')
+            forward = Transformer.from_crs(crs, 4326, always_xy=True)
+            parts = {ext: BytesIO(archive.read(f'{cell}.{ext}')) for ext in ('shp', 'shx', 'dbf')}
+            with shapefile.Reader(**parts, encoding='latin-1') as reader:
+                if reader.shapeType != shapefile.POLYLINE or not set(_BULK_FIELDS) <= {f[0] for f in reader.fields}:
+                    raise receipts.Held(f'CUSP bulk cell {cell} lacks the expected shoreline geometry or fields')
+                for index, row in enumerate(reader.iterShapeRecords()):
+                    props = {k: row.record[k] for k in _BULK_FIELDS}
+                    if (props['DAT_SET_CR'] != 'NOAA'
+                            or not all(props[key] is not None and str(props[key]).strip()
+                                       for key in ('SOURCE_ID', 'SRC_CITA'))
+                            or not source_date(props['SRC_DATE']) or not row.shape.points):
+                        continue
+                    geometry = _project(shape(row.shape.__geo_interface__), forward)
+                    clipped = list(_line_parts(geometry.intersection(scope)))
+                    if not clipped:
+                        continue
+                    accuracy = _accuracy(props, f'cusp-{cell}-{index}')
+                    if hasattr(props['SRC_DATE'], 'isoformat'):
+                        props['SRC_DATE'] = props['SRC_DATE'].isoformat()
+                    records.append({'cell': cell, 'index': index, **props})
+                    lines.extend((line, accuracy) for line in clipped)
+    return lines, {accuracy for _, accuracy in lines}, (), {'archives': archives, 'records': records}
+
+
+def _tile_lines(job, region_id, bounds, frame):
     if isinstance(job, Exception):
         raise ValueError(f'unreadable shoreline manifest: {type(job).__name__}: {job}')
     manifest_sha, doc, rows, served = job
-    config = mosaic.read_json(mosaic.region_config(ctx))
-    if config['id'] != region_id:
-        raise receipts.ReceiptError('region config id differs from the requested region')
-    bounds = config['bounds']
     entry = doc.get('regions', {}).get(region_id)
     covered = entry.get('bounds') if isinstance(entry, dict) else None
     if not (isinstance(covered, list) and len(covered) == 4 and covered[0] <= bounds[0]
@@ -351,7 +422,6 @@ def build(ctx, out_dir):
         pins.append({'tile': tile, 'sha256': expected})
 
     cusp = _cusp()
-    frame = _frame_bounds(bounds)
     needed = ['/'.join(map(str, tile)) for tile in cusp.tiles_for(frame)]
     unavailable = {tile for tile, row in rows.items() if row['status'] == 'unavailable'}
     unlisted = [tile for tile in needed if tile not in held and tile not in unavailable]
@@ -370,10 +440,7 @@ def build(ctx, out_dir):
     frame_max = max((accuracy for _, accuracy in lines), default=0.0)
     accuracies, support = _manifest_accuracies(cusp, held, frame_max)
     close_m = max(accuracies, default=0.0)
-    if close_m > CONNECT_M:
-        raise receipts.Held(f'maximum stated HOR_ACC {close_m} m exceeds connect_m {CONNECT_M} m')
-    if not lines:
-        raise receipts.Held(f'no shoreline lines in the frame of region {region_id}')
+    _check_shoreline_input(lines, close_m, region_id)
     if support is not None:
         # The public API requires the maximum to be carried by real shoreline.
         # Keep the frame extract and include the source feature supplying the higher radius.
@@ -384,6 +451,30 @@ def build(ctx, out_dir):
                                for px, py in points])
             if line.length:
                 lines.append((line, close_m))
+    return lines, accuracies, unavailable, {'manifest_sha256': manifest_sha, 'tiles': pins}
+
+
+def _check_shoreline_input(lines, close_m, region_id):
+    if close_m > CONNECT_M:
+        raise receipts.Held(f'maximum stated HOR_ACC {close_m} m exceeds connect_m {CONNECT_M} m')
+    if not lines:
+        raise receipts.Held(f'no shoreline lines in the frame of region {region_id}')
+
+
+def build(ctx, out_dir):
+    boundary = _reviewed_boundary(ctx) if ctx.args.us_boundary is not None else None
+    region_id = ctx.region.id
+    config = mosaic.read_json(mosaic.region_config(ctx))
+    if config['id'] != region_id:
+        raise receipts.ReceiptError('region config id differs from the requested region')
+    bounds = config['bounds']
+    frame = _frame_bounds(bounds)
+    if ctx.args.shoreline_bulk is not None:
+        lines, accuracies, unavailable, source_inputs = _bulk_lines(ctx, frame)
+        _check_shoreline_input(lines, max(accuracies, default=0.0), region_id)
+    else:
+        lines, accuracies, unavailable, source_inputs = _tile_lines(ctx.water_job, region_id, bounds, frame)
+    close_m = max(accuracies)
     try:
         water, report = ocean_polygon(lines, frame, close_m=close_m, connect_m=CONNECT_M)
     except ValueError as exc:  # For example no west-connected ocean, or an east leak after the cuts.
@@ -402,7 +493,7 @@ def build(ctx, out_dir):
         'region': region_id, 'region_bounds_wgs84': bounds, 'frame_wgs84': list(frame),
         'close_m': close_m, 'connect_m': CONNECT_M, 'hor_acc_values_m': sorted(accuracies),
         'unavailable_tiles': sorted(unavailable),
-        'report': report, 'inputs': {'manifest_sha256': manifest_sha, 'tiles': pins},
+        'report': report, 'inputs': source_inputs,
     }) + b'\n')
     beyond = report['unlisted_beyond_bound']
     if beyond:
