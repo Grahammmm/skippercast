@@ -23,10 +23,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'src'))
 
 from scripts.relief import central_sources_overlay as sources  # noqa: E402
-from scripts.relief.central_stage_handoff import CENTRAL_RELEASES  # noqa: E402
+from scripts.relief.central_preview_identities import TERRAIN_ONLY  # noqa: E402
+from scripts.relief.central_region_packet_compare import REGIONS as CENTRAL_RELEASES  # noqa: E402
 from skippercast.relief.package import artifact_path, decode_document  # noqa: E402
 
-TERRAIN_ONLY = {'monterey-point-sur', 'santa-cruz-monterey-bay'}
 CONTOURS = {'detail': 'depth-contours.geojson', 'overview': 'depth-contours-overview.geojson'}
 STEPS = (('pnpm', 'install', '--offline', '--frozen-lockfile', '--ignore-scripts'),
          ('pnpm', 'build'), ('node', 'scripts/check_client.mjs'))
