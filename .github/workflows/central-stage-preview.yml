@@ -2,7 +2,7 @@ name: Central stage preview
 
 # Manual, stage-only preview of ONE Central Coast region's data candidate (that region's unmerged
 # data-pointer PR head) on the Central preview Worker and its own feeds bucket. Statewide regions beyond the
-# Central Coast use this same preview when their trusted relief pointers declare the Central group.
+# Central Coast use this same preview when the trusted stage declaration names the Central group.
 # Contour-bearing regions pin a detail + overview contour pair; terrain-only regions dispatch with
 # both contour pins EMPTY and serve only
 # their relief pointer, region.json and /sources (no contour file is pinned, built or checked). Same guards, same
@@ -22,7 +22,7 @@ name: Central stage preview
 # only a manual dispatch from main does.
 #
 # Guards, all from this workflow's own reviewed revision (the controller), never the candidate's:
-#   1. dispatch only from protected main of this repository, region from the controller's trusted relief pointers;
+#   1. dispatch only from protected main of this repository, region from the controller's trusted declaration;
 #   2. the candidate may differ from the controller commit only in that region's pointer, contour
 #      import and published contour files (terrain-only: pointer and /sources register only;
 #      morro_stage_controller.py scope --region);

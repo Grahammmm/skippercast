@@ -13,9 +13,7 @@ controller reads its own copy of that declaration to select the preview target
 must already have `regions/<id>/region.json`. For `none`, an existing trusted
 pointer must explicitly have `style.contours: null`; no pointer is required for
 a first release. A candidate cannot admit itself. To switch a terrain-only
-region to contours, review the declaration change before the contour data PR;
-until follow-up G54-2 lands, that change must also move the terrain-only test
-examples (monterey-point-sur, santa-cruz-monterey-bay), so it is not yet data-only.
+region to contours, review the declaration change before the contour data PR.
 The declaration changes neither approval of the release bytes nor the
 production publish gate.
 

@@ -17,7 +17,7 @@
       "group": "central"
     },
     "monterey-point-sur": {
-      "contours": "none",
+      "contours": "fit-whole-line",
       "group": "central"
     },
     "morro-bay": {
@@ -29,7 +29,7 @@
       "group": "central"
     },
     "santa-cruz-monterey-bay": {
-      "contours": "none",
+      "contours": "fit-whole-line",
       "group": "central"
     },
     "shelter-cove-north-mendocino": {

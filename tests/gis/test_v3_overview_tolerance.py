@@ -1,4 +1,4 @@
-"""ft-v3 overview tiers spend no bytes below half a screen pixel; the native tier is unchanged."""
+"""ft-v3 overview tiers spend no bytes below half a screen pixel; the native tolerance stays fixed."""
 from contextlib import ExitStack
 import json
 
@@ -140,7 +140,10 @@ def test_collection_records_the_line_tolerance(tracer):
     tool, view = tracer
     doc = tool.v3_collection({'id': 'wiggle', 'bounds': [-123.9, 39.3, -123.7, 39.6]}, view, [], [], [])
     tolerance = doc['provenance']['line_tolerance']
-    assert tolerance == {'native_m': tool.CONTOUR_TOLERANCE_M, 'note': tool.OVERVIEW_TOLERANCE_NOTE}
+    assert tolerance['native_m'] == 3
+    # The published metadata must not claim that changing the native shortcut guard leaves the shape unchanged.
+    assert 'The native tier is unchanged' not in tolerance['note']
+    assert 'native and overview shortcuts preserve the side of shallow cells in the raster frame' in tolerance['note']
     assert ('Shortcuts only between vertices strictly inside the region; every segment touching the region edge '
             'is kept, so published part count and edge crossings equal the unsimplified trace.') in tolerance['note']
 

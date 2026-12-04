@@ -36,12 +36,14 @@ def stub_node_capture(command, *, blank_chart, **kwargs):
         for device, (width, height) in qa.DEVICES.items():
             for theme in qa.THEMES:
                 blank = blank_chart and (theme, device, z) == ('light', 'desktop', hi)
-                png, notice = shot_png(width, height, len(rows), canvas=not blank)
+                chrome = [16, 16, 160, 80] if blank else None
+                png, notice = shot_png(width, height, len(rows), canvas=not blank, chrome=chrome)
                 path = f'shots/{theme}-{device}-z{z}.png'
                 (out / 'shots').mkdir(parents=True, exist_ok=True)
                 (out / path).write_bytes(png)
                 rows.append(dict(path=path, zoom=z, theme=theme, device=device, viewport=[width, height],
-                                 sha256=receipts.sha256_bytes(png), navigation_visible=True, notice_box=notice))
+                                 sha256=receipts.sha256_bytes(png), navigation_visible=True, notice_box=notice,
+                                 chrome_boxes=[chrome] if chrome else []))
     w, s, e, n = doc['bounds']
     write_json(out / 'shots.json', {'renderer': 'mb08-chart', 'release_sha256': receipts.sha256_file(release),
                                     'cameras': cameras, 'shots': rows, 'center': [(w + e) / 2, (s + n) / 2]})

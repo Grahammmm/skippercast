@@ -6,7 +6,7 @@ from shutil import copyfile
 import pytest
 
 from scripts.relief import central_shot_request as request, region as cli
-from skippercast.relief import envelope, package, receipts, render_config
+from skippercast.relief import envelope, package, receipts, render_config, shots
 from tests._support import ROOT
 
 REGION = 'monterey-point-sur'
@@ -93,6 +93,7 @@ def test_request_round_trips_to_actual_shots(camera, center, candidate, monkeypa
         seen.append(run.stage)
         return receipts.Result('ok', 'shots', None, GEN, 'parser only', out / 'unused.json')
 
+    monkeypatch.setattr(shots.subprocess, 'check_output', lambda *a, **kw: 'v22.23.1\n')
     monkeypatch.setattr(receipts, 'run_stage', inspect)
     assert request.main(_args(data, camera)) == 0 and not seen
     msg = json.loads(capsys.readouterr().out)

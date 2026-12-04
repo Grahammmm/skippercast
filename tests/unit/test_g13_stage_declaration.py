@@ -13,12 +13,14 @@ from tests.unit.test_contour_size_budgets import _encoded, morro_pair  # noqa: F
 
 DECL = 'catalog/stage-regions.json'
 REGION = 'test-bay'
+MIGRATION = FIXTURES / 'relief/g13-stage-migration-1a2f31c0.json'
+HISTORICAL_TERRAIN = {'monterey-point-sur', 'santa-cruz-monterey-bay'}
 
 
-@pytest.mark.parametrize('region_id', preview.TERRAIN_ONLY_REGIONS)
-def test_a1_terrain_only_region_contours_stage_still_fits_whole_lines(morro_pair, region_id, tmp_path, monkeypatch):
-    # main's behaviour: a terrain-only region's contours stage (QA evidence, still in the chain before package)
-    # is fitted, not stopped at `contours`.
+@pytest.mark.parametrize('region_id', sorted(HISTORICAL_TERRAIN | set(preview.TERRAIN_ONLY_REGIONS)))
+def test_a1_contours_stage_fits_whole_lines_even_for_terrain_only(morro_pair, region_id, tmp_path, monkeypatch):
+    # Preserve the original Monterey and Santa Cruz regression cases after promotion. A current
+    # terrain-only entry also runs whole-line fitting for QA, even though package omits the contours.
     ctx, original, compacted = morro_pair
     ctx.contour_job[1]['id'] = region_id
     original['provenance']['region_id'] = compacted['provenance']['region_id'] = region_id
@@ -120,7 +122,7 @@ def test_a4_pointers_stay_release_bytes():
 def test_a5_migration_equals_main_lists(tmp_path):
     # Pinned migration only: main 1a2f31c0 (contours.py:464–467, morro_stage_preview.py:39–43).
     # This preserves the cutover check without requiring future data-only PRs to edit the baseline.
-    snapshot = (FIXTURES / 'relief/g13-stage-migration-1a2f31c0.json').read_bytes()
+    snapshot = MIGRATION.read_bytes()
     trusted = _trusted(tmp_path, json.loads(snapshot)['regions'])
     (trusted / DECL).write_bytes(snapshot)
     rows = stage_regions.declarations(trusted)
@@ -128,5 +130,10 @@ def test_a5_migration_equals_main_lists(tmp_path):
         'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon', 'point-arguello-conception',
         'fort-bragg-point-arena', 'shelter-cove-north-mendocino', 'humboldt-bay-cape-mendocino',
     }
-    assert {r for r, f in rows.items() if f.terrain_only} == {'monterey-point-sur', 'santa-cruz-monterey-bay'}
+    assert {r for r, f in rows.items() if f.terrain_only} == HISTORICAL_TERRAIN
     assert {r for r, f in rows.items() if f.group == 'morro'} == {'morro-bay'}
+
+    live = stage_regions.declarations(ROOT)
+    assert rows.keys() <= live.keys()
+    assert all(live[region].group == facts.group for region, facts in rows.items())
+    assert all(live[region].contours == facts.contours for region, facts in rows.items() if not facts.terrain_only)

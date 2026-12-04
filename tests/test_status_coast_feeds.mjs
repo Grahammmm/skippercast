@@ -4,6 +4,7 @@ import test from 'node:test';
 import health from '../catalog/feed-health.json' with {type: 'json'};
 import {coastRows, coverageOf, renderCoverage, renderRows, statusRows} from '../dist/status-page.js';
 import {SOURCE_NAMES} from '../dist/status-names.js';
+import {prepareCatalogue} from '../web/i18n-catalogue.ts';
 
 globalThis.REGIONS ??= {};
 globalThis.DEPLOYMENT ??= {allowed_origins: ['https://skippercast.com']};
@@ -47,6 +48,18 @@ test('history 9 days old is overdue; a source past 3 h is overdue', () => {
   assert.equal(rows[SOURCE_NAMES['ndbc-history']].state, 'late');
   assert.equal(rows[SOURCE_NAMES['slo-beach-water-quality']].state, 'late');
   assert.equal(rows[SOURCE_NAMES['noaa-wcofs']].state, 'ok');
+});
+
+test('the History display cutoff is explained separately from the publication interval', async () => {
+  const feeds = fresh();
+  const history = (now, lang) => byName(coastRows(feeds, now, lang))[SOURCE_NAMES['ndbc-history']];
+  feeds.history.generatedAt = ago(36);
+  assert.equal(history(NOW - 1).note, '');
+  assert.equal(history(NOW).state, 'ok');
+  assert.equal(history(NOW).expectedHours, 192);
+  assert.match(history(NOW).note, /History hides snapshots at 36 hours/);
+  await prepareCatalogue('es');
+  assert.match(history(NOW, 'es').note, /36 horas/);
 });
 
 test('a source the feed reports as error is degraded; its neighbour in the same feed is unaffected', () => {

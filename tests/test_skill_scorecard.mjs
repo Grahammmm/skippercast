@@ -16,6 +16,18 @@ const file = (extra = {}) => ({schema_version: 1, generated_at: '2026-11-01T11:0
   ports: [{id: 'morro-bay', name: 'Morro Bay', stations: [{id: '46028', name: 'Cape San Martin'}]}], scores: [row(), row({window_days: 30, n: 120, within: 90})], ...extra});
 const page = (f, i = index) => { const card = readScorecard(f, i, NOW); return card ? renderScorecard(card) : UNREADABLE; };
 
+test('stale windows disclose their actual UTC bounds and are not described as current', () => {
+  // A month-old publication must not masquerade as the visitor's last week or month.
+  const card = readScorecard(file({generated_at: '2026-10-01T11:00:00Z'}), index, NOW);
+  const html = renderScorecard(card);
+  assert.match(html, /out of date/i);
+  assert.match(html, /2026-09-24 11:00:00 UTC.*2026-10-01 11:00:00 UTC/);
+  assert.match(html, /2026-09-01 11:00:00 UTC.*2026-10-01 11:00:00 UTC/);
+  assert.doesNotMatch(page(file()), /out of date/i);
+  assert.doesNotMatch(renderScorecard(readScorecard(file({generated_at: '2026-10-18T12:00:00Z'}), index, NOW)), /out of date/i);
+  assert.match(renderScorecard(readScorecard(file({generated_at: '2026-10-18T11:59:59Z'}), index, NOW)), /out of date/i);
+});
+
 test('a port row shows the hit rate with its tolerance, sample size and window', () => {
   const html = page(file());
   assert.match(html, /Wind speed/);
@@ -111,6 +123,7 @@ test('skill_page_spanish: below-minimum and missing windows remain unscored', {t
     globalThis.document = doc;
     await import('../dist/skill-page.js?spanish');
     const scorecard = await rendered.promise;
+    assert.match(renderScorecard(readScorecard(file({generated_at: '2026-10-01T11:00:00Z'}), index, NOW), 'es'), /desactualizado/i);
     assert.equal(doc.title, 'Acierto del pronóstico · SkipperCast');
     assert.match(html, /<noscript>.*lang="es"/);
     assert.match(warning.firstChild.nodeValue, /pronósticos anteriores en las boyas, no una promesa sobre la próxima salida/);
@@ -127,7 +140,7 @@ test('skill_page_spanish: below-minimum and missing windows remain unscored', {t
 test('skill_english_identical', () => {
   const cases = [file(), file({scores: [row({n: 29, within: 25})]}), file({generated_at: '2026-11-02T00:00:00Z', scores: [null]}), file({ports: []})];
   const html = cases.map(f => renderScorecard(readScorecard(f, index, NOW), 'en')).join('\n') + UNREADABLE;
-  assert.equal(createHash('sha256').update(html).digest('hex'), '264988444cf845b4b94d7aedaa46632351f175bb1a0d38ad46e6bef73496d43b');
+  assert.equal(createHash('sha256').update(html).digest('hex'), '8d44a1195a554a5f284a93e65ff48c0e92a8c11e37585b06139410a23af2706c');
 });
 
 // ---- the publisher, run on constructed archives ----
