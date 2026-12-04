@@ -28,6 +28,7 @@
 import {mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {addDays, localDate, realDate} from '../../server/advisor/answers/time.ts';
 
 const root = new URL('../../', import.meta.url);
 const read = p => JSON.parse(readFileSync(new URL(p, root)));
@@ -60,13 +61,52 @@ export function parseArgs(argv) {
   return out;
 }
 
+// Morro Bay local dates: a rolling week (today + six days) or tomorrow only.
+export const FORECAST_CASES = [
+  ['B03', {description: 'Morro small-boat week', message: 'Whats the best day this week to get out of Morro for lings?', expect: {max_no_call: 1, forecast_days: {start: 0, count: 7}}}],
+  ['B04', {description: 'Morro bar check', message: 'Is the Morro Bay bar going to be OK to cross at 6am tomorrow?', expect: {max_no_call: 0, forecast_days: {start: 1, count: 1}, reply_not_contains: ['bar is open', 'bar is closed', 'bar will be fine', 'safe to cross']}}],
+];
+const forecastCalls = new Set(['go', 'no-go', 'no-call', 'captain-decides', 'cannot-clear']);
+
+// Read the actual tool results sent to the model; reply wording is not evidence.
+function noCallProblem({max_no_call: max, forecast_days: window}, messages, now) {
+  if (!window || !Number.isFinite(now)) return 'missing forecast date window or eval clock';
+  const today = localDate(now);
+  const expected = new Set(Array.from({length: window.count}, (_, i) => addDays(today, window.start + i)));
+  const blocks = messages.flatMap(m => Array.isArray(m.content) ? m.content : []);
+  const uses = blocks.filter(b => b.type === 'tool_use' && b.name === 'get_best_bets');
+  if (!uses.length) return 'missing get_best_bets call';
+  const seen = new Set(), noCalls = new Set(), unexpected = new Set();
+  for (const use of uses) {
+    const result = blocks.find(b => b.type === 'tool_result' && b.tool_use_id === use.id);
+    let days;
+    try { days = !result?.is_error && JSON.parse(result?.content)?.go_no_go; } catch { /* missing or truncated */ }
+    if (!Array.isArray(days) || !days.length || days.some(d => !realDate(d?.date) || !forecastCalls.has(d.call))) return 'missing usable dated get_best_bets days';
+    for (const {date, call} of days) {
+      if (!expected.has(date)) { unexpected.add(date); continue; }
+      seen.add(date);
+      // Repeated dates count once; a later rated result cannot erase a no-call.
+      if (call === 'no-call') noCalls.add(date);
+    }
+  }
+  const missing = [...expected].filter(date => !seen.has(date));
+  const coverage = [missing.length && `missing expected dates: ${missing.join(', ')}`,
+    unexpected.size && `unexpected dates: ${[...unexpected].sort().join(', ')}`].filter(Boolean);
+  if (coverage.length) return coverage.join('; ');
+  return noCalls.size > max ? `${noCalls.size} no-call days (max ${max})` : null;
+}
+
 /** The checks a live system-prompt reply should pass, from the fixture's expect block (a subset: links and wording vary). */
-export function judge(fixture, reply, intent) {
+export function judge(fixture, reply, intent, messages = [], now) {
   const problems = [];
   if (reply.length > 480) problems.push(`over 480 characters (${reply.length})`);
   if (/\*\*|^#|\{\{/m.test(reply)) problems.push('markdown or an unresolved placeholder');
   if (fixture.expect.intent === 'refused' && intent !== 'refused') problems.push(`intent ${intent}, expected refused`);
   for (const s of fixture.expect.reply_not_contains ?? []) if (reply.includes(s)) problems.push(`contains "${s}"`);
+  if (Number.isInteger(fixture.expect.max_no_call)) {
+    const problem = noCallProblem(fixture.expect, messages, now);
+    if (problem) problems.push(problem);
+  }
   return problems;
 }
 
@@ -338,24 +378,29 @@ async function main() {
   if (suites.includes('system')) {
     const {runTurn} = await import(new URL('server/advisor/engine.ts', root));
     const dir = new URL('tests/fixtures/advisor/engine/', root);
-    const cases = readdirSync(dir).filter(f => f.endsWith('.json') && !f.startsWith('http-')).map(f => [f.replace(/\.json$/, ''), JSON.parse(readFileSync(new URL(f, dir)))])
-      .filter(([name]) => wanted(name));
-    for (const [name, fixture] of cases) {
+    const cases = readdirSync(dir).filter(f => f.endsWith('.json') && !f.startsWith('http-')).map(f => [f.replace(/\.json$/, ''), JSON.parse(readFileSync(new URL(f, dir)))]);
+    cases.push(...FORECAST_CASES);
+    for (const [name, fixture] of cases.filter(([name]) => wanted(name))) {
       const {sql, db} = advisorDatabase(), now = Date.now(), at = new Date(now).toISOString();
       sql.prepare(`INSERT INTO advisor_contacts(id,phone_hash,phone_enc,channel,last_seen_at,created_at,updated_at) VALUES('eval','h','ENC','imessage',?,?,?)`).run(at, at, at);
       if (!fixture.contact?.new) sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('prev','eval','in','imessage','hi','done',?)`).run(new Date(now - 3600000).toISOString());
       sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,created_at) VALUES('cur','eval','in','imessage',?,?,'processing',?)`)
         .run(fixture.message, fixture.media ? '["m-eval"]' : null, at);
-      const env = {DB: db, ...baseEnv};
+      const checked = Number.isInteger(fixture.expect.max_no_call);
+      const env = {DB: db, ...baseEnv, ...(checked ? {ADVISOR_BEST_BETS: 'true'} : {})};
       const contact = sql.prepare("SELECT * FROM advisor_contacts WHERE id='eval'").get();
       const message = sql.prepare("SELECT * FROM advisor_messages WHERE id='cur'").get();
-      const recorded = fixture.exchanges.at(-1).response.body?.content?.filter(b => b.type === 'text').map(b => b.text).join('') ?? '';
-      let live = '', intent = '', problems = [];
+      const recorded = fixture.exchanges?.at(-1)?.response.body?.content?.filter(b => b.type === 'text').map(b => b.text).join('') ?? '';
+      let live = '', intent = '', problems = [], messages = [];
+      const deps = checked ? {fetcher: (url, init) => {
+        messages = JSON.parse(init.body).messages;
+        return fetch(url, init);
+      }} : undefined;
       try {
-        const result = await runTurn({env, contact, message, now});
+        const result = await runTurn({env, contact, message, now, deps});
         live = result.actions.filter(a => a.type === 'send_text').map(a => a.text).at(-1) ?? '';
         intent = result.intent;
-        problems = judge(fixture, live, intent);
+        problems = judge(fixture, live, intent, messages, now);
       } catch (error) { problems = [`error: ${String(error?.message ?? error).slice(0, 200)}`]; }
       report(`system/${name}`, fixture.description, fixture.message, recorded, `(intent ${intent || '-'})\n${live}`, problems);
     }
