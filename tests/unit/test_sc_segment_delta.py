@@ -241,10 +241,22 @@ def load_producer():
     assert hashlib.sha256(raw).hexdigest() == PRODUCER_SHA256, 'producer validator differs from pin'
     before = set(sys.modules)
     with offline_guard():
-        spec = importlib.util.spec_from_file_location('sc_delta_producer_contract', PRODUCER_PATH)
+        # Compile the same bytes we hashed; a file loader can read a stale cache.
+        origin = str(PRODUCER_PATH)
+        name = 'sc_delta_producer_contract'
+        spec = importlib.util.spec_from_loader(name, loader=None, origin=origin)
+        assert spec is not None
         module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module  # registered so the import trace lists it
-        spec.loader.exec_module(module)
+        module.__file__ = origin
+        code = compile(raw, origin, 'exec', dont_inherit=True)
+        previous = {name: sys.modules[name]} if name in before else {}
+        sys.modules[name] = module  # registered so the import trace lists it
+        try:
+            exec(code, module.__dict__)
+        except BaseException:
+            sys.modules.pop(name, None)
+            sys.modules.update(previous)
+            raise
     new = {name: getattr(sys.modules[name], '__file__', None) for name in set(sys.modules) - before}
 
     def forbidden(*args, **kwargs):
@@ -253,6 +265,27 @@ def load_producer():
     module.document = forbidden
     module.Resolver = forbidden
     return module, new
+
+
+def test_a2_producer_executes_pinned_source_despite_stale_cache(tmp_path, monkeypatch):
+    import py_compile
+
+    # A same-size rewrite with the same mtime must not run the old cached code.
+    path = tmp_path / 'producer.py'
+    path.write_bytes(b'VALUE = "old"\n')
+    old_stat = path.stat()
+    py_compile.compile(str(path), doraise=True,
+                       invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+    pinned = b'VALUE = "new"\n'
+    path.write_bytes(pinned)
+    os.utime(path, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+    monkeypatch.setattr(sys.modules[__name__], 'PRODUCER_PATH', path)
+    monkeypatch.setattr(sys.modules[__name__], 'PRODUCER_SHA256', hashlib.sha256(pinned).hexdigest())
+    monkeypatch.setitem(sys.modules, 'sc_delta_producer_contract', None)
+
+    producer, _ = load_producer()
+
+    assert producer.VALUE == 'new'
 
 
 # ------------------------------------------------------- A1 focused suite ---

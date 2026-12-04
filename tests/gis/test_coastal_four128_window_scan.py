@@ -22,7 +22,7 @@ from rasterio.windows import Window
 from skippercast.coastal.authenticated_v1 import observer, planner
 from skippercast.coastal.authenticated_v1.policy import evaluate
 from skippercast.coastal.authenticated_v1.supplement import summarize
-from tests._support import FIXTURES, ROOT
+from tests._support import ROOT, four128_tempdir
 from tests.gis.test_authenticated_worker_v1 import capture, fixture  # noqa: F401 (pytest fixture)
 
 SCRIPT = ROOT / "research" / "scripts" / "coastal_four128_window_scan.py"
@@ -184,7 +184,7 @@ def test_source_is_opened_once_and_hash_checked(scan):
 
 
 def test_dry_run_never_opens_the_source(scan):
-    with tempfile.TemporaryDirectory(dir=FIXTURES) as tmp:
+    with four128_tempdir() as tmp:
         tmp = Path(tmp)
         source = tmp / "source.bag"
         source.write_bytes(b"not read")

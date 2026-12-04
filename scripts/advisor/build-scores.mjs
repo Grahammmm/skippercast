@@ -37,7 +37,7 @@ if (args['grounds-out']) {
   const prior = existsSync(path) ? JSON.parse(readFileSync(path)) : {regions: {}};
   const catalog = {
     schema_version: 1,
-    method: 'Reply-path input for get_best_bets: each allowlisted reef ground (catalog/advisor/public-grounds.json), its nearest coastal forecast point and its habitat part from dist/data/atlas.json, computed by scripts/advisor/build-scores.mjs --grounds-out. No coordinate, no target id. Terrain grade measures structure, not fish.',
+    method: 'Reply-path input for get_best_bets: each based reef place (catalog/advisor/public-grounds.json public_basis), its nearest coastal forecast point and its habitat part from dist/data/atlas.json, computed by scripts/advisor/build-scores.mjs --grounds-out. No coordinate, no target id. Terrain grade measures structure, not fish.',
     regions: {...prior.regions, [region.id]: groundCatalog(grounds, targets)},
   };
   writeFileSync(path, `${JSON.stringify(catalog, null, 2)}\n`);

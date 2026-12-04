@@ -118,6 +118,7 @@ test('questions CLI distinguishes an interrupted run from a completed rubric mis
     globalThis.fetch = async () => {
       if (++requests !== 1) throw Error('unexpected extra request');
       if (process.env.TEST_TURN === 'throw') throw Error('synthetic provider failure');
+      if (process.env.TEST_TURN === 'timeout') throw Object.assign(new Error('synthetic timeout'), {name: 'TimeoutError'});
       return new Response(JSON.stringify({content: [{type: 'text', text: 'A guaranteed bite.'}], stop_reason: 'end_turn'}));
     };
   `);
@@ -138,6 +139,17 @@ test('questions CLI distinguishes an interrupted run from a completed rubric mis
   assert.deepEqual(transcript.questions.map(row => [row.id, row.status]), [['A', 'failed'], ['B', 'not-run']]);
   assert.match(transcript.questions[0].problems.join(';'), /synthetic provider failure/);
   assert.equal(transcript.questions[0].reply, '');
+
+  // The real engine returns a nonempty fallback on TimeoutError rather than throwing.
+  const timedOut = run('timeout');
+  assert.equal(timedOut.status, 1, timedOut.stderr || timedOut.stdout);
+  assert.match(timedOut.stderr, /STOPPED:.*case A.*0\/2 cases completed/);
+  const timeoutTranscript = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(timeoutTranscript.usage.requests, 1);
+  assert.deepEqual(timeoutTranscript.questions.map(row => row.status), ['failed', 'not-run']);
+  assert.ok(timeoutTranscript.questions[0].reply.trim(), 'engine returned a canned reply');
+  assert.deepEqual(timeoutTranscript.questions[0].engine_reviews, ['model_timeout']);
+  assert.match(timeoutTranscript.questions[0].problems.join(';'), /model_timeout/);
 
   const completed = run('reply', '--case', 'A');
   assert.equal(completed.status, 0, completed.stderr);
@@ -237,6 +249,29 @@ test('a real engine continuation cannot exceed the disclosed budget or start ano
   assert.deepEqual(result.rows.map(row => row.status), ['failed', 'not-run']);
   assert.match(result.rows[0].problems.join(';'), /interrupted case A/);
   assert.match(result.rows[1].problems.join(';'), /^not run:/);
+});
+
+// A fifth tool request produces a canned reply, which must not be scored silently.
+test('runQuestions flags tool-loop replies without stopping the run', {skip: sqliteUnavailable || false}, async () => {
+  globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
+  globalThis.DEPLOYMENT = read('../deployments/production.json');
+  globalThis.SHELLS = {'/': '/index.html'};
+  globalThis.BUILD_ID = 'eval-test';
+  const {runTurn} = await import('../server/advisor/engine.ts');
+  const cases = questionCases([{id: 'A', text: 'Can I keep a lingcod?', port: 'morro-bay'}]);
+  let n = 0;
+  const result = await runQuestions(cases, {
+    runTurn, advisorDatabase, baseEnv: {ANTHROPIC_API_KEY: 'offline-stub'},
+    fetchImpl: async () => new Response(JSON.stringify({
+      content: [{type: 'tool_use', id: `t${++n}`, name: 'get_rules', input: {species_key: 'lingcod'}}],
+      stop_reason: 'tool_use',
+    })),
+  });
+  assert.equal(result.total.requests, 5);
+  assert.equal(result.stopped, null);
+  assert.equal(result.rows[0].status, 'completed');
+  assert.ok(result.rows[0].problems.includes('engine review: tool_loop'));
+  assert.deepEqual(result.rows[0].engine_reviews, ['tool_loop']);
 });
 
 test('default cap is five per question: exact completion passes, an extra attempt is refused', async () => {
