@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readBucketJSON, readFeed, serveFeed, useBucket} from '../server/feeds.ts';
-import {withholdsCatch} from '../server/catch-boundary.ts';
+import {withholdsCatch, withoutCatch} from '../server/catch-boundary.ts';
 globalThis.REGIONS ??= {};
 globalThis.DEPLOYMENT ??= {allowed_origins: ['https://skippercast.com']};
 const {serveCoastData} = await import('../server/coast-data.ts');
@@ -64,6 +64,11 @@ test('Worker readers (pages, API, advisor) get the same withheld feed', async ()
   useBucket({FEEDS: bucket({'data/regions/morro-bay/latest.json': text, 'data/history/2026-11-27.json': text})});
   assertWithheld(await readFeed(RAW + 'data/regions/morro-bay/latest.json'));
   assertWithheld(await readBucketJSON(RAW + 'data/history/2026-11-27.json'));
+});
+
+test('daily feed boundary removes legacy catch health reasons without removing buoy reasons', () => {
+  const health = {issues: ['catches-x', 'buoy'], degraded_reasons: ['charter_reports: source_stale', 'buoy: source_stale']};
+  assert.deepEqual(withoutCatch({health}).health, {issues: ['buoy'], degraded_reasons: ['buoy: source_stale']});
 });
 
 test('no Range, validator or edge-cache answer reaches the stored catch bytes', async () => {
