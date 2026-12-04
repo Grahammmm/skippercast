@@ -24,6 +24,7 @@ import {GLYPH_VERSION} from '../web/map/style.ts';
 import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
+const MONTEREY_NO_SHORELINE = [[], ['depth-contours-overview.geojson', 'depth-contours.geojson']];
 const NOW = Date.parse('2026-10-07T20:00:00Z');
 const ago = min => new Date(NOW - min * 60000).toISOString();
 const source = (name, station, units, rows, extra = {}) => ({name, status: 'ok', max_age_hours: 2, data: {station, units, observations: rows}, ...extra});
@@ -332,13 +333,15 @@ test('the region warm-up skips startup copies a region\'s chart_files lacks, and
   const full = regionWarmList('r', {});
   assert.deepEqual(full, [...head, 'regions/r/shoreline-overview.geojson', 'regions/r/poster.svg', '/api/forecast?region=r']);
   for (const bad of [undefined, null, 'poster.svg', ['poster.svg', 1], {0: 'poster.svg'}]) assert.deepEqual(regionWarmList('r', {chart_files: bad}), full, String(bad));
-  // A region that publishes no Chart files (monterey-point-sur): the warm-up asks for neither copy.
-  const bare = JSON.parse(readFileSync(join(ROOT, 'dist/regions/monterey-point-sur/region.json'), 'utf8'));
-  assert.deepEqual(bare.chart_files, []);
-  const asked = [];
-  const fetchFn = async url => { asked.push(url); return {ok: true, json: async () => bare, blob: async () => new Blob([])}; };
-  assert.equal((await warmRegion('monterey-point-sur', 'https://s.test/', fetchFn, {})).state, 'ready');
-  assert.ok(asked.length > 3 && !asked.some(u => /shoreline-overview\.geojson|poster\.svg/.test(u)), asked.join(' '));
+  // Contours belong to the Chart, not the landing warm-up. An unrelated Chart
+  // file must not opt Monterey into startup shoreline, poster, or contour fetches.
+  const monterey = JSON.parse(readFileSync(join(ROOT, 'dist/regions/monterey-point-sur/region.json'), 'utf8'));
+  for (const chart_files of MONTEREY_NO_SHORELINE) {
+    const asked = [];
+    const fetchFn = async url => { asked.push(url); return {ok: true, json: async () => ({...monterey, chart_files}), blob: async () => new Blob([])}; };
+    assert.equal((await warmRegion('monterey-point-sur', 'https://s.test/', fetchFn, {})).state, 'ready');
+    assert.ok(asked.length > 3 && !asked.some(u => /shoreline-overview\.geojson|poster\.svg|depth-contours/.test(u)), asked.join(' '));
+  }
 });
 
 test('every readout tile shows a source and an age, a stale one says stale, and the fleet line shows only when given', async () => {
@@ -536,12 +539,15 @@ test('the night map draws only the shoreline form region.json lists, and none wh
     assert.deepEqual([info.bounds, info.center], [region.bounds, region.map.center]);
   }
 
-  const bare = readFileSync(join(ROOT, 'dist/regions/monterey-point-sur/region.json'), 'utf8'), asked = [];
-  const info = await nightRegion('monterey-point-sur', async url => { asked.push(url); return {ok: true, json: async () => JSON.parse(bare)}; }, page);
-  assert.deepEqual([asked, info.chartFiles], [['https://s.test/regions/monterey-point-sur/region.json'], []]);
-  const style = nightStyle(palette, archive, page, 'monterey-point-sur', info.chartFiles);
-  assert.equal(style.sources.coastline, undefined);
-  assert.doesNotMatch(JSON.stringify(style), /shoreline/, 'a region with no Chart files: no shoreline request at all');
+  const monterey = JSON.parse(readFileSync(join(ROOT, 'dist/regions/monterey-point-sur/region.json'), 'utf8'));
+  for (const chart_files of MONTEREY_NO_SHORELINE) {
+    const asked = [];
+    const info = await nightRegion('monterey-point-sur', async url => { asked.push(url); return {ok: true, json: async () => ({...monterey, chart_files})}; }, page);
+    assert.deepEqual([asked, info.chartFiles], [['https://s.test/regions/monterey-point-sur/region.json'], chart_files]);
+    const style = nightStyle(palette, archive, page, 'monterey-point-sur', info.chartFiles);
+    assert.equal(style.sources.coastline, undefined);
+    assert.doesNotMatch(JSON.stringify(style), /shoreline/, 'no shoreline listed: no shoreline request at all');
+  }
 });
 
 test('MapLibre and the night map load only by dynamic import, after first paint (FE-25, design § 13)', () => {

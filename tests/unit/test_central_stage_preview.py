@@ -7,6 +7,7 @@ Offline only: no Cloudflare, GitHub or R2 call is made.
 import hashlib
 import json
 import os
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
@@ -17,15 +18,17 @@ import yaml
 from scripts.relief import morro_sources_overlay as overlay
 from scripts.relief import morro_stage_controller as controller
 from scripts.relief import morro_stage_preview as preview
-from scripts.relief import central_preview_identities as identities
-from scripts.relief.central_stage_handoff import CENTRAL_RELEASES
+from scripts.relief import stage_region_facts
 from scripts import build_sources_register as register
 from skippercast.relief import package
+from tests._stage_policy import declare_stage_region
 from tests._support import ROOT
 
 CENTRAL = preview.CENTRAL_REGIONS
 TERRAIN = preview.TERRAIN_ONLY_REGIONS
 STAGE = preview.STAGE_REGIONS
+MONTEREY = 'monterey-point-sur'
+SANTA_CRUZ = 'santa-cruz-monterey-bay'
 WORKFLOW_PATH = ROOT / '.github/workflows/central-stage-preview.yml'
 WORKFLOW_TEXT = WORKFLOW_PATH.read_text()
 WORKFLOW = yaml.safe_load(WORKFLOW_TEXT)
@@ -91,69 +94,40 @@ def step(steps, name_prefix):
 
 # --- region targets ------------------------------------------------------------------------------
 
-def test_stage_regions_are_the_six_central_regions_of_which_two_are_terrain_only_plus_statewide():
-    six = set(CENTRAL_RELEASES)
-    statewide = set(preview.STATEWIDE_REGIONS)
-    assert statewide == {'fort-bragg-point-arena', 'shelter-cove-north-mendocino',
-                         'humboldt-bay-cape-mendocino'} and not statewide & six
-    assert len(six) == 6 and set(STAGE) == six | statewide and len(STAGE) == 9
-    # All three North Coast regions are contour-bearing (their BlueTopo originals have reviewed native resolutions;
-    # each still serves terrain only until its own contour data PR pins a contour style). The local six-region
-    # rehearsal tooling (central_preview_identities) still lists only the two Central terrain-only regions.
-    contour_statewide = statewide
-    assert set(TERRAIN) == identities.TERRAIN_ONLY | (statewide - contour_statewide)
-    assert set(CENTRAL) == (six - identities.TERRAIN_ONLY) | contour_statewide and len(CENTRAL) == 7
-
-
-@pytest.mark.parametrize('region', [r for r in preview.STATEWIDE_REGIONS if r in CENTRAL])
-def test_a_statewide_contour_region_stages_like_a_central_contour_region(region):
-    # Contract: a North Coast region with reviewed contours goes through the same stage path as a Central contour
-    # region: dispatched with contours=yes, the same data scope and overlay pins, its release packaged with the
-    # contours upstream (run_region reads the same TERRAIN_ONLY_REGIONS list), and the whole-line budget fit.
+@pytest.mark.parametrize('region', CENTRAL)
+def test_a_contour_region_uses_the_central_contour_stage_path(region):
+    # Dispatch, data scope, overlay pins, first packaging and whole-line fitting all use the declaration.
+    # A newly declared region must pass these checks even before it has a release pointer.
     from scripts.relief import run_region
     from skippercast.relief import contours
     assert preview.check_region(region) == region and region in CENTRAL and region not in TERRAIN
     assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
-    contours_case = next(s for s in STEPS if 'contours=yes;;' in s.get('run', ''))['run']
-    no_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=no;;')]
-    yes_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=yes;;')]
-    assert region in yes_line.split(')')[0].split('|') and region not in no_line
-    assert region not in run_region.TERRAIN_ONLY_REGIONS
+    assert stage_region_facts.main([region]) == 0
+    assert preview._DECLARATIONS[region].contours == 'fit-whole-line'
+    assert not run_region.terrain_only(region)
     assert controller.data_paths(region) == {
         f'catalog/relief/{region}.json', f'catalog/depth-contours/{region}.geojson',
         f'dist/regions/{region}/depth-contours.geojson', f'dist/regions/{region}/depth-contours-overview.geojson',
         f'dist/regions/{region}/region.json', 'dist/sources.html', f'regions/{region}/survey-seams.json'}
     assert set(overlay.inputs(region)) == {'pointer', 'catalogue', 'detail', 'overview'}
     assert region in contours.WHOLE_LINE_BUDGET_REGIONS
-    # The stage move lands before the region's contour data PR (main's scope gate admits contour files only
-    # for a contour-bearing region), so the checkout may still be terrain-only. It must be consistently so:
-    # a contour file exactly when the region's own pointer pins a contour style.
-    pointer = json.loads((ROOT / 'catalog' / 'relief' / f'{region}.json').read_bytes())
-    has_file = (ROOT / 'catalog' / 'depth-contours' / f'{region}.geojson').is_file()
-    assert pointer['region'] == region and 'contours' in pointer['style']
-    assert has_file == (pointer['style']['contours'] is not None)
+    # Released pointers must still agree with their contour files. Before first release, neither is required.
+    path = ROOT / preview.pointer_path(region)
+    has_file = (ROOT / preview.contours_path(region)).is_file()
+    if path.is_file():
+        pointer = json.loads(path.read_bytes())
+        assert pointer['region'] == region and 'contours' in pointer['style']
+        assert has_file == (pointer['style']['contours'] is not None)
+    else:
+        assert not has_file
 
 
-@pytest.mark.parametrize('region', TERRAIN)
-def test_a_terrain_only_region_stages_without_contours(region):
-    # Contract: every terrain-only stage region (Monterey and Santa Cruz today; any statewide region that has not
-    # been moved to CENTRAL_REGIONS) is dispatched with contours=no, both contour pins refused, and its release
-    # packaged without a contour style (run_region reads the same TERRAIN_ONLY_REGIONS list). Parametrised over
-    # the whole terrain-only list so it never collects an empty set (CI fails on any unexpected skip).
+def test_terrain_only_stage_policy_and_scope(terrain_policy):
     from scripts.relief import run_region
-    assert preview.check_region(region) == region and region in TERRAIN and region not in CENTRAL
-    assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
-    contours_case = next(s for s in STEPS if 'contours=no;;' in s.get('run', ''))['run']
-    no_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=no;;')]
-    yes_line, = [line for line in contours_case.splitlines() if line.strip().endswith('contours=yes;;')]
-    assert region in [name.strip() for name in no_line.split(')')[0].split('|')] and region not in yes_line
-    assert region in run_region.TERRAIN_ONLY_REGIONS
-    assert (ROOT / 'regions' / region / 'region.json').is_file()
-
-
-@pytest.mark.parametrize('region', TERRAIN)
-def test_terrain_only_regions_are_stage_regions_on_the_central_target(region):
-    assert region in WORKFLOW[True]['workflow_dispatch']['inputs']['region']['options']
+    region = TERRAIN_CONTROL
+    assert region in preview.TERRAIN_ONLY_REGIONS and region not in preview.CENTRAL_REGIONS
+    assert stage_region_facts.main([region], trusted_root=terrain_policy) == 0
+    assert run_region.terrain_only(region)
     assert preview.check_region(region) == region
     assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
     # Only the pointer and the generated register: no contour import, contour files or region.json.
@@ -172,9 +146,8 @@ def test_every_central_region_has_the_one_central_target_and_morro_keeps_its_own
         assert worker != preview.PRODUCTION_WORKER and bucket not in preview.PRODUCTION_BUCKETS
 
 
-@pytest.mark.parametrize('region', ['southern-california', 'crescent-city', 'trinidad-klamath', 'point-arena-bodega',
-                                    'Big-Sur-Coast', '', None, '../morro-bay'])
-def test_regions_outside_the_list_are_refused_everywhere(region, repo, base):
+@pytest.mark.parametrize('region', ['not-a-stage-region-fixture', 'Big-Sur-Coast', '', None, '../morro-bay'])
+def test_regions_outside_the_list_are_refused_everywhere(region):
     with pytest.raises(preview.PreviewError, match='may carry'):
         preview.check_region(region)
     with pytest.raises(preview.PreviewError):
@@ -418,50 +391,68 @@ def test_scope_holds_any_other_file_for_a_central_region(repo, base, other):
         controller.scope(repo, base, sha, 'big-sur-coast')
 
 
-MONTEREY = 'monterey-point-sur'
-MONTEREY_JSON = f'dist/regions/{MONTEREY}/region.json'
+TERRAIN_CONTROL = SANTA_CRUZ
+TERRAIN_JSON = f'dist/regions/{TERRAIN_CONTROL}/region.json'
 NEW_REGISTER = f'<html>reviewed\n{register.BEGIN}\nnew register\n{register.END}\n</html>\n'
+
+
+@pytest.fixture
+def terrain_policy(tmp_path, monkeypatch):
+    # Stand in for a reviewed checkout where the control region is still terrain-only.
+    trusted = tmp_path / 'trusted-terrain'
+    for region in STAGE:
+        mode = 'none' if region == TERRAIN_CONTROL else preview._DECLARATIONS[region].contours
+        declare_stage_region(trusted, region, mode)
+    for rel in ('scripts/relief/stage_region_facts.py', 'src/skippercast/relief/stage_regions.py'):
+        path = trusted / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((ROOT / rel).read_bytes())
+    monkeypatch.setattr(preview, 'ROOT', trusted)
+    monkeypatch.setattr(preview, 'CENTRAL_REGIONS', tuple(r for r in CENTRAL if r != TERRAIN_CONTROL))
+    monkeypatch.setattr(preview, 'TERRAIN_ONLY_REGIONS', (*TERRAIN, TERRAIN_CONTROL))
+    monkeypatch.setattr(overlay, 'TERRAIN_ONLY_REGIONS', preview.TERRAIN_ONLY_REGIONS)
+    return trusted
 
 
 def terrain_base(repo, chart_files=()):
     page = f'<html>reviewed\n{register.BEGIN}\nold register\n{register.END}\n</html>\n'
-    doc = json.dumps({'id': MONTEREY, 'chart_files': list(chart_files)}) + '\n'
-    return commit(repo, {'server/index.ts': 'export {}\n', 'dist/sources.html': page, MONTEREY_JSON: doc}, 'main')
+    doc = json.dumps({'id': TERRAIN_CONTROL, 'chart_files': list(chart_files)}) + '\n'
+    return commit(repo, {'server/index.ts': 'export {}\n', 'dist/sources.html': page, TERRAIN_JSON: doc}, 'main')
 
 
-def test_scope_admits_a_terrain_only_pointer_and_its_register(repo):
+def test_scope_admits_a_terrain_only_pointer_and_its_register(repo, terrain_policy):
     base = terrain_base(repo)
-    files = {preview.pointer_path(MONTEREY): pointer_bytes(MONTEREY), 'dist/sources.html': NEW_REGISTER}
-    sha = commit(repo, files, 'monterey data')
-    assert controller.scope(repo, base, sha, MONTEREY) == sorted(files)
-    assert controller.main(['scope', '--tree', str(repo), '--base', base, '--sha', sha, '--region', MONTEREY]) == 0
-    with pytest.raises(controller.HoldError, match='outside the santa-cruz-monterey-bay data'):
-        controller.scope(repo, base, sha, 'santa-cruz-monterey-bay')
-
-
-@pytest.mark.parametrize('other', [preview.contours_path(MONTEREY), f'dist/regions/{MONTEREY}/depth-contours.geojson',
-                                   f'dist/regions/{MONTEREY}/depth-contours-overview.geojson', MONTEREY_JSON,
-                                   'catalog/sources.json', 'server/index.ts'])
-def test_scope_holds_contours_region_json_or_code_for_a_terrain_only_region(repo, other):
-    base = terrain_base(repo)
-    sha = commit(repo, {preview.pointer_path(MONTEREY): pointer_bytes(MONTEREY), other: '{"changed": 1}\n'}, 'more')
+    files = {preview.pointer_path(TERRAIN_CONTROL): pointer_bytes(TERRAIN_CONTROL), 'dist/sources.html': NEW_REGISTER}
+    sha = commit(repo, files, 'terrain data')
+    assert controller.scope(repo, base, sha, TERRAIN_CONTROL) == sorted(files)
+    assert controller.main(['scope', '--tree', str(repo), '--base', base, '--sha', sha, '--region', TERRAIN_CONTROL]) == 0
     with pytest.raises(controller.HoldError, match=f'outside the {MONTEREY} data'):
         controller.scope(repo, base, sha, MONTEREY)
 
 
-def test_scope_holds_a_terrain_only_chart_index_that_asks_for_contours(repo):
+@pytest.mark.parametrize('other', [preview.contours_path(TERRAIN_CONTROL), f'dist/regions/{TERRAIN_CONTROL}/depth-contours.geojson',
+                                   f'dist/regions/{TERRAIN_CONTROL}/depth-contours-overview.geojson', TERRAIN_JSON,
+                                   'catalog/sources.json', 'server/index.ts'])
+def test_scope_holds_contours_region_json_or_code_for_a_terrain_only_region(repo, other, terrain_policy):
+    base = terrain_base(repo)
+    sha = commit(repo, {preview.pointer_path(TERRAIN_CONTROL): pointer_bytes(TERRAIN_CONTROL), other: '{"changed": 1}\n'}, 'more')
+    with pytest.raises(controller.HoldError, match=f'outside the {TERRAIN_CONTROL} data'):
+        controller.scope(repo, base, sha, TERRAIN_CONTROL)
+
+
+def test_scope_holds_a_terrain_only_chart_index_that_asks_for_contours(repo, terrain_policy):
     # Nothing on this stage pins or checks contour files, so the Chart must not request any.
     base = terrain_base(repo, ['shoreline.geojson', 'depth-contours.geojson'])
-    sha = commit(repo, {preview.pointer_path(MONTEREY): pointer_bytes(MONTEREY)}, 'monterey data')
+    sha = commit(repo, {preview.pointer_path(TERRAIN_CONTROL): pointer_bytes(TERRAIN_CONTROL)}, 'terrain data')
     with pytest.raises(controller.HoldError, match='lists depth-contours.geojson for a terrain-only region'):
-        controller.scope(repo, base, sha, MONTEREY)
+        controller.scope(repo, base, sha, TERRAIN_CONTROL)
 
 
-def test_scope_holds_a_terrain_only_region_without_its_region_json(repo):
+def test_scope_holds_a_terrain_only_region_without_its_region_json(repo, terrain_policy):
     base = commit(repo, {'dist/sources.html': NEW_REGISTER}, 'main without region.json')
-    sha = commit(repo, {preview.pointer_path(MONTEREY): pointer_bytes(MONTEREY)}, 'monterey data')
+    sha = commit(repo, {preview.pointer_path(TERRAIN_CONTROL): pointer_bytes(TERRAIN_CONTROL)}, 'terrain data')
     with pytest.raises(controller.HoldError, match='region.json is missing'):
-        controller.scope(repo, base, sha, MONTEREY)
+        controller.scope(repo, base, sha, TERRAIN_CONTROL)
 
 
 # --- reviewed survey seam record (sc-survey-seams/1) in the region's data PR ---------------------------------------
@@ -495,11 +486,12 @@ def test_scope_admits_one_reviewed_seam_record_per_stage_region(repo, live_base)
     assert controller.scope(repo, sha2, git(repo, 'rev-parse', 'HEAD'), 'big-sur-coast') == [record]
 
 
-def test_scope_admits_a_terrain_only_seam_record(repo):
+def test_scope_admits_a_terrain_only_seam_record(repo, terrain_policy):
     base = terrain_base(repo)
-    record = controller.seams_path(MONTEREY)
-    sha = commit(repo, {preview.pointer_path(MONTEREY): pointer_bytes(MONTEREY), record: seams_bytes(MONTEREY)}, 'data')
-    assert controller.scope(repo, base, sha, MONTEREY) == sorted([preview.pointer_path(MONTEREY), record])
+    pointer = preview.pointer_path(TERRAIN_CONTROL)
+    record = controller.seams_path(TERRAIN_CONTROL)
+    sha = commit(repo, {pointer: pointer_bytes(TERRAIN_CONTROL), record: seams_bytes(TERRAIN_CONTROL)}, 'data')
+    assert controller.scope(repo, base, sha, TERRAIN_CONTROL) == sorted([pointer, record])
 
 
 @pytest.mark.parametrize('content, match', [
@@ -642,30 +634,30 @@ def terrain_overlay(tmp_path, monkeypatch, *, style=None, register_contours=None
     (tree / 'dist/sources.html').write_text(f'<html><p>Before</p>\n{register.BEGIN}\nold\n{register.END}\n</html>\n')
     sources = {'terrain': {'id': 'terrain', 'name': 'Terrain grid', 'provider': 'Agency', 'needs': [],
                            'rights': {'attribution': 'Credit & terrain', 'public_display': 'allowed'}}}
-    pointer = {'region': MONTEREY, 'private': False, 'status': 'reviewed', 'release_sha256': 'b' * 64,
+    pointer = {'region': TERRAIN_CONTROL, 'private': False, 'status': 'reviewed', 'release_sha256': 'b' * 64,
                'native_support_by_zoom': {}, 'style': {'contours': style},
                'sources': [{'id': 'terrain', 'attribution': 'Credit & terrain', 'survey_dates': ['unstated']}]}
     blobs = {'pointer': json.dumps(pointer).encode(),
              'catalogue': json.dumps({'schema_version': 1, 'sources': list(sources.values())}).encode()}
-    for name, path in overlay.inputs(MONTEREY).items():
+    for name, path in overlay.inputs(TERRAIN_CONTROL).items():
         (tree / path).parent.mkdir(parents=True, exist_ok=True)
         (tree / path).write_bytes(blobs[name])
     layers = {'Shoreline': {}} if register_contours is None else {register.DEPTH_CONTOURS: register_contours}
     monkeypatch.setattr(overlay.register, 'collect', lambda _root: {
         'sources': sources, 'needs': {}, 'runtime': [],
-        'regions': [{'id': MONTEREY, 'name': 'Monterey', 'status': 'active', 'layers': layers}]})
+        'regions': [{'id': TERRAIN_CONTROL, 'name': 'Santa Cruz', 'status': 'active', 'layers': layers}]})
     out = tmp_path / 'out'
-    args = ['--tree', str(tree), '--out', str(out), '--region', MONTEREY]
+    args = ['--tree', str(tree), '--out', str(out), '--region', TERRAIN_CONTROL]
     for name, raw in blobs.items():
         args += [f'--{name}-sha256', hashlib.sha256(raw).hexdigest()]
     return args, out
 
 
-def test_overlay_renders_terrain_only_shading_credits_without_contour_pins(tmp_path, monkeypatch, capsys):
+def test_overlay_renders_terrain_only_shading_credits_without_contour_pins(tmp_path, monkeypatch, capsys, terrain_policy):
     args, out = terrain_overlay(tmp_path, monkeypatch)
     assert overlay.main(args) == 0, capsys.readouterr().err
     receipt = json.loads(capsys.readouterr().out)
-    assert (receipt['region'], receipt['shading_sources'], receipt['contour_sources']) == (MONTEREY, ['terrain'], [])
+    assert (receipt['region'], receipt['shading_sources'], receipt['contour_sources']) == (TERRAIN_CONTROL, ['terrain'], [])
     assert set(receipt) >= {'pointer_sha256', 'catalogue_sha256'} and 'detail_sha256' not in receipt
     page = (out / 'sources.html').read_bytes()
     assert receipt['html_sha256'] == hashlib.sha256(page).hexdigest()
@@ -673,7 +665,7 @@ def test_overlay_renders_terrain_only_shading_credits_without_contour_pins(tmp_p
 
 
 @pytest.mark.parametrize('name', ['detail', 'overview'])
-def test_overlay_refuses_a_contour_pin_for_a_terrain_only_region(tmp_path, monkeypatch, capsys, name):
+def test_overlay_refuses_a_contour_pin_for_a_terrain_only_region(tmp_path, monkeypatch, capsys, name, terrain_policy):
     args, out = terrain_overlay(tmp_path, monkeypatch)
     with pytest.raises(SystemExit) as stop:
         overlay.main([*args, f'--{name}-sha256', 'd' * 64])
@@ -683,27 +675,53 @@ def test_overlay_refuses_a_contour_pin_for_a_terrain_only_region(tmp_path, monke
 
 @pytest.mark.parametrize('kwargs, match', [({'style': 's' * 64}, 'terrain-only but its pointer pins a contour style'),
                                            ({'register_contours': {'v1': ''}}, 'credits depth contours for terrain-only')])
-def test_overlay_holds_a_terrain_only_candidate_that_claims_contours(tmp_path, monkeypatch, capsys, kwargs, match):
+def test_overlay_holds_a_terrain_only_candidate_that_claims_contours(tmp_path, monkeypatch, capsys, kwargs, match,
+                                                                   terrain_policy):
     args, out = terrain_overlay(tmp_path, monkeypatch, **kwargs)
     assert overlay.main(args) == 2
     assert match in capsys.readouterr().err
     assert not out.exists()
 
 
-@pytest.mark.parametrize('region', TERRAIN)
-def test_shipped_terrain_only_chart_indexes_request_no_contours(region):
-    files = json.loads((ROOT / f'dist/regions/{region}/region.json').read_text())['chart_files']
-    assert not set(files) & set(controller.CONTOUR_FILES)
+@pytest.mark.parametrize('region', [MONTEREY, SANTA_CRUZ])
+def test_chart_pair_tracks_its_shipped_pointer_not_stage_eligibility(region):
+    pointer = json.loads((ROOT / preview.pointer_path(region)).read_bytes())
+    files = json.loads((ROOT / f'dist/regions/{region}/region.json').read_bytes())['chart_files']
+    pair = set(controller.CONTOUR_FILES)
+    assert pointer['region'] == region and region in CENTRAL
+    assert (set(files) & pair) == (pair if pointer['style']['contours'] is not None else set())
+
+
+@pytest.mark.parametrize(('region', 'neighbor'), [(MONTEREY, SANTA_CRUZ), (SANTA_CRUZ, MONTEREY)])
+def test_preview_scope_requires_the_pair_in_chart_index_and_rejects_the_neighbor(repo, region, neighbor):
+    path = f'dist/regions/{region}/region.json'
+    base = commit(repo, {path: json.dumps({'id': region, 'chart_files': []})}, 'terrain baseline')
+    detail, overview = (f'dist/regions/{region}/{name}' for name in controller.CONTOUR_FILES)
+    files = {
+        preview.pointer_path(region): pointer_bytes(region),
+        preview.contours_path(region): '{}\n',
+        path: json.dumps({'id': region, 'chart_files': list(controller.CONTOUR_FILES[:1])}),
+        detail: '{}\n',
+    }
+    incomplete = commit(repo, files, 'overview absent from Chart index')
+    with pytest.raises(controller.HoldError, match='overview'):
+        controller.scope(repo, base, incomplete, region)
+    files[overview] = '{}\n'
+    files[path] = json.dumps({'id': region, 'chart_files': BOTH_CONTOURS})
+    complete = commit(repo, files, 'both contours')
+    assert controller.scope(repo, base, complete, region) == sorted(files)
+    with pytest.raises(controller.HoldError, match=f'outside the {neighbor} data'):
+        controller.scope(repo, base, complete, neighbor)
 
 
 # --- workflow ------------------------------------------------------------------------------------
 
-def test_workflow_is_manual_from_protected_main_with_a_fixed_region_list():
+def test_workflow_is_manual_from_protected_main_with_a_region_input():
     triggers = WORKFLOW[True]
     assert list(triggers) == ['workflow_dispatch']
     inputs = triggers['workflow_dispatch']['inputs']
     assert set(inputs) == {'region', *MORRO[True]['workflow_dispatch']['inputs']}
-    assert inputs['region']['type'] == 'choice' and inputs['region']['options'] == list(STAGE)
+    assert inputs['region']['type'] == 'string' and inputs['region']['required'] is True
     # Contour pins are optional at dispatch; the preview guard requires them by region (tested below).
     assert [name for name, spec in inputs.items() if not spec['required']] == ['detail_sha256', 'overview_sha256']
     assert WORKFLOW['permissions'] == {'contents': 'read'}
@@ -718,28 +736,28 @@ def test_workflow_is_manual_from_protected_main_with_a_fixed_region_list():
     assert WORKFLOW['concurrency']['group'] != MORRO['concurrency']['group']
 
 
-def test_both_jobs_reject_an_unlisted_region_before_any_checkout():
+def test_both_jobs_check_trusted_region_before_candidate_checkout():
     for steps in (FETCH, STEPS):
-        first = steps[0]
-        assert first['name'].startswith('Reject a non-main dispatch')
-        case = re.search(r'case "\$REGION" in\n(.*?)\n\s*esac', first['run'], re.S)
-        assert case
-        patterns = [line.strip().split(')')[0] for line in case.group(1).splitlines()]
-        assert patterns[-1] == '*' and '|'.join(patterns[:-1]).split('|') == list(STAGE)
-        assert 'exit 1' in first['run']
+        assert steps[0]['name'].startswith('Reject a non-main dispatch')
         checkouts = [i for i, s in enumerate(steps) if str(s.get('uses', '')).startswith('actions/checkout@')]
-        assert checkouts and min(checkouts) > 0
+        trusted, candidate = checkouts[:2]
+        guard = step(steps, 'Validate the region on the trusted controller')
+        assert 0 < trusted < guard < candidate
+        assert steps[trusted]['with']['ref'] == '${{ github.workflow_sha }}'
+        assert 'catalog/relief/' in steps[trusted]['with']['sparse-checkout'].splitlines()
+        assert 'stage_region_facts.py" "$REGION"' in steps[guard]['run']
 
 
-def run_guard(tmp_path, region, **pins):
-    """Run the preview job's first step as the runner would (bash -e on a file), with stage-safe inputs."""
+def run_guard(tmp_path, region, *, controller_root: Path | str = ROOT, **pins):
+    """Run the trusted-region validation step as the runner would, with stage-safe inputs."""
     script = tmp_path / 'guard.sh'
-    script.write_text(STEPS[0]['run'])
+    script.write_text(STEPS[step(STEPS, 'Validate the region on the trusted controller')]['run'])
     github_env = tmp_path / 'github_env'
     github_env.write_text('')
     env = {'PATH': os.environ.get('PATH', ''), 'GITHUB_REF': 'refs/heads/main', 'GITHUB_REF_PROTECTED': 'true',
            'HAS_TOKEN': 'true', 'HAS_ACCOUNT': 'true', 'HAS_R2': 'true', 'GITHUB_ENV': str(github_env),
            'STAGE_WORKER': WORKER, 'STAGE_URL': f'https://{WORKER}.fixture-account.workers.dev',
+           'CONTROLLER': str(controller_root),
            'REGION': region, 'CANDIDATE': 'c' * 40, 'POINTER_SHA256': 'a' * 64, 'CATALOGUE_SHA256': 'b' * 64,
            'DETAIL_SHA256': '', 'OVERVIEW_SHA256': '', **pins}
     run = subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', str(script)], env=env,
@@ -747,17 +765,42 @@ def run_guard(tmp_path, region, **pins):
     return run.returncode, run.stdout + run.stderr, github_env.read_text()
 
 
-@pytest.mark.parametrize('region', TERRAIN)
-def test_preview_guard_takes_a_terrain_only_region_without_contour_pins(tmp_path, region):
-    code, out, github_env = run_guard(tmp_path, region)
+@pytest.mark.parametrize(('mode', 'expected', 'pins'), [
+    ('none', 'no', {}),
+    ('fit-whole-line', 'yes', {'DETAIL_SHA256': 'd' * 64, 'OVERVIEW_SHA256': 'e' * 64}),
+])
+def test_preview_guard_admits_a_first_region_with_only_a_declaration(tmp_path, mode, expected, pins):
+    # A second region list or a required release pointer would block the first data PR.
+    region = 'trinidad-klamath'
+    trusted = tmp_path / 'trusted'
+    for rel in ('scripts/relief/stage_region_facts.py', 'src/skippercast/relief/stage_regions.py',
+                f'regions/{region}/region.json'):
+        path = trusted / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((ROOT / rel).read_bytes())
+    decl = trusted / 'catalog/stage-regions.json'
+    decl.parent.mkdir()
+    doc = {'schema': 'sc-stage-regions/1', 'regions': {}}
+    decl.write_text(json.dumps(doc))
+    code, out, github_env = run_guard(tmp_path, region, controller_root=trusted, **pins)
+    assert code != 0 and 'no stage declaration' in out and not github_env
+    doc['regions'][region] = {'group': 'central', 'contours': mode}
+    decl.write_text(json.dumps(doc))
+    assert not (trusted / preview.pointer_path(region)).exists()
+    code, out, github_env = run_guard(tmp_path, region, controller_root=trusted, **pins)
+    assert code == 0, out
+    assert github_env == f'CONTOURS={expected}\n'
+
+
+def test_preview_guard_takes_a_terrain_only_region_without_contour_pins(tmp_path, terrain_policy):
+    code, out, github_env = run_guard(tmp_path, TERRAIN_CONTROL, controller_root=terrain_policy)
     assert code == 0, out
     assert github_env == 'CONTOURS=no\n'
 
 
 @pytest.mark.parametrize('pin', ['DETAIL_SHA256', 'OVERVIEW_SHA256'])
-@pytest.mark.parametrize('region', TERRAIN)
-def test_preview_guard_holds_a_contour_pin_for_a_terrain_only_region(tmp_path, region, pin):
-    code, out, github_env = run_guard(tmp_path, region, **{pin: 'd' * 64})
+def test_preview_guard_holds_a_contour_pin_for_a_terrain_only_region(tmp_path, pin, terrain_policy):
+    code, out, github_env = run_guard(tmp_path, TERRAIN_CONTROL, controller_root=terrain_policy, **{pin: 'd' * 64})
     assert code == 1 and 'takes no detail or overview contour digest' in out and github_env == ''
 
 
@@ -848,10 +891,15 @@ def test_workflow_matches_the_reviewed_morro_preview_apart_from_the_region():
     # Morro preview with the region made an input, nothing added or dropped.
     for job in ('fetch', 'preview'):
         ours, theirs = WORKFLOW['jobs'][job]['steps'], MORRO['jobs'][job]['steps']
-        assert [s.get('uses') for s in ours] == [s.get('uses') for s in theirs]
-        assert len(ours) == len(theirs)
-        for a, b in zip(ours, theirs):
-            assert set(a.get('env', {})) == set(b.get('env', {}))
+        # The new trusted region guard is the only additional local step; pinned actions are unchanged.
+        base_steps = [s for s in ours if not s.get('name', '').startswith('Validate the region') or s.get('uses')]
+        assert [s.get('uses') for s in base_steps] == [s.get('uses') for s in theirs]
+        if job == 'preview':
+            guard = ours[step(ours, 'Validate the region on the trusted controller')]
+            assert set(guard['env']) == set(theirs[0]['env']) and 'env' not in base_steps[0]
+        for a, b in zip(base_steps, theirs, strict=True):
+            if a is not base_steps[0] or job != 'preview':
+                assert set(a.get('env', {})) == set(b.get('env', {}))
             assert (a.get('if'), a.get('working-directory'), a.get('continue-on-error')) == \
                    (b.get('if'), b.get('working-directory'), b.get('continue-on-error'))
         assert WORKFLOW['jobs'][job].get('permissions') == MORRO['jobs'][job].get('permissions')
@@ -879,12 +927,14 @@ def test_every_controller_command_starts_from_the_workflow_sparse_checkout(workf
     patterns = checkout['with']['sparse-checkout'].split()
     tracked = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '-z'], check=True, capture_output=True).stdout
     for path in tracked.decode().split('\0'):
-        if any(path == p or (p.endswith('/') and path.startswith(p)) for p in patterns):
+        if any((path.startswith(p) if p.endswith('/') else PurePosixPath(path).match(p))
+               for p in patterns if path):
             (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / path).write_bytes((ROOT / path).read_bytes())
     calls = sorted({m.groups() for s in steps for m in CONTROLLER_CALL.finditer(s.get('run', ''))})
     assert calls, job
     for script, command in calls:
-        run = subprocess.run([sys.executable, '-I', str(tmp_path / script), command, '--help'], cwd=tmp_path,
+        args = ['--help'] if command.startswith('-') else [command, '--help']
+        run = subprocess.run([sys.executable, '-I', str(tmp_path / script), *args], cwd=tmp_path,
                              env={'PATH': os.environ.get('PATH', '')}, capture_output=True, text=True, timeout=60)
         assert run.returncode == 0, (script, command, run.stderr[-2000:])

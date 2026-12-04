@@ -2,6 +2,7 @@
 import json
 from os import replace
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -147,8 +148,10 @@ class WithholdTests(unittest.TestCase):
     def test_workflow_checks_before_both_publishers(self):
         # A second publisher or a lease retry must not reuse an unchecked snapshot.
         folder = ROOT / ".github/workflows"
-        publish = "publish_branch_snapshot.sh data var/published"
-        r2 = "publish_branch_r2.sh var/published data"
+        # Discover writers independently of the snapshot path. Loading a snapshot
+        # is read-only; any R2 invocation or Git write to data needs this check.
+        publish = re.compile(r"""publish_branch_snapshot\.sh (?:data|"data"|'data')(?= )""")
+        r2 = re.compile(r"publish_branch_r2\.sh\b")
         load = "publish_branch_snapshot.sh --load data var/published"
         scrub = "python scripts/withhold_catch.py var/published"
         census = "python scripts/data_branch_census.py var/published"
@@ -159,10 +162,18 @@ class WithholdTests(unittest.TestCase):
                 self.assertEqual(sum(scrub in line or census in line
                                      for line in workflow.splitlines()), 2)
             workflow = " ".join(workflow.replace("\\\n", "").split())
-            if publish not in workflow and r2 not in workflow:
+            git_writes = list(publish.finditer(workflow))
+            r2_writes = list(r2.finditer(workflow))
+            if not (git_writes or r2_writes):
                 continue
             found.append(path.name)
             with self.subTest(workflow=path.name):
+                self.assertEqual(len(git_writes), 1, "expected exactly one Git data publisher")
+                self.assertEqual(len(r2_writes), 1, "expected exactly one R2 data publisher")
+                git_write, = git_writes
+                r2_write, = r2_writes
+                self.assertTrue(workflow.startswith(" var/published ", git_write.end()))
+                self.assertEqual(workflow[r2_write.end():].split()[:2], ["var/published", "data"])
                 # If the writer reloads on a lost lease, both checks must be inside
                 # the loop, after the last mutation and before either publisher.
                 start = (workflow.index("for attempt in 1 2 3; do")
@@ -178,6 +189,6 @@ class WithholdTests(unittest.TestCase):
                 else:
                     checked = workflow.find(census, workflow.index(scrub, start))
                 self.assertNotEqual(checked, -1, "missing final catch gate")
-                self.assertLess(checked, min(workflow.index(publish, start), workflow.index(r2, start)))
+                self.assertLess(checked, min(git_write.start(), r2_write.start()))
         self.assertIn("daily-data.yml", found)
         self.assertIn("buoy-history.yml", found)

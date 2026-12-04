@@ -513,7 +513,17 @@ def _check_rendering(data, row):
     rest = light[chart]
     packed = (rgb[0].astype('uint32') << 16) | (rgb[1].astype('uint32') << 8) | rgb[2]
     colours = np.unique(packed[chart]).size
-    if (np.abs(rest - np.median(rest)) > 3).mean() < 0.002 or colours < 8:
+    contrast = chart & (np.abs(light - np.median(rest)) > 3)
+    if contrast.sum() < 0.002 * chart.sum() or colours < 8:
+        raise ValueError('shots: capture shows no rendered Chart content')
+    # Canvas labels are not in the DOM chrome inventory. A lone gap label and
+    # its halo on an otherwise flat chart can pass both the density and colour
+    # tests, but do not show enough of the chart to review. Trim outliers and
+    # allow a narrow coast/contour to qualify if it spans either viewport axis.
+    y_ink, x_ink = np.nonzero(contrast)
+    x_min, x_max = np.percentile(x_ink, [1, 99])
+    y_min, y_max = np.percentile(y_ink, [1, 99])
+    if x_max - x_min < width / 5 and y_max - y_min < height / 5:
         raise ValueError('shots: capture shows no rendered Chart content')
 
 

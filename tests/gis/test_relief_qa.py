@@ -69,6 +69,14 @@ def test_chart_oracle_masks_chrome(chrome_boxes, canvas, error):
         qa._check_rendering(png, row)
 
 
+def test_chart_oracle_rejects_localized_canvas_ink():
+    # The existing DOM mask cannot see an in-canvas no-survey label. This
+    # contrast patch is dense and has many colours, but covers no Chart span.
+    png, notice = shot_png(1200, 800, 102, canvas=False, chrome=[540, 380, 120, 40])
+    with pytest.raises(ValueError, match='no rendered Chart content'):
+        qa._check_rendering(png, dict(device='desktop', notice_box=notice, chrome_boxes=[]))
+
+
 def fake_capture(fault):
     """Replace the browser run with the same pack format qa_shots.mjs writes."""
     def capture(command, **kwargs):

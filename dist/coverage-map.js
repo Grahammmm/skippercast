@@ -52,11 +52,20 @@ export function renderList(model, lang = 'en') {
   return list + (model.skipped ? `<p>${text(t('skipped', lang, {n: model.skipped}))}</p>` : '');
 }
 
-async function depthState(region) {
+function reliefInventory(raw) {
+  if (!raw?.startsWith('v1:')) return null;
+  const ids = raw.length === 3 ? [] : raw.slice(3).split(',');
+  const unique = new Set(ids);
+  return unique.size === ids.length && ids.every(id => id.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) ? unique : null;
+}
+
+async function depthState(region, inventory, development) {
+  if (!development && !inventory) return 'status.state.unavailable';
+  if (inventory && !inventory.has(region)) return 'coverage.depthNotYet';
   try {
     // Same deployed pointer and selection as the Chart, without opening the archive.
     const response = await fetch(`/catalog/relief/${encodeURIComponent(region)}.json`, {redirect: 'error'});
-    if (response.status === 404) return 'coverage.depthNotYet';
+    if (development && response.status === 404) return 'coverage.depthNotYet';
     if (response.ok && resolveRelief(region, await response.json()).status === 'ready') return 'coverage.depthLive';
   } catch { /* a failed pointer read does not affect the region list */ }
   return 'status.state.unavailable';
@@ -74,10 +83,13 @@ async function main() {
   const list = document.getElementById('coverage-list');
   list.innerHTML = renderList(model, lang);
   if (!model.rows.length) return;
+  const rawInventory = list.dataset?.reliefInventory;
+  const inventory = reliefInventory(rawInventory);
+  const development = rawInventory === 'development';
   const checks = new Map();
   for (const label of list.querySelectorAll('[data-depth-region]')) {
     const region = label.dataset.depthRegion;
-    if (!checks.has(region)) checks.set(region, depthState(region));
+    if (!checks.has(region)) checks.set(region, depthState(region, inventory, development));
     checks.get(region).then(key => {
       const message = publicPageText(key, lang);
       if (key === 'coverage.depthLive') {

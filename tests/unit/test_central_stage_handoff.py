@@ -5,7 +5,9 @@ import sys
 import pytest
 
 from scripts.relief import central_stage_handoff
+from scripts.relief import morro_stage_preview as preview
 from skippercast.relief import receipts
+from tests._stage_policy import declare_stage_region
 from tests._support import ROOT
 
 
@@ -73,11 +75,13 @@ def test_cli_complete_through_envelope_and_reports_every_central_release(tmp_pat
     payload = json.loads(proc.stdout)
     assert payload['mode'] == 'receipt-only, not R8-ready'
     rows = payload['regions']
-    assert [row['region'] for row in rows] == [BIG_SUR, CAMBRIA, SOUTH_BIG_SUR, MONTEREY, ARGUELLO, SANTA_CRUZ]
-    assert rows[0]['last_verified'] == _last(BIG_SUR, 'envelope', envelope)
-    assert rows[0]['first_unresolved'] is rows[0]['reason'] is None
+    assert [row['region'] for row in rows] == list(central_stage_handoff.CENTRAL_RELEASES)
+    assert {BIG_SUR, CAMBRIA, SOUTH_BIG_SUR, MONTEREY, ARGUELLO, SANTA_CRUZ} <= {row['region'] for row in rows}
+    big_sur = next(row for row in rows if row['region'] == BIG_SUR)
+    assert big_sur['last_verified'] == _last(BIG_SUR, 'envelope', envelope)
+    assert big_sur['first_unresolved'] is big_sur['reason'] is None
     assert all(row['first_unresolved'] == 'select' and row['reason'] == 'missing'
-               and row['last_verified'] is None for row in rows[1:])
+               and row['last_verified'] is None for row in rows if row is not big_sur)
 
 
 def _chain(out, region, package_links_contours, qa_links_contours=True):
@@ -98,11 +102,11 @@ def _chain(out, region, package_links_contours, qa_links_contours=True):
     return save('envelope', package, qa)
 
 
-@pytest.mark.parametrize('region', [MONTEREY, SANTA_CRUZ])
-def test_terrain_only_chain_reaches_envelope_without_a_package_contour_edge(tmp_path, capsys, region):
-    # Invariant: the handoff report follows run_region's terrain-only package (no contour style).
-    # Regression: every complete terrain-only chain was reported as package/stale.
-    envelope = _chain(tmp_path, region, package_links_contours=False)
+@pytest.mark.parametrize(('region', 'terrain_only'), [(MONTEREY, False), (SANTA_CRUZ, False), (SANTA_CRUZ, True)])
+def test_each_region_reaches_envelope_with_its_required_package_edges(tmp_path, capsys, monkeypatch, region, terrain_only):
+    if terrain_only:  # Keep the unassigned terrain-only path covered without changing stage eligibility.
+        monkeypatch.setattr(preview, 'ROOT', declare_stage_region(tmp_path / 'trusted', region, 'none'))
+    envelope = _chain(tmp_path, region, package_links_contours=not terrain_only)
     row = _triage(tmp_path, capsys)[region]
     assert (row['first_unresolved'], row['reason']) == (None, None)
     assert row['last_verified'] == _last(region, 'envelope', envelope)
@@ -111,19 +115,26 @@ def test_terrain_only_chain_reaches_envelope_without_a_package_contour_edge(tmp_
 @pytest.mark.parametrize(('region', 'package_links', 'qa_links', 'stop', 'detail'), [
     (BIG_SUR, False, True, 'package', 'required direct upstream omitted: contours'),
     (CAMBRIA, False, True, 'package', 'required direct upstream omitted: contours'),
-    (MONTEREY, True, True, 'package', 'terrain-only release links a contour style: contours'),
-    (SANTA_CRUZ, True, True, 'package', 'terrain-only release links a contour style: contours'),
-    (MONTEREY, False, False, 'qa', 'required direct upstream omitted: contours'),
+    (MONTEREY, False, True, 'package', 'required direct upstream omitted: contours'),
+    (SANTA_CRUZ, False, True, 'package', 'required direct upstream omitted: contours'),
+    (MONTEREY, True, False, 'qa', 'required direct upstream omitted: contours'),
     (BIG_SUR, True, False, 'qa', 'required direct upstream omitted: contours'),
 ])
 def test_package_contour_edge_follows_region_kind_and_qa_always_binds_contours(
         tmp_path, capsys, region, package_links, qa_links, stop, detail):
-    # Invariant: only the two terrain-only regions drop (and must drop) package's contour edge;
-    # QA keeps contour evidence for both kinds of release.
+    # The paired package and its QA both require the contour evidence.
     _chain(tmp_path, region, package_links, qa_links)
     row = _triage(tmp_path, capsys)[region]
     assert (row['first_unresolved'], row['reason'], row['detail']) == (stop, 'stale', detail)
     assert row['last_verified']['step'] == ('nearshore_vectors.public' if stop == 'package' else 'shots')
+
+
+def test_terrain_only_package_must_not_link_contour_style(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(preview, 'ROOT', declare_stage_region(tmp_path / 'trusted', SANTA_CRUZ, 'none'))
+    _chain(tmp_path, SANTA_CRUZ, package_links_contours=True)
+    row = _triage(tmp_path, capsys)[SANTA_CRUZ]
+    assert (row['first_unresolved'], row['reason'], row['detail']) == (
+        'package', 'stale', 'terrain-only release links a contour style: contours')
 
 
 def test_matching_stale_held_and_failed_neighbors_stay_separate(tmp_path, capsys, monkeypatch):

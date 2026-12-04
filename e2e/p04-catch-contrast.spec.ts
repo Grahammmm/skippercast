@@ -244,7 +244,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // BODY09 mounts Reports/CatchCards, not the rail or terrain options; catch markup, CSS, tokens and contrast thresholds are unchanged.
   // Gap 3 (terrain-only regions): LayerRail.tsx shows Depth lines / Seafloor type off with a catalogue note where the region publishes no contour file or seafloor (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
   // Gap 3 follow-up (held seafloor): LayerRail.tsx also shows Seafloor type off with a catalogue note while the region's seafloor publication is held (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
-  "web/app/LayerRail.tsx": "27d5789fe776642723c5ca24a8d133906eaa7581206e6a254ad34ee7c4aa6cd0",
+  // SC2137-04: the Currents source select localizes option text only. BODY09 mounts Reports, not the rail; no CSS, token or catch markup change.
+  "web/app/LayerRail.tsx": "bd6332ecf8bf79d9aefa1297e1397b67911fc976c3ad36399939f2895d2c0cc0",
   // SC-MAIN-FLAKE (#1400, contours drawn signal): MapStage.tsx only passes host: chartHost.current! to
   // createDepthContours, which sets data-contours-drawn on that host only with the exact ?diagnostics=1 parameter.
   // No class, colour, token or paint change; BODY09 mounts Reports/CatchCards, never MapStage. contrast(),
@@ -381,7 +382,9 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // SCA-294: coast-data.ts adds an optional onResponse observer called with each bridge response before its body is
   // read (the landing verdict keeps the response provenance). Transport hook only; admission, statuses and cache are
   // unchanged, and no Reports/CatchCards markup, paint or contrast change. Rebound from the final bytes.
-  "web/coast-data.ts": "4eb847082e54a104f5ba64c501943fa8df6099e9821b58f5229893789369bc21",
+  // History freshness now shares its existing 36-hour constant with Data status. Reports admission,
+  // CatchCards paint and the contrast assertions are unchanged.
+  "web/coast-data.ts": "1616fff7d09feb475116e8c851e63ac97b683dc9a47eabeb336194f54b00d86e",
   // SC2007-02 (Protected areas Try again): check_contrast.mjs changes only the legendTsx surface hash and its
   // comment; Legend.tsx is not a BODY09 input and Reports never mounts the legend. contrast(), the one export this
   // spec reads, assertions and thresholds are untouched. Rebind only check_contrast.mjs. (Kept beside its pin, not in

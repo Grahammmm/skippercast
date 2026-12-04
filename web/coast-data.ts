@@ -40,7 +40,7 @@ import {coastFetch} from '../packages/coast/src/transport.ts';
 import {resolveReportBinding, type CoastReportContext, type ReportBinding} from '../packages/coast/src/state/report-binding.ts';
 import type {Report} from '../packages/coast/src/types.ts';
 import type {OceanData} from '../packages/coast/src/ocean-types.ts';
-import type {HistoryBundle} from '../packages/coast/src/history-types.ts';
+import {HISTORY_DISPLAY_MAX_AGE_HOURS, type HistoryBundle} from '../packages/coast/src/history-types.ts';
 
 export type CoastProducts = {report: Report; ocean: OceanData; history: HistoryBundle};
 export type CoastProduct = keyof CoastProducts;
@@ -54,7 +54,7 @@ const HOUR = 3_600_000;
  * ocean 6 h, its current-field rule (state/current-layer.ts); history 36 h,
  * measured records that stay valid longer.
  */
-export const SNAPSHOT_LIMIT_MS: Readonly<Record<CoastProduct, number>> = {report: 3 * HOUR, ocean: 6 * HOUR, history: 36 * HOUR};
+export const SNAPSHOT_LIMIT_MS: Readonly<Record<CoastProduct, number>> = {report: 3 * HOUR, ocean: 6 * HOUR, history: HISTORY_DISPLAY_MAX_AGE_HOURS * HOUR};
 /**
  * The report limit for a saved offline copy (X-SC-Offline, the offline packs
  * of PR #405): a day, so a pack saved before a trip still opens; its readings

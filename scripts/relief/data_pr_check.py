@@ -2,6 +2,8 @@
 """Check that a relief data branch changes one region's catalog pair, before review.
 
 Usage: data_pr_check.py --repo CLONE --base REF --head REF [--json]
+Run the script from trusted main, not the candidate checkout: its own checkout
+supplies the stage declaration used to validate terrain-only releases.
 
 Read-only: Git objects are read with argv lists (rev-parse, diff, ls-tree,
 cat-file, show); nothing is checked out, fetched or written in the clone.

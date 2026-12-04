@@ -2,9 +2,9 @@ name: Central stage preview
 
 # Manual, stage-only preview of ONE Central Coast region's data candidate (that region's unmerged
 # data-pointer PR head) on the Central preview Worker and its own feeds bucket. Statewide regions beyond the
-# Central Coast (the North Coast regions in morro_stage_preview.STATEWIDE_REGIONS) use this same preview.
-# The contour-bearing regions (incl. the three North Coast regions) pin and serve a detail + overview contour pair; the terrain-only regions
-# (monterey-point-sur, santa-cruz-monterey-bay) dispatch with both contour pins EMPTY and serve only
+# Central Coast use this same preview when the trusted stage declaration names the Central group.
+# Contour-bearing regions pin a detail + overview contour pair; terrain-only regions dispatch with
+# both contour pins EMPTY and serve only
 # their relief pointer, region.json and /sources (no contour file is pinned, built or checked). Same guards, same
 # controller scripts and same checks as the Morro stage preview (stage-preview.yml), with the
 # region as a dispatch input; never runs on a push, a schedule or a PR, never touches the production
@@ -22,7 +22,7 @@ name: Central stage preview
 # only a manual dispatch from main does.
 #
 # Guards, all from this workflow's own reviewed revision (the controller), never the candidate's:
-#   1. dispatch only from protected main of this repository, region from the fixed list below;
+#   1. dispatch only from protected main of this repository, region from the controller's trusted declaration;
 #   2. the candidate may differ from the controller commit only in that region's pointer, contour
 #      import and published contour files (terrain-only: pointer and /sources register only;
 #      morro_stage_controller.py scope --region);
@@ -40,18 +40,8 @@ on:
     inputs:
       region:
         description: "the one Central Coast or statewide region this candidate carries"
-        type: choice
+        type: string
         required: true
-        options:
-          - big-sur-coast
-          - cambria-san-simeon
-          - south-big-sur-san-simeon
-          - point-arguello-conception
-          - fort-bragg-point-arena
-          - shelter-cove-north-mendocino
-          - humboldt-bay-cape-mendocino
-          - monterey-point-sur
-          - santa-cruz-monterey-bay
       candidate:
         description: "exact 40-character commit of the region's data candidate (the data-pointer PR head)"
         type: string
@@ -113,10 +103,6 @@ jobs:
             echo "::error::Central stage preview held: dispatch from protected main only."
             exit 1
           fi
-          case "$REGION" in
-            big-sur-coast|cambria-san-simeon|south-big-sur-san-simeon|point-arguello-conception|fort-bragg-point-arena|shelter-cove-north-mendocino|humboldt-bay-cape-mendocino|monterey-point-sur|santa-cruz-monterey-bay) ;;
-            *) echo "::error::Central stage preview held: region is not a Central Coast stage region."; exit 1;;
-          esac
           if ! [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$POINTER_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::Central stage preview held: candidate and pointer digest must be full lowercase hex."
             exit 1
@@ -131,8 +117,11 @@ jobs:
             scripts/relief/__init__.py
             scripts/relief/morro_stage_preview.py
             scripts/relief/morro_stage_controller.py
+            scripts/relief/stage_region_facts.py
             src/skippercast/
-            catalog/relief/pointer.schema.json
+            catalog/relief/
+            catalog/stage-regions.json
+            regions/*/region.json
             catalog/sources.json
             requirements-publish.txt
           sparse-checkout-cone-mode: false
@@ -141,6 +130,14 @@ jobs:
           rm -rf "$RUNNER_TEMP/preview-controller"
           mv .preview-controller "$RUNNER_TEMP/preview-controller"
           echo "CONTROLLER=$RUNNER_TEMP/preview-controller" >> "$GITHUB_ENV"
+      - name: Validate the region on the trusted controller before fetching candidate files
+        run: |
+          facts=$(python3 -I "$CONTROLLER/scripts/relief/stage_region_facts.py" "$REGION")
+          case "$facts" in
+            'group=central contours=fit-whole-line') contours=yes;;
+            'group=central contours=none') contours=no;;
+            *) echo "::error::Central stage preview held: not a Central stage declaration."; exit 2;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.candidate }}
@@ -184,22 +181,56 @@ jobs:
       CATALOGUE_SHA256: ${{ inputs.catalogue_sha256 }}
       STAGE_URL: ${{ inputs.origin }}
     steps:
-      - name: Reject a non-main dispatch or malformed inputs before checkout
-        env:
-          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
-          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
-          HAS_R2: ${{ secrets.R2_PUBLISH_TOKEN != '' }}
+      - name: Reject a non-main dispatch before checkout
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$GITHUB_REF_PROTECTED" != "true" ]; then
             echo "::error::Central stage preview held: dispatch from protected main only."
             exit 1
           fi
-          # CONTOURS (yes/no) is fixed here from the region alone; later steps pin, render and check contours
-          # only for a contour-bearing region.
-          case "$REGION" in
-            big-sur-coast|cambria-san-simeon|south-big-sur-san-simeon|point-arguello-conception|fort-bragg-point-arena|shelter-cove-north-mendocino|humboldt-bay-cape-mendocino) contours=yes;;
-            monterey-point-sur|santa-cruz-monterey-bay) contours=no;;
-            *) echo "::error::Central stage preview held: region is not a Central Coast stage region."; exit 1;;
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .preview-controller
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/__init__.py
+            scripts/relief/__init__.py
+            scripts/relief/morro_stage_preview.py
+            scripts/relief/morro_stage_controller.py
+            scripts/relief/stage_region_facts.py
+            scripts/wrangler_config.mjs
+            scripts/relief/morro_sources_overlay.py
+            scripts/build_sources_register.py
+            tests/__init__.py
+            tests/_support.py
+            tests/contract/__init__.py
+            tests/contract/test_commercial_sources.py
+            src/skippercast/
+            catalog/relief/
+            catalog/stage-regions.json
+            regions/*/region.json
+            catalog/sources.json
+            requirements-publish.txt
+            wrangler.jsonc
+          sparse-checkout-cone-mode: false
+      - name: Move the controller out of the candidate tree
+        run: |
+          rm -rf "$RUNNER_TEMP/preview-controller"
+          mv .preview-controller "$RUNNER_TEMP/preview-controller"
+          echo "CONTROLLER=$RUNNER_TEMP/preview-controller" >> "$GITHUB_ENV"
+          # The runner context is not available in job-level env (the whole file was invalid with it there).
+          echo "PLAN_DIR=$RUNNER_TEMP/central-stage-plan" >> "$GITHUB_ENV"
+      - name: Validate the region on the trusted controller and check preview pins
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          HAS_R2: ${{ secrets.R2_PUBLISH_TOKEN != '' }}
+        run: |
+          facts=$(python3 -I "$CONTROLLER/scripts/relief/stage_region_facts.py" "$REGION")
+          case "$facts" in
+            'group=central contours=fit-whole-line') contours=yes;;
+            'group=central contours=none') contours=no;;
+            *) echo "::error::Central stage preview held: not a Central stage declaration."; exit 2;;
           esac
           # Whole-value matches (bash [[ =~ ]]), never line-oriented grep -x: a multi-line value with one
           # valid line is held.
@@ -234,30 +265,6 @@ jobs:
           echo "CONTOURS=$contours" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.workflow_sha }}
-          path: .preview-controller
-          persist-credentials: false
-          sparse-checkout: |
-            scripts/__init__.py
-            scripts/relief/__init__.py
-            scripts/relief/morro_stage_preview.py
-            scripts/relief/morro_stage_controller.py
-            scripts/wrangler_config.mjs
-            src/skippercast/
-            catalog/relief/pointer.schema.json
-            catalog/sources.json
-            requirements-publish.txt
-            wrangler.jsonc
-          sparse-checkout-cone-mode: false
-      - name: Move the controller out of the candidate tree
-        run: |
-          rm -rf "$RUNNER_TEMP/preview-controller"
-          mv .preview-controller "$RUNNER_TEMP/preview-controller"
-          echo "CONTROLLER=$RUNNER_TEMP/preview-controller" >> "$GITHUB_ENV"
-          # The runner context is not available in job-level env (the whole file was invalid with it there).
-          echo "PLAN_DIR=$RUNNER_TEMP/central-stage-plan" >> "$GITHUB_ENV"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
           ref: ${{ inputs.candidate }}
           fetch-depth: 0
           persist-credentials: false
@@ -277,7 +284,7 @@ jobs:
           if [ "$CONTOURS" = yes ]; then
             pins+=(--detail-sha256 "$DETAIL_SHA256" --overview-sha256 "$OVERVIEW_SHA256")
           fi
-          python3 -I scripts/relief/morro_sources_overlay.py --tree . --out "$RUNNER_TEMP/sources-overlay" --region "$REGION" \
+          python3 -I "$CONTROLLER/scripts/relief/morro_sources_overlay.py" --tree . --out "$RUNNER_TEMP/sources-overlay" --region "$REGION" \
             "${pins[@]}" > "$PLAN_DIR/sources-overlay.json"
       - name: Feed the /sources overlay into the build input
         run: |
