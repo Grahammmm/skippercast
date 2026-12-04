@@ -167,6 +167,29 @@ class WithholdTests(unittest.TestCase):
         self.assertEqual(census.returncode, 1, census.stderr)
         self.assertIn("withheld_health_markers=1", census.stdout)
 
+    def test_census_refuses_restricted_object_keys_without_printing_them(self):
+        # The scrub does not know this shape; the census must catch key-only markers.
+        for key in ("catches-legacy", "charter-reports: source_stale", "charter_reports_legacy",
+                    "charter_reports", "recent_report_days_ok"):
+            with self.subTest(key=key):
+                self.put("unexpected.json", json.dumps({"unfamiliar": [{key: {}}]}))
+                self.assertEqual(self.run_script("withhold_catch").returncode, 0)
+                census = self.run_script("data_branch_census")
+                self.assertEqual(census.returncode, 1, census.stderr)
+                self.assertEqual(census.stdout, "json_files=1 files_with_report_rows=0 total_report_rows=0 "
+                                 "charter_report_sources=0 withheld_health_markers=1\n")
+                self.assertEqual(census.stderr, "")
+        self.put("unexpected.json", json.dumps({"unfamiliar": [{"buoy: source_stale": {}}]}))
+        self.assertEqual(self.run_script("data_branch_census").returncode, 0)
+
+    def test_duplicate_auxiliary_keys_cannot_hide_restricted_markers(self):
+        # The default JSON decoder keeps only the last value of duplicate keys.
+        self.put("unexpected.json", '{"nested":{"catches-legacy":{}},"nested":{}}')
+        census = self.run_script("data_branch_census")
+        self.assertEqual(census.returncode, 2)
+        self.assertEqual(census.stdout, "")
+        self.assertNotIn("catches-legacy", census.stderr)
+
     def test_malformed_auxiliary_json_blocks_publication(self):
         self.put("unexpected.json", "{")
         self.assertEqual(self.run_script("data_branch_census").returncode, 2)
