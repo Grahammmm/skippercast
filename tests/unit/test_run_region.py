@@ -158,6 +158,20 @@ def test_explicit_shots_runtime_visible_in_dry_run_and_forwarded_only_to_shots(b
     ]
 
 
+def test_explicit_shots_runtime_cannot_resolve_into_the_forbidden_root(box, capsys):
+    # An executable override must not bypass the input-path guard via a symlink.
+    vault = box.root / 'vault'
+    vault.mkdir()
+    box.cfg.forbidden_root = str(vault)
+    node = vault / 'node'
+    node.touch()
+    link = box.root / 'node22'
+    link.symlink_to(node)
+    assert box.run('--node', str(link), through='shots') == RR.EXIT_REFUSED
+    assert f'input-path: {link} is under {vault}' in capsys.readouterr().out
+    assert not box.calls()
+
+
 def pinned_file(path, content):
     path.write_bytes(content)
     return {'path': str(path), 'sha256': hashlib.sha256(content).hexdigest()}

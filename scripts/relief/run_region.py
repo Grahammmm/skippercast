@@ -369,8 +369,8 @@ def stage_extras(args, out):
     }
     if args.census:
         extra['census-bind'] = ['--from', args.census, '--sha256', args.census_sha256]
-    if args.node:
-        extra['shots'] += ['--node', args.node]
+    if node := getattr(args, 'node', None):
+        extra['shots'] += ['--node', node]
     for stage in SCOPED_STAGES:
         extra[stage] = ['--scope', args.scope]
     if args.region_config:
