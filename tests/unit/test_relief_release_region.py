@@ -46,6 +46,29 @@ APPLY = ['--pr', '42', '--head', 'a' * 40, '--region', 'test-region', '--preview
          '--out', '.', '--apply']
 
 
+def test_review_packet_emitted_only_after_preview_and_never_applies(reviewed, monkeypatch, capsys):
+    argv = [*APPLY[:-1], '--review-packet']
+    argv[argv.index('test-region')] = reviewed.pointer['region']
+    data = json.dumps(reviewed.pointer).encode()
+    monkeypatch.setattr(op, 'SCOPE', reviewed.scope)
+    monkeypatch.setattr(op, 'command', lambda *_: pytest.fail('packet reached a writer'))
+    monkeypatch.setattr(op, 'pull', lambda _: ({}, set()))
+    monkeypatch.setattr(op, 'blob', lambda *_: data)
+    def stale(*_):
+        raise op.Refusal('preview is stale')
+    monkeypatch.setattr(op, 'preview', stale)
+    assert op.main(argv) == 1 and capsys.readouterr().out == ''
+    monkeypatch.setattr(op, 'preview', lambda *_: None)
+    assert op.main(argv) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        'schema': 'sc-preview-review/1', 'pr': 42, 'head': 'a' * 40, 'preview_run': 321,
+        'pointer_sha256': hashlib.sha256(data).hexdigest(),
+        **{k: reviewed.pointer[k] for k in ('region', 'generation', 'envelope_sha256')},
+    }
+    with pytest.raises(SystemExit):
+        op.main([*argv, '--apply'])
+
+
 @pytest.fixture
 def claim_path(tmp_path, monkeypatch):
     path = tmp_path / 'writer.lock'
