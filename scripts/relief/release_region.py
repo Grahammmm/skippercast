@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -29,6 +31,7 @@ VERDICTS = HOME / 'reports/reviews/VERDICTS.tsv'
 TRANSPORT_HOLD = 'hold: relief transport pending'
 SHA = re.compile(r'[0-9a-f]{40}')
 REVIEWER = 'codex-reviewer'
+R8_DB = Path.home() / '.hermes/kanban/boards/skippercast/kanban.db'
 
 
 class Refusal(ValueError):
@@ -66,6 +69,14 @@ def scope():
     except OSError:
         allowed = False
     require(allowed, 'RELIEF-PUBLISH-SCOPE must be exactly ALL; no release actions taken')
+
+
+def check_r8_board():
+    # In a dispatcher worker, an inherited database pin outranks --board.
+    # Respect that fence; never clear it to reach another board.
+    pin = os.environ.get('HERMES_KANBAN_DB', '').strip()
+    require(not pin or Path(pin).expanduser().resolve() == R8_DB.resolve(),
+            'inherited Hermes database is not the SkipperCast R8 board')
 
 
 def blob(commit, path):
@@ -241,6 +252,8 @@ def ensure_release(args, tag, files, expected, note, recheck):
 
 def run(args):
     scope()
+    if args.apply:
+        check_r8_board()
     _, labels = pull(args)
     require(not args.apply or TRANSPORT_HOLD in labels, 'apply requires the dedicated transport hold first')
     pointer_bytes = blob(args.head, f'catalog/relief/{args.region}.json')
@@ -324,12 +337,6 @@ def run(args):
 
 
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    # Only the wrapper should supply this marker. The lock is held by the
-    # installed claim helper while its child runs, including all GitHub writes.
-    locked = argv[:1] == ['--_under-claim']
-    if locked:
-        argv.pop(0)
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--region', required=True)
     parser.add_argument('--pr', type=int, required=True)
@@ -342,12 +349,20 @@ def main(argv=None):
         parser.error('need a region ID, full lowercase candidate SHA, positive PR and run IDs')
     args.out = args.out.resolve()
     try:
-        if args.apply and not locked:
-            # The parent shell retains the lock. An inherited launcher claim is
-            # interpreted only by the installed helper, not by this entry point.
-            return subprocess.call(['sh', str(CLAIM), 'run', REPO, str(args.pr), sys.executable,
-                                    str(Path(__file__).resolve()), '--_under-claim', *argv], cwd=ROOT)
-        run(args)
+        if args.apply:
+            # Use the fleet claim's canonical path and acquire its actual lock
+            # in this process. Neither CLI arguments nor env hints confer custody.
+            claim = Path(command('sh', str(CLAIM), 'path', REPO, str(args.pr)).decode().strip())
+            require(claim.is_absolute(), 'PR writer claim path is invalid')
+            with claim.open('ab') as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print('REFUSED: PR writer claim is busy; no release actions taken', file=sys.stderr)
+                    return 75
+                run(args)
+        else:
+            run(args)
     except Refusal as error:
         print(f'REFUSED: {error}', file=sys.stderr)
         return 1

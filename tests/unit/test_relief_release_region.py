@@ -1,4 +1,5 @@
 """Operator contract: prepare only reviewed public bytes; refuse changed authority before writes."""
+import fcntl
 import hashlib
 import json
 from types import SimpleNamespace
@@ -41,19 +42,61 @@ def test_only_current_native_r8_run_can_approve(failure):
         op.authenticate(doc, 'pinned title', 'pinned body', verdict)
 
 
-def test_apply_takes_one_writer_claim_and_preserves_busy_status(monkeypatch):
-    def call(argv, **_):
-        assert argv[:5] == ['sh', str(op.CLAIM), 'run', op.REPO, '42']
-        return 75
+APPLY = ['--pr', '42', '--head', 'a' * 40, '--region', 'test-region', '--preview-run', '321',
+         '--out', '.', '--apply']
 
-    monkeypatch.setattr(op.subprocess, 'call', call)
+
+@pytest.fixture
+def claim_path(tmp_path, monkeypatch):
+    path = tmp_path / 'writer.lock'
+
+    def command(*argv):
+        assert argv == ('sh', str(op.CLAIM), 'path', op.REPO, '42')
+        return (str(path) + '\n').encode()
+
+    monkeypatch.setattr(op, 'command', command)
+    return path
+
+
+def test_apply_refuses_busy_writer_even_with_inherited_claim_hint(claim_path, monkeypatch):
+    monkeypatch.setenv('PR_CLAIM_HELD', str(claim_path))
     monkeypatch.setattr(op, 'run', lambda _: pytest.fail('busy writer reached the release path'))
-    assert op.main(['--pr', '42', '--head', 'a' * 40, '--region', 'test-region', '--preview-run', '321',
-                    '--out', '.', '--apply']) == 75
+    with claim_path.open('ab') as incumbent:
+        fcntl.flock(incumbent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert op.main(APPLY) == 75
+        with pytest.raises(SystemExit) as error:
+            op.main(['--_under-claim', *APPLY])
+        assert error.value.code == 2
+
+
+def test_apply_holds_claim_through_operator_and_releases_it(claim_path, monkeypatch):
+    called = []
+
+    def run(args):
+        assert args.apply
+        with claim_path.open('ab') as contender, pytest.raises(BlockingIOError):
+            fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        called.append(args.pr)
+
+    monkeypatch.setattr(op, 'run', run)
+    assert op.main(APPLY) == 0
+    assert called == [42]
+    with claim_path.open('ab') as contender:
+        fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_wrong_inherited_board_refuses_before_queue_or_release_writes(tmp_path, monkeypatch):
+    marker = tmp_path / 'RELIEF-PUBLISH-SCOPE'
+    marker.write_text('ALL\n')
+    monkeypatch.setattr(op, 'SCOPE', marker)
+    monkeypatch.setenv('HERMES_KANBAN_DB', str(tmp_path / 'other-board' / 'kanban.db'))
+    monkeypatch.setattr(op, 'command', lambda *_: pytest.fail('wrong board reached a subprocess'))
+    with pytest.raises(op.Refusal, match='SkipperCast R8 board'):
+        op.run(SimpleNamespace(apply=True, pr=42))
 
 
 @pytest.mark.parametrize('refusal', [None, 'preview asset', 'uploaded asset', 'scope changed'])
-def test_authenticated_prepare_to_release_and_comment(reviewed, monkeypatch, capsys, refusal):
+def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkeypatch, capsys, refusal):
     args = SimpleNamespace(pr=42, head='a' * 40, region=reviewed.pointer['region'], preview_run=321,
                            out=reviewed.release.parents[3], apply=True)
     pointer_bytes = json.dumps(reviewed.pointer).encode()
@@ -71,6 +114,8 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, monkeypatch, cap
         readback['assets'][0]['size'] += 1
 
     monkeypatch.setattr(op, 'SCOPE', reviewed.scope)
+    monkeypatch.setattr(op, 'R8_DB', tmp_path / 'skippercast' / 'kanban.db')
+    monkeypatch.setenv('HERMES_KANBAN_DB', str(op.R8_DB))
     monkeypatch.setattr(op, 'blob', lambda *_: pointer_bytes)
     monkeypatch.setattr(op, 'pull', lambda _: ({'comments': comments}, {op.TRANSPORT_HOLD}))
     monkeypatch.setattr(op, 'preview', lambda *_: None)

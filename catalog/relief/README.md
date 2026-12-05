@@ -129,8 +129,11 @@ python scripts/relief/release_region.py --region ID --pr NUMBER --head SHA \
     --preview-run RUN_ID --out OUT
 ```
 
-This is a read-only check. To write, add `--apply`; the entry point takes the
-one-writer claim. The pointer PR needs the exact technical label
+This is a read-only check. To write, add `--apply`; the entry point must acquire
+the one-writer claim itself and refuses if it is busy, including when a parent
+already holds it. An inherited Hermes database pin must resolve to the shared
+SkipperCast board; a different pin is refused before any R8 or release action.
+The pointer PR needs the exact technical label
 `hold: relief transport pending` before it goes ready, so the merge driver
 cannot merge it before the transport exists. Never reuse or remove an owner
 hold for this. A held PR does not get an automatic code review from the merge
