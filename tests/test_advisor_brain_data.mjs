@@ -1,7 +1,8 @@
 // Fishing Friend brain v1 data (spec 012 FR-001/FR-002): catalog/advisor/audience-playbook.json and
 // catalog/advisor/species-drivers.json. Contracts: the playbook covers 6 modes x 3 region groups, every
-// condition check names its SkipperCast tool or says what is missing, spearfishing leads with visibility and
-// surge, and no shore/kayak/pier/dive trip is ever cleared without cited limits (score/safety.ts). Every
+// condition check names its SkipperCast tool (a get_conditions path that exists on the real result) or says what
+// is missing, spearfishing leads with alerts, visibility and surge, every high-surf safety gate is checked, and no
+// shore/kayak/pier/dive trip is ever cleared without cited limits (score/safety.ts). Every
 // driver card covers the same nine drivers; a known driver cites a public https source with a date and a
 // confidence, an unknown one says what is missing; rules are never copied. Internal-only research hosts
 // (party-boat counts, RecFIN exports) must never appear in these public files. The fixture rows were typed
@@ -13,8 +14,13 @@ import {readdirSync, existsSync, readFileSync} from 'node:fs';
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const PLAYBOOK = read('../catalog/advisor/audience-playbook.json');
 const CARDS = read('../catalog/advisor/species-drivers.json');
+// The real get_conditions result (tripConditions) for the fixture feeds; the region config must be set before the import.
+globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
+globalThis.DEPLOYMENT = read('../deployments/production.json');
 const {resolveSpecies} = await import('../server/advisor/answers/resolve.ts');
 const {ANGLER_TYPES} = await import('../server/advisor/score/safety.ts');
+const {tripConditions} = await import('../server/advisor/answers/planning.ts');
+const {advisorSettings} = await import('../server/advisor/settings.ts');
 
 const MODES = ['charter', 'private_boat', 'kayak', 'shore', 'pier', 'spear'];
 const GROUPS = ['North', 'Central', 'South'];
@@ -50,20 +56,54 @@ test('playbook: 6 modes x 3 region groups, each with checks, a safety gate, rule
 test('playbook: a check with no feed says what is missing; a fed check names a SkipperCast tool', () => {
   for (const [id, check] of Object.entries(PLAYBOOK.checks)) {
     assert.ok(check.missing_say.length > 10, id);
-    if (check.data !== null) assert.match(check.data, /^(get_conditions\.\w+|get_port_report|get_rules|species-drivers\.json)$/, id);
+    if (check.data !== null) assert.match(check.data, /^(get_conditions\.(\w+|days\[\]\.\w+)|get_port_report|get_rules|species-drivers\.json)$/, id);
   }
-  for (const id of ['tide', 'visibility', 'surge', 'surf', 'water_temp']) assert.equal(PLAYBOOK.checks[id].data, null, `${id} has no feed yet`);
+  for (const id of ['tide', 'visibility', 'surge', 'surf', 'water_temp', 'high_surf_alert']) assert.equal(PLAYBOOK.checks[id].data, null, `${id} has no feed yet`);
 });
 
-test('playbook: spearfishing leads with visibility and surge and never gives boat depth advice; no trip is cleared without cited limits', () => {
+// Terra RETURN 1 at c21e794a: wind, seas and swell are per day (days[]), not at the result root; a field name
+// that only looks plausible must fail here, so every get_conditions path is read off a real tripConditions result.
+test('playbook: every get_conditions path resolves on the real get_conditions result', async () => {
+  const intel = read('./fixtures/feeds/intelligence.json'), daily = read('./fixtures/feeds/daily-latest.json');
+  const feeds = async url => /intelligence\.json$/.test(url) ? intel : /latest\.json$/.test(url) ? daily : Promise.reject(Error('no feed'));
+  // The fixture forecast covers 17:00-19:00 local on its run day.
+  const out = await tripConditions({port: 'morro-bay', date: 'today', start_hour: 17, end_hour: 20},
+    {now: Date.parse(intel.completed_at), language: 'en', deps: {feeds}, contact: null, settings: advisorSettings({})});
+  assert.equal(out.error, undefined);
+  assert.ok(out.days.length && out.days[0].available, 'the fixture day has a forecast');
+  const paths = Object.values(PLAYBOOK.checks).map(c => c.data).filter(d => d?.startsWith('get_conditions.'));
+  assert.deepEqual(paths.sort(), ['get_conditions.advisories', 'get_conditions.days[].seas_ft', 'get_conditions.days[].swell_ft', 'get_conditions.days[].wind_kt']);
+  for (const path of paths) {
+    const [, leaf, root] = path.match(/^get_conditions\.(?:days\[\]\.(\w+)|(\w+))$/);
+    if (!leaf) { assert.ok(Object.hasOwn(out, root), `${path}: not on the result`); continue; }
+    for (const day of out.days) assert.ok(Object.hasOwn(day, leaf), `${path}: not on each day`);
+    const v = out.days[0][leaf];
+    assert.ok(Array.isArray(v) && v.length === 2 && v.every(Number.isFinite), `${path}: no low-high reading on the fixture day`);
+  }
+  assert.ok(Array.isArray(out.advisories) && out.advisories.length, 'the fixture has an advisory');
+});
+
+test('playbook: spearfishing leads with alerts, visibility and surge and never gives boat depth advice; no trip is cleared without cited limits', () => {
   const spear = PLAYBOOK.modes.spear;
-  assert.deepEqual(spear.check_first.slice(0, 3), ['marine_alerts', 'visibility', 'surge']);
-  assert.deepEqual(spear.answer_order.slice(0, 3), ['marine_alerts', 'visibility', 'surge']);
+  assert.deepEqual(spear.check_first.slice(0, 4), ['marine_alerts', 'high_surf_alert', 'visibility', 'surge']);
+  assert.deepEqual(spear.answer_order.slice(0, 4), ['marine_alerts', 'high_surf_alert', 'visibility', 'surge']);
   assert.ok(spear.never.some(n => /boat-only depth/.test(n)));
   assert.equal(PLAYBOOK.modes.charter.safety.gate, 'captain-decides');
   assert.equal(PLAYBOOK.modes.private_boat.safety.gate, 'boat-call');
   for (const id of ['kayak', 'shore', 'pier', 'spear']) assert.equal(PLAYBOOK.modes[id].safety.gate, 'cannot-clear', id);
   for (const id of ['shore', 'pier']) assert.equal(PLAYBOOK.modes[id].check_first[0], 'high_surf_alert', id);
+});
+
+// Terra RETURN 2 at c21e794a: a safety gate on the high surf advisory is useless unless the mode checks it, and with no
+// NWS surf advisory feed that check's missing wording is the only prompt to look it up.
+test('playbook: a mode whose safety gate names a high surf advisory checks it, and says the feed is missing', () => {
+  assert.match(PLAYBOOK.checks.high_surf_alert.missing_say, /high surf advisory/i);
+  const gated = Object.entries(PLAYBOOK.modes).filter(([, m]) => m.safety.thresholds.some(t => /high surf advisory/i.test(t.rule))).map(([id]) => id);
+  assert.deepEqual(gated, ['shore', 'pier', 'spear']);
+  for (const id of gated) {
+    assert.ok(PLAYBOOK.modes[id].check_first.includes('high_surf_alert'), `${id}: checks for the high surf advisory`);
+    assert.ok(PLAYBOOK.modes[id].answer_order.includes('high_surf_alert'), `${id}: answers it`);
+  }
 });
 
 test('playbook: every SkipperCast region is in exactly one region group', () => {
