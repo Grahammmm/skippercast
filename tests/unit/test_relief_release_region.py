@@ -90,6 +90,7 @@ def test_wrong_inherited_board_refuses_before_queue_or_release_writes(tmp_path, 
     marker = tmp_path / 'RELIEF-PUBLISH-SCOPE'
     marker.write_text('ALL\n')
     monkeypatch.setattr(op, 'SCOPE', marker)
+    monkeypatch.setattr(op, 'HERMES_ROOT', tmp_path / 'canonical-hermes')
     for key in ('HERMES_KANBAN_DB', 'HERMES_KANBAN_HOME', 'HERMES_HOME'):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv(override, str(tmp_path / 'other-board'))
