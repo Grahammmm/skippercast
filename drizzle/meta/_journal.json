@@ -162,6 +162,13 @@
       "when": 1795953332405,
       "tag": "0022_advisor_trip_outcomes",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796511241477,
+      "tag": "0023_advisor_fishing_mode",
+      "breakpoints": true
     }
   ]
 }

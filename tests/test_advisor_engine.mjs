@@ -21,6 +21,7 @@ globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const engine = await import('../server/advisor/engine.ts');
 const {runTurn, engineHandler, rulesGuard, statesRuleNumber, stripMarkdown, capReply, buildMessages, STAGE_TWO_FLOWS, MAX_TOOL_ROUNDS, MAX_TOKENS, TEMPERATURE} = engine;
+const {systemPrompt} = await import('../server/advisor/prompts/system.ts');
 const {detectLanguage, chooseLanguage, parseCommand, COMMANDS} = await import('../server/advisor/intents.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {consumeAdvisor, runInline, notifyAdmin, ADVISOR_QUEUE_NAME} = await import('../server/advisor/consumer.ts');
@@ -482,6 +483,25 @@ dbTest('tools are filtered by role: anglers never see skipper tools; offer_text_
   assert.ok(skipper.includes('read_count_board') && skipper.includes('add_crew') && !skipper.includes('share_angler_photo'));
   assert.ok(web.includes('offer_text_link') && !angler.includes('offer_text_link'));
   for (const list of [angler, skipper, web]) assert.ok(!list.some(n => /verify|approve|publish|admin/.test(n)), 'no admin tools');
+});
+
+dbTest('spec 012: get_approach, the HOW THEY FISH rule and the how-they-fish brief line only in the private preview; a saved mode shows in the brief', async () => {
+  const turn = async (env, mode = null) => {
+    const {sql, env: e} = setup({contact: {home_port: 'morro-bay'}, env: {ANTHROPIC_API_KEY: 'k', ...env}});
+    seen(sql);
+    if (mode) sql.prepare('UPDATE advisor_contacts SET fishing_mode=? WHERE id=?').run(mode, 'c1');
+    const api = fakeApi([{status: 200, body: {content: [{type: 'text', text: 'ok'}], stop_reason: 'end_turn', usage: {}}}]);
+    await quiet(() => run(e, contactRow(sql), inbound(sql, 'worth diving this weekend?'), {fetcher: api.fetcher}));
+    const r = api.requests[0];
+    return {tools: r.tools.map(t => t.name), prompt: r.system[0].text, brief: r.system[1].text};
+  };
+  const off = await turn({});
+  assert.ok(!off.tools.includes('get_approach') && !off.prompt.includes('HOW THEY FISH') && !off.brief.includes('how they fish'));
+  assert.equal(off.prompt, systemPrompt('en'), 'outside the preview the cached prompt is byte for byte unchanged');
+  const on = await turn({ADVISOR_WEB_INVITE: 'invite-code'});
+  assert.ok(on.tools.includes('get_approach') && on.prompt.includes('HOW THEY FISH'));
+  assert.match(on.brief, /- how they fish: not given yet/);
+  assert.match((await turn({ADVISOR_WEB_INVITE: 'invite-code'}, 'spear')).brief, /- how they fish: spearfishing or freediving \(spear\)/);
 });
 
 dbTest('the hard-stop signal aborts the model call', async () => {
