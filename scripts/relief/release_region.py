@@ -278,6 +278,13 @@ def run(args):
     preview(args, pointer_bytes, pointer)
     title, body, verdict = review_request(args, pointer_bytes, pointer)
     if not args.apply:
+        if args.review_packet:
+            print(json.dumps({'schema': 'sc-preview-review/1', 'region': args.region, 'pr': args.pr,
+                              'head': args.head, 'preview_run': args.preview_run,
+                              'pointer_sha256': hashlib.sha256(pointer_bytes).hexdigest(),
+                              'generation': pointer['generation'], 'envelope_sha256': pointer['envelope_sha256']},
+                             sort_keys=True))
+            return
         print(title)
         print('Preview readback passed. No writes (--apply to continue).')
         return
@@ -358,7 +365,9 @@ def main(argv=None):
     parser.add_argument('--head', required=True)
     parser.add_argument('--preview-run', type=int, required=True)
     parser.add_argument('--out', type=Path, required=True, help='local relief output root (contains region directories)')
-    parser.add_argument('--apply', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--apply', action='store_true')
+    mode.add_argument('--review-packet', action='store_true', help='print checked preview pins as JSON, not a verdict')
     args = parser.parse_args(argv)
     if not transport.REGION.fullmatch(args.region) or not SHA.fullmatch(args.head) or min(args.pr, args.preview_run) < 1:
         parser.error('need a region ID, full lowercase candidate SHA, positive PR and run IDs')
