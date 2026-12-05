@@ -63,6 +63,8 @@ from typing import Any
 from skippercast.paths import repo_root
 
 SCHEMA = 'sc-stage-receipt/1'
+# The binder writes provenance beside receipts, not a producer-stage receipt.
+CENSUS_BINDING_RECORD = 'census_bind.json'
 MAX_ATTEMPTS = 2
 STATUSES = ('ok', 'failed', 'held')
 STAGE_NAME = re.compile(r'[a-z][a-z0-9_]{0,63}')
@@ -426,6 +428,8 @@ class Region:
         """Every (stage, scope) with a receipt file, sorted."""
         found = []
         for name in sorted(self._receipt_names()):
+            if name == CENSUS_BINDING_RECORD:
+                continue
             stage, _, scope = name[:-len('.json')].partition('.')
             try:
                 check_names(stage, scope or None)

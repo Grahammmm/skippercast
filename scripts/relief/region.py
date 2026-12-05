@@ -16,6 +16,8 @@ A module with only ``main(argv)`` gets the remaining arguments and manages its o
 ``status`` prints every receipt of the region in upstream-first order with the done rule's
 verdict: done, stale (an upstream generation changed or is not done), unproved (an output
 no longer re-hashes), failed, running, held, invalid.
+When present, the census binding record is listed separately by its region-relative path
+(``census_binding`` in JSON). Its presence is not a stage verdict.
 
 ``--out`` defaults to ``$SC_RELIEF_OUT``. Exit codes: 0 done or ok, 1 failed, 2 usage or
 unknown stage, 3 blocked by an upstream stage or a missing input, 4 held, 5 already running.
@@ -86,13 +88,20 @@ def status(argv):
     except receipts.ReceiptError as exc:
         parser.error(str(exc))
     rows = receipts.chain(region)
+    binding = region.stages_dir / receipts.CENSUS_BINDING_RECORD
+    binding_path = binding.relative_to(region.dir).as_posix() if not binding.is_symlink() and binding.is_file() else None
     if args.json:
-        print(json.dumps({'region': region.id, 'dir': str(region.dir), 'stages': [
+        report = {'region': region.id, 'dir': str(region.dir), 'stages': [
             {'key': key, 'state': v.state, 'reason': v.reason,
              'generation': (v.receipt or {}).get('generation'), 'attempt': (v.receipt or {}).get('attempt'),
-             'upstream': (v.receipt or {}).get('upstream') or []} for key, v in rows]}, indent=1))
+             'upstream': (v.receipt or {}).get('upstream') or []} for key, v in rows]}
+        if binding_path is not None:
+            report['census_binding'] = binding_path
+        print(json.dumps(report, indent=1))
         return 0
     print(f'region {region.id}  ({region.dir})')
+    if binding_path is not None:
+        print(f'  census binding metadata: {binding_path}')
     if not rows:
         print('  no stage receipts')
         return 0
