@@ -103,10 +103,26 @@ def test_board_pin_is_resolved_in_the_queue_command_working_directory(tmp_path, 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(op, 'HERMES_ROOT', tmp_path)
     monkeypatch.setattr(op, 'ROOT', tmp_path / 'checkout')
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path / 'profiles' / 'lead'))
+    monkeypatch.delenv('HERMES_KANBAN_HOME', raising=False)
     monkeypatch.setenv('HERMES_KANBAN_DB', str(op.R8_DB_PATH))
     with pytest.raises(op.Refusal, match='SkipperCast R8 board'):
         op.check_r8_board()
     monkeypatch.setenv('HERMES_KANBAN_DB', str(op.HERMES_ROOT / op.R8_DB_PATH))
+    op.check_r8_board()
+
+
+@pytest.mark.parametrize('home_key', ['HERMES_KANBAN_HOME', 'HERMES_HOME'])
+def test_canonical_pin_requires_matching_named_board(tmp_path, monkeypatch, home_key):
+    root = tmp_path / 'canonical'
+    monkeypatch.setattr(op, 'HERMES_ROOT', root)
+    monkeypatch.delenv('HERMES_KANBAN_HOME', raising=False)
+    monkeypatch.setenv('HERMES_HOME', str(root))
+    monkeypatch.setenv('HERMES_KANBAN_DB', str(root / op.R8_DB_PATH))
+    monkeypatch.setenv(home_key, str(tmp_path / 'other'))
+    with pytest.raises(op.Refusal, match='SkipperCast R8 board'):
+        op.check_r8_board()
+    monkeypatch.setenv(home_key, str(root))
     op.check_r8_board()
 
 
@@ -131,6 +147,8 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
     monkeypatch.setattr(op, 'SCOPE', reviewed.scope)
     monkeypatch.setattr(op, 'HERMES_ROOT', tmp_path)
     monkeypatch.setenv('HERMES_KANBAN_DB', str(tmp_path / op.R8_DB_PATH))
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path))
+    monkeypatch.delenv('HERMES_KANBAN_HOME', raising=False)
     monkeypatch.setattr(op, 'blob', lambda *_: pointer_bytes)
     monkeypatch.setattr(op, 'pull', lambda _: ({'comments': comments}, {op.TRANSPORT_HOLD}))
     monkeypatch.setattr(op, 'preview', lambda *_: None)

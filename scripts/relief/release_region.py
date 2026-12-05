@@ -73,22 +73,24 @@ def scope():
 
 
 def check_r8_board():
-    # In a dispatcher worker, an inherited database pin outranks --board.
-    # Respect that fence and resolve overrides in the CLI subprocess's cwd.
+    # A fenced worker can use its DB pin while a lead CLI can use --board.
+    # Require both possible destinations to agree, regardless of precedence.
     pin = os.environ.get('HERMES_KANBAN_DB', '').strip()
     board_home = os.environ.get('HERMES_KANBAN_HOME', '').strip()
     profile_home = os.environ.get('HERMES_HOME', '')
+    expected = (HERMES_ROOT / R8_DB_PATH).resolve()
     if pin:
-        database = ROOT / Path(pin).expanduser()
-    elif board_home:
+        require((ROOT / Path(pin).expanduser()).resolve() == expected,
+                'inherited Hermes database is not the SkipperCast R8 board')
+    if board_home:
         database = ROOT / Path(board_home).expanduser() / R8_DB_PATH
     else:
         # On this host, standard profiles share the same board root. Do not
-        # infer a board from a custom Hermes root without an explicit DB pin.
+        # infer a board from a custom Hermes root, even with a matching pin.
         require(not profile_home or (ROOT / profile_home).resolve().is_relative_to(HERMES_ROOT.resolve()),
                 'inherited Hermes home does not establish the SkipperCast R8 board')
         database = HERMES_ROOT / R8_DB_PATH
-    require(database.resolve() == (HERMES_ROOT / R8_DB_PATH).resolve(),
+    require(database.resolve() == expected,
             'inherited Hermes database is not the SkipperCast R8 board')
 
 
