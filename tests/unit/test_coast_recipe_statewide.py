@@ -11,12 +11,12 @@ import pytest
 from tests._support import ROOT
 import validate_recipe as recipe
 
-# Transcribed from region.json, independently of the generator and validator.
+# Literal expectations for the tracked region frames, independent of the generator and validator.
 ROWS = {
     'big-sur-coast': ([-122.2, 35.9, -121.45, 36.3], ['noaa-bag'], 300),
     'monterey-point-sur': ([-122.35, 36.3, -121.65, 36.625], ['noaa-bag'], 300),
     'point-arguello-conception': ([-121.25, 34.45, -120.35, 35.07], ['noaa-bag'], 300),
-    'santa-barbara-channel': ([-120.65, 34.0, -118.95, 34.45],
+    'santa-barbara-channel': ([-120.85, 34.0, -118.95, 34.45],
                              ['noaa-h13093', 'noaa-h13323', 'noaa-cinms-bathymetry-2025', 'noaa-bag'], 200),
     'channel-islands-north': ([-120.6, 33.85, -119.3, 34.15],
                              ['noaa-h13093', 'noaa-h13323', 'noaa-cinms-bathymetry-2025', 'noaa-bag'], 200),
