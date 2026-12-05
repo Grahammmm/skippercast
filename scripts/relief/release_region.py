@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Lead-only Central region release operator; read-only unless --apply is given."""
+from __future__ import annotations
+
+import argparse
+import csv
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from typing import Literal, overload
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'src'))
+from skippercast.relief import package, stage_transport as transport  # noqa: E402
+
+REPO = transport.REPOSITORY
+API = f'repos/{REPO}'
+WEB = f'https://github.com/{REPO}'
+STAGE = 'https://skippercast-central-stage.g4651.workers.dev'
+HOME = Path.home() / 'agent-work'
+SCOPE = HOME / 'modes/RELIEF-PUBLISH-SCOPE'
+CLAIM = HOME / 'astra-scratch/pr_claim.sh'
+VERDICTS = HOME / 'reports/reviews/VERDICTS.tsv'
+TRANSPORT_HOLD = 'hold: relief transport pending'
+SHA = re.compile(r'[0-9a-f]{40}')
+REVIEWER = 'codex-reviewer'
+HERMES_ROOT = Path.home() / '.hermes'
+R8_DB_PATH = Path('kanban/boards/skippercast/kanban.db')
+
+
+class Refusal(ValueError):
+    pass
+
+
+def require(ok, message):
+    if not ok:
+        raise Refusal(message)
+
+
+@overload
+def command(*args: str, allow_missing: Literal[False] = False) -> bytes: ...
+
+
+@overload
+def command(*args: str, allow_missing: Literal[True]) -> bytes | None: ...
+
+
+def command(*args, allow_missing=False):
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, timeout=600)
+    if allow_missing and result.returncode == 1 and result.stderr.strip() == b'release not found':
+        return None
+    require(result.returncode == 0, f'{args[0]} {args[1]} failed (exit {result.returncode}); reconcile before retry')
+    return result.stdout
+
+
+def gh(*args):
+    return json.loads(command('gh', *args))
+
+
+def scope():
+    try:
+        allowed = SCOPE.read_bytes() in (b'ALL', b'ALL\n') and not SCOPE.is_symlink()
+    except OSError:
+        allowed = False
+    require(allowed, 'RELIEF-PUBLISH-SCOPE must be exactly ALL; no release actions taken')
+
+
+def check_r8_board():
+    # A fenced worker can use its DB pin while a lead CLI can use --board.
+    # Require both possible destinations to agree, regardless of precedence.
+    pin = os.environ.get('HERMES_KANBAN_DB', '').strip()
+    board_home = os.environ.get('HERMES_KANBAN_HOME', '').strip()
+    profile_home = os.environ.get('HERMES_HOME', '')
+    expected = (HERMES_ROOT / R8_DB_PATH).resolve()
+    if pin:
+        require((ROOT / Path(pin).expanduser()).resolve() == expected,
+                'inherited Hermes database is not the SkipperCast R8 board')
+    if board_home:
+        database = ROOT / Path(board_home).expanduser() / R8_DB_PATH
+    else:
+        # On this host, standard profiles share the same board root. Do not
+        # infer a board from a custom Hermes root, even with a matching pin.
+        require(not profile_home or (ROOT / profile_home).resolve().is_relative_to(HERMES_ROOT.resolve()),
+                'inherited Hermes home does not establish the SkipperCast R8 board')
+        database = HERMES_ROOT / R8_DB_PATH
+    require(database.resolve() == expected,
+            'inherited Hermes database is not the SkipperCast R8 board')
+
+
+def blob(commit, path):
+    return command('git', 'show', f'{commit}:{path}')
+
+
+def served(path):
+    request = Request(STAGE + '/' + path, headers={'Cache-Control': 'no-cache'})
+    with urlopen(request, timeout=30) as response:
+        require(response.url == request.full_url, 'unexpected preview redirect')
+        data = response.read(32 * 1024 * 1024 + 1)
+    require(len(data) <= 32 * 1024 * 1024, 'preview response too large')
+    return data
+
+
+def pull(args):
+    pr = gh('pr', 'view', str(args.pr), '-R', REPO, '--json',
+            'headRefOid,baseRefName,headRepository,state,isDraft,labels,comments,mergeable')
+    require(pr['headRefOid'] == args.head and pr['baseRefName'] == 'main'
+            and (pr['headRepository'] or {}).get('nameWithOwner') == REPO and pr['state'] == 'OPEN',
+            'PR must be open and at the pinned same-repository main candidate')
+    labels = {item['name'].lower() for item in pr['labels']}
+    others = labels - {TRANSPORT_HOLD}
+    require(not any(word in label for label in others for word in ('hold', 'blocked', 'do not merge', 'do-not-merge'))
+            and not any(c['body'].lstrip().upper().startswith(('HOLD', 'G HOLD', 'DO NOT MERGE'))
+                        for c in pr['comments']), 'PR is held; leave it alone')
+    return pr, labels
+
+
+def preview(args, pointer_bytes, pointer):
+    run_path = f'{API}/actions/runs/{args.preview_run}'
+    run = gh('api', run_path)
+    require((run['event'], run['path'], run['head_branch'], run['conclusion']) == (
+        'workflow_dispatch', '.github/workflows/central-stage-preview.yml', 'main', 'success'),
+        'need a successful Central preview dispatched from main')
+    artifacts = gh('api', f'{run_path}/artifacts')['artifacts']
+    name = f'central-stage-preview-{args.region}-{args.head}'
+    require(sum(item['name'] == name and not item['expired'] for item in artifacts) == 1,
+            'preview receipt does not bind this region and full candidate')
+
+    def current():
+        return json.loads(served('deploy.json'))['commit'] == args.head
+
+    require(current(), 'Central no longer serves this candidate')
+    require(served(f'catalog/relief/{args.region}.json') == pointer_bytes, 'served preview pointer differs')
+    prefix = f'regions/{args.region}/'
+    for name in ('region.json', 'depth-contours.geojson', 'depth-contours-overview.geojson'):
+        if name == 'region.json' or pointer['style']['contours'] is not None:
+            require(served(prefix + name) == blob(args.head, 'dist/' + prefix + name), f'preview {name} differs')
+    require(current(), 'Central changed during preview readback')
+
+
+def review_request(args, pointer_bytes, pointer):
+    pin = hashlib.sha256(pointer_bytes).hexdigest()
+    envelope = pointer['envelope_sha256']
+    title = f'[R8] {args.region} #{args.pr} @{args.head} run {args.preview_run}'
+    verdict = f'APPROVED release {args.region} envelope={envelope}'
+    body = (
+        f'Independent artifact review only. PR: {WEB}/pull/{args.pr}\n'
+        f'Candidate: {args.head}\nPointer SHA-256: {pin}\nEnvelope SHA-256: {envelope}\n'
+        f'Preview: {WEB}/actions/runs/{args.preview_run}\nStage: {STAGE}/map?region={args.region}&layers=seafloor\n'
+        f'Local review root: {args.out}/{args.region} (generation {pointer["generation"]}).\n'
+        'Verify the chain and all layers, compare staged public objects to the draft, and verify Sources and '
+        'phone/desktop Chart (including contours if pinned and not for navigation). Confirm the live preview '
+        'commit before and after reading it. Do not print signed links or write any release files or settings.\n'
+        f'Put exactly this line in your completed run summary if it all passes: {verdict}\n'
+        'Otherwise return numbered findings; do not include an approval line.'
+    )
+    return title, body, verdict
+
+
+def authenticate(doc, title, body, verdict):
+    task = doc['task']
+    require(task['assignee'] == REVIEWER and task['title'] == title and task['body'] == body,
+            'R8 card does not bind these exact inputs and reviewer')
+    if task['status'] in ('todo', 'ready', 'running'):
+        return None
+    runs = doc['runs']
+    require(task['status'] == 'done' and runs, 'R8 is not complete; inspect its findings')
+    latest = max(runs, key=lambda row: row['id'])
+    summary = (latest['summary'] or '').splitlines()
+    require(latest['profile'] == REVIEWER and latest['status'] == 'done' and latest['outcome'] == 'completed'
+            and summary.count(verdict) == 1 and not any(line.lstrip().startswith('RETURN') for line in summary),
+            'latest independent R8 run did not approve this exact envelope')
+    return latest['id']
+
+
+def code_gate(args):
+    pr, labels = pull(args)
+    require(TRANSPORT_HOLD in labels and not pr['isDraft'] and pr['mergeable'] == 'MERGEABLE',
+            'need a ready candidate with the dedicated transport hold to prevent premature merge')
+    checks = gh('pr', 'checks', str(args.pr), '-R', REPO, '--required', '--json', 'name,state')
+    required = gh('api', f'{API}/branches/main/protection/required_status_checks')['contexts']
+    require(required and set(required) <= {c['name'] for c in checks}
+            and all(c['state'] in ('SUCCESS', 'SKIPPED') for c in checks)
+            and any(c['state'] == 'SUCCESS' for c in checks), 'required PR CI is not green')
+    with VERDICTS.open(newline='', encoding='utf-8') as file:
+        reader = csv.reader(file, delimiter='\t')
+        require(next(reader, None) == 'repo pr head verdict reviewer model time link'.split(), 'invalid code verdict index')
+        latest = None
+        for row in reader:
+            require(len(row) == 8 and all(row) and row[3] in ('APPROVED', 'RETURN'), 'invalid code verdict record')
+            if [row[0].lower(), *row[1:3]] == [REPO.lower(), str(args.pr), args.head]:
+                latest = row[3]
+    require(latest == 'APPROVED', 'need independent code APPROVED at this full PR head')
+    pr, labels = pull(args)
+    require(TRANSPORT_HOLD in labels and not pr['isDraft'] and pr['mergeable'] == 'MERGEABLE',
+            'candidate review state changed during gate checks')
+    returned = False
+    for row in pr['comments']:
+        text = row['body'].lstrip()
+        if text.startswith(f'RETURN at {args.head}'):
+            returned = True
+        elif text.startswith(f'APPROVED at {args.head}'):
+            returned = False
+    require(not returned, 'exact-head code review has an unresolved RETURN')
+
+
+def release_view(tag):
+    raw = command('gh', 'release', 'view', tag, '-R', REPO, '--json',
+                  'tagName,isDraft,isPrerelease,targetCommitish,assets,body', allow_missing=True)
+    return json.loads(raw) if raw is not None else None
+
+
+def inventory(release):
+    rows = release['assets']
+    names = {row['name'] for row in rows}
+    require(len(names) == len(rows) and bool(rows) and all(row['state'] == 'uploaded' for row in rows),
+            'hosted inventory missing, duplicated or incomplete')
+    return {(row['name'], row['size'], row['digest']) for row in rows}
+
+
+def staged_inventory(files):
+    rows = set()
+    for path in files:
+        with path.open('rb') as data:
+            digest = hashlib.file_digest(data, 'sha256').hexdigest()
+        require(path.name.startswith(digest + '.'), 'staged asset name differs from its digest')
+        rows.add((path.name, path.stat().st_size, f'sha256:{digest}'))
+    return rows
+
+
+def check_tag(tag, head):
+    ref = f'refs/tags/{tag}'
+    result = command('git', 'ls-remote', '--refs', WEB + '.git', ref).decode().strip()
+    require(result in ('', f'{head}\t{ref}'), 'tag already points at another commit; do not retag')
+
+
+def ensure_release(args, tag, files, expected, note, recheck):
+    release = release_view(tag)
+    if release is None:
+        check_tag(tag, args.head)
+        recheck()
+        command('gh', 'release', 'create', tag, '-R', REPO, '--target', args.head, '--draft',
+                '--latest=false', '--title', tag, '--notes', note, *(str(f) for f in files))
+        release = release_view(tag)
+    if release is None:
+        raise Refusal('release creation has no readback; reconcile before retry')
+    require(release['tagName'] == tag and not release['isPrerelease'] and release['targetCommitish'] == args.head
+            and release['body'].strip() == note and inventory(release) == expected,
+            'existing release does not match exact candidate, receipt and assets; do not overwrite it')
+    if release['isDraft']:
+        check_tag(tag, args.head)
+        recheck()
+        command('gh', 'release', 'edit', tag, '-R', REPO, '--draft=false', '--latest=false')
+        release = release_view(tag)
+    require(release and release['tagName'] == tag and not release['isDraft'] and not release['isPrerelease']
+            and release['targetCommitish'] == args.head and inventory(release) == expected,
+            'published release readback differs')
+    ref = gh('api', f'{API}/git/ref/tags/{tag}')['object']
+    require(ref['type'] == 'commit' and ref['sha'] == args.head, 'published tag does not target the candidate')
+
+
+def run(args):
+    scope()
+    if args.apply:
+        check_r8_board()
+    _, labels = pull(args)
+    require(not args.apply or TRANSPORT_HOLD in labels, 'apply requires the dedicated transport hold first')
+    pointer_bytes = blob(args.head, f'catalog/relief/{args.region}.json')
+    pointer = package.decode_document(pointer_bytes)
+    package.validate_schema(pointer, package.pointer_schema())
+    require(pointer['region'] == args.region, 'pointer region differs')
+    preview(args, pointer_bytes, pointer)
+    title, body, verdict = review_request(args, pointer_bytes, pointer)
+    if not args.apply:
+        print(title)
+        print('Preview readback passed. No writes (--apply to continue).')
+        return
+
+    queue = ('hermes', 'kanban', '--board', 'skippercast')
+    scope()
+    key = hashlib.sha256(f'{title}\n{body}'.encode()).hexdigest()
+    result = json.loads(command(*queue, 'create', title, '--body', body, '--assignee', REVIEWER,
+                                '--idempotency-key', f'relief-r8-{key}', '--json'))
+    task_id = result['id']
+    require(re.fullmatch(r't_[0-9a-f]+', task_id), 'invalid R8 task identifier')
+
+    def review():
+        doc = json.loads(command(*queue, 'show', task_id, '--json'))
+        require(doc['task']['id'] == task_id, 'R8 readback names a different task')
+        return authenticate(doc, title, body, verdict)
+
+    run_id = review()
+    if run_id is None:
+        print(f'R8 pending: {task_id}; rerun with the same pins after review.')
+        return
+
+    def recheck():
+        scope()
+        code_gate(args)
+        preview(args, pointer_bytes, pointer)
+        require(review() == run_id, 'R8 changed during preparation')
+        scope()
+
+    recheck()
+    generation = pointer['generation']
+    directory = args.out / args.region
+    envelope = directory / 'review' / generation / 'envelope.json'
+    tag = transport.release_tag(pointer)
+    preview_tag = tag.replace('relief-', 'relief-preview-', 1)
+    reference = release_view(preview_tag)
+    require(reference and reference['isDraft'] and reference['tagName'] == preview_tag, 'need the exact draft preview release')
+    note = (f'Checked transport objects only. NOT FOR NAVIGATION.\n\n'
+            f'R8 {task_id} run {run_id}; {verdict}.\n'
+            f'Candidate: {WEB}/pull/{args.pr}/commits/{args.head}\n'
+            f'Preview: {WEB}/actions/runs/{args.preview_run}')
+    with TemporaryDirectory(prefix='relief-release-') as tmp:
+        scratch = Path(tmp)
+        approval = scratch / 'approval.json'
+        approval.write_text(json.dumps({'envelope_sha256': pointer['envelope_sha256'], 'verdict': verdict,
+                                        'reviewer': REVIEWER, 'verdict_record': f'{task_id} run {run_id}'}) + '\n')
+
+        def approval_from_queue(region, sha):
+            require(region == args.region and sha == pointer['envelope_sha256'] and review() == run_id,
+                    'release preparation asked for an unapproved envelope')
+            return approval
+
+        output = scratch / 'assets'
+        require(transport.prepare_release(directory / 'release' / generation, envelope, scope_path=SCOPE,
+                                          pointer=pointer, approval_from_queue=approval_from_queue,
+                                          output=output) == tag, 'prepared tag differs')
+        files = sorted(output.iterdir())
+        expected = staged_inventory(files)
+        require(expected == inventory(reference), 'prepared assets differ from draft preview bytes')
+        ensure_release(args, tag, files, expected, note, recheck)
+    pr, _ = pull(args)
+    release_url = f'{WEB}/releases/tag/{tag}'
+    comment = (f'Relief transport verified at `{args.head}`: {release_url}\n\n'
+               f'R8 `{task_id}` run `{run_id}`; Central preview run `{args.preview_run}`; '
+               f'{len(expected)} assets match the reviewed draft by name, byte count and SHA-256. '
+               'Transport is not a production deployment.')
+    if not any(row['body'].strip() == comment for row in pr['comments']):
+        scope()
+        command('gh', 'pr', 'comment', str(args.pr), '-R', REPO, '--body', comment)
+        require(any(row['body'].strip() == comment for row in pull(args)[0]['comments']), 'PR comment readback missing')
+    print(release_url)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--region', required=True)
+    parser.add_argument('--pr', type=int, required=True)
+    parser.add_argument('--head', required=True)
+    parser.add_argument('--preview-run', type=int, required=True)
+    parser.add_argument('--out', type=Path, required=True, help='local relief output root (contains region directories)')
+    parser.add_argument('--apply', action='store_true')
+    args = parser.parse_args(argv)
+    if not transport.REGION.fullmatch(args.region) or not SHA.fullmatch(args.head) or min(args.pr, args.preview_run) < 1:
+        parser.error('need a region ID, full lowercase candidate SHA, positive PR and run IDs')
+    args.out = args.out.resolve()
+    try:
+        if args.apply:
+            # Use the fleet claim's canonical path and acquire its actual lock
+            # in this process. Neither CLI arguments nor env hints confer custody.
+            claim = Path(command('sh', str(CLAIM), 'path', REPO, str(args.pr)).decode().strip())
+            require(claim.is_absolute(), 'PR writer claim path is invalid')
+            with claim.open('ab') as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print('REFUSED: PR writer claim is busy; no release actions taken', file=sys.stderr)
+                    return 75
+                run(args)
+        else:
+            run(args)
+    except Refusal as error:
+        print(f'REFUSED: {error}', file=sys.stderr)
+        return 1
+    except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
+        # Child API data or failure diagnostics may include signed URLs.
+        print('REFUSED: missing or invalid release input; reconcile without printing provider responses', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
