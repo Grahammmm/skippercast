@@ -31,7 +31,8 @@ VERDICTS = HOME / 'reports/reviews/VERDICTS.tsv'
 TRANSPORT_HOLD = 'hold: relief transport pending'
 SHA = re.compile(r'[0-9a-f]{40}')
 REVIEWER = 'codex-reviewer'
-R8_DB = Path.home() / '.hermes/kanban/boards/skippercast/kanban.db'
+HERMES_ROOT = Path.home() / '.hermes'
+R8_DB_PATH = Path('kanban/boards/skippercast/kanban.db')
 
 
 class Refusal(ValueError):
@@ -73,9 +74,21 @@ def scope():
 
 def check_r8_board():
     # In a dispatcher worker, an inherited database pin outranks --board.
-    # Respect that fence; never clear it to reach another board.
+    # Respect that fence and resolve overrides in the CLI subprocess's cwd.
     pin = os.environ.get('HERMES_KANBAN_DB', '').strip()
-    require(not pin or Path(pin).expanduser().resolve() == R8_DB.resolve(),
+    board_home = os.environ.get('HERMES_KANBAN_HOME', '').strip()
+    profile_home = os.environ.get('HERMES_HOME', '')
+    if pin:
+        database = ROOT / Path(pin).expanduser()
+    elif board_home:
+        database = ROOT / Path(board_home).expanduser() / R8_DB_PATH
+    else:
+        # On this host, standard profiles share the same board root. Do not
+        # infer a board from a custom Hermes root without an explicit DB pin.
+        require(not profile_home or (ROOT / profile_home).resolve().is_relative_to(HERMES_ROOT.resolve()),
+                'inherited Hermes home does not establish the SkipperCast R8 board')
+        database = HERMES_ROOT / R8_DB_PATH
+    require(database.resolve() == (HERMES_ROOT / R8_DB_PATH).resolve(),
             'inherited Hermes database is not the SkipperCast R8 board')
 
 

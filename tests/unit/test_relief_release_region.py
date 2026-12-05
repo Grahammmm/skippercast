@@ -85,14 +85,28 @@ def test_apply_holds_claim_through_operator_and_releases_it(claim_path, monkeypa
         fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def test_wrong_inherited_board_refuses_before_queue_or_release_writes(tmp_path, monkeypatch):
+@pytest.mark.parametrize('override', ['HERMES_KANBAN_DB', 'HERMES_KANBAN_HOME', 'HERMES_HOME'])
+def test_wrong_inherited_board_refuses_before_queue_or_release_writes(tmp_path, monkeypatch, override):
     marker = tmp_path / 'RELIEF-PUBLISH-SCOPE'
     marker.write_text('ALL\n')
     monkeypatch.setattr(op, 'SCOPE', marker)
-    monkeypatch.setenv('HERMES_KANBAN_DB', str(tmp_path / 'other-board' / 'kanban.db'))
+    for key in ('HERMES_KANBAN_DB', 'HERMES_KANBAN_HOME', 'HERMES_HOME'):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(override, str(tmp_path / 'other-board'))
     monkeypatch.setattr(op, 'command', lambda *_: pytest.fail('wrong board reached a subprocess'))
     with pytest.raises(op.Refusal, match='SkipperCast R8 board'):
         op.run(SimpleNamespace(apply=True, pr=42))
+
+
+def test_board_pin_is_resolved_in_the_queue_command_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(op, 'HERMES_ROOT', tmp_path)
+    monkeypatch.setattr(op, 'ROOT', tmp_path / 'checkout')
+    monkeypatch.setenv('HERMES_KANBAN_DB', str(op.R8_DB_PATH))
+    with pytest.raises(op.Refusal, match='SkipperCast R8 board'):
+        op.check_r8_board()
+    monkeypatch.setenv('HERMES_KANBAN_DB', str(op.HERMES_ROOT / op.R8_DB_PATH))
+    op.check_r8_board()
 
 
 @pytest.mark.parametrize('refusal', [None, 'preview asset', 'uploaded asset', 'scope changed'])
@@ -114,8 +128,8 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
         readback['assets'][0]['size'] += 1
 
     monkeypatch.setattr(op, 'SCOPE', reviewed.scope)
-    monkeypatch.setattr(op, 'R8_DB', tmp_path / 'skippercast' / 'kanban.db')
-    monkeypatch.setenv('HERMES_KANBAN_DB', str(op.R8_DB))
+    monkeypatch.setattr(op, 'HERMES_ROOT', tmp_path)
+    monkeypatch.setenv('HERMES_KANBAN_DB', str(tmp_path / op.R8_DB_PATH))
     monkeypatch.setattr(op, 'blob', lambda *_: pointer_bytes)
     monkeypatch.setattr(op, 'pull', lambda _: ({'comments': comments}, {op.TRANSPORT_HOLD}))
     monkeypatch.setattr(op, 'preview', lambda *_: None)
