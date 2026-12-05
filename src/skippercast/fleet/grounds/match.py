@@ -1,16 +1,21 @@
 """Match daily-count boat-days to known registry vessels (private).
 
-A boat-day matches a registry vessel when the printed boat name (or the name without the site's
-disambiguator, e.g. "Sea Example (SH)" -> "Sea Example") equals the vessel's normalised name or one of its
-aliases, and exactly one such vessel also agrees on the report's landing, else on its port. A name
-that agrees on neither (boats move between harbours by season, and names repeat across ports) only
-matches when the boat page's length agrees with the registry length; without that it is listed as
-unmatched with its reason, never guessed. A known length that disagrees always refuses the match, and
-two different printed boats that land on one vessel on the same day are both refused (``refuse_shared``).
+Spec 007 FR-002 matches on name + length + call sign. A boat-day matches a registry vessel only when:
 
-Call sign and MMSI are not printed on count pages; ``call_sign`` on a match says whether the
-matched vessel carries an official call sign in the registry (FCC/USCG records), so reports can
-state how much of the matched catch is backed by an official identity as well as by name.
+- name: the printed boat name (or the name without the site's disambiguator, e.g. "Sea Example (SH)" ->
+  "Sea Example") equals the normalised name or an alias of exactly one registry vessel;
+- the name is not reused: names repeat across ports, and for a reused name the spec requires length
+  and call sign agreement. Count and boat pages print no call sign, so a name carried by more than one
+  registry vessel, or printed by more than one boat page in the run (``reused_names``), stays
+  unmatched (``reused-name``) rather than being split by landing or port;
+- length: the boat page's length agrees with the registry length within
+  ``LENGTH_TOLERANCE_FT``. A missing length on either side is never read as agreement
+  (``no-registry-length`` / ``no-boat-length``) and a disagreeing length refuses the match.
+
+Landing or port agreement is recorded as ``basis`` (landing | port | elsewhere: boats move between
+harbours by season) but never replaces the length check. Two different printed boats that land on one
+vessel on the same day are both refused (``refuse_shared``). ``registry_call_sign`` only says that the
+matched vessel has an official call sign in the registry; it is not a call-sign comparison.
 """
 from __future__ import annotations
 
@@ -22,8 +27,8 @@ from typing import Any, Callable, Iterable, Mapping
 from ..normalize import name_norm, slugify
 from .counts import BoatDay
 
-__all__ = ["LENGTH_TOLERANCE_FT", "Match", "Vessel", "load_registry", "match", "port_id", "refuse_shared",
-           "summarize"]
+__all__ = ["LENGTH_TOLERANCE_FT", "Match", "Vessel", "candidates", "load_registry", "match", "name_keys", "port_id",
+           "refuse_shared", "reused_names", "summarize"]
 
 LENGTH_TOLERANCE_FT = 3.0
 
@@ -45,11 +50,11 @@ class Vessel:
 class Match:
     vessel_id: str | None
     operator_id: str | None
-    basis: str | None          # landing | port | length (how the name was confirmed)
-    reason: str | None         # why unmatched: no-registry-name | ambiguous | port-and-landing-disagree |
-    #                            length-disagrees | shared-vessel
+    basis: str | None          # landing | port | elsewhere (where the boat reported from; length always agrees)
+    reason: str | None         # why unmatched: no-registry-name | reused-name | no-registry-length |
+    #                            no-boat-length | length-disagrees | shared-vessel
     length_agrees: bool | None  # None: no boat-page length or no registry length to compare
-    call_sign: bool = False
+    registry_call_sign: bool = False
 
     @property
     def matched(self) -> bool:
@@ -96,33 +101,43 @@ def _landing(slug: str | None) -> str | None:
     return re.sub(r"-(llc|inc|corp)$", "", slug) if slug else None
 
 
+def name_keys(row: BoatDay) -> frozenset[str]:
+    """The normalised names a boat-day is known by: as printed and without the site's disambiguator."""
+    return frozenset({name_norm(row.boat), name_norm(row.boat_name)} - {""})
+
+
+def reused_names(rows: Iterable[BoatDay]) -> frozenset[str]:
+    """Names printed by more than one boat page (any state): the publisher itself tells those boats apart."""
+    pages: dict[str, set[str]] = {}
+    for row in rows:
+        pages.setdefault(name_norm(row.boat_name), set()).add(row.boat_slug or row.boat)
+    return frozenset(name for name, slugs in pages.items() if name and len(slugs) > 1)
+
+
+def candidates(row: BoatDay, registry: Iterable[Vessel]) -> list[Vessel]:
+    keys = name_keys(row)
+    return [v for v in registry if v.name_norm in keys or keys & v.aliases]
+
+
 def match(row: BoatDay, registry: Iterable[Vessel], boat_length_ft: float | None = None,
-          region_port: Callable[[str | None], str | None] | None = None) -> Match:
-    keys = {name_norm(row.boat), name_norm(row.boat_name)} - {""}
-    candidates = [v for v in registry if v.name_norm in keys or keys & v.aliases]
-    if not candidates:
+          region_port: Callable[[str | None], str | None] | None = None,
+          reused: frozenset[str] = frozenset()) -> Match:
+    found = candidates(row, registry)
+    if not found:
         return Match(None, None, None, "no-registry-name", None)
-    port, landing = port_id(row.city, region_port), _landing(row.landing_slug)
-    pools = (("landing", [v for v in candidates if landing and _landing(v.landing_id) == landing]),
-             ("port", [v for v in candidates if port and v.port_id == port]))
-    for basis, pool in pools:
-        if len(pool) > 1:
-            return Match(None, None, None, "ambiguous", None)
-        if len(pool) == 1:
-            return _confirm(pool[0], basis, boat_length_ft)
-    if len(candidates) > 1:
-        return Match(None, None, None, "ambiguous", None)
-    vessel = candidates[0]
-    if _length_agrees(vessel, boat_length_ft):
-        return _confirm(vessel, "length", boat_length_ft)
-    return Match(None, None, None, "port-and-landing-disagree", _length_agrees(vessel, boat_length_ft))
-
-
-def _confirm(vessel: Vessel, basis: str, length: float | None) -> Match:
-    agrees = _length_agrees(vessel, length)
-    if agrees is False:
+    if len(found) > 1 or name_norm(row.boat_name) in reused:
+        return Match(None, None, None, "reused-name", None)
+    vessel = found[0]
+    agrees = _length_agrees(vessel, boat_length_ft)
+    if agrees is None:
+        reason = "no-registry-length" if vessel.length_ft is None else "no-boat-length"
+        return Match(None, None, None, reason, None)
+    if not agrees:
         return Match(None, None, None, "length-disagrees", False)
-    return Match(vessel.id, vessel.operator_id, basis, None, agrees, vessel.call_sign)
+    landing, port = _landing(row.landing_slug), port_id(row.city, region_port)
+    basis = ("landing" if landing and _landing(vessel.landing_id) == landing
+             else "port" if port and vessel.port_id == port else "elsewhere")
+    return Match(vessel.id, vessel.operator_id, basis, None, True, vessel.call_sign)
 
 
 def refuse_shared(pairs: list[tuple[BoatDay, Match]]) -> list[tuple[BoatDay, Match]]:
@@ -151,7 +166,7 @@ def summarize(pairs: Iterable[tuple[BoatDay, Match]]) -> dict[str, Any]:
             if found.matched:
                 g["matched"] += 1
                 g["basis"][found.basis] += 1
-                g["call_sign"] += found.call_sign
+                g["call_sign"] += found.registry_call_sign
                 g["length_checked"] += found.length_agrees is True
                 g["_vessels"].add(found.vessel_id)
                 if found.operator_id:
@@ -163,7 +178,7 @@ def summarize(pairs: Iterable[tuple[BoatDay, Match]]) -> dict[str, Any]:
         out[key] = {"boat_days": g["boat_days"], "matched": g["matched"],
                     "matched_share": round(g["matched"] / g["boat_days"], 4) if g["boat_days"] else None,
                     "basis": dict(sorted(g["basis"].items())), "unmatched": dict(sorted(g["unmatched"].items())),
-                    "matched_with_call_sign": g["call_sign"], "matched_length_confirmed": g["length_checked"],
+                    "matched_registry_call_sign": g["call_sign"], "matched_length_confirmed": g["length_checked"],
                     "distinct_boats": len(g["_boats"]), "distinct_vessels": len(g["_vessels"]),
                     "distinct_owners": len(g["_owners"])}
     return out

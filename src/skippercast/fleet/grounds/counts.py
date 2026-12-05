@@ -9,9 +9,12 @@ Collection is polite and bounded (G 2026-12-05, HOLDS S12): no login, no form, r
 pages only, at least ``interval`` seconds between requests, and the shared conditional-GET cache so
 an unchanged day is not downloaded twice. Rows stay private: never republished, committed or shown.
 
-A page whose structure changed raises ``LayoutError``; a day the publisher has no counts for (its
-page then shows another date) is recorded as ``not-published``, never as zero trips. A day that
-fails is recorded with its error and the run continues with the other days.
+A page whose structure changed raises ``LayoutError``, so the day is recorded as failed and never as
+a successful empty or partial day: a dated page without any region panel, a panel without trip rows,
+and any row that is neither the panel's header row nor a complete trip row all raise. A day the
+publisher has no counts for (its page then shows another date) is recorded as ``not-published``,
+never as zero trips. A day that fails is recorded with its error and the run continues with the
+other days.
 """
 from __future__ import annotations
 
@@ -36,6 +39,7 @@ _ITEM = re.compile(r"^([\d,]+)\s+(.+)$")
 _RELEASED = re.compile(r"\s*\bReleased?\b\s*$", re.I)
 _PAREN = re.compile(r"\s*\([^()]*\)")
 _SUFFIX = re.compile(r"\s*\([^()]*\)\s*$")  # "Sea Example (SH)": the site's disambiguator, not the vessel name
+_HEADER = frozenset({"Landing", "Anglers", "Trip Type", "Audio", "Fish Count"})  # a panel's column labels
 
 
 @dataclass(frozen=True)
@@ -129,9 +133,20 @@ def _page_date(root: Node) -> str | None:
     return None
 
 
-def _number(text: str) -> int | None:
-    match = re.search(r"\b(\d+)\s+Anglers?\b", text, re.I)
-    return int(match[1]) if match else None
+def _number(text: str, url: str) -> int | None:
+    """``"28 Anglers"`` -> 28; a blank cell is None and anything else is a changed layout."""
+    text = " ".join(text.split())
+    if not text:
+        return None
+    match = re.fullmatch(r"(\d+)\s+Anglers?", text, re.I)
+    if not match:
+        raise LayoutError(url, "trip row whose anglers cell is not '<n> Anglers'")
+    return int(match[1])
+
+
+def _is_header(cols: list[Node]) -> bool:
+    labels = {c.text() for c in cols} - {""}
+    return "Landing" in labels and labels <= _HEADER and not any(c.find("a") for c in cols)
 
 
 def _row(cols: list[Node], day: str, region: str, url: str) -> BoatDay:
@@ -155,7 +170,7 @@ def _row(cols: list[Node], day: str, region: str, url: str) -> BoatDay:
     return BoatDay(date=day, region=region, boat=boat, boat_name=_SUFFIX.sub("", boat).strip() or boat,
                    boat_slug=_slug(boat_link.attrs.get("href"), "charter_boats"), landing=landing,
                    landing_slug=_slug(landing_link.attrs.get("href") if landing_link is not None else None, "landings"),
-                   city=city, state=state, anglers=_number(cols[1].text()), trip_type=trip, catches=catches,
+                   city=city, state=state, anglers=_number(cols[1].text(), url), trip_type=trip, catches=catches,
                    catch_status=status)
 
 
@@ -170,28 +185,37 @@ def parse_scores(markup: str, day: str, url: str | None = None) -> DayResult:
         return DayResult(date=day, url=url, status="not-published")
     rows: list[BoatDay] = []
     panels = [h for h in root.find_all("h2") if h.text().endswith(" Fish Counts")]
+    if not panels:  # no empty-day marker is known, so a dated page without panels is a changed layout
+        raise LayoutError(url, "dated page without any '<Region> Fish Counts' panel")
     for heading in panels:
         region = heading.text()[: -len(" Fish Counts")].strip()
         panel = heading.parent
         if panel is None:
             raise LayoutError(url, f"panel heading without a panel: {region}")
+        found = 0
         for row in panel.find_all("div", cls="row"):
             cols = [c for c in row.element_children() if c.tag == "div"]
-            if not cols or cols[0].find("a", where=lambda n: "/charter_boats/" in n.attrs.get("href", "")) is None:
-                continue  # the panel's header row
+            if cols and _is_header(cols):
+                continue
             if len(cols) < 5:
                 raise LayoutError(url, f"trip row with {len(cols)} columns in {region}")
-            rows.append(_row(cols, day, region, url))
-    if panels and not rows:
-        raise LayoutError(url, "region panels without trip rows")
+            rows.append(_row(cols, day, region, url))  # raises on a row without a linked boat
+            found += 1
+        if not found:
+            raise LayoutError(url, f"region panel without trip rows: {region}")
     return DayResult(date=day, url=url, status="ok", rows=tuple(rows))
 
 
-def collect(dates: Iterable[str], get: Callable[[str], "http.Response"]) -> list[DayResult]:
-    """Fetch and parse each day with ``get`` (a policy session's ``get``); a failed day is recorded, not fatal."""
+def collect(dates: Iterable[str], get: Callable[[str], "http.Response"],
+            can_fetch: Callable[[str], bool] = lambda url: True) -> list[DayResult]:
+    """Fetch and parse each day with ``get`` (a policy session's ``get``); a failed day is recorded, not fatal.
+    A day whose page ``can_fetch`` (the publisher's robots.txt) refuses is recorded as failed, never fetched."""
     results = []
     for day in dates:
         url = day_url(day)
+        if not can_fetch(url):
+            results.append(DayResult(date=day, url=url, status="failed", error="robots.txt disallows this page"))
+            continue
         try:
             response = get(url)
             # The publisher's pages are not always valid UTF-8; a stray byte must not drop the day.
