@@ -49,6 +49,7 @@ APPLY = ['--pr', '42', '--head', 'a' * 40, '--region', 'test-region', '--preview
 def test_review_packet_emitted_only_after_preview_and_never_applies(reviewed, monkeypatch, capsys):
     argv = [*APPLY[:-1], '--review-packet']
     argv[argv.index('test-region')] = reviewed.pointer['region']
+    argv[argv.index('.')] = str(reviewed.release.parents[3])
     data = json.dumps(reviewed.pointer).encode()
     monkeypatch.setattr(op, 'SCOPE', reviewed.scope)
     monkeypatch.setattr(op, 'command', lambda *_: pytest.fail('packet reached a writer'))
@@ -59,6 +60,14 @@ def test_review_packet_emitted_only_after_preview_and_never_applies(reviewed, mo
     monkeypatch.setattr(op, 'preview', stale)
     assert op.main(argv) == 1 and capsys.readouterr().out == ''
     monkeypatch.setattr(op, 'preview', lambda *_: None)
+    monkeypatch.setattr(op, 'release_view', lambda _: None)
+    assert op.main(argv) == 1 and capsys.readouterr().out == ''
+    monkeypatch.setattr(op, 'release_view', lambda tag: {
+        'tagName': tag, 'isDraft': True,
+        'assets': [{'name': hashlib.sha256(payload).hexdigest() + '.' + name.split('.')[-1],
+                    'size': len(payload), 'digest': 'sha256:' + hashlib.sha256(payload).hexdigest(),
+                    'state': 'uploaded'} for name, payload in reviewed.objects.items()],
+    })
     assert op.main(argv) == 0
     assert json.loads(capsys.readouterr().out) == {
         'schema': 'sc-preview-review/1', 'pr': 42, 'head': 'a' * 40, 'preview_run': 321,
@@ -67,6 +76,8 @@ def test_review_packet_emitted_only_after_preview_and_never_applies(reviewed, mo
     }
     with pytest.raises(SystemExit):
         op.main([*argv, '--apply'])
+    reviewed.review.write_bytes(reviewed.review.read_bytes() + b'\n')
+    assert op.main(argv) == 1 and capsys.readouterr().out == ''
 
 
 @pytest.fixture
