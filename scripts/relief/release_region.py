@@ -303,6 +303,8 @@ def run(args):
     title, body, verdict = review_request(args, pointer_bytes, pointer)
     if not args.apply:
         if args.review_packet:
+            # Don't hand reviewers a packet that the operator would refuse to file.
+            review_inputs(args, pointer)
             print(json.dumps({'schema': 'sc-preview-review/1', 'region': args.region, 'pr': args.pr,
                               'head': args.head, 'preview_run': args.preview_run,
                               'pointer_sha256': hashlib.sha256(pointer_bytes).hexdigest(),
