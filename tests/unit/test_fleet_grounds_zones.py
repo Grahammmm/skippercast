@@ -120,6 +120,7 @@ class ZonesTest(unittest.TestCase):
         self.assertAlmostEqual(sum(shares), 1.0, places=4)
         self.assertAlmostEqual(sum(z["score"]["expected_share"] for z in rows), 1.0, places=4)
         self.assertGreater(by["1-1"]["score"]["catch_ratio"], 1.0)
+        self.assertLessEqual(max(z["score"]["effort_ratio"] for z in rows), len(rows) + 1)
         self.assertEqual(zones.differencing_violations(rows, {t.key: t for t in self.trips}), [])
         self.assertEqual(counts["shown"], 2)
 

@@ -20,11 +20,15 @@ Method, per area (the region config's port ``region``) and season:
 4. **Score.** Expected effort spreads each band's trips over the blocks it reaches with a distance
    decay from the nearest area port (``exp(-d / decay_nm)``): where boats would go if distance alone
    decided. Observed effort is the block's CRFS survey sample share among the same blocks.
-   ``effort_ratio`` = observed share / expected share (> 1: more fishing than distance predicts);
+   ``effort_ratio`` = (observed share + 1/n) / (expected share + 1/n) over the n shown blocks (> 1: more
+   fishing than distance predicts; the uniform pseudo-share keeps a block at the reach edge, where the
+   expected share is near zero, from reading as a huge ratio);
    ``catch_ratio`` = block catch per angler / the sample-weighted mean of the shown blocks.
 
 Gaps this version names instead of guessing: no legal-depth band, sea state or SST in the baseline;
-CRFS mixes fishing modes and pools 2021-2024 (samples span 2004-2024); reach bands are assumptions.
+the baseline knows only the area's charter ports, while CRFS effort also comes from private boats and
+other launch points; CRFS mixes fishing modes and pools 2021-2024 (samples span 2004-2024); reach
+bands are assumptions.
 """
 from __future__ import annotations
 
@@ -245,6 +249,7 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
     expected_total = sum(e for *_, e in candidates) or 1.0
     mean_cpua = sum(b.cpua * b.samples for b, *_ in candidates) / sample_total
     zones = []
+    prior = 1.0 / len(candidates) if candidates else 0.0   # uniform pseudo-share: bounds the ratio at the reach edge
     for b, trips, boats, owners, expected in candidates:
         anglers = sum(t.anglers for t in trips.values())
         observed_share, expected_share = b.samples / sample_total, expected / expected_total
@@ -258,7 +263,7 @@ def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[s
                       "basis": "trips whose trip-type reach covers the block (modelled, not observed)"},
             "survey": {"source": "CDFW CRFS", "samples_all_periods": b.samples, "catch_per_angler": b.cpua,
                        "period": b.cpua_period},
-            "score": {"effort_ratio": round(observed_share / expected_share, 3) if expected_share else None,
+            "score": {"effort_ratio": round((observed_share + prior) / (expected_share + prior), 3),
                       "catch_ratio": round(b.cpua / mean_cpua, 3) if mean_cpua else None,
                       "observed_share": round(observed_share, 5), "expected_share": round(expected_share, 5),
                       "distance_nm": round(near[b.block], 1)},
