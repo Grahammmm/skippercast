@@ -101,6 +101,24 @@ def _buffer(geometry, radius):
     return geometry.buffer(radius, quad_segs=_QUAD_SEGS)
 
 
+class _EastFrameContact(ValueError):
+    def __init__(self, contact):
+        super().__init__("ocean still reaches the east frame after connectivity cuts")
+        self.contact = contact
+
+    def diagnostic(self):
+        inverse = Transformer.from_crs(3310, 4326, always_xy=True)
+        footprint = _project(self.contact, inverse)
+        lines = shapely.line_merge(shapely.union_all(list(_line_parts(footprint))))
+        return {
+            'east_contact_length_m': round(self.contact.length, 3),
+            'east_contact_lat_span': [round(footprint.bounds[i], 6) for i in (1, 3)],
+            'east_contact_line_lat_intervals': sorted(
+                [round(line.bounds[i], 6) for i in (1, 3)] for line in _line_parts(lines)
+            ),
+        }
+
+
 def _cut_east(ocean, frame, east, seed, lines, close_m, connect_m):
     if not ocean.intersects(east):
         return ocean, [], []
@@ -113,8 +131,9 @@ def _cut_east(ocean, frame, east, seed, lines, close_m, connect_m):
     cut_pieces = [p for p in shapely.get_parts(ocean.difference(core)) if p.intersects(east)]
     cut_union = shapely.union_all(cut_pieces)
     kept, detached = _west_part(ocean.difference(cut_union), seed)
-    if kept.intersects(east):
-        raise ValueError("ocean still reaches the east frame after connectivity cuts")
+    contact = kept.intersection(east)
+    if not contact.is_empty:
+        raise _EastFrameContact(contact)
     arcs = shapely.line_merge(kept.boundary.intersection(cut_union.buffer(0.5)))
     return kept, cut_pieces + detached, list(_line_parts(arcs))
 
@@ -398,7 +417,13 @@ def _bulk_lines(ctx, frame):
                         props['SRC_DATE'] = props['SRC_DATE'].isoformat()
                     records.append({'cell': cell, 'index': index, **props})
                     lines.extend((line, accuracy) for line in clipped)
-    return lines, {accuracy for _, accuracy in lines}, (), {'archives': archives, 'records': records}
+    return lines, {accuracy for _, accuracy in lines}, (), {
+        'archives': archives, 'records': records,
+        'shoreline_reference': {
+            'source_id': 'noaa-cusp-shoreline', 'source_horizontal_crs': 'EPSG:4269',
+            'shoreline_proxy': 'mean high water', 'bathymetry_vertical_datum': None,
+        },
+    }
 
 
 def _tile_lines(job, region_id, bounds, frame):
@@ -475,9 +500,18 @@ def build(ctx, out_dir):
     else:
         lines, accuracies, unavailable, source_inputs = _tile_lines(ctx.water_job, region_id, bounds, frame)
     close_m = max(accuracies)
+    provenance = {
+        'region': region_id, 'region_bounds_wgs84': bounds, 'frame_wgs84': list(frame),
+        'close_m': close_m, 'connect_m': CONNECT_M, 'hor_acc_values_m': sorted(accuracies),
+        'unavailable_tiles': sorted(unavailable), 'inputs': source_inputs,
+    }
     try:
         water, report = ocean_polygon(lines, frame, close_m=close_m, connect_m=CONNECT_M)
-    except ValueError as exc:  # For example no west-connected ocean, or an east leak after the cuts.
+    except _EastFrameContact as exc:
+        diagnostic = dict(provenance, reason=str(exc), report=exc.diagnostic())
+        (out_dir / 'east-frame-contact.json').write_bytes(receipts.canonical(diagnostic) + b'\n')
+        raise receipts.Held(str(exc)) from None
+    except ValueError as exc:  # For example no west-connected ocean.
         raise receipts.Held(str(exc)) from None
 
     if boundary is not None:
@@ -489,12 +523,7 @@ def build(ctx, out_dir):
 
     geojson = {'type': 'FeatureCollection', 'features': []} if water.is_empty else to_geojson(water, region_id)
     (out_dir / 'water.geojson').write_bytes(receipts.canonical(geojson) + b'\n')
-    (out_dir / 'water.json').write_bytes(receipts.canonical({
-        'region': region_id, 'region_bounds_wgs84': bounds, 'frame_wgs84': list(frame),
-        'close_m': close_m, 'connect_m': CONNECT_M, 'hor_acc_values_m': sorted(accuracies),
-        'unavailable_tiles': sorted(unavailable),
-        'report': report, 'inputs': source_inputs,
-    }) + b'\n')
+    (out_dir / 'water.json').write_bytes(receipts.canonical(dict(provenance, report=report)) + b'\n')
     beyond = report['unlisted_beyond_bound']
     if beyond:
         # The runner keeps out_dir, with water.json and its report, as the held attempt's failed_dir.
