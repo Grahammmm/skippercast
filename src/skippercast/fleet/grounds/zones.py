@@ -144,13 +144,16 @@ def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | No
         fish = group_fish(row.get("catches") or (), group)
         reach = trip_range(row.get("trip_type"), ranges)
         season = _season(str(row.get("date")), seasons)
-        reason = ("unmatched" if not found.get("matched") else "no-group-catch" if fish <= 0
+        # An unknown owner is never counted as a distinct owner (it could be any of the others): the trip
+        # is left out, so the 3-owner floor only ever counts owners that are actually known.
+        reason = ("unmatched" if not found.get("matched") else "unknown-owner" if not found.get("operator_id")
+                  else "no-group-catch" if fish <= 0
                   else "unknown-trip-type" if reach is None else "no-anglers" if not row.get("anglers")
                   else "no-season" if season is None else None)
         if reason or port is None or reach is None or season is None:
             skipped[reason or "unreadable"] += 1
             continue
-        trips.append(Trip(len(trips), str(found["vessel_id"]), str(found.get("operator_id") or found["vessel_id"]),
+        trips.append(Trip(len(trips), str(found["vessel_id"]), str(found["operator_id"]),
                           port, season, reach, int(row["anglers"]), fish))
     return trips, skipped
 

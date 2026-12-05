@@ -1,6 +1,7 @@
 """Pro Grounds zone map: fleet bands, suppression, differencing and the expected-effort score (spec 007, check 2).
 
-Contracts protected: no shown zone rests on fewer than 3 boats or 3 owners (HOLDS H8); two shown zones can
+Contracts protected: no shown zone rests on fewer than 3 boats or 3 known owners (HOLDS H8; an unknown
+owner never counts as a distinct one); two shown zones can
 never be differenced down to one or two boats; a CRFS -9999 is unavailable, never a zero catch; a changed
 CRFS schema raises instead of mapping nothing; outputs are 0600 and standard output carries no boat ids.
 Synthetic, in memory, offline.
@@ -57,6 +58,20 @@ class TripsTest(unittest.TestCase):
         self.assertEqual([(t.vessel, t.reach_nm, t.season, t.fish) for t in trips], [("v1", 8.0, "summer", 40)])
         self.assertEqual(dict(skipped), {"duplicate": 1, "unmatched": 1, "other-area": 1, "no-group-catch": 1,
                                          "unknown-trip-type": 1})
+
+    def test_boats_with_unknown_owners_never_count_as_distinct_owners(self):
+        # Three matched boats whose owner is unknown could all be one owner: they never reach the 3-owner floor.
+        rows = [{"date": "2026-07-04", "boat": f"B{i}", "landing_slug": "l", "trip_type": "1/2 Day Trip",
+                 "anglers": 10, "city": "Town A", "catches": [{"species": "Rockfish", "count": 40}],
+                 "match": {"matched": True, "vessel_id": f"v{i}", "operator_id": None}} for i in range(3)]
+        trips, skipped = zones.load_trips(rows, port_of=lambda c: "harbor-a", area_ports={"harbor-a": PORT},
+                                          seasons={"summer": (6, 7, 8)}, group=zones.GROUPS["rcgl"])
+        self.assertEqual((trips, dict(skipped)), ([], {"unknown-owner": 3}))
+        known = [{**r, "match": {**r["match"], "operator_id": f"o{i}"}} for i, r in enumerate(rows[:2])]
+        trips, _ = zones.load_trips(known + rows[2:], port_of=lambda c: "harbor-a", area_ports={"harbor-a": PORT},
+                                    seasons={"summer": (6, 7, 8)}, group=zones.GROUPS["rcgl"])
+        kept, lost = zones.fleet_bands(trips)
+        self.assertEqual((kept, [len(b.trips) for b in lost]), ([], [2]))
 
 
 class BandsTest(unittest.TestCase):
