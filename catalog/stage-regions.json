@@ -28,6 +28,10 @@
       "contours": "fit-whole-line",
       "group": "central"
     },
+    "santa-barbara-channel": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
     "santa-cruz-monterey-bay": {
       "contours": "fit-whole-line",
       "group": "central"
