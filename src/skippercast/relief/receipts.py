@@ -420,7 +420,10 @@ class Region:
         return None
 
     def _receipt_names(self):
-        return (path.name for path in self.stages_dir.glob('*.json'))
+        # The census binder keeps its local provenance record alongside the
+        # receipts for recovery, but it is not a producer stage receipt.
+        return (path.name for path in self.stages_dir.glob('*.json')
+                if path.name != 'census_bind.json')
 
     def keys(self) -> list[tuple[str, str | None]]:
         """Every (stage, scope) with a receipt file, sorted."""
