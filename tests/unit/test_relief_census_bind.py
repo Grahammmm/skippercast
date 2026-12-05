@@ -80,6 +80,24 @@ def test_C1_copies_bytes_before_recording_provenance(paths, monkeypatch, absolut
         'census.json', 'stages', 'stages/census.json', 'stages/census_bind.json']
 
 
+def test_status_does_not_treat_census_binding_as_a_stage_receipt(paths):
+    source, out = paths
+    assert census_bind.main(arguments(out, source)) == 0
+    region = receipts.Region(out, REGION)
+    binding = region.receipt_path('census_bind')
+    original = snapshot(binding)
+    # A genuine unreadable stage must still be visible and fail validation.
+    region.receipt_path('select').write_text('{')
+    result = subprocess.run([sys.executable, str(ROOT / 'scripts/relief/region.py'),
+                             'status', '--region', REGION, '--out', str(out), '--json'],
+                            capture_output=True, text=True, check=True)
+    assert [(row['key'], row['state']) for row in json.loads(result.stdout)['stages']] == [
+        ('select', 'invalid'),
+    ]
+    assert snapshot(binding) == original
+    assert not receipts.check(region, 'census_bind').done
+
+
 @pytest.mark.gis
 def test_C1_region_dispatch_and_unchanged_select_plan(paths):
     """C1: region.py dispatches the new command; select pins the original bytes without an upstream receipt."""
