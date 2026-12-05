@@ -15,6 +15,7 @@ import pytest
 
 from scripts.relief import morro_stage_preview as PREVIEW, rebuild_plan as report_cli, run_region as RR
 from skippercast.relief import receipts
+from tests._stage_policy import declare_stage_region
 from tests._support import ROOT
 
 
@@ -1384,12 +1385,13 @@ def test_terrain_only_region_packages_without_a_contour_style(box, capsys, regio
     upstream = re.findall(r'--upstream (\S+)', package_line)
     terrain_only = region in PREVIEW.TERRAIN_ONLY_REGIONS
     assert upstream == ['tiles:public', 'digests', 'zone:public', 'inventory', *([] if terrain_only else ['contours'])]
-    assert RR.TERRAIN_ONLY_REGIONS is PREVIEW.TERRAIN_ONLY_REGIONS  # one list: what is staged is what is packaged
+    assert RR.terrain_only is PREVIEW.terrain_only  # one list: what is staged is what is packaged
 
 
 def test_hypothetical_terrain_only_package_omits_contours(box, capsys, monkeypatch):
-    monkeypatch.setattr(RR, 'TERRAIN_ONLY_REGIONS', ('santa-cruz-monterey-bay',))
-    assert RR.main(['santa-cruz-monterey-bay', '--out', str(box.out), '--dry-run'], box.cfg) == 0
+    region = 'santa-cruz-monterey-bay'
+    monkeypatch.setattr(PREVIEW, 'ROOT', declare_stage_region(box.root / 'trusted', region, 'none'))
+    assert RR.main([region, '--out', str(box.out), '--dry-run'], box.cfg) == 0
     package_line, = [line for line in capsys.readouterr().out.splitlines()
                      if re.match(r'\s+\d+\. ', line) and ' package --region ' in line]
     assert '--upstream inventory' in package_line and '--upstream contours' not in package_line

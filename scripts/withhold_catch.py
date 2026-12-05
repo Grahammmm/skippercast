@@ -13,13 +13,23 @@ HEALTH = re.compile(r"(?:regions/[a-z0-9-]+/)?health\.json")
 INDEX = "regions/index.json"
 
 
+# Every string that names the withheld source class, wherever it appears (source ids, issue ids, degraded reasons).
+CATCH_MARKER_PREFIXES = ("catches-", "charter_reports", "charter-reports")
+HEALTH_LISTS = ("issues", "degraded_reasons")
+
+
+def catch_marker(text):
+    return isinstance(text, str) and text.startswith(CATCH_MARKER_PREFIXES)
+
+
 def without_catch_health(health):
     if not isinstance(health, dict):
         raise ValueError("Feed health is not an object")
     out = dict(health)
     out.pop("recent_report_days_ok", None)
-    if isinstance(health.get("issues"), list):
-        out["issues"] = [i for i in health["issues"] if not (isinstance(i, str) and i.startswith("catches-"))]
+    for field in HEALTH_LISTS:
+        if isinstance(health.get(field), list):
+            out[field] = [i for i in health[field] if not catch_marker(i)]
     return out
 
 

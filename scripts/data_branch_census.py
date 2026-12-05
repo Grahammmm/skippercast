@@ -7,7 +7,11 @@ from pathlib import Path
 import sys
 
 
+CATCH_MARKER_PREFIXES = ("catches-", "charter_reports", "charter-reports")
+
+
 def counts(document):
+    """Count withheld source strings in both object keys and values."""
     pending = [document]
     rows = sources = health_markers = 0
     while pending:
@@ -16,13 +20,21 @@ def counts(document):
             rows += "boat" in node and isinstance(node.get("catches"), list)
             sources += node.get("kind") == "charter-reports"
             health_markers += "recent_report_days_ok" in node
-            issues = node.get("issues")
-            if isinstance(issues, list):
-                health_markers += sum(isinstance(issue, str) and issue.startswith("catches-") for issue in issues)
+            pending.extend(node)
             pending.extend(node.values())
         elif isinstance(node, list):
             pending.extend(node)
+        elif isinstance(node, str) and node.startswith(CATCH_MARKER_PREFIXES):
+            health_markers += 1
     return rows, sources, health_markers
+
+
+def unique_object(pairs):
+    """Refuse ambiguous objects rather than silently discarding earlier values."""
+    node = dict(pairs)
+    if len(node) != len(pairs):
+        raise ValueError("Duplicate JSON object key")
+    return node
 
 
 def walk_error(error):
@@ -41,7 +53,8 @@ def census(root):
         for name in names:
             if not name.endswith(".json"):
                 continue
-            rows, sources, health_markers = counts(json.loads((Path(directory) / name).read_bytes()))
+            document = json.loads((Path(directory) / name).read_bytes(), object_pairs_hook=unique_object)
+            rows, sources, health_markers = counts(document)
             files += 1
             files_with_rows += rows > 0
             total_rows += rows
