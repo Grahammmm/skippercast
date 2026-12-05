@@ -8,6 +8,10 @@
       "contours": "fit-whole-line",
       "group": "central"
     },
+    "channel-islands-north": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
     "fort-bragg-point-arena": {
       "contours": "fit-whole-line",
       "group": "central"
