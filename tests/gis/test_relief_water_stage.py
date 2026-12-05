@@ -410,3 +410,44 @@ def test_bulk_cusp(held, monkeypatch, case):
     ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
     assert ocean.bounds == pytest.approx((-120.0, 38.0, -119.962, 38.04), abs=0.0004)
     assert ocean.contains(Point(-119.97, 38.02)) and not ocean.contains(Point(-119.955, 38.02))
+
+
+@pytest.mark.parametrize('closed', [False, True], ids=['C4: open mouth floods east and holds',
+                                                         'C4: pinned mouth closure and NOAA island ring'])
+def test_bulk_cusp_mouth_closure_and_island(held, monkeypatch, closed):
+    """A region closure file is a pinned input named in water.json; an unprovenanced NOAA island ring stays dry."""
+    base = held.dir / 'N35W125'
+    with shapefile.Writer(str(base), shapeType=shapefile.POLYLINE) as writer:
+        for field in ('DAT_SET_CR', 'SOURCE_ID', 'SRC_CITA', 'SRC_DATE', 'HOR_ACC'):
+            writer.field(field, 'C')
+        for south, north in ((37.99, 38.015), (38.025, 38.06)):  # a ~1.1 km mouth at 38.015-38.025
+            writer.line([[(-119.962, south), (-119.962, north)]])
+            writer.record('NOAA', 'A', 'Survey A', '20200101', '18')
+        writer.line([[(-119.99, 38.019), (-119.988, 38.019), (-119.988, 38.021), (-119.99, 38.021), (-119.99, 38.019)]])
+        writer.record('NOAA', '', '', '20120403', '6')  # island ring lacking provenance
+    archive = base.with_suffix('.zip')
+    with ZipFile(archive, 'w') as zip_file:
+        zip_file.writestr(base.name + '.prj', CRS.from_epsg(4269).to_wkt())
+        for ext in ('.shp', '.shx', '.dbf'):
+            zip_file.write(base.with_suffix(ext), base.name + ext)
+    monkeypatch.setattr(water, '_BULK_ARCHIVES', {base.name: ([-121, 37, -119, 39], _sha(archive))})
+    closures = held.config.parent / water.CLOSURES
+    if closed:
+        closures.write_text(json.dumps({'region': _REGION, 'closures': [
+            {'id': 'mouth', 'name': 'Synthetic mouth', 'line': [[-119.962, 38.015], [-119.962, 38.025]]}]}))
+    code = cli.main(['water', '--out', str(held.out), '--region', _REGION, '--region-config', str(held.config),
+                     '--shoreline-bulk', str(held.dir)])
+    receipt = _receipt(held.region)
+    if not closed:
+        assert code == 4 and 'still reaches the east frame' in receipt['held_reason']
+        return
+    assert code == 0
+    assert {'path': str(closures), 'role': 'mouth-closures', 'sha256': _sha(closures)} in receipt['inputs']
+    geojson, report_path = _output_paths(held.region)
+    report = json.loads(report_path.read_bytes())
+    assert [(row['id'], row['name']) for row in report['report']['approximate_closures']] == [('mouth', 'Synthetic mouth')]
+    assert report['report']['approximate_island_rings'] == 1 and report['close_m'] == 18.0
+    assert [row['SRC_DATE'] for row in report['inputs']['island_records']] == ['20120403']
+    ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
+    assert ocean.contains(Point(-119.97, 38.02)) and not ocean.contains(Point(-119.989, 38.02))
+    assert not ocean.contains(Point(-119.955, 38.02))

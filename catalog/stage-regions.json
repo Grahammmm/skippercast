@@ -12,6 +12,10 @@
       "contours": "fit-whole-line",
       "group": "central"
     },
+    "crescent-city": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
     "fort-bragg-point-arena": {
       "contours": "fit-whole-line",
       "group": "central"
