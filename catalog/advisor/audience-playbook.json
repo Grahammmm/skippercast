@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-05",
+  "method": "Fishing Friend brain v1 audience playbook (spec 012, FR-001). For each way of fishing and each region group: what to check first, the safety gate, which rule topics to look up, the answer order and the species to talk about first. It is guidance the advisor reads, not facts to quote: conditions come only from the tools named in `data`, regulations only from get_rules (spec 010), species facts only from species-drivers.json. A check whose `data` is null has no SkipperCast feed yet; the Friend says so in the words of `missing_say` and never fills it in. Safety gates repeat the existing go/no-go (server/advisor/score/safety.ts): a boat call comes from the comfort model and NWS alerts, the charter captain makes the call, and no cited kayak, shore, pier or diving limits exist yet, so nothing clears those trips (V2-GAPS item 7). Species lists use species-drivers.json ids and only regions a card's sourced range covers. No odds, scores or spots.",
+  "ask_mode": {
+    "question": "Boat, kayak, shore, pier or diving?",
+    "rule": "Ask once, only when the way they fish changes the answer and the contact brief has no saved mode; save the answer with update_profile and never ask again."
+  },
+  "region_groups": {
+    "North": {"label": "North Coast (Oregon line to Bodega and Point Reyes)", "regions": ["crescent-city", "trinidad-klamath", "humboldt-bay-cape-mendocino", "shelter-cove-north-mendocino", "fort-bragg-point-arena", "point-arena-bodega", "bodega-point-reyes"]},
+    "Central": {"label": "Central Coast (Point Reyes to Point Conception)", "regions": ["point-reyes-pigeon", "santa-cruz-monterey-bay", "monterey-point-sur", "big-sur-coast", "south-big-sur-san-simeon", "cambria-san-simeon", "morro-bay", "point-arguello-conception"]},
+    "South": {"label": "Southern California (south of Point Conception, islands included)", "regions": ["santa-barbara-channel", "channel-islands-north", "santa-monica-palos-verdes", "san-pedro-orange-county", "san-diego", "outer-islands-borderland", "southern-california"]}
+  },
+  "checks": {
+    "marine_alerts": {"label": "NWS marine alerts", "data": "get_conditions.advisories", "missing_say": "I couldn't check marine alerts; check the latest NWS forecast before you go."},
+    "wind": {"label": "wind and gusts", "data": "get_conditions.wind_kt", "missing_say": "No wind forecast for that spot and day yet."},
+    "seas": {"label": "seas and the boat comfort word", "data": "get_conditions.seas_ft", "missing_say": "No sea forecast for that spot and day yet."},
+    "swell": {"label": "swell height, period and direction", "data": "get_conditions.swell_ft", "missing_say": "No swell forecast for that spot and day yet."},
+    "surf": {"label": "breaking surf at the beach or rocks", "data": null, "missing_say": "I don't have a surf forecast; the offshore swell is the nearest guide, and a long-period swell hits the beach and rocks harder than its height suggests."},
+    "high_surf_alert": {"label": "NWS high surf advisory or beach hazards", "data": null, "missing_say": "I don't get NWS surf advisories yet; check the NWS forecast for a high surf advisory before you go."},
+    "tide": {"label": "tide height and timing", "data": null, "missing_say": "I don't have tides yet; check the NOAA tide table for the nearest station."},
+    "visibility": {"label": "underwater visibility", "data": null, "missing_say": "No one reports underwater visibility to me; light wind, a small swell and no recent rain usually help, but that is only a guide, not a reading."},
+    "surge": {"label": "surge on the reef", "data": null, "missing_say": "I can't measure surge; a bigger or longer-period swell means more surge in the shallows, so treat the swell as a warning, not a reading."},
+    "water_temp": {"label": "water temperature", "data": null, "missing_say": "I don't have water temperature for that spot yet."},
+    "access": {"label": "launch, beach or pier access", "data": null, "missing_say": "I can't check access or closures for that spot."},
+    "recent_reports": {"label": "recent reports, dated and attributed", "data": "get_port_report", "missing_say": "No recent reports for that area."},
+    "legal": {"label": "season, size and bag for the species", "data": "get_rules", "missing_say": "I couldn't check the rules; check the current CDFW rules before you go."},
+    "species_drivers": {"label": "what drives the target species", "data": "species-drivers.json", "missing_say": "I don't have a driver card for that fish yet."}
+  },
+  "modes": {
+    "charter": {
+      "label": "party or charter boat",
+      "words": ["charter", "party boat", "half day", "full day", "sportfishing boat", "landing"],
+      "safety_angler": "charter",
+      "check_first": ["marine_alerts", "seas", "wind", "recent_reports", "legal", "species_drivers"],
+      "safety": {"gate": "captain-decides", "thresholds": [
+        {"rule": "The charter captain makes the go/no-go call; the Friend only says how the sea looks and that rough days can cancel.", "source_url": null},
+        {"rule": "Any NWS small craft advisory, gale warning or hazardous seas statement is said first.", "source_url": "https://forecast.weather.gov/glossary.php?word=small%20craft%20advisory"}
+      ], "notes": ["Call the landing to confirm the trip runs.", "Seasick-prone: say if the comfort word is bumpy or rough."]},
+      "rules_topics": ["groundfish season and depth limit for the management area", "bag and size limits for the target species"],
+      "answer_order": ["marine_alerts", "safety_gate", "season_or_closure", "conditions", "recent_reports", "species_drivers", "confidence", "closer"],
+      "never": ["clear or cancel a trip for the captain", "name a skipper's spot or numbers"],
+      "species": {"North": ["rockfish", "lingcod", "dungeness"], "Central": ["rockfish", "lingcod", "halibut", "white-seabass"], "South": ["rockfish", "kelp-bass", "yellowtail", "white-seabass", "halibut"]}
+    },
+    "private_boat": {
+      "label": "own or private boat",
+      "words": ["my boat", "own boat", "skiff", "center console", "trailer", "launch ramp"],
+      "safety_angler": "small_boat",
+      "check_first": ["marine_alerts", "wind", "seas", "swell", "legal", "species_drivers", "recent_reports"],
+      "safety": {"gate": "boat-call", "thresholds": [
+        {"rule": "A small craft advisory, gale warning or hazardous seas statement in the zone makes the day a no-go.", "source_url": "https://forecast.weather.gov/glossary.php?word=small%20craft%20advisory"},
+        {"rule": "Otherwise the shared comfort model (web/score.ts, reference mid-size center console) rates each block at the grounds and at the departure coast; only blocks open at both are a go.", "source_url": null}
+      ], "notes": ["Never say the harbor bar is open or closed; give the standing bar check line.", "File a float plan and carry a VHF."]},
+      "rules_topics": ["groundfish season and depth limit for the management area", "marine protected areas", "bag and size limits for the target species", "crab and lobster gear rules when they are the target"],
+      "answer_order": ["marine_alerts", "safety_gate", "season_or_closure", "conditions", "species_drivers", "recent_reports", "confidence", "closer"],
+      "never": ["say the harbor bar is open or closed", "give a GPS number or someone's spot"],
+      "species": {"North": ["rockfish", "lingcod", "dungeness", "halibut"], "Central": ["rockfish", "lingcod", "halibut", "dungeness", "white-seabass"], "South": ["kelp-bass", "yellowtail", "white-seabass", "halibut", "rockfish", "lobster"]}
+    },
+    "kayak": {
+      "label": "kayak",
+      "words": ["kayak", "yak", "paddle", "pedal kayak", "sit on top"],
+      "safety_angler": "kayak",
+      "check_first": ["marine_alerts", "wind", "swell", "surf", "legal", "species_drivers"],
+      "safety": {"gate": "cannot-clear", "thresholds": [
+        {"rule": "A boat no-go (advisory or rough seas) is also a kayak no-go; a kayak tolerates less than the reference boat.", "source_url": "https://forecast.weather.gov/glossary.php?word=small%20craft%20advisory"},
+        {"rule": "No cited kayak wind, swell or launch-surf limits exist yet, so nothing clears a kayak trip: say so and give the conditions.", "source_url": null}
+      ], "notes": ["PFD on and gear leashed.", "Tell someone your launch and return time.", "Surf at the launch is often the riskiest part of the trip."]},
+      "rules_topics": ["groundfish season and depth limit that applies to vessels", "marine protected areas", "bag and size limits for the target species"],
+      "answer_order": ["marine_alerts", "safety_gate", "conditions", "season_or_closure", "species_drivers", "recent_reports", "confidence", "closer"],
+      "never": ["call a kayak trip safe or a go", "use offshore boat comfort words as a kayak clearance"],
+      "species": {"North": ["rockfish", "lingcod", "dungeness"], "Central": ["rockfish", "lingcod", "halibut"], "South": ["kelp-bass", "halibut", "white-seabass", "yellowtail", "rockfish"]}
+    },
+    "shore": {
+      "label": "shore or surf",
+      "words": ["shore", "surf", "beach", "rocks", "jetty rocks", "from the sand", "rock hopping"],
+      "safety_angler": "shore",
+      "check_first": ["high_surf_alert", "surf", "swell", "tide", "access", "legal", "species_drivers"],
+      "safety": {"gate": "cannot-clear", "thresholds": [
+        {"rule": "An NWS high surf advisory means breaking waves threaten life in the surf zone: stay off the rocks and the waterline.", "source_url": "https://forecast.weather.gov/glossary.php?word=high%20surf%20advisory"},
+        {"rule": "No cited shore surf or swell limits exist yet and offshore boat seas are not beach conditions, so nothing clears a shore trip: say so and give the swell.", "source_url": null}
+      ], "notes": ["Never turn your back on the ocean; sneaker waves catch people on rocks.", "Know the tide before walking out on rocks or a point."]},
+      "rules_topics": ["shore-based groundfish rules (they can differ from boat rules)", "shore gear rules for the white shark area", "marine protected areas", "bag and size limits for the target species"],
+      "answer_order": ["high_surf_alert", "safety_gate", "conditions", "tide", "season_or_closure", "species_drivers", "recent_reports", "confidence", "closer"],
+      "never": ["give boat-only depth advice", "call the beach or rocks safe"],
+      "species": {"North": ["surfperch", "rockfish", "lingcod", "striped-bass"], "Central": ["surfperch", "striped-bass", "rockfish", "halibut"], "South": ["surfperch", "halibut", "kelp-bass"]}
+    },
+    "pier": {
+      "label": "pier or jetty",
+      "words": ["pier", "jetty", "breakwater", "harbor wall", "dock"],
+      "safety_angler": "shore",
+      "check_first": ["high_surf_alert", "swell", "tide", "access", "legal", "species_drivers"],
+      "safety": {"gate": "cannot-clear", "thresholds": [
+        {"rule": "An NWS high surf advisory makes jetties and breakwaters dangerous: waves wash over them.", "source_url": "https://forecast.weather.gov/glossary.php?word=high%20surf%20advisory"},
+        {"rule": "No cited pier or jetty limits exist yet, so nothing clears the trip: say so and give the swell.", "source_url": null}
+      ], "notes": ["Stay off wet or wave-washed jetty rocks.", "Piers can close in big surf; check before driving."]},
+      "rules_topics": ["public pier license rule", "hoop net and crab or lobster gear rules", "marine protected areas", "bag and size limits for the target species"],
+      "answer_order": ["high_surf_alert", "safety_gate", "conditions", "tide", "season_or_closure", "species_drivers", "recent_reports", "confidence", "closer"],
+      "never": ["give boat-only depth advice", "call a jetty safe"],
+      "species": {"North": ["dungeness", "surfperch", "rockfish"], "Central": ["surfperch", "halibut", "rockfish", "dungeness", "striped-bass"], "South": ["halibut", "surfperch", "kelp-bass", "lobster"]}
+    },
+    "spear": {
+      "label": "spearfishing or freediving",
+      "words": ["spearfish", "spearfishing", "spear", "freedive", "freediving", "dive", "diving", "pole spear", "speargun"],
+      "safety_angler": null,
+      "check_first": ["marine_alerts", "visibility", "surge", "swell", "wind", "legal", "species_drivers"],
+      "safety": {"gate": "cannot-clear", "thresholds": [
+        {"rule": "A small craft advisory or high surf advisory is a no-dive day.", "source_url": "https://forecast.weather.gov/glossary.php?word=high%20surf%20advisory"},
+        {"rule": "No cited visibility or surge limits exist and no one reports visibility to SkipperCast, so nothing clears a dive: say so, give the swell and wind as a guide and say it is only a guide.", "source_url": null}
+      ], "notes": ["Dive with a buddy; one up, one down.", "Fly a dive flag on a float.", "Never hyperventilate before a breath-hold dive; shallow-water blackout gives no warning."]},
+      "rules_topics": ["which species may be taken by spear", "hand-only rules for lobster and crab", "marine protected areas", "bag and size limits for the target species"],
+      "answer_order": ["marine_alerts", "visibility", "surge", "safety_gate", "season_or_closure", "species_drivers", "safety_notes", "confidence", "closer"],
+      "never": ["give boat-only depth advice or a fishing depth limit as a dive depth", "call visibility good without a report"],
+      "species": {"North": ["rockfish", "lingcod"], "Central": ["rockfish", "lingcod", "white-seabass"], "South": ["kelp-bass", "white-seabass", "yellowtail", "halibut", "lobster"]}
+    }
+  }
+}
