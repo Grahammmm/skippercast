@@ -90,6 +90,17 @@ def test_complete_statewide_coverage_exactly_once():
     assert set(slugs) == ALL_SLUGS == recipe.ADMITTED_SLUGS == set(regions) - {'southern-california'}
 
 
+def test_channel_discovery_frame_preserves_fishing_extent():
+    region = json.loads((ROOT / 'regions/santa-barbara-channel/region.json').read_text())
+    assert region['map']['discovery_bounds'] == [-120.85, 34.0, -118.95, 34.45]
+    assert region['fishing_bounds'] == [-120.6, 34.0, -118.95, 34.45]
+    index = json.loads((ROOT / 'dist/regions/index.json').read_text())
+    for entry in index['regions']:
+        if entry['id'] == 'santa-barbara-channel':
+            assert entry['discovery_bounds'] == region['map']['discovery_bounds']
+            assert entry['fishing_bounds'] == region['fishing_bounds']
+
+
 def test_umbrella_refused_by_admission_then_latitude_in_synthetic_copy(tmp_path, monkeypatch):
     slug = 'southern-california'
     # Same projection rules, but this umbrella is deliberately not a recipe.
