@@ -117,3 +117,41 @@ not an automatic fallback; the full previous pointer is preserved in git.
    by reading every object back in full.
 4. Only after STAGE succeeds may deployment serve that exact selected commit.
    Manual deploy is read-back only and cannot activate missing R2 objects.
+
+### Lead-operated Central transport (AGE-458)
+
+The lead runs this from the reviewed operator checkout, **not** from the
+candidate tree. Fetch the exact candidate objects first. Use a region you own,
+without an active FIX builder, and only while Central serves its pinned preview.
+
+```sh
+python scripts/relief/release_region.py --region ID --pr NUMBER --head SHA \
+    --preview-run RUN_ID --out OUT
+```
+
+This is a read-only check. To write, add `--apply`; the entry point takes the
+one-writer claim. The pointer PR needs the exact technical label
+`hold: relief transport pending` before it goes ready, so the merge driver
+cannot merge it before the transport exists. Never reuse or remove an owner
+hold for this. A held PR does not get an automatic code review from the merge
+driver: the lead requests the normal independent exact-head code review
+separately through Paperclip. Only the lead removes the technical label, after
+final tag and PR receipt readback, under the writer claim.
+
+The same `--apply` command files or finds the independent R8 card, returns while
+it is pending, and on a later run reads the `codex-reviewer` completion directly
+from the board. A PR comment or a local approval file is not an input. With
+exact-head code approval, required CI, the current preview and scope exactly
+`ALL`, it writes a temporary approval, stages the verified public inventory,
+compares it with the preview draft, and creates and verifies a non-latest final
+release. The PR comment records the full head, R8 run, preview run and verified
+transport. If a write returns an uncertain result, re-read the exact tag and PR
+before retrying; never clobber a mismatched or partial draft. Use the existing
+attended R8 path where this operator path has not passed its live pilot.
+
+**Region WORK done-check:** Record the authenticated R8 run and verified final
+tag for the exact candidate, or explicitly record reuse of an unchanged prior
+reviewed transport. A successful preview or a GitHub release alone is not
+done. After the merge driver merges, compare the ordinary production pointer,
+archive, digest root and applicable contours against the reviewed assets, and
+link that readback on the region WORK issue.
