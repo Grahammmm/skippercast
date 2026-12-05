@@ -13,9 +13,9 @@
   },
   "checks": {
     "marine_alerts": {"label": "NWS marine alerts", "data": "get_conditions.advisories", "missing_say": "I couldn't check marine alerts; check the latest NWS forecast before you go."},
-    "wind": {"label": "wind and gusts", "data": "get_conditions.wind_kt", "missing_say": "No wind forecast for that spot and day yet."},
-    "seas": {"label": "seas and the boat comfort word", "data": "get_conditions.seas_ft", "missing_say": "No sea forecast for that spot and day yet."},
-    "swell": {"label": "swell height, period and direction", "data": "get_conditions.swell_ft", "missing_say": "No swell forecast for that spot and day yet."},
+    "wind": {"label": "wind and gusts", "data": "get_conditions.days[].wind_kt", "missing_say": "No wind forecast for that spot and day yet."},
+    "seas": {"label": "seas and the boat comfort word", "data": "get_conditions.days[].seas_ft", "missing_say": "No sea forecast for that spot and day yet."},
+    "swell": {"label": "swell height, period and direction", "data": "get_conditions.days[].swell_ft", "missing_say": "No swell forecast for that spot and day yet."},
     "surf": {"label": "breaking surf at the beach or rocks", "data": null, "missing_say": "I don't have a surf forecast; the offshore swell is the nearest guide, and a long-period swell hits the beach and rocks harder than its height suggests."},
     "high_surf_alert": {"label": "NWS high surf advisory or beach hazards", "data": null, "missing_say": "I don't get NWS surf advisories yet; check the NWS forecast for a high surf advisory before you go."},
     "tide": {"label": "tide height and timing", "data": null, "missing_say": "I don't have tides yet; check the NOAA tide table for the nearest station."},
@@ -102,13 +102,13 @@
       "label": "spearfishing or freediving",
       "words": ["spearfish", "spearfishing", "spear", "freedive", "freediving", "dive", "diving", "pole spear", "speargun"],
       "safety_angler": null,
-      "check_first": ["marine_alerts", "visibility", "surge", "swell", "wind", "legal", "species_drivers"],
+      "check_first": ["marine_alerts", "high_surf_alert", "visibility", "surge", "swell", "wind", "legal", "species_drivers"],
       "safety": {"gate": "cannot-clear", "thresholds": [
         {"rule": "A small craft advisory or high surf advisory is a no-dive day.", "source_url": "https://forecast.weather.gov/glossary.php?word=high%20surf%20advisory"},
         {"rule": "No cited visibility or surge limits exist and no one reports visibility to SkipperCast, so nothing clears a dive: say so, give the swell and wind as a guide and say it is only a guide.", "source_url": null}
       ], "notes": ["Dive with a buddy; one up, one down.", "Fly a dive flag on a float.", "Never hyperventilate before a breath-hold dive; shallow-water blackout gives no warning."]},
       "rules_topics": ["which species may be taken by spear", "hand-only rules for lobster and crab", "marine protected areas", "bag and size limits for the target species"],
-      "answer_order": ["marine_alerts", "visibility", "surge", "safety_gate", "season_or_closure", "species_drivers", "safety_notes", "confidence", "closer"],
+      "answer_order": ["marine_alerts", "high_surf_alert", "visibility", "surge", "safety_gate", "season_or_closure", "species_drivers", "safety_notes", "confidence", "closer"],
       "never": ["give boat-only depth advice or a fishing depth limit as a dive depth", "call visibility good without a report"],
       "species": {"North": ["rockfish", "lingcod"], "Central": ["rockfish", "lingcod", "white-seabass"], "South": ["kelp-bass", "white-seabass", "yellowtail", "halibut", "lobster"]}
     }
