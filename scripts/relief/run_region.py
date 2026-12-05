@@ -141,8 +141,8 @@ RUNS_DIR = 'runs'
 RUN_LOG_SCHEMA = 'sc-run-log/1'
 EXIT_STATES = {1: 'failed', 2: 'not available', 3: 'blocked', 4: 'held', 5: 'busy'}
 # file-valued options: the guard and the stage see the same spelling
-PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa_support', 'census', 'survey_seams')
-RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config', 'survey_seams'}
+PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa_support', 'census', 'survey_seams', 'node')
+RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config', 'survey_seams', 'node'}
 RECORD_METADATA = ('coarse_source', 'coarse_date', 'norm')
 GB = 10 ** 9
 STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
@@ -369,6 +369,8 @@ def stage_extras(args, out):
     }
     if args.census:
         extra['census-bind'] = ['--from', args.census, '--sha256', args.census_sha256]
+    if args.node:
+        extra['shots'] += ['--node', args.node]
     for stage in SCOPED_STAGES:
         extra[stage] = ['--scope', args.scope]
     if args.region_config:
@@ -1175,6 +1177,7 @@ def parse(argv):
     parser.add_argument('--survey-seams', help='survey_detail input: reviewed sc-survey-seams/1 record of no-survey '
                         'clip seams to leave out (needs --survey detail or detail-and-gap)')
     parser.add_argument('--basemap', help='local basemap PMTiles (required for shots, qa and envelope)')
+    parser.add_argument('--node', help='local Node >= 22 executable for shots (default: node on PATH)')
     parser.add_argument('--qa-support', help='qa option: mosaic support_class TIFF')
     parser.add_argument('--qa-fine-proof', nargs=2, action='append', metavar=('ZOOM', 'PATH'),
                         help='qa option: fine-support raster for zoom 16 or 17 (z16/z17 also accepted; qa receives 16/17); repeat per zoom')

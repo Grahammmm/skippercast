@@ -51,7 +51,7 @@ def shot_request(tmp_path, monkeypatch):
         assert verdict.done and verdict.receipt is not None, verdict.reason
         basemap = tmp_path / 'basemap.pmtiles'
         basemap.write_bytes(b'synthetic basemap')
-        ctx = receipts.StageContext(region, None, Namespace(basemap=basemap, lon=-123.0, lat=36.0),
+        ctx = receipts.StageContext(region, None, Namespace(basemap=basemap, node=None, lon=-123.0, lat=36.0),
                                     {'package': verdict.receipt})
         return ctx, release, basemap
 
@@ -76,6 +76,30 @@ def test_cli_refuses_old_node_before_any_shots_attempt(shot_request, tmp_path, m
     assert rc == receipts.EXIT_CODES['blocked']
     assert 'shots needs Node >= 22 (CI pins 22); found v18.19.1' in capsys.readouterr().out
     assert not ctx.region.receipt_path('shots').exists()
+
+
+def test_explicit_node_used_for_both_version_and_capture(shot_request, tmp_path, monkeypatch):
+    ctx, release, basemap = shot_request(REGION, GENERATION)
+    node = tmp_path / 'node22'
+    ctx.args.node = node
+    target = tmp_path / 'capture'
+    target.mkdir()
+
+    def version(argv, **kwargs):
+        assert argv == [str(node), '--version']
+        return 'v22.23.2\n'
+
+    def capture(argv, **kwargs):
+        assert argv == [str(node), str(shots.repo_root() / shots.SCRIPT), str(release), str(basemap),
+                        str(target), '-123.0', '36.0']
+        assert not target.exists()
+        target.mkdir()
+        (target / 'shots.json').write_text('{}')
+
+    monkeypatch.setattr(shots.subprocess, 'check_output', version)
+    monkeypatch.setattr(shots, 'capture', capture)
+    assert shots.plan(ctx).params['node_major'] == 22
+    shots.build(ctx, target)
 
 
 @pytest.mark.parametrize(('region', 'generation', 'field'), [

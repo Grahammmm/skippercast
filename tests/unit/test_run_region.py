@@ -146,6 +146,18 @@ def record_doc(**fields):
             'coarse_source': None, 'coarse_date': None, 'norm': None, **fields}
 
 
+def test_explicit_shots_runtime_visible_in_dry_run_and_forwarded_only_to_shots(box, capsys):
+    node = box.root / 'node22'
+    node.touch()
+    assert box.run('--node', str(node), '--dry-run', through='shots') == 0
+    assert f'--node {node}' in capsys.readouterr().out
+    assert not box.calls()
+    assert box.run('--node', str(node), through='shots') == 0
+    assert [c for c in box.calls() if '--node' in c] == [
+        ['shots', '--region', 'morro-bay', '--out', str(box.out), '--basemap', str(box.basemap), '--node', str(node)],
+    ]
+
+
 def pinned_file(path, content):
     path.write_bytes(content)
     return {'path': str(path), 'sha256': hashlib.sha256(content).hexdigest()}
