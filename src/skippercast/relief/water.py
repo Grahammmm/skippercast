@@ -6,6 +6,11 @@ Also the receipted region stage ``region.py water --region ID --out OUT
 NOAA bulk selection offline, and writes ``water.geojson`` and ``water.json``.
 An owner-reviewed US-waters polygon can clip the ocean; any remainder is
 written as a no-survey feature in ``outside-us.geojson``.
+
+A ``water-closures.json`` beside the region config lists approximate mouth
+closures (G 2026-12-04: the official NOAA shoreline, approximate near river
+mouths). Each joins the NOAA line at both ends and only removes water landward
+of it; ``water.json`` lists them for the sources page.
 """
 
 from importlib.util import module_from_spec, spec_from_file_location
@@ -19,6 +24,7 @@ from zipfile import ZipFile
 import numpy as np
 import shapely
 from pyproj import CRS, Transformer
+from shapely.errors import GEOSException
 from shapely.geometry import GeometryCollection, LineString, MultiLineString, MultiPolygon, Point, Polygon, box, mapping, shape
 
 from skippercast.paths import repo_root
@@ -36,6 +42,9 @@ _OUTPUT_GRID = 0.000001
 # regions. The stage applies the rule per region and keeps the connectivity constant.
 CLOSE_M = 18.0
 CONNECT_M = 250.0
+# A mouth closure must stay a short barrier across an inlet, not a redrawn coast.
+MAX_CLOSURE_M = 3000.0
+CLOSURES = 'water-closures.json'
 CUSP_SCRIPT = 'scripts/shoreline/import_cusp.py'
 CODE_FILES = (CUSP_SCRIPT, 'skippercast.platform.shoreline', 'skippercast.relief.border')
 
@@ -165,6 +174,8 @@ def ocean_polygon(
     *,
     close_m: float,
     connect_m: float,
+    closures: Iterable[tuple[str, LineString]] = (),
+    islands: Iterable[LineString] = (),
 ) -> tuple[Polygon | MultiPolygon, dict]:
     """Return a WGS84 ocean polygon and its review report, without I/O.
 
@@ -174,6 +185,15 @@ def ocean_polygon(
     ``frame`` is (west, south, east, north) in WGS84; the method
     assumes the ocean contains its west midpoint and the east edge is inland.
     An ambiguous seed or an unresolved east leak is refused.
+
+    ``closures`` pairs an id with a WGS84 LineString barrier across a mouth.
+    Each must end within ``close_m`` of the shoreline at both ends and be at
+    most ``MAX_CLOSURE_M`` long; it is reported as approximate, scored like
+    shoreline and can only remove water.
+
+    ``islands`` are closed WGS84 rings of NOAA shoreline that lack provenance
+    fields; they are barriers like closures (only removing water) and are
+    counted, not scored for ``close_m``.
 
     Dropped components describe the clearance-stage polygons (WGS84 bounds
     and EPSG:3310 areas). Cut arcs describe the clearance-stage cut seams as
@@ -198,6 +218,33 @@ def ocean_polygon(
     frame_ll = box(*bounds)
     frame_m, east, seed = _project_frame(bounds, forward)
     lines_m = _project(MultiLineString(raw), forward)
+    approximate, barriers = [], []
+    for ident, line in closures:
+        if (not isinstance(line, LineString) or line.is_empty or shapely.get_coordinate_dimension(line) != 2
+                or not _wgs84(line) or not line.length):
+            raise ValueError(f"closure {ident!r}: expected a nonempty 2D WGS84 LineString")
+        line_m = _project(line, forward)
+        ends = (Point(line_m.coords[0]), Point(line_m.coords[-1]))
+        if any(end.distance(lines_m) > close_m for end in ends):
+            raise ValueError(f"closure {ident!r} must join the shoreline within {close_m} m at both ends")
+        if line_m.length > MAX_CLOSURE_M:
+            raise ValueError(f"closure {ident!r} is {line_m.length:.0f} m, longer than {MAX_CLOSURE_M:.0f} m")
+        barriers.append(line_m)
+        approximate.append({
+            "id": ident,
+            "from_lon_lat": _position(ends[0], inverse, 6),
+            "to_lon_lat": _position(ends[1], inverse, 6),
+            "length_m": round(line_m.length, 1),
+        })
+    rings = 0
+    for ring in islands:
+        if (not isinstance(ring, LineString) or not ring.is_closed or len(ring.coords) < 4
+                or shapely.get_coordinate_dimension(ring) != 2 or not _wgs84(ring)):
+            raise ValueError("expected closed 2D WGS84 island rings")
+        barriers.append(_project(ring, forward))
+        rings += 1
+    if barriers:
+        lines_m = MultiLineString([*shapely.get_parts(lines_m), *barriers])
     # Erode against the shoreline, not against the frame; dilate only the
     # retained ocean component and clip the result back to the same frame.
     ocean, dropped = _west_part(frame_m.difference(_buffer(lines_m, close_m)), seed)
@@ -220,11 +267,16 @@ def ocean_polygon(
     cut_arcs.sort(key=lambda a: (a["from_lon_lat"], a["to_lon_lat"], a["mid_lon_lat"], a["length_m"]))
     dropped_components.sort(key=lambda p: (p["bounds_wgs84"], p["area_m2_epsg3310"]))
     shore = shapely.line_merge(water.boundary.difference(frame_ll.boundary))
-    return water, {
+    report = {
         "cut_arcs": cut_arcs,
         "components_dropped": dropped_components,
         **_displacement(_project(shore, forward), lines_m, arcs, close_m, inverse),
     }
+    if approximate:
+        report["approximate_closures"] = approximate
+    if rings:
+        report["approximate_island_rings"] = rings
+    return water, report
 
 
 def to_geojson(geometry: Polygon | MultiPolygon, region: str) -> dict:
@@ -275,6 +327,7 @@ def plan(ctx):
             inputs.extend(receipts.Input(path, 'shoreline-bulk-archive') for _, path, _ in ctx.water_job)
         if ctx.args.us_boundary is not None:
             inputs.append(receipts.Input(ctx.args.us_boundary, 'us-boundary'))
+        _closure_input(ctx, inputs)
         return receipts.Plan(inputs, {'close_m': 'max stated HOR_ACC', 'connect_m': CONNECT_M})
 
     manifest = ctx.args.shoreline_manifest
@@ -297,7 +350,43 @@ def plan(ctx):
             inputs.extend(receipts.Input(path, 'shoreline-tile') for _, path, _ in served)
     if ctx.args.us_boundary is not None:
         inputs.append(receipts.Input(ctx.args.us_boundary, 'us-boundary'))
+    _closure_input(ctx, inputs)
     return receipts.Plan(inputs, params)
+
+
+def closures_path(ctx):
+    return mosaic.region_config(ctx).parent / CLOSURES
+
+
+def _closure_input(ctx, inputs):
+    path = closures_path(ctx)
+    if path.is_file():
+        inputs.append(receipts.Input(path, 'mouth-closures'))
+
+
+def _closures(ctx, region_id):
+    """The pinned approximate mouth closures, or none when the region lists no file."""
+    pending = receipts.read_receipt(ctx.region.receipt_path('water', ctx.scope))
+    assert pending is not None
+    expected = next((row['sha256'] for row in pending['inputs'] if row['role'] == 'mouth-closures'), None)
+    if expected is None:
+        return []
+    data = closures_path(ctx).read_bytes()
+    observed = receipts.sha256_bytes(data)
+    if observed != expected:
+        raise receipts.Held(f'SHA-256 mismatch for {CLOSURES}: expected {expected}, observed {observed}')
+    try:
+        doc = json.loads(data)
+        if doc['region'] != region_id:
+            raise ValueError(f"lists region {doc['region']!r}")
+        closures = [{'id': row['id'], 'name': row['name'], 'line': LineString(row['line'])} for row in doc['closures']]
+        ids = [row['id'] for row in closures]
+        if not closures or len(set(ids)) != len(ids) or not all(
+                isinstance(row[key], str) and row[key].strip() for row in closures for key in ('id', 'name')):
+            raise ValueError('expected closures with unique ids and names')
+    except (ValueError, KeyError, TypeError, AttributeError, GEOSException) as exc:
+        raise receipts.Held(f'unreadable {CLOSURES}: {exc}') from None
+    return closures
 
 
 def _cusp():
@@ -365,7 +454,7 @@ def _bulk_lines(ctx, frame):
     assert pending is not None
     attempt_pins = {row['path']: row['sha256'] for row in pending['inputs'] if row['role'] == 'shoreline-bulk-archive'}
     source_date = _cusp().source_date
-    lines, records, archives = [], [], []
+    lines, records, archives, islands, island_records = [], [], [], [], []
     for cell, path, expected in jobs:
         data = path.read_bytes()
         observed = receipts.sha256_bytes(data)
@@ -384,21 +473,32 @@ def _bulk_lines(ctx, frame):
                     raise receipts.Held(f'CUSP bulk cell {cell} lacks the expected shoreline geometry or fields')
                 for index, row in enumerate(reader.iterShapeRecords()):
                     props = {k: row.record[k] for k in _BULK_FIELDS}
-                    if (props['DAT_SET_CR'] != 'NOAA'
-                            or not all(props[key] is not None and str(props[key]).strip()
-                                       for key in ('SOURCE_ID', 'SRC_CITA'))
-                            or not source_date(props['SRC_DATE']) or not row.shape.points):
+                    if props['DAT_SET_CR'] != 'NOAA' or not row.shape.points:
                         continue
                     geometry = _project(shape(row.shape.__geo_interface__), forward)
+                    if (not all(props[key] is not None and str(props[key]).strip() for key in ('SOURCE_ID', 'SRC_CITA'))
+                            or not source_date(props['SRC_DATE'])):
+                        # A NOAA island ring without provenance fields still bars water (G 2026-12-04).
+                        rings = [ring for ring in _line_parts(geometry)
+                                 if ring.is_closed and len(ring.coords) >= 4 and scope.contains(ring)]
+                        if rings:
+                            islands.extend(rings)
+                            island_records.append({'cell': cell, 'index': index, **_jsonable(props)})
+                        continue
                     clipped = list(_line_parts(geometry.intersection(scope)))
                     if not clipped:
                         continue
                     accuracy = _accuracy(props, f'cusp-{cell}-{index}')
-                    if hasattr(props['SRC_DATE'], 'isoformat'):
-                        props['SRC_DATE'] = props['SRC_DATE'].isoformat()
-                    records.append({'cell': cell, 'index': index, **props})
+                    records.append({'cell': cell, 'index': index, **_jsonable(props)})
                     lines.extend((line, accuracy) for line in clipped)
-    return lines, {accuracy for _, accuracy in lines}, (), {'archives': archives, 'records': records}
+    inputs = {'archives': archives, 'records': records}
+    if island_records:
+        inputs['island_records'] = island_records
+    return lines, {accuracy for _, accuracy in lines}, (), inputs, islands
+
+
+def _jsonable(props):
+    return {k: v.isoformat() if hasattr(v, 'isoformat') else v for k, v in props.items()}
 
 
 def _tile_lines(job, region_id, bounds, frame):
@@ -470,15 +570,21 @@ def build(ctx, out_dir):
     bounds = config['bounds']
     frame = _frame_bounds(bounds)
     if ctx.args.shoreline_bulk is not None:
-        lines, accuracies, unavailable, source_inputs = _bulk_lines(ctx, frame)
+        lines, accuracies, unavailable, source_inputs, islands = _bulk_lines(ctx, frame)
         _check_shoreline_input(lines, max(accuracies, default=0.0), region_id)
     else:
         lines, accuracies, unavailable, source_inputs = _tile_lines(ctx.water_job, region_id, bounds, frame)
+        islands = []
     close_m = max(accuracies)
+    closures = _closures(ctx, region_id)
     try:
-        water, report = ocean_polygon(lines, frame, close_m=close_m, connect_m=CONNECT_M)
+        water, report = ocean_polygon(lines, frame, close_m=close_m, connect_m=CONNECT_M,
+                                      closures=[(row['id'], row['line']) for row in closures], islands=islands)
     except ValueError as exc:  # For example no west-connected ocean, or an east leak after the cuts.
         raise receipts.Held(str(exc)) from None
+    names = {row['id']: row['name'] for row in closures}
+    for row in report.get('approximate_closures', []):
+        row['name'] = names[row['id']]
 
     if boundary is not None:
         # The shoreline report still scores the original coast, not the jurisdiction seam.
