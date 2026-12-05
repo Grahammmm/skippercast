@@ -26,7 +26,8 @@ def test_one_declaration_flip_changes_all_consumers(tmp_path, monkeypatch, capsy
     (trusted / 'regions' / REGION).mkdir(parents=True)
     (trusted / 'regions' / REGION / 'region.json').write_text('{}')
     declare = trusted / 'catalog/stage-regions.json'
-    doc = json.loads((ROOT / preview.pointer_path('monterey-point-sur')).read_bytes())
+    # Hold the candidate terrain-only even when a shipped region gains contours.
+    doc = json.loads((ROOT / 'tests/fixtures/relief/pointer-style/v1-no-contours.json').read_bytes())
     doc['region'] = REGION
     (candidate / rel).write_text(json.dumps(doc))
     (candidate / 'catalog/stage-regions.json').write_text(json.dumps({
