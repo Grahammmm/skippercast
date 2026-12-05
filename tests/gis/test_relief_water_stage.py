@@ -314,7 +314,20 @@ def test_C2_no_usable_ocean(held, capsys, tiles, reason, inputs):
     """C2: When the opening yields no single seaward ocean, the stage holds with ocean_polygon's own reason."""
     held.write(dict(_default_tiles(), **tiles))
     assert _run(held) == 4
-    _assert_held(held, reason, capsys, inputs)
+    receipt = _assert_held(held, reason, capsys, inputs)
+    if tiles == {_EAST: [_ISLAND]}:
+        # With no mainland barrier the entire east edge is exposed, not just
+        # the interval near the island. Retain input pins and no usable mask.
+        diagnostic = held.region / receipt['failed_dir']
+        assert sorted(p.name for p in diagnostic.iterdir()) == ['east-frame-contact.json']
+        report = json.loads((diagnostic / 'east-frame-contact.json').read_bytes())
+        assert report['reason'] == reason
+        assert report['frame_wgs84'] == list(_FRAME)
+        assert report['inputs']['manifest_sha256'] == _sha(held.manifest)
+        assert report['report']['east_contact_length_m'] == pytest.approx(4440, abs=10)
+        assert report['report']['east_contact_lat_span'] == [38.0, 38.04]
+        assert report['report']['east_contact_line_lat_intervals'] == [[38.0, 38.04]]
+        assert receipt['outputs'] == []
 
 
 def test_C2_unlisted_displacement(held, capsys, monkeypatch):
@@ -403,6 +416,10 @@ def test_bulk_cusp(held, monkeypatch, case):
     assert [row['sha256'] for row in receipt['outputs']] == [_sha(geojson), _sha(report_path)]
     assert report['hor_acc_values_m'] == [18.0] and report['unavailable_tiles'] == []
     assert report['inputs']['archives'] == [{'cell': base.name, 'sha256': pin}]
+    assert report['inputs']['shoreline_reference'] == {
+        'source_id': 'noaa-cusp-shoreline', 'source_horizontal_crs': 'EPSG:4269',
+        'shoreline_proxy': 'mean high water', 'bathymetry_vertical_datum': None,
+    }
     assert report['inputs']['records'] == [
         {'cell': base.name, 'index': 0, 'DAT_SET_CR': 'NOAA', 'SOURCE_ID': 'A',
          'SRC_CITA': 'Survey A', 'SRC_DATE': '20200101', 'HOR_ACC': '18'},
