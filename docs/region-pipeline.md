@@ -77,6 +77,10 @@ shows them as placeholders. After package it reads `region.py status --region <i
 `OUT/<id>/release/<generation>/release.json`; after shots, `<shots-generation>` likewise. Zone's
 `<coarse output>`, `<water output>` and `<coarse family>` come from the done coarse and water
 stages, or from `--coarse`, `--water` and `--coarse-source` given to the runner.
+When the chain reaches zone, the runner checks any required producer receipts before
+starting select, and checks them again when binding zone inputs. Dry runs with `--out`
+report the same refusal for a missing, held or changed producer output; a dry-run exit
+of zero means the plan printed, so read the final readiness line before starting work.
 
 <!-- mapping-chain-stages:begin -->
 | Stage | What it does | Stage options | Details |
