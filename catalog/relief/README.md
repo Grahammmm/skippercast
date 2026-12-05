@@ -129,7 +129,9 @@ python scripts/relief/release_region.py --region ID --pr NUMBER --head SHA \
     --preview-run RUN_ID --out OUT
 ```
 
-This is a read-only check. To write, add `--apply`; the entry point must acquire
+This read-only check compares the served candidate and the exact draft asset
+inventory with the rehashed local package. It does not authenticate R8 or code
+approval. To write, add `--apply`; the entry point must acquire
 the one-writer claim itself and refuses if it is busy, including when a parent
 already holds it. Inherited Hermes database or root overrides must resolve to
 the shared SkipperCast board, or the operator refuses before any R8 or release
