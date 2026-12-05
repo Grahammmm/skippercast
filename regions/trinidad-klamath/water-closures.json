@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "region": "trinidad-klamath",
+  "note": "Approximate mouth closures across gaps in the official NOAA CUSP shoreline; each joins NOAA shoreline at both ends.",
+  "closures": [
+    {
+      "id": "klamath-river-mouth",
+      "name": "Klamath River mouth",
+      "line": [[-124.082366, 41.532732], [-124.080441, 41.547018], [-124.079819, 41.547295]]
+    },
+    {
+      "id": "little-river-mouth",
+      "name": "Little River mouth (Humboldt)",
+      "line": [[-124.109074, 41.020592], [-124.108820, 41.022036]]
+    },
+    {
+      "id": "little-river-north-gap",
+      "name": "Shoreline gap north of Little River",
+      "line": [[-124.108536, 41.026663], [-124.109189, 41.027642]]
+    }
+  ]
+}

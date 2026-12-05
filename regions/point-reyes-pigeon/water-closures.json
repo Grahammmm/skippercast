@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "region": "point-reyes-pigeon",
+  "note": "Approximate mouth closures across openings in the official NOAA CUSP shoreline; each joins NOAA shoreline at both ends.",
+  "closures": [
+    {
+      "id": "rodeo-lagoon-mouth",
+      "name": "Rodeo Lagoon mouth (Rodeo Beach)",
+      "line": [[-122.535553, 37.828676], [-122.534596, 37.824692]]
+    },
+    {
+      "id": "golden-gate",
+      "name": "Golden Gate (San Francisco Bay entrance, from Fort Point)",
+      "line": [[-122.477770, 37.809315], [-122.477774, 37.810974], [-122.489161, 37.826860]]
+    },
+    {
+      "id": "baker-beach-gap",
+      "name": "Shoreline gap at Baker Beach / Lobos Creek",
+      "line": [[-122.485611, 37.791078], [-122.487444, 37.789449]]
+    },
+    {
+      "id": "sutro-baths-gap",
+      "name": "Shoreline gap at Sutro Baths, San Francisco",
+      "line": [[-122.514156, 37.779745], [-122.514500, 37.778400], [-122.513490, 37.773326]]
+    },
+    {
+      "id": "pescadero-creek-mouth",
+      "name": "Pescadero Creek mouth",
+      "line": [[-122.411227, 37.270759], [-122.412622, 37.267209]]
+    }
+  ]
+}

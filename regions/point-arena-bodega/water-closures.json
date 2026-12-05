@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "region": "point-arena-bodega",
+  "note": "Approximate mouth closures across openings in the official NOAA CUSP shoreline; each joins NOAA shoreline at both ends.",
+  "closures": [
+    {
+      "id": "russian-river-mouth",
+      "name": "Russian River mouth (Jenner)",
+      "line": [[-123.130966, 38.452004], [-123.130408, 38.452085]]
+    }
+  ]
+}

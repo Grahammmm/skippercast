@@ -146,6 +146,47 @@ def test_c1_refuses_without_guessing(frame, coast, radii, error):
     assert exc.type is ValueError
 
 
+def _mouth(half_gap):
+    return _line((0, -4000), (0, -half_gap)), _line((0, half_gap), (0, 4000))
+
+
+def test_c4_mouth_closure_seals_a_wide_opening():
+    """C4: An 800 m opening floods east and is refused; a listed closure along the NOAA ends seals it."""
+    lower, upper = _mouth(400)
+    with pytest.raises(ValueError, match="still reaches the east"):
+        _ocean(lower, upper)
+    closure = _line((0, -400), (0, 400))
+    water, report = ocean_polygon([(lower, 18), (upper, 18)], FRAME, close_m=18, connect_m=250,
+                                  closures=[("mouth", closure)])
+    assert [water.contains(_point(x, 0)) for x in (-500, 500)] == [True, False]
+    assert report["cut_arcs"] == [] and report["unlisted_beyond_bound"] == []
+    (row,) = report["approximate_closures"]
+    assert row["id"] == "mouth" and row["length_m"] == pytest.approx(800, abs=1)
+    assert "approximate_island_rings" not in report
+
+
+@pytest.mark.parametrize("closure,error", [
+    pytest.param(((100, -400), (0, 400)), "must join the shoreline", id="C4: refuse a closure off the NOAA line"),
+    pytest.param(((0, -1600), (0, 1600)), "longer than", id="C4: refuse a closure that redraws the coast"),
+])
+def test_c4_closure_refusals(closure, error):
+    lower, upper = _mouth(1600 if error == "longer than" else 400)
+    with pytest.raises(ValueError, match=error):
+        ocean_polygon([(lower, 18), (upper, 18)], FRAME, close_m=18, connect_m=250,
+                      closures=[("bad", _line(*closure))])
+
+
+def test_c4_island_rings_bar_water_without_setting_close_m():
+    """C4: A NOAA island ring without provenance stays land; it does not raise close_m."""
+    coast = _line((0, -4000), (0, 4000))
+    island = _line((-800, -100), (-600, -100), (-600, 100), (-800, 100), (-800, -100))
+    water, report = ocean_polygon([(coast, 18)], FRAME, close_m=18, connect_m=250, islands=[island])
+    assert [water.contains(_point(x, 0)) for x in (-1000, -700, -500)] == [True, False, True]
+    assert report["approximate_island_rings"] == 1
+    with pytest.raises(ValueError, match="closed 2D WGS84 island"):
+        ocean_polygon([(coast, 18)], FRAME, close_m=18, connect_m=250, islands=[_line((-800, 0), (-600, 0))])
+
+
 @pytest.mark.parametrize("multi", [
     pytest.param(False, id="C3: Polygon with an oriented hole"),
     pytest.param(True, id="C3: MultiPolygon with an oriented hole"),
