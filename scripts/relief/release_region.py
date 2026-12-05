@@ -18,7 +18,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
-from skippercast.relief import package, stage_transport as transport  # noqa: E402
+from skippercast.relief import envelope as review_chain, package, stage_transport as transport  # noqa: E402
 
 REPO = transport.REPOSITORY
 API = f'repos/{REPO}'
@@ -265,6 +265,30 @@ def ensure_release(args, tag, files, expected, note, recheck):
     require(ref['type'] == 'commit' and ref['sha'] == args.head, 'published tag does not target the candidate')
 
 
+def draft_inventory(tag):
+    preview_tag = tag.replace('relief-', 'relief-preview-', 1)
+    reference = release_view(preview_tag)
+    require(reference and reference['isDraft'] and reference['tagName'] == preview_tag,
+            'need the exact draft preview release')
+    return inventory(reference)
+
+
+def review_inputs(args, pointer):
+    """Refuse an unreviewable local chain or a missing hosted draft before filing R8."""
+    generation = pointer['generation']
+    directory = args.out / args.region
+    envelope = directory / 'review' / generation / 'envelope.json'
+    try:
+        artifacts = review_chain.verify_artifacts(envelope)
+    except package.ReleaseError:
+        raise Refusal('local release does not match the candidate or its QA and layer pins') from None
+    require((artifacts.envelope_sha256, artifacts.release_sha256) ==
+            (pointer['envelope_sha256'], pointer['release_sha256']),
+            'local release does not match the candidate pointer')
+    tag = transport.release_tag(pointer)
+    return directory / 'release' / generation, envelope, tag, draft_inventory(tag)
+
+
 def run(args):
     scope()
     if args.apply:
@@ -282,7 +306,9 @@ def run(args):
         print('Preview readback passed. No writes (--apply to continue).')
         return
 
+    release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
     queue = ('hermes', 'kanban', '--board', 'skippercast')
+    preview(args, pointer_bytes, pointer)
     scope()
     key = hashlib.sha256(f'{title}\n{body}'.encode()).hexdigest()
     result = json.loads(command(*queue, 'create', title, '--body', body, '--assignee', REVIEWER,
@@ -305,16 +331,11 @@ def run(args):
         code_gate(args)
         preview(args, pointer_bytes, pointer)
         require(review() == run_id, 'R8 changed during preparation')
+        require(draft_inventory(tag) == reference_inventory, 'draft inventory changed during preparation')
         scope()
 
     recheck()
-    generation = pointer['generation']
-    directory = args.out / args.region
-    envelope = directory / 'review' / generation / 'envelope.json'
-    tag = transport.release_tag(pointer)
-    preview_tag = tag.replace('relief-', 'relief-preview-', 1)
-    reference = release_view(preview_tag)
-    require(reference and reference['isDraft'] and reference['tagName'] == preview_tag, 'need the exact draft preview release')
+
     note = (f'Checked transport objects only. NOT FOR NAVIGATION.\n\n'
             f'R8 {task_id} run {run_id}; {verdict}.\n'
             f'Candidate: {WEB}/pull/{args.pr}/commits/{args.head}\n'
@@ -331,12 +352,12 @@ def run(args):
             return approval
 
         output = scratch / 'assets'
-        require(transport.prepare_release(directory / 'release' / generation, envelope, scope_path=SCOPE,
+        require(transport.prepare_release(release_dir, envelope, scope_path=SCOPE,
                                           pointer=pointer, approval_from_queue=approval_from_queue,
                                           output=output) == tag, 'prepared tag differs')
         files = sorted(output.iterdir())
         expected = staged_inventory(files)
-        require(expected == inventory(reference), 'prepared assets differ from draft preview bytes')
+        require(expected == reference_inventory, 'prepared assets differ from draft preview bytes')
         ensure_release(args, tag, files, expected, note, recheck)
     pr, _ = pull(args)
     release_url = f'{WEB}/releases/tag/{tag}'
