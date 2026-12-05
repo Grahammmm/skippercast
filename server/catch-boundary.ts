@@ -27,7 +27,10 @@ export const withoutCatchAt = (logicalKey: string, value: ExternalJSON): Externa
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const catchSource = (id: string, value: unknown): boolean => id.startsWith('catches-') || (record(value) && value.kind === 'charter-reports');
 
-/** The feed without trip rows, catch sources or the charter stale flag; the area reads as not covered.
+const PREFIXES = ['catches-', 'charter_reports', 'charter-reports'];
+const catchMarker = (value: unknown): boolean => typeof value === 'string' && PREFIXES.some(prefix => value.startsWith(prefix));
+
+/** The feed without trip rows, catch sources or charter health markers; the area reads as not covered.
  *  Throws for anything but a JSON object, so an unexpected shape is never passed through. */
 export function withoutCatch(feed: ExternalJSON): ExternalJSON {
   if (!record(feed)) throw Error('Daily feed is not an object');
@@ -37,7 +40,10 @@ export function withoutCatch(feed: ExternalJSON): ExternalJSON {
   if (record(feed.health)) {
     const health: Record<string, unknown> = {...feed.health};
     delete health.recent_report_days_ok;
-    if (Array.isArray(health.issues)) health.issues = health.issues.filter(id => !(typeof id === 'string' && id.startsWith('catches-')));
+    for (const field of ['issues', 'degraded_reasons']) {
+      const entries = health[field];
+      if (Array.isArray(entries)) health[field] = entries.filter(value => !catchMarker(value));
+    }
     out.health = health;
   }
   return out;

@@ -5,7 +5,7 @@ import shutil
 
 import pytest
 
-from scripts.relief.morro_stage_preview import STATEWIDE_REGIONS, TERRAIN_ONLY_REGIONS
+from scripts.relief.morro_stage_preview import TERRAIN_ONLY_REGIONS
 from skippercast.relief.catalog_check import check_catalog, main
 from tests._support import ROOT
 
@@ -271,7 +271,7 @@ def test_c1_designation_needs_the_pointer_to_be_that_region(terrain):
 ])
 def test_c1_repository_designation_null_style_without_contours(tree, region, reason):
     """C1: With the stage tooling's TERRAIN_ONLY_REGIONS, a null contour style excuses a missing contour
-    file only for terrain-only stage regions. All listed stage regions now require a pair for preview."""
+    file only for terrain-only stage regions. These shipped examples require a pair for preview."""
     shutil.copyfile(ROOT / INDEX, tree / INDEX)
     write_json(tree / RELIEF / f'{region}.json', {**pointer(), 'region': region, 'style': STYLE})
     rows = check_catalog(tree, terrain_only=TERRAIN_ONLY_REGIONS)
@@ -331,7 +331,9 @@ def test_c3_current_repository(capsys, monkeypatch):
     rows = [row for region in regions for row in expected(region)]
     # Eligible for paired staging does not mean published. Like the North Coast code-first moves,
     # Monterey and Santa Cruz can keep a null production pin and no import until their data PRs are ready.
-    designated = (*TERRAIN_ONLY_REGIONS, *STATEWIDE_REGIONS, 'monterey-point-sur', 'santa-cruz-monterey-bay')
+    # These are explicit historical catalog exceptions, not a second preview allowlist.
+    designated = (*TERRAIN_ONLY_REGIONS, 'fort-bragg-point-arena', 'shelter-cove-north-mendocino',
+                  'humboldt-bay-cape-mendocino', 'monterey-point-sur', 'santa-cruz-monterey-bay')
     assert check_catalog(ROOT, terrain_only=designated) == rows
     assert not set(designated) & {'morro-bay', 'big-sur-coast', 'cambria-san-simeon', 'south-big-sur-san-simeon',
                                   'point-arguello-conception'}
