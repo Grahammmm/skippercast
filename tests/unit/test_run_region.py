@@ -598,11 +598,16 @@ WATER_FILES = {'water.geojson': b'synthetic water'}
     (ZONE_ARGS, ZONE_ARGS),
 ], ids=['C2: both receipts', 'C2: explicit coarse wins', 'C2: explicit water wins',
         'C2: explicit source wins', 'C2: all explicit wins'])
-def test_c2_zone_binds_only_omitted_options(box, options, zone_tail):
+def test_c2_zone_binds_only_omitted_options(box, capsys, options, zone_tail):
     # C2: guessed paths, dropping the family, or clobbering an explicit option break the exact zone argv.
     seed_zone_receipt(box, 'coarse', COARSE_FILES)
     seed_zone_receipt(box, 'water', WATER_FILES)
-    assert RR.main(['morro-bay', '--out', str(box.out), '--through', 'zone', *options], box.cfg) == 0
+    args = ['morro-bay', '--out', str(box.out), '--through', 'zone', *options]
+    before = box.out_tree()
+    assert RR.main([*args, '--dry-run'], box.cfg) == 0
+    assert 'a real run would start' in capsys.readouterr().out
+    assert box.out_tree() == before and box.ran() == [] and not box.slots.exists()
+    assert RR.main(args, box.cfg) == 0
     products = box.out / 'morro-bay' / 'fixture-products'
     paths = {'coarse': products / 'coarse/coarse-3310.tif', 'water': products / 'water/water.geojson'}
     assert box.ran() == ['select', 'mosaic', 'tiles', 'zone']
@@ -618,11 +623,11 @@ def test_c2_zone_binds_only_omitted_options(box, options, zone_tail):
     ('water', 'changed', 'water is not done (unproved: output changed: fixture-products/water/water.geojson)'),
     ('water', 'unnamed', 'water receipt must name one water.geojson output'),
     ('coarse', 'no-family', 'coarse.json has no family'),
-    ('water', 'forbidden', 'water output water.geojson is under {vault}'),
+    ('water', 'forbidden', 'zone receipt output water.geojson is under {vault}'),
 ], ids=['C2: coarse missing', 'C2: water missing', 'C2: coarse held', 'C2: water held',
         'C2: water changed after receipt', 'C2: missing named output', 'C2: missing family', 'C2: forbidden output'])
-def test_c2_zone_refuses_unusable_stage_inputs(box, capsys, stage, state, reason):
-    # C2: a receipt or output on disk is not enough; no zone process may open an unusable input.
+def test_c2_zone_refuses_unusable_stage_inputs(box, capsys, monkeypatch, stage, state, reason):
+    # C2: avoid an expensive tiles build that cannot reach zone. Dry and real preflights must agree.
     vault = box.out / 'morro-bay/fixture-products/water'
     for producer, files in [('coarse', COARSE_FILES), ('water', WATER_FILES)]:
         if producer != stage:
@@ -637,9 +642,41 @@ def test_c2_zone_refuses_unusable_stage_inputs(box, capsys, stage, state, reason
         (vault / 'water.geojson').write_bytes(b'synthetic WATER')
     if state == 'forbidden':
         box.cfg.forbidden_root = str(vault)
+        original = receipts.sha256_file
+
+        def refuse_protected_read(path):
+            assert not path.resolve().is_relative_to(vault), 'protected output was read'
+            return original(path)
+
+        monkeypatch.setattr(receipts, 'sha256_file', refuse_protected_read)
+    args = ['morro-bay', '--out', str(box.out), '--through', 'zone']
+    expected = reason.format(vault=vault)
+    before = box.out_tree()
+    assert RR.main([*args, '--dry-run'], box.cfg) == 0
+    out = capsys.readouterr().out
+    assert f'REFUSE zone inputs: {expected}' in out
+    assert 'a real run would be refused now' in out
+    assert RR.main(args, box.cfg) == 3
+    assert capsys.readouterr().out == f'run_region: refused before select: zone inputs: {expected}\n'
+    assert box.out_tree() == before and box.ran() == [] and not box.slots.exists()
+
+
+def test_zone_rechecks_receipts_after_preflight(box, capsys, monkeypatch):
+    seed_zone_receipt(box, 'coarse', COARSE_FILES)
+    seed_zone_receipt(box, 'water', WATER_FILES)
+    water = box.out / 'morro-bay/fixture-products/water/water.geojson'
+    run = RR.subprocess.run
+
+    def change_after_tiles(argv, **kwargs):
+        result = run(argv, **kwargs)
+        if argv[2] == 'tiles':
+            water.write_bytes(b'changed after preflight')
+        return result
+
+    monkeypatch.setattr(RR.subprocess, 'run', change_after_tiles)
     assert RR.main(['morro-bay', '--out', str(box.out), '--through', 'zone'], box.cfg) == 3
     assert box.ran() == ['select', 'mosaic', 'tiles']
-    assert capsys.readouterr().out.splitlines()[-1] == f'run_region: refused before zone: {reason.format(vault=vault)}'
+    assert 'refused before zone: water is not done (unproved: output changed:' in capsys.readouterr().out
 
 
 def test_normalize_reports_separate_per_source_step(box, capsys):
@@ -1314,7 +1351,10 @@ def test_dry_run_does_not_read_forbidden_receipt_symlink(box, capsys, monkeypatc
     (ZONE_ARGS, False, ['inputs for zone: --coarse (option), --water (option), --coarse-source (option)']),
 ], ids=['C3: bare preview', 'C3: incomplete explicit coarse', 'C3: mixed sources with census', 'C3: explicit inputs'])
 def test_c3_dry_run_without_through_previews_full_chain_only(box, capsys, partial, census, input_lines):
-    # C3: a preview must not mistake receipt-backed inputs for missing options or launch a bind.
+    # C3: a preview must not mistake verified receipt-backed inputs for missing options or launch a bind.
+    seed_zone_receipt(box, 'coarse', COARSE_FILES)
+    seed_zone_receipt(box, 'water', WATER_FILES)
+    before = box.out_tree()
     args = ['morro-bay', '--out', str(box.out), *partial]
     if census:
         args += ['--census', '/in/census.json', '--census-sha256', GEN]
@@ -1332,7 +1372,7 @@ def test_c3_dry_run_without_through_previews_full_chain_only(box, capsys, partia
     with pytest.raises(SystemExit) as stop:
         RR.main(args, box.cfg)
     assert stop.value.code == 2  # real runs still require --through
-    assert box.ran() == [] and box.out_tree() == [] and not box.slots.exists()
+    assert box.ran() == [] and box.out_tree() == before and not box.slots.exists()
 
 
 def test_dry_run_reports_a_refusal_without_running(box, capsys):
