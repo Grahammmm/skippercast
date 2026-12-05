@@ -37,9 +37,9 @@ test('three sample audiences: spear in Morro Bay, shore in San Diego, charter ou
   const shore = await approach({mode: 'shore', species_key: 'surfperch'}, {home_port: 'san-diego'});
   const charter = await approach({mode: 'charter', species_key: 'rockfish'}, {home_port: 'port-san-luis'});
   assert.deepEqual([spear.region_group, shore.region_group, charter.region_group], ['Central', 'South', 'Central']);
-  // Spearfishing leads with alerts, visibility and surge, has no feed for either, and keeps diver safety.
-  assert.deepEqual(checks(spear).slice(0, 3), ['marine_alerts', 'visibility', 'surge']);
-  assert.deepEqual(spear.answer_order.slice(0, 3), ['marine_alerts', 'visibility', 'surge']);
+  // Spearfishing leads with alerts, the high surf advisory, visibility and surge (no feed for the last three) and keeps diver safety.
+  assert.deepEqual(checks(spear).slice(0, 4), ['marine_alerts', 'high_surf_alert', 'visibility', 'surge']);
+  assert.deepEqual(spear.answer_order.slice(0, 4), ['marine_alerts', 'high_surf_alert', 'visibility', 'surge']);
   assert.equal(spear.safety.gate, 'cannot-clear');
   assert.ok(spear.safety.notes.some(n => /buddy/.test(n)) && spear.safety.notes.some(n => /blackout/.test(n)));
   assert.ok(spear.never.some(n => /depth/.test(n)), 'never boat depth advice for a diver');
@@ -50,8 +50,8 @@ test('three sample audiences: spear in Morro Bay, shore in San Diego, charter ou
   assert.ok(shore.species_first.includes('surfperch') && shore.drivers.species === 'surfperch');
   // Charter: the captain decides; seas and wind come from get_conditions; reports from get_port_report.
   assert.equal(charter.safety.gate, 'captain-decides');
-  assert.deepEqual(charter.check_first.slice(0, 4), [{check: 'marine_alerts', from: 'get_conditions.advisories'}, {check: 'seas', from: 'get_conditions.seas_ft'},
-    {check: 'wind', from: 'get_conditions.wind_kt'}, {check: 'recent_reports', from: 'get_port_report'}]);
+  assert.deepEqual(charter.check_first.slice(0, 4), [{check: 'marine_alerts', from: 'get_conditions.advisories'}, {check: 'seas', from: 'get_conditions.days[].seas_ft'},
+    {check: 'wind', from: 'get_conditions.days[].wind_kt'}, {check: 'recent_reports', from: 'get_port_report'}]);
   assert.ok(!charter.check_first.some(c => c.no_feed), 'every charter check has a feed');
   assert.equal(new Set([spear, shore, charter].map(r => checks(r).join())).size, 3, 'three different check orders');
   for (const r of [spear, shore, charter]) assert.equal(r.note, APPROACH_NOTE);
