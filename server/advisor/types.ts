@@ -52,6 +52,7 @@ export interface AdvisorContactRow {
   created_at: string; updated_at: string;
   ig_sid?: string | null;   // 0011 (TA-S0): Instagram-scoped user id of a DM contact (TA-S6)
   source_post_id?: string | null;   // 0012 (TA-S7): the post a per-post link's first message came from
+  fishing_mode?: string | null;     // 0023 (spec 012): an audience-playbook.json mode id, saved once by update_profile
 }
 
 /** The subkeys HKDF derives from ADVISOR_PHONE_KEY (02 § advisor_contacts). Non-extractable. */
@@ -78,6 +79,7 @@ export interface ContactFields {
   home_port?: string | null;
   targets_json?: string | null;     // JSON array of species keys
   source?: string | null;
+  fishing_mode?: string | null;     // an audience-playbook.json mode id (answers/audience.ts MODE_IDS)
 }
 
 /** advisor_reviews.kind (02 § advisor_reviews). */

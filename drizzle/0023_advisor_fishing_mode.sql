@@ -1,0 +1,1 @@
+ALTER TABLE `advisor_contacts` ADD `fishing_mode` text;
