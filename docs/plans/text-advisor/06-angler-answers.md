@@ -169,7 +169,7 @@ The data tools are in `server/advisor/tools/` with their helpers in
 `fishid.ts` (the daily answer, the planning brief and the fish-ID flow) are
 TA-A1, TA-A2 and TA-I3. Where the code differs from the text above:
 
-- **Feeds.** `answers/feeds.ts` reads the region's `daily_feed` and
+- **Feeds.** `data/feeds.ts` (the data API door, `docs/advisor-data-api.md`) reads the region's `daily_feed` and
   `intelligence_feed` with `readFeed`, with the checks `routes/public.ts`
   applies; `EngineDeps.feeds` replaces the reader in tests (the engine and tool
   tests serve `tests/fixtures/feeds/`). A feed that fails to load is

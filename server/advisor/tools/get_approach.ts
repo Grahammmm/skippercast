@@ -10,8 +10,8 @@
 import {echoText, TOOL_RESULT_MAX, type AdvisorTool, type ToolContext} from './tool.ts';
 import {approachFor, cardFor, MODE_IDS, modeFrom, type Card} from '../answers/audience.ts';
 import {HORIZON_DAYS, parseTripDate} from '../answers/conditions.ts';
-import {dailyFeed, feedReader} from '../answers/feeds.ts';
-import {regionConfig} from '../answers/regions.ts';
+import {dailyFeed, feedReader} from '../data/feeds.ts';
+import {regionConfig} from '../data/regions.ts';
 import {contactRegion, findPort} from '../answers/resolve.ts';
 import {localDate} from '../answers/time.ts';
 import {portPlace, portRegion} from '../links.ts';

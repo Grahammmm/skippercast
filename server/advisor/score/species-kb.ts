@@ -1,8 +1,7 @@
 // Fishing-friend species knowledge base v1 (issue #3845, slice 2): reads the reviewed
 // catalog/advisor/species-kb.json, where every fact names its source and an unknown stays
 // null. Pure lookups; get_species (life_history) puts its facts on the reply path (#3845 F3).
-import kb from '../../../catalog/advisor/species-kb.json' with {type: 'json'};
-import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
+import {speciesKb as kb, speciesExtra as extra} from '../data/catalog.ts';
 
 export type SourceKind = 'agency' | 'literature' | 'global-check';
 export interface Fact<T = unknown> {value: T; unit: string; source_url: string; source_kind: SourceKind; checked_at: string}

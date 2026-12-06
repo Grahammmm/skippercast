@@ -1,7 +1,7 @@
 // SP1410-FORECAST-ENVELOPE (SP-14-v1): a malformed regional forecast container is
 // unavailable, never an exception inside an advisor reply.
 //
-// The gate under test is intelligenceFeed in server/advisor/answers/feeds.ts. Every
+// The gate under test is intelligenceFeed in server/advisor/data/feeds.ts. Every
 // case runs the complete real modules (feeds.ts, conditions.ts, planning.ts and the
 // get_conditions tool) through their public API with an injected offline feed reader
 // over the card-owned synthetic fixtures in tests/fixtures/sp1410_forecast_envelope/.
@@ -23,7 +23,7 @@ globalThis.REGIONS = {'morro-bay': json('../regions/morro-bay/region.json'), 'so
 globalThis.DEPLOYMENT = json('../deployments/production.json');
 const GLOBALS = {REGIONS: globalThis.REGIONS, DEPLOYMENT: globalThis.DEPLOYMENT};
 
-const {intelligenceFeed, dailyFeed, feedReader} = await import('../server/advisor/answers/feeds.ts');
+const {intelligenceFeed, dailyFeed, feedReader} = await import('../server/advisor/data/feeds.ts');
 const {windowConditions, advisoriesFrom, regionZones, windowEpochs, WINDOW} = await import('../server/advisor/answers/conditions.ts');
 const {getConditions} = await import('../server/advisor/tools/get_conditions.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');

@@ -14,7 +14,7 @@ import {exactSpecies} from '../answers/resolve.ts';
 import {strategyFor} from '../answers/advice.ts';
 import {ruleKeys, isStale} from '../answers/rules.ts';
 import type {RuleRow} from '../answers/rules.ts';
-import {jurisdictionFor, regionConfig} from '../answers/regions.ts';
+import {jurisdictionFor, regionConfig} from '../data/regions.ts';
 import {addDays, localDate, PACIFIC} from '../answers/time.ts';
 import {portName} from '../links.ts';
 import {html, layout, copyFor, shortDate, longDate, countLines} from './render.ts';

@@ -11,7 +11,7 @@ import {publicVesselSql, displayableFact, displayableLink, factValue, withinGoog
 import type {FactRow} from '../../fleet/display.ts';
 import {safeTarget} from '../../fleet/go.ts';
 
-/** What a page read can be given in tests: the feed reader (answers/feeds.ts) and the clock. */
+/** What a page read can be given in tests: the feed reader (data/feeds.ts) and the clock. */
 export interface PageDeps {feeds?: (url: string) => Promise<unknown>; clock?: () => number}
 
 /** job_state advisor.pages.version (bumped on publish, edit, verification and photo approval), '0' before the first bump. One D1 read. */

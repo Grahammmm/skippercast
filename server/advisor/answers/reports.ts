@@ -17,12 +17,12 @@
 // the deterministic composition of the same facts instead. Every text is
 // capped at 480 characters with its link. Never a probability. A feed that
 // fails to load never replaces today's stored answer.
-import ports from '../../../catalog/home-ports.json' with {type: 'json'};
+import {homePorts as ports} from '../data/catalog.ts';
 import {portName, portRegion, resolveLinks} from '../links.ts';
 import {resolvePort, landingNames, exactPort, fold} from './resolve.ts';
-import {regionConfig} from './regions.ts';
-import {dailyFeed, intelligenceFeed, feedReader} from './feeds.ts';
-import type {FeedReader} from './feeds.ts';
+import {regionConfig} from '../data/regions.ts';
+import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
+import type {FeedReader} from '../data/feeds.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
 import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';

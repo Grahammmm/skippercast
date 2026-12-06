@@ -15,13 +15,13 @@
 // be read gives legal_unavailable. How to say it is in the BEST BETS rule (prompts/system.ts).
 import {TOOL_RESULT_MAX, type AdvisorTool} from './tool.ts';
 import type {Action, Language} from '../types.ts';
-import catalog from '../../../catalog/advisor/best-bet-grounds.json' with {type: 'json'};
+import {bestBetGrounds as catalog} from '../data/catalog.ts';
 import {PORT_IDS, portForecastPoint, portName, portRegion} from '../links.ts';
 import {BAR_PORTS} from '../answers/bar.ts';
 import {BAR_CHECK} from '../../../packages/coast/src/bar-conditions.ts';
 import {exactPort} from '../answers/resolve.ts';
-import {regionConfig} from '../answers/regions.ts';
-import {dailyFeed, feedReader, intelligenceFeed} from '../answers/feeds.ts';
+import {regionConfig} from '../data/regions.ts';
+import {dailyFeed, feedReader, intelligenceFeed} from '../data/feeds.ts';
 import {HORIZON_DAYS, parseTripDate, singleDay} from '../answers/conditions.ts';
 import {forecastClock} from '../answers/forecast-clock.ts';
 import {dayWord} from '../answers/planning.ts';
