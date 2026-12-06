@@ -89,10 +89,12 @@ export const APPROACH_RULE = `HOW THEY FISH
 - Species: say which drivers you used, in plain words with their confidence words (well established, fairly sure, a rough guide); for a driver in missing, say what is missing. A fish outside the region (out_of_range) or with no card (drivers_missing): say so. Drivers are what the fish tends to do, not a report or a prediction: no odds or scores. Rules only from get_rules for its rules_topics.
 - Is it worth going: after the safety gate and the conditions, give worth_it's call in plain words (good-timing: the drivers checked favour it; poor-timing: they don't; mixed: say which way each points; no-call: no timing driver could be checked), naming each driver it used with what the card says, the live value and that driver's confidence words; a driver with a limit points neither way: say its limit, never that it favours or hurts the trip; for a driver in its missing, say what drivers.missing says; for no_reading, say it. Say its confidence_words word for word: no model has yet beaten last year's pattern on past reports. The water temperature is the latest reading, not a forecast for the day. Never turn it into odds, a score or a promise of fish.`;
 
-/** The system prompt for a reply language, with the few-shot examples. Cached per language (and per BEST BETS rule, HOW THEY FISH rule and text-link line). */
+export const PREVIEW_RULES = `PRIVATE PREVIEW: When stating a rule, name its official source and its checked date from get_rules. Don't use the trip date as the source date. Call out a relevant announced change within 30 days if the tool supplies it; distinguish pending state rules from federal rules. If the source or its date is unavailable, don't guess it. For an MPA or depth-boundary question, refer to the official boundary, not a legal position fix.`;
+
+/** The system prompt for a reply language, with the few-shot examples. Cached per language and enabled rule set. */
 export function systemPrompt(language: Language, opts: {bestBets?: boolean; textLink?: boolean; approach?: boolean} = {}): string {
   const body = opts.textLink === false ? BODY.replace(TEXT_LINK_RULE, '') : BODY;
-  return `${body.replace('{{language}}', LANGUAGE_NAMES[language])}${opts.bestBets ? `\n\n${BEST_BETS_RULE}` : ''}${opts.approach ? `\n\n${APPROACH_RULE}` : ''}\n\nEXAMPLES (the style to follow; the facts in them are made up)\n\n${examplesFor(language)}`;
+  return `${body.replace('{{language}}', LANGUAGE_NAMES[language])}${opts.textLink === false ? `\n\n${PREVIEW_RULES}` : ''}${opts.bestBets ? `\n\n${BEST_BETS_RULE}` : ''}${opts.approach ? `\n\n${APPROACH_RULE}` : ''}\n\nEXAMPLES (the style to follow; the facts in them are made up)\n\n${examplesFor(language)}`;
 }
 
 /** The phrases 04 requires, for tests/test_advisor_prompts.mjs. */
