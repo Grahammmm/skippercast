@@ -280,13 +280,16 @@ def review_inputs(args, pointer):
     envelope = directory / 'review' / generation / 'envelope.json'
     try:
         artifacts = review_chain.verify_artifacts(envelope)
+        expected = transport.preview_inventory(directory, artifacts)
     except package.ReleaseError:
         raise Refusal('local release does not match the candidate or its QA and layer pins') from None
     require((artifacts.envelope_sha256, artifacts.release_sha256) ==
             (pointer['envelope_sha256'], pointer['release_sha256']),
             'local release does not match the candidate pointer')
     tag = transport.release_tag(pointer)
-    return directory / 'release' / generation, envelope, tag, draft_inventory(tag)
+    reference = draft_inventory(tag)
+    require(reference == expected, 'draft inventory differs from the verified local release')
+    return directory / 'release' / generation, envelope, tag, reference
 
 
 def run(args):
@@ -301,10 +304,9 @@ def run(args):
     require(pointer['region'] == args.region, 'pointer region differs')
     preview(args, pointer_bytes, pointer)
     title, body, verdict = review_request(args, pointer_bytes, pointer)
+    release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
     if not args.apply:
         if args.review_packet:
-            # Don't hand reviewers a packet that the operator would refuse to file.
-            review_inputs(args, pointer)
             print(json.dumps({'schema': 'sc-preview-review/1', 'region': args.region, 'pr': args.pr,
                               'head': args.head, 'preview_run': args.preview_run,
                               'pointer_sha256': hashlib.sha256(pointer_bytes).hexdigest(),
@@ -312,10 +314,9 @@ def run(args):
                              sort_keys=True))
             return
         print(title)
-        print('Preview readback passed. No writes (--apply to continue).')
+        print('Preview readback, local release and draft inventory match. No writes.')
         return
 
-    release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
     queue = ('hermes', 'kanban', '--board', 'skippercast')
     preview(args, pointer_bytes, pointer)
     scope()

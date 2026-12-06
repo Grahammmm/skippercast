@@ -83,12 +83,34 @@ def _digest_members(region_dir: Path, layers: dict[str, dict], root_sha: str) ->
     return names
 
 
+def release_objects(region_dir: Path, release: dict, envelope_sha256: str) -> tuple[PublishObject, ...]:
+    """Describe public transport objects from a verified package, without authority to publish."""
+    root_sha = release['digest_root_sha256']
+    layers = {row['path']: row for row in release['layers']}
+    if not root_sha or package.DIGEST_ROOT not in layers:
+        raise ReleaseError('relief digest root is required for publish')
+    archive_sha = layers[package.ARCHIVE]['sha256']
+    stem = f"tiles/relief/{release['region']}/{archive_sha}"
+    try:
+        members = _digest_members(region_dir, layers, root_sha)
+    except (OSError, ValueError) as exc:
+        raise ReleaseError(f'cannot plan relief digest index: {exc}') from exc
+    paths = [(package.ARCHIVE, f'{stem}.pmtiles')]
+    paths.extend((name, f'{stem}.digests/{root_sha}/{name.removeprefix(_DIGEST_DIR)}') for name in members)
+    survey = survey_pointer_member(release)
+    for path, member in ((survey_delivery.WIRE_PATH, 'survey_detail'), (survey_delivery.GAP_WIRE_PATH, 'survey_gap')):
+        if member in survey:
+            paths.append((path, survey_delivery.key(
+                release['region'], envelope_sha256, survey[member]['wire']['sha256'])))
+    return tuple(PublishObject(path, key, layers[path]['sha256'], layers[path]['bytes']) for path, key in paths)
+
+
 def plan(release_dir: Path, approval: Path, envelope: Path, *, scope_path: Path) -> PublishPlan:
     """Verify the current release, registry and operator scope without writing anything.
 
     The caller supplies the package directory (release/<generation>), trusted
-    R8 approval and operator scope file. Only the PMTiles and its digest index
-    go to object storage; other release layers are still verified by the chain.
+    R8 approval and operator scope file. Other release layers are still verified
+    by the chain even when they are not sent to object storage.
     """
     approval, envelope = Path(approval).absolute(), Path(envelope).absolute()
     # verify_chain also enforces current public-display rights via package metadata.
@@ -104,25 +126,7 @@ def plan(release_dir: Path, approval: Path, envelope: Path, *, scope_path: Path)
         raise ReleaseError('cannot read RELIEF-PUBLISH-SCOPE') from exc
     if scope not in {'ALL', release['region']}:
         raise ReleaseError(f"region {release['region']!r} not in RELIEF-PUBLISH-SCOPE")
-
-    root_sha = release['digest_root_sha256']
-    layers = {row['path']: row for row in release['layers']}
-    if not root_sha or package.DIGEST_ROOT not in layers:
-        raise ReleaseError('relief digest root is required for publish')
-    archive_sha = layers[package.ARCHIVE]['sha256']
-    stem = f"tiles/relief/{release['region']}/{archive_sha}"
-    try:
-        members = _digest_members(verified.region_dir, layers, root_sha)
-    except (OSError, ValueError) as exc:
-        raise ReleaseError(f'cannot plan relief digest index: {exc}') from exc
-    paths = [(package.ARCHIVE, f'{stem}.pmtiles')]
-    paths.extend((name, f'{stem}.digests/{root_sha}/{name.removeprefix(_DIGEST_DIR)}') for name in members)
-    survey = survey_pointer_member(release)
-    for path, member in ((survey_delivery.WIRE_PATH, 'survey_detail'), (survey_delivery.GAP_WIRE_PATH, 'survey_gap')):
-        if member in survey:
-            paths.append((path, survey_delivery.key(
-                release['region'], verified.envelope_sha256, survey[member]['wire']['sha256'])))
-    objects = tuple(PublishObject(path, key, layers[path]['sha256'], layers[path]['bytes']) for path, key in paths)
+    objects = release_objects(verified.region_dir, release, verified.envelope_sha256)
     return PublishPlan(release_dir, approval, envelope, scope_path, verified.region_dir,
                        verified.envelope_sha256, objects)
 
