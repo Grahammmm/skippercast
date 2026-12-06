@@ -4,9 +4,11 @@ Contracts protected: a day the publisher has no counts for is never read as zero
 (or one changed trip row) fails the day instead of returning nothing or part of it; a failed day does not
 stop the others; every page fetched is robots-permitted; a boat name only matches a registry vessel when
 the name is not reused and the boat page's length agrees with the registry length (never a guess between
-two boats, never without or against a length, and never without an agreeing call sign heard under the
-printed name from a transmitter that left the reported port that day); private outputs are 0600 and
-standard output carries no boat names or ids. Synthetic, in memory, offline.
+two boats, never without or against a length, and never without the reported boat's own call sign: the
+one inspected passenger vessel of its size the official register lists under the printed name, for a trip
+with more than six anglers, agreeing with the registry; an AIS transmitter heard with the name and call
+sign never ties them to the reported boat); private outputs are 0600 and standard output carries no boat
+names or ids. Synthetic, in memory, offline.
 """
 import argparse
 import io
@@ -17,17 +19,16 @@ import stat
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import date, datetime, time, timedelta
-from types import SimpleNamespace
+from datetime import date, timedelta
 from unittest import mock
-from zoneinfo import ZoneInfo
+from xml.sax.saxutils import escape
 
 from skippercast import http
-from skippercast.fleet.ais.sources.base import AisPosition, AisStatic
+from skippercast.fleet.ais.sources.base import AisStatic
 from skippercast.fleet.ais.store import AisStore
-from skippercast.fleet.config import Port
 from skippercast.fleet.grounds import __main__ as cli
-from skippercast.fleet.grounds import counts, match
+from skippercast.fleet.grounds import counts, match, register
+from skippercast.fleet.grounds.register import Official
 
 DAY = "2026-07-04"
 
@@ -82,12 +83,10 @@ REGISTRY = [vessel("v-star", "SYNTHETICSTAR", "synthetic-harbor", "synthetic-lan
 # Call signs heard with each name (AIS statics); every synthetic boat below is heard with "WXY0001".
 HEARD = match.call_sign_evidence([("Synthetic Star", "WXY 0001"), ("Patriot", "WXY0001"), ("Island A", "WXY0001"),
                                   ("Island B", "WXY0001"), ("Second Wind", None)])
-# Trips (region-local day, port id) those transmitters made (match.trip_evidence): each reported boat-day
-# below matches only where the transmitter with its name and call sign left the reported port that day.
-TRIPS = {("SYNTHETICSTAR", "WXY0001"): frozenset({(DAY, "synthetic-harbor"), (DAY, "ventura"), (DAY, "elsewhere")}),
-         ("PATRIOT", "WXY0001"): frozenset({(DAY, "port-san-luis")}),
-         ("ISLANDA", "WXY0001"): frozenset({(DAY, "synthetic-harbor"), ("2026-07-05", "synthetic-harbor")}),
-         ("ISLANDB", "WXY0001"): frozenset({(DAY, "synthetic-harbor")})}
+# The official register (USCG PSIX inspected passenger vessels) by name: each synthetic boat below is the
+# only listed vessel of its size, documented a little shorter than its boat page, with call sign "WXY0001".
+REGISTER = {key: (Official(f"psix-{key}", "WXY0001", (36.0, 50.0)),)
+            for key in ("SYNTHETICSTAR", "PATRIOT", "ISLANDA", "ISLANDB")}
 
 
 def row(boat="Synthetic Star", landing_slug="synthetic-landing", city="Synthetic Harbor", slug="synthetic-star"):
@@ -183,33 +182,40 @@ class CollectTest(unittest.TestCase):
 
 class MatchTest(unittest.TestCase):
     def test_name_length_and_call_sign_agreement_matches(self):
-        found = match.match(row(), REGISTRY, 56.0, evidence=HEARD, trips=TRIPS)
+        found = match.match(row(), REGISTRY, 56.0, evidence=HEARD, register=REGISTER)
         self.assertEqual((found.vessel_id, found.operator_id, found.basis, found.length_agrees,
                           found.call_sign_agrees), ("v-star", "op-1", "landing", True, True))
 
     def test_name_alone_never_matches_without_both_lengths(self):
-        self.assertEqual(match.match(row(), REGISTRY, evidence=HEARD, trips=TRIPS).reason, "no-boat-length")
+        self.assertEqual(match.match(row(), REGISTRY, evidence=HEARD, register=REGISTER).reason, "no-boat-length")
         lengthless = [vessel("v-star", "SYNTHETICSTAR", "synthetic-harbor", "synthetic-landing", "op-1")]
-        found = match.match(row(), lengthless, 55.0, evidence=HEARD, trips=TRIPS)
+        found = match.match(row(), lengthless, 55.0, evidence=HEARD, register=REGISTER)
         self.assertEqual((found.vessel_id, found.reason), (None, "no-registry-length"))
 
     def test_disagreeing_length_refuses_even_with_landing(self):
-        found = match.match(row(), REGISTRY, 30.0, evidence=HEARD, trips=TRIPS)
+        found = match.match(row(), REGISTRY, 30.0, evidence=HEARD, register=REGISTER)
         self.assertEqual((found.vessel_id, found.reason, found.length_agrees), (None, "length-disagrees", False))
 
     def test_missing_call_sign_on_either_side_never_matches(self):
-        found = match.match(row(), REGISTRY, 55.0)  # no evidence for the printed name
-        self.assertEqual((found.vessel_id, found.reason), (None, "no-call-sign-evidence"))
+        found = match.match(row(), REGISTRY, 55.0, evidence=HEARD)  # the name was not looked up in the register
+        self.assertEqual((found.vessel_id, found.reason), (None, "no-register-lookup"))
+        signless_official = {"SYNTHETICSTAR": (Official("psix-1", None, (50.0,)),)}
+        found = match.match(row(), REGISTRY, 55.0, register=signless_official)
+        self.assertEqual((found.vessel_id, found.reason), (None, "no-official-call-sign"))
         signless = [vessel("v-star", "SYNTHETICSTAR", "synthetic-harbor", "synthetic-landing", "op-1", 55.0,
                            call_sign=None)]
-        found = match.match(row(), signless, 55.0, evidence=HEARD, trips=TRIPS)
+        found = match.match(row(), signless, 55.0, evidence=HEARD, register=REGISTER)
         self.assertEqual((found.vessel_id, found.reason), (None, "no-registry-call-sign"))
-        wind = match.match(row("Second Wind", slug="second-wind"), REGISTRY, 40.0, evidence=HEARD, trips=TRIPS)
+        wind = match.match(row("Second Wind", slug="second-wind"), REGISTRY, 40.0, evidence=HEARD, register=REGISTER)
         self.assertEqual(wind.reason, "no-registry-call-sign")  # a name heard without a call sign is no evidence
 
     def test_conflicting_call_sign_refuses_even_with_name_length_and_landing(self):
         other = match.call_sign_evidence([("Synthetic Star", "WZZ9999")])
-        found = match.match(row(), REGISTRY, 55.0, evidence=other)
+        found = match.match(row(), REGISTRY, 55.0, evidence=other, register=REGISTER)  # AIS disagrees
+        self.assertEqual((found.vessel_id, found.reason, found.call_sign_agrees),
+                         (None, "call-sign-disagrees", False))
+        official = {"SYNTHETICSTAR": (Official("psix-1", "WZZ9999", (50.0,)),)}
+        found = match.match(row(), REGISTRY, 55.0, evidence=HEARD, register=official)  # the register disagrees
         self.assertEqual((found.vessel_id, found.reason, found.call_sign_agrees),
                          (None, "call-sign-disagrees", False))
 
@@ -220,18 +226,18 @@ class MatchTest(unittest.TestCase):
     def test_name_on_two_registry_vessels_is_reused_even_with_landing_and_length(self):
         registry = [vessel("v-a", "SYNTHETICSTAR", "synthetic-harbor", "synthetic-landing", "op-1", 55.0),
                     vessel("v-b", "SYNTHETICSTAR", "far-harbor", "far-landing", "op-2", 70.0)]
-        found = match.match(row(), registry, 55.0, evidence=HEARD, trips=TRIPS)
+        found = match.match(row(), registry, 55.0, evidence=HEARD, register=REGISTER)
         self.assertEqual((found.vessel_id, found.reason), (None, "reused-name"))
         alias = [vessel("v-a", "PATRIOT", "morro-bay", "x", "op-1", 55.0),
                  vessel("v-b", "OTHER", "port-san-luis", "y", "op-2", 55.0, aliases=("PATRIOTAVILABEACH",))]
-        self.assertEqual(match.match(row("Patriot (Avila Beach)"), alias, 55.0, evidence=HEARD, trips=TRIPS).reason,
+        self.assertEqual(match.match(row("Patriot (Avila Beach)"), alias, 55.0, evidence=HEARD, register=REGISTER).reason,
                          "reused-name")
 
     def test_name_printed_by_two_boat_pages_is_reused(self):
         home, other = row(slug="synthetic-star"), row("Synthetic Star (SD)", slug="synthetic-star-sd")
         reused = match.reused_names([home, other, row(slug="synthetic-star")])
         self.assertEqual(reused, frozenset({"SYNTHETICSTAR"}))
-        self.assertEqual(match.match(home, REGISTRY, 55.0, reused=reused, evidence=HEARD, trips=TRIPS).reason,
+        self.assertEqual(match.match(home, REGISTRY, 55.0, reused=reused, evidence=HEARD, register=REGISTER).reason,
                          "reused-name")
         self.assertEqual(match.reused_names([home, row(slug="synthetic-star")]), frozenset())
 
@@ -241,36 +247,59 @@ class MatchTest(unittest.TestCase):
 
     def test_visiting_boat_with_agreeing_length_matches_elsewhere(self):
         visiting = row(landing_slug="elsewhere", city="Ventura")
-        self.assertEqual(match.match(visiting, REGISTRY, 56.0, evidence=HEARD, trips=TRIPS).basis, "elsewhere")
-        self.assertEqual(match.match(visiting, REGISTRY, 70.0, evidence=HEARD, trips=TRIPS).reason, "length-disagrees")
-        self.assertEqual(match.match(visiting, REGISTRY, evidence=HEARD, trips=TRIPS).reason, "no-boat-length")
+        self.assertEqual(match.match(visiting, REGISTRY, 56.0, evidence=HEARD, register=REGISTER).basis, "elsewhere")
+        self.assertEqual(match.match(visiting, REGISTRY, 70.0, evidence=HEARD, register=REGISTER).reason, "length-disagrees")
+        self.assertEqual(match.match(visiting, REGISTRY, evidence=HEARD, register=REGISTER).reason, "no-boat-length")
 
     def test_port_and_company_suffix_landing_bases(self):
         registry = [vessel("v-b", "PATRIOT", "port-san-luis", "landing-b", "op-1", 40.0)]
         found = match.match(row("Patriot (Avila Beach)", landing_slug="unknown", city="Avila Beach"), registry, 40.0,
-                            region_port={"Avila Beach": "port-san-luis"}.get, evidence=HEARD, trips=TRIPS)
+                            region_port={"Avila Beach": "port-san-luis"}.get, evidence=HEARD, register=REGISTER)
         self.assertEqual((found.vessel_id, found.basis), ("v-b", "port"))
         self.assertEqual(match.port_id("Avila Beach"), "avila-beach")  # no region port: the city's slug
         suffixed = [vessel("v-a", "SYNTHETICSTAR", "x", "synthetic-sportfishing", "op-1", 55.0)]
         found = match.match(row(landing_slug="synthetic-sportfishing-llc", city="Elsewhere"), suffixed, 55.0,
-                            evidence=HEARD, trips=TRIPS)
+                            evidence=HEARD, register=REGISTER)
         self.assertEqual((found.vessel_id, found.basis), ("v-a", "landing"))
 
-    def test_same_name_boat_whose_own_call_sign_is_unobserved_is_not_the_ais_vessel(self):
-        """The registry boat's transmitter (name + registry call sign) is heard, but it made no trip from the
-        reported port that day: the reported same-name, same-size boat may be another, non-AIS boat."""
-        elsewhere = {("SYNTHETICSTAR", "WXY0001"): frozenset({(DAY, "far-harbor"), ("2026-07-03", "synthetic-harbor")})}
-        for trips in (elsewhere, {}, None):
-            found = match.match(row(), REGISTRY, 55.0, evidence=HEARD, trips=trips)
-            self.assertEqual((found.vessel_id, found.reason, found.call_sign_agrees),
-                             (None, "trip-not-corroborated", None))
-        # A boat whose city is no geofenced region port cannot be connected to any trip either.
-        found = match.match(row(city=""), REGISTRY, 55.0, evidence=HEARD, trips=TRIPS)
-        self.assertEqual(found.reason, "trip-not-corroborated")
-        # The trip must be the printed name's transmitter: another name with the same call sign is no evidence.
-        other = {("OTHERNAME", "WXY0001"): frozenset({(DAY, "synthetic-harbor")})}
-        self.assertEqual(match.match(row(), REGISTRY, 55.0, evidence=HEARD, trips=other).reason,
-                         "trip-not-corroborated")
+    def test_same_port_same_day_ais_trip_never_ties_the_call_sign_to_the_reported_boat(self):
+        """The registry boat's transmitter is heard with the printed name and the registry call sign (and may
+        sail from the reported port that day): that alone never matches. A same-name, same-size boat that
+        carried more than six anglers is inspected, so it is listed too, and the boat-day stays unmatched."""
+        heard_and_sailing = match.call_sign_evidence([("Synthetic Star", "WXY0001")])
+        for official in (None, {}):
+            self.assertEqual(match.match(row(), REGISTRY, 55.0, evidence=heard_and_sailing, register=official).reason,
+                             "no-register-lookup")
+        twin = {"SYNTHETICSTAR": (Official("psix-ais", "WXY0001", (50.0,)), Official("psix-twin", None, (52.0,)))}
+        found = match.match(row(), REGISTRY, 55.0, evidence=heard_and_sailing, register=twin)
+        self.assertEqual((found.vessel_id, found.reason, found.call_sign_agrees), (None, "reused-name", None))
+        # A listed namesake without a documented length cannot be ruled out either.
+        unsized = {"SYNTHETICSTAR": (Official("psix-ais", "WXY0001", (50.0,)), Official("psix-other", "WQQ1", ()))}
+        self.assertEqual(match.match(row(), REGISTRY, 55.0, register=unsized).reason, "reused-name")
+        # Looked up, but no listed vessel is the boat's size: the boat is not the registry boat's namesake.
+        other_size = {"SYNTHETICSTAR": (Official("psix-big", "WXY0001", (120.0,)),)}
+        self.assertEqual(match.match(row(), REGISTRY, 55.0, register=other_size).reason, "not-in-register")
+        self.assertEqual(match.match(row(), REGISTRY, 55.0, register={"SYNTHETICSTAR": ()}).reason,
+                         "not-in-register")
+
+    def test_listed_namesake_of_another_size_does_not_block_the_one_of_this_size(self):
+        listed = {"SYNTHETICSTAR": (Official("psix-a", "WXY0001", (49.5,)), Official("psix-b", "WQQ0002", (110.0,)))}
+        found = match.match(row(), REGISTRY, 55.0, evidence=HEARD, register=listed)
+        self.assertEqual((found.vessel_id, found.call_sign_agrees), ("v-star", True))
+        # The AIS evidence is not needed: a boat without AIS matches on the register alone.
+        self.assertEqual(match.match(row(), REGISTRY, 55.0, register=listed).vessel_id, "v-star")
+
+    def test_six_or_fewer_or_unknown_anglers_never_match(self):
+        """An uninspected boat (six passengers or fewer) may be missing from the register of inspected vessels."""
+        for anglers in (6, 1, None):
+            six = counts.BoatDay(**{**row().to_json(), "anglers": anglers, "catches": ()})
+            self.assertEqual(match.match(six, REGISTRY, 55.0, evidence=HEARD, register=REGISTER).reason,
+                             "six-or-fewer-anglers")
+
+    def test_same_size_window(self):
+        sized = lambda *lengths: match.same_size(Official("x", "W", lengths), 60.0)
+        self.assertEqual([sized(45.0), sized(44.9), sized(63.0), sized(63.1), sized(), sized(20.0, 58.0)],
+                         [True, False, True, False, True, True])
 
     def test_unknown_name_is_listed_unmatched(self):
         self.assertEqual(match.match(row("Nobody Here"), REGISTRY).reason, "no-registry-name")
@@ -281,10 +310,10 @@ class MatchTest(unittest.TestCase):
         a, b = row("Island A", slug="island-a"), row("Island B", slug="island-b")
         second_trip = row("Island A", slug="island-a")
         later = counts.BoatDay(**{**a.to_json(), "date": "2026-07-05", "catches": ()})
-        pairs = match.refuse_shared([(r, match.match(r, registry, 55.0, evidence=HEARD, trips=TRIPS))
+        pairs = match.refuse_shared([(r, match.match(r, registry, 55.0, evidence=HEARD, register=REGISTER))
                                      for r in (a, b, second_trip, later)])
         self.assertEqual([p[1].reason for p in pairs], ["shared-vessel", "shared-vessel", "shared-vessel", None])
-        alone = match.refuse_shared([(r, match.match(r, registry, 55.0, evidence=HEARD, trips=TRIPS))
+        alone = match.refuse_shared([(r, match.match(r, registry, 55.0, evidence=HEARD, register=REGISTER))
                                      for r in (a, second_trip)])
         self.assertEqual([p[1].vessel_id for p in alone], ["v-a", "v-a"])
 
@@ -303,63 +332,99 @@ class MatchTest(unittest.TestCase):
 
 BOAT_PAGE_56 = (b"<html><div><h3>Boat Information</h3><table><tr><td>Boat</td><td>Synthetic Star</td></tr>"
                 b"<tr><td>Dimensions</td><td>56' x 18'</td></tr></table></div></html>")
-ZONE = ZoneInfo("America/Los_Angeles")
-HARBOR = Port("synthetic-harbor", "Synthetic Harbor", (34.5, -120.5), None, None, (),
-              ((-120.6, 34.4), (-120.4, 34.4), (-120.4, 34.6), (-120.6, 34.6), (-120.6, 34.4)), "test")
-REGION = SimpleNamespace(timezone="America/Los_Angeles", ports=(HARBOR,))
-IN_HARBOR, AT_SEA = (34.5, -120.5), (34.3, -120.9)
-
-
-def local_ms(day, hour):
-    return int(datetime.combine(date.fromisoformat(day), time(hour), ZONE).timestamp() * 1000)
-
-
-def position(mmsi, ts, at):
-    return AisPosition(mmsi, ts, at[0], at[1], 8.0, 180.0, None, None, "1", "test", ts)
 
 
 def static(mmsi, name="SYNTHETIC STAR", sign="WXY0001"):
-    return AisStatic(mmsi, local_ms(DAY, 5), name, sign, None, 60, 10, 7, 3, 3, "B", "test")
+    return AisStatic(mmsi, 1783166400000, name, sign, None, 60, 10, 7, 3, 3, "B", "test")
 
 
-class TripEvidenceTest(unittest.TestCase):
-    def test_a_trip_is_in_port_and_at_sea_on_one_region_local_day(self):
-        positions = [position(1, local_ms(DAY, 6), IN_HARBOR), position(1, local_ms(DAY, 23), AT_SEA),
-                     # 2026-07-05: in port only (no trip); 2026-07-03: at sea only (no trip)
-                     position(1, local_ms("2026-07-05", 9), IN_HARBOR), position(1, local_ms("2026-07-03", 9), AT_SEA),
-                     # a transmitter without a static message (no name, no call sign) says nothing
-                     position(2, local_ms(DAY, 6), IN_HARBOR), position(2, local_ms(DAY, 9), AT_SEA)]
-        trips = match.trip_evidence([static(1), static(3, "OTHER", None)], positions, [HARBOR], ZONE)
-        # 23:00 local on DAY is the next UTC day but still the trip's region-local day
-        self.assertEqual(trips, {("SYNTHETICSTAR", "WXY0001"): frozenset({(DAY, "synthetic-harbor")})})
-        self.assertEqual(match.trip_evidence([static(1)], positions[:1], [HARBOR], ZONE), {})
+def soap(op, inner):
+    return (f'<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">'
+            f'<soap:Body><{op}Response xmlns="https://cgmix.uscg.mil"><{op}Result>{escape(inner)}</{op}Result>'
+            f'</{op}Response></soap:Body></soap:Envelope>').encode()
+
+
+def summaries(*vessels):
+    rows = "".join(f"<VesselSummary><VesselId>{vid}</VesselId><VesselName>{name}</VesselName>"
+                   f"<VesselCallSign>{sign}</VesselCallSign><ServiceType>{service}</ServiceType></VesselSummary>"
+                   for vid, name, sign, service in vessels)
+    return soap("getVesselSummaryXMLString", f"<NewDataSet>{rows}</NewDataSet>" if rows else "<NewDataSet />")
+
+
+def dimensions(*lengths):
+    rows = "".join(f"<VesselDimensions><VesselId>1</VesselId><LengthInFeet>{x}</LengthInFeet></VesselDimensions>"
+                   for x in lengths)
+    return soap("getVesselDimensionsXMLString", f"<NewDataSet>{rows}</NewDataSet>")
+
+
+def psix(summary=None, lengths=(50.0,)):
+    """A PSIX stand-in: the name summary (default one inspected Synthetic Star, WXY0001) and its dimensions."""
+    summary = summary or summaries(("4711", "SYNTHETIC STAR", "WXY0001", register.SERVICE))
+
+    def answer(method, url, options):
+        return summary if b"getVesselSummaryXMLString" in options["data"] else dimensions(*lengths)
+    return answer
+
+
+class RegisterTest(unittest.TestCase):
+    def test_summary_keeps_exact_name_and_inspected_service_only(self):
+        body = summaries(("1", "SYNTHETIC STAR", "WXY 0001", register.SERVICE), ("2", "SYNTHETIC STAR II", "W2", register.SERVICE),
+                         ("3", "Synthetic Star", "N/A", register.SERVICE), ("4", "SYNTHETIC STAR", "W4", "Recreational"))
+        self.assertEqual(register.parse_summaries(body, "Synthetic Star"), [("1", "WXY0001"), ("3", None)])
+        self.assertEqual(register.parse_summaries(summaries(), "Synthetic Star"), [])
+        self.assertEqual(register.parse_lengths(dimensions(73.8, 73.8, "x", 0)), (73.8,))
+        with self.assertRaises(register.RegisterFormatError):
+            register.parse_summaries(b"<html>maintenance</html>", "Synthetic Star")
+
+    def test_lookup_stores_each_name_and_reuses_it_until_old(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, session = Path(tmp) / "register.json", http.FakeSession({register.URL: psix()})
+            found, stats = register.lookup(["Synthetic Star"], session.post, lambda url: True, store, date(2026, 7, 6),
+                                           cli.write_private)
+            self.assertEqual(found, {"SYNTHETICSTAR": (Official("4711", "WXY0001", (50.0,)),)})
+            self.assertEqual((stats["looked_up"], stats["requests"], len(session.calls)), (1, 2, 2))
+            self.assertEqual(stat.S_IMODE(store.stat().st_mode), 0o600)
+            again = http.FakeSession({register.URL: http.TransportError("unused")})
+            found2, stats = register.lookup(["SYNTHETIC STAR"], again.post, lambda url: True, store, date(2026, 8, 1),
+                                            cli.write_private)
+            self.assertEqual((found2, stats["stored"], again.calls), (found, 1, []))
+            later = date(2026, 7, 6) + timedelta(days=register.MAX_AGE_DAYS + 1)
+            _, stats = register.lookup(["Synthetic Star"], again.post, lambda url: True, store, later, cli.write_private)
+            self.assertEqual((stats["failed"], len(again.calls)), (1, 1))
+
+    def test_lookup_never_posts_when_robots_refuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = http.FakeSession({register.URL: psix()})
+            found, stats = register.lookup(["Synthetic Star"], session.post, lambda url: False,
+                                           Path(tmp) / "register.json", date(2026, 7, 6), cli.write_private)
+            self.assertEqual((found, stats["robots_refused"], session.calls), ({}, 1, []))
 
 
 class CountsCommandTest(unittest.TestCase):
-    def run_command(self, routes, out, today=None, heard=True, tripped=True):
+    def run_command(self, routes, out, today=None, heard=True, post=True):
         registry = out.parent / "registry.json"
         registry.write_text(json.dumps({"snapshot": {"vessels": [
             {"id": "v-star", "name": "Synthetic Star", "name_norm": "SYNTHETICSTAR", "status": "active",
              "port_id": "synthetic-harbor", "landing_id": "synthetic-landing", "operator_id": "op-1",
              "length_ft": 55, "call_sign": "WXY0001"}]}}), encoding="utf-8")
         ais = out.parent / "ais"
-        if heard:  # the boat's own AIS static message: name and call sign together
+        if heard:  # an AIS static message: name and call sign together
             AisStore(ais).write(statics=[static(338000001)])
-        if tripped:  # and its trip from the reported harbour on the reported day
-            AisStore(ais).write(positions=[position(338000001, local_ms(DAY, 6), IN_HARBOR),
-                                           position(338000001, local_ms(DAY, 9), AT_SEA)])
         args = argparse.Namespace(start="2026-07-03", end="2026-07-05", registry=str(registry), region="CA",
                                   out=str(out), ais_root=str(ais))
         self.session = http.FakeSession(routes)
         return cli.run_counts(args, self.session.get, region_port=lambda city: None,
-                              today=today or date(2026, 7, 6), region=REGION)
+                              today=today or date(2026, 7, 6), post=self.session.post if post else None)
 
     def routes(self, robots=b"User-agent: *\nDisallow:\n"):
         return {f"https://{counts.HOST}/robots.txt": robots,
                 counts.day_url("2026-07-03"): page("2026-07-05").encode(),  # shows another day: not published
                 counts.day_url(DAY): page(DAY, CENTRAL, NORTH).encode(),
                 counts.day_url("2026-07-05"): http.TransportError("down"),
-                cli.BOAT_PAGE.format("synthetic-star-sh"): BOAT_PAGE_56}
+                cli.BOAT_PAGE.format("synthetic-star-sh"): BOAT_PAGE_56,
+                # PSIX has no robots.txt: it redirects to an error page
+                f"https://{register.HOST}/robots.txt": (302, b"", {"Location": "http://example.invalid/error"}),
+                register.URL: psix()}
 
     def fetched(self, url):
         return any(call[1] == url for call in self.session.calls)
@@ -376,8 +441,10 @@ class CountsCommandTest(unittest.TestCase):
                              (2, 1, {"no-registry-name": 1}))
             self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o700)
             files = sorted(p.name for p in out.iterdir())
-            self.assertEqual(files, ["boat-pages.json", "counts-2026-07-03_2026-07-05.jsonl",
+            self.assertEqual(files, ["boat-pages.json", "counts-2026-07-03_2026-07-05.jsonl", "register.json",
                                      "summary-2026-07-03_2026-07-05.json"])
+            self.assertEqual((summary["official_register"]["looked_up"], summary["official_register"]["requests"]),
+                             (1, 2))
             for name in files:
                 self.assertEqual(stat.S_IMODE((out / name).stat().st_mode), 0o600)
             lines = (out / files[1]).read_text(encoding="utf-8").splitlines()
@@ -415,21 +482,27 @@ class CountsCommandTest(unittest.TestCase):
             self.assertTrue(self.fetched(cli.BOAT_PAGE.format("synthetic-star-sh")))
             self.assertEqual((summary["boat_pages"]["failed"], summary["match"]["all"]["matched"]), (1, 1))
 
-    def test_without_call_sign_evidence_nothing_matches(self):
+    def test_without_the_official_register_nothing_matches(self):
+        """The AIS transmitter is heard with the name and the registry call sign, but the register cannot be
+        asked (robots refuses it, or no lookups at all): the reported boat's own call sign is unknown."""
         with tempfile.TemporaryDirectory() as tmp:
-            summary = self.run_command(self.routes(), Path(tmp) / "counts", heard=False, tripped=False)
-            self.assertEqual(summary["call_sign_evidence"]["ais_days"], 0)
+            routes = {**self.routes(), f"https://{register.HOST}/robots.txt": b"User-agent: *\nDisallow: /\n"}
+            summary = self.run_command(routes, Path(tmp) / "counts")
+            self.assertEqual(summary["call_sign_evidence"]["names"], 1)
+            self.assertEqual(summary["official_register"]["robots_refused"], 1)
+            self.assertFalse(any(call[0] == "POST" for call in self.session.calls))
             self.assertEqual((summary["match"]["all"]["matched"], summary["match"]["all"]["unmatched"]),
-                             (0, {"no-call-sign-evidence": 1, "no-registry-name": 1}))
+                             (0, {"no-register-lookup": 1, "no-registry-name": 1}))
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = self.run_command(self.routes(), Path(tmp) / "counts", post=False)
+            self.assertEqual(summary["match"]["all"]["unmatched"], {"no-register-lookup": 1, "no-registry-name": 1})
 
-    def test_heard_call_sign_without_a_trip_from_the_reported_port_never_matches(self):
-        """The registry boat's transmitter is heard (name + call sign) but made no trip that day from the
-        reported harbour: the reported boat's own call sign is unobserved, so it stays unmatched."""
+    def test_a_listed_twin_of_the_same_size_leaves_the_boat_day_unmatched(self):
         with tempfile.TemporaryDirectory() as tmp:
-            summary = self.run_command(self.routes(), Path(tmp) / "counts", tripped=False)
-            self.assertEqual((summary["call_sign_evidence"]["names"], summary["call_sign_evidence"]["trips"]), (1, 0))
-            self.assertEqual((summary["match"]["all"]["matched"], summary["match"]["all"]["unmatched"]),
-                             (0, {"trip-not-corroborated": 1, "no-registry-name": 1}))
+            twins = summaries(("4711", "SYNTHETIC STAR", "WXY0001", register.SERVICE),
+                              ("4712", "SYNTHETIC STAR", "N/A", register.SERVICE))
+            summary = self.run_command({**self.routes(), register.URL: psix(twins)}, Path(tmp) / "counts")
+            self.assertEqual(summary["match"]["all"]["unmatched"], {"reused-name": 1, "no-registry-name": 1})
 
     def test_name_reused_only_in_an_earlier_window_file_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -470,6 +543,7 @@ class MainTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 code = cli.main(["counts", "--region", "CA", "--start", DAY, "--end", DAY, "--registry", "r.json",
                                  "--out", str(Path(tmp) / "counts"), "--boat-pages", "--ais-root", "a"])
+            self.assertIsNotNone(run.call_args.kwargs["post"])
             args = run.call_args.args[0]
             self.assertEqual((code, args.boat_pages, args.ais_root), (0, True, "a"))
 
