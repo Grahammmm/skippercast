@@ -16,8 +16,8 @@ const DONE = '2026-10-05T11:59:30.000Z';
 for (const [name, lastMessage, age, stale] of [
   ['future by 1 ms', '2026-10-05T12:00:00.001Z', null, true],
   ['current', '2026-10-05T12:00:00.000Z', 0, false],
-  ['exactly three hours old', '2026-10-05T09:00:00.000Z', 10800, false],
-  ['old', '2026-10-05T08:59:59.000Z', 10801, true],
+  ['exactly two hours old', '2026-10-05T10:00:00.000Z', 7200, false],
+  ['one second past two hours', '2026-10-05T09:59:59.000Z', 7201, true],
 ]) {
   test(`AIS job and admin freshness agree when the last message is ${name}`, async t => {
     const {sql, db} = advisorDatabase();
@@ -29,7 +29,8 @@ for (const [name, lastMessage, age, stale] of [
     put.run('fleet.ais.CA.processed', JSON.stringify({at: DONE}), DONE);
 
     const {status, body} = await health(db, 'CA');
-    const [admin] = (await aisHealth(db, 'CA', NOW)).regions;
+    const report = await aisHealth(db, 'CA', NOW);
+    const [admin] = report.regions;
     assert.equal(status, 200);
     assert.deepEqual(body.checks.heartbeat, {age_s: 60, stale: false});
     assert.deepEqual(body.checks.processed, {age_s: 30, stale: false});
@@ -38,5 +39,7 @@ for (const [name, lastMessage, age, stale] of [
     assert.deepEqual(body.checks.last_message, {age_s: age, stale});
     assert.equal(body.stale, stale);
     assert.equal(body.cause, stale ? 'no-messages' : 'none');
+    assert.equal(body.last_message_stale_after_s, 7200);
+    assert.equal(report.stale_s, 7200);
   });
 }

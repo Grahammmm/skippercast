@@ -26,6 +26,7 @@ for (const [name, body, stale, unknown = true] of [
   // The recovery path must not close an incident on a reply the message builder cannot read.
   ['missing stale_after_s', {stale: false, checks}, true],
   ['string stale_after_s', {...healthy, stale_after_s: '10800'}, true],
+  ['invalid split silence threshold', {...healthy, last_message_stale_after_s: null}, true],
   ['missing age_s', {...healthy, checks: {...checks, processed: {stale: false}}}, true],
   ['string age_s', {...healthy, checks: {...checks, processed: {age_s: '60', stale: false}}}, true],
   ['missing aggregate with complete checks', {stale_after_s: 10800, checks}, true],
@@ -35,6 +36,8 @@ for (const [name, body, stale, unknown = true] of [
   ['more than one JSON reply', `${JSON.stringify(healthy)}\n${JSON.stringify(healthy)}`, true],
   ['malformed JSON', '{', true],
   ['complete stale reply', {...healthy, stale: true, checks: late}, true, false],
+  ['healthy listener but stopped feed', {...healthy, last_message_stale_after_s: 7200, stale: true, cause: 'no-messages',
+    checks: {...checks, last_message: {age_s: 7201, stale: true}}}, true, false],
   ['complete healthy reply', healthy, false, false],
 ]) {
   test(`AIS health: ${name}`, (t) => {
@@ -53,6 +56,10 @@ for (const [name, body, stale, unknown = true] of [
     assert.deepEqual(readFileSync(output, 'utf8').split('\n').filter(line => line.startsWith('stale=')), [`stale=${stale}`]);
     const note = readFileSync(summary, 'utf8');
     if (unknown) assert.match(note, /health for ZZ is unknown/);
-    else assert.match(note, /health for ZZ \(stale after 3 h\)/);
+    else {
+      const silenceHours = body.last_message_stale_after_s ? 2 : 3;
+      assert.ok(note.includes(`health for ZZ (stale after ${silenceHours} h without messages; 3 h for heartbeat/processor)`));
+      if (body.cause) assert.match(note, /last_message .* \(stale\).*Likely cause: no-messages\./);
+    }
   });
 }

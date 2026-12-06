@@ -17,9 +17,7 @@
 // Uptime is up hours over the window's hours. Gaps are up hours whose longest silence (max_gap_s)
 // exceeds 10 minutes, over the last 7 days; down hours are listed as outages (runs of hours) instead.
 // Without ?region= every region with counters, a heartbeat or a watch list is reported.
-import {aisLastMessageCheck, STALE_S} from '../activity.ts';
-
-export {STALE_S};
+import {AIS_MESSAGE_STALE_S, aisLastMessageCheck} from '../activity.ts';
 
 const REGION = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$/;
 const HOUR_MS = 3_600_000;
@@ -138,5 +136,5 @@ export async function aisHealth(db: D1Database, region: string | null, now: Date
     regions = found.map(r => Object.values(r)[0] as string).filter(r => typeof r === 'string' && REGION.test(r));
   }
   const t = now.getTime();
-  return {checked_at: now.toISOString(), gap_s: GAP_S, stale_s: STALE_S, regions: await Promise.all(regions.map(r => regionHealth(db, r, t)))};
+  return {checked_at: now.toISOString(), gap_s: GAP_S, stale_s: AIS_MESSAGE_STALE_S, regions: await Promise.all(regions.map(r => regionHealth(db, r, t)))};
 }
