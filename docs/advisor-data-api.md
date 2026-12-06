@@ -6,8 +6,9 @@ exposes the same list. This page is that list. `tests/test_advisor_data_door.mjs
 equal to the code.
 
 The door is one directory, `server/advisor/data/`. It is the only place in the Friend's
-brain that reads catalog JSON, the published regional feeds or the build-injected region
-manifests. The brain is `server/advisor/answers/`, `score/`, `tools/`, `vision/`, `intake/`
+brain that reads catalog JSON, the published regional feeds, the build-injected region
+manifests or SkipperCast's published records (D1 reports, boats and rules, and the built
+site's search plans). The brain is `server/advisor/answers/`, `score/`, `tools/`, `vision/`, `intake/`
 and `links.ts`. The operator console (`admin/`), the public advisor pages (`pages/`), social
 posting (`social/`) and the reply wording (`strings.ts`, which is copy, not data) are not part
 of the brain.
@@ -16,8 +17,9 @@ The model call lives in `engine.ts`. No tool calls a model provider, and every t
 plain JSON, so the brain can be pointed at another capable LLM without any tool change.
 (`identify_fish` and the daily answer make their own model calls; see "Outside the data API".)
 
-Privacy: everything behind the door today is public. The catalogs are repository files, and
-the feeds and region manifests are the ones the public site serves. Private data (Pro Grounds
+Privacy: everything behind the door today is public. The catalogs are repository files, the
+feeds and region manifests are the ones the public site serves, and the records are the
+published reports, verified boats, rules and search plans the site shows. Private data (Pro Grounds
 zones, private counts) is not behind the door. When it arrives it gets its own endpoints that
 only the private preview's tools can call, never shared or public LLM traffic.
 
@@ -60,18 +62,30 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `regionConfig` | a region manifest (`regions/<id>/region.json`), or null |
 | `jurisdictionFor` | a region's rules jurisdiction id, or null |
 
+### Records (`server/advisor/data/records.ts`)
+
+Published SkipperCast records in D1 and the built site's search plans (through the `ASSETS`
+binding). Each is public on the site. Callers keep their own shaping: an unverified boat is
+"a boat", report counts are parsed and capped, a rule is marked stale.
+
+| Endpoint | What it returns |
+|---|---|
+| `publishedReports` | a port's published skipper reports with their boat, dated from..to, newest first, at most `limit` |
+| `verifiedBoats` | a port's verified boats with their latest report date, most recent first, never ranked |
+| `verifiedBoatCount` | how many verified boats a port has |
+| `boatTripTypes` | the trip types in these boats' published reports since a date |
+| `rulesFor` | the active and review rules (never retired) for species keys in a region and its jurisdiction |
+| `markRulesForReview` | write, not a read: puts a jurisdiction's active rules back into review (the rule-change watch hook; no tool calls it and an MCP server would not expose it) |
+| `searchPlans` | a region's published search-plan features (`regions/<id>/search-plans.json`), or [] |
+
 ## Not yet through the door
 
-SkipperCast data the brain still reads directly. The next slice moves each one behind a
-door endpoint and deletes its row here. The test fails if a direct read appears in a file
-that is not listed in this section or the next one.
+SkipperCast data the brain still reads directly: none. A new direct read must either go
+behind a door endpoint or be listed here with the file that holds it; the test fails
+otherwise.
 
 | Data | Read today in |
 |---|---|
-| landing reports (D1 `advisor_reports`, `advisor_boats`) | `server/advisor/answers/reports.ts`, `server/advisor/tools/get_port_report.ts` |
-| rules (D1 `advisor_rules`) | `server/advisor/answers/rules.ts` |
-| verified boats and their trip types (D1) | `server/advisor/tools/get_trips.ts` |
-| published search plans (ASSETS `regions/<id>/search-plans.json`) | `server/advisor/tools/get_strategy.ts` |
 
 ## Outside the data API
 
@@ -86,11 +100,11 @@ calls. These files read or write them directly:
 `server/advisor/tools/remove_crew.ts`, `server/advisor/tools/share_angler_photo.ts`,
 `server/advisor/vision/claude.ts`, `server/advisor/vision/hermes.ts`,
 `server/advisor/vision/index.ts`, `server/advisor/intake/anglers.ts`,
-`server/advisor/intake/reports.ts`, `server/advisor/intake/skippers.ts`.
-
-`answers/reports.ts` (daily answer cache and its model call) and `get_strategy` (the
-"asked before" check on the conversation) also hold such reads next to their data reads
-above.
+`server/advisor/intake/reports.ts`, `server/advisor/intake/skippers.ts`,
+`server/advisor/answers/reports.ts` (the daily answer cache, its limit and its model call;
+its skipper reports come through `publishedReports`) and
+`server/advisor/tools/get_strategy.ts` (the "asked before" check on the conversation; its
+search plans come through `searchPlans`).
 
 ## Tools
 
@@ -100,14 +114,14 @@ SkipperCast data; an `action` tool changes the contact's own records or sends so
 | Tool | Kind | Reads |
 |---|---|---|
 | `update_profile` | action | `homePorts`, `speciesCatalog`, `speciesExtra`, `targets` (to check keys) |
-| `get_port_report` | data | `dailyFeed`, `regionConfig`, `homePorts`; landing reports (not yet through the door) |
-| `get_conditions` | data | `dailyFeed`, `intelligenceFeed`, `regionConfig`, `homePorts`; rules and reports (not yet) |
-| `get_best_bets` | data | `dailyFeed`, `intelligenceFeed`, `bestBetGrounds`, `regionConfig`, `homePorts`; rules (not yet) |
+| `get_port_report` | data | `publishedReports`, `rulesFor`, `dailyFeed`, `intelligenceFeed`, `regionConfig`, `homePorts` |
+| `get_conditions` | data | `dailyFeed`, `intelligenceFeed`, `regionConfig`, `homePorts`, `rulesFor`, `publishedReports` |
+| `get_best_bets` | data | `dailyFeed`, `intelligenceFeed`, `bestBetGrounds`, `regionConfig`, `homePorts`, `rulesFor` |
 | `get_approach` | data | `audiencePlaybook`, `speciesDrivers`, `speciesExtra`, `dailyFeed`, `regionConfig`, `homePorts` |
-| `get_rules` | data | `datedRules`, `mpaNotice`, `regionConfig`, species catalogs; rules (not yet) |
+| `get_rules` | data | `datedRules`, `mpaNotice`, `regionConfig`, `rulesFor`, species catalogs |
 | `get_species` | data | `speciesCatalog`, `speciesExtra`, `lookalikes`, `protectedSpecies`, `speciesKb` |
-| `get_strategy` | data | `primaryStrategies`, `searchMethods`, `targets`, `publicGrounds`, `regionConfig`; search plans (not yet) |
-| `get_trips` | data | `homePorts`; verified boats (not yet) |
+| `get_strategy` | data | `primaryStrategies`, `searchMethods`, `targets`, `publicGrounds`, `regionConfig`, `searchPlans` |
+| `get_trips` | data | `homePorts`, `verifiedBoats`, `boatTripTypes`, `verifiedBoatCount` |
 | `identify_fish` | action | `speciesSynonyms`, species catalogs; the contact's photo and the vision model |
 | `read_count_board` | action | the skipper's photo and the vision model |
 | `propose_report` | action | the skipper's own boat and reports |
