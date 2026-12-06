@@ -19,7 +19,7 @@ globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
 globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html', '/admin.html': '/admin.0123456789.html'};
 globalThis.BUILD_ID = 'sp1305-test';
-const {aisHealth, STALE_S} = await import('../server/fleet/admin/ais-health.ts');
+const {aisHealth} = await import('../server/fleet/admin/ais-health.ts');
 const {default: deployed} = await import('../server/index.ts');
 const worker = withSessions(deployed);
 test.after(() => {
@@ -101,13 +101,13 @@ test('healthy control', async () => {
 // Baseline registers exactly A4's pair, not a larger suite filtered into skips.
 if (process.env.SP1305_SUITE !== 'baseline') {
   test('A2 future instants offsets flooring and exact stale threshold', async () => {
-    assert.equal(STALE_S, 10800);
     assert.equal(Date.parse(fixture.cases[2][1]), Date.parse(fixture.future));
     assert.equal(Date.parse(fixture.cases[3][1]), Date.parse(fixture.future));
     for (const [name, value, age, stale] of fixture.cases) {
       const {sql, db} = store(value);
       try {
-        const before = snapshot(sql), r = (await aisHealth(db, 'CA', NOW)).regions[0];
+        const before = snapshot(sql), report = await aisHealth(db, 'CA', NOW), r = report.regions[0];
+        assert.equal(report.stale_s, 7200);
         assert.equal(r.last_message_at, value, name);
         assert.equal(r.last_message_age_s, age, name);
         assert.equal(r.stale, stale, name);

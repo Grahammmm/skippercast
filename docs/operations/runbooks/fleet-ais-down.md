@@ -1,6 +1,6 @@
 # Runbook: the fleet AIS listener is down or silent
 
-**Symptom:** `<FLEET_VAR>/CA/ais/heartbeat.json` on the data runner box is older than a few minutes, or its `last_message_at` stops moving; the *Fleet AIS listener* workflow (`fleet-ais-listener.yml`, in the private `Grahammmm/skippercast-ops`) failed with "shows no aisstream messages"; the `fleet-ais-stale` issue is open in this repository (heartbeat stale for more than 3 hours).
+**Symptom:** `<FLEET_VAR>/CA/ais/heartbeat.json` on the data runner box is older than a few minutes, or its `last_message_at` stops moving; the *Fleet AIS listener* workflow (`fleet-ais-listener.yml`, in the private `Grahammmm/skippercast-ops`) failed with "shows no aisstream messages"; or the `fleet-ais-stale` issue is open in this repository (more than 2 hours without a message or 3 hours without a heartbeat or processor run).
 **Severity:** SEV3. AIS data is internal only (D8) and nothing user-facing depends on it in real time, but aisstream has no replay: every minute the listener is down is lost from the raw store (MarineCadastre backfill, CF-47, can fill a gap months later, for planning use only).
 **Owner:** repository owner (the box, the aisstream account and the key). An agent can read the heartbeat and logs on the box when given a shell, and opens fix PRs.
 **Setup reference:** [design.md § 10](../../plans/charter-fleet/design.md#10-ais-listener), [runners](../runners.md#the-fleet-ais-listener).
@@ -99,7 +99,8 @@ event with `kind=normal`, successful heartbeat/trip/aggregate processing and
 publication, then later scheduled runs, before declaring cadence recovered.
 A manual normal run proves processing; a historical backfill proves its window.
 Neither proves scheduled delivery. The three-hour Worker health threshold is a
-staleness alert, not a half-hour cadence check.
+staleness alert for the heartbeat and processor, not a half-hour cadence check.
+The message-silence threshold is two hours; the hosted job surfaces it on its next run.
 
 The health answer and the `fleet-ais-stale` issue name a likely `cause`
 (derived from the three ages; the heartbeat is stored only when the processor
@@ -109,7 +110,7 @@ pushes it). Check first:
 | --- | --- | --- |
 | `processor-not-delivered` | all three clocks are equally old: no processor run arrived | the private `fleet-ais.yml` schedule run list (above), not the listener; never restart the listener for it |
 | `listener-stale` | the processor ran but carried a heartbeat more than 10 min old | the listener service and its log ("Diagnose", above) |
-| `no-messages` | the listener is alive but heard no AIS message for 3 h | the AIS feed and geofence before the listener |
+| `no-messages` | the listener is alive but heard no AIS message for over 2 h | the AIS feed and geofence before the listener |
 | `no-data` | no processor push or heartbeat is stored, or a time is unreadable | first install and the processor's heartbeat step |
 
 Local `state.sqlite` logs historical and normal runs. Backfill/window runs
