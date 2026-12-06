@@ -120,6 +120,15 @@ not an automatic fallback; the full previous pointer is preserved in git.
 
 ### Lead-operated Central transport (AGE-458)
 
+Each Central region has its own preview Worker (`skippercast-central-<region>-stage`)
+and feeds bucket (`skippercast-feeds-central-<region>-stage`). Use the region's Worker
+origin and reconcile custody for that region before dispatching
+`central-stage-preview.yml` from protected `main`. Runs for a region share a
+concurrency group; other regions do not need to hand back their previews first.
+Do not overwrite a preview still needed for R8. Existing successful shared-stage
+runs remain readable while that origin still serves the exact candidate. The
+map build resource gates and production pointer flow are unchanged.
+
 The lead runs this from the reviewed operator checkout, **not** from the
 candidate tree. Fetch the exact candidate objects first. Use a region you own,
 without an active FIX builder, and only while Central serves its pinned preview.

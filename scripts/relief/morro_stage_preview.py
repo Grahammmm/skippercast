@@ -37,9 +37,7 @@ STAGE_REGIONS = tuple(region for region, facts in _DECLARATIONS.items() if facts
 TERRAIN_ONLY_REGIONS = tuple(region for region in STAGE_REGIONS if _DECLARATIONS[region].terrain_only)
 CENTRAL_REGIONS = tuple(region for region in STAGE_REGIONS if region not in TERRAIN_ONLY_REGIONS)
 REGIONS = tuple(_DECLARATIONS)
-_TARGETS = {'morro': ('skippercast-morro-stage', 'skippercast-feeds-stage'),
-            'central': ('skippercast-central-stage', 'skippercast-feeds-central-stage')}
-STAGE_TARGETS = {region: _TARGETS[facts.group] for region, facts in _DECLARATIONS.items()}
+STAGE_TARGETS = {region: stage_regions.stage_target(region, facts) for region, facts in _DECLARATIONS.items()}
 
 
 def stage_facts(region: str, trusted_root: Path | None = None):

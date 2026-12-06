@@ -10,11 +10,10 @@ name: Central stage preview
 # region as a dispatch input; never runs on a push, a schedule or a PR, never touches the production
 # Worker, bucket, routes, D1 or queues, and never merges or publishes anything.
 #
-# Separate site: Worker skippercast-central-stage on its own workers.dev address,
-# https://skippercast-central-stage.<account subdomain>.workers.dev, and bucket
-# skippercast-feeds-central-stage. morro_stage_preview.STAGE_TARGETS binds every Central region to
-# exactly this Worker and bucket (and Morro to its own), so a Central run cannot overwrite the Morro
-# preview. Covered by G's PREVIEWSITE pattern (2026-11-25: own workers.dev address and own storage,
+# Separate site per region: Worker skippercast-central-<region>-stage on its own workers.dev address,
+# and bucket skippercast-feeds-central-<region>-stage. The trusted stage declaration binds each Central
+# region to its own target, so a run cannot overwrite another Central or the Morro preview.
+# Covered by G's PREVIEWSITE pattern (2026-11-25: own workers.dev address and own storage,
 # no sign-in, no schedule, no custom domain, started by hand only from reviewed main, existing
 # Cloudflare key, free tier) as extended to the Central regions by the standing region go-live
 # decision (G 2026-11-27 ~06:1x, decisions/G-DECISIONS.log on the box). It does NOT approve
@@ -63,7 +62,7 @@ on:
         type: string
         required: true
       origin:
-        description: "the stage Worker's address, https://skippercast-central-stage.<account subdomain>.workers.dev"
+        description: "the region's stage origin, https://skippercast-central-<region>-stage.<account subdomain>.workers.dev"
         type: string
         required: true
 
@@ -71,13 +70,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: central-stage-preview
+  group: central-stage-preview-${{ inputs.region }}
   cancel-in-progress: false
 
 env:
   WRANGLER: npx --yes wrangler@4.142.0
-  STAGE_WORKER: skippercast-central-stage
-  STAGE_BUCKET: skippercast-feeds-central-stage
 
 jobs:
   fetch:
@@ -251,6 +248,8 @@ jobs:
               exit 1
             fi
           done
+          target=$(python3 -I "$CONTROLLER/scripts/relief/stage_region_facts.py" --target "$REGION")
+          read -r STAGE_WORKER STAGE_BUCKET <<< "$target"
           # The whole value, not line by line (a multi-line value is held), with the same DNS-label rule as
           # the controller's check_origin.
           origin_re='^https://'"$STAGE_WORKER"'\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$'
@@ -262,7 +261,7 @@ jobs:
             echo "::error::Central stage preview held: Cloudflare credentials are not configured."
             exit 1
           fi
-          echo "CONTOURS=$contours" >> "$GITHUB_ENV"
+          printf '%s\n' "STAGE_WORKER=$STAGE_WORKER" "STAGE_BUCKET=$STAGE_BUCKET" "CONTOURS=$contours" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.candidate }}
@@ -398,7 +397,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: central-stage-preview-${{ inputs.region }}-${{ inputs.candidate }}
+          name: central-region-preview-${{ inputs.region }}-${{ inputs.candidate }}
           path: |
             ${{ runner.temp }}/central-stage-plan/plan.json
             ${{ runner.temp }}/central-stage-plan/wrangler.stage.json

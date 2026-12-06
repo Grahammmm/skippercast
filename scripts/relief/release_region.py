@@ -19,11 +19,13 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from skippercast.relief import envelope as review_chain, package, stage_transport as transport  # noqa: E402
+from skippercast.relief import stage_regions  # noqa: E402
 
 REPO = transport.REPOSITORY
 API = f'repos/{REPO}'
 WEB = f'https://github.com/{REPO}'
-STAGE = 'https://skippercast-central-stage.g4651.workers.dev'
+STAGE_DOMAIN = 'g4651.workers.dev'
+LEGACY_STAGE = f'https://skippercast-central-stage.{STAGE_DOMAIN}'
 HOME = Path.home() / 'agent-work'
 SCOPE = HOME / 'modes/RELIEF-PUBLISH-SCOPE'
 CLAIM = HOME / 'astra-scratch/pr_claim.sh'
@@ -98,8 +100,8 @@ def blob(commit, path):
     return command('git', 'show', f'{commit}:{path}')
 
 
-def served(path):
-    request = Request(STAGE + '/' + path, headers={'Cache-Control': 'no-cache'})
+def served(origin, path):
+    request = Request(origin + '/' + path, headers={'Cache-Control': 'no-cache'})
     with urlopen(request, timeout=30) as response:
         require(response.url == request.full_url, 'unexpected preview redirect')
         data = response.read(32 * 1024 * 1024 + 1)
@@ -122,29 +124,39 @@ def pull(args):
 
 
 def preview(args, pointer_bytes, pointer):
+    facts = stage_regions.read(args.region, ROOT)
+    if facts is None or facts.group != 'central':
+        raise Refusal('need a declared Central preview region')
     run_path = f'{API}/actions/runs/{args.preview_run}'
     run = gh('api', run_path)
     require((run['event'], run['path'], run['head_branch'], run['conclusion']) == (
         'workflow_dispatch', '.github/workflows/central-stage-preview.yml', 'main', 'success'),
         'need a successful Central preview dispatched from main')
     artifacts = gh('api', f'{run_path}/artifacts')['artifacts']
-    name = f'central-stage-preview-{args.region}-{args.head}'
-    require(sum(item['name'] == name and not item['expired'] for item in artifacts) == 1,
+    suffix = f'{args.region}-{args.head}'
+    regional, legacy = f'central-region-preview-{suffix}', f'central-stage-preview-{suffix}'
+    matches = [item for item in artifacts if item['name'] in (regional, legacy)]
+    require(len(matches) == 1 and not matches[0]['expired'],
             'preview receipt does not bind this region and full candidate')
+    # Preserve current custody and R8 bindings for old runs, not a fallback on read failure.
+    worker, _ = stage_regions.stage_target(args.region, facts)
+    origin = LEGACY_STAGE if matches[0]['name'] == legacy else f'https://{worker}.{STAGE_DOMAIN}'
 
     def current():
-        return json.loads(served('deploy.json'))['commit'] == args.head
+        return json.loads(served(origin, 'deploy.json'))['commit'] == args.head
 
     require(current(), 'Central no longer serves this candidate')
-    require(served(f'catalog/relief/{args.region}.json') == pointer_bytes, 'served preview pointer differs')
+    require(served(origin, f'catalog/relief/{args.region}.json') == pointer_bytes, 'served preview pointer differs')
     prefix = f'regions/{args.region}/'
     for name in ('region.json', 'depth-contours.geojson', 'depth-contours-overview.geojson'):
         if name == 'region.json' or pointer['style']['contours'] is not None:
-            require(served(prefix + name) == blob(args.head, 'dist/' + prefix + name), f'preview {name} differs')
+            require(served(origin, prefix + name) == blob(args.head, 'dist/' + prefix + name),
+                    f'preview {name} differs')
     require(current(), 'Central changed during preview readback')
+    return origin
 
 
-def review_request(args, pointer_bytes, pointer):
+def review_request(args, pointer_bytes, pointer, origin):
     pin = hashlib.sha256(pointer_bytes).hexdigest()
     envelope = pointer['envelope_sha256']
     title = f'[R8] {args.region} #{args.pr} @{args.head} run {args.preview_run}'
@@ -152,7 +164,7 @@ def review_request(args, pointer_bytes, pointer):
     body = (
         f'Independent artifact review only. PR: {WEB}/pull/{args.pr}\n'
         f'Candidate: {args.head}\nPointer SHA-256: {pin}\nEnvelope SHA-256: {envelope}\n'
-        f'Preview: {WEB}/actions/runs/{args.preview_run}\nStage: {STAGE}/map?region={args.region}&layers=seafloor\n'
+        f'Preview: {WEB}/actions/runs/{args.preview_run}\nStage: {origin}/map?region={args.region}&layers=seafloor\n'
         f'Local review root: {args.out}/{args.region} (generation {pointer["generation"]}).\n'
         'Verify the chain and all layers, compare staged public objects to the draft, and verify Sources and '
         'phone/desktop Chart (including contours if pinned and not for navigation). Confirm the live preview '
@@ -302,8 +314,8 @@ def run(args):
     pointer = package.decode_document(pointer_bytes)
     package.validate_schema(pointer, package.pointer_schema())
     require(pointer['region'] == args.region, 'pointer region differs')
-    preview(args, pointer_bytes, pointer)
-    title, body, verdict = review_request(args, pointer_bytes, pointer)
+    origin = preview(args, pointer_bytes, pointer)
+    title, body, verdict = review_request(args, pointer_bytes, pointer, origin)
     release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
     if not args.apply:
         if args.review_packet:
@@ -317,8 +329,11 @@ def run(args):
         print('Preview readback, local release and draft inventory match. No writes.')
         return
 
+    def recheck_preview():
+        require(preview(args, pointer_bytes, pointer) == origin, 'preview origin changed')
+
     queue = ('hermes', 'kanban', '--board', 'skippercast')
-    preview(args, pointer_bytes, pointer)
+    recheck_preview()
     scope()
     key = hashlib.sha256(f'{title}\n{body}'.encode()).hexdigest()
     result = json.loads(command(*queue, 'create', title, '--body', body, '--assignee', REVIEWER,
@@ -339,7 +354,7 @@ def run(args):
     def recheck():
         scope()
         code_gate(args)
-        preview(args, pointer_bytes, pointer)
+        recheck_preview()
         require(review() == run_id, 'R8 changed during preparation')
         require(draft_inventory(tag) == reference_inventory, 'draft inventory changed during preparation')
         scope()

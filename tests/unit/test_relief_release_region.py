@@ -1,6 +1,7 @@
 """Operator contract: prepare only reviewed public bytes; refuse changed authority before writes."""
 import fcntl
 import hashlib
+from io import BytesIO
 import json
 from types import SimpleNamespace
 
@@ -46,6 +47,55 @@ APPLY = ['--pr', '42', '--head', 'a' * 40, '--region', 'test-region', '--preview
          '--out', '.', '--apply']
 
 
+@pytest.mark.parametrize('legacy', [False, True])
+def test_two_preview_runs_read_their_own_pointer_without_using_production(monkeypatch, legacy):
+    fixtures = [SimpleNamespace(region=region, head=digit * 40, preview_run=i, pr=i, out='fixture')
+                for i, (region, digit) in enumerate([('crescent-city', 'a'), ('trinidad-klamath', 'b')], 1)]
+    run = dict(event='workflow_dispatch', path='.github/workflows/central-stage-preview.yml',
+               head_branch='main', conclusion='success')
+    artifacts, pages = {}, {}
+    expected = []
+    pointer = {'style': {'contours': {}}, 'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
+    for args in fixtures:
+        old_slot = legacy and args.preview_run == 1
+        origin = op.LEGACY_STAGE if old_slot else f'https://skippercast-central-{args.region}-stage.{op.STAGE_DOMAIN}'
+        name = 'central-stage-preview' if old_slot else 'central-region-preview'
+        artifacts[f'{op.API}/actions/runs/{args.preview_run}/artifacts'] = {'artifacts': [
+            {'name': f'{name}-{args.region}-{args.head}', 'expired': False},
+        ]}
+        path = f'catalog/relief/{args.region}.json'
+        data = json.dumps(dict(pointer, region=args.region)).encode()
+        pages[f'{origin}/{path}'] = data
+        pages[f'{origin}/deploy.json'] = json.dumps({'commit': args.head}).encode()
+        for file in ('region.json', 'depth-contours.geojson', 'depth-contours-overview.geojson'):
+            rel = f'regions/{args.region}/{file}'
+            pages[f'{origin}/{rel}'] = f'{args.head}:dist/{rel}'.encode()
+        expected.append((args, data, origin))
+
+    class Response(BytesIO):
+        url: str
+
+    def read(request, timeout):
+        response = Response(pages[request.full_url])
+        response.url = request.full_url
+        return response
+
+    monkeypatch.setattr(op, 'urlopen', read)
+    monkeypatch.setattr(op, 'gh', lambda _, path: artifacts[path] if path.endswith('/artifacts') else run)
+    monkeypatch.setattr(op, 'blob', lambda head, path: f'{head}:{path}'.encode())
+    assert expected[0][2] != expected[1][2]
+    for args, data, origin in expected:
+        assert op.preview(args, data, pointer) == origin
+        assert f'Stage: {origin}/map?region={args.region}&layers=seafloor' in op.review_request(args, data, pointer, origin)[1]
+
+    args, data, origin = expected[1]
+    pages[f'{origin}/catalog/relief/{args.region}.json'] = b'unreviewed pointer'
+    with pytest.raises(op.Refusal, match='served preview pointer differs'):
+        op.preview(args, data, pointer)
+    args, data, origin = expected[0]
+    assert op.preview(args, data, pointer) == origin
+
+
 @pytest.mark.parametrize('packet', [False, True])
 def test_read_only_preflight_checks_candidate_without_writing(reviewed, monkeypatch, capsys, packet):
     argv = [*APPLY[:-1], *(['--review-packet'] if packet else [])]
@@ -60,7 +110,7 @@ def test_read_only_preflight_checks_candidate_without_writing(reviewed, monkeypa
         raise op.Refusal('preview is stale')
     monkeypatch.setattr(op, 'preview', stale)
     assert op.main(argv) == 1 and capsys.readouterr().out == ''
-    monkeypatch.setattr(op, 'preview', lambda *_: None)
+    monkeypatch.setattr(op, 'preview', lambda *_: op.LEGACY_STAGE)
     monkeypatch.setattr(op, 'release_view', lambda _: None)
     assert op.main(argv) == 1 and capsys.readouterr().out == ''
     assets = [{'name': hashlib.sha256(payload).hexdigest() + '.' + name.split('.')[-1],
@@ -172,7 +222,8 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
     args = SimpleNamespace(pr=42, head='a' * 40, region=reviewed.pointer['region'], preview_run=321,
                            out=reviewed.release.parents[3], apply=True)
     pointer_bytes = json.dumps(reviewed.pointer).encode()
-    title, body, verdict = op.review_request(args, pointer_bytes, reviewed.pointer)
+    origin = 'https://skippercast-central-test-region-stage.fixture.workers.dev'
+    title, body, verdict = op.review_request(args, pointer_bytes, reviewed.pointer, origin)
     tag = op.transport.release_tag(reviewed.pointer)
     preview_tag = tag.replace('relief-', 'relief-preview-', 1)
     assets = [{'name': hashlib.sha256(data).hexdigest() + '.' + path.split('.')[-1],
@@ -197,7 +248,7 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
     monkeypatch.delenv('HERMES_KANBAN_HOME', raising=False)
     monkeypatch.setattr(op, 'blob', lambda *_: pointer_bytes)
     monkeypatch.setattr(op, 'pull', lambda _: ({'comments': comments}, {op.TRANSPORT_HOLD}))
-    monkeypatch.setattr(op, 'preview', lambda *_: None)
+    monkeypatch.setattr(op, 'preview', lambda *_: origin)
     monkeypatch.setattr(op, 'code_gate', lambda *_: None)
     monkeypatch.setattr(op, 'release_view', lambda name: readback if name == preview_tag else final or None)
     monkeypatch.setattr(op, 'check_tag', lambda *_: None)
