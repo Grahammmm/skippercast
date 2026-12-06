@@ -300,7 +300,7 @@ point-arguello-conception|point-arguello-conception [-121.25, 34.45, -120.35, 35
 point-reyes-pigeon|point-reyes-pigeon [-123.3, 37.18333333333333, -122.28, 37.95]
 san-diego|southern-california [-117.6, 32.5343, -117.05, 33.4]
 san-pedro-orange-county|southern-california [-118.35, 33.35, -117.5, 33.8]
-santa-barbara-channel|southern-california [-120.65, 34.0, -118.95, 34.45]
+santa-barbara-channel|southern-california [-120.85, 34.0, -118.95, 34.45]
 santa-cruz-monterey-bay|santa-cruz-monterey-bay [-122.75, 36.6, -121.6, 37.18333333333333]
 santa-monica-palos-verdes|southern-california [-119.0, 33.65, -118.25, 34.05]
 shelter-cove-north-mendocino|shelter-cove-north-mendocino [-124.8, 39.45, -123.6, 40.166666666666664]

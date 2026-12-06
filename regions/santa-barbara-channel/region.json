@@ -6,7 +6,7 @@
   "timezone": "America/Los_Angeles",
   "jurisdiction": "California \u00b7 Southern Groundfish Management Area",
   "bounds": [
-    -120.65,
+    -120.85,
     34.0,
     -118.95,
     34.45
@@ -161,7 +161,7 @@
       }
     ],
     "discovery_bounds": [
-      -120.65,
+      -120.85,
       34.0,
       -118.95,
       34.45

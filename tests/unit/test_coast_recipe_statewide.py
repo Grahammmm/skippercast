@@ -11,12 +11,12 @@ import pytest
 from tests._support import ROOT
 import validate_recipe as recipe
 
-# Transcribed from region.json, independently of the generator and validator.
+# Literal expectations for the tracked region frames, independent of the generator and validator.
 ROWS = {
     'big-sur-coast': ([-122.2, 35.9, -121.45, 36.3], ['noaa-bag'], 300),
     'monterey-point-sur': ([-122.35, 36.3, -121.65, 36.625], ['noaa-bag'], 300),
     'point-arguello-conception': ([-121.25, 34.45, -120.35, 35.07], ['noaa-bag'], 300),
-    'santa-barbara-channel': ([-120.65, 34.0, -118.95, 34.45],
+    'santa-barbara-channel': ([-120.85, 34.0, -118.95, 34.45],
                              ['noaa-h13093', 'noaa-h13323', 'noaa-cinms-bathymetry-2025', 'noaa-bag'], 200),
     'channel-islands-north': ([-120.6, 33.85, -119.3, 34.15],
                              ['noaa-h13093', 'noaa-h13323', 'noaa-cinms-bathymetry-2025', 'noaa-bag'], 200),
@@ -88,6 +88,17 @@ def test_complete_statewide_coverage_exactly_once():
     assert len(regions) == len(set(regions)) == 22
     assert all(p.parent.name == slug for p, slug in zip(paths, slugs))
     assert set(slugs) == ALL_SLUGS == recipe.ADMITTED_SLUGS == set(regions) - {'southern-california'}
+
+
+def test_channel_discovery_frame_preserves_fishing_extent():
+    region = json.loads((ROOT / 'regions/santa-barbara-channel/region.json').read_text())
+    assert region['map']['discovery_bounds'] == [-120.85, 34.0, -118.95, 34.45]
+    assert region['fishing_bounds'] == [-120.6, 34.0, -118.95, 34.45]
+    index = json.loads((ROOT / 'dist/regions/index.json').read_text())
+    for entry in index['regions']:
+        if entry['id'] == 'santa-barbara-channel':
+            assert entry['discovery_bounds'] == region['map']['discovery_bounds']
+            assert entry['fishing_bounds'] == region['fishing_bounds']
 
 
 def test_umbrella_refused_by_admission_then_latitude_in_synthetic_copy(tmp_path, monkeypatch):
