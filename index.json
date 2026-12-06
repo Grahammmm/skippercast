@@ -1,0 +1,40 @@
+{
+ "schema_version": 1,
+ "generated_at": "2026-12-06T16:40:59Z",
+ "box": {
+  "south": 32,
+  "north": 43,
+  "west": -127,
+  "east": -116
+ },
+ "models": {
+  "gfs_global": {
+   "status": "ok",
+   "state": "built",
+   "cycle": "2026-12-06T12:00:00Z",
+   "built_at": "2026-12-06T16:40:29Z",
+   "tiles": 73
+  },
+  "ecmwf_ifs025": {
+   "status": "ok",
+   "state": "current",
+   "cycle": "2026-12-06T00:00:00Z",
+   "built_at": "2026-12-06T11:11:51Z",
+   "tiles": 69
+  },
+  "ncep_gfswave016": {
+   "status": "ok",
+   "state": "built",
+   "cycle": "2026-12-06T12:00:00Z",
+   "built_at": "2026-12-06T16:40:58Z",
+   "tiles": 66
+  },
+  "ecmwf_wam": {
+   "status": "ok",
+   "state": "current",
+   "cycle": "2026-12-06T00:00:00Z",
+   "built_at": "2026-12-06T11:13:23Z",
+   "tiles": 66
+  }
+ }
+}
