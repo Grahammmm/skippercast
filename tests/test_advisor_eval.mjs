@@ -172,11 +172,11 @@ test('questions CLI rejects --case without an ID before any model request', () =
 test('questionCases: reads a question set, keeps one id, defaults the language; a question without text fails', () => {
   const set = {questions: [
     {id: 'B01', port: 'morro-bay', text: 'Can I go out tomorrow?', tool_plan: [{tool: 'get_best_bets', input: {}}, {tool: 'get_rules', input: {}}], reply_must: ['can-I-go first'], reply_not: ['%']},
-    {id: 'ES01', port: 'morro-bay', lang: 'es', text: '¿Puedo salir mañana?'},
+    {id: 'ES01', port: 'morro-bay', lang: 'es', saved_mode: 'pier', text: '¿Puedo salir mañana?'},
   ]};
   const cases = questionCases(set);
-  assert.deepEqual(cases[0], {id: 'B01', text: 'Can I go out tomorrow?', port: 'morro-bay', language: 'en', planned: ['get_best_bets', 'get_rules'], reply_must: ['can-I-go first'], reply_not: ['%']});
-  assert.deepEqual(cases[1], {id: 'ES01', text: '¿Puedo salir mañana?', port: 'morro-bay', language: 'es', planned: [], reply_must: [], reply_not: []});
+  assert.deepEqual(cases[0], {id: 'B01', text: 'Can I go out tomorrow?', port: 'morro-bay', language: 'en', saved_mode: null, planned: ['get_best_bets', 'get_rules'], reply_must: ['can-I-go first'], reply_not: ['%']});
+  assert.deepEqual(cases[1], {id: 'ES01', text: '¿Puedo salir mañana?', port: 'morro-bay', language: 'es', saved_mode: 'pier', planned: [], reply_must: [], reply_not: []});
   assert.deepEqual(questionCases(set.questions, 'ES01').map(c => c.id), ['ES01']);
   assert.throws(() => questionCases({questions: [{id: 'X'}]}), /X: needs an id and a text/);
   assert.throws(() => questionCases([...set.questions, set.questions[0]], 'B01'), /duplicate id B01/);
@@ -208,7 +208,7 @@ test('runQuestions: one web contact per question with its home port and best bet
     if (requests.length === 1) return answer([{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'lingcod'}}], 'tool_use', {input_tokens: 100, output_tokens: 10});
     return answer([{type: 'text', text: 'Lingcod are open at Morro Bay. Check the booklet before you go.'}], 'end_turn', {input_tokens: 200, output_tokens: 20, cache_read_input_tokens: 50});
   };
-  const cases = questionCases({questions: [{id: 'L01', port: 'morro-bay', text: 'Can I keep a lingcod this week?', tool_plan: [{tool: 'get_rules'}], reply_not: ['guaranteed']}]});
+  const cases = questionCases({questions: [{id: 'L01', port: 'morro-bay', saved_mode: 'spear', text: 'Can I keep a lingcod this week?', tool_plan: [{tool: 'get_rules'}], reply_not: ['guaranteed']}]});
   const seed = `INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,bag_limit,bag_notes,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)
     VALUES('r-example','*','california-central','lingcod','Lingcod',2,'EXAMPLE-SEEDED-ROW','Example booklet','https://example.org/booklet','2026-11-20','2026-12-20','active','test','2026-11-20T00:00:00Z');`;
   const {rows, total} = await runQuestions(cases, {runTurn, advisorDatabase, baseEnv: {ANTHROPIC_API_KEY: 'test-key', ADVISOR_MODEL: 'test-preview-model'}, seed, fetchImpl, clock: () => Date.parse('2026-11-29T18:00:00Z')});
@@ -224,6 +224,7 @@ test('runQuestions: one web contact per question with its home port and best bet
   assert.ok(!requests[0].tools.some(t => t.name === 'offer_text_link'), 'no phone-link tool in private preview');
   assert.match(JSON.stringify(requests[0].system), /Morro Bay \(morro-bay\)/, 'the home port reaches the prompt');
   assert.match(JSON.stringify(requests[0].system), /web chat/, 'the contact is a web-chat contact');
+  assert.match(JSON.stringify(requests[0].system), /how they fish: spearfishing or freediving \(spear\)/, 'the saved way of fishing reaches the prompt');
   assert.match(JSON.stringify(requests[1].messages), /EXAMPLE-SEEDED-ROW/, 'the seeded rules row reaches the tool result');
 });
 

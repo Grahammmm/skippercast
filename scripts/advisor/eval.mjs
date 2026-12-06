@@ -15,9 +15,10 @@
 //   caption  the social caption line (prompts/caption.ts) for three fixed fact sets through
 //            social/drafts.ts captionLine (the recorded line is the drafts test's).
 //
-//   questions  only with --questions <file>: a question set kept outside the repo ({questions: [{id, text, port,
-//            lang, tool_plan, reply_must, reply_not}]}), one fresh web-chat contact per question (home port and
-//            language from the question) with private-preview tools. Prints each reply with the tools it called vs the plan
+//   questions  only with --questions <file>: a question set ({questions: [{id, text, port, lang, saved_mode,
+//            tool_plan, reply_must, reply_not}]}; the rules set is kept outside the repo, the audience set is
+//            tests/fixtures/advisor/audience-questions.json), one fresh web-chat contact per question (home port,
+//            language and saved way of fishing from the question) with private-preview tools. Prints each reply with the tools it called vs the plan
 //            and the token totals; --out <file> also writes the transcript as JSON for a reader to score; --seed <file>
 //            is SQL run on each fresh database first (e.g. the reviewed rules rows, as the deployment has them).
 //
@@ -173,7 +174,7 @@ export function questionCases(set, only = null) {
   if (!ids.size) throw Error('no matching case: empty question set');
   return list.filter(q => only === null || q.id === only).map(q => {
     if (typeof q?.id !== 'string' || typeof q?.text !== 'string' || !q.text.trim()) throw Error(`question ${q?.id ?? '?'}: needs an id and a text`);
-    return {id: q.id, text: q.text, port: q.port ?? null, language: q.lang ?? 'en',
+    return {id: q.id, text: q.text, port: q.port ?? null, language: q.lang ?? 'en', saved_mode: q.saved_mode ?? null,
       planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? []};
   });
 }
@@ -244,8 +245,8 @@ export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, se
     }
     const {sql, db} = advisorDatabase(), now = clock(), at = new Date(now).toISOString();
     if (seed) sql.exec(seed);
-    sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,language,home_port,last_seen_at,created_at,updated_at) VALUES('eval','eval-session','web',?,?,?,?,?)`)
-      .run(spec.language, spec.port, at, at, at);
+    sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,language,home_port,fishing_mode,last_seen_at,created_at,updated_at) VALUES('eval','eval-session','web',?,?,?,?,?,?)`)
+      .run(spec.language, spec.port, spec.saved_mode ?? null, at, at, at);
     sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('prev','eval','in','web','hi','done',?)`).run(new Date(now - 3600000).toISOString());
     sql.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES('cur','eval','in','web',?,'processing',?)`).run(spec.text, at);
     const contact = sql.prepare("SELECT * FROM advisor_contacts WHERE id='eval'").get();
