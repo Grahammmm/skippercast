@@ -36,7 +36,13 @@ MORRO_TEXT = (ROOT / '.github/workflows/stage-preview.yml').read_text()
 MORRO = yaml.safe_load(MORRO_TEXT)
 STEPS = WORKFLOW['jobs']['preview']['steps']
 FETCH = WORKFLOW['jobs']['fetch']['steps']
-WORKER, BUCKET = 'skippercast-central-stage', 'skippercast-feeds-central-stage'
+
+
+def target(region):
+    return f'skippercast-central-{region}-stage', f'skippercast-feeds-central-{region}-stage'
+
+
+WORKER, BUCKET = target('big-sur-coast')
 
 
 def git(repo, *args):
@@ -101,7 +107,7 @@ def test_a_contour_region_uses_the_central_contour_stage_path(region):
     from scripts.relief import run_region
     from skippercast.relief import contours
     assert preview.check_region(region) == region and region in CENTRAL and region not in TERRAIN
-    assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
+    assert preview.STAGE_TARGETS[region] == target(region)
     assert stage_region_facts.main([region]) == 0
     assert preview._DECLARATIONS[region].contours == 'fit-whole-line'
     assert not run_region.terrain_only(region)
@@ -129,19 +135,21 @@ def test_terrain_only_stage_policy_and_scope(terrain_policy):
     assert stage_region_facts.main([region], trusted_root=terrain_policy) == 0
     assert run_region.terrain_only(region)
     assert preview.check_region(region) == region
-    assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
+    assert preview.STAGE_TARGETS[region] == target(region)
     # Only the pointer and the generated register: no contour import, contour files or region.json.
     assert controller.data_paths(region) == {f'catalog/relief/{region}.json', 'dist/sources.html',
                                              f'regions/{region}/survey-seams.json'}
     assert overlay.inputs(region) == {'pointer': f'catalog/relief/{region}.json', 'catalogue': 'catalog/sources.json'}
 
 
-def test_every_central_region_has_the_one_central_target_and_morro_keeps_its_own():
+def test_every_central_region_has_its_own_target_and_morro_keeps_its_own():
     assert set(preview.REGIONS) == {'morro-bay', *STAGE}
     assert preview.STAGE_TARGETS['morro-bay'] == ('skippercast-morro-stage', 'skippercast-feeds-stage')
     for region in STAGE:
-        assert preview.STAGE_TARGETS[region] == (WORKER, BUCKET)
-    for worker, bucket in preview.STAGE_TARGETS.values():
+        assert preview.STAGE_TARGETS[region] == target(region)
+    workers, buckets = zip(*preview.STAGE_TARGETS.values())
+    assert len(set(workers)) == len(set(buckets)) == len(preview.REGIONS)
+    for worker, bucket in zip(workers, buckets):
         assert worker.endswith('-stage') and bucket.endswith('-stage')
         assert worker != preview.PRODUCTION_WORKER and bucket not in preview.PRODUCTION_BUCKETS
 
@@ -157,19 +165,20 @@ def test_regions_outside_the_list_are_refused_everywhere(region):
 
 
 @pytest.mark.parametrize('region', STAGE)
-def test_plan_binds_the_region_pointer_to_the_central_target(repo, base, tmp_path, region):
+def test_plan_binds_the_region_pointer_to_its_own_central_target(repo, base, tmp_path, region):
     data = pointer_bytes(region)
     sha = commit(repo, {preview.pointer_path(region): data}, f'{region} data')
     out = tmp_path / 'plan'
+    worker, bucket = target(region)
     assert preview.main(['plan', '--tree', str(repo), '--sha', sha, '--pointer-sha256', hashlib.sha256(data).hexdigest(),
                          '--wrangler', str(ROOT / 'wrangler.jsonc'), '--region', region,
-                         '--worker', WORKER, '--bucket', BUCKET, '--out', str(out)]) == 0
+                         '--worker', worker, '--bucket', bucket, '--out', str(out)]) == 0
     receipt = json.loads((out / 'plan.json').read_text())
-    assert (receipt['region'], receipt['worker'], receipt['bucket'], receipt['commit']) == (region, WORKER, BUCKET, sha)
+    assert (receipt['region'], receipt['worker'], receipt['bucket'], receipt['commit']) == (region, worker, bucket, sha)
     assert preview.read_plan((out / 'plan.json').read_bytes())['region'] == region
     loaded, _ = controller.load_plan(out)
     assert loaded['region'] == region
-    origin = f'https://{WORKER}.fixture-account.workers.dev'
+    origin = f'https://{worker}.fixture-account.workers.dev'
     assert controller.place_config(out, repo, origin).name == 'wrangler.stage.json'
 
 
@@ -186,6 +195,11 @@ def test_a_central_region_cannot_use_the_morro_preview_and_morro_cannot_use_the_
                      region='big-sur-coast')
     with pytest.raises(preview.PreviewError, match='its own stage Worker and bucket'):
         preview.plan(repo, sha, text, worker=WORKER, bucket=BUCKET, pointer_sha256=digest)  # Morro default region
+    other_worker, other_bucket = target('crescent-city')
+    for worker, bucket in ((other_worker, BUCKET), (WORKER, other_bucket), (other_worker, other_bucket),
+                           ('skippercast-central-stage', 'skippercast-feeds-central-stage')):
+        with pytest.raises(preview.PreviewError, match='its own stage Worker and bucket'):
+            preview.plan(repo, sha, text, worker=worker, bucket=bucket, pointer_sha256=digest, region='big-sur-coast')
 
 
 def test_plan_holds_a_pointer_for_another_region(repo, base):
@@ -732,7 +746,10 @@ def test_workflow_is_manual_from_protected_main_with_a_region_input():
             assert clause in job['if']
         assert job['env']['REGION'] == '${{ inputs.region }}'
     assert WORKFLOW['jobs']['preview']['environment'] == 'central-stage-preview'
-    assert (WORKFLOW['env']['STAGE_WORKER'], WORKFLOW['env']['STAGE_BUCKET']) == (WORKER, BUCKET)
+    assert not {'STAGE_WORKER', 'STAGE_BUCKET'} & WORKFLOW['env'].keys()
+    assert WORKFLOW['concurrency'] == {
+        'group': 'central-stage-preview-${{ inputs.region }}', 'cancel-in-progress': False,
+    }
     assert WORKFLOW['concurrency']['group'] != MORRO['concurrency']['group']
 
 
@@ -756,13 +773,24 @@ def run_guard(tmp_path, region, *, controller_root: Path | str = ROOT, **pins):
     github_env.write_text('')
     env = {'PATH': os.environ.get('PATH', ''), 'GITHUB_REF': 'refs/heads/main', 'GITHUB_REF_PROTECTED': 'true',
            'HAS_TOKEN': 'true', 'HAS_ACCOUNT': 'true', 'HAS_R2': 'true', 'GITHUB_ENV': str(github_env),
-           'STAGE_WORKER': WORKER, 'STAGE_URL': f'https://{WORKER}.fixture-account.workers.dev',
+           'STAGE_URL': f'https://{target(region)[0]}.fixture-account.workers.dev',
            'CONTROLLER': str(controller_root),
            'REGION': region, 'CANDIDATE': 'c' * 40, 'POINTER_SHA256': 'a' * 64, 'CATALOGUE_SHA256': 'b' * 64,
            'DETAIL_SHA256': '', 'OVERVIEW_SHA256': '', **pins}
     run = subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', str(script)], env=env,
                          capture_output=True, text=True, timeout=30)
     return run.returncode, run.stdout + run.stderr, github_env.read_text()
+
+
+def guard_env(region, contours):
+    worker, bucket = target(region)
+    return f'STAGE_WORKER={worker}\nSTAGE_BUCKET={bucket}\nCONTOURS={contours}\n'
+
+
+def test_preview_guard_holds_another_central_regions_origin(tmp_path):
+    code, out, github_env = run_guard(tmp_path, 'big-sur-coast', DETAIL_SHA256='d' * 64, OVERVIEW_SHA256='e' * 64,
+                                    STAGE_URL=f'https://{target("crescent-city")[0]}.fixture-account.workers.dev')
+    assert code == 1 and 'origin must be' in out and not github_env
 
 
 @pytest.mark.parametrize(('mode', 'expected', 'pins'), [
@@ -789,13 +817,13 @@ def test_preview_guard_admits_a_first_region_with_only_a_declaration(tmp_path, m
     assert not (trusted / preview.pointer_path(region)).exists()
     code, out, github_env = run_guard(tmp_path, region, controller_root=trusted, **pins)
     assert code == 0, out
-    assert github_env == f'CONTOURS={expected}\n'
+    assert github_env == guard_env(region, expected)
 
 
 def test_preview_guard_takes_a_terrain_only_region_without_contour_pins(tmp_path, terrain_policy):
     code, out, github_env = run_guard(tmp_path, TERRAIN_CONTROL, controller_root=terrain_policy)
     assert code == 0, out
-    assert github_env == 'CONTOURS=no\n'
+    assert github_env == guard_env(TERRAIN_CONTROL, 'no')
 
 
 @pytest.mark.parametrize('pin', ['DETAIL_SHA256', 'OVERVIEW_SHA256'])
@@ -812,7 +840,7 @@ def test_preview_guard_still_requires_both_contour_pins_for_a_contour_region(tmp
     assert code == 1 and 'must be 64 lowercase hex digits' in out and github_env == ''
     code, out, github_env = run_guard(tmp_path, region, DETAIL_SHA256='d' * 64, OVERVIEW_SHA256='e' * 64)
     assert code == 0, out
-    assert github_env == 'CONTOURS=yes\n'
+    assert github_env == guard_env(region, 'yes')
 
 
 def run_with_stub_python(tmp_path, name, contours):
