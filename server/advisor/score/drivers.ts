@@ -3,8 +3,10 @@
 // (catalog/advisor/species-drivers.json) to live SkipperCast data, and names every driver it used:
 //  - season: a trip month inside the card's season months helps; a month outside them hurts;
 //  - water temperature: the daily feed's NOAA blended sea surface analysis at the open-water cell nearest the harbor.
-//    Inside the card's range helps and outside it hurts. A card that says temperature is not a driver (use: false)
-//    is neutral;
+//    Only a card range with basis catch (a source ties it to fishing success) counts: inside helps, outside hurts.
+//    A range that is only where the fish is found or does well (basis range, or no basis) is neutral and carries
+//    RANGE_LIMIT, so a habitat or lab range is never read as fishing being better or worse. A card that says
+//    temperature is not a driver (use: false) is neutral;
 //  - spawning: named when the trip month is in the card's spawning months. It is neutral, because spawning can
 //    also mean a closure (get_rules).
 // A season or temperature the card has no value for is listed in missing (get_approach's drivers.missing says what
@@ -16,13 +18,15 @@ import type {Card} from '../answers/audience.ts';
 import type {Effect} from './explain.ts';
 
 export type Call = 'good-timing' | 'poor-timing' | 'mixed' | 'no-call';
-/** One driver as used: what the card says, the live value it was set against, and the effect. */
-export interface DriverRead {driver: string; card: string; live: string; effect: Effect}
+/** One driver as used: what the card says, the live value it was set against, the effect, and a limit to say with it. */
+export interface DriverRead {driver: string; card: string; live: string; effect: Effect; limit?: string}
 export interface WorthIt {date: string; call: Call; drivers: DriverRead[]; missing?: string[]; no_reading?: string; confidence_words: string}
 export interface SeaTemp {f: number; at: string}
 
 /** The words every read carries until a Fish Brain model beats the seasonal baseline on held-out reports (FR-003); the HOW THEY FISH rule says why. */
 export const SEASONAL_GUESS = 'only a seasonal guess';
+/** Said with a water temperature range that is only where the fish is found or does well (basis range). */
+export const RANGE_LIMIT = 'This is where the fish is found or does well, not a fishing-temperature source: it neither favours nor hurts the trip.';
 export const NO_SEA_TEMP = 'No current water temperature reading near that harbor.';
 /** The trip is beyond the forecast horizon: today's water temperature says nothing about it. */
 export const SEA_TOO_FAR = "That day is too far ahead for today's water temperature to mean anything.";
@@ -86,8 +90,12 @@ export function worthIt(card: Card, date: string, sea: SeaTemp | null, seaSay: s
   else if (temp?.fit?.f) {
     const [lo, hi] = temp.fit.f;
     if (!sea) no_reading = seaSay;
-    else drivers.push({driver: 'water_temp', card: `${lo}-${hi} F`, live: `${sea.f} F (NOAA satellite, ${sea.at})`,
-      effect: sea.f >= lo && sea.f <= hi ? 'helps' : 'hurts'});
+    else {
+      const live = `${sea.f} F (NOAA satellite, ${sea.at})`;
+      drivers.push(temp.fit.basis === 'catch'
+        ? {driver: 'water_temp', card: `best fishing ${lo}-${hi} F`, live, effect: sea.f >= lo && sea.f <= hi ? 'helps' : 'hurts'}
+        : {driver: 'water_temp', card: `found in ${lo}-${hi} F`, live, effect: 'neutral', limit: RANGE_LIMIT});
+    }
   }
 
   const spawn = card.drivers.spawning;

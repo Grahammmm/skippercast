@@ -18,8 +18,12 @@ interface Mode {
   safety: {gate: string; thresholds: Threshold[]; notes: string[]}; rules_topics: string[]; answer_order: string[];
   never: string[]; species: Record<string, string[]>;
 }
-/** A driver's typed values for a rules-based score (species-drivers.json method): months 1-12, water temperature in F, use: false = not a driver. */
-export interface Fit {months?: number[]; f?: [number, number]; use?: boolean}
+/**
+ * A driver's typed values for a rules-based score (species-drivers.json method): months 1-12, water temperature in F,
+ * use: false = not a driver. basis says what a temperature range is: catch = tied to fishing success; range = only
+ * where the fish is found or does well, never a reason fishing is better or worse.
+ */
+export interface Fit {months?: number[]; f?: [number, number]; basis?: 'catch' | 'range'; use?: boolean}
 interface Driver {value: string | null; missing?: string; fit?: Fit; sources?: string[]; confidence?: 'high' | 'medium' | 'low'; via?: string; topics?: string[]}
 export interface Card {id: string; name: string; advisor_key: string | null; regulations_ref: string; region_groups: string[]; drivers: Record<string, Driver>}
 
@@ -97,7 +101,7 @@ export interface Approach {
  * `worth` (get_approach's rules-based read, score/drivers.ts) goes in as worth_it.
  */
 export function approachFor(mode: string | null, region: string, species: string | null, fit: number,
-  worth: {drivers: readonly {driver: string}[]} | null = null): Approach {
+  worth: {drivers: readonly {driver: string; limit?: string}[]} | null = null): Approach {
   const group = regionGroup(region);
   const card = species ? cardFor(species) : null;
   const speciesPart = (withSources: boolean, brief: ReadonlySet<string>): Record<string, unknown> => !species ? {}
@@ -107,7 +111,8 @@ export function approachFor(mode: string | null, region: string, species: string
   const base = {region, region_group: group, ...(group ? {} : {region_note: 'This region is not in the playbook yet: answer only generally and say so.'})};
   const build = (level: number): Record<string, unknown> => {
     const withWorth = worth !== null && level < 4;
-    const brief = new Set(withWorth && level >= 3 ? worth.drivers.map(d => d.driver) : []);
+    // A driver read with a limit keeps the card's wording: it says what the card's range is and is not.
+    const brief = new Set(withWorth && level >= 3 ? worth.drivers.filter(d => !d.limit).map(d => d.driver) : []);
     const worthPart = withWorth ? {worth_it: worth} : {};
     if (!m) return {need_mode: true, ask: ASK_MODE, ask_rule: PLAYBOOK.ask_mode.rule, ...base, ...speciesPart(level < 1, brief), ...worthPart};
     return {

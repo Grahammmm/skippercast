@@ -135,6 +135,9 @@ test('driver cards: the 10 first-set species, each with the nine drivers, source
       const fit = d.fit ?? {};
       if (fit.months) assert.ok(fit.months.length && fit.months.every(m => Number.isInteger(m) && m >= 1 && m <= 12), at);
       for (const k of ['ft', 'f']) if (fit[k]) assert.ok(fit[k].length === 2 && fit[k][0] < fit[k][1], at);
+      // A temperature range says whether it is tied to catches or only where the fish is found (worth_it reads only catch).
+      if (fit.f) assert.ok(['catch', 'range'].includes(fit.basis), `${at}: basis`);
+      else assert.equal(fit.basis, undefined, at);
       if (fit.best) assert.ok(['day', 'dusk', 'night'].includes(fit.best), at);
       if (fit.effect) assert.equal(fit.effect, 'none', at);
     }
@@ -155,7 +158,7 @@ test('public files: no internal-only research host, no odds or scores, no copied
 
 test('driver cards match the CDFW pages read 2026-12-05', () => {
   const d = (id, name) => CARD.get(id).drivers[name];
-  assert.deepEqual(d('white-seabass', 'water_temp').fit.f, [55, 61]);          // "between 55° and 61°F"
+  assert.deepEqual(d('white-seabass', 'water_temp').fit, {f: [55, 61], basis: 'range'}); // "between 55° and 61°F" (time spent, not catches)
   assert.deepEqual(d('white-seabass', 'spawning').fit.months, [3, 4, 5, 6, 7, 8, 9]); // "March through September"
   assert.deepEqual(d('kelp-bass', 'spawning').fit.months, [4, 5, 6, 7, 8, 9, 10, 11]); // "April through November"
   assert.deepEqual(d('kelp-bass', 'depth').fit.ft, [9, 70]);                    // "most abundant from 9.0 to 70.0 ft"
