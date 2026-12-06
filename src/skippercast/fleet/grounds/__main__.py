@@ -5,8 +5,12 @@ Writes, under ``<FLEET_VAR>/<region>/grounds/counts/`` (or ``--out``), mode 0600
 - ``counts-<start>_<end>.jsonl``: one boat-day per line with its match (vessel id, owner id, basis or reason);
 - ``summary-<start>_<end>.json``: the per-day fetch status and the counts-only match summary;
 - ``boat-pages.json``: boat-page lengths by boat page, reused for ``BOAT_PAGE_MAX_AGE_DAYS`` so a boat
-  page is read about twice a year (every match needs a length check, see ``match``).
+  page is read about twice a year (every match needs a length check, see ``match``; boat pages are always
+  read, ``--boat-pages`` is accepted for the documented command).
 
+Every match also needs call-sign agreement (``match``): the call signs heard with each name in the
+region's AIS static messages (``--ais-root``, default ``<FLEET_VAR>/<region>/ais``) are the evidence, and a
+name printed by another boat page in any earlier window in the output directory counts as reused.
 Every page fetched (count pages and boat pages) is checked against the publisher's robots.txt first.
 Standard output is the counts-only summary: no boat names, vessel ids or per-boat dates. Exit status is
 1 when every day failed or robots.txt refuses the page, else 0 (failed days are listed in the summary).
@@ -100,6 +104,26 @@ def region_port_lookup(region_id: str) -> Callable[[str | None], str | None]:
     return lambda city: match_port(region, city)
 
 
+def ais_call_signs(root: Path) -> tuple[dict[str, frozenset[str]], dict[str, int]]:
+    """Call-sign evidence from every AIS static message kept under ``root`` (``<FLEET_VAR>/<region>/ais``):
+    the name and call sign a vessel's own transmitter broadcasts together. A missing store is no evidence."""
+    from ..ais.store import AisStore
+
+    store = AisStore(root)
+    days = store.days() if store.raw_dir.is_dir() else []
+    records = [(s.name, s.call_sign) for s in store.read_statics(0, 2 ** 62)] if days else []
+    evidence = match.call_sign_evidence(records)
+    return evidence, {"ais_days": len(days), "ais_statics": len(records), "names": len(evidence),
+                      "names_with_several_call_signs": sum(len(v) > 1 for v in evidence.values())}
+
+
+def earlier_rows(out: Path, stem: str) -> tuple[list[dict[str, Any]], int]:
+    """Boat-days of every earlier collected window in ``out`` (not the window being rewritten), so a name
+    printed by another boat page on another day still counts as reused."""
+    files = [p for p in sorted(out.glob("counts-*.jsonl")) if p.name != f"counts-{stem}.jsonl"]
+    return [json.loads(line) for p in files for line in p.read_text(encoding="utf-8").splitlines() if line], len(files)
+
+
 def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
                region_port: Callable[[str | None], str | None] | None = None,
                today: date | None = None) -> dict[str, Any]:
@@ -109,18 +133,21 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
         return {"status": "refused", "reason": "robots.txt disallows the count pages"}
     registry = match.load_registry(json.loads(Path(args.registry).read_text(encoding="utf-8")))
     region_port = region_port or region_port_lookup(args.region)
+    ais_root = Path(args.ais_root) if args.ais_root else fleet_var() / args.region / "ais"
+    evidence, evidence_stats = ais_call_signs(ais_root)
     results = counts.collect(dates, get, can_fetch)
-    # Reused names are judged over every printed boat; the registry is one state's fleet.
-    reused = match.reused_names(row for result in results for row in result.rows)
+    stem = f"{dates[0]}_{dates[-1]}"
+    out = _private_dir(Path(args.out) if args.out else fleet_var() / args.region / "grounds" / "counts")
+    history, history_files = earlier_rows(out, stem)
+    # Reused names are judged over every printed boat of every collected window; the registry is one state's fleet.
+    reused = match.reused_names([row for result in results for row in result.rows] + history)
     rows = [row for result in results for row in result.rows if row.state in (None, args.region)]
     out_of_region = sum(len(result.rows) for result in results) - len(rows)
-    out = _private_dir(Path(args.out) if args.out else fleet_var() / args.region / "grounds" / "counts")
     pairs = [(row, match.match(row, registry, region_port=region_port, reused=reused)) for row in rows]
     wanted = sorted({row.boat_slug for row, found in pairs if found.reason == "no-boat-length" and row.boat_slug})
     lengths, pages = boat_lengths(wanted, get, can_fetch, out / "boat-pages.json", today or date.today())
     pairs = match.refuse_shared([(row, match.match(row, registry, lengths.get(row.boat_slug or ""), region_port,
-                                                   reused)) for row in rows])
-    stem = f"{dates[0]}_{dates[-1]}"
+                                                   reused, evidence)) for row in rows])
     write_private(out / f"counts-{stem}.jsonl", "".join(
         json.dumps({**row.to_json(), "match": {**asdict(found), "matched": found.matched}}, sort_keys=True) + "\n"
         for row, found in pairs))
@@ -130,6 +157,7 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
                "window": {"start": dates[0], "end": dates[-1], "days": len(dates)},
                "days": {s: sum(d["status"] == s for d in days) for s in ("ok", "not-published", "failed")},
                "registry_vessels": len(registry), "boat_pages": pages, "reused_names": len(reused),
+               "earlier_windows": history_files, "call_sign_evidence": evidence_stats,
                "out_of_region_boat_days": out_of_region,
                "match": match.summarize(pairs)}
     write_private(out / f"summary-{stem}.json", json.dumps({**summary, "day_detail": days}, indent=2,
@@ -226,6 +254,11 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--region", required=True, help="fleet region id (regions/<id>/fleet.json)")
     c.add_argument("--out", help="private output directory (default <FLEET_VAR>/<region>/grounds/counts)")
     c.add_argument("--interval", type=float, default=10.0, help="seconds between requests to the publisher")
+    c.add_argument("--boat-pages", action="store_true",
+                   help="read boat pages for lengths (always on: every match needs a length; kept so the "
+                        "documented command still runs)")
+    c.add_argument("--ais-root", help="AIS store with the static messages used as call-sign evidence "
+                                      "(default <FLEET_VAR>/<region>/ais)")
     z = sub.add_parser("zones", help="private zone map for one area and species group (no-track ports)")
     z.add_argument("--region", required=True, help="fleet region id (regions/<id>/fleet.json)")
     z.add_argument("--area", required=True, help="the region config's port 'region' (the ports to map from)")
