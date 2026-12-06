@@ -37,6 +37,12 @@ class StageError(ValueError):
     """Safe diagnostic: never include a provider URL, response, or local path."""
 
 
+def _asset_name(key, sha):
+    if key.endswith('.geojson.br'):
+        return sha + '.geojson.br'
+    return sha + ('.pmtiles' if key.endswith('.pmtiles') else '.json')
+
+
 @dataclass(frozen=True)
 class Object:
     key: str
@@ -46,13 +52,19 @@ class Object:
 
     @property
     def name(self):
-        if self.key.endswith('.geojson.br'):
-            return self.sha + '.geojson.br'
-        return self.sha + ('.pmtiles' if self.key.endswith('.pmtiles') else '.json')
+        return _asset_name(self.key, self.sha)
 
 
 def release_tag(pointer):
     return f"relief-{pointer['region']}-{pointer['envelope_sha256']}"
+
+
+def preview_inventory(region_dir, artifacts):
+    """Expected draft metadata from rehashed envelope layers; not a release approval."""
+    from skippercast.relief import publish
+
+    rows = publish.release_objects(region_dir, artifacts.release, artifacts.envelope_sha256)
+    return {(_asset_name(row.key, row.sha256), row.size, f'sha256:{row.sha256}') for row in rows}
 
 
 def _objects(pointer):
