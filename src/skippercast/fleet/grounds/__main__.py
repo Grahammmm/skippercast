@@ -8,9 +8,11 @@ Writes, under ``<FLEET_VAR>/<region>/grounds/counts/`` (or ``--out``), mode 0600
   page is read about twice a year (every match needs a length check, see ``match``; boat pages are always
   read, ``--boat-pages`` is accepted for the documented command).
 
-Every match also needs call-sign agreement (``match``): the call signs heard with each name in the
-region's AIS static messages (``--ais-root``, default ``<FLEET_VAR>/<region>/ais``) are the evidence, and a
-name printed by another boat page in any earlier window in the output directory counts as reused.
+Every match also needs call-sign agreement connected to the reported trip (``match``): the call signs heard
+with each name in the region's AIS static messages (``--ais-root``, default ``<FLEET_VAR>/<region>/ais``) are
+the evidence, a transmitter with that name and call sign must have left the reported port that day (its
+positions against the region's port geofences), and a name printed by another boat page in any earlier
+window in the output directory counts as reused.
 Every page fetched (count pages and boat pages) is checked against the publisher's robots.txt first.
 Standard output is the counts-only summary: no boat names, vessel ids or per-boat dates. Exit status is
 1 when every day failed or robots.txt refuses the page, else 0 (failed days are listed in the summary).
@@ -20,7 +22,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime, time, timedelta
 import json
 import os
 from pathlib import Path
@@ -104,17 +106,33 @@ def region_port_lookup(region_id: str) -> Callable[[str | None], str | None]:
     return lambda city: match_port(region, city)
 
 
-def ais_call_signs(root: Path) -> tuple[dict[str, frozenset[str]], dict[str, int]]:
+def ais_call_signs(root: Path, region=None, days: list[str] | None = None
+                   ) -> tuple[dict[str, frozenset[str]], dict[tuple[str, str], frozenset[tuple[str, str]]],
+                              dict[str, int]]:
     """Call-sign evidence from every AIS static message kept under ``root`` (``<FLEET_VAR>/<region>/ais``):
-    the name and call sign a vessel's own transmitter broadcasts together. A missing store is no evidence."""
+    the name and call sign a vessel's own transmitter broadcasts together; and the trips (region-local day,
+    port) those transmitters made on ``days``, from their positions and ``region``'s port geofences
+    (``match.trip_evidence``). A missing store is no evidence."""
+    from zoneinfo import ZoneInfo
+
     from ..ais.store import AisStore
 
     store = AisStore(root)
-    days = store.days() if store.raw_dir.is_dir() else []
-    records = [(s.name, s.call_sign) for s in store.read_statics(0, 2 ** 62)] if days else []
-    evidence = match.call_sign_evidence(records)
-    return evidence, {"ais_days": len(days), "ais_statics": len(records), "names": len(evidence),
-                      "names_with_several_call_signs": sum(len(v) > 1 for v in evidence.values())}
+    stored = store.days() if store.raw_dir.is_dir() else []
+    statics = list(store.read_statics(0, 2 ** 62)) if stored else []
+    evidence = match.call_sign_evidence((s.name, s.call_sign) for s in statics)
+    trips: dict[tuple[str, str], frozenset[tuple[str, str]]] = {}
+    if statics and region is not None and days:
+        zone = ZoneInfo(region.timezone)
+        start = datetime.combine(date.fromisoformat(days[0]), time(), zone)
+        end = datetime.combine(date.fromisoformat(days[-1]) + timedelta(days=1), time(), zone)
+        mmsis = {s.mmsi for s in statics if s.name and match.call_sign(s.call_sign)}
+        positions = store.read_positions(int(start.timestamp() * 1000), int(end.timestamp() * 1000), mmsis)
+        trips = match.trip_evidence(statics, positions, region.ports, zone)
+    return evidence, trips, {"ais_days": len(stored), "ais_statics": len(statics), "names": len(evidence),
+                             "names_with_several_call_signs": sum(len(v) > 1 for v in evidence.values()),
+                             "name_call_signs_with_trips": len(trips),
+                             "trips": sum(len(v) for v in trips.values())}
 
 
 def earlier_rows(out: Path, stem: str) -> tuple[list[dict[str, Any]], int]:
@@ -126,15 +144,19 @@ def earlier_rows(out: Path, stem: str) -> tuple[list[dict[str, Any]], int]:
 
 def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
                region_port: Callable[[str | None], str | None] | None = None,
-               today: date | None = None) -> dict[str, Any]:
+               today: date | None = None, region=None) -> dict[str, Any]:
     dates = counts.days(args.start, args.end)
     can_fetch = robots_policy(get)
     if not can_fetch(counts.day_url(dates[0])):
         return {"status": "refused", "reason": "robots.txt disallows the count pages"}
     registry = match.load_registry(json.loads(Path(args.registry).read_text(encoding="utf-8")))
+    if region is None:
+        from ..config import load_region
+
+        region = load_region(args.region)
     region_port = region_port or region_port_lookup(args.region)
     ais_root = Path(args.ais_root) if args.ais_root else fleet_var() / args.region / "ais"
-    evidence, evidence_stats = ais_call_signs(ais_root)
+    evidence, trips, evidence_stats = ais_call_signs(ais_root, region, dates)
     results = counts.collect(dates, get, can_fetch)
     stem = f"{dates[0]}_{dates[-1]}"
     out = _private_dir(Path(args.out) if args.out else fleet_var() / args.region / "grounds" / "counts")
@@ -147,7 +169,7 @@ def run_counts(args: argparse.Namespace, get: Callable[[str], http.Response],
     wanted = sorted({row.boat_slug for row, found in pairs if found.reason == "no-boat-length" and row.boat_slug})
     lengths, pages = boat_lengths(wanted, get, can_fetch, out / "boat-pages.json", today or date.today())
     pairs = match.refuse_shared([(row, match.match(row, registry, lengths.get(row.boat_slug or ""), region_port,
-                                                   reused, evidence)) for row in rows])
+                                                   reused, evidence, trips)) for row in rows])
     write_private(out / f"counts-{stem}.jsonl", "".join(
         json.dumps({**row.to_json(), "match": {**asdict(found), "matched": found.matched}}, sort_keys=True) + "\n"
         for row, found in pairs))
