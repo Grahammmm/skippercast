@@ -57,14 +57,16 @@ test('the brain reads catalogs, feeds and region manifests only through server/a
   }
 });
 
+const DOORS = {
+  '### Catalogs (`server/advisor/data/catalog.ts`)': 'server/advisor/data/catalog.ts',
+  '### Feeds (`server/advisor/data/feeds.ts`)': 'server/advisor/data/feeds.ts',
+  '### Regions (`server/advisor/data/regions.ts`)': 'server/advisor/data/regions.ts',
+  '### Records (`server/advisor/data/records.ts`)': 'server/advisor/data/records.ts',
+};
+
 test('the doc endpoint tables equal the door exports, and catalog rows name the imported file', async () => {
-  const doors = {
-    '### Catalogs (`server/advisor/data/catalog.ts`)': 'server/advisor/data/catalog.ts',
-    '### Feeds (`server/advisor/data/feeds.ts`)': 'server/advisor/data/feeds.ts',
-    '### Regions (`server/advisor/data/regions.ts`)': 'server/advisor/data/regions.ts',
-  };
-  assert.deepEqual(readdirSync(join(ADV, 'data')).sort(), Object.values(doors).map(p => p.split('/').pop()).sort(), 'every door file has a doc section');
-  for (const [heading, path] of Object.entries(doors)) {
+  assert.deepEqual(readdirSync(join(ADV, 'data')).sort(), Object.values(DOORS).map(p => p.split('/').pop()).sort(), 'every door file has a doc section');
+  for (const [heading, path] of Object.entries(DOORS)) {
     const exported = Object.keys(await import(join(ROOT, path))).sort();
     const documented = rows(section(heading)).map(r => ticked(r[0])[0]).sort();
     assert.deepEqual(documented, exported, `${heading} lists exactly the exports of ${path}`);
@@ -79,10 +81,11 @@ test('the doc endpoint tables equal the door exports, and catalog rows name the 
 
 test('direct D1 and fetch reads sit only in listed files, and every listed file still has one', () => {
   const direct = BRAIN.filter(f => /\.(?:prepare|batch)\(|(?:^|[^\w$])fetch\(/m.test(code(f))).map(rel).sort();
+  // Every SkipperCast read is behind the door now, so "Not yet through the door" lists none; a new one must be listed there.
   const pending = rows(section('## Not yet through the door')).flatMap(r => ticked(r[1]));
   const outside = ticked(section('## Outside the data API')).filter(s => s.startsWith('server/'));
   const listed = [...new Set([...pending, ...outside])].sort();
-  assert.ok(pending.length && outside.length, 'both lists parsed');
+  assert.ok(outside.length, 'the outside list parsed');
   assert.deepEqual(direct, listed, 'the doc lists exactly the brain files with direct reads');
 });
 
@@ -95,8 +98,7 @@ test('the tools table names every registered tool once, as data or action', asyn
   assert.equal(new Set(names).size, names.length, 'no tool listed twice');
   assert.deepEqual([...names].sort(), TOOLS.map(t => t.name).sort());
   for (const [name, kind] of table) assert.ok(kind === 'data' || kind === 'action', `${name} kind is data or action, got ${kind}`);
-  // A data tool's catalog/feed/region endpoints are real door endpoints.
-  const endpoints = new Set(['### Catalogs (`server/advisor/data/catalog.ts`)', '### Feeds (`server/advisor/data/feeds.ts`)', '### Regions (`server/advisor/data/regions.ts`)']
-    .flatMap(h => rows(section(h)).map(r => ticked(r[0])[0])));
+  // A data tool's endpoints are real door endpoints.
+  const endpoints = new Set(Object.keys(DOORS).flatMap(h => rows(section(h)).map(r => ticked(r[0])[0])));
   for (const [name, , reads] of table) for (const e of ticked(reads)) assert.ok(endpoints.has(e), `${name} reads ${e}, which is not a door endpoint`);
 });
