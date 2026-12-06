@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {parseArgs, judge, judgeDaily, judgeCaption, questionCases, judgeQuestion, runQuestions, DAILY_CASES, CAPTION_CASES, SUITES} from '../scripts/advisor/eval.mjs';
+import {parseArgs, judge, judgeDaily, judgeCaption, questionCases, questionRegions, judgeQuestion, runQuestions, DAILY_CASES, CAPTION_CASES, SUITES} from '../scripts/advisor/eval.mjs';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
@@ -185,6 +185,15 @@ test('questionCases: reads a question set, keeps one id, defaults the language; 
   assert.throws(() => questionCases({}), /expected/);
 });
 
+test('the questions suite exercises the Worker jurisdictions rather than falling back from non-Central ports', () => {
+  const regions = questionRegions();
+  assert.equal(regions['morro-bay'].jurisdiction_id, 'california-central');
+  assert.equal(regions['point-reyes-pigeon'].jurisdiction_id, 'california-san-francisco');
+  assert.equal(regions['southern-california'].jurisdiction_id, 'california-southern');
+  assert.equal(regions.CA, undefined);
+  assert.ok(Object.values(regions).every(r => r.status !== 'draft'));
+});
+
 test('judgeQuestion: a banned word in any case, length, markdown and an empty reply are flagged; reply_must is not judged', () => {
   const spec = {reply_not: ['%', 'Guaranteed'], reply_must: ['names the moon']};
   assert.deepEqual(judgeQuestion(spec, 'Go early, wind comes up after noon.'), []);
@@ -192,6 +201,22 @@ test('judgeQuestion: a banned word in any case, length, markdown and an empty re
   assert.deepEqual(judgeQuestion(spec, 'this is guaranteed'), ['contains "Guaranteed"']);
   assert.deepEqual(judgeQuestion(spec, ''), ['no reply']);
   assert.deepEqual(judgeQuestion(spec, null), ['no reply']);
+});
+
+test('a dated rules fixture requires real clock and citation pins; an unrelated date or source does not pass', () => {
+  const as_of = '2026-12-05T18:00:00Z';
+  const citation = {source_any: ['Example (agency)', 'EXAG'], date_any: ['2026-11-20', 'Nov 20, 2026']};
+  const q = {id: 'R01', text: 'Can I keep a lingcod today?', as_of, citation};
+  const [spec] = questionCases([q]);
+  assert.equal(spec.as_of, as_of);
+  assert.deepEqual(judgeQuestion(spec, 'Example (Agency), checked Nov 20, 2026.'), []);
+  assert.deepEqual(judgeQuestion(spec, 'EXAG checked 2026-11-20.'), []);
+  assert.deepEqual(judgeQuestion(spec, 'EXAG: valid on 2026-12-05.'), ['missing expected rule date']);
+  assert.deepEqual(judgeQuestion(spec, 'NOTEXAG: checked 2026-11-20.'), ['missing expected rule source']);
+  assert.throws(() => questionCases([{...q, as_of: '2026-02-30T18:00:00Z'}]), /as_of must be a real UTC timestamp/);
+  for (const broken of [null, {source_any: [], date_any: ['today']}, {...citation, date_any: [' ']}]) {
+    assert.throws(() => questionCases([{...q, citation: broken}]), /citation needs nonempty/);
+  }
 });
 
 test('runQuestions: one web contact per question with its home port and best bets on; tools called and tokens are recorded', {skip: sqliteUnavailable || false}, async () => {
@@ -206,15 +231,17 @@ test('runQuestions: one web contact per question with its home port and best bet
     const body = JSON.parse(init.body);
     requests.push(body);
     if (requests.length === 1) return answer([{type: 'tool_use', id: 't1', name: 'get_rules', input: {species_key: 'lingcod'}}], 'tool_use', {input_tokens: 100, output_tokens: 10});
-    return answer([{type: 'text', text: 'Lingcod are open at Morro Bay. Check the booklet before you go.'}], 'end_turn', {input_tokens: 200, output_tokens: 20, cache_read_input_tokens: 50});
+    return answer([{type: 'text', text: 'Lingcod are open at Morro Bay. Example booklet, checked Nov 20, 2026.'}], 'end_turn', {input_tokens: 200, output_tokens: 20, cache_read_input_tokens: 50});
   };
-  const cases = questionCases({questions: [{id: 'L01', port: 'morro-bay', text: 'Can I keep a lingcod this week?', tool_plan: [{tool: 'get_rules'}], reply_not: ['guaranteed']}]});
+  const cases = questionCases({questions: [{id: 'L01', port: 'morro-bay', text: 'Can I keep a lingcod this week?', as_of: '2026-11-29T18:00:00Z',
+    citation: {source_any: ['Example booklet'], date_any: ['Nov 20, 2026']}, tool_plan: [{tool: 'get_rules'}], reply_not: ['guaranteed']}]});
   const seed = `INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,bag_limit,bag_notes,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)
     VALUES('r-example','*','california-central','lingcod','Lingcod',2,'EXAMPLE-SEEDED-ROW','Example booklet','https://example.org/booklet','2026-11-20','2026-12-20','active','test','2026-11-20T00:00:00Z');`;
-  const {rows, total} = await runQuestions(cases, {runTurn, advisorDatabase, baseEnv: {ANTHROPIC_API_KEY: 'test-key', ADVISOR_MODEL: 'test-preview-model'}, seed, fetchImpl, clock: () => Date.parse('2026-11-29T18:00:00Z')});
+  const {rows, total} = await runQuestions(cases, {runTurn, advisorDatabase, baseEnv: {ANTHROPIC_API_KEY: 'test-key', ADVISOR_MODEL: 'test-preview-model'}, seed, fetchImpl, clock: () => assert.fail('fixture timestamp owns the clock')});
   assert.equal(rows.length, 1);
   const [row] = rows;
-  assert.equal(row.reply, 'Lingcod are open at Morro Bay. Check the booklet before you go.');
+  assert.equal(row.as_of, '2026-11-29T18:00:00.000Z');
+  assert.equal(row.reply, 'Lingcod are open at Morro Bay. Example booklet, checked Nov 20, 2026.');
   assert.deepEqual(row.tools_called, ['get_rules']);
   assert.deepEqual(row.tools_planned, ['get_rules']);
   assert.deepEqual(row.problems, []);
