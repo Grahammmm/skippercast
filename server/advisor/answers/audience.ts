@@ -18,8 +18,10 @@ interface Mode {
   safety: {gate: string; thresholds: Threshold[]; notes: string[]}; rules_topics: string[]; answer_order: string[];
   never: string[]; species: Record<string, string[]>;
 }
-interface Driver {value: string | null; missing?: string; sources?: string[]; confidence?: 'high' | 'medium' | 'low'; via?: string; topics?: string[]}
-interface Card {id: string; name: string; advisor_key: string | null; regulations_ref: string; region_groups: string[]; drivers: Record<string, Driver>}
+/** A driver's typed values for a rules-based score (species-drivers.json method): months 1-12, water temperature in F, use: false = not a driver. */
+export interface Fit {months?: number[]; f?: [number, number]; use?: boolean}
+interface Driver {value: string | null; missing?: string; fit?: Fit; sources?: string[]; confidence?: 'high' | 'medium' | 'low'; via?: string; topics?: string[]}
+export interface Card {id: string; name: string; advisor_key: string | null; regulations_ref: string; region_groups: string[]; drivers: Record<string, Driver>}
 
 const PLAYBOOK = playbook as unknown as {
   ask_mode: {question: string; rule: string}; region_groups: Record<string, {label: string; regions: string[]}>;
@@ -67,14 +69,17 @@ export function cardFor(text: string | null | undefined): Card | null {
 
 const MISSING_CARD = "I don't have a driver card for that fish yet.";
 
-/** A card's drivers for the model: known ones with their value, confidence in words and first source; unknown ones with what to say; rules only as get_rules topics. */
-export function driversFor(card: Card, withSources = true): Record<string, unknown> {
+/**
+ * A card's drivers for the model: known ones with their value, confidence in words and first source; unknown ones with what to say; rules only as get_rules topics.
+ * A driver in `brief` keeps its confidence but not its value (worth_it already carries what the card says for it).
+ */
+export function driversFor(card: Card, withSources = true, brief: ReadonlySet<string> = new Set()): Record<string, unknown> {
   const used: Record<string, unknown>[] = [], missing: Record<string, string>[] = [];
   let rules: unknown = null;
   for (const [name, d] of Object.entries(card.drivers)) {
     if (name === 'rules') { rules = {via: d.via ?? 'get_rules', topics: d.topics ?? []}; continue; }
     if (d.value === null) { missing.push({driver: name, say: d.missing ?? 'No reviewed source says.'}); continue; }
-    used.push({driver: name, value: d.value, confidence: d.confidence ? CONFIDENCE_WORDS[d.confidence] ?? null : null,
+    used.push({driver: name, ...(brief.has(name) ? {} : {value: d.value}), confidence: d.confidence ? CONFIDENCE_WORDS[d.confidence] ?? null : null,
       ...(withSources && d.sources?.length ? {source: d.sources[0]} : {})});
   }
   return {species: card.id, name: card.name, region_groups: card.region_groups, used, missing, rules};
@@ -89,33 +94,40 @@ export interface Approach {
  * the tool that feeds it or what to say when nothing does; the safety gate and its rules; rule topics for
  * get_rules; the answer order; what never to say; the species to talk about first), plus the driver card for
  * `species` when asked. With no mode: need_mode and the one question, plus the card (drivers do not depend on mode).
+ * `worth` (get_approach's rules-based read, score/drivers.ts) goes in as worth_it.
  */
-export function approachFor(mode: string | null, region: string, species: string | null, fit: number): Approach {
+export function approachFor(mode: string | null, region: string, species: string | null, fit: number,
+  worth: {drivers: readonly {driver: string}[]} | null = null): Approach {
   const group = regionGroup(region);
   const card = species ? cardFor(species) : null;
-  const speciesPart = (withSources: boolean): Record<string, unknown> => !species ? {}
-    : card ? {drivers: driversFor(card, withSources), ...(group && !card.region_groups.includes(group) ? {out_of_range: `No reviewed source puts ${card.name} in the ${group} group; say so.`} : {})}
+  const speciesPart = (withSources: boolean, brief: ReadonlySet<string>): Record<string, unknown> => !species ? {}
+    : card ? {drivers: driversFor(card, withSources, brief), ...(group && !card.region_groups.includes(group) ? {out_of_range: `No reviewed source puts ${card.name} in the ${group} group; say so.`} : {})}
     : {drivers: null, drivers_missing: MISSING_CARD};
   const m = mode ? PLAYBOOK.modes[mode] : undefined;
   const base = {region, region_group: group, ...(group ? {} : {region_note: 'This region is not in the playbook yet: answer only generally and say so.'})};
   const build = (level: number): Record<string, unknown> => {
-    if (!m) return {need_mode: true, ask: ASK_MODE, ask_rule: PLAYBOOK.ask_mode.rule, ...base, ...speciesPart(level < 1)};
+    const withWorth = worth !== null && level < 4;
+    const brief = new Set(withWorth && level >= 3 ? worth.drivers.map(d => d.driver) : []);
+    const worthPart = withWorth ? {worth_it: worth} : {};
+    if (!m) return {need_mode: true, ask: ASK_MODE, ask_rule: PLAYBOOK.ask_mode.rule, ...base, ...speciesPart(level < 1, brief), ...worthPart};
     return {
       mode, mode_label: m.label, ...base,
       check_first: m.check_first.map(id => {
         const c = PLAYBOOK.checks[id]!;
         return c.data ? {check: id, from: c.data} : {check: id, no_feed: true, say: c.missing_say};
       }),
-      safety: {gate: m.safety.gate, rules: m.safety.thresholds.map(t => t.rule), ...(level < 3 ? {notes: m.safety.notes} : {})},
+      safety: {gate: m.safety.gate, rules: m.safety.thresholds.map(t => t.rule), ...(level < 5 ? {notes: m.safety.notes} : {})},
       rules_topics: m.rules_topics,
       answer_order: m.answer_order,
       never: m.never,
       ...(level < 2 ? {species_first: group ? m.species[group] ?? [] : []} : {}),
-      ...speciesPart(level < 1),
+      ...speciesPart(level < 1, brief),
+      ...worthPart,
     };
   };
-  // Cut to one read: driver sources first, then the species list, safety notes last.
+  // Cut to one read: driver sources first, then the species list, then the card wording worth_it repeats, then
+  // worth_it itself, safety notes last.
   let result = build(0);
-  for (let level = 1; level <= 3 && JSON.stringify(result).length > fit; level++) result = build(level);
+  for (let level = 1; level <= 5 && JSON.stringify(result).length > fit; level++) result = build(level);
   return {mode: m ? mode : null, region, region_group: group, result};
 }
