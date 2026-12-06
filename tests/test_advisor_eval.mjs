@@ -194,6 +194,51 @@ test('the questions suite exercises the Worker jurisdictions rather than falling
   assert.ok(Object.values(regions).every(r => r.status !== 'draft'));
 });
 
+test('rules coverage pins scope and never counts unrelated gear or stale rows as answers', {skip: sqliteUnavailable || false}, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'advisor-coverage-'));
+  t.after(() => rmSync(dir, {recursive: true}));
+  const input = join(dir, 'questions.json'), out = join(dir, 'coverage.json');
+  const offline = join(dir, 'offline.mjs');
+  writeFileSync(offline, "globalThis.fetch = () => { process.exit(99); };\n");
+  const as_of = '2026-12-05T18:00:00Z';
+  const citation = {source_any: ['CDFW'], date_any: ['2026-12-05', '2026-11-28']};
+  const step = (species_key, region = 'morro-bay', date = '2026-12-06') => ({tool: 'get_rules', input: {species_key, region, date}});
+  const q = {id: 'A', text: 'Synthetic private question', port: 'morro-bay', as_of, citation, tool_plan: [step('lingcod')]};
+  const run = (cases, ...extra) => {
+    writeFileSync(input, JSON.stringify({questions: cases}));
+    return spawnSync(process.execPath, ['--import', offline, script, '--questions', input, '--rules-coverage', '--out', out, ...extra],
+      {env: {}, encoding: 'utf8', timeout: 15_000});
+  };
+  const good = run([q, {...q, id: 'B', port: 'san-diego', tool_plan: [step('rockfish', 'southern-california')]},
+    {...q, id: 'C', tool_plan: [step('license')]}, {...q, id: 'D', coverage_note: 'Needs a boundary check.'},
+    {...q, id: 'E', tool_plan: [step('white-shark')], dated_rule_ids: ['white-shark-shore-gear-2026'],
+      citation: {...citation, source_any: ['California Fish and Game Commission']}}]);
+  assert.equal(good.status, 0, good.stderr);
+  assert.doesNotMatch(good.stdout, /Synthetic private question/);
+  assert.equal(statSync(out).mode & 0o777, 0o600);
+  const {rows, model_answers} = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(model_answers, 0);
+  assert.deepEqual(rows.map(r => r.status), ['source-date candidate', 'source-date candidate', 'gap', 'gap', 'source-date candidate']);
+  assert.equal(rows[0].probes[0].trip_day, '2026-12-06');
+  assert.ok(rows[0].probes[0].matches.some(r => r.review_required));
+  assert.equal(rows[1].probes[0].jurisdiction, 'california-southern');
+  assert.deepEqual(rows[2].probes[0].matches, []);
+  assert.match(rows[3].reasons.join(';'), /boundary check/);
+  assert.equal(rows[4].probes[0].matches[0].dated_rule_id, 'white-shark-shore-gear-2026');
+  const previous = readFileSync(out, 'utf8');
+  for (const [cases, extra, error] of [
+    [[{...q, port: 'southern-california'}], [], /unknown home port/],
+    [[{...q, tool_plan: [step('lingcod', 'not-a-region')]}], [], /explicit region with a jurisdiction/],
+    [[{...q, tool_plan: [step('lingcod', 'morro-bay', '2026-02-30')]}], [], /invalid trip date/],
+    [[q], ['--model', 'preview-model'], /cannot be used with/],
+  ]) {
+    const bad = run(cases, ...extra);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, error);
+    assert.equal(readFileSync(out, 'utf8'), previous);
+  }
+});
+
 test('judgeQuestion: a banned word in any case, length, markdown and an empty reply are flagged; reply_must is not judged', () => {
   const spec = {reply_not: ['%', 'Guaranteed'], reply_must: ['names the moon']};
   assert.deepEqual(judgeQuestion(spec, 'Go early, wind comes up after noon.'), []);
