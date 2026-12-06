@@ -46,9 +46,11 @@ APPLY = ['--pr', '42', '--head', 'a' * 40, '--region', 'test-region', '--preview
          '--out', '.', '--apply']
 
 
-def test_review_packet_emitted_only_after_preview_and_never_applies(reviewed, monkeypatch, capsys):
-    argv = [*APPLY[:-1], '--review-packet']
+@pytest.mark.parametrize('packet', [False, True])
+def test_read_only_preflight_checks_candidate_without_writing(reviewed, monkeypatch, capsys, packet):
+    argv = [*APPLY[:-1], *(['--review-packet'] if packet else [])]
     argv[argv.index('test-region')] = reviewed.pointer['region']
+    argv[argv.index('.')] = str(reviewed.release.parents[3])
     data = json.dumps(reviewed.pointer).encode()
     monkeypatch.setattr(op, 'SCOPE', reviewed.scope)
     monkeypatch.setattr(op, 'command', lambda *_: pytest.fail('packet reached a writer'))
@@ -59,14 +61,29 @@ def test_review_packet_emitted_only_after_preview_and_never_applies(reviewed, mo
     monkeypatch.setattr(op, 'preview', stale)
     assert op.main(argv) == 1 and capsys.readouterr().out == ''
     monkeypatch.setattr(op, 'preview', lambda *_: None)
+    monkeypatch.setattr(op, 'release_view', lambda _: None)
+    assert op.main(argv) == 1 and capsys.readouterr().out == ''
+    assets = [{'name': hashlib.sha256(payload).hexdigest() + '.' + name.split('.')[-1],
+               'size': len(payload), 'digest': 'sha256:' + hashlib.sha256(payload).hexdigest(),
+               'state': 'uploaded'} for name, payload in reviewed.objects.items()]
+    monkeypatch.setattr(op, 'release_view', lambda tag: {'tagName': tag, 'isDraft': True, 'assets': assets})
+    assets[0]['size'] += 1
+    assert op.main(argv) == 1 and capsys.readouterr().out == ''
+    assets[0]['size'] -= 1
     assert op.main(argv) == 0
-    assert json.loads(capsys.readouterr().out) == {
-        'schema': 'sc-preview-review/1', 'pr': 42, 'head': 'a' * 40, 'preview_run': 321,
-        'pointer_sha256': hashlib.sha256(data).hexdigest(),
-        **{k: reviewed.pointer[k] for k in ('region', 'generation', 'envelope_sha256')},
-    }
-    with pytest.raises(SystemExit):
-        op.main([*argv, '--apply'])
+    output = capsys.readouterr().out
+    if packet:
+        assert json.loads(output) == {
+            'schema': 'sc-preview-review/1', 'pr': 42, 'head': 'a' * 40, 'preview_run': 321,
+            'pointer_sha256': hashlib.sha256(data).hexdigest(),
+            **{k: reviewed.pointer[k] for k in ('region', 'generation', 'envelope_sha256')},
+        }
+        with pytest.raises(SystemExit):
+            op.main([*argv, '--apply'])
+    else:
+        assert 'draft' in output and 'No writes' in output
+    reviewed.review.write_bytes(reviewed.review.read_bytes() + b'\n')
+    assert op.main(argv) == 1 and capsys.readouterr().out == ''
 
 
 @pytest.fixture
@@ -149,7 +166,8 @@ def test_canonical_pin_requires_matching_named_board(tmp_path, monkeypatch, home
     op.check_r8_board()
 
 
-@pytest.mark.parametrize('refusal', [None, 'preview asset', 'uploaded asset', 'scope changed'])
+@pytest.mark.parametrize('refusal', [None, 'missing draft', 'changed envelope', 'preview asset',
+                                    'uploaded asset', 'scope changed', 'draft changed'])
 def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkeypatch, capsys, refusal):
     args = SimpleNamespace(pr=42, head='a' * 40, region=reviewed.pointer['region'], preview_run=321,
                            out=reviewed.release.parents[3], apply=True)
@@ -162,10 +180,15 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
               for path, data in reviewed.objects.items()]
     final = {}
     writes = []
+    filed = []
     comments = []
     readback = {'tagName': preview_tag, 'isDraft': True, 'assets': [dict(row) for row in assets]}
     if refusal == 'preview asset':
         readback['assets'][0]['size'] += 1
+    elif refusal == 'missing draft':
+        readback = None
+    elif refusal == 'changed envelope':
+        reviewed.review.write_bytes(reviewed.review.read_bytes() + b'\n')
 
     monkeypatch.setattr(op, 'SCOPE', reviewed.scope)
     monkeypatch.setattr(op, 'HERMES_ROOT', tmp_path)
@@ -184,6 +207,7 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
         if argv[:4] == ('hermes', 'kanban', '--board', 'skippercast'):
             if argv[4] == 'create':
                 assert '--idempotency-key' in argv
+                filed.append(True)
                 return json.dumps({'id': 't_f00d'}).encode()
             assert argv[4:7] == ('show', 't_f00d', '--json')
             return json.dumps({'task': {'id': 't_f00d', 'title': title, 'body': body,
@@ -199,6 +223,9 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
                 final['assets'][0]['size'] += 1
             if refusal == 'scope changed':
                 reviewed.scope.write_text('one-region\n')
+            if refusal == 'draft changed':
+                assert readback is not None
+                readback['assets'][0]['size'] += 1
         elif argv[1:3] == ('release', 'edit'):
             assert '--draft=false' in argv and '--latest=false' in argv
             final['isDraft'] = False
@@ -209,10 +236,14 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
         return b''
 
     monkeypatch.setattr(op, 'command', command)
-    if refusal:
+    if refusal in ('missing draft', 'changed envelope', 'preview asset'):
+        with pytest.raises(op.Refusal, match='exact draft preview release|local release does not match|draft inventory differs'):
+            op.run(args)
+        assert not filed and not writes
+    elif refusal:
         with pytest.raises(op.Refusal):
             op.run(args)
-        assert writes == ([] if refusal == 'preview asset' else [('release', 'create')])
+        assert writes == [('release', 'create')]
     else:
         op.run(args)
         assert writes == [('release', 'create'), ('release', 'edit'), ('pr', 'comment')]

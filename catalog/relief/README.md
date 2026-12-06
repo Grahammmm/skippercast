@@ -129,7 +129,9 @@ python scripts/relief/release_region.py --region ID --pr NUMBER --head SHA \
     --preview-run RUN_ID --out OUT
 ```
 
-This is a read-only check. To write, add `--apply`; the entry point must acquire
+This read-only check compares the served candidate and the exact draft asset
+inventory with the rehashed local package. It does not authenticate R8 or code
+approval. To write, add `--apply`; the entry point must acquire
 the one-writer claim itself and refuses if it is busy, including when a parent
 already holds it. Inherited Hermes database or root overrides must resolve to
 the shared SkipperCast board, or the operator refuses before any R8 or release
@@ -142,8 +144,10 @@ driver: the lead requests the normal independent exact-head code review
 separately through Paperclip. Only the lead removes the technical label, after
 final tag and PR receipt readback, under the writer claim.
 
-The same `--apply` command files or finds the independent R8 card, returns while
-it is pending, and on a later run reads the `codex-reviewer` completion directly
+Before filing R8, `--apply` verifies the local envelope, QA and layer bytes
+against the candidate's pins and requires the matching hosted draft inventory.
+The same command files or finds the independent R8 card, returns while it is
+pending, and on a later run reads the `codex-reviewer` completion directly
 from the board. A PR comment or a local approval file is not an input. With
 exact-head code approval, required CI, the current preview and scope exactly
 `ALL`, it writes a temporary approval, stages the verified public inventory,

@@ -98,6 +98,9 @@ export const advisorContacts=sqliteTable('advisor_contacts',{
   // 0012 (TA-S7): the post a first message came from (`[via ig:<post_id>]`, the per-post /text?s=ig&p=<post_id>
   // link, 09 § Insights), set with source on the first inbound message; counts "chats started" per post.
   sourcePostId:text('source_post_id'),
+  // 0023 (spec 012 check 2): how they fish, a catalog/advisor/audience-playbook.json mode id (charter, private_boat,
+  // kayak, shore, pier, spear) saved by update_profile so the Friend asks once; null until they say.
+  fishingMode:text('fishing_mode'),
   // Inbound messages processed on messages_day (YYYY-MM-DD, America/Los_Angeles), for the OP-3 cap.
   messagesToday:integer('messages_today').notNull().default(0),messagesDay:text('messages_day'),
   lastSeenAt:text('last_seen_at').notNull(),lastErrorNoticeAt:text('last_error_notice_at'),

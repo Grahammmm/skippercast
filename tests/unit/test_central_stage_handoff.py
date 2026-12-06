@@ -6,7 +6,7 @@ import pytest
 
 from scripts.relief import central_stage_handoff
 from scripts.relief import morro_stage_preview as preview
-from skippercast.relief import receipts
+from skippercast.relief import census_bind, receipts
 from tests._stage_policy import declare_stage_region
 from tests._support import ROOT
 
@@ -207,6 +207,20 @@ def test_invalid_receipt_cannot_advance_cursor(tmp_path, capsys, defect):
     row = _triage(tmp_path, capsys)[BIG_SUR]
     assert (row['first_unresolved'], row['reason']) == ('mosaic.public', 'stale')
     assert row['last_verified'] == _last(BIG_SUR, 'select', select)
+
+
+@pytest.mark.parametrize('upstream_stage', ['census', 'census_bind'])
+def test_binding_alone_cannot_supply_a_census_receipt(tmp_path, capsys, upstream_stage):
+    source = tmp_path / 'admitted.json'
+    source.write_text(json.dumps({'summary': {'region': BIG_SUR}, 'files': []}))
+    region = receipts.Region(tmp_path / 'out', BIG_SUR)
+    digest = receipts.sha256_file(source)
+    census_bind.bind(region, str(source), digest)
+    _saved(region.out_root, BIG_SUR, 'select', dict(stage=upstream_stage, generation=digest))
+
+    row = _triage(region.out_root, capsys)[BIG_SUR]
+    assert (row['last_verified'], row['first_unresolved'], row['reason'], row['detail']) == (
+        None, 'select', 'stale', 'direct upstream identity or generation does not match')
 
 
 def test_out_must_be_explicit_even_with_environment_default(tmp_path, capsys, monkeypatch):
