@@ -41,6 +41,7 @@ import {t, both} from './strings.ts';
 import type {StringKey} from './strings.ts';
 import {resolveLinks, portRegion, portName} from './links.ts';
 import {resolvePort} from './answers/resolve.ts';
+import {modeLabel} from './answers/audience.ts';
 import {systemPrompt, REFUSAL_EN, ABUSE_EN} from './prompts/system.ts';
 import {toolsForRole, claudeTools, dispatchTool, isWebOnly} from './tools/index.ts';
 import {TOOL_RESULT_MAX} from './tools/tool.ts';
@@ -192,8 +193,8 @@ export function buildMessages(rows: readonly HistoryRow[], current: string): Api
 
 const WEEKDAYS: Record<string, string> = {Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday'};
 
-/** The contact brief and the situation brief (04 § stage 3), as one uncached system block. */
-export async function briefs(db: D1Database, contact: AdvisorContactRow, settings: AdvisorSettings, language: Language, isNew: boolean, now: number, messageCreatedAt: string = new Date(now).toISOString()): Promise<string> {
+/** The contact brief and the situation brief (04 § stage 3), as one uncached system block. `approach` (get_approach offered, spec 012) adds how they fish. */
+export async function briefs(db: D1Database, contact: AdvisorContactRow, settings: AdvisorSettings, language: Language, isNew: boolean, now: number, messageCreatedAt: string = new Date(now).toISOString(), approach = false): Promise<string> {
   // TA-I1 (04 § stage 3): the boat's name, its verification status and the photo consent for skippers and crew.
   const boats = contact.boat_id ? (await boatsForContact(db, contact.id)).filter(b => b.id === contact.boat_id) : [];
   const boat = boats[0] ?? null;
@@ -230,6 +231,7 @@ export async function briefs(db: D1Database, contact: AdvisorContactRow, setting
     `- display name: ${contact.display_name ?? 'not given'}`,
     `- home port: ${contact.home_port ? `${portName(contact.home_port)} (${contact.home_port})` : 'not given yet'}`,
     `- targets: ${targets.length ? targets.join(', ') : 'not given yet'}`,
+    ...(approach ? [`- how they fish: ${modeLabel(contact.fishing_mode) ?? 'not given yet (get_approach says when to ask)'}`] : []),
     ...reportLines,
     `- new contact: ${isNew ? 'yes (this is their first message)' : 'no'}`,
     '',
@@ -529,8 +531,9 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const toolSettings = {...settings, preview: webInviteOn(env)};
   const tools = comment ? toolsForRole(contact, toolSettings).filter(tool => COMMENT_TOOLS.has(tool.name)) : toolsForRole(contact, toolSettings);
   const ctx: ToolContext = {env, contact, message, deps, db, language, settings, now};
-  const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets'), ...(toolSettings.preview ? {textLink: false} : {})}), cache_control: {type: 'ephemeral'}},
-    {type: 'text', text: await briefs(db, contact, settings, language, isNew, now, message.created_at)}];
+  const approach = tools.some(tool => tool.name === 'get_approach');
+  const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets'), ...(toolSettings.preview ? {textLink: false} : {}), ...(approach ? {approach} : {})}), cache_control: {type: 'ephemeral'}},
+    {type: 'text', text: await briefs(db, contact, settings, language, isNew, now, message.created_at, approach)}];
   const usage: LlmUsage = {model: settings.model, turns: 0, input_tokens: 0, output_tokens: 0, web_search_requests: 0};
   let turn: ModelTurn | null = null, outcome = 'error';
   try {

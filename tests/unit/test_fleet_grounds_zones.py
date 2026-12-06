@@ -1,0 +1,185 @@
+"""Pro Grounds zone map: fleet bands, suppression, differencing and the expected-effort score (spec 007, check 2).
+
+Contracts protected: no shown zone rests on fewer than 3 boats or 3 known owners (HOLDS H8; an unknown
+owner never counts as a distinct one); two shown zones can
+never be differenced down to one or two boats; a CRFS -9999 is unavailable, never a zero catch; a changed
+CRFS schema raises instead of mapping nothing; outputs are 0600 and standard output carries no boat ids.
+Synthetic, in memory, offline.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+import types
+import unittest
+
+from skippercast import http
+from skippercast.fleet.grounds import __main__ as cli
+from skippercast.fleet.grounds import zones
+
+PORT = (35.0, -120.0)
+
+
+def trip(key, vessel, owner, reach, season="summer", anglers=10, fish=50):
+    return zones.Trip(key, vessel, owner, "harbor-a", season, reach, anglers, fish)
+
+
+def feature(box, lat, lon, recent=2.0, whole=3.0, samples=10, size=1 / 60):
+    ring = [[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]
+    return {"attributes": {"BlockBox": box, "All_21_24": recent, "CPUA_All": whole, "Samples": samples,
+                           "Catch": "RCGL", "Trip": "Bottomfish"}, "geometry": {"rings": [ring]}}
+
+
+class TripsTest(unittest.TestCase):
+    def test_group_species_and_trip_reach(self):
+        g = zones.GROUPS["rcgl"]
+        self.assertEqual(zones.group_fish([{"species": "Rockcod", "count": 5}, {"species": "Lingcod", "count": 2},
+                                           {"species": "Bocaccio", "count": 1}, {"species": "Sculpin", "count": 9},
+                                           {"species": "Pacific Bluefin Tuna", "count": 3}], g), 8)
+        self.assertEqual(zones.trip_range("1/2 Day Trip"), 8.0)
+        self.assertEqual(zones.trip_range("Full Day Trip"), 25.0)
+        self.assertEqual(zones.trip_range("1.5 Day Trip"), 50.0)
+        self.assertEqual([zones.trip_range(f"{h} Hour") for h in (6, 8, 12, 24)], [8.0, 15.0, 25.0, 50.0])
+        self.assertIsNone(zones.trip_range("Whale Watch"))
+
+    def test_only_matched_group_trips_from_area_ports_once(self):
+        base = {"date": "2026-07-04", "boat": "A", "landing_slug": "l", "trip_type": "1/2 Day Trip", "anglers": 10,
+                "city": "Town A", "catches": [{"species": "Rockfish", "count": 40}],
+                "match": {"matched": True, "vessel_id": "v1", "operator_id": "o1"}}
+        rows = [base, dict(base), {**base, "boat": "B", "match": {"matched": False}},
+                {**base, "boat": "C", "city": "Elsewhere"}, {**base, "boat": "D", "catches": [{"species": "Bonito",
+                                                                                              "count": 4}]},
+                {**base, "boat": "E", "trip_type": "Whale Watch"}]
+        trips, skipped = zones.load_trips(rows, port_of=lambda c: "harbor-a" if c == "Town A" else None,
+                                          area_ports={"harbor-a": PORT}, seasons={"summer": (6, 7, 8)},
+                                          group=zones.GROUPS["rcgl"])
+        self.assertEqual([(t.vessel, t.reach_nm, t.season, t.fish) for t in trips], [("v1", 8.0, "summer", 40)])
+        self.assertEqual(dict(skipped), {"duplicate": 1, "unmatched": 1, "other-area": 1, "no-group-catch": 1,
+                                         "unknown-trip-type": 1})
+
+    def test_boats_with_unknown_owners_never_count_as_distinct_owners(self):
+        # Three matched boats whose owner is unknown could all be one owner: they never reach the 3-owner floor.
+        rows = [{"date": "2026-07-04", "boat": f"B{i}", "landing_slug": "l", "trip_type": "1/2 Day Trip",
+                 "anglers": 10, "city": "Town A", "catches": [{"species": "Rockfish", "count": 40}],
+                 "match": {"matched": True, "vessel_id": f"v{i}", "operator_id": None}} for i in range(3)]
+        trips, skipped = zones.load_trips(rows, port_of=lambda c: "harbor-a", area_ports={"harbor-a": PORT},
+                                          seasons={"summer": (6, 7, 8)}, group=zones.GROUPS["rcgl"])
+        self.assertEqual((trips, dict(skipped)), ([], {"unknown-owner": 3}))
+        known = [{**r, "match": {**r["match"], "operator_id": f"o{i}"}} for i, r in enumerate(rows[:2])]
+        trips, _ = zones.load_trips(known + rows[2:], port_of=lambda c: "harbor-a", area_ports={"harbor-a": PORT},
+                                    seasons={"summer": (6, 7, 8)}, group=zones.GROUPS["rcgl"])
+        kept, lost = zones.fleet_bands(trips)
+        self.assertEqual((kept, [len(b.trips) for b in lost]), ([], [2]))
+
+
+class BandsTest(unittest.TestCase):
+    def test_small_band_merges_into_the_shorter_neighbour_keeping_its_reach(self):
+        short = [trip(i, f"v{i}", f"o{i}", 8.0) for i in range(3)]
+        long_ = [trip(10, "v9", "o9", 25.0)]                      # one boat: may not stand alone
+        kept, lost = zones.fleet_bands(short + long_)
+        self.assertEqual([(b.reach_nm, len(b.trips)) for b in kept], [(8.0, 4)])
+        self.assertEqual(lost, [])
+
+    def test_lone_failing_band_is_dropped(self):
+        kept, lost = zones.fleet_bands([trip(i, f"v{i}", "same-owner", 8.0) for i in range(5)])
+        self.assertEqual(kept, [])
+        self.assertEqual(len(lost[0].trips), 5)
+
+
+class BlocksTest(unittest.TestCase):
+    def test_missing_value_is_unavailable_not_zero(self):
+        blocks, skipped = zones.parse_blocks([feature("561-59", 35.0, -120.0, recent=-9999, whole=4.0),
+                                              feature("561-60", 35.0, -120.0, recent=-9999, whole=-9999),
+                                              feature("607-100", 35.0, -120.0), {"attributes": {}}])
+        self.assertEqual([(b.block, b.ten_minute, b.cpua, b.cpua_period) for b in blocks],
+                         [("561-59", "561", 4.0, "2004-2024"), ("607-100", "607", 2.0, "2021-2024")])
+        self.assertEqual(dict(skipped), {"no-catch-value": 1, "unreadable": 1})
+
+    def test_changed_schema_raises_and_pages_are_followed(self):
+        meta = {"fields": [{"name": n} for n in zones.CRFS_FIELDS], "editingInfo": {"dataLastEditDate": 1}}
+        pages = [{"features": [feature("1-1", 35, -120)], "exceededTransferLimit": True},
+                 {"features": [feature("1-2", 35, -120)]}]
+        seen = []
+
+        def get(url):
+            seen.append(url)
+            return types.SimpleNamespace(body=json.dumps(meta if url.endswith("?f=json") else pages.pop(0)).encode())
+        features, layer = zones.fetch_blocks(get, "https://example.test/FeatureServer/0", (-121, 34, -119, 36))
+        self.assertEqual(len(features), 2)
+        self.assertIn("resultOffset=1", seen[-1])
+        self.assertEqual(layer["data_last_edit"], 1)
+        bad = {"fields": [{"name": "BlockBox"}]}
+        with self.assertRaises(ValueError):
+            zones.fetch_blocks(lambda url: types.SimpleNamespace(body=json.dumps(bad).encode()), "u", (0, 0, 1, 1))
+
+
+class ZonesTest(unittest.TestCase):
+    def setUp(self):
+        # Near block at ~1 nm, far block at ~20 nm; 3 half-day boats, 3 full-day boats (distinct owners).
+        self.blocks, _ = zones.parse_blocks([feature("1-1", 35.0, -120.02, samples=30, recent=4.0),
+                                             feature("1-2", 35.33, -120.0, samples=10, recent=1.0)])
+        self.trips = ([trip(i, f"h{i}", f"oh{i}", 8.0) for i in range(3)]
+                      + [trip(10 + i, f"f{i}", f"of{i}", 25.0) for i in range(3)])
+
+    def test_reach_scores_and_privacy_floor(self):
+        bands, _ = zones.fleet_bands(self.trips)
+        rows, counts = zones.build_zones(self.blocks, bands, {"harbor-a": PORT}, season="summer", group="rcgl")
+        by = {z["zone"]: z for z in rows}
+        self.assertEqual(by["1-1"]["fleet"]["trips"], 6)          # both bands reach the near block
+        self.assertEqual(by["1-2"]["fleet"]["trips"], 3)          # only full-day trips reach the far block
+        self.assertTrue(all(z["fleet"]["boats"] >= 3 and z["fleet"]["owners"] >= 3 for z in rows))
+        self.assertEqual(by["1-1"]["track_data"], "none")
+        shares = [z["score"]["observed_share"] for z in rows]
+        self.assertAlmostEqual(sum(shares), 1.0, places=4)
+        self.assertAlmostEqual(sum(z["score"]["expected_share"] for z in rows), 1.0, places=4)
+        self.assertGreater(by["1-1"]["score"]["catch_ratio"], 1.0)
+        self.assertLessEqual(max(z["score"]["effort_ratio"] for z in rows), len(rows) + 1)
+        self.assertEqual(zones.differencing_violations(rows, {t.key: t for t in self.trips}), [])
+        self.assertEqual(counts["shown"], 2)
+
+    def test_differencing_check_flags_a_one_boat_difference(self):
+        t = {x.key: x for x in self.trips + [trip(99, "lone", "lone-owner", 25.0)]}
+        rows = [{"zone": "a", "_trip_keys": [0, 1, 2]}, {"zone": "b", "_trip_keys": [0, 1, 2, 99]},
+                {"zone": "c", "_trip_keys": [0, 1, 2, 10, 11, 12]}]
+        self.assertEqual(zones.differencing_violations(rows, t), [("a", "b")])
+
+
+class ZonesCommandTest(unittest.TestCase):
+    def test_private_outputs_and_counts_only_summary(self):
+        port = types.SimpleNamespace(id="harbor-a", point=PORT, region="area-1")
+        region = types.SimpleNamespace(ports=(port,), seasons={"summer": (6, 7, 8), "winter": (12, 1, 2)})
+        rows = [{"date": "2026-07-0%d" % (i + 1), "boat": f"Boat {i}", "landing_slug": "l", "anglers": 10,
+                 "trip_type": "1/2 Day Trip", "city": "Town A", "catches": [{"species": "Rockfish", "count": 30}],
+                 "match": {"matched": True, "vessel_id": f"vessel-{i}", "operator_id": f"owner-{i}"}}
+                for i in range(4)]
+        meta = {"fields": [{"name": n} for n in zones.CRFS_FIELDS], "name": "layer"}
+        page = {"features": [feature("1-1", 35.0, -120.02)]}
+
+        def get(url):
+            return types.SimpleNamespace(body=json.dumps(meta if url.endswith("?f=json") else page).encode())
+        with tempfile.TemporaryDirectory() as tmp:
+            counts_file = Path(tmp) / "counts-x.jsonl"
+            counts_file.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            args = argparse.Namespace(region="XX", area="area-1", group="rcgl", crfs_source="crfs-test",
+                                      counts=[str(counts_file)], out=tmp, min_boats=3, min_owners=3, decay_nm=10.0)
+            summary = cli.run_zones(args, get, region=region, region_port=lambda c: "harbor-a",
+                                    layer_url="https://example.test/FeatureServer/0")
+            self.assertEqual(summary["zones"]["shown"], 1)
+            self.assertEqual(summary["seasons_shown"], ["summer"])
+            self.assertNotIn("vessel-", json.dumps(summary))
+            for name in ("zones-area-1-rcgl.json", "zones-area-1-rcgl.geojson", "crfs-crfs-test.json"):
+                path = Path(tmp) / "zones" / name
+                self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600, name)
+            doc = json.loads((Path(tmp) / "zones" / "zones-area-1-rcgl.json").read_text())
+            self.assertNotIn("_trip_keys", doc["zones"][0])
+            self.assertNotIn("vessel-", json.dumps(doc))
+
+    def test_privacy_floor_cannot_be_lowered(self):
+        with self.assertRaises(SystemExit):
+            cli.main(["zones", "--region", "XX", "--area", "a", "--crfs-source", "s", "--min-boats", "2"])
+
+
+if __name__ == "__main__":
+    unittest.main()

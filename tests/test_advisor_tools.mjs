@@ -40,7 +40,8 @@ const BUILT = ['update_profile', 'escalate', 'send_upload_link', 'send_contact_c
   'read_count_board', 'propose_report', 'edit_report',                                                                  // TA-I2 (tests/test_advisor_reports.mjs)
   'identify_fish', 'share_angler_photo',                                                                                // TA-I3 (tests/test_advisor_fishid.mjs)
   'propose_post',                                                                                                       // TA-S1 (tests/test_advisor_social_drafts.mjs)
-  'get_best_bets'];                                                                                                     // fishing friend 1b, behind ADVISOR_BEST_BETS (tests/test_advisor_score.mjs)
+  'get_best_bets',                                                                                                      // fishing friend 1b, behind ADVISOR_BEST_BETS (tests/test_advisor_score.mjs)
+  'get_approach'];                                                                                                      // spec 012 check 2, private preview only (tests/test_advisor_audience.mjs)
 
 test('the registry has every tool in 04 § Tools, once, with a valid schema and an intent', () => {
   assert.deepEqual(TOOLS.map(t => t.name).sort(), [...STUBS, ...BUILT].sort());
@@ -78,12 +79,15 @@ test('toolsForRole: anglers, skippers, crew, admin-test and web visitors', () =>
   assert.equal(isWebOnly(contact({phone_enc: null, web_session: 'w'})), true);
 });
 
-test('P2: toolsForRole never offers offer_text_link during the private preview; everything else is unchanged', () => {
+test('P2: toolsForRole never offers offer_text_link during the private preview, and offers get_approach (spec 012) only then; everything else is unchanged', () => {
   const webContact = contact({phone_enc: null, phone_hash: null, web_session: 'w', channel: 'web'});
   const names = s => toolsForRole(webContact, s).map(t => t.name);
   assert.ok(names({bestBets: false}).includes('offer_text_link'));
   assert.ok(names({bestBets: false, preview: false}).includes('offer_text_link'));
-  assert.deepEqual(names({bestBets: true, preview: true}), names({bestBets: true}).filter(n => n !== 'offer_text_link'));
+  assert.ok(!names({bestBets: false}).includes('get_approach') && !names({bestBets: true, preview: false}).includes('get_approach'));
+  assert.deepEqual(names({bestBets: true, preview: true}).filter(n => n !== 'get_approach'), names({bestBets: true}).filter(n => n !== 'offer_text_link'));
+  assert.ok(names({bestBets: true, preview: true}).includes('get_approach'));
+  assert.ok(toolsForRole(contact({}), {bestBets: false, preview: true}).some(t => t.name === 'get_approach'), 'texting contacts in the preview get it too');
 });
 
 test('stubs answer {unavailable: true, reason: "not built yet"} with no action (none are left; stubTool keeps the shape for later tools)', async () => {
@@ -107,6 +111,9 @@ test('update_profile: known ports and species only; name cleaned; language en/es
     result: {saved: ['display_name', 'home_port', 'targets', 'language'], rejected: [], unknown_targets: ['unicorn']},
     actions: [{type: 'contact_update', fields: {display_name: 'Capt. Ray', home_port: 'morro-bay', targets_json: '["lingcod","halibut"]', language: 'es'}}]});
   assert.deepEqual(await run({home_port: 'atlantis', targets: ['unicorn'], language: 'fr'}), {result: {saved: [], rejected: ['home_port', 'targets', 'language'], unknown_targets: ['unicorn']}, actions: []});
+  // Spec 012: how they fish, one audience-playbook mode id.
+  assert.deepEqual(await run({fishing_mode: 'spear'}), {result: {saved: ['fishing_mode'], rejected: []}, actions: [{type: 'contact_update', fields: {fishing_mode: 'spear'}}]});
+  assert.deepEqual(await run({fishing_mode: 'yacht'}), {result: {saved: [], rejected: ['fishing_mode']}, actions: []});
 });
 
 test('escalate: a conversation review on this message; unknown reasons become needs_human', async () => {
