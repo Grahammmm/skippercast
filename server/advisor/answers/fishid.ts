@@ -24,7 +24,7 @@ import {lookupRules} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
-import synonyms from '../../../catalog/advisor/species-synonyms.json' with {type: 'json'};
+import {speciesSynonyms as synonyms} from '../data/catalog.ts';
 import {contactRegion} from './resolve.ts';
 import {imageOf} from '../intake/reports.ts';
 import {MediaTooLarge} from '../vision/index.ts';

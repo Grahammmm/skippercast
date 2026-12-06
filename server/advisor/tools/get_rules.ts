@@ -7,7 +7,7 @@
 import {TOOL_RESULT_MAX, type AdvisorTool} from './tool.ts';
 import {lookupRules, type Rule} from '../answers/rules.ts';
 import {contactRegion, resolveSpecies} from '../answers/resolve.ts';
-import {regionConfig} from '../answers/regions.ts';
+import {regionConfig} from '../data/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
 import {datedRules} from '../answers/dated-rules.ts';
 import {MPA_NOTE, mpaNotice} from '../answers/mpa-notice.ts';

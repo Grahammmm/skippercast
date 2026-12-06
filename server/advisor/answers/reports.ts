@@ -17,12 +17,13 @@
 // the deterministic composition of the same facts instead. Every text is
 // capped at 480 characters with its link. Never a probability. A feed that
 // fails to load never replaces today's stored answer.
-import ports from '../../../catalog/home-ports.json' with {type: 'json'};
+import {homePorts as ports} from '../data/catalog.ts';
 import {portName, portRegion, resolveLinks} from '../links.ts';
 import {resolvePort, landingNames, exactPort, fold} from './resolve.ts';
-import {regionConfig} from './regions.ts';
-import {dailyFeed, intelligenceFeed, feedReader} from './feeds.ts';
-import type {FeedReader} from './feeds.ts';
+import {regionConfig} from '../data/regions.ts';
+import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
+import type {FeedReader} from '../data/feeds.ts';
+import {publishedReports} from '../data/records.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
 import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, windowEpochs, withForecastClock, WINDOW} from './conditions.ts';
@@ -80,7 +81,6 @@ export function canUseDailyCache(inputs: DailyInputs, storedHash: string, curren
   return !mixedDailyFeeds(inputs) && (storedHash === currentHash || !inputs.feeds.daily);
 }
 
-interface ReportRow {id: string; version: number; report_date: string; trip_type: string | null; anglers: number | null; counts_json: string; verified: number; boat_name: string}
 function counts(json: string): DailySkipperReport['counts'] {
   try {
     const v = JSON.parse(json);
@@ -112,9 +112,7 @@ export interface DailyDeps {feeds?: (url: string) => Promise<unknown>; fetcher?:
 export async function dailyInputs(env: Env, port: string, date: string, deps: DailyDeps = {}, now: number = Date.now()): Promise<DailyInputs> {
   const regionId = portRegion(port)!, region = regionConfig(regionId);
   const db = env.DB!;
-  const rows = (await db.prepare(`SELECT r.id,r.version,r.report_date,r.trip_type,r.anglers,r.counts_json,r.verified,b.name AS boat_name
-      FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id WHERE r.port=? AND r.status='published' AND r.report_date>=? AND r.report_date<=?
-      ORDER BY r.report_date DESC, r.id LIMIT 8`).bind(port, addDays(date, 1 - DAILY_DAYS), date).all<ReportRow>()).results;
+  const rows = await publishedReports(db, {port, from: addDays(date, 1 - DAILY_DAYS), to: date, limit: 8, order: 'id'});
   const skipper = rows.map(r => ({id: r.id, version: r.version, date: r.report_date, boat: r.verified ? r.boat_name : 'a boat', verified: Boolean(r.verified),
     trip_type: r.trip_type, anglers: r.anglers, counts: counts(r.counts_json)}));
 

@@ -1,0 +1,295 @@
+"""Pro Grounds zone map (private): where the fleet's catch evidence points, per official 1' block and season.
+
+Spec 007 check 2, first version for ports whose boats carry no position transponder (``track_data``
+is ``"none"``): the zone evidence is the public CDFW CRFS catch-per-angler grid for one species group,
+set against an expected-effort baseline built from the matched daily counts. Nothing here says where a
+fish was caught; every row says which evidence it rests on.
+
+Method, per area (the region config's port ``region``) and season:
+
+1. **Fleet trips.** Matched boat-days (``counts`` + ``match``) from the area's ports whose catch holds
+   the species group, each with a one-way reach from its trip type (``TRIP_RANGE_NM``; an assumption,
+   overridable, to be calibrated from tracked ports). Unknown trip types are skipped and counted.
+2. **Fleet groups.** Trips are grouped by reach band. A band with fewer than ``min_boats`` boats or
+   ``min_owners`` owners is merged into its shorter neighbour (the merged band keeps the shorter reach)
+   until every band passes; a lone failing band is dropped. Each zone's fleet evidence is the union of
+   the whole bands that reach it, so two zones can only differ by whole passing bands: no zone pair can
+   be differenced down to one or two boats (``differencing_violations`` checks the output anyway).
+3. **Zones.** CRFS 1' blocks (``BlockBox`` = ``<10' block>-<row><col>``) within reach of a band. A
+   block is shown only with at least ``min_boats`` boats and ``min_owners`` owners of reaching trips.
+4. **Score.** Expected effort spreads each band's trips over the blocks it reaches with a distance
+   decay from the nearest area port (``exp(-d / decay_nm)``): where boats would go if distance alone
+   decided. Observed effort is the block's CRFS survey sample share among the same blocks.
+   ``effort_ratio`` = (observed share + 1/n) / (expected share + 1/n) over the n shown blocks (> 1: more
+   fishing than distance predicts; the uniform pseudo-share keeps a block at the reach edge, where the
+   expected share is near zero, from reading as a huge ratio);
+   ``catch_ratio`` = block catch per angler / the sample-weighted mean of the shown blocks.
+
+Gaps this version names instead of guessing: no legal-depth band, sea state or SST in the baseline;
+the baseline knows only the area's charter ports, while CRFS effort also comes from private boats and
+other launch points; CRFS mixes fishing modes and pools 2021-2024 (samples span 2004-2024); reach
+bands are assumptions.
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from datetime import date as Date
+import json
+import math
+import re
+from typing import Any, Callable, Iterable, Mapping, Sequence
+from urllib.parse import urlencode
+
+from ... import http
+
+__all__ = ["Band", "Block", "GROUPS", "TRIP_RANGE_NM", "Trip", "build_zones", "differencing_violations",
+           "distance_nm", "fetch_blocks", "fleet_bands", "group_fish", "load_trips", "parse_blocks", "trip_range"]
+
+# Species groups by the publisher's labels. "rcgl" follows CDFW's grid: rockfish (incl. "rockcod",
+# bocaccio, bolina), cabezon, greenling and lingcod.
+GROUPS = {
+    "rcgl": re.compile(r"rock\s*(fish|cod)|bocaccio|bolina|vermilion|chilipepper|treefish|cabezon|greenling"
+                       r"|ling\s*cod", re.I),
+}
+# One-way reach by the publisher's trip type, nautical miles (first pattern wins).
+TRIP_RANGE_NM: tuple[tuple[str, float], ...] = (
+    (r"1/2|half|twilight|\b[1-6]\s*hour", 8.0),
+    (r"3/4|\b[7-9]\s*hour", 15.0),
+    (r"full|\b1[0-4]\s*hour", 25.0),
+    (r"overnight|extended|\d+(\.\d+)?\s*day|\b(1[5-9]|[2-9]\d)\s*hour", 50.0),
+)
+MISSING = -9999
+CRFS_FIELDS = ("BlockBox", "CPUA_All", "All_21_24", "Samples", "Catch", "Trip")
+EARTH_NM = 3440.065
+
+
+@dataclass(frozen=True)
+class Trip:
+    key: int
+    vessel: str
+    owner: str
+    port: str
+    season: str
+    reach_nm: float
+    anglers: int
+    fish: int
+
+
+@dataclass(frozen=True)
+class Band:
+    reach_nm: float
+    trips: tuple[Trip, ...]
+
+    @property
+    def boats(self) -> int:
+        return len({t.vessel for t in self.trips})
+
+    @property
+    def owners(self) -> int:
+        return len({t.owner for t in self.trips})
+
+
+@dataclass(frozen=True)
+class Block:
+    block: str                 # "561-59"
+    ten_minute: str            # "561"
+    center: tuple[float, float]  # (lat, lon)
+    ring: tuple[tuple[float, float], ...]  # (lon, lat)
+    cpua: float                # recent (2021-2024) catch per angler when present, else the whole period
+    cpua_period: str
+    samples: int
+
+
+def distance_nm(a: tuple[float, float], b: tuple[float, float]) -> float:
+    lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * EARTH_NM * math.asin(math.sqrt(h))
+
+
+def trip_range(trip_type: str | None, ranges: Sequence[tuple[str, float]] = TRIP_RANGE_NM) -> float | None:
+    for pattern, nm in ranges:
+        if trip_type and re.search(pattern, trip_type, re.I):
+            return nm
+    return None
+
+
+def group_fish(catches: Iterable[Mapping[str, Any]], group: re.Pattern) -> int:
+    return sum(int(c.get("count") or 0) for c in catches if group.search(str(c.get("species") or "")))
+
+
+def _season(day: str, seasons: Mapping[str, Sequence[int]]) -> str | None:
+    month = Date.fromisoformat(day).month
+    return next((name for name, months in seasons.items() if month in months), None)
+
+
+def load_trips(rows: Iterable[Mapping[str, Any]], *, port_of: Callable[[str | None], str | None],
+               area_ports: Mapping[str, tuple[float, float]], seasons: Mapping[str, Sequence[int]],
+               group: re.Pattern, ranges: Sequence[tuple[str, float]] = TRIP_RANGE_NM,
+               ) -> tuple[list[Trip], Counter]:
+    """Matched group trips from the area's ports (exact duplicate rows from overlapping windows once)."""
+    trips, skipped, seen = [], Counter(), set()
+    for row in rows:
+        ident = json.dumps({k: row.get(k) for k in ("date", "boat", "landing_slug", "trip_type", "anglers",
+                                                   "catches")}, sort_keys=True)
+        if ident in seen:
+            skipped["duplicate"] += 1
+            continue
+        seen.add(ident)
+        port = port_of(row.get("city"))
+        if port not in area_ports:
+            skipped["other-area"] += 1
+            continue
+        found = row.get("match") or {}
+        fish = group_fish(row.get("catches") or (), group)
+        reach = trip_range(row.get("trip_type"), ranges)
+        season = _season(str(row.get("date")), seasons)
+        # An unknown owner is never counted as a distinct owner (it could be any of the others): the trip
+        # is left out, so the 3-owner floor only ever counts owners that are actually known.
+        reason = ("unmatched" if not found.get("matched") else "unknown-owner" if not found.get("operator_id")
+                  else "no-group-catch" if fish <= 0
+                  else "unknown-trip-type" if reach is None else "no-anglers" if not row.get("anglers")
+                  else "no-season" if season is None else None)
+        if reason or port is None or reach is None or season is None:
+            skipped[reason or "unreadable"] += 1
+            continue
+        trips.append(Trip(len(trips), str(found["vessel_id"]), str(found["operator_id"]),
+                          port, season, reach, int(row["anglers"]), fish))
+    return trips, skipped
+
+
+def fleet_bands(trips: Sequence[Trip], min_boats: int = 3, min_owners: int = 3) -> tuple[list[Band], list[Band]]:
+    """Reach bands that each hold >= min_boats boats and >= min_owners owners, and the dropped remainder."""
+    by_reach: dict[float, list[Trip]] = defaultdict(list)
+    for t in trips:
+        by_reach[t.reach_nm].append(t)
+    bands = [Band(r, tuple(ts)) for r, ts in sorted(by_reach.items())]
+    ok = lambda b: b.boats >= min_boats and b.owners >= min_owners  # noqa: E731
+    while len(bands) > 1 and not all(ok(b) for b in bands):
+        i = next(i for i, b in enumerate(bands) if not ok(b))
+        j = i - 1 if i > 0 else i + 1                     # the shorter neighbour, else the next one
+        lo, hi = sorted((i, j))
+        merged = Band(min(bands[lo].reach_nm, bands[hi].reach_nm), bands[lo].trips + bands[hi].trips)
+        bands[lo:hi + 1] = [merged]
+    kept = [b for b in bands if ok(b)]
+    return kept, [b for b in bands if not ok(b)]
+
+
+def parse_blocks(features: Iterable[Mapping[str, Any]]) -> tuple[list[Block], Counter]:
+    """CRFS features (WGS84 polygons) as blocks; a missing (-9999) value is unavailable, never zero."""
+    blocks, skipped = [], Counter()
+    for f in features:
+        a, rings = f.get("attributes") or {}, (f.get("geometry") or {}).get("rings") or []
+        box = str(a.get("BlockBox") or "")
+        m = re.fullmatch(r"(\d+)-(\d{1,3})", box)
+        if not m or not rings:
+            skipped["unreadable"] += 1
+            continue
+        recent, whole = a.get("All_21_24"), a.get("CPUA_All")
+        cpua, period = ((recent, "2021-2024") if recent not in (None, MISSING)
+                        else (whole, "2004-2024") if whole not in (None, MISSING) else (None, None))
+        if cpua is None or period is None or not a.get("Samples"):
+            skipped["no-catch-value"] += 1
+            continue
+        ring = tuple((float(x), float(y)) for x, y in rings[0])
+        lons, lats = [p[0] for p in ring], [p[1] for p in ring]
+        center = ((min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2)
+        blocks.append(Block(box, m.group(1), center, ring, float(cpua), period, int(a["Samples"])))
+    return blocks, skipped
+
+
+def fetch_blocks(get: Callable[[str], http.Response], layer_url: str,
+                 bbox: tuple[float, float, float, float], page: int = 1000) -> tuple[list[dict], dict]:
+    """Every CRFS feature in ``bbox`` (lon/lat min, max) as WGS84, paged; the layer's edit stamp."""
+    meta = json.loads(get(f"{layer_url}?f=json").body or b"{}")
+    names = {f.get("name") for f in meta.get("fields") or ()}
+    missing = [n for n in CRFS_FIELDS if n not in names]
+    if missing:
+        raise ValueError(f"CRFS layer schema changed: missing {missing}")
+    features: list[dict] = []
+    while True:
+        query = {"where": "1=1", "geometry": ",".join(f"{v:.4f}" for v in bbox),
+                 "geometryType": "esriGeometryEnvelope", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
+                 "outFields": ",".join(CRFS_FIELDS), "outSR": 4326, "returnGeometry": "true",
+                 "orderByFields": "OBJECTID", "resultOffset": len(features), "resultRecordCount": page, "f": "json"}
+        doc = json.loads(get(f"{layer_url}/query?{urlencode(query)}").body or b"{}")
+        if "error" in doc or "features" not in doc:
+            raise ValueError(f"CRFS query failed: {str(doc.get('error'))[:200]}")
+        features += doc["features"]
+        if not doc.get("exceededTransferLimit") or not doc["features"]:
+            break
+    return features, {"data_last_edit": (meta.get("editingInfo") or {}).get("dataLastEditDate"),
+                      "name": meta.get("name")}
+
+
+def _strength(trips: int, samples: int) -> str:
+    return "strong" if trips >= 100 and samples >= 30 else "fair" if trips >= 20 and samples >= 10 else "thin"
+
+
+def build_zones(blocks: Sequence[Block], bands: Sequence[Band], ports: Mapping[str, tuple[float, float]], *,
+                season: str, group: str, min_boats: int = 3, min_owners: int = 3,
+                decay_nm: float = 10.0) -> tuple[list[dict], Counter]:
+    """Zone rows for one season: shown blocks with fleet, survey and score evidence; counts of the rest."""
+    counts: Counter = Counter()
+    near = {b.block: min(distance_nm(b.center, p) for p in ports.values()) for b in blocks} if ports else {}
+    reach = {b.block: [band for band in bands if near[b.block] <= band.reach_nm] for b in blocks}
+    weight = {b.block: math.exp(-near[b.block] / decay_nm) for b in blocks} if ports else {}
+    band_total = {id(band): sum(weight[b.block] for b in blocks if band in reach[b.block]) for band in bands}
+    candidates = []
+    for b in blocks:
+        reaching = reach.get(b.block) or []
+        if not reaching:
+            counts["out-of-fleet-reach"] += 1
+            continue
+        trips = {t.key: t for band in reaching for t in band.trips}
+        boats, owners = len({t.vessel for t in trips.values()}), len({t.owner for t in trips.values()})
+        if boats < min_boats or owners < min_owners:
+            counts["suppressed-few-boats-or-owners"] += 1
+            continue
+        expected = sum(len(band.trips) * weight[b.block] / band_total[id(band)] for band in reaching)
+        candidates.append((b, trips, boats, owners, expected))
+    sample_total = sum(b.samples for b, *_ in candidates) or 1
+    expected_total = sum(e for *_, e in candidates) or 1.0
+    mean_cpua = sum(b.cpua * b.samples for b, *_ in candidates) / sample_total
+    zones = []
+    prior = 1.0 / len(candidates) if candidates else 0.0   # uniform pseudo-share: bounds the ratio at the reach edge
+    for b, trips, boats, owners, expected in candidates:
+        anglers = sum(t.anglers for t in trips.values())
+        observed_share, expected_share = b.samples / sample_total, expected / expected_total
+        zones.append({
+            "zone": b.block, "ten_minute_block": b.ten_minute, "species_group": group, "season": season,
+            "track_data": "none",
+            "fleet": {"trips": len(trips), "boats": boats, "owners": owners,
+                      "fish_per_angler": round(sum(t.fish for t in trips.values()) / anglers, 2),
+                      "ports": sorted({t.port for t in trips.values()}),
+                      "reach_nm": max(band.reach_nm for band in reach[b.block]),
+                      "basis": "trips whose trip-type reach covers the block (modelled, not observed)"},
+            "survey": {"source": "CDFW CRFS", "samples_all_periods": b.samples, "catch_per_angler": b.cpua,
+                       "period": b.cpua_period},
+            "score": {"effort_ratio": round((observed_share + prior) / (expected_share + prior), 3),
+                      "catch_ratio": round(b.cpua / mean_cpua, 3) if mean_cpua else None,
+                      "observed_share": round(observed_share, 5), "expected_share": round(expected_share, 5),
+                      "distance_nm": round(near[b.block], 1)},
+            "strength": _strength(len(trips), b.samples),
+            "_trip_keys": sorted(trips),
+        })
+        counts["shown"] += 1
+    return zones, counts
+
+
+def differencing_violations(zones: Sequence[Mapping[str, Any]], trips: Mapping[int, Trip],
+                            min_boats: int = 3, min_owners: int = 3) -> list[tuple[str, str]]:
+    """Zone pairs whose trip sets nest with a difference of 1..min-1 boats or owners (re-identifying)."""
+    sets: dict[frozenset, str] = {}
+    for z in zones:
+        sets.setdefault(frozenset(z["_trip_keys"]), z["zone"])
+    bad = []
+    items = list(sets.items())
+    for a, za in items:
+        for b, zb in items:
+            if a < b:
+                rest = [trips[k] for k in b - a]
+                boats, owners = len({t.vessel for t in rest}), len({t.owner for t in rest})
+                if boats < min_boats or owners < min_owners:
+                    bad.append((za, zb))
+    return bad

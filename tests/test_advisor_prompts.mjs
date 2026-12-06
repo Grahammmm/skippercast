@@ -15,7 +15,7 @@ globalThis.DEPLOYMENT = json('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 
-const {systemPrompt, REQUIRED_PHRASES, REFUSAL_EN, ABUSE_EN, LANGUAGE_NAMES, TEXT_LINK_RULE} = await import('../server/advisor/prompts/system.ts');
+const {systemPrompt, REQUIRED_PHRASES, REFUSAL_EN, ABUSE_EN, LANGUAGE_NAMES, TEXT_LINK_RULE, PREVIEW_RULES} = await import('../server/advisor/prompts/system.ts');
 const {EXAMPLES, examplesFor} = await import('../server/advisor/prompts/examples.ts');
 const {t} = await import('../server/advisor/strings.ts');
 const {statesRuleNumber} = await import('../server/advisor/engine.ts');
@@ -44,14 +44,17 @@ test('the prompt is stable per language (so caching works) and tells the model t
     assert.ok(systemPrompt('en').includes(p), p);
 });
 
-test('P2: the text-link FUNNEL line is in the prompt unless textLink is false (private preview); nothing else changes', () => {
+test('P2: only private preview swaps the text-link FUNNEL line for dated rules guidance', () => {
   for (const language of ['en', 'es']) {
     const full = systemPrompt(language), preview = systemPrompt(language, {textLink: false});
     assert.ok(full.includes(TEXT_LINK_RULE) && full.includes('call offer_text_link'));
     assert.ok(!preview.includes('offer_text_link') && !preview.includes('offer once to text it'));
-    assert.equal(preview, full.replace(TEXT_LINK_RULE, ''));
+    assert.match(preview, /name its official source and its checked date from get_rules/);
+    assert.match(preview, /within 30 days .* distinguish pending state rules from federal rules/);
+    assert.match(preview, /official boundary, not a legal position fix/);
+    assert.equal(preview.replace(`\n\n${PREVIEW_RULES}`, ''), full.replace(TEXT_LINK_RULE, ''));
     assert.equal(systemPrompt(language, {textLink: true}), full, 'default and true are byte for byte the same');
-    assert.equal(systemPrompt(language, {bestBets: true, textLink: false}), systemPrompt(language, {bestBets: true}).replace(TEXT_LINK_RULE, ''));
+    assert.equal(systemPrompt(language, {bestBets: true, textLink: false}).replace(`\n\n${PREVIEW_RULES}`, ''), systemPrompt(language, {bestBets: true}).replace(TEXT_LINK_RULE, ''));
   }
 });
 

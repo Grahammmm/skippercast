@@ -12,8 +12,8 @@
 // season the reviewed table rows already carry is added only near its end, where its 'extension' (what comes next) matters,
 // so it does not crowd those rows out of the tool result before then. An entry with 'excluded' never opens those species
 // (a zero limit): asked about one, the friend gets only the excluded sentence, never the season one (#3950 RETURN 1).
-import catalog from '../../../catalog/advisor/dated-rules.json' with {type: 'json'};
-import {regionConfig} from './regions.ts';
+import {datedRules as catalog} from '../data/catalog.ts';
+import {regionConfig} from '../data/regions.ts';
 import {isDate} from '../score/legal.ts';
 import {canonicalSpecies, reportSpeciesKey} from '../vision/species.ts';
 

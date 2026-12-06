@@ -14,7 +14,7 @@ import aliases from '../../../catalog/advisor/port-aliases.json' with {type: 'js
 import {dailyInputs, hashInputs, canUseDailyCache, composeDaily, seasonOpen} from '../answers/reports.ts';
 import type {DailyInputs} from '../answers/reports.ts';
 import {targetSpecies} from '../answers/confidence.ts';
-import {regionConfig} from '../answers/regions.ts';
+import {regionConfig} from '../data/regions.ts';
 import {lookupRules} from '../answers/rules.ts';
 import {addDays, localDate} from '../answers/time.ts';
 import {portName, portRegion, resolveLinks, PORT_IDS} from '../links.ts';

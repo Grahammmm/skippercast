@@ -10,23 +10,17 @@
 import {echoText, type AdvisorTool, type ToolContext} from './tool.ts';
 import {strategyFor} from '../answers/advice.ts';
 import {contactRegion, resolveSpecies} from '../answers/resolve.ts';
-import {regionConfig} from '../answers/regions.ts';
+import {regionConfig} from '../data/regions.ts';
+import {searchPlans} from '../data/records.ts';
 import {t} from '../strings.ts';
 
 /** The AD-2 line in English (the prompt quotes it); the note gives it in the reply language (TA-A6). */
 export const AD2_LINE = t('en', 'ad2_line');
 
-/** The spot names in a region's published search plans (dist/regions/<id>/search-plans.json), or [] when ASSETS is not bound or the file is missing. */
+/** The spot names in a region's published search plans (data/records.ts searchPlans) for a species, or [] when there are none. */
 export async function searchPlanNames(ctx: Pick<ToolContext, 'env'>, region: string, species: string): Promise<string[]> {
-  const assets = ctx.env?.ASSETS;
-  if (!assets || !/^[a-z0-9-]{1,64}$/.test(region)) return [];
-  try {
-    const response = await assets.fetch(new Request(`https://assets.local/regions/${region}/search-plans.json`));
-    if (!response.ok) return [];
-    const plans = await response.json() as {features?: {properties?: {name?: unknown; species?: unknown}}[]};
-    return (plans.features ?? []).map(f => f.properties).filter(p => typeof p?.name === 'string' && (!Array.isArray(p.species) || p.species.includes(species) || (species !== 'reef' && p.species.includes('reef'))))
-      .map(p => p!.name as string);
-  } catch { return []; }
+  return (await searchPlans(ctx.env, region)).map(f => f.properties).filter(p => typeof p?.name === 'string' && (!Array.isArray(p.species) || p.species.includes(species) || (species !== 'reef' && p.species.includes('reef'))))
+    .map(p => p!.name as string);
 }
 
 export const getStrategy: AdvisorTool = {

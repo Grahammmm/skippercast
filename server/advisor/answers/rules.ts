@@ -5,18 +5,12 @@
 // and the prompt makes the model say "double-check" for a stale row. Rows are
 // stored per jurisdiction (region '*', from scripts/advisor/import-rules.mjs)
 // or for one region; a region-specific row comes first.
-import {jurisdictionFor} from './regions.ts';
+import {jurisdictionFor} from '../data/regions.ts';
+import {markRulesForReview, rulesFor, type RuleRow} from '../data/records.ts';
 import {localDate} from './time.ts';
-import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
-import targets from '../../../catalog/targets.json' with {type: 'json'};
+import {speciesExtra as extra, targets} from '../data/catalog.ts';
 
-export interface RuleRow {
-  id: string; region: string; jurisdiction: string; species_key: string; species_label: string;
-  size_min_in: number | null; size_max_in: number | null; bag_limit: number | null; bag_notes: string | null;
-  season_open: string | null; season_close: string | null; depth_limit_ft: number | null; area_notes: string | null; gear_notes: string | null;
-  source_name: string; source_url: string; reviewed_at: string; review_due: string; status: 'active' | 'review' | 'retired';
-  updated_by: string; updated_at: string;
-}
+export type {RuleRow};
 /** A rule as the advisor may quote it. `applies_as: 'group'` marks the parent group's rule (rockfish for a vermilion). */
 export interface Rule extends Omit<RuleRow, 'updated_by' | 'updated_at' | 'id'> {stale: boolean; applies_as: 'species' | 'group'}
 
@@ -47,12 +41,8 @@ export async function lookupRules(db: D1Database, args: {region: string; species
   const {species, group} = ruleKeys(args.speciesKey);
   const keys = [...species, ...group];
   if (!keys.length) return [];
-  const jurisdiction = jurisdictionFor(args.region);
   const today = localDate(args.now ?? Date.now());
-  const marks = keys.map(() => '?').join(',');
-  const rows = (await db.prepare(`SELECT * FROM advisor_rules WHERE species_key IN (${marks}) AND status IN ('active','review')
-      AND (region=? OR (region='*' AND jurisdiction=?)) ORDER BY CASE WHEN region='*' THEN 1 ELSE 0 END, species_key, species_label`)
-    .bind(...keys, args.region, jurisdiction ?? '').all<RuleRow>()).results;
+  const rows = await rulesFor(db, {keys, region: args.region, jurisdiction: jurisdictionFor(args.region)});
   return rows.map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
 }
 
@@ -61,8 +51,5 @@ export async function lookupRules(db: D1Database, args: {region: string; species
  * watch hook, TA-A4): from then on each is quoted only with "double-check"
  * until an admin re-confirms it. Returns how many rows changed.
  */
-export async function markJurisdictionForReview(db: D1Database, jurisdiction: string, now: number = Date.now(), by = 'rule-watch'): Promise<number> {
-  const result = await db.prepare("UPDATE advisor_rules SET status='review', updated_by=?, updated_at=? WHERE jurisdiction=? AND status='active'")
-    .bind(by, new Date(now).toISOString(), jurisdiction).run();
-  return Number(result.meta?.changes ?? 0);
-}
+export const markJurisdictionForReview = (db: D1Database, jurisdiction: string, now: number = Date.now(), by = 'rule-watch'): Promise<number> =>
+  markRulesForReview(db, {jurisdiction, by, at: new Date(now).toISOString()});

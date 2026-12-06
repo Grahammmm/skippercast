@@ -10,9 +10,7 @@
 // not where fish are today. The result stays within one read: claims go first.
 import {echoText, TOOL_RESULT_MAX, type AdvisorTool} from './tool.ts';
 import {kbFor} from '../score/species-kb.ts';
-import catalog from '../../../catalog/species.json' with {type: 'json'};
-import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
-import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
+import {speciesCatalog as catalog, speciesExtra as extra, lookalikes} from '../data/catalog.ts';
 import {PROTECTED, canonicalSpecies} from '../vision/species.ts';
 import {resolveSpecies} from '../answers/resolve.ts';
 

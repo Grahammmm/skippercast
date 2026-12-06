@@ -4,11 +4,8 @@
 // (regions/<id>/region.json `species`, expanded through catalog/targets.json),
 // each with its look-alike cues from catalog/advisor/lookalikes.json. Pure: the
 // JSON is bundled at build time, nothing is fetched.
-import catalog from '../../../catalog/species.json' with {type: 'json'};
-import targets from '../../../catalog/targets.json' with {type: 'json'};
-import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
-import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
-import protectedList from '../../../catalog/advisor/protected.json' with {type: 'json'};
+import {speciesCatalog as catalog, targets, speciesExtra as extra, lookalikes, protectedSpecies as protectedList} from '../data/catalog.ts';
+import {regionConfig} from '../data/regions.ts';
 
 export interface VisionSpecies {key: string; name: string; cues: string[]; lookalikes: string[]}
 export interface ProtectedSpecies {key: string; must_release: boolean; note: string; source: string}
@@ -47,8 +44,7 @@ function entry(key: string): VisionSpecies {
 
 /** The build-injected region manifests' target list, or null (tests without REGIONS, unknown region). */
 export function defaultRegionTargets(region: string): readonly string[] | null {
-  const all = typeof REGIONS === 'undefined' ? null : REGIONS;
-  return all && Object.hasOwn(all, region) ? all[region]!.species : null;
+  return regionConfig(region)?.species ?? null;
 }
 
 /**

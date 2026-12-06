@@ -27,7 +27,7 @@ import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
 import {resolveLinks} from '../links.ts';
 import {exactSpecies, fold, resolveSpecies} from '../answers/resolve.ts';
-import {regionConfig} from '../answers/regions.ts';
+import {regionConfig} from '../data/regions.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from '../answers/time.ts';
 import {reportSpeciesKey} from '../vision/species.ts';
 import {visionChain, decideAcceptReading, decideCountBoard, decideHold, decideReadingUsable, MediaTooLarge} from '../vision/index.ts';

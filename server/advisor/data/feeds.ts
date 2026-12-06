@@ -4,7 +4,7 @@
 // same checks. A tool test injects `deps.feeds` (the EngineDeps field the
 // engine passes through) so it runs offline on tests/fixtures/feeds/.
 import {readFeed} from '../../feeds.ts';
-import {validFeed} from './confidence.ts';
+import {validFeed} from '../answers/confidence.ts';
 import type {Region, ExternalJSON} from '../../types.ts';
 
 export type FeedReader = (url: string) => Promise<ExternalJSON>;   // EngineDeps.feeds

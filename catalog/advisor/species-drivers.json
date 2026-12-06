@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-05",
+  "method": "Fishing Friend brain v1 species driver cards (spec 012, FR-002). One card per first-set species; each card has the same nine drivers: season, depth, habitat, water_temp, tide_current, light, bait, spawning and rules. A known driver is {value, fit?, sources, source_kind, checked_at, confidence}; an unknown one is {value: null, missing}, and the Friend says what is missing instead of guessing. Values are short plain-words summaries of public sources only: CDFW Marine Species Portal pages and Life History table, NOAA and peer-reviewed papers. They were drafted from the Fish Brain v3 research pack (2026-11-30; quotes re-located on each page 2026-11-28) and spot-checked on the CDFW pages on 2026-12-05 (checked_at says which). Internal-only research (party-boat counts, RecFIN-derived peaks, catch-weighted temperatures) is never copied here. confidence: high = stated for California on an agency page; medium = a California study or agency page about a related behaviour; low = lab, old, out-of-area or aggregator values. `fit` holds the typed values a rules-based score may use (months 1-12, depth in ft, water temperature in F, habitat tags, best light). A water temperature range always has a basis: catch = a source ties the range to fishing success; range = where the fish is found or does well (occurrence, tagging or lab), which never says fishing is better or worse. Rules are never copied: the rules driver names the topics and get_rules gives the facts. region_groups is where the card's sourced range says the fish is fished (North, Central, South as in audience-playbook.json). No odds, scores, spots or catch predictions.",
+  "confidence_words": {"high": "well established", "medium": "fairly sure", "low": "a rough guide"},
+  "species": [
+    {
+      "id": "rockfish", "name": "Rockfish (nearshore group)", "advisor_key": "rockfish", "regulations_ref": "rockfish",
+      "region_groups": ["North", "Central", "South"],
+      "drivers": {
+        "season": {"value": null, "missing": "No public source gives when rockfish bite best by month; the legal season from get_rules is what limits trips."},
+        "depth": {"value": "Nearshore kinds live shallow: gopher rockfish mostly 30-120 ft, blue rockfish school from the surface down over rock and kelp; vermilion live deeper, about 39-1,568 ft.", "sources": ["https://marinespecies.wildlife.ca.gov/gopher-rockfish/", "https://marinespecies.wildlife.ca.gov/blue-rockfish/", "https://marinespecies.wildlife.ca.gov/vermilion-rockfish/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "habitat": {"value": "Rocky reefs and kelp forests; blue rockfish school above the rocks inside and outside kelp beds, gopher rockfish hold in crevices and the kelp canopy.", "fit": {"tags": ["rock", "kelp"]}, "sources": ["https://marinespecies.wildlife.ca.gov/blue-rockfish/", "https://marinespecies.wildlife.ca.gov/gopher-rockfish/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "water_temp": {"value": "Not a useful driver: central California hook-and-line surveys (2007-2012) found temperature explained little or none of the catch rate next to site, year and habitat.", "fit": {"use": false}, "sources": ["https://mlml.sjsu.edu/fisheries/wp-content/uploads/sites/24/2017/10/WGC-Poster-CPUE-enviro-2014.pdf"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "medium"},
+        "tide_current": {"value": "No tide effect found: tagged blue rockfish activity was not linked to tidal range or the moon.", "fit": {"effect": "none"}, "sources": ["https://www.int-res.com/articles/meps2007/327/m327p157.pdf"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "medium"},
+        "light": {"value": "Mixed by kind: blue rockfish feed by day and sit shallower in daylight; gopher rockfish are night ambush predators.", "sources": ["https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0098976", "https://marinespecies.wildlife.ca.gov/gopher-rockfish/"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "medium"},
+        "bait": {"value": "Depends on the kind: blue rockfish eat salps, jellyfish, crustaceans and small fish; gopher rockfish eat crabs, shrimp and small fish; vermilion eat squid, octopus and small fish.", "sources": ["https://marinespecies.wildlife.ca.gov/blue-rockfish/", "https://marinespecies.wildlife.ca.gov/gopher-rockfish/", "https://marinespecies.wildlife.ca.gov/vermilion-rockfish/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "spawning": {"value": "Live-bearers that mostly release young in winter: blue November-March, vermilion December-March, gopher January-July with a February-March peak.", "fit": {"months": [11, 12, 1, 2, 3]}, "sources": ["https://marinespecies.wildlife.ca.gov/blue-rockfish/", "https://marinespecies.wildlife.ca.gov/vermilion-rockfish/", "https://marinespecies.wildlife.ca.gov/gopher-rockfish/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["season by management area", "depth limit", "bag and sub-bag limits", "shore and boat differences"]}
+      }
+    },
+    {
+      "id": "lingcod", "name": "Lingcod", "advisor_key": "lingcod", "regulations_ref": "lingcod",
+      "region_groups": ["North", "Central", "South"],
+      "drivers": {
+        "season": {"value": null, "missing": "No public source gives a monthly bite peak; the legal season from get_rules limits trips."},
+        "depth": {"value": "Near rocky bottom and in kelp beds from the intertidal down to about 1,558 ft.", "sources": ["https://marinespecies.wildlife.ca.gov/lingcod/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "habitat": {"value": "Rocky reefs and kelp beds; also over hard and soft bottom.", "fit": {"tags": ["rock", "kelp"]}, "sources": ["https://marinespecies.wildlife.ca.gov/lingcod/", "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "No fishing temperature for lingcod: only an old Monterey reef bottom range and larval lab limits exist."},
+        "tide_current": {"value": "No California evidence of a tide effect; one tagging study outside California found about half the lingcod used parts of their range only by day on the flood tide.", "sources": ["https://www.int-res.com/articles/meps_oa/m380p229.pdf"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "low"},
+        "light": {"value": "In the same out-of-area study, daytime ranges were larger than night ranges in summer.", "fit": {"best": "day"}, "sources": ["https://www.int-res.com/articles/meps_oa/m380p229.pdf"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "low"},
+        "bait": {"value": "Eat almost anything that fits: bottom fish (other lingcod too), squid, octopus and crab.", "sources": ["https://marinespecies.wildlife.ca.gov/lingcod/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "spawning": {"value": "Spawn December-March; a male guards the egg nest until the eggs hatch, January-June.", "fit": {"months": [12, 1, 2, 3]}, "sources": ["https://marinespecies.wildlife.ca.gov/lingcod/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["season by management area", "depth limit", "size and bag limits"]}
+      }
+    },
+    {
+      "id": "halibut", "name": "California halibut", "advisor_key": "halibut", "regulations_ref": "halibut",
+      "region_groups": ["North", "Central", "South"],
+      "drivers": {
+        "season": {"value": "Recreational effort and catch generally peak in summer statewide; halibut move to deeper water in winter.", "fit": {"months": [6, 7, 8]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-fishery/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "depth": {"value": "Surf zone down to about 1,040 ft, but mostly shallower than 197 ft.", "fit": {"ft": [0, 197]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "habitat": {"value": "Sand and mud bottom, buried to ambush prey; bays and estuaries are nurseries.", "fit": {"tags": ["sand", "estuary"]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "CDFW gives no adult temperature preference; warm periods help young halibut survive, which shows up in catches years later, not this week."},
+        "tide_current": {"value": null, "missing": "No public source links halibut catches to the tide."},
+        "light": {"value": null, "missing": "No public source on the best time of day for halibut."},
+        "bait": {"value": "Small soft-bottom fish, squid and anchovies (they leave the bottom to chase them); anglers drift or troll live anchovy, frozen squid or herring, or lures.", "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-species/", "https://marinespecies.wildlife.ca.gov/california-halibut/the-fishery/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "spawning": {"value": "Thought to spawn year-round, with larval peaks February-March and June-October.", "fit": {"months": [2, 3, 6, 7, 8, 9, 10]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["size and bag limits"]}
+      }
+    },
+    {
+      "id": "white-seabass", "name": "White seabass", "advisor_key": "white-seabass", "regulations_ref": "white-seabass",
+      "region_groups": ["Central", "South"],
+      "drivers": {
+        "season": {"value": "Spring and summer: as the water warms they rise toward the surface, which makes them easier to catch in spawning season; in late summer they move northwest past Point Arguello.", "fit": {"months": [4, 5, 6, 7, 8, 9]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "depth": {"value": "Mostly nearshore, and in spring and summer also in schools at or near the surface several miles offshore; CDFW's life-history range is 0-400 ft.", "fit": {"ft": [0, 400]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/", "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "habitat": {"value": "Kelp beds and reefs near shore out to open water.", "fit": {"tags": ["kelp", "rock", "pelagic"]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "water_temp": {"value": "Found in 46-75 F water but spend more than half their time at 55-61 F (tagging).", "fit": {"f": [55, 61], "basis": "range"}, "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "tide_current": {"value": "No tide preference: spawning showed no lean toward ebb or flood (captive study).", "fit": {"effect": "none"}, "sources": ["https://spo.nmfs.noaa.gov/sites/default/files/pdf-content/2008/1062/aalbers.pdf"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "low"},
+        "light": {"value": "Captive spawning peaked in the two hours after sunset.", "fit": {"best": "dusk"}, "sources": ["https://spo.nmfs.noaa.gov/sites/default/files/pdf-content/2008/1062/aalbers.pdf"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "low"},
+        "bait": {"value": "Squid first, also anchovy, sardine and mackerel; in warm years squid is scarce and they may move north and west after it.", "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/", "https://marinespecies.wildlife.ca.gov/white-seabass/the-fishery/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "spawning": {"value": "Near shore March-September, peaking late spring to early summer.", "fit": {"months": [3, 4, 5, 6, 7, 8, 9]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["size and bag limits, including any seasonal bag change", "shore gear rules for the white shark area"]}
+      }
+    },
+    {
+      "id": "kelp-bass", "name": "Calico bass (kelp bass)", "advisor_key": "kelp-bass", "regulations_ref": "kelp-bass",
+      "region_groups": ["South"],
+      "drivers": {
+        "season": {"value": null, "missing": "No public source gives a monthly bite peak; the spawning season (April-November, summer peak) is the best seasonal guide."},
+        "depth": {"value": "Shallow: found from the surface to about 200 ft but most abundant at 9-70 ft; spawning groups gather over kelp and reefs to about 150 ft.", "fit": {"ft": [9, 70]}, "sources": ["https://marinespecies.wildlife.ca.gov/kelp-bass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "habitat": {"value": "Kelp forests and rocky reefs, most common south of Point Conception.", "fit": {"tags": ["kelp", "rock"]}, "sources": ["https://marinespecies.wildlife.ca.gov/kelp-bass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "water_temp": {"value": "Found in about 55-82 F water (estuary life-history compilation); no fishing-temperature source.", "fit": {"f": [55, 82], "basis": "range"}, "sources": ["https://www.waterboards.ca.gov/waterrights/water_issues/programs/bay_delta/deltaflow/docs/exhibits/swrcb/swrcb_emmett1991.pdf"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "low"},
+        "tide_current": {"value": null, "missing": "No public source links calico bass catches to the tide."},
+        "light": {"value": "Summer spawning activity centres on sunset; no link to the moon was found.", "fit": {"best": "dusk"}, "sources": ["https://marinespecies.wildlife.ca.gov/kelp-bass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "medium"},
+        "bait": {"value": "Generalists: plankton and kelp invertebrates in winter and spring, more fish in summer (anchovy, topsmelt, young kelp fish); anglers use soft plastics and squid, sardine or anchovy.", "sources": ["https://marinespecies.wildlife.ca.gov/kelp-bass/the-species/", "https://marinespecies.wildlife.ca.gov/kelp-bass/the-fishery/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "spawning": {"value": "April through November, peaking in summer.", "fit": {"months": [4, 5, 6, 7, 8, 9, 10, 11]}, "sources": ["https://marinespecies.wildlife.ca.gov/kelp-bass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["size and bag limits"]}
+      }
+    },
+    {
+      "id": "surfperch", "name": "Surfperch (barred and redtail)", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["North", "Central", "South"],
+      "drivers": {
+        "season": {"value": null, "missing": "No public source gives a monthly bite peak for surfperch yet."},
+        "depth": {"value": "The surf zone off sandy beaches; CDFW's life-history range is 0-240 ft.", "sources": ["https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/", "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "habitat": {"value": "Sandy beaches in the surf zone; barred surfperch range from Bodega Bay south into Baja California, redtail from British Columbia south and rarely below San Mateo County.", "fit": {"tags": ["sand", "surf"]}, "sources": ["https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "water_temp": {"value": "Common in about 54-73 F water across their range; in the lab, performance held from 54-72 F and young fish suffered above that.", "fit": {"f": [54, 72], "basis": "range"}, "sources": ["https://www.nature.com/articles/s41598-023-44574-w"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "medium"},
+        "tide_current": {"value": null, "missing": "No public source links surfperch catches to the tide."},
+        "light": {"value": null, "missing": "No public source on the best time of day for surfperch."},
+        "bait": {"value": "Sand crabs (Pacific mole crabs) and amphipods.", "sources": ["https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "spawning": {"value": "Live-bearers: they mate in winter and give birth in summer.", "sources": ["https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit"]}
+      }
+    },
+    {
+      "id": "striped-bass", "name": "Striped bass (ocean and surf)", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["North", "Central"],
+      "drivers": {
+        "season": {"value": null, "missing": "No public source gives when striped bass are in the ocean surf by month yet."},
+        "depth": {"value": "Generally shallow water.", "sources": ["https://marinespecies.wildlife.ca.gov/striped-bass/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "habitat": {"value": "Bays, estuaries and the open coast; on the coast they are common from Tomales Bay to Cayucos.", "fit": {"tags": ["sand", "surf", "estuary"]}, "sources": ["https://marinespecies.wildlife.ca.gov/striped-bass/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "Only freshwater spawning and lab temperatures exist; nothing for ocean or surf fishing."},
+        "tide_current": {"value": null, "missing": "No public source links surf striped bass catches to the tide."},
+        "light": {"value": null, "missing": "No public source on the best time of day for surf striped bass."},
+        "bait": {"value": "Anchovies and shrimp matter most in summer and fall; on sandy beaches they eat sand crabs, anchovies, surfperch and smelt.", "sources": ["https://marinespecies.wildlife.ca.gov/striped-bass/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "spawning": {"value": "In fresh water with current, usually April to mid-June.", "fit": {"months": [4, 5, 6]}, "sources": ["https://marinespecies.wildlife.ca.gov/striped-bass/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["size and bag limits"]}
+      }
+    },
+    {
+      "id": "yellowtail", "name": "California yellowtail", "advisor_key": "yellowtail", "regulations_ref": "yellowtail",
+      "region_groups": ["South"],
+      "drivers": {
+        "season": {"value": "Warm-water years bring more yellowtail and bigger landings; at the Coronado Islands best fishing was usually in spring and fell off at the midsummer temperature peak (1947-1955 study).", "sources": ["https://marinespecies.wildlife.ca.gov/yellowtail/the-species/", "https://escholarship.org/content/qt6nq200v0/qt6nq200v0.pdf"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "medium"},
+        "depth": {"value": "Surface down to about 984 ft.", "sources": ["https://marinespecies.wildlife.ca.gov/yellowtail/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "habitat": {"value": "Young fish hold under floating kelp paddies offshore; big adults move to inshore reefs.", "fit": {"tags": ["kelp-paddy", "rock", "pelagic"]}, "sources": ["https://marinespecies.wildlife.ca.gov/yellowtail/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "water_temp": {"value": "Water temperature is the main driver of their movement; old party-boat data put the best fishing at 58-65 F, with catches falling at 67-71 F.", "fit": {"f": [58, 65], "basis": "catch"}, "sources": ["https://marinespecies.wildlife.ca.gov/yellowtail/the-species/", "https://escholarship.org/content/qt6nq200v0/qt6nq200v0.pdf"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "medium"},
+        "tide_current": {"value": null, "missing": "No public source links yellowtail catches to the tide."},
+        "light": {"value": "Seen more often and in bigger numbers by day (aerial surveys).", "fit": {"best": "day"}, "sources": ["https://spo.nmfs.noaa.gov/sites/default/files/pdf-content/1972/703/squire.pdf"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "low"},
+        "bait": {"value": "Anchovy, sardine, mackerel and pelagic red crab; anglers fish kelp paddies and reefs with surface iron, trolling, or live sardine or mackerel.", "sources": ["https://marinespecies.wildlife.ca.gov/yellowtail/the-species/", "https://marinespecies.wildlife.ca.gov/yellowtail/the-fishery/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "spawning": {"value": "April through October, peaking July-August, mostly off Baja California.", "fit": {"months": [4, 5, 6, 7, 8, 9, 10]}, "sources": ["https://marinespecies.wildlife.ca.gov/yellowtail/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "size limit"]}
+      }
+    },
+    {
+      "id": "dungeness", "name": "Dungeness crab", "advisor_key": "dungeness", "regulations_ref": "dungeness",
+      "region_groups": ["North", "Central"],
+      "drivers": {
+        "season": {"value": null, "missing": "The recreational season and gear limits come from get_rules only, and openings can change in-season; no public source gives a catch peak."},
+        "depth": {"value": "Intertidal to about 300 ft (seen to 750 ft).", "fit": {"ft": [0, 300]}, "sources": ["https://marinespecies.wildlife.ca.gov/dungeness-crab/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "habitat": {"value": "Sandy and soft bottom; found to Santa Barbara County and rare south of Point Conception.", "fit": {"tags": ["sand"]}, "sources": ["https://marinespecies.wildlife.ca.gov/dungeness-crab/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "water_temp": {"value": "Adults live in about 36-65 F water.", "fit": {"f": [36, 65], "basis": "range"}, "sources": ["https://www.nwfsc.noaa.gov/assets/2/7229_04012014_161939_Prentice.and.Schneider.1979-rev.pdf"], "source_kind": "literature", "checked_at": "2026-11-28", "confidence": "low"},
+        "tide_current": {"value": null, "missing": "No public source links Dungeness crab catches to the tide."},
+        "light": {"value": null, "missing": "No public source on the best time of day for Dungeness crab."},
+        "bait": {"value": "Scavengers and predators: clams and other bivalves, fish and shrimp.", "sources": ["https://marinespecies.wildlife.ca.gov/dungeness-crab/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "spawning": {"value": "Mate February-June; females carry eggs from October-December and they hatch November-February.", "sources": ["https://marinespecies.wildlife.ca.gov/dungeness-crab/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["season and any in-season delay", "trap and hoop net rules", "size and bag limits"]}
+      }
+    },
+    {
+      "id": "lobster", "name": "California spiny lobster", "advisor_key": "lobster", "regulations_ref": "lobster",
+      "region_groups": ["Central", "South"],
+      "drivers": {
+        "season": {"value": null, "missing": "The legal season from get_rules sets when you can go; no public source gives a catch peak within it."},
+        "depth": {"value": "Sub-adults and adults on hard bottom from the intertidal to about 210 ft.", "fit": {"ft": [0, 210]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-spiny-lobster/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "habitat": {"value": "Rocky reefs, often with giant kelp; young lobsters live in surfgrass and rubble. The recreational fishery reaches north to Monterey County.", "fit": {"tags": ["rock", "kelp"]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-spiny-lobster/the-species/", "https://marinespecies.wildlife.ca.gov/california-spiny-lobster/the-fishery/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "CDFW gives no temperature range for adult lobster."},
+        "tide_current": {"value": null, "missing": "No public source links lobster catches to the tide."},
+        "light": {"value": "They forage at night, which is when they are easiest to find and catch.", "fit": {"best": "night"}, "sources": ["https://marinespecies.wildlife.ca.gov/california-spiny-lobster/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "bait": {"value": "Mussels, snails, sea urchins, other bivalves and small crustaceans; they scavenge too.", "sources": ["https://marinespecies.wildlife.ca.gov/california-spiny-lobster/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "spawning": {"value": "Females carry eggs from late April to August, most often June-July.", "fit": {"months": [4, 5, 6, 7, 8]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-spiny-lobster/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["season", "report card", "hoop net and hand-only rules", "size and bag limits"]}
+      }
+    }
+  ]
+}
