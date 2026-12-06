@@ -60,6 +60,17 @@ checks the jurisdiction, trip date, applicable rule, and whether the date and
 source actually support the answer. A completed run with a flagged reply is
 not a passing rules review.
 
+Before a live eval, run the same private fixture offline with
+`node scripts/advisor/eval.mjs --questions <file> --rules-coverage --out <file>`.
+Each case needs a known home port, `as_of`, `citation` and a `tool_plan` of
+`get_rules` probes with explicit Worker regions, species and optional trip
+dates. Unscoped dated notices count only when named in `dated_rule_ids`.
+Use `coverage_note` for missing applicability evidence (for example a legal
+boundary); it makes the case a gap even when a row matches. The run seeds
+in-memory D1 with the ordinary importer; its source/date matches are review
+candidates, not reviewed deployed rules or model answers. Keep the mode-0600
+report outside Git alongside the question set and record the checkout commit.
+
 ## No staging environment
 
 There is one Worker, one config, one D1: the `workers.dev` host serves the
