@@ -7,7 +7,7 @@
 //
 // An estimate, never a status: the check names a hazardous hour or says the bar was not (fully) judged, and carries the
 // standing BAR_CHECK line. It never says the bar is open, closed or safe (prompts/system.ts).
-import ports from '../../../catalog/home-ports.json' with {type: 'json'};
+import {homePorts as ports} from '../data/catalog.ts';
 import {BAR_CHECK, barHours, entranceFor} from '../../../packages/coast/src/bar-conditions.ts';
 import type {ForecastHour, TideEvent} from '../../../packages/coast/src/types.ts';
 import {COMFORT_WORD} from './comfort.ts';

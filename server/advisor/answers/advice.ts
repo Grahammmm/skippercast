@@ -7,12 +7,7 @@
 // names are offered to the filter too, and every name that is not on the
 // allowlist is dropped. Nothing here carries a coordinate, a radius or a
 // waypoint, and publicOnly() strips any number that looks like one.
-import primary from '../../../catalog/primary-strategies.json' with {type: 'json'};
-import methods from '../../../catalog/search-methods.json' with {type: 'json'};
-import targets from '../../../catalog/targets.json' with {type: 'json'};
-import catalog from '../../../catalog/species.json' with {type: 'json'};
-import grounds from '../../../catalog/advisor/public-grounds.json' with {type: 'json'};
-import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
+import {primaryStrategies as primary, searchMethods as methods, targets, speciesCatalog as catalog, publicGrounds as grounds, speciesExtra as extra} from '../data/catalog.ts';
 
 export type AreaKind = 'reef' | 'bank' | 'edge';
 export interface PublicGround {name: string; charter_ground_id: string; kind: AreaKind; species: string[]; general_depth_ft: [number, number]; description: string}

@@ -10,7 +10,7 @@
 import {echoText, type AdvisorTool, type ToolContext} from './tool.ts';
 import {strategyFor} from '../answers/advice.ts';
 import {contactRegion, resolveSpecies} from '../answers/resolve.ts';
-import {regionConfig} from '../answers/regions.ts';
+import {regionConfig} from '../data/regions.ts';
 import {t} from '../strings.ts';
 
 /** The AD-2 line in English (the prompt quotes it); the note gives it in the reply language (TA-A6). */

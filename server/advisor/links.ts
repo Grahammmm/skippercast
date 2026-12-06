@@ -5,7 +5,7 @@
 // attributed to the advisor), drops every other placeholder, and drops any
 // unknown one. The pages behind /ports, /species and /boats are server/advisor/pages/
 // (TA-W1); while the advisor is dark they answer the gate's 404 like every advisor path.
-import ports from '../../catalog/home-ports.json' with {type: 'json'};
+import {homePorts as ports} from './data/catalog.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from './vision/species.ts';
 
 const PORTS = new Map(ports.ports.map(p => [p.id, p] as const));

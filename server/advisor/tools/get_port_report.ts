@@ -10,8 +10,8 @@
 import type {AdvisorTool} from './tool.ts';
 import {PORT_IDS, portName, portRegion} from '../links.ts';
 import {resolvePort, landingNames} from '../answers/resolve.ts';
-import {regionConfig} from '../answers/regions.ts';
-import {dailyFeed, feedReader} from '../answers/feeds.ts';
+import {regionConfig} from '../data/regions.ts';
+import {dailyFeed, feedReader} from '../data/feeds.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from '../answers/confidence.ts';
 import type {LandingReport} from '../answers/confidence.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from '../answers/time.ts';

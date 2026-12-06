@@ -30,7 +30,7 @@ import {sha256} from '../ids.ts';
 import {t} from '../strings.ts';
 import {portName, portRegion} from '../links.ts';
 import {stripMarkdown} from '../reply.ts';
-import {regionConfig} from '../answers/regions.ts';
+import {regionConfig} from '../data/regions.ts';
 import {localDate, PACIFIC} from '../answers/time.ts';
 import {reportSpeciesKey, speciesName} from '../vision/species.ts';
 import {consentActive} from '../intake/skippers.ts';

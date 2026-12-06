@@ -19,12 +19,12 @@
 // report of that species in the last three days lifts Insufficient to Low
 // (positive reports exist, coverage weaker: docs/bite-evidence.md's Low),
 // never to Moderate. No probability, no catch number, no clearance.
-import ports from '../../../catalog/home-ports.json' with {type: 'json'};
+import {homePorts as ports} from '../data/catalog.ts';
 import {portName, portRegion} from '../links.ts';
 import {landingNames, resolvePort, resolveSpecies} from './resolve.ts';
-import {regionConfig} from './regions.ts';
-import {dailyFeed, intelligenceFeed, feedReader} from './feeds.ts';
-import type {FeedReader} from './feeds.ts';
+import {regionConfig} from '../data/regions.ts';
+import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
+import type {FeedReader} from '../data/feeds.ts';
 import {advisoriesFrom, advisoryCheckTime, parseTripDate, regionZones, requestBoat, windowConditions, windowEpochs, withForecastClock, WINDOW, HORIZON_DAYS} from './conditions.ts';
 import {forecastClock} from './forecast-clock.ts';
 import {advisorBarCheck, withBarHold} from './bar.ts';

@@ -25,7 +25,7 @@ import {advisorSettings} from '../settings.ts';
 import {advisorLog} from '../log.ts';
 import {t} from '../strings.ts';
 import {portName, portRegion} from '../links.ts';
-import {regionConfig} from '../answers/regions.ts';
+import {regionConfig} from '../data/regions.ts';
 import {addDays, localDate, PACIFIC} from '../answers/time.ts';
 import {activePorts, conditionsText, dailyInputs} from '../answers/reports.ts';
 import {sha256} from '../ids.ts';

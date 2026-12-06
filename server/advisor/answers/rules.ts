@@ -5,10 +5,9 @@
 // and the prompt makes the model say "double-check" for a stale row. Rows are
 // stored per jurisdiction (region '*', from scripts/advisor/import-rules.mjs)
 // or for one region; a region-specific row comes first.
-import {jurisdictionFor} from './regions.ts';
+import {jurisdictionFor} from '../data/regions.ts';
 import {localDate} from './time.ts';
-import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
-import targets from '../../../catalog/targets.json' with {type: 'json'};
+import {speciesExtra as extra, targets} from '../data/catalog.ts';
 
 export interface RuleRow {
   id: string; region: string; jurisdiction: string; species_key: string; species_label: string;

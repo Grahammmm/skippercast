@@ -6,8 +6,8 @@
 // get_rules sends it only with settings.mpaNotice, which no deployment sets: a reply path that cannot clear an unchecked
 // named spot is its own later slice (6c-2) and must land before the notice reaches the model. A region without a reviewed
 // list, or whose map port is not in that region, gets null (nothing invented, no dead link).
-import catalog from '../../../catalog/advisor/mpa-notice.json' with {type: 'json'};
-import {regionConfig} from './regions.ts';
+import {mpaNotice as catalog} from '../data/catalog.ts';
+import {regionConfig} from '../data/regions.ts';
 import {portRegion} from '../links.ts';
 
 export interface MpaRegionEntry {

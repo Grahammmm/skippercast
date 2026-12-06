@@ -4,9 +4,7 @@
 // confidence). Pure lookups for get_approach; no condition, rule or catch value comes from here: conditions
 // come from get_conditions, rules from get_rules, reports from get_port_report. A check with no SkipperCast feed
 // carries its missing_say wording so the model says what is missing instead of guessing.
-import playbook from '../../../catalog/advisor/audience-playbook.json' with {type: 'json'};
-import drivers from '../../../catalog/advisor/species-drivers.json' with {type: 'json'};
-import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
+import {audiencePlaybook as playbook, speciesDrivers as drivers, speciesExtra as extra} from '../data/catalog.ts';
 import {fold, resolveSpecies} from './resolve.ts';
 
 const PARENT = new Map((extra.species as {key: string; parent: string | null}[]).filter(e => e.parent).map(e => [e.key, e.parent!] as const));
