@@ -146,6 +146,32 @@ def record_doc(**fields):
             'coarse_source': None, 'coarse_date': None, 'norm': None, **fields}
 
 
+def test_explicit_shots_runtime_visible_in_dry_run_and_forwarded_only_to_shots(box, capsys):
+    node = box.root / 'node22'
+    node.touch()
+    assert box.run('--node', str(node), '--dry-run', through='shots') == 0
+    assert f'--node {node}' in capsys.readouterr().out
+    assert not box.calls()
+    assert box.run('--node', str(node), through='shots') == 0
+    assert [c for c in box.calls() if '--node' in c] == [
+        ['shots', '--region', 'morro-bay', '--out', str(box.out), '--basemap', str(box.basemap), '--node', str(node)],
+    ]
+
+
+def test_explicit_shots_runtime_cannot_resolve_into_the_forbidden_root(box, capsys):
+    # An executable override must not bypass the input-path guard via a symlink.
+    vault = box.root / 'vault'
+    vault.mkdir()
+    box.cfg.forbidden_root = str(vault)
+    node = vault / 'node'
+    node.touch()
+    link = box.root / 'node22'
+    link.symlink_to(node)
+    assert box.run('--node', str(link), through='shots') == RR.EXIT_REFUSED
+    assert f'input-path: {link} is under {vault}' in capsys.readouterr().out
+    assert not box.calls()
+
+
 def pinned_file(path, content):
     path.write_bytes(content)
     return {'path': str(path), 'sha256': hashlib.sha256(content).hexdigest()}
