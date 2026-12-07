@@ -1,0 +1,66 @@
+"""The first-preview command must not leave a candidate beside stale contours."""
+from types import SimpleNamespace
+
+import pytest
+
+from scripts.relief import prepare_first_central_preview as producer
+from tests.unit.test_central_region_packet_compare import GEN, stage, write
+
+
+@pytest.fixture
+def packet(tmp_path, monkeypatch):
+    root = tmp_path / 'build' / 'crescent-city'
+    style = {'contours': {'mode': 'fixture'}}
+    provenance = {'region_id': root.name, 'contours': style['contours']}
+    detail = write(root, producer.DETAIL, {'provenance': provenance})
+    overview = write(root, producer.OVERVIEW, {'provenance': provenance})
+    contour = stage(root, 'contours', '1' * 64, outputs=[detail, overview])
+    archive = {'path': producer.package.ARCHIVE, 'sha256': 'a' * 64, 'bytes': 12}
+    release = dict.fromkeys(producer.package.METADATA) | {
+        'region': root.name, 'generation': GEN, 'digest_root_sha256': 'b' * 64, 'style': style,
+    }
+    released = write(root, f'release/{GEN}/release.json', release)
+    packed = stage(root, 'package', GEN, [contour], [released])
+    qa = write(root, f'qa/{GEN}/qa.json', {'status': 'PASS'})
+    qa_stage = stage(root, 'qa', '2' * 64, [packed, contour], [qa],
+                     inputs=[{'role': 'contours', 'path': producer.DETAIL, 'sha256': detail['sha256']}])
+    env = write(root, f'review/{GEN}/envelope.json', {'schema': 'fixture-envelope'})
+    stage(root, 'envelope', '3' * 64, [packed, qa_stage], [env])
+    # The envelope module owns real schema/QA/layer verification; this test exercises the extra joins.
+    monkeypatch.setattr(producer.envelope, 'verify_artifacts', lambda _: SimpleNamespace(
+        envelope_sha256=env['sha256'], generation=GEN, layers=[archive], release=release,
+        release_sha256=released['sha256'], qa_sha256=qa['sha256']))
+    monkeypatch.setattr(producer.envelope, 'survey_pointer_member', lambda _: {})
+    monkeypatch.setattr(producer.package, 'validate_schema', lambda *_: None)
+    return root, root / env['path'], env['sha256']
+
+
+def test_matching_receipts_generate_first_pointer_and_exact_contours(packet):
+    root, env, pin = packet
+    pointer, pair = producer.verified_inputs(env, root.name, pin)
+    assert pointer['envelope_sha256'] == pin and pointer['previous'] is None
+    assert pair == tuple((root / path).read_bytes() for path in (producer.DETAIL, producer.OVERVIEW))
+
+
+@pytest.mark.parametrize('relative', [producer.DETAIL, producer.OVERVIEW])
+def test_changed_contour_refuses_before_creating_output(tmp_path, monkeypatch, packet, relative):
+    root, env, pin = packet
+    target = root / relative
+    target.write_bytes(target.read_bytes() + b' ')
+    checkout = tmp_path / 'checkout'
+    checkout.mkdir()
+    monkeypatch.setattr(producer, 'trusted_base', lambda *_: None)
+    monkeypatch.setattr(producer, 'git', lambda *args: '')
+    monkeypatch.setattr(producer.stage_regions, 'read', lambda *_: producer.stage_regions.StageRegion(
+        'central', 'fit-whole-line', False))
+    out = tmp_path / 'not-created'
+    with pytest.raises(ValueError, match='contours: output changed'):
+        producer.assemble(checkout, '0' * 40, root.name, env, pin, out)
+    assert not out.exists()
+
+
+def test_refuses_contour_receipt_replaced_since_qa(packet):
+    root, env, pin = packet
+    stage(root, 'contours', 'f' * 64)
+    with pytest.raises(ValueError, match='current contours does not match'):
+        producer.verified_inputs(env, root.name, pin)
