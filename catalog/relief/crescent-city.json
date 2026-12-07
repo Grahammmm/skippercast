@@ -1,0 +1,101 @@
+{
+  "bounds": [
+    -124.75,
+    41.55,
+    -124.05,
+    42.0
+  ],
+  "bytes": 8204636,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 4.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 16.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "33ee0c16d1f2b6eefe0ca32ded03e65080deff772f51befceccb34acc760abd5",
+  "envelope_sha256": "ac0d21a2fb6737d8a7b644a7b7ce2374898dfcaca00697dbd1169167c4190b53",
+  "generation": "32b73110987c462ea2f38db71c8f3b01d4f9399f8548d31c6619f9b3285aefcd",
+  "maxzoom": 13,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 5
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 17
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 62
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 196
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 1
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 2
+    }
+  },
+  "previous": null,
+  "private": false,
+  "region": "crescent-city",
+  "release_sha256": "f17503a26ce134f7fed56ecc72d9c0dd4867b6cb3ede5871cb0a1dc155534c64",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "84428844ea5d91428bfeb0ff70665c0b3db25fb15a48002fd9f25b01fcf6b8eb",
+  "sources": [
+    {
+      "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+      "estimated": true,
+      "id": "noaa-bluetopo",
+      "label": "estimated",
+      "provider": "NOAA National Ocean Service, Office of Coast Survey",
+      "rights": {
+        "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+        "attribution_required": false,
+        "commercial_use": "unknown",
+        "license": "U.S. public domain/CC0-1.0 product; check each contributor RAT for source restrictions",
+        "public_display": "allowed",
+        "terms_url": "https://nauticalcharts.noaa.gov/data/bluetopo_faq.html"
+      },
+      "rights_class": "public",
+      "source_url": "https://nauticalcharts.noaa.gov/data/bluetopo_specs.html",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "NAVD88"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  }
+}
