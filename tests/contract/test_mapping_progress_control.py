@@ -23,6 +23,10 @@ def checkpoint():
 
 
 class MappingProgressControlTests(unittest.TestCase):
+    def test_mapping_skill_entry_fits_the_health_budget(self):
+        entry = SCRIPT.parents[1] / 'SKILL.md'
+        self.assertLessEqual(entry.stat().st_size, 8192)
+
     def test_ready_batch_allowed_without_mutation_or_science_approval(self):
         state = checkpoint()
         before = copy.deepcopy(state)
