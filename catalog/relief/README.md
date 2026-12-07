@@ -120,6 +120,25 @@ not an automatic fallback; the full previous pointer is preserved in git.
 
 ### Lead-operated Central transport (AGE-458)
 
+For a first Central whole-line contour preview, prepare the data-only overlay
+and boxed draft assets locally from the completed regional build. Use a clean
+checkout at the freshly fetched protected `main` SHA and the envelope digest
+recorded by the producer, not a digest inferred from a replacement file:
+
+```sh
+git fetch origin main
+python scripts/relief/prepare_first_central_preview.py --base BASE_SHA --region ID \
+    --envelope OUT/ID/review/GEN/envelope.json --envelope-sha256 ENVELOPE_SHA \
+    --out NEW_PRIVATE_DIR
+```
+
+`assembly.json` lists the six files under `overlay/` and the hashes of the
+objects under `draft-assets/`. Keep the whole directory private; the CLI never
+pushes a candidate, uploads assets, grants R8, or authorizes production. The
+pointer's schema literal `reviewed` is not an approval. Use the existing
+candidate and preview controls for the next step. Undo local preparation by
+moving only the new output directory aside; to undo the code, revert its PR.
+
 Each Central region has its own preview Worker (`skippercast-central-<region>-stage`)
 and feeds bucket (`skippercast-feeds-central-<region>-stage`). Use the region's Worker
 origin and reconcile custody for that region before dispatching
