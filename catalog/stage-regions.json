@@ -4,6 +4,10 @@
       "contours": "fit-whole-line",
       "group": "central"
     },
+    "bodega-point-reyes": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
     "cambria-san-simeon": {
       "contours": "fit-whole-line",
       "group": "central"
