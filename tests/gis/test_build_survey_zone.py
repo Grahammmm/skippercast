@@ -1,6 +1,7 @@
 """Offline CLI fixtures for the R5c mapping zone and honest detail labels."""
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 
@@ -73,8 +74,8 @@ def region_inputs(tmp_path):
     ]}
     write_json("selection.json", selection)
 
-    def run(out="out", *, support=True, ok=True):
-        command = [sys.executable, str(ROOT / "scripts" / "build_survey_zone.py"),
+    def run(out="out", *, support=True, ok=True, script=ROOT / "scripts" / "build_survey_zone.py"):
+        command = [sys.executable, str(script),
                    "--region", "region.json", "--coarse", "coarse.tif", "--water", "water.geojson",
                    "--mosaic", ".", "--selection", "selection.json", "--output", out,
                    "--coarse-source", "statewide-fixture", "--coarse-date", "2024-01-03"]
@@ -87,6 +88,18 @@ def region_inputs(tmp_path):
         return tuple((tmp_path / out / f"{kind}.geojson").read_bytes() for kind in ("zone", "detail"))
 
     return run, position, geom, selection, write_json
+
+
+def test_zone_cli_uses_its_producer_checkout(region_inputs, tmp_path):
+    scripts = tmp_path / "checkout" / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "build_survey_zone.py"
+    shutil.copyfile(ROOT / "scripts" / script.name, script)
+    (scripts.parent / "src").symlink_to(ROOT / "src", target_is_directory=True)
+    # An ambient package would win the child interpreter's normal import search.
+    (scripts / "skippercast.py").write_text('raise RuntimeError("wrong checkout")\n')
+    zone, detail = region_inputs[0](script=script)
+    assert json.loads(zone)["features"] and json.loads(detail)["features"]
 
 
 def _at(doc, position, geom):
