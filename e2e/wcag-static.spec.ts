@@ -103,6 +103,24 @@ test.describe('the coverage drawing', () => {
   test.use({viewport: {width: 390, height: 900}, isMobile: false, hasTouch: false});
 
   test('is decorative, holds no controls, and the region list is the only way to a region', async ({page}) => {
+    const ready = 'crescent-city';
+    // Keep the real region list and shell, but don't depend on which regions CI has published.
+    await page.route(url => url.pathname === '/coverage', async route => {
+      const response = await route.fetch();
+      const body = await response.text();
+      expect(body).toMatch(/data-relief-inventory="[^"]*"/);
+      await route.fulfill({response, body: body.replace(/data-relief-inventory="[^"]*"/, `data-relief-inventory="v1:${ready}"`)});
+    });
+    await page.route(`**/catalog/relief/${ready}.json`, route => route.fulfill({json: {
+      region: ready, status: 'reviewed', private: false, bounds: [-125, 41, -124, 42], minzoom: 13, maxzoom: 13,
+      sha256: 'a'.repeat(64), bytes: 4096, digest_root_sha256: 'b'.repeat(64),
+      release_sha256: 'c'.repeat(64), envelope_sha256: 'd'.repeat(64),
+      sources: [{id: 'fixture-survey', attribution: 'Fixture Survey', label: 'measured',
+        vertical_datum: 'NAVD88', survey_dates: ['2025-01-01'], rights_class: 'public', rights: {public_display: 'allowed'}}],
+      detail_summary: {mask: 'transparent-nodata', depth_bands: [
+        {source_id: 'fixture-survey', min_depth_m: 0, max_depth_m: 20, resolution_m: 2, support_class: 3}]},
+      native_support_by_zoom: {13: {tiles: 1, limit_m: 91.44, sources: []}},
+    }}));
     await open(page, 'coverage', '/coverage');
     const svg = page.locator('#coverage-map svg');
     await expect(svg).toHaveAttribute('aria-hidden', 'true');
@@ -121,10 +139,10 @@ test.describe('the coverage drawing', () => {
     await expect(depthLabels).toHaveCount(rects);
     await expect(depthLabels.filter({hasText: /^Depth map: checking…$/})).toHaveCount(0);
     const sourceLinks = depthLabels.locator('a');
-    for (const source of await sourceLinks.all()) {
-      const region = await source.locator('..').getAttribute('data-depth-region');
-      await expect(source).toHaveAttribute('href', `/sources#region-${region}`);
-    }
+    await expect(sourceLinks).toHaveCount(1);
+    const source = page.locator(`#coverage-list [data-depth-region="${ready}"] a`);
+    await expect(source).toHaveAttribute('href', `/sources#region-${ready}`);
+    await expect(regionLinks.first()).toHaveAttribute('href', `/map?region=${ready}`);
     const tabStops = await regionLinks.or(sourceLinks).all();
     await tabStops[0]!.focus();
     for (const stop of tabStops.slice(1)) {
