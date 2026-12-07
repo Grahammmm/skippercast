@@ -1,0 +1,31 @@
+{
+  "region": "san-diego",
+  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. In this frame every NOAA CUSP row naming an NGS project leaves SRC_CITA blank, and three blank-provenance 2010-05-03 rows (near 32.93, 33.01 and 33.23 N) are the only NOAA lines closing the shore there.",
+  "admit_blank_citation_source_ids": [
+    "GC10511",
+    "GC10871",
+    "GC10941",
+    "GC10965",
+    "GC11011",
+    "GC11089",
+    "GC11256",
+    "GC11312",
+    "GC11673",
+    "GC12030",
+    "GC12104",
+    "p-CA1101"
+  ],
+  "substitutes": [
+    {
+      "id": "ca1101a-gc10871-mhw",
+      "name": "NOAA NGS project CA1101A (GC10871) mean high water, 2009",
+      "approximate": "Replaces three NOAA CUSP rows without a source ID (2010-05-03 USDA-FSA photography, HOR_ACC 9 m) with the original 2009 NOAA lidar MHW line within 250 m of them; the two disagree by up to 250 m near 33.23 N.",
+      "archive": "CA1101A.zip",
+      "sha256": "da036d896dfe91857f1cbebc2f8d9148c12023a02c52980882c59e560c531af1",
+      "layer": "softcopyl1",
+      "SOURCE_ID": "GC10871",
+      "ATTRIBUTE": "Natural.Mean High Water",
+      "replaces": {"cell": "N30W120", "rows": [795, 797, 805]}
+    }
+  ]
+}
