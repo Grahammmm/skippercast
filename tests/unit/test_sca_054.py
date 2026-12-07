@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from skippercast.platform import build, contracts
+from tests._support import ROOT
 
 
 SOURCE = 'fixture-source'
@@ -127,7 +128,7 @@ def test_build_reads_once_and_keeps_its_snapshot(tmp_path, monkeypatch, syntheti
 
 def test_channel_extents_in_generated_index(tmp_path, monkeypatch, synthetic_build):
     ids, _ = synthetic_build
-    channel = json.loads((Path(__file__).resolve().parents[2] / 'regions/santa-barbara-channel/region.json').read_text())
+    channel = json.loads((ROOT / 'regions/santa-barbara-channel/region.json').read_text())
     assert channel['status'] == 'draft'
     original_load = build.load_region
 
