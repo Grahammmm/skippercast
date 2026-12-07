@@ -172,6 +172,40 @@ def test_explicit_shots_runtime_cannot_resolve_into_the_forbidden_root(box, caps
     assert not box.calls()
 
 
+def test_explicit_shots_camera_is_previewed_and_qa_uses_its_receipt(box, capsys):
+    camera = ('--shots-camera', '-124.14', '41.28')
+    assert box.run(*camera, '--dry-run') == 0
+    assert '--lon -124.14 --lat 41.28' in capsys.readouterr().out
+    assert not box.calls()
+
+    box.codes({'qa': 1})
+    assert box.run(*camera) == 1
+    assert [c for c in box.calls() if '--lon' in c or '--lat' in c] == [
+        ['shots', '--region', 'morro-bay', '--out', str(box.out), '--basemap', str(box.basemap),
+         '--lon', '-124.14', '--lat', '41.28'],
+    ]
+    qa = next(c for c in box.calls() if c[0] == 'qa')
+    assert qa[qa.index('--shots') + 1] == str(box.out / 'morro-bay' / 'shots' / SHOT_GEN / 'shots.json')
+    assert 'envelope' not in box.ran()
+
+
+@pytest.mark.parametrize(('values', 'through', 'error'), [
+    (('-124.14',), 'shots', 'expected 2 arguments'),
+    (('nan', '41.28'), 'shots', 'WGS84'),
+    (('-124.14', 'inf'), 'shots', 'WGS84'),
+    (('181', '41.28'), 'shots', 'WGS84'),
+    (('-124.14', '-91'), 'shots', 'WGS84'),
+    (('-124.14', '41.28'), 'package', 'requires shots'),
+])
+def test_invalid_shots_camera_stops_before_any_stage(box, capsys, values, through, error):
+    with pytest.raises(SystemExit) as exc:
+        box.run('--shots-camera', *values, through=through)
+    assert exc.value.code == 2
+    assert error in capsys.readouterr().err
+    assert not box.calls()
+    assert not box.out_tree()
+
+
 def pinned_file(path, content):
     path.write_bytes(content)
     return {'path': str(path), 'sha256': hashlib.sha256(content).hexdigest()}
