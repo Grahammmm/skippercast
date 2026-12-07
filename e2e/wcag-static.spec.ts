@@ -109,15 +109,28 @@ test.describe('the coverage drawing', () => {
     await expect(svg).toHaveAttribute('focusable', 'false');
     expect(await svg.locator('a, button, input, select, textarea, [tabindex], [role="link"], [role="button"]').count()).toBe(0);
     const rects = await svg.locator('rect.cov-active, rect.cov-preview').count();
-    const hrefs = await page.locator('#coverage-list li > a').evaluateAll(links => links.map(link => link.getAttribute('href')));
+    const regionLinks = page.locator('#coverage-list li > a');
+    const hrefs = await regionLinks.evaluateAll(links => links.map(link => link.getAttribute('href')));
+    expect(hrefs.length).toBeGreaterThan(1);
     expect(hrefs.length).toBe(rects);
     expect(new Set(hrefs).size).toBe(hrefs.length);
     for (const href of hrefs) expect(href).toMatch(/^\/map\?region=[a-z0-9-]+$/);
-    // Keyboard: Tab from the first region link lands on the second region link, never on a drawn box.
-    await page.locator('#coverage-list li > a').first().focus();
-    await page.keyboard.press('Tab');
-    expect(await page.evaluate(() => document.activeElement?.closest('#coverage-list li > a') !== null && !document.activeElement?.closest('svg'))).toBe(true);
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('href'))).toBe(hrefs[1]);
+    // A ready depth pointer adds an in-row Sources link asynchronously. Check the real
+    // tab order after those checks finish: region and Sources links, never a drawn box.
+    const depthLabels = page.locator('#coverage-list [data-depth-region]');
+    await expect(depthLabels).toHaveCount(rects);
+    await expect(depthLabels.filter({hasText: /^Depth map: checking…$/})).toHaveCount(0);
+    const sourceLinks = depthLabels.locator('a');
+    for (const source of await sourceLinks.all()) {
+      const region = await source.locator('..').getAttribute('data-depth-region');
+      await expect(source).toHaveAttribute('href', `/sources#region-${region}`);
+    }
+    const tabStops = await regionLinks.or(sourceLinks).all();
+    await tabStops[0]!.focus();
+    for (const stop of tabStops.slice(1)) {
+      await page.keyboard.press('Tab');
+      await expect(stop).toBeFocused();
+    }
   });
 });
 
