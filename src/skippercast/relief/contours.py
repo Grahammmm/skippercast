@@ -682,7 +682,7 @@ def _selected_pair(collection, region, view):
         sizes = tuple(_json_bytes(document) + 1 for document in original)
         compacted = any(size > cap for size, cap in zip(sizes, budgets))
         if compacted:
-            if region.get('id') == 'point-arena-bodega':
+            if region.get('id') in {'point-arena-bodega', 'point-reyes-pigeon'}:
                 collection = _compact_arena(collection, overview, budgets, sizes, view)
             else:
                 collection = _compact_morro(collection, overview, budgets, sizes, view,

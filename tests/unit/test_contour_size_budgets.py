@@ -168,12 +168,12 @@ def test_central_coast_regions_get_the_same_whole_line_budget(morro_pair, region
     # The Arena band floor precedes the best-effort group pass; allow enough
     # room for both here while still requiring the writer to compact.
     caps = (tuple(len(_encoded(item)) - 1 for item in (original, dc.overview_contours(original)))
-            if region_id == 'point-arena-bodega' else tuple(map(len, expected)))
+            if region_id in {'point-arena-bodega', 'point-reyes-pigeon'} else tuple(map(len, expected)))
     monkeypatch.setattr(dc, 'size_budgets', lambda _: caps)
     metrics = contours.build(ctx, tmp_path)
     assert metrics['compacted'] is True
     actual = tuple((tmp_path / n).read_bytes() for n in ('contours.geojson', 'contours-overview.geojson'))
-    if region_id == 'point-arena-bodega':
+    if region_id in {'point-arena-bodega', 'point-reyes-pigeon'}:
         full, overview = map(json.loads, actual)
         assert all(len(value) <= cap for value, cap in zip(actual, caps))
         assert dc.overview_contours(full) == overview
@@ -191,11 +191,12 @@ def test_every_staged_region_gets_the_whole_line_fit():
     assert set(preview.REGIONS) <= contours.WHOLE_LINE_BUDGET_REGIONS
 
 
-def test_arena_compaction_retains_separated_coast_sections(morro_pair, monkeypatch):
+@pytest.mark.parametrize('region_id', ['point-arena-bodega', 'point-reyes-pigeon'])
+def test_arena_compaction_retains_separated_coast_sections(morro_pair, monkeypatch, region_id):
     # The same source/depth/tier can span separate coastal cells. A fitting
     # algorithm that keeps only one line per group loses the other cells.
     ctx, original, _ = morro_pair
-    ctx.contour_job[1]['id'] = original['provenance']['region_id'] = 'point-arena-bodega'
+    ctx.contour_job[1]['id'] = original['provenance']['region_id'] = region_id
     feature = original['features'][0]
     north = [[0.1, 0.8], [0.2, 0.8]]
     south = [[0.1, 0.2], [0.2, 0.2]]
@@ -234,9 +235,10 @@ def test_arena_band_floor_prefers_incremental_cost_over_new_group(morro_pair, mo
     assert tuple(map(lambda item: len(_encoded(item)), (full, overview))) == caps
 
 
-def test_arena_refuses_if_overview_bands_do_not_fit(morro_pair, monkeypatch):
+@pytest.mark.parametrize('region_id', ['point-arena-bodega', 'point-reyes-pigeon'])
+def test_arena_refuses_if_overview_bands_do_not_fit(morro_pair, monkeypatch, region_id):
     ctx, original, _ = morro_pair
-    ctx.contour_job[1]['id'] = original['provenance']['region_id'] = 'point-arena-bodega'
+    ctx.contour_job[1]['id'] = original['provenance']['region_id'] = region_id
     feature = original['features'][0]
     feature['geometry']['coordinates'] = [[[0.1, 0.8], [0.2, 0.8]], [[0.1, 0.2], [0.2, 0.2]]]
     original['features'] = [feature]
