@@ -106,6 +106,9 @@ def test_region_manifests_select_rights_priority_and_certified_area(tmp_path):
                             provenance_id='8657-void-fill' if ident == 'usgs-coned-ca-8657' else None,
                             provenance_class='measured' if ident == 'nominal-1m' else 'unknown',
                             rights_class='private'))
+        if ident == 'usgs-coned-ca-8657':
+            # Acquisition receipts use tile IDs, not the registry's product ID.
+            rows[-1].update(id='CentCA_north_Topobathy_CoNED_1m_A1', family='coned_central')
         if ident == 'usgs-morro-bay':
             # Display is allowed even though the source cannot be redistributed
             # and its terms have not been approved in the registry.
