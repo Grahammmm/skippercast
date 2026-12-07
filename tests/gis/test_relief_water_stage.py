@@ -451,3 +451,77 @@ def test_bulk_cusp_mouth_closure_and_island(held, monkeypatch, closed):
     ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
     assert ocean.contains(Point(-119.97, 38.02)) and not ocean.contains(Point(-119.989, 38.02))
     assert not ocean.contains(Point(-119.955, 38.02))
+
+
+def _zip_layer(base, rows, fields):
+    """Write ``rows`` of (points, record) as a NAD83 polyline shapefile zipped beside ``base``."""
+    with shapefile.Writer(str(base), shapeType=shapefile.POLYLINE) as writer:
+        for field in fields:
+            writer.field(field, 'C')
+        for points, record in rows:
+            writer.line([points])
+            writer.record(*record)
+    archive = base.with_suffix('.zip')
+    with ZipFile(archive, 'w') as zip_file:
+        zip_file.writestr(base.name + '.prj', CRS.from_epsg(4269).to_wkt())
+        for ext in ('.shp', '.shx', '.dbf'):
+            zip_file.write(base.with_suffix(ext), base.name + ext)
+    return archive
+
+
+@pytest.mark.parametrize('case', ['no admission', 'substitute', 'wrong original SHA', 'no original dir',
+                                  'replaced row has a source ID'])
+def test_bulk_cusp_region_source_admission(held, monkeypatch, case):
+    """A pinned water-sources.json admits named blank-citation projects and swaps a named row for an original."""
+    cell = held.dir / 'N35W125'
+    gap = [(-119.962, 38.015), (-119.962, 38.025)]
+    gap_id = 'B' if case == 'replaced row has a source ID' else ''
+    cell_zip = _zip_layer(cell, [
+        ([(-119.962, 37.99), (-119.962, 38.015)], ('NOAA', 'A', '', '20200101', '18')),
+        ([(-119.962, 38.025), (-119.962, 38.06)], ('NOAA', 'A', '', '20200101', '18')),
+        (gap, ('NOAA', gap_id, 'USDA-FSA', '20100503', '9')),  # row 2: the reach to replace
+        ([(-119.980, 37.99), (-119.980, 38.06)], ('NOAA', 'Z', '', '20200101', '18')),  # not admitted
+    ], _BULK_FIELDS_ORDER)
+    monkeypatch.setattr(water, '_BULK_ARCHIVES', {cell.name: ([-121, 37, -119, 39], _sha(cell_zip))})
+    originals = held.root / 'originals'
+    originals.mkdir()
+    original = _zip_layer(originals / 'orig', [
+        ([(-119.9621, 37.99), (-119.9621, 38.06)], ('GX', 'Natural.Mean High Water', '5.0', '1')),
+        ([(-119.9621, 37.99), (-119.9621, 38.06)], ('GY', 'Natural.Mean High Water', '5.0', '2')),
+    ], ('SOURCE_ID', 'ATTRIBUTE', 'HOR_ACC', 'FEATURE_ID'))
+    sources = held.config.parent / water.SOURCES
+    if case != 'no admission':
+        sources.write_text(json.dumps({'region': _REGION, 'admit_blank_citation_source_ids': ['A'], 'substitutes': [{
+            'id': 'orig-gx', 'name': 'Synthetic original', 'approximate': 'within 250 m',
+            'archive': original.name, 'sha256': '0' * 64 if case == 'wrong original SHA' else _sha(original),
+            'layer': 'orig', 'SOURCE_ID': 'GX', 'ATTRIBUTE': 'Natural.Mean High Water',
+            'replaces': {'cell': cell.name, 'rows': [2]}}]}))
+    args = ['water', '--out', str(held.out), '--region', _REGION, '--region-config', str(held.config),
+            '--shoreline-bulk', str(held.dir)]
+    if case != 'no original dir':
+        args += ['--shoreline-original', str(originals)]
+    code = cli.main(args)
+    receipt = _receipt(held.region)
+    reasons = {'no admission': 'no shoreline lines in the frame', 'wrong original SHA': 'SHA-256 mismatch for NOAA original',
+               'no original dir': 'pass --shoreline-original', 'replaced row has a source ID': 'are not NOAA rows lacking'}
+    if case in reasons:
+        assert code == 4 and receipt['status'] == 'held' and reasons[case] in receipt['held_reason']
+        _no_output(held.region)
+        return
+    assert code == 0
+    assert {'path': str(sources), 'role': 'water-sources', 'sha256': _sha(sources)} in receipt['inputs']
+    assert {'path': str(original), 'role': 'shoreline-original-archive', 'sha256': _sha(original)} in receipt['inputs']
+    geojson, report_path = _output_paths(held.region)
+    report = json.loads(report_path.read_bytes())
+    assert [row['index'] for row in report['inputs']['records']] == [0, 1]  # Z stays out; row 2 is replaced
+    admitted = report['inputs']['water_sources']
+    assert admitted['sha256'] == _sha(sources) and admitted['admit_blank_citation_source_ids'] == ['A']
+    [substitute] = admitted['approximate_substitutes']
+    assert (substitute['id'], substitute['name'], substitute['features']) == ('orig-gx', 'Synthetic original', 1)
+    assert 1100 < substitute['length_m'] < 1700  # the 1.1 km gap plus 250 m corridors, not the whole original
+    assert report['hor_acc_values_m'] == [5.0, 18.0] and report['close_m'] == 18.0
+    ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
+    assert ocean.contains(Point(-119.97, 38.02)) and not ocean.contains(Point(-119.955, 38.02))
+
+
+_BULK_FIELDS_ORDER = ('DAT_SET_CR', 'SOURCE_ID', 'SRC_CITA', 'SRC_DATE', 'HOR_ACC')

@@ -11,6 +11,14 @@ A ``water-closures.json`` beside the region config lists approximate mouth
 closures (G 2026-12-04: the official NOAA shoreline, approximate near river
 mouths). Each joins the NOAA line at both ends and only removes water landward
 of it; ``water.json`` lists them for the sources page.
+
+A ``water-sources.json`` beside the region config is a reviewed, region-scoped
+source admission for the bulk path (HOLDS S1: the official NOAA shoreline; where
+sources disagree, mark it approximate). It may admit named NOAA project
+``SOURCE_ID`` values whose rows lack ``SRC_CITA``, and replace named bulk rows
+that lack provenance with an official NOAA project original (pinned archive in
+``--shoreline-original DIR``), clipped to ``CONNECT_M`` corridors around those
+rows. ``water.json`` lists each substitute as approximate for the sources page.
 """
 
 from importlib.util import module_from_spec, spec_from_file_location
@@ -18,7 +26,7 @@ from io import BytesIO
 import json
 from math import ceil, floor, isfinite
 from pathlib import Path
-from typing import Iterable, cast
+from typing import Collection, Iterable, cast
 from zipfile import ZipFile
 
 import numpy as np
@@ -45,6 +53,7 @@ CONNECT_M = 250.0
 # A mouth closure must stay a short barrier across an inlet, not a redrawn coast.
 MAX_CLOSURE_M = 3000.0
 CLOSURES = 'water-closures.json'
+SOURCES = 'water-sources.json'
 CUSP_SCRIPT = 'scripts/shoreline/import_cusp.py'
 CODE_FILES = (CUSP_SCRIPT, 'skippercast.platform.shoreline', 'skippercast.relief.border')
 
@@ -312,6 +321,8 @@ def add_arguments(parser):
     source.add_argument('--shoreline-bulk', type=Path, metavar='DIR',
                         help='directory containing the pinned NOAA CUSP bulk ZIPs')
     parser.add_argument('--us-boundary', type=Path, help='owner-reviewed US-waters polygon GeoJSON')
+    parser.add_argument('--shoreline-original', type=Path, metavar='DIR',
+                        help=f'directory containing the pinned NOAA originals named by a region {SOURCES}')
 
 
 def plan(ctx):
@@ -328,6 +339,7 @@ def plan(ctx):
         if ctx.args.us_boundary is not None:
             inputs.append(receipts.Input(ctx.args.us_boundary, 'us-boundary'))
         _closure_input(ctx, inputs)
+        _sources_input(ctx, inputs)
         return receipts.Plan(inputs, {'close_m': 'max stated HOR_ACC', 'connect_m': CONNECT_M})
 
     manifest = ctx.args.shoreline_manifest
@@ -389,6 +401,123 @@ def _closures(ctx, region_id):
     return closures
 
 
+def sources_path(ctx):
+    return mosaic.region_config(ctx).parent / SOURCES
+
+
+def _read_sources(data, region_id):
+    """Parse a region source admission; raise ValueError (and friends) on any malformed field."""
+    doc = json.loads(data)
+    if doc['region'] != region_id:
+        raise ValueError(f"lists region {doc['region']!r}")
+    admit = doc.get('admit_blank_citation_source_ids', [])
+    if not isinstance(admit, list) or not all(isinstance(v, str) and v.strip() for v in admit):
+        raise ValueError('admit_blank_citation_source_ids must list nonempty strings')
+    substitutes = doc.get('substitutes', [])
+    ids = [row['id'] for row in substitutes]
+    if len(set(ids)) != len(ids):
+        raise ValueError('expected substitutes with unique ids')
+    for row in substitutes:
+        if not all(isinstance(row[key], str) and row[key].strip()
+                   for key in ('id', 'name', 'approximate', 'archive', 'sha256', 'layer', 'SOURCE_ID', 'ATTRIBUTE')):
+            raise ValueError(f"substitute {row.get('id')!r} lacks a named field")
+        if Path(row['archive']).name != row['archive']:
+            raise ValueError(f"substitute {row['id']!r} archive must be a file name")
+        rows = row['replaces']['rows']
+        if (not isinstance(row['replaces']['cell'], str) or not rows
+                or not all(isinstance(v, int) and v >= 0 for v in rows)):
+            raise ValueError(f"substitute {row['id']!r} must replace named bulk rows")
+    if not admit and not substitutes:
+        raise ValueError('admits and substitutes nothing')
+    return set(admit), substitutes
+
+
+def _sources_input(ctx, inputs):
+    path = sources_path(ctx)
+    if not path.is_file():
+        return
+    inputs.append(receipts.Input(path, 'water-sources'))
+    if ctx.args.shoreline_original is None:
+        return  # build holds when a substitute needs an original
+    try:
+        _, substitutes = _read_sources(path.read_bytes(), mosaic.read_json(mosaic.region_config(ctx))['id'])
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        return  # build re-reads the pinned bytes and holds with the reason
+    inputs.extend(receipts.Input(ctx.args.shoreline_original / row['archive'], 'shoreline-original-archive')
+                  for row in substitutes)
+
+
+def _sources(ctx, region_id):
+    """The pinned region source admission, or ``(set(), [], None)`` when the region lists none."""
+    pending = receipts.read_receipt(ctx.region.receipt_path('water', ctx.scope))
+    assert pending is not None
+    expected = next((row['sha256'] for row in pending['inputs'] if row['role'] == 'water-sources'), None)
+    if expected is None:
+        return set(), [], None
+    data = sources_path(ctx).read_bytes()
+    observed = receipts.sha256_bytes(data)
+    if observed != expected:
+        raise receipts.Held(f'SHA-256 mismatch for {SOURCES}: expected {expected}, observed {observed}')
+    try:
+        admit, substitutes = _read_sources(data, region_id)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise receipts.Held(f'unreadable {SOURCES}: {exc}') from None
+    if substitutes and ctx.args.shoreline_original is None:
+        raise receipts.Held(f'{SOURCES} names NOAA originals; pass --shoreline-original DIR')
+    attempt = {row['path']: row['sha256'] for row in pending['inputs'] if row['role'] == 'shoreline-original-archive'}
+    for row in substitutes:
+        path = ctx.args.shoreline_original / row['archive']
+        got = receipts.sha256_bytes(path.read_bytes())
+        if got != row['sha256'] or got != attempt.get(str(path)):
+            raise receipts.Held(f"SHA-256 mismatch for NOAA original {row['archive']}: listed {row['sha256']}, "
+                                f"attempt {attempt.get(str(path))}, observed {got}")
+        row['path'] = path
+    return admit, substitutes, expected
+
+
+def _substitute_lines(substitutes, replaced, scope, metric):
+    """Clip each pinned NOAA original to ``CONNECT_M`` corridors around the rows it replaces."""
+    import shapefile
+
+    inverse = Transformer.from_crs(3310, 4326, always_xy=True)
+    lines, report = [], []
+    for row in substitutes:
+        want = [(row['replaces']['cell'], index) for index in row['replaces']['rows']]
+        missing = [key for key in want if key not in replaced]
+        if missing:
+            raise receipts.Held(f"substitute {row['id']!r}: bulk rows {missing} are not NOAA rows lacking "
+                                'provenance in the frame')
+        window = shapely.union_all([_project(replaced[key], metric) for key in want]).buffer(CONNECT_M)
+        with ZipFile(row['path']) as archive:
+            crs = CRS.from_wkt(archive.read(f"{row['layer']}.prj").decode('ascii'))
+            forward = Transformer.from_crs(crs, 4326, always_xy=True)
+            parts = {ext: BytesIO(archive.read(f"{row['layer']}.{ext}")) for ext in ('shp', 'shx', 'dbf')}
+            with shapefile.Reader(**parts, encoding='latin-1') as reader:
+                picked, length = 0, 0.0
+                for feature in reader.iterShapeRecords():
+                    attrs = feature.record.as_dict()
+                    if (attrs.get('SOURCE_ID') != row['SOURCE_ID'] or attrs.get('ATTRIBUTE') != row['ATTRIBUTE']
+                            or not feature.shape.points):
+                        continue
+                    geometry = _project(shape(feature.shape.__geo_interface__), forward).intersection(scope)
+                    clipped = [part for line in _line_parts(geometry)
+                               for part in _line_parts(_project(line, metric).intersection(window))]
+                    if not clipped:
+                        continue
+                    accuracy = _accuracy(attrs, f"{row['id']}-{attrs.get('FEATURE_ID')}")
+                    picked += 1
+                    for part in clipped:
+                        length += part.length
+                        lines.append((_project(part, inverse), accuracy))
+        if not picked:
+            raise receipts.Held(f"substitute {row['id']!r}: no {row['SOURCE_ID']} {row['ATTRIBUTE']} line "
+                                'within the replaced corridors')
+        report.append({'id': row['id'], 'name': row['name'], 'approximate': row['approximate'],
+                       'archive': row['archive'], 'sha256': row['sha256'], 'SOURCE_ID': row['SOURCE_ID'],
+                       'replaces': row['replaces'], 'features': picked, 'length_m': round(length, 1)})
+    return lines, report
+
+
 def _cusp():
     """The merged CUSP importer; the stage uses its decoder with held bytes, never its fetch."""
     spec = spec_from_file_location('import_cusp', repo_root() / CUSP_SCRIPT)
@@ -442,7 +571,7 @@ def _reviewed_boundary(ctx):
     return boundary
 
 
-def _bulk_lines(ctx, frame):
+def _bulk_lines(ctx, frame, admit: Collection[str] = (), replace: Collection[tuple[str, int]] = ()):
     import shapefile  # Optional survey dependency; not needed by the tile path.
 
     scope = box(*frame)
@@ -454,7 +583,7 @@ def _bulk_lines(ctx, frame):
     assert pending is not None
     attempt_pins = {row['path']: row['sha256'] for row in pending['inputs'] if row['role'] == 'shoreline-bulk-archive'}
     source_date = _cusp().source_date
-    lines, records, archives, islands, island_records = [], [], [], [], []
+    lines, records, archives, islands, island_records, replaced = [], [], [], [], [], {}
     for cell, path, expected in jobs:
         data = path.read_bytes()
         observed = receipts.sha256_bytes(data)
@@ -476,8 +605,13 @@ def _bulk_lines(ctx, frame):
                     if props['DAT_SET_CR'] != 'NOAA' or not row.shape.points:
                         continue
                     geometry = _project(shape(row.shape.__geo_interface__), forward)
-                    if (not all(props[key] is not None and str(props[key]).strip() for key in ('SOURCE_ID', 'SRC_CITA'))
-                            or not source_date(props['SRC_DATE'])):
+                    cited = str(props['SRC_CITA'] or '').strip()
+                    named = str(props['SOURCE_ID'] or '').strip()
+                    if not named or not (cited or named in admit) or not source_date(props['SRC_DATE']):
+                        if (cell, index) in replace and not named:
+                            # A substitute replaces this row; it is never shoreline or island itself.
+                            replaced[(cell, index)] = geometry.intersection(scope)
+                            continue
                         # A NOAA island ring without provenance fields still bars water (G 2026-12-04).
                         rings = [ring for ring in _line_parts(geometry)
                                  if ring.is_closed and len(ring.coords) >= 4 and scope.contains(ring)]
@@ -491,10 +625,10 @@ def _bulk_lines(ctx, frame):
                     accuracy = _accuracy(props, f'cusp-{cell}-{index}')
                     records.append({'cell': cell, 'index': index, **_jsonable(props)})
                     lines.extend((line, accuracy) for line in clipped)
-    inputs = {'archives': archives, 'records': records}
+    inputs: dict = {'archives': archives, 'records': records}
     if island_records:
         inputs['island_records'] = island_records
-    return lines, {accuracy for _, accuracy in lines}, (), inputs, islands
+    return lines, {accuracy for _, accuracy in lines}, (), inputs, islands, replaced
 
 
 def _jsonable(props):
@@ -570,9 +704,21 @@ def build(ctx, out_dir):
     bounds = config['bounds']
     frame = _frame_bounds(bounds)
     if ctx.args.shoreline_bulk is not None:
-        lines, accuracies, unavailable, source_inputs, islands = _bulk_lines(ctx, frame)
+        admit, substitutes, sources_sha = _sources(ctx, region_id)
+        replace = {(row['replaces']['cell'], index) for row in substitutes for index in row['replaces']['rows']}
+        lines, accuracies, unavailable, source_inputs, islands, replaced = _bulk_lines(ctx, frame, admit, replace)
+        if sources_sha is not None:
+            metric = Transformer.from_crs(4326, 3310, always_xy=True)
+            extra, approximate = _substitute_lines(substitutes, replaced, box(*frame), metric)
+            lines.extend(extra)
+            accuracies = {accuracy for _, accuracy in lines}
+            source_inputs['water_sources'] = {'sha256': sources_sha,
+                                              'admit_blank_citation_source_ids': sorted(admit),
+                                              'approximate_substitutes': approximate}
         _check_shoreline_input(lines, max(accuracies, default=0.0), region_id)
     else:
+        if sources_path(ctx).is_file():
+            raise receipts.Held(f'{SOURCES} applies only to --shoreline-bulk')
         lines, accuracies, unavailable, source_inputs = _tile_lines(ctx.water_job, region_id, bounds, frame)
         islands = []
     close_m = max(accuracies)
