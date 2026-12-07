@@ -1,9 +1,11 @@
 """Operator contract: prepare only reviewed public bytes; refuse changed authority before writes."""
+from email.message import Message
 import fcntl
 import hashlib
 from io import BytesIO
 import json
 from types import SimpleNamespace
+from urllib.error import HTTPError
 
 import pytest
 
@@ -76,6 +78,7 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
         url: str
 
     def read(request, timeout):
+        assert request.get_header('User-agent').startswith('SkipperCast-Release/1.0 Python-urllib/')
         response = Response(pages[request.full_url])
         response.url = request.full_url
         return response
@@ -94,6 +97,20 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
         op.preview(args, data, pointer)
     args, data, origin = expected[0]
     assert op.preview(args, data, pointer) == origin
+
+
+def test_denied_stage_read_reports_status_and_stops(monkeypatch):
+    calls = []
+
+    def denied(request, timeout):
+        calls.append(request.full_url)
+        raise HTTPError(request.full_url, 403, 'private provider detail', Message(), None)
+
+    monkeypatch.setattr(op, 'urlopen', denied)
+    with pytest.raises(op.Refusal) as failure:
+        op.served(op.LEGACY_STAGE, 'deploy.json')
+    assert str(failure.value) == 'preview read refused: deploy.json (HTTP 403)'
+    assert calls == [op.LEGACY_STAGE + '/deploy.json']
 
 
 @pytest.mark.parametrize('packet', [False, True])

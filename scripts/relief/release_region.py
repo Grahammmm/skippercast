@@ -14,6 +14,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from typing import Literal, overload
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -101,10 +102,15 @@ def blob(commit, path):
 
 
 def served(origin, path):
-    request = Request(origin + '/' + path, headers={'Cache-Control': 'no-cache'})
-    with urlopen(request, timeout=30) as response:
-        require(response.url == request.full_url, 'unexpected preview redirect')
-        data = response.read(32 * 1024 * 1024 + 1)
+    agent = f'SkipperCast-Release/1.0 Python-urllib/{sys.version_info.major}.{sys.version_info.minor}'
+    request = Request(origin + '/' + path, headers={'Cache-Control': 'no-cache', 'User-Agent': agent})
+    try:
+        with urlopen(request, timeout=30) as response:
+            require(response.url == request.full_url, 'unexpected preview redirect')
+            data = response.read(32 * 1024 * 1024 + 1)
+    except HTTPError as error:
+        error.close()
+        raise Refusal(f'preview read refused: {path} (HTTP {error.code})') from None
     require(len(data) <= 32 * 1024 * 1024, 'preview response too large')
     return data
 
