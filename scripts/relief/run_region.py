@@ -374,8 +374,8 @@ def stage_extras(args, out):
         extra['census-bind'] = ['--from', args.census, '--sha256', args.census_sha256]
     if node := getattr(args, 'node', None):
         extra['shots'] += ['--node', node]
-    if args.shots_camera is not None:
-        lon, lat = args.shots_camera
+    if camera := getattr(args, 'shots_camera', None):
+        lon, lat = camera
         extra['shots'] += ['--lon', str(lon), '--lat', str(lat)]
     for stage in SCOPED_STAGES:
         extra[stage] = ['--scope', args.scope]
