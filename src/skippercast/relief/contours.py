@@ -596,11 +596,16 @@ def _compact_arena(full, overview, budgets, sizes, view):
         empty = {**feature, 'geometry': {**feature['geometry'], 'coordinates': []}}
         return _json_bytes(empty) + _json_bytes(line), True
 
-    def add(i, j):
+    def additions_for(i, j):
         amount, new = cost(i, j)
         indices = (0, 1) if id(full['features'][i]) in visible else (0,)
         additions = {k: amount + (int(counts[k] > 0) + len(str(counts[k] + 1)) - len(str(counts[k]))
                                   if new else 0) for k in indices}
+        return additions, new
+
+    def add(i, j):
+        additions, new = additions_for(i, j)
+        indices = additions.keys()
         if any(used[k] + additions[k] > budgets[k] for k in indices):
             return False
         for k in indices:
@@ -616,7 +621,7 @@ def _compact_arena(full, overview, budgets, sizes, view):
         if key[0]:
             continue
         if not any(add(i, j) for i, j in sorted(parts, key=lambda part: (
-                _line_group(full['features'][part[0]]) in covered, cost(*part)[0], part))):
+                additions_for(*part)[0][0], part))):
             raise receipts.ReceiptError(f'{overflow}; cannot retain overview latitude band {key[1]}')
 
     groups = defaultdict(list)

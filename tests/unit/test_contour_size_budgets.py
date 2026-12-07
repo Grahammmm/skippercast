@@ -165,13 +165,17 @@ def test_central_coast_regions_get_the_same_whole_line_budget(morro_pair, region
     ctx.contour_job[1]['id'] = region_id
     original['provenance']['region_id'] = compacted['provenance']['region_id'] = region_id
     expected = tuple(map(_encoded, (compacted, dc.overview_contours(compacted))))
-    monkeypatch.setattr(dc, 'size_budgets', lambda _: tuple(map(len, expected)))
+    # The Arena band floor precedes the best-effort group pass; allow enough
+    # room for both here while still requiring the writer to compact.
+    caps = (tuple(len(_encoded(item)) - 1 for item in (original, dc.overview_contours(original)))
+            if region_id == 'point-arena-bodega' else tuple(map(len, expected)))
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: caps)
     metrics = contours.build(ctx, tmp_path)
     assert metrics['compacted'] is True
     actual = tuple((tmp_path / n).read_bytes() for n in ('contours.geojson', 'contours-overview.geojson'))
     if region_id == 'point-arena-bodega':
         full, overview = map(json.loads, actual)
-        assert all(len(value) <= len(cap) for value, cap in zip(actual, expected))
+        assert all(len(value) <= cap for value, cap in zip(actual, caps))
         assert dc.overview_contours(full) == overview
         assert contours._line_counts(full).keys() == contours._line_counts(original).keys()
         original_lines = [line for f in original['features'] for line in f['geometry']['coordinates']]
@@ -208,6 +212,26 @@ def test_arena_compaction_retains_separated_coast_sections(morro_pair, monkeypat
     fitted, _, _, _ = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
     lines = [line for item in fitted['features'] for line in item['geometry']['coordinates']]
     assert north in lines and south in lines
+
+
+def test_arena_band_floor_prefers_incremental_cost_over_new_group(morro_pair, monkeypatch):
+    # Opening a new group in the middle must not crowd out a third band when
+    # adding all three intact lines to the first feature exactly fits.
+    ctx, original, _ = morro_pair
+    ctx.contour_job[1]['id'] = original['provenance']['region_id'] = 'point-arena-bodega'
+    first, second = original['features'][:2]
+    lines = [[[i / 100, lat] for i in range(30)] for lat in (0.21, 0.41, 0.81)]
+    first['geometry']['coordinates'] = lines
+    second['geometry']['coordinates'] = [lines[1]]
+    original['features'] = [first, second]
+    original['provenance']['features'] = 2
+    desired = contours._with_features(original, [first])
+    caps = (len(_encoded(desired)), len(_encoded(dc.overview_contours(desired))))
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: caps)
+    full, overview, _, _ = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
+    assert full == desired
+    assert overview == dc.overview_contours(desired)
+    assert tuple(map(lambda item: len(_encoded(item)), (full, overview))) == caps
 
 
 def test_arena_refuses_if_overview_bands_do_not_fit(morro_pair, monkeypatch):
