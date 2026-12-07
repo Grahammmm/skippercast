@@ -168,7 +168,16 @@ def test_central_coast_regions_get_the_same_whole_line_budget(morro_pair, region
     monkeypatch.setattr(dc, 'size_budgets', lambda _: tuple(map(len, expected)))
     metrics = contours.build(ctx, tmp_path)
     assert metrics['compacted'] is True
-    assert tuple((tmp_path / n).read_bytes() for n in ('contours.geojson', 'contours-overview.geojson')) == expected
+    actual = tuple((tmp_path / n).read_bytes() for n in ('contours.geojson', 'contours-overview.geojson'))
+    if region_id == 'point-arena-bodega':
+        full, overview = map(json.loads, actual)
+        assert all(len(value) <= len(cap) for value, cap in zip(actual, expected))
+        assert dc.overview_contours(full) == overview
+        assert contours._line_counts(full).keys() == contours._line_counts(original).keys()
+        original_lines = [line for f in original['features'] for line in f['geometry']['coordinates']]
+        assert all(line in original_lines for f in full['features'] for line in f['geometry']['coordinates'])
+    else:
+        assert actual == expected
 
 
 def test_every_staged_region_gets_the_whole_line_fit():
@@ -176,6 +185,43 @@ def test_every_staged_region_gets_the_whole_line_fit():
     # originals have reviewed native resolutions (Fort Bragg traced 103 MB against a 3 MB budget).
     from scripts.relief import morro_stage_preview as preview
     assert set(preview.REGIONS) <= contours.WHOLE_LINE_BUDGET_REGIONS
+
+
+def test_arena_compaction_retains_separated_coast_sections(morro_pair, monkeypatch):
+    # The same source/depth/tier can span separate coastal cells. A fitting
+    # algorithm that keeps only one line per group loses the other cells.
+    ctx, original, _ = morro_pair
+    ctx.contour_job[1]['id'] = original['provenance']['region_id'] = 'point-arena-bodega'
+    feature = original['features'][0]
+    north = [[0.1, 0.8], [0.2, 0.8]]
+    south = [[0.1, 0.2], [0.2, 0.2]]
+    feature['geometry']['coordinates'] = [north, south]
+    original['features'] = [feature]
+    original['provenance']['features'] = 1
+    # Trigger fitting while still leaving room for both original segments.
+    original['features'].append({**feature, 'id': 'extra',
+                                 'geometry': {'type': 'MultiLineString', 'coordinates': [north]}})
+    original['provenance']['features'] = 2
+    desired = contours._with_features(original, [feature])
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (len(_encoded(desired)),
+                                                       len(_encoded(dc.overview_contours(desired)))))
+    fitted, _, _, _ = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
+    lines = [line for item in fitted['features'] for line in item['geometry']['coordinates']]
+    assert north in lines and south in lines
+
+
+def test_arena_refuses_if_overview_bands_do_not_fit(morro_pair, monkeypatch):
+    ctx, original, _ = morro_pair
+    ctx.contour_job[1]['id'] = original['provenance']['region_id'] = 'point-arena-bodega'
+    feature = original['features'][0]
+    feature['geometry']['coordinates'] = [[[0.1, 0.8], [0.2, 0.8]], [[0.1, 0.2], [0.2, 0.2]]]
+    original['features'] = [feature]
+    original['provenance']['features'] = 1
+    one = {**feature, 'geometry': {**feature['geometry'], 'coordinates': feature['geometry']['coordinates'][:1]}}
+    one = contours._with_features(original, [one])
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (len(_encoded(one)), len(_encoded(dc.overview_contours(one)))))
+    with pytest.raises(receipts.ReceiptError, match='cannot retain overview latitude band'):
+        contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
 
 
 def test_central_coast_region_drops_a_group_that_no_longer_fits_and_morro_still_refuses(morro_pair, tmp_path, monkeypatch):

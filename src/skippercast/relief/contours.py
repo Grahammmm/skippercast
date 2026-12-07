@@ -552,6 +552,110 @@ def _compact_morro(full, overview, budgets, sizes, view, drop_groups=False):
     return _with_features(full, [protected[i] for i in sorted(protected)])
 
 
+def _compact_arena(full, overview, budgets, sizes, view):
+    """Fit whole original lines, spreading the overview across latitude bands.
+
+    A band's midpoint is a coverage proxy, not proof of continuous coverage.
+    Fail if even one populated overview band cannot be retained.
+    """
+    visible = {id(feature) for feature in overview['features']}
+    pier = view['pier_view']['contours_tier']
+    protected, bands = {}, defaultdict(list)
+    overflow = next(_budget_error(name, size, cap) for name, size, cap in zip(_PAIR_NAMES, sizes, budgets)
+                    if size > cap)
+    for i, feature in enumerate(full['features']):
+        p, geometry = feature['properties'], feature['geometry']
+        if p.get('kind') == 'survey-edge' and geometry['type'] in ('LineString', 'MultiLineString'):
+            protected[i] = feature
+        elif p.get('kind') != 'contour' or geometry['type'] not in ('LineString', 'MultiLineString'):
+            raise receipts.ReceiptError(f'{overflow}; cannot compact protected feature {feature.get("id")}')
+        elif (p.get('estimated') is not True or p['tier'] == pier or 'provenance' in p
+              or geometry['type'] != 'MultiLineString'):
+            protected[i] = feature
+        else:
+            for j, line in enumerate(geometry['coordinates']):
+                latitudes = [point[1] for point in line]
+                band = math.floor((min(latitudes) + max(latitudes)) / 0.1)  # 0.05 degrees
+                bands[(id(feature) not in visible, band)].append((i, j))
+
+    floor = _with_features(full, list(protected.values()))
+    pair = (floor, dc.overview_contours(floor))
+    used = [_json_bytes(item) + 1 for item in pair]
+    counts = [len(item['features']) for item in pair]
+    if any(size > cap for size, cap in zip(used, budgets)):
+        raise receipts.ReceiptError(f'{overflow}; protected features exceed budget')
+    selected = defaultdict(set)
+    covered = {_line_group(feature) for feature in protected.values()
+               if feature['properties'].get('kind') == 'contour'}
+
+    def cost(i, j):
+        feature = full['features'][i]
+        line = feature['geometry']['coordinates'][j]
+        if selected[i]:
+            return _json_bytes(line) + 1, False
+        empty = {**feature, 'geometry': {**feature['geometry'], 'coordinates': []}}
+        return _json_bytes(empty) + _json_bytes(line), True
+
+    def add(i, j):
+        amount, new = cost(i, j)
+        indices = (0, 1) if id(full['features'][i]) in visible else (0,)
+        additions = {k: amount + (int(counts[k] > 0) + len(str(counts[k] + 1)) - len(str(counts[k]))
+                                  if new else 0) for k in indices}
+        if any(used[k] + additions[k] > budgets[k] for k in indices):
+            return False
+        for k in indices:
+            used[k] += additions[k]
+            counts[k] += int(new)
+        selected[i].add(j)
+        covered.add(_line_group(full['features'][i]))
+        return True
+
+    # First reserve the least expensive visible part in every latitude band.
+    # Deterministic ties preserve the original input order.
+    for key, parts in sorted(bands.items()):
+        if key[0]:
+            continue
+        if not any(add(i, j) for i, j in sorted(parts, key=lambda part: (
+                _line_group(full['features'][part[0]]) in covered, cost(*part)[0], part))):
+            raise receipts.ReceiptError(f'{overflow}; cannot retain overview latitude band {key[1]}')
+
+    groups = defaultdict(list)
+    for parts in bands.values():
+        for i, j in parts:
+            groups[_line_group(full['features'][i])].append((i, j))
+    for group, parts in groups.items():
+        if group not in covered:
+            for i, j in sorted(parts, key=lambda part: (cost(*part)[0], part)):
+                if add(i, j):
+                    break
+
+    # Spend remaining capacity round-robin across bands, not feature order.
+    queues = [iter(sorted(parts, key=lambda part: (cost(*part)[0], part)))
+              for _, parts in sorted(bands.items())]
+    while queues:
+        pending = []
+        for queue in queues:
+            part = next(queue, None)
+            if part is not None:
+                i, j = part
+                if j not in selected[i]:
+                    add(i, j)
+                pending.append(queue)
+        queues = pending
+    for i, parts in selected.items():
+        if parts:
+            feature = full['features'][i]
+            geometry = feature['geometry']
+            protected[i] = {**feature, 'geometry': {**geometry,
+                            'coordinates': [geometry['coordinates'][j] for j in sorted(parts)]}}
+    result = _with_features(full, [protected[i] for i in sorted(protected)])
+    for name, item, cap in zip(_PAIR_NAMES, (result, dc.overview_contours(result)), budgets):
+        size = _json_bytes(item) + 1
+        if size > cap:
+            raise _budget_error(name, size, cap)
+    return result
+
+
 def _retention_metrics(before, after):
     original, retained = _line_counts(before), _line_counts(after)
     fields = ('source_id', 'tier', 'depth_ft', 'minzoom', 'maxzoom')
@@ -573,8 +677,11 @@ def _selected_pair(collection, region, view):
         sizes = tuple(_json_bytes(document) + 1 for document in original)
         compacted = any(size > cap for size, cap in zip(sizes, budgets))
         if compacted:
-            collection = _compact_morro(collection, overview, budgets, sizes, view,
-                                        drop_groups=region.get('id') != 'morro-bay')
+            if region.get('id') == 'point-arena-bodega':
+                collection = _compact_arena(collection, overview, budgets, sizes, view)
+            else:
+                collection = _compact_morro(collection, overview, budgets, sizes, view,
+                                            drop_groups=region.get('id') != 'morro-bay')
             overview = dc.overview_contours(collection)
         metrics['compacted'] = compacted
         for name, before, after in zip(('full', 'overview'), original, (collection, overview)):
