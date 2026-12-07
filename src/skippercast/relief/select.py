@@ -37,7 +37,8 @@ FAMILY_IDS = {
     'ncmp_topobathy_2014': 'usace-ncmp-ca-5189', 'ncmp_topobathy_2015': 'usace-ncmp-ca-8482',
     'noaa_morrobay_topobathy_2022': 'noaa-morro-bay-topobathy-2022-9630',
     'ncmp_laz_9629': 'noaa-morro-bay-topobathy-2022-9629',
-    'coned_southern': 'usgs-coned-ca-8658', 'coned_northern': 'usgs-coned-ca-9181',
+    'coned_central': 'usgs-coned-ca-8657', 'coned_southern': 'usgs-coned-ca-8658',
+    'coned_northern': 'usgs-coned-ca-9181',
     'nccos_cinms': 'noaa-cinms-bathymetry-2025',
 }
 NORMALIZABLE = {None, 'requires_projected_metre_grid', 'non_square_grid', 'rotated_or_south_up',
