@@ -9,16 +9,16 @@ import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
 globalThis.DEPLOYMENT = read('../deployments/production.json');
-const {staleCause, health, activityDeps, CAUSE_TOLERANCE_S, STALE_HOURS} = await import('../server/fleet/activity.ts');
+const {staleCause, health, activityDeps, CAUSE_TOLERANCE_S, STALE_HOURS, AIS_MESSAGE_STALE_S} = await import('../server/fleet/activity.ts');
 
 const LIMIT = STALE_HOURS * 3600;
-const c = ageS => ({age_s: ageS, stale: ageS === null || ageS > LIMIT});
-const cause = (heartbeat, message, processed) => staleCause({heartbeat: c(heartbeat), last_message: c(message), processed: c(processed)}, {});
+const c = (ageS, limit = LIMIT) => ({age_s: ageS, stale: ageS === null || ageS > limit});
+const cause = (heartbeat, message, processed) => staleCause({heartbeat: c(heartbeat), last_message: c(message, AIS_MESSAGE_STALE_S), processed: c(processed)}, {});
 const H = 3600;
 
 test('all fresh is none', () => {
   assert.equal(cause(60, 90, 30), 'none');
-  assert.equal(cause(LIMIT, LIMIT, LIMIT), 'none', 'exactly at the threshold is not stale');
+  assert.equal(cause(60, AIS_MESSAGE_STALE_S, 30), 'none', 'exactly at the silence threshold is not stale');
 });
 
 test('nothing pushed, or a missing clock, is no-data', () => {
@@ -31,6 +31,7 @@ test('the diagnostic shape (all three ages 4.48 h, equal) is processor-not-deliv
   const age = Math.round(4.48 * H);
   assert.equal(cause(age, age, age), 'processor-not-delivered');
   assert.equal(cause(age + 30, age + 20, age), 'processor-not-delivered', 'within 0.01 h of each other');
+  assert.equal(cause(2.5 * H, 2.5 * H, 2.5 * H), 'processor-not-delivered', 'aged together even before the 3 h processor check');
 });
 
 test('the tolerance boundary is 600 s', () => {
@@ -53,7 +54,7 @@ test('a heartbeat current at the push with an old last message is no-messages, n
   assert.notEqual(cause(4 * H, null, 4 * H), 'processor-not-delivered');
 });
 
-test('end to end: unparseable times are no-data; the body has six keys and no messages', {skip: sqliteUnavailable ?? false}, async () => {
+test('end to end: unparseable times are no-data; the body contains only health metadata', {skip: sqliteUnavailable ?? false}, async () => {
   const {sql, db} = advisorDatabase();
   const saved = activityDeps.now;
   const put = (key, value) => sql.prepare('INSERT OR REPLACE INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key, JSON.stringify(value), '2026-10-05T00:00:00Z');
@@ -73,7 +74,7 @@ test('end to end: unparseable times are no-data; the body has six keys and no me
     ({body} = await health(db, 'CA'));
     assert.equal(body.stale, true);
     assert.equal(body.cause, 'processor-not-delivered');
-    assert.deepEqual(Object.keys(body).sort(), ['cause', 'checked_at', 'checks', 'region', 'stale', 'stale_after_s']);
+    assert.deepEqual(Object.keys(body).sort(), ['cause', 'checked_at', 'checks', 'last_message_stale_after_s', 'region', 'stale', 'stale_after_s']);
     assert.equal(JSON.stringify(body).includes('messages'), false, 'no counters or listener state in the health answer');
 
     put('fleet.ais.CA.heartbeat', {written_at: 'soon', last_message_at: '2026-10-05T11:49:00Z'});

@@ -6,15 +6,17 @@ import {PORT_IDS} from '../links.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
 import type {ContactFields} from '../types.ts';
 import {cleanDisplayName} from '../display-name.ts';
+import {MODE_IDS} from '../answers/audience.ts';
 
 export const updateProfile: AdvisorTool = {
   name: 'update_profile',
-  description: "Save what the person told you about themselves: the name they want to be called, their home port, the species they fish for, or the language they want. Ask for home port and targets once, naturally, after answering their first real question; never ask again once saved. home_port must be one of the port ids; targets are species keys. If unknown_targets is returned, ask what they meant by those.",
+  description: "Save what the person told you about themselves: the name they want to be called, their home port, the species they fish for, how they fish, or the language they want. Ask for home port and targets once, naturally, after answering their first real question; never ask again once saved. home_port must be one of the port ids; targets are species keys; fishing_mode is how they fish (charter, private_boat, kayak, shore, pier or spear). If unknown_targets is returned, ask what they meant by those.",
   input_schema: {type: 'object', additionalProperties: false, properties: {
     display_name: {type: 'string', maxLength: 60},
     home_port: {type: 'string', enum: [...PORT_IDS]},
     targets: {type: 'array', items: {type: 'string'}, maxItems: 8},
     language: {type: 'string', enum: ['en', 'es']},
+    fishing_mode: {type: 'string', enum: [...MODE_IDS]},
   }},
   roles: ['angler', 'skipper', 'crew'],
   intent: 'profile',
@@ -41,6 +43,9 @@ export const updateProfile: AdvisorTool = {
     }
     if (input.language === 'en' || input.language === 'es') fields.language = input.language;
     else if (input.language !== undefined) rejected.push('language');
+    // Spec 012 check 2: how they fish, one audience-playbook mode id, so the Friend asks once.
+    if (typeof input.fishing_mode === 'string' && MODE_IDS.includes(input.fishing_mode)) fields.fishing_mode = input.fishing_mode;
+    else if (input.fishing_mode !== undefined) rejected.push('fishing_mode');
     const saved = Object.keys(fields).map(k => k === 'targets_json' ? 'targets' : k);
     const result = unknown.size ? {saved, rejected, unknown_targets: [...unknown].slice(0, 8)} : {saved, rejected};
     return {result, actions: saved.length ? [{type: 'contact_update', fields}] : []};

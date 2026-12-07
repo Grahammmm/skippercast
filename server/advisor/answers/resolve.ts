@@ -5,11 +5,7 @@
 // catalog/advisor/port-aliases.json; species: a catalog or species-extra key or
 // name, then catalog/advisor/species-synonyms.json. Matching is whole-word,
 // case- and accent-insensitive, longest phrase first.
-import ports from '../../../catalog/home-ports.json' with {type: 'json'};
-import aliases from '../../../catalog/advisor/port-aliases.json' with {type: 'json'};
-import synonyms from '../../../catalog/advisor/species-synonyms.json' with {type: 'json'};
-import catalog from '../../../catalog/species.json' with {type: 'json'};
-import extra from '../../../catalog/advisor/species-extra.json' with {type: 'json'};
+import {homePorts as ports, portAliases as aliases, speciesSynonyms as synonyms, speciesCatalog as catalog, speciesExtra as extra} from '../data/catalog.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
 import {portRegion} from '../links.ts';
 import type {AdvisorContactRow, AdvisorSettings} from '../types.ts';

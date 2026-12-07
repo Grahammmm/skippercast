@@ -123,3 +123,25 @@ def test_build_reads_once_and_keeps_its_snapshot(tmp_path, monkeypatch, syntheti
         contracts.load_region(ids[0], tmp_path)
     with pytest.raises(ValueError, match='Missing commercial-use review for fixture-source'):
         contracts.requirement_report(region, tmp_path)
+
+
+def test_channel_extents_in_generated_index(tmp_path, monkeypatch, synthetic_build):
+    ids, _ = synthetic_build
+    channel = json.loads((Path(__file__).resolve().parents[2] / 'regions/santa-barbara-channel/region.json').read_text())
+    assert channel['status'] == 'draft'
+    original_load = build.load_region
+
+    def load_fixture(ident, *args, **kwargs):
+        region = original_load(ident, *args, **kwargs)
+        if ident == ids[0]:
+            region['map']['discovery_bounds'] = channel['map']['discovery_bounds']
+            region['fishing_bounds'] = channel['fishing_bounds']
+        return region
+
+    monkeypatch.setattr(build, 'load_region', load_fixture)
+    build.build(tmp_path)
+    index = json.loads((tmp_path / 'dist/regions/index.json').read_text())
+    entries = [entry for entry in index['regions'] if entry['id'] == ids[0]]
+    assert len(entries) == 1
+    assert entries[0]['discovery_bounds'] == [-120.85, 34.0, -118.95, 34.45]
+    assert entries[0]['fishing_bounds'] == [-120.6, 34.0, -118.95, 34.45]

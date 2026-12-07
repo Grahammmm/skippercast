@@ -28,9 +28,8 @@
 //     (<= 72): fleet_ais_hours rows keyed (region, hour), hour an ISO UTC hour start
 //     ('2026-10-05T09:00:00.000Z'). Writes an Analytics Engine `fleet_ais` point.
 //   GET /api/fleet/jobs/health?region=<id>
-//     Staleness booleans and ages only: {region, checked_at, stale_after_s, stale,
-//     checks: {heartbeat, last_message, processed: {age_s, stale}}, cause}. A check is stale
-//     when its time is unknown or more than STALE_HOURS (3) old; a future last_message is unknown.
+//     Staleness booleans, ages and thresholds only. Silence is stale after 2 h; listener
+//     heartbeat and processor run are stale after 3 h. A future last_message is unknown.
 import {body} from '../http.ts';
 import {ClientError} from '../errors.ts';
 import {recordFleetAis} from '../analytics.ts';
@@ -44,6 +43,7 @@ export const MAX_ACTIVITY_BYTES = 1024 * 1024;
 export const LIMITS = {windows: 50, trips: 200, segments: 4000, events: 2000, cells: 1000, hours: 72} as const;
 export const STALE_HOURS = 3;
 export const STALE_S = STALE_HOURS * 3600;
+export const AIS_MESSAGE_STALE_S = 2 * 3600;
 export const BASIS = 'inferred-from-movement';
 export const heartbeatKey = (region: string): string => `fleet.ais.${region}.heartbeat`;
 export const processedKey = (region: string): string => `fleet.ais.${region}.processed`;
@@ -326,16 +326,16 @@ export async function heartbeat(db: D1Database, request: Request, env?: Pick<Env
 
 type Check = {age_s: number | null; stale: boolean};
 
-function checkAge(at: unknown, now: number, rejectFuture = false): Check {
+function checkAge(at: unknown, now: number, staleAfter = STALE_S, rejectFuture = false): Check {
   const time = typeof at === 'string' ? Date.parse(at) : NaN;
   const ageS = Number.isFinite(time) && !(rejectFuture && time > now)
     ? Math.max(0, Math.floor((now - time) / 1000)) : null;
-  return {age_s: ageS, stale: ageS === null || ageS > STALE_S};
+  return {age_s: ageS, stale: ageS === null || ageS > staleAfter};
 }
 
 /** A future message timestamp is unknown, not evidence of recent AIS traffic. */
 export function aisLastMessageCheck(at: unknown, now: number): Check {
-  return checkAge(at, now, true);
+  return checkAge(at, now, AIS_MESSAGE_STALE_S, true);
 }
 
 /** GET /api/fleet/jobs/health: staleness booleans and ages, nothing else. */
@@ -346,7 +346,8 @@ export async function health(db: D1Database, region: string | undefined): Promis
   const read = (key: string): Record<string, unknown> => { try { return JSON.parse(rows.find(r => r.key === key)?.value ?? '{}') ?? {}; } catch { return {}; } };
   const beat = read(heartbeatKey(region)), done = read(processedKey(region)), now = activityDeps.now(), time = now.getTime();
   const checks = {heartbeat: checkAge(beat.written_at, time), last_message: aisLastMessageCheck(beat.last_message_at, time), processed: checkAge(done.at, time)};
-  return {status: 200, body: {region, checked_at: now.toISOString(), stale_after_s: STALE_S, stale: Object.values(checks).some(c => c.stale), checks, cause: staleCause(checks, beat)}};
+  return {status: 200, body: {region, checked_at: now.toISOString(), stale_after_s: STALE_S,
+    last_message_stale_after_s: AIS_MESSAGE_STALE_S, stale: Object.values(checks).some(c => c.stale), checks, cause: staleCause(checks, beat)}};
 }
 
 /** How much older than the last processor push the heartbeat may be and still count as current at that push. */
@@ -360,7 +361,9 @@ export function staleCause(checks: {heartbeat: Check; last_message: Check; proce
   if (!heartbeat.stale && !message.stale && !processed.stale) return 'none';
   if (processed.age_s === null || heartbeat.age_s === null) return 'no-data';
   const lag = heartbeat.age_s - processed.age_s;
-  if (processed.stale && lag <= CAUSE_TOLERANCE_S && message.age_s !== null && message.age_s - processed.age_s <= CAUSE_TOLERANCE_S) return 'processor-not-delivered';
+  const pushTooOldToDiagnoseSilence = message.stale && processed.age_s > AIS_MESSAGE_STALE_S;
+  if ((processed.stale || pushTooOldToDiagnoseSilence) && lag <= CAUSE_TOLERANCE_S &&
+      message.age_s !== null && message.age_s - processed.age_s <= CAUSE_TOLERANCE_S) return 'processor-not-delivered';
   if (lag > CAUSE_TOLERANCE_S) return 'listener-stale';
   return 'no-messages';
 }

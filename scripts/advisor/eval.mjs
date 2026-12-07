@@ -16,7 +16,7 @@
 //            social/drafts.ts captionLine (the recorded line is the drafts test's).
 //
 //   questions  only with --questions <file>: a question set kept outside the repo ({questions: [{id, text, port,
-//            lang, tool_plan, reply_must, reply_not}]}), one fresh web-chat contact per question (home port and
+//            lang, as_of, citation, tool_plan, reply_must, reply_not}]}), one fresh web-chat contact per question (home port and
 //            language from the question) with private-preview tools. Prints each reply with the tools it called vs the plan
 //            and the token totals; --out <file> also writes the transcript as JSON for a reader to score; --seed <file>
 //            is SQL run on each fresh database first (e.g. the reviewed rules rows, as the deployment has them).
@@ -25,13 +25,25 @@
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]
 //
 // Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error or an incomplete questions run.
-import {mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const root = new URL('../../', import.meta.url);
 const read = p => JSON.parse(readFileSync(new URL(p, root)));
 export const SUITES = ['system', 'daily', 'caption'];
+
+/** Match the Worker build: state folders and draft regions are not injected. */
+export function questionRegions() {
+  const entries = [];
+  for (const id of readdirSync(new URL('regions/', root))) {
+    const path = `regions/${id}/region.json`;
+    if (!existsSync(new URL(path, root))) continue;
+    const region = read(path);
+    if (region.status !== 'draft') entries.push([id, region]);
+  }
+  return Object.fromEntries(entries);
+}
 
 export function parseArgs(argv) {
   const out = {only: null, model: null, suite: null, help: false, questions: null, out: null, seed: null, maxRequests: null};
@@ -159,6 +171,9 @@ export function judgeCaption(spec, raw, result, {lineMax = 150} = {}) {
 
 // ---- questions --------------------------------------------------------------------------------
 
+const nonemptyStrings = value => Array.isArray(value) && value.length > 0
+  && value.every(s => typeof s === 'string' && s.trim() === s && s.length > 0);
+
 /** The cases of a question set ({questions: [...]} or a bare list); `only` keeps one id. */
 export function questionCases(set, only = null) {
   const list = Array.isArray(set) ? set : set?.questions;
@@ -173,7 +188,18 @@ export function questionCases(set, only = null) {
   if (!ids.size) throw Error('no matching case: empty question set');
   return list.filter(q => only === null || q.id === only).map(q => {
     if (typeof q?.id !== 'string' || typeof q?.text !== 'string' || !q.text.trim()) throw Error(`question ${q?.id ?? '?'}: needs an id and a text`);
+    if (Object.hasOwn(q, 'as_of')) {
+      const parsed = Date.parse(q.as_of);
+      if (typeof q.as_of !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(q.as_of)
+        || !Number.isFinite(parsed) || new Date(parsed).toISOString().replace('.000Z', 'Z') !== q.as_of) {
+        throw Error(`question ${q.id}: as_of must be a real UTC timestamp (YYYY-MM-DDTHH:mm:ssZ)`);
+      }
+    }
+    if (Object.hasOwn(q, 'citation') && (!nonemptyStrings(q.citation?.source_any) || !nonemptyStrings(q.citation?.date_any))) {
+      throw Error(`question ${q.id}: citation needs nonempty source_any and date_any string lists`);
+    }
     return {id: q.id, text: q.text, port: q.port ?? null, language: q.lang ?? 'en',
+      ...(q.as_of ? {as_of: q.as_of} : {}), ...(q.citation ? {citation: q.citation} : {}),
       planned: (q.tool_plan ?? []).map(step => step.tool), reply_must: q.reply_must ?? [], reply_not: q.reply_not ?? []};
   });
 }
@@ -185,6 +211,12 @@ export function judgeQuestion(spec, reply) {
   if (text.length > 480) problems.push(`over 480 characters (${text.length})`);
   if (/\*\*|^#|\{\{/m.test(text)) problems.push('markdown or an unresolved placeholder');
   for (const s of spec.reply_not) if (text.toLowerCase().includes(String(s).toLowerCase())) problems.push(`contains "${s}"`);
+  if (spec.citation) {
+    // Case-specific literal evidence, not a factual judge: the reader still checks that the source and date belong to the stated rule.
+    const hasToken = s => new RegExp(`(?<![\\p{L}\\p{N}])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+    if (!spec.citation.source_any.some(hasToken)) problems.push('missing expected rule source');
+    if (!spec.citation.date_any.some(hasToken)) problems.push('missing expected rule date');
+  }
   return problems;
 }
 
@@ -242,7 +274,8 @@ export async function runQuestions(cases, {runTurn, advisorDatabase, baseEnv, se
       row.problems.push(`not run: ${stoppedReason}`);
       continue;
     }
-    const {sql, db} = advisorDatabase(), now = clock(), at = new Date(now).toISOString();
+    const {sql, db} = advisorDatabase(), now = spec.as_of ? Date.parse(spec.as_of) : clock(), at = new Date(now).toISOString();
+    row.as_of = at;
     if (seed) sql.exec(seed);
     sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,language,home_port,last_seen_at,created_at,updated_at) VALUES('eval','eval-session','web',?,?,?,?,?)`)
       .run(spec.language, spec.port, at, at, at);
@@ -319,7 +352,8 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]\n   or: ... --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]'); return 0; }
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY is not set; this eval calls the real model and never runs in CI.'); return 1; }
-  globalThis.REGIONS = {'morro-bay': read('regions/morro-bay/region.json'), 'southern-california': read('regions/southern-california/region.json')};
+  globalThis.REGIONS = args.suite === 'questions' ? questionRegions()
+    : {'morro-bay': read('regions/morro-bay/region.json'), 'southern-california': read('regions/southern-california/region.json')};
   globalThis.DEPLOYMENT = read('deployments/production.json');
   globalThis.SHELLS = {'/': '/index.html'};
   globalThis.BUILD_ID = 'eval';
@@ -407,7 +441,7 @@ async function main() {
     });
     for (const row of rows) {
       const plan = `tools called: ${row.tools_called.join(', ') || 'none'}; planned: ${row.tools_planned.join(', ') || 'none'}`;
-      report(`questions/${row.id}`, `${row.port ?? 'no port'}, ${row.language}; must: ${row.reply_must.join(' | ') || '-'}`, row.text, null, `(intent ${row.intent || '-'}; ${plan})\n${row.reply}`, row.problems, row.status === 'completed');
+      report(`questions/${row.id}`, `${row.port ?? 'no port'}, ${row.language}, ${row.as_of ?? 'not run'}; must: ${row.reply_must.join(' | ') || '-'}`, row.text, null, `(intent ${row.intent || '-'}; ${plan})\n${row.reply}`, row.problems, row.status === 'completed');
     }
     console.log(`\nquestions: ${total.requests} model requests of at most ${budget}, tokens in ${total.input} / out ${total.output} / cache read ${total.cache_read} / cache write ${total.cache_write}`);
     if (args.out) writeTranscript(args.out, {run_at: new Date().toISOString(), model, usage: total, budget, stopped: stopped_reason, questions: rows});

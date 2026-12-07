@@ -215,7 +215,7 @@ test('heartbeat stores the listener state and hourly counters idempotently; proc
   } finally { sql.close(); }
 });
 
-test('health reports stale beyond 3 hours on a fixture clock, with ages and booleans only', {skip}, async () => {
+test('health keeps the 3 h heartbeat and processor clocks separate from the 2 h silence threshold', {skip}, async () => {
   const {sql, db} = database();
   try {
     const health = async () => (await call(db, `health?region=${REGION}`, null, {method: 'GET'})).body;
@@ -226,14 +226,16 @@ test('health reports stale beyond 3 hours on a fixture clock, with ages and bool
 
     await call(db, 'heartbeat', {region: REGION, heartbeat: {written_at: '2026-10-05T12:00:00.000Z', last_message_at: '2026-10-05T12:00:00Z'}, hours: []});
     await call(db, 'activity', {region: REGION, processed: {run_id: 'ais-1', counts: {}}});
-    clock = '2026-10-05T15:00:00.000Z';                       // exactly 3 h later: not yet stale
+    clock = '2026-10-05T15:00:00.000Z';                       // only the silence threshold was crossed
     body = await health();
-    assert.equal(body.stale, false, JSON.stringify(body));
+    assert.equal(body.stale, true);
     assert.deepEqual(body.checks.heartbeat, {age_s: STALE_HOURS * 3600, stale: false});
+    assert.deepEqual(body.checks.processed, {age_s: STALE_HOURS * 3600, stale: false});
+    assert.deepEqual(body.checks.last_message, {age_s: STALE_HOURS * 3600, stale: true});
     clock = '2026-10-05T15:00:01.000Z';                       // one second more: stale
     body = await health();
     assert.equal(body.stale, true);
-    assert.deepEqual(Object.keys(body).sort(), ['cause', 'checked_at', 'checks', 'region', 'stale', 'stale_after_s']);
+    assert.deepEqual(Object.keys(body).sort(), ['cause', 'checked_at', 'checks', 'last_message_stale_after_s', 'region', 'stale', 'stale_after_s']);
     for (const name of ['heartbeat', 'last_message', 'processed']) assert.deepEqual(body.checks[name], {age_s: 3 * 3600 + 1, stale: true});
     assert.equal(JSON.stringify(body).includes('messages'), false, 'no counters or listener state in the health answer');
     assert.equal((await call(db, 'health?region=..', null, {method: 'GET'})).status, 400);

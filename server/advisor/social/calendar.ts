@@ -18,7 +18,7 @@
 // slot's time and whose status is approved, publishing, posted or partial. Times are local in the
 // region's time zone (regions/<id>/region.json), so DST moves nothing.
 import calendar from '../../../catalog/advisor/calendar.json' with {type: 'json'};
-import {regionConfig} from '../answers/regions.ts';
+import {regionConfig} from '../data/regions.ts';
 import {addDays, localDate, PACIFIC, realDate} from '../answers/time.ts';
 import {advisorLog} from '../log.ts';
 import {sha256} from '../ids.ts';

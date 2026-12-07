@@ -457,7 +457,7 @@ The listener's heartbeat and hourly counters, pushed by the processor. Same gate
 What `fleet-health.yml` (hosted, hourly) reads to open or close the `fleet-ais-stale` issue. Same gate, auth and limit as `ping`.
 
 - **Query:** `region` (required).
-- **Response:** `200` `{"region", "checked_at", "stale_after_s": 10800, "stale", "checks": {"heartbeat", "last_message", "processed": {"age_s": <int>|null, "stale"}}}`: ages and booleans only, no counters or listener state. A check is stale when its time is unknown or more than 3 hours old.
+- **Response:** `200` `{"region", "checked_at", "stale_after_s": 10800, "last_message_stale_after_s": 7200, "stale", "checks": {"heartbeat", "last_message", "processed": {"age_s": <int>|null, "stale"}}, "cause"}`: no counters or listener state. Unknown times are stale. Last-message silence is stale after 2 hours; heartbeat and processor run are stale after 3 hours.
 
 <!-- CF-46: the AIS watch list -->
 ### `GET /api/fleet/jobs/watch`

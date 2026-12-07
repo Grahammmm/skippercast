@@ -26,8 +26,8 @@
     ["negative offset", "2026-10-06T05:30:00.000-07:00", null, true],
     ["exact now", "2026-10-05T12:30:00.000Z", 0, false],
     ["past fractional second", "2026-10-05T12:29:58.001Z", 1, false],
-    ["exact threshold", "2026-10-05T09:30:00.000Z", 10800, false],
-    ["threshold plus fractional second", "2026-10-05T09:29:59.001Z", 10800, false],
-    ["threshold plus one second", "2026-10-05T09:29:59.000Z", 10801, true]
+    ["exact threshold", "2026-10-05T10:30:00.000Z", 7200, false],
+    ["threshold plus fractional second", "2026-10-05T10:29:59.001Z", 7200, false],
+    ["threshold plus one second", "2026-10-05T10:29:59.000Z", 7201, true]
   ]
 }

@@ -59,6 +59,7 @@ Dated audit, rollout, source-request and review records live in [archive/](archi
 | [region-pipeline.md](region-pipeline.md) | Region rollout and the full data flow |
 | [regions.md](regions.md) | How to add a coastline: contracts, sources, compiler and checks |
 | [data-contracts.md](data-contracts.md) | Data needs, source bindings and feed contracts |
+| [advisor-data-api.md](advisor-data-api.md) | The Fishing Friend's one data door: every endpoint its tools read, and what still reads directly |
 | [social-preview-image-sources.md](social-preview-image-sources.md) | Provenance of the social preview image (prompt in `social-preview-prompt.txt`) |
 | [engineering/api-reference.md](engineering/api-reference.md) | Every HTTP route the Worker answers, with examples |
 | [engineering/telemetry.md](engineering/telemetry.md) | Client funnel events and error reports: what is sent, when nothing is, retention |

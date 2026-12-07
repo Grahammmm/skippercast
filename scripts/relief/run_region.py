@@ -141,8 +141,8 @@ RUNS_DIR = 'runs'
 RUN_LOG_SCHEMA = 'sc-run-log/1'
 EXIT_STATES = {1: 'failed', 2: 'not available', 3: 'blocked', 4: 'held', 5: 'busy'}
 # file-valued options: the guard and the stage see the same spelling
-PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa_support', 'census', 'survey_seams')
-RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config', 'survey_seams'}
+PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa_support', 'census', 'survey_seams', 'node')
+RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config', 'survey_seams', 'node'}
 RECORD_METADATA = ('coarse_source', 'coarse_date', 'norm')
 GB = 10 ** 9
 STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
@@ -369,6 +369,8 @@ def stage_extras(args, out):
     }
     if args.census:
         extra['census-bind'] = ['--from', args.census, '--sha256', args.census_sha256]
+    if node := getattr(args, 'node', None):
+        extra['shots'] += ['--node', node]
     for stage in SCOPED_STAGES:
         extra[stage] = ['--scope', args.scope]
     if args.region_config:
@@ -409,14 +411,32 @@ def missing_inputs(args, through):
 
 
 def bind_zone_inputs(cfg, out, region, zone):
-    """Fill only omitted options from verified producer outputs, just before zone."""
+    """Fill only omitted options from verified producer outputs without taking locks."""
     flags = zone[::2]
     if '--coarse' in flags and '--water' in flags:
         return
 
     from skippercast.relief import receipts
 
-    receipt_region = receipts.Region(out, region)
+    class GuardedRegion(receipts.Region):
+        def read(self, path):
+            if under(path, cfg.forbidden_root):
+                raise ValueError(f'zone receipt is under {cfg.forbidden_root}')
+            return super().read(path)
+
+        def resolve(self, recorded):
+            path = super().resolve(recorded)
+            if under(path, cfg.forbidden_root):
+                raise ValueError(f'zone receipt output {path.name} is under {cfg.forbidden_root}')
+            return path
+
+        def locked(self, stage, scope):
+            # Failed and in-flight receipts are both unusable here. Don't open producer locks.
+            return False
+
+    receipt_region = GuardedRegion(out, region)
+    if under(receipt_region.stages_dir, cfg.forbidden_root):
+        raise ValueError(f'zone receipt directory is under {cfg.forbidden_root}')
 
     def outputs(stage, *names):
         verdict = receipts.check(receipt_region, stage)
@@ -427,8 +447,6 @@ def bind_zone_inputs(cfg, out, region, zone):
                      if Path(item['path']).name == name]
             if len(paths) != 1:
                 raise ValueError(f'{stage} receipt must name one {name} output')
-            if under(paths[0], cfg.forbidden_root):
-                raise ValueError(f'{stage} output {name} is under {cfg.forbidden_root}')
             yield str(paths[0])
 
     if '--coarse' not in flags:
@@ -445,6 +463,15 @@ def bind_zone_inputs(cfg, out, region, zone):
     if '--water' not in flags:
         water, = outputs('water', 'water.geojson')
         zone += ['--water', water]
+
+
+def zone_input_problem(cfg, out, region, extra):
+    """Check external producer handoffs before select; bind again just before zone."""
+    try:
+        bind_zone_inputs(cfg, out, region, extra['zone'].copy())
+    except (OSError, ValueError) as exc:
+        return f'zone inputs: {exc}'
+    return None
 
 
 def attested_generation(raw, region, stage):
@@ -934,7 +961,10 @@ def dry_run(cfg, region, out, norm, through, extra, inputs, missing, basemap, *,
             missing = [*missing, ('tiles', ('valid render recipe',))]
     if 'census-bind' in extra:
         say('inputs for census-bind: --census (option), --census-sha256 (option)')
+    zone_problem = None
     if 'zone' in chain_through(through):
+        if show_plan and not any(stage == 'zone' for stage, _ in missing):
+            zone_problem = zone_input_problem(cfg, out, region, extra)
         zone = extra['zone']
         flags = zone[::2]
         sources = []
@@ -961,9 +991,11 @@ def dry_run(cfg, region, out, norm, through, extra, inputs, missing, basemap, *,
     if show_plan:
         show_rebuild_plan(cfg, out, region, extra)
     say('guards (re-checked before every stage):')
-    refused = bool(missing)
+    refused = bool(missing or zone_problem)
     for stage, flags in missing:
         say(f'  REFUSE {stage} inputs: a real run through {through} needs ' + ', '.join(flags))
+    if zone_problem:
+        say(f'  REFUSE {zone_problem}')
     for name, ok, detail in check_guards(cfg, out, norm, inputs, basemap=basemap):
         say(f'  {"ok     " if ok else "REFUSE "}{name}: {detail}')
         refused = refused or not ok
@@ -1006,6 +1038,9 @@ def run_chain(cfg, region, out, norm, through, extra, inputs, basemap):
         say(f'run_region: refused: {detail}')
         return code
     problems = refusal(cfg, out, norm, inputs, basemap)  # before any lock, so a refused run leaves no file behind
+    if not problems and 'zone' in chain_through(through):
+        if problem := zone_input_problem(cfg, out, region, extra):
+            problems.append(problem)
     if problems:
         first = 'census-bind' if 'census-bind' in extra else STAGES[0]
         say(f'run_region: refused before {first}: ' + '; '.join(problems))
@@ -1142,6 +1177,7 @@ def parse(argv):
     parser.add_argument('--survey-seams', help='survey_detail input: reviewed sc-survey-seams/1 record of no-survey '
                         'clip seams to leave out (needs --survey detail or detail-and-gap)')
     parser.add_argument('--basemap', help='local basemap PMTiles (required for shots, qa and envelope)')
+    parser.add_argument('--node', help='local Node >= 22 executable for shots (default: node on PATH)')
     parser.add_argument('--qa-support', help='qa option: mosaic support_class TIFF')
     parser.add_argument('--qa-fine-proof', nargs=2, action='append', metavar=('ZOOM', 'PATH'),
                         help='qa option: fine-support raster for zoom 16 or 17 (z16/z17 also accepted; qa receives 16/17); repeat per zoom')

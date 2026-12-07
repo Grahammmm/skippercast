@@ -64,6 +64,11 @@ plan and the guard state, and runs and writes nothing. Drop `--dry-run` to run t
 `--through <stage>` stops earlier (a chain that reaches shots, qa or envelope needs `--basemap`).
 `<OUT>` is an existing output directory, `<NORM>` the normalised source cache and `<PMTILES>` a
 local basemap; `--survey none` (the default) skips survey_detail and survey_gap.
+For transient services, verify Node 22 or newer with the executable's `--version`
+before launch. Pass its absolute path as `--node` on both the dry run and the
+real run if the service would otherwise find an older system Node. The same
+executable handles version validation and screenshot capture, without changing
+the service's PATH.
 
 One stage alone is `python scripts/relief/region.py <stage> --region <id> --out <OUT> <stage options>`.
 It runs module `skippercast.relief.<stage>` under a receipt in `OUT/<id>/stages/<stage>.json` (a
@@ -77,6 +82,10 @@ shows them as placeholders. After package it reads `region.py status --region <i
 `OUT/<id>/release/<generation>/release.json`; after shots, `<shots-generation>` likewise. Zone's
 `<coarse output>`, `<water output>` and `<coarse family>` come from the done coarse and water
 stages, or from `--coarse`, `--water` and `--coarse-source` given to the runner.
+When the chain reaches zone, the runner checks any required producer receipts before
+starting select, and checks them again when binding zone inputs. Dry runs with `--out`
+report the same refusal for a missing, held or changed producer output; a dry-run exit
+of zero means the plan printed, so read the final readiness line before starting work.
 
 <!-- mapping-chain-stages:begin -->
 | Stage | What it does | Stage options | Details |

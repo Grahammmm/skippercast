@@ -1,0 +1,168 @@
+{
+  "bounds": [
+    -124.6,
+    40.95,
+    -124.0,
+    41.55
+  ],
+  "bytes": 9484230,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 4.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 16.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 0.9991065643536937,
+        "source_id": "usace-ncmp-ca-8482",
+        "support_class": 3
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 0.9991083684772851,
+        "source_id": "usace-ncmp-ca-8482",
+        "support_class": 3
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "a9bef0b4f9441b2523d4cd10fa09d5b6d491424f33d60bbd1f3b731d5bb9e0ab",
+  "envelope_sha256": "16ede0acaf4bde1535250af39c693d467aff3956d7913e4ac2db6cb3478fab63",
+  "generation": "cf66a3168cf0fba68bdf8ce01fc630e5336bc983ee76a21f64040503b03d06b2",
+  "maxzoom": 15,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 10
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 22
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 66
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 239
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usace-ncmp-ca-8482",
+          "resolution_m": 0.9991065643536937,
+          "tiles": 1
+        },
+        {
+          "id": "usace-ncmp-ca-8482",
+          "resolution_m": 0.9991083684772851,
+          "tiles": 1
+        }
+      ],
+      "tiles": 1
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usace-ncmp-ca-8482",
+          "resolution_m": 0.9991065643536937,
+          "tiles": 1
+        },
+        {
+          "id": "usace-ncmp-ca-8482",
+          "resolution_m": 0.9991083684772851,
+          "tiles": 2
+        }
+      ],
+      "tiles": 2
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 2
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 6
+    }
+  },
+  "previous": null,
+  "private": false,
+  "region": "trinidad-klamath",
+  "release_sha256": "422529cdf65a018f9057e63ad8e312f98c1a4a1369d8741a598961ded8af2141",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "3b053a8bbe167f19c98a466758b83458b5e7ad20478943f64100ab96ec0c4f32",
+  "sources": [
+    {
+      "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+      "estimated": true,
+      "id": "noaa-bluetopo",
+      "label": "estimated",
+      "provider": "NOAA National Ocean Service, Office of Coast Survey",
+      "rights": {
+        "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+        "attribution_required": false,
+        "commercial_use": "unknown",
+        "license": "U.S. public domain/CC0-1.0 product; check each contributor RAT for source restrictions",
+        "public_display": "allowed",
+        "terms_url": "https://nauticalcharts.noaa.gov/data/bluetopo_faq.html"
+      },
+      "rights_class": "public",
+      "source_url": "https://nauticalcharts.noaa.gov/data/bluetopo_specs.html",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "NAVD88"
+    },
+    {
+      "attribution": "USACE NCMP / Joint Airborne Lidar Bathymetry Technical Center of Expertise; NOAA Office for Coastal Management, Digital Coast 8482",
+      "estimated": true,
+      "id": "usace-ncmp-ca-8482",
+      "label": "estimated",
+      "provider": "USACE National Coastal Mapping Program / JALBTCX (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USACE NCMP / Joint Airborne Lidar Bathymetry Technical Center of Expertise; NOAA Office for Coastal Management, Digital Coast 8482",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/51862"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/51862",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  }
+}

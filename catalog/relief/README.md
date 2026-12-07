@@ -117,3 +117,77 @@ not an automatic fallback; the full previous pointer is preserved in git.
    by reading every object back in full.
 4. Only after STAGE succeeds may deployment serve that exact selected commit.
    Manual deploy is read-back only and cannot activate missing R2 objects.
+
+### Lead-operated Central transport (AGE-458)
+
+For a first Central whole-line contour preview, prepare the data-only overlay
+and boxed draft assets locally from the completed regional build. Use a clean
+checkout at the freshly fetched protected `main` SHA and the envelope digest
+recorded by the producer, not a digest inferred from a replacement file:
+
+```sh
+git fetch origin main
+python scripts/relief/prepare_first_central_preview.py --base BASE_SHA --region ID \
+    --envelope OUT/ID/review/GEN/envelope.json --envelope-sha256 ENVELOPE_SHA \
+    --out NEW_PRIVATE_DIR
+```
+
+`assembly.json` lists the six files under `overlay/` and the hashes of the
+objects under `draft-assets/`. Keep the whole directory private; the CLI never
+pushes a candidate, uploads assets, grants R8, or authorizes production. The
+pointer's schema literal `reviewed` is not an approval. Use the existing
+candidate and preview controls for the next step. Undo local preparation by
+moving only the new output directory aside; to undo the code, revert its PR.
+
+Each Central region has its own preview Worker (`skippercast-central-<region>-stage`)
+and feeds bucket (`skippercast-feeds-central-<region>-stage`). Use the region's Worker
+origin and reconcile custody for that region before dispatching
+`central-stage-preview.yml` from protected `main`. Runs for a region share a
+concurrency group; other regions do not need to hand back their previews first.
+Do not overwrite a preview still needed for R8. Existing successful shared-stage
+runs remain readable while that origin still serves the exact candidate. The
+map build resource gates and production pointer flow are unchanged.
+
+The lead runs this from the reviewed operator checkout, **not** from the
+candidate tree. Fetch the exact candidate objects first. Use a region you own,
+without an active FIX builder, and only while Central serves its pinned preview.
+
+```sh
+python scripts/relief/release_region.py --region ID --pr NUMBER --head SHA \
+    --preview-run RUN_ID --out OUT
+```
+
+This read-only check compares the served candidate and the exact draft asset
+inventory with the rehashed local package. It does not authenticate R8 or code
+approval. To write, add `--apply`; the entry point must acquire
+the one-writer claim itself and refuses if it is busy, including when a parent
+already holds it. Inherited Hermes database or root overrides must resolve to
+the shared SkipperCast board, or the operator refuses before any R8 or release
+action. The operator does not clear a worker's database pin.
+The pointer PR needs the exact technical label
+`hold: relief transport pending` before it goes ready, so the merge driver
+cannot merge it before the transport exists. Never reuse or remove an owner
+hold for this. A held PR does not get an automatic code review from the merge
+driver: the lead requests the normal independent exact-head code review
+separately through Paperclip. Only the lead removes the technical label, after
+final tag and PR receipt readback, under the writer claim.
+
+Before filing R8, `--apply` verifies the local envelope, QA and layer bytes
+against the candidate's pins and requires the matching hosted draft inventory.
+The same command files or finds the independent R8 card, returns while it is
+pending, and on a later run reads the `codex-reviewer` completion directly
+from the board. A PR comment or a local approval file is not an input. With
+exact-head code approval, required CI, the current preview and scope exactly
+`ALL`, it writes a temporary approval, stages the verified public inventory,
+compares it with the preview draft, and creates and verifies a non-latest final
+release. The PR comment records the full head, R8 run, preview run and verified
+transport. If a write returns an uncertain result, re-read the exact tag and PR
+before retrying; never clobber a mismatched or partial draft. Use the existing
+attended R8 path where this operator path has not passed its live pilot.
+
+**Region WORK done-check:** Record the authenticated R8 run and verified final
+tag for the exact candidate, or explicitly record reuse of an unchanged prior
+reviewed transport. A successful preview or a GitHub release alone is not
+done. After the merge driver merges, compare the ordinary production pointer,
+archive, digest root and applicable contours against the reviewed assets, and
+link that readback on the region WORK issue.

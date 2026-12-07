@@ -27,6 +27,17 @@ class StageRegion:
     terrain_only: bool
 
 
+def stage_target(region: str, facts: StageRegion) -> tuple[str, str]:
+    """Worker and feeds bucket for a region from the trusted declaration."""
+    if facts.group == 'morro':
+        return 'skippercast-morro-stage', 'skippercast-feeds-stage'
+    worker = f'skippercast-central-{region}-stage'
+    bucket = f'skippercast-feeds-central-{region}-stage'
+    if not REGION_ID.fullmatch(region) or max(len(worker), len(bucket)) > 63:
+        raise ValueError('region ID cannot form a valid stage Worker and bucket name')
+    return worker, bucket
+
+
 def _table(root: Path) -> dict:
     path = root / DECLARATION
     if path.is_symlink():

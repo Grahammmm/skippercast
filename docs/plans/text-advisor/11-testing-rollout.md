@@ -50,6 +50,16 @@ recorded output next to live with the checks that fail, for a person to read
 (opt-in, needs `ANTHROPIC_API_KEY`, never in CI; offline checks of its judges
 in `tests/test_advisor_eval.mjs`).
 
+For rules questions, keep the `--questions` fixture and `--out` transcript
+outside the repository. Set each case's `as_of` to the exact UTC timestamp of
+the rules snapshot so "this weekend" never drifts. A `citation` can supply
+`source_any` and `date_any`: nonempty lists of literal alternate spellings of
+the expected source and its checked date. Either missing match flags the
+reply. This is a wording check, not proof of legal accuracy: a reader still
+checks the jurisdiction, trip date, applicable rule, and whether the date and
+source actually support the answer. A completed run with a flagged reply is
+not a passing rules review.
+
 ## No staging environment
 
 There is one Worker, one config, one D1: the `workers.dev` host serves the

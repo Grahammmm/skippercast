@@ -23,7 +23,7 @@
 //
 // A register flow older than 24 h is abandoned silently (deleted, the message
 // goes on to the model). Three invalid answers to one question cancel it.
-import ports from '../../../catalog/home-ports.json' with {type: 'json'};
+import {homePorts as ports} from '../data/catalog.ts';
 import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
 import {resolveLinks, portRegion, portName, PORT_IDS} from '../links.ts';

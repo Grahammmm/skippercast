@@ -151,14 +151,15 @@ dbTest('a failed send is retried on the next delivery; a row left sending by a c
 dbTest('contact_update writes only whitelisted fields; log goes through advisorLog', async () => {
   const {sql, db} = setup();
   const handler = async () => ({intent: 'intake.name', actions: [
-    {type: 'contact_update', fields: {display_name: ' Capt.\u0007 Ray ', language: 'es', role: 'skipper', status: 'blocked', phone_hash: 'x', messages_today: 99}},
-    {type: 'contact_update', fields: {language: 'fr', role: 'god'}},
+    {type: 'contact_update', fields: {display_name: ' Capt.\u0007 Ray ', language: 'es', role: 'skipper', status: 'blocked', phone_hash: 'x', messages_today: 99, fishing_mode: 'spear'}},
+    {type: 'contact_update', fields: {language: 'fr', role: 'god', fishing_mode: 'yacht'}},
     {type: 'log', event: 'advisor_test_event', fields: {to: '+18055550100'}},
   ]});
   const {lines} = await quiet(() => consumeAdvisor(batchOf(ADVISOR_QUEUE_NAME, [{message_id: 'in1'}]), {...ON, DB: db}, {channel: channel(), handler, now: () => T0 + 1000}));
   const c = sql.prepare('SELECT * FROM advisor_contacts WHERE id=?').get('c1');
-  assert.deepEqual({display_name: c.display_name, language: c.language, role: c.role, status: c.status, phone_hash: c.phone_hash, messages_today: c.messages_today},
-    {display_name: 'Capt. Ray', language: 'es', role: 'skipper', status: 'active', phone_hash: 'h1', messages_today: 0});
+  // Spec 012: fishing_mode is saved only as an audience-playbook mode id; an unknown one leaves the saved mode alone.
+  assert.deepEqual({display_name: c.display_name, language: c.language, role: c.role, status: c.status, phone_hash: c.phone_hash, messages_today: c.messages_today, fishing_mode: c.fishing_mode},
+    {display_name: 'Capt. Ray', language: 'es', role: 'skipper', status: 'active', phone_hash: 'h1', messages_today: 0, fishing_mode: 'spear'});
   assert.equal(c.updated_at, new Date(T0 + 1000).toISOString());
   const logged = lines.map(l => { try { return JSON.parse(l); } catch { return {}; } }).find(l => l.event === 'advisor_test_event');
   assert.equal(logged.to, '[redacted]');

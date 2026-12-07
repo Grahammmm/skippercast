@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "region": "bodega-point-reyes",
+  "note": "Approximate mouth closures across openings in the official NOAA CUSP shoreline; each joins NOAA shoreline at both ends.",
+  "closures": [
+    {
+      "id": "russian-river-mouth",
+      "name": "Russian River mouth (Jenner)",
+      "line": [[-123.130966, 38.452004], [-123.130408, 38.452085]]
+    },
+    {
+      "id": "bodega-harbor-entrance",
+      "name": "Bodega Harbor entrance",
+      "line": [[-123.050090, 38.305856], [-123.049190, 38.304916]]
+    },
+    {
+      "id": "estero-americano-mouth",
+      "name": "Estero Americano mouth",
+      "line": [[-122.998247, 38.299288], [-122.997463, 38.298256]]
+    },
+    {
+      "id": "estero-de-san-antonio-mouth",
+      "name": "Estero de San Antonio mouth",
+      "line": [[-122.974274, 38.270613], [-122.973892, 38.270311]]
+    },
+    {
+      "id": "tomales-bay-entrance",
+      "name": "Tomales Bay entrance",
+      "line": [[-122.978574, 38.228818], [-122.972739, 38.231851]]
+    },
+    {
+      "id": "drakes-estero-mouth",
+      "name": "Drakes Estero mouth",
+      "line": [[-122.931867, 38.033012], [-122.926683, 38.031956]]
+    }
+  ]
+}

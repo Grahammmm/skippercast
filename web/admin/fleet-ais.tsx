@@ -30,7 +30,7 @@ export interface AisHealthReport {checked_at: string; gap_s: number; stale_s: nu
 function Row({label, value, tone}: {label: string; value: string | number; tone?: 'go' | 'rough' | 'caution'}) {
   return <><dt>{label}</dt><dd class={tone ? `is-${tone}` : undefined}>{value}</dd></>;
 }
-const STALE_S = 3 * 3600;   // the fleet-health alert threshold (server/fleet/admin/ais-health.ts STALE_S, CF-45)
+const STALE_S = 3 * 3600;   // the processor threshold (server/fleet/activity.ts STALE_S, CF-45)
 const uptimeTone = (u: Uptime): 'go' | 'caution' | 'rough' | undefined => u.pct === null ? undefined : u.pct >= 99 ? 'go' : u.pct >= 90 ? 'caution' : 'rough';
 
 export function FleetAisView({region}: {region: string}) {

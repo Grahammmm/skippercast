@@ -1,4 +1,4 @@
-"""Offline contract tests for census binding and the unchanged select consumer."""
+"""Offline contract tests for census binding and its consumers."""
 
 import hashlib
 import json
@@ -9,6 +9,7 @@ import sys
 import pytest
 
 from skippercast.relief import census_bind, receipts
+from scripts.relief import region as cli
 from tests._support import NOW, ROOT
 
 
@@ -78,6 +79,34 @@ def test_C1_copies_bytes_before_recording_provenance(paths, monkeypatch, absolut
     assert snapshot(producer) == original_producer
     assert sorted(str(p.relative_to(out / REGION)) for p in (out / REGION).rglob('*')) == [
         'census.json', 'stages', 'stages/census.json', 'stages/census_bind.json']
+
+
+@pytest.mark.parametrize('census_state', ['missing', 'invalid'])
+def test_status_lists_binding_metadata_separately_from_stage_receipts(paths, capsys, census_state):
+    source, out = paths
+    common = ['--region', REGION, '--out', str(out)]
+    assert cli.main(['census-bind', *arguments(out, source)]) == 0
+    region = receipts.Region(out, REGION)
+    if census_state == 'invalid':
+        region.receipt_path('census').write_text('{')
+    before = snapshot(region.dir)
+
+    assert cli.main(['status', *common]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert '  census binding metadata: stages/census_bind.json' in lines
+    if census_state == 'missing':
+        assert lines[-1] == '  no stage receipts'
+    else:
+        assert any(line.split()[:2] == ['census', 'invalid'] for line in lines)
+        assert lines[-1] == 'chain: 1 invalid'
+
+    assert cli.main(['status', *common, '--json']) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc['census_binding'] == 'stages/census_bind.json'
+    assert [(row['key'], row['state']) for row in doc['stages']] == (
+        [] if census_state == 'missing' else [('census', 'invalid')])
+    assert receipts.check(region, 'census').state == census_state
+    assert snapshot(region.dir) == before
 
 
 @pytest.mark.gis

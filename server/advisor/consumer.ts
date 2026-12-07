@@ -123,6 +123,7 @@ import type {TeamSend} from './admin/decisions.ts';
 // TA-S1: social drafts.
 import {ensureMediaDraft, revokeBoatPosts} from './social/drafts.ts';
 import {recordTrip} from './outcomes.ts';
+import {MODE_IDS} from './answers/audience.ts';
 import type {Env} from '../env.ts';
 import type {Action, AdvisorContactRow, AdvisorMessage, AdvisorMessageRow, ConsumerDeps, ContactFields, EngineResult, Handler, OutboundChannel, OutboundMessage, ReviewKind, SendResult} from './types.ts';
 
@@ -151,7 +152,7 @@ const CODE = /^[a-z][\w.:-]{0,47}$/i;
 const REVIEW_KINDS: readonly ReviewKind[] = ['media', 'report', 'post', 'skipper', 'conversation', 'rule'];
 const ROLES = ['angler', 'skipper', 'crew', 'admin-test'];
 // Contact columns an action may set; every other column belongs to contacts.ts or the admin.
-const CONTACT_FIELDS: readonly (keyof ContactFields)[] = ['role', 'boat_id', 'display_name', 'language', 'home_port', 'targets_json', 'source'];
+const CONTACT_FIELDS: readonly (keyof ContactFields)[] = ['role', 'boat_id', 'display_name', 'language', 'home_port', 'targets_json', 'source', 'fishing_mode'];
 
 /**
  * The stub handler until the engine lands (TA-E1): one warm-up text, and
@@ -275,6 +276,7 @@ function contactPatch(fields: ContactFields): [string, string | null][] {
     let v = value === null ? null : value.trim();
     if (key === 'role' && (v === null || !ROLES.includes(v))) continue;
     if (key === 'language' && v !== 'en' && v !== 'es') continue;
+    if (key === 'fishing_mode' && v !== null && !MODE_IDS.includes(v)) continue;
     if (key === 'display_name' && v !== null) v = cleanDisplayName(v);
     if (v !== null && v.length > 2000) continue;
     out.push([key, v]);

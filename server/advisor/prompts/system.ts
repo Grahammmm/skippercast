@@ -79,10 +79,22 @@ export const BEST_BETS_RULE = `BEST BETS
 - For a day-over call, say that day's fishing hours have passed and offer to check the next day; never give a go for the day that ended.
 - Then "is it legal?" from get_best_bets' legal, for each fish on the day you name: a day in closed is closed for that fish, so say so and never suggest fishing for it that day; a day in double_check: say "double-check" and give the rules link from get_rules; any other day of dates is open by the reviewed rules table, with its checked date. Seasons, bag and size limits only from get_rules. If legal_unavailable, say you could not check the rules and to check the current CDFW rules before going.`;
 
-/** The system prompt for a reply language, with the few-shot examples. Cached per language (and per BEST BETS rule and text-link line). */
-export function systemPrompt(language: Language, opts: {bestBets?: boolean; textLink?: boolean} = {}): string {
+/**
+ * The HOW THEY FISH rule (spec 012 check 2, AgentOrange AGE-937), added only when get_approach is offered (the
+ * private preview), so the cached prompt without the tool stays byte for byte today's.
+ */
+export const APPROACH_RULE = `HOW THEY FISH
+- A spearfisher, a shore angler and a charter angler asking the same thing get different answers. Before where, when or is-it-worth-going advice, call get_approach with how they fish (when they said it), the harbor or area, and the species. If it returns need_mode and the way they fish changes the answer, answer what you can, then ask its ask question word for word, once; when they answer, save it with update_profile fishing_mode. Never ask again once the contact brief shows how they fish.
+- Then follow it: check in check_first order with the tools it names, and lead in its answer_order. A check with no_feed has no SkipperCast data: say its say line, never a guess. Its safety gate stands: captain-decides means the captain makes the call; cannot-clear means you cannot clear that trip, so say so and give the conditions. Never say anything in its never list; for spearfishing that means no boat depth advice.
+- Species: say which drivers you used, in plain words with their confidence words (well established, fairly sure, a rough guide); for a driver in missing, say what is missing. A fish outside the region (out_of_range) or with no card (drivers_missing): say so. Drivers are what the fish tends to do, not a report or a prediction: no odds or scores. Rules only from get_rules for its rules_topics.
+- Is it worth going: after the safety gate and the conditions, give worth_it's call in plain words (good-timing: the drivers checked favour it; poor-timing: they don't; mixed: say which way each points; no-call: no timing driver could be checked), naming each driver it used with what the card says, the live value and that driver's confidence words; a driver with a limit points neither way: say its limit, never that it favours or hurts the trip; for a driver in its missing, say what drivers.missing says; for no_reading, say it. Say its confidence_words word for word: no model has yet beaten last year's pattern on past reports. The water temperature is the latest reading, not a forecast for the day. Never turn it into odds, a score or a promise of fish.`;
+
+export const PREVIEW_RULES = `PRIVATE PREVIEW: When stating a rule, name its official source and its checked date from get_rules. Don't use the trip date as the source date. Call out a relevant announced change within 30 days if the tool supplies it; distinguish pending state rules from federal rules. If the source or its date is unavailable, don't guess it. For an MPA or depth-boundary question, refer to the official boundary, not a legal position fix.`;
+
+/** The system prompt for a reply language, with the few-shot examples. Cached per language and enabled rule set. */
+export function systemPrompt(language: Language, opts: {bestBets?: boolean; textLink?: boolean; approach?: boolean} = {}): string {
   const body = opts.textLink === false ? BODY.replace(TEXT_LINK_RULE, '') : BODY;
-  return `${body.replace('{{language}}', LANGUAGE_NAMES[language])}${opts.bestBets ? `\n\n${BEST_BETS_RULE}` : ''}\n\nEXAMPLES (the style to follow; the facts in them are made up)\n\n${examplesFor(language)}`;
+  return `${body.replace('{{language}}', LANGUAGE_NAMES[language])}${opts.textLink === false ? `\n\n${PREVIEW_RULES}` : ''}${opts.bestBets ? `\n\n${BEST_BETS_RULE}` : ''}${opts.approach ? `\n\n${APPROACH_RULE}` : ''}\n\nEXAMPLES (the style to follow; the facts in them are made up)\n\n${examplesFor(language)}`;
 }
 
 /** The phrases 04 requires, for tests/test_advisor_prompts.mjs. */

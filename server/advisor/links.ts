@@ -5,7 +5,7 @@
 // attributed to the advisor), drops every other placeholder, and drops any
 // unknown one. The pages behind /ports, /species and /boats are server/advisor/pages/
 // (TA-W1); while the advisor is dark they answer the gate's 404 like every advisor path.
-import ports from '../../catalog/home-ports.json' with {type: 'json'};
+import {homePorts as ports} from './data/catalog.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from './vision/species.ts';
 
 const PORTS = new Map(ports.ports.map(p => [p.id, p] as const));
@@ -17,6 +17,11 @@ export const portRegion = (port: string | null | undefined): string | null => (p
 export const portName = (port: string | null | undefined): string | null => (port && PORTS.get(port)?.name) || null;
 /** The coastal forecast point a boat leaving the port crosses first (catalog/home-ports.json forecast_point), or null. */
 export const portForecastPoint = (port: string | null | undefined): string | null => (port && PORTS.get(port)?.forecast_point) || null;
+/** The port's [latitude, longitude] (catalog/home-ports.json match), or null. */
+export const portPlace = (port: string | null | undefined): readonly [number, number] | null => {
+  const m = port ? PORTS.get(port)?.match : undefined;
+  return m && m.length === 2 ? [m[0]!, m[1]!] : null;
+};
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;   // 02 § advisor_boats.slug: ASCII, max 40
 export const PLACEHOLDER = /\{\{\s*link:([a-z0-9:_-]{1,80})\s*\}\}/gi;

@@ -15,7 +15,7 @@
 // out go through /go/. A registry-only page is noindex until its operator consents.
 // With FLEET_ENABLED off an advisor boat's page is byte-identical to before.
 import {addDays, localDate, PACIFIC} from '../answers/time.ts';
-import {regionConfig} from '../answers/regions.ts';
+import {regionConfig} from '../data/regions.ts';
 import {portName} from '../links.ts';
 import {html, raw, layout, copyFor, longDate} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';

@@ -1,5 +1,6 @@
-// The reviewed region manifests the build injects (REGIONS, server/globals.d.ts),
-// read defensively so advisor modules and their tests work when a region is
+// SkipperCast data API (docs/advisor-data-api.md § Regions): the reviewed region
+// manifests the build injects (REGIONS, server/globals.d.ts), read defensively
+// so advisor modules and their tests work when a region is
 // absent. The advisor never hard-codes Morro Bay (principle 9): everything a
 // data tool needs about a place comes from regions/<id>/region.json through here
 // and from catalog/home-ports.json through links.ts.

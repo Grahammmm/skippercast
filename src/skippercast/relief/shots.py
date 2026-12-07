@@ -1,6 +1,6 @@
 """R7a: capture the fixed MB-08 Chart screenshots of one package, under a receipt.
 
-    region.py shots --region <id> --out <OUT> --basemap <basemap.pmtiles> [--lon X --lat Y]
+    region.py shots --region <id> --out <OUT> --basemap <basemap.pmtiles> [--node /path/to/node] [--lon X --lat Y]
 
 Runs scripts/relief/qa_shots.mjs on the current package's release.json. The receipt (inputs: the
 release bytes and the basemap; upstream: package) is what lets `region.py qa` trust the pack: QA
@@ -21,6 +21,7 @@ TARGET = 'shots/{generation}'
 
 def add_arguments(parser):
     parser.add_argument('--basemap', type=Path, required=True, help='local basemap PMTiles for the chart context')
+    parser.add_argument('--node', type=Path, help='absolute path to Node >= 22 (default: node on PATH)')
     parser.add_argument('--lon', type=float, help='fixed camera longitude (default: release centre)')
     parser.add_argument('--lat', type=float, help='fixed camera latitude (default: release centre)')
 
@@ -41,10 +42,18 @@ def camera(ctx):
     return [] if lon is None else [lon, lat]
 
 
-def node_major():
-    # Match capture's PATH lookup and working directory.
+def node_executable(ctx):
+    node = ctx.args.node
+    if node is None:
+        return 'node'
+    if not node.is_absolute():
+        raise receipts.ReceiptError('--node must name an absolute executable path')
+    return str(node)
+
+
+def node_major(node):
     try:
-        version = subprocess.check_output(['node', '--version'], cwd=repo_root(), text=True, timeout=10).strip()
+        version = subprocess.check_output([node, '--version'], cwd=repo_root(), text=True, timeout=10).strip()
     except (OSError, subprocess.SubprocessError) as exc:
         raise receipts.ReceiptError('shots needs Node >= 22 (CI pins 22); node --version failed') from exc
     match = re.fullmatch(r'v([0-9]+)\.[0-9]+\.[0-9]+', version)
@@ -61,7 +70,7 @@ def plan(ctx):
     if doc.get('generation') != ctx.upstream['package']['generation']:
         raise receipts.ReceiptError('release.json generation does not match the package receipt')
     return receipts.Plan([receipts.Input(release, 'release'), receipts.Input(ctx.args.basemap, 'basemap')],
-                         {'camera': camera(ctx), 'node_major': node_major()})
+                         {'camera': camera(ctx), 'node_major': node_major(node_executable(ctx))})
 
 
 def capture(command, **kwargs):
@@ -72,7 +81,8 @@ def capture(command, **kwargs):
 def build(ctx, out):
     release = release_path(ctx)
     out.rmdir()  # qa_shots.mjs requires a nonexistent destination; this is the receipt's empty temp dir.
-    capture(['node', str(repo_root() / SCRIPT), str(release), str(ctx.args.basemap), str(out), *map(str, camera(ctx))],
+    capture([node_executable(ctx), str(repo_root() / SCRIPT), str(release), str(ctx.args.basemap), str(out),
+             *map(str, camera(ctx))],
             cwd=repo_root())
     if not (out / 'shots.json').is_file():
         raise receipts.ReceiptError('capture did not produce shots.json')

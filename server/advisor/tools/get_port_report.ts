@@ -10,8 +10,9 @@
 import type {AdvisorTool} from './tool.ts';
 import {PORT_IDS, portName, portRegion} from '../links.ts';
 import {resolvePort, landingNames} from '../answers/resolve.ts';
-import {regionConfig} from '../answers/regions.ts';
-import {dailyFeed, feedReader} from '../answers/feeds.ts';
+import {regionConfig} from '../data/regions.ts';
+import {dailyFeed, feedReader} from '../data/feeds.ts';
+import {publishedReports} from '../data/records.ts';
 import {coversLanding, isFreshDailyFeed, reportEvidence, targetSpecies} from '../answers/confidence.ts';
 import type {LandingReport} from '../answers/confidence.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from '../answers/time.ts';
@@ -23,7 +24,6 @@ import {t} from '../strings.ts';
 
 export const MAX_SKIPPER_REPORTS = 5, MAX_REPORT_AGE_DAYS = 14, MAX_LANDING_REPORTS = 6;
 
-interface ReportRow {report_date: string; trip_type: string | null; anglers: number | null; counts_json: string; verified: number; notes: string | null; boat_name: string; boat_slug: string; published_at: string | null}
 interface Count {species_key: string; label: string; kept: number | null; released: number | null}
 
 function counts(json: string): Count[] {
@@ -52,9 +52,7 @@ export const getPortReport: AdvisorTool = {
     const tz = region?.timezone ?? PACIFIC, today = localDate(ctx.now, tz), since = addDays(today, -MAX_REPORT_AGE_DAYS);
 
     // Skipper reports (ours): published, newest first, at most 14 days old.
-    const rows = (await ctx.db.prepare(`SELECT r.report_date,r.trip_type,r.anglers,r.counts_json,r.verified,r.notes,r.published_at,b.name AS boat_name,b.slug AS boat_slug
-        FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id WHERE r.port=? AND r.status='published' AND r.report_date>=? AND r.report_date<=?
-        ORDER BY r.report_date DESC, r.published_at DESC LIMIT ?`).bind(port, since, today, MAX_SKIPPER_REPORTS).all<ReportRow>()).results;
+    const rows = await publishedReports(ctx.db, {port, from: since, to: today, limit: MAX_SKIPPER_REPORTS, order: 'published'});
     const skipper = rows.map(r => ({
       date: r.report_date, day: weekday(r.report_date), age: ago(today, r.report_date),
       ...publicBoat({name: r.boat_name, slug: r.boat_slug, verified: Boolean(r.verified)}),

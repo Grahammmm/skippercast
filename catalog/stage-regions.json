@@ -4,7 +4,19 @@
       "contours": "fit-whole-line",
       "group": "central"
     },
+    "bodega-point-reyes": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
     "cambria-san-simeon": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "channel-islands-north": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "crescent-city": {
       "contours": "fit-whole-line",
       "group": "central"
     },
@@ -28,6 +40,14 @@
       "contours": "fit-whole-line",
       "group": "central"
     },
+    "point-arena-bodega": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "san-diego": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
     "santa-barbara-channel": {
       "contours": "fit-whole-line",
       "group": "central"
@@ -41,6 +61,10 @@
       "group": "central"
     },
     "south-big-sur-san-simeon": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "trinidad-klamath": {
       "contours": "fit-whole-line",
       "group": "central"
     }
