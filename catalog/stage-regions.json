@@ -44,6 +44,10 @@
       "contours": "fit-whole-line",
       "group": "central"
     },
+    "point-reyes-pigeon": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
     "san-diego": {
       "contours": "fit-whole-line",
       "group": "central"
