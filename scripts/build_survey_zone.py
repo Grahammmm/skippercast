@@ -23,6 +23,7 @@ without giving it a measured label. No-data features have tier='none'.
 
 import argparse
 import math
+import sys
 from collections import defaultdict
 from contextlib import ExitStack
 from pathlib import Path
@@ -34,6 +35,10 @@ from pyproj import Transformer
 from rasterio.features import shapes
 from rasterio.windows import Window, from_bounds
 from shapely.geometry import MultiPolygon, box, mapping, shape
+
+if __name__ == "__main__":
+    # region.py starts a new interpreter here; its checkout path is not inherited.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from skippercast.platform.contracts import atomic_json, read_json
 
