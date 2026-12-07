@@ -4,6 +4,10 @@
       "contours": "fit-whole-line",
       "group": "central"
     },
+    "bodega-point-reyes": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
     "cambria-san-simeon": {
       "contours": "fit-whole-line",
       "group": "central"
@@ -36,7 +40,15 @@
       "contours": "fit-whole-line",
       "group": "central"
     },
+    "point-arena-bodega": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
     "point-reyes-pigeon": {
+      "contours": "fit-whole-line",
+      "group": "central"
+    },
+    "san-diego": {
       "contours": "fit-whole-line",
       "group": "central"
     },
