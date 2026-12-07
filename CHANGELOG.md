@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Chart depth shading no longer draws park fills over water, where their straight boundaries could look like steps in the seabed.
+
 - The fleet AIS health check flags message silence after two hours. Listener heartbeat and processor alerts still use three hours.
 
 - Fishing Friend's private-preview prompt asks for the official source and its checked date when stating a rule, and distinguishes pending changes from current rules.

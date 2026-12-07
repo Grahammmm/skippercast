@@ -274,7 +274,9 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
       control.append(button);
     }
     const buildLayers = (p: Palette, light: boolean, seafloor: boolean, field: boolean) => {
-      const land = basemapStyle(p, {archive: '', assets: ''}).layers.filter(l => l.id === 'earth' || l.id === 'parks');
+      // The basemap puts parks below its water fill. Redrawing them here would
+      // tint seabed inside marine park polygons, making their edges look like depth steps.
+      const land = basemapStyle(p, {archive: '', assets: ''}).layers.filter(l => l.id === 'earth');
       // MSK-2 (kit overlays.base_desaturation_when_field_on): a colour field desaturates the relief rather than fading it, so
       // the relief keeps its shape under the field. Seafloor type's stronger dimming (MAP-DESIGN-LOCK § 2.2/§ 10.2) still wins.
       const layers: LayerSpecification[] = [{id: source, type: 'raster', source, minzoom: a.minzoom - 1,
