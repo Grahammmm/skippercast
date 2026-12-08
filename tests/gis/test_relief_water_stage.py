@@ -529,14 +529,17 @@ _BULK_FIELDS_ORDER = ('DAT_SET_CR', 'SOURCE_ID', 'SRC_CITA', 'SRC_DATE', 'HOR_AC
 
 
 @pytest.mark.parametrize('case', ['open east and admitted row', 'no open east', 'no admitted row',
-                                  'admitted row already gated', 'open east outside frame', 'admitted row absent'])
+                                  'admitted row already gated', 'open east outside frame', 'admitted row absent',
+                                  'cited collection year', 'uncited collection year'])
 def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
     """A coast that leaves the east edge needs a pinned open-east latitude; a named NOAA row lacking a source ID
     closes a gap only when water-sources.json admits it. Both are listed approximate; the inland edge stays checked."""
     cell = held.dir / 'N35W125'
+    date = '2010' if 'collection year' in case else '20100503'
+    citation = '' if case == 'uncited collection year' else 'USDA-FSA'
     cell_zip = _zip_layer(cell, [
         ([(-119.962, 38.06), (-119.962, 38.025)], ('NOAA', 'A', 'Survey A', '20200101', '18')),
-        ([(-119.962, 38.025), (-119.962, 38.02)], ('NOAA', '', 'USDA-FSA', '20100503', '9')),  # row 1: no source ID
+        ([(-119.962, 38.025), (-119.962, 38.02)], ('NOAA', '', citation, date, '9')),  # row 1: no source ID
         ([(-119.962, 38.02), (-119.962, 38.015), (-119.94, 38.015)], ('NOAA', 'A', 'Survey A', '20200101', '18')),
     ], _BULK_FIELDS_ORDER)
     monkeypatch.setattr(water, '_BULK_ARCHIVES', {cell.name: ([-121, 37, -119, 39], _sha(cell_zip))})
@@ -558,7 +561,8 @@ def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
     receipt = _receipt(held.region)
     reasons = {'no open east': 'still reaches the east frame', 'no admitted row': 'still reaches the east frame',
                'admitted row already gated': 'which the gate already admits',
-               'open east outside frame': 'strictly inside the frame', 'admitted row absent': "('N35W125', 7)"}
+               'open east outside frame': 'strictly inside the frame', 'admitted row absent': "('N35W125', 7)",
+               'uncited collection year': 'lacks a source date'}
     if case in reasons:
         assert code == 4 and receipt['status'] == 'held' and reasons[case] in receipt['held_reason']
         _no_output(held.region)
@@ -569,6 +573,7 @@ def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
     report = json.loads(report_path.read_bytes())
     assert [(row['index'], row.get('approximate')) for row in report['inputs']['records']] == [
         (0, None), (1, True), (2, None)]
+    assert report['inputs']['records'][1]['SRC_DATE'] == date
     admitted = report['inputs']['water_sources']
     assert admitted['approximate_admitted_rows'] == [{'cell': cell.name, 'index': 1}]
     assert admitted['approximate_open_east_below_lat'] == 38.016
@@ -585,8 +590,9 @@ def test_santa_barbara_water_sources_parse():
     admit, substitutes, extra = water._read_sources(data, 'santa-barbara-channel')
     assert len(admit) == 10 and substitutes == []
     assert extra['open_east_below_lat'] == 34.048
-    assert sorted(index for _, index in extra['admit_rows']) == [836, 839, 840, 841, 842, 843,
-                                                                  1305, 1306, 1307, 1314, 1315, 1316]
+    rows = {index for cell, index in extra['admit_rows'] if cell == 'N30W120'}
+    assert len(rows) == len(extra['admit_rows']) == 90
+    assert {330, 370, 484, 836, 839, 840, 841, 842, 843, 1305, 1306, 1307, 1314, 1315, 1316} <= rows
 
 
 def test_santa_monica_palos_verdes_water_sources_parse():
