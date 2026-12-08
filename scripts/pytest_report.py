@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 import argparse
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -127,9 +128,17 @@ def report(rows, title, slowest=10):
     return '\n'.join(lines) + '\n'
 
 
-def unexpected_skips(rows, allowed=ALLOWED_SKIPS):
+# Survey-extra packages (pyproject.toml [survey]); the no-GIS check job never installs them,
+# so pytest.importorskip on them is a by-design skip there and only there (--no-gis).
+GIS_MODULES = ('numpy', 'scipy', 'rasterio', 'shapely', 'pyproj', 'h5py', 'affine', 'lerc',
+               'shapefile', 'laspy', 'lazrs', 'pypdf')
+_GIS_SKIP = re.compile(r"could not import '(?:%s)(?:\.[\w.]+)?': " % '|'.join(GIS_MODULES))
+
+
+def unexpected_skips(rows, allowed=ALLOWED_SKIPS, no_gis=False):
     return [row for row in rows if row['outcome'] == 'skipped'
-            and row['reason'] not in allowed and not historical_replay_absent(row)]
+            and row['reason'] not in allowed and not historical_replay_absent(row)
+            and not (no_gis and _GIS_SKIP.match(row['reason'] or ''))]
 
 
 def _receipt_ok(run):
@@ -228,7 +237,12 @@ def main(argv=None):
     parser.add_argument('--strict-skips', action='store_true',
                         help='exit 1 for skips outside the private-cache allowlists '
                              '(expected failures, counted as xfailed, are not skips)')
+    parser.add_argument('--no-gis', action='store_true',
+                        help='with --strict-skips, also allow importorskip skips for the survey/GIS '
+                             'packages (the check job installs none of them)')
     args = parser.parse_args(argv)
+    if args.no_gis and not args.strict_skips:
+        parser.error('--no-gis requires --strict-skips')
     if args.required_job and not args.ci_runs:
         parser.error('--required-job requires --ci-runs')
     if args.ci_runs:
@@ -260,7 +274,7 @@ def main(argv=None):
             return 2
     sys.stdout.write(report(rows, args.title))
     if args.strict_skips:
-        bad = unexpected_skips(rows)
+        bad = unexpected_skips(rows, no_gis=args.no_gis)
         for row in bad:
             print(f"::error::Unexpected skip in the full run: {row['id']}: {row['reason']}", file=sys.stderr)
         if bad:
