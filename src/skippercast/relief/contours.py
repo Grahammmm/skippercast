@@ -352,6 +352,22 @@ def trace(job):
             'provenance': provenance}, {'native_fallbacks': fallback, 'mosaic_gap_blocks': int(gaps.sum())}
 
 
+SPACING_MAP = 'native_resolution_m_by_original_sha256'
+
+
+def reviewed_spacing(source, original):
+    """The reviewed original grid spacing ft-v3 contours need, or None (the tile's contours are withheld)."""
+    if SPACING_MAP in source:
+        reviewed = source[SPACING_MAP]
+        native = (reviewed.get(original) if isinstance(reviewed, dict)
+                  and 'native_resolution_m' not in source else None)
+    else:
+        native = source.get('native_resolution_m')
+    if isinstance(native, (int, float)) and not isinstance(native, bool) and 0 < native < math.inf:
+        return native
+    return None
+
+
 def trace_v3(job, view):
     tool, region, sources, entries, native_ids, _, _ = job
     listed, features, footprints = {}, [], {}
@@ -380,14 +396,8 @@ def trace_v3(job, view):
                          and (row.get('max_zoom') or 0) >= 16)
             # The selection/sidecar checks above bind the original identity. A normalized
             # tile's resolution describes its output pixels, not the original sampling.
-            map_key = 'native_resolution_m_by_original_sha256'
-            if map_key in source:
-                reviewed = source[map_key]
-                native = (reviewed.get(original) if isinstance(reviewed, dict)
-                          and 'native_resolution_m' not in source else None)
-            else:
-                native = source.get('native_resolution_m')
-            if not (isinstance(native, (int, float)) and not isinstance(native, bool) and 0 < native < math.inf):
+            native = reviewed_spacing(source, original)
+            if native is None:
                 logging.getLogger(__name__).warning(
                     '%s/%s: missing or invalid reviewed original native resolution; withholding ft-v3 contours',
                     ident, row['id'])

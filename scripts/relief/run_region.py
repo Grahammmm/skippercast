@@ -103,7 +103,9 @@ themselves keep their own receipts. A run log that cannot be written is reported
 not stop the chain.
 
 Exit codes: 0 chain complete (or dry run), 2 usage error or stage not available, 3 a guard
-or input check refused, 5 region already running or three runs already on the box (3 when
+or input check refused, 4 held right after select because selected originals lack the reviewed
+grid spacing their ft-v3 contours need (``original_spacing.py`` names them and pins them), 5 region
+already running or three runs already on the box (3 when
 that cannot be established), anything else is the code of the stage that failed.
 """
 import argparse
@@ -112,6 +114,7 @@ from datetime import datetime, timezone
 import errno
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -153,6 +156,7 @@ STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
 
 EXIT_USAGE = 2  # also: region.py reports an unknown stage with 2
 EXIT_REFUSED = 3
+EXIT_HELD = 4  # select chose originals whose ft-v3 contours would be withheld (original_spacing.py)
 EXIT_RUNNING = 5
 
 
@@ -182,6 +186,30 @@ def _set_open_files(limits):
     resource.setrlimit(resource.RLIMIT_NOFILE, limits)
 
 
+def unpinned_spacing(cfg, out, region):
+    """After select: why the run must stop because some selected originals would draw no contours, or None.
+
+    ft-v3 contours silently withhold a tile whose per-original reviewed grid spacing is missing from the
+    producer's catalog; finding that after a multi-hour tiles stage wastes the run. The check lives in
+    the producer checkout's original_spacing.py; a checkout without it is not checked.
+    """
+    script = Path(cfg.region_py).with_name('original_spacing.py')
+    if not script.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location('_sc_original_spacing', script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        result = module.withheld(out, region, Path(cfg.region_py).resolve().parents[2] / 'catalog' / 'sources.json')
+    except (OSError, ValueError, LookupError, TypeError, ImportError) as exc:
+        return f'cannot check the selected originals\' reviewed grid spacing: {exc!r}'
+    if result is None or not result[0]:
+        return None
+    first = module.summary(region, result)[0]
+    return (f'{first}. Pin them first: {module.pin_command(cfg.python, script, region, out)}, '
+            'then merge that data PR and rerun (select is reused)')
+
+
 @dataclass
 class Config:
     """Every host-dependent value, so a test can point it at a temporary directory."""
@@ -207,6 +235,7 @@ class Config:
     pid: int = field(default_factory=os.getpid)
     r8_packet_py: Path = Path(__file__).resolve().with_name('r8_packet.py')
     clock: object = field(default=lambda: datetime.now(timezone.utc))
+    spacing_check: object = field(default=unpinned_spacing)
 
 
 def effective_norm(option, environ=None):
@@ -1141,6 +1170,8 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
                 state = exit_zero_state(before, read_receipt_doc(receipt)) if receipt else step_state(0)
                 log.step(step, 0, state, seconds)
                 say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)' + (', unchanged' if state == 'unchanged' else ''))
+                if stage == 'select' and not attest and (held := cfg.spacing_check(cfg, out, region)):
+                    return end('stopped', EXIT_HELD, f'HELD after select: {held}')
                 continue
             log.step(step, code, step_state(code), seconds)
             if attest and result.stderr:
