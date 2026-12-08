@@ -333,7 +333,7 @@ body { background: var(--bg); color: var(--text); font: var(--weight-regular) va
 /* Mobile layout (FE-06): the stage fills the viewport; the top strip, the sheet and the tabs float over it. */
 .app-mobile { --app-tabs: calc(56px + env(safe-area-inset-bottom, 0px)); --app-strip: calc(84px + env(safe-area-inset-top, 0px)); position: relative; height: 100vh; height: 100dvh; overflow: hidden; }
 .app-mobile .app-stage { position: absolute; inset: 0; min-height: 0; }
-.app-mobile .app-presentation { top: calc(var(--app-strip) + var(--touch-min) + var(--space-5)); bottom: auto; flex-direction: column-reverse; }
+.app-mobile .app-presentation { top: max(calc(var(--app-strip) + var(--touch-min) + var(--space-5)), calc(var(--app-top-h, 0px) + var(--space-1))); bottom: auto; flex-direction: column-reverse; }
 .app-top { position: absolute; top: 0; left: 0; right: 0; z-index: calc(var(--z-map-chrome) + 1); display: flex; flex-direction: column; gap: var(--space-2); padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) var(--space-4) 0; }
 .app-top-row { display: flex; align-items: center; gap: var(--space-2); }
 .app-top-card { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0 var(--space-3) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: color-mix(in srgb, var(--panel) 92%, transparent); box-shadow: var(--elev-2); backdrop-filter: blur(6px); }
