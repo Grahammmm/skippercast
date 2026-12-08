@@ -5,6 +5,7 @@
 import {useEffect, useState} from 'preact/hooks';
 import {ADMIN_COPY} from '../advisor/copy.ts';
 import {ApiError, when} from './api.ts';
+import {TripControls} from './fish-brain-trip.tsx';   // FB03: session-only trip controls
 import {FISH_BRAIN_VIEW} from './route.ts';
 
 export const FISH_BRAIN_LABEL = 'Fish Brain';
@@ -100,6 +101,7 @@ export function FishBrainView({port}: {port: string}) {
       {state === 'loading' ? <p>{ADMIN_COPY.loading}</p>
         : state === 'failed' || !card ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
         : <Card card={card} />}
+      {card ? <TripControls region={card.inputs?.region_id ?? 'morro-bay'} /> : null}
     </section>
   );
 }
