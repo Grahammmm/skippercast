@@ -1,0 +1,5 @@
+{
+  "region": "outer-islands-borderland",
+  "note": "HOLDS S1: use official NOAA shoreline and mark disagreements approximate. This frame holds only the outer islands (San Nicolas, Santa Barbara Island, Santa Catalina, San Clemente and offshore rocks) and no mainland. Every NOAA CUSP row in it lacks a SOURCE_ID (366 rows, all dated or with a cited collection year; HOR_ACC 5-15 m), so the island-only frame mode opens every frame edge and admits those rows as approximate shoreline.",
+  "island_frame": true
+}
