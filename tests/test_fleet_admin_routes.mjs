@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const {routeOf, navOf, visibleViews, shownRoute, VIEWS, FLEET_VIEWS} = await import('../web/admin/route.ts');
+const {routeOf, navOf, visibleViews, shownRoute, VIEWS, FLEET_VIEWS, FISH_BRAIN_VIEW} = await import('../web/admin/route.ts');
 const ID = 'a'.repeat(32);
 
 test('routeOf: fleet views with a valid region, vessel details by 32-hex id, anything else the queue', () => {
@@ -20,9 +20,13 @@ test('navOf marks a contact as Skippers and a vessel as Vessels', () => {
   assert.equal(navOf('fleet-review'), 'fleet-review');
 });
 
-test('visibleViews and shownRoute hide the fleet while its flag is off', () => {
-  assert.deepEqual(visibleViews({advisor: true, fleet: false}), [...VIEWS]);
-  assert.deepEqual(visibleViews({advisor: false, fleet: true}), [...FLEET_VIEWS]);
+test('visibleViews and shownRoute hide the fleet while its flag is off; Fish Brain shows with either feature (FB01)', () => {
+  assert.deepEqual(visibleViews({advisor: true, fleet: false}), [...VIEWS, FISH_BRAIN_VIEW]);
+  assert.deepEqual(visibleViews({advisor: false, fleet: true}), [...FLEET_VIEWS, FISH_BRAIN_VIEW]);
+  assert.deepEqual(visibleViews({advisor: false, fleet: false}), []);
+  assert.deepEqual(shownRoute(routeOf('#fish-brain?port=port-san-luis'), {advisor: false, fleet: true}), {view: 'fish-brain', arg: 'port-san-luis'});
+  assert.deepEqual(routeOf('#fish-brain?port=%3Cx%3E'), {view: 'fish-brain', arg: ''});
+  assert.equal(shownRoute(routeOf('#fish-brain'), {advisor: false, fleet: false}), null);
   assert.deepEqual(shownRoute(routeOf(`#fleet-vessel/${ID}`), {advisor: true, fleet: false}), {view: 'queue', arg: ''});
   assert.deepEqual(shownRoute(routeOf('#health'), {advisor: false, fleet: true}), {view: 'fleet-review', arg: ''});
   assert.equal(shownRoute(routeOf('#queue'), {advisor: false, fleet: false}), null);

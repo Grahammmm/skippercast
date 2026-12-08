@@ -928,3 +928,46 @@ test('[F05b] size guard: the day-over wording is conditional, so a charter ask b
   assert.doesNotMatch(r.note, /day-over/, 'no day-over text when no day is over (it costs result budget)');
   assert.ok(r.best_bets.length >= 1 && r.best_bets[0].factors.length > 0, `charter bets survived fitBets: ${JSON.stringify(r).length} chars`);
 });
+
+// ---- Fish Brain FB01 (specs 014, AGE-1996): the private card's one decision from get_best_bets, today only ----
+// Contract: a go needs an open sea from this harbor AND a reef fish confirmed open today; every veto (no-go, closed,
+// unreadable or unconfirmed rules, an old alert check, the day over) gives its reason and withholds the place.
+const fb = await import('../server/advisor/fish-brain.ts');
+const card = (db, f = {}, port = 'morro-bay', now = NOW) => fb.fishBrainToday({DB: db}, port, {feeds: feeds(f), now: () => now});
+
+dbTest('Fish Brain FB01: a calm, checked day with reviewed open rules is a go with a public ground; every veto withholds it', async () => {
+  const go = await card(rulesDb(REVIEWED));
+  assert.deepEqual([go.label, go.decision, go.date, go.port, go.mode, go.recipe], ['early, unproven', 'go', DATE, 'morro-bay', 'private boat', fb.FISH_BRAIN_RECIPE]);
+  assert.ok(go.where && GROUNDS.some(g => g.name === go.where.area) && go.where.factors.length > 0, JSON.stringify(go.where));
+  assert.deepEqual(go.rules.map(r => [r.species, r.today]), [['rockfish', 'open'], ['lingcod', 'open']]);
+  assert.equal(COORDINATE.test(JSON.stringify([go.where.area, go.where.hours, go.reasons, go.sea])), false, 'never a coordinate');
+  assert.deepEqual(fb.FISH_BRAIN_PORTS.map(p => p.id), ['morro-bay', 'port-san-luis']);
+  const avila = await card(rulesDb(REVIEWED), {}, 'port-san-luis');
+  assert.deepEqual([avila.decision, avila.port_name], ['go', 'Port San Luis · Avila Beach']);
+  assert.equal(await card(rulesDb(REVIEWED), {}, 'monterey'), null, 'only the harbors with reviewed grounds');
+
+  const vetoes = [
+    ['no rules table', await card(null), 'cannot-recommend', fb.RULES_UNREAD],
+    ['rows still in review', await card(rulesDb()), 'cannot-recommend', fb.RULES_UNCONFIRMED],
+    ['both reef fish closed', await card(rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');`)),
+      'do-not-target', fb.BOTH_CLOSED],
+    ['rough everywhere', await card(rulesDb(REVIEWED), {intel: feed({by: () => ROUGH})}), 'no-go', 'rough seas'],
+    ['small craft advisory', await card(rulesDb(REVIEWED), {day: daily([{event: 'Small Craft Advisory', onset: '2026-09-28T00:00:00-07:00', ends: '2026-09-28T23:00:00-07:00'}])}),
+      'no-go', 'Small Craft Advisory'],
+    ['old alert check', await card(rulesDb(REVIEWED), {day: {sources: {}}}), 'cannot-recommend', fb.ALERTS_UNCHECKED],
+    ['stale forecast', await card(rulesDb(REVIEWED), {intel: feed({ageH: 40})}), 'cannot-recommend', 'forecast not usable'],
+    ['day over', await card(rulesDb(REVIEWED), {}, 'morro-bay', Date.parse('2026-09-29T01:00:00.000Z')), 'no-call', "today's fishing hours (06:00-18:00) have passed"],
+  ];
+  for (const [why, c, decision, reason] of vetoes) {
+    assert.deepEqual([c.decision, c.reasons[0], c.where, c.label], [decision, reason, null, 'early, unproven'], why);
+    // The whole veto card names no ground (Terra RETURN 1 at 816a7cb2: a go sea call's why carried the grounds and hours).
+    const text = JSON.stringify(c);
+    assert.ok(fb.GROUND_NAMES.length >= 2 && fb.GROUND_NAMES.every(name => !text.includes(name)), `${why}: ${text}`);
+  }
+  // The rules vetoes happen on an open sea: the card says so without the place.
+  for (const [why, c] of vetoes.slice(0, 3)) assert.deepEqual(c.sea, {call: 'go', why: [fb.SEA_OPEN]}, why);
+  assert.ok(fb.GROUND_NAMES.some(name => JSON.stringify(go).includes(name)), 'the go names its ground');
+  // One fish closed keeps the go for the other, and says which fish is open.
+  const one = await card(rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key='lingcod';`));
+  assert.deepEqual([one.decision, one.reasons[0]], ['go', 'rockfish open today in the rules table']);
+});

@@ -3,7 +3,7 @@
 // Hash-routed views: #queue and #health (TA-W2), #skippers and
 // #contact/<id> (TA-W3, a contact opens by id only, from a review or a boat);
 // #funnel (TA-W4); #rules and #rules?jurisdiction=<id> (TA-A4); #posts
-// (TA-S1, the social drafts). The relay-down banner shows on every view: health is fetched on load
+// (TA-S1, the social drafts); #fish-brain (Fish Brain FB01's private card, with either feature on). The relay-down banner shows on every view: health is fetched on load
 // and every minute. Every string is in web/advisor/copy.ts (ADMIN_COPY).
 //
 // The charter fleet's views (charter-fleet design § 13) dispatch through FLEET_PAGES,
@@ -32,8 +32,9 @@ import {FLEET_COVERAGE_COPY} from './fleet-coverage-copy.ts';   // CF-35
 import {FleetCoverageView} from './fleet-coverage.tsx';
 import {FleetAisView} from './fleet-ais.tsx';
 import {FleetLabelsView, FleetTripView, LABELS_LABEL} from './fleet-trip.tsx';   // CF-48
-import {navOf, routeOf, shownRoute, visibleViews} from './route.ts';
-import type {AdminFlags, FleetDetail, FleetView, Route, RouteView} from './route.ts';
+import {FishBrainView, FISH_BRAIN_LABEL} from './fish-brain.tsx';   // Fish Brain FB01
+import {FISH_BRAIN_VIEW, navOf, routeOf, shownRoute, visibleViews} from './route.ts';
+import type {AdminFlags, FishBrainView as FishBrainRoute, FleetDetail, FleetView, Route, RouteView} from './route.ts';
 
 /** The fleet's routes: the nav (and title) label and the view; arg is the ?region= of a list view or a detail's id. */
 const FLEET_PAGES: Record<FleetView | FleetDetail, {label: string; render: (arg: string) => JSX.Element}> = {
@@ -48,7 +49,8 @@ const FLEET_PAGES: Record<FleetView | FleetDetail, {label: string; render: (arg:
   'fleet-trip': {label: LABELS_LABEL, render: id => <FleetTripView key={id} id={id} />},   // CF-48
 };
 const fleetPage = (view: RouteView) => (Object.hasOwn(FLEET_PAGES, view) ? FLEET_PAGES[view as FleetView | FleetDetail] : undefined);
-const labelOf = (view: AdminView | FleetView): string => fleetPage(view)?.label ?? COPY.views[view as AdminView];
+const labelOf = (view: AdminView | FleetView | FishBrainRoute): string =>
+  view === FISH_BRAIN_VIEW ? FISH_BRAIN_LABEL : fleetPage(view)?.label ?? COPY.views[view as AdminView];
 const denied = (e: unknown): boolean => e instanceof ApiError && (e.status === 401 || e.status === 403);
 
 export const HEALTH_EVERY_MS = 60000;
@@ -84,7 +86,8 @@ export function App() {
   const flags: AdminFlags = {advisor: advisor === true, fleet: fleet === true};
   // Wait for the requested feature, not the unrelated one. A disabled route can fall back
   // to a confirmed feature, but a pending route must not mount its data-fetching view.
-  const requested = fleetPage(route.view) ? fleet : advisor;
+  // Fish Brain shows with either feature, so it waits for both answers.
+  const requested = route.view === FISH_BRAIN_VIEW ? (advisor === null || fleet === null ? null : true) : fleetPage(route.view) ? fleet : advisor;
   const shown = signedOut || requested === null ? null : shownRoute(route, flags);
   const noAccess = signedOut || (!advisor && !fleet && advisor !== null && fleet !== null);
   const view = shown?.view ?? route.view, nav = navOf(view);
@@ -106,6 +109,7 @@ export function App() {
         {noAccess ? <p class="admin-error" role="alert">{COPY.signedOut}</p>
           : !shown ? <p>{COPY.loading}</p>
           : page ? page.render(shown.arg)
+          : shown.view === FISH_BRAIN_VIEW ? <FishBrainView port={shown.arg} />
           : shown.view === 'queue' ? <Queue />
           : shown.view === 'health' ? <HealthView health={health} failed={healthFailed} onRefresh={() => void refresh()} />
           : shown.view === 'skippers' ? <Skippers />
