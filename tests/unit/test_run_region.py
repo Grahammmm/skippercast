@@ -1305,7 +1305,8 @@ def test_c1_dry_run_rebuild_plan(box, capsys, saved):
     expected = [f'{stage} rebuild (missing)' for stage in PLAN_STAGES]
     if saved:
         select_path = ROOT / 'src/skippercast/relief/select.py'
-        current = receipts.stage_digest([('select.py', select_path)])
+        current = receipts.stage_digest([('select.py', select_path),
+                                         ('normalize_window.py', select_path.with_name('normalize_window.py'))])
         location = receipts.Region(box.out, region)
         location.stages_dir.mkdir(parents=True)
         for stage, scope, digest, params, upstream in (

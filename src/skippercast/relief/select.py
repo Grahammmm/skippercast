@@ -20,7 +20,7 @@ import rasterio
 from rasterio.warp import transform, transform_bounds
 from rasterio.windows import Window
 
-from . import receipts
+from . import normalize_window, receipts
 
 REPO = Path(__file__).resolve().parents[3]
 SHA = re.compile(r'[0-9a-f]{64}')
@@ -156,6 +156,17 @@ def twins(row, cache, sha):
         return [p.parent for p in grids]
     return [p for p in sorted(bucket.iterdir()) if SHA.fullmatch(p.name) and not p.is_symlink()
             and local_path(p / 'sidecar.json').is_file()]
+
+
+def serving_twins(found, bounds):
+    """The twins that may serve this region: whole-source twins as before, else only a
+    ``normalize-window`` twin that covers the region (normalize_window.region_twins)."""
+    def sidecar(folder):
+        try:
+            return read_json(local_path(folder / 'sidecar.json'))
+        except (OSError, ValueError, RecursionError):
+            return None  # treated as a whole twin, so pinned_grid reports it as before
+    return normalize_window.region_twins([(folder, sidecar(folder)) for folder in found], bounds)
 
 
 def pinned_grid(folder, sha):
@@ -389,7 +400,7 @@ def main(argv=None):
                     sha = row.get('sha256_receipt') or row.get('sha256') or receipts.sha256_file(raw)
                     if not isinstance(sha, str) or not SHA.fullmatch(sha):
                         raise ValueError('invalid_original_sha256')
-                    found = twins(row, cache, sha)
+                    found = serving_twins(twins(row, cache, sha), bounds)
                     if len(found) > 1:
                         raise ValueError('ambiguous_normalized_twins')
                     folder = found[0] if found else None
@@ -430,7 +441,8 @@ def main(argv=None):
                 (output / f'{name}.json').write_bytes(receipts.canonical(table))
             return {'selected': len(sources), 'census_files': len(reports)}
 
-        stage = receipts.StageRun(region, 'select', produce, receipts.stage_digest([('select.py', __file__)]),
+        code = receipts.stage_digest([('select.py', __file__), ('normalize_window.py', normalize_window.__file__)])
+        stage = receipts.StageRun(region, 'select', produce, code,
                                   upstream=upstream, plan=plan)
         result = receipts.run_stage(stage)
     except (OSError, ValueError, KeyError) as exc:

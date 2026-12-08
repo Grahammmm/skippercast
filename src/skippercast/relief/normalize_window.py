@@ -4,9 +4,12 @@
 
 Reads only the whole native cells of the original that cover the WGS84 bounds
 (normally the region's ``bounds``) and writes the same ``sc-relief-normalized/1``
-twin as ``normalize`` under the original's SHA-256, so ``select`` binds it to the
-census row unchanged. The window must still fit ``normalize.MAX_CELLS``: the limit
-is not raised. The sidecar records the clip bounds and the native window.
+twin as ``normalize`` under the original's SHA-256. The window must still fit
+``normalize.MAX_CELLS``: the limit is not raised. The sidecar records the clip
+bounds, the native window and the source grid. ``select`` serves a region from a
+whole-source twin when one exists (as before), else only from a windowed twin
+that holds the region's own native window of that original (``covers``), so one
+original can carry a clip per region and a clip is never used as if complete.
 
 Single-resolution GeoTIFF and BAG only; a variable-resolution BAG is refused (use
 ``normalize``). Values, units, datum, value convention, support classes and the
@@ -25,6 +28,7 @@ from pathlib import Path
 import numpy as np
 import rasterio
 from pyproj import CRS
+from rasterio import Affine
 from rasterio.warp import transform_bounds
 from rasterio.windows import Window, from_bounds
 from rasterio.windows import bounds as window_bounds
@@ -47,20 +51,65 @@ def parse_bounds(bounds):
     return values
 
 
-def native_window(ds, crs, bounds):
-    """Whole source cells covering the WGS84 bounds, clipped to the source."""
-    t = ds.transform
+def cells_within(transform, width, height, crs, bounds):
+    """Whole source cells covering the WGS84 bounds, clipped to the source; None if they miss it."""
+    t = transform
     if t.b or t.d or t.a <= 0 or t.e >= 0:
         raise ValueError('a windowed read needs a north-up source grid')
     west, south, east, north = transform_bounds('EPSG:4326', crs, *bounds, densify_pts=21)
     w = from_bounds(west, south, east, north, t)
     col0 = max(0, math.floor(w.col_off + 1e-9))
     row0 = max(0, math.floor(w.row_off + 1e-9))
-    col1 = min(ds.width, math.ceil(w.col_off + w.width - 1e-9))
-    row1 = min(ds.height, math.ceil(w.row_off + w.height - 1e-9))
+    col1 = min(width, math.ceil(w.col_off + w.width - 1e-9))
+    row1 = min(height, math.ceil(w.row_off + w.height - 1e-9))
     if col1 <= col0 or row1 <= row0:
-        raise ValueError('clip bounds do not overlap the source')
+        return None
     return Window(col0, row0, col1 - col0, row1 - row0)
+
+
+def native_window(ds, crs, bounds):
+    window = cells_within(ds.transform, ds.width, ds.height, crs, bounds)
+    if window is None:
+        raise ValueError('clip bounds do not overlap the source')
+    return window
+
+
+def covers(sidecar, bounds):
+    """Does this twin hold every source cell inside the WGS84 bounds?
+
+    A twin without ``source_window`` is a whole-source twin. A windowed twin covers a region
+    only when the region's own native window of the same original lies inside its window, so
+    another region's clip is never selected as if it were complete.
+    """
+    window = sidecar.get('source_window')
+    if window is None:
+        return True
+    try:
+        height, width = sidecar['source_shape']
+        crs = raster.horizontal(CRS.from_user_input(sidecar['source_crs']))
+        need = cells_within(Affine(*sidecar['source_transform']), width, height, crs, parse_bounds(bounds))
+        have = Window(window['col_off'], window['row_off'], window['width'], window['height'])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if need is None:
+        return True  # the region holds none of this original's cells; the selector skips it on overlap
+    return (have.col_off <= need.col_off and need.col_off + need.width <= have.col_off + have.width
+            and have.row_off <= need.row_off and need.row_off + need.height <= have.row_off + have.height)
+
+
+def region_twins(sidecars, bounds):
+    """The twins of one original that may serve a region: ``[(key, sidecar), ...]`` in, keys out.
+
+    Whole-source twins keep their existing rule (exactly one is selectable). Without one, only
+    windowed twins that cover the region count, and the smallest such window wins; equal
+    smallest windows stay ambiguous for the selector to refuse.
+    """
+    whole = [key for key, side in sidecars if not isinstance(side, dict) or 'source_window' not in side]
+    if whole:
+        return whole
+    fit = [(side['source_window']['width'] * side['source_window']['height'], key)
+           for key, side in sidecars if covers(side, bounds)]
+    return [key for size, key in fit if size == min(size for size, _ in fit)]
 
 
 def write_windowed(source, output, params, source_sha, code_digest, adapter, evidence, footprints):

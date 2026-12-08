@@ -14,6 +14,8 @@ from skippercast.relief import normalize as norm, normalize_window as nw, receip
 from tests.gis.test_coastal_vr_refinements import make_vr_bag
 from tests.gis import test_regular_bag_native_window as bag_fixture  # module import: no re-collected tests
 from tests.gis.test_relief_normalize import result_files, tif, values
+from tests.gis import test_relief_select as sel  # module import: no re-collected tests
+from scripts.build_bathy_tiles import load_native_manifest
 
 pytestmark = pytest.mark.gis
 
@@ -97,3 +99,72 @@ def test_geotiff_window_equals_whole_normalize_inside_the_window(tmp_path):
     rows = slice(window['row_off'], window['row_off'] + window['height'])
     cols = slice(window['col_off'], window['col_off'] + window['width'])
     np.testing.assert_array_equal(values(part / 'grid.tif'), values(whole / 'grid.tif')[rows, cols])
+
+
+# select: one original (20 x 20 cells of 1 m at 680000, 3910000, EPSG:32610) shared by regions.
+NORTH = (680001.5, 3909991.5, 680008.5, 3909998.5)   # region A: x 1-8, y rows 1-8
+SOUTH = (680010.5, 3909981.5, 680017.5, 3909988.5)   # region B: disjoint from A
+INSIDE = (680002.5, 3909992.5, 680004.5, 3909994.5)  # region C: inside A's window
+ACROSS = (680006.5, 3909986.5, 680012.5, 3909992.5)  # region D: part of A and part of B
+
+
+def select_region(tmp_path, name, box, cache, raw):
+    out, bounds = tmp_path / 'out', [float(v) for v in wgs84(sel.CRS, *box).split(',')]
+    config = sel.put(tmp_path / f'{name}.json', {'bounds': bounds})
+    labels = sel.put(tmp_path / 'labels.json', {'source_rows': []})
+    registry = sel.put(tmp_path / 'registry.json', {'sources': [sel.registry_row('survey')]})
+    sel.put(out / name / 'census.json', dict(summary={'region': name}, files=[
+        sel.row_for(raw, 'survey', sha256_receipt=receipts.sha256_file(raw))]))
+    assert sel.main(['select', '--region', name, '--out', str(out), '--cache', str(cache), '--registry',
+                     str(registry), '--provenance', str(labels), '--region-config', str(config)]) == 0
+    report = sel.read(out / name / 'select' / 'selection.json')['files'][0]
+    native = load_native_manifest(out / name / 'select' / 'native.json')
+    return report, (Path(native[0]['path']) if native else None)
+
+
+@pytest.fixture
+def shared(tmp_path, monkeypatch):
+    raw = sel.raster(tmp_path / 'survey.tif', np.full((20, 20), -10, dtype='float32'))
+    monkeypatch.setattr(norm, 'MAX_CELLS', 120)  # the 400-cell original is over the limit
+    cache = tmp_path / 'norm'
+    folders = {}
+    for name, box in (('north', NORTH), ('south', SOUTH)):
+        target, side = result_files(nw.normalize_window(raw, cache, wgs84(sel.CRS, *box)))
+        folders[name] = target
+    return raw, cache, folders
+
+
+def test_select_serves_each_region_its_own_window_of_a_shared_original(shared, tmp_path):
+    raw, cache, folders = shared
+    for name, box in (('north', NORTH), ('south', SOUTH)):
+        report, path = select_region(tmp_path, name, box, cache, raw)
+        assert report['decision'] == 'included', report
+        assert path == folders[name] / 'grid.tif'
+    # A region inside A's window uses it; a region across both windows never gets a partial
+    # clip: with no covering twin it falls back to the original GeoTIFF, as before.
+    assert select_region(tmp_path, 'inside', INSIDE, cache, raw)[1] == folders['north'] / 'grid.tif'
+    assert select_region(tmp_path, 'across', ACROSS, cache, raw)[1] == raw
+
+
+def test_select_keeps_an_existing_whole_twin_over_windows(shared, tmp_path, monkeypatch):
+    raw, cache, folders = shared
+    monkeypatch.setattr(norm, 'MAX_CELLS', 100_000_000)
+    whole, _ = result_files(norm.normalize(raw, cache))
+    for name, box in (('north', NORTH), ('across', ACROSS)):
+        report, path = select_region(tmp_path, name, box, cache, raw)
+        assert report['decision'] == 'included' and path == whole / 'grid.tif', report
+
+
+def test_region_twins_rules():
+    def side(col, row, width, height):
+        return dict(source_window=dict(col_off=col, row_off=row, width=width, height=height),
+                    source_shape=[20, 20], source_crs='EPSG:32610',
+                    source_transform=list(from_origin(680000, 3910000, 1, 1))[:6])
+    north = wgs84(sel.CRS, *NORTH)
+    big, small, same = side(0, 0, 12, 12), side(1, 1, 8, 8), side(1, 1, 8, 8)
+    assert nw.covers(small, north) and nw.covers(big, north) and not nw.covers(side(2, 1, 8, 8), north)
+    assert nw.region_twins([('big', big), ('small', small)], north) == ['small']
+    assert nw.region_twins([('small', small), ('same', same)], north) == ['small', 'same']  # still ambiguous
+    assert nw.region_twins([('whole', {}), ('small', small)], north) == ['whole']
+    assert nw.region_twins([('other', side(10, 10, 8, 8))], north) == []
+    assert not nw.covers(dict(small, source_shape='bad'), north)
