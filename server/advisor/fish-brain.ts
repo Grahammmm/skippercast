@@ -58,6 +58,10 @@ export const RULES_UNCONFIRMED = 'no reef fish is confirmed open today in the ru
 export const BOTH_CLOSED = 'rockfish and lingcod are both closed today in the rules table';
 export const ALERTS_UNCHECKED = 'NWS marine alerts could not be checked or the check is old';
 export const NO_OPEN_BLOCK = 'the sea is open but no reef ground has an open block today';
+export const SEA_OPEN = 'the sea is open from this harbor today; the place is shown only on a go';
+/** Every reviewed ground name: a veto card carries none of them (only a go names a place). */
+export const GROUND_NAMES: readonly string[] = Object.freeze(Object.values(GROUNDS).flat().map(g => (g as {name: string}).name));
+const placeFree = (xs: readonly string[]): string[] => xs.filter(x => !GROUND_NAMES.some(name => x.includes(name)));
 
 /** Today's status for one species from get_best_bets' legal list (one trip day). */
 const todayOf = (l: Legal, date: string): 'open' | 'closed' | 'double-check' =>
@@ -77,13 +81,16 @@ export async function fishBrainToday(env: Env, port: string, deps = fishBrainDep
     port_name: portName(port) ?? port, target: FISH_BRAIN_TARGET, mode: 'private boat' as const, ports: FISH_BRAIN_PORTS,
     bar_check: r.bar_check ?? null, forecast_issued: r.forecast_issued ?? null, forecast_age_hours: r.forecast_age_hours ?? null,
     advisories_checked: r.advisories_checked === true, limitations: r.limitations ?? []};
-  const veto = (decision: FishBrainDecision, reasons: string[], extra: Partial<FishBrainCard> = {}): FishBrainCard =>
-    ({...base, decision, reasons, sea: null, rules: null, where: null, ...extra});
+  const veto = (decision: FishBrainDecision, reasons: string[], extra: Partial<FishBrainCard> = {}): FishBrainCard => {
+    const kept = placeFree(reasons);
+    return {...base, decision, reasons: kept.length ? kept : ['no call could be made today'], sea: null, rules: null, where: null, ...extra};
+  };
   if (r.error || r.unavailable || !date) return veto('cannot-recommend', [r.error ?? r.reason ?? 'no call could be made today'].concat(r.note ? [r.note] : []));
   const day = r.go_no_go?.find(d => d.date === date) ?? null;
-  const sea = day ? {call: day.call, why: day.why} : null;
   const rules = r.legal ? r.legal.map(l => ({species: l.species, today: todayOf(l, date), checked: l.checked})) : null;
-  const known = {sea, rules};
+  // A veto withholds the place: a go sea call's why names the open grounds and their hours, so a veto card says only
+  // that the sea is open (Terra RETURN 1 at 816a7cb2); any other reason naming a ground is dropped too.
+  const known = {rules, sea: day ? {call: day.call, why: day.call === 'go' ? [SEA_OPEN] : placeFree(day.why)} : null};
   if (!base.advisories_checked) return veto('cannot-recommend', [ALERTS_UNCHECKED], known);
   if (!day) return veto('no-call', ['no forecast blocks are left to rate today'], known);
   if (day.call === 'day-over') return veto('no-call', day.why, known);
@@ -93,8 +100,9 @@ export async function fishBrainToday(env: Env, port: string, deps = fishBrainDep
   if (!rules.some(x => x.today === 'open')) return veto('cannot-recommend', [RULES_UNCONFIRMED], known);
   if (day.call !== 'go') return veto('no-call', day.why, known);
   const bet = r.best_bets?.find(b => b.date === date);
-  if (!bet) return veto('no-call', [NO_OPEN_BLOCK, ...day.why], known);
+  if (!bet) return veto('no-call', [NO_OPEN_BLOCK], known);
   const open = rules.filter(x => x.today === 'open').map(x => x.species);
-  return {...base, decision: 'go', reasons: [`${open.join(' and ')} open today in the rules table`, ...day.why], ...known,
+  return {...base, decision: 'go', reasons: [`${open.join(' and ')} open today in the rules table`, ...day.why], rules,
+    sea: {call: day.call, why: day.why},
     where: {area: bet.area, hours: bet.hours, comfort: bet.comfort, confidence: bet.confidence_words, factors: bet.factors ?? []}};
 }

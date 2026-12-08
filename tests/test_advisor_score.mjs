@@ -960,7 +960,13 @@ dbTest('Fish Brain FB01: a calm, checked day with reviewed open rules is a go wi
   ];
   for (const [why, c, decision, reason] of vetoes) {
     assert.deepEqual([c.decision, c.reasons[0], c.where, c.label], [decision, reason, null, 'early, unproven'], why);
+    // The whole veto card names no ground (Terra RETURN 1 at 816a7cb2: a go sea call's why carried the grounds and hours).
+    const text = JSON.stringify(c);
+    assert.ok(fb.GROUND_NAMES.length >= 2 && fb.GROUND_NAMES.every(name => !text.includes(name)), `${why}: ${text}`);
   }
+  // The rules vetoes happen on an open sea: the card says so without the place.
+  for (const [why, c] of vetoes.slice(0, 3)) assert.deepEqual(c.sea, {call: 'go', why: [fb.SEA_OPEN]}, why);
+  assert.ok(fb.GROUND_NAMES.some(name => JSON.stringify(go).includes(name)), 'the go names its ground');
   // One fish closed keeps the go for the other, and says which fish is open.
   const one = await card(rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key='lingcod';`));
   assert.deepEqual([one.decision, one.reasons[0]], ['go', 'rockfish open today in the rules table']);
