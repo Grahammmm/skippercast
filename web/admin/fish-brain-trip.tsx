@@ -25,10 +25,18 @@ export const TRIP_COPY = {
   session: 'Kept on this page only: never saved or sent, and cleared when you reload. The spot evaluator will use them; today’s call above ignores them for now.',
   reset: 'Reset this trip',
   support: {
-    'pilot-call': 'The boat/reef call above covers this choice',
+    'pilot-call': 'Separate general call',
     'seasonal-card': 'Driver card only: no trip call yet',
     'insufficient-evidence': 'No call: not enough reviewed evidence',
   } as Record<string, string>,
+  // The FB01 card above is one combined reef-fish call for one harbor and ignores the trip (Terra RETURN at 22aa9d1a).
+  pilot: (port: string) => `The card above is one combined rockfish and lingcod call for boats from ${port}. It ignores what you enter here, so it is not a call for this target, harbor or trip.`,
+  rule: {
+    open: (name: string) => `${name} is open today in the rules table.`,
+    closed: (name: string) => `${name} is closed today in the rules table.`,
+    'double-check': (name: string) => `${name} is not confirmed open today in the rules table: check the current CDFW rules.`,
+  } as Record<string, (name: string) => string>,
+  noRule: (name: string) => `The rules table gave no reading for ${name} today.`,
   needed: 'Still needed', problems: 'Rules this trip out', ready: 'Every essential field is set.',
   drivers: 'What drives it', checks: 'What this way of fishing checks first', missing: 'Missing', gate: 'Safety gate',
   noPlaces: 'none reviewed here', any: '— choose —', loading: 'Loading the catalog…', failed: 'The catalog did not load.',
@@ -38,6 +46,20 @@ const C = TRIP_COPY;
 
 interface DoorRegion {id: string; name: string}
 type DoorRow = {region_id: string; region_name: string; catalog: CatalogBlock};
+type Choice = CatalogBlock['choices'][number];
+/** The FB01 card above, as far as this page reads it (web/admin/fish-brain.tsx FishBrainCard). */
+export interface PilotCard {port_name: string; rules: {species: string; today: string}[] | null}
+
+/** The support line for one choice. A pilot-call choice is the separate general harbor call, with the chosen target's
+ * own rules-table reading from that card, never a call for the chosen species, harbor or trip. */
+export function SupportNote({choice, targetName, pilot}: {choice: Choice; targetName: string; pilot: PilotCard}) {
+  if (choice.support !== 'pilot-call') return <p><strong>{C.support[choice.support] ?? choice.support}</strong>: {choice.why}</p>;
+  const today = pilot.rules?.find(r => r.species === choice.target)?.today;
+  const rule = today ? C.rule[today] : undefined;
+  return (
+    <p><strong>{C.support['pilot-call']}</strong>: {C.pilot(pilot.port_name)} {rule ? rule(targetName) : C.noRule(targetName)}</p>
+  );
+}
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url, {credentials: 'same-origin', cache: 'no-store'});
@@ -46,7 +68,7 @@ async function getJson<T>(url: string): Promise<T> {
 }
 const host = (url: string): string => { try { return new URL(url).hostname; } catch { return url; } };
 
-export function TripControls({region: first}: {region: string}) {
+export function TripControls({region: first, pilot}: {region: string; pilot: PilotCard}) {
   const [regions, setRegions] = useState<DoorRegion[]>([]);
   const [region, setRegion] = useState(first);
   const [row, setRow] = useState<DoorRow | null>(null);
@@ -113,7 +135,7 @@ export function TripControls({region: first}: {region: string}) {
                 : trip.ready ? <p>{C.ready}</p> : null}
             </>
           ) : null}
-          {choice ? <p><strong>{C.support[choice.support] ?? choice.support}</strong>: {choice.why}</p> : null}
+          {choice ? <SupportNote choice={choice} targetName={t?.name ?? choice.target} pilot={pilot} /> : null}
           {t ? (
             <>
               <h4>{C.drivers}: {t.name}</h4>

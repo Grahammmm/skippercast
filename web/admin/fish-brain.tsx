@@ -101,7 +101,7 @@ export function FishBrainView({port}: {port: string}) {
       {state === 'loading' ? <p>{ADMIN_COPY.loading}</p>
         : state === 'failed' || !card ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
         : <Card card={card} />}
-      {card ? <TripControls region={card.inputs?.region_id ?? 'morro-bay'} /> : null}
+      {card ? <TripControls region={card.inputs?.region_id ?? 'morro-bay'} pilot={card} /> : null}
     </section>
   );
 }

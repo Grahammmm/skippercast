@@ -8,6 +8,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
+import {mkdtemp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {build} from 'esbuild';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS ??= {'morro-bay': read('../regions/morro-bay/region.json')};
@@ -93,4 +98,50 @@ test('Fish Brain FB03 trip: the page keeps the trip in memory only and asks the 
   assert.equal(src.match(/fetch\(/g).length, 1, 'one fetch, in getJson');
   const urls = [...src.matchAll(/['`](\/api\/[^'`]*)['`]/g)].map(m => m[1]);
   assert.deepEqual(urls, ['/api/admin/fish-brain/door', '/api/admin/fish-brain/door?region=${encodeURIComponent(region)}']);
+});
+
+// Terra RETURN at 22aa9d1a: the FB01 card above is one combined reef-fish call for one harbor that ignores the trip, so a
+// pilot-call choice must never read as that call covering the selected species, harbor or trip.
+let ui;
+async function loadUi() {
+  if (ui) return ui;
+  const out = join(await mkdtemp(join(tmpdir(), 'fb-trip-')), 'trip.mjs');
+  await build({stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
+    export {SupportNote, TRIP_COPY} from './web/admin/fish-brain-trip.tsx';
+    export {render} from 'preact-render-to-string';
+    export {h} from 'preact';`},
+  bundle: true, format: 'esm', platform: 'node', outfile: out, write: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact'});
+  ui = await import(pathToFileURL(out).href);
+  return ui;
+}
+const PILOT = {support: 'pilot-call', why: 'the FB01 boat/reef call for this region\'s reviewed grounds (/api/admin/fish-brain/today)'};
+const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;/g, '\'').replace(/\s+/g, ' ');
+
+test('Fish Brain FB03 trip: a pilot-call choice is the separate general call, never a call for the chosen species, harbor or trip', async () => {
+  const m = await loadUi();
+  assert.doesNotMatch(JSON.stringify(m.TRIP_COPY), /covers/, 'no copy says the card above covers a choice');
+  // Closed selected species: lingcod closed today while rockfish is open, so the combined card may still say go.
+  const closed = text(m.render(m.h(m.SupportNote, {choice: {...PILOT, target: 'lingcod', mode: 'private_boat'}, targetName: 'Lingcod',
+    pilot: {port_name: 'Morro Bay', decision: 'go', rules: [{species: 'rockfish', today: 'open'}, {species: 'lingcod', today: 'closed'}]}})));
+  assert.match(closed, /Separate general call/);
+  assert.match(closed, /one combined rockfish and lingcod call for boats from Morro Bay/);
+  assert.match(closed, /ignores what you enter here, so it is not a call for this target, harbor or trip/);
+  assert.match(closed, /Lingcod is closed today in the rules table/);
+  assert.doesNotMatch(closed, /covers|this region's reviewed grounds/);
+  // Mismatched harbor: a Morro Bay trip under an Avila harbor card names the card's harbor and still disowns the trip.
+  const avila = text(m.render(m.h(m.SupportNote, {choice: {...PILOT, target: 'rockfish', mode: 'private_boat'}, targetName: 'Rockfish (nearshore group)',
+    pilot: {port_name: 'Avila', decision: 'go', rules: [{species: 'rockfish', today: 'open'}, {species: 'lingcod', today: 'open'}]}})));
+  assert.match(avila, /for boats from Avila\. It ignores what you enter here, so it is not a call for this target, harbor or trip/);
+  assert.match(avila, /Rockfish \(nearshore group\) is open today in the rules table/);
+  // Unread or not-confirmed rules never read as open.
+  const unread = text(m.render(m.h(m.SupportNote, {choice: {...PILOT, target: 'lingcod', mode: 'private_boat'}, targetName: 'Lingcod',
+    pilot: {port_name: 'Morro Bay', decision: 'cannot-recommend', rules: null}})));
+  assert.match(unread, /The rules table gave no reading for Lingcod today/);
+  const unsure = text(m.render(m.h(m.SupportNote, {choice: {...PILOT, target: 'lingcod', mode: 'private_boat'}, targetName: 'Lingcod',
+    pilot: {port_name: 'Morro Bay', decision: 'go', rules: [{species: 'lingcod', today: 'double-check'}]}})));
+  assert.match(unsure, /Lingcod is not confirmed open today in the rules table/);
+  // Other support levels keep the catalog's own reason.
+  const card = text(m.render(m.h(m.SupportNote, {choice: {target: 'surfperch', mode: 'shore', support: 'seasonal-card', why: 'drivers only'},
+    targetName: 'Surfperch', pilot: {port_name: 'Morro Bay', decision: 'go', rules: null}})));
+  assert.match(card, /Driver card only: no trip call yet : drivers only/);
 });
