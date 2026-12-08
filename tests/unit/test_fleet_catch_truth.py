@@ -5,7 +5,9 @@ a blank or unreadable count is flagged, never a zero catch; a trip printed twice
 different trips sharing boat and trip type both stay; re-running a window rewrites nothing and keeps the
 first as-of; a failed or not-published read never replaces a stored ok day, and only ok days feed the
 outcomes file; store files (the HTTP cache too) are 0600 in 0700 directories and the store is refused, before
-anything is written, outside the private data home, inside any checkout or on a filesystem that drops 0700;
+anything is written, outside ~/.local/share (a configured XDG data home is never followed), inside any
+checkout or synced folder, on another filesystem or on one that drops 0700; an older 0644 cache entry is made
+0600 before use or not used;
 requests to the publisher are at least 10 seconds apart; standard output carries
 no boat or landing names. Synthetic, offline.
 """
@@ -22,6 +24,7 @@ from skippercast import http
 from skippercast.fleet import catch_truth as ct
 from skippercast.fleet.grounds import counts
 from skippercast.paths import repo_root
+from tests import http_fixture
 import tests.unit.test_fleet_grounds_counts as fx
 
 DAY = fx.DAY
@@ -172,6 +175,31 @@ class BoundaryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assert_refused(Path(tmp) / "mirror" / "catch", Path(tmp) / "data-home")
 
+    def test_store_in_a_synced_or_mirrored_folder_inside_the_data_home_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            for marker in (".stfolder", ".dropbox", ".rclone-mirror"):
+                (home / marker[1:] / marker).mkdir(parents=True)  # a synthetic synced folder
+                self.assert_refused(home / marker[1:] / "skippercast" / "catch", home)
+
+    def test_store_on_another_filesystem_than_the_data_home_is_refused(self):  # a backup drive mounted inside
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            with mock.patch.object(ct, "_device", lambda path: 1 if path == home else 2):
+                self.assert_refused(home / "mnt" / "catch", home)
+
+    def test_a_configured_xdg_data_home_is_never_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mirrored = Path(tmp) / "mirrored-data-home"
+            target = mirrored / "skippercast" / "catch"
+            env = {"XDG_DATA_HOME": str(mirrored), "SKIPPERCAST_CATCH_DIR": str(target)}
+            with mock.patch.dict(os.environ, env), mock.patch.object(ct, "run_collect") as run:
+                self.assertEqual(ct.data_home(), Path.home() / ".local" / "share")
+                with self.assertRaises(SystemExit):
+                    ct.main(["collect", "--start", DAY, "--end", DAY, "--region", "XX"])
+            run.assert_not_called()
+            self.assertFalse(mirrored.exists())
+
     def test_filesystem_that_drops_0700_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             def loose(path):  # what an exFAT/FAT mount does with chmod
@@ -225,6 +253,38 @@ class RateAndCacheTest(unittest.TestCase):
             for path in files:
                 if path.is_file():
                     self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path)
+
+    def test_existing_0644_cache_entry_is_made_0600_before_a_cache_hit(self):
+        url = counts.day_url(DAY)
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = http.HTTPCache(Path(tmp) / "http-cache")
+            cache.store(url, b"<html>page</html>", http.Headers([("ETag", '"v1"')]))
+            entry = [p for p in cache.directory.iterdir() if p.is_file()]
+            for path in entry:  # what an older head left behind
+                path.chmod(0o644)
+            old = os.umask(0)
+            try:
+                session, script, _ = http_fixture.session((304, b"", {"ETag": '"v1"'}), cache=cache,
+                                                          allowed_hosts=[counts.HOST])
+                hit = session.get(url)  # the rerun: conditional GET answered 304, body served from the cache
+            finally:
+                os.umask(old)
+            self.assertEqual((hit.status, hit.body, hit.receipt.from_cache), (304, b"<html>page</html>", True))
+            self.assertEqual(script.requests[0]["headers"]["If-None-Match"], '"v1"')
+            self.assertEqual(len(entry), 2)
+            for path in entry:
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path)
+
+    def test_cache_entry_that_cannot_be_made_private_is_not_used(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = http.HTTPCache(Path(tmp) / "http-cache")
+            url = counts.day_url(DAY)
+            cache.store(url, b"<html>page</html>", http.Headers([("ETag", '"v1"')]))
+            for path in cache.directory.iterdir():
+                path.chmod(0o644)
+            with mock.patch("os.chmod", side_effect=PermissionError("read-only")):
+                self.assertIsNone(cache.lookup(url))  # no validators sent: a full refetch rewrites it 0600
+                self.assertIsNone(cache.body(url, {"sha256": "x"}))
 
 
 if __name__ == "__main__":

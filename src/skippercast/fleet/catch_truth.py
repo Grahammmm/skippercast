@@ -1,8 +1,8 @@
 """``python -m skippercast.fleet.catch_truth collect``: dated catch outcomes for Fish Brain (private, AGE-2171).
 
 Reads the publisher's daily dock totals (``grounds.counts``: robots-checked, at least ``--interval`` seconds
-between requests, conditional-GET cache) and keeps, in a private store inside the user's data home and
-outside any checkout (``$SKIPPERCAST_CATCH_DIR``, default ``~/.local/share/skippercast/catch``; 0700
+between requests, conditional-GET cache) and keeps, in a private store inside ``~/.local/share`` and
+outside any checkout or synced folder (``$SKIPPERCAST_CATCH_DIR``, default ``~/.local/share/skippercast/catch``; 0700
 directories, 0600 files, the HTTP cache included):
 
 - ``sfr/days/<YYYY>/<YYYY-MM-DD>.json``: one file per day with its status (ok | not-published | failed) and
@@ -181,15 +181,30 @@ def rebuild(root: Path) -> dict[str, Any]:
                               for port, days in sorted(eligible.items())}}
 
 
-def data_home(environ: dict[str, str] | None = None) -> Path:
-    configured = (os.environ if environ is None else environ).get("XDG_DATA_HOME", "").strip()
-    return Path(configured).expanduser() if configured else Path.home() / ".local" / "share"
+def data_home() -> Path:
+    """``~/.local/share``. Deliberately not ``$XDG_DATA_HOME``: a configured data home may point into a mirrored
+    or backed-up directory, so the private store never follows it."""
+    return Path.home() / ".local" / "share"
+
+
+# A directory holding one of these is a checkout or a synced/mirrored folder: private rows never go below it.
+MIRROR_MARKERS = (".git", ".hg", ".svn", ".stfolder", ".dropbox", ".dropbox.cache", ".sync", ".nextcloudsync.log",
+                  ".owncloudsync.log", ".rclone-mirror")
+
+
+def _device(path: Path) -> int:
+    """The filesystem of ``path``, or of its nearest existing parent (nothing is created to find out)."""
+    for candidate in (path, *path.parents):
+        if candidate.exists():
+            return candidate.stat().st_dev
+    return -1
 
 
 def check_root(root: Path, home: Path | None = None) -> Path:
-    """The store must sit inside the user's private data home (``$XDG_DATA_HOME``, default ``~/.local/share``),
-    outside every checkout (no ``.git`` above it, not this repository), on a filesystem that keeps 0700 (so not
-    an exFAT/FAT backup drive). Checked before anything is created, so a refused path receives nothing."""
+    """The store must sit inside ``~/.local/share`` (never a configured ``$XDG_DATA_HOME``), on the data home's
+    own filesystem (not a mounted backup or share), outside every checkout and synced folder (no
+    ``MIRROR_MARKERS`` entry in it or above it, not this repository), on a filesystem that keeps 0700 (so not an
+    exFAT/FAT backup drive). Checked before anything is created, so a refused path receives nothing."""
     root = root.expanduser().resolve()
     home = (home or data_home()).expanduser().resolve()
     if home not in root.parents:
@@ -198,8 +213,12 @@ def check_root(root: Path, home: Path | None = None) -> Path:
     if root == checkout or checkout in root.parents:
         raise SystemExit(f"catch store {root} is inside the repository checkout; use a private path outside it")
     for parent in (root, *root.parents):
-        if (parent / ".git").exists():
-            raise SystemExit(f"catch store {root} is inside the checkout {parent}; use a private path outside it")
+        marker = next((m for m in MIRROR_MARKERS if (parent / m).exists()), None)
+        if marker:
+            raise SystemExit(f"catch store {root} is inside {parent}, a checkout or mirrored folder ({marker}); "
+                             "use a private path outside it")
+    if _device(root) != _device(home):
+        raise SystemExit(f"catch store {root} is on another filesystem than the data home {home} (a mount)")
     _private_dir(root)
     if stat.S_IMODE(root.stat().st_mode) != 0o700:
         raise SystemExit(f"catch store {root} does not keep 0700 permissions (not a private POSIX filesystem)")
