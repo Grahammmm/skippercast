@@ -30,11 +30,12 @@ def _stage_digests():
 
     package_file = ('package.py', package.__file__)
     # These five stages own their receipts in main(), not region.py's build adapter.
-    # Select only hashes its own file, so locate it without loading the GIS stack.
-    select_spec = find_spec('skippercast.relief.select')
-    if select_spec is None or select_spec.origin is None:
+    # Select hashes its own file and normalize_window.py (twin coverage); locate both without
+    # loading the GIS stack.
+    specs = [(name, find_spec(f'skippercast.relief.{name}')) for name in ('select', 'normalize_window')]
+    if any(spec is None or spec.origin is None for _, spec in specs):
         raise receipts.ReceiptError('select has no installed source file')
-    current = {'select': receipts.stage_digest([('select.py', select_spec.origin)])}
+    current = {'select': receipts.stage_digest([(f'{name}.py', spec.origin) for name, spec in specs])}
     for stage in STAGES:
         if stage == 'select':
             continue
