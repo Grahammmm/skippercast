@@ -94,6 +94,8 @@ def cases(paths):
                     # only the exact type pytest writes for an expected failure; never the reason text
                     outcome = 'xfailed' if child.get('type') == 'pytest.xfail' else 'skipped'
                     reason = (child.get('message') or '').strip()
+                    if reason == 'collection skipped':  # module-level skip: the reason is only in the body
+                        reason = (child.text or '').strip() or reason
             time = _time(case.get('time') or 0)
             yield {'id': f"{case.get('classname')}::{case.get('name')}", 'layer': layer(case.get('classname', '')),
                    'outcome': outcome, 'reason': reason, 'time': time or 0.0, 'time_unreadable': time is None}
@@ -132,13 +134,19 @@ def report(rows, title, slowest=10):
 # so pytest.importorskip on them is a by-design skip there and only there (--no-gis).
 GIS_MODULES = ('numpy', 'scipy', 'rasterio', 'shapely', 'pyproj', 'h5py', 'affine', 'lerc',
                'shapefile', 'laspy', 'lazrs', 'pypdf')
-_GIS_SKIP = re.compile(r"could not import '(?:%s)(?:\.[\w.]+)?': " % '|'.join(GIS_MODULES))
+_GIS_SKIP = re.compile(r"could not import \\?'(?:%s)(?:\.[\w.]+)?\\?': " % '|'.join(GIS_MODULES))
+# By-design no-GIS skips written as plain skip reasons rather than importorskip.
+NO_GIS_REASONS = frozenset({
+    'numpy not installed',
+    'Optional GRIB decoder not installed',
+    'worker imports numpy via authenticated_v1.supplement; no-GIS lane lacks it',
+})
 
 
 def unexpected_skips(rows, allowed=ALLOWED_SKIPS, no_gis=False):
     return [row for row in rows if row['outcome'] == 'skipped'
             and row['reason'] not in allowed and not historical_replay_absent(row)
-            and not (no_gis and _GIS_SKIP.match(row['reason'] or ''))]
+            and not (no_gis and (row['reason'] in NO_GIS_REASONS or _GIS_SKIP.search(row['reason'] or '')))]
 
 
 def _receipt_ok(run):

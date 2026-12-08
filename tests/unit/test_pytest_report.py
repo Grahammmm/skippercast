@@ -151,6 +151,18 @@ class PytestReportTest(unittest.TestCase):
         rows = pytest_report.cases([self.write('h.xml', suite(case('a', gis), case('b', other)))])
         self.assertEqual([r['id'] for r in pytest_report.unexpected_skips(rows, no_gis=True)], ['tests.unit.test_x.X::b'])
 
+    def test_no_gis_allows_plain_reasons_and_module_collection_skips(self):
+        body = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
+                "('/w/t.py', 11, &quot;Skipped: could not import \\'shapely.geometry\\': No module&quot;)</skipped>")
+        bad = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
+               "('/w/t.py', 11, &quot;Skipped: could not import \\'requests\\': No module&quot;)</skipped>")
+        path = self.write('p.xml', suite(case('a', skipped('numpy not installed')),
+                                         case('b', skipped('Optional GRIB decoder not installed')),
+                                         case('c', body)))
+        self.assertEqual(pytest_report.unexpected_skips(pytest_report.cases([path]), no_gis=True), [])
+        path = self.write('q.xml', suite(case('d', bad)))
+        self.assertEqual(len(pytest_report.unexpected_skips(pytest_report.cases([path]), no_gis=True)), 1)
+
     def test_unknown_skip_among_xfails_still_fails_and_names_only_the_skip(self):
         path = self.write('m.xml', suite(case('good', skipped('r', 'pytest.xfail')),
                                          case('bad', skipped('Optional GRIB decoder not installed')),
