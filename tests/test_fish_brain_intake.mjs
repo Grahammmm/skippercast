@@ -1,0 +1,124 @@
+// Fish Brain feed intake (server/advisor/fish-brain-intake.ts; spec fb-feed-intake-1208, AGE-2170). Contracts: (1) each
+// batch-1 source of a daily feed (NDBC buoy and swell, CO-OPS tide predictions, HF radar currents) becomes one dated layer
+// with its registry feed id, variables and units, issued and valid times, lag and licence; (2) stale, failed, empty or
+// absent is `unknown` with values withheld and a reason, and a missing sensor value stays null (listed), never zero;
+// (3) the door carries the layers for a region's own feed, and a draft reading a broader feed takes none of its layers;
+// (4) no layer carries a coordinate. Synthetic feeds, values invented; the regions are the repository's own. Offline.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+
+const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
+globalThis.REGIONS ??= {'morro-bay': read('../regions/morro-bay/region.json')};
+const intake = await import('../server/advisor/fish-brain-intake.ts');
+const door = await import('../server/advisor/fish-brain-door.ts');
+
+const NOW = Date.parse('2026-12-08T20:00:00Z');
+const iso = hoursAgo => new Date(NOW - hoursAgo * 3_600_000).toISOString();
+const MORRO = read('../regions/morro-bay/region.json');
+const SOCAL = read('../regions/southern-california/region.json');
+
+const BUOY_UNITS = {WDIR: 'degT', WSPD: 'm/s', GST: 'm/s', WVHT: 'm', DPD: 'sec', APD: 'sec', MWD: 'degT', PRES: 'hPa', ATMP: 'degC', WTMP: 'degC'};
+const src = (id, data, {status = 'ok', max = 6, read: readAt = iso(0.2)} = {}) =>
+  [id, {id, name: id, status, checked_at: readAt, data_retrieved_at: readAt, max_age_hours: max, data}];
+function feed({buoyAge = 1, tideEnd = iso(-200), cells = [[0.1, 0.2], [0.3, 0.0]], swellStatus = 'ok'} = {}) {
+  return {region_id: 'morro-bay', schema_version: 1, generated_at: iso(0.2), reports: [], health: {}, catch_probability: null, bite_score: null, sources: Object.fromEntries([
+    src('buoy-46215', {station: '46215', sample_at: iso(buoyAge), units: BUOY_UNITS, observations: [
+      {time: iso(buoyAge + 0.5), WVHT: 9, DPD: 9, MWD: 9, WSPD: 9},
+      {time: iso(buoyAge), WVHT: 2.1, DPD: 14, APD: 10.3, MWD: 257, WDIR: null, WSPD: null, GST: null, WTMP: 14.2, ATMP: null, PRES: null}]}),
+    src('buoy-46215-swell', {station: '46215', sample_at: iso(0.6), units: {WVHT: 'm', SwH: 'm', SwP: 'sec', SwD: '-', WWH: 'm', WWP: 'sec', WWD: 'degT', MWD: 'degT'},
+      observations: [{time: iso(0.6), WVHT: 2.3, SwH: 1.9, SwP: 15.4, SwD: 'WSW', WWH: 1.2, WWP: 9.1, WWD: 'WNW', MWD: 258}]}, {status: swellStatus}),
+    src('tides', {station: '9412110', datum: 'MLLW', units: 'ft', coverage_start: iso(14), coverage_end: tideEnd,
+      predictions: [{time: iso(3), height_ft: 3.6, type: 'H'}, {time: iso(-2), height_ft: 0.4, type: 'L'}, {time: iso(-8), height_ft: 4.1, type: 'H'}, {time: iso(-14), height_ft: 1.0, type: 'L'}]}, {max: 36}),
+    src('currents', {sample_at: iso(2), units: {water_u: 'm s-1', water_v: 'm s-1'}, license: 'NOAA public data; attribute NOAA IOOS Surface Currents Program',
+      samples: [...cells.map(([u, v], i) => ({time: iso(2), latitude: 35 + i / 10, longitude: -121, water_u: u, water_v: v})), {time: iso(2), latitude: 35.9, longitude: -121, water_u: null, water_v: null}]}, {max: 12}),
+    ['sst', {status: 'ok', name: 'NOAA Geo-Polar Blended night SST, 5 km', max_age_hours: 72, data: {sample_at: iso(20)}}],
+  ])};
+}
+const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
+
+test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
+  const L = byId(intake.intakeLayers(feed(), NOW));
+  assert.deepEqual(Object.keys(L).sort(), ['buoy-46215', 'buoy-46215-swell', 'currents', 'tides', 'water-level']);
+  const b = L['buoy-46215'];
+  assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
+  assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
+  assert.match(b.licence, /NOAA/);
+  // The newest row, and a sensor that reported nothing is null and listed, never 0.
+  assert.deepEqual([b.values.WVHT, b.values.DPD, b.values.MWD, b.values.WSPD], [2.1, 14, 257, null]);
+  assert.deepEqual(b.unknown, ['WDIR', 'WSPD', 'GST', 'ATMP', 'PRES']);
+  const s = L['buoy-46215-swell'];
+  assert.deepEqual([s.state, s.values.SwP, s.values.SwD, s.values.MWD], ['current', 15.4, 'WSW', 258]);
+  const t = L.tides;
+  assert.deepEqual([t.feed, t.state, t.geometry, t.age_hours], ['D0095', 'current', 'station 9412110', 0.2]);
+  assert.deepEqual(t.values.next, [{time: iso(-2), type: 'low', height_ft: 0.4}, {time: iso(-8), type: 'high', height_ft: 4.1}]);
+  const c = L.currents;
+  assert.deepEqual([c.feed, c.state, c.values.cells_with_data, c.values.cells, c.values.mean_u_m_s, c.values.mean_v_m_s], ['D0069', 'current', 2, 3, 0.2, 0.1]);
+  assert.match(c.licence, /IOOS/);
+  assert.deepEqual([L['water-level'].feed, L['water-level'].state, L['water-level'].values], ['D0094', 'unknown', null]);
+  assert.match(L['water-level'].why, /no observed water level/);
+  assert.ok(!/latitude|longitude/.test(JSON.stringify(L)), 'no coordinate in a layer');
+});
+
+test('Fish Brain intake: stale, failed, empty or expired is unknown with no values, never zero', () => {
+  const L = byId(intake.intakeLayers(feed({buoyAge: 7, tideEnd: iso(1), cells: [], swellStatus: 'failed'}), NOW));
+  for (const id of ['buoy-46215', 'buoy-46215-swell', 'tides', 'currents']) {
+    assert.equal(L[id].state, 'unknown', id);
+    assert.equal(L[id].values, null, id);
+    assert.ok(L[id].why, id);
+  }
+  assert.match(L['buoy-46215'].why, /older than 6 h \(7 h\)/);
+  assert.match(L['buoy-46215-swell'].why, /failed/);
+  assert.match(L.currents.why, /no usable values/);
+  // A source missing from the feed, and no feed at all.
+  const f = feed(); delete f.sources.tides;
+  assert.equal(byId(intake.intakeLayers(f, NOW)).tides.why, 'no tide predictions in this region\'s daily feed');
+  assert.ok(intake.intakeLayers(null, NOW).every(l => l.state === 'unknown' && l.why === 'no readable daily feed'));
+  assert.equal(intake.intakeLayer('sst', {status: 'ok'}, NOW), null, 'not a batch-1 source');
+});
+
+test('Fish Brain intake: freshness is judged on unrounded times; future-dated or just past max age is unknown', () => {
+  const M = 1 / 60;
+  // 30 minutes in the future, and 6 h 2 min old against a 6 h limit: both unknown with values withheld.
+  const future = byId(intake.intakeLayers(feed({buoyAge: -30 * M}), NOW))['buoy-46215'];
+  assert.deepEqual([future.state, future.values, future.why], ['unknown', null, 'dated in the future']);
+  const late = byId(intake.intakeLayers(feed({buoyAge: 6 + 2 * M}), NOW))['buoy-46215'];
+  assert.deepEqual([late.state, late.values], ['unknown', null]);
+  assert.match(late.why, /older than 6 h/);
+  // Exactly at the limit is still current; one minute in the future is not.
+  assert.equal(byId(intake.intakeLayers(feed({buoyAge: 6}), NOW))['buoy-46215'].state, 'current');
+  assert.equal(byId(intake.intakeLayers(feed({buoyAge: -M}), NOW))['buoy-46215'].state, 'unknown');
+  // A tide read whose retrieval time is in the future is unknown too.
+  const [, tides] = src('tides', feed().sources.tides.data, {max: 36, read: iso(-0.5)});
+  const t = intake.intakeLayer('tides', tides, NOW);
+  assert.deepEqual([t.state, t.values, t.why], ['unknown', null, 'dated in the future']);
+});
+
+test('Fish Brain intake: observed water level (PR #4118 collector shape) is a dated station layer; stale or failed is unknown', () => {
+  // The source exactly as parsers.water_level + the daily job "water-level" (kind water-level, max 6 h) write it.
+  const level = (sampleAge, opts) => src('water-level', {station: '9412110', datum: 'MLLW', units: 'ft', timezone: 'UTC', sample_at: iso(sampleAge),
+    latest_ft: 1.32, blank_readings: 1, observations: [{time: iso(sampleAge + 1), height_ft: 2.05, quality: 'p'}, {time: iso(sampleAge), height_ft: 1.32, quality: 'p'}],
+    note: 'Observed water level at the region\'s tide station (preliminary). Not a current or bar-condition reading.'}, opts);
+  const withLevel = (...a) => { const f = feed(); const [k, v] = level(...a); f.sources[k] = v; return byId(intake.intakeLayers(f, NOW))['water-level']; };
+  const w = withLevel(0.4);
+  assert.deepEqual([w.feed, w.state, w.geometry, w.valid_at, w.age_hours, w.max_age_hours, w.values], ['D0094', 'current', 'station 9412110', iso(0.4), 0.4, 6, {height_ft: 1.32}]);
+  assert.deepEqual(w.variables, [{name: 'height_ft', units: 'ft'}]);
+  const stale = withLevel(6.5);
+  assert.deepEqual([stale.state, stale.values], ['unknown', null]);
+  assert.match(stale.why, /older than 6 h/);
+  const failed = withLevel(0.4, {status: 'failed'});
+  assert.deepEqual([failed.state, failed.values], ['unknown', null]);
+  assert.match(failed.why, /failed/);
+  // Exactly one water-level layer either way: a known source never also gets the "not in the feed" placeholder.
+  const f = feed(); const [k, v] = level(0.4); f.sources[k] = v;
+  assert.equal(intake.intakeLayers(f, NOW).filter(l => l.feed === 'D0094').length, 1);
+});
+
+test('Fish Brain intake: the door carries its own feed\'s layers; a draft takes none from the broader feed', async () => {
+  const serve = daily => async url => url === MORRO.daily_feed || url === SOCAL.daily_feed ? daily(url) : Promise.reject(Error('no feed'));
+  const morro = await door.fishBrainDoor('morro-bay', {feeds: serve(() => feed()), now: () => NOW});
+  assert.equal(morro.intake.version, intake.FISH_BRAIN_INTAKE_VERSION);
+  assert.deepEqual(morro.intake.layers.filter(l => l.state === 'current').map(l => l.id), ['buoy-46215', 'buoy-46215-swell', 'currents', 'tides']);
+  const sd = await door.fishBrainDoor('san-diego', {feeds: serve(() => ({...feed(), region_id: 'southern-california'})), now: () => NOW});
+  assert.ok(sd.intake.layers.length && sd.intake.layers.every(l => l.state === 'unknown' && l.values === null && /broader/.test(l.why)));
+});

@@ -1,0 +1,251 @@
+#!/usr/bin/env node
+// Fish Brain FB04 (specs 014 FB04 r2, AGE-2155): the small public-place index behind the private spot evaluator
+// (server/advisor/fish-brain-spot.ts), computed once from reviewed public inputs and written to
+// catalog/advisor/fish-brain-spots.json. tests/test_fish_brain_spot.mjs fails when the committed file drifts.
+//
+//   node scripts/advisor/build-fish-brain-spots.mjs            # rewrite the catalog file
+//
+// Shore: every public beach line in catalog/shore-habitat/<region>.geojson (original NOAA ESI vertices, its reviewed
+// substrate class and its California Coastal Commission public access points) is cut into stretches of about 400 m. For
+// each stretch the tangent is the principal axis of its vertices in local metres (vertex order cannot flip it), and the
+// seaward normal is the perpendicular whose side the published land-water screen (dist/regions/<region>/land-water*.json,
+// web/land-water.ts) calls water while the other side is land; anything else leaves the aspect unknown. The spread of the
+// stretch's edge normals is kept. A 36-bearing fan is traced from three points just seaward of the stretch (both ends and
+// the middle) toward each bearing the sea could come from: open (water to the ray's end, or into a NOAA tile with no
+// served shoreline after at least 5 km of water: a ray over water reaches such a tile without crossing a shoreline),
+// blocked (200 m of land or shoreline within 20 km) or unknown; the three combine to open, blocked, mixed or unknown.
+// Lee is "less direct", never "protected": the evaluator never turns a blocked fan into calm water.
+// Sea: each launch listed below is joined to a few public sea cells inside a reviewed public area
+// (catalog/advisor/public-grounds.json) by water-only legs, every 50 m checked water on the screen; the index keeps the
+// corridor length each way, not the legs. A cell keeps an internal centre and radius for the evaluator's closure screen;
+// the phone names only its public area. Nothing here is a fishing mark, a track or a navigation route.
+import {readFileSync, writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {landWaterModel, landWaterLines, placeOf} from '../../web/land-water.ts';
+
+const ROOT = new URL('../../', import.meta.url);
+export const OUT = 'catalog/advisor/fish-brain-spots.json';
+export const VERSION = 'fb04-spots-v1';
+export const REGION = 'morro-bay';
+const STRETCH_M = 400, FAN_STEP = 10, RAY_M = 20_000, RAY_STEP = 100, OPEN_AFTER_M = 5_000, LAND_RUN = 2, SEAWARD_M = [150, 300];
+const NM = 1852;
+
+/**
+ * Port San Luis to two cells of the public Diablo coast area (public-grounds.json), for the first boat trial. Legs run from
+ * the launch record's departure point around Point San Luis; centres sit outside the 33 CFR 165.1155 Diablo Canyon
+ * security zone (2,000 yd around 35°12'23"N 120°51'23"W), which the evaluator screens again on every read, with the CDFW
+ * protected areas from the daily feed. Public reference positions for a broad sector, not a fishing mark.
+ */
+export const SEA = [
+  {launch: 'port-san-luis-launch', cells: [
+    {id: 'psl-diablo-near', area: 'Diablo coast', sector: 'nearer sector, west of Point San Luis', forecast_point: 'avila',
+      legs: [[35.152, -120.746], [35.148, -120.762], [35.152, -120.790]], radius_m: 600},
+    {id: 'psl-diablo-far', area: 'Diablo coast', sector: 'farther sector, toward Pecho Rock', forecast_point: 'avila',
+      legs: [[35.152, -120.746], [35.148, -120.762], [35.165, -120.810], [35.185, -120.835]], radius_m: 600},
+  ]},
+];
+
+const read = (root, p) => readFileSync(new URL(p, root), 'utf8');
+const sha = text => createHash('sha256').update(text).digest('hex');
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const wrap360 = d => ((d % 360) + 360) % 360;
+/** Signed difference a - b wrapped to (-180, 180]. */
+export const diff = (a, b) => { const d = wrap360(a - b); return d > 180 ? d - 360 : d; };
+const round = (x, n = 0) => Math.round(x * 10 ** n) / 10 ** n;
+
+/** Local metres about a reference latitude (equirectangular; fine over a few km). */
+const projector = lat0 => {
+  const kx = 111_320 * Math.cos(rad(lat0)), ky = 110_540;
+  return {xy: ([lon, lat]) => [lon * kx, lat * ky], ll: ([x, y]) => [x / kx, y / ky]};
+};
+/** The point `m` metres from [lon, lat] toward true bearing `b`. */
+const offset = ([lon, lat], b, m) => [lon + m * Math.sin(rad(b)) / (111_320 * Math.cos(rad(lat))), lat + m * Math.cos(rad(b)) / 110_540];
+const metres = (a, b) => Math.hypot((b[0] - a[0]) * 111_320 * Math.cos(rad((a[1] + b[1]) / 2)), (b[1] - a[1]) * 110_540);
+
+/** A line in one canonical vertex order (its northern end first; west breaks a tie), so a reversed line cuts the same. */
+const canonical = line => {
+  const [a, z] = [line[0], line[line.length - 1]];
+  return z[1] > a[1] || (z[1] === a[1] && z[0] < a[0]) ? [...line].reverse() : line;
+};
+
+/** Parts in one order whatever the input order: northern first vertex first, then west, then the same for the last vertex. */
+const byEnds = (x, y) => {
+  const a = [x[0][1], -x[0][0], x[x.length - 1][1], -x[x.length - 1][0]], b = [y[0][1], -y[0][0], y[y.length - 1][1], -y[y.length - 1][0]];
+  for (let i = 0; i < 4; i++) if (a[i] !== b[i]) return b[i] - a[i];
+  return 0;
+};
+
+/** Cut a line at vertices into pieces of about STRETCH_M (each keeps at least two vertices; neighbours share the cut vertex). */
+function stretches(line) {
+  const cum = [0];
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + metres(line[i - 1], line[i]));
+  const total = cum[cum.length - 1], k = Math.max(1, Math.round(total / STRETCH_M)), cuts = [0];
+  for (let j = 1; j < k; j++) {
+    const want = total * j / k;
+    let best = cuts[cuts.length - 1] + 1;
+    for (let i = best; i < line.length - 1; i++) if (Math.abs(cum[i] - want) < Math.abs(cum[best] - want)) best = i;
+    if (best < line.length - 1 && best > cuts[cuts.length - 1]) cuts.push(best);
+  }
+  cuts.push(line.length - 1);
+  return cuts.slice(1).map((end, i) => ({points: line.slice(cuts[i], end + 1), length: cum[end] - cum[cuts[i]]}));
+}
+
+/** The tangent bearing (0-180) of the principal axis of the points, in local metres. */
+function tangent(points) {
+  const p = projector(points[0][1]), xy = points.map(p.xy);
+  const mx = xy.reduce((s, q) => s + q[0], 0) / xy.length, my = xy.reduce((s, q) => s + q[1], 0) / xy.length;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const [x, y] of xy) { sxx += (x - mx) ** 2; syy += (y - my) ** 2; sxy += (x - mx) * (y - my); }
+  const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);   // from east, counter-clockwise
+  return wrap360(90 - deg(theta)) % 180;
+}
+
+/** The middle of a polyline by length. */
+function middle(points) {
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + metres(points[i - 1], points[i]));
+  const half = cum[cum.length - 1] / 2;
+  const i = Math.max(1, cum.findIndex(c => c >= half));
+  const t = cum[i] === cum[i - 1] ? 0 : (half - cum[i - 1]) / (cum[i] - cum[i - 1]);
+  return [points[i - 1][0] + t * (points[i][0] - points[i - 1][0]), points[i - 1][1] + t * (points[i][1] - points[i - 1][1])];
+}
+
+/** The land-water screen for a region: (lon, lat) -> 'water' | 'land' | 'unknown:<reason>'. */
+export function screen(root = ROOT, region = REGION) {
+  const indexText = read(root, `dist/regions/${region}/land-water.json`), index = JSON.parse(indexText);
+  const model = landWaterModel(index, region);
+  const lines = model && landWaterLines(JSON.parse(read(root, `dist/regions/${region}/land-water-lines.json`)), model);
+  if (!model || !lines) throw new Error(`no usable land-water screen for ${region}`);
+  const at = ([lon, lat]) => { const p = placeOf(model, lines, {latitude: lat, longitude: lon}); return p.state === 'unknown' ? `unknown:${p.reason}` : p.state; };
+  return {at, source: {path: `dist/regions/${region}/land-water.json`, shoreline_sha256: index.derived_from.sha256, lines_sha256: index.lines.sha256}};
+}
+
+/** One ray from `start` toward bearing `b`: 'o' open, 'x' blocked, 'u' unknown. */
+function ray(at, start, b) {
+  let land = 0;
+  for (let m = RAY_STEP; m <= RAY_M; m += RAY_STEP) {
+    const s = at(offset(start, b, m));
+    if (s === 'land' || s === 'unknown:edge') { if (++land >= LAND_RUN) return 'x'; continue; }
+    land = 0;
+    if (s !== 'water') return m > OPEN_AFTER_M && (s === 'unknown:outside-bounds' || s === 'unknown:unserved-tile') ? 'o' : 'u';
+  }
+  return 'o';
+}
+
+/** A seaward start point near `p` along normal `n` that the screen calls water, or null. */
+const seaward = (at, p, n) => SEAWARD_M.map(m => offset(p, n, m)).find(q => at(q) === 'water') ?? null;
+
+/** The 36-bearing fan for a stretch: per bearing, open/blocked if all three starts agree, mixed if they differ, unknown if any is. */
+function fan(at, points, n) {
+  const starts = [points[0], middle(points), points[points.length - 1]].map(p => seaward(at, p, n));
+  if (starts.some(s => !s)) return null;
+  let out = '';
+  for (let b = 0; b < 360; b += FAN_STEP) {
+    const r = starts.map(s => ray(at, s, b));
+    out += r.includes('u') ? 'u' : r.every(x => x === r[0]) ? r[0] : 'm';
+  }
+  return out;
+}
+
+/** Seaward normal and spread for a stretch, or the reason the aspect is unknown. */
+function aspect(at, points) {
+  const t = tangent(points), mid = middle(points);
+  const side = n => [75, 150, 300].map(m => at(offset(mid, n, m)));
+  const [a, b] = [wrap360(t + 90), wrap360(t + 270)];
+  const sa = side(a), sb = side(b);
+  const sea = (s, o) => s.filter(x => x === 'water').length >= 2 && !o.includes('water') && o.includes('land');
+  const n = sea(sa, sb) ? a : sea(sb, sa) ? b : null;
+  if (n === null) return {normal: null, why: `land-water screen does not separate land and sea across this stretch (${sa.join('/')} vs ${sb.join('/')})`};
+  // Edge normals oriented to the chosen seaward side; their range about the stretch normal.
+  const devs = [];
+  for (let i = 1; i < points.length; i++) {
+    if (metres(points[i - 1], points[i]) < 1) continue;
+    const p = projector(points[i - 1][1]), [x1, y1] = p.xy(points[i - 1]), [x2, y2] = p.xy(points[i]);
+    const e = wrap360(deg(Math.atan2(x2 - x1, y2 - y1)));
+    const cands = [wrap360(e + 90), wrap360(e - 90)];
+    devs.push(diff(Math.abs(diff(cands[0], n)) <= Math.abs(diff(cands[1], n)) ? cands[0] : cands[1], n));
+  }
+  const lo = Math.min(0, ...devs), hi = Math.max(0, ...devs);
+  return {normal: round(n), spread: [round(wrap360(n + lo)), round(wrap360(n + hi))], spread_deg: round(hi - lo)};
+}
+
+/** The stretches of one shore-habitat feature, with facing, spread, fan, substrate, public access and unknowns. */
+export function shoreStretches(f, at) {
+  const p = f.properties, out = [];
+  const parts = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
+  const lines = parts.filter(l => l.length >= 2).map(canonical).sort((x, y) => byEnds(x, y));
+  let n = 0;
+  for (const line of lines) for (const s of stretches(line)) {
+    const a = aspect(at, s.points), unknowns = [];
+    const fanText = a.normal === null ? null : fan(at, s.points, a.normal);
+    if (a.normal === null) unknowns.push({id: 'aspect', why: a.why});
+    else if (a.spread_deg > 60) unknowns.push({id: 'aspect', why: `edge normals span ${a.spread_deg}° on this stretch: too curved for one facing`});
+    if (a.normal !== null && !fanText) unknowns.push({id: 'shelter', why: 'no water start point just seaward of this stretch for the shelter fan'});
+    unknowns.push({id: 'local_surf', why: 'no reviewed local surf forecast for this beach: offshore wave height is not surf'});
+    unknowns.push({id: 'slope', why: 'no measured beach profile joined to this stretch'});
+    out.push({id: `${p.id}-${++n}`, habitat_id: p.id, area: p.name, area_id: p.areaId, substrate: p.substrate, shore_class: p.shoreClass,
+      substrate_source: `NOAA ESI ${p.sourceYear}`, length_m: round(s.length), vertices: s.points.length,
+      normal_deg: a.normal, normal_spread_deg: a.normal === null ? null : a.spread, fan: fanText,
+      access: (p.access ?? []).map(x => ({id: x.id, name: x.name, public: x.publicAccess === true, checked_at: x.checkedAt ?? null, note: x.note ?? null})),
+      unknowns});
+  }
+  return out;
+}
+
+/** The index from a checkout (`root`, a file URL ending in /). */
+export function fishBrainSpots(root = ROOT) {
+  const habitatText = read(root, `catalog/shore-habitat/${REGION}.geojson`), habitat = JSON.parse(habitatText);
+  const launchText = read(root, 'catalog/launch-points.json'), launches = JSON.parse(launchText).launch_points ?? JSON.parse(launchText);
+  const groundsText = read(root, 'catalog/advisor/public-grounds.json'), grounds = JSON.parse(groundsText).regions[REGION] ?? [];
+  const {at, source} = screen(root);
+  const shore = [];
+  for (const f of habitat.features) shore.push(...shoreStretches(f, at));
+  const sea = [];
+  for (const {launch, cells} of SEA) {
+    const l = launches.find(x => x.id === launch);
+    if (!l?.departure) throw new Error(`launch ${launch} has no departure point`);
+    for (const c of cells) {
+      if (!grounds.some(g => g.name === c.area)) throw new Error(`cell ${c.id}: ${c.area} is not a reviewed public area`);
+      const path = [[l.departure.longitude, l.departure.latitude], ...c.legs.map(([lat, lon]) => [lon, lat])];
+      let m = 0, dry = 0, checked = 0;
+      for (let i = 1; i < path.length; i++) {
+        const d = metres(path[i - 1], path[i]);
+        for (let s = 0; s <= d; s += 50, checked++) {
+          const t = d === 0 ? 0 : s / d, q = [path[i - 1][0] + t * (path[i][0] - path[i - 1][0]), path[i - 1][1] + t * (path[i][1] - path[i - 1][1])];
+          if (at(q) !== 'water') dry++;
+        }
+        m += d;
+      }
+      const ground = grounds.find(g => g.name === c.area);
+      const [lat, lon] = c.legs[c.legs.length - 1];
+      sea.push({id: c.id, launch, launch_name: l.name, area: c.area, sector: c.sector, forecast_point: c.forecast_point,
+        corridor_nmi: round(m / NM, 2), corridor_check: dry ? `${dry} of ${checked} samples not water` : 'water',
+        centre: [round(lon, 3), round(lat, 3)], radius_m: c.radius_m, general_depth_ft: ground.general_depth_ft, species: ground.species,
+        unknowns: [{id: 'current', why: 'no tidal-current station covers this corridor: speed is the angler\'s conservative figure'},
+          {id: 'entrance', why: 'no reviewed bar or harbor-entrance record for this launch: none applied, none cleared'},
+          {id: 'structure', why: 'regional habitat only: no measured structure assigned to this cell'}]});
+    }
+  }
+  const dates = habitat.features.flatMap(f => (f.properties.access ?? []).map(x => x.checkedAt)).filter(Boolean).sort();
+  return {
+    schema_version: 1, version: VERSION, region_id: REGION, label: 'early, unproven',
+    as_of: habitat.builtAt ?? null, access_checked_at: dates[dates.length - 1] ?? null,
+    method: 'Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.',
+    constants: {stretch_m: STRETCH_M, fan_step_deg: FAN_STEP, ray_m: RAY_M, land_run: LAND_RUN, open_after_m: OPEN_AFTER_M},
+    built_from: {shore_habitat: {path: `catalog/shore-habitat/${REGION}.geojson`, sha256: sha(habitatText), source_year: habitat.sourceYear ?? null},
+      land_water: source, launch_points: {path: 'catalog/launch-points.json', sha256: sha(launchText)},
+      public_grounds: {path: 'catalog/advisor/public-grounds.json', sha256: sha(groundsText), reviewed_at: JSON.parse(groundsText).reviewed_at ?? null}},
+    shore, sea,
+  };
+}
+
+export const render = index => `${JSON.stringify(index, null, 1)}\n`;
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const index = fishBrainSpots();
+  writeFileSync(new URL(OUT, ROOT), render(index));
+  console.log(`${OUT}: ${index.shore.length} shore stretches, ${index.sea.length} sea cells`);
+  for (const s of index.shore) console.log(`  ${s.id} ${s.length_m} m normal ${s.normal_deg} spread ${JSON.stringify(s.normal_spread_deg)} fan ${s.fan}`);
+  for (const c of index.sea) console.log(`  ${c.id} ${c.corridor_nmi} nmi each way (${c.corridor_check})`);
+}
