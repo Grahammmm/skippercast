@@ -92,6 +92,8 @@ def test_render_certified_zoom_requires_every_core_cell_and_never_opens_substrat
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(rio, 'open', guarded)
+    # Spawned bake workers would not inherit the guard: bake in this process.
+    monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, '1')
     metadata = []
     for degraded in (False, True):
         support = np.full((420, 420), 3, dtype='uint8')
@@ -245,3 +247,39 @@ def test_morro_bay_mosaic_water_uses_unshaded_depth_ramp(tmp_path):
                         np.testing.assert_array_equal(actual[inside, :3], other[inside, :3])
     assert all(samples[name] for name in ('water', 'land', 'nodata', 'shaded_difference')), samples
     assert samples['ramp_mismatch'] == 0, f"water RGB differs from the unchanged ramp: {samples}"
+
+
+def test_parallel_grid_bakes_write_the_same_archive_bytes(tmp_path, monkeypatch):
+    # Three grids (mosaic, a certified 1 m tier, a 2 m tier beneath it) bake in separate
+    # processes; the archive and sidecar must be byte-identical to the in-process bake.
+    import numpy as np
+    import rasterio as rio
+    from rasterio.warp import transform_bounds
+
+    baked = style.load('nearshore-v1.0.0').view('baked')
+    mosaic = _grid(rio, tmp_path / 'mosaic.tif', np.full((40, 50), -17., dtype='float32'), (0, 400), 10)
+    wave = np.cos(np.arange(620) / 8)
+    fine = _grid(rio, tmp_path / 'fine.tif', np.broadcast_to(-12 + 2 * wave, (520, 620)).astype('float32'),
+                 (-60, 460), 1)
+    support = _grid(rio, tmp_path / 'support.tif', np.full((520, 620), 3, dtype='uint8'), (-60, 460), 1)
+    medium = _grid(rio, tmp_path / 'medium.tif', np.broadcast_to(-14 + wave[::2], (200, 310)).astype('float32'),
+                   (-100, 300), 2)
+    rows = [dict(id='fine', resolution_m=1, path=str(fine), support_path=str(support), max_zoom=17),
+            dict(id='medium', resolution_m=2, path=str(medium), max_zoom=15)]
+    bounds = transform_bounds('EPSG:3310', 'EPSG:4326', 25, 25, 495, 405)
+    assert tiles._shipped_style(baked) is not None, 'the fixture must reach the process pool'
+    outputs = []
+    for workers in ('1', '3'):
+        monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, workers)
+        out = tmp_path / f'workers{workers}'
+        out.mkdir()
+        tiles._render(mosaic, tmp_path / 'native.json', rows, bounds, out, 'synthetic', baked)
+        outputs.append([(out / name).read_bytes() for name in ('relief.pmtiles', 'coverage.json')])
+    assert outputs[0] == outputs[1]
+
+
+@pytest.mark.parametrize('value', ['0', '-2', 'four', '1.5'])
+def test_bake_workers_setting_must_be_a_positive_whole_number(monkeypatch, value):
+    monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, value)
+    with pytest.raises(ValueError, match=tiles.BAKE_WORKERS_ENV):
+        tiles._bake_workers()
