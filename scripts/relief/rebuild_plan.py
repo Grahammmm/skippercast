@@ -45,9 +45,7 @@ def _stage_digests():
         elif stage in ('digests', 'envelope'):
             files = [(f'{stage}.py', module.__file__), package_file]
         elif stage == 'qa':
-            files = [('qa.py', qa.__file__),
-                     ('pmtiles_reader', qa.read_tiles.__code__.co_filename),
-                     ('contour_contract', Path(qa.__file__).parent.parent / 'platform/depth_contours.py')]
+            files = qa.code_files()
         else:
             files = receipts.module_code_files(module)
         digest = receipts.stage_digest(files)
