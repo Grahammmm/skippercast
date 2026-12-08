@@ -721,7 +721,9 @@ export const SURFACE_SOURCE_SHA256 = {
   // render, existing chip markup); no new text, backing, opacity, token or threshold changed.
   // Gap 3 follow-up (held seafloor): the same dimmed-depth note is also hidden while the region's seafloor publication is held
   // for screening review (a condition only, no new text or paint); no backing, opacity, token or threshold changed.
-  "legendTsx": "cb3005cdffb4a907f3e803e9a319a61e12e1e01db9854cd1cd4867e8326aae75"
+  // R8 t_961a3328 (legend warning first): the existing app-legend-note app-legend-warning line moves from the legend's foot to
+  // just under its title (same text, same classes, same backing); no new text, backing, opacity, token or threshold changed.
+  "legendTsx": "370ba0ad726342718a6ff56277b14b24d4d9de4aa94e6d98f88f22dbc044b5d3"
 };
 export function checkSurfaceSource(sources) {
   const hashes = {}, results = [];

@@ -30,6 +30,7 @@ from io import BytesIO
 import json
 from math import ceil, floor, isfinite
 from pathlib import Path
+import re
 from typing import Collection, Iterable, cast
 from zipfile import ZipFile
 
@@ -639,10 +640,13 @@ def _bulk_lines(ctx, frame, admit: Collection[str] = (), replace: Collection[tup
                     geometry = _project(shape(row.shape.__geo_interface__), forward)
                     cited = str(props['SRC_CITA'] or '').strip()
                     named = str(props['SOURCE_ID'] or '').strip()
-                    gated = bool(named and (cited or named in admit) and source_date(props['SRC_DATE']))
+                    dated = source_date(props['SRC_DATE'])
+                    gated = bool(named and (cited or named in admit) and dated)
                     if (cell, index) in admit_rows:
                         # A reviewed region file names this NOAA row; it is listed approximate (HOLDS S1).
-                        if gated or not source_date(props['SRC_DATE']):
+                        # A cited collection year is retained verbatim, never promoted to an exact date.
+                        cited_year = cited and re.fullmatch(r'[12][0-9]{3}', str(props['SRC_DATE']))
+                        if gated or not (dated or cited_year):
                             raise receipts.Held(f'{SOURCES} admits CUSP row {cell}/{index}, which the gate '
                                                 'already admits or which lacks a source date')
                         seen_rows.add((cell, index))

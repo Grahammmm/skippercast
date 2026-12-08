@@ -455,7 +455,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // Gap 3 (terrain-only regions): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx hides the dimmed-depth note when the region has no seafloor publication; condition only, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
   // Gap 1 (survey key): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx lists only the survey classes the loaded file carries; existing chip markup, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
   // Gap 3 follow-up (held seafloor): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx also hides the dimmed-depth note while the region's seafloor publication is held; condition only, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
-  "scripts/check_contrast.mjs": "aa8d7008b48cca8cc357cf045576f74cfc1739d1dc64aa3037b6a993dc859f1e",
+  // R8 t_961a3328 (legend warning first): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx moves the existing not-for-navigation line from the legend's foot to under its title; same text, classes and backing); the Reports catch flow never mounts the Legend, and contrast() and every gate are unchanged. Rebound from the final bytes.
+  "scripts/check_contrast.mjs": "9f2689aab61bf85252e347afc38ebab1458fa30fe4e9e21b4509a047ef895574",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
