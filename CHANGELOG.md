@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Chart depth shading no longer draws park fills over water, where their straight boundaries could look like steps in the seabed.
+- Chart depth shading keeps the park tint on dry land without drawing it over water, where straight park boundaries could look like steps in the seabed.
 
 - The fleet AIS health check flags message silence after two hours. Listener heartbeat and processor alerts still use three hours.
 

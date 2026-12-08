@@ -72,7 +72,7 @@ test('the legend still renders, with one depth-shading row, when the relief over
   }
 });
 
-test('Chart relief redraws the land and coast, not park fills that can cross open water', async t => {
+test('Chart relief redraws the land, clipped dry parks and coast, not raw marine park fills', async t => {
   const m = await components();
   const pointer = JSON.parse(await readFile(new URL('./fixtures/relief/pointer-style/v1.json', import.meta.url), 'utf8'));
   const previousDocument = globalThis.document, previousGetStyle = globalThis.getComputedStyle;
@@ -90,6 +90,6 @@ test('Chart relief redraws the land and coast, not park fills that can cross ope
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(overlay, 'the admitted pointer mounts the relief');
   assert.deepEqual(overlay.layers.map(layer => [layer.type, layer['source-layer']]), [
-    ['raster', undefined], ['fill', 'earth'], ['line', 'earth'],
+    ['raster', undefined], ['fill', 'earth'], ['fill', 'sc_dry_parks'], ['line', 'earth'],
   ], 'landuse polygons must not recolor the raster as if they were seabed features');
 });

@@ -141,20 +141,21 @@ test('held inputs do not fetch archive bytes; a failed range unloads the raster 
   await assert.rejects(c.tile(active), {status: 404});
 });
 
-test('land and coast cover the raster without marine park fills; theme and field paints preserve the source', async t => {
+test('earth, dry parks and coast cover the raster; theme and field paints preserve the source', async t => {
   const c = chart(t);
   c.seafloor.value = true;
   c.theme('light'); // late attachment must already use the changed theme
   c.start('north');
   await tick();
-  const [raster, earth, coast] = c.overlay.layers;
+  const [raster, earth, parks, coast] = c.overlay.layers;
   assert.equal(c.before, 'boundaries'); // above the water fill, under labels and contours
   assert.equal(raster.type, 'raster');
   assert.equal(raster.paint['raster-resampling'], 'linear');
   assert.equal(raster.paint['raster-brightness-min'], 0.30);
   assert.equal(raster.paint['raster-brightness-max'], 1);
   assert.equal(earth.paint['fill-color'], 'light:--map-land');
-  assert.equal(c.overlay.layers.length, 3, 'no park fill may draw over water relief');
+  assert.equal(parks['source-layer'], 'sc_dry_parks', 'never draw raw marine park polygons over the relief');
+  assert.equal(parks.paint['fill-color'], 'light:--map-park');
   assert.equal(coast.paint['line-color'], 'light:--map-coast');
   await c.tile(c.template);
   const source = raster.source, count = c.fetches.length;
@@ -277,7 +278,7 @@ test('a bound no-survey companion draws only the hatch and its label at start an
   assert.deepEqual(c.fetches.map(([url]) => url), ['/catalog/relief/north.json',
     `/feeds/tiles/relief/north/${'c'.repeat(64)}/survey/${p.survey_gap.wire.sha256}.geojson.br`]);
   // M35: the hatch is its own overlay above the Aerial/ENC bases (under MPAs); the relief stack keeps no survey layer.
-  assert.deepEqual(layerIds(), ['', '-earth', '-coast']);
+  assert.deepEqual(layerIds(), ['', '-earth', '-parks', '-coast']);
   assert.deepEqual(cueIds(), ['-survey-hatch', '-survey-gap-label']);
   assert.equal(c.cueBefore, 'mpa-fill');
   assert.equal(c.before, 'boundaries');
@@ -303,7 +304,7 @@ test('a bound no-survey companion draws only the hatch and its label at start an
   await until(() => view === null, 'the refused detail to remove the control');
   assert.equal(c.fetches.at(-1)[0], `/feeds/tiles/relief/north/${'c'.repeat(64)}/survey/${detail.wire.sha256}.geojson.br`);
   assert.equal(view, null);
-  assert.deepEqual(layerIds(), ['', '-earth', '-coast']);
+  assert.deepEqual(layerIds(), ['', '-earth', '-parks', '-coast']);
   assert.deepEqual(cueIds(), ['-survey-hatch', '-survey-gap-label']);
   north.destroy();
   assert.equal(c.cue, null, 'destroy removes the hatch overlay too');
@@ -355,7 +356,7 @@ test('opting in after the companion shows the whole detail and moves the hatch o
   const [surveyKey] = Object.keys(c.overlay.sources).filter(key => key.endsWith('-survey'));
   assert.deepEqual(tiers(surveyKey), ['estimated', 'none'], 'the mounted detail source holds the detail, not the companion');
   const ids = c.overlay.layers.map(l => l.id.replace(/^bottom-relief-\d+/, ''));
-  assert.deepEqual(ids, ['', '-survey-tint', '-survey-outline', '-survey-label', '-survey-hit', '-earth', '-coast']);
+  assert.deepEqual(ids, ['', '-survey-tint', '-survey-outline', '-survey-label', '-survey-hit', '-earth', '-parks', '-coast']);
   assert.ok(c.overlay.layers.filter(l => /-survey-/.test(l.id)).every(l => l.source === surveyKey));
   // The hatch overlay stays mounted and is handed the detail through setData (its source already exists).
   const [cueKey] = Object.keys(c.cue.sources);
