@@ -23,9 +23,9 @@
     "@preact/signals": "2.11.4",
     "@simplewebauthn/server": "14.1.0",
     "drizzle-orm": "0.45.4",
-    "hono": "4.13.19",
-    "maplibre-gl": "6.19.0",
-    "pbf": "5.1.2",
+    "hono": "4.13.23",
+    "maplibre-gl": "6.21.0",
+    "pbf": "5.2.1",
     "pmtiles": "4.5.0",
     "polygon-clipping": "0.15.7",
     "preact": "11.2.0",
@@ -33,16 +33,16 @@
     "three": "0.187.0"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
-    "@cloudflare/workers-types": "5.20261121.1",
-    "@playwright/test": "1.65.1",
+    "@axe-core/playwright": "4.14.1",
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@playwright/test": "1.65.2",
     "@types/suncalc": "1.9.2",
     "@types/three": "0.187.0",
     "drizzle-kit": "0.31.11",
     "esbuild": "0.28.2",
     "preact-render-to-string": "6.8.3",
     "typescript": "7.0.2",
-    "vite": "8.3.8"
+    "vite": "8.4.1"
   },
   "pnpm": {
     "overrides": {
