@@ -123,14 +123,15 @@ def audit(out, region, missing):
             if raster.crs.linear_units not in ('metre', 'meter', 'm'):
                 raise ValueError(f"{item['selection_id']}: original {path} is not in metres")
             x, y = raster.res
-            if x != y or not x > 0:
+            # GDAL can carry float noise from a stored transform (CoNED 8658: 1.0000000000000013 x 1.0)
+            if not x > 0 or not y > 0 or abs(x - y) > 1e-9 * max(x, y):
                 raise ValueError(f"{item['selection_id']}: original {path} has non-square pixels {x} x {y}")
             transform = list(raster.transform)[:6]
             crs = str(raster.crs)
         if sidecar and 'source_transform' in sidecar and sidecar['source_transform'] != transform:
             raise ValueError(f"{item['selection_id']}: original transform differs from its sidecar")
         rows.append({**item, 'original': str(path), 'crs': crs, 'transform': transform,
-                     'spacing_m': float(x)})
+                     'spacing_m': round(float(x), 9)})
     return rows
 
 

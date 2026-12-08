@@ -84,6 +84,14 @@ def test_write_pins_the_original_raster_spacing_and_records_the_audit(tmp_path):
     assert OS.main(['--region', REGION, '--out', str(out), '--catalog', str(catalog)]) == 0
 
 
+def test_write_accepts_float_noise_in_a_square_pixel_and_pins_the_rounded_spacing(tmp_path):
+    # A real CoNED 8658 original reads 1.0000000000000013 x 1.0 m through its stored transform.
+    out, catalog, digest, _ = build(tmp_path, res=(4.0000000000000013, 4.0))
+    assert run(out, catalog, tmp_path / 'audit.json') == 0
+    pins = json.loads(catalog.read_text())['sources'][0]['native_resolution_m_by_original_sha256']
+    assert pins[digest] == 4.0
+
+
 @pytest.mark.parametrize('case', ['hash', 'transform', 'geographic', 'non-square'])
 def test_write_refuses_a_mismatched_original_and_leaves_the_catalog_unchanged(tmp_path, case, capsys):
     kwargs = {'hash': {'sidecar_sha': 'f' * 64},
