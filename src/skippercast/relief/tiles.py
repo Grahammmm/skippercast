@@ -1,7 +1,10 @@
 """R5a: build the public relief archive and coverage sidecar."""
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
 from importlib.util import module_from_spec, spec_from_file_location
 import math
+from multiprocessing import get_context
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -18,6 +21,9 @@ CODE_FILES = (SCRIPT, 'skippercast.relief.mosaic', 'skippercast.relief.pmtiles_v
               'skippercast.relief.nearshore', 'skippercast.style', 'skippercast.style.parity',
               'skippercast.relief.render_config')
 CHUNK = 512
+# Native grids bake in parallel processes (one core each; a 1 m CoNED tile is ~1 h).
+BAKE_WORKERS = 4
+BAKE_WORKERS_ENV = 'SKIPPERCAST_RELIEF_BAKE_WORKERS'
 VARIANT = 'medium'  # MB-01's fixed Deep ramp with medium relief
 
 
@@ -246,6 +252,73 @@ def _mosaic_evidence(bg, background, z, x, y, builder):
     return evidence != builder.NODATA
 
 
+def _bake_workers():
+    """Processes for the per-grid bakes: SKIPPERCAST_RELIEF_BAKE_WORKERS, else up to BAKE_WORKERS."""
+    value = os.environ.get(BAKE_WORKERS_ENV, '').strip()
+    if not value:
+        return max(1, min(BAKE_WORKERS, os.cpu_count() or 1))
+    if not value.isdigit() or int(value) < 1:
+        raise ValueError(f'{BAKE_WORKERS_ENV} must be a whole number of at least 1, got {value!r}')
+    return int(value)
+
+
+def _bake_grid(job, baked):
+    """Bake one grid's scratch images from source paths (in this process or a spawned worker)."""
+    import rasterio
+
+    if isinstance(baked, tuple):
+        # A style view cannot be pickled: a worker reloads the same version and proves the digest.
+        from skippercast import style
+
+        version, digest, root = baked
+        baked = style.load(version, root=root).view('baked')
+        if baked.digest('baked') != digest:
+            raise receipts.ReceiptError('bake worker loaded a different baked style than the stage')
+    builder = _builder()
+    with ExitStack() as stack:
+        ds = stack.enter_context(rasterio.open(job['path']))
+        lower = [(stack.enter_context(rasterio.open(path)), native) for path, native in job['lower']]
+        with ExitStack() as writers:
+            outputs = {v: writers.enter_context(rasterio.open(path, 'w', **job['profile']))
+                       for v, path in job['outputs'].items()}
+            _bake(ds, lower, baked, outputs, builder, native=job['native'], shade_water=job['shade_water'])
+        if job['certified'] is not None:
+            support, target = job['certified']
+            with rasterio.open(support) as cert, rasterio.open(target, 'w', **job['profile']) as dst:
+                if (cert.count != 1 or cert.dtypes[0] != 'uint8' or cert.shape != ds.shape
+                        or cert.crs != ds.crs or cert.transform != ds.transform):
+                    raise ValueError('support grid must be aligned with native elevation and single-band uint8')
+                _bake(ds, (), baked, {'closeup': dst}, builder, native=True, detail=cert)
+
+
+def _shipped_style(baked):
+    """(version, baked digest, style directory) a worker can reload, or None to bake in-process.
+    The stage resolves its style under the recipe root; tests and tools may use the package's."""
+    from skippercast import style
+
+    for root in dict.fromkeys((render_config.repo_root() / 'style', style._STYLE_DIR)):
+        try:
+            if style.load(baked.version, root=root).view('baked').digest('baked') == baked.digest('baked'):
+                return baked.version, baked.digest('baked'), str(root)
+        except (LookupError, OSError, ValueError):
+            continue
+    return None
+
+
+def _bake_all(jobs, baked):
+    """Bake every grid. The scratch pixels do not depend on order or process, so the archive bytes
+    are the same for any worker count; spawn (not fork) keeps GDAL state out of the workers."""
+    workers = min(_bake_workers(), len(jobs))
+    shipped = _shipped_style(baked) if workers > 1 else None
+    if shipped is None:
+        for job in jobs:
+            _bake_grid(job, baked)
+        return
+    with ProcessPoolExecutor(workers, mp_context=get_context('spawn')) as pool:
+        for _ in pool.map(_bake_grid, jobs, [shipped] * len(jobs)):
+            pass
+
+
 def _render(source, manifest, rows, bounds, out, label, baked):
     import numpy as np
     import rasterio
@@ -277,7 +350,7 @@ def _render(source, manifest, rows, bounds, out, label, baked):
         bg = _depth(background, None, builder)
         bg[~np.isfinite(bg)] = builder.NODATA
         grids = [(None, background)] + [(s, stack.enter_context(rasterio.open(s['path']))) for s in sources]
-        lower, products, cells = [], [], {}
+        lower, jobs, planned, cells = [], [], [], {}
         for i, (row, ds) in enumerate(grids):
             cell = ds.res[0]
             transform = ds.transform
@@ -291,22 +364,24 @@ def _render(source, manifest, rows, bounds, out, label, baked):
                            transform=ds.transform, crs=ds.crs, tiled=True, compress='deflate')
             variants = ['overview', 'closeup'] if row is not None and cell <= 2 and cap >= 15 else ['overview']
             paths = {v: scratch / f'{i}-{v}.tif' for v in variants}
-            with ExitStack() as writers:
-                outputs = {v: writers.enter_context(rasterio.open(path, 'w', **profile)) for v, path in paths.items()}
-                # Only Morro Bay's mosaic overview loses the water texture.
-                _bake(ds, lower if row is not None else (), baked, outputs, builder, native=row is not None,
-                      shade_water=row is not None or label != 'morro-bay')
+            certified = None
             if row is not None and cap > 15 and builder.has_support(row):
                 # Certified zooms cannot use the feather's estimated elevations. This is the
                 # same closeup style on a masked, unblended grid, not a third look.
                 paths['certified'] = scratch / f'{i}-certified.tif'
-                with rasterio.open(row['support_path']) as cert, rasterio.open(paths['certified'], 'w', **profile) as dst:
-                    if (cert.count != 1 or cert.dtypes[0] != 'uint8' or cert.shape != ds.shape
-                            or cert.crs != ds.crs or cert.transform != ds.transform):
-                        raise ValueError('support grid must be aligned with native elevation and single-band uint8')
-                    _bake(ds, (), baked, {'closeup': dst}, builder, native=True, detail=cert)
-            lower.append((ds, row is not None))
-            products.append((row, cap, {v: stack.enter_context(rasterio.open(path)) for v, path in paths.items()}))
+                certified = (row['support_path'], str(paths['certified']))
+            # Each grid's bake reads only source elevations (its own and the lower tiers'),
+            # never another bake, so the grids can bake in any order or at once.
+            jobs.append(dict(path=str(source if row is None else row['path']), lower=list(lower),
+                             native=row is not None, profile=profile,
+                             outputs={v: str(paths[v]) for v in variants}, certified=certified,
+                             # Only Morro Bay's mosaic overview loses the water texture.
+                             shade_water=row is not None or label != 'morro-bay'))
+            lower.append((str(source if row is None else row['path']), row is not None))
+            planned.append((row, cap, paths))
+        _bake_all(jobs, baked)
+        products = [(row, cap, {v: stack.enter_context(rasterio.open(path)) for v, path in paths.items()})
+                    for row, cap, paths in planned]
         top = max(cap if 'certified' in images else min(cap, 15) for _, cap, images in products)
         for z in range(builder.MINZOOM, top + 1):
             use = [(row, images) for row, cap, images in products if z <= cap and (row is None) == (z <= 13)]
