@@ -587,3 +587,21 @@ def test_santa_barbara_water_sources_parse():
     assert extra['open_east_below_lat'] == 34.048
     assert sorted(index for _, index in extra['admit_rows']) == [836, 839, 840, 841, 842, 843,
                                                                   1305, 1306, 1307, 1314, 1315, 1316]
+
+
+def test_santa_monica_palos_verdes_water_sources_parse():
+    """The reviewed Santa Monica-Palos Verdes admission adds 12 NGS projects, two rows and the open-east latitude."""
+    data = (repo_root() / 'regions/santa-monica-palos-verdes/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'santa-monica-palos-verdes')
+    assert len(admit) == 12 and 'p-CA1101' in admit and substitutes == []
+    assert extra['open_east_below_lat'] == 33.716
+    assert sorted(extra['admit_rows']) == [('N30W120', 749), ('N30W120', 1335)]
+
+
+def test_san_pedro_orange_county_water_sources_parse():
+    """The reviewed San Pedro-Orange County admission adds 21 NGS projects and six rows; the east edge stays closed."""
+    data = (repo_root() / 'regions/san-pedro-orange-county/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'san-pedro-orange-county')
+    assert len(admit) == 21 and 'GC11920' in admit and substitutes == []
+    assert extra['open_east_below_lat'] is None
+    assert sorted(index for _, index in extra['admit_rows']) == [777, 778, 779, 786, 1372, 1374]
