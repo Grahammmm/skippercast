@@ -4,15 +4,19 @@ Contracts protected: released fish are never counted as kept (an unmarked count 
 a blank or unreadable count is flagged, never a zero catch; a trip printed twice is one trip while two
 different trips sharing boat and trip type both stay; re-running a window rewrites nothing and keeps the
 first as-of; a failed or not-published read never replaces a stored ok day, and only ok days feed the
-outcomes file; store files are 0600 in 0700 directories outside the checkout and standard output carries
+outcomes file; store files (the HTTP cache too) are 0600 in 0700 directories and the store is refused, before
+anything is written, outside the private data home, inside any checkout or on a filesystem that drops 0700;
+requests to the publisher are at least 10 seconds apart; standard output carries
 no boat or landing names. Synthetic, offline.
 """
 import argparse
 import json
+import os
 import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from skippercast import http
 from skippercast.fleet import catch_truth as ct
@@ -41,9 +45,13 @@ def routes(day_page=None, **extra):
             counts.day_url("2026-07-05"): http.TransportError("down"), **extra}
 
 
+def store(root):  # the temporary directory stands in for the private data home
+    return ct.check_root(root, home=root.parent)
+
+
 def collect(root, route_map, start="2026-07-03", end="2026-07-05", stamp="2026-07-06T01:00:00Z"):
     args = argparse.Namespace(start=start, end=end, region="XX")
-    return ct.run_collect(args, http.FakeSession(route_map).get, ct.check_root(root), region_port=PORTS,
+    return ct.run_collect(args, http.FakeSession(route_map).get, store(root), region_port=PORTS,
                           now=lambda: stamp)
 
 
@@ -100,8 +108,7 @@ class StoreTest(unittest.TestCase):
             lines = (root / ct.OUTCOMES).read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 3)
             for path in [root, *root.rglob("*")]:
-                if "http-cache" not in path.parts:
-                    self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700 if path.is_dir() else 0o600, path)
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700 if path.is_dir() else 0o600, path)
             printed = json.dumps(summary)
             for private in ("Synthetic", "Second Wind", "synthetic-star", "synthetic-landing", "other-landing"):
                 self.assertNotIn(private, printed)
@@ -136,13 +143,88 @@ class StoreTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session = http.FakeSession({f"https://{counts.HOST}/robots.txt": b"User-agent: *\nDisallow: /dock_totals/\n"})
             args = argparse.Namespace(start=DAY, end=DAY)
-            summary = ct.run_collect(args, session.get, ct.check_root(Path(tmp) / "catch"))
+            summary = ct.run_collect(args, session.get, store(Path(tmp) / "catch"))
             self.assertEqual(summary["status"], "refused")
             self.assertEqual([c[1] for c in session.calls], [f"https://{counts.HOST}/robots.txt"])
 
-    def test_store_inside_the_checkout_is_refused(self):
+
+class BoundaryTest(unittest.TestCase):
+    """The store may only live in the private data home, outside every checkout; refusals create nothing."""
+
+    def assert_refused(self, root, home):
         with self.assertRaises(SystemExit):
-            ct.check_root(repo_root() / "var" / "catch")
+            ct.check_root(root, home=home)
+        self.assertFalse(root.exists(), root)
+
+    def test_store_inside_this_checkout_is_refused_even_as_the_data_home(self):
+        self.assert_refused(repo_root() / "var" / "catch-boundary-test", repo_root())
+
+    def test_store_in_a_sibling_repository_or_worktree_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "repo" / ".git").mkdir(parents=True)  # a clone
+            (home / "worktree").mkdir()
+            (home / "worktree" / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")  # a linked worktree
+            self.assert_refused(home / "repo" / "catch", home)
+            self.assert_refused(home / "worktree" / "deep" / "catch", home)
+
+    def test_store_outside_the_data_home_is_refused(self):  # a mirrored workspace or a backup mount
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assert_refused(Path(tmp) / "mirror" / "catch", Path(tmp) / "data-home")
+
+    def test_filesystem_that_drops_0700_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def loose(path):  # what an exFAT/FAT mount does with chmod
+                path.mkdir(parents=True, exist_ok=True)
+                path.chmod(0o755)
+                return path
+            with mock.patch.object(ct, "_private_dir", loose), self.assertRaises(SystemExit):
+                ct.check_root(Path(tmp) / "catch", home=Path(tmp))
+
+    def test_configured_and_flag_roots_in_a_checkout_are_refused_before_any_write(self):
+        target = repo_root() / "var" / "catch-boundary-test"
+        argv = ["collect", "--start", DAY, "--end", DAY, "--region", "XX"]
+        with mock.patch.dict(os.environ, {"SKIPPERCAST_CATCH_DIR": str(target)}), \
+                mock.patch.object(ct, "run_collect") as run, self.assertRaises(SystemExit):
+            ct.main(argv)
+        with mock.patch.object(ct, "run_collect") as run, self.assertRaises(SystemExit):
+            ct.main([*argv, "--root", str(target)])
+        run.assert_not_called()
+        self.assertFalse(target.exists())
+
+
+class RateAndCacheTest(unittest.TestCase):
+    def test_interval_below_ten_seconds_or_not_finite_is_refused(self):
+        for bad in ("2", "9.99", "-1", "nan", "inf", "soon"):
+            with self.assertRaises(argparse.ArgumentTypeError, msg=bad):
+                ct.interval_seconds(bad)
+            with mock.patch("sys.stderr"), self.assertRaises(SystemExit):  # argparse exits before any write
+                ct.main(["collect", "--start", DAY, "--end", DAY, "--region", "XX", "--interval", bad])
+        self.assertEqual(ct.interval_seconds("12.5"), 12.5)
+
+    def test_session_waits_at_least_ten_seconds_and_caches_inside_the_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = store(Path(tmp) / "catch")
+            session = ct.session_for(root)
+            self.assertEqual(session.min_interval, {counts.HOST: 10.0})
+            self.assertEqual(getattr(session.cache, "directory", None), root / "http-cache")
+            self.assertEqual(ct.session_for(root, 30).min_interval, {counts.HOST: 30.0})
+            with self.assertRaises(argparse.ArgumentTypeError):
+                ct.session_for(root, 2.0)
+
+    def test_cached_pages_are_0600_under_a_permissive_umask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = http.HTTPCache(Path(tmp) / "http-cache")
+            old = os.umask(0)
+            try:
+                cache.store(counts.day_url(DAY), b"<html>page</html>", http.Headers([("ETag", '"v1"')]))
+            finally:
+                os.umask(old)
+            files = list(cache.directory.rglob("*"))
+            self.assertEqual(len([p for p in files if p.is_file()]), 2)  # body and metadata
+            for path in files:
+                if path.is_file():
+                    self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path)
 
 
 if __name__ == "__main__":

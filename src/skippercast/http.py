@@ -417,7 +417,9 @@ class HTTPCache:
             self.directory.mkdir(parents=True, exist_ok=True)
             for path, data in ((body_path, body), (meta_path, json.dumps(meta).encode())):
                 temporary = path.with_name(path.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
-                temporary.write_bytes(data)
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # bodies may be private
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(data)
                 temporary.replace(path)
 
     def forget(self, url: str) -> None:

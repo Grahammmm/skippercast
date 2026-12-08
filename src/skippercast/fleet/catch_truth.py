@@ -1,8 +1,9 @@
 """``python -m skippercast.fleet.catch_truth collect``: dated catch outcomes for Fish Brain (private, AGE-2171).
 
 Reads the publisher's daily dock totals (``grounds.counts``: robots-checked, at least ``--interval`` seconds
-between requests, conditional-GET cache) and keeps, in a private store outside any checkout
-(``$SKIPPERCAST_CATCH_DIR``, default ``~/.local/share/skippercast/catch``; 0700 directories, 0600 files):
+between requests, conditional-GET cache) and keeps, in a private store inside the user's data home and
+outside any checkout (``$SKIPPERCAST_CATCH_DIR``, default ``~/.local/share/skippercast/catch``; 0700
+directories, 0600 files, the HTTP cache included):
 
 - ``sfr/days/<YYYY>/<YYYY-MM-DD>.json``: one file per day with its status (ok | not-published | failed) and
   its outcome rows. A file is rewritten only when its content changes, so re-running a window is idempotent
@@ -25,9 +26,11 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 from typing import Any, Callable, Iterable
 
@@ -38,6 +41,7 @@ from .grounds.__main__ import _private_dir, region_port_lookup, robots_policy, w
 
 SOURCE = "sfr"
 SCHEMA = 1
+MIN_INTERVAL = 10.0  # seconds between publisher requests, never less
 OUTCOMES = f"outcomes-v{SCHEMA}.jsonl"
 PortOf = Callable[[str | None], "str | None"]  # publisher city -> region port id (None: not a region port)
 GENERIC = frozenset({"rockfish", "rockcod", "rock cod", "bottomfish", "bottom fish", "groundfish", "perch",
@@ -177,13 +181,46 @@ def rebuild(root: Path) -> dict[str, Any]:
                               for port, days in sorted(eligible.items())}}
 
 
-def check_root(root: Path) -> Path:
-    """The store must stay outside the repository checkout (rows never reach git)."""
+def data_home(environ: dict[str, str] | None = None) -> Path:
+    configured = (os.environ if environ is None else environ).get("XDG_DATA_HOME", "").strip()
+    return Path(configured).expanduser() if configured else Path.home() / ".local" / "share"
+
+
+def check_root(root: Path, home: Path | None = None) -> Path:
+    """The store must sit inside the user's private data home (``$XDG_DATA_HOME``, default ``~/.local/share``),
+    outside every checkout (no ``.git`` above it, not this repository), on a filesystem that keeps 0700 (so not
+    an exFAT/FAT backup drive). Checked before anything is created, so a refused path receives nothing."""
     root = root.expanduser().resolve()
+    home = (home or data_home()).expanduser().resolve()
+    if home not in root.parents:
+        raise SystemExit(f"catch store {root} is outside the private data home {home}")
     checkout = repo_root().resolve()
     if root == checkout or checkout in root.parents:
         raise SystemExit(f"catch store {root} is inside the repository checkout; use a private path outside it")
-    return _private_dir(root)
+    for parent in (root, *root.parents):
+        if (parent / ".git").exists():
+            raise SystemExit(f"catch store {root} is inside the checkout {parent}; use a private path outside it")
+    _private_dir(root)
+    if stat.S_IMODE(root.stat().st_mode) != 0o700:
+        raise SystemExit(f"catch store {root} does not keep 0700 permissions (not a private POSIX filesystem)")
+    return root
+
+
+def interval_seconds(value: str | float) -> float:
+    """``--interval``: seconds between publisher requests, at least ``MIN_INTERVAL`` and finite."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f"not a number: {value!r}") from None
+    if not math.isfinite(seconds) or seconds < MIN_INTERVAL:
+        raise argparse.ArgumentTypeError(f"must be a finite number of seconds >= {MIN_INTERVAL:g}, got {value!r}")
+    return seconds
+
+
+def session_for(root: Path, interval: float = MIN_INTERVAL) -> http.Session:
+    """The publisher session: its host only at the checked interval, cache inside the private store."""
+    return http.Session(extra_hosts=[counts.HOST], min_interval={counts.HOST: interval_seconds(interval)},
+                        cache=_private_dir(root / "http-cache"))
 
 
 def run_collect(args: argparse.Namespace, get: Callable[[str], http.Response], root: Path,
@@ -214,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--end", required=True)
     c.add_argument("--region", required=True, help="fleet region id whose ports name the cities (regions/<id>/fleet.json)")
     c.add_argument("--root", help="private store (default $SKIPPERCAST_CATCH_DIR or ~/.local/share/skippercast/catch)")
-    c.add_argument("--interval", type=float, default=10.0, help="seconds between requests to the publisher")
+    c.add_argument("--interval", type=interval_seconds, default=MIN_INTERVAL,
+                   help=f"seconds between requests to the publisher (at least {MIN_INTERVAL:g})")
     sub.add_parser("rebuild", help="rebuild outcomes-v1.jsonl from the stored days (no network)").add_argument(
         "--root", help="private store (default as for collect)")
     args = parser.parse_args(argv)
@@ -222,9 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "rebuild":
         print(json.dumps({"status": "ok", "store": rebuild(root)}, indent=2, sort_keys=True))
         return 0
-    session = http.Session(extra_hosts=[counts.HOST], min_interval={counts.HOST: max(args.interval, 2.0)},
-                           cache=_private_dir(root / "http-cache"))
-    summary = run_collect(args, session.get, root)
+    summary = run_collect(args, session_for(root, args.interval).get, root)
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0 if summary.get("status") == "ok" else 1
 
