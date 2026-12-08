@@ -32,7 +32,8 @@ STATUSES = {'usgs-point-buchon': 'approved', 'usgs-morro-bay': 'approved',
 PINS = {
     # Wave 2B appends private, unbound entries; the four recipes' inputs are unchanged.
     # 2026-11-28: the landing-reports row became internal-only (not a recipe input).
-    'catalog/sources.json': 'e47ddb48f22add79094a364e9dbc5ca6b1bdca222d8fba68b3416577ce8eb869',
+    # 2026-12-07: 31 BlueTopo product-grid spacings added; recipe inputs unchanged.
+    'catalog/sources.json': '0577d8a3a0585364c5201fce7d43b5f2332ace417f58b604b703fe4448ee6aa1',
     'catalog/coastal-sectors.json': 'bb876ebb25357c91e02d4984b2f353e88be86560a9fb87b15ac0573b416f2378',
     'research/scripts/build_coast_prefetch_plan.py': 'dfcee06d7f92f5030fdbcfd1bfadfadf2245b99b61949e366304f9d88f880c92',
     'src/skippercast/coastal/prefetch.py': '90c4c360c254d66e00c168d3c9117a79caf3667f3c2d552342188dec1217f185',
