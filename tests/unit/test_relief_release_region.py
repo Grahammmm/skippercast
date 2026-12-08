@@ -328,3 +328,65 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
         with pytest.raises(op.Refusal, match='dedicated transport hold first'):
             op.run(args)
         assert writes == done
+
+
+@pytest.mark.parametrize('change', [None, 'no receipt', 'truncated receipt', 'altered receipt', 'other run receipt',
+                                    'tag ref moved', 'tag ref not a commit', 'prerelease', 'still draft',
+                                    'other target', 'note altered', 'asset differs', 'never released'])
+def test_no_hold_retry_verifies_the_whole_earlier_transport(reviewed, tmp_path, monkeypatch, capsys, change):
+    """Without the hold, apply succeeds only on the exact published tag + complete receipt; it never writes."""
+    args = SimpleNamespace(pr=42, head='a' * 40, region=reviewed.pointer['region'], preview_run=321,
+                           out=reviewed.release.parents[3], apply=True)
+    tag = op.transport.release_tag(reviewed.pointer)
+    preview_tag = tag.replace('relief-', 'relief-preview-', 1)
+    assets = [{'name': hashlib.sha256(data).hexdigest() + '.' + path.split('.')[-1],
+               'digest': 'sha256:' + hashlib.sha256(data).hexdigest(), 'size': len(data), 'state': 'uploaded'}
+              for path, data in reviewed.objects.items()]
+    draft = {'tagName': preview_tag, 'isDraft': True, 'assets': [dict(row) for row in assets]}
+    final = {'tagName': tag, 'isDraft': False, 'isPrerelease': False, 'targetCommitish': args.head,
+             'body': op.release_note(args, 't_f00d', 3, op.approval_line(args, reviewed.pointer)),
+             'assets': [dict(row) for row in assets]}
+    comment = op.receipt(args, tag, 't_f00d', 3, len(assets))
+    comments = [{'body': 'unrelated'}, {'body': comment}]
+    ref = {'type': 'commit', 'sha': args.head}
+    if change == 'no receipt':
+        comments.pop()
+    elif change == 'truncated receipt':
+        comments[-1]['body'] = comment.split('\n\n')[0] + '\n\n'
+    elif change == 'altered receipt':
+        comments[-1]['body'] = comment.replace(f'{len(assets)} assets', f'{len(assets) - 1} assets')
+    elif change == 'other run receipt':
+        comments[-1]['body'] = comment.replace('run `3`', 'run `4`')
+    elif change == 'tag ref moved':
+        ref['sha'] = 'b' * 40
+    elif change == 'tag ref not a commit':
+        ref['type'] = 'tag'
+    elif change == 'prerelease':
+        final['isPrerelease'] = True
+    elif change == 'still draft':
+        final['isDraft'] = True
+    elif change == 'other target':
+        final['targetCommitish'] = 'b' * 40
+    elif change == 'note altered':
+        final['body'] = final['body'].replace('runs/321', 'runs/322')
+    elif change == 'asset differs':
+        final['assets'][0]['size'] += 1
+    monkeypatch.setattr(op, 'SCOPE', reviewed.scope)
+    monkeypatch.setattr(op, 'HERMES_ROOT', tmp_path)
+    monkeypatch.setenv('HERMES_KANBAN_DB', str(tmp_path / op.R8_DB_PATH))
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path))
+    monkeypatch.delenv('HERMES_KANBAN_HOME', raising=False)
+    monkeypatch.setattr(op, 'blob', lambda *_: json.dumps(reviewed.pointer).encode())
+    monkeypatch.setattr(op, 'pull', lambda _: ({'comments': comments}, set()))
+    monkeypatch.setattr(op, 'release_view',
+                        lambda name: draft if name == preview_tag else None if change == 'never released' else final)
+    monkeypatch.setattr(op, 'gh', lambda *argv: {'object': ref} if argv == ('api', f'{op.API}/git/ref/tags/{tag}')
+                        else pytest.fail(f'unexpected read: {argv}'))
+    monkeypatch.setattr(op, 'command', lambda *argv: pytest.fail(f'no-hold retry ran {argv[:3]}'))
+    monkeypatch.setattr(op, 'preview', lambda *_: pytest.fail('no-hold retry re-read the preview'))
+    if change is None:
+        op.run(args)
+        assert capsys.readouterr().out.strip() == f'{op.WEB}/releases/tag/{tag}'
+    else:
+        with pytest.raises(op.Refusal, match='dedicated transport hold first'):
+            op.run(args)

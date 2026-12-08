@@ -162,11 +162,15 @@ def preview(args, pointer_bytes, pointer):
     return origin
 
 
+def approval_line(args, pointer):
+    return f'APPROVED release {args.region} envelope={pointer["envelope_sha256"]}'
+
+
 def review_request(args, pointer_bytes, pointer, origin):
     pin = hashlib.sha256(pointer_bytes).hexdigest()
     envelope = pointer['envelope_sha256']
     title = f'[R8] {args.region} #{args.pr} @{args.head} run {args.preview_run}'
-    verdict = f'APPROVED release {args.region} envelope={envelope}'
+    verdict = approval_line(args, pointer)
     body = (
         f'Independent artifact review only. PR: {WEB}/pull/{args.pr}\n'
         f'Candidate: {args.head}\nPointer SHA-256: {pin}\nEnvelope SHA-256: {envelope}\n'
@@ -275,12 +279,20 @@ def ensure_release(args, tag, files, expected, note, recheck):
         check_tag(tag, args.head)
         recheck()
         command('gh', 'release', 'edit', tag, '-R', REPO, '--draft=false', '--latest=false')
-        release = release_view(tag)
-    require(release and release['tagName'] == tag and not release['isDraft'] and not release['isPrerelease']
+    published(args, tag, expected)
+
+
+def published(args, tag, expected):
+    """Read back the final release and its tag ref; both must name the exact candidate."""
+    release = release_view(tag)
+    if release is None:
+        raise Refusal('published release readback differs')
+    require(release['tagName'] == tag and not release['isDraft'] and not release['isPrerelease']
             and release['targetCommitish'] == args.head and inventory(release) == expected,
             'published release readback differs')
     ref = gh('api', f'{API}/git/ref/tags/{tag}')['object']
     require(ref['type'] == 'commit' and ref['sha'] == args.head, 'published tag does not target the candidate')
+    return release
 
 
 def draft_inventory(tag):
@@ -321,8 +333,10 @@ def run(args):
     require(pointer['region'] == args.region, 'pointer region differs')
     if args.apply and TRANSPORT_HOLD not in labels:
         # A finished earlier run lifted the hold itself; anything else never had it.
-        require(transported(args, pr, pointer), 'apply requires the dedicated transport hold first')
-        print(f'{WEB}/releases/tag/{transport.release_tag(pointer)}')
+        try:
+            print(transported(args, pr, pointer))
+        except Refusal as error:
+            raise Refusal(f'apply requires the dedicated transport hold first ({error})') from None
         return
     origin = preview(args, pointer_bytes, pointer)
     title, body, verdict = review_request(args, pointer_bytes, pointer, origin)
@@ -371,10 +385,7 @@ def run(args):
 
     recheck()
 
-    note = (f'Checked transport objects only. NOT FOR NAVIGATION.\n\n'
-            f'R8 {task_id} run {run_id}; {verdict}.\n'
-            f'Candidate: {WEB}/pull/{args.pr}/commits/{args.head}\n'
-            f'Preview: {WEB}/actions/runs/{args.preview_run}')
+    note = release_note(args, task_id, run_id, verdict)
     with TemporaryDirectory(prefix='relief-release-') as tmp:
         scratch = Path(tmp)
         approval = scratch / 'approval.json'
@@ -396,10 +407,7 @@ def run(args):
         ensure_release(args, tag, files, expected, note, recheck)
     pr, _ = pull(args)
     release_url = f'{WEB}/releases/tag/{tag}'
-    comment = (receipt(args, release_url)
-               + f'R8 `{task_id}` run `{run_id}`; Central preview run `{args.preview_run}`; '
-               f'{len(expected)} assets match the reviewed draft by name, byte count and SHA-256. '
-               'Transport is not a production deployment.')
+    comment = receipt(args, tag, task_id, run_id, len(expected))
     if not any(row['body'].strip() == comment for row in pr['comments']):
         scope()
         command('gh', 'pr', 'comment', str(args.pr), '-R', REPO, '--body', comment)
@@ -413,18 +421,40 @@ def run(args):
     print(release_url)
 
 
-def receipt(args, release_url):
-    return f'Relief transport verified at `{args.head}`: {release_url}\n\n'
+RELEASE_R8 = re.compile(r'^R8 (t_[0-9a-f]+) run ([0-9]+); ', re.MULTILINE)
+
+
+def release_note(args, task_id, run_id, verdict):
+    return (f'Checked transport objects only. NOT FOR NAVIGATION.\n\n'
+            f'R8 {task_id} run {run_id}; {verdict}.\n'
+            f'Candidate: {WEB}/pull/{args.pr}/commits/{args.head}\n'
+            f'Preview: {WEB}/actions/runs/{args.preview_run}')
+
+
+def receipt(args, tag, task_id, run_id, count):
+    return (f'Relief transport verified at `{args.head}`: {WEB}/releases/tag/{tag}\n\n'
+            f'R8 `{task_id}` run `{run_id}`; Central preview run `{args.preview_run}`; '
+            f'{count} assets match the reviewed draft by name, byte count and SHA-256. '
+            'Transport is not a production deployment.')
 
 
 def transported(args, pr, pointer):
-    """The exact candidate's final tag is published and its PR receipt is on the PR."""
+    """Verify an earlier run's whole transport before a no-hold retry reports success: the final release and
+    its tag ref name the exact candidate, its assets equal the reviewed draft, its note binds this PR, R8 and
+    preview run, and the PR carries that run's complete receipt."""
     tag = transport.release_tag(pointer)
-    release = release_view(tag)
-    head = receipt(args, f'{WEB}/releases/tag/{tag}')
-    return bool(release and release['tagName'] == tag and not release['isDraft']
-                and release['targetCommitish'] == args.head
-                and any(row['body'].lstrip().startswith(head) for row in pr['comments']))
+    expected = draft_inventory(tag)
+    release = published(args, tag, expected)
+    found = RELEASE_R8.search(release['body'])
+    if found is None:
+        raise Refusal('published release note names no R8 run')
+    task_id, run_id = found.groups()
+    verdict = approval_line(args, pointer)
+    require(release['body'].strip() == release_note(args, task_id, run_id, verdict),
+            'published release note does not bind this candidate, R8 approval and preview run')
+    comment = receipt(args, tag, task_id, run_id, len(expected))
+    require(any(row['body'].strip() == comment for row in pr['comments']), 'the exact transport receipt is not on the PR')
+    return f'{WEB}/releases/tag/{tag}'
 
 
 def main(argv=None):
