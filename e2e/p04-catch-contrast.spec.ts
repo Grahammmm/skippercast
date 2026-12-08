@@ -336,7 +336,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // MAIN-RED-7: app.css adds one landscape-phone sheet-footer link spacing rule (the Reports catch sheet mounts no sheet footer); no colour, backing or catch paint changed. Rebound from the final bytes.
   // MB-11: adds only .legend-* / chip rules for the Chart legend; no Reports catch class, colour or backdrop changes. Rebind only app.css.
   // SC2052-02: only the mobile profile chip width rules; no Reports catch paint, backing or threshold changes (layout only). Rebound from the final bytes.
-  "web/app/app.css": "889eb4831ee826339f925f3505694b690d5666d8ded07559ec72fc8e20abf186",
+  // R8 t_febd442e (phone status column): only the phone .app-presentation top offset (layout only; the Reports catch sheet mounts no map stage); no catch paint, backing or threshold changes. Rebound from the final bytes.
+  "web/app/app.css": "32523fe44dec4512e542e0eab91be6ec595eb6f65020eb16eebb87878855fb70",
   // SCA-479: app.css deletes only the earlier of two byte-identical phone account-trigger blocks (the .app-account[data-top] rules); the surviving copy is unchanged, the Reports catch sheet mounts no account menu, and no catch paint or backing changes. Rebound from the final bytes.
   // SC1407-15: decorative route swatch only; no Reports count paint/backing or threshold change.
   // UXFIX-10: app.css appends only a scoped .app-account[data-top] block (the phone top-card account button: icon size, visually hidden label, open-state colour, z-index while its panel is open); the Reports catch sheet mounts no account menu, so no catch paint or backing changes. Rebound from the final bytes.
@@ -456,7 +457,8 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // Gap 1 (survey key): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx lists only the survey classes the loaded file carries; existing chip markup, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
   // Gap 3 follow-up (held seafloor): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx also hides the dimmed-depth note while the region's seafloor publication is held; condition only, no paint); contrast() and every gate are unchanged. Rebound from the final bytes.
   // R8 t_961a3328 (legend warning first): check_contrast.mjs changes only the legendTsx surface hash and its comment (Legend.tsx moves the existing not-for-navigation line from the legend's foot to under its title; same text, classes and backing); the Reports catch flow never mounts the Legend, and contrast() and every gate are unchanged. Rebound from the final bytes.
-  "scripts/check_contrast.mjs": "9f2689aab61bf85252e347afc38ebab1458fa30fe4e9e21b4509a047ef895574",
+  // R8 t_febd442e (phone status column): check_contrast.mjs changes only the appCss surface hash and its comment (app.css moves only the phone .app-presentation top offset); contrast() and every gate are unchanged. Rebound from the final bytes.
+  "scripts/check_contrast.mjs": "58a2edfbf9f0553d59aae78cdf3e63a759065ffea219b0de2659ce4005a31656",
   // SC1407-15: only appCss/Legend surface hashes, shifted citations and applicability comments change; contrast() and all gates unchanged.
   // SCA-479: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.
   // UXFIX-10: check_contrast.mjs changes only the appCss surface hash and its comment; contrast() is untouched. Rebound from the final bytes.

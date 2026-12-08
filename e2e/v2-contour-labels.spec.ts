@@ -6,7 +6,9 @@ const NATIVE = 'depth-contours-label';
 type TestWindow = Window & {__contourTestMap?: import('maplibre-gl').Map};
 
 for (const [description, view, mixed] of [
-  ['Point Arguello shows a depth number on the index contours at z11', '34.66000,-120.80000,11', false],
+  // The phone status column now starts below the measured (preview) top strip, so it covers the one 300 ft number that
+  // -120.80 exposed only while the column hid under the strip; -120.76 keeps index numbers on open chart on every project.
+  ['Point Arguello shows a depth number on the index contours at z11', '34.66000,-120.76000,11', false],
   ['Point Arguello shows a depth number on the index contours at z13', '35.04500,-120.64000,13', false],
   ['Native and fallback depth numbers paint on separate contours simultaneously', '34.66000,-120.80000,11', true],
 ] as const) {
