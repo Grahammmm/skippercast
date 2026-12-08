@@ -11,8 +11,10 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 import argparse
+import errno
 import json
 import re
+import shutil
 import stat
 
 import numpy as np
@@ -115,13 +117,21 @@ def lidar_pair(index, ident):
     return elevation, count, dict(id=ident, classes=classes, vertical_datum=datum), (row['sha256'], row['count_sha256'])
 
 
-def open_elevation(source, work, params, adapter):
+def open_elevation(source, work, params, adapter, source_sha):
     if adapter is None:
         return open_tiff(source)
     # Both adapters write next to their argument. Point them at a scratch-only
     # alias; their extraction receipts and bytes never land next to the original.
     alias = work / source.name
-    alias.symlink_to(source)
+    try:
+        alias.symlink_to(source)
+    except OSError as exc:
+        # exFAT/FAT cache volumes refuse symlinks; use a hash-checked scratch copy.
+        if exc.errno not in (errno.EPERM, errno.EOPNOTSUPP):
+            raise
+        shutil.copyfile(source, alias)
+        if receipts.sha256_file(alias) != source_sha:
+            raise ValueError('scratch copy of the archive differs from its pinned hash')
     path = adapter.source_path(alias, {'archive_member': params['archive_member']})
     if adapter is arcgrid:
         return rasterio.open(path, driver='AIG')
@@ -172,7 +182,7 @@ def produce_rasters(source, count, output, params, source_sha, code, adapter):
         # The index pins TIFF bytes, not arbitrary sibling worldfiles/masks.
         options = {'GDAL_DISABLE_READDIR_ON_OPEN': 'EMPTY_DIR'} if count else {}
         stack.enter_context(rasterio.Env(GDAL_PAM_ENABLED='NO', PROJ_NETWORK='OFF', **options))
-        ds = stack.enter_context(open_elevation(source, work, params, adapter))
+        ds = stack.enter_context(open_elevation(source, work, params, adapter, source_sha))
         allowed_bands = (1, 3) if count is not None else (1,)
         if not ds.crs or ds.count not in allowed_bands:
             raise ValueError('expected a georeferenced elevation product')
