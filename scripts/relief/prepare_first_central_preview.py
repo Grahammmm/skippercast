@@ -18,7 +18,7 @@ from scripts import build_sources_register as sources  # noqa: E402
 from scripts.relief import morro_stage_controller as controller  # noqa: E402
 from scripts.relief.central_region_packet_compare import _link, _read_stage  # noqa: E402
 from skippercast.platform import build as platform  # noqa: E402
-from skippercast.relief import envelope, package, receipts, stage_regions  # noqa: E402
+from skippercast.relief import envelope, package, qa as relief_qa, receipts, stage_regions  # noqa: E402
 
 ORIGIN = 'https://github.com/Grahammmm/skippercast.git'
 DETAIL = 'layers/contours/contours.geojson'
@@ -64,10 +64,13 @@ def verified_inputs(review, region, pin):
         raise ValueError('detail contour is not the QA-bound input')
     release = v.release
     style = release['style']['contours']
-    for raw in pair:
-        p = package.decode_document(raw)['provenance']
+    for path, raw in zip((DETAIL, OVERVIEW), pair, strict=True):
+        doc = package.decode_document(raw)
+        p = doc['provenance']
         if not style or p.get('region_id') != region or p.get('publication_held') or p.get('contours') != style:
             raise ValueError('contour provenance differs from the release')
+        # Older QA could seal an empty contour pair as PASS. Check the exact bytes even on reuse.
+        relief_qa.contour_counts(doc, region, required_path=path)
     archive, = (row for row in v.layers if row['path'] == package.ARCHIVE)
     # The existing wire schema requires this status literal. It is not an R8 verdict.
     pointer = {key: release[key] for key in (*package.METADATA, 'generation', 'digest_root_sha256', 'style')}

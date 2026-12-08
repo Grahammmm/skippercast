@@ -13,7 +13,8 @@ no summary or nominal resolution can substitute for it. Unproved paint fails.
 
 The measured-label footprint is the packaged zone layer (layers/public/zone/detail.geojson). Depth
 contours are not packaged: the current `contours` stage receipt is an implicit upstream, and its
-layers/contours/contours.geojson (pinned as a QA input) must come from the tiles' own mosaic.
+contour evidence must come from the tiles' own mosaic. Central releases declaring whole-line
+contours must have depth features in both the full and overview files.
 """
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ import warnings
 
 from skippercast.paths import repo_root
 from skippercast.platform.depth_contours import FT_V2, FT_V3, V2_MINZOOM, V2_NATIVE_ZOOM, v3_rule, v3_view
-from skippercast.relief import package, receipts
+from skippercast.relief import package, receipts, stage_regions
 from skippercast.seafloor.rough_first import read_tiles
 
 ARCHIVE_BUDGET = 1_500_000_000
@@ -35,6 +36,7 @@ DETAIL = package.LAYERS + 'zone/detail.geojson'  # the zone stage's leaf; packag
 # Depth contours are not in release.json (inventory leaves them to the contour channel). QA reads the
 # contour stage's own output and binds it to its current receipt and to the same mosaic as the tiles.
 CONTOURS = 'layers/contours/contours.geojson'
+OVERVIEW = 'layers/contours/contours-overview.geojson'
 DEVICES = {'desktop': [1200, 800], 'phone': [390, 844]}
 THEMES = ('dark', 'light')
 WEB_HALF = 20037508.342789244
@@ -70,8 +72,8 @@ def _collection(root, layer, region):
     return doc['features']
 
 
-def _contour_counts(root, region):
-    doc = _json(package.artifact_path(root, CONTOURS))
+def contour_counts(doc, region, *, required_path=None):
+    """Count depth features by interval; ancillary boundaries never count."""
     provenance = doc.get('provenance', {})
     metric = 'contour_count_by_interval_ft'
     contour_set = provenance.get('set')
@@ -98,6 +100,8 @@ def _contour_counts(root, region):
             raise ValueError(f'{metric}: invalid contour depth or start zoom')
         # The native z14 replacement inherits its depth tier, not a new interval.
         counts[intervals[start]] += 1
+    if required_path and not counts:
+        raise ValueError(f'{required_path}: no depth contours')
     return dict(counts)
 
 
@@ -444,7 +448,8 @@ def _bind_contours(contour, pinned, mosaic):
     contours.geojson from any other writer, an older generation, or a different mosaic cannot supply
     the contour counts of this release.
     """
-    if contour.get('scope') is not None or (CONTOURS, pinned) not in {(o['path'], o['sha256']) for o in contour['outputs']}:
+    produced = {(o['path'], o['sha256']) for o in contour['outputs']}
+    if contour.get('scope') is not None or not pinned.items() <= produced:
         raise ValueError('contour_count_by_interval_ft: not an output of the current contour stage')
     if (mosaic['stage'], mosaic.get('scope'), mosaic['generation']) not in {
             (u['stage'], u.get('scope'), u['generation']) for u in contour['upstream']}:
@@ -602,16 +607,21 @@ def main(argv=None):
         fine_paths = {int(z): Path(p) for z, p in args.fine_proof}
         if len(fine_paths) != len(args.fine_proof) or fine_paths.keys() - {16, 17}:
             raise ValueError('fine evidence takes at most one raster per z16 or z17')
-    except ValueError as exc:
+        root = repo_root()
+        facts = stage_regions.read(region.id, root)
+        require_pair = facts is not None and facts.group == 'central' and not facts.terrain_only
+    except (ValueError, OSError) as exc:
         parser.error(str(exc))
     gen = args.generation
     release_rel = f'release/{gen}/release.json'
-    contract = repo_root() / 'regions' / region.id / 'region.json'
+    contract = root / 'regions' / region.id / 'region.json'
     evidence = {'elevation': args.elevation, 'contributor': args.contributor,
                 **{f'proof_z{z}': p for z, p in fine_paths.items()}}
     if args.support:
         evidence['support'] = args.support
     inputs = {**evidence, 'contours': region.dir / CONTOURS, 'shots': args.shots, 'region': contract}
+    if require_pair:
+        inputs['contours_overview'] = region.dir / OVERVIEW
     current = {}
 
     def plan(upstream):
@@ -639,7 +649,10 @@ def main(argv=None):
                 raise ValueError(f'layer_sha256: {row["path"]} does not match release')
         mosaic = _bind_evidence(region, upstream, next(r for r in layers if r['path'] == package.ARCHIVE),
                                 {role: (region.record(path), pin[role]) for role, path in evidence.items()})
-        _bind_contours(current['contours'], pin['contours'], mosaic)
+        contour_pins = {CONTOURS: pin['contours']}
+        if require_pair:
+            contour_pins[OVERVIEW] = pin['contours_overview']
+        _bind_contours(current['contours'], contour_pins, mosaic)
         bounds = _json(contract)['bounds']
         metrics, failures = {}, []
         sources = release.get('sources')
@@ -650,6 +663,11 @@ def main(argv=None):
         else:
             import rasterio
 
+            metrics['contour_count_by_interval_ft'] = contour_counts(
+                _json(package.artifact_path(region.dir, CONTOURS)), region.id,
+                required_path=CONTOURS if require_pair else None)
+            if require_pair:
+                contour_counts(_json(package.artifact_path(region.dir, OVERVIEW)), region.id, required_path=OVERVIEW)
             paths = {row['path'] for row in layers}
             if DETAIL not in paths:
                 raise ValueError('measured_label_uncertified_cells: release has no detail layer')
@@ -667,7 +685,6 @@ def main(argv=None):
                 metrics['measured_label_uncertified_cells'] = _detail_count(detail, elevation, support)
                 if metrics['measured_label_uncertified_cells']:
                     failures.append('measured_label_uncertified_cells')
-            metrics['contour_count_by_interval_ft'] = _contour_counts(region.dir, region.id)
             if 'navigation_archive' in raster:
                 metrics['not_for_navigation'] = release.get('disclaimer') == package.DISCLAIMER and raster['navigation_archive']
                 if not metrics['not_for_navigation']:
@@ -689,6 +706,7 @@ def main(argv=None):
 
     code = receipts.stage_digest([('qa.py', Path(__file__)),
         ('pmtiles_reader', Path(read_tiles.__code__.co_filename)),
+        ('stage_regions', Path(stage_regions.__file__)),
         ('contour_contract', Path(__file__).parent.parent / 'platform/depth_contours.py')])
     run = receipts.StageRun(region, 'qa', build, code, upstream=refs, plan=plan, target=f'qa/{gen}')
     result = receipts.run_stage(run)

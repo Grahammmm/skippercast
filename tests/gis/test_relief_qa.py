@@ -102,16 +102,19 @@ def fake_capture(fault):
     return capture
 
 
-def setup_case(tmp, monkeypatch, fault):
-    region = receipts.Region(tmp, REGION)
+def setup_case(tmp, monkeypatch, fault, *, contour_mode=None):
+    region = receipts.Region(tmp, 'san-diego' if contour_mode else REGION)
     z, x, y = 17, 21522, 51712
     grid = qa._tile_grid(z, x, y)
     w, s, e, n = array_bounds(256, 256, grid)
     bounds = [round(v, 7) for v in transform_bounds('EPSG:3857', 'EPSG:4326', w, s, e, n)]
     rights = {'public_display': 'allowed', 'license': 'public-domain'}
     contract = tmp / 'config'
-    write_json(contract / 'regions' / REGION / 'region.json', {'bounds': [bounds[0] - .001, bounds[1] - .001,
+    write_json(contract / 'regions' / region.id / 'region.json', {'bounds': [bounds[0] - .001, bounds[1] - .001,
                                                                          bounds[2] + .001, bounds[3] + .001]})
+    if contour_mode:
+        write_json(contract / 'catalog/stage-regions.json', {'schema': 'sc-stage-regions/1',
+            'regions': {region.id: {'group': 'central', 'contours': contour_mode}}})
     write_json(contract / 'catalog/sources.json', {'sources': [{'id': 'synthetic', 'review_status': 'approved', 'rights': rights}]})
     write_json(contract / 'catalog/relief/pointer.schema.json', package.decode_document(
         (ROOT / 'catalog/relief/pointer.schema.json').read_bytes()))
@@ -164,17 +167,21 @@ def setup_case(tmp, monkeypatch, fault):
     def zone(out):
         px, py = grid @ (42, 42)
         geometry = mapping(box(*transform_bounds('EPSG:3857', 'EPSG:4326', px, py + grid.e, px + grid.a, py)))
-        write_json(out / 'detail.geojson', {'type': 'FeatureCollection', 'region': REGION,
+        write_json(out / 'detail.geojson', {'type': 'FeatureCollection', 'region': region.id,
             'features': [{'type': 'Feature', 'geometry': geometry, 'properties': {'tier': '1m-measured'}}]})
 
     def contours(out):
         line = {'type': 'LineString', 'coordinates': [[bounds[0], bounds[1]], [bounds[2], bounds[3]]]}
         # Producer-format native replacement and an ancillary survey edge:
         # one counts in the 60-ft tier, the other is not a contour.
-        write_json(out / 'contours.geojson', {'type': 'FeatureCollection',
-            'provenance': {'region_id': REGION, 'set': 'ft-v2', 'units': 'ft'}, 'features': [
-                {'type': 'Feature', 'properties': {'kind': 'contour', 'minzoom': 14, 'depth_ft': 60}, 'geometry': line},
-                {'type': 'Feature', 'properties': {'kind': 'survey-edge', 'minzoom': 8}, 'geometry': line}]})
+        edge = {'type': 'Feature', 'properties': {'kind': 'survey-edge', 'minzoom': 8}, 'geometry': line}
+        contour = {'type': 'Feature', 'properties': {'kind': 'contour', 'minzoom': 8 if contour_mode else 14,
+                                                     'depth_ft': 60}, 'geometry': line}
+        doc = {'type': 'FeatureCollection', 'provenance': {'region_id': region.id, 'set': 'ft-v2', 'units': 'ft'}}
+        write_json(out / 'contours.geojson', dict(doc, features=[] if fault == 'empty_contours' else [contour, edge]))
+        if contour_mode:
+            write_json(out / 'contours-overview.geojson', dict(doc, features=[edge] if fault == 'edge_only' else
+                       [] if fault == 'empty_contours' else [contour, edge]))
 
     # The tile producer pins its elevation input and builds from the evidence stage, like the real chain.
     # Each producer owns a disjoint leaf: tiles/ and zone/ under layers/public, contours under layers/.
@@ -192,7 +199,7 @@ def setup_case(tmp, monkeypatch, fault):
     sources = [{'id': 'synthetic', 'attribution': 'Synthetic survey', 'rights_class': 'public', 'label': 'measured',
                 'vertical_datum': 'NAVD88', 'survey_dates': ['2020'], 'rights': rights}]
     assembly = tmp / 'assembly.json'
-    write_json(assembly, {'region': REGION, 'bounds': bounds, 'minzoom': z, 'maxzoom': z, 'sources': sources,
+    write_json(assembly, {'region': region.id, 'bounds': bounds, 'minzoom': z, 'maxzoom': z, 'sources': sources,
         'detail_summary': {'mask': 'transparent-nodata', 'depth_bands': [
             {'source_id': 'synthetic', 'min_depth_m': 0, 'max_depth_m': 20, 'resolution_m': .5, 'support_class': 3}]},
         'native_support_by_zoom': {'17': {'tiles': 1, 'limit_m': 20, 'support_class': 3,
@@ -200,7 +207,7 @@ def setup_case(tmp, monkeypatch, fault):
         'layer_paths': [DETAIL, ARCHIVE]})
 
     def run(stage, *argv):
-        return cli.main([stage, '--out', str(tmp), '--region', REGION, *map(str, argv)])
+        return cli.main([stage, '--out', str(tmp), '--region', region.id, *map(str, argv)])
 
     assert run('digests') == 0
     digest_receipt = receipts.read_receipt(region.receipt_path('digests'))
@@ -282,6 +289,24 @@ def test_bad_release_fails_by_metric(tmp_path, monkeypatch, fault, metric):
     assert status.state == 'failed' and metric in status.reason
     assert not (region.dir / 'qa' / gen / 'qa.json').exists()
     assert run('envelope', '--generation', gen) == 3
+
+
+@pytest.mark.parametrize(('mode', 'fault', 'missing'), [
+    ('fit-whole-line', 'empty_contours', 'contours.geojson'),
+    ('fit-whole-line', 'edge_only', 'contours-overview.geojson'),
+    ('fit-whole-line', None, None),
+    ('none', 'empty_contours', None),
+])
+def test_central_contour_requirement(tmp_path, monkeypatch, mode, fault, missing):
+    # A valid, pinned empty contour pair (or only survey edges) is not depth-contour evidence.
+    region, gen, _, run, args = setup_case(tmp_path, monkeypatch, fault, contour_mode=mode)
+    assert run('qa', *args) == (1 if missing else 0)
+    assert run('envelope', '--generation', gen) == (3 if missing else 0)
+    status = receipts.check(region, 'qa')
+    if missing:
+        assert f'{missing}: no depth contours' in status.reason
+    else:
+        assert status.done
 
 
 def test_good_release_is_idempotent_and_envelope_binds_exact_qa(tmp_path, monkeypatch):
