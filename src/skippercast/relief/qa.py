@@ -584,6 +584,13 @@ def _narrative_row(region, digest, target):
     return f'{key}\tskippercast\tLocal: narrative relief QA for {region} (review required)\t{body}\n'
 
 
+def code_files():
+    """The exact code inputs used by both the QA producer and rebuild planner."""
+    return [('qa.py', Path(__file__)), ('pmtiles_reader', Path(read_tiles.__code__.co_filename)),
+            ('stage_regions', Path(stage_regions.__file__)),
+            ('contour_contract', Path(__file__).parent.parent / 'platform/depth_contours.py')]
+
+
 def main(argv=None):
     parser = package.stage_parser('qa')
     parser.add_argument('--generation', required=True)
@@ -704,10 +711,7 @@ def main(argv=None):
         (out_dir / 'localfeed.tsv').write_text(_narrative_row(region.id, digest, region.dir / 'qa' / gen), encoding='utf-8')
         return metrics
 
-    code = receipts.stage_digest([('qa.py', Path(__file__)),
-        ('pmtiles_reader', Path(read_tiles.__code__.co_filename)),
-        ('stage_regions', Path(stage_regions.__file__)),
-        ('contour_contract', Path(__file__).parent.parent / 'platform/depth_contours.py')])
+    code = receipts.stage_digest(code_files())
     run = receipts.StageRun(region, 'qa', build, code, upstream=refs, plan=plan, target=f'qa/{gen}')
     result = receipts.run_stage(run)
     print(result.line())
