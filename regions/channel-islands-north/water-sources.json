@@ -1,0 +1,5 @@
+{
+  "region": "channel-islands-north",
+  "note": "HOLDS S1: use official NOAA shoreline and mark disagreements approximate. This frame holds only the Northern Channel Islands (San Miguel, Santa Rosa, Santa Cruz, Anacapa) and no mainland. Every NOAA CUSP row in it lacks a SOURCE_ID (1,095 rows, all dated or with a cited collection year; HOR_ACC 5-14 m), so the island-only frame mode opens every frame edge and admits those rows as approximate shoreline.",
+  "island_frame": true
+}

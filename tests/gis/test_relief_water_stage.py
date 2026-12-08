@@ -584,6 +584,78 @@ def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
     assert not ocean.contains(Point(-119.955, 38.03))  # inland behind the admitted row stays dry
 
 
+@pytest.mark.parametrize('case', ['island frame', 'no island frame', 'gap in an island', 'island frame and open east',
+                                  'island frame not boolean'])
+def test_bulk_cusp_island_frame(held, monkeypatch, case):
+    """An island-only frame (no mainland) has only NOAA island rows without a source ID. A reviewed island_frame
+    opens every frame edge and admits those dated rows as approximate shoreline; a gap an island could flood
+    through holds the stage."""
+    cell = held.dir / 'N35W125'
+    second_half = ([(-119.96, 38.03), (-119.965, 38.03)] if case == 'gap in an island'
+                   else [(-119.96, 38.03), (-119.965, 38.03), (-119.965, 38.025)])
+    cell_zip = _zip_layer(cell, [
+        # Island A: one closed ring, cited collection year.
+        ([(-119.99, 38.005), (-119.985, 38.005), (-119.985, 38.01), (-119.99, 38.01), (-119.99, 38.005)],
+         ('NOAA', '', 'USGS', '2010', '9')),
+        # Island B: two open rows that meet at both ends.
+        ([(-119.965, 38.025), (-119.96, 38.025), (-119.96, 38.03)], ('NOAA', '', '', '20120403', '5')),
+        (second_half, ('NOAA', '', '', '20120403', '5')),
+        # Island C: cut by the north frame edge; its clipped ends lie on the edge.
+        ([(-119.975, 38.045), (-119.975, 38.035), (-119.97, 38.035), (-119.97, 38.045)],
+         ('NOAA', '', '', '20120403', '5')),
+    ], _BULK_FIELDS_ORDER)
+    monkeypatch.setattr(water, '_BULK_ARCHIVES', {cell.name: ([-121, 37, -119, 39], _sha(cell_zip))})
+    sources = held.config.parent / water.SOURCES
+    doc = {'region': _REGION, 'island_frame': True}
+    if case == 'island frame and open east':
+        doc['open_east_below_lat'] = 38.02
+    elif case == 'island frame not boolean':
+        doc['island_frame'] = 'yes'
+    if case != 'no island frame':
+        sources.write_text(json.dumps(doc))
+    code = cli.main(['water', '--out', str(held.out), '--region', _REGION, '--region-config', str(held.config),
+                     '--shoreline-bulk', str(held.dir)])
+    receipt = _receipt(held.region)
+    reasons = {'no island frame': 'no shoreline lines in the frame',
+               'gap in an island': '2 shoreline ends in the island frame stop short',
+               'island frame and open east': 'an island frame has no inland east edge',
+               'island frame not boolean': 'island_frame must be true or false'}
+    if case in reasons:
+        assert code == 4 and receipt['status'] == 'held' and reasons[case] in receipt['held_reason']
+        _no_output(held.region)
+        return
+    assert code == 0
+    assert {'path': str(sources), 'role': 'water-sources', 'sha256': _sha(sources)} in receipt['inputs']
+    geojson, report_path = _output_paths(held.region)
+    report = json.loads(report_path.read_bytes())
+    assert [(row['index'], row['approximate']) for row in report['inputs']['records']] == [
+        (0, True), (1, True), (2, True), (3, True)]
+    assert report['inputs']['records'][0]['SRC_DATE'] == '2010'  # a collection year stays verbatim
+    assert 'island_records' not in report['inputs']
+    assert report['inputs']['water_sources']['approximate_island_frame'] is True
+    assert report['report']['approximate_open_frame'] is True and report['report']['open_shore_ends'] == []
+    assert report['report']['unlisted_beyond_bound'] == []
+    assert report['hor_acc_values_m'] == [5.0, 9.0] and report['close_m'] == 9.0
+    ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
+    # Open water at all four frame edges; the three island interiors stay dry.
+    assert all(ocean.contains(Point(p)) for p in ((-119.999, 38.02), (-119.951, 38.02), (-119.975, 38.001),
+                                                  (-119.955, 38.039)))
+    assert not any(ocean.contains(Point(p)) for p in ((-119.9875, 38.0075), (-119.9625, 38.0275),
+                                                      (-119.9725, 38.039)))
+
+
+def test_island_frame_open_ends_tolerate_bridged_gaps():
+    """A gap the close_m buffer bridges is not an open end; a wider one is listed once per stranded end."""
+    forward = water.Transformer.from_crs(4326, 3310, always_xy=True)
+    inverse = water.Transformer.from_crs(3310, 4326, always_xy=True)
+    edge = water._project(LineString([(-120, 38), (-120, 38.04)]), forward)
+    ring = [(-119.965, 38.025), (-119.96, 38.025), (-119.96, 38.03), (-119.965, 38.03)]
+    narrow = water._project(water.MultiLineString([ring + [(-119.965, 38.02505)]]), forward)
+    assert water._open_shore_ends(narrow, edge, 5.0, inverse) == []
+    wide = water._project(water.MultiLineString([ring + [(-119.965, 38.027)]]), forward)
+    assert water._open_shore_ends(wide, edge, 5.0, inverse) == [[-119.965, 38.025], [-119.965, 38.027]]
+
+
 def test_santa_barbara_water_sources_parse():
     """The reviewed Santa Barbara admission parses and only adds its listed rows and the open-east latitude."""
     data = (repo_root() / 'regions/santa-barbara-channel/water-sources.json').read_bytes()
