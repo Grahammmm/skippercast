@@ -2360,6 +2360,129 @@
       "vertical_datum": "MLLW"
     },
     {
+      "id": "noaa-h11882",
+      "name": "NOAA H11882: Vicinity of San Pedro Escarpment",
+      "provider": "NOAA/NOS Office of Coast Survey; NCEI archive",
+      "needs": [
+        "bathymetry"
+      ],
+      "documentation_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11882.html",
+      "adapter": "noaa-native-vr-bag",
+      "review_status": "approved",
+      "reviewed_at": "2026-12-07",
+      "rights": {
+        "license": "CC0-1.0",
+        "terms_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11882.html",
+        "attribution": "NOAA/NOS Office of Coast Survey; NOAA NCEI",
+        "commercial_use": "allowed",
+        "attribution_required": false,
+        "public_display": "allowed",
+        "commercial_note": "The NCEI survey page states a CC0 1.0 waiver (read 2026-12-07); commercial use allowed. Credit is requested, not legally required."
+      },
+      "authenticity": {
+        "basis": "Official NCEI survey page lists these exact BAG files and states CC0-1.0; this row does not certify any file, cell or datum.",
+        "transport": "HTTPS; exact NOAA archive hosts only"
+      },
+      "coverage_note": "Native masks, not a survey envelope, determine any qualified footprint.",
+      "limitations": [
+        "Historical 2008-07-13 to 2008-08-23 NOAA survey, not live bathymetry. Not for navigation.",
+        "This row binds rights for display only. Measured support, MLLW vertical compatibility, coverage and QA remain separate selector and release gates; grid size is not positional accuracy.",
+        "Variable-resolution BAG: stays held until a reviewed VR normalization admits its cells."
+      ],
+      "allowed_hosts": [
+        "data.ngdc.noaa.gov",
+        "www.ngdc.noaa.gov"
+      ],
+      "file_urls": [
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11882/BAG/H11882_MB_VR_MLLW.bag"
+      ],
+      "vertical_datum": "MLLW"
+    },
+    {
+      "id": "noaa-h11883",
+      "name": "NOAA H11883: Vicinity of Santa Monica",
+      "provider": "NOAA/NOS Office of Coast Survey; NCEI archive",
+      "needs": [
+        "bathymetry"
+      ],
+      "documentation_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11883.html",
+      "adapter": "bag",
+      "review_status": "approved",
+      "reviewed_at": "2026-12-07",
+      "rights": {
+        "license": "CC0-1.0",
+        "terms_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11883.html",
+        "attribution": "NOAA/NOS Office of Coast Survey; NOAA NCEI",
+        "commercial_use": "allowed",
+        "attribution_required": false,
+        "public_display": "allowed",
+        "commercial_note": "The NCEI survey page states a CC0 1.0 waiver (read 2026-12-07); commercial use allowed. Credit is requested, not legally required."
+      },
+      "authenticity": {
+        "basis": "Official NCEI survey page lists these exact BAG files and states CC0-1.0; this row does not certify any file, cell or datum.",
+        "transport": "HTTPS; exact NOAA archive hosts only"
+      },
+      "coverage_note": "Native masks, not a survey envelope, determine any qualified footprint.",
+      "limitations": [
+        "Historical 2008-07-15 to 2008-08-14 NOAA survey, not live bathymetry. Not for navigation.",
+        "This row binds rights for display only. Measured support, MLLW vertical compatibility, coverage and QA remain separate selector and release gates; grid size is not positional accuracy."
+      ],
+      "allowed_hosts": [
+        "data.ngdc.noaa.gov",
+        "www.ngdc.noaa.gov"
+      ],
+      "file_urls": [
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11883/BAG/H11883_MB_1m_MLLW_1of4.bag",
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11883/BAG/H11883_MB_2m_MLLW_2of4.bag",
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11883/BAG/H11883_MB_2m_MLLW_3of4.bag",
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11883/BAG/H11883_MB_4m_MLLW_4of4.bag"
+      ],
+      "vertical_datum": "MLLW"
+    },
+    {
+      "id": "noaa-h11891",
+      "name": "NOAA H11891: Vicinity of Dume Point",
+      "provider": "NOAA/NOS Office of Coast Survey; NCEI archive",
+      "needs": [
+        "bathymetry"
+      ],
+      "documentation_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11891.html",
+      "adapter": "bag",
+      "review_status": "approved",
+      "reviewed_at": "2026-12-07",
+      "rights": {
+        "license": "CC0-1.0",
+        "terms_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11891.html",
+        "attribution": "NOAA/NOS Office of Coast Survey; NOAA NCEI",
+        "commercial_use": "allowed",
+        "attribution_required": false,
+        "public_display": "allowed",
+        "commercial_note": "The NCEI survey page states a CC0 1.0 waiver (read 2026-12-07); commercial use allowed. Credit is requested, not legally required."
+      },
+      "authenticity": {
+        "basis": "Official NCEI survey page lists these exact BAG files and states CC0-1.0; this row does not certify any file, cell or datum.",
+        "transport": "HTTPS; exact NOAA archive hosts only"
+      },
+      "coverage_note": "Native masks, not a survey envelope, determine any qualified footprint.",
+      "limitations": [
+        "Historical 2008-07-24 to 2008-08-24 NOAA survey, not live bathymetry. Not for navigation.",
+        "This row binds rights for display only. Measured support, MLLW vertical compatibility, coverage and QA remain separate selector and release gates; grid size is not positional accuracy."
+      ],
+      "allowed_hosts": [
+        "data.ngdc.noaa.gov",
+        "www.ngdc.noaa.gov"
+      ],
+      "file_urls": [
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11891/BAG/H11891_MB_1m_MLLW_1of6.bag",
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11891/BAG/H11891_MB_2m_MLLW_2of6.bag",
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11891/BAG/H11891_MB_4m_MLLW_3of6.bag",
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11891/BAG/H11891_MB_8m_MLLW_4of6.bag",
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11891/BAG/H11891_MB_16m_MLLW_5of6.bag",
+        "https://data.ngdc.noaa.gov/platforms/ocean/nos/coast/H10001-H12000/H11891/BAG/H11891_MB_32m_MLLW_6of6.bag"
+      ],
+      "vertical_datum": "MLLW"
+    },
+    {
       "id": "noaa-cpc-enso",
       "name": "NOAA CPC ENSO Diagnostic Discussion",
       "provider": "NOAA Climate Prediction Center",
