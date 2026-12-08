@@ -56,7 +56,7 @@ test('Fish Brain intake: batch-1 sources become dated layers with feed id, units
   assert.deepEqual([c.feed, c.state, c.values.cells_with_data, c.values.cells, c.values.mean_u_m_s, c.values.mean_v_m_s], ['D0069', 'current', 2, 3, 0.2, 0.1]);
   assert.match(c.licence, /IOOS/);
   assert.deepEqual([L['water-level'].feed, L['water-level'].state, L['water-level'].values], ['D0094', 'unknown', null]);
-  assert.match(L['water-level'].why, /not collected/);
+  assert.match(L['water-level'].why, /no observed water level/);
   assert.ok(!/latitude|longitude/.test(JSON.stringify(L)), 'no coordinate in a layer');
 });
 
@@ -92,6 +92,26 @@ test('Fish Brain intake: freshness is judged on unrounded times; future-dated or
   const [, tides] = src('tides', feed().sources.tides.data, {max: 36, read: iso(-0.5)});
   const t = intake.intakeLayer('tides', tides, NOW);
   assert.deepEqual([t.state, t.values, t.why], ['unknown', null, 'dated in the future']);
+});
+
+test('Fish Brain intake: observed water level (PR #4118 collector shape) is a dated station layer; stale or failed is unknown', () => {
+  // The source exactly as parsers.water_level + the daily job "water-level" (kind water-level, max 6 h) write it.
+  const level = (sampleAge, opts) => src('water-level', {station: '9412110', datum: 'MLLW', units: 'ft', timezone: 'UTC', sample_at: iso(sampleAge),
+    latest_ft: 1.32, blank_readings: 1, observations: [{time: iso(sampleAge + 1), height_ft: 2.05, quality: 'p'}, {time: iso(sampleAge), height_ft: 1.32, quality: 'p'}],
+    note: 'Observed water level at the region\'s tide station (preliminary). Not a current or bar-condition reading.'}, opts);
+  const withLevel = (...a) => { const f = feed(); const [k, v] = level(...a); f.sources[k] = v; return byId(intake.intakeLayers(f, NOW))['water-level']; };
+  const w = withLevel(0.4);
+  assert.deepEqual([w.feed, w.state, w.geometry, w.valid_at, w.age_hours, w.max_age_hours, w.values], ['D0094', 'current', 'station 9412110', iso(0.4), 0.4, 6, {height_ft: 1.32}]);
+  assert.deepEqual(w.variables, [{name: 'height_ft', units: 'ft'}]);
+  const stale = withLevel(6.5);
+  assert.deepEqual([stale.state, stale.values], ['unknown', null]);
+  assert.match(stale.why, /older than 6 h/);
+  const failed = withLevel(0.4, {status: 'failed'});
+  assert.deepEqual([failed.state, failed.values], ['unknown', null]);
+  assert.match(failed.why, /failed/);
+  // Exactly one water-level layer either way: a known source never also gets the "not in the feed" placeholder.
+  const f = feed(); const [k, v] = level(0.4); f.sources[k] = v;
+  assert.equal(intake.intakeLayers(f, NOW).filter(l => l.feed === 'D0094').length, 1);
 });
 
 test('Fish Brain intake: the door carries its own feed\'s layers; a draft takes none from the broader feed', async () => {

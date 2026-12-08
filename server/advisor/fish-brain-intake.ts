@@ -72,6 +72,10 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
       return {valid: time(d.sample_at), values: {cells_with_data: cells.length, cells: rows(d.samples).length, mean_u_m_s: r3(u), mean_v_m_s: r3(v),
         mean_speed_m_s: r3(cells.reduce((s, c) => s + Math.hypot(c[0], c[1]), 0) / cells.length)}};
     }}},
+  // D0094 observed water level (PR #4118 collector: kind water-level at the 7 tide stations CO-OPS observes), hourly rows.
+  {match: /^water-level$/, kind: {feed: 'D0094', batch: 1, name: () => 'NOAA CO-OPS observed water level (preliminary)',
+    geometry: (_k, d) => `station ${typeof d.station === 'string' ? d.station : 'unnamed'}`, variables: ['height_ft'], max_age_hours: 6, licence: NOAA,
+    read: d => latest(d, ['height_ft'])}},
 ];
 
 /** Batch-1 feeds every region should carry; when its daily feed has none of one, an unknown layer says so. */
@@ -80,7 +84,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'buoy-swell', feed: 'D0081', batch: 1, name: 'NDBC swell components (direction and period)', match: /^buoy-[0-9A-Za-z]+-swell$/, why: 'no buoy swell components in this region\'s daily feed'},
   {id: 'tides', feed: 'D0095', batch: 1, name: 'NOAA CO-OPS tide predictions', match: /^tides$/, why: 'no tide predictions in this region\'s daily feed'},
   {id: 'currents', feed: 'D0069', batch: 1, name: 'HF radar surface currents', match: /^currents$/, why: 'no HF radar currents in this region\'s daily feed'},
-  {id: 'water-level', feed: 'D0094', batch: 1, name: 'NOAA CO-OPS observed water level', match: /^water-level(-.+)?$/, why: 'observed water level is not collected yet (pipeline gap)'},
+  {id: 'water-level', feed: 'D0094', batch: 1, name: 'NOAA CO-OPS observed water level', match: /^water-level$/, why: 'no observed water level in this region\'s daily feed (CO-OPS observes it at 7 region tide stations; collector PR #4118)'},
 ];
 
 const unknownLayer = (e: {id: string; feed: string; batch: number; name: string}, why: string, licence = NOAA, max = 0): IntakeLayer => ({id: e.id, feed: e.feed,
@@ -129,6 +133,7 @@ export function intakeLayers(daily: {sources?: Record<string, unknown>} | null |
   if (!daily) return EXPECTED.map(e => unknownLayer(e, 'no readable daily feed'));
   const sources = daily.sources ?? {};
   const layers = Object.keys(sources).sort().map(k => intakeLayer(k, sources[k] as Source, now)).filter((l): l is IntakeLayer => l !== null);
-  for (const e of EXPECTED) if (!Object.keys(sources).some(k => e.match.test(k))) layers.push(unknownLayer(e, e.why));
+  // Judged on the layers made, not the source keys, so an expected feed never vanishes from the door.
+  for (const e of EXPECTED) if (!layers.some(l => e.match.test(l.id))) layers.push(unknownLayer(e, e.why));
   return layers;
 }
