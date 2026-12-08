@@ -66,7 +66,7 @@ Every test must be parallel-safe, because any two tests can run at the same time
 
 **Hosted full suite (CI policy R12).** Every PR runs the same two full Python parts as `main`: `coast` (the close-safety and segment-close modules together) and `rest` (which includes the coast sign-off graph). The required `survey-science` check passes only when both parts, the selector and both non-GIS `check` legs succeed. The four browser shards remain separately required and run on every PR. Test the changed area locally; use the hosted checks for full-suite results before merge.
 
-**CI reporting.** The Python test jobs write JUnit XML (`pytest-core-<python>` and `pytest-survey-<part>` artifacts) and append a per-layer table and the slowest tests to the job summary with `scripts/pytest_report.py`. The `check` job and each `survey-tests` part use `--strict-skips`. Coverage is not collected yet.
+**CI reporting.** The Python test jobs write JUnit XML (`pytest-core-<python>` and `pytest-survey-<part>` artifacts) and append a per-layer table and the slowest tests to the job summary with `scripts/pytest_report.py`. Each `survey-tests` part uses `--strict-skips`; the `check` job runs without GIS packages and skips those tests by design. Coverage is not collected yet.
 
 ## Other checks
 
