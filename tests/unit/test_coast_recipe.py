@@ -35,7 +35,8 @@ PINS = {
     # 2026-12-07: BlueTopo spacings and Pacifica candidate added; recipe inputs unchanged.
     # 2026-12-07: NOAA H11882/H11883/H11891 survey rows (file_urls) added; recipe inputs unchanged.
     # 2026-12-08: 87 CoNED product-grid spacings added (San Diego, Santa Barbara, Pigeon); recipe inputs unchanged.
-    'catalog/sources.json': '9c0fb33a33e8e931f520206a74867a6aab79464ce2e4fa26102d5b1811d7464d',
+    # 2026-12-08: 80 Santa Monica-Palos Verdes spacings (BlueTopo, H11883, H11891, CoNED 8658); recipe inputs unchanged.
+    'catalog/sources.json': '58a026f80789e08803b6751124808ab3ffca8b8e29c4b4c73dd0e1a143697143',
     'catalog/coastal-sectors.json': 'bb876ebb25357c91e02d4984b2f353e88be86560a9fb87b15ac0573b416f2378',
     'research/scripts/build_coast_prefetch_plan.py': 'dfcee06d7f92f5030fdbcfd1bfadfadf2245b99b61949e366304f9d88f880c92',
     'src/skippercast/coastal/prefetch.py': '90c4c360c254d66e00c168d3c9117a79caf3667f3c2d552342188dec1217f185',
