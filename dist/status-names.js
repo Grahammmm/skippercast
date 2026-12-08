@@ -2,6 +2,10 @@
 // Names only: nothing else from the catalog reaches the page. tests/test_status_page.mjs keeps this
 // in step with the catalog.
 export const SOURCE_NAMES = Object.freeze({
+  "usgs-drakes-bay-bathymetry": "Drakes Bay bathymetry",
+  "usgs-offshore-bolinas-bathymetry": "Offshore Bolinas bathymetry",
+  "usgs-offshore-half-moon-bay-bathymetry": "Offshore Half Moon Bay bathymetry",
+  "usgs-offshore-pigeon-point-bathymetry": "Offshore Pigeon Point bathymetry",
   "usgs-offshore-pacifica-bathymetry": "Offshore Pacifica bathymetry",
   "usgs-point-buchon": "Point Buchon bathymetry and seafloor character",
   "usgs-morro-bay": "Morro Bay bathymetry and seafloor character",
