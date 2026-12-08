@@ -1,0 +1,101 @@
+{
+  "bounds": [
+    -124.2,
+    38.4,
+    -122.85,
+    39.0
+  ],
+  "bytes": 19180370,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 4.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 16.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "91ddb0e37566a6d37ef240eb31605c8addb1e62cafbdb7addfff6f1058a4dbc9",
+  "envelope_sha256": "f0e122c48e736c26ed66a7d0a7e7463f2e0d82d8e779d0c193123097ea4ac4c4",
+  "generation": "461c813b76314428802999d9ce7eb3397e83001af30edbbe177d4d910c6356e4",
+  "maxzoom": 13,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 11
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 33
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 105
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 358
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 4
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 4
+    }
+  },
+  "previous": null,
+  "private": false,
+  "region": "point-arena-bodega",
+  "release_sha256": "0b61fb3735164f12c8d58136f067dfa4fb036f9a64f1c57ba831ba595fae01d2",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "6282304782677c8842dc0c5ecc8712c6aab3e322a5469e9e3e1e29f9edbad99b",
+  "sources": [
+    {
+      "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+      "estimated": true,
+      "id": "noaa-bluetopo",
+      "label": "estimated",
+      "provider": "NOAA National Ocean Service, Office of Coast Survey",
+      "rights": {
+        "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+        "attribution_required": false,
+        "commercial_use": "unknown",
+        "license": "U.S. public domain/CC0-1.0 product; check each contributor RAT for source restrictions",
+        "public_display": "allowed",
+        "terms_url": "https://nauticalcharts.noaa.gov/data/bluetopo_faq.html"
+      },
+      "rights_class": "public",
+      "source_url": "https://nauticalcharts.noaa.gov/data/bluetopo_specs.html",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "NAVD88"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  }
+}
