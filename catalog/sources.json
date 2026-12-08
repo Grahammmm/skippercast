@@ -3,6 +3,48 @@
   "description": "Reviewed provider register. Candidate, unavailable and restricted sources remain discoverable but cannot silently become published evidence.",
   "sources": [
     {
+      "id": "usgs-offshore-pacifica-bathymetry",
+      "name": "Offshore Pacifica bathymetry",
+      "provider": "U.S. Geological Survey; CSUMB Seafloor Mapping Lab",
+      "needs": [
+        "bathymetry"
+      ],
+      "documentation_url": "https://pubs.usgs.gov/ds/781/OffshorePacifica/metadata/Bathymetry_OffshorePacifica_metadata.txt",
+      "adapter": "geotiff",
+      "review_status": "candidate",
+      "reviewed_at": "2026-12-07",
+      "rights": {
+        "public_display": "allowed",
+        "license": "public-domain",
+        "attribution": "U.S. Geological Survey; California State University Monterey Bay, Seafloor Mapping Lab",
+        "terms_url": "https://pubs.usgs.gov/ds/781/OffshorePacifica/metadata/Bathymetry_OffshorePacifica_metadata.txt",
+        "commercial_use": "permission-required",
+        "attribution_required": true,
+        "commercial_note": "The USGS release is public domain; CSUMB co-produced the survey. Revisit the CSUMB policy before paid use.",
+        "owner_public_display": {
+          "decision": "allowed",
+          "basis": "G decision 2026-11-18 (owner-accepted risk; revisit when paid)"
+        }
+      },
+      "authenticity": {
+        "basis": "Primary USGS archive and metadata; original archive SHA-256 recorded in research/receipts/usgs-depth-datum-ledger.json",
+        "transport": "HTTPS; exact provider hosts only"
+      },
+      "coverage_note": "Offshore Pacifica; nodata preserved. The 2 m merged grid was horizontally reprojected and does not certify per-cell measured support.",
+      "limitations": [
+        "2005-2007 survey; seabed conditions can change.",
+        "Original vertical datum and per-cell uncertainty are unverified; no vertical conversion is claimed.",
+        "Estimated contours only; not for navigation."
+      ],
+      "native_resolution_m_by_original_sha256": {
+        "000dc349bf6c0a165abbfc828c89c9521bc4cb26fd6970ade9e2167b379bb8f8": 2
+      },
+      "vertical_datum": null,
+      "allowed_hosts": [
+        "pubs.usgs.gov"
+      ]
+    },
+    {
       "id": "usgs-point-buchon",
       "name": "Point Buchon bathymetry and seafloor character",
       "provider": "USGS; CSUMB Seafloor Mapping Lab; University of California Center for Integrated Spatial Research",
