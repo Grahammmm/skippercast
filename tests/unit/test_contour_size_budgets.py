@@ -207,8 +207,9 @@ def test_arena_compaction_retains_separated_coast_sections(morro_pair, monkeypat
                                  'geometry': {'type': 'MultiLineString', 'coordinates': [north]}})
     original['provenance']['features'] = 2
     desired = contours._with_features(original, [feature])
-    monkeypatch.setattr(dc, 'size_budgets', lambda _: (len(_encoded(desired)),
-                                                       len(_encoded(dc.overview_contours(desired)))))
+    stamp = contours._stamp_bytes(original)
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (len(_encoded(desired)) + stamp,
+                                                       len(_encoded(dc.overview_contours(desired))) + stamp))
     fitted, _, _, _ = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
     lines = [line for item in fitted['features'] for line in item['geometry']['coordinates']]
     assert north in lines and south in lines
@@ -226,12 +227,40 @@ def test_arena_band_floor_prefers_incremental_cost_over_new_group(morro_pair, mo
     original['features'] = [first, second]
     original['provenance']['features'] = 2
     desired = contours._with_features(original, [first])
-    caps = (len(_encoded(desired)), len(_encoded(dc.overview_contours(desired))))
+    stamp = contours._stamp_bytes(original)
+    caps = (len(_encoded(desired)) + stamp, len(_encoded(dc.overview_contours(desired))) + stamp)
     monkeypatch.setattr(dc, 'size_budgets', lambda _: caps)
     full, overview, _, _ = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
     assert full == desired
     assert overview == dc.overview_contours(desired)
-    assert tuple(map(lambda item: len(_encoded(item)), (full, overview))) == caps
+    assert tuple(map(lambda item: len(_encoded(item)) + stamp, (full, overview))) == caps
+
+
+@pytest.mark.parametrize('region_id', sorted(contours.COVERAGE_FIT_REGIONS & contours.WHOLE_LINE_BUDGET_REGIONS))
+def test_coverage_fit_leaves_room_for_the_preview_review_stamp(morro_pair, region_id, monkeypatch):
+    # Point Arena's overview was fitted to 299,987 bytes, then the Central preview assembler stamped
+    # review_expires/review_days and refused it at 300,035 against the 300,000-byte cap.
+    ctx, original, _ = morro_pair
+    ctx.contour_job[1]['id'] = original['provenance']['region_id'] = region_id
+    first, second = original['features'][:2]
+    short = [[[0.1, lat], [0.11, lat]] for lat in (0.21, 0.41, 0.81)]
+    long = [[[i / 100, lat + 0.01] for i in range(30)] for lat in (0.21, 0.41, 0.81)]
+    first['geometry']['coordinates'] = short + long
+    second['geometry']['coordinates'] = [[[0.1 + i / 1000, 0.42] for i in range(100)]]  # never fits
+    original['features'] = [first, second]
+    original['provenance']['features'] = 2
+    # Without the reserve the fitter keeps all six lines of the first feature and fills both caps to the byte.
+    desired = contours._with_features(original, [first])
+    caps = (len(_encoded(desired)), len(_encoded(dc.overview_contours(desired))))
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: caps)
+    pair = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)[:2]
+    for document, cap in zip(pair, caps):
+        # Stamp exactly as scripts/relief/central_preview_assets.py does, then encode canonically.
+        stamped = {**document, 'provenance': {**document['provenance'], 'review_expires': '2027-12-07',
+                                              'review_days': dc.SOURCE_REVIEW_DAYS}}
+        assert len(receipts.canonical(stamped)) <= cap
+    kept = [line for feature in pair[0]['features'] for line in feature['geometry']['coordinates']]
+    assert all(line in kept for line in short)
 
 
 def test_arena_refuses_if_overview_bands_do_not_fit(morro_pair, monkeypatch):
@@ -262,8 +291,9 @@ def test_unserved_regions_keep_east_and_west_coast_sections(morro_pair, region_i
     original['provenance']['features'] = 1
     desired = contours._with_features(original, [{**feature, 'geometry': {
         **feature['geometry'], 'coordinates': [west, east]}}])
-    monkeypatch.setattr(dc, 'size_budgets', lambda _: (len(_encoded(desired)),
-                                                       len(_encoded(dc.overview_contours(desired)))))
+    stamp = contours._stamp_bytes(original)
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (len(_encoded(desired)) + stamp,
+                                                       len(_encoded(dc.overview_contours(desired))) + stamp))
     fitted, _, _, _ = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
     lines = [line for item in fitted['features'] for line in item['geometry']['coordinates']]
     assert west in lines and east in lines
