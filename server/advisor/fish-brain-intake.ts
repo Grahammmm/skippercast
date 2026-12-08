@@ -98,8 +98,10 @@ export function intakeLayer(key: string, source: Source | null | undefined, now:
   const base = {id: key, feed: kind.feed, name: kind.name(key), batch: kind.batch, geometry: data ? kind.geometry(key, data) : 'none',
     variables: kind.variables.map(v => ({name: v, units: typeof units[v] === 'string' ? units[v] as string : typeof units === 'string' ? units : '-'})),
     issued_at: issued === null ? null : new Date(issued).toISOString(), max_age_hours: max, licence: typeof data?.license === 'string' ? data.license : kind.licence};
-  // Tide predictions are for the future: their age is the read's age; an observation's age is its own time's.
-  const ageOf = (valid: number | null): number | null => { const from = kind.feed === 'D0095' ? issued : valid; return from === null ? null : hours(now - from); };
+  // Tide predictions are for the future: their age is the read's age; an observation's age is its own time's. Freshness is
+  // judged on the unrounded milliseconds; `hours` rounds only for display.
+  const ageMs = (valid: number | null): number | null => { const from = kind.feed === 'D0095' ? issued : valid; return from === null ? null : now - from; };
+  const ageOf = (valid: number | null): number | null => { const ms = ageMs(valid); return ms === null ? null : hours(ms); };
   const out = (valid: number | null, state: IntakeLayer['state'], values: Record<string, unknown> | null, why?: string): IntakeLayer => {
     const unknown = values ? Object.entries(values).filter(([, v]) => v === null).map(([k]) => k) : [];
     return {...base, valid_at: valid === null ? null : new Date(valid).toISOString(), age_hours: valid === null ? null : ageOf(valid),
@@ -109,9 +111,10 @@ export function intakeLayer(key: string, source: Source | null | undefined, now:
   if (source.status !== 'ok' || !data) return out(null, 'unknown', null, `the pipeline's last read failed${source.issue ? `: ${source.issue}` : ''}`);
   const {valid, values} = kind.read(data, now);
   if (valid === null) return out(null, 'unknown', null, 'no dated data in the source');
-  const age = ageOf(valid);
-  if (age === null || age > max) return out(valid, 'unknown', null, `older than ${max} h${age === null ? '' : ` (${age} h)`}`);
-  if (age < -1) return out(valid, 'unknown', null, 'dated in the future');
+  const ms = ageMs(valid);
+  if (ms === null) return out(valid, 'unknown', null, 'no read time for the source');
+  if (ms < 0) return out(valid, 'unknown', null, 'dated in the future');
+  if (ms > max * HOUR) return out(valid, 'unknown', null, `older than ${max} h (${ageOf(valid)} h)`);
   if (!values) return out(valid, 'unknown', null, 'no usable values in the source');
   return out(valid, 'current', values);
 }

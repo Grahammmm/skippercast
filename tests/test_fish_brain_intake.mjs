@@ -77,6 +77,23 @@ test('Fish Brain intake: stale, failed, empty or expired is unknown with no valu
   assert.equal(intake.intakeLayer('sst', {status: 'ok'}, NOW), null, 'not a batch-1 source');
 });
 
+test('Fish Brain intake: freshness is judged on unrounded times; future-dated or just past max age is unknown', () => {
+  const M = 1 / 60;
+  // 30 minutes in the future, and 6 h 2 min old against a 6 h limit: both unknown with values withheld.
+  const future = byId(intake.intakeLayers(feed({buoyAge: -30 * M}), NOW))['buoy-46215'];
+  assert.deepEqual([future.state, future.values, future.why], ['unknown', null, 'dated in the future']);
+  const late = byId(intake.intakeLayers(feed({buoyAge: 6 + 2 * M}), NOW))['buoy-46215'];
+  assert.deepEqual([late.state, late.values], ['unknown', null]);
+  assert.match(late.why, /older than 6 h/);
+  // Exactly at the limit is still current; one minute in the future is not.
+  assert.equal(byId(intake.intakeLayers(feed({buoyAge: 6}), NOW))['buoy-46215'].state, 'current');
+  assert.equal(byId(intake.intakeLayers(feed({buoyAge: -M}), NOW))['buoy-46215'].state, 'unknown');
+  // A tide read whose retrieval time is in the future is unknown too.
+  const [, tides] = src('tides', feed().sources.tides.data, {max: 36, read: iso(-0.5)});
+  const t = intake.intakeLayer('tides', tides, NOW);
+  assert.deepEqual([t.state, t.values, t.why], ['unknown', null, 'dated in the future']);
+});
+
 test('Fish Brain intake: the door carries its own feed\'s layers; a draft takes none from the broader feed', async () => {
   const serve = daily => async url => url === MORRO.daily_feed || url === SOCAL.daily_feed ? daily(url) : Promise.reject(Error('no feed'));
   const morro = await door.fishBrainDoor('morro-bay', {feeds: serve(() => feed()), now: () => NOW});
