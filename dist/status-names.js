@@ -2,6 +2,7 @@
 // Names only: nothing else from the catalog reaches the page. tests/test_status_page.mjs keeps this
 // in step with the catalog.
 export const SOURCE_NAMES = Object.freeze({
+  "usgs-offshore-pacifica-bathymetry": "Offshore Pacifica bathymetry",
   "usgs-point-buchon": "Point Buchon bathymetry and seafloor character",
   "usgs-morro-bay": "Morro Bay bathymetry and seafloor character",
   "usgs-point-estero": "Point Estero bathymetry and seafloor character",
@@ -49,6 +50,9 @@ export const SOURCE_NAMES = Object.freeze({
   "cdfw-kelp-2016": "CDFW 2016 aerial kelp canopy and subsurface classification",
   "noaa-h13093": "NOAA H13093: Vicinity of Anacapa Island",
   "noaa-h13323": "NOAA H13323: Cavern Point to Smugglers Cove",
+  "noaa-h11882": "NOAA H11882: Vicinity of San Pedro Escarpment",
+  "noaa-h11883": "NOAA H11883: Vicinity of Santa Monica",
+  "noaa-h11891": "NOAA H11891: Vicinity of Dume Point",
   "noaa-cpc-enso": "NOAA CPC ENSO Diagnostic Discussion",
   "noaa-blended-sst": "NOAA Geo-Polar Blended night SST, 5 km",
   "noaa-viirs-merged-chlorophyll": "NOAA NPP/NOAA-20 merged OCI chlorophyll, near real time",

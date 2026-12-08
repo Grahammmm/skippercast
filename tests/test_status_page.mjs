@@ -186,7 +186,8 @@ test('each status table sits in its own keyboard-reachable, named scroller with 
 });
 
 // SC-NEXT-08: synthetic locale cases; the digest was re-measured after E2E-05 added 13 source names to dist/status-names.js,
-// and again after the four USGS OFR 2005-1170 habitat names were added (t_79eb52a3).
+// after the four USGS OFR 2005-1170 habitat names (t_79eb52a3), after Offshore Pacifica was added,
+// and after the NOAA H11882/H11883/H11891 survey names (AGE-828).
 import * as statusPage from '../dist/status-page.js';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from 'node:fs';
@@ -197,7 +198,7 @@ import {spawnSync} from 'node:child_process';
 test('status_page_english_identical: missing, stale and coast rows preserve main bytes', () => {
   const cases = [{},{"conditions":{"published_at":"2026-11-01T20:00:00Z"},"index":{"regions":[]},"data":{"sources":{"a":{"id":"a","name":"Literal <name>","kind":"grid","status":"stale"}}}},{"coast":{}}];
   const html = cases.map(f => renderRows(statusRows(f, NOW))).join('\n') + renderCoverage();
-  assert.equal(createHash('sha256').update(html).digest('hex'), '3706033e0041f4dfa32453dc0a39545d4049b99c43174924d42024d8c05703a4');
+  assert.equal(createHash('sha256').update(html).digest('hex'), '4ac1ec6777d1a974b91c47578c9a67f323735a5303eabb8baa33d85fabd99912');
 });
 
 test('status_page_spanish: remembered choice and browser fallback translate static hosts before feeds', async () => {
