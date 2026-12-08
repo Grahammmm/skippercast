@@ -63,7 +63,7 @@ test('Fish Brain FB01: signed out or not an admin, the API and the page reveal n
 
 // Fish Brain FB02 (AGE-2058): the data door answers only the signed-in admin, never shared-cacheable; signed out or not an
 // admin it reveals no region field. The admin reads the 21 regions and San Diego's coarse row on the broader feed.
-const DOOR_FIELDS = /region_id|precision|feed_region|missing|fb02-door|san-diego/;
+const DOOR_FIELDS = /region_id|precision|feed_region|missing|fb02-door|san-diego|fb03-catalog|pilot-call|seasonal-card|lingcod/;
 test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse inputs to the admin only, private and no-store', {skip: sqliteUnavailable || false}, async () => {
   const db = setup();
   for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
@@ -77,8 +77,10 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   const list = await get(db, '/api/admin/fish-brain/door', {owner: ADMIN});
   assert.equal(list.status, 200, list.text);
   assert.equal(list.cache, 'private, no-store');
-  const {version, label, regions} = JSON.parse(list.text);
+  const {version, label, regions, catalog} = JSON.parse(list.text);
   assert.deepEqual([version, label, regions.length], ['fb02-door-v1', 'early, unproven', 21]);
+  // FB03 (AGE-2152): the list names the catalog's ten targets and six modes.
+  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v1', 10, 6]);
   const sd = await get(db, '/api/admin/fish-brain/door?region=san-diego', {owner: ADMIN});
   assert.equal(sd.cache, 'private, no-store');
   const row = JSON.parse(sd.text);
@@ -86,6 +88,13 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   assert.deepEqual([row.region_id, row.feed_region, row.precision, row.inputs], ['san-diego', 'southern-california', 'coarse regional estimate — no served map', []]);
   assert.ok(['regional_feed', 'forecast', 'marine_alerts', 'rules', 'rules_summary'].every(id => row.missing.some(m => m.id === id)), sd.text);
   assert.doesNotMatch(sd.text, /morro|avila/i);
+  // FB03: San Diego's catalog block: ten dated target cards, six modes, 60 choices, none with the pilot boat call.
+  assert.deepEqual([row.catalog.region_id, row.catalog.region_group, row.catalog.targets.length, row.catalog.modes.length, row.catalog.choices.length, row.catalog.counts['pilot-call']],
+    ['san-diego', 'South', 10, 6, 60, 0]);
+  assert.ok(row.catalog.targets.find(t => t.id === 'surfperch').drivers.find(d => d.id === 'habitat').as_of);
+  assert.ok(row.catalog.modes.find(m => m.id === 'spear').missing.some(m => m.id === 'visibility'));
+  const mb = JSON.parse((await get(db, '/api/admin/fish-brain/door?region=morro-bay', {owner: ADMIN})).text);
+  assert.deepEqual(mb.catalog.choices.filter(c => c.support === 'pilot-call').map(c => c.target).sort(), ['lingcod', 'rockfish']);
   assert.equal((await get(db, '/api/admin/fish-brain/door?region=nowhere', {owner: ADMIN})).status, 400);
   assert.equal((await get(db, '/api/admin/fish-brain/door', {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
