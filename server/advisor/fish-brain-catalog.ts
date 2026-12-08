@@ -38,6 +38,8 @@ export interface CatalogChoice {target: string; mode: string; support: Support; 
 const PLAYBOOK = audiencePlaybook as unknown as Playbook;
 const CARDS = (speciesDrivers as unknown as {species: RawCard[]}).species;
 const GROUNDS = (bestBetGrounds as {regions: Record<string, unknown[]>}).regions;
+/** A caller-named key's own value; inherited keys such as `constructor` are not catalog names. */
+const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
 /** The mode whose call the FB01 card makes (get_best_bets' reference small boat). */
 export const PILOT_MODE = 'private_boat';
 
@@ -79,14 +81,14 @@ export function regionGroup(regionId: string): string | null {
  * pilot (a region with reviewed grounds, private boat, a reef fish) gets the FB01 boat call; nothing else borrows it.
  */
 export function catalogChoice(regionId: string, targetId: string, modeId: string): CatalogChoice {
-  const t = CATALOG_TARGETS.find(x => x.id === targetId), m = PLAYBOOK.modes[modeId], group = regionGroup(regionId);
+  const t = CATALOG_TARGETS.find(x => x.id === targetId), m = own(PLAYBOOK.modes, modeId), group = regionGroup(regionId);
   const no = (why: string): CatalogChoice => ({target: targetId, mode: modeId, support: 'insufficient-evidence', why});
   if (!t) return no(`no reviewed driver card for ${targetId}`);
   if (!m) return no(`no reviewed mode profile for ${modeId}`);
   if (!group) return no(`${regionId} is in no reviewed region group`);
   if (!t.region_groups.includes(group)) return no(`the ${t.name} card's sourced range does not cover the ${group} group`);
   if (!(m.species[group] ?? []).includes(targetId)) return no(`no reviewed ${m.label} profile for ${t.name} in the ${group} group`);
-  if (modeId === PILOT_MODE && (REEF_SPECIES as readonly string[]).includes(targetId) && (GROUNDS[regionId]?.length ?? 0) > 0) {
+  if (modeId === PILOT_MODE && (REEF_SPECIES as readonly string[]).includes(targetId) && (own(GROUNDS, regionId)?.length ?? 0) > 0) {
     return {target: targetId, mode: modeId, support: 'pilot-call', why: 'the FB01 boat/reef call for this region\'s reviewed grounds (/api/admin/fish-brain/today)'};
   }
   return {target: targetId, mode: modeId, support: 'seasonal-card', why: `${m.label} profile and the ${t.name} card for the ${group} group: drivers only, no trip call yet`};
@@ -107,7 +109,7 @@ const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').
  * the advisor may say). No reviewed list of public foot entrances exists yet (FB04 indexes them): entrances is empty and missing.
  */
 export function placesFor(regionId: string): CatalogPlaces {
-  const grounds = ((publicGrounds as {regions: Record<string, {name: string; kind: string}[]>}).regions[regionId] ?? []);
+  const grounds = own((publicGrounds as {regions: Record<string, {name: string; kind: string}[]>}).regions, regionId) ?? [];
   const places: CatalogPlaces = {
     entrances: [],
     launches: LAUNCHES.filter(l => l.region === regionId).map(l => ({id: l.id, name: l.name, kind: l.kind})),

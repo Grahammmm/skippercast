@@ -71,6 +71,12 @@ test('Fish Brain FB03: 1,260 choices; only Morro Bay private-boat reef fish get 
   assert.equal(cat.catalogChoice('nowhere', 'rockfish', 'private_boat').support, 'insufficient-evidence');
   assert.equal(cat.catalogChoice('morro-bay', 'tuna', 'private_boat').support, 'insufficient-evidence');
   assert.equal(cat.catalogChoice('morro-bay', 'rockfish', 'jet_ski').support, 'insufficient-evidence');
+  // Inherited object keys are not catalog names: no call and no throw (review note on #4116).
+  for (const k of ['constructor', 'toString', '__proto__']) {
+    assert.equal(cat.catalogChoice('morro-bay', 'rockfish', k).support, 'insufficient-evidence', `mode ${k}`);
+    assert.equal(cat.catalogChoice(k, 'rockfish', 'private_boat').support, 'insufficient-evidence', `region ${k}`);
+    assert.deepEqual(cat.placesFor(k).destinations, [], `places ${k}`);
+  }
   for (const c of all) assert.ok(c.why.length > 10, `${c.region}/${c.target}/${c.mode}`);
   const counts = blocks.reduce((n, b) => { for (const [k, v] of Object.entries(b.counts)) n[k] = (n[k] ?? 0) + v; return n; }, {});
   assert.equal(counts['pilot-call'] + counts['seasonal-card'] + counts['insufficient-evidence'], 1260);
