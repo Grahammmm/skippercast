@@ -1,0 +1,131 @@
+// Fish Brain feed intake (spec fb-feed-intake-1208, AGE-2170): one normalized, dated layer per public feed the Fish Brain
+// reads, with a freshness and quality check. A layer says what it measures (variables and units), where (a station or a
+// grid, never a coordinate), when (issued = when the pipeline read it, valid = the time the data is for), which registry
+// feed it is (TOP30-AND-GAPS-v2 D-number), its licence and its lag. A layer that is stale, failed, absent or empty is
+// `unknown` with its values withheld (null) and a reason; a single missing value stays null and is listed in `unknown`,
+// never read as zero. Batch 1 (swell direction and period, buoys, tides, surface currents) reads sources the region's
+// daily feed already carries; later batches add feeds to the pipeline and a row here. Pure: no fetch, no clock.
+export const FISH_BRAIN_INTAKE_VERSION = 'fb-intake-v1';
+
+export interface IntakeVariable {name: string; units: string}
+export interface IntakeLayer {
+  id: string; feed: string; name: string; batch: number; geometry: string; variables: IntakeVariable[];
+  issued_at: string | null; valid_at: string | null; age_hours: number | null; lag_hours: number | null; max_age_hours: number;
+  licence: string; state: 'current' | 'unknown'; why?: string; values: Record<string, unknown> | null; unknown?: string[];
+}
+
+type Source = {id?: string; name?: string; status?: string; checked_at?: string; data_retrieved_at?: string; last_success_at?: string;
+  max_age_hours?: number; issue?: string; data?: Record<string, unknown> | null};
+type Row = Record<string, unknown>;
+
+const HOUR = 3_600_000;
+const NOAA = 'NOAA public data (US Government work, no copyright in the US); attribute NOAA';
+const hours = (ms: number) => Math.round(ms / HOUR * 10) / 10;
+const time = (v: unknown): number | null => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
+const num = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) ? v : null;
+const rows = (v: unknown): Row[] => Array.isArray(v) ? v.filter((r): r is Row => typeof r === 'object' && r !== null) : [];
+
+interface Kind {
+  feed: string; batch: number; name: (key: string) => string; geometry: (key: string, data: Record<string, unknown>) => string;
+  variables: readonly string[]; max_age_hours: number; licence: string;
+  /** valid time and values from the source's data; null values = no usable data in it. */
+  read: (data: Record<string, unknown>, now: number) => {valid: number | null; values: Record<string, unknown> | null};
+}
+
+/** The newest observation row, and per variable its value there (null when that sensor reported nothing). */
+function latest(data: Record<string, unknown>, variables: readonly string[]) {
+  const newest = rows(data.observations).map(r => ({r, t: time(r.time)})).filter(x => x.t !== null).sort((a, b) => b.t! - a.t!)[0];
+  if (!newest) return {valid: null, values: null};
+  const values = Object.fromEntries(variables.map(v => [v, typeof newest.r[v] === 'string' ? newest.r[v] : num(newest.r[v])]));
+  return {valid: newest.t, values: Object.values(values).some(v => v !== null) ? values : null};
+}
+
+const BUOY_VARS = ['WVHT', 'DPD', 'APD', 'MWD', 'WDIR', 'WSPD', 'GST', 'WTMP', 'ATMP', 'PRES'] as const;
+const SWELL_VARS = ['WVHT', 'SwH', 'SwP', 'SwD', 'WWH', 'WWP', 'WWD', 'MWD'] as const;
+
+// The batch-1 feeds, keyed by the daily feed's source id. Registry ids: D0081 NDBC met and waves, D0095 CO-OPS tide
+// predictions, D0069 HF radar surface currents (TOP30-AND-GAPS-v2 ranks 4, 7, 3).
+const KINDS: {match: RegExp; kind: Kind}[] = [
+  {match: /^buoy-([0-9A-Za-z]+)-swell$/, kind: {feed: 'D0081', batch: 1, name: k => `NDBC ${k.split('-')[1]} swell and wind-wave components`,
+    geometry: k => `station ${k.split('-')[1]}`, variables: SWELL_VARS, max_age_hours: 6, licence: NOAA, read: d => latest(d, SWELL_VARS)}},
+  {match: /^buoy-([0-9A-Za-z]+)$/, kind: {feed: 'D0081', batch: 1, name: k => `NDBC ${k.split('-')[1]} buoy observations (waves, wind, temperature)`,
+    geometry: k => `station ${k.split('-')[1]}`, variables: BUOY_VARS, max_age_hours: 6, licence: NOAA, read: d => latest(d, BUOY_VARS)}},
+  {match: /^tides$/, kind: {feed: 'D0095', batch: 1, name: () => 'NOAA CO-OPS tide predictions (high and low)',
+    geometry: (_k, d) => `station ${typeof d.station === 'string' ? d.station : 'unnamed'}`, variables: ['height_ft'], max_age_hours: 36, licence: NOAA,
+    read: (d, now) => {
+      // Predictions are for future times: usable while now is inside their coverage; the next two turns are the values.
+      const end = time(d.coverage_end), start = time(d.coverage_start);
+      const next = rows(d.predictions).map(r => ({t: time(r.time), h: num(r.height_ft), type: r.type})).filter(p => p.t !== null && p.t >= now && p.h !== null)
+        .sort((a, b) => a.t! - b.t!).slice(0, 2);
+      if (start === null || end === null || now > end || !next.length) return {valid: null, values: null};
+      return {valid: start, values: {datum: typeof d.datum === 'string' ? d.datum : null, coverage_end: d.coverage_end,
+        next: next.map(p => ({time: new Date(p.t!).toISOString(), type: p.type === 'H' ? 'high' : p.type === 'L' ? 'low' : null, height_ft: p.h}))}};
+    }}},
+  {match: /^currents$/, kind: {feed: 'D0069', batch: 1, name: () => 'HF radar surface currents, hourly 6 km',
+    geometry: () => 'grid 6 km (region box)', variables: ['water_u', 'water_v'], max_age_hours: 12, licence: NOAA,
+    read: d => {
+      // Only cells with both components count; an empty grid is unknown, never a zero current.
+      const cells = rows(d.samples).map(r => [num(r.water_u), num(r.water_v)]).filter((c): c is [number, number] => c[0] !== null && c[1] !== null);
+      if (!cells.length) return {valid: time(d.sample_at), values: null};
+      const u = cells.reduce((s, c) => s + c[0], 0) / cells.length, v = cells.reduce((s, c) => s + c[1], 0) / cells.length;
+      const r3 = (x: number) => Math.round(x * 1000) / 1000;
+      return {valid: time(d.sample_at), values: {cells_with_data: cells.length, cells: rows(d.samples).length, mean_u_m_s: r3(u), mean_v_m_s: r3(v),
+        mean_speed_m_s: r3(cells.reduce((s, c) => s + Math.hypot(c[0], c[1]), 0) / cells.length)}};
+    }}},
+];
+
+/** Batch-1 feeds every region should carry; when its daily feed has none of one, an unknown layer says so. */
+const EXPECTED: {id: string; feed: string; batch: number; name: string; match: RegExp; why: string}[] = [
+  {id: 'buoy', feed: 'D0081', batch: 1, name: 'NDBC buoy observations', match: /^buoy-[0-9A-Za-z]+$/, why: 'no NDBC buoy in this region\'s daily feed'},
+  {id: 'buoy-swell', feed: 'D0081', batch: 1, name: 'NDBC swell components (direction and period)', match: /^buoy-[0-9A-Za-z]+-swell$/, why: 'no buoy swell components in this region\'s daily feed'},
+  {id: 'tides', feed: 'D0095', batch: 1, name: 'NOAA CO-OPS tide predictions', match: /^tides$/, why: 'no tide predictions in this region\'s daily feed'},
+  {id: 'currents', feed: 'D0069', batch: 1, name: 'HF radar surface currents', match: /^currents$/, why: 'no HF radar currents in this region\'s daily feed'},
+  {id: 'water-level', feed: 'D0094', batch: 1, name: 'NOAA CO-OPS observed water level', match: /^water-level(-.+)?$/, why: 'observed water level is not collected yet (pipeline gap)'},
+];
+
+const unknownLayer = (e: {id: string; feed: string; batch: number; name: string}, why: string, licence = NOAA, max = 0): IntakeLayer => ({id: e.id, feed: e.feed,
+  name: e.name, batch: e.batch, geometry: 'none', variables: [], issued_at: null, valid_at: null, age_hours: null, lag_hours: null, max_age_hours: max, licence,
+  state: 'unknown', why, values: null});
+
+/** One source of the daily feed as a dated layer, checked for freshness; null when the intake does not know the source. */
+export function intakeLayer(key: string, source: Source | null | undefined, now: number): IntakeLayer | null {
+  const kind = KINDS.find(k => k.match.test(key))?.kind;
+  if (!kind) return null;
+  const data = source?.data && typeof source.data === 'object' ? source.data : null;
+  const units = (data?.units ?? {}) as Record<string, unknown>;
+  const max = num(source?.max_age_hours) ?? kind.max_age_hours;
+  const issued = time(source?.data_retrieved_at) ?? time(source?.last_success_at) ?? time(source?.checked_at);
+  const base = {id: key, feed: kind.feed, name: kind.name(key), batch: kind.batch, geometry: data ? kind.geometry(key, data) : 'none',
+    variables: kind.variables.map(v => ({name: v, units: typeof units[v] === 'string' ? units[v] as string : typeof units === 'string' ? units : '-'})),
+    issued_at: issued === null ? null : new Date(issued).toISOString(), max_age_hours: max, licence: typeof data?.license === 'string' ? data.license : kind.licence};
+  // Tide predictions are for the future: their age is the read's age; an observation's age is its own time's.
+  const ageOf = (valid: number | null): number | null => { const from = kind.feed === 'D0095' ? issued : valid; return from === null ? null : hours(now - from); };
+  const out = (valid: number | null, state: IntakeLayer['state'], values: Record<string, unknown> | null, why?: string): IntakeLayer => {
+    const unknown = values ? Object.entries(values).filter(([, v]) => v === null).map(([k]) => k) : [];
+    return {...base, valid_at: valid === null ? null : new Date(valid).toISOString(), age_hours: valid === null ? null : ageOf(valid),
+      lag_hours: valid === null || issued === null || kind.feed === 'D0095' ? null : hours(issued - valid), state, ...(why ? {why} : {}), values, ...(unknown.length ? {unknown} : {})};
+  };
+  if (!source) return out(null, 'unknown', null, 'not in the daily feed');
+  if (source.status !== 'ok' || !data) return out(null, 'unknown', null, `the pipeline's last read failed${source.issue ? `: ${source.issue}` : ''}`);
+  const {valid, values} = kind.read(data, now);
+  if (valid === null) return out(null, 'unknown', null, 'no dated data in the source');
+  const age = ageOf(valid);
+  if (age === null || age > max) return out(valid, 'unknown', null, `older than ${max} h${age === null ? '' : ` (${age} h)`}`);
+  if (age < -1) return out(valid, 'unknown', null, 'dated in the future');
+  if (!values) return out(valid, 'unknown', null, 'no usable values in the source');
+  return out(valid, 'current', values);
+}
+
+/**
+ * The intake layers for one region's daily feed: every known source it carries, then one unknown layer for each batch
+ * feed it does not carry. `broader` (a draft reading its broader region's feed): no layer is taken from that feed, as its
+ * stations and grid are not this region's place; each expected layer is unknown with that reason.
+ */
+export function intakeLayers(daily: {sources?: Record<string, unknown>} | null | undefined, now: number, broader: string | null = null): IntakeLayer[] {
+  if (broader) return EXPECTED.map(e => unknownLayer(e, `the broader ${broader} feed's stations and grid are not this region's own place`));
+  if (!daily) return EXPECTED.map(e => unknownLayer(e, 'no readable daily feed'));
+  const sources = daily.sources ?? {};
+  const layers = Object.keys(sources).sort().map(k => intakeLayer(k, sources[k] as Source, now)).filter((l): l is IntakeLayer => l !== null);
+  for (const e of EXPECTED) if (!Object.keys(sources).some(k => e.match.test(k))) layers.push(unknownLayer(e, e.why));
+  return layers;
+}
