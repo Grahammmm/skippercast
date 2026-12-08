@@ -146,7 +146,7 @@ NO_GIS_REASONS = frozenset({
 def unexpected_skips(rows, allowed=ALLOWED_SKIPS, no_gis=False):
     return [row for row in rows if row['outcome'] == 'skipped'
             and row['reason'] not in allowed and not historical_replay_absent(row)
-            and not (no_gis and (row['reason'] in NO_GIS_REASONS or _GIS_SKIP.search(row['reason'] or '')))]
+            and not (no_gis and (any(r in (row['reason'] or '') for r in NO_GIS_REASONS) or _GIS_SKIP.search(row['reason'] or '')))]
 
 
 def _receipt_ok(run):

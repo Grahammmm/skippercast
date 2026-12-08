@@ -154,11 +154,15 @@ class PytestReportTest(unittest.TestCase):
     def test_no_gis_allows_plain_reasons_and_module_collection_skips(self):
         body = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
                 "('/w/t.py', 11, &quot;Skipped: could not import \\'shapely.geometry\\': No module&quot;)</skipped>")
+        worker = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
+                  "('/w/t.py', 27, 'Skipped: worker imports numpy via authenticated_v1.supplement; "
+                  "no-GIS lane lacks it')</skipped>")
         bad = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
                "('/w/t.py', 11, &quot;Skipped: could not import \\'requests\\': No module&quot;)</skipped>")
         path = self.write('p.xml', suite(case('a', skipped('numpy not installed')),
                                          case('b', skipped('Optional GRIB decoder not installed')),
-                                         case('c', body)))
+                                         case('c', body),
+                                         case('w', worker)))
         self.assertEqual(pytest_report.unexpected_skips(pytest_report.cases([path]), no_gis=True), [])
         path = self.write('q.xml', suite(case('d', bad)))
         self.assertEqual(len(pytest_report.unexpected_skips(pytest_report.cases([path]), no_gis=True)), 1)
