@@ -6179,6 +6179,8 @@
       "id": "usgs-offshore-pacifica-bathymetry",
       "name": "Offshore Pacifica bathymetry",
       "provider": "U.S. Geological Survey; CSUMB Seafloor Mapping Lab",
+      "acquisition_id": "csmp-data-Bathymetry_OffshorePacifica",
+      "data_url": "https://pubs.usgs.gov/ds/781/OffshorePacifica/data/Bathymetry_OffshorePacifica.zip",
       "needs": [
         "bathymetry"
       ],

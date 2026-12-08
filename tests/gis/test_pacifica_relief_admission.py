@@ -22,3 +22,16 @@ def test_pacifica_review_binds_only_the_original_and_keeps_datum_unverified():
     assert 'USGS' in row['provider'] or 'Geological Survey' in row['provider']
     assert 'CSUMB' in row['provider']
     assert select.native_zoom(2, 0) == 15
+
+
+def test_pacifica_download_receipt_binds_to_its_registry_source():
+    registry = json.loads((ROOT / 'catalog/sources.json').read_text())
+    index = select.rights_index(registry['sources'])
+    receipt = {
+        'id': 'csmp-data-Bathymetry_OffshorePacifica',
+        'url': 'https://pubs.usgs.gov/ds/781/OffshorePacifica/data/Bathymetry_OffshorePacifica.zip',
+        'family': 'csmp',
+    }
+    bound = select.registry_row(receipt, index)
+    assert bound is not None and bound['id'] == SOURCE
+    assert select.public_rights(bound)[0] == 'public'
