@@ -1,0 +1,543 @@
+{
+  "schema_version": 1,
+  "method": "Fish Brain FB02 data door region list, computed by scripts/advisor/build-fish-brain-regions.mjs from regions/*/region.json and catalog/relief/*.json. A draft region reads its named broader region's feed, never another fishing region's. A relief pointer is not 1 m habitat coverage.",
+  "umbrellas": [
+    "southern-california"
+  ],
+  "regions": [
+    {
+      "id": "big-sur-coast",
+      "name": "Big Sur outer coast",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-central",
+      "marine_zones": [
+        "PZZ565",
+        "PZZ576"
+      ],
+      "forecast_point": {
+        "id": "big-sur-north",
+        "name": "Big Sur north outer coast"
+      },
+      "feed": {
+        "region_id": "big-sur-coast",
+        "name": "Big Sur outer coast",
+        "jurisdiction_id": "california-central",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/big-sur-coast/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/big-sur-coast/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "bodega-point-reyes",
+      "name": "Bodega Bay to Point Reyes",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-san-francisco",
+      "marine_zones": [
+        "PZZ540",
+        "PZZ570",
+        "PZZ545",
+        "PZZ571"
+      ],
+      "forecast_point": {
+        "id": "bodega-nearshore",
+        "name": "Bodega outer coast"
+      },
+      "feed": {
+        "region_id": "bodega-point-reyes",
+        "name": "Bodega Bay to Point Reyes",
+        "jurisdiction_id": "california-san-francisco",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/bodega-point-reyes/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/bodega-point-reyes/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "cambria-san-simeon",
+      "name": "Cambria–San Simeon",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-central",
+      "marine_zones": [
+        "PZZ645",
+        "PZZ670"
+      ],
+      "forecast_point": {
+        "id": "cambria",
+        "name": "Off Cambria"
+      },
+      "feed": {
+        "region_id": "cambria-san-simeon",
+        "name": "Cambria–San Simeon",
+        "jurisdiction_id": "california-central",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/cambria-san-simeon/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/cambria-san-simeon/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "channel-islands-north",
+      "name": "Northern Channel Islands",
+      "status": "draft",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-southern",
+      "marine_zones": [
+        "PZZ650",
+        "PZZ673",
+        "PZZ655"
+      ],
+      "forecast_point": {
+        "id": "channel-islands",
+        "name": "Northern Channel Islands"
+      },
+      "feed": {
+        "region_id": "southern-california",
+        "name": "Southern California",
+        "jurisdiction_id": "california-southern",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+      },
+      "broader": {
+        "id": "southern-california",
+        "name": "Southern California"
+      },
+      "relief_pointer": false
+    },
+    {
+      "id": "crescent-city",
+      "name": "Crescent City & Del Norte",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-northern",
+      "marine_zones": [
+        "PZZ450",
+        "PZZ470",
+        "PZZ356",
+        "PZZ376"
+      ],
+      "forecast_point": {
+        "id": "crescent-south",
+        "name": "Crescent City south coast"
+      },
+      "feed": {
+        "region_id": "crescent-city",
+        "name": "Crescent City & Del Norte",
+        "jurisdiction_id": "california-northern",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/crescent-city/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/crescent-city/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "fort-bragg-point-arena",
+      "name": "Fort Bragg to Point Arena",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-mendocino",
+      "marine_zones": [
+        "PZZ455",
+        "PZZ475"
+      ],
+      "forecast_point": {
+        "id": "noyo-outer",
+        "name": "Noyo outer coast"
+      },
+      "feed": {
+        "region_id": "fort-bragg-point-arena",
+        "name": "Fort Bragg to Point Arena",
+        "jurisdiction_id": "california-mendocino",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/fort-bragg-point-arena/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/fort-bragg-point-arena/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "humboldt-bay-cape-mendocino",
+      "name": "Humboldt Bay to Cape Mendocino",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-northern",
+      "marine_zones": [
+        "PZZ450",
+        "PZZ470",
+        "PZZ410",
+        "PZZ415"
+      ],
+      "forecast_point": {
+        "id": "humboldt-outer",
+        "name": "Outside Humboldt Bay"
+      },
+      "feed": {
+        "region_id": "humboldt-bay-cape-mendocino",
+        "name": "Humboldt Bay to Cape Mendocino",
+        "jurisdiction_id": "california-northern",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/humboldt-bay-cape-mendocino/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/humboldt-bay-cape-mendocino/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "monterey-point-sur",
+      "name": "Monterey Peninsula to Point Sur",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-central",
+      "marine_zones": [
+        "PZZ565",
+        "PZZ576",
+        "PZZ535"
+      ],
+      "forecast_point": {
+        "id": "monterey-peninsula",
+        "name": "Monterey Peninsula outer coast"
+      },
+      "feed": {
+        "region_id": "monterey-point-sur",
+        "name": "Monterey Peninsula to Point Sur",
+        "jurisdiction_id": "california-central",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/monterey-point-sur/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/monterey-point-sur/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "morro-bay",
+      "name": "Morro Bay & Avila",
+      "status": "active",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-central",
+      "marine_zones": [
+        "PZZ645",
+        "PZZ670"
+      ],
+      "forecast_point": {
+        "id": "north",
+        "name": "Point Estero"
+      },
+      "feed": {
+        "region_id": "morro-bay",
+        "name": "Morro Bay & Avila",
+        "jurisdiction_id": "california-central",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/morro-bay/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/morro-bay/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "outer-islands-borderland",
+      "name": "Outer islands and Borderland",
+      "status": "draft",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-southern",
+      "marine_zones": [
+        "PZZ655",
+        "PZZ676"
+      ],
+      "forecast_point": {
+        "id": "catalina",
+        "name": "Santa Catalina Island"
+      },
+      "feed": {
+        "region_id": "southern-california",
+        "name": "Southern California",
+        "jurisdiction_id": "california-southern",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+      },
+      "broader": {
+        "id": "southern-california",
+        "name": "Southern California"
+      },
+      "relief_pointer": false
+    },
+    {
+      "id": "point-arena-bodega",
+      "name": "Point Arena to northern Sonoma",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-san-francisco",
+      "marine_zones": [
+        "PZZ540",
+        "PZZ570"
+      ],
+      "forecast_point": {
+        "id": "arena-nearshore",
+        "name": "Point Arena south outer coast"
+      },
+      "feed": {
+        "region_id": "point-arena-bodega",
+        "name": "Point Arena to northern Sonoma",
+        "jurisdiction_id": "california-san-francisco",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/point-arena-bodega/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/point-arena-bodega/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "point-arguello-conception",
+      "name": "Point Sal to Point Conception",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-central",
+      "marine_zones": [
+        "PZZ645",
+        "PZZ670",
+        "PZZ673"
+      ],
+      "forecast_point": {
+        "id": "point-sal",
+        "name": "Off Point Sal"
+      },
+      "feed": {
+        "region_id": "point-arguello-conception",
+        "name": "Point Sal to Point Conception",
+        "jurisdiction_id": "california-central",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/point-arguello-conception/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/point-arguello-conception/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "point-reyes-pigeon",
+      "name": "Point Reyes to Pigeon Point",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-san-francisco",
+      "marine_zones": [
+        "PZZ545",
+        "PZZ571"
+      ],
+      "forecast_point": {
+        "id": "reyes-south",
+        "name": "Point Reyes south outer coast"
+      },
+      "feed": {
+        "region_id": "point-reyes-pigeon",
+        "name": "Point Reyes to Pigeon Point",
+        "jurisdiction_id": "california-san-francisco",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/point-reyes-pigeon/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/point-reyes-pigeon/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": false
+    },
+    {
+      "id": "san-diego",
+      "name": "San Diego",
+      "status": "draft",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-southern",
+      "marine_zones": [
+        "PZZ740",
+        "PZZ745"
+      ],
+      "forecast_point": {
+        "id": "la-jolla",
+        "name": "La Jolla / Point Loma"
+      },
+      "feed": {
+        "region_id": "southern-california",
+        "name": "Southern California",
+        "jurisdiction_id": "california-southern",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+      },
+      "broader": {
+        "id": "southern-california",
+        "name": "Southern California"
+      },
+      "relief_pointer": false
+    },
+    {
+      "id": "san-pedro-orange-county",
+      "name": "San Pedro Bay–Orange County",
+      "status": "draft",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-southern",
+      "marine_zones": [
+        "PZZ655",
+        "PZZ745"
+      ],
+      "forecast_point": {
+        "id": "newport",
+        "name": "Newport / Huntington"
+      },
+      "feed": {
+        "region_id": "southern-california",
+        "name": "Southern California",
+        "jurisdiction_id": "california-southern",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+      },
+      "broader": {
+        "id": "southern-california",
+        "name": "Southern California"
+      },
+      "relief_pointer": false
+    },
+    {
+      "id": "santa-barbara-channel",
+      "name": "Santa Barbara Channel",
+      "status": "draft",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-southern",
+      "marine_zones": [
+        "PZZ650",
+        "PZZ673"
+      ],
+      "forecast_point": {
+        "id": "santa-barbara",
+        "name": "Santa Barbara / Goleta"
+      },
+      "feed": {
+        "region_id": "southern-california",
+        "name": "Southern California",
+        "jurisdiction_id": "california-southern",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+      },
+      "broader": {
+        "id": "southern-california",
+        "name": "Southern California"
+      },
+      "relief_pointer": false
+    },
+    {
+      "id": "santa-cruz-monterey-bay",
+      "name": "Pigeon Point to Monterey Bay",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-central",
+      "marine_zones": [
+        "PZZ560",
+        "PZZ575",
+        "PZZ535"
+      ],
+      "forecast_point": {
+        "id": "pigeon-point-outer",
+        "name": "Pigeon Point outer coast"
+      },
+      "feed": {
+        "region_id": "santa-cruz-monterey-bay",
+        "name": "Pigeon Point to Monterey Bay",
+        "jurisdiction_id": "california-central",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/santa-cruz-monterey-bay/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/santa-cruz-monterey-bay/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "santa-monica-palos-verdes",
+      "name": "Santa Monica Bay–Palos Verdes",
+      "status": "draft",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-southern",
+      "marine_zones": [
+        "PZZ655",
+        "PZZ676"
+      ],
+      "forecast_point": {
+        "id": "santa-monica",
+        "name": "Santa Monica / Malibu"
+      },
+      "feed": {
+        "region_id": "southern-california",
+        "name": "Southern California",
+        "jurisdiction_id": "california-southern",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+      },
+      "broader": {
+        "id": "southern-california",
+        "name": "Southern California"
+      },
+      "relief_pointer": false
+    },
+    {
+      "id": "shelter-cove-north-mendocino",
+      "name": "Shelter Cove to Fort Bragg",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-mendocino",
+      "marine_zones": [
+        "PZZ455",
+        "PZZ475"
+      ],
+      "forecast_point": {
+        "id": "shelter-cove-outer",
+        "name": "Shelter Cove outer coast"
+      },
+      "feed": {
+        "region_id": "shelter-cove-north-mendocino",
+        "name": "Shelter Cove to Fort Bragg",
+        "jurisdiction_id": "california-mendocino",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/shelter-cove-north-mendocino/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/shelter-cove-north-mendocino/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "south-big-sur-san-simeon",
+      "name": "South Big Sur to San Simeon",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-central",
+      "marine_zones": [
+        "PZZ565",
+        "PZZ576",
+        "PZZ645",
+        "PZZ670"
+      ],
+      "forecast_point": {
+        "id": "piedras-outer",
+        "name": "Off Piedras Blancas"
+      },
+      "feed": {
+        "region_id": "south-big-sur-san-simeon",
+        "name": "South Big Sur to San Simeon",
+        "jurisdiction_id": "california-central",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/south-big-sur-san-simeon/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/south-big-sur-san-simeon/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    },
+    {
+      "id": "trinidad-klamath",
+      "name": "Trinidad to Klamath River",
+      "status": "preview",
+      "timezone": "America/Los_Angeles",
+      "jurisdiction_id": "california-northern",
+      "marine_zones": [
+        "PZZ450",
+        "PZZ470"
+      ],
+      "forecast_point": {
+        "id": "trinidad-outer",
+        "name": "Outside Trinidad Head"
+      },
+      "feed": {
+        "region_id": "trinidad-klamath",
+        "name": "Trinidad to Klamath River",
+        "jurisdiction_id": "california-northern",
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/trinidad-klamath/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/trinidad-klamath/intelligence.json"
+      },
+      "broader": null,
+      "relief_pointer": true
+    }
+  ]
+}

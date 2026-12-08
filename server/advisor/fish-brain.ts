@@ -15,8 +15,11 @@ import {getBestBets} from './tools/get_best_bets.ts';
 import {bestBetGrounds as catalog} from './data/catalog.ts';
 import {PORT_IDS, portName, portRegion} from './links.ts';
 import {advisorSettings} from './settings.ts';
+import {feedReader} from './data/feeds.ts';
+import {fishBrainDoor, sharedReefLegal, type DoorPayload} from './fish-brain-door.ts';
 import type {ToolContext} from './tools/tool.ts';
 import type {Env} from '../env.ts';
+import type {ExternalJSON} from '../types.ts';
 
 export const FISH_BRAIN_LABEL = 'early, unproven' as const;
 /** The recipe behind every card from this build: the get_best_bets scorer, today only, reference small boat. */
@@ -51,6 +54,8 @@ export interface FishBrainCard {
   where: {area: string; hours: string; comfort: string; confidence: string; factors: NonNullable<Bet['factors']>} | null;
   bar_check: string | null; forecast_issued: string | null; forecast_age_hours: number | null; advisories_checked: boolean;
   limitations: string[]; ports: readonly {id: string; name: string}[];
+  /** FB02: the data door's dated inputs and missing inputs for the harbor's region (fish-brain-door.ts). */
+  inputs: DoorPayload | null;
 }
 
 export const RULES_UNREAD = 'the rules table could not be read, so no reef fish is confirmed open today';
@@ -71,14 +76,23 @@ const todayOf = (l: Legal, date: string): 'open' | 'closed' | 'double-check' =>
 export async function fishBrainToday(env: Env, port: string, deps = fishBrainDeps): Promise<FishBrainCard | null> {
   if (!FISH_BRAIN_PORTS.some(p => p.id === port)) return null;
   const now = deps.now();
+  // FB02: the card and get_best_bets read the feeds through the data door, each feed once per card (one memo for both),
+  // so the card's `inputs` (the door's answer for the harbor's region) are the very inputs behind its decision.
+  const read = feedReader(deps.feeds ? {feeds: deps.feeds} : null), seen = new Map<string, Promise<ExternalJSON>>();
+  const feeds = (url: string): Promise<ExternalJSON> => { let p = seen.get(url); if (!p) seen.set(url, p = read(url)); return p; };
   // get_best_bets reads env.DB (rules), deps.feeds (the published feeds unless a test injects them), now and language;
-  // contact and message are only for the chat's trip record, which is off here (howdItGo false).
-  const ctx = {env, db: env.DB ?? null, deps: deps.feeds ? {feeds: deps.feeds} : {}, language: 'en', now,
+  // contact and message are only for the chat's trip record, which is off here (howdItGo false). The door and the tool
+  // share one rules read (sharedReefLegal; Terra RETURN 2 at 5357459a), so a go can never come with the door's rules
+  // missing or due, nor a veto with them open.
+  const oneRead = sharedReefLegal();
+  const ctx = {env, db: env.DB ?? null, deps: {feeds, reefRules: oneRead}, language: 'en', now,
     settings: {...advisorSettings({}), howdItGo: false}, contact: null, message: null} as unknown as ToolContext;
-  const r = (await getBestBets.run({port, date: 'today', angler: 'small_boat'}, ctx)).result as ToolResult;
+  const [inputs, run] = await Promise.all([fishBrainDoor(portRegion(port) ?? '', {feeds, now: () => now, db: env.DB ?? null, rules: oneRead}, port),
+    getBestBets.run({port, date: 'today', angler: 'small_boat'}, ctx)]);
+  const r = run.result as ToolResult;
   const date = r.dates?.[0] ?? null;
   const base = {label: FISH_BRAIN_LABEL, recipe: FISH_BRAIN_RECIPE, issued_at: new Date(now).toISOString(), date, port,
-    port_name: portName(port) ?? port, target: FISH_BRAIN_TARGET, mode: 'private boat' as const, ports: FISH_BRAIN_PORTS,
+    port_name: portName(port) ?? port, target: FISH_BRAIN_TARGET, mode: 'private boat' as const, ports: FISH_BRAIN_PORTS, inputs,
     bar_check: r.bar_check ?? null, forecast_issued: r.forecast_issued ?? null, forecast_age_hours: r.forecast_age_hours ?? null,
     advisories_checked: r.advisories_checked === true, limitations: r.limitations ?? []};
   const veto = (decision: FishBrainDecision, reasons: string[], extra: Partial<FishBrainCard> = {}): FishBrainCard => {

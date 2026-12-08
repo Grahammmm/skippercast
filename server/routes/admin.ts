@@ -47,6 +47,7 @@
 //   GET  /api/admin/fleet/trips/:id, POST /api/admin/fleet/trips/:id/labels {started_at, ended_at, label, basis}, POST /api/admin/fleet/labels/:id/delete
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
 //   GET  /api/admin/fish-brain/today   ?port=morro-bay|port-san-luis   Fish Brain FB01 card (advisor/fish-brain.ts); private, no-store
+//   GET  /api/admin/fish-brain/door    [?region=<id>]   Fish Brain FB02 data door (advisor/fish-brain-door.ts): the 21 regions, or one region's dated inputs; private, no-store
 import {Hono} from 'hono';
 import {json, body} from '../http.ts';
 import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
@@ -92,7 +93,8 @@ import {healthQuery, aisHealth} from '../fleet/admin/ais-health.ts';
 // CF-48: trip labelling for the classifier's validation.
 import {listTrips, tripDetail, addLabel, deleteLabel, approveTrip} from '../fleet/admin/labels.ts';
 // Fish Brain FB01: the private boat/reef card.
-import {fishBrainToday, FISH_BRAIN_PORTS} from '../advisor/fish-brain.ts';
+import {fishBrainToday, fishBrainDeps, FISH_BRAIN_PORTS} from '../advisor/fish-brain.ts';
+import {fishBrainDoor, doorRegions, DOOR_LABEL, FISH_BRAIN_DOOR_VERSION} from '../advisor/fish-brain-door.ts';
 import type {AppEnv} from '../env.ts';
 import type {ConsumerDeps} from '../advisor/types.ts';
 
@@ -163,6 +165,17 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   admin.get('/api/admin/fish-brain/today', async c => {
     const card = await fishBrainToday(c.env, c.req.query('port') || FISH_BRAIN_PORTS[0]?.id || '');
     const response = card ? json(card) : json({error: 'unknown port', ports: FISH_BRAIN_PORTS}, 400);
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex');
+    return response;
+  });
+  // Fish Brain FB02 (specs 014, AGE-2058): the data door. No region: the 21 regions it serves; ?region=<id>: that region's
+  // dated inputs and missing inputs now. Signed-in admin only, never cached.
+  admin.get('/api/admin/fish-brain/door', async c => {
+    const region = c.req.query('region');
+    const door = region ? await fishBrainDoor(region, {...fishBrainDeps, db: c.env.DB ?? null}) : null;
+    const response = !region ? json({version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(fishBrainDeps.now()).toISOString(), regions: doorRegions()})
+      : door ? json(door) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex');
     return response;

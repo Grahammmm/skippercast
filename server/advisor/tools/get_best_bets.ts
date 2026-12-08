@@ -21,7 +21,8 @@ import {BAR_PORTS} from '../answers/bar.ts';
 import {BAR_CHECK} from '../../../packages/coast/src/bar-conditions.ts';
 import {exactPort} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
-import {dailyFeed, feedReader, intelligenceFeed} from '../data/feeds.ts';
+import {feedReader} from '../data/feeds.ts';
+import {doorFeeds, reefLegal} from '../fish-brain-door.ts';
 import {HORIZON_DAYS, parseTripDate, singleDay} from '../answers/conditions.ts';
 import {forecastClock} from '../answers/forecast-clock.ts';
 import {dayWord} from '../answers/planning.ts';
@@ -29,8 +30,6 @@ import {addDays, localDate} from '../answers/time.ts';
 import {bestBets, scoresFromCatalog, type CatalogGround, type ScoreRow} from '../score/best-bets.ts';
 import {factorsFor} from '../score/explain.ts';
 import {ANGLER_TYPES, departureOpen, hoursOf, safetyCalls, type AnglerType} from '../score/safety.ts';
-import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from '../score/legal.ts';
-import {lookupRules} from '../answers/rules.ts';
 
 const GROUNDS = (catalog as {regions: Record<string, CatalogGround[]>}).regions;
 /** The longest echo of the model's own words (port_asked, asked) a result carries. */
@@ -82,7 +81,10 @@ export const getBestBets: AdvisorTool = {
     const dates = when?.parsed ? when.dates : Array.from({length: WEEK}, (_, i) => addDays(today, i));
 
     const read = feedReader(ctx.deps);
-    const [intel, daily, reef] = await Promise.all([intelligenceFeed(region, read), dailyFeed(region, read), reefLegal(ctx.db, regionId!, dates, ctx.now)]);
+    // The forecast and daily feeds come through the Fish Brain data door (fish-brain-door.ts, FB02), so the private card and
+    // this tool read the same dated inputs the door reports; the card hands in its one rules read (deps.reefRules), shared
+    // with its door, so the tool's legal call and the door's rules input are the same answer.
+    const [[intel, daily], reef] = await Promise.all([doorFeeds(regionId!, read), (ctx.deps?.reefRules ?? reefLegal)(ctx.db, regionId!, dates, ctx.now)]);
     const legal = reef?.legal ?? null;
     if (!intel || forecastClock(intel, ctx.now).state === 'unusable') return {result: {...head, error: 'forecast not usable',
       note: 'Make no call: say the forecast is not fresh enough to pick a day and point to the NWS forecast.'}};
@@ -127,19 +129,6 @@ export const getBestBets: AdvisorTool = {
 };
 
 type Bet = {factors?: unknown[]} & Record<string, unknown>;
-
-/**
- * Each reef fish's rule status per trip day from the rules table (answers/rules.ts) and the days its seasons leave out every
- * reef fish (no best bet), or null when the table cannot be read.
- */
-async function reefLegal(db: D1Database | null | undefined, region: string, dates: readonly string[], now: number):
-    Promise<{legal: SpeciesLegal[]; shut: Set<string>} | null> {
-  if (!db) return null;
-  try {
-    const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
-    return {legal: REEF_SPECIES.map((species, i) => speciesLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
-  } catch { return null; }
-}
 
 /**
  * Keep the whole result inside the reply engine's tool-result limit (TOOL_RESULT_MAX: engine.ts cuts longer JSON, which would
