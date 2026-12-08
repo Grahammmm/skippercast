@@ -398,12 +398,17 @@ async function rulesCoverage(args) {
         const {result} = await getRules.run({region, species_key, date: trip_day}, {db, now, contact: {home_port: spec.port}, settings: {}});
         if (result.region !== region) fail('tool region differed from the pinned region');
         const dated = (result.dated_rules ?? []).filter(r => scoped.has(r.id) || dated_rule_ids.includes(r.id));
-        const matches = [...result.rules, ...dated].filter(r => /^https:\/\//.test(r.source_url) && isDate(r.checked)
+        // Every table row here was imported by this replay, so its `checked` is the replay clock (as_of), not a date
+        // anyone checked the source. Only dated rules carry a real source-check date; table rows never make a candidate.
+        const replay_stamped = result.rules.length;
+        const matches = dated.filter(r => /^https:\/\//.test(r.source_url) && isDate(r.checked)
           && !judgeQuestion({...spec, reply_not: []}, `${r.source_name}; checked ${r.checked}.`).length)
-          .map(r => ({source_url: r.source_url, checked: r.checked, review_required: r.stale ?? r.review_required,
-            ...(r.id ? {dated_rule_id: r.id, applies: r.applies, status: r.status} : {})}));
-        if (!matches.length) reasons.push(`no matching source and date for ${species_key} in ${region}`);
-        probes.push({region: result.region, jurisdiction, species_key, trip_day, matches});
+          .map(r => ({source_url: r.source_url, checked: r.checked, review_required: r.review_required,
+            dated_rule_id: r.id, applies: r.applies, status: r.status}));
+        if (!matches.length) reasons.push(replay_stamped
+          ? `no source-check evidence for ${species_key} in ${region}: ${replay_stamped} table row(s) carry only the replay date`
+          : `no matching source and date for ${species_key} in ${region}`);
+        probes.push({region: result.region, jurisdiction, species_key, trip_day, replay_stamped, matches});
       }
     } finally {
       sql.close();

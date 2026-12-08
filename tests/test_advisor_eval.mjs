@@ -218,10 +218,14 @@ test('rules coverage pins scope and never counts unrelated gear or stale rows as
   assert.equal(statSync(out).mode & 0o777, 0o600);
   const {rows, model_answers} = JSON.parse(readFileSync(out, 'utf8'));
   assert.equal(model_answers, 0);
-  assert.deepEqual(rows.map(r => r.status), ['source-date candidate', 'source-date candidate', 'gap', 'gap', 'source-date candidate']);
+  assert.deepEqual(rows.map(r => r.status), ['gap', 'gap', 'gap', 'gap', 'source-date candidate']);
   assert.equal(rows[0].probes[0].trip_day, '2026-12-06');
-  assert.ok(rows[0].probes[0].matches.some(r => r.review_required));
+  // The lingcod table row is stamped with the replay date (as_of 2026-12-05, which date_any accepts): that alone is no candidate.
+  assert.deepEqual(rows[0].probes[0].matches, []);
+  assert.ok(rows[0].probes[0].replay_stamped > 0);
+  assert.match(rows[0].reasons.join(';'), /no source-check evidence for lingcod in morro-bay: \d+ table row\(s\) carry only the replay date/);
   assert.equal(rows[1].probes[0].jurisdiction, 'california-southern');
+  assert.deepEqual(rows[1].probes[0].matches, []);
   assert.deepEqual(rows[2].probes[0].matches, []);
   assert.match(rows[3].reasons.join(';'), /boundary check/);
   assert.equal(rows[4].probes[0].matches[0].dated_rule_id, 'white-shark-shore-gear-2026');
