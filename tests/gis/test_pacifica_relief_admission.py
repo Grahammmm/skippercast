@@ -1,10 +1,9 @@
 """The Pacifica candidate must not turn unknown support into measured depth."""
 import json
-from pathlib import Path
+from tests._support import ROOT
 
 from skippercast.relief import select
 
-ROOT = Path(__file__).resolve().parents[2]
 ORIGINAL = '000dc349bf6c0a165abbfc828c89c9521bc4cb26fd6970ade9e2167b379bb8f8'
 SOURCE = 'usgs-offshore-pacifica-bathymetry'
 
