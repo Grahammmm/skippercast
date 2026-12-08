@@ -206,7 +206,7 @@ def unpinned_spacing(cfg, out, region):
     if result is None or not result[0]:
         return None
     first = module.summary(region, result)[0]
-    return (f'{first}. Pin them first: {script} --region {region} --out {out} --write --audit FILE, '
+    return (f'{first}. Pin them first: {module.pin_command(cfg.python, script, region, out)}, '
             'then merge that data PR and rerun (select is reused)')
 
 

@@ -78,6 +78,11 @@ def withheld(out, region, catalog_path):
     return missing, notes
 
 
+def pin_command(python, script, region, out):
+    """The runnable pin command (the script is not executable: name the interpreter)."""
+    return f'{python} {script} --region {region} --out {out} --write --audit FILE'
+
+
 def summary(region, result):
     missing, notes = result
     lines = []
@@ -181,13 +186,17 @@ def main(argv=None):
         print(f'{args.region}: every per-original source row has a reviewed grid spacing')
         return 0
     if not args.write:
-        print(f'pin them: {Path(__file__).name} --region {args.region} --out {args.out} --write --audit FILE')
+        print('pin them: ' + pin_command(sys.executable, Path(__file__).resolve(), args.region, args.out))
         return EXIT_UNPINNED
-    rows = audit(args.out, args.region, missing)
-    if args.audit:
-        Path(args.audit).write_text(json.dumps({'region': args.region, 'originals': rows}, indent=2,
-                                               sort_keys=True) + '\n', encoding='utf-8')
-    added = write_pins(args.catalog, rows)
+    try:
+        rows = audit(args.out, args.region, missing)
+        if args.audit:
+            Path(args.audit).write_text(json.dumps({'region': args.region, 'originals': rows}, indent=2,
+                                                   sort_keys=True) + '\n', encoding='utf-8')
+        added = write_pins(args.catalog, rows)
+    except ValueError as exc:
+        print(f'{args.region}: REFUSED, catalog unchanged: {exc}')
+        return 1
     spacings = sorted({row['spacing_m'] for row in rows})
     print(f'{args.region}: pinned {added} originals ({len(rows)} measured; spacings m: {spacings}) in {args.catalog}')
     print('next: PYTHONPATH=src python -m skippercast.platform.build; refresh the catalog hash in '

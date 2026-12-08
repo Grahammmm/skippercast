@@ -7,6 +7,7 @@ after select, and --write pins measured spacings without disturbing the rest of 
 """
 import hashlib
 import json
+import subprocess
 
 import pytest
 
@@ -101,7 +102,14 @@ def test_run_region_default_check_reads_the_producer_catalog(tmp_path):
     select_table(tmp_path, 'san-diego', [original])
     held = RR.unpinned_spacing(cfg, tmp_path, 'san-diego')
     assert held.startswith('san-diego: 1 selected originals have no reviewed grid spacing')
-    assert '--write --audit FILE' in held
+    # The printed recovery command names the interpreter (the script is not executable) and runs.
+    script = ROOT / 'scripts' / 'relief' / 'original_spacing.py'
+    command = f'{cfg.python} {script} --region san-diego --out {tmp_path} --write --audit FILE'
+    assert command in held
+    check = subprocess.run([cfg.python, str(script), '--region', 'san-diego', '--out', str(tmp_path)],
+                           capture_output=True, text=True)
+    assert check.returncode == OS.EXIT_UNPINNED
+    assert f'pin them: {cfg.python} {script} --region san-diego --out {tmp_path} --write' in check.stdout
     assert RR.unpinned_spacing(cfg, tmp_path, 'no-select-yet') is None
     stub = RR.Config(region_py=tmp_path / 'stub' / 'region.py')  # a checkout without the script is not checked
     assert RR.unpinned_spacing(stub, tmp_path, 'san-diego') is None
