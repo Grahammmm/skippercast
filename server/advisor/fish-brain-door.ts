@@ -22,6 +22,7 @@ import {lookupRules} from './answers/rules.ts';
 import {alertCheckCurrent, ALERT_CHECK_MAX_HOURS, BLOCKS, blockCoverage} from './score/best-bets.ts';
 import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from './score/legal.ts';
 import {localDate} from './answers/time.ts';
+import {FISH_BRAIN_INTAKE_VERSION, intakeLayers, type IntakeLayer} from './fish-brain-intake.ts';
 import type {ExternalJSON, Region} from '../types.ts';
 
 export const FISH_BRAIN_DOOR_VERSION = 'fb02-door-v1';
@@ -39,6 +40,8 @@ export interface DoorMissing {id: string; why: string}
 export interface DoorPayload {
   version: string; label: typeof DOOR_LABEL; as_of: string; date: string; region_id: string; region_name: string; status: string;
   precision: Precision; feed_region: string | null; broader: {id: string; name: string} | null; inputs: DoorInput[]; missing: DoorMissing[];
+  /** Feed intake (AGE-2170): the daily feed's public data layers, each dated and freshness-checked; stale or absent = unknown. */
+  intake: {version: string; layers: IntakeLayer[]};
 }
 
 /** Every fishing region the door serves (21 today), in catalog order. */
@@ -224,5 +227,6 @@ export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: strin
   else missing.push({id: 'relief_map', why: 'no served map'});
 
   return {version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(now).toISOString(), date, region_id: r.id, region_name: r.name, status: r.status,
-    precision: precisionOf(r), feed_region: r.feed?.region_id ?? null, broader: r.broader, inputs, missing};
+    precision: precisionOf(r), feed_region: r.feed?.region_id ?? null, broader: r.broader, inputs, missing,
+    intake: {version: FISH_BRAIN_INTAKE_VERSION, layers: intakeLayers(daily, now, r.broader?.name ?? null)}};
 }

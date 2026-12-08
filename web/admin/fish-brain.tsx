@@ -29,6 +29,8 @@ export const FISH_BRAIN_COPY = {
   inputs: 'Inputs behind this card',
   missing: 'Missing today',
   undated: 'no date',
+  feeds: 'Feed layers (stale or absent = unknown)',
+  hoursOld: (h: number) => `${h} h old`,
   footer: 'A call on weather, the rules table and mapped seafloor. Catch odds are outside it, and so is legal or navigational clearance: check current NWS marine alerts and CDFW rules before you go.',
   checked: (date: string | null) => (date ? `checked ${date}` : 'no row'),
   decisions: {
@@ -53,6 +55,7 @@ export interface FishBrainCard {
 export interface DoorPayload {
   version: string; as_of: string; date: string; region_id: string; region_name: string; precision: string;
   inputs: {id: string; name: string; source: string; as_of: string | null; state: string}[]; missing: {id: string; why: string}[];
+  intake?: {version: string; layers: {id: string; feed: string; name: string; valid_at: string | null; age_hours: number | null; state: string; why?: string}[]};
 }
 
 const C = FISH_BRAIN_COPY;
@@ -209,6 +212,8 @@ function Inputs({door}: {door: DoorPayload}) {
       <p>{door.region_name} · {door.precision} · {door.version}</p>
       <ul>{door.inputs.map(i => <li key={i.id}><strong>{i.name}</strong>: {i.source} · {i.as_of ? `${when(i.as_of)}` : C.undated} ({i.state})</li>)}</ul>
       {door.missing.length ? <><h4>{C.missing}</h4><ul>{door.missing.map((m, i) => <li key={`${m.id}-${i}`}>{m.why}</li>)}</ul></> : null}
+      {door.intake?.layers.length ? <><h4>{C.feeds}</h4><ul>{door.intake.layers.map(l => <li key={l.id}><strong>{l.name}</strong> ({l.feed}): {l.state}
+        {l.valid_at ? ` · ${when(l.valid_at)}` : ''}{l.age_hours !== null ? ` · ${C.hoursOld(l.age_hours)}` : ''}{l.why ? ` · ${l.why}` : ''}</li>)}</ul></> : null}
     </section>
   );
 }
