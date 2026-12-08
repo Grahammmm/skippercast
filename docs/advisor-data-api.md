@@ -47,6 +47,8 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `protectedSpecies` | `catalog/advisor/protected.json` | must-release species |
 | `speciesKb` | `catalog/advisor/species-kb.json` | species knowledge base |
 | `fishBrainRegions` | `catalog/advisor/fish-brain-regions.json` | Fish Brain FB02 door: the 21 fishing regions and the feed each reads |
+| `fishBrainSpots` | `catalog/advisor/fish-brain-spots.json` | Fish Brain FB04 public place index: Estero Bay shore stretches and Port San Luis sea cells |
+| `fishBrainDay` | `catalog/advisor/fish-brain-day.json` | Fish Brain FB04 frozen as-issued forecast day for the spot trial |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 

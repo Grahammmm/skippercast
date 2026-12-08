@@ -20,9 +20,11 @@ import datedRules from '../../../catalog/advisor/dated-rules.json' with {type: '
 import protectedSpecies from '../../../catalog/advisor/protected.json' with {type: 'json'};
 import speciesKb from '../../../catalog/advisor/species-kb.json' with {type: 'json'};
 import fishBrainRegions from '../../../catalog/advisor/fish-brain-regions.json' with {type: 'json'};
+import fishBrainSpots from '../../../catalog/advisor/fish-brain-spots.json' with {type: 'json'};
+import fishBrainDay from '../../../catalog/advisor/fish-brain-day.json' with {type: 'json'};
 
 export {
   homePorts, speciesCatalog, targets, primaryStrategies, searchMethods, bestBetGrounds, speciesExtra,
   lookalikes, audiencePlaybook, speciesDrivers, portAliases, speciesSynonyms, mpaNotice, publicGrounds,
-  datedRules, protectedSpecies, speciesKb, fishBrainRegions,
+  datedRules, protectedSpecies, speciesKb, fishBrainRegions, fishBrainSpots, fishBrainDay,
 };
