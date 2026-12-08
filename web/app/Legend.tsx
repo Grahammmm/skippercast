@@ -488,6 +488,8 @@ export function Legend() {
   return (
     <section class="app-legend" aria-label={t('legend.title', lang)}>
       <span class="ui-eyebrow">{t('legend.title', lang)}</span>
+      {/* The warning heads the legend: on a desktop map the legend scrolls and the time dock covers its foot, so a footer was hidden. */}
+      <p class="app-legend-note app-legend-warning">{t('legend.notForNav', lang)}</p>
       <ul>
         <ReliefRow />
         {on.map(e => <Fragment key={e.id}>{legendRow(e, shown, lang)}{drawsIn(e.id, shown) ? <Cadence id={e.id} lang={lang} /> : null}</Fragment>)}
@@ -502,7 +504,6 @@ export function Legend() {
         <Cadence id="mpas" lang={lang} />
       </ul>
       {unavailable.value.filter(id => id !== 'mpas' && !id.startsWith('preview-')).map(id => <p key={id} class="app-empty" data-unavailable={id}>{t('rail.unavailable', lang, {label: unavailableLabel(id, lang)})}</p>)}
-      <footer class="app-legend-note app-legend-warning">{t('legend.notForNav', lang)}</footer>
     </section>
   );
 }
