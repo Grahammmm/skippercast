@@ -169,8 +169,10 @@ The pointer PR needs the exact technical label
 cannot merge it before the transport exists. Never reuse or remove an owner
 hold for this. A held PR does not get an automatic code review from the merge
 driver: the lead requests the normal independent exact-head code review
-separately through Paperclip. Only the lead removes the technical label, after
-final tag and PR receipt readback, under the writer claim.
+separately through Paperclip. The operator itself removes the technical label
+under its writer claim, only after the final tag and PR receipt read back; a
+later run finds the published tag and receipt, writes nothing and prints the
+tag URL. Without them, a missing label still refuses.
 
 Before filing R8, `--apply` verifies the local envelope, QA and layer bytes
 against the candidate's pins and requires the matching hosted draft inventory.

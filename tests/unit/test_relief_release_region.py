@@ -250,6 +250,7 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
     writes = []
     filed = []
     comments = []
+    labels = {op.TRANSPORT_HOLD}
     readback = {'tagName': preview_tag, 'isDraft': True, 'assets': [dict(row) for row in assets]}
     if refusal == 'preview asset':
         readback['assets'][0]['size'] += 1
@@ -264,7 +265,7 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
     monkeypatch.setenv('HERMES_HOME', str(tmp_path))
     monkeypatch.delenv('HERMES_KANBAN_HOME', raising=False)
     monkeypatch.setattr(op, 'blob', lambda *_: pointer_bytes)
-    monkeypatch.setattr(op, 'pull', lambda _: ({'comments': comments}, {op.TRANSPORT_HOLD}))
+    monkeypatch.setattr(op, 'pull', lambda _: ({'comments': comments}, set(labels)))
     monkeypatch.setattr(op, 'preview', lambda *_: origin)
     monkeypatch.setattr(op, 'code_gate', lambda *_: None)
     monkeypatch.setattr(op, 'release_view', lambda name: readback if name == preview_tag else final or None)
@@ -299,6 +300,9 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
             final['isDraft'] = False
         elif argv[1:3] == ('pr', 'comment'):
             comments.append({'body': argv[-1]})
+        elif argv[1:3] == ('pr', 'edit'):
+            assert argv[-2:] == ('--remove-label', op.TRANSPORT_HOLD) and comments
+            labels.discard(op.TRANSPORT_HOLD)
         else:
             pytest.fail(f'unexpected command: {argv[:3]}')
         return b''
@@ -312,9 +316,15 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
         with pytest.raises(op.Refusal):
             op.run(args)
         assert writes == [('release', 'create')]
+        assert labels == {op.TRANSPORT_HOLD}
     else:
+        done = [('release', 'create'), ('release', 'edit'), ('pr', 'comment'), ('pr', 'edit')]
         op.run(args)
-        assert writes == [('release', 'create'), ('release', 'edit'), ('pr', 'comment')]
-        op.run(args)  # Idempotent reread: no existing release or PR is rewritten.
-        assert writes == [('release', 'create'), ('release', 'edit'), ('pr', 'comment')]
-        assert f'/releases/tag/{tag}' in capsys.readouterr().out
+        assert writes == done and not labels  # receipt read back, then the technical hold is lifted
+        op.run(args)  # Idempotent reread: no existing release, PR or label is rewritten.
+        assert writes == done
+        assert capsys.readouterr().out.count(f'/releases/tag/{tag}') == 2
+        comments.clear()  # without the exact receipt, a missing hold still refuses
+        with pytest.raises(op.Refusal, match='dedicated transport hold first'):
+            op.run(args)
+        assert writes == done

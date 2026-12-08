@@ -314,12 +314,16 @@ def run(args):
     scope()
     if args.apply:
         check_r8_board()
-    _, labels = pull(args)
-    require(not args.apply or TRANSPORT_HOLD in labels, 'apply requires the dedicated transport hold first')
+    pr, labels = pull(args)
     pointer_bytes = blob(args.head, f'catalog/relief/{args.region}.json')
     pointer = package.decode_document(pointer_bytes)
     package.validate_schema(pointer, package.pointer_schema())
     require(pointer['region'] == args.region, 'pointer region differs')
+    if args.apply and TRANSPORT_HOLD not in labels:
+        # A finished earlier run lifted the hold itself; anything else never had it.
+        require(transported(args, pr, pointer), 'apply requires the dedicated transport hold first')
+        print(f'{WEB}/releases/tag/{transport.release_tag(pointer)}')
+        return
     origin = preview(args, pointer_bytes, pointer)
     title, body, verdict = review_request(args, pointer_bytes, pointer, origin)
     release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
@@ -392,15 +396,35 @@ def run(args):
         ensure_release(args, tag, files, expected, note, recheck)
     pr, _ = pull(args)
     release_url = f'{WEB}/releases/tag/{tag}'
-    comment = (f'Relief transport verified at `{args.head}`: {release_url}\n\n'
-               f'R8 `{task_id}` run `{run_id}`; Central preview run `{args.preview_run}`; '
+    comment = (receipt(args, release_url)
+               + f'R8 `{task_id}` run `{run_id}`; Central preview run `{args.preview_run}`; '
                f'{len(expected)} assets match the reviewed draft by name, byte count and SHA-256. '
                'Transport is not a production deployment.')
     if not any(row['body'].strip() == comment for row in pr['comments']):
         scope()
         command('gh', 'pr', 'comment', str(args.pr), '-R', REPO, '--body', comment)
         require(any(row['body'].strip() == comment for row in pull(args)[0]['comments']), 'PR comment readback missing')
+    # Final tag and PR receipt are read back under the writer claim: lift the technical hold so the
+    # merge driver can merge the pointer with its own gates.
+    if TRANSPORT_HOLD in pull(args)[1]:
+        scope()
+        command('gh', 'pr', 'edit', str(args.pr), '-R', REPO, '--remove-label', TRANSPORT_HOLD)
+        require(TRANSPORT_HOLD not in pull(args)[1], 'transport hold is still on the PR; reconcile before retry')
     print(release_url)
+
+
+def receipt(args, release_url):
+    return f'Relief transport verified at `{args.head}`: {release_url}\n\n'
+
+
+def transported(args, pr, pointer):
+    """The exact candidate's final tag is published and its PR receipt is on the PR."""
+    tag = transport.release_tag(pointer)
+    release = release_view(tag)
+    head = receipt(args, f'{WEB}/releases/tag/{tag}')
+    return bool(release and release['tagName'] == tag and not release['isDraft']
+                and release['targetCommitish'] == args.head
+                and any(row['body'].lstrip().startswith(head) for row in pr['comments']))
 
 
 def main(argv=None):
