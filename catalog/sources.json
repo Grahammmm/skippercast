@@ -5860,6 +5860,8 @@
         "bathymetry"
       ],
       "documentation_url": "https://www.fisheries.noaa.gov/inport/item/55359",
+      "vertical_datum": "NAVD88",
+      "vertical_datum_basis": "InPort 55359 process steps: every topographic and bathymetric input was checked or transformed to NAVD88 (NGS geoid models and VDatum) before integration.",
       "adapter": "manual",
       "review_status": "candidate",
       "reviewed_at": "2026-11-17",

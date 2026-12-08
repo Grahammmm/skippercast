@@ -29,7 +29,12 @@ DATUMS = {'MLLW', 'NAVD88', 'MSL', 'EGM2008', 'unstated', 'instantaneous_sea_lev
 UP = 'elevation_positive_up'
 DOWN = 'depth_positive_down'
 CAPS = {'interpolated': 1, 'unknown': 2, 'compiled': 2, 'measured': 3}
-CONTENT_ONLY_ROLES = frozenset({'region', 'registry', 'provenance'})  # inputs keyed by content, not location
+CONTENT_ONLY_ROLES = frozenset({'region', 'registry', 'provenance', 'tidal-datums'})  # keyed by content, not location
+# Sources keep their own vertical datum (no conversion). Two named datums may share one selection only where
+# NOAA CO-OPS accepted datums at the region's tide stations put them at most this far apart: below half a foot
+# and the 0.5 m constant term of an IHO S-44 Order 1a survey's vertical uncertainty.
+DATUM_SEPARATION_LIMIT_M = 0.15
+NEAREST_STATION_LIMIT_KM = 100
 # Exact census family aliases for single known deliveries (no fuzzy match on
 # distributor, attribution, or an unrelated product with the same resolution).
 FAMILY_IDS = {
@@ -282,6 +287,52 @@ def native_zoom(resolution, a):
     return 15 if resolution <= 2 or resolution == 5 else None
 
 
+def registry_datum(datum, bound):
+    """A grid that does not state its datum takes the registry's reviewed one; a conflict is refused."""
+    declared = bound.get('vertical_datum')
+    if declared not in DATUMS or declared == 'unstated':
+        return datum
+    if datum not in ('unstated', declared):
+        raise ValueError(f'grid vertical datum {datum} differs from the registry ({declared})')
+    return declared
+
+
+def distance_km(lat, lon, box):
+    """Great-circle distance from a point to the nearest point of a WGS84 box (0 inside)."""
+    near_lat, near_lon = min(max(lat, box[1]), box[3]), min(max(lon, box[0]), box[2])
+    p1, p2, dl = math.radians(lat), math.radians(near_lat), math.radians(near_lon - lon)
+    c = math.sin(p1) * math.sin(p2) + math.cos(p1) * math.cos(p2) * math.cos(dl)
+    return 6371.0 * math.acos(min(1.0, max(-1.0, c)))
+
+
+def datum_mix(sources, box, table):
+    """None for one named datum; else the tide-station evidence that the named datums nearly coincide here.
+
+    Stations inside the region box count; with none inside, the nearest within NEAREST_STATION_LIMIT_KM.
+    Samples are never shifted: a mix wider than DATUM_SEPARATION_LIMIT_M, or one without station evidence,
+    refuses the selection.
+    """
+    named = sorted({s['vertical_datum'] for s in sources} - {'unstated'})
+    if len(named) < 2:
+        return None
+    stations = [s for s in table['stations'] if all(d in s['values_m_above_station_datum'] for d in named)]
+    near = sorted((distance_km(s['lat'], s['lon'], box), s['id'], s) for s in stations)
+    used = [s for d, _, s in near if d == 0] or [s for d, _, s in near[:1] if d <= NEAREST_STATION_LIMIT_KM]
+    if not used:
+        raise ValueError(f'mixed_vertical_datum: {"+".join(named)} with no NOAA tide station datums near the region')
+    rows = []
+    for s in used:
+        values = [s['values_m_above_station_datum'][d] for d in named]
+        rows.append({'id': s['id'], 'name': s['name'], 'epoch': s['epoch'], 'source_url': s['source_url'],
+                     'response_sha256': s['response_sha256'], 'separation_m': round(max(values) - min(values), 3)})
+    widest = max(r['separation_m'] for r in rows)
+    if widest > DATUM_SEPARATION_LIMIT_M:
+        raise ValueError(f'mixed_vertical_datum: {"+".join(named)} differ by {widest:.3f} m at NOAA station '
+                         f'{max(rows, key=lambda r: r["separation_m"])["id"]} (limit {DATUM_SEPARATION_LIMIT_M} m)')
+    return {'datums': named, 'stations': rows, 'max_separation_m': widest, 'limit_m': DATUM_SEPARATION_LIMIT_M,
+            'basis': 'NOAA CO-OPS accepted tidal datums; each source keeps its own datum, no vertical conversion.'}
+
+
 def selection(row, bound, directory, rights_reason, basis, caps, bounds):
     raw = local_path(row['path'])
     sha = receipts.sha256_file(raw)
@@ -301,6 +352,7 @@ def selection(row, bound, directory, rights_reason, basis, caps, bounds):
     if not support:
         cap = min(cap, 2)
     res, datum, convention, a, b = inspect_grid(grid, support, row, side, cap, bounds)
+    datum = registry_datum(datum, bound)
     # Manifest IDs are unique per census path, not per registry product.
     src_id = f"{bound['id']}-{receipts.sha256_bytes(str(raw).encode())[:16]}"
     rights = bound['rights']
@@ -331,6 +383,8 @@ def add_parser():
     parser.add_argument('--provenance', type=Path, default=os.environ.get('SC_RELIEF_PROVENANCE',
                         'PROVENANCE-LABELS.json'))
     parser.add_argument('--region-config', type=Path, help='defaults to regions/<id>/region.json')
+    parser.add_argument('--tidal-datums', type=Path, default=REPO / 'catalog/tidal-datums.json',
+                        help='NOAA CO-OPS station datums that bound a mixed-datum selection')
     parser.add_argument('--exclude-source', action='append', default=[], metavar='REGISTRY_ID',
                         help='skip every census row bound to this registry source id (repeatable); recorded in the '
                              'selection report and pinned in the stage params')
@@ -345,6 +399,7 @@ def main(argv=None):
         census = local_path(region.dir / 'census.json')
         config = local_path(args.region_config or REPO / 'regions' / region.id / 'region.json')
         registry, provenance, cache = map(local_path, (args.registry, args.provenance, args.cache))
+        tidal = local_path(args.tidal_datums)
         census_receipt = local_path(region.receipt_path('census'))
         legacy = census_receipt.is_file() and read_json(census_receipt).get('scope') == 'local'
         upstream = (receipts.Ref('census'),) if census_receipt.is_file() and not legacy else ()
@@ -352,7 +407,8 @@ def main(argv=None):
 
         def plan(upstream_docs):
             inputs = [receipts.Input(p, role) for p, role in ((census, 'census'), (config, 'region'),
-                                                              (registry, 'registry'), (provenance, 'provenance'))]
+                                                              (registry, 'registry'), (provenance, 'provenance'),
+                                                              (tidal, 'tidal-datums'))]
             if any(not Path(i.path).is_file() for i in inputs):
                 return receipts.Plan(inputs=inputs)
             if upstream_docs or legacy:
@@ -433,10 +489,13 @@ def main(argv=None):
                     report['reason'] = str(exc)
             order = {'certified-support': 0, 'estimated': 1, 'compiled': 2}
             sources.sort(key=lambda s: (order[s['priority_class']], s['resolution_m'], s['id']))
+            mix = datum_mix(sources, box_of(read_json(config)), read_json(tidal))
             tables = {'sources': {'schema_version': 1, 'scope': 'public', 'sources': sources},
                       'native': [s for s in sources if s['max_zoom'] is not None],
                       'selection': {'schema_version': 1, 'scope': 'public', 'region': region.id, 'files': reports,
                                     'area_basis': 'Nominal projected cell area per file; overlaps not deduplicated.'}}
+            if mix:  # absent for one named datum, so those selections stay byte-identical
+                tables['selection']['vertical_datum_mix'] = mix
             for name, table in tables.items():
                 (output / f'{name}.json').write_bytes(receipts.canonical(table))
             return {'selected': len(sources), 'census_files': len(reports)}

@@ -1,0 +1,312 @@
+{
+  "schema_version": 1,
+  "description": "NOAA CO-OPS accepted tidal datums (metres above each station datum) for California water-level stations that publish both MLLW and NAVD88. relief select reads the separation between two vertical datums at stations near a region; it never converts samples.",
+  "source": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/<id>/datums.json?units=metric",
+  "retrieved": "2026-12-08",
+  "stations": [
+    {
+      "id": "9410170",
+      "name": "San Diego",
+      "lat": 32.71556,
+      "lon": -117.17667,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.675,
+        "MSL": 2.052,
+        "MLLW": 1.155,
+        "NAVD88": 1.287
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9410170/datums.json?units=metric",
+      "response_sha256": "ad9cffd78510911ac7b495974872d5b3c22a3b60634231b32ceabbb6a27e5131"
+    },
+    {
+      "id": "9410230",
+      "name": "La Jolla",
+      "lat": 32.86689,
+      "lon": -117.25714,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.733,
+        "MSL": 2.163,
+        "MLLW": 1.331,
+        "NAVD88": 1.389
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9410230/datums.json?units=metric",
+      "response_sha256": "80a92ffe99538b754de85b3876651abf6547d526fdde4fe5246c666a3e47cff2"
+    },
+    {
+      "id": "9410660",
+      "name": "Los Angeles",
+      "lat": 33.72,
+      "lon": -118.272,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.615,
+        "MSL": 2.028,
+        "MLLW": 1.167,
+        "NAVD88": 1.229
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9410660/datums.json?units=metric",
+      "response_sha256": "7a88f82ebc0ce88ab476d0054a895f87c9ac8beb1c36f53560f61858023d341f"
+    },
+    {
+      "id": "9410678",
+      "name": "Long Beach Fire Boat Pier",
+      "lat": 33.7478,
+      "lon": -118.2158,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 7.749,
+        "MSL": 7.159,
+        "MLLW": 6.296,
+        "NAVD88": 6.411
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9410678/datums.json?units=metric",
+      "response_sha256": "7f1f17665304e62cae825e8d34f9a44601ceb28d7d00f6d47e13aae53601a02c"
+    },
+    {
+      "id": "9410840",
+      "name": "Santa Monica",
+      "lat": 34.0083,
+      "lon": -118.5,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.173,
+        "MSL": 1.594,
+        "MLLW": 0.745,
+        "NAVD88": 0.802
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9410840/datums.json?units=metric",
+      "response_sha256": "63403174b3a76f5c6b41e89eca6e1548e12a7c30617110d4a9380cc8e5654d82"
+    },
+    {
+      "id": "9411340",
+      "name": "Santa Barbara",
+      "lat": 34.40459,
+      "lon": -119.6925,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.37,
+        "MSL": 1.805,
+        "MLLW": 0.956,
+        "NAVD88": 0.998
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9411340/datums.json?units=metric",
+      "response_sha256": "6b693e49bf9e684b3aa938d93093fcf6e0d02f3be3606f250300aab1852ecb09"
+    },
+    {
+      "id": "9412110",
+      "name": "Port San Luis",
+      "lat": 35.16889,
+      "lon": -120.75417,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.704,
+        "MSL": 2.149,
+        "MLLW": 1.296,
+        "NAVD88": 1.32
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9412110/datums.json?units=metric",
+      "response_sha256": "a304bd20052be0c3b3de9da09d88b0be919b463f2c7afd90358d13a11e0403d8"
+    },
+    {
+      "id": "9413450",
+      "name": "Monterey",
+      "lat": 36.60889,
+      "lon": -121.89139,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.443,
+        "MSL": 1.893,
+        "MLLW": 1.031,
+        "NAVD88": 0.988
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9413450/datums.json?units=metric",
+      "response_sha256": "83e9865476c08b1dadba2506b1b355576f4ccc902eb8f6e10e2168a6aa7d118e"
+    },
+    {
+      "id": "9414290",
+      "name": "San Francisco",
+      "lat": 37.80631,
+      "lon": -122.46589,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 3.416,
+        "MSL": 2.773,
+        "MLLW": 1.822,
+        "NAVD88": 1.804
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414290/datums.json?units=metric",
+      "response_sha256": "7b5d1b79efb7656499fd91508fec05bce539f1eec177f42456ac6aa4b1b4c79f"
+    },
+    {
+      "id": "9414523",
+      "name": "Redwood City",
+      "lat": 37.50681,
+      "lon": -122.21191,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 4.361,
+        "MSL": 3.396,
+        "MLLW": 2.054,
+        "NAVD88": 2.414
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414523/datums.json?units=metric",
+      "response_sha256": "2701ef7edb3eb1caee0ff6faf0a93e6d71315a04fcb52acda1b854e3aeb78146"
+    },
+    {
+      "id": "9414750",
+      "name": "Alameda",
+      "lat": 37.77195,
+      "lon": -122.30026,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.838,
+        "MSL": 2.067,
+        "MLLW": 1.016,
+        "NAVD88": 1.086
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414750/datums.json?units=metric",
+      "response_sha256": "4e041d9e3d3b911a50ab194e4ed4cec1acb8daeffeffc31a0f2732985a1a71ed"
+    },
+    {
+      "id": "9414863",
+      "name": "Richmond",
+      "lat": 37.9283,
+      "lon": -122.4,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 5.189,
+        "MSL": 4.524,
+        "MLLW": 3.533,
+        "NAVD88": 3.528
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414863/datums.json?units=metric",
+      "response_sha256": "528de231a6798120c38b7ea421cda73c06a4dff4381abe803e068463bf62d2f6"
+    },
+    {
+      "id": "9415020",
+      "name": "Point Reyes",
+      "lat": 37.99417,
+      "lon": -122.97361,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.76,
+        "MSL": 2.152,
+        "MLLW": 1.206,
+        "NAVD88": 1.214
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9415020/datums.json?units=metric",
+      "response_sha256": "f3f9c849cae99593d241553e3983bb4707cf0d561d27a96014c352ed9f9c6b61"
+    },
+    {
+      "id": "9415102",
+      "name": "Martinez-Amorco Pier",
+      "lat": 38.0346,
+      "lon": -122.1252,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 12.166,
+        "MSL": 11.561,
+        "MLLW": 10.69,
+        "NAVD88": 10.515
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9415102/datums.json?units=metric",
+      "response_sha256": "bb84090a6595b70cfdf8ab704b7b148dc2ec26b0fa99b40edc07093b3faad9b9"
+    },
+    {
+      "id": "9415144",
+      "name": "Port Chicago",
+      "lat": 38.056,
+      "lon": -122.0395,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 2.558,
+        "MSL": 1.996,
+        "MLLW": 1.215,
+        "NAVD88": 0.88
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9415144/datums.json?units=metric",
+      "response_sha256": "afd372bafaab72743144f3c824f228cf8f507760634453bb34a336f7e55ed32b"
+    },
+    {
+      "id": "9416131",
+      "name": "Port of West Sacramento, Washington Lake",
+      "lat": 38.56225,
+      "lon": -121.5463,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 6.42,
+        "MSL": 5.882,
+        "MLLW": 5.22,
+        "NAVD88": 4.576
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9416131/datums.json?units=metric",
+      "response_sha256": "c4a25f89791a04e74eea457e2078b518394c3f4b4237a36701251e56687dc443"
+    },
+    {
+      "id": "9416841",
+      "name": "Arena Cove",
+      "lat": 38.91456,
+      "lon": -123.71108,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 10.402,
+        "MSL": 9.775,
+        "MLLW": 8.818,
+        "NAVD88": 8.86
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9416841/datums.json?units=metric",
+      "response_sha256": "d02a077341c08ca28d65bd958db542ca6854a497e58ac04556d1e74092f2ec2d"
+    },
+    {
+      "id": "9418767",
+      "name": "North Spit",
+      "lat": 40.76691,
+      "lon": -124.21735,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 6.307,
+        "MSL": 5.562,
+        "MLLW": 4.434,
+        "NAVD88": 4.537
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9418767/datums.json?units=metric",
+      "response_sha256": "050de75d5805ec0289a38fb9bb1e8ed51883739ef3359279dd4dbb5d42148e3a"
+    },
+    {
+      "id": "9419750",
+      "name": "Crescent City",
+      "lat": 41.74561,
+      "lon": -124.18439,
+      "epoch": "1983-2001",
+      "units": "meters",
+      "values_m_above_station_datum": {
+        "MHW": 3.024,
+        "MSL": 2.254,
+        "MLLW": 1.124,
+        "NAVD88": 1.24
+      },
+      "source_url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9419750/datums.json?units=metric",
+      "response_sha256": "6bfe7d88c126742da0a1042eb81e3535d8b901b4d79be3779bb48121e944f966"
+    }
+  ]
+}

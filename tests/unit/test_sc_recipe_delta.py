@@ -50,7 +50,7 @@ SOURCE_PINS = {
     # 2026-12-07: rebind after the NOAA H11882/H11883/H11891 survey rows (catalog pin only).
     # 2026-12-08: rebind after 87 CoNED product-grid spacings added (San Diego, Santa Barbara, Pigeon) (catalog pin only).
     # 2026-12-08: rebind after 80 Santa Monica-Palos Verdes product-grid spacings (catalog pin only).
-    'tests/unit/test_coast_recipe.py': '8d995404f596f126a8b199372b9584008ad21acc80499ce890655bf375c9a6a1',
+    'tests/unit/test_coast_recipe.py': 'ffe908a27efd40320738de32656901d17ba01b8fc75c5486f955b14ce758e118',
 }
 # Exactly the metadata files the existing validator reads for one recipe.
 READ_SET = {SCHEMA, 'catalog/sources.json', 'catalog/coastal-sectors.json',

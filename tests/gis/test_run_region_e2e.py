@@ -151,6 +151,7 @@ def test_guarded_tiny_release_through_envelope(tmp_path, monkeypatch, blank_char
     schema = fixture / 'catalog/relief/pointer.schema.json'
     schema.parent.mkdir()
     shutil.copyfile(ROOT / 'catalog/relief/pointer.schema.json', schema)
+    shutil.copyfile(ROOT / 'catalog/tidal-datums.json', fixture / 'catalog/tidal-datums.json')
     write_json(root / 'PROVENANCE-LABELS.json', {'source_rows': []})
     write_json(region.dir / 'census.json', {'summary': {'region': 'tiny'}, 'files': [
         dict(id='tiny-grid', path=str(grid), kind='elevation', units='m', admissible_now=True,
