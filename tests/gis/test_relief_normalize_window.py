@@ -118,7 +118,9 @@ def select_region(tmp_path, name, box, cache, raw):
     assert sel.main(['select', '--region', name, '--out', str(out), '--cache', str(cache), '--registry',
                      str(registry), '--provenance', str(labels), '--region-config', str(config)]) == 0
     report = sel.read(out / name / 'select' / 'selection.json')['files'][0]
-    native = load_native_manifest(out / name / 'select' / 'native.json')
+    native = sel.read(out / name / 'select' / 'native.json')
+    if native:
+        load_native_manifest(out / name / 'select' / 'native.json')  # the consumer accepts it
     return report, (Path(native[0]['path']) if native else None)
 
 
