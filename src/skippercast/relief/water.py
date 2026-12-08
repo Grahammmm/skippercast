@@ -19,6 +19,10 @@ sources disagree, mark it approximate). It may admit named NOAA project
 that lack provenance with an official NOAA project original (pinned archive in
 ``--shoreline-original DIR``), clipped to ``CONNECT_M`` corridors around those
 rows. ``water.json`` lists each substitute as approximate for the sources page.
+It may also admit named NOAA CUSP rows that lack provenance fields
+(``admit_noaa_rows``) and declare the east frame edge open water south of a
+latitude where the coast leaves the frame (``open_east_below_lat``); both are
+listed as approximate in ``water.json``.
 """
 
 from importlib.util import module_from_spec, spec_from_file_location
@@ -85,13 +89,17 @@ def _frame_bounds(bounds):
     return w, s, e, n
 
 
-def _project_frame(bounds, forward):
+def _project_frame(bounds, forward, open_east_below=None):
     w, s, e, n = bounds
     mid = (s + n) / 2
     # Include the seed as a vertex. Projecting it separately onto a chord of
     # a curved meridian can leave it slightly outside the projected frame.
-    ring = LineString([(e, s), (e, n), (w, n), (w, mid), (w, s), (e, s)])
-    east = LineString([(e, s), (e, n)])
+    # A region whose coast crosses the east edge declares the edge open water
+    # south of that latitude; only the inland remainder is checked for leaks.
+    low = s if open_east_below is None else open_east_below
+    east_side = [(e, s), (e, n)] if open_east_below is None else [(e, s), (e, low), (e, n)]
+    ring = LineString([*east_side, (w, n), (w, mid), (w, s), (e, s)])
+    east = LineString([(e, low), (e, n)])
     return (
         Polygon(_project(shapely.segmentize(ring, _FRAME_SEGMENT_DEG), forward)),
         _project(shapely.segmentize(east, _FRAME_SEGMENT_DEG), forward),
@@ -185,6 +193,7 @@ def ocean_polygon(
     connect_m: float,
     closures: Iterable[tuple[str, LineString]] = (),
     islands: Iterable[LineString] = (),
+    open_east_below: float | None = None,
 ) -> tuple[Polygon | MultiPolygon, dict]:
     """Return a WGS84 ocean polygon and its review report, without I/O.
 
@@ -194,6 +203,10 @@ def ocean_polygon(
     ``frame`` is (west, south, east, north) in WGS84; the method
     assumes the ocean contains its west midpoint and the east edge is inland.
     An ambiguous seed or an unresolved east leak is refused.
+    ``open_east_below`` (a latitude strictly inside the frame) declares the
+    east edge open water south of it, where the coast leaves the frame; the
+    edge north of it stays inland and leak-checked. It is reported as
+    approximate.
 
     ``closures`` pairs an id with a WGS84 LineString barrier across a mouth.
     Each must end within ``close_m`` of the shoreline at both ends and be at
@@ -225,7 +238,11 @@ def ocean_polygon(
     forward = Transformer.from_crs(4326, 3310, always_xy=True)
     inverse = Transformer.from_crs(3310, 4326, always_xy=True)
     frame_ll = box(*bounds)
-    frame_m, east, seed = _project_frame(bounds, forward)
+    if open_east_below is not None and not (
+            isinstance(open_east_below, (int, float)) and not isinstance(open_east_below, bool)
+            and isfinite(open_east_below) and bounds[1] < open_east_below < bounds[3]):
+        raise ValueError("open_east_below must be a latitude strictly inside the frame")
+    frame_m, east, seed = _project_frame(bounds, forward, open_east_below)
     lines_m = _project(MultiLineString(raw), forward)
     approximate, barriers = [], []
     for ident, line in closures:
@@ -285,6 +302,8 @@ def ocean_polygon(
         report["approximate_closures"] = approximate
     if rings:
         report["approximate_island_rings"] = rings
+    if open_east_below is not None:
+        report["approximate_open_east_below_lat"] = open_east_below
     return water, report
 
 
@@ -427,9 +446,20 @@ def _read_sources(data, region_id):
         if (not isinstance(row['replaces']['cell'], str) or not rows
                 or not all(isinstance(v, int) and v >= 0 for v in rows)):
             raise ValueError(f"substitute {row['id']!r} must replace named bulk rows")
-    if not admit and not substitutes:
-        raise ValueError('admits and substitutes nothing')
-    return set(admit), substitutes
+    open_east = doc.get('open_east_below_lat')
+    if open_east is not None and (isinstance(open_east, bool) or not isinstance(open_east, (int, float))
+                                  or not isfinite(open_east)):
+        raise ValueError('open_east_below_lat must be a finite latitude')
+    admit_rows = set()
+    for group in doc.get('admit_noaa_rows', []):
+        rows = group['rows']
+        if (not isinstance(group['cell'], str) or group['cell'] not in _BULK_ARCHIVES or not rows
+                or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in rows)):
+            raise ValueError('admit_noaa_rows must name approved bulk cells and row indices')
+        admit_rows.update((group['cell'], index) for index in rows)
+    if not admit and not substitutes and open_east is None and not admit_rows:
+        raise ValueError('admits, substitutes and opens nothing')
+    return set(admit), substitutes, {'open_east_below_lat': open_east, 'admit_rows': admit_rows}
 
 
 def _sources_input(ctx, inputs):
@@ -440,7 +470,7 @@ def _sources_input(ctx, inputs):
     if ctx.args.shoreline_original is None:
         return  # build holds when a substitute needs an original
     try:
-        _, substitutes = _read_sources(path.read_bytes(), mosaic.read_json(mosaic.region_config(ctx))['id'])
+        _, substitutes, _ = _read_sources(path.read_bytes(), mosaic.read_json(mosaic.region_config(ctx))['id'])
     except (ValueError, KeyError, TypeError, AttributeError, OSError):
         return  # build re-reads the pinned bytes and holds with the reason
     inputs.extend(receipts.Input(ctx.args.shoreline_original / row['archive'], 'shoreline-original-archive')
@@ -448,18 +478,18 @@ def _sources_input(ctx, inputs):
 
 
 def _sources(ctx, region_id):
-    """The pinned region source admission, or ``(set(), [], None)`` when the region lists none."""
+    """The pinned region source admission, or ``(set(), [], None, {})`` when the region lists none."""
     pending = receipts.read_receipt(ctx.region.receipt_path('water', ctx.scope))
     assert pending is not None
     expected = next((row['sha256'] for row in pending['inputs'] if row['role'] == 'water-sources'), None)
     if expected is None:
-        return set(), [], None
+        return set(), [], None, {}
     data = sources_path(ctx).read_bytes()
     observed = receipts.sha256_bytes(data)
     if observed != expected:
         raise receipts.Held(f'SHA-256 mismatch for {SOURCES}: expected {expected}, observed {observed}')
     try:
-        admit, substitutes = _read_sources(data, region_id)
+        admit, substitutes, extra = _read_sources(data, region_id)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise receipts.Held(f'unreadable {SOURCES}: {exc}') from None
     if substitutes and ctx.args.shoreline_original is None:
@@ -472,7 +502,7 @@ def _sources(ctx, region_id):
             raise receipts.Held(f"SHA-256 mismatch for NOAA original {row['archive']}: listed {row['sha256']}, "
                                 f"attempt {attempt.get(str(path))}, observed {got}")
         row['path'] = path
-    return admit, substitutes, expected
+    return admit, substitutes, expected, extra
 
 
 def _substitute_lines(substitutes, replaced, scope, metric):
@@ -571,7 +601,8 @@ def _reviewed_boundary(ctx):
     return boundary
 
 
-def _bulk_lines(ctx, frame, admit: Collection[str] = (), replace: Collection[tuple[str, int]] = ()):
+def _bulk_lines(ctx, frame, admit: Collection[str] = (), replace: Collection[tuple[str, int]] = (),
+                admit_rows: Collection[tuple[str, int]] = ()):
     import shapefile  # Optional survey dependency; not needed by the tile path.
 
     scope = box(*frame)
@@ -584,6 +615,7 @@ def _bulk_lines(ctx, frame, admit: Collection[str] = (), replace: Collection[tup
     attempt_pins = {row['path']: row['sha256'] for row in pending['inputs'] if row['role'] == 'shoreline-bulk-archive'}
     source_date = _cusp().source_date
     lines, records, archives, islands, island_records, replaced = [], [], [], [], [], {}
+    seen_rows = set()
     for cell, path, expected in jobs:
         data = path.read_bytes()
         observed = receipts.sha256_bytes(data)
@@ -607,7 +639,14 @@ def _bulk_lines(ctx, frame, admit: Collection[str] = (), replace: Collection[tup
                     geometry = _project(shape(row.shape.__geo_interface__), forward)
                     cited = str(props['SRC_CITA'] or '').strip()
                     named = str(props['SOURCE_ID'] or '').strip()
-                    if not named or not (cited or named in admit) or not source_date(props['SRC_DATE']):
+                    gated = bool(named and (cited or named in admit) and source_date(props['SRC_DATE']))
+                    if (cell, index) in admit_rows:
+                        # A reviewed region file names this NOAA row; it is listed approximate (HOLDS S1).
+                        if gated or not source_date(props['SRC_DATE']):
+                            raise receipts.Held(f'{SOURCES} admits CUSP row {cell}/{index}, which the gate '
+                                                'already admits or which lacks a source date')
+                        seen_rows.add((cell, index))
+                    elif not gated:
                         if (cell, index) in replace and not named:
                             # A substitute replaces this row; it is never shoreline or island itself.
                             replaced[(cell, index)] = geometry.intersection(scope)
@@ -623,8 +662,12 @@ def _bulk_lines(ctx, frame, admit: Collection[str] = (), replace: Collection[tup
                     if not clipped:
                         continue
                     accuracy = _accuracy(props, f'cusp-{cell}-{index}')
-                    records.append({'cell': cell, 'index': index, **_jsonable(props)})
+                    approximate = {'approximate': True} if (cell, index) in admit_rows else {}
+                    records.append({'cell': cell, 'index': index, **_jsonable(props), **approximate})
                     lines.extend((line, accuracy) for line in clipped)
+    missing = sorted(set(admit_rows) - seen_rows)
+    if missing:
+        raise receipts.Held(f'{SOURCES} admits CUSP rows that are not NOAA rows in the frame cells: {missing}')
     inputs: dict = {'archives': archives, 'records': records}
     if island_records:
         inputs['island_records'] = island_records
@@ -704,28 +747,37 @@ def build(ctx, out_dir):
     bounds = config['bounds']
     frame = _frame_bounds(bounds)
     if ctx.args.shoreline_bulk is not None:
-        admit, substitutes, sources_sha = _sources(ctx, region_id)
+        admit, substitutes, sources_sha, extra = _sources(ctx, region_id)
         replace = {(row['replaces']['cell'], index) for row in substitutes for index in row['replaces']['rows']}
-        lines, accuracies, unavailable, source_inputs, islands, replaced = _bulk_lines(ctx, frame, admit, replace)
+        admit_rows = extra.get('admit_rows', set())
+        open_east = extra.get('open_east_below_lat')
+        lines, accuracies, unavailable, source_inputs, islands, replaced = _bulk_lines(
+            ctx, frame, admit, replace, admit_rows)
         if sources_sha is not None:
             metric = Transformer.from_crs(4326, 3310, always_xy=True)
-            extra, approximate = _substitute_lines(substitutes, replaced, box(*frame), metric)
-            lines.extend(extra)
+            extra_lines, approximate = _substitute_lines(substitutes, replaced, box(*frame), metric)
+            lines.extend(extra_lines)
             accuracies = {accuracy for _, accuracy in lines}
             source_inputs['water_sources'] = {'sha256': sources_sha,
                                               'admit_blank_citation_source_ids': sorted(admit),
                                               'approximate_substitutes': approximate}
+            if admit_rows:
+                source_inputs['water_sources']['approximate_admitted_rows'] = [
+                    {'cell': cell, 'index': index} for cell, index in sorted(admit_rows)]
+            if open_east is not None:
+                source_inputs['water_sources']['approximate_open_east_below_lat'] = open_east
         _check_shoreline_input(lines, max(accuracies, default=0.0), region_id)
     else:
         if sources_path(ctx).is_file():
             raise receipts.Held(f'{SOURCES} applies only to --shoreline-bulk')
         lines, accuracies, unavailable, source_inputs = _tile_lines(ctx.water_job, region_id, bounds, frame)
-        islands = []
+        islands, open_east = [], None
     close_m = max(accuracies)
     closures = _closures(ctx, region_id)
     try:
         water, report = ocean_polygon(lines, frame, close_m=close_m, connect_m=CONNECT_M,
-                                      closures=[(row['id'], row['line']) for row in closures], islands=islands)
+                                      closures=[(row['id'], row['line']) for row in closures], islands=islands,
+                                      open_east_below=open_east)
     except ValueError as exc:  # For example no west-connected ocean, or an east leak after the cuts.
         raise receipts.Held(str(exc)) from None
     names = {row['id']: row['name'] for row in closures}

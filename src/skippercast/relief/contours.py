@@ -552,11 +552,28 @@ def _compact_morro(full, overview, budgets, sizes, view, drop_groups=False):
     return _with_features(full, [protected[i] for i in sorted(protected)])
 
 
-def _compact_arena(full, overview, budgets, sizes, view):
-    """Fit whole original lines, spreading the overview across latitude bands.
+# Regions not yet served when the coverage fitter landed. One whole line per group (_compact_morro) kept
+# only Point Arena's tip (46 of 9,050 lines); served regions keep that fitter so their reviewed bytes reproduce.
+COVERAGE_FIT_REGIONS = frozenset({
+    'point-arena-bodega', 'bodega-point-reyes', 'point-reyes-pigeon', 'santa-barbara-channel',
+    'channel-islands-north', 'outer-islands-borderland', 'santa-monica-palos-verdes',
+    'san-pedro-orange-county', 'san-diego'})
+_CELL_DEGREES = 0.05
 
-    A band's midpoint is a coverage proxy, not proof of continuous coverage.
-    Fail if even one populated overview band cannot be retained.
+
+def _coverage_cell(line):
+    """The 0.05-degree latitude/longitude cell of a line's bounding-box midpoint. Longitude matters on
+    east-west coasts (Santa Barbara Channel, the islands), where latitude bands alone collapse."""
+    xs, ys = zip(*((point[0], point[1]) for point in line))
+    return (math.floor((min(ys) + max(ys)) / (2 * _CELL_DEGREES)),
+            math.floor((min(xs) + max(xs)) / (2 * _CELL_DEGREES)))
+
+
+def _compact_arena(full, overview, budgets, sizes, view):
+    """Fit whole original lines, spreading the overview across latitude/longitude cells.
+
+    A cell's midpoint is a coverage proxy, not proof of continuous coverage.
+    Fail if even one populated overview cell cannot be retained.
     """
     visible = {id(feature) for feature in overview['features']}
     pier = view['pier_view']['contours_tier']
@@ -574,9 +591,7 @@ def _compact_arena(full, overview, budgets, sizes, view):
             protected[i] = feature
         else:
             for j, line in enumerate(geometry['coordinates']):
-                latitudes = [point[1] for point in line]
-                band = math.floor((min(latitudes) + max(latitudes)) / 0.1)  # 0.05 degrees
-                bands[(id(feature) not in visible, band)].append((i, j))
+                bands[(id(feature) not in visible, _coverage_cell(line))].append((i, j))
 
     floor = _with_features(full, list(protected.values()))
     pair = (floor, dc.overview_contours(floor))
@@ -615,14 +630,14 @@ def _compact_arena(full, overview, budgets, sizes, view):
         covered.add(_line_group(full['features'][i]))
         return True
 
-    # First reserve the least expensive visible part in every latitude band.
+    # First reserve the least expensive visible part in every latitude/longitude cell.
     # Deterministic ties preserve the original input order.
     for key, parts in sorted(bands.items()):
         if key[0]:
             continue
         if not any(add(i, j) for i, j in sorted(parts, key=lambda part: (
                 additions_for(*part)[0][0], part))):
-            raise receipts.ReceiptError(f'{overflow}; cannot retain overview latitude band {key[1]}')
+            raise receipts.ReceiptError(f'{overflow}; cannot retain overview cell {key[1]}')
 
     groups = defaultdict(list)
     for parts in bands.values():
@@ -682,7 +697,7 @@ def _selected_pair(collection, region, view):
         sizes = tuple(_json_bytes(document) + 1 for document in original)
         compacted = any(size > cap for size, cap in zip(sizes, budgets))
         if compacted:
-            if region.get('id') == 'point-arena-bodega':
+            if region.get('id') in COVERAGE_FIT_REGIONS:
                 collection = _compact_arena(collection, overview, budgets, sizes, view)
             else:
                 collection = _compact_morro(collection, overview, budgets, sizes, view,

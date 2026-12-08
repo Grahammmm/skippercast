@@ -1,0 +1,20 @@
+{
+  "region": "santa-barbara-channel",
+  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. In this frame the NOAA CUSP rows naming these NGS projects leave SRC_CITA blank; the twelve admitted rows are NOAA CUSP lines without a SOURCE_ID that are the only NOAA lines closing the shore at Ventura, Channel Islands Harbor, Port Hueneme and Point Mugu (2010 USDA-FSA photography, HOR_ACC 9 m; 2016 rows without a citation, HOR_ACC 12 m). The NOAA coast leaves the east frame edge at 34.04718 N, so the edge south of 34.048 N is open water.",
+  "admit_blank_citation_source_ids": [
+    "CA1301JA",
+    "DM10343",
+    "DM10344",
+    "GC10669",
+    "GC10860",
+    "GC10861",
+    "GC10872",
+    "GC11572",
+    "GC11918",
+    "p-CA1101"
+  ],
+  "admit_noaa_rows": [
+    {"cell": "N30W120", "rows": [836, 839, 840, 841, 842, 843, 1305, 1306, 1307, 1314, 1315, 1316]}
+  ],
+  "open_east_below_lat": 34.048
+}
