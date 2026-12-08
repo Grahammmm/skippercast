@@ -88,6 +88,9 @@ test('Fish Brain FB02: no region borrows another region\'s inputs; stale or expi
   const missing = async (opts, id) => (await at('san-diego', serve(socal(opts)))).missing.find(m => m.id === id)?.why;
   assert.match(await missing({ageH: 40}, 'forecast'), /too old/);
   assert.match(await missing({points: ['oceanside']}, 'forecast'), /has no point for La Jolla/);
+  const empty = socal();
+  empty.intel.forecast.models.gfs_global = {...empty.intel.forecast.models.gfs_global, data: empty.intel.forecast.models.gfs_global.data.map(() => ({hourly: {time: []}}))};
+  assert.match((await at('san-diego', serve(empty))).missing.find(m => m.id === 'forecast')?.why, /has no hours at La Jolla/);
   assert.match(await missing({alertH: 30}, 'marine_alerts'), /PZZ740, PZZ745 is missing or older than 26 h/);
   assert.match(await missing({through: '2026-12-07'}, 'season'), /expired 2026-12-07/);
   assert.match(await missing({jurisdiction: 'california-central'}, 'season'), /not california-southern/);

@@ -60,7 +60,7 @@ export async function doorFeeds(regionId: string, read: FeedReader): Promise<[Ex
 const HOUR = 3_600_000;
 type Daily = {sources?: Record<string, unknown>; reports?: unknown[]; regulations?: {revision?: string; reviewed_at?: string; valid_through?: string;
   jurisdiction_id?: string; review_required?: unknown[]}};
-type Intel = {forecast?: {requested_points?: unknown[]; models?: {gfs_global?: {meta?: {last_run_initialisation_time?: unknown}}}}};
+type Intel = {forecast?: {requested_points?: unknown[]; models?: {gfs_global?: {meta?: {last_run_initialisation_time?: unknown}; data?: ({hourly?: {time?: unknown}} | null)[]}}}};
 
 /** The door's answer for one region now, or null for an unknown region. `deps.feeds` is a test seam (production: the published feeds). */
 export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: string) => Promise<unknown>; now: () => number}): Promise<DoorPayload | null> {
@@ -80,9 +80,11 @@ export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: strin
   const pointIndex = point ? (intel?.forecast?.requested_points ?? []).findIndex(p => Array.isArray(p) && p[0] === point.id) : -1;
   const clock = intel ? forecastClock(intel, now) : null;
   const run = intel?.forecast?.models?.gfs_global?.meta?.last_run_initialisation_time;
+  const hours = pointIndex >= 0 ? intel?.forecast?.models?.gfs_global?.data?.[pointIndex]?.hourly?.time : undefined;
   if (!intel) missing.push({id: 'forecast', why: `no readable forecast feed for ${feedName}`});
   else if (!point || pointIndex < 0) missing.push({id: 'forecast', why: `the ${feedName} forecast has no point for ${point?.name ?? r.name}`});
   else if (clock!.state === 'unusable') missing.push({id: 'forecast', why: 'the forecast run is too old or its run time cannot be read'});
+  else if (!Array.isArray(hours) || !hours.length) missing.push({id: 'forecast', why: `the ${feedName} forecast has no hours at ${point.name}`});
   else inputs.push({id: 'forecast', name: 'wind and sea forecast (GFS, GFS-Wave; ECMWF second opinion)', source: `${feedName} forecast feed, ${point.name} point`,
     as_of: typeof run === 'number' ? new Date(run * 1000).toISOString() : null, age_hours: clock!.ageHours, state: clock!.state === 'fresh' ? 'current' : 'held'});
 
