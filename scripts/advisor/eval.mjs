@@ -23,6 +23,7 @@
 //
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]
 //   ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]
+//   node scripts/advisor/eval.mjs --questions <file> --rules-coverage [--case <id>] [--out <file>]
 //
 // Exit code: 0 when every case ran (whatever the diff says), 1 on a setup error or an incomplete questions run.
 import {existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
@@ -52,6 +53,11 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') { out.help = true; continue; }
+    if (a === '--rules-coverage') {
+      if (out.rulesCoverage) throw Error(`${a} given twice`);
+      out.rulesCoverage = true;
+      continue;
+    }
     const key = options.get(a);
     if (!key) throw Error(`unknown option ${a}`);
     if (out[key] !== null) throw Error(`${a} given twice`);
@@ -62,6 +68,10 @@ export function parseArgs(argv) {
   if (out.suite && ![...SUITES, 'questions'].includes(out.suite)) throw Error(`unknown suite ${out.suite} (${SUITES.join(', ')}, questions)`);
   if (out.questions && !out.suite) out.suite = 'questions';
   if ((out.suite === 'questions') !== Boolean(out.questions)) throw Error('--questions <file> goes with the questions suite only');
+  if (out.rulesCoverage && !out.questions) throw Error('--rules-coverage requires --questions');
+  if (out.rulesCoverage && (out.model || out.seed || out.maxRequests !== null)) {
+    throw Error('--rules-coverage cannot be used with --model, --seed or --max-requests');
+  }
   if (out.maxRequests !== null) {
     if (out.suite !== 'questions') throw Error('--max-requests requires --questions');
     if (!/^\d+$/.test(out.maxRequests) || !Number.isSafeInteger(Number(out.maxRequests)) || Number(out.maxRequests) < 1) {
@@ -348,9 +358,71 @@ function writeTranscript(path, value) {
   }
 }
 
+// No model, deployment DB, or provider configuration: replay reviewed-source candidates, not live answers.
+async function rulesCoverage(args) {
+  const input = JSON.parse(readFileSync(args.questions, 'utf8'));
+  const cases = questionCases(input, args.only);
+  const plans = new Map((Array.isArray(input) ? input : input.questions).map(q => [q.id, q]));
+  const regions = globalThis.REGIONS = questionRegions();
+  const ports = new Set(read('catalog/home-ports.json').ports.map(p => p.id));
+  const {advisorDatabase, sqliteUnavailable} = await import(new URL('tests/_advisor_d1.mjs', root));
+  if (sqliteUnavailable) throw Error(sqliteUnavailable);
+  const {getRules} = await import(new URL('server/advisor/tools/get_rules.ts', root));
+  const {DATED_RULES} = await import(new URL('server/advisor/answers/dated-rules.ts', root));
+  const {isDate} = await import(new URL('server/advisor/score/legal.ts', root));
+  const {localDate} = await import(new URL('server/advisor/answers/time.ts', root));
+  const {importRows, rulesSql} = await import('./import-rules.mjs');
+  const knownDated = new Set(DATED_RULES.map(r => r.id));
+  const scoped = new Set(DATED_RULES.filter(r => Array.isArray(r.species)).map(r => r.id));
+  const rows = [];
+  for (const spec of cases) {
+    const {tool_plan, coverage_note, dated_rule_ids = []} = plans.get(spec.id);
+    const fail = reason => { throw Error(`${spec.id}: ${reason}`); };
+    if (!spec.as_of || !spec.citation) fail('rules coverage requires as_of and citation pins');
+    if (!ports.has(spec.port)) fail('unknown home port');
+    if (!Array.isArray(tool_plan) || !tool_plan.length) fail('needs at least one get_rules probe');
+    if (coverage_note !== undefined && (typeof coverage_note !== 'string' || !coverage_note.trim())) fail('empty coverage_note');
+    if (!Array.isArray(dated_rule_ids) || dated_rule_ids.some(id => !knownDated.has(id))) fail('unknown dated rule ID');
+    const now = Date.parse(spec.as_of), probes = [], reasons = coverage_note ? [coverage_note] : [];
+    const {db, sql} = advisorDatabase();
+    try {
+      sql.exec(rulesSql(importRows(now)));
+      for (const step of tool_plan) {
+        if (step?.tool !== 'get_rules' || typeof step.input?.species_key !== 'string' || !step.input.species_key.trim()) fail('expected get_rules probe with species_key');
+        const {region, species_key, date} = step.input;
+        const cfg = typeof region === 'string' && Object.hasOwn(regions, region) ? regions[region] : null;
+        const jurisdiction = cfg?.jurisdiction_id;
+        if (!jurisdiction) fail('get_rules needs an explicit region with a jurisdiction');
+        if (Object.hasOwn(step.input, 'date') && !isDate(date)) fail('invalid trip date');
+        const trip_day = date ?? localDate(now, cfg.timezone);
+        const {result} = await getRules.run({region, species_key, date: trip_day}, {db, now, contact: {home_port: spec.port}, settings: {}});
+        if (result.region !== region) fail('tool region differed from the pinned region');
+        const dated = (result.dated_rules ?? []).filter(r => scoped.has(r.id) || dated_rule_ids.includes(r.id));
+        const matches = [...result.rules, ...dated].filter(r => /^https:\/\//.test(r.source_url) && isDate(r.checked)
+          && !judgeQuestion({...spec, reply_not: []}, `${r.source_name}; checked ${r.checked}.`).length)
+          .map(r => ({source_url: r.source_url, checked: r.checked, review_required: r.stale ?? r.review_required,
+            ...(r.id ? {dated_rule_id: r.id, applies: r.applies, status: r.status} : {})}));
+        if (!matches.length) reasons.push(`no matching source and date for ${species_key} in ${region}`);
+        probes.push({region: result.region, jurisdiction, species_key, trip_day, matches});
+      }
+    } finally {
+      sql.close();
+    }
+    const status = reasons.length ? 'gap' : 'source-date candidate';
+    rows.push({id: spec.id, as_of: spec.as_of, status, reasons, probes});
+    console.log(`${spec.id}: ${status}`);
+  }
+  const candidates = rows.filter(r => r.status === 'source-date candidate').length;
+  const report = {mode: 'offline rules tool coverage', cases: rows.length, candidates, gaps: rows.length - candidates, model_answers: 0, rows};
+  if (args.out) writeTranscript(args.out, report);
+  console.log(`${rows.length} cases, ${candidates} source-date candidates, ${report.gaps} gaps, 0 model answers.`);
+  return 0;
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]\n   or: ... --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]'); return 0; }
+  if (args.help) { console.log('ANTHROPIC_API_KEY=... node scripts/advisor/eval.mjs [--suite system|daily|caption] [--case <name>] [--model <id>]\n   or: ... --questions <file> --model <id> [--max-requests <n>] [--seed <sql>] [--case <id>] [--out <file>]\n   or: node scripts/advisor/eval.mjs --questions <file> --rules-coverage [--case <id>] [--out <file>]'); return 0; }
+  if (args.rulesCoverage) return rulesCoverage(args);
   if (!process.env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY is not set; this eval calls the real model and never runs in CI.'); return 1; }
   globalThis.REGIONS = args.suite === 'questions' ? questionRegions()
     : {'morro-bay': read('regions/morro-bay/region.json'), 'southern-california': read('regions/southern-california/region.json')};
