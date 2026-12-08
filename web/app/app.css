@@ -316,8 +316,15 @@ body { background: var(--bg); color: var(--text); font: var(--weight-regular) va
      column (sticky to the app's bottom edge), so it stays whole in the window from 1,024 x 768 up. The stage clips instead of
      hiding its overflow, because a hidden-overflow stage would be the dock's scroll container and the sticky rule would do nothing. */
   .app { overflow-y: auto; }
+  .app-main { container-type: size; }
   .app-main > .app-stage { display: flex; flex-direction: column; overflow: clip; }
   .app-main > .app-stage > .app-dock { position: sticky; left: auto; right: auto; bottom: var(--space-4); flex: none; margin: auto var(--space-4) var(--space-4); z-index: var(--z-map-chrome); }
+  /* 100cqh is the space left for the stage below the header and forecast. The stage can be taller than that;
+     keep the scrollable legend above the sticky dock even then. Reserve the day chip, strip and dock padding,
+     their borders, the bottom inset and a small gap. */
+  .app-main > .app-stage > .app-chrome-left {
+    bottom: calc(max(0px, 100% - 100cqh) + var(--touch-min) + 2 * var(--space-1) + 2 * var(--space-2) + var(--space-4) + var(--space-2) + 4px);
+  }
 }
 
 @media (max-width: 1023px) {

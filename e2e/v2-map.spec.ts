@@ -1609,6 +1609,34 @@ test('the scrolling legend does not clip its basis popovers', async ({page, page
   expect(pageErrors).toEqual([]);
 });
 
+test('desktop Chart keeps the contour navigation warning above the timeline', async ({page, v2, isMobile}) => {
+  test.skip(isMobile, 'the phone legend is in its own sheet');
+  await holdCoastData(page);
+  for (const [width, height] of [[1200, 800], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({width, height});
+    await v2.open('app', {region: 'morro-bay', presentation: 'chart', layers: 'seafloor,currents'});
+    const warning = page.locator('[data-stamp="depth-contours"]');
+    await expect(warning).toContainText('not for navigation');
+    // Reproduce a wrapped header and long forecast above the stage without depending on live forecast text.
+    await page.locator('.app-masthead').evaluate(el => { el.style.minHeight = 'calc(100vh - 460px)'; });
+    // Scroll the legend itself, not the page: the forecast dock is already visible.
+    await warning.evaluate(el => {
+      const legend = el.closest('.app-legend')!;
+      legend.scrollTop += el.getBoundingClientRect().bottom - legend.getBoundingClientRect().bottom + 8;
+    });
+    await expect.poll(async () => warning.evaluate(el => {
+      const {left, right, top, bottom} = el.getBoundingClientRect();
+      const stage = document.querySelector('.app-stage')!.getBoundingClientRect();
+      const legend = el.closest('.app-legend')!.getBoundingClientRect();
+      const dock = document.querySelector('.app-dock')!.getBoundingClientRect();
+      const hit = (x: number, y: number) => el.contains(document.elementFromPoint(x, y));
+      return {stageExtends: stage.bottom > innerHeight, legendClear: legend.bottom <= dock.top,
+        warningClear: top >= 0 && bottom <= dock.top && hit(left + 2, top + 2) && hit(right - 2, bottom - 2)};
+    }), {message: `${width}×${height}: the entire warning is reachable without scrolling the page`, timeout: 3500})
+      .toEqual({stageExtends: true, legendClear: true, warningClear: true});
+  }
+});
+
 // RF1935-2 (UX audit S4-15): on the desktop the five layer presets wrap inside the layer rail, the rail keeps a native vertical scroll
 // track, and neither the rail nor its focus order collides with the map's controls. Geometry is measured in a real browser.
 const RAIL = '.app-stage > .app-rail';

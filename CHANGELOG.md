@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The desktop Chart keeps its scrollable legend and contour navigation warning above the forecast timeline when the map extends below the window.
+
 - Chart depth shading keeps the park tint on dry land without drawing it over water, where straight park boundaries could look like steps in the seabed.
 
 - The fleet AIS health check flags message silence after two hours. Listener heartbeat and processor alerts still use three hours.
