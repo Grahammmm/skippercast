@@ -113,14 +113,14 @@ export interface SpotAnswer {
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null};
 }
-export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; served_at: string; answers: SpotAnswer[]}
+export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[]}
 
 export const SPOT_COPY = {
   heading: 'Spot trial · one frozen day',
-  intro: (day: string, issued: string) => `Answers for ${day} from the forecast issued ${issued}, replayed as of that time.`,
+  intro: (day: string, issued: string, asOf: string) => `Answers for ${day} from the forecast issued ${issued}, replayed as of ${asOf} (its last alert and closure check).`,
   exposure: 'Exposure at the start of your free time',
   window: 'Window',
-  age: 'Forecast age when issued',
+  age: 'Forecast age at the replay time',
   unknowns: 'Unknowns',
   decisions: {'go': 'Worth considering', 'skip': 'Skip', 'do-not-target': 'Do not target', 'cannot-recommend': 'Cannot recommend', 'no-call': 'No call'} as Record<string, string>,
 };
@@ -146,7 +146,7 @@ function SpotTrial() {
       <h2 id="fb-spot">{S.heading}</h2>
       {failed ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p> : !card ? <p>{ADMIN_COPY.loading}</p> : (
         <>
-          <p>{S.intro(card.frozen_day, when(card.issued_at))} <em>{card.label}</em> · {card.recipe}</p>
+          <p>{S.intro(card.frozen_day, when(card.issued_at), when(card.as_of))} <em>{card.label}</em> · {card.recipe}</p>
           {card.answers.map(a => (
             <article key={a.id} class="admin-health" aria-labelledby={`fb-spot-${a.id}`}>
               <h3 id={`fb-spot-${a.id}`} class={tone(a.result.decision)}>{a.title}: {S.decisions[a.result.decision] ?? a.result.decision}</h3>

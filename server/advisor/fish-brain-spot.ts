@@ -10,12 +10,13 @@
 // then fit, then one winner: shorter travel, then earlier start, then stable id. Result: one window, 2-3 reasons, data age
 // and unknowns, labelled early, unproven. Vetoes:
 //  - do-not-target: the rules table has every target species closed, or the place lies inside a protected area;
-//  - skip: an active alert over the trip, a personal limit (range, fuel, free time, wind, sea), or a material wave train
+//  - skip: an active alert over the trip, a personal limit (range, fuel, free time, wind, sea), a reviewed entrance
+//    restriction, or a material wave train
 //    that is open and head-on to the beach and higher offshore than the angler's surf limit (a conservative veto only:
 //    offshore waves never clear a beach);
-//  - cannot-recommend: a required check is missing, old, ambiguous or only partly clear (alerts, rules, closure screen,
-//    measured facing, local surf);
-//  - no-call: the frozen day does not cover the trip.
+//  - cannot-recommend: a required check is missing, old, from after the replay time, ambiguous or only partly clear
+//    (alerts, rules, closure screen, measured facing, local surf, a boat launch's bar or harbor-entrance assessment);
+//  - no-call: the frozen day does not cover the trip (another date, or hours it does not hold).
 // A veto names no place it chose: no area, sector, cell or stretch. A shore request names its own place, so the shore
 // answer always carries that place's measured exposure (the comparison G asked for), never a "go" from offshore data:
 // a beach needs a separate local surf check. Lee is "less direct", never protected. Not a catch prediction, a legal
@@ -39,7 +40,8 @@ export interface SpotIndex {version: string; as_of: string | null; shore: ShoreS
 export interface WavePart {kind: string; ft: number; s: number | null; from: number}
 export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust_kt: number | null; wind_from: number | null; wave_ft: number | null; parts: WavePart[]}
 export interface FrozenDay {
-  version: string; date: string; issued_at: string; direction: string;
+  /** `as_of`: the latest of the forecast issue and the day's alert and closure checks; a replay runs as of it. */
+  version: string; date: string; issued_at: string; as_of?: string; direction: string;
   models: {wind: {id: string; run: string}; waves: {id: string; run: string}};
   points: Record<string, {hours: DayHour[]}>;
   alerts: Record<string, {role: string; checked_at: string | null; status: string; alerts: {event: string; onset: string | null; ends: string | null}[]}>;
@@ -49,6 +51,9 @@ export interface FrozenDay {
 export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
 /** A separate, reviewed local surf check for one shore place: its source, issue time and hourly upper bound (ft). */
 export interface LocalSurf {source: string; issued_at: string; hours: {t: string; max_ft: number}[]}
+/** A reviewed bar or harbor-entrance record for one launch: either reviewed not applicable (`applies: false`, standing),
+ *  or a current assessment for one date: `clear` over local hours [start, end], or `restricted`. */
+export interface EntranceCheck {source: string; reviewed_at: string; applies: boolean; date?: string; status?: 'clear' | 'restricted'; hours?: {start: string; end: string}}
 
 interface Common {date: string; available: {start: string; end: string}; fish_min: number; target: string; species: string[]}
 export interface ShoreRequest extends Common {mode: 'shore'; place: string; surf_limit_ft: number}
@@ -57,7 +62,7 @@ export interface BoatRequest extends Common {
   burn_gph: number; idle_gph: number; max_gust_kt: number; max_wave_ft: number; destination?: string | null;
 }
 export type SpotRequest = ShoreRequest | BoatRequest;
-export interface SpotInputs {index: SpotIndex; day: FrozenDay; rules: SpotRules; local_surf?: Record<string, LocalSurf>; as_of?: string}
+export interface SpotInputs {index: SpotIndex; day: FrozenDay; rules: SpotRules; local_surf?: Record<string, LocalSurf>; entrance?: Record<string, EntranceCheck>; as_of?: string}
 
 export interface PartExposure {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
 export interface StretchExposure {
@@ -91,6 +96,10 @@ const minutes = (hhmm: string): number | null => { const m = /^(\d{2}):(\d{2})$/
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const hourMin = (h: DayHour) => +h.t.slice(11, 13) * 60 + +h.t.slice(14, 16);
 const uniqBy = (xs: Unknown[]) => xs.filter((x, i) => xs.findIndex(y => y.id === x.id) === i);
+/** A check time that exists and is not after the replay time (a replay never uses evidence from its future). */
+const checkedBy = (t: string | null | undefined, at: number) => { const x = t ? Date.parse(t) : NaN; return Number.isFinite(x) && x <= at; };
+const otherDay = (day: FrozenDay, req: SpotRequest) => req.date !== day.date ? `the frozen forecast day covers only ${day.date}` : null;
+const CLOSURES_UNCHECKED = 'the protected-area screen is missing or dated after the replay time';
 
 /** The day's hours a local interval [s, e) touches, or null when any of them is missing from the frozen day. */
 function hoursIn(day: FrozenDay, point: string, s: number, e: number): DayHour[] | null {
@@ -113,8 +122,8 @@ function epochAt(day: FrozenDay, point: string, m: number): number | null {
 function alertGate(day: FrozenDay, role: string, asOf: number, from: number | null, to: number | null): {unchecked?: string; active?: string} {
   const zone = Object.entries(day.alerts).find(([, z]) => z.role === role);
   const checked = zone?.[1].checked_at ? Date.parse(zone[1].checked_at) : NaN;
-  if (!zone || zone[1].status !== 'ok' || !Number.isFinite(checked) || asOf - checked > ALERT_MAX_H * 3600_000)
-    return {unchecked: 'the NWS marine alert check for this coast is missing or old'};
+  if (!zone || zone[1].status !== 'ok' || !checkedBy(zone[1].checked_at, asOf) || asOf - checked > ALERT_MAX_H * 3600_000)
+    return {unchecked: 'the NWS marine alert check for this coast is missing, old or dated after the replay time'};
   if (from === null || to === null) return {};
   const hit = zone[1].alerts.find(a => {
     const on = a.onset ? Date.parse(a.onset) / 1000 : -Infinity, end = a.ends ? Date.parse(a.ends) / 1000 : Infinity;
@@ -158,7 +167,7 @@ const RANK: Record<Status, number> = {pass: 0, missing: 1, hazard: 2, coverage: 
 const DECISION: Record<Status, SpotDecision> = {pass: 'go', missing: 'cannot-recommend', hazard: 'skip', coverage: 'no-call'};
 
 function base(req: SpotRequest, inp: SpotInputs) {
-  const asOf = inp.as_of ?? inp.day.issued_at, at = Date.parse(asOf);
+  const asOf = inp.as_of ?? inp.day.as_of ?? inp.day.issued_at, at = Date.parse(asOf);
   const runs = [inp.day.models.wind.run, inp.day.models.waves.run].map(x => Date.parse(x));
   return {asOf, at, common: {label: SPOT_LABEL, recipe: SPOT_RECIPE, mode: req.mode, date: req.date, as_of: asOf, target: req.target,
     fit: 'insufficient evidence' as const, data_age_h: runs.every(Number.isFinite) ? r1((at - Math.min(...runs)) / 3600_000) : null}};
@@ -177,11 +186,12 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const all = inp.index.shore.filter(s => s.habitat_id === req.place);
   const stretches = all.filter(s => s.normal_deg !== null && s.normal_spread_deg && !s.unknowns.some(u => u.id === 'aspect'));
   const surf = inp.local_surf?.[req.place] ?? null;
+  const surfValid = !!surf && typeof surf.source === 'string' && surf.source.trim() !== '' && checkedBy(surf.issued_at, at) && Array.isArray(surf.hours);
   const rules = rulesGate(inp.rules, req.species, req.date);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
   const point = all[0]?.area_id ?? '';
   const alerts = alertGate(inp.day, 'coastal', at, s0 === null ? null : epochAt(inp.day, point, s0), e0 === null ? null : epochAt(inp.day, point, e0));
-  const unknowns = uniqBy([...stretches.flatMap(s => s.unknowns).filter(u => !(surf && u.id === 'local_surf')),
+  const unknowns = uniqBy([...stretches.flatMap(s => s.unknowns).filter(u => !(surfValid && u.id === 'local_surf')),
     ...(all.length > stretches.length ? [{id: 'aspect', why: `${all.length - stretches.length} of ${all.length} stretches here have no single measured facing and are left out`}] : []), RECHECK]);
   const area = all[0]?.area ?? req.place;
   const first = s0 === null ? null : hoursIn(inp.day, point, s0, s0 + 1)?.[0] ?? null;
@@ -191,9 +201,12 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
     reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure, trip: null,
     data: dataOf(inp, 'coastal', rules.checked, surf), ...extra});
   if (!all.length) return {...out('cannot-recommend', [NO_PLACE]), exposure: null};
-  if (s0 === null || e0 === null || e0 - s0 < req.fish_min) return out('skip', ['your free time is shorter than your fishing time']);
+  const notDay = otherDay(inp.day, req) ?? (checkedBy(inp.day.issued_at, at) ? null : 'the frozen forecast was issued after the replay time');
+  if (notDay) return {...out('no-call', [notDay]), exposure: null};
+  if (s0 === null || e0 === null || !(req.fish_min > 0) || e0 - s0 < req.fish_min) return out('skip', ['your free time is shorter than your fishing time']);
   const closures = inp.day.closures.places[req.place];
   if (!closures) return out('cannot-recommend', ['this beach has not been screened against the protected-area map']);
+  if (!checkedBy(inp.day.closures.checked_at, at)) return out('cannot-recommend', [CLOSURES_UNCHECKED]);
   if (closures.some(c => c.how === 'inside')) return out('do-not-target', ['this beach lies inside a marine protected area']);
   if (rules.closed) return out('do-not-target', [rules.closed]);
   if (!stretches.length) return out('cannot-recommend', ['no stretch of this beach has one measured facing']);
@@ -211,10 +224,16 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
     const score = Math.max(0, ...ex.flatMap(e => e.parts).filter(p => p.ft >= MATERIAL_FT && p.exposure !== 'less direct').map(p => p.incidence * p.ft));
     if (direct) { cands.push({status: 'hazard', why: [`open and head-on to ${partWords(direct)} offshore, above your ${req.surf_limit_ft} ft surf limit (offshore height, not surf)`], s, stretch: st, score}); continue; }
     if (!surf) { cands.push({status: 'missing', why: ['no reviewed local surf check for this beach: offshore waves cannot clear it'], s, stretch: st, score}); continue; }
-    const over = hours.map(h => surf.hours.find(x => x.t === h.t)).find(x => !x || x.max_ft > req.surf_limit_ft);
-    cands.push(over === undefined ? {status: 'pass', why: [], s, stretch: st, score}
-      : over ? {status: 'hazard', why: [`the local surf check reaches ${over.max_ft} ft, above your ${req.surf_limit_ft} ft limit`], s, stretch: st, score}
-        : {status: 'missing', why: ['the local surf check does not cover your free time'], s, stretch: st, score});
+    // A pass needs a valid check (named source, issued by the replay time) with a finite bound for every hour of the window:
+    // a missing, malformed or partial hour is missing coverage, never a pass.
+    const valid = surfValid;
+    const bounds = valid ? hours.map(h => surf.hours.find(x => x?.t === h.t) ?? null) : [];
+    if (!valid || !bounds.length || bounds.some(x => !x || typeof x.max_ft !== 'number' || !Number.isFinite(x.max_ft) || x.max_ft < 0)) {
+      cands.push({status: 'missing', why: [valid ? 'the local surf check does not cover your whole free time' : 'the local surf check is unnamed, malformed or issued after the replay time'], s, stretch: st, score}); continue;
+    }
+    const over = bounds.find(x => x!.max_ft > req.surf_limit_ft);
+    cands.push(over ? {status: 'hazard', why: [`the local surf check reaches ${over.max_ft} ft, above your ${req.surf_limit_ft} ft limit`], s, stretch: st, score}
+      : {status: 'pass', why: [], s, stretch: st, score});
   }
   const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || a.score - b.score || a.s - b.s || (a.stretch.id < b.stretch.id ? -1 : 1))[0]!;
   const ex = exposure?.find(e => e.id === best.stretch.id) ?? null, w = ex ? worst(ex) : null;
@@ -232,6 +251,23 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
 
 const zoneMetres = (c: [number, number]) => Math.hypot((c[0] - ZONE.lon) * 111_320 * Math.cos(rad(ZONE.lat)), (c[1] - ZONE.lat) * 110_540);
 
+const ENTRANCE_MISSING = 'no reviewed bar or harbor-entrance assessment for this launch covers your trip, and none is reviewed not applicable';
+const OTHERWISE_FITS = 'range, fuel, free time, alerts, gusts and offshore waves otherwise fit; a trip is named only after that review';
+/** The launch's bar or harbor-entrance gate over local minutes [s, e) (null: the record alone). Fails closed: a missing,
+ *  unnamed, future-dated, other-date or partial record is missing; a restriction is a hazard; only a reviewed
+ *  not-applicable record or a clear assessment for the trip date covering the whole trip passes (design: "Boat reach"). */
+function entranceGate(chk: EntranceCheck | null, req: BoatRequest, at: number, s: number | null, e: number | null): {status: Status; why: string[]} {
+  const missing = {status: 'missing' as const, why: [ENTRANCE_MISSING, OTHERWISE_FITS]};
+  if (!chk || typeof chk.source !== 'string' || !chk.source.trim() || !checkedBy(chk.reviewed_at, at)) return missing;
+  if (chk.applies === false) return {status: 'pass', why: []};
+  if (chk.applies !== true || chk.date !== req.date) return missing;
+  if (chk.status === 'restricted') return {status: 'hazard', why: ['the reviewed harbor-entrance assessment restricts passage on your trip date']};
+  if (chk.status !== 'clear') return missing;
+  const h0 = minutes(chk.hours?.start ?? ''), h1 = minutes(chk.hours?.end ?? '');
+  if (h0 === null || h1 === null || (s !== null && s < h0) || (e !== null && e > h1)) return missing;
+  return {status: 'pass', why: []};
+}
+
 /** The boat answer from one launch: the best eligible (cell, start), or the veto with no place. */
 export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
   const {at, common} = base(req, inp);
@@ -241,16 +277,21 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
   const point = cells[0]?.forecast_point ?? '';
   const alerts = alertGate(inp.day, 'coastal', at, null, null);
   const spendable = r1(req.fuel_gal - req.reserve_gal);
-  const unknowns = uniqBy([...cells.flatMap(c => c.unknowns), {id: 'launch_hours', why: 'launch and recovery hours are not in the index: check them with the harbor'}, RECHECK]);
+  const entrance = inp.entrance?.[req.launch] ?? null;
+  const entranceOk = !!entrance && entranceGate(entrance, req, at, null, null).status === 'pass';
+  const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), {id: 'launch_hours', why: 'launch and recovery hours are not in the index: check them with the harbor'}, RECHECK]);
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} a ${req.target} boat trip on ${req.date}: ${reasons[0]}.`,
     reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null,
     data: dataOf(inp, 'coastal', rules.checked, null), ...extra});
   if (!cells.length) return out('cannot-recommend', [NO_PLACE]);
+  const notDay = otherDay(inp.day, req) ?? (checkedBy(inp.day.issued_at, at) ? null : 'the frozen forecast was issued after the replay time');
+  if (notDay) return out('no-call', [notDay]);
   if (rules.closed) return out('do-not-target', [rules.closed]);
   if (rules.missing) return out('cannot-recommend', [rules.missing]);
   if (alerts.unchecked) return out('cannot-recommend', [alerts.unchecked]);
-  if (s0 === null || e0 === null) return out('skip', ['your free time could not be read']);
+  if (!checkedBy(inp.day.closures.checked_at, at)) return out('cannot-recommend', [CLOSURES_UNCHECKED]);
+  if (s0 === null || e0 === null || !(req.fish_min > 0)) return out('skip', ['your free time could not be read']);
   type Cand = {status: Status; why: string[]; cell: SeaCell; s: number; trip?: NonNullable<SpotResult['trip']>; fish?: [number, number]; ret?: number; gust?: number; wave?: number; period?: number | null};
   const cands: Cand[] = [];
   for (const c of cells) {
@@ -280,6 +321,8 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
         cands.push({status: 'hazard', why: [`gusts reach ${r1(gust)} kt by ${when} before you could be back, over your ${req.max_gust_kt} kt limit`], cell: c, s}); continue;
       }
       if (wave > req.max_wave_ft) { cands.push({status: 'hazard', why: [`offshore waves reach ${r1(wave)} ft during the trip, over your ${req.max_wave_ft} ft limit`], cell: c, s}); continue; }
+      const gate = entranceGate(entrance, req, at, s, s + total);
+      if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s}); continue; }
       cands.push({status: 'pass', why: [], cell: c, s, trip: {...trip, max_gust_kt: r1(gust), max_wave_ft: r1(wave)}, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period});
     }
   }

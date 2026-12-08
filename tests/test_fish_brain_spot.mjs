@@ -72,7 +72,9 @@ test('Port San Luis: two public Diablo coast cells by water, outside the Diablo 
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
 const DAY = JSON.parse(readFileSync(new URL('../catalog/advisor/fish-brain-day.json', import.meta.url), 'utf8'));
 const OPEN_REEF = [{species: 'rockfish', checked: '2026-11-30'}, {species: 'lingcod', checked: '2026-11-30'}];
-const inputs = (over = {}) => ({index: INDEX, day: DAY, rules: [...OPEN_REEF, {species: 'surfperch', checked: '2026-11-30'}], ...over});
+/** A test-only reviewed entrance assessment for the skiff's launch (no real one exists yet: the card fails closed). */
+const ENTRANCE = {'port-san-luis-launch': {source: 'test entrance review', reviewed_at: DAY.issued_at, applies: true, date: DAY.date, status: 'clear', hours: {start: '05:00', end: '17:00'}}};
+const inputs = (over = {}) => ({index: INDEX, day: DAY, rules: [...OPEN_REEF, {species: 'surfperch', checked: '2026-11-30'}], entrance: ENTRANCE, ...over});
 const shore = (place, over = {}) => ({mode: 'shore', place, date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120,
   target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3, ...over});
 const SKIFF = {mode: 'boat', launch: 'port-san-luis-launch', date: DAY.date, available: {start: '06:30', end: '10:30'}, fish_min: 90, overhead_min: 30,
@@ -155,7 +157,7 @@ test('Port San Luis skiff: the nearer sector by fuel; less fuel, a missed return
   assert.match(go.instruction, /^From Port San Luis Boat Launch Facility, bottom-fish the public Diablo coast \(nearer sector/);
   assert.equal(go.reasons.length, 3);
   assert.match(go.reasons[0], /uses about 5\.6 of the 8 gal you can spend/);
-  assert.deepEqual(go.unknowns.map(u => u.id), ['current', 'entrance', 'structure', 'launch_hours', 'departure_recheck']);
+  assert.deepEqual(go.unknowns.map(u => u.id), ['current', 'structure', 'launch_hours', 'departure_recheck']);
 
   const far = evaluateSpot({...SKIFF, destination: 'psl-diablo-far'}, inputs());
   assert.equal(far.decision, 'skip', 'a mandatory farther sector is not swapped for the nearer one');
@@ -191,7 +193,7 @@ test('gates before fit: rules, alerts and closures veto with no place named', ()
   cases.push([evaluateSpot(SKIFF, inputs({day: warned})), 'skip', /NWS Gale Warning covers this coast during your trip/]);
   cases.push([evaluateSpot(shore('cayucos-beach', {}), inputs({day: warned, local_surf: surfCheck(2)})), 'skip', /NWS Gale Warning covers this coast/]);
   const unchecked = {...DAY, alerts: {...DAY.alerts, [coastal]: {...DAY.alerts[coastal], checked_at: null}}};
-  cases.push([evaluateSpot(SKIFF, inputs({day: unchecked})), 'cannot-recommend', /alert check for this coast is missing or old/]);
+  cases.push([evaluateSpot(SKIFF, inputs({day: unchecked})), 'cannot-recommend', /alert check for this coast is missing, old or dated after the replay time/]);
   const mpa = {...DAY, closures: {...DAY.closures, places: {...DAY.closures.places, 'psl-diablo-near': [{name: 'Test SMR', how: 'inside'}], 'psl-diablo-far': [{name: 'Test SMR', how: 'touches'}]}}};
   cases.push([evaluateSpot(SKIFF, inputs({day: mpa})), 'do-not-target', /every reachable sector lies in a protected area/]);
   const unscreened = {...DAY, closures: {...DAY.closures, places: {...DAY.closures.places, 'cayucos-beach': undefined}}};
@@ -208,6 +210,93 @@ test('gates before fit: rules, alerts and closures veto with no place named', ()
   assert.equal(r.decision, 'skip');
   assertNoPlace(r);
   assert.equal(evaluateSpot({...SKIFF, fuel_gal: 16}, inputs({day: nearShut})).where.sector, INDEX.sea.find(c => c.id === 'psl-diablo-far').sector);
+});
+
+test('a local surf check passes only with a valid bound for every hour of the window (RETURN 1)', () => {
+  const ok = surfCheck(2)['cayucos-beach'];
+  const run = surf => evaluateSpot(shore('cayucos-beach'), inputs({local_surf: {'cayucos-beach': surf}}));
+  assert.equal(run(ok).decision, 'go');
+  const nine = `${DAY.date}T09:00`;
+  const cases = [
+    ['empty hours', {...ok, hours: []}, /does not cover your whole free time/],
+    ['one hour of every window missing', {...ok, hours: ok.hours.filter(h => !h.t.startsWith(nine) && !h.t.startsWith(`${DAY.date}T10:00`))}, /does not cover your whole free time/],
+    ['a malformed hour', {...ok, hours: ok.hours.map(h => (h.t.startsWith(nine) ? {t: h.t, max_ft: 'low'} : h))}, /does not cover your whole free time/],
+    ['a null hour', {...ok, hours: [null, ...ok.hours]}, null],
+    ['no source', {...ok, source: ''}, /unnamed, malformed or issued after the replay time/],
+    ['issued after the replay time', {...ok, issued_at: '2026-12-09T00:00:00Z'}, /unnamed, malformed or issued after the replay time/],
+  ];
+  for (const [name, surf, why] of cases) {
+    const r = run(surf);
+    if (name === 'a null hour') { assert.equal(r.decision, 'go', 'a stray null entry is ignored when every hour is covered'); continue; }
+    assert.equal(r.decision, 'cannot-recommend', name);
+    assert.match(r.reasons.join(' | '), why, name);
+    assert.equal(r.window, null, name);
+    assert.ok(r.unknowns.some(u => u.id === 'local_surf') === (name === 'no source' || name === 'issued after the replay time'), name);
+  }
+});
+
+test('a boat trip needs a reviewed entrance record: missing, stale, other-date or partial fail closed (RETURN 2)', () => {
+  const run = entrance => evaluateSpot(SKIFF, inputs({entrance}));
+  const e = ENTRANCE['port-san-luis-launch'];
+  const missing = run(undefined);
+  assert.equal(missing.decision, 'cannot-recommend');
+  assert.match(missing.reasons[0], /no reviewed bar or harbor-entrance assessment for this launch covers your trip/);
+  assert.ok(missing.unknowns.some(u => u.id === 'entrance'));
+  assertNoPlace(missing);
+  for (const [name, chk] of [['unnamed', {...e, source: ''}], ['reviewed after the replay time', {...e, reviewed_at: '2026-12-09T00:00:00Z'}],
+    ['another date', {...e, date: '2026-12-11'}], ['no status', {...e, status: undefined}], ['partial hours', {...e, hours: {start: '06:30', end: '08:30'}}],
+    ['no hours', {...e, hours: undefined}], ['applies not a boolean', {...e, applies: 'yes'}]]) {
+    const r = run({'port-san-luis-launch': chk});
+    assert.equal(r.decision, 'cannot-recommend', name);
+    assertNoPlace(r);
+  }
+  const restricted = run({'port-san-luis-launch': {...e, status: 'restricted'}});
+  assert.equal(restricted.decision, 'skip');
+  assert.match(restricted.reasons[0], /restricts passage/);
+  assertNoPlace(restricted);
+  const cleared = run(ENTRANCE);
+  assert.equal(cleared.decision, 'go');
+  assert.ok(!cleared.unknowns.some(u => u.id === 'entrance'));
+  const notApplicable = run({'port-san-luis-launch': {source: 'test review: no bar at this launch', reviewed_at: DAY.issued_at, applies: false}});
+  assert.equal(notApplicable.decision, 'go');
+  assert.deepEqual(notApplicable.window, cleared.window);
+  // A clear assessment from 08:00 only: the trip moves inside it (out at 08:00), never earlier.
+  const later = run({'port-san-luis-launch': {...e, hours: {start: '08:00', end: '17:00'}}});
+  assert.equal(later.decision, 'go');
+  assert.deepEqual(later.window, {start: '08:30', end: '10:00', return_by: '10:15'});
+});
+
+test('a request for another date gets no call, shore and boat (RETURN 3)', () => {
+  const other = '2026-12-11';
+  for (const r of [evaluateSpot(shore('cayucos-beach', {date: other}), inputs({local_surf: surfCheck(2)})), evaluateSpot({...SKIFF, date: other}, inputs())]) {
+    assert.equal(r.decision, 'no-call', r.mode);
+    assert.match(r.reasons[0], /the frozen forecast day covers only 2026-12-10/);
+    assert.equal(r.window, null); assert.equal(r.where, null); assert.equal(r.exposure, null);
+    assert.match(r.instruction, /on 2026-12-11: the frozen forecast day covers only 2026-12-10\.$/);
+  }
+});
+
+test('the replay runs as of a common snapshot and rejects evidence from its future (RETURN 4)', () => {
+  const asOf = Date.parse(DAY.as_of);
+  for (const t of [DAY.issued_at, DAY.sources.intelligence.generated_at, DAY.sources.daily.generated_at, DAY.closures.checked_at, ...Object.values(DAY.alerts).map(a => a.checked_at)])
+    assert.ok(Date.parse(t) <= asOf, `${t} is not after the replay time ${DAY.as_of}`);
+  assert.equal(DAY.as_of, '2026-12-08T19:47:28Z', 'the latest check the day carries (the closure screen)');
+  const go = evaluateSpot(SKIFF, inputs());
+  assert.equal(go.decision, 'go'); assert.equal(go.as_of, DAY.as_of);
+  // As of the forecast issue time the alert and closure checks are from the future: no answer uses them.
+  for (const r of [evaluateSpot(SKIFF, inputs({as_of: DAY.issued_at})), evaluateSpot(shore('cayucos-beach'), inputs({as_of: DAY.issued_at, local_surf: surfCheck(2)}))]) {
+    assert.equal(r.decision, 'cannot-recommend', r.mode);
+    assert.match(r.reasons[0], /dated after the replay time/, r.mode);
+  }
+  const coastal = Object.keys(DAY.alerts).find(z => DAY.alerts[z].role === 'coastal');
+  const lateAlert = {...DAY, alerts: {...DAY.alerts, [coastal]: {...DAY.alerts[coastal], checked_at: '2026-12-08T20:00:00Z'}}};
+  assert.match(evaluateSpot(SKIFF, inputs({day: lateAlert})).reasons[0], /alert check for this coast is missing, old or dated after the replay time/);
+  const lateScreen = {...DAY, closures: {...DAY.closures, checked_at: '2026-12-08T20:00:00Z'}};
+  for (const r of [evaluateSpot(SKIFF, inputs({day: lateScreen})), evaluateSpot(shore('cayucos-beach'), inputs({day: lateScreen, local_surf: surfCheck(2)}))]) {
+    assert.equal(r.decision, 'cannot-recommend', r.mode);
+    assert.match(r.reasons[0], /protected-area screen is missing or dated after the replay time/);
+  }
+  assert.equal(evaluateSpot(SKIFF, inputs({as_of: '2026-12-08T19:00:00Z'})).decision, 'no-call', 'a replay before the forecast issue');
 });
 
 test('no shore record carries a coordinate', () => {

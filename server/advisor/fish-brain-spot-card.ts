@@ -1,9 +1,11 @@
 // Fish Brain FB04 r2 (specs 014 FB04, AGE-2155): the admin's private spot card for the first trial. Three fixed requests on
 // the one frozen as-issued day (catalog/advisor/fish-brain-day.json) against the public place index
 // (catalog/advisor/fish-brain-spots.json): surfperch from Cayucos Beach (behind Point Estero) and from Morro Strand (open),
-// and the design's Port San Luis skiff. Each answer is evaluated as of the day's issue time, so the replay is what the
-// evaluator would have said then; the card's `served_at` is when it was read. The rules input is the rules table's answer
-// for the trip date (answers/rules.ts lookupRules, the read get_best_bets makes); a failed read is no rules (no go).
+// and the design's Port San Luis skiff. Each answer is evaluated as of the day's `as_of` (the latest of the forecast issue
+// and the day's alert and closure checks, so no check is from the replay's future); the card's `served_at` is when it was
+// read. The rules input is the rules table's answer for the trip date (answers/rules.ts lookupRules, the read
+// get_best_bets makes), read when served; a failed read is no rules (no go). No reviewed harbor-entrance record exists for
+// Port San Luis yet, so the skiff fails closed (cannot recommend) until one is reviewed.
 // Served only to the signed-in admin (routes/admin.ts /api/admin/fish-brain/spot), private, no-store. Early, unproven.
 import {fishBrainDay, fishBrainSpots} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
@@ -26,7 +28,7 @@ export const SPOT_PRESETS: {id: string; title: string; request: SpotRequest}[] =
 ];
 
 export interface SpotCard {
-  label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; served_at: string; spots_as_of: string | null;
+  label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
   answers: {id: string; title: string; request: SpotRequest; result: SpotResult}[];
 }
 
@@ -42,6 +44,6 @@ export async function spotRules(db: D1Database | null | undefined, now: number):
 
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number): Promise<SpotCard> {
   const rules = await spotRules(db, now);
-  return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, served_at: new Date(now).toISOString(),
+  return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
     spots_as_of: INDEX.as_of, answers: SPOT_PRESETS.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules})}))};
 }

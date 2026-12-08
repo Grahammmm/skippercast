@@ -114,10 +114,14 @@ export function freezeDay({intelText, dailyText, date, root = ROOT}) {
   const features = mpa?.data?.geojson?.features ?? [];
   if (!features.length) throw new Error('the daily feed has no DS582 protected-area geometry');
   const sha = text => createHash('sha256').update(text).digest('hex');
+  const closuresChecked = mpa.data.checked_at ?? mpa.checked_at ?? null;
+  // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
+  const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
+    .filter(Boolean).map(t => Date.parse(t) / 1000)));
   return {
     schema_version: 1, version: VERSION, region_id: intel.region_id, label: 'early, unproven', date, timezone: TZ,
-    issued_at: intel.generated_at,
-    method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding.',
+    issued_at: intel.generated_at, as_of: asOf,
+    method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.',
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
@@ -129,7 +133,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT}) {
     },
     direction: 'from', units: {height: 'ft', period: 's', speed: 'kn', direction: 'deg true'},
     points, alerts,
-    closures: {source: 'CDFW DS582', checked_at: mpa.data.checked_at ?? mpa.checked_at ?? null, places: closureScreen(features, habitat, index.sea)},
+    closures: {source: 'CDFW DS582', checked_at: closuresChecked, places: closureScreen(features, habitat, index.sea)},
   };
 }
 

@@ -6,7 +6,8 @@
  "date": "2026-12-10",
  "timezone": "America/Los_Angeles",
  "issued_at": "2026-12-08T19:37:02Z",
- "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding.",
+ "as_of": "2026-12-08T19:47:28Z",
+ "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.",
  "sources": {
   "intelligence": {
    "path": "feeds/regions/morro-bay/intelligence.json",

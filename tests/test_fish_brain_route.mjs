@@ -127,8 +127,11 @@ test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to
   assert.ok(cay.exposure.every(e => e.parts.find(p => p.kind === 'swell').exposure === 'less direct'));
   assert.ok(strand.exposure.some(e => e.parts.find(p => p.kind === 'swell').exposure === 'direct'));
   assert.equal(skiff.mode, 'boat');
-  assert.equal(skiff.decision, 'go', JSON.stringify(skiff.reasons));
-  assert.ok(skiff.window && skiff.where && skiff.trip, 'a boat answer: window, area and trip');
+  assert.equal(skiff.decision, 'cannot-recommend', 'no reviewed Port San Luis entrance record yet: the boat answer fails closed');
+  assert.match(skiff.reasons[0], /no reviewed bar or harbor-entrance assessment for this launch/);
+  assert.ok(skiff.reasons.length >= 2 && skiff.window === null && skiff.where === null && skiff.trip === null, 'a boat answer that names no place');
+  assert.equal(card.as_of, '2026-12-08T19:47:28Z');
+  assert.ok([cay, strand, skiff].every(x => x.as_of === card.as_of));
   assert.equal(JSON.stringify(card).includes('centre'), false, 'no coordinates leave the index');
   assert.equal((await get(db, '/api/admin/fish-brain/spot', {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
