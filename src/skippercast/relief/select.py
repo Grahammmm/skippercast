@@ -78,7 +78,9 @@ def box_of(doc):
 def rights_index(rows):
     index = {}
     for r in rows:
-        for key in {r['id'], r.get('acquisition_id'), r.get('url'), r.get('data_url')} - {None}:
+        # A multi-file survey row lists each exact delivery URL in file_urls; no prefix or name matching.
+        keys = {r['id'], r.get('acquisition_id'), r.get('url'), r.get('data_url'), *r.get('file_urls', ())}
+        for key in keys - {None}:
             if key in index and index[key] != r:
                 index[key] = None  # exact but ambiguous binding is not an approval
             else:
