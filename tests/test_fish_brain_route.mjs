@@ -89,3 +89,37 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   assert.equal((await get(db, '/api/admin/fish-brain/door?region=nowhere', {owner: ADMIN})).status, 400);
   assert.equal((await get(db, '/api/admin/fish-brain/door', {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
+
+// Fish Brain FB04 (AGE-2155): the spot trial answers only the signed-in admin, never shared-cacheable. On the one frozen
+// day, Cayucos (behind Point Estero) and Morro Strand (open) get different answers with reasons and measured exposure, and
+// the Port San Luis skiff gets a boat answer from the rules table's rows (the importer's rows, reviewed).
+const SPOT_FIELDS = /fb04|cayucos|morro-strand|psl-|exposure|early, unproven/i;
+const importer = await import('../scripts/advisor/import-rules.mjs');
+test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to the admin only, private and no-store', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
+    const r = await get(db, '/api/admin/fish-brain/spot', {owner});
+    assert.ok([401, 404].includes(r.status), `${who}: ${r.status}`);
+    assert.doesNotMatch(r.text, SPOT_FIELDS, who);
+    assert.match(r.cache ?? '', /no-store/, who);
+  }
+  const r = await get(db, '/api/admin/fish-brain/spot', {owner: ADMIN});
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.cache, 'private, no-store');
+  const card = JSON.parse(r.text);
+  assert.deepEqual([card.label, card.frozen_day, card.answers.map(a => a.id)], ['early, unproven', '2026-12-10', ['cayucos-beach', 'morro-strand', 'psl-skiff']]);
+  const [cay, strand, skiff] = card.answers.map(a => a.result);
+  assert.notEqual(cay.decision, strand.decision, 'the sheltered and the open beach differ on the same day');
+  assert.equal(strand.decision, 'skip');
+  assert.ok(cay.exposure.length && strand.exposure.length && cay.reasons.length >= 2 && strand.reasons.length >= 2);
+  assert.ok(cay.exposure.every(e => e.parts.find(p => p.kind === 'swell').exposure === 'less direct'));
+  assert.ok(strand.exposure.some(e => e.parts.find(p => p.kind === 'swell').exposure === 'direct'));
+  assert.equal(skiff.mode, 'boat');
+  assert.equal(skiff.decision, 'go', JSON.stringify(skiff.reasons));
+  assert.ok(skiff.window && skiff.where && skiff.trip, 'a boat answer: window, area and trip');
+  assert.equal(JSON.stringify(card).includes('centre'), false, 'no coordinates leave the index');
+  assert.equal((await get(db, '/api/admin/fish-brain/spot', {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
+});

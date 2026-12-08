@@ -56,7 +56,7 @@ export interface DoorPayload {
 }
 
 const C = FISH_BRAIN_COPY;
-const tone = (decision: string): string => (decision === 'go' ? 'is-go' : decision === 'no-go' || decision === 'do-not-target' ? 'is-rough' : 'is-caution');
+const tone = (decision: string): string => (decision === 'go' ? 'is-go' : decision === 'no-go' || decision === 'skip' || decision === 'do-not-target' ? 'is-rough' : 'is-caution');
 
 /** The card's API read: same-origin with the session cookie; a non-2xx answer throws ApiError. */
 export async function getFishBrain(port: string): Promise<FishBrainCard> {
@@ -100,6 +100,70 @@ export function FishBrainView({port}: {port: string}) {
       {state === 'loading' ? <p>{ADMIN_COPY.loading}</p>
         : state === 'failed' || !card ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
         : <Card card={card} />}
+      <SpotTrial />
+    </section>
+  );
+}
+
+/** FB04: GET /api/admin/fish-brain/spot (server/advisor/fish-brain-spot-card.ts), the spot trial on one frozen day. */
+interface SpotPart {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
+export interface SpotAnswer {
+  id: string; title: string;
+  result: {decision: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
+    where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
+    exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null};
+}
+export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; served_at: string; answers: SpotAnswer[]}
+
+export const SPOT_COPY = {
+  heading: 'Spot trial · one frozen day',
+  intro: (day: string, issued: string) => `Answers for ${day} from the forecast issued ${issued}, replayed as of that time.`,
+  exposure: 'Exposure at the start of your free time',
+  window: 'Window',
+  age: 'Forecast age when issued',
+  unknowns: 'Unknowns',
+  decisions: {'go': 'Worth considering', 'skip': 'Skip', 'do-not-target': 'Do not target', 'cannot-recommend': 'Cannot recommend', 'no-call': 'No call'} as Record<string, string>,
+};
+
+export async function getSpotTrial(): Promise<SpotCard> {
+  const response = await fetch('/api/admin/fish-brain/spot', {credentials: 'same-origin', cache: 'no-store'});
+  const data = await response.json().catch(() => null) as SpotCard | {error?: string} | null;
+  if (!response.ok || !data || !('answers' in data)) throw new ApiError(response.status, (data && 'error' in data && data.error) || `HTTP ${response.status}`);
+  return data;
+}
+
+function SpotTrial() {
+  const [card, setCard] = useState<SpotCard | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getSpotTrial().then(c => { if (live) setCard(c); }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  const S = SPOT_COPY;
+  return (
+    <section aria-labelledby="fb-spot">
+      <h2 id="fb-spot">{S.heading}</h2>
+      {failed ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p> : !card ? <p>{ADMIN_COPY.loading}</p> : (
+        <>
+          <p>{S.intro(card.frozen_day, when(card.issued_at))} <em>{card.label}</em> · {card.recipe}</p>
+          {card.answers.map(a => (
+            <article key={a.id} class="admin-health" aria-labelledby={`fb-spot-${a.id}`}>
+              <h3 id={`fb-spot-${a.id}`} class={tone(a.result.decision)}>{a.title}: {S.decisions[a.result.decision] ?? a.result.decision}</h3>
+              {a.result.instruction ? <p>{a.result.instruction}</p> : null}
+              <ul>{a.result.reasons.map(r => <li key={r}>{r}</li>)}</ul>
+              <dl class="admin-fields">
+                {a.result.window ? <><dt>{S.window}</dt><dd>{a.result.window.start}-{a.result.window.end}{a.result.window.return_by ? `, back by ${a.result.window.return_by}` : ''}{a.result.where ? ` · ${a.result.where.area}${a.result.where.sector ? `, ${a.result.where.sector}` : ''}` : ''}</dd></> : null}
+                <dt>{S.age}</dt><dd>{a.result.data_age_h === null ? '—' : `${a.result.data_age_h} h`}</dd>
+              </dl>
+              {a.result.exposure?.length ? <><h4>{S.exposure}</h4><ul>{a.result.exposure.map(e => (
+                <li key={e.id}>faces {e.normal_deg}°: {e.parts.map(p => `${p.kind} ${p.ft} ft from ${p.from_deg}° ${p.exposure} (${p.fan})`).join('; ')}</li>
+              ))}</ul></> : null}
+              {a.result.unknowns.length ? <><h4>{S.unknowns}</h4><ul>{a.result.unknowns.map(u => <li key={u.id}>{u.why}</li>)}</ul></> : null}
+            </article>
+          ))}
+        </>
+      )}
     </section>
   );
 }
