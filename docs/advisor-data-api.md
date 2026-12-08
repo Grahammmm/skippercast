@@ -46,6 +46,7 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `datedRules` | `catalog/advisor/dated-rules.json` | dated rule changes |
 | `protectedSpecies` | `catalog/advisor/protected.json` | must-release species |
 | `speciesKb` | `catalog/advisor/species-kb.json` | species knowledge base |
+| `fishBrainRegions` | `catalog/advisor/fish-brain-regions.json` | Fish Brain FB02 door: the 21 fishing regions and the feed each reads |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 

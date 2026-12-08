@@ -21,7 +21,8 @@ import {BAR_PORTS} from '../answers/bar.ts';
 import {BAR_CHECK} from '../../../packages/coast/src/bar-conditions.ts';
 import {exactPort} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
-import {dailyFeed, feedReader, intelligenceFeed} from '../data/feeds.ts';
+import {feedReader} from '../data/feeds.ts';
+import {doorFeeds} from '../fish-brain-door.ts';
 import {HORIZON_DAYS, parseTripDate, singleDay} from '../answers/conditions.ts';
 import {forecastClock} from '../answers/forecast-clock.ts';
 import {dayWord} from '../answers/planning.ts';
@@ -82,7 +83,9 @@ export const getBestBets: AdvisorTool = {
     const dates = when?.parsed ? when.dates : Array.from({length: WEEK}, (_, i) => addDays(today, i));
 
     const read = feedReader(ctx.deps);
-    const [intel, daily, reef] = await Promise.all([intelligenceFeed(region, read), dailyFeed(region, read), reefLegal(ctx.db, regionId!, dates, ctx.now)]);
+    // The forecast and daily feeds come through the Fish Brain data door (fish-brain-door.ts, FB02), so the private card and
+    // this tool read the same dated inputs the door reports.
+    const [[intel, daily], reef] = await Promise.all([doorFeeds(regionId!, read), reefLegal(ctx.db, regionId!, dates, ctx.now)]);
     const legal = reef?.legal ?? null;
     if (!intel || forecastClock(intel, ctx.now).state === 'unusable') return {result: {...head, error: 'forecast not usable',
       note: 'Make no call: say the forecast is not fresh enough to pick a day and point to the NWS forecast.'}};

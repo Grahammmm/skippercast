@@ -60,3 +60,32 @@ test('Fish Brain FB01: signed out or not an admin, the API and the page reveal n
   assert.equal(off.status, 404);
   assert.doesNotMatch(off.text, CARD_FIELDS);
 });
+
+// Fish Brain FB02 (AGE-2058): the data door answers only the signed-in admin, never shared-cacheable; signed out or not an
+// admin it reveals no region field. The admin reads the 21 regions and San Diego's coarse row on the broader feed.
+const DOOR_FIELDS = /region_id|precision|feed_region|missing|fb02-door|san-diego/;
+test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse inputs to the admin only, private and no-store', {skip: sqliteUnavailable || false}, async () => {
+  const db = setup();
+  for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
+    for (const path of ['/api/admin/fish-brain/door', '/api/admin/fish-brain/door?region=san-diego']) {
+      const r = await get(db, path, {owner});
+      assert.ok([401, 404].includes(r.status), `${who} ${path}: ${r.status}`);
+      assert.doesNotMatch(r.text, DOOR_FIELDS, `${who} ${path}`);
+      assert.match(r.cache ?? '', /no-store/, `${who} ${path}`);
+    }
+  }
+  const list = await get(db, '/api/admin/fish-brain/door', {owner: ADMIN});
+  assert.equal(list.status, 200, list.text);
+  assert.equal(list.cache, 'private, no-store');
+  const {version, label, regions} = JSON.parse(list.text);
+  assert.deepEqual([version, label, regions.length], ['fb02-door-v1', 'early, unproven', 21]);
+  const sd = await get(db, '/api/admin/fish-brain/door?region=san-diego', {owner: ADMIN});
+  assert.equal(sd.cache, 'private, no-store');
+  const row = JSON.parse(sd.text);
+  // The feeds are unreachable here: the coarse row says what is missing, and never borrows Morro Bay's.
+  assert.deepEqual([row.region_id, row.feed_region, row.precision, row.inputs], ['san-diego', 'southern-california', 'coarse regional estimate — no served map', []]);
+  assert.ok(['regional_feed', 'forecast', 'marine_alerts', 'season'].every(id => row.missing.some(m => m.id === id)), sd.text);
+  assert.doesNotMatch(sd.text, /morro|avila/i);
+  assert.equal((await get(db, '/api/admin/fish-brain/door?region=nowhere', {owner: ADMIN})).status, 400);
+  assert.equal((await get(db, '/api/admin/fish-brain/door', {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
+});

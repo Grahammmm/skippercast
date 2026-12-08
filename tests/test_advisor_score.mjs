@@ -971,3 +971,20 @@ dbTest('Fish Brain FB01: a calm, checked day with reviewed open rules is a go wi
   const one = await card(rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key='lingcod';`));
   assert.deepEqual([one.decision, one.reasons[0]], ['go', 'rockfish open today in the rules table']);
 });
+
+// ---- Fish Brain FB02 (specs 014, AGE-2058): the card and get_best_bets read the same dated inputs through the data door ----
+dbTest('Fish Brain FB02: the card reads each feed once for the door and get_best_bets, and carries the door\'s dated inputs', async () => {
+  const reads = [], served = feeds({});
+  const c = await fb.fishBrainToday({DB: rulesDb(REVIEWED)}, 'port-san-luis', {feeds: url => { reads.push(url); return served(url); }, now: () => NOW});
+  assert.equal(c.decision, 'go');
+  assert.deepEqual(reads.sort(), [REGION.daily_feed, REGION.intelligence_feed].sort(), 'one read per feed: the door and the tool share it');
+  const door = c.inputs;
+  assert.deepEqual([door.version, door.region_id, door.date, door.precision, door.feed_region], ['fb02-door-v1', 'morro-bay', DATE, 'pilot grounds', 'morro-bay']);
+  assert.deepEqual(door.inputs.map(i => i.id), ['forecast', 'marine_alerts', 'grounds', 'relief_map']);
+  assert.equal(door.inputs[0].as_of, new Date(NOW - 4 * 3_600_000).toISOString(), 'the forecast run the card scored');
+  assert.deepEqual(door.missing.map(m => m.id), ['season', 'sst', 'landings'], 'this test feed has no rules summary, SST or landings');
+  // A veto card keeps the door's inputs and still names no ground.
+  const veto = await card(rulesDb(REVIEWED), {intel: feed({ageH: 40})});
+  assert.deepEqual([veto.decision, veto.inputs.missing.find(m => m.id === 'forecast')?.why], ['cannot-recommend', 'the forecast run is too old or its run time cannot be read']);
+  assert.ok(fb.GROUND_NAMES.every(name => !JSON.stringify(veto).includes(name)));
+});

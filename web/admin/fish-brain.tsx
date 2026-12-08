@@ -26,6 +26,9 @@ export const FISH_BRAIN_COPY = {
   forecast: 'Forecast issued',
   issued: 'Card made',
   limits: 'Limits',
+  inputs: 'Inputs behind this card',
+  missing: 'Missing today',
+  undated: 'no date',
   footer: 'A call on weather, the rules table and mapped seafloor. Catch odds are outside it, and so is legal or navigational clearance: check current NWS marine alerts and CDFW rules before you go.',
   checked: (date: string | null) => (date ? `checked ${date}` : 'no row'),
   decisions: {
@@ -44,7 +47,12 @@ export interface FishBrainCard {
   rules: {species: string; today: string; checked: string | null}[] | null;
   where: {area: string; hours: string; comfort: string; confidence: string; factors: Factor[]} | null;
   bar_check: string | null; forecast_issued: string | null; forecast_age_hours: number | null; advisories_checked: boolean;
-  limitations: string[]; ports: {id: string; name: string}[];
+  limitations: string[]; ports: {id: string; name: string}[]; inputs: DoorPayload | null;
+}
+/** FB02: GET /api/admin/fish-brain/door?region=<id> and the card's `inputs` (server/advisor/fish-brain-door.ts). */
+export interface DoorPayload {
+  version: string; as_of: string; date: string; region_id: string; region_name: string; precision: string;
+  inputs: {id: string; name: string; source: string; as_of: string | null; state: string}[]; missing: {id: string; why: string}[];
 }
 
 const C = FISH_BRAIN_COPY;
@@ -123,7 +131,20 @@ function Card({card}: {card: FishBrainCard}) {
         <dt>{C.issued}</dt><dd>{when(card.issued_at)} · {card.recipe}</dd>
       </dl>
       {card.limitations.length ? <><h3>{C.limits}</h3><ul>{card.limitations.map(l => <li key={l}>{l}</li>)}</ul></> : null}
+      {card.inputs ? <Inputs door={card.inputs} /> : null}
       <p class="admin-hint">{C.footer}</p>
     </article>
+  );
+}
+
+/** FB02: the data door's dated inputs behind the card, and what is missing and why. */
+function Inputs({door}: {door: DoorPayload}) {
+  return (
+    <section aria-labelledby="fb-inputs">
+      <h3 id="fb-inputs">{C.inputs}</h3>
+      <p>{door.region_name} · {door.precision} · {door.version}</p>
+      <ul>{door.inputs.map(i => <li key={i.id}><strong>{i.name}</strong>: {i.source} · {i.as_of ? `${when(i.as_of)}` : C.undated} ({i.state})</li>)}</ul>
+      {door.missing.length ? <><h4>{C.missing}</h4><ul>{door.missing.map(m => <li key={m.id}>{m.why}</li>)}</ul></> : null}
+    </section>
   );
 }

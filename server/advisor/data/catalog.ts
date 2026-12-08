@@ -19,9 +19,10 @@ import publicGrounds from '../../../catalog/advisor/public-grounds.json' with {t
 import datedRules from '../../../catalog/advisor/dated-rules.json' with {type: 'json'};
 import protectedSpecies from '../../../catalog/advisor/protected.json' with {type: 'json'};
 import speciesKb from '../../../catalog/advisor/species-kb.json' with {type: 'json'};
+import fishBrainRegions from '../../../catalog/advisor/fish-brain-regions.json' with {type: 'json'};
 
 export {
   homePorts, speciesCatalog, targets, primaryStrategies, searchMethods, bestBetGrounds, speciesExtra,
   lookalikes, audiencePlaybook, speciesDrivers, portAliases, speciesSynonyms, mpaNotice, publicGrounds,
-  datedRules, protectedSpecies, speciesKb,
+  datedRules, protectedSpecies, speciesKb, fishBrainRegions,
 };
