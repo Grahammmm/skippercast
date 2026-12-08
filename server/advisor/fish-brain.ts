@@ -84,7 +84,7 @@ export async function fishBrainToday(env: Env, port: string, deps = fishBrainDep
   // contact and message are only for the chat's trip record, which is off here (howdItGo false).
   const ctx = {env, db: env.DB ?? null, deps: {feeds}, language: 'en', now,
     settings: {...advisorSettings({}), howdItGo: false}, contact: null, message: null} as unknown as ToolContext;
-  const [inputs, run] = await Promise.all([fishBrainDoor(portRegion(port) ?? '', {feeds, now: () => now}),
+  const [inputs, run] = await Promise.all([fishBrainDoor(portRegion(port) ?? '', {feeds, now: () => now, db: env.DB ?? null}, port),
     getBestBets.run({port, date: 'today', angler: 'small_boat'}, ctx)]);
   const r = run.result as ToolResult;
   const date = r.dates?.[0] ?? null;

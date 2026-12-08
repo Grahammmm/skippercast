@@ -22,7 +22,7 @@ import {BAR_CHECK} from '../../../packages/coast/src/bar-conditions.ts';
 import {exactPort} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {feedReader} from '../data/feeds.ts';
-import {doorFeeds} from '../fish-brain-door.ts';
+import {doorFeeds, reefLegal} from '../fish-brain-door.ts';
 import {HORIZON_DAYS, parseTripDate, singleDay} from '../answers/conditions.ts';
 import {forecastClock} from '../answers/forecast-clock.ts';
 import {dayWord} from '../answers/planning.ts';
@@ -30,8 +30,6 @@ import {addDays, localDate} from '../answers/time.ts';
 import {bestBets, scoresFromCatalog, type CatalogGround, type ScoreRow} from '../score/best-bets.ts';
 import {factorsFor} from '../score/explain.ts';
 import {ANGLER_TYPES, departureOpen, hoursOf, safetyCalls, type AnglerType} from '../score/safety.ts';
-import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from '../score/legal.ts';
-import {lookupRules} from '../answers/rules.ts';
 
 const GROUNDS = (catalog as {regions: Record<string, CatalogGround[]>}).regions;
 /** The longest echo of the model's own words (port_asked, asked) a result carries. */
@@ -130,19 +128,6 @@ export const getBestBets: AdvisorTool = {
 };
 
 type Bet = {factors?: unknown[]} & Record<string, unknown>;
-
-/**
- * Each reef fish's rule status per trip day from the rules table (answers/rules.ts) and the days its seasons leave out every
- * reef fish (no best bet), or null when the table cannot be read.
- */
-async function reefLegal(db: D1Database | null | undefined, region: string, dates: readonly string[], now: number):
-    Promise<{legal: SpeciesLegal[]; shut: Set<string>} | null> {
-  if (!db) return null;
-  try {
-    const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
-    return {legal: REEF_SPECIES.map((species, i) => speciesLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
-  } catch { return null; }
-}
 
 /**
  * Keep the whole result inside the reply engine's tool-result limit (TOOL_RESULT_MAX: engine.ts cuts longer JSON, which would

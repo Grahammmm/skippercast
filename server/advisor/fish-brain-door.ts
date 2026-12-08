@@ -6,14 +6,20 @@
 // southern-california umbrella) at its own forecast point and NWS zones, and says so in `missing`. No region ever reads
 // another fishing region's inputs (no pilot-port substitution); a feed for another region is rejected by data/feeds.ts.
 // Computed on read from the current feeds (a new local date is a new answer); alert checks are re-dated on every read.
-// The FB01 card and the get_best_bets tool read their forecast and daily feeds through doorFeeds below, so both see the
-// same dated inputs the door reports. Served only to the signed-in admin (routes/admin.ts /api/admin/fish-brain/door),
-// private, no-store. Early, unproven: inputs, not a score (scoring is FB04).
+// The FB01 card and the get_best_bets tool read their forecast and daily feeds through doorFeeds, and their rules through
+// reefLegal, below, so both see the same dated inputs the door reports. The door's forecast is reported at the points the
+// card scores (each reviewed ground's point and the departure point), and its rules input is the rules table the card's legal
+// call reads; the feed's rules summary is a separate, display-only input (Terra RETURN at c6dd2a70). Served only to the
+// signed-in admin (routes/admin.ts /api/admin/fish-brain/door), private, no-store. Early, unproven: inputs, not a score (FB04).
 import {fishBrainRegions as catalog, bestBetGrounds} from './data/catalog.ts';
 import {dailyFeed, feedReader, intelligenceFeed, type FeedReader} from './data/feeds.ts';
+import {regionConfig} from './data/regions.ts';
+import {PORT_IDS, portForecastPoint, portName, portRegion} from './links.ts';
 import {forecastClock} from './answers/forecast-clock.ts';
-import {advisoryCheckTime} from './answers/conditions.ts';
+import {advisoryCheckTime, forecastPointsMatch} from './answers/conditions.ts';
+import {lookupRules} from './answers/rules.ts';
 import {alertCheckCurrent, ALERT_CHECK_MAX_HOURS} from './score/best-bets.ts';
+import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from './score/legal.ts';
 import {localDate} from './answers/time.ts';
 import type {ExternalJSON, Region} from '../types.ts';
 
@@ -57,36 +63,91 @@ export async function doorFeeds(regionId: string, read: FeedReader): Promise<[Ex
   return Promise.all([intelligenceFeed(source, read), dailyFeed(source, read)]);
 }
 
+/**
+ * Each reef fish's rule status per trip day from the rules table (answers/rules.ts lookupRules, the one place the advisor
+ * reads a regulation) and the days its seasons leave out every reef fish, or null when the table cannot be read. The
+ * get_best_bets legal call and the door's `rules` input both come from here.
+ */
+export async function reefLegal(db: D1Database | null | undefined, region: string, dates: readonly string[], now: number):
+    Promise<{legal: SpeciesLegal[]; shut: Set<string>} | null> {
+  if (!db) return null;
+  try {
+    const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
+    return {legal: REEF_SPECIES.map((species, i) => speciesLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
+  } catch { return null; }
+}
+
+/**
+ * The forecast points the card scores for a region, each with what it is used for: every reviewed ground's point and the
+ * departure point of the harbor (`port`) or of each of the region's harbors. A region without reviewed grounds is not
+ * scored yet: its own forecast point.
+ */
+export function scoredPoints(r: DoorRegion, port?: string | null): {id: string; used_for: string[]}[] {
+  const used = new Map<string, string[]>();
+  const add = (id: string | null | undefined, why: string) => { if (id && !used.get(id)?.includes(why)) used.set(id, [...used.get(id) ?? [], why]); };
+  const grounds = r.broader ? [] : (GROUNDS[r.id] ?? []) as {point: string}[];
+  if (!grounds.length) { add(r.forecast_point?.id, `${r.name} forecast point`); return [...used].map(([id, used_for]) => ({id, used_for})); }
+  // A ground's point says only "reef ground": a veto card carries the door and must name no ground (fish-brain.ts).
+  for (const g of grounds) add(g.point, 'reef ground');
+  const ports = port ? [port] : [...PORT_IDS].filter(id => portRegion(id) === r.id);
+  for (const p of ports) add(portForecastPoint(p), `departure from ${portName(p) ?? p}`);
+  return [...used].map(([id, used_for]) => ({id, used_for}));
+}
+
 const HOUR = 3_600_000;
 type Daily = {sources?: Record<string, unknown>; reports?: unknown[]; regulations?: {revision?: string; reviewed_at?: string; valid_through?: string;
   jurisdiction_id?: string; review_required?: unknown[]}};
-type Intel = {forecast?: {requested_points?: unknown[]; models?: {gfs_global?: {meta?: {last_run_initialisation_time?: unknown}; data?: ({hourly?: {time?: unknown}} | null)[]}}}};
+type Intel = {region_id?: string; forecast?: {requested_points?: unknown[]; models?: {gfs_global?: {meta?: {last_run_initialisation_time?: unknown}; data?: ({hourly?: {time?: unknown}} | null)[]}}}};
+type Today = 'open' | 'closed' | 'double-check';
 
-/** The door's answer for one region now, or null for an unknown region. `deps.feeds` is a test seam (production: the published feeds). */
-export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: string) => Promise<unknown>; now: () => number}): Promise<DoorPayload | null> {
+/**
+ * The door's answer for one region now, or null for an unknown region. `deps.feeds` is a test seam (production: the published
+ * feeds); `deps.db` is the rules table (absent: the rules input is missing, as the card then makes no legal call); `port`
+ * (the card's harbor) limits the forecast's departure point to that harbor.
+ */
+export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: string) => Promise<unknown>; now: () => number; db?: D1Database | null},
+    port: string | null = null): Promise<DoorPayload | null> {
   const r = doorRegion(regionId);
   if (!r) return null;
   const now = deps.now(), date = localDate(now, r.timezone);
   const age = (t: string | null | undefined): number | null => t && Number.isFinite(Date.parse(t)) ? Math.round((now - Date.parse(t)) / HOUR * 10) / 10 : null;
-  const [intel, daily] = await doorFeeds(r.id, feedReader(deps.feeds ? {feeds: deps.feeds} : null)) as [Intel | null, Daily | null];
+  const [[intel, daily], reef] = await Promise.all([doorFeeds(r.id, feedReader(deps.feeds ? {feeds: deps.feeds} : null)) as Promise<[Intel | null, Daily | null]>,
+    reefLegal(deps.db, r.id, [date], now)]);
   const inputs: DoorInput[] = [], missing: DoorMissing[] = [];
   const feedName = r.feed?.name ?? r.name;
 
   if (r.broader) missing.push({id: 'regional_feed', why: `no published ${r.name} feed: inputs come from the broader ${r.broader.name} feed at this region's own forecast point and zones`});
   if (!r.feed) missing.push({id: 'regional_feed', why: `no published feed for ${r.name} or a broader region`});
 
-  // Forecast: the feed's GFS / GFS-Wave runs (ECMWF second opinion) at this region's own forecast point.
-  const point = r.forecast_point;
-  const pointIndex = point ? (intel?.forecast?.requested_points ?? []).findIndex(p => Array.isArray(p) && p[0] === point.id) : -1;
+  // Forecast: the feed's GFS / GFS-Wave runs (ECMWF second opinion) at every point the card scores (scoredPoints), each read
+  // as the scorer reads it (the feed's point list, then that point's hours today). A scored point with no hours today is
+  // missing on its own, so the door never says the forecast is current for a point the card cannot rate.
   const clock = intel ? forecastClock(intel, now) : null;
   const run = intel?.forecast?.models?.gfs_global?.meta?.last_run_initialisation_time;
-  const hours = pointIndex >= 0 ? intel?.forecast?.models?.gfs_global?.data?.[pointIndex]?.hourly?.time : undefined;
+  const release = regionConfig(r.feed?.region_id);
+  const pointName = (id: string) => release?.forecast_points.find(p => p.id === id)?.name ?? (r.forecast_point?.id === id ? r.forecast_point.name : id);
+  const wanted = scoredPoints(r, port);
   if (!intel) missing.push({id: 'forecast', why: `no readable forecast feed for ${feedName}`});
-  else if (!point || pointIndex < 0) missing.push({id: 'forecast', why: `the ${feedName} forecast has no point for ${point?.name ?? r.name}`});
+  else if (release && (intel.region_id !== release.id || !forecastPointsMatch(intel as never, release))) {
+    missing.push({id: 'forecast', why: `the ${feedName} forecast locations do not match this regional release`});
+  } else if (!wanted.length) missing.push({id: 'forecast', why: `no forecast point for ${r.name}`});
   else if (clock!.state === 'unusable') missing.push({id: 'forecast', why: 'the forecast run is too old or its run time cannot be read'});
-  else if (!Array.isArray(hours) || !hours.length) missing.push({id: 'forecast', why: `the ${feedName} forecast has no hours at ${point.name}`});
-  else inputs.push({id: 'forecast', name: 'wind and sea forecast (GFS, GFS-Wave; ECMWF second opinion)', source: `${feedName} forecast feed, ${point.name} point`,
-    as_of: typeof run === 'number' ? new Date(run * 1000).toISOString() : null, age_hours: clock!.ageHours, state: clock!.state === 'fresh' ? 'current' : 'held'});
+  else {
+    const points: {id: string; name: string; used_for: string[]; hours_today: number}[] = [];
+    for (const p of wanted) {
+      const name = pointName(p.id), why = p.used_for.join('; ');
+      const index = (intel.forecast?.requested_points ?? []).findIndex(q => Array.isArray(q) && q[0] === p.id);
+      const times = index >= 0 ? intel.forecast?.models?.gfs_global?.data?.[index]?.hourly?.time : undefined;
+      const today = Array.isArray(times) ? times.filter(t => typeof t === 'number' && Number.isFinite(t) && localDate(t * 1000, r.timezone) === date).length : 0;
+      if (index < 0) missing.push({id: 'forecast', why: `the ${feedName} forecast has no point for ${name} (${why})`});
+      else if (!today) missing.push({id: 'forecast', why: `the ${feedName} forecast has no hours today at ${name} (${why})`});
+      else points.push({id: p.id, name, used_for: p.used_for, hours_today: today});
+    }
+    const fresh = clock!.state === 'fresh' ? 'current' : 'held';
+    if (points.length) inputs.push({id: 'forecast', name: 'wind and sea forecast (GFS, GFS-Wave; ECMWF second opinion)',
+      source: `${feedName} forecast feed, ${points.map(p => p.name).join(', ')}`, as_of: typeof run === 'number' ? new Date(run * 1000).toISOString() : null,
+      age_hours: clock!.ageHours, state: points.length < wanted.length ? `${fresh} at ${points.length} of ${wanted.length} scored points` : fresh, detail: {points}});
+  }
 
   // NWS marine alerts for this region's own zones, from the daily feed's check (dated; the app re-checks live alerts).
   const zones = r.marine_zones, checked = daily ? advisoryCheckTime(daily.sources, zones) : null;
@@ -99,15 +160,26 @@ export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: strin
       state: 'current', detail: {active}});
   }
 
-  // Season source: the feed's dated, reviewed rules summary for this region's own jurisdiction.
-  const rules = daily?.regulations;
-  if (!daily) missing.push({id: 'season', why: `no readable daily feed for ${feedName}`});
-  else if (!rules?.valid_through) missing.push({id: 'season', why: 'no dated rules summary in the feed'});
-  else if (rules.jurisdiction_id !== r.jurisdiction_id) missing.push({id: 'season', why: `the feed's rules summary is for ${rules.jurisdiction_id ?? 'an unnamed jurisdiction'}, not ${r.jurisdiction_id}`});
-  else if (date > rules.valid_through) missing.push({id: 'season', why: `the rules summary expired ${rules.valid_through}`});
-  else inputs.push({id: 'season', name: 'CDFW sport fishing rules summary', source: `${rules.jurisdiction_id}, reviewed revision ${rules.revision ?? 'unnamed'}`,
-    as_of: rules.reviewed_at ?? null, age_hours: age(rules.reviewed_at), state: rules.review_required?.length ? 'review due: official sources changed since review' : 'current',
-    detail: {valid_through: rules.valid_through}});
+  // Rules: the rules table the card's legal call reads (reefLegal, the same read get_best_bets makes), each reef fish's
+  // status today and the date a person last checked its row. Unreadable or without a row: missing, and the card makes no go.
+  const species = reef?.legal.map(l => ({species: l.species, checked: l.checked,
+    today: (l.closed?.includes(date) ? 'closed' : l.double_check?.includes(date) || !l.checked ? 'double-check' : 'open') as Today}));
+  const checkedDates = (species ?? []).map(s => s.checked).filter((d): d is string => !!d).sort();
+  if (!reef) missing.push({id: 'rules', why: 'the rules table could not be read: no reef fish is confirmed open, so the card makes no go'});
+  else if (!checkedDates.length) missing.push({id: 'rules', why: `no ${REEF_SPECIES.join(' or ')} row in the rules table for ${r.name}`});
+  else inputs.push({id: 'rules', name: `rules table: ${REEF_SPECIES.join(', ')} (the legal check behind the card)`, source: `advisor rules table, ${r.jurisdiction_id ?? r.id}`,
+    as_of: checkedDates[0]!, age_hours: null, state: species!.map(s => `${s.species} ${s.today}`).join(', '), detail: {species}});
+
+  // Rules summary: the feed's dated, reviewed summary for this region's own jurisdiction. Display only: the card's legal
+  // call reads the rules table above, never this summary, so the two can disagree and both are shown.
+  const summary = daily?.regulations;
+  if (!daily) missing.push({id: 'rules_summary', why: `no readable daily feed for ${feedName}`});
+  else if (!summary?.valid_through) missing.push({id: 'rules_summary', why: 'no dated rules summary in the feed'});
+  else if (summary.jurisdiction_id !== r.jurisdiction_id) missing.push({id: 'rules_summary', why: `the feed's rules summary is for ${summary.jurisdiction_id ?? 'an unnamed jurisdiction'}, not ${r.jurisdiction_id}`});
+  else if (date > summary.valid_through) missing.push({id: 'rules_summary', why: `the rules summary expired ${summary.valid_through}`});
+  else inputs.push({id: 'rules_summary', name: 'CDFW rules summary in the daily feed (display only; the card\'s legal check is the rules table)',
+    source: `${summary.jurisdiction_id}, reviewed revision ${summary.revision ?? 'unnamed'}`, as_of: summary.reviewed_at ?? null, age_hours: age(summary.reviewed_at),
+    state: summary.review_required?.length ? 'review due: official sources changed since review' : 'current', detail: {valid_through: summary.valid_through}});
 
   // Optional: satellite sea surface temperature (a lagged surface product, not a sighting); omitted when old.
   const sst = daily?.sources?.sst as {status?: string; name?: string; max_age_hours?: number; data?: {sample_at?: string}} | undefined;

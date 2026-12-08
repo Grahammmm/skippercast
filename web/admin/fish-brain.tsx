@@ -144,7 +144,7 @@ function Inputs({door}: {door: DoorPayload}) {
       <h3 id="fb-inputs">{C.inputs}</h3>
       <p>{door.region_name} · {door.precision} · {door.version}</p>
       <ul>{door.inputs.map(i => <li key={i.id}><strong>{i.name}</strong>: {i.source} · {i.as_of ? `${when(i.as_of)}` : C.undated} ({i.state})</li>)}</ul>
-      {door.missing.length ? <><h4>{C.missing}</h4><ul>{door.missing.map(m => <li key={m.id}>{m.why}</li>)}</ul></> : null}
+      {door.missing.length ? <><h4>{C.missing}</h4><ul>{door.missing.map((m, i) => <li key={`${m.id}-${i}`}>{m.why}</li>)}</ul></> : null}
     </section>
   );
 }

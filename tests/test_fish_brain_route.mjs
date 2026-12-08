@@ -84,7 +84,7 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   const row = JSON.parse(sd.text);
   // The feeds are unreachable here: the coarse row says what is missing, and never borrows Morro Bay's.
   assert.deepEqual([row.region_id, row.feed_region, row.precision, row.inputs], ['san-diego', 'southern-california', 'coarse regional estimate — no served map', []]);
-  assert.ok(['regional_feed', 'forecast', 'marine_alerts', 'season'].every(id => row.missing.some(m => m.id === id)), sd.text);
+  assert.ok(['regional_feed', 'forecast', 'marine_alerts', 'rules', 'rules_summary'].every(id => row.missing.some(m => m.id === id)), sd.text);
   assert.doesNotMatch(sd.text, /morro|avila/i);
   assert.equal((await get(db, '/api/admin/fish-brain/door?region=nowhere', {owner: ADMIN})).status, 400);
   assert.equal((await get(db, '/api/admin/fish-brain/door', {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');

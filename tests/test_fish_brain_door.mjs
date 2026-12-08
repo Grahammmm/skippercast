@@ -4,7 +4,8 @@
 // (2) San Diego, a draft with no feed of its own, reads the named broader southern-california feed at its own La Jolla
 // forecast point and its own NWS zones, and says its regional feed, grounds, map and landings are missing; (3) a region
 // never takes another region's inputs: Morro Bay's feeds served for every URL leave San Diego's feed inputs missing;
-// (4) a stale forecast, an old alert check or an expired rules summary is reported missing, never as current.
+// (4) a stale forecast, an old alert check or an expired rules summary is reported missing, never as current; with no rules
+// table the rules input is missing, never stood in for by the feed's rules summary (display only).
 // Synthetic feeds, values invented; the regions and catalogs are the repository's own. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -60,16 +61,19 @@ test('Fish Brain FB02: San Diego reads the broader southern-california feed at L
   assert.deepEqual([sd.version, sd.label, sd.region_id, sd.date, sd.as_of, sd.precision, sd.feed_region],
     [door.FISH_BRAIN_DOOR_VERSION, 'early, unproven', 'san-diego', '2026-12-08', new Date(NOW).toISOString(), door.COARSE, 'southern-california']);
   const by = Object.fromEntries(sd.inputs.map(i => [i.id, i]));
-  assert.deepEqual(ids(sd.inputs), ['forecast', 'marine_alerts', 'season', 'sst']);
-  assert.match(by.forecast.source, /Southern California forecast feed, La Jolla \/ Point Loma point/);
+  assert.deepEqual(ids(sd.inputs), ['forecast', 'marine_alerts', 'rules_summary', 'sst']);
+  assert.match(by.forecast.source, /Southern California forecast feed, La Jolla \/ Point Loma/);
   assert.deepEqual([by.forecast.as_of, by.forecast.age_hours, by.forecast.state], [iso(4), 4, 'current']);
+  assert.deepEqual(by.forecast.detail.points.map(p => [p.id, p.used_for, p.hours_today]), [['la-jolla', ['San Diego forecast point'], 1]]);
   assert.match(by.marine_alerts.source, /PZZ740, PZZ745/);
   assert.equal(by.marine_alerts.as_of, iso(1));
   assert.deepEqual(by.marine_alerts.detail.active.map(a => a.event), ['Small Craft Advisory'], 'an alert that has ended is not active');
-  assert.deepEqual([by.season.as_of, by.season.detail.valid_through], ['2026-09-24T21:30:56Z', '2026-12-31']);
-  assert.match(by.season.source, /california-southern/);
+  assert.deepEqual([by.rules_summary.as_of, by.rules_summary.detail.valid_through], ['2026-09-24T21:30:56Z', '2026-12-31']);
+  assert.match(by.rules_summary.source, /california-southern/);
+  assert.match(by.rules_summary.name, /display only; the card's legal check is the rules table/);
   assert.equal(by.sst.as_of, iso(29));
-  assert.deepEqual(ids(sd.missing), ['regional_feed', 'landings', 'grounds', 'relief_map']);
+  assert.deepEqual(ids(sd.missing), ['regional_feed', 'rules', 'landings', 'grounds', 'relief_map']);
+  assert.match(sd.missing.find(m => m.id === 'rules').why, /rules table could not be read/, 'no rules table given: missing, never the feed summary');
   assert.match(sd.missing[0].why, /no published San Diego feed: inputs come from the broader Southern California feed/);
   const text = JSON.stringify(sd);
   assert.doesNotMatch(text, /morro|avila|estero/i, 'no pilot-port input');
@@ -82,7 +86,7 @@ test('Fish Brain FB02: no region borrows another region\'s inputs; stale or expi
     daily: {...socal().daily, region_id: 'morro-bay', regulations: {...socal().daily.regulations, jurisdiction_id: 'california-central'}}};
   const borrowed = await at('san-diego', async url => /intelligence\.json$/.test(url) ? morro.intel : morro.daily);
   assert.deepEqual(borrowed.inputs, []);
-  assert.deepEqual(ids(borrowed.missing), ['regional_feed', 'forecast', 'marine_alerts', 'season', 'sst', 'landings', 'grounds', 'relief_map']);
+  assert.deepEqual(ids(borrowed.missing), ['regional_feed', 'forecast', 'marine_alerts', 'rules', 'rules_summary', 'sst', 'landings', 'grounds', 'relief_map']);
   assert.doesNotMatch(JSON.stringify(borrowed), /morro|avila|estero|california-central/i);
 
   const missing = async (opts, id) => (await at('san-diego', serve(socal(opts)))).missing.find(m => m.id === id)?.why;
@@ -90,16 +94,16 @@ test('Fish Brain FB02: no region borrows another region\'s inputs; stale or expi
   assert.match(await missing({points: ['oceanside']}, 'forecast'), /has no point for La Jolla/);
   const empty = socal();
   empty.intel.forecast.models.gfs_global = {...empty.intel.forecast.models.gfs_global, data: empty.intel.forecast.models.gfs_global.data.map(() => ({hourly: {time: []}}))};
-  assert.match((await at('san-diego', serve(empty))).missing.find(m => m.id === 'forecast')?.why, /has no hours at La Jolla/);
+  assert.match((await at('san-diego', serve(empty))).missing.find(m => m.id === 'forecast')?.why, /has no hours today at La Jolla/);
   assert.match(await missing({alertH: 30}, 'marine_alerts'), /PZZ740, PZZ745 is missing or older than 26 h/);
-  assert.match(await missing({through: '2026-12-07'}, 'season'), /expired 2026-12-07/);
-  assert.match(await missing({jurisdiction: 'california-central'}, 'season'), /not california-southern/);
+  assert.match(await missing({through: '2026-12-07'}, 'rules_summary'), /expired 2026-12-07/);
+  assert.match(await missing({jurisdiction: 'california-central'}, 'rules_summary'), /not california-southern/);
 
   // Every region answers with the feeds unreachable: dated, labelled, every feed input missing; an unknown region is null.
   for (const {id} of door.doorRegions()) {
     const r = await at(id, async () => { throw Error('offline'); });
     assert.deepEqual([r.region_id, r.label, r.date], [id, 'early, unproven', '2026-12-08'], id);
-    for (const need of ['forecast', 'marine_alerts', 'season']) assert.ok(r.missing.some(m => m.id === need), `${id} ${need}`);
+    for (const need of ['forecast', 'marine_alerts', 'rules', 'rules_summary']) assert.ok(r.missing.some(m => m.id === need), `${id} ${need}`);
   }
   assert.equal(await at('southern-california', serve(socal())), null, 'the umbrella is not a fishing region');
   assert.equal(await at('nowhere', serve(socal())), null);

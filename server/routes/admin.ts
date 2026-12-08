@@ -173,7 +173,7 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   // dated inputs and missing inputs now. Signed-in admin only, never cached.
   admin.get('/api/admin/fish-brain/door', async c => {
     const region = c.req.query('region');
-    const door = region ? await fishBrainDoor(region, fishBrainDeps) : null;
+    const door = region ? await fishBrainDoor(region, {...fishBrainDeps, db: c.env.DB ?? null}) : null;
     const response = !region ? json({version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(fishBrainDeps.now()).toISOString(), regions: doorRegions()})
       : door ? json(door) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
     response.headers.set('Cache-Control', 'private, no-store');
