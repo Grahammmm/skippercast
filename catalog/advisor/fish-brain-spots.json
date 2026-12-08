@@ -1,0 +1,2155 @@
+{
+ "schema_version": 1,
+ "version": "fb04-spots-v1",
+ "region_id": "morro-bay",
+ "label": "early, unproven",
+ "as_of": "2026-10-08T17:49:41.873Z",
+ "access_checked_at": "2026-10-03T02:48:10.183Z",
+ "method": "Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.",
+ "constants": {
+  "stretch_m": 400,
+  "fan_step_deg": 10,
+  "ray_m": 20000,
+  "land_run": 2,
+  "open_after_m": 5000
+ },
+ "built_from": {
+  "shore_habitat": {
+   "path": "catalog/shore-habitat/morro-bay.geojson",
+   "sha256": "f44973e7d4c4125483826f85ef2a60cafa8964816c1c8eb7f6db71b508df76da",
+   "source_year": 2006
+  },
+  "land_water": {
+   "path": "dist/regions/morro-bay/land-water.json",
+   "shoreline_sha256": "d7526525884424c2931909a704a93ccb477bde689391ea9fe92ff8b29a1d0214",
+   "lines_sha256": "b7c72fdcb8fd7946993930279f7d17ec890efa34ea6708ffc1fa126e622f41a1"
+  },
+  "launch_points": {
+   "path": "catalog/launch-points.json",
+   "sha256": "4e12c717c6d1ca8e287ed32d993a36c1eb9df6c953816219a39a17426c2368e8"
+  },
+  "public_grounds": {
+   "path": "catalog/advisor/public-grounds.json",
+   "sha256": "9149e1b667e80c9b0de17e03bf35e2588468f658a12b5833652ecd1411609791",
+   "reviewed_at": "2026-11-30"
+  }
+ },
+ "shore": [
+  {
+   "id": "hearst-memorial-beach-1",
+   "habitat_id": "hearst-memorial-beach",
+   "area": "Hearst Memorial Beach · San Simeon",
+   "area_id": "north",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 457,
+   "vertices": 30,
+   "normal_deg": 192,
+   "normal_spread_deg": [
+    170,
+    239
+   ],
+   "fan": "xxxxxxxxxxxxxxxooooouummxxxxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-770",
+     "name": "William R. Hearst Memorial Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Public beach approach at the day-use area; State Parks lists dawn-to-dusk hours. Keep clear of resting seals, respect signed closures, and recheck access on arrival. The adjacent pier license exemption does not extend onto the beach."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 69° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "hearst-memorial-beach-2",
+   "habitat_id": "hearst-memorial-beach",
+   "area": "Hearst Memorial Beach · San Simeon",
+   "area_id": "north",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 411,
+   "vertices": 26,
+   "normal_deg": 173,
+   "normal_spread_deg": [
+    161,
+    239
+   ],
+   "fan": "xxxxxxxxxxxxxxxoooouuuxxxxxxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-770",
+     "name": "William R. Hearst Memorial Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Public beach approach at the day-use area; State Parks lists dawn-to-dusk hours. Keep clear of resting seals, respect signed closures, and recheck access on arrival. The adjacent pier license exemption does not extend onto the beach."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 78° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "hearst-memorial-beach-3",
+   "habitat_id": "hearst-memorial-beach",
+   "area": "Hearst Memorial Beach · San Simeon",
+   "area_id": "north",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 420,
+   "vertices": 36,
+   "normal_deg": 144,
+   "normal_spread_deg": [
+    106,
+    164
+   ],
+   "fan": "xxxxxxxxxxxxxxxoommmxxxxxxxxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-770",
+     "name": "William R. Hearst Memorial Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Public beach approach at the day-use area; State Parks lists dawn-to-dusk hours. Keep clear of resting seals, respect signed closures, and recheck access on arrival. The adjacent pier license exemption does not extend onto the beach."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "morro-strand-1",
+   "habitat_id": "morro-strand",
+   "area": "Morro Strand",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 411,
+   "vertices": 23,
+   "normal_deg": 258,
+   "normal_spread_deg": [
+    237,
+    281
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxoooooooooooxxxxxx",
+   "access": [
+    {
+     "id": "ccc-804",
+     "name": "Morro Strand State Beach (South)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    },
+    {
+     "id": "ccc-805",
+     "name": "Morro Strand State Beach (Atascadero Creek Rd.)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "morro-strand-2",
+   "habitat_id": "morro-strand",
+   "area": "Morro Strand",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 396,
+   "vertices": 18,
+   "normal_deg": 252,
+   "normal_spread_deg": [
+    241,
+    266
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxmoooooooooomxxxxx",
+   "access": [
+    {
+     "id": "ccc-804",
+     "name": "Morro Strand State Beach (South)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    },
+    {
+     "id": "ccc-805",
+     "name": "Morro Strand State Beach (Atascadero Creek Rd.)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "morro-strand-3",
+   "habitat_id": "morro-strand",
+   "area": "Morro Strand",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 377,
+   "vertices": 13,
+   "normal_deg": 258,
+   "normal_spread_deg": [
+    251,
+    264
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxoooooooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-804",
+     "name": "Morro Strand State Beach (South)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    },
+    {
+     "id": "ccc-805",
+     "name": "Morro Strand State Beach (Atascadero Creek Rd.)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "morro-strand-4",
+   "habitat_id": "morro-strand",
+   "area": "Morro Strand",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 422,
+   "vertices": 17,
+   "normal_deg": 264,
+   "normal_spread_deg": [
+    256,
+    268
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxoooooooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-804",
+     "name": "Morro Strand State Beach (South)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    },
+    {
+     "id": "ccc-805",
+     "name": "Morro Strand State Beach (Atascadero Creek Rd.)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "morro-strand-5",
+   "habitat_id": "morro-strand",
+   "area": "Morro Strand",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 381,
+   "vertices": 15,
+   "normal_deg": 263,
+   "normal_spread_deg": [
+    257,
+    273
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxoooooooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-804",
+     "name": "Morro Strand State Beach (South)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    },
+    {
+     "id": "ccc-805",
+     "name": "Morro Strand State Beach (Atascadero Creek Rd.)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "morro-strand-6",
+   "habitat_id": "morro-strand",
+   "area": "Morro Strand",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 410,
+   "vertices": 15,
+   "normal_deg": 267,
+   "normal_spread_deg": [
+    259,
+    275
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxoooooooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-804",
+     "name": "Morro Strand State Beach (South)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    },
+    {
+     "id": "ccc-805",
+     "name": "Morro Strand State Beach (Atascadero Creek Rd.)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "morro-strand-7",
+   "habitat_id": "morro-strand",
+   "area": "Morro Strand",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 401,
+   "vertices": 18,
+   "normal_deg": 263,
+   "normal_spread_deg": [
+    251,
+    274
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxmooooooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-804",
+     "name": "Morro Strand State Beach (South)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    },
+    {
+     "id": "ccc-805",
+     "name": "Morro Strand State Beach (Atascadero Creek Rd.)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "morro-strand-8",
+   "habitat_id": "morro-strand",
+   "area": "Morro Strand",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 403,
+   "vertices": 25,
+   "normal_deg": 270,
+   "normal_spread_deg": [
+    258,
+    282
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxxmmooooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-804",
+     "name": "Morro Strand State Beach (South)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    },
+    {
+     "id": "ccc-805",
+     "name": "Morro Strand State Beach (Atascadero Creek Rd.)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use signed public approaches; respect fenced restoration and snowy plover areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "cayucos-beach-1",
+   "habitat_id": "cayucos-beach",
+   "area": "Cayucos sandy shore",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 511,
+   "vertices": 42,
+   "normal_deg": 217,
+   "normal_spread_deg": [
+    194,
+    243
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-797",
+     "name": "Cayucos State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use public stairs and beach entrances during day use. Avoid private property and check wave run-up, posted closures and wildlife areas."
+    },
+    {
+     "id": "ccc-798",
+     "name": "Cayucos Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use public stairs and beach entrances during day use. Avoid private property and check wave run-up, posted closures and wildlife areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "cayucos-beach-2",
+   "habitat_id": "cayucos-beach",
+   "area": "Cayucos sandy shore",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 358,
+   "vertices": 44,
+   "normal_deg": 230,
+   "normal_spread_deg": [
+    163,
+    295
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxmoooooooooxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-797",
+     "name": "Cayucos State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use public stairs and beach entrances during day use. Avoid private property and check wave run-up, posted closures and wildlife areas."
+    },
+    {
+     "id": "ccc-798",
+     "name": "Cayucos Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use public stairs and beach entrances during day use. Avoid private property and check wave run-up, posted closures and wildlife areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 132° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "cayucos-beach-3",
+   "habitat_id": "cayucos-beach",
+   "area": "Cayucos sandy shore",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 429,
+   "vertices": 29,
+   "normal_deg": 231,
+   "normal_spread_deg": [
+    215,
+    240
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxooooooooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-797",
+     "name": "Cayucos State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use public stairs and beach entrances during day use. Avoid private property and check wave run-up, posted closures and wildlife areas."
+    },
+    {
+     "id": "ccc-798",
+     "name": "Cayucos Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use public stairs and beach entrances during day use. Avoid private property and check wave run-up, posted closures and wildlife areas."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "pismo-beach-1",
+   "habitat_id": "pismo-beach",
+   "area": "Pismo Beach",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 429,
+   "vertices": 32,
+   "normal_deg": 229,
+   "normal_spread_deg": [
+    188,
+    261
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxmoooooooooxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-868",
+     "name": "City of Pismo Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    },
+    {
+     "id": "ccc-870",
+     "name": "Pismo Beach (Addie Street)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 73° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "pismo-beach-2",
+   "habitat_id": "pismo-beach",
+   "area": "Pismo Beach",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 429,
+   "vertices": 23,
+   "normal_deg": 237,
+   "normal_spread_deg": [
+    224,
+    251
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxooooooooomxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-868",
+     "name": "City of Pismo Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    },
+    {
+     "id": "ccc-870",
+     "name": "Pismo Beach (Addie Street)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "pismo-beach-3",
+   "habitat_id": "pismo-beach",
+   "area": "Pismo Beach",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 431,
+   "vertices": 23,
+   "normal_deg": 241,
+   "normal_spread_deg": [
+    228,
+    249
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxoouoooooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-868",
+     "name": "City of Pismo Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    },
+    {
+     "id": "ccc-870",
+     "name": "Pismo Beach (Addie Street)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "pismo-beach-4",
+   "habitat_id": "pismo-beach",
+   "area": "Pismo Beach",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 306,
+   "vertices": 13,
+   "normal_deg": 247,
+   "normal_spread_deg": [
+    238,
+    252
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxooouooooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-868",
+     "name": "City of Pismo Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    },
+    {
+     "id": "ccc-870",
+     "name": "Pismo Beach (Addie Street)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "pismo-beach-5",
+   "habitat_id": "pismo-beach",
+   "area": "Pismo Beach",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 312,
+   "vertices": 16,
+   "normal_deg": 244,
+   "normal_spread_deg": [
+    235,
+    259
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxooouooooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-868",
+     "name": "City of Pismo Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    },
+    {
+     "id": "ccc-870",
+     "name": "Pismo Beach (Addie Street)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "pismo-beach-6",
+   "habitat_id": "pismo-beach",
+   "area": "Pismo Beach",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 333,
+   "vertices": 17,
+   "normal_deg": 245,
+   "normal_spread_deg": [
+    238,
+    260
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxooouuoooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-868",
+     "name": "City of Pismo Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    },
+    {
+     "id": "ccc-870",
+     "name": "Pismo Beach (Addie Street)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "pismo-beach-7",
+   "habitat_id": "pismo-beach",
+   "area": "Pismo Beach",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 351,
+   "vertices": 15,
+   "normal_deg": 249,
+   "normal_spread_deg": [
+    245,
+    258
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxooouuoooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-868",
+     "name": "City of Pismo Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    },
+    {
+     "id": "ccc-870",
+     "name": "Pismo Beach (Addie Street)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "pismo-beach-8",
+   "habitat_id": "pismo-beach",
+   "area": "Pismo Beach",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 326,
+   "vertices": 16,
+   "normal_deg": 245,
+   "normal_spread_deg": [
+    238,
+    252
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxooouuoooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-868",
+     "name": "City of Pismo Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    },
+    {
+     "id": "ccc-870",
+     "name": "Pismo Beach (Addie Street)",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Use city beach approaches. Adjacent creek mouths, breakers and rip currents require local checks."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "oceano-beach-1",
+   "habitat_id": "oceano-beach",
+   "area": "Oceano · Pier Avenue shore",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 385,
+   "vertices": 17,
+   "normal_deg": 257,
+   "normal_spread_deg": [
+    252,
+    265
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxoooouuuooooxxxxxx",
+   "access": [
+    {
+     "id": "ccc-875",
+     "name": "Pismo State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Pier Avenue approach. Respect posted vehicle, creek-crossing, dune and wildlife restrictions; do not infer access from a habitat line."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "oceano-beach-2",
+   "habitat_id": "oceano-beach",
+   "area": "Oceano · Pier Avenue shore",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 414,
+   "vertices": 17,
+   "normal_deg": 266,
+   "normal_spread_deg": [
+    258,
+    273
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuoooxxxxxx",
+   "access": [
+    {
+     "id": "ccc-875",
+     "name": "Pismo State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Pier Avenue approach. Respect posted vehicle, creek-crossing, dune and wildlife restrictions; do not infer access from a habitat line."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "oceano-beach-3",
+   "habitat_id": "oceano-beach",
+   "area": "Oceano · Pier Avenue shore",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 387,
+   "vertices": 17,
+   "normal_deg": 264,
+   "normal_spread_deg": [
+    254,
+    270
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuoooxxxxxx",
+   "access": [
+    {
+     "id": "ccc-875",
+     "name": "Pismo State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Pier Avenue approach. Respect posted vehicle, creek-crossing, dune and wildlife restrictions; do not infer access from a habitat line."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "oceano-beach-4",
+   "habitat_id": "oceano-beach",
+   "area": "Oceano · Pier Avenue shore",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 395,
+   "vertices": 14,
+   "normal_deg": 264,
+   "normal_spread_deg": [
+    261,
+    268
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuuooxxxxxx",
+   "access": [
+    {
+     "id": "ccc-875",
+     "name": "Pismo State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Pier Avenue approach. Respect posted vehicle, creek-crossing, dune and wildlife restrictions; do not infer access from a habitat line."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "oceano-beach-5",
+   "habitat_id": "oceano-beach",
+   "area": "Oceano · Pier Avenue shore",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 398,
+   "vertices": 17,
+   "normal_deg": 267,
+   "normal_spread_deg": [
+    256,
+    270
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuuoomxxxxx",
+   "access": [
+    {
+     "id": "ccc-875",
+     "name": "Pismo State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Pier Avenue approach. Respect posted vehicle, creek-crossing, dune and wildlife restrictions; do not infer access from a habitat line."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "oceano-beach-6",
+   "habitat_id": "oceano-beach",
+   "area": "Oceano · Pier Avenue shore",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 373,
+   "vertices": 16,
+   "normal_deg": 270,
+   "normal_spread_deg": [
+    262,
+    277
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuuuooxxxxx",
+   "access": [
+    {
+     "id": "ccc-875",
+     "name": "Pismo State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Pier Avenue approach. Respect posted vehicle, creek-crossing, dune and wildlife restrictions; do not infer access from a habitat line."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "oceano-beach-7",
+   "habitat_id": "oceano-beach",
+   "area": "Oceano · Pier Avenue shore",
+   "area_id": "south",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sandy beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 408,
+   "vertices": 15,
+   "normal_deg": 267,
+   "normal_spread_deg": [
+    262,
+    271
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuuuuoxxxxx",
+   "access": [
+    {
+     "id": "ccc-875",
+     "name": "Pismo State Beach",
+     "public": true,
+     "checked_at": "2026-10-03T02:48:10.183Z",
+     "note": "Pier Avenue approach. Respect posted vehicle, creek-crossing, dune and wildlife restrictions; do not infer access from a habitat line."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-1",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 77,
+   "vertices": 15,
+   "normal_deg": 167,
+   "normal_spread_deg": [
+    111,
+    209
+   ],
+   "fan": "xxxxxxxxxxxxxxxxooooooooooouxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 98° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-2",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 141,
+   "vertices": 29,
+   "normal_deg": 195,
+   "normal_spread_deg": [
+    108,
+    282
+   ],
+   "fan": "xxxxxxxxxxxxxxxxooooooooouuuxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 174° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-3",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 124,
+   "vertices": 28,
+   "normal_deg": 223,
+   "normal_spread_deg": [
+    159,
+    304
+   ],
+   "fan": "xxxxxxxxxxxxxxxxooooooooooooxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 144° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-4",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 65,
+   "vertices": 12,
+   "normal_deg": 241,
+   "normal_spread_deg": [
+    215,
+    262
+   ],
+   "fan": "xxxxxxxxxxxxxxxxooooooooooooxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-5",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 59,
+   "vertices": 12,
+   "normal_deg": 170,
+   "normal_spread_deg": [
+    148,
+    220
+   ],
+   "fan": "xxxxxxxxxxxxxxxxooooooooooooxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 72° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-6",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 77,
+   "vertices": 13,
+   "normal_deg": 220,
+   "normal_spread_deg": [
+    169,
+    263
+   ],
+   "fan": "xxxxxxxxxxxxxxxxmooooooooooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 94° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-7",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 62,
+   "vertices": 17,
+   "normal_deg": 146,
+   "normal_spread_deg": [
+    58,
+    221
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxooooooooooomxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 163° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-8",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 441,
+   "vertices": 90,
+   "normal_deg": 205,
+   "normal_spread_deg": [
+    134,
+    294
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxooooooooooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 160° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-9",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 79,
+   "vertices": 20,
+   "normal_deg": 253,
+   "normal_spread_deg": [
+    181,
+    326
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxooooooooooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 145° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-10",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 179,
+   "vertices": 45,
+   "normal_deg": null,
+   "normal_spread_deg": null,
+   "fan": null,
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "land-water screen does not separate land and sea across this stretch (unknown:edge/water/water vs water/unknown:edge/land)"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-11",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 402,
+   "vertices": 78,
+   "normal_deg": 158,
+   "normal_spread_deg": [
+    73,
+    246
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 173° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-12",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 398,
+   "vertices": 68,
+   "normal_deg": 191,
+   "normal_spread_deg": [
+    105,
+    279
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 174° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-13",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 277,
+   "vertices": 49,
+   "normal_deg": 196,
+   "normal_spread_deg": [
+    109,
+    281
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxooooooooooooxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 172° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-14",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 57,
+   "vertices": 15,
+   "normal_deg": 143,
+   "normal_spread_deg": [
+    90,
+    226
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "edge normals span 136° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  }
+ ],
+ "sea": [
+  {
+   "id": "psl-diablo-near",
+   "launch": "port-san-luis-launch",
+   "launch_name": "Port San Luis Boat Launch Facility",
+   "area": "Diablo coast",
+   "sector": "nearer sector, west of Point San Luis",
+   "forecast_point": "avila",
+   "corridor_nmi": 2.7,
+   "corridor_check": "water",
+   "centre": [
+    -120.79,
+    35.152
+   ],
+   "radius_m": 600,
+   "general_depth_ft": [
+    25,
+    195
+   ],
+   "species": [
+    "lingcod",
+    "rockfish"
+   ],
+   "unknowns": [
+    {
+     "id": "current",
+     "why": "no tidal-current station covers this corridor: speed is the angler's conservative figure"
+    },
+    {
+     "id": "entrance",
+     "why": "no reviewed bar or harbor-entrance record for this launch: none applied, none cleared"
+    },
+    {
+     "id": "structure",
+     "why": "regional habitat only: no measured structure assigned to this cell"
+    }
+   ]
+  },
+  {
+   "id": "psl-diablo-far",
+   "launch": "port-san-luis-launch",
+   "launch_name": "Port San Luis Boat Launch Facility",
+   "area": "Diablo coast",
+   "sector": "farther sector, toward Pecho Rock",
+   "forecast_point": "avila",
+   "corridor_nmi": 5.58,
+   "corridor_check": "water",
+   "centre": [
+    -120.835,
+    35.185
+   ],
+   "radius_m": 600,
+   "general_depth_ft": [
+    25,
+    195
+   ],
+   "species": [
+    "lingcod",
+    "rockfish"
+   ],
+   "unknowns": [
+    {
+     "id": "current",
+     "why": "no tidal-current station covers this corridor: speed is the angler's conservative figure"
+    },
+    {
+     "id": "entrance",
+     "why": "no reviewed bar or harbor-entrance record for this launch: none applied, none cleared"
+    },
+    {
+     "id": "structure",
+     "why": "regional habitat only: no measured structure assigned to this cell"
+    }
+   ]
+  }
+ ]
+}
