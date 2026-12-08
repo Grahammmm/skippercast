@@ -47,7 +47,8 @@
 //   GET  /api/admin/fleet/trips/:id, POST /api/admin/fleet/trips/:id/labels {started_at, ended_at, label, basis}, POST /api/admin/fleet/labels/:id/delete
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
 //   GET  /api/admin/fish-brain/today   ?port=morro-bay|port-san-luis   Fish Brain FB01 card (advisor/fish-brain.ts); private, no-store
-//   GET  /api/admin/fish-brain/door    [?region=<id>]   Fish Brain FB02 data door (advisor/fish-brain-door.ts): the 21 regions, or one region's dated inputs; private, no-store
+//   GET  /api/admin/fish-brain/door    [?region=<id>]   Fish Brain FB02 data door (advisor/fish-brain-door.ts): the 21 regions, or one region's dated inputs and FB03 catalog (advisor/fish-brain-catalog.ts); private, no-store
+//   GET  /api/admin/fish-brain/spot   Fish Brain FB04 spot trial on one frozen day (advisor/fish-brain-spot-card.ts); private, no-store
 import {Hono} from 'hono';
 import {json, body} from '../http.ts';
 import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
@@ -95,6 +96,8 @@ import {listTrips, tripDetail, addLabel, deleteLabel, approveTrip} from '../flee
 // Fish Brain FB01: the private boat/reef card.
 import {fishBrainToday, fishBrainDeps, FISH_BRAIN_PORTS} from '../advisor/fish-brain.ts';
 import {fishBrainDoor, doorRegions, DOOR_LABEL, FISH_BRAIN_DOOR_VERSION} from '../advisor/fish-brain-door.ts';
+import {fishBrainSpotCard} from '../advisor/fish-brain-spot-card.ts';
+import {catalogFor, CATALOG_MODES, CATALOG_TARGETS, FISH_BRAIN_CATALOG_VERSION} from '../advisor/fish-brain-catalog.ts';
 import type {AppEnv} from '../env.ts';
 import type {ConsumerDeps} from '../advisor/types.ts';
 
@@ -170,12 +173,23 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
     return response;
   });
   // Fish Brain FB02 (specs 014, AGE-2058): the data door. No region: the 21 regions it serves; ?region=<id>: that region's
-  // dated inputs and missing inputs now. Signed-in admin only, never cached.
+  // dated inputs and missing inputs now, with FB03's catalog (AGE-2152: ten target driver cards, six mode profiles and the
+  // region's 60 choices, each with its support level). Signed-in admin only, never cached.
   admin.get('/api/admin/fish-brain/door', async c => {
     const region = c.req.query('region');
     const door = region ? await fishBrainDoor(region, {...fishBrainDeps, db: c.env.DB ?? null}) : null;
-    const response = !region ? json({version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(fishBrainDeps.now()).toISOString(), regions: doorRegions()})
-      : door ? json(door) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
+    const response = !region ? json({version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(fishBrainDeps.now()).toISOString(), regions: doorRegions(),
+      catalog: {version: FISH_BRAIN_CATALOG_VERSION, targets: CATALOG_TARGETS.map(t => t.id), modes: CATALOG_MODES.map(m => m.id)}})
+      : door ? json({...door, catalog: catalogFor(door.region_id)}) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex');
+    return response;
+  });
+
+  // Fish Brain FB04 (specs 014, AGE-2155): the spot trial on one frozen as-issued day (Cayucos vs Morro Strand from shore,
+  // the Port San Luis skiff). Signed-in admin only, never cached.
+  admin.get('/api/admin/fish-brain/spot', async c => {
+    const response = json(await fishBrainSpotCard(c.env.DB ?? null, fishBrainDeps.now()));
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex');
     return response;
