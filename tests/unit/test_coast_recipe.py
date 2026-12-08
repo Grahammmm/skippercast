@@ -34,7 +34,8 @@ PINS = {
     # 2026-11-28: the landing-reports row became internal-only (not a recipe input).
     # 2026-12-07: BlueTopo spacings and Pacifica candidate added; recipe inputs unchanged.
     # 2026-12-07: NOAA H11882/H11883/H11891 survey rows (file_urls) added; recipe inputs unchanged.
-    'catalog/sources.json': '66533a1fe95604804111dc9571ac13f9eac9c57b8bbe5467177ae267e7b6c6f2',
+    # 2026-12-08: 58 San Diego BlueTopo product-grid spacings added; recipe inputs unchanged.
+    'catalog/sources.json': '17d6fc1c7610e4e321f40613b3051219dacbbb3aca578ce8871e14a3fac66381',
     'catalog/coastal-sectors.json': 'bb876ebb25357c91e02d4984b2f353e88be86560a9fb87b15ac0573b416f2378',
     'research/scripts/build_coast_prefetch_plan.py': 'dfcee06d7f92f5030fdbcfd1bfadfadf2245b99b61949e366304f9d88f880c92',
     'src/skippercast/coastal/prefetch.py': '90c4c360c254d66e00c168d3c9117a79caf3667f3c2d552342188dec1217f185',

@@ -720,7 +720,7 @@ def test_region_stage_preserves_siblings_and_refuses_ineligible_mosaic_cells(tmp
         props = [f['properties'] for f in v3['features'] if f['properties']['kind'] == 'contour']
         assert {p['source_id'] for p in props if p['tier'] == 'z13' and p['depth_ft'] == 10} == {SOURCE, 'coarse'}
         assert {p['source_id'] for p in props if p['tier'] == 'z15' and p['depth_ft'] == 5} == {SOURCE}
-        assert set(qa._contour_counts(r.dir, r.id)) == {'5', '10', '30', '60'}
+        assert set(qa.contour_counts(v3, r.id)) == {'5', '10', '30', '60'}
         package_root = tmp_path / 'package-root'
         shutil.copytree(root, package_root)
         (package_root / 'catalog/relief').mkdir()

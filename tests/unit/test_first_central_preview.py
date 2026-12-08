@@ -7,13 +7,15 @@ from scripts.relief import prepare_first_central_preview as producer
 from tests.unit.test_central_region_packet_compare import GEN, stage, write
 
 
-@pytest.fixture
-def packet(tmp_path, monkeypatch):
+def make_packet(tmp_path, monkeypatch, empty=None):
     root = tmp_path / 'build' / 'crescent-city'
     style = {'contours': {'mode': 'fixture'}}
-    provenance = {'region_id': root.name, 'contours': style['contours']}
-    detail = write(root, producer.DETAIL, {'provenance': provenance})
-    overview = write(root, producer.OVERVIEW, {'provenance': provenance})
+    provenance = {'region_id': root.name, 'contours': style['contours'], 'set': 'ft-v2', 'units': 'ft'}
+    feature = {'type': 'Feature', 'properties': {'kind': 'contour', 'depth_ft': 60, 'minzoom': 8},
+               'geometry': {'type': 'LineString', 'coordinates': [[-124.1, 41.7], [-124.2, 41.8]]}}
+    detail, overview = (write(root, path, {'type': 'FeatureCollection', 'provenance': provenance,
+                                         'features': [] if empty == path else [feature]})
+                        for path in (producer.DETAIL, producer.OVERVIEW))
     contour = stage(root, 'contours', '1' * 64, outputs=[detail, overview])
     archive = {'path': producer.package.ARCHIVE, 'sha256': 'a' * 64, 'bytes': 12}
     release = dict.fromkeys(producer.package.METADATA) | {
@@ -33,6 +35,18 @@ def packet(tmp_path, monkeypatch):
     monkeypatch.setattr(producer.envelope, 'survey_pointer_member', lambda _: {})
     monkeypatch.setattr(producer.package, 'validate_schema', lambda *_: None)
     return root, root / env['path'], env['sha256']
+
+
+@pytest.fixture
+def packet(tmp_path, monkeypatch):
+    return make_packet(tmp_path, monkeypatch)
+
+
+@pytest.mark.parametrize('empty', [producer.DETAIL, producer.OVERVIEW])
+def test_legacy_qa_pass_cannot_admit_an_empty_pair(tmp_path, monkeypatch, empty):
+    root, env, pin = make_packet(tmp_path, monkeypatch, empty=empty)
+    with pytest.raises(ValueError, match=f'{empty}: no depth contours'):
+        producer.verified_inputs(env, root.name, pin)
 
 
 def test_matching_receipts_generate_first_pointer_and_exact_contours(packet):

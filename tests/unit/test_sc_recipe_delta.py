@@ -48,7 +48,8 @@ SOURCE_PINS = {
     # 2026-12-07: rebind after the audited BlueTopo product-grid catalog pin refresh.
     # Rebind the catalog pin after the Pacifica candidate registration.
     # 2026-12-07: rebind after the NOAA H11882/H11883/H11891 survey rows (catalog pin only).
-    'tests/unit/test_coast_recipe.py': '381b3e3c9365c533d471e9d5d9a4b39b4d7e5969cb9278baabb20dbc92485749',
+    # 2026-12-08: rebind after the San Diego BlueTopo product-grid spacings (catalog pin only).
+    'tests/unit/test_coast_recipe.py': '505389d2cdea7b04fa8aec3b2a0fb97d544561fc24649a6db26d30139202d227',
 }
 # Exactly the metadata files the existing validator reads for one recipe.
 READ_SET = {SCHEMA, 'catalog/sources.json', 'catalog/coastal-sectors.json',
