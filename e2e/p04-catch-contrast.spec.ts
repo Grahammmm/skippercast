@@ -479,9 +479,10 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // catch markup input changes and pnpm-lock.yaml is untouched; contrast(), assertions and thresholds unchanged. Rebind package.json only.
   // #3948 (class probes): package.json gains only the "check:probes" script line and check:fast runs it first; no
   // dependency, CSS, token, font or catch markup input changes and pnpm-lock.yaml is untouched. Rebind package.json only.
-  "package.json": "55bb57c01828eafc6152ddbe8c8a20013d22fa25f52fa9221258668d5cdd55a7",
-  // SCA-026: The dev-only esbuild lock resolution changes no contrast or catch-sheet inputs.
-  "pnpm-lock.yaml": "23341b4b4685f91021792a746016e33fe1fd09984e0c2ecb352d6e85b95fd43b",
+  // AGE-728: Dry-park clipping adds map-only dependencies, lazy-loaded by the basemap tile protocol.
+  // BODY09 never mounts MapStage; its reports renderer, CSS, tokens, fonts and contrast assertions are unchanged.
+  "package.json": "85cfdf7dd06393d92f11f26fa08f07b36f0c4061e7bc149def26677aa9e840bb",
+  "pnpm-lock.yaml": "3462f274bf73d7f838f19cdab4b0d29e40834c3e92b34f2a56d9f63b76423947",
   "e2e/coast-report-fixture.ts": "2746e2ac1ff9fbce2a96925a7088180e682060e79dfb1330efea4ac0e2ca65c1"
 };
 function qualifiedInputs() {

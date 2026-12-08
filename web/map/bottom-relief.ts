@@ -14,7 +14,7 @@ import {language, t, type StringId} from '../i18n.ts';
 import {readPalette, type Palette} from './palette.ts';
 import {resolveRelief} from './relief-data.ts';
 import {reliefVerifier} from './relief-verify.ts';
-import {BASEMAP_SOURCE, basemapStyle} from './style.ts';
+import {BASEMAP_SOURCE, DRY_PARKS, basemapStyle} from './style.ts';
 import {decodeSurveyDetail, surveyDetailLayers, surveyGapLabel, surveyHatchPattern} from './survey-detail.ts';
 import {paintEdits} from './theme-restyle.ts';
 
@@ -274,7 +274,11 @@ export function attachBottomRelief(o: ReliefOptions): {destroy(): void} {
       control.append(button);
     }
     const buildLayers = (p: Palette, light: boolean, seafloor: boolean, field: boolean) => {
-      const land = basemapStyle(p, {archive: '', assets: ''}).layers.filter(l => l.id === 'earth' || l.id === 'parks');
+      // Restore the land tint above the earth mask, never the raw marine park polygons.
+      const base = basemapStyle(p, {archive: '', assets: ''}).layers;
+      const earth = base.find(l => l.id === 'earth')!;
+      const {filter: _kind, ...park} = base.find(l => l.id === 'parks')!;
+      const land = [earth, {...park, 'source-layer': DRY_PARKS}];
       // MSK-2 (kit overlays.base_desaturation_when_field_on): a colour field desaturates the relief rather than fading it, so
       // the relief keeps its shape under the field. Seafloor type's stronger dimming (MAP-DESIGN-LOCK § 2.2/§ 10.2) still wins.
       const layers: LayerSpecification[] = [{id: source, type: 'raster', source, minzoom: a.minzoom - 1,

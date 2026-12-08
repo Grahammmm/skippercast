@@ -141,7 +141,7 @@ test('held inputs do not fetch archive bytes; a failed range unloads the raster 
   await assert.rejects(c.tile(active), {status: 404});
 });
 
-test('land, parks and coast cover the raster; theme and field paints preserve the source', async t => {
+test('earth, dry parks and coast cover the raster; theme and field paints preserve the source', async t => {
   const c = chart(t);
   c.seafloor.value = true;
   c.theme('light'); // late attachment must already use the changed theme
@@ -154,6 +154,7 @@ test('land, parks and coast cover the raster; theme and field paints preserve th
   assert.equal(raster.paint['raster-brightness-min'], 0.30);
   assert.equal(raster.paint['raster-brightness-max'], 1);
   assert.equal(earth.paint['fill-color'], 'light:--map-land');
+  assert.equal(parks['source-layer'], 'sc_dry_parks', 'never draw raw marine park polygons over the relief');
   assert.equal(parks.paint['fill-color'], 'light:--map-park');
   assert.equal(coast.paint['line-color'], 'light:--map-coast');
   await c.tile(c.template);

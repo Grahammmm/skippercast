@@ -13,6 +13,7 @@ from shapely.geometry import LineString, Point, shape
 
 from scripts.relief import region as cli
 from scripts.shoreline import import_cusp as cusp
+from skippercast.paths import repo_root
 from skippercast.platform.shoreline import feature_lines, slim_shoreline
 from skippercast.relief import water
 from tests.unit.test_cusp_shoreline import NOAA, tile
@@ -525,3 +526,82 @@ def test_bulk_cusp_region_source_admission(held, monkeypatch, case):
 
 
 _BULK_FIELDS_ORDER = ('DAT_SET_CR', 'SOURCE_ID', 'SRC_CITA', 'SRC_DATE', 'HOR_ACC')
+
+
+@pytest.mark.parametrize('case', ['open east and admitted row', 'no open east', 'no admitted row',
+                                  'admitted row already gated', 'open east outside frame', 'admitted row absent'])
+def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
+    """A coast that leaves the east edge needs a pinned open-east latitude; a named NOAA row lacking a source ID
+    closes a gap only when water-sources.json admits it. Both are listed approximate; the inland edge stays checked."""
+    cell = held.dir / 'N35W125'
+    cell_zip = _zip_layer(cell, [
+        ([(-119.962, 38.06), (-119.962, 38.025)], ('NOAA', 'A', 'Survey A', '20200101', '18')),
+        ([(-119.962, 38.025), (-119.962, 38.02)], ('NOAA', '', 'USDA-FSA', '20100503', '9')),  # row 1: no source ID
+        ([(-119.962, 38.02), (-119.962, 38.015), (-119.94, 38.015)], ('NOAA', 'A', 'Survey A', '20200101', '18')),
+    ], _BULK_FIELDS_ORDER)
+    monkeypatch.setattr(water, '_BULK_ARCHIVES', {cell.name: ([-121, 37, -119, 39], _sha(cell_zip))})
+    doc = {'region': _REGION, 'admit_noaa_rows': [{'cell': cell.name, 'rows': [1]}], 'open_east_below_lat': 38.016}
+    if case == 'no open east':
+        del doc['open_east_below_lat']
+    elif case == 'no admitted row':
+        del doc['admit_noaa_rows']
+    elif case == 'admitted row already gated':
+        doc['admit_noaa_rows'][0]['rows'] = [0, 1]
+    elif case == 'open east outside frame':
+        doc['open_east_below_lat'] = 38.05
+    elif case == 'admitted row absent':
+        doc['admit_noaa_rows'][0]['rows'] = [1, 7]
+    sources = held.config.parent / water.SOURCES
+    sources.write_text(json.dumps(doc))
+    code = cli.main(['water', '--out', str(held.out), '--region', _REGION, '--region-config', str(held.config),
+                     '--shoreline-bulk', str(held.dir)])
+    receipt = _receipt(held.region)
+    reasons = {'no open east': 'still reaches the east frame', 'no admitted row': 'still reaches the east frame',
+               'admitted row already gated': 'which the gate already admits',
+               'open east outside frame': 'strictly inside the frame', 'admitted row absent': "('N35W125', 7)"}
+    if case in reasons:
+        assert code == 4 and receipt['status'] == 'held' and reasons[case] in receipt['held_reason']
+        _no_output(held.region)
+        return
+    assert code == 0
+    assert {'path': str(sources), 'role': 'water-sources', 'sha256': _sha(sources)} in receipt['inputs']
+    geojson, report_path = _output_paths(held.region)
+    report = json.loads(report_path.read_bytes())
+    assert [(row['index'], row.get('approximate')) for row in report['inputs']['records']] == [
+        (0, None), (1, True), (2, None)]
+    admitted = report['inputs']['water_sources']
+    assert admitted['approximate_admitted_rows'] == [{'cell': cell.name, 'index': 1}]
+    assert admitted['approximate_open_east_below_lat'] == 38.016
+    assert report['report']['approximate_open_east_below_lat'] == 38.016
+    assert report['hor_acc_values_m'] == [9.0, 18.0] and report['close_m'] == 18.0
+    ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
+    assert ocean.contains(Point(-119.97, 38.03)) and ocean.contains(Point(-119.955, 38.005))  # open water east
+    assert not ocean.contains(Point(-119.955, 38.03))  # inland behind the admitted row stays dry
+
+
+def test_santa_barbara_water_sources_parse():
+    """The reviewed Santa Barbara admission parses and only adds its listed rows and the open-east latitude."""
+    data = (repo_root() / 'regions/santa-barbara-channel/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'santa-barbara-channel')
+    assert len(admit) == 10 and substitutes == []
+    assert extra['open_east_below_lat'] == 34.048
+    assert sorted(index for _, index in extra['admit_rows']) == [836, 839, 840, 841, 842, 843,
+                                                                  1305, 1306, 1307, 1314, 1315, 1316]
+
+
+def test_santa_monica_palos_verdes_water_sources_parse():
+    """The reviewed Santa Monica-Palos Verdes admission adds 12 NGS projects, two rows and the open-east latitude."""
+    data = (repo_root() / 'regions/santa-monica-palos-verdes/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'santa-monica-palos-verdes')
+    assert len(admit) == 12 and 'p-CA1101' in admit and substitutes == []
+    assert extra['open_east_below_lat'] == 33.716
+    assert sorted(extra['admit_rows']) == [('N30W120', 749), ('N30W120', 1335)]
+
+
+def test_san_pedro_orange_county_water_sources_parse():
+    """The reviewed San Pedro-Orange County admission adds 21 NGS projects and six rows; the east edge stays closed."""
+    data = (repo_root() / 'regions/san-pedro-orange-county/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'san-pedro-orange-county')
+    assert len(admit) == 21 and 'GC11920' in admit and substitutes == []
+    assert extra['open_east_below_lat'] is None
+    assert sorted(index for _, index in extra['admit_rows']) == [777, 778, 779, 786, 1372, 1374]

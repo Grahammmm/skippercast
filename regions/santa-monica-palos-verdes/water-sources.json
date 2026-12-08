@@ -1,0 +1,28 @@
+{
+  "region": "santa-monica-palos-verdes",
+  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. In this frame every NOAA CUSP row naming an NGS project leaves SRC_CITA blank (census 2026-12-07 of N30W120, cusp-bulk-20261130), so the approved-subset gate admitted no line; these project IDs are admitted as named. The NOAA coast (GC10638 rip rap, Los Angeles harbor breakwater) leaves the east frame edge at 33.71563 N, so the edge south of 33.716 N is open water; two NOAA rows without a SOURCE_ID (2010-04-30 USDA-FSA photography, HOR_ACC 9 m; 2017-01-16 without a citation, HOR_ACC 18 m) are the only NOAA lines closing the shore there and are listed approximate.",
+  "admit_blank_citation_source_ids": [
+    "DM10341",
+    "GC10638",
+    "GC10643",
+    "GC10872",
+    "GC10933",
+    "GC11100",
+    "GC11147",
+    "GC11221",
+    "GC11573",
+    "GC11787",
+    "GC12106",
+    "p-CA1101"
+  ],
+  "open_east_below_lat": 33.716,
+  "admit_noaa_rows": [
+    {
+      "cell": "N30W120",
+      "rows": [
+        749,
+        1335
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 """R2 archive and lidar admission through the unchanged mosaic reader."""
 import base64
+import errno
 from io import BytesIO
 import json
 from pathlib import Path
@@ -93,6 +94,41 @@ def test_csmp_zip_honors_mask_and_sign_without_staging_by_original(tmp_path, cap
     assert region_main(['normalize-archives', '--source', str(archive), '--cache', str(tmp_path / 'norm'),
                         '--family', 'csmp', '--convention', 'depth_positive_down', '--datum', 'MLLW']) == 0
     assert f'DONE generation {first.generation[:12]}' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('code', [errno.EPERM, errno.EOPNOTSUPP])
+def test_cache_volume_without_symlinks_uses_a_verified_scratch_copy(tmp_path, monkeypatch, code):
+    # exFAT caches refuse symlinks (AGE-729 Pacifica: EPERM). The scratch alias
+    # must fall back to a hash-checked copy, never touch the held original.
+    raw = tif(tmp_path / 'raw.tif', np.array([[13, 26], [8, -9999]], dtype='float32'), nodata=-9999)
+    held = tmp_path / 'held'
+    held.mkdir()
+    archive = package(held / 'Bathymetry_Synthetic.zip', {'data/Bathymetry_Synthetic.tif': raw})
+
+    def refuse(self, target):
+        raise OSError(code, 'Operation not permitted', str(self))
+
+    monkeypatch.setattr(Path, 'symlink_to', refuse)
+    result = normalize_archive(archive, tmp_path / 'norm', family='csmp', convention='depth_positive_down',
+                               datum='MLLW')
+    grid, support, _ = mosaic_row(tmp_path, result, archive)
+    np.testing.assert_array_equal(grid.compressed(), [-13, -26, -8])
+    assert set(held.iterdir()) == {archive}
+
+
+def test_unrelated_alias_errors_still_fail(tmp_path, monkeypatch):
+    raw = tif(tmp_path / 'raw.tif', np.array([[13, 26]], dtype='float32'))
+    held = tmp_path / 'held'
+    held.mkdir()
+    archive = package(held / 'Bathymetry_Synthetic.zip', {'data/Bathymetry_Synthetic.tif': raw})
+
+    def refuse(self, target):
+        raise OSError(errno.ENOSPC, 'No space left on device', str(self))
+
+    monkeypatch.setattr(Path, 'symlink_to', refuse)
+    result = normalize_archive(archive, tmp_path / 'norm', family='csmp', convention='depth_positive_down',
+                               datum='MLLW')
+    assert result.state == 'failed' and 'No space left on device' in result.line()
 
 
 @pytest.mark.parametrize('nested', [False, True])

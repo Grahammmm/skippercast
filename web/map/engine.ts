@@ -15,7 +15,7 @@ import {t, type Language} from '../i18n.ts';
 import {sourceLayer} from './layers.ts';
 import type {FieldTexture} from './field.ts';
 import type {ArchiveReader} from './seafloor.ts';
-import {BASEMAP_SOURCE} from './style.ts';
+import {BASEMAP_SOURCE, PARK_MIN_ZOOM} from './style.ts';
 import {readPalette} from './palette.ts';
 import {basemapThemePaint, restyle, type Provider, type Restylable} from './theme-restyle.ts';
 
@@ -138,11 +138,29 @@ export interface Engine {
 }
 
 const prepared = new WeakSet<object>();
+/** Reuse the exact same vector tile and PMTiles fetch/cache for the derived layer. */
+export function basemapProtocol(tile: MapLibre.AddProtocolAction): MapLibre.AddProtocolAction {
+  return async (request, controller) => {
+    const reply = await tile(request, controller);
+    const xyz = /\/feeds\/tiles\/basemap\/[A-Za-z0-9._-]+\.pmtiles\/(\d+)\/\d+\/\d+$/.exec(request.url);
+    if (request.type === 'json' || !xyz || Number(xyz[1]) < PARK_MIN_ZOOM || !(reply.data instanceof Uint8Array) || !reply.data.length) return reply;
+    try {
+      const {addDryParks} = await import('./dry-parks.js');
+      controller.signal.throwIfAborted();
+      return {...reply, data: addDryParks(reply.data)};
+    } catch {
+      // A cosmetic derivation must not disable the base or put raw parks back above the relief.
+      controller.signal.throwIfAborted();
+      return reply;
+    }
+  };
+}
+
 /** Registers the worker URL, the pmtiles:// and the Clouds frame protocols once per library instance. */
 export function prepareLibrary(module: MapLibraryModule): void {
   if (prepared.has(module.lib)) return;
   module.lib.setWorkerUrl(module.workerUrl);
-  module.lib.addProtocol('pmtiles', new module.Protocol().tile);
+  module.lib.addProtocol('pmtiles', basemapProtocol(new module.Protocol().tile));
   module.lib.addProtocol(FRAME_PROTOCOL, frameProtocol());
   prepared.add(module.lib);
 }

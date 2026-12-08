@@ -5,7 +5,7 @@
 // rail name, "Depth shading", and every registry id keeps its own label; an unknown id still throws.
 // Offline: the .tsx legend is bundled with esbuild so the legend, the Chart signals and the catalogue share one graph.
 import assert from 'node:assert/strict';
-import {mkdtemp} from 'node:fs/promises';
+import {mkdtemp, readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -23,6 +23,7 @@ async function components() {
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {Legend, unavailableLabel} from './web/app/Legend.tsx';
+      export {attachBottomRelief} from './web/map/bottom-relief.ts';
       export {unavailable} from './web/map/chart.ts';
       export {BOTTOM_RELIEF, layerCopy} from './web/map/layers.ts';
       export * as state from './web/state.ts';
@@ -69,4 +70,26 @@ test('the legend still renders, with one depth-shading row, when the relief over
   } finally {
     m.unavailable.value = [];
   }
+});
+
+test('Chart relief redraws the land, clipped dry parks and coast, not raw marine park fills', async t => {
+  const m = await components();
+  const pointer = JSON.parse(await readFile(new URL('./fixtures/relief/pointer-style/v1.json', import.meta.url), 'utf8'));
+  const previousDocument = globalThis.document, previousGetStyle = globalThis.getComputedStyle;
+  globalThis.document = {documentElement: {dataset: {theme: 'dark'}}};
+  globalThis.getComputedStyle = () => ({getPropertyValue: () => '1'});
+  t.after(() => { globalThis.document = previousDocument; globalThis.getComputedStyle = previousGetStyle; });
+  let overlay;
+  const relief = m.attachBottomRelief({
+    region: 'morro-bay', page: PAGE, library: {addProtocol() {}},
+    engine: {setOverlay(id, value) { if (id === m.BOTTOM_RELIEF) overlay = value; }},
+    fetchFn: async url => { assert.equal(url.pathname, '/catalog/relief/morro-bay.json'); return Response.json(pointer); },
+    seafloorOn: () => false, fieldOn: () => false, unavailable: assert.fail,
+  });
+  t.after(() => relief.destroy());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(overlay, 'the admitted pointer mounts the relief');
+  assert.deepEqual(overlay.layers.map(layer => [layer.type, layer['source-layer']]), [
+    ['raster', undefined], ['fill', 'earth'], ['fill', 'sc_dry_parks'], ['line', 'earth'],
+  ], 'landuse polygons must not recolor the raster as if they were seabed features');
 });
