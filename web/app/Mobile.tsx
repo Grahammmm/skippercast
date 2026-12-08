@@ -237,6 +237,20 @@ export function Mobile({now: fixedNow, clock, firstRun}: {now?: Date; clock?: Ho
     };
   }, []);
   const apply = ({panel: p, detent: d}: {panel: Panel; detent: Detent}) => { setPanel(p); setDetent(d); };
+  // R8 t_febd442e: a long region name, a preview reason or a wrapped profile row makes the top strip taller than
+  // --app-strip; the map's status notes (the depth-shading "not for navigation" line) then sat under it. Publish
+  // the strip's real height so the presentation column starts below it.
+  const top = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const header = top.current, main = header?.parentElement;
+    if (!header || !main) return;
+    const measure = () => main.style.setProperty('--app-top-h', `${Math.ceil(header.getBoundingClientRect().height)}px`);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(header);
+    return () => { watch.disconnect(); main.style.removeProperty('--app-top-h'); };
+  }, []);
   const flipLayers = () => { setLayersFrom(layersOpenedFrom(panel, detent)); apply(toggleLayers(panel, detent, layersFrom)); };
   useEffect(() => setDetent(d => viewDetent(appView.value, d)), [appView.value]);
   useEffect(() => setDetent(d => boatEntryDetent(boatEntryOpen.value, d)), [boatEntryOpen.value]);
@@ -248,7 +262,7 @@ export function Mobile({now: fixedNow, clock, firstRun}: {now?: Date; clock?: Ho
     <main class="app-mobile">
       <SkipLinks phone prepare={target => { if (target === 'brief') apply({panel: 'brief', detent: 'half'}); else setDetent('peek'); }} />
       {/* UXFIX-09: the top strip precedes the map in the DOM, as it does on screen (its stacking is z-index, not DOM order). */}
-      <header class="app-top">
+      <header class="app-top" ref={top}>
         <div class="app-top-row">
           <div class="app-top-card">
             <Brand />
