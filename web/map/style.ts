@@ -10,6 +10,10 @@ import type {Palette} from './palette.ts';
 
 export const BASEMAP_ATTRIBUTION = '© OpenStreetMap contributors, © Protomaps';
 export const BASEMAP_SOURCE = 'basemap';
+export const PARK_KINDS = ['park', 'national_park', 'nature_reserve', 'protected_area'] as const;
+export const PARK_MIN_ZOOM = 8;
+/** Tile-local land-only parks, derived for the relief stack. */
+export const DRY_PARKS = 'sc_dry_parks';
 /** Self-hosted glyphs: DM Sans Medium SDF ranges (scripts/basemap/build_glyphs.py). */
 export const LABEL_FONT = 'dm-sans-medium';
 /**
@@ -121,7 +125,7 @@ export function basemapStyle(palette: Palette, {archive, assets, variant = 'day'
   const layers: (BasemapLayer | false)[] = [
     {id: 'background', type: 'background', paint: {'background-color': c.water}},
     from('earth', 'earth', {type: 'fill', paint: {'fill-color': c.land}}),
-    day && from('parks', 'landuse', {type: 'fill', minzoom: 8, filter: kind('park', 'national_park', 'nature_reserve', 'protected_area'),
+    day && from('parks', 'landuse', {type: 'fill', minzoom: PARK_MIN_ZOOM, filter: kind(...PARK_KINDS),
       paint: {'fill-color': c.park, 'fill-opacity': 0.6}}),
     from('water', 'water', {type: 'fill', filter: geometry('Polygon'), paint: {'fill-color': c.water}}),
     from('rivers', 'water', {type: 'line', minzoom: 10, filter: ['all', geometry('LineString'), kind('river', 'stream', 'canal')],
