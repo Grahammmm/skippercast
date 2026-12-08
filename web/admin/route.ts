@@ -26,7 +26,10 @@ export const FLEET_DETAILS = {
 
 export type FleetView = typeof FLEET_VIEWS[number];
 export type FleetDetail = keyof typeof FLEET_DETAILS;
-export type RouteView = AdminView | 'contact' | FleetView | FleetDetail;
+/** Fish Brain FB01's private card (#fish-brain, #fish-brain?port=<id>): shown whenever the admin is open (advisor or fleet). */
+export const FISH_BRAIN_VIEW = 'fish-brain' as const;
+export type FishBrainView = typeof FISH_BRAIN_VIEW;
+export type RouteView = AdminView | 'contact' | FleetView | FleetDetail | FishBrainView;
 export interface Route {view: RouteView; arg: string}
 const REGION = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$/;   // a regions/<id> directory name, as the server checks it
 const DETAILS: Readonly<Record<string, {nav: FleetView; id: RegExp}>> = FLEET_DETAILS;
@@ -44,6 +47,10 @@ export function routeOf(hash: string): Route {
     const region = new URLSearchParams(query).get('region') ?? '';
     return {view: path, arg: REGION.test(region) ? region : ''};
   }
+  if (path === FISH_BRAIN_VIEW) {
+    const port = new URLSearchParams(query).get('port') ?? '';
+    return {view: FISH_BRAIN_VIEW, arg: /^[a-z][a-z-]{1,62}$/.test(port) ? port : ''};
+  }
   const [head = '', ...rest] = path.split('/');
   let id = '';
   try { id = rest.length === 1 ? decodeURIComponent(rest[0]!) : ''; } catch { /* a malformed escape is no id */ }
@@ -57,16 +64,17 @@ export function routeOf(hash: string): Route {
 export const rulesHref = (jurisdiction?: string | null): string => (jurisdiction ? `#rules?jurisdiction=${encodeURIComponent(jurisdiction)}` : '#rules');
 
 /** The nav entry a route marks as current: a contact belongs to Skippers, a fleet detail to its list. */
-export function navOf(view: RouteView): AdminView | FleetView {
+export function navOf(view: RouteView): AdminView | FleetView | FishBrainView {
   if (view === 'contact') return 'skippers';
-  return detailOf(view)?.nav ?? view as AdminView | FleetView;
+  return detailOf(view)?.nav ?? view as AdminView | FleetView | FishBrainView;
 }
 
 /** The features the admin app shows views for: advisor (the Health API answers) and fleet (the fleet API answers). */
 export interface AdminFlags {advisor: boolean; fleet: boolean}
 
-/** The nav entries the flags allow: the advisor's views, then the fleet's. */
-export const visibleViews = (flags: AdminFlags): (AdminView | FleetView)[] => [...(flags.advisor ? VIEWS : []), ...(flags.fleet ? FLEET_VIEWS : [])];
+/** The nav entries the flags allow: the advisor's views, then the fleet's, then Fish Brain while either is on. */
+export const visibleViews = (flags: AdminFlags): (AdminView | FleetView | FishBrainView)[] =>
+  [...(flags.advisor ? VIEWS : []), ...(flags.fleet ? FLEET_VIEWS : []), ...(flags.advisor || flags.fleet ? [FISH_BRAIN_VIEW] : [])];
 
 /** The route to render: the hash's own when its feature is on, else the first view the flags allow, or null when none is. */
 export function shownRoute(route: Route, flags: AdminFlags): Route | null {

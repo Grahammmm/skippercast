@@ -46,6 +46,7 @@
 //   GET  /api/admin/fleet/trips        ?region= &labelled=all|yes|no|agent|approved &cursor=   fleet/admin/labels.ts (CF-48): trip labelling
 //   GET  /api/admin/fleet/trips/:id, POST /api/admin/fleet/trips/:id/labels {started_at, ended_at, label, basis}, POST /api/admin/fleet/labels/:id/delete
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
+//   GET  /api/admin/fish-brain/today   ?port=morro-bay|port-san-luis   Fish Brain FB01 card (advisor/fish-brain.ts); private, no-store
 import {Hono} from 'hono';
 import {json, body} from '../http.ts';
 import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
@@ -90,6 +91,8 @@ import {coverageQuery, coverageReport} from '../fleet/admin/coverage.ts';
 import {healthQuery, aisHealth} from '../fleet/admin/ais-health.ts';
 // CF-48: trip labelling for the classifier's validation.
 import {listTrips, tripDetail, addLabel, deleteLabel, approveTrip} from '../fleet/admin/labels.ts';
+// Fish Brain FB01: the private boat/reef card.
+import {fishBrainToday, FISH_BRAIN_PORTS} from '../advisor/fish-brain.ts';
 import type {AppEnv} from '../env.ts';
 import type {ConsumerDeps} from '../advisor/types.ts';
 
@@ -150,9 +153,19 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   admin.use('/api/admin/*', requireAdmin);
   // The Text Advisor's admin API stays dark while the advisor is off, even when
   // the fleet opened the admin (CF-01); /api/admin/fleet/* has its own gate (routes/fleet.ts).
+  // Fish Brain FB01's private card (/api/admin/fish-brain/*) is the admin's own read: it answers whenever the admin is open.
   admin.use('/api/admin/*', async (c, next) => {
-    if (!c.var.path.startsWith('/api/admin/fleet/') && !advisorSettings(c.env).enabled) return NOT_FOUND();
+    if (!c.var.path.startsWith('/api/admin/fleet/') && !c.var.path.startsWith('/api/admin/fish-brain/') && !advisorSettings(c.env).enabled) return NOT_FOUND();
     await next();
+  });
+
+  // Fish Brain FB01 (specs 014, AGE-1996): today's boat/reef call for one harbor, signed-in admin only, never cached.
+  admin.get('/api/admin/fish-brain/today', async c => {
+    const card = await fishBrainToday(c.env, c.req.query('port') || FISH_BRAIN_PORTS[0]?.id || '');
+    const response = card ? json(card) : json({error: 'unknown port', ports: FISH_BRAIN_PORTS}, 400);
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex');
+    return response;
   });
 
   admin.get('/api/admin/reviews', async c => {
