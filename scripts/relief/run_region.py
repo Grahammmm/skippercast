@@ -68,8 +68,9 @@ Before every stage (and so before the first) the run is refused, exit 3, while a
 
 Before the first stage, the run is refused with exit 5 when this region already has a run
 (an exclusive lock on ``OUT/<region>/.run_region.lock``, released by the kernel if the
-process dies) or when the box already has two runs. The box-wide cap is enforced atomically:
-a run must hold one of two advisory slot locks (``/tmp/run_region-slots-<uid>/slot-N``, also
+process dies) or when the box already has three runs (the host's limit of three heavy map
+jobs; two left a third region waiting on an idle box). The box-wide cap is enforced atomically:
+a run must hold one of three advisory slot locks (``/tmp/run_region-slots-<uid>/slot-N``, also
 released by the kernel), so two simultaneous starts cannot both take the last slot. The slot is
 held throughout the chain, and the supplemental ``/proc`` scan for other ``run_region.py``
 processes (``python3 -u run_region.py`` included) is repeated before every stage.
@@ -97,12 +98,12 @@ previews the region's rebuild plan from its receipts and this run's own upstream
 whose link set changes, such as inventory with a new ``--survey`` or a terrain-only package
 without contours, rebuilds). It runs nothing and creates no file or
 directory. Nothing here downloads, uploads, pushes or publishes, and this script writes
-only the lock file and the run logs inside ``OUT/<region>/`` and the two slot files. The stages
+only the lock file and the run logs inside ``OUT/<region>/`` and the three slot files. The stages
 themselves keep their own receipts. A run log that cannot be written is reported on stderr and does
 not stop the chain.
 
 Exit codes: 0 chain complete (or dry run), 2 usage error or stage not available, 3 a guard
-or input check refused, 5 region already running or two runs already on the box (3 when
+or input check refused, 5 region already running or three runs already on the box (3 when
 that cannot be established), anything else is the code of the stage that failed.
 """
 import argparse
@@ -193,7 +194,7 @@ class Config:
     backup_floor: int = 400 * GB
     forbidden_root: str = '/mnt/privatevault'
     basemap_roots: tuple = (Path.home(), Path('/mnt/agentorange-backup'))
-    max_runs: int = 2  # run_region.py processes on the box, this one included
+    max_runs: int = 3  # run_region.py processes on the box, this one included (host map-job limit)
     slot_dir: Path = Path('/tmp') / f'run_region-slots-{os.getuid()}'  # box-wide: never TMPDIR
     proc_root: str = '/proc'
     is_mount: object = field(default=os.path.ismount)
