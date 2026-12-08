@@ -686,10 +686,22 @@ def _retention_metrics(before, after):
                                        for key, count in original.items() if count != retained[key]]}
 
 
+def _stamp_bytes(collection):
+    """Bytes the preview assembler and platform publish add after this stage: review_expires (an ISO
+    date) and review_days (scripts/relief/central_preview_assets.py, depth_contours.publish_depth_contours)."""
+    provenance = collection['provenance']
+    stamped = {**provenance, 'review_expires': '0000-00-00', 'review_days': dc.SOURCE_REVIEW_DAYS}
+    return _json_bytes(stamped) - _json_bytes(provenance)
+
+
 def _selected_pair(collection, region, view):
     """The serializer boundary shared by the stage and the read-only replay."""
     overview = dc.overview_contours(collection)
     budgets = dc.size_budgets(collection)
+    if region.get('id') in COVERAGE_FIT_REGIONS:
+        # Fit below each cap by the later review stamp, so the stamped pair still fits (Point Arena's
+        # overview fitted to 299,987 bytes was refused at 300,035). Served regions keep their reviewed bytes.
+        budgets = tuple(cap - _stamp_bytes(collection) for cap in budgets)
     metrics = {}
     if (view is not None and region.get('id') in WHOLE_LINE_BUDGET_REGIONS
             and collection['provenance'].get('set') == dc.FT_V3):
