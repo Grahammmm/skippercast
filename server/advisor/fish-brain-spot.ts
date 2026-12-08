@@ -1,0 +1,300 @@
+// Fish Brain FB04 r2 (specs 014 FB04, DESIGN-BRAIN.md "How two nearby places get different decisions"; AGE-2155): the
+// per-request spot evaluator for the first trial, Estero Bay shore stretches and Port San Luis sea cells on one frozen
+// as-issued forecast day. Pure: it reads only what it is given (the public place index catalog/advisor/fish-brain-spots.json,
+// a frozen day catalog/advisor/fish-brain-day.json, the rules table's answer for the trip date, any local surf check) and
+// the angler's request. No I/O, no clock, no model call; the route adds those.
+//
+// Order: gates first (closures from the CDFW screen, the Diablo Canyon security zone, NWS alerts for the zone over the
+// whole trip, the rules table for the target, reach, the craft's range, fuel and return deadline, the angler's wind and sea
+// limits), then exposure (each wave partition and the wind against the stretch's measured seaward normal and shelter fan),
+// then fit, then one winner: shorter travel, then earlier start, then stable id. Result: one window, 2-3 reasons, data age
+// and unknowns, labelled early, unproven. Vetoes:
+//  - do-not-target: the rules table has every target species closed, or the place lies inside a protected area;
+//  - skip: an active alert over the trip, a personal limit (range, fuel, free time, wind, sea), or a material wave train
+//    that is open and head-on to the beach and higher offshore than the angler's surf limit (a conservative veto only:
+//    offshore waves never clear a beach);
+//  - cannot-recommend: a required check is missing, old, ambiguous or only partly clear (alerts, rules, closure screen,
+//    measured facing, local surf);
+//  - no-call: the frozen day does not cover the trip.
+// A veto names no place it chose: no area, sector, cell or stretch. A shore request names its own place, so the shore
+// answer always carries that place's measured exposure (the comparison G asked for), never a "go" from offshore data:
+// a beach needs a separate local surf check. Lee is "less direct", never protected. Not a catch prediction, a legal
+// finding, a surf forecast, a navigation route or clearance.
+
+export const SPOT_LABEL = 'early, unproven' as const;
+export const SPOT_RECIPE = 'fb04-spot-v1';
+export type SpotDecision = 'go' | 'skip' | 'do-not-target' | 'cannot-recommend' | 'no-call';
+
+export interface Unknown {id: string; why: string}
+export interface ShoreStretch {
+  id: string; habitat_id: string; area: string; area_id: string; substrate: string; shore_class: string; length_m: number;
+  normal_deg: number | null; normal_spread_deg: [number, number] | null; fan: string | null;
+  access: {id: string; name: string; public: boolean; checked_at: string | null}[]; unknowns: Unknown[];
+}
+export interface SeaCell {
+  id: string; launch: string; launch_name: string; area: string; sector: string; forecast_point: string; corridor_nmi: number;
+  corridor_check: string; centre: [number, number]; radius_m: number; species: string[]; unknowns: Unknown[];
+}
+export interface SpotIndex {version: string; as_of: string | null; shore: ShoreStretch[]; sea: SeaCell[]}
+export interface WavePart {kind: string; ft: number; s: number | null; from: number}
+export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust_kt: number | null; wind_from: number | null; wave_ft: number | null; parts: WavePart[]}
+export interface FrozenDay {
+  version: string; date: string; issued_at: string; direction: string;
+  models: {wind: {id: string; run: string}; waves: {id: string; run: string}};
+  points: Record<string, {hours: DayHour[]}>;
+  alerts: Record<string, {role: string; checked_at: string | null; status: string; alerts: {event: string; onset: string | null; ends: string | null}[]}>;
+  closures: {source: string; checked_at: string | null; places: Record<string, {name: string; how: 'inside' | 'touches'}[]>};
+}
+/** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
+export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
+/** A separate, reviewed local surf check for one shore place: its source, issue time and hourly upper bound (ft). */
+export interface LocalSurf {source: string; issued_at: string; hours: {t: string; max_ft: number}[]}
+
+interface Common {date: string; available: {start: string; end: string}; fish_min: number; target: string; species: string[]}
+export interface ShoreRequest extends Common {mode: 'shore'; place: string; surf_limit_ft: number}
+export interface BoatRequest extends Common {
+  mode: 'boat'; launch: string; overhead_min: number; speed_kt: number; range_nmi: number; fuel_gal: number; reserve_gal: number;
+  burn_gph: number; idle_gph: number; max_gust_kt: number; max_wave_ft: number; destination?: string | null;
+}
+export type SpotRequest = ShoreRequest | BoatRequest;
+export interface SpotInputs {index: SpotIndex; day: FrozenDay; rules: SpotRules; local_surf?: Record<string, LocalSurf>; as_of?: string}
+
+export interface PartExposure {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
+export interface StretchExposure {
+  id: string; normal_deg: number; spread_deg: [number, number]; at: string; parts: PartExposure[];
+  wind: {kt: number; from_deg: number; onshore_kt: number; alongshore_kt: number; gust_kt: number | null} | null;
+}
+export interface SpotResult {
+  label: typeof SPOT_LABEL; recipe: string; mode: 'shore' | 'boat'; date: string; as_of: string; target: string;
+  decision: SpotDecision; instruction: string; reasons: string[];
+  window: {start: string; end: string; return_by?: string} | null;
+  where: {area: string; sector?: string; launch?: string} | null;
+  fit: 'insufficient evidence'; evidence: 'limited' | 'insufficient';
+  data_age_h: number | null;
+  data: {forecast_issued: string; wind_run: string; waves_run: string; alerts_checked: string | null; closures_checked: string | null;
+    rules_checked: string | null; spots: string; day: string; local_surf: string | null};
+  unknowns: Unknown[];
+  /** Shore only: the requested place's measured stretches at the first hour of the free time (the place is the angler's). */
+  exposure: StretchExposure[] | null;
+  trip: {round_trip_nmi: number; transit_min: number; fuel_gal: number; spendable_gal: number; max_gust_kt: number; max_wave_ft: number} | null;
+}
+
+const MATERIAL_FT = 1, DIRECT = 0.5, STEP_MIN = 30, ALERT_MAX_H = 36, LONG_PERIOD_S = 14;
+const ZONE = {lon: -(120 + 51 / 60 + 23 / 3600), lat: 35 + 12 / 60 + 23 / 3600, m: 2000 * 0.9144};
+const FAN: Record<string, string> = {o: 'open', x: 'blocked', m: 'mixed', u: 'unknown'};
+export const NO_PLACE = 'no public place in the index matches this request';
+
+const rad = (d: number) => d * Math.PI / 180;
+const wrap = (d: number) => { const x = ((d % 360) + 360) % 360; return x > 180 ? x - 360 : x; };
+const r1 = (x: number) => Math.round(x * 10) / 10;
+const minutes = (hhmm: string): number | null => { const m = /^(\d{2}):(\d{2})$/.exec(hhmm); return m && +m[1]! < 24 && +m[2]! < 60 ? +m[1]! * 60 + +m[2]! : null; };
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const hourMin = (h: DayHour) => +h.t.slice(11, 13) * 60 + +h.t.slice(14, 16);
+const uniqBy = (xs: Unknown[]) => xs.filter((x, i) => xs.findIndex(y => y.id === x.id) === i);
+
+/** The day's hours a local interval [s, e) touches, or null when any of them is missing from the frozen day. */
+function hoursIn(day: FrozenDay, point: string, s: number, e: number): DayHour[] | null {
+  const hours = day.points[point]?.hours ?? [];
+  const out: DayHour[] = [];
+  for (let h = Math.floor(s / 60) * 60; h < e; h += 60) {
+    const x = hours.find(y => hourMin(y) === h);
+    if (!x) return null;
+    out.push(x);
+  }
+  return out;
+}
+/** Epoch seconds of a local minute of the frozen day (its hours carry their own epochs). */
+function epochAt(day: FrozenDay, point: string, m: number): number | null {
+  const h = day.points[point]?.hours[0];
+  return h ? h.epoch - hourMin(h) * 60 + m * 60 : null;
+}
+
+/** Status of the zone's alert check and any alert active over [s, e). */
+function alertGate(day: FrozenDay, role: string, asOf: number, from: number | null, to: number | null): {unchecked?: string; active?: string} {
+  const zone = Object.entries(day.alerts).find(([, z]) => z.role === role);
+  const checked = zone?.[1].checked_at ? Date.parse(zone[1].checked_at) : NaN;
+  if (!zone || zone[1].status !== 'ok' || !Number.isFinite(checked) || asOf - checked > ALERT_MAX_H * 3600_000)
+    return {unchecked: 'the NWS marine alert check for this coast is missing or old'};
+  if (from === null || to === null) return {};
+  const hit = zone[1].alerts.find(a => {
+    const on = a.onset ? Date.parse(a.onset) / 1000 : -Infinity, end = a.ends ? Date.parse(a.ends) / 1000 : Infinity;
+    return on < to && end > from;
+  });
+  return hit ? {active: `an NWS ${hit.event} covers this coast during your free time`} : {};
+}
+
+/** Rules gate for the trip date: do-not-target when every target species is closed, a missing check when none is open. */
+function rulesGate(rules: SpotRules, species: readonly string[], date: string): {closed?: string; missing?: string; open: string[]; checked: string | null} {
+  if (!rules) return {missing: 'the rules table could not be read', open: [], checked: null};
+  const rows = species.map(s => rules.find(r => r.species === s) ?? null);
+  const status = rows.map(r => !r || !r.checked ? 'double-check' : r.closed?.includes(date) ? 'closed' : r.double_check?.includes(date) ? 'double-check' : 'open');
+  const open = species.filter((_, i) => status[i] === 'open');
+  const checked = rows.map(r => r?.checked).filter((x): x is string => !!x).sort()[0] ?? null;
+  if (status.length && status.every(x => x === 'closed')) return {closed: `${species.join(' and ')} closed on ${date} in the rules table`, open, checked};
+  if (!open.length) return {missing: `no ${species.join(' or ')} rule confirmed open on ${date} in the rules table: check the current CDFW rules`, open, checked};
+  return {open, checked};
+}
+
+/** One wave train against one stretch: direct incidence over the spread of normals and the shelter fan toward it. */
+function partExposure(s: ShoreStretch, p: WavePart): PartExposure {
+  const normals = [s.normal_deg!, ...(s.normal_spread_deg ?? [])];
+  const incidence = Math.max(...normals.map(a => Math.max(0, Math.cos(rad(wrap(p.from - a))))));
+  const f = FAN[s.fan?.[Math.round(((p.from % 360) + 360) % 360 / 10) % 36] ?? 'u'] ?? 'unknown';
+  const exposure = f === 'unknown' || f === 'mixed' ? f : f === 'blocked' || incidence === 0 ? 'less direct' : incidence >= DIRECT ? 'direct' : 'oblique';
+  return {kind: p.kind, ft: p.ft, period_s: p.s, from_deg: p.from, incidence: Math.round(incidence * 100) / 100, fan: f, exposure};
+}
+function stretchExposure(s: ShoreStretch, h: DayHour): StretchExposure {
+  const parts = h.parts.map(p => partExposure(s, p));
+  const wind = h.wind_kt === null || h.wind_from === null ? null : {kt: h.wind_kt, from_deg: h.wind_from, gust_kt: h.gust_kt,
+    onshore_kt: r1(h.wind_kt * Math.cos(rad(wrap(h.wind_from - s.normal_deg!)))), alongshore_kt: r1(Math.abs(h.wind_kt * Math.sin(rad(wrap(h.wind_from - s.normal_deg!)))))};
+  return {id: s.id, normal_deg: s.normal_deg!, spread_deg: s.normal_spread_deg!, at: h.t, parts, wind};
+}
+/** The material train most directly on this stretch, for reasons. */
+const worst = (e: StretchExposure) => e.parts.filter(p => p.ft >= MATERIAL_FT).sort((a, b) => b.incidence * b.ft - a.incidence * a.ft)[0] ?? null;
+const partWords = (p: PartExposure) => `${r1(p.ft)} ft${p.period_s ? ` at ${Math.round(p.period_s)} s` : ''} ${p.kind} from ${Math.round(p.from_deg)}°`;
+
+type Status = 'pass' | 'missing' | 'hazard' | 'coverage';
+const RANK: Record<Status, number> = {pass: 0, missing: 1, hazard: 2, coverage: 3};
+const DECISION: Record<Status, SpotDecision> = {pass: 'go', missing: 'cannot-recommend', hazard: 'skip', coverage: 'no-call'};
+
+function base(req: SpotRequest, inp: SpotInputs) {
+  const asOf = inp.as_of ?? inp.day.issued_at, at = Date.parse(asOf);
+  const runs = [inp.day.models.wind.run, inp.day.models.waves.run].map(x => Date.parse(x));
+  return {asOf, at, common: {label: SPOT_LABEL, recipe: SPOT_RECIPE, mode: req.mode, date: req.date, as_of: asOf, target: req.target,
+    fit: 'insufficient evidence' as const, data_age_h: runs.every(Number.isFinite) ? r1((at - Math.min(...runs)) / 3600_000) : null}};
+}
+function dataOf(inp: SpotInputs, role: string, rulesChecked: string | null, surf: LocalSurf | null) {
+  const zone = Object.values(inp.day.alerts).find(z => z.role === role);
+  return {forecast_issued: inp.day.issued_at, wind_run: inp.day.models.wind.run, waves_run: inp.day.models.waves.run,
+    alerts_checked: zone?.checked_at ?? null, closures_checked: inp.day.closures.checked_at, rules_checked: rulesChecked,
+    spots: inp.index.version, day: inp.day.version, local_surf: surf ? `${surf.source} issued ${surf.issued_at}` : null};
+}
+const RECHECK: Unknown = {id: 'departure_recheck', why: 'a frozen forecast day: alerts, closures and conditions need a fresh official check before leaving'};
+
+/** The shore answer for one requested place (a public beach in the index). */
+export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
+  const {at, common} = base(req, inp);
+  const all = inp.index.shore.filter(s => s.habitat_id === req.place);
+  const stretches = all.filter(s => s.normal_deg !== null && s.normal_spread_deg && !s.unknowns.some(u => u.id === 'aspect'));
+  const surf = inp.local_surf?.[req.place] ?? null;
+  const rules = rulesGate(inp.rules, req.species, req.date);
+  const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
+  const point = all[0]?.area_id ?? '';
+  const alerts = alertGate(inp.day, 'coastal', at, s0 === null ? null : epochAt(inp.day, point, s0), e0 === null ? null : epochAt(inp.day, point, e0));
+  const unknowns = uniqBy([...stretches.flatMap(s => s.unknowns).filter(u => !(surf && u.id === 'local_surf')),
+    ...(all.length > stretches.length ? [{id: 'aspect', why: `${all.length - stretches.length} of ${all.length} stretches here have no single measured facing and are left out`}] : []), RECHECK]);
+  const area = all[0]?.area ?? req.place;
+  const first = s0 === null ? null : hoursIn(inp.day, point, s0, s0 + 1)?.[0] ?? null;
+  const exposure = first ? stretches.map(s => stretchExposure(s, first)) : null;
+  const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
+    instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} ${req.target} from ${area} on ${req.date}: ${reasons[0]}.`,
+    reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure, trip: null,
+    data: dataOf(inp, 'coastal', rules.checked, surf), ...extra});
+  if (!all.length) return {...out('cannot-recommend', [NO_PLACE]), exposure: null};
+  if (s0 === null || e0 === null || e0 - s0 < req.fish_min) return out('skip', ['your free time is shorter than your fishing time']);
+  const closures = inp.day.closures.places[req.place];
+  if (!closures) return out('cannot-recommend', ['this beach has not been screened against the protected-area map']);
+  if (closures.some(c => c.how === 'inside')) return out('do-not-target', ['this beach lies inside a marine protected area']);
+  if (rules.closed) return out('do-not-target', [rules.closed]);
+  if (!stretches.length) return out('cannot-recommend', ['no stretch of this beach has one measured facing']);
+  if (alerts.active) return out('skip', [alerts.active]);
+  const pre = [closures.length ? `part of this beach touches ${closures.map(c => c.name).join(', ')}: only a checked portion could be fished` : null,
+    alerts.unchecked ?? null, rules.missing ?? null].filter((x): x is string => !!x);
+  // Each stretch x start: exposure veto (open, head-on, above the surf limit offshore), then the local surf check.
+  type Cand = {status: Status; why: string[]; s: number; stretch: ShoreStretch; score: number};
+  const cands: Cand[] = [];
+  for (const st of stretches) for (let s = s0; s + req.fish_min <= e0; s += STEP_MIN) {
+    const hours = hoursIn(inp.day, point, s, s + req.fish_min);
+    if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s, stretch: st, score: Infinity}); continue; }
+    const ex = hours.map(h => stretchExposure(st, h));
+    const direct = ex.flatMap(e => e.parts).filter(p => p.ft >= MATERIAL_FT && p.exposure === 'direct' && p.ft > req.surf_limit_ft)[0];
+    const score = Math.max(0, ...ex.flatMap(e => e.parts).filter(p => p.ft >= MATERIAL_FT && p.exposure !== 'less direct').map(p => p.incidence * p.ft));
+    if (direct) { cands.push({status: 'hazard', why: [`open and head-on to ${partWords(direct)} offshore, above your ${req.surf_limit_ft} ft surf limit (offshore height, not surf)`], s, stretch: st, score}); continue; }
+    if (!surf) { cands.push({status: 'missing', why: ['no reviewed local surf check for this beach: offshore waves cannot clear it'], s, stretch: st, score}); continue; }
+    const over = hours.map(h => surf.hours.find(x => x.t === h.t)).find(x => !x || x.max_ft > req.surf_limit_ft);
+    cands.push(over === undefined ? {status: 'pass', why: [], s, stretch: st, score}
+      : over ? {status: 'hazard', why: [`the local surf check reaches ${over.max_ft} ft, above your ${req.surf_limit_ft} ft limit`], s, stretch: st, score}
+        : {status: 'missing', why: ['the local surf check does not cover your free time'], s, stretch: st, score});
+  }
+  const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || a.score - b.score || a.s - b.s || (a.stretch.id < b.stretch.id ? -1 : 1))[0]!;
+  const ex = exposure?.find(e => e.id === best.stretch.id) ?? null, w = ex ? worst(ex) : null;
+  const facing = `faces ${best.stretch.normal_deg}° (measured ${best.stretch.normal_spread_deg![0]}-${best.stretch.normal_spread_deg![1]}°)`;
+  const why = w ? `${facing}; ${partWords(w)} is ${w.exposure === 'less direct' ? `less direct here (${w.fan === 'blocked' ? 'the coast intercepts it' : 'it arrives from behind the beach'}${w.period_s && w.period_s >= LONG_PERIOD_S ? `; ${Math.round(w.period_s)} s swell can still wrap a point` : ''})` : `${w.exposure} (incidence ${w.incidence})`}` : facing;
+  if (best.status !== 'pass' || pre.length) {
+    const decision = best.status === 'pass' ? 'cannot-recommend' : DECISION[best.status];
+    return out(decision, best.status === 'hazard' ? [...best.why, ...pre, why] : [...pre, ...best.why, why]);
+  }
+  const end = best.s + req.fish_min;
+  return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`]),
+    instruction: `Fish the public ${area} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific.`, window: {start: hhmm(best.s), end: hhmm(end)},
+    where: {area}, evidence: 'limited'};
+}
+
+const zoneMetres = (c: [number, number]) => Math.hypot((c[0] - ZONE.lon) * 111_320 * Math.cos(rad(ZONE.lat)), (c[1] - ZONE.lat) * 110_540);
+
+/** The boat answer from one launch: the best eligible (cell, start), or the veto with no place. */
+export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
+  const {at, common} = base(req, inp);
+  const rules = rulesGate(inp.rules, req.species, req.date);
+  const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
+  const cells = inp.index.sea.filter(c => c.launch === req.launch && (!req.destination || c.id === req.destination));
+  const point = cells[0]?.forecast_point ?? '';
+  const alerts = alertGate(inp.day, 'coastal', at, null, null);
+  const spendable = r1(req.fuel_gal - req.reserve_gal);
+  const unknowns = uniqBy([...cells.flatMap(c => c.unknowns), {id: 'launch_hours', why: 'launch and recovery hours are not in the index: check them with the harbor'}, RECHECK]);
+  const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
+    instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} a ${req.target} boat trip on ${req.date}: ${reasons[0]}.`,
+    reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null,
+    data: dataOf(inp, 'coastal', rules.checked, null), ...extra});
+  if (!cells.length) return out('cannot-recommend', [NO_PLACE]);
+  if (rules.closed) return out('do-not-target', [rules.closed]);
+  if (rules.missing) return out('cannot-recommend', [rules.missing]);
+  if (alerts.unchecked) return out('cannot-recommend', [alerts.unchecked]);
+  if (s0 === null || e0 === null) return out('skip', ['your free time could not be read']);
+  type Cand = {status: Status; why: string[]; cell: SeaCell; s: number; trip?: NonNullable<SpotResult['trip']>; fish?: [number, number]; ret?: number; gust?: number; wave?: number; period?: number | null};
+  const cands: Cand[] = [];
+  for (const c of cells) {
+    const closures = inp.day.closures.places[c.id];
+    if (!closures) { cands.push({status: 'missing', why: ['a reachable sector has not been screened against the protected-area map'], cell: c, s: s0}); continue; }
+    if (closures.length || zoneMetres(c.centre) <= ZONE.m + c.radius_m) continue;       // never a candidate, never named
+    if (c.corridor_check !== 'water') { cands.push({status: 'missing', why: ['no water-only route is checked to a reachable sector'], cell: c, s: s0}); continue; }
+    const nmi = r1(2 * c.corridor_nmi), leg = Math.ceil(c.corridor_nmi / req.speed_kt * 60 / 5) * 5;   // each leg, up to 5 min
+    const fuel = r1(nmi / req.speed_kt * req.burn_gph + (req.fish_min + req.overhead_min) / 60 * req.idle_gph);
+    if (nmi > req.range_nmi) { cands.push({status: 'hazard', why: [`the nearest eligible sector is a ${nmi} nmi round trip, beyond your ${req.range_nmi} nmi range`], cell: c, s: s0}); continue; }
+    if (fuel > spendable) { cands.push({status: 'hazard', why: [`the trip needs about ${fuel} gal, more than the ${spendable} gal you can spend above your reserve`], cell: c, s: s0}); continue; }
+    const total = req.overhead_min + req.fish_min + 2 * leg;
+    if (s0 + total > e0) { cands.push({status: 'hazard', why: [`the trip takes about ${total} min, longer than your free time ${req.available.start}-${req.available.end}`], cell: c, s: s0}); continue; }
+    for (let s = s0; s + total <= e0; s += STEP_MIN) {
+      const hours = hoursIn(inp.day, c.forecast_point, s, s + total);
+      const trip = {round_trip_nmi: nmi, transit_min: 2 * leg, fuel_gal: fuel, spendable_gal: spendable, max_gust_kt: 0, max_wave_ft: 0};
+      const half = Math.floor(req.overhead_min / 2), fishStart = s + half + leg, ret = s + total - (req.overhead_min - half);
+      if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your trip'], cell: c, s}); continue; }
+      const from = epochAt(inp.day, c.forecast_point, s), to = epochAt(inp.day, c.forecast_point, s + total);
+      const active = alertGate(inp.day, 'coastal', at, from, to).active;
+      if (active) { cands.push({status: 'hazard', why: [active.replace('your free time', 'your trip')], cell: c, s}); continue; }
+      if (hours.some(h => h.gust_kt === null || h.wave_ft === null)) { cands.push({status: 'missing', why: ['the forecast has no gust or wave value for part of your trip'], cell: c, s}); continue; }
+      const gust = Math.max(...hours.map(h => h.gust_kt!)), wave = Math.max(...hours.map(h => h.wave_ft!));
+      const top = hours.find(h => h.wave_ft === wave)!, period = top.parts.find(p => p.kind === 'swell')?.s ?? null;
+      if (gust > req.max_gust_kt) {
+        const when = hours.find(h => h.gust_kt! > req.max_gust_kt)!.t.slice(11, 16);
+        cands.push({status: 'hazard', why: [`gusts reach ${r1(gust)} kt by ${when} before you could be back, over your ${req.max_gust_kt} kt limit`], cell: c, s}); continue;
+      }
+      if (wave > req.max_wave_ft) { cands.push({status: 'hazard', why: [`offshore waves reach ${r1(wave)} ft during the trip, over your ${req.max_wave_ft} ft limit`], cell: c, s}); continue; }
+      cands.push({status: 'pass', why: [], cell: c, s, trip: {...trip, max_gust_kt: r1(gust), max_wave_ft: r1(wave)}, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period});
+    }
+  }
+  if (!cands.length) return out('do-not-target', ['every reachable sector lies in a protected area or a security zone']);
+  // Fit is the same for every cell here (regional habitat only), so: status, then shorter travel, then earlier start, then id.
+  const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || a.cell.corridor_nmi - b.cell.corridor_nmi || a.s - b.s || (a.cell.id < b.cell.id ? -1 : 1))[0]!;
+  if (best.status !== 'pass') return out(DECISION[best.status], best.why);
+  const [f0, f1] = best.fish!, t = best.trip!;
+  return {...out('go', [
+    `uses about ${t.fuel_gal} of the ${spendable} gal you can spend (${t.round_trip_nmi} nmi round trip by water), leaving your ${req.reserve_gal} gal reserve`,
+    `gusts up to ${t.max_gust_kt} kt through your return by ${hhmm(best.ret!)}, under your ${req.max_gust_kt} kt limit`,
+    `offshore waves up to ${t.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${req.species.filter(s => rules.open.includes(s)).join(' and ')} open in the rules table`]),
+    instruction: `From ${best.cell.launch_name}, bottom-fish the public ${best.cell.area} (${best.cell.sector}) on ${req.date}, ${hhmm(f0)}-${hhmm(f1)} Pacific; return by ${hhmm(best.ret!)}.`,
+    window: {start: hhmm(f0), end: hhmm(f1), return_by: hhmm(best.ret!)}, where: {area: best.cell.area, sector: best.cell.sector, launch: best.cell.launch_name},
+    evidence: 'limited', trip: t};
+}
+
+export const evaluateSpot = (req: SpotRequest, inp: SpotInputs): SpotResult => req.mode === 'shore' ? evaluateShore(req, inp) : evaluateBoat(req, inp);
