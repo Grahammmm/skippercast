@@ -1013,8 +1013,8 @@ dbTest('Fish Brain FB02: the door\'s forecast is the scored points\' forecast, w
   // The scored points have no hours; the default point has them: no forecast input, each scored point missing, no go.
   const noScored = await card(rulesDb(REVIEWED), {intel: without(['avila', 'central'])});
   assert.equal(forecastIn(noScored), undefined);
-  assert.deepEqual(forecastGaps(noScored), ['the Morro Bay & Avila forecast has no hours today at Off Avila (reef ground)',
-    'the Morro Bay & Avila forecast has no hours today at Estero Bay (reef ground; departure from Morro Bay)']);
+  assert.deepEqual(forecastGaps(noScored), ['the Morro Bay & Avila forecast rates no whole fishing block left today at Off Avila: 0 of 12 hours rated (reef ground)',
+    'the Morro Bay & Avila forecast rates no whole fishing block left today at Estero Bay: 0 of 12 hours rated (reef ground; departure from Morro Bay)']);
   assert.ok(noScored.decision !== 'go' && noScored.where === null, noScored.decision);
   // One scored point without hours: current at the other only, and the door says which is missing.
   const one = await card(rulesDb(REVIEWED), {intel: without(['avila'])});
@@ -1039,4 +1039,50 @@ dbTest('Fish Brain FB02: the door shows the rules table the card decides from, a
   const due = await card(rulesDb(), {day: {...daily(), ...summary}});
   assert.deepEqual([due.decision, due.reasons[0], ...ruleIds(due)], ['cannot-recommend', fb.RULES_UNCONFIRMED, ['rules', 'rules_summary'], []]);
   assert.equal(due.inputs.inputs.find(i => i.id === 'rules').state, 'rockfish double-check, lingcod double-check');
+});
+
+// Terra RETURN at 5357459a: (1) the door rates the scored points as the scorer does (blockCoverage), so today's timestamps
+// without wind or sea values are never a current forecast; (2) the door and get_best_bets decide from one rules read, so a
+// failed or changed second read can never set them apart.
+const BLANK = Object.fromEntries(Object.keys({...CALM, ...ROUGH}).map(k => [k, null]));
+dbTest('Fish Brain FB02: a scored point with today\'s timestamps but no wind or sea values is missing, as the scorer abstains there', async () => {
+  const intel = feed({by: p => p === 'avila' ? BLANK : {}});
+  // Avila departs from the unrated point: no go, and the door says that point cannot be rated.
+  const avila = await card(rulesDb(REVIEWED), {intel}, 'port-san-luis');
+  assert.ok(avila.decision !== 'go' && avila.where === null, avila.decision);
+  assert.deepEqual([forecastIn(avila).state, forecastIn(avila).detail.points.map(p => p.id)], ['current at 1 of 2 scored points', ['central']]);
+  assert.deepEqual(forecastGaps(avila),
+    ['the Morro Bay & Avila forecast rates no whole fishing block left today at Off Avila: 0 of 12 hours rated (reef ground; departure from Port San Luis · Avila Beach)']);
+  // Morro Bay departs from the rated point: the card goes at the ground the scorer could rate, and the door says the same.
+  const morro = await card(rulesDb(REVIEWED), {intel});
+  assert.equal(morro.decision, 'go');
+  assert.equal(GROUNDS.find(g => g.name === morro.where.area)?.point, 'central', 'the go is at the rated point');
+  assert.deepEqual(forecastIn(morro).detail.points.map(p => [p.id, p.blocks_rated, p.hours_rated, p.hours]), [['central', '4 of 4', 12, 12]]);
+});
+
+/** A rules table that counts its statements; `pick(n)` gives the database for the n-th statement, or null to fail it (D1 down). */
+function scripted(pick) {
+  let n = 0;
+  return {get count() { return n; }, prepare(q) { const db = pick(++n); if (!db) throw Error('D1 down'); return db.prepare(q); }};
+}
+dbTest('Fish Brain FB02: the door and get_best_bets decide from one rules read, whatever a second read would say', async () => {
+  const {reefLegal} = await import('../server/advisor/fish-brain-door.ts');
+  const reviewed = rulesDb(REVIEWED), closed = rulesDb(`${REVIEWED} UPDATE advisor_rules SET season_close='2026-09-27' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');`);
+  const once = scripted(() => reviewed);
+  await reefLegal(once, 'morro-bay', [DATE], NOW);
+  const k = once.count;
+  assert.ok(k > 0);
+  const counted = scripted(() => reviewed);
+  assert.equal((await card(counted)).decision, 'go');
+  assert.equal(counted.count, k, 'one rules read per card, not one for the door and another for the tool');
+  const rulesOf = c => [c.decision, c.rules?.map(r => `${r.species} ${r.today}`).join(', ') ?? null, c.inputs.inputs.find(i => i.id === 'rules')?.state ?? null,
+    c.inputs.missing.some(m => m.id === 'rules')];
+  // A second read would fail, or would find both fish closed: neither reaches the card, so the go and the door agree.
+  for (const after of [null, closed]) {
+    assert.deepEqual(rulesOf(await card(scripted(n => n <= k ? reviewed : after))), ['go', 'rockfish open, lingcod open', 'rockfish open, lingcod open', false], String(after));
+  }
+  // The one read fails: no go, and the door's rules are missing too (never open beside a veto).
+  assert.deepEqual(rulesOf(await card(scripted(n => n <= k ? null : reviewed))), ['cannot-recommend', null, null, true]);
+  // The one read finds both fish closed: do-not-target, and the door says closed.
+  assert.deepEqual(rulesOf(await card(scripted(n => n <= k ? closed : reviewed))), ['do-not-target', 'rockfish closed, lingcod closed', 'rockfish closed, lingcod closed', false]);
 });

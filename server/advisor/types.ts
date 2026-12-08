@@ -6,6 +6,7 @@
 import type {Env} from '../env.ts';
 import type {LlmUsage} from '../analytics.ts';
 import type {VisionChain} from './vision/index.ts';
+import type {ReefRules} from './fish-brain-door.ts';
 
 export type AdvisorChannel = 'bluebubbles' | 'twilio';
 export type VisionProviderName = 'hermes' | 'claude';
@@ -186,6 +187,7 @@ export interface EngineDeps {
   sleep?: (ms: number) => Promise<void>;                              // the 429/529 back-off; default setTimeout
   vision?: VisionChain;                                               // TA-I2: a vision chain; default visionChain(env) with this fetcher, clock and sleep
   feeds?: (url: string) => Promise<unknown>;                          // TA-E2: the data tools' feed reader; default readFeed (tests pass fixtures)
+  reefRules?: ReefRules;                                              // FB02: get_best_bets' rules read; the Fish Brain card passes its one shared read (default reefLegal)
 }
 
 /**

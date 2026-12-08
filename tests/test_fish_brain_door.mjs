@@ -23,12 +23,18 @@ const SOCAL = read('../regions/southern-california/region.json');
 const MORRO = read('../regions/morro-bay/region.json');
 const {COORDINATE} = await import('../server/advisor/answers/advice.ts');
 
-/** The southern-california feeds as published: forecast points by id, alert checks for the zones, a dated rules summary. */
+/** The southern-california feeds as published: forecast points by id, alert checks for the zones, a dated rules summary.
+ *  Every point has every hour of 2026-12-08 (PST) with calm GFS wind and GFS-Wave seas, as the scorer rates them. */
+const DAY = Array.from({length: 24}, (_, h) => Date.parse('2026-12-08T08:00:00Z') / 1000 + h * 3600);
+const series = values => ({hourly_units: {time: 'unixtime', ...Object.fromEntries(Object.keys(values).map(k => [k, /direction/.test(k) ? '°' : /period/.test(k) ? 's' : /height/.test(k) ? 'ft' : 'kn']))},
+  hourly: {time: DAY, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, DAY.map(() => v)]))}});
 function socal({ageH = 4, alertH = 1, through = '2026-12-31', points = SOCAL.forecast_points.map(p => p.id), jurisdiction = 'california-southern'} = {}) {
-  const model = {meta: {last_run_initialisation_time: NOW / 1000 - ageH * 3600}, data: points.map(() => ({hourly: {time: [NOW / 1000]}}))};
+  const run = {last_run_initialisation_time: NOW / 1000 - ageH * 3600};
+  const wind = {meta: run, data: points.map(() => series({wind_speed_10m: 6, wind_gusts_10m: 9, wind_direction_10m: 300}))};
+  const wave = {meta: run, data: points.map(() => series({wave_height: 2, wave_period: 10, wind_wave_height: 0.3, wind_wave_period: 4, swell_wave_height: 2, swell_wave_period: 10}))};
   const alerts = (zone, list = []) => [`alerts-${zone}`, {status: 'ok', checked_at: iso(alertH), data: {alerts: list}}];
   return {
-    intel: {region_id: 'southern-california', forecast: {requested_points: points.map(p => [p, 0, 0]), models: {gfs_global: model, ncep_gfswave016: model}}},
+    intel: {region_id: 'southern-california', forecast: {requested_points: points.map(p => [p, 0, 0]), models: {gfs_global: wind, ncep_gfswave016: wave}}},
     daily: {schema_version: 1, region_id: 'southern-california', generated_at: iso(1), reports: [], health: {}, catch_probability: null, bite_score: null,
       sources: Object.fromEntries([alerts('PZZ740'), alerts('PZZ745', [{event: 'Small Craft Advisory', ends: iso(-3)}, {event: 'Gale Warning', ends: iso(2)}]),
         ['sst', {status: 'ok', name: 'NOAA Geo-Polar Blended night SST, 5 km', max_age_hours: 72, data: {sample_at: iso(29)}}]]),
@@ -64,7 +70,8 @@ test('Fish Brain FB02: San Diego reads the broader southern-california feed at L
   assert.deepEqual(ids(sd.inputs), ['forecast', 'marine_alerts', 'rules_summary', 'sst']);
   assert.match(by.forecast.source, /Southern California forecast feed, La Jolla \/ Point Loma/);
   assert.deepEqual([by.forecast.as_of, by.forecast.age_hours, by.forecast.state], [iso(4), 4, 'current']);
-  assert.deepEqual(by.forecast.detail.points.map(p => [p.id, p.used_for, p.hours_today]), [['la-jolla', ['San Diego forecast point'], 1]]);
+  assert.deepEqual(by.forecast.detail.points.map(p => [p.id, p.used_for, p.blocks_rated, p.hours_rated, p.hours]),
+    [['la-jolla', ['San Diego forecast point'], '3 of 3', 9, 9]], '09:00: the midday, afternoon and evening blocks are left today');
   assert.match(by.marine_alerts.source, /PZZ740, PZZ745/);
   assert.equal(by.marine_alerts.as_of, iso(1));
   assert.deepEqual(by.marine_alerts.detail.active.map(a => a.event), ['Small Craft Advisory'], 'an alert that has ended is not active');
@@ -94,7 +101,21 @@ test('Fish Brain FB02: no region borrows another region\'s inputs; stale or expi
   assert.match(await missing({points: ['oceanside']}, 'forecast'), /has no point for La Jolla/);
   const empty = socal();
   empty.intel.forecast.models.gfs_global = {...empty.intel.forecast.models.gfs_global, data: empty.intel.forecast.models.gfs_global.data.map(() => ({hourly: {time: []}}))};
-  assert.match((await at('san-diego', serve(empty))).missing.find(m => m.id === 'forecast')?.why, /has no hours today at La Jolla/);
+  assert.match((await at('san-diego', serve(empty))).missing.find(m => m.id === 'forecast')?.why, /rates no whole fishing block left today at La Jolla \/ Point Loma: 0 of 9 hours rated/);
+  // Terra RETURN 1 at 5357459a: today's timestamps without wind or sea values are not a forecast the scorer can rate.
+  const blank = socal();
+  for (const model of Object.values(blank.intel.forecast.models)) model.data = model.data.map(s => ({...s, hourly: {time: s.hourly.time}}));
+  const unrated = await at('san-diego', serve(blank));
+  assert.equal(unrated.inputs.find(i => i.id === 'forecast'), undefined, 'timestamps alone are never a current forecast');
+  assert.match(unrated.missing.find(m => m.id === 'forecast')?.why, /rates no whole fishing block left today at La Jolla \/ Point Loma: 0 of 9 hours rated/);
+  // One hour without values in every block left: no whole block, so missing (the scorer abstains on such a block).
+  const holes = socal();
+  for (const s of holes.intel.forecast.models.gfs_global.data) for (const h of [9, 12, 15]) for (const k of ['wind_speed_10m', 'wind_gusts_10m']) s.hourly[k][h] = null;
+  for (const s of holes.intel.forecast.models.ncep_gfswave016.data) for (const h of [9, 12, 15]) for (const k of Object.keys(s.hourly)) if (k !== 'time') s.hourly[k][h] = null;
+  assert.match((await at('san-diego', serve(holes))).missing.find(m => m.id === 'forecast')?.why, /6 of 9 hours rated/);
+  // After 18:00 nothing is left to rate today.
+  const late = await door.fishBrainDoor('san-diego', {feeds: serve(socal()), now: () => Date.parse('2026-12-09T02:30:00Z')});
+  assert.match(late.missing.find(m => m.id === 'forecast')?.why, /fishing blocks \(06:00-18:00\) have ended/);
   assert.match(await missing({alertH: 30}, 'marine_alerts'), /PZZ740, PZZ745 is missing or older than 26 h/);
   assert.match(await missing({through: '2026-12-07'}, 'rules_summary'), /expired 2026-12-07/);
   assert.match(await missing({jurisdiction: 'california-central'}, 'rules_summary'), /not california-southern/);
@@ -107,4 +128,18 @@ test('Fish Brain FB02: no region borrows another region\'s inputs; stale or expi
   }
   assert.equal(await at('southern-california', serve(socal())), null, 'the umbrella is not a fishing region');
   assert.equal(await at('nowhere', serve(socal())), null);
+});
+
+test('Fish Brain FB02: one card reads the rules once; a second ask gets the same answer, and a different ask gets none', async () => {
+  // Terra RETURN 2 at 5357459a: the door and get_best_bets must decide from one rules read, never two.
+  const calls = [];
+  const answers = [{legal: [], shut: new Set(['first'])}, null];
+  const shared = door.sharedReefLegal(async (...args) => { calls.push(args.slice(1, 3)); return answers[calls.length - 1]; });
+  const [a, b] = await Promise.all([shared({}, 'morro-bay', ['2026-12-08'], NOW), shared({}, 'morro-bay', ['2026-12-08'], NOW)]);
+  assert.equal(a, b, 'the same answer object, from one read');
+  assert.deepEqual([...a.shut], ['first']);
+  assert.deepEqual(calls, [['morro-bay', ['2026-12-08']]], 'the table is read once');
+  assert.equal(await shared({}, 'morro-bay', ['2026-12-09'], NOW), null, 'other days: no rules (no go), never a second read');
+  assert.equal(await shared({}, 'san-diego', ['2026-12-08'], NOW), null, 'another region: no rules');
+  assert.equal(calls.length, 1);
 });

@@ -7,8 +7,9 @@
 // another fishing region's inputs (no pilot-port substitution); a feed for another region is rejected by data/feeds.ts.
 // Computed on read from the current feeds (a new local date is a new answer); alert checks are re-dated on every read.
 // The FB01 card and the get_best_bets tool read their forecast and daily feeds through doorFeeds, and their rules through
-// reefLegal, below, so both see the same dated inputs the door reports. The door's forecast is reported at the points the
-// card scores (each reviewed ground's point and the departure point), and its rules input is the rules table the card's legal
+// reefLegal, below, so both see the same dated inputs the door reports; the card shares one rules read between its door and
+// the tool (sharedReefLegal). The door's forecast is reported at the points the card scores (each reviewed ground's point and
+// the departure point), rated as the scorer rates them (blockCoverage), and its rules input is the rules table the card's legal
 // call reads; the feed's rules summary is a separate, display-only input (Terra RETURN at c6dd2a70). Served only to the
 // signed-in admin (routes/admin.ts /api/admin/fish-brain/door), private, no-store. Early, unproven: inputs, not a score (FB04).
 import {fishBrainRegions as catalog, bestBetGrounds} from './data/catalog.ts';
@@ -16,9 +17,9 @@ import {dailyFeed, feedReader, intelligenceFeed, type FeedReader} from './data/f
 import {regionConfig} from './data/regions.ts';
 import {PORT_IDS, portForecastPoint, portName, portRegion} from './links.ts';
 import {forecastClock} from './answers/forecast-clock.ts';
-import {advisoryCheckTime, forecastPointsMatch} from './answers/conditions.ts';
+import {advisoryCheckTime, forecastPointsMatch, windowEpochs} from './answers/conditions.ts';
 import {lookupRules} from './answers/rules.ts';
-import {alertCheckCurrent, ALERT_CHECK_MAX_HOURS} from './score/best-bets.ts';
+import {alertCheckCurrent, ALERT_CHECK_MAX_HOURS, BLOCKS, blockCoverage} from './score/best-bets.ts';
 import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from './score/legal.ts';
 import {localDate} from './answers/time.ts';
 import type {ExternalJSON, Region} from '../types.ts';
@@ -63,18 +64,34 @@ export async function doorFeeds(regionId: string, read: FeedReader): Promise<[Ex
   return Promise.all([intelligenceFeed(source, read), dailyFeed(source, read)]);
 }
 
+export type ReefLegal = {legal: SpeciesLegal[]; shut: Set<string>};
+export type ReefRules = (db: D1Database | null | undefined, region: string, dates: readonly string[], now: number) => Promise<ReefLegal | null>;
 /**
  * Each reef fish's rule status per trip day from the rules table (answers/rules.ts lookupRules, the one place the advisor
  * reads a regulation) and the days its seasons leave out every reef fish, or null when the table cannot be read. The
  * get_best_bets legal call and the door's `rules` input both come from here.
  */
-export async function reefLegal(db: D1Database | null | undefined, region: string, dates: readonly string[], now: number):
-    Promise<{legal: SpeciesLegal[]; shut: Set<string>} | null> {
+export const reefLegal: ReefRules = async (db, region, dates, now) => {
   if (!db) return null;
   try {
     const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
     return {legal: REEF_SPECIES.map((species, i) => speciesLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
   } catch { return null; }
+};
+
+/**
+ * One rules read for one card (Terra RETURN 2 at 5357459a): the first ask reads the table once and every later ask gets that
+ * same answer, so the door's `rules` input and get_best_bets' legal call can never come from two reads (one failed, or the
+ * table changed between them). An ask for another region or other days than the first gets null (no rules: no go), never
+ * a second read.
+ */
+export function sharedReefLegal(read: ReefRules = reefLegal): ReefRules {
+  let first: {key: string; answer: Promise<ReefLegal | null>} | null = null;
+  return (db, region, dates, now) => {
+    const key = `${region}|${dates.join(',')}`;
+    first ??= {key, answer: read(db, region, dates, now)};
+    return first.key === key ? first.answer : Promise.resolve(null);
+  };
 }
 
 /**
@@ -102,46 +119,53 @@ type Today = 'open' | 'closed' | 'double-check';
 
 /**
  * The door's answer for one region now, or null for an unknown region. `deps.feeds` is a test seam (production: the published
- * feeds); `deps.db` is the rules table (absent: the rules input is missing, as the card then makes no legal call); `port`
- * (the card's harbor) limits the forecast's departure point to that harbor.
+ * feeds); `deps.db` is the rules table (absent: the rules input is missing, as the card then makes no legal call) and
+ * `deps.rules` the read of it (the card passes its one shared read, sharedReefLegal); `port` (the card's harbor) limits the
+ * forecast's departure point to that harbor.
  */
-export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: string) => Promise<unknown>; now: () => number; db?: D1Database | null},
+export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: string) => Promise<unknown>; now: () => number; db?: D1Database | null; rules?: ReefRules},
     port: string | null = null): Promise<DoorPayload | null> {
   const r = doorRegion(regionId);
   if (!r) return null;
   const now = deps.now(), date = localDate(now, r.timezone);
   const age = (t: string | null | undefined): number | null => t && Number.isFinite(Date.parse(t)) ? Math.round((now - Date.parse(t)) / HOUR * 10) / 10 : null;
   const [[intel, daily], reef] = await Promise.all([doorFeeds(r.id, feedReader(deps.feeds ? {feeds: deps.feeds} : null)) as Promise<[Intel | null, Daily | null]>,
-    reefLegal(deps.db, r.id, [date], now)]);
+    (deps.rules ?? reefLegal)(deps.db, r.id, [date], now)]);
   const inputs: DoorInput[] = [], missing: DoorMissing[] = [];
   const feedName = r.feed?.name ?? r.name;
 
   if (r.broader) missing.push({id: 'regional_feed', why: `no published ${r.name} feed: inputs come from the broader ${r.broader.name} feed at this region's own forecast point and zones`});
   if (!r.feed) missing.push({id: 'regional_feed', why: `no published feed for ${r.name} or a broader region`});
 
-  // Forecast: the feed's GFS / GFS-Wave runs (ECMWF second opinion) at every point the card scores (scoredPoints), each read
-  // as the scorer reads it (the feed's point list, then that point's hours today). A scored point with no hours today is
-  // missing on its own, so the door never says the forecast is current for a point the card cannot rate.
+  // Forecast: the feed's GFS / GFS-Wave runs (ECMWF second opinion) at every point the card scores (scoredPoints), each rated
+  // as the scorer rates it (score/best-bets.ts blockCoverage: every hour of a fishing block read and rated under the forecast
+  // clock, for the blocks left today). A scored point with no fully rated block left today is missing on its own, so the
+  // door never says the forecast is current for a point the card cannot rate (Terra RETURN 1 at 5357459a: timestamps
+  // without wind or sea values are not a forecast).
   const clock = intel ? forecastClock(intel, now) : null;
   const run = intel?.forecast?.models?.gfs_global?.meta?.last_run_initialisation_time;
   const release = regionConfig(r.feed?.region_id);
   const pointName = (id: string) => release?.forecast_points.find(p => p.id === id)?.name ?? (r.forecast_point?.id === id ? r.forecast_point.name : id);
   const wanted = scoredPoints(r, port);
+  const blocks = BLOCKS.map(b => windowEpochs(date, r.timezone, {start: b.start, end: b.end})).filter(([, to]) => to >= now);
   if (!intel) missing.push({id: 'forecast', why: `no readable forecast feed for ${feedName}`});
   else if (release && (intel.region_id !== release.id || !forecastPointsMatch(intel as never, release))) {
     missing.push({id: 'forecast', why: `the ${feedName} forecast locations do not match this regional release`});
   } else if (!wanted.length) missing.push({id: 'forecast', why: `no forecast point for ${r.name}`});
   else if (clock!.state === 'unusable') missing.push({id: 'forecast', why: 'the forecast run is too old or its run time cannot be read'});
+  else if (!blocks.length) missing.push({id: 'forecast', why: 'today\'s fishing blocks (06:00-18:00) have ended: nothing is left to rate today'});
   else {
-    const points: {id: string; name: string; used_for: string[]; hours_today: number}[] = [];
+    // The rated series: the regional release's points (checked above to be the feed's), or for a draft the feed's own list.
+    const rated = (release ?? {forecast_points: (intel.forecast?.requested_points ?? []).map(q => ({id: Array.isArray(q) ? q[0] : null}))}) as Region;
+    const points: {id: string; name: string; used_for: string[]; blocks_rated: string; hours_rated: number; hours: number}[] = [];
     for (const p of wanted) {
       const name = pointName(p.id), why = p.used_for.join('; ');
-      const index = (intel.forecast?.requested_points ?? []).findIndex(q => Array.isArray(q) && q[0] === p.id);
-      const times = index >= 0 ? intel.forecast?.models?.gfs_global?.data?.[index]?.hourly?.time : undefined;
-      const today = Array.isArray(times) ? times.filter(t => typeof t === 'number' && Number.isFinite(t) && localDate(t * 1000, r.timezone) === date).length : 0;
-      if (index < 0) missing.push({id: 'forecast', why: `the ${feedName} forecast has no point for ${name} (${why})`});
-      else if (!today) missing.push({id: 'forecast', why: `the ${feedName} forecast has no hours today at ${name} (${why})`});
-      else points.push({id: p.id, name, used_for: p.used_for, hours_today: today});
+      const cover = blocks.map(([from, to]) => blockCoverage(intel, rated, p.id, from, to, clock!.stale));
+      const full = cover.filter(c => c.rated === c.expected).length;
+      const hours = cover.reduce((n, c) => n + c.expected, 0), hoursRated = cover.reduce((n, c) => n + c.rated, 0);
+      if (!rated.forecast_points.some(q => q.id === p.id)) missing.push({id: 'forecast', why: `the ${feedName} forecast has no point for ${name} (${why})`});
+      else if (!full) missing.push({id: 'forecast', why: `the ${feedName} forecast rates no whole fishing block left today at ${name}: ${hoursRated} of ${hours} hours rated (${why})`});
+      else points.push({id: p.id, name, used_for: p.used_for, blocks_rated: `${full} of ${blocks.length}`, hours_rated: hoursRated, hours});
     }
     const fresh = clock!.state === 'fresh' ? 'current' : 'held';
     if (points.length) inputs.push({id: 'forecast', name: 'wind and sea forecast (GFS, GFS-Wave; ECMWF second opinion)',

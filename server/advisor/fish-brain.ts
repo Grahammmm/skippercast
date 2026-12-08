@@ -16,7 +16,7 @@ import {bestBetGrounds as catalog} from './data/catalog.ts';
 import {PORT_IDS, portName, portRegion} from './links.ts';
 import {advisorSettings} from './settings.ts';
 import {feedReader} from './data/feeds.ts';
-import {fishBrainDoor, type DoorPayload} from './fish-brain-door.ts';
+import {fishBrainDoor, sharedReefLegal, type DoorPayload} from './fish-brain-door.ts';
 import type {ToolContext} from './tools/tool.ts';
 import type {Env} from '../env.ts';
 import type {ExternalJSON} from '../types.ts';
@@ -81,10 +81,13 @@ export async function fishBrainToday(env: Env, port: string, deps = fishBrainDep
   const read = feedReader(deps.feeds ? {feeds: deps.feeds} : null), seen = new Map<string, Promise<ExternalJSON>>();
   const feeds = (url: string): Promise<ExternalJSON> => { let p = seen.get(url); if (!p) seen.set(url, p = read(url)); return p; };
   // get_best_bets reads env.DB (rules), deps.feeds (the published feeds unless a test injects them), now and language;
-  // contact and message are only for the chat's trip record, which is off here (howdItGo false).
-  const ctx = {env, db: env.DB ?? null, deps: {feeds}, language: 'en', now,
+  // contact and message are only for the chat's trip record, which is off here (howdItGo false). The door and the tool
+  // share one rules read (sharedReefLegal; Terra RETURN 2 at 5357459a), so a go can never come with the door's rules
+  // missing or due, nor a veto with them open.
+  const oneRead = sharedReefLegal();
+  const ctx = {env, db: env.DB ?? null, deps: {feeds, reefRules: oneRead}, language: 'en', now,
     settings: {...advisorSettings({}), howdItGo: false}, contact: null, message: null} as unknown as ToolContext;
-  const [inputs, run] = await Promise.all([fishBrainDoor(portRegion(port) ?? '', {feeds, now: () => now, db: env.DB ?? null}, port),
+  const [inputs, run] = await Promise.all([fishBrainDoor(portRegion(port) ?? '', {feeds, now: () => now, db: env.DB ?? null, rules: oneRead}, port),
     getBestBets.run({port, date: 'today', angler: 'small_boat'}, ctx)]);
   const r = run.result as ToolResult;
   const date = r.dates?.[0] ?? null;

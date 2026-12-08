@@ -82,8 +82,9 @@ export const getBestBets: AdvisorTool = {
 
     const read = feedReader(ctx.deps);
     // The forecast and daily feeds come through the Fish Brain data door (fish-brain-door.ts, FB02), so the private card and
-    // this tool read the same dated inputs the door reports.
-    const [[intel, daily], reef] = await Promise.all([doorFeeds(regionId!, read), reefLegal(ctx.db, regionId!, dates, ctx.now)]);
+    // this tool read the same dated inputs the door reports; the card hands in its one rules read (deps.reefRules), shared
+    // with its door, so the tool's legal call and the door's rules input are the same answer.
+    const [[intel, daily], reef] = await Promise.all([doorFeeds(regionId!, read), (ctx.deps?.reefRules ?? reefLegal)(ctx.db, regionId!, dates, ctx.now)]);
     const legal = reef?.legal ?? null;
     if (!intel || forecastClock(intel, ctx.now).state === 'unusable') return {result: {...head, error: 'forecast not usable',
       note: 'Make no call: say the forecast is not fresh enough to pick a day and point to the NWS forecast.'}};
