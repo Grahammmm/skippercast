@@ -223,6 +223,52 @@ def test_v3_native_tiers_and_pier(tmp_path, cell, native, certified):
             assert min(ys) > 3915000 - 20 * cell or max(ys) < 3915000 - 30 * cell
 
 
+@pytest.mark.parametrize('side', [1.0, 1.0000000000000013])
+def test_v3_square_pixel_float_noise_keeps_native_tiers(tmp_path, side):
+    # GDAL reads every usgs-coned-ca-8658 *_04 original (Southern_California_Topobathy_DEM_1m_A_04 ...) as
+    # 1.0000000000000013 x 1.0 m. The exact lattice check refused Santa Barbara's contours stage after 13 h of tiles
+    # and would refuse the Channel Islands regions too; the pixel is square within 1e-9, as the spacing pin says.
+    import numpy as np
+    from rasterio.transform import Affine
+    from skippercast import style
+    from skippercast.relief import contours
+
+    tool = contours.producer()
+    view = style.load().view('contours')
+    region = {'bounds': [-122, 34, -120, 36]}
+    values = np.tile(np.linspace(-0.2, -100, 100, dtype='float32'), (50, 1))
+    grid = write_grid(tmp_path / 'native.tif', values, 'EPSG:32610', Affine(side, 0, 690000, 0, -1.0, 3915000))
+    mask = write_support(tmp_path / 'support.tif', grid)
+    with tool.open_geotiff(grid, normalized=True) as ds, tool.open_geotiff(mask, normalized=True) as support:
+        assert ds.res == (side, 1.0)
+        lines = list(tool.v3_grid(ds, region, view, {'source_id': 'synthetic'}, 1, support=support, certified=True))
+        area = tool.v3_measured_support(ds, region, view, 1, support=support, certified=True)
+    props = [f['properties'] for f in lines]
+    assert {p['tier'] for p in props} == {'z8', 'z11', 'z13', 'z15', 'pier'}
+    assert {p['native_cell_m'] for p in props} == {1.0}
+    assert area is not None and area[1].area > 0
+
+
+@pytest.mark.parametrize('transform', [(1.0, 0, 690000, 0, -1.5, 3915000), (1.0, 0.1, 690000, 0, -1.0, 3915000)])
+def test_v3_non_square_or_rotated_lattice_still_refuses(tmp_path, transform):
+    import numpy as np
+    from rasterio.transform import Affine
+    from skippercast import style
+    from skippercast.relief import contours
+
+    tool = contours.producer()
+    view = style.load().view('contours')
+    region = {'bounds': [-122, 34, -120, 36]}
+    values = np.tile(np.linspace(-0.2, -100, 100, dtype='float32'), (50, 1))
+    grid = write_grid(tmp_path / 'odd.tif', values, 'EPSG:32610', Affine(*transform))
+    mask = write_support(tmp_path / 'support.tif', grid)
+    with tool.open_geotiff(grid, normalized=True) as ds, tool.open_geotiff(mask, normalized=True) as support:
+        with pytest.raises(ValueError, match='north-up native metre lattice'):
+            list(tool.v3_grid(ds, region, view, {'source_id': 'synthetic'}, 1, support=support, certified=True))
+        with pytest.raises(ValueError, match='north-up native metre lattice'):
+            tool.v3_measured_support(ds, region, view, 1, support=support, certified=True)
+
+
 def test_standalone_v3_support_alone_does_not_certify_pier(builder, tmp_path, monkeypatch):
     import numpy as np
     from rasterio.transform import from_origin
