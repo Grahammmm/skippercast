@@ -126,9 +126,13 @@ test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to
   const card = JSON.parse(r.text);
   assert.deepEqual([card.label, card.frozen_day, card.answers.map(a => a.id)], ['early, unproven', '2026-12-10', ['cayucos-beach', 'morro-strand', 'psl-skiff', 'psl-kayak']]);
   const [cay, strand, skiff, kayak] = card.answers.map(a => a.result);
-  assert.notEqual(cay.decision, strand.decision, 'the sheltered and the open beach differ on the same day');
+  // Wave 2 e2: an NWS High Surf Advisory covered the whole San Luis Obispo beach zone on the frozen day, so both beaches
+  // skip on it first; their measured exposure still differs (the sheltered and the open beach, below).
+  assert.equal(cay.decision, 'skip');
+  assert.match(cay.reasons[0], /^an NWS High Surf Advisory for this beach zone covers your free time \(in force until Thu, Dec 10, 3:00 PM Pacific\)$/);
+  assert.match(cay.data.beach_alerts, /^NWS coastal hazard alerts CAZ340 \(San Luis Obispo County Beaches\) as of 2026-12-08T19:47:28Z: High Surf Advisory$/);
   assert.equal(strand.decision, 'skip');
-  assert.ok(cay.exposure.length && strand.exposure.length && cay.reasons.length >= 2 && strand.reasons.length >= 2);
+  assert.ok(cay.exposure.length && strand.exposure.length && cay.reasons.length >= 1 && strand.reasons.length >= 1);
   assert.ok(cay.exposure.every(e => e.parts.find(p => p.kind === 'swell').exposure === 'less direct'));
   assert.ok(strand.exposure.some(e => e.parts.find(p => p.kind === 'swell').exposure === 'direct'));
   assert.equal(skiff.mode, 'boat');

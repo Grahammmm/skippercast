@@ -1,10 +1,13 @@
 """R5b: trace the eligible selection into a disjoint, unpublished ft-v2 pair."""
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
 import contextlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 import logging
 import math
+from multiprocessing import get_context
+import os
 
 from skippercast.relief import stage_regions
 from skippercast.paths import repo_root
@@ -27,6 +30,11 @@ CONTOUR_MAX_CELLS = 160_000_000
 # of peak RSS above baseline; round up with at least 25% headroom.
 TRACE_BYTES_PER_CELL = 80
 MEMORY_FRACTION = 0.5
+# ft-v3 traces one selected grid per process (spawned, like the tile bakes). A 1 m CoNED grid peaked at
+# ~3.1 GB RSS in one process (outer-islands-borderland, 12-09); budget 4 GiB per worker.
+CONTOUR_WORKERS = 6
+CONTOUR_WORKERS_ENV = 'SKIPPERCAST_RELIEF_CONTOUR_WORKERS'
+CONTOUR_WORKER_BYTES = 4 * 2**30
 
 
 def _mem_available():
@@ -58,8 +66,8 @@ def _admit_trace(cells):
     return available
 
 
-def producer():
-    spec = spec_from_file_location('build_depth_contours', repo_root() / SCRIPT)
+def producer(script=None):
+    spec = spec_from_file_location('build_depth_contours', script or repo_root() / SCRIPT)
     if spec is None or spec.loader is None:
         raise receipts.ReceiptError('contour producer not found in the checkout')
     module = module_from_spec(spec)
@@ -368,61 +376,117 @@ def reviewed_spacing(source, original):
     return None
 
 
-def trace_v3(job, view):
+def _contour_workers(jobs):
+    """Processes for the per-grid ft-v3 traces: SKIPPERCAST_RELIEF_CONTOUR_WORKERS, else up to
+    CONTOUR_WORKERS, never more than the grids or than half of MemAvailable at CONTOUR_WORKER_BYTES each."""
+    value = os.environ.get(CONTOUR_WORKERS_ENV, '').strip()
+    if value and (not value.isdigit() or int(value) < 1):
+        raise ValueError(f'{CONTOUR_WORKERS_ENV} must be a whole number of at least 1, got {value!r}')
+    wanted = int(value) if value else min(CONTOUR_WORKERS, os.cpu_count() or 1)
+    available = _mem_available()
+    room = 1 if available is None else max(1, int(MEMORY_FRACTION * available) // CONTOUR_WORKER_BYTES)
+    return max(1, min(wanted, room, jobs))
+
+
+_WORKER = {}
+
+
+def _contour_worker_init(script, style_root, version, digest):
+    """A style view cannot be pickled: a spawned worker reloads the same version and proves the digest.
+    The parent names its own producer file and style directory, so both come from the stage's checkout."""
+    from skippercast import style
+
+    view = style.load(version, root=style_root).view('contours')
+    if view.digest('contours') != digest:
+        raise receipts.ReceiptError('contour worker loaded a different contour style than the stage')
+    _WORKER.update(tool=producer(script), view=view)
+
+
+def _trace_v3_worker(item):
+    region, source, native_ids, entry = item
+    return _trace_v3_grid(_WORKER['tool'], _WORKER['view'], region, source, native_ids, entry)
+
+
+def _trace_v3_grid(tool, view, region, source, native_ids, entry):
+    """One selected grid's ft-v3 lines and measured outline; independent of every other grid."""
+    row, path, sidecar, side_pin, support = entry
+    ident = row['source_id']
+    convention = row['value_convention']
+    if convention not in ('elevation_positive_up', 'depth_positive_down'):
+        raise ValueError(f'{ident}: unknown value_convention {convention!r}')
+    if receipts.sha256_file(path) != row['sha256']:
+        raise ValueError(f'{ident}: selected grid hash changed')
+    with tool.open_geotiff(path, normalized=True) as grid, contextlib.ExitStack() as stack:
+        original, datum = row['sha256'], source.get('vertical_datum')
+        measured = None
+        if sidecar is not None:
+            if receipts.sha256_file(sidecar) != side_pin or receipts.sha256_file(support) != row['support_sha256']:
+                raise ValueError(f'{ident}: selected sidecar or support hash changed')
+            original, _, datum = tool.normalized_identity(ident, grid, sidecar, datum)
+            tool.verify_support_binding(ident, sidecar, support)
+            measured = stack.enter_context(tool.open_geotiff(support, normalized=True))
+        if row['vertical_datum'] not in ('unstated', datum):
+            raise ValueError(f'{ident}: selected datum differs from the reviewed original')
+        common = {'source_id': ident, 'survey_date': dc.selected_survey_date(source),
+                  'vertical_datum': datum or dc.UNVERIFIED_DATUM}
+        certified = (row['id'] in native_ids and row.get('support_class_cap') == 3
+                     and (row.get('max_zoom') or 0) >= 16)
+        # The selection/sidecar checks above bind the original identity. A normalized
+        # tile's resolution describes its output pixels, not the original sampling.
+        native = reviewed_spacing(source, original)
+        lines = list(tool.v3_grid(grid, region, view, common, native, support=measured, certified=certified,
+                                  positive_down=convention == 'depth_positive_down'))
+        # Every traceable tile of a survey adds its measured water to the survey's outline, even one that crosses
+        # no contour level; a tile whose contours are withheld adds nothing.
+        area = tool.v3_measured_support(grid, region, view, native, support=measured, certified=certified,
+                                        positive_down=convention == 'depth_positive_down')
+        cell = tool.v3_lattice(grid)[1] if lines else None  # the traced cell; float noise is not a coarser grid
+    return common, original, native is None, lines, area, cell
+
+
+def _trace_v3_grids(job, view):
+    """Every grid's result in selection order: the same values for any worker count."""
     tool, region, sources, entries, native_ids, _, _ = job
+    items = [(region, sources[entry[0]['source_id']], native_ids, entry) for entry in entries]
+    workers = _contour_workers(len(items))
+    if workers == 1:
+        return [_trace_v3_grid(tool, view, *item) for item in items]
+    with ProcessPoolExecutor(workers, mp_context=get_context('spawn'), initializer=_contour_worker_init,
+                             initargs=(tool.__file__, render_config.repo_root() / 'style',
+                                       view.version, view.digest('contours'))) as pool:
+        try:
+            return list(pool.map(_trace_v3_worker, items))
+        except BaseException:
+            # Stop at the first refused grid in selection order, as the single-process trace does.
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+
+
+def trace_v3(job, view):
+    tool, region, sources, entries, _, _, _ = job
     listed, features, footprints = {}, [], {}
-    for i, (row, path, sidecar, side_pin, support) in enumerate(entries):
+    results = _trace_v3_grids(job, view)
+    for i, ((row, *_), (common, original, withheld, lines, area, cell)) in enumerate(zip(entries, results, strict=True)):
         ident = row['source_id']
         source = sources[ident]
-        convention = row['value_convention']
-        if convention not in ('elevation_positive_up', 'depth_positive_down'):
-            raise ValueError(f'{ident}: unknown value_convention {convention!r}')
-        if receipts.sha256_file(path) != row['sha256']:
-            raise ValueError(f'{ident}: selected grid hash changed')
-        with tool.open_geotiff(path, normalized=True) as grid, contextlib.ExitStack() as stack:
-            original, datum = row['sha256'], source.get('vertical_datum')
-            measured = None
-            if sidecar is not None:
-                if receipts.sha256_file(sidecar) != side_pin or receipts.sha256_file(support) != row['support_sha256']:
-                    raise ValueError(f'{ident}: selected sidecar or support hash changed')
-                original, _, datum = tool.normalized_identity(ident, grid, sidecar, datum)
-                tool.verify_support_binding(ident, sidecar, support)
-                measured = stack.enter_context(tool.open_geotiff(support, normalized=True))
-            if row['vertical_datum'] not in ('unstated', datum):
-                raise ValueError(f'{ident}: selected datum differs from the reviewed original')
-            common = {'source_id': ident, 'survey_date': dc.selected_survey_date(source),
-                      'vertical_datum': datum or dc.UNVERIFIED_DATUM}
-            certified = (row['id'] in native_ids and row.get('support_class_cap') == 3
-                         and (row.get('max_zoom') or 0) >= 16)
-            # The selection/sidecar checks above bind the original identity. A normalized
-            # tile's resolution describes its output pixels, not the original sampling.
-            native = reviewed_spacing(source, original)
-            if native is None:
-                logging.getLogger(__name__).warning(
-                    '%s/%s: missing or invalid reviewed original native resolution; withholding ft-v3 contours',
-                    ident, row['id'])
-                native = None
-            lines = list(tool.v3_grid(grid, region, view, common, native, support=measured, certified=certified,
-                                      positive_down=convention == 'depth_positive_down'))
-            # Every traceable tile of a survey adds its measured water to the survey's outline, even one that crosses
-            # no contour level; a tile whose contours are withheld adds nothing.
-            area = tool.v3_measured_support(grid, region, view, native, support=measured, certified=certified,
-                                            positive_down=convention == 'depth_positive_down')
-            if area is not None:
-                footprints.setdefault(ident, []).append((common['vertical_datum'], area))
-            if not lines:
-                continue
-            cell = tool.v3_lattice(grid)[1]  # the traced cell; float noise in a square pixel is not a coarser grid
-            entry = listed.setdefault(ident, {**common, 'name': source['name'], 'url': source['documentation_url'],
-                                              'attribution': source['rights']['attribution'], 'hashes': set(),
-                                              'native_cell_m': cell})
-            if entry['vertical_datum'] != common['vertical_datum']:
-                raise ValueError(f'{ident}: selected tiles disagree on vertical datum')
-            entry['hashes'].add(original)
-            entry['native_cell_m'] = max(entry['native_cell_m'], cell)
-            for feature in lines:
-                feature['id'] += f'-{i}'
-            features.extend(lines)
+        if withheld:
+            logging.getLogger(__name__).warning(
+                '%s/%s: missing or invalid reviewed original native resolution; withholding ft-v3 contours',
+                ident, row['id'])
+        if area is not None:
+            footprints.setdefault(ident, []).append((common['vertical_datum'], area))
+        if not lines:
+            continue
+        entry = listed.setdefault(ident, {**common, 'name': source['name'], 'url': source['documentation_url'],
+                                          'attribution': source['rights']['attribution'], 'hashes': set(),
+                                          'native_cell_m': cell})
+        if entry['vertical_datum'] != common['vertical_datum']:
+            raise ValueError(f'{ident}: selected tiles disagree on vertical datum')
+        entry['hashes'].add(original)
+        entry['native_cell_m'] = max(entry['native_cell_m'], cell)
+        for feature in lines:
+            feature['id'] += f'-{i}'
+        features.extend(lines)
     for entry in listed.values():
         hashes = sorted(entry.pop('hashes'))
         entry['sha256'] = hashes[0]

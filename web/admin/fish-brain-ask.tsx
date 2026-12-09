@@ -26,7 +26,7 @@ export interface SpotAnswer {
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
-    data?: {local_surf: string | null; forecast_issued?: string; alerts_checked?: string | null; closures_checked?: string | null; rules_checked?: string | null}};
+    data?: {local_surf: string | null; beach_alerts?: string | null; forecast_issued?: string; alerts_checked?: string | null; closures_checked?: string | null; rules_checked?: string | null}};
 }
 export type PlaceKind = 'shore' | 'launch' | 'pier';
 export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate?: string}
@@ -54,6 +54,8 @@ export const SPOT_COPY = {
   age: 'Forecast age at the replay time',
   surf: 'Local surf check',
   noSurf: 'none in force for this place at the replay time',
+  beach: 'NWS beach hazard alerts',
+  noBeach: 'not checked for this place at the replay time',
   unknowns: 'Could not check',
   habitat: 'Measured here / Not measured here',
   recheck: 'Before you leave, get a fresh official check of alerts, closures and conditions (current NWS marine alerts and CDFW rules): this answer replays one frozen forecast day.',
@@ -127,6 +129,7 @@ export function AnswerCard({answer: a, day}: {answer: SpotAnswer; day: string}) 
           {r.where ? <><dt>{S.where_}</dt><dd>{r.where.area}{r.where.sector ? `, ${r.where.sector}` : ''}</dd></> : null}
           <dt>{S.age}</dt><dd>{r.data_age_h === null ? '—' : `${r.data_age_h} h`}</dd>
           {mode !== 'boat' ? <><dt>{S.surf}</dt><dd>{r.data?.local_surf ?? S.noSurf}</dd></> : null}
+          {mode === 'shore' || mode === 'pier' ? <><dt>{S.beach}</dt><dd>{r.data?.beach_alerts ?? S.noBeach}</dd></> : null}
         </dl>
         {unknowns.length ? <><h4>{S.unknowns}</h4><ul>{unknowns.map(u => <li key={u.id}>{sentence(u.why)}</li>)}</ul></> : null}
         {r.exposure?.length ? <><h4>{S.exposure}</h4><ul>{r.exposure.map(e => (

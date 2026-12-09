@@ -26,10 +26,11 @@ import fishBrainWeek from '../../../catalog/advisor/fish-brain-week.json' with {
 import fishBrainHabitat from '../../../catalog/advisor/fish-brain-habitat.json' with {type: 'json'};
 import fishBrainSurf from '../../../catalog/advisor/fish-brain-surf.json' with {type: 'json'};
 import fishBrainLaunches from '../../../catalog/advisor/fish-brain-launches.json' with {type: 'json'};
+import fishBrainBeachAlerts from '../../../catalog/advisor/fish-brain-beach-alerts.json' with {type: 'json'};
 
 export {
   homePorts, speciesCatalog, targets, primaryStrategies, searchMethods, bestBetGrounds, speciesExtra,
   lookalikes, audiencePlaybook, speciesDrivers, portAliases, speciesSynonyms, mpaNotice, publicGrounds,
   datedRules, protectedSpecies, speciesKb, fishBrainRegions, fishBrainSpots, fishBrainDay, fishBrainWeek, fishBrainHabitat, fishBrainSurf,
-  fishBrainLaunches,
+  fishBrainLaunches, fishBrainBeachAlerts,
 };

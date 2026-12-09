@@ -1,0 +1,206 @@
+{
+  "bounds": [
+    -119.0,
+    33.65,
+    -118.25,
+    34.05
+  ],
+  "bytes": 37841607,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 2.0,
+        "source_id": "noaa-h11883",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 4.0,
+        "source_id": "noaa-h11883",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 2.0,
+        "source_id": "noaa-h11891",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 4.0,
+        "source_id": "noaa-h11891",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-8658",
+        "support_class": 2
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "4b50482c11009d4ce1698563c2d53084a762b19cc2c577f4bc43aab81718c867",
+  "envelope_sha256": "f539d722e2fceccf622d586092e51405bf392eff3ce1c9f59c603ba32a7de369",
+  "generation": "7b0e8829084a234066c51db7347c739c709e046ffb02c42a0d9985db03be4cfc",
+  "maxzoom": 15,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 8
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 18
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 57
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 190
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 74
+        },
+        {
+          "id": "noaa-h11883",
+          "resolution_m": 2.0,
+          "tiles": 15
+        },
+        {
+          "id": "noaa-h11891",
+          "resolution_m": 2.0,
+          "tiles": 13
+        }
+      ],
+      "tiles": 212
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 254
+        },
+        {
+          "id": "noaa-h11883",
+          "resolution_m": 2.0,
+          "tiles": 39
+        },
+        {
+          "id": "noaa-h11891",
+          "resolution_m": 2.0,
+          "tiles": 38
+        }
+      ],
+      "tiles": 702
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 1
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 4
+    }
+  },
+  "previous": null,
+  "private": false,
+  "region": "santa-monica-palos-verdes",
+  "release_sha256": "892fae2befd712b3e3e4a17bb65a55338a2826ccc4328b29e186515d451fbd5c",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "61728099713b0d2424b27f22922df03849fc6bfdd9bcb77d76435fe2424f58c5",
+  "sources": [
+    {
+      "attribution": "NOAA/NOS Office of Coast Survey; NOAA NCEI",
+      "estimated": true,
+      "id": "noaa-h11883",
+      "label": "estimated",
+      "provider": "NOAA/NOS Office of Coast Survey; NCEI archive",
+      "rights": {
+        "attribution": "NOAA/NOS Office of Coast Survey; NOAA NCEI",
+        "attribution_required": false,
+        "commercial_use": "allowed",
+        "license": "CC0-1.0",
+        "public_display": "allowed",
+        "terms_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11883.html"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11883.html",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "MLLW"
+    },
+    {
+      "attribution": "NOAA/NOS Office of Coast Survey; NOAA NCEI",
+      "estimated": true,
+      "id": "noaa-h11891",
+      "label": "estimated",
+      "provider": "NOAA/NOS Office of Coast Survey; NCEI archive",
+      "rights": {
+        "attribution": "NOAA/NOS Office of Coast Survey; NOAA NCEI",
+        "attribution_required": false,
+        "commercial_use": "allowed",
+        "license": "CC0-1.0",
+        "public_display": "allowed",
+        "terms_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11891.html"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.ngdc.noaa.gov/nos/H10001-H12000/H11891.html",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "MLLW"
+    },
+    {
+      "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+      "estimated": true,
+      "id": "usgs-coned-ca-8658",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/55359"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/55359",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  }
+}
