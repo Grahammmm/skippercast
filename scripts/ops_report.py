@@ -86,7 +86,7 @@ FLEET_LABEL = 'fleet-ais-stale'
 LINES = frozenset({'fleet_ais', 'route_totals'})
 
 # Funnel steps in the order a visit takes them (server/telemetry.ts FUNNEL_EVENTS).
-FUNNEL = ('port_selected', 'map_viewed', 'forecast_viewed', 'spot_saved', 'offline_saved', 'install')
+FUNNEL = ('port_selected', 'map_viewed', 'spot_saved', 'offline_saved')
 
 # Text columns; every other column is a number (the API may return numbers as strings).
 LABELS = frozenset({'route', 'feature', 'model', 'outcome', 'queue', 'watchdog', 'trip_checks', 'prune',

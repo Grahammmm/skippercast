@@ -14,7 +14,7 @@ import {region as currentRegion} from './state.ts';
 import {effect} from '@preact/signals';
 
 export const ENDPOINT = '/api/telemetry';
-export const FUNNEL = ['port_selected', 'map_viewed', 'forecast_viewed', 'spot_saved', 'offline_saved', 'install',
+export const FUNNEL = ['port_selected', 'map_viewed', 'spot_saved', 'offline_saved',
   // TA-W1: the Text Advisor's public pages (docs/plans/text-advisor/08-website.md § Telemetry): a view of each page family and the "Text SkipperCast" click.
   'advisor_port_view', 'advisor_species_view', 'advisor_boat_view', 'advisor_cta'] as const;
 export type FunnelEvent = typeof FUNNEL[number];
