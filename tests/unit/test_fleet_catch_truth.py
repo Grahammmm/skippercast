@@ -17,6 +17,7 @@ import json
 import os
 import stat
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -117,6 +118,15 @@ class OutcomeRowTest(unittest.TestCase):
         rows, _ = ct.outcomes([*self.rows, *far], "t", None, PORTS)
         self.assertEqual([(r["port"], "not-region-port" in r["flags"]) for r in rows],
                          [("morro-bay", False), ("port-san-luis", False), ("westport", True)])
+
+    def test_region_port_of_a_city_in_two_port_names_or_a_harbor_named_port(self):
+        port = lambda pid, name: types.SimpleNamespace(id=pid, name=name)  # noqa: E731
+        region = types.SimpleNamespace(ports=[port("town-a", "Town A · North Pier"),
+                                              port("east-cove", "Town A · East Cove"),
+                                              port("town-b", "Town B Harbor"), port("cove-c", "Cove C · Town C")])
+        port_of = ct.region_port_of(region)
+        self.assertEqual([port_of(c) for c in ("Town C", "Town A", "Town B", "Town D", None)],
+                         ["cove-c", "town-a", "town-b", None, None])
 
 
 class StoreTest(unittest.TestCase):
