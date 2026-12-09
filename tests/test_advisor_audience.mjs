@@ -1,4 +1,4 @@
-// Fishing Friend brain v1, check 2 (spec 012, AgentOrange AGE-937): get_approach and answers/audience.ts read
+// Fishing Friend brain v1, check 2 (spec 012, ops tracker AGE-937): get_approach and answers/audience.ts read
 // the reviewed audience playbook and species driver cards, so a spearfisher in Morro Bay, a shore angler in
 // San Diego and a charter angler out of Avila get different guidance from the same question. Contracts and the
 // bugs they catch:

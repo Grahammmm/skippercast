@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AgentOrange only: compare production layer exports with verified private kit goldens."""
+"""Ops host only: compare production layer exports with verified private kit goldens."""
 
 import argparse
 from datetime import datetime, timedelta

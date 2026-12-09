@@ -1,6 +1,6 @@
 """Pro Grounds (private): where professional charter boats fish, by species and season, zone-level only.
 
-Spec: specs/007-pro-grounds-private (AgentOrange). Everything this package writes is private
+Spec: specs/007-pro-grounds-private (ops repo). Everything this package writes is private
 operator data under ``$SKIPPERCAST_FLEET_VAR``; nothing here feeds a public file, page or feed.
 
 - ``counts``: polite collection of the publisher's daily per-boat fish counts (no login, low rate,

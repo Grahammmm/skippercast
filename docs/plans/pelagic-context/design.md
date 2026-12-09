@@ -329,7 +329,7 @@ NEEDS G 3 is N-4 and waits for G.
 **NEEDS G 2: archive WCOFS cycles for forecast-hour validation**
 
 1. **RECOMMENDED:** keep each day's `habitat-dynamics.json` and its WCOFS
-   tiles in a private store under ignored `var/` on AgentOrange, not in git.
+   tiles in a private store under ignored `var/` on the ops host, not in git.
    About 0.7 MB a day for Morro Bay (2026-10-20: manifest 46,763 bytes plus
    8 WCOFS tiles, 626,020 bytes). Downside: a new retained dataset to
    operate and back up.

@@ -114,7 +114,7 @@ commands). A unit that fails twice moves up one tier.
 
 - Purpose: make the run repeatable, unattended, on Hermes.
 - Input: N2–N7 merged, issues #468 and #469 (which superseded #459), the format of `skills/skippercast-build-coastal-map/`.
-- Output: a PR adding two skill folders (owner decision 2026-10-10: two skills, not one). `skills/skippercast-fleet-registry/` (`SKILL.md` and `agents/openai.yaml`; modes from #468 `cycle`/`discover`/`match`/`review`/`report`; owns the watch list and the AgentOrange foundation) and `skills/skippercast-fleet-activity/` (`SKILL.md` and `agents/openai.yaml`; modes from #469 `cycle`/`backfill`/`reprocess`/`validate`/`tune`/`report`; reads the watch list only). Each has guardrails, stop conditions and an end-of-run report.
+- Output: a PR adding two skill folders (owner decision 2026-10-10: two skills, not one). `skills/skippercast-fleet-registry/` (`SKILL.md` and `agents/openai.yaml`; modes from #468 `cycle`/`discover`/`match`/`review`/`report`; owns the watch list and the ops-host foundation) and `skills/skippercast-fleet-activity/` (`SKILL.md` and `agents/openai.yaml`; modes from #469 `cycle`/`backfill`/`reprocess`/`validate`/`tune`/`report`; reads the watch list only). Each has guardrails, stop conditions and an end-of-run report.
 - Check (applies to both skills): `python scripts/check_repository.py` exit 0; each SKILL.md front matter has `name` and `description`; every command the skill names exists (`python -m skippercast.fleet --help` and `python -m skippercast.fleet.ais` list them); a separate Large reviewer approves.
 - Runs: Large writes, a second Large reviews.
 - Depends on: N6, N7. Reuses: CF-61 report, the runbooks `fleet-registry.md`, `fleet-osint.md`, `fleet-ais-down.md`.
