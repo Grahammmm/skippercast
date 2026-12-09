@@ -10,12 +10,12 @@
 // says who asked. Expiry: the earliest input expiry (the alert check's 36 h limit) or the next Pacific midnight,
 // whichever comes first. At most CACHE_MAX entries, oldest evicted first. Values are frozen. Early, unproven.
 import type {SpotInputs, StretchExposure} from './fish-brain-spot.ts';
+import {PACIFIC as TZ} from './answers/time.ts';
 
 export const CACHE_RECIPE = 'fb06-cache-v1';
 export const CACHE_MAX = 4096;
 /** Same limit as the evaluator's alert gate: an alert check older than this is no check. */
 const ALERT_MAX_MS = 36 * 3600_000;
-const TZ = 'America/Los_Angeles';
 
 /** The input revision every entry of one answer shares, and when it stops being usable. */
 export interface Revision {key: string; expires: number}
