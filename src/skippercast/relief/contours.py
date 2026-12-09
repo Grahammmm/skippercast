@@ -412,13 +412,14 @@ def trace_v3(job, view):
                 footprints.setdefault(ident, []).append((common['vertical_datum'], area))
             if not lines:
                 continue
+            cell = tool.v3_lattice(grid)[1]  # the traced cell; float noise in a square pixel is not a coarser grid
             entry = listed.setdefault(ident, {**common, 'name': source['name'], 'url': source['documentation_url'],
                                               'attribution': source['rights']['attribution'], 'hashes': set(),
-                                              'native_cell_m': grid.res[0]})
+                                              'native_cell_m': cell})
             if entry['vertical_datum'] != common['vertical_datum']:
                 raise ValueError(f'{ident}: selected tiles disagree on vertical datum')
             entry['hashes'].add(original)
-            entry['native_cell_m'] = max(entry['native_cell_m'], grid.res[0])
+            entry['native_cell_m'] = max(entry['native_cell_m'], cell)
             for feature in lines:
                 feature['id'] += f'-{i}'
             features.extend(lines)

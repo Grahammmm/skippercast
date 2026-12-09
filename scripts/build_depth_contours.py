@@ -752,18 +752,32 @@ def _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, *, support, 
                 yield (i, level), pieces
 
 
+def v3_lattice(grid):
+    """(horizontal CRS, native cell in metres) of a north-up, square, metre, unscaled ft-v3 grid; else ValueError.
+
+    GDAL reads some stored square pixels with float noise: every usgs-coned-ca-8658 *_04 original
+    (Southern_California_Topobathy_DEM_1m_A_04 ...) reads 1.0000000000000013 x 1.0 m. As in
+    scripts/relief/original_spacing.py, sides within a relative 1e-9 are square and the cell is the side rounded
+    to 1e-9 m, so such a tile keeps its 1 m tiers. A really non-square, rotated or scaled grid still refuses.
+    """
+    crs = horizontal_crs(grid)
+    t = grid.transform
+    x, y = t.a, -t.e
+    if (not crs.is_projected or any(a.unit_name != 'metre' for a in crs.axis_info[:2])
+            or t.b != 0 or t.d != 0 or not x > 0 or not y > 0 or abs(x - y) > 1e-9 * max(x, y)
+            or grid.scales[0] != 1 or grid.offsets[0] != 0):
+        raise ValueError('ft-v3 requires a north-up native metre lattice and unscaled elevations')
+    # An exactly square pixel keeps its cell unchanged, so served regions reproduce their reviewed bytes.
+    return crs, x if x == y else round(float(x), 9)
+
+
 def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=False, provenance=None,
             positive_down=False, block_max_pixels=None):
     """Trace on one native lattice, with no mosaic/resampling fallback."""
     from shapely import transform as transform_geometry
     from shapely.geometry import MultiLineString, box
 
-    crs = horizontal_crs(grid)
-    cell = grid.res[0]
-    if (not crs.is_projected or any(a.unit_name != 'metre' for a in crs.axis_info[:2])
-            or (grid.transform.b, grid.transform.d, grid.transform.a, grid.transform.e) != (0, 0, cell, -cell)
-            or grid.scales[0] != 1 or grid.offsets[0] != 0):
-        raise ValueError('ft-v3 requires a north-up native metre lattice and unscaled elevations')
+    crs, cell = v3_lattice(grid)
     # Do not draw from an upsampled grid, even at a coarser tier. Unknown native resolution is not evidence.
     if type(native_cell) not in (int, float) or not 0 < native_cell <= cell + 1e-9:
         return
@@ -878,12 +892,7 @@ def v3_measured_support(grid, region, view, native_cell, *, support=None, certif
     """
     from shapely.geometry import box
 
-    crs = horizontal_crs(grid)
-    cell = grid.res[0]
-    if (not crs.is_projected or any(a.unit_name != 'metre' for a in crs.axis_info[:2])
-            or (grid.transform.b, grid.transform.d, grid.transform.a, grid.transform.e) != (0, 0, cell, -cell)
-            or grid.scales[0] != 1 or grid.offsets[0] != 0):
-        raise ValueError('ft-v3 requires a north-up native metre lattice and unscaled elevations')
+    crs, cell = v3_lattice(grid)
     if type(native_cell) not in (int, float) or not 0 < native_cell <= cell + 1e-9:
         return None
     if support is None and provenance is None:
