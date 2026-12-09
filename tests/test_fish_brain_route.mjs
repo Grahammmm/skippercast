@@ -138,3 +138,44 @@ test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to
   assert.equal(JSON.stringify(card).includes('centre'), false, 'no coordinates leave the index');
   assert.equal((await get(db, '/api/admin/fish-brain/spot', {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
+
+// Fish Brain FB05 (AGE-2238): the week answers a POST from the signed-in admin only, never shared-cacheable; signed out or
+// not an admin it reveals no week field. The trip travels in the body, so nothing of it is in the URL.
+const WEEK_FIELDS = /fb05|headline|no forecast yet|diablo|early, unproven/i;
+async function post(db, path, data, {owner, extra = LIVE} = {}) {
+  const response = await worker.fetch(new Request(ORIGIN + path, {method: 'POST', body: JSON.stringify(data),
+    headers: {'Content-Type': 'application/json', Origin: ORIGIN, ...(owner ? {'x-test-owner': owner} : {})}}), {ASSETS, DB: db, ...extra});
+  return {status: response.status, cache: response.headers.get('Cache-Control'), text: await response.text()};
+}
+test('Fish Brain FB05: the week answers the admin only, private and no-store, and reads its body strictly', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  const ask = {region: 'morro-bay', preset: 'psl-skiff'};
+  for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
+    const r = await post(db, '/api/admin/fish-brain/week', ask, {owner});
+    assert.ok([401, 403, 404].includes(r.status), `${who}: ${r.status}`);
+    assert.doesNotMatch(r.text, WEEK_FIELDS, who);
+    assert.match(r.cache ?? '', /no-store/, who);
+  }
+  const r = await post(db, '/api/admin/fish-brain/week', ask, {owner: ADMIN});
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.cache, 'private, no-store');
+  const week = JSON.parse(r.text);
+  assert.deepEqual([week.label, week.recipe, week.region_id, week.days.length], ['early, unproven', 'fb05-week-v1', 'morro-bay', 7]);
+  // No reviewed Port San Luis entrance record: every evaluated date fails closed, and the week says why without a place.
+  assert.equal(week.best, null);
+  assert.match(week.headline, /^No compatible window in your free time this week: no reviewed bar or harbor-entrance assessment/);
+  const calls = week.days.filter(d => d.state === 'call');
+  assert.ok(calls.length >= 5 && calls.every(d => d.decision !== 'go') && calls.some(d => d.decision === 'cannot-recommend'), JSON.stringify(calls.map(d => d.decision)));
+  assert.equal(week.too_far.apply.below_nmi, 11.2);
+  const tooFar = JSON.parse((await post(db, '/api/admin/fish-brain/week', {...ask, too_far: week.too_far.apply}, {owner: ADMIN})).text);
+  assert.deepEqual([tooFar.reach, tooFar.corrections], [[5.4], ['This visit only: trips under 11.2 nmi round trip.']]);
+  const sd = JSON.parse((await post(db, '/api/admin/fish-brain/week', {region: 'san-diego', preset: 'psl-skiff'}, {owner: ADMIN})).text);
+  assert.match(sd.headline, /^No call for San Diego this week/);
+  assert.equal((await post(db, '/api/admin/fish-brain/week', {region: 'morro-bay', preset: 'psl-skiff', start: 'soon'}, {owner: ADMIN})).status, 400);
+  assert.equal((await post(db, '/api/admin/fish-brain/week', {region: 'nowhere', preset: 'psl-skiff'}, {owner: ADMIN})).status, 400);
+  assert.equal((await get(db, '/api/admin/fish-brain/week', {owner: ADMIN})).status, 404, 'POST only');
+  assert.equal((await post(db, '/api/admin/fish-brain/week', ask, {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
+});

@@ -49,6 +49,7 @@
 //   GET  /api/admin/fish-brain/today   ?port=morro-bay|port-san-luis   Fish Brain FB01 card (advisor/fish-brain.ts); private, no-store
 //   GET  /api/admin/fish-brain/door    [?region=<id>]   Fish Brain FB02 data door (advisor/fish-brain-door.ts): the 21 regions, or one region's dated inputs and FB03 catalog (advisor/fish-brain-catalog.ts); private, no-store
 //   GET  /api/admin/fish-brain/spot   Fish Brain FB04 spot trial on one frozen day (advisor/fish-brain-spot-card.ts); private, no-store
+//   POST /api/admin/fish-brain/week   {region, preset, days?, start?, end?, too_far?}   Fish Brain FB05 best window over seven dates (advisor/fish-brain-week.ts); private, no-store
 import {Hono} from 'hono';
 import {json, body} from '../http.ts';
 import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
@@ -97,6 +98,7 @@ import {listTrips, tripDetail, addLabel, deleteLabel, approveTrip} from '../flee
 import {fishBrainToday, fishBrainDeps, FISH_BRAIN_PORTS} from '../advisor/fish-brain.ts';
 import {fishBrainDoor, doorRegions, DOOR_LABEL, FISH_BRAIN_DOOR_VERSION} from '../advisor/fish-brain-door.ts';
 import {fishBrainSpotCard} from '../advisor/fish-brain-spot-card.ts';
+import {fishBrainWeekCard, readWeekAsk} from '../advisor/fish-brain-week.ts';
 import {catalogFor, CATALOG_MODES, CATALOG_TARGETS, FISH_BRAIN_CATALOG_VERSION} from '../advisor/fish-brain-catalog.ts';
 import type {AppEnv} from '../env.ts';
 import type {ConsumerDeps} from '../advisor/types.ts';
@@ -190,6 +192,16 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   // the Port San Luis skiff). Signed-in admin only, never cached.
   admin.get('/api/admin/fish-brain/spot', async c => {
     const response = json(await fishBrainSpotCard(c.env.DB ?? null, fishBrainDeps.now()));
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex');
+    return response;
+  });
+
+  // Fish Brain FB05 (specs 014, AGE-2238): the best window across today and the next six Pacific dates on the frozen week,
+  // or why not. POST so the trip's free time, days and "too far" stay out of URLs; signed-in admin only, never cached.
+  admin.post('/api/admin/fish-brain/week', async c => {
+    const ask = readWeekAsk(await body(c.req.raw, 4096));
+    const response = json(await fishBrainWeekCard(c.env.DB ?? null, fishBrainDeps.now(), ask));
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex');
     return response;
