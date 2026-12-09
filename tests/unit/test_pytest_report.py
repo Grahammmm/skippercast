@@ -141,6 +141,32 @@ class PytestReportTest(unittest.TestCase):
         self.assertIn('No unexpected skips (0 allow-listed private-cache skips)', out)
         self.assertEqual(err, '')
 
+    def test_no_gis_allows_only_survey_package_import_skips(self):
+        gis = skipped("could not import 'pyproj': No module named 'pyproj'")
+        other = skipped("could not import 'requests': No module named 'requests'")
+        path = self.write('g.xml', suite(case('a', gis)))
+        self.assertEqual(self.strict(path)[0], 1)
+        rows = pytest_report.cases([path])
+        self.assertEqual(pytest_report.unexpected_skips(rows, no_gis=True), [])
+        rows = pytest_report.cases([self.write('h.xml', suite(case('a', gis), case('b', other)))])
+        self.assertEqual([r['id'] for r in pytest_report.unexpected_skips(rows, no_gis=True)], ['tests.unit.test_x.X::b'])
+
+    def test_no_gis_allows_plain_reasons_and_module_collection_skips(self):
+        body = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
+                "('/w/t.py', 11, &quot;Skipped: could not import \\'shapely.geometry\\': No module&quot;)</skipped>")
+        worker = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
+                  "('/w/t.py', 27, 'Skipped: worker imports numpy via authenticated_v1.supplement; "
+                  "no-GIS lane lacks it')</skipped>")
+        bad = ("<skipped type=\"pytest.skip\" message=\"collection skipped\">"
+               "('/w/t.py', 11, &quot;Skipped: could not import \\'requests\\': No module&quot;)</skipped>")
+        path = self.write('p.xml', suite(case('a', skipped('numpy not installed')),
+                                         case('b', skipped('Optional GRIB decoder not installed')),
+                                         case('c', body),
+                                         case('w', worker)))
+        self.assertEqual(pytest_report.unexpected_skips(pytest_report.cases([path]), no_gis=True), [])
+        path = self.write('q.xml', suite(case('d', bad)))
+        self.assertEqual(len(pytest_report.unexpected_skips(pytest_report.cases([path]), no_gis=True)), 1)
+
     def test_unknown_skip_among_xfails_still_fails_and_names_only_the_skip(self):
         path = self.write('m.xml', suite(case('good', skipped('r', 'pytest.xfail')),
                                          case('bad', skipped('Optional GRIB decoder not installed')),

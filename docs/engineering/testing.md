@@ -6,7 +6,7 @@ How SkipperCast is tested, how to run each layer, how to add a test or fixture, 
 
 - **Offline.** No test may reach the network. Use synthetic fixtures, fake clients (`unittest.mock.patch`, injected `fetcher`/`client_factory` arguments) or in-memory stores. A test that genuinely needs the network is marked `network` and is skipped unless `SKIPPERCAST_NETWORK=1` (none exists today). Scheduled workflows that touch the network are not tests.
 - **Skip cleanly when a private local file is absent.** Some checks read gitignored data under `var/` (private survey caches, local reference grids). They use `unittest.skipUnless(path.exists(), ...)` and have a twin that checks the committed output, so CI still covers the claim. The full CI run fails on any skip whose exact reason is not in `ALLOWED_SKIPS` in `scripts/pytest_report.py`; a missing package is never an allowed reason.
-- **Never lower the bar.** No deleted tests, no `continue-on-error`, no expected-fail markers to get green (guide §0). `xfail_strict` is on.
+- **Never lower the bar.** No deleted tests, no `continue-on-error` on a test step, no expected-fail markers to get green (guide §0). The one `continue-on-error` in `ci.yml` is the report-only public-tree metadata scan, which is not a test. `xfail_strict` is on.
 - **Host archives are opt-in.** The Four128 checks that read maintainer-local archives use `@pytest.mark.host_archive`: run them with `SC_ARCHIVE_TESTS=1 python -m pytest -m host_archive` only on an authorized host. Default pytest refuses Python file opens and directory scans under the historical Four128 data roots; synthetic checks run without the originals. Prepush and hosted CI do not opt in.
 - **Generated files are checked by rebuilding.** Change the source and rebuild; CI fails when the committed output differs (see the table in [AGENTS.md](../../AGENTS.md)).
 - **No path tricks.** Tests never edit `sys.path` and never compute the repository from `__file__`: import `ROOT` and `FIXTURES` from `tests/_support.py` (research tests: `research.lib.paths.ROOT`). `tests/contract/test_test_layout.py` enforces this.
@@ -35,7 +35,7 @@ The Four128 synthetic receipt tests call the real path guard. If the runner's de
 
 ### Parallel runs
 
-CI runs pytest in 4 parallel workers ([pytest-xdist](https://pytest-xdist.readthedocs.io/), pinned in the `test` extra and `requirements-test.txt`) with `-n 4 --dist load` in the `check` job and in the pull-request GIS step of `survey-tests` (the full suite on `main` and nightly still runs in one process). Run the suite the way CI does with:
+CI runs pytest in 4 parallel workers ([pytest-xdist](https://pytest-xdist.readthedocs.io/), pinned in the `test` extra and `requirements-test.txt`) with `-n 4 --dist load` in the `check` job and in every `survey-tests` part (the `coast` and `rest` parts run on every event). Run the suite the way CI does with:
 
 ```bash
 python -m pytest -m "not gis" -n 4 --dist load
@@ -66,7 +66,7 @@ Every test must be parallel-safe, because any two tests can run at the same time
 
 **Hosted full suite (CI policy R12).** Every PR runs the same two full Python parts as `main`: `coast` (the close-safety and segment-close modules together) and `rest` (which includes the coast sign-off graph). The required `survey-science` check passes only when both parts, the selector and both non-GIS `check` legs succeed. The four browser shards remain separately required and run on every PR. Test the changed area locally; use the hosted checks for full-suite results before merge.
 
-**CI reporting.** The Python test jobs write JUnit XML (`pytest-core-<python>` and `pytest-survey-<part>` artifacts) and append a per-layer table and the slowest tests to the job summary with `scripts/pytest_report.py`. Each `survey-tests` part uses `--strict-skips`. Coverage is not collected yet.
+**CI reporting.** The Python test jobs write JUnit XML (`pytest-core-<python>` and `pytest-survey-<part>` artifacts) and append a per-layer table and the slowest tests to the job summary with `scripts/pytest_report.py`. Each `survey-tests` part uses `--strict-skips`; the `check` job runs without GIS packages and uses `--strict-skips --no-gis`, which tolerates only the by-design `importorskip` skips for the survey packages. Coverage is not collected yet.
 
 ## Other checks
 
