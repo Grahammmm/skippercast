@@ -179,7 +179,7 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   // region's 60 choices, each with its support level). Signed-in admin only, never cached.
   admin.get('/api/admin/fish-brain/door', async c => {
     const region = c.req.query('region');
-    const door = region ? await fishBrainDoor(region, {...fishBrainDeps, db: c.env.DB ?? null, nearshore: true}) : null;
+    const door = region ? await fishBrainDoor(region, {...fishBrainDeps, db: c.env.DB ?? null, nearshore: true, ocean: true}) : null;
     const response = !region ? json({version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(fishBrainDeps.now()).toISOString(), regions: doorRegions(),
       catalog: {version: FISH_BRAIN_CATALOG_VERSION, targets: CATALOG_TARGETS.map(t => t.id), modes: CATALOG_MODES.map(m => m.id)}})
       : door ? json({...door, catalog: catalogFor(door.region_id)}) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
