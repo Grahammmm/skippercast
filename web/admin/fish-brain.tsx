@@ -2,15 +2,22 @@
 // call for Morro Bay or Avila from GET /api/admin/fish-brain/today (server/advisor/fish-brain.ts). The decision comes
 // first in words with its reasons; the place (a public ground, its hours and factors) shows only on a go. Every card
 // says early, unproven. Admin only: the page and the API answer 404 to anyone else.
+// AGE-2433 (G 12-09 "poorly formatted and a bit confusing"): the page opens with the where + how ask and one clear answer
+// per place (web/admin/fish-brain-ask.tsx); this harbor card, the full trip form and the week sit in one collapsed block.
 import {useEffect, useState} from 'preact/hooks';
 import {ADMIN_COPY} from '../advisor/copy.ts';
 import {ApiError, when} from './api.ts';
 import {TripControls} from './fish-brain-trip.tsx';   // FB03: session-only trip controls
-import {WeekDrawer, habitatLines, otherUnknowns, type SpotHabitat} from './fish-brain-week.tsx';     // FB05: best window across seven dates; FB06 habitat lines
+import {WeekDrawer} from './fish-brain-week.tsx';     // FB05: best window across seven dates
+import {SpotAsk} from './fish-brain-ask.tsx';   // AGE-2433: where + how first, one headline per place
 import {FISH_BRAIN_VIEW} from './route.ts';
+
+export {SPOT_COPY, getSpotTrial, type SpotAnswer, type SpotCard} from './fish-brain-ask.tsx';
 
 export const FISH_BRAIN_LABEL = 'Fish Brain';
 export const FISH_BRAIN_COPY = {
+  title: 'Fish Brain',
+  more: 'More: today’s harbor call, the full trip form and the next seven days',
   heading: 'Fish Brain · today',
   badge: 'Early, unproven',
   harbor: 'Harbor',
@@ -86,115 +93,32 @@ export function FishBrainView({port}: {port: string}) {
 
   return (
     <section class="admin-view" aria-labelledby="fish-brain-heading">
-      <h1 id="fish-brain-heading" tabIndex={-1}>{C.heading}</h1>
+      <h1 id="fish-brain-heading" tabIndex={-1}>{C.title}</h1>
       <p class="admin-banner" role="note"><strong>{C.badge}</strong></p>
-      {card ? (
-        <div class="admin-filters">
-          <label>
-            <span>{C.harbor}</span>
-            <select value={card.port} onChange={e => { location.hash = `#${FISH_BRAIN_VIEW}?port=${encodeURIComponent((e.currentTarget as HTMLSelectElement).value)}`; }}>
-              {card.ports.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-        </div>
-      ) : null}
-      <p class="admin-meta">
-        {card ? ADMIN_COPY.checkedAt(when(card.issued_at)) : ''}{' '}
-        <button type="button" class="admin-button" onClick={() => setTick(t => t + 1)}>{ADMIN_COPY.refresh}</button>
-      </p>
-      {state === 'loading' ? <p>{ADMIN_COPY.loading}</p>
-        : state === 'failed' || !card ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
-        : <Card card={card} />}
-      {card ? <TripControls region={card.inputs?.region_id ?? 'morro-bay'} pilot={card} /> : null}
-      <WeekDrawer />
-      <SpotTrial />
-    </section>
-  );
-}
-
-/** FB04: GET /api/admin/fish-brain/spot (server/advisor/fish-brain-spot-card.ts), the spot trial on one frozen day. */
-interface SpotPart {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
-export interface SpotAnswer {
-  id: string; title: string;
-  result: {decision: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
-    where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
-    exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null; data?: {local_surf: string | null}};
-}
-export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
-  places?: {id: string; name: string; kind: 'shore' | 'launch'; substrate?: string}[]}
-
-export const SPOT_COPY = {
-  heading: 'Spot trial · one frozen day',
-  intro: (day: string, issued: string, asOf: string) => `Answers for ${day} from the forecast issued ${issued}, replayed as of ${asOf} (its last alert and closure check).`,
-  pick: 'Place',
-  trial: 'The three trial trips',
-  shorePlaces: 'Public shore places (surfperch from shore)',
-  launches: 'Launches (skiff, nearshore rockfish)',
-  exposure: 'Exposure at the start of your free time',
-  window: 'Window',
-  age: 'Forecast age at the replay time',
-  surf: 'Local surf check',
-  noSurf: 'none in force for this place at the replay time',
-  unknowns: 'Unknowns',
-  habitat: 'Measured here / Not measured here',
-  decisions: {'go': 'Worth considering', 'skip': 'Skip', 'do-not-target': 'Do not target', 'cannot-recommend': 'Cannot recommend', 'no-call': 'No call'} as Record<string, string>,
-};
-
-/** `place`: one indexed public place by id (wave 2, AGE-2378); empty for the trial's three trips. */
-export async function getSpotTrial(place = ''): Promise<SpotCard> {
-  const response = await fetch(`/api/admin/fish-brain/spot${place ? `?place=${encodeURIComponent(place)}` : ''}`, {credentials: 'same-origin', cache: 'no-store'});
-  const data = await response.json().catch(() => null) as SpotCard | {error?: string} | null;
-  if (!response.ok || !data || !('answers' in data)) throw new ApiError(response.status, (data && 'error' in data && data.error) || `HTTP ${response.status}`);
-  return data;
-}
-
-function SpotTrial() {
-  const [card, setCard] = useState<SpotCard | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [place, setPlace] = useState('');
-  const [places, setPlaces] = useState<NonNullable<SpotCard['places']>>([]);
-  useEffect(() => {
-    let live = true;
-    setCard(null);
-    setFailed(false);
-    getSpotTrial(place).then(c => { if (live) { setCard(c); if (c.places?.length) setPlaces(c.places); } }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, [place]);
-  const S = SPOT_COPY;
-  return (
-    <section aria-labelledby="fb-spot">
-      <h2 id="fb-spot">{S.heading}</h2>
-      {places.length ? (
-        <p><label>{S.pick}{' '}
-          <select value={place} onChange={e => setPlace((e.target as HTMLSelectElement).value)}>
-            <option value="">{S.trial}</option>
-            <optgroup label={S.shorePlaces}>{places.filter(p => p.kind === 'shore').map(p => <option key={p.id} value={p.id}>{p.name}{p.substrate ? ` (${p.substrate})` : ''}</option>)}</optgroup>
-            <optgroup label={S.launches}>{places.filter(p => p.kind === 'launch').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
-          </select>
-        </label></p>
-      ) : null}
-      {failed ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p> : !card ? <p>{ADMIN_COPY.loading}</p> : (
-        <>
-          <p>{S.intro(card.frozen_day, when(card.issued_at), when(card.as_of))} <em>{card.label}</em> · {card.recipe}</p>
-          {card.answers.map(a => (
-            <article key={a.id} class="admin-health" aria-labelledby={`fb-spot-${a.id}`}>
-              <h3 id={`fb-spot-${a.id}`} class={tone(a.result.decision)}>{a.title}: {S.decisions[a.result.decision] ?? a.result.decision}</h3>
-              {a.result.instruction ? <p>{a.result.instruction}</p> : null}
-              <ul>{a.result.reasons.map(r => <li key={r}>{r}</li>)}</ul>
-              <dl class="admin-fields">
-                {a.result.window ? <><dt>{S.window}</dt><dd>{a.result.window.start}-{a.result.window.end}{a.result.window.return_by ? `, back by ${a.result.window.return_by}` : ''}{a.result.where ? ` · ${a.result.where.area}${a.result.where.sector ? `, ${a.result.where.sector}` : ''}` : ''}</dd></> : null}
-                <dt>{S.age}</dt><dd>{a.result.data_age_h === null ? '—' : `${a.result.data_age_h} h`}</dd>
-                {a.result.exposure ? <><dt>{S.surf}</dt><dd>{a.result.data?.local_surf ?? S.noSurf}</dd></> : null}
-              </dl>
-              {a.result.exposure?.length ? <><h4>{S.exposure}</h4><ul>{a.result.exposure.map(e => (
-                <li key={e.id}>faces {e.normal_deg}°: {e.parts.map(p => `${p.kind} ${p.ft} ft from ${p.from_deg}° ${p.exposure} (${p.fan})`).join('; ')}</li>
-              ))}</ul></> : null}
-              {habitatLines(a.result.habitat).length ? <><h4>{S.habitat}</h4><ul>{habitatLines(a.result.habitat).map(t => <li key={t}>{t}</li>)}</ul></> : null}
-              {otherUnknowns(a.result.unknowns, a.result.habitat).length ? <><h4>{S.unknowns}</h4><ul>{otherUnknowns(a.result.unknowns, a.result.habitat).map(u => <li key={u.id}>{u.why}</li>)}</ul></> : null}
-            </article>
-          ))}
-        </>
-      )}
+      <SpotAsk />
+      <details class="fb-more">
+        <summary>{C.more}</summary>
+        <h2>{C.heading}</h2>
+        {card ? (
+          <div class="admin-filters">
+            <label>
+              <span>{C.harbor}</span>
+              <select value={card.port} onChange={e => { location.hash = `#${FISH_BRAIN_VIEW}?port=${encodeURIComponent((e.currentTarget as HTMLSelectElement).value)}`; }}>
+                {card.ports.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+          </div>
+        ) : null}
+        <p class="admin-meta">
+          {card ? ADMIN_COPY.checkedAt(when(card.issued_at)) : ''}{' '}
+          <button type="button" class="admin-button" onClick={() => setTick(t => t + 1)}>{ADMIN_COPY.refresh}</button>
+        </p>
+        {state === 'loading' ? <p>{ADMIN_COPY.loading}</p>
+          : state === 'failed' || !card ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
+          : <Card card={card} />}
+        {card ? <TripControls region={card.inputs?.region_id ?? 'morro-bay'} pilot={card} /> : null}
+        <WeekDrawer />
+      </details>
     </section>
   );
 }
