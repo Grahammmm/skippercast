@@ -123,8 +123,8 @@ test('telemetry_ascii_payload_and_batch_size_unchanged', () => {
 
   // flushNow, dedupe and the page cap are untouched.
   const more = harness();
-  more.t.track('install', {flush: true});
-  more.t.track('install', {flush: true});
+  more.t.track('spot_saved', {flush: true});
+  more.t.track('spot_saved', {flush: true});
   assert.equal(more.raw.length, 1, 'a repeated step is not sent twice');
   for (let i = 0; i < 40; i++) more.t.track('map_viewed', {region: 'q' + i});
   more.t.flush();

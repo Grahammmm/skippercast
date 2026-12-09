@@ -128,7 +128,7 @@ class OpsReportTests(unittest.TestCase):
     def test_report_shows_the_client_funnel_in_order_and_the_top_client_errors(self):
         answers = {
             'client_event': [{'event': 'map_viewed', 'events': '40'}, {'event': 'port_selected', 'events': 50},
-                             {'event': 'forecast_viewed', 'events': 12}],
+                             {'event': 'spot_saved', 'events': 12}],
             'client_error': [{'message': 'TypeError: a | b <img>', 'source': 'index.0123456789.js', 'line': 120.0,
                               'kind': 'error', 'build': '0123456789', 'reports': '7'}],
         }
@@ -143,7 +143,7 @@ class OpsReportTests(unittest.TestCase):
         self.assertIn('ORDER BY reports DESC LIMIT 10', errors)
         self.assertIn('## Client funnel (last 24 h)', text)
         self.assertIn('not per person', text)
-        steps = text.index('| port_selected | 50 |'), text.index('| map_viewed | 40 |'), text.index('| forecast_viewed | 12 |'), text.index('| spot_saved | 0 |')
+        steps = text.index('| port_selected | 50 |'), text.index('| map_viewed | 40 |'), text.index('| spot_saved | 12 |'), text.index('| offline_saved | 0 |')
         self.assertEqual(list(steps), sorted(steps), 'funnel steps are listed in visit order')
         self.assertIn('## Top client errors (last 24 h)', text)
         self.assertIn('| `TypeError: a \\| b <img>` | `index.0123456789.js` | 120 | error | 0123456789 | 7 |', text)
