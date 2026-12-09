@@ -4,12 +4,12 @@ row fails the job; a site whose read fails or that returns two rows is listed, n
 stale; regions with no site sampling now get no job."""
 from datetime import datetime, timezone
 import json
-from pathlib import Path
 
 import pytest
 
 from skippercast import http
 from skippercast.pipeline import collect, parsers
+from tests._support import FIXTURES
 
 NOW = datetime(2026, 12, 9, 8, 0, tzinfo=timezone.utc)
 STAMP = '2026-12-09T08:00:00Z'
@@ -125,7 +125,7 @@ def test_source_is_ok_inside_21_days_of_the_newest_sample_and_stale_after():
 # One fresh site and one dated a day ahead: the collected source stays ok on the fresh site, keeps the future one for
 # the intake to withhold, and equals the fixture tests/test_fish_brain_intake.mjs feeds to the intake (collector -> door).
 FUTURE = {**LIVE, 'MorroBayFrontBay': LIVE['MorroBayFrontBay'].replace('2026-10-13T18:20:00Z', '2026-12-10T08:00:00Z')}
-FIXTURE = Path(__file__).resolve().parents[1] / 'fixtures' / 'advisor' / 'hab-sampling-future-site.json'
+FIXTURE = FIXTURES / 'advisor' / 'hab-sampling-future-site.json'
 
 
 def test_a_future_dated_site_does_not_make_a_fresh_source_stale(monkeypatch):
