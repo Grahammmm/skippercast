@@ -35,6 +35,10 @@ SHORE_FILL_M = 30.0
 # show the mosaic overview colour; native colour ramps into it over SHORE_BLEND_PX so no seam shows.
 # Display only: survey support, coverage and certification still come from the native paint alone.
 SHORE_BLEND_PX = 4
+# The ocean polygon leaves out water the water stage could not connect to the open sea (bays behind mouth
+# closures, harbours cut off by the region frame). So --water only acts within SHORE_BAND_M of NOAA ocean:
+# farther pixels get no underlay and keep their alpha, exactly as without --water.
+SHORE_BAND_M = 60.0
 
 
 def elevation(ctx):
@@ -91,8 +95,32 @@ def water_fraction(water, z, x, y, builder, samples=SHORE_SAMPLES):
     return fine.reshape(size, samples, size, samples).mean(axis=(1, 3), dtype='float32')
 
 
-def shore_edge(rgba, fraction, region=True, fill_px=0):
-    """Alpha from the water fraction; colour for unpainted pixels within fill_px of painted relief."""
+def near_water(water, z, x, y, builder, band_px):
+    """Tile pixels within band_px of the ocean polygon, measured on a padded window so tile edges agree."""
+    import numpy as np
+    import shapely
+    from rasterio.features import rasterize
+    from scipy.ndimage import distance_transform_edt
+
+    transform, _ = builder.tile_grid(z, x, y, pad=band_px)
+    size = builder.TILE + 2 * band_px
+    left, top = transform.c, transform.f
+    window = shapely.box(left, top + transform.e * size, left + transform.a * size, top)
+    part = shapely.clip_by_rect(water, *window.bounds) if water.intersects(window) else None
+    if part is None or part.is_empty:
+        return np.zeros((builder.TILE, builder.TILE), dtype=bool)
+    wet = rasterize([part], out_shape=(size, size), transform=transform, fill=0, default_value=1, dtype='uint8')
+    if not wet.any():
+        return np.zeros((builder.TILE, builder.TILE), dtype=bool)
+    core = slice(band_px, band_px + builder.TILE)
+    return distance_transform_edt(wet == 0)[core, core] <= band_px
+
+
+def shore_edge(rgba, fraction, region=True, fill_px=0, near=True):
+    """Alpha from the water fraction; colour for unpainted pixels within fill_px of painted relief.
+
+    Outside ``near`` (farther than the shore band from NOAA ocean) pixels keep their alpha and get no fill.
+    """
     import numpy as np
     from scipy.ndimage import distance_transform_edt
 
@@ -104,10 +132,13 @@ def shore_edge(rgba, fraction, region=True, fill_px=0):
     if fill_px > 0 and not painted.all():
         dist, (iy, ix) = distance_transform_edt(~painted, return_indices=True)
         # Land pixels get colour too (alpha 0) so resampling never blends towards black at the shore.
-        near = ~painted & (dist <= fill_px) & region
-        out[near, :3] = rgba[iy[near], ix[near], :3]
-        shown = painted | near
-    out[..., 3] = np.where(shown, np.rint(255 * np.clip(fraction, 0, 1)), 0).astype('uint8')
+        near_fill = ~painted & (dist <= fill_px) & region & near
+        out[near_fill, :3] = rgba[iy[near_fill], ix[near_fill], :3]
+        shown = painted | near_fill
+    alpha = np.where(shown, np.rint(255 * np.clip(fraction, 0, 1)), 0).astype('uint8')
+    keep = painted & ~np.asarray(near, dtype=bool)
+    alpha[keep] = rgba[..., 3][keep]
+    out[..., 3] = alpha
     return out
 
 
@@ -146,7 +177,7 @@ def plan(ctx):
     water = _water_arg(ctx)
     if water is not None:
         inputs.append(receipts.Input(water, 'water'))
-        params = dict(params, shore={'samples': SHORE_SAMPLES, 'fill_m': SHORE_FILL_M,
+        params = dict(params, shore={'samples': SHORE_SAMPLES, 'fill_m': SHORE_FILL_M, 'band_m': SHORE_BAND_M,
                                      'underlay': 'mosaic-overview', 'blend_px': SHORE_BLEND_PX})
     # Use the same verified tokens in build, even if the default moves after planning.
     ctx.tiles_style = (version, tokens, sha)
@@ -536,11 +567,18 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                         omitted += 1
                         continue
                 surveyed = bool(rgba[..., 3].any())
-                if water is not None and 13 < z <= 15:
-                    # Display-only underlay: native gaps and intertidal flats show the mosaic overview.
-                    bg_tile = _tile(overview_image, z, x, y, builder)
-                    if bg_tile is not None:
-                        rgba = underlay(rgba, bg_tile, region & has_evidence)
+                if water is not None:
+                    ground = builder.tile_grid(z, x, y, pad=0)[1]
+                    fraction = water_fraction(water, z, x, y, builder)
+                    # Farther than SHORE_BAND_M from NOAA ocean, --water changes nothing (no underlay, no clip).
+                    near = True
+                    if not (fraction > 0).all() and (13 < z <= 15 or ((fraction == 0) & (rgba[..., 3] != 0)).any()):
+                        near = near_water(water, z, x, y, builder, math.ceil(SHORE_BAND_M / ground))
+                    if 13 < z <= 15:
+                        # Display-only underlay: native gaps and intertidal flats show the mosaic overview.
+                        bg_tile = _tile(overview_image, z, x, y, builder)
+                        if bg_tile is not None:
+                            rgba = underlay(rgba, bg_tile, region & has_evidence & near)
                 if not rgba[..., 3].any():
                     continue
                 # Survey evidence is recorded before the display-only shore clip, so --water never
@@ -552,8 +590,8 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                     entry['tiles'] += 1
                 if water is not None:
                     # Certified zooms (z16+) only clip at the shore; they never get fill colour.
-                    fill_px = int(SHORE_FILL_M / builder.tile_grid(z, x, y, pad=0)[1]) if z <= 15 else 0
-                    rgba = shore_edge(rgba, water_fraction(water, z, x, y, builder), region, fill_px)
+                    fill_px = int(SHORE_FILL_M / ground) if z <= 15 else 0
+                    rgba = shore_edge(rgba, fraction, region, fill_px, near)
                     if not rgba[..., 3].any():
                         clipped += int(surveyed)
                         continue
@@ -586,7 +624,7 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                     native_support_by_zoom=by_zoom, detail_coverage=coverage)
     if water is not None:
         metadata['shore_edge'] = dict(shoreline='NOAA ocean polygon', samples=SHORE_SAMPLES, fill_m=SHORE_FILL_M,
-                                      underlay='mosaic-overview', blend_px=SHORE_BLEND_PX)
+                                      band_m=SHORE_BAND_M, underlay='mosaic-overview', blend_px=SHORE_BLEND_PX)
     write_pmtiles(out / 'relief.pmtiles', tiles.items(), metadata=metadata, bounds=bounds,
                   minzoom=minzoom, maxzoom=maxzoom, center=(10, *center))
     (out / 'coverage.json').write_bytes(receipts.canonical(dict(coverage, archive='relief.pmtiles')) + b'\n')
