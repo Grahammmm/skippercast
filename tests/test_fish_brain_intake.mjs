@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -73,7 +73,7 @@ test('Fish Brain intake: stale, failed, empty or expired is unknown with no valu
   // A source missing from the feed, and no feed at all.
   const f = feed(); delete f.sources.tides;
   assert.equal(byId(intake.intakeLayers(f, NOW)).tides.why, 'no tide predictions in this region\'s daily feed');
-  assert.ok(intake.intakeLayers(null, NOW).every(l => l.state === 'unknown' && l.why === 'no readable daily feed'));
+  assert.ok(intake.intakeLayers(null, NOW).filter(l => l.id !== 'nearshore-model').every(l => l.state === 'unknown' && l.why === 'no readable daily feed'));
   assert.equal(intake.intakeLayer('mpa-boundaries', {status: 'ok'}, NOW), null, 'not an intake source');
 });
 
@@ -226,6 +226,71 @@ test('Fish Brain intake: CDIP wave buoys (daily job "wave-buoys" shape) give eac
   const none = byId(intake.intakeLayers(feed(), NOW))['wave-buoys'];
   assert.deepEqual([none.feed, none.state, none.values], ['D0075', 'unknown', null]);
   assert.match(none.why, /no CDIP wave buoy/);
+});
+
+test('Fish Brain intake: the published CDIP MOP nearshore feed gives each site\'s model hour now; stale or errored sites are withheld', async () => {
+  // The live loop's nearshore.json (cdip_nearshore.collect): per site availability, issue time and native 3-hourly hours.
+  const hrs = (from, to, ft) => Array.from({length: (to - from) / 3 + 1}, (_, i) => ({at: iso(-(from + 3 * i)), waveFt: ft + i, periodS: 14, directionDeg: null,
+    qualityFlag: 1, secondaryFlag: 0}));
+  const site = (id, issuedAgo, hours, availability = 'available') => ({id, name: id === 'SL097' ? 'Pismo Beach Pier' : id, areaId: 'south', lat: 35.1, lon: -120.6,
+    sourceId: `cdip-${id}`, issuedAt: iso(issuedAgo), fetchedAt: iso(0.3), hours, kind: 'forecast', availability, freshness: 'current'});
+  const published = (sites, extra = {}) => ({schema_version: 1, region_id: 'morro-bay', generated_at: iso(0.5), completed_at: iso(0.4), source_id: 'cdip-mop',
+    nearshore: sites, sources: [], ...extra});
+  const mop = (sites, extra, at = NOW) => byId(intake.intakeLayers(feed(), at, null, {'nearshore-model': intake.nearshoreSource(published(sites, extra), 'morro-bay')}))['nearshore-model'];
+  const two = [site('SL097', 6, hrs(-2, 70, 2)), site('SL300', 50, hrs(-2, 70, 5)), site('SL165', 6, [], 'error')];
+  const m = mop(two);
+  assert.deepEqual([m.feed, m.batch, m.state, m.geometry, m.issued_at, m.valid_at, m.age_hours, m.lag_hours, m.max_age_hours],
+    ['D0077', 2, 'current', 'MOP sites SL097, SL300, SL165', iso(0.4), iso(6), 6, 5.6, 48]);
+  assert.deepEqual(m.variables.map(v => [v.name, v.units]), [['wave_ft', 'ft'], ['period_s', 's'], ['direction_deg', 'degrees from, true']]);
+  // The hour in effect now is the newest at or before now (2 h back, 2 ft), never the next one; SL300 (issued 50 h ago)
+  // and SL165 (errored) are listed, not shown.
+  assert.deepEqual(m.values, {sites_with_data: 1, stale_sites: ['SL300', 'SL165'],
+    sites: [{id: 'SL097', name: 'Pismo Beach Pier', issued_at: iso(6), time: iso(2), wave_ft: 2, period_s: 14, direction_deg: null}]});
+  assert.deepEqual(m.unknown, undefined);
+  // Hours that ran out (newest over 3 h back) or all in the future, a future issue, an old issue: unknown, values withheld.
+  const ranOut = mop([site('SL097', 6, hrs(-30, -4, 2))]);
+  assert.deepEqual([ranOut.state, ranOut.values, ranOut.why], ['unknown', null, 'no MOP site has a current model hour']);
+  assert.equal(mop([site('SL097', 6, hrs(1, 7, 2))]).state, 'unknown');
+  assert.equal(mop([site('SL097', -1, hrs(-2, 7, 2))]).why, 'dated in the future');
+  assert.equal(mop([two[1]]).why, 'older than 48 h (50 h)');
+  assert.equal(mop([]).state, 'unknown');
+  // cdip_nearshore nulls height, period and direction of a bad-quality sample yet keeps the site when another hour is
+  // good: an all-null hour now is no data. Alone the layer is unknown; beside a site with values it is listed stale.
+  const blank = id => site(id, 6, hrs(-2, 70, 2).map((h, i) => i === 0 ? {...h, waveFt: null, periodS: null, directionDeg: null} : h));
+  const empty = mop([blank('SL097')]);
+  assert.deepEqual([empty.state, empty.values, empty.why], ['unknown', null, 'no MOP site has a current model hour']);
+  const mixed = mop([blank('SL097'), site('SL300', 6, hrs(-2, 70, 5))]);
+  assert.deepEqual([mixed.state, mixed.values.sites_with_data, mixed.values.sites.map(s => s.id), mixed.values.stale_sites], ['current', 1, ['SL300'], ['SL097']]);
+  // One value is enough: a period-only hour stays, the others shown as null.
+  const periodOnly = mop([site('SL097', 6, hrs(-2, 70, 2).map((h, i) => i === 0 ? {...h, waveFt: null} : h))]);
+  assert.deepEqual([periodOnly.state, periodOnly.values.sites[0].wave_ft, periodOnly.values.sites[0].period_s], ['current', null, 14]);
+  // Another region's, another schema's or a malformed feed is no source; a daily-feed key of that name is never read.
+  assert.equal(intake.nearshoreSource(published(two, {region_id: 'southern-california'}), 'morro-bay'), undefined);
+  assert.equal(intake.nearshoreSource(published(two, {schema_version: 2}), 'morro-bay'), undefined);
+  assert.equal(intake.nearshoreSource(published(two, {nearshore: {}}), 'morro-bay'), undefined);
+  const smuggled = feed(); smuggled.sources['nearshore-model'] = intake.nearshoreSource(published(two), 'morro-bay');
+  const none = byId(intake.intakeLayers(smuggled, NOW))['nearshore-model'];
+  assert.deepEqual([none.feed, none.state, none.values], ['D0077', 'unknown', null]);
+  assert.match(none.why, /no readable published CDIP MOP nearshore feed/);
+  // With no daily feed the nearshore layer still stands on its own feed; the daily layers say why they are missing.
+  const alone = byId(intake.intakeLayers(null, NOW, null, {'nearshore-model': intake.nearshoreSource(published(two), 'morro-bay')}));
+  assert.equal(alone['nearshore-model'].state, 'current');
+  assert.equal(alone.tides.why, 'no readable daily feed');
+  // Through the door: Morro Bay reads nearshore.json beside its intelligence feed; a draft (broader feed) reads none.
+  const nearshoreUrl = MORRO.intelligence_feed.replace(/intelligence\.json$/, 'nearshore.json');
+  const asked = [];
+  const serve = async url => { asked.push(url); return url === MORRO.daily_feed ? feed() : url === nearshoreUrl ? published(two) : Promise.reject(Error('no feed')); };
+  const d = byId((await door.fishBrainDoor('morro-bay', {feeds: serve, now: () => NOW, nearshore: true})).intake.layers)['nearshore-model'];
+  assert.deepEqual([d.state, d.values.sites_with_data], ['current', 1]);
+  assert.ok(asked.includes(nearshoreUrl));
+  // Without deps.nearshore (the card) the door makes no extra read.
+  asked.length = 0;
+  await door.fishBrainDoor('morro-bay', {feeds: serve, now: () => NOW});
+  assert.ok(!asked.includes(nearshoreUrl));
+  asked.length = 0;
+  const sd = byId((await door.fishBrainDoor('san-diego', {feeds: serve, now: () => NOW, nearshore: true})).intake.layers)['nearshore-model'];
+  assert.equal(sd.state, 'unknown');
+  assert.ok(!asked.some(u => u.endsWith('/nearshore.json')));
 });
 
 test('Fish Brain intake: the door carries its own feed\'s layers; a draft takes none from the broader feed', async () => {

@@ -4,7 +4,8 @@
 // feed it is (TOP30-AND-GAPS-v2 D-number), its licence and its lag. A layer that is stale, failed, absent or empty is
 // `unknown` with its values withheld (null) and a reason; a single missing value stays null and is listed in `unknown`,
 // never read as zero. Batch 1 (swell direction and period, buoys, tides, surface currents) and batch 2 (SST and chlorophyll
-// grids, GFS-Wave, GFS and ECMWF forecasts) read sources the region's daily feed already carries; later batches add feeds
+// grids, GFS-Wave, GFS and ECMWF forecasts) read sources the region's daily feed already carries (D0077 nearshore model:
+// the live loop's own published nearshore feed, passed in by the admin door); later batches add feeds
 // to the pipeline and a row here. Pure: no fetch, no clock.
 export const FISH_BRAIN_INTAKE_VERSION = 'fb-intake-v1';
 
@@ -177,10 +178,38 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
       const missing = Array.isArray(d.missing_sites) ? d.missing_sites.map(String) : [];
       return {valid: pick(fresh), values: {stations_with_data: stations.length, stations, stale_sites: [...stale, ...missing]}};
     }}},
+  // D0077 CDIP MOP nearshore wave model at the region's reviewed sites: not a daily feed source but the live loop's
+  // published nearshore.json (cdip_nearshore.py; the door passes it through nearshoreSource). Each available site gives the
+  // model hour in effect now (the newest native hour at or before now, at most 3 h back); a site that errored, was issued
+  // over 48 h ago or in the future, or has no hour covering now, or whose hour now has no value is listed in stale_sites. valid = the oldest issue time
+  // kept. Modelled height at a MOP point, not breakers at a beach.
+  {match: /^nearshore-model$/, kind: {feed: 'D0077', batch: 2, name: () => 'CDIP MOP nearshore wave model (modelled height, period and direction)',
+    geometry: (_k, d) => `MOP sites ${rows(d.nearshore).map(s => String(s.id)).join(', ') || 'none'}`, variables: ['wave_ft', 'period_s', 'direction_deg'],
+    units: () => ({wave_ft: 'ft', period_s: 's', direction_deg: 'degrees from, true'}), max_age_hours: 48,
+    licence: 'CDIP: redistribution and use without restriction, with credit; data from CDIP, Scripps Institution of Oceanography',
+    read: (d, now) => {
+      const sites = rows(d.nearshore).map(s => {
+        const issued = time(s.issuedAt);
+        const hour = rows(s.hours).map(h => ({h, t: time(h.at)})).filter(x => x.t !== null && x.t <= now && now - x.t <= 3 * HOUR)
+          .sort((a, b) => b.t! - a.t!)[0];
+        // An hour with height, period and direction all null (cdip_nearshore nulls a bad-quality sample) is no data.
+        const usable = hour && [hour.h.waveFt, hour.h.periodS, hour.h.directionDeg].some(v => num(v) !== null);
+        const ok = s.availability === 'available' && issued !== null && issued <= now && now - issued <= 48 * HOUR && usable;
+        return {s, issued, row: ok ? {id: s.id, name: typeof s.name === 'string' ? s.name : null, issued_at: new Date(issued!).toISOString(),
+          time: new Date(hour.t!).toISOString(), wave_ft: num(hour.h.waveFt), period_s: num(hour.h.periodS), direction_deg: num(hour.h.directionDeg)} : null};
+      });
+      const kept = sites.filter(x => x.row);
+      if (!kept.length) {
+        const dated = sites.map(x => x.issued).filter((t): t is number => t !== null);
+        return {valid: dated.length ? Math.min(...dated) : null, values: null, why: 'no MOP site has a current model hour'};
+      }
+      return {valid: Math.min(...kept.map(x => x.issued!)), values: {sites_with_data: kept.length, sites: kept.map(x => x.row),
+        stale_sites: sites.filter(x => !x.row).map(x => String(x.s.id))}};
+    }}},
 ];
 
-/** Batch feeds every region should carry; when its daily feed has none of one, an unknown layer says so. */
-const EXPECTED: {id: string; feed: string; batch: number; name: string; match: RegExp; why: string}[] = [
+/** Batch feeds every region should carry; when its daily feed has none of one, an unknown layer says so. `own`: read from its own published feed, not the daily feed. */
+const EXPECTED: {id: string; feed: string; batch: number; name: string; match: RegExp; why: string; own?: true}[] = [
   {id: 'buoy', feed: 'D0081', batch: 1, name: 'NDBC buoy observations', match: /^buoy-[0-9A-Za-z]+$/, why: 'no NDBC buoy in this region\'s daily feed'},
   {id: 'buoy-swell', feed: 'D0081', batch: 1, name: 'NDBC swell components (direction and period)', match: /^buoy-[0-9A-Za-z]+-swell$/, why: 'no buoy swell components in this region\'s daily feed'},
   {id: 'tides', feed: 'D0095', batch: 1, name: 'NOAA CO-OPS tide predictions', match: /^tides$/, why: 'no tide predictions in this region\'s daily feed'},
@@ -192,6 +221,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'model-gfs_global', feed: 'D0093', batch: 2, name: 'NOAA GFS wind forecast', match: /^model-gfs_global$/, why: 'no GFS forecast in this region\'s daily feed'},
   {id: 'astronomy', feed: 'D0107', batch: 2, name: 'USNO sun and moon', match: /^astronomy$/, why: 'no USNO sun and moon read in this region\'s daily feed'},
   {id: 'wave-buoys', feed: 'D0075', batch: 2, name: 'CDIP real-time wave buoys', match: /^wave-buoys$/, why: 'no CDIP wave buoy read in this region\'s daily feed (CDIP stations lie inside 6 regions\' bounds)'},
+  {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
 ];
 
 const unknownLayer = (e: {id: string; feed: string; batch: number; name: string}, why: string, licence = NOAA, max = 0): IntakeLayer => ({id: e.id, feed: e.feed,
@@ -231,16 +261,32 @@ export function intakeLayer(key: string, source: Source | null | undefined, now:
 }
 
 /**
- * The intake layers for one region's daily feed: every known source it carries, then one unknown layer for each batch
- * feed it does not carry. `broader` (a draft reading its broader region's feed): no layer is taken from that feed, as its
- * stations and grid are not this region's place; each expected layer is unknown with that reason.
+ * The live loop's published CDIP MOP nearshore feed (conditions/regions/<id>/nearshore.json, cdip_nearshore.py) as the
+ * intake source `nearshore-model`: read when it was generated, 48 h model limit. undefined when it is not that region's
+ * feed of schema 1 with a site list, so the layer stays unknown.
  */
-export function intakeLayers(daily: {sources?: Record<string, unknown>} | null | undefined, now: number, broader: string | null = null): IntakeLayer[] {
+export function nearshoreSource(feed: unknown, regionId: string): Source | undefined {
+  const f = typeof feed === 'object' && feed !== null ? feed as Record<string, unknown> : null;
+  if (!f || f.schema_version !== 1 || f.region_id !== regionId || !Array.isArray(f.nearshore)) return undefined;
+  const read = typeof f.completed_at === 'string' ? f.completed_at : typeof f.generated_at === 'string' ? f.generated_at : undefined;
+  return {id: 'nearshore-model', name: 'CDIP MOP nearshore wave model', status: 'ok', data_retrieved_at: read, max_age_hours: 48, data: f};
+}
+
+/**
+ * The intake layers for one region's daily feed: every known source it carries (and `own`, sources read from their own
+ * published feeds, by key), then one unknown layer for each batch feed it does not carry. `broader` (a draft reading its
+ * broader region's feed): no layer is taken from that feed, as its stations and grid are not this region's place; each
+ * expected layer is unknown with that reason.
+ */
+export function intakeLayers(daily: {sources?: Record<string, unknown>} | null | undefined, now: number, broader: string | null = null,
+    own: Record<string, Source | undefined> = {}): IntakeLayer[] {
   if (broader) return EXPECTED.map(e => unknownLayer(e, `the broader ${broader} feed's stations and grid are not this region's own place`));
-  if (!daily) return EXPECTED.map(e => unknownLayer(e, 'no readable daily feed'));
-  const sources = daily.sources ?? {};
+  const extra = Object.fromEntries(Object.entries(own).filter(([, s]) => s));
+  // A source read from its own feed is never taken from the daily feed.
+  const daySources = Object.fromEntries(Object.entries(daily?.sources ?? {}).filter(([k]) => !EXPECTED.some(e => e.own && e.match.test(k))));
+  const sources: Record<string, unknown> = {...daySources, ...extra};
   const layers = Object.keys(sources).sort().map(k => intakeLayer(k, sources[k] as Source, now)).filter((l): l is IntakeLayer => l !== null);
   // Judged on the layers made, not the source keys, so an expected feed never vanishes from the door.
-  for (const e of EXPECTED) if (!layers.some(l => e.match.test(l.id))) layers.push(unknownLayer(e, e.why));
+  for (const e of EXPECTED) if (!layers.some(l => e.match.test(l.id))) layers.push(unknownLayer(e, daily || e.own ? e.why : 'no readable daily feed'));
   return layers;
 }
