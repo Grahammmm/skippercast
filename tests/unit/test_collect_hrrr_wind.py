@@ -12,6 +12,7 @@ import pytest
 from skippercast import http
 from skippercast.forecast.ensemble import split_messages
 from skippercast.pipeline import collect, parsers
+from skippercast.util.units import KT_PER_MS
 from tests._support import FIXTURES
 
 eccodes = pytest.importorskip('eccodes')
@@ -56,7 +57,7 @@ def test_each_point_reads_its_nearest_cell_with_wind_turned_to_true_north():
         for blob, h in zip((F00, F03), p['hours']):
             u, v, cell = raw_grid_wind(blob, lat, lon)
             # Speed is the same either way; the direction moves by the grid's turn there: cone (sin 38.5) x (lon - 262.5).
-            assert h['wind_kn'] == round(math.hypot(u, v) * parsers.KNOTS_PER_MPS, 1)
+            assert h['wind_kn'] == round(math.hypot(u, v) * KT_PER_MS, 1)
             turn = math.sin(math.radians(38.5)) * (cell + 97.5)
             grid_from = math.degrees(math.atan2(-u, -v)) % 360
             assert abs((h['wind_from_deg'] - grid_from - turn + 180) % 360 - 180) <= 0.6

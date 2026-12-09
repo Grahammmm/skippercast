@@ -9,6 +9,8 @@ import math
 import re
 from urllib.parse import urljoin
 
+from skippercast.util.units import KT_PER_MS
+
 SPECIES = ("lingcod", "rockfish", "halibut", "salmon", "albacore", "bluefin", "dungeness")
 GROUND_IDS = {"pecho rock": "CHARTER-PECHO", "diablo": "CHARTER-DIABLO", "morro bay": "CHARTER-MORRO"}
 
@@ -784,7 +786,6 @@ def hab_sites(texts, now=None):
 # NOAA HRRR fields the hrrr-wind job reads (NOMADS filter_hrrr_2d subset): GRIB2 shortName -> (typeOfLevel, level).
 HRRR_FIELDS = {"10u": ("heightAboveGround", 10), "10v": ("heightAboveGround", 10), "gust": ("surface", 0)}
 HRRR_NEAREST_KM = 3.0  # HRRR cells are 3 km: a point farther than this from the nearest cell is outside the grid read
-KNOTS_PER_MPS = 1.943844
 
 
 def _lambert_cone(latin1, latin2):
@@ -863,12 +864,12 @@ def hrrr_wind(files, cycle, points):
         for i, p in enumerate(out):
             u, v, gust = fields["10u"][0][i], fields["10v"][0][i], fields["gust"][0][i]
             row = {"time": valid, "wind_kn": None, "wind_from_deg": None,
-                   "gust_kn": None if gust is None else round(gust * KNOTS_PER_MPS, 1)}
+                   "gust_kn": None if gust is None else round(gust * KT_PER_MS, 1)}
             if u is not None and v is not None:
                 if fields["10u"][1]:
                     c, s = math.cos(angles[i]), math.sin(angles[i])
                     u, v = c * u + s * v, -s * u + c * v
-                row.update(wind_kn=round(math.hypot(u, v) * KNOTS_PER_MPS, 1),
+                row.update(wind_kn=round(math.hypot(u, v) * KT_PER_MS, 1),
                            wind_from_deg=round(math.degrees(math.atan2(-u, -v))) % 360)
             p["hours"].append(row)
     iso = lambda t: t.isoformat().replace("+00:00", "Z")
