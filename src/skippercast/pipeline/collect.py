@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 from urllib.parse import quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -77,6 +78,17 @@ WATER_LEVEL_STATIONS = frozenset({"9410170", "9410660", "9411340", "9412110", "9
 CWF_URL = "https://tgftp.nws.noaa.gov/data/forecasts/marine/coastal/pz/{}.txt"
 CWF_ZONES = frozenset(f"PZZ{n}" for n in (356, 376, 450, 455, 470, 475, 535, 540, 545, 560, 565, 570, 571, 575, 576, 645,
                                           650, 655, 670, 673, 676, 740, 745))
+# NOAA HRRR 3 km winds (registry D0090): 10 m wind and surface gust from the NOMADS grib filter (filter_hrrr_2d; no key,
+# nomads.ncep.noaa.gov has no robots.txt, checked 2026-12-09; NOMADS OPeNDAP is retired, SCN 25-81). One statewide subset
+# per step covers every region's forecast points; it is read once per process and shared by every region, so a daily
+# run makes about 17 requests of ~0.5 MB. The cycle is the newest 00/06/12/18 UTC run whose 48 h step is posted (NOMADS
+# answers "Request for Future Data" until then), read 3-hourly to 48 h so one daily read covers the day after it.
+HRRR_FILTER = "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl"
+HRRR_PAGE = "https://nomads.ncep.noaa.gov/gribfilter.php?ds=hrrr_2d"
+HRRR_BOX = {"leftlon": -125, "rightlon": -117, "toplat": 42.2, "bottomlat": 32.3}  # every region forecast point inside
+HRRR_STEPS = tuple(range(0, 49, 3))
+_HRRR_READS = {}  # newest synoptic cycle tried -> (cycle, files, receipts) or the error, for this process
+_HRRR_LOCK = threading.Lock()
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
 DATASETS = {
     "sst": ("jplMURSST41", ["analysed_sst", "analysis_error", "mask"], 5, 72),
@@ -344,6 +356,57 @@ def model_loader(model, points=None):
     return url, load
 
 
+def hrrr_url(cycle, step):
+    """The NOMADS grib-filter URL of one HRRR step: 10 m u/v and surface gust over `HRRR_BOX`."""
+    return HRRR_FILTER + "?" + urlencode({
+        "dir": f"/hrrr.{cycle:%Y%m%d}/conus", "file": f"hrrr.t{cycle:%H}z.wrfsfcf{step:02d}.grib2", "var_UGRD": "on",
+        "var_VGRD": "on", "var_GUST": "on", "lev_10_m_above_ground": "on", "lev_surface": "on", "subregion": "", **HRRR_BOX})
+
+
+def _hrrr_read(client, newest):
+    for cycle in (newest, newest - timedelta(hours=6), newest - timedelta(hours=12)):
+        try:  # the last step first: until it is posted NOMADS refuses it, and the older cycle is read instead
+            last = client.get(hrrr_url(cycle, HRRR_STEPS[-1]), as_binary=True)
+        except http.SourceError:
+            continue
+        files = {HRRR_STEPS[-1]: last}
+        for step in HRRR_STEPS[:-1]:
+            files[step] = client.get(hrrr_url(cycle, step), as_binary=True)
+        receipts = [{"step": s, "url": hrrr_url(cycle, s), "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
+                    for s, b in sorted(files.items())]
+        return cycle, files, receipts
+    raise ValueError(f"No HRRR cycle from {newest - timedelta(hours=12):%Y-%m-%dT%HZ} on has its {HRRR_STEPS[-1]} h step posted")
+
+
+def hrrr_files(client, now):
+    """(cycle, {step: GRIB2 bytes}, receipts) of the newest synoptic HRRR run with every step posted.
+
+    Read once per process for every region (the subset is statewide); a failed read is kept too, so the other regions
+    fail with its reason and NOMADS is not asked again.
+    """
+    newest = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    newest -= timedelta(hours=newest.hour % 6)
+    with _HRRR_LOCK:
+        if newest not in _HRRR_READS:
+            try:
+                _HRRR_READS[newest] = _hrrr_read(client, newest)
+            except Exception as error:
+                _HRRR_READS[newest] = error
+        result = _HRRR_READS[newest]
+    if isinstance(result, Exception):
+        raise ValueError(f"HRRR read failed: {type(result).__name__}: {str(result)[:160]}")
+    return result
+
+
+def hrrr_loader(points, now):
+    def load(client):
+        cycle, files, receipts = hrrr_files(client, now)
+        data = parsers.hrrr_wind(files, cycle, points)
+        data["files"] = receipts
+        return data
+    return load
+
+
 def tide_source_name(tide_name):
     """Label the daily tide job once: one NOAA, one 'tide predictions', station qualifiers kept."""
     base, dot, qualifier = (tide_name or "").partition(" \u00b7 ")
@@ -463,6 +526,11 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
             return parsers.hab_sites(texts, now)
         jobs.append(("hab-sampling", "CalHABMAP pier and bay HAB sampling (SCCOOS)", "hab-sampling",
                      HAB_ERDDAP + HAB_SITES[region_id][0] + ".html", 21 * 24, habs))
+    # HRRR 3 km wind and gust at the region's forecast points (Fish Brain intake, D0090): one statewide read shared by
+    # every region (hrrr_files). 48 h from the cycle, its last step. Own kind: no brief reads it.
+    if HRRR_STEPS and points:
+        jobs.append(("hrrr-wind", "NOAA HRRR 3 km wind forecast (NOMADS)", "hrrr-wind", HRRR_PAGE, HRRR_STEPS[-1],
+                     hrrr_loader(points, now)))
     def run(job):
         from .failover import station_chain, ordered_source
         role = "tide" if job[0] == "tides" else next((r for r in ("nearshore_buoy", "offshore_buoy")

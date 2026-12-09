@@ -1,0 +1,364 @@
+{
+ "model": "hrrr",
+ "product": "NOAA HRRR CONUS 3 km (wrfsfc): 10 m wind and surface gust",
+ "cycle": "2026-12-09T18:00:00Z",
+ "sample_at": "2026-12-09T18:00:00Z",
+ "valid_through": "2026-12-09T21:00:00Z",
+ "steps": [
+  0,
+  3
+ ],
+ "units": {
+  "wind_kn": "kn",
+  "gust_kn": "kn",
+  "wind_from_deg": "degrees from, true"
+ },
+ "points": [
+  {
+   "name": "Point Estero",
+   "latitude": 35.45,
+   "longitude": -121.02,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 19.8,
+     "wind_from_deg": 69,
+     "gust_kn": 22.8
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 7.7,
+     "wind_from_deg": 50,
+     "gust_kn": 10.9
+    }
+   ],
+   "grid_latitude": 35.4423,
+   "grid_longitude": -121.0075,
+   "distance_km": 1.42
+  },
+  {
+   "name": "Estero Bay",
+   "latitude": 35.36,
+   "longitude": -120.94,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 23.3,
+     "wind_from_deg": 62,
+     "gust_kn": 23.5
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 11.7,
+     "wind_from_deg": 38,
+     "gust_kn": 12.9
+    }
+   ],
+   "grid_latitude": 35.3709,
+   "grid_longitude": -120.9505,
+   "distance_km": 1.54
+  },
+  {
+   "name": "Point Buchon",
+   "latitude": 35.24,
+   "longitude": -120.94,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 10.4,
+     "wind_from_deg": 69,
+     "gust_kn": 12.5
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 3.7,
+     "wind_from_deg": 310,
+     "gust_kn": 3.7
+    }
+   ],
+   "grid_latitude": 35.2338,
+   "grid_longitude": -120.9409,
+   "distance_km": 0.7
+  },
+  {
+   "name": "Off Avila",
+   "latitude": 35.1,
+   "longitude": -120.82,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 11.3,
+     "wind_from_deg": 66,
+     "gust_kn": 11.5
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 2.5,
+     "wind_from_deg": 104,
+     "gust_kn": 2.7
+    }
+   ],
+   "grid_latitude": 35.0909,
+   "grid_longitude": -120.8274,
+   "distance_km": 1.22
+  },
+  {
+   "name": "Offshore south \u00b7 inner",
+   "latitude": 35.05,
+   "longitude": -121.25,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 17.3,
+     "wind_from_deg": 51,
+     "gust_kn": 17.6
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 1.8,
+     "wind_from_deg": 63,
+     "gust_kn": 2.5
+    }
+   ],
+   "grid_latitude": 35.0544,
+   "grid_longitude": -121.2579,
+   "distance_km": 0.87
+  },
+  {
+   "name": "Offshore south \u00b7 middle",
+   "latitude": 35.05,
+   "longitude": -121.5,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 16.7,
+     "wind_from_deg": 53,
+     "gust_kn": 17.5
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 3.3,
+     "wind_from_deg": 69,
+     "gust_kn": 4.8
+    }
+   ],
+   "grid_latitude": 35.0581,
+   "grid_longitude": -121.4974,
+   "distance_km": 0.93
+  },
+  {
+   "name": "Offshore south \u00b7 outer",
+   "latitude": 35.05,
+   "longitude": -121.75,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 9.9,
+     "wind_from_deg": 50,
+     "gust_kn": 11.6
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 9.8,
+     "wind_from_deg": 33,
+     "gust_kn": 10.3
+    }
+   ],
+   "grid_latitude": 35.0613,
+   "grid_longitude": -121.7369,
+   "distance_km": 1.73
+  },
+  {
+   "name": "Offshore central \u00b7 inner",
+   "latitude": 35.3,
+   "longitude": -121.25,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 21.4,
+     "wind_from_deg": 75,
+     "gust_kn": 23.8
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 11.8,
+     "wind_from_deg": 39,
+     "gust_kn": 13.2
+    }
+   ],
+   "grid_latitude": 35.3094,
+   "grid_longitude": -121.238,
+   "distance_km": 1.51
+  },
+  {
+   "name": "Offshore central \u00b7 middle",
+   "latitude": 35.3,
+   "longitude": -121.5,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 11.0,
+     "wind_from_deg": 80,
+     "gust_kn": 15.2
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 8.3,
+     "wind_from_deg": 42,
+     "gust_kn": 12.9
+    }
+   ],
+   "grid_latitude": 35.3062,
+   "grid_longitude": -121.5102,
+   "distance_km": 1.16
+  },
+  {
+   "name": "Offshore central \u00b7 outer",
+   "latitude": 35.3,
+   "longitude": -121.75,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 5.2,
+     "wind_from_deg": 74,
+     "gust_kn": 6.6
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 3.2,
+     "wind_from_deg": 13,
+     "gust_kn": 9.2
+    }
+   ],
+   "grid_latitude": 35.3094,
+   "grid_longitude": -121.7505,
+   "distance_km": 1.04
+  },
+  {
+   "name": "Offshore north \u00b7 inner",
+   "latitude": 35.55,
+   "longitude": -121.25,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 9.1,
+     "wind_from_deg": 124,
+     "gust_kn": 13.3
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 6.6,
+     "wind_from_deg": 303,
+     "gust_kn": 6.6
+    }
+   ],
+   "grid_latitude": 35.5576,
+   "grid_longitude": -121.25,
+   "distance_km": 0.84
+  },
+  {
+   "name": "Offshore north \u00b7 middle",
+   "latitude": 35.55,
+   "longitude": -121.5,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 5.1,
+     "wind_from_deg": 86,
+     "gust_kn": 5.4
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 3.3,
+     "wind_from_deg": 314,
+     "gust_kn": 8.1
+    }
+   ],
+   "grid_latitude": 35.5613,
+   "grid_longitude": -121.4911,
+   "distance_km": 1.49
+  },
+  {
+   "name": "Offshore north \u00b7 outer",
+   "latitude": 35.55,
+   "longitude": -121.75,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 1.7,
+     "wind_from_deg": 129,
+     "gust_kn": 4.2
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 2.1,
+     "wind_from_deg": 276,
+     "gust_kn": 4.0
+    }
+   ],
+   "grid_latitude": 35.5575,
+   "grid_longitude": -121.7642,
+   "distance_km": 1.53
+  },
+  {
+   "name": "Offshore south \u00b7 shoreward",
+   "latitude": 35.05,
+   "longitude": -121.0,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 9.7,
+     "wind_from_deg": 77,
+     "gust_kn": 10.3
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 3.4,
+     "wind_from_deg": 94,
+     "gust_kn": 3.4
+    }
+   ],
+   "grid_latitude": 35.057,
+   "grid_longitude": -120.9867,
+   "distance_km": 1.44
+  },
+  {
+   "name": "Offshore middle row \u00b7 shoreward",
+   "latitude": 35.3,
+   "longitude": -121.0,
+   "hours": [
+    {
+     "time": "2026-12-09T18:00:00Z",
+     "wind_kn": 19.6,
+     "wind_from_deg": 64,
+     "gust_kn": 21.2
+    },
+    {
+     "time": "2026-12-09T21:00:00Z",
+     "wind_kn": 7.5,
+     "wind_from_deg": 14,
+     "gust_kn": 8.0
+    }
+   ],
+   "grid_latitude": 35.3052,
+   "grid_longitude": -120.9978,
+   "distance_km": 0.61
+  }
+ ],
+ "license": "NOAA public data (US Government work, no copyright in the US); attribute NOAA NCEP",
+ "note": "HRRR model forecast at the nearest 3 km cell to each forecast point (3-hourly steps); wind turned from the model grid to true north. A forecast, not an observation.",
+ "files": [
+  {
+   "step": 0,
+   "url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl?dir=%2Fhrrr.20261209%2Fconus&file=hrrr.t18z.wrfsfcf00.grib2&var_UGRD=on&var_VGRD=on&var_GUST=on&lev_10_m_above_ground=on&lev_surface=on&subregion=&leftlon=-125&rightlon=-117&toplat=42.2&bottomlat=32.3",
+   "bytes": 6536,
+   "sha256": "465f476d597111f8abcc91894c361129a4c5838e3a31481755f99ad046ef3eef"
+  },
+  {
+   "step": 3,
+   "url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl?dir=%2Fhrrr.20261209%2Fconus&file=hrrr.t18z.wrfsfcf03.grib2&var_UGRD=on&var_VGRD=on&var_GUST=on&lev_10_m_above_ground=on&lev_surface=on&subregion=&leftlon=-125&rightlon=-117&toplat=42.2&bottomlat=32.3",
+   "bytes": 6059,
+   "sha256": "e19b3c05d5a2894163f265cbdf21215e19cf74cebd20e06ee23bc48fccdf6e8d"
+  }
+ ]
+}

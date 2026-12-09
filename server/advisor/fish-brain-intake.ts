@@ -319,6 +319,29 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
         mean_speed_m_s: flow.length ? r(mean(flow.map(c => Math.hypot(c[0], c[1]))), 3) : null,
         max_gradient_c_per_km: grads.length ? r(Math.max(...grads), 3) : null, forecast_end: typeof d.valid_through === 'string' ? d.valid_through : null}};
     }}},
+  // D0090 NOAA HRRR 3 km wind (daily job "hrrr-wind", one statewide NOMADS read): valid = the model cycle, 48 h limit (its
+  // last 3-hourly step). Per region forecast point: the step in effect now (at or before now, at most 3 h back) and the
+  // highest wind and gust of the next 12 h; a point with no such step or no wind value is listed in stale_points. Wind
+  // turned to true north by the pipeline; a missing value stays null, never calm.
+  {match: /^hrrr-wind$/, kind: {feed: 'D0090', batch: 3, name: () => 'NOAA HRRR 3 km wind forecast (10 m wind and gust)',
+    geometry: (_k, d) => `${rows(d.points).length} forecast points (region), nearest 3 km cell`, variables: ['wind_kn', 'gust_kn', 'wind_from_deg'],
+    units: () => ({wind_kn: 'kn', gust_kn: 'kn', wind_from_deg: 'degrees from, true'}), max_age_hours: 48, licence: NOAA,
+    read: (d, now) => {
+      const valid = time(d.cycle);
+      const points = rows(d.points).map(p => {
+        const hrs = rows(p.hours).map(h => ({h, t: time(h.time)})).filter(x => x.t !== null).sort((a, b) => a.t! - b.t!);
+        const at = hrs.filter(x => x.t! <= now && now - x.t! <= 3 * HOUR).at(-1);
+        const ahead = hrs.filter(x => x.t! > now && x.t! <= now + 12 * HOUR);
+        const top = (k: string) => { const xs = ahead.map(x => num(x.h[k])).filter((v): v is number => v !== null); return xs.length ? Math.max(...xs) : null; };
+        const ok = at && num(at.h.wind_kn) !== null;
+        return {p, row: ok ? {name: typeof p.name === 'string' ? p.name : null, time: new Date(at!.t!).toISOString(), wind_kn: num(at!.h.wind_kn),
+          gust_kn: num(at!.h.gust_kn), wind_from_deg: num(at!.h.wind_from_deg), next_12h_max_wind_kn: top('wind_kn'), next_12h_max_gust_kn: top('gust_kn')} : null};
+      });
+      const kept = points.filter(x => x.row);
+      if (!kept.length) return {valid, values: null, why: 'no forecast step covers now at any point (3-hourly steps, at most 3 h back)'};
+      return {valid, values: {points_with_data: kept.length, points: kept.map(x => x.row),
+        stale_points: points.filter(x => !x.row).map(x => String(x.p.name)), forecast_end: typeof d.valid_through === 'string' ? d.valid_through : null}};
+    }}},
 ];
 
 /** Batch feeds every region should carry; when its daily feed has none of one, an unknown layer says so. `own`: read from its own published feed, not the daily feed. */
@@ -338,6 +361,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'river-gauges', feed: 'D0099', batch: 2, name: 'USGS river gauges', match: /^river-gauges$/, why: 'no USGS river gauge read in this region\'s daily feed (no active coastal-stream gauge in or beside its bounds)'},
   {id: 'climate-pdo', feed: 'D0113', batch: 3, name: 'NOAA NCEI PDO index', match: /^climate-pdo$/, why: 'no NCEI PDO index read in this region\'s daily feed'},
   {id: 'hab-sampling', feed: 'D0063', batch: 3, name: 'CalHABMAP pier and bay HAB sampling', match: /^hab-sampling$/, why: 'no CalHABMAP sampling read in this region\'s daily feed (no site sampling now in its bounds)'},
+  {id: 'hrrr-wind', feed: 'D0090', batch: 3, name: 'NOAA HRRR 3 km wind forecast', match: /^hrrr-wind$/, why: 'no HRRR wind read in this region\'s daily feed'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];
