@@ -79,6 +79,7 @@ class DayResult:
     rows: tuple[BoatDay, ...] = ()
     error: str | None = None
     from_cache: bool | None = None
+    http_date: str | None = None   # the response's Date header (the publisher's as-of for this read)
 
 
 def day_url(day: str) -> str:
@@ -220,7 +221,8 @@ def collect(dates: Iterable[str], get: Callable[[str], "http.Response"],
             response = get(url)
             # The publisher's pages are not always valid UTF-8; a stray byte must not drop the day.
             result = parse_scores((response.body or b"").decode("utf-8", "replace"), day, url)
-            results.append(replace(result, from_cache=response.receipt.from_cache))
+            results.append(replace(result, from_cache=response.receipt.from_cache,
+                                   http_date=response.receipt.http_date))
         except (http.SourceError, LayoutError) as error:
             results.append(DayResult(date=day, url=url, status="failed",
                                      error=f"{type(error).__name__}: {str(error)[:200]}"))
