@@ -17,6 +17,7 @@
 //
 //   node scripts/advisor/import-rules.mjs            print the SQL
 //   node scripts/advisor/import-rules.mjs --apply    run it on the remote D1 (wrangler)
+//   node scripts/advisor/import-rules.mjs --ca-rules-2026   print SQL for the private-preview dataset only
 // Add --complete=<jurisdiction> only for a verified complete snapshot of that jurisdiction.
 import {createHash} from 'node:crypto';
 import {readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync} from 'node:fs';
@@ -33,6 +34,7 @@ export const REVIEW_DAYS = 90;
 export const UPDATED_BY = 'import-rules';
 // Stable feed identity, independent of the last editor and the cited rule URL.
 const IMPORT_ORIGIN = 'published-regulations';
+export const DATASET_ORIGIN = 'ca-rules-2026';
 // job_state key of the public pages' cache version (PAGES_VERSION_KEY in server/advisor/intake/reports.ts).
 const PAGES_VERSION_KEY = 'advisor.pages.version';
 
@@ -160,6 +162,20 @@ export function importRows(now = Date.now(), files = regulationFiles()) {
     const {file_species, ...rest} = row;
     return {id: ruleId(row), ...rest, reviewed_at: stamp, review_due: end, status: 'review', updated_by: UPDATED_BY, updated_at: stamp, file_species};
   });
+  return uniqueRows(out);
+}
+
+// Unlike the published feed's import clock, the dataset's review timestamp comes from its source.
+export function datasetRows(now = Date.now(), rows = json('catalog/advisor/ca-rules-2026.json')) {
+  return uniqueRows(rows.map(({id, checked, ...row}) => {
+    const stamp = new Date(now).toISOString();
+    return {...row, id: createHash('sha256').update(`${DATASET_ORIGIN}|${row.jurisdiction}|${id}`).digest('hex').slice(0, 32),
+      reviewed_at: `${checked}T00:00:00.000Z`, review_due: isoDay(Date.parse(checked) + REVIEW_DAYS * DAY),
+      status: 'review', updated_by: UPDATED_BY, updated_at: stamp};
+  }));
+}
+
+function uniqueRows(out) {
   // Two rows with one id would overwrite each other in the upserts, so input order would pick the stored limit: refuse the batch.
   const seen = new Set();
   for (const r of out) {
@@ -179,18 +195,19 @@ const CONTENT = ['species_label', 'size_min_in', 'size_max_in', 'bag_limit', 'ba
 const literal = v => v === null || v === undefined ? 'NULL' : typeof v === 'number' ? (Number.isFinite(v) ? String(v) : 'NULL') : `'${String(v).replace(/'/g, "''")}'`;
 
 /** Seed by default. A snapshot is a no-op unless complete and nonempty in the named jurisdiction. */
-export function rulesSql(rows, {state = 'seed', jurisdiction} = {}) {
-  if (state !== 'seed' && state !== 'complete') return '';
+export function rulesSql(rows, {state = 'seed', jurisdiction, origin = IMPORT_ORIGIN} = {}) {
+  if (state !== 'seed' && (state !== 'complete' || origin !== IMPORT_ORIGIN)) return '';
   if (state === 'complete') rows = rows.filter(r => r.jurisdiction === jurisdiction && r.region === '*');
   if (!rows.length) return '';
   const set = [...CONTENT.map(c => `${c}=excluded.${c}`), 'reviewed_at=excluded.reviewed_at', 'review_due=excluded.review_due',
     "status='review'", 'updated_by=excluded.updated_by', 'updated_at=excluded.updated_at'];
-  const changed = CONTENT.map(c => `advisor_rules.${c} IS NOT excluded.${c}`).join(' OR ');
+  const compared = origin === DATASET_ORIGIN ? [...CONTENT, 'reviewed_at'] : CONTENT;
+  const changed = compared.map(c => `advisor_rules.${c} IS NOT excluded.${c}`).join(' OR ');
   // The species pages cache on advisor.pages.version (server/advisor/intake/reports.ts pagesVersionWrite): bump it right after any
   // statement that actually wrote a row (changes() > 0; a no-op rerun leaves it alone), so a cached page cannot keep an old rule as current.
   const stamp = literal(new Date(rows[0].updated_at).toISOString());
   const bump = `INSERT INTO job_state(key,value,updated_at) SELECT ${literal(PAGES_VERSION_KEY)},'1',${stamp} WHERE changes() > 0 ON CONFLICT(key) DO UPDATE SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT),updated_at=excluded.updated_at;`;
-  const sql = rows.flatMap(r => [`INSERT INTO advisor_rules(${COLUMNS.join(',')}) VALUES(${COLUMNS.map(c => literal(c === 'import_origin' ? IMPORT_ORIGIN : r[c])).join(',')}) ON CONFLICT(id) DO UPDATE SET ${set.join(',')} WHERE advisor_rules.import_origin=excluded.import_origin AND advisor_rules.status<>'retired' AND (${changed});`, bump]);
+  const sql = rows.flatMap(r => [`INSERT INTO advisor_rules(${COLUMNS.join(',')}) VALUES(${COLUMNS.map(c => literal(c === 'import_origin' ? origin : r[c])).join(',')}) ON CONFLICT(id) DO UPDATE SET ${set.join(',')} WHERE advisor_rules.import_origin=excluded.import_origin AND advisor_rules.status<>'retired' AND (${changed});`, bump]);
   if (state === 'complete') {
     sql.push(`UPDATE advisor_rules SET status='review' WHERE status='active' AND import_origin=${literal(IMPORT_ORIGIN)} AND jurisdiction=${literal(jurisdiction)} AND region='*' AND id NOT IN (${rows.map(r => literal(r.id)).join(',')});`, bump);
   }
@@ -200,13 +217,16 @@ export function rulesSql(rows, {state = 'seed', jurisdiction} = {}) {
 export const wranglerArgs = file => ['--yes', 'wrangler', 'd1', 'execute', DATABASE, '--remote', '--file', file];
 
 export function main(argv, {run = spawnSync, log = console.log, now = Date.now()} = {}) {
-  let jurisdiction;
+  let jurisdiction, dataset = false;
   for (const a of argv) {
     if (a === '--apply') continue;
-    if (jurisdiction === undefined && /^--complete=[\w-]+$/.test(a)) jurisdiction = a.slice('--complete='.length);
-    else throw Error(`unknown option ${a}\nusage: node scripts/advisor/import-rules.mjs [--apply] [--complete=<jurisdiction>]`);
+    if (a === '--ca-rules-2026' && !dataset) dataset = true;
+    else if (jurisdiction === undefined && /^--complete=[\w-]+$/.test(a)) jurisdiction = a.slice('--complete='.length);
+    else throw Error(`unknown option ${a}\nusage: node scripts/advisor/import-rules.mjs [--apply] [--complete=<jurisdiction>] | --ca-rules-2026`);
   }
-  const sql = rulesSql(importRows(now), jurisdiction === undefined ? undefined : {state: 'complete', jurisdiction});
+  if (dataset && (jurisdiction !== undefined || argv.includes('--apply'))) throw Error('--ca-rules-2026 only prints seed SQL');
+  const sql = dataset ? rulesSql(datasetRows(now), {origin: DATASET_ORIGIN})
+    : rulesSql(importRows(now), jurisdiction === undefined ? undefined : {state: 'complete', jurisdiction});
   if (!sql) return 0;
   if (!argv.includes('--apply')) { log(sql.trimEnd()); return 0; }
   const dir = mkdtempSync(join(tmpdir(), 'skippercast-rules-')), file = join(dir, 'advisor-rules.sql');
