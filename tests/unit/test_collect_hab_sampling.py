@@ -4,6 +4,7 @@ row fails the job; a site whose read fails or that returns two rows is listed, n
 stale; regions with no site sampling now get no job."""
 from datetime import datetime, timezone
 import json
+from pathlib import Path
 
 import pytest
 
@@ -119,3 +120,36 @@ def test_source_is_ok_inside_21_days_of_the_newest_sample_and_stale_after():
     assert (ok['status'], ok['data']['sample_at']) == ('ok', '2026-12-06T17:32:00Z')
     late = datetime(2026, 12, 27, 18, tzinfo=timezone.utc)  # 21 d 0.5 h after 2026-12-06T17:32Z, no newer sample
     assert collect.source('hab-sampling', 'HABs', 'hab-sampling', URL, 504, loader, late, client_factory=SiteClient)['status'] == 'stale'
+
+
+# One fresh site and one dated a day ahead: the collected source stays ok on the fresh site, keeps the future one for
+# the intake to withhold, and equals the fixture tests/test_fish_brain_intake.mjs feeds to the intake (collector -> door).
+FUTURE = {**LIVE, 'MorroBayFrontBay': LIVE['MorroBayFrontBay'].replace('2026-10-13T18:20:00Z', '2026-12-10T08:00:00Z')}
+FIXTURE = Path(__file__).resolve().parents[1] / 'fixtures' / 'advisor' / 'hab-sampling-future-site.json'
+
+
+def test_a_future_dated_site_does_not_make_a_fresh_source_stale(monkeypatch):
+    LOADERS.clear()
+    build(monkeypatch, 'morro-bay')
+    SiteClient.replies = FUTURE
+    try:
+        got = collect.source('hab-sampling', 'HABs', 'hab-sampling', URL, 504, LOADERS['hab-sampling'], NOW,
+                             client_factory=SiteClient)
+    finally:
+        SiteClient.replies = LIVE
+    assert (got['status'], got['data']['sample_at']) == ('ok', '2026-12-06T17:32:00Z')
+    assert [(s['site'], s['time']) for s in got['data']['sites']] == [
+        ('CalPolyPier', '2026-12-06T17:32:00Z'), ('MorroBayFrontBay', '2026-12-10T08:00:00Z'),
+        ('MorroBayBackBay', '2026-10-13T19:04:00Z')]
+    assert got['data'] == json.loads(FIXTURE.read_text())
+
+
+def test_only_future_sites_leave_the_source_stale():
+    only = {'MorroBayFrontBay': FUTURE['MorroBayFrontBay']}
+    assert parsers.hab_sites(only, NOW)['sample_at'] == '2026-12-10T08:00:00Z'
+    loader = lambda c: parsers.hab_sites({s: c.get(URL.format(s)) for s in only}, NOW)
+    SiteClient.replies = FUTURE
+    try:
+        assert collect.source('hab-sampling', 'HABs', 'hab-sampling', URL, 504, loader, NOW, client_factory=SiteClient)['status'] == 'stale'
+    finally:
+        SiteClient.replies = LIVE

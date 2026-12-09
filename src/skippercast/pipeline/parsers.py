@@ -736,7 +736,7 @@ HAB_LIMITS = {"depth": (0, 100), "Temp": (-2, 40), "Avg_Chloro": (0, 1000), "pDA
               "Pseudo_nitzschia_seriata_group": (0, 1e10), "Alexandrium_spp": (0, 1e10), "Dinophysis_spp": (0, 1e10)}
 
 
-def hab_sites(texts):
+def hab_sites(texts, now=None):
     """CalHABMAP pier and bay HAB sampling (registry D0063): each site's newest sample.
 
     `texts` maps a site (SCCOOS dataset HABs-<site>) to the CSV of its newest sample (`HAB_QUERY`), or to the error its
@@ -744,6 +744,8 @@ def hab_sites(texts):
     changed contract is never misread). NaN (not measured) and an out-of-range value are None, never 0; a measured 0
     (no cells counted, no toxin detected) is kept. A site whose read failed, or which returns no row or more than one
     row for its newest time (two depths), is listed in `missing_sites` with the reason in `issues`.
+    `sample_at` (the source's freshness) is the newest site sample not after `now`: a site dated in the future stays in
+    `sites` for the intake to withhold, and never makes the whole source stale while another site is fresh.
     """
     names, units = list(HAB_COLUMNS), list(HAB_COLUMNS.values())
     sites, missing, issues = [], [], []
@@ -768,7 +770,10 @@ def hab_sites(texts):
         sites.append({"site": site, "time": iso_time(row["time"]), **values})
     if not sites:
         raise ValueError("No CalHABMAP site returned a sample")
-    return {"sample_at": max(s["time"] for s in sites), "sites": sites, "missing_sites": missing, "issues": issues,
+    def at(s):
+        return datetime.fromisoformat(s["time"].replace("Z", "+00:00"))
+    past = [s for s in sites if now is None or at(s) <= now]
+    return {"sample_at": max(past or sites, key=at)["time"], "sites": sites, "missing_sites": missing, "issues": issues,
             "units": {k: u for k, u in HAB_COLUMNS.items() if k in HAB_LIMITS},
             "license": "SCCOOS / CalHABMAP: may be used and redistributed for free, not intended for legal use; "
                        "attribute CalHABMAP and SCCOOS",

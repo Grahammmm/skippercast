@@ -354,6 +354,11 @@ test('Fish Brain intake: CalHABMAP sampling (daily job "hab-sampling" shape) kee
   const future = habs({...data, sites: [site('CalPolyPier', iso(-2))]});
   assert.deepEqual([future.state, future.values], ['unknown', null]);
   assert.equal(habs(data, {status: 'failed'}).state, 'unknown');
+  // Collector -> intake: the source test_collect_hab_sampling.py builds with one fresh site and one dated a day ahead
+  // (pipeline status ok on the fresh site). The fresh site is read; the future one is withheld into stale_sites.
+  const mixed = habs(read('./fixtures/advisor/hab-sampling-future-site.json'), {}, Date.parse('2026-12-09T08:00:00Z'));
+  assert.deepEqual([mixed.state, mixed.valid_at, mixed.values.sites_with_data, mixed.values.sites.map(s => s.site), mixed.values.stale_sites],
+    ['current', '2026-12-06T17:32:00.000Z', 1, ['CalPolyPier'], ['MorroBayFrontBay', 'MorroBayBackBay']]);
   // A feed without the job (a region with no site sampling now, or an older daily feed): one unknown placeholder.
   const none = byId(intake.intakeLayers(feed(), NOW))['hab-sampling'];
   assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0063', 3, 'unknown', null]);

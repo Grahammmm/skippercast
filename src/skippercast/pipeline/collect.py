@@ -460,7 +460,7 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
                     texts[site] = c.get(HAB_ERDDAP + site + ".csv?" + parsers.HAB_QUERY)
                 except Exception as error:
                     texts[site] = error
-            return parsers.hab_sites(texts)
+            return parsers.hab_sites(texts, now)
         jobs.append(("hab-sampling", "CalHABMAP pier and bay HAB sampling (SCCOOS)", "hab-sampling",
                      HAB_ERDDAP + HAB_SITES[region_id][0] + ".html", 21 * 24, habs))
     def run(job):
