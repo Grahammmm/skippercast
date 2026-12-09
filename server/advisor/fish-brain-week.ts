@@ -21,7 +21,7 @@ import {ENTRANCE, HABITAT, LAUNCH_HOURS, SPOT_PRESETS, SURF} from './fish-brain-
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt} from './fish-brain-surf.ts';
 import {ClientError} from '../errors.ts';
-import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type ShoreRequest, type SpotDecision, type SpotIndex,
+import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type KayakRequest, type ShoreRequest, type SpotDecision, type SpotIndex,
   type SpotInputs, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 
 export const WEEK_RECIPE = 'fb05-week-v1';
@@ -29,7 +29,7 @@ export interface FrozenWeek extends Omit<FrozenDay, 'date' | 'points' | 'version
   version: string; region_id: string; today: string; horizon_days: number; timezone: string;
   dates: {date: string; points: FrozenDay['points'] | null; why?: string}[];
 }
-export type WeekTrip = Omit<ShoreRequest, 'date'> | Omit<BoatRequest, 'date'>;
+export type WeekTrip = Omit<ShoreRequest, 'date'> | Omit<BoatRequest, 'date'> | Omit<KayakRequest, 'date'>;
 /** Session-only corrections the angler confirmed ("too far"): a boat's round-trip ceiling, beaches left out. */
 export interface TooFar {below_nmi?: number | null; places?: string[]}
 export type DayState = 'not-free' | 'no-forecast' | 'no-trip' | 'call' | 'no-place';
@@ -153,7 +153,7 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
   const farthest = best?.result.trip?.round_trip_nmi ?? (reach?.length ? reach[reach.length - 1]! : null);
   const offer = req.mode === 'boat'
     ? farthest !== null ? {question: `Too far? Limit this trip to under ${farthest} nmi round trip for this visit?`, apply: {below_nmi: farthest}} : null
-    : !leftOut ? {question: `Too far? Leave ${areaOf(index, req.place)} out for this visit?`, apply: {places: [req.place]}} : null;
+    : req.mode === 'shore' && !leftOut ? {question: `Too far? Leave ${areaOf(index, req.place)} out for this visit?`, apply: {places: [req.place]}} : null;
   const data = (best?.result ?? out.find(d => d.result)?.result)?.data ?? null;
   return {label: SPOT_LABEL, recipe: WEEK_RECIPE, spot_recipe: SPOT_RECIPE, region_id: week.region_id, today: week.today, issued_at: week.issued_at,
     as_of: week.as_of ?? week.issued_at, covered, only_today: covered.length === 1 && covered[0] === week.today, headline, reasons: reasons.slice(0, 3),
