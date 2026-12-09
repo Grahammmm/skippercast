@@ -84,7 +84,7 @@ EXTRA_HOSTS = frozenset({
     # Daily and live collectors (pipeline/collect.py, live.py, ocean.py, wave_ensemble.py)
     "api.weather.gov", "api.tidesandcurrents.noaa.gov", "www.ndbc.noaa.gov",
     "services2.arcgis.com", "www.socalfishreports.com", "www.ecfr.gov",
-    "opendap.co-ops.nos.noaa.gov", "nomads.ncep.noaa.gov",
+    "opendap.co-ops.nos.noaa.gov", "nomads.ncep.noaa.gov", "aa.usno.navy.mil",
     # SkipperCast's own published forecast tiles and API (forecast/local.py)
     "skippercast.com", "raw.githubusercontent.com",
     # Morro Bay monitor (monitor/collector.py)

@@ -31,8 +31,8 @@ interface Kind {
   variables: readonly string[]; max_age_hours: number; licence: string;
   /** Per-variable units when the source does not keep them in `data.units`. */
   units?: (data: Record<string, unknown>) => Record<string, unknown>;
-  /** valid time and values from the source's data; null values = no usable data in it. */
-  read: (data: Record<string, unknown>, now: number) => {valid: number | null; values: Record<string, unknown> | null};
+  /** valid time and values from the source's data; null values = no usable data in it (why: the reason, if specific). */
+  read: (data: Record<string, unknown>, now: number) => {valid: number | null; values: Record<string, unknown> | null; why?: string};
 }
 
 /** The newest observation row, and per variable its value there (null when that sensor reported nothing). */
@@ -139,6 +139,24 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
   ...MODELS.map(m => ({match: new RegExp(`^model-${m.model}$`), kind: {feed: m.feed, batch: 2, name: () => m.name,
     geometry: (_k: string, d: Record<string, unknown>) => `${rows(d.points).length} forecast points (region)`, variables: m.variables,
     max_age_hours: 36, licence: m.licence, units: modelUnits, read: (d: Record<string, unknown>, now: number) => modelNow(d, m.variables, now)} as Kind})),
+  // D0107 USNO sun and moon for the local day at the harbor (daily job "astronomy"): valid = that day's local midnight;
+  // current only while now is inside the day it covers (coverage_start..coverage_end, 23 h or 25 h on DST days), so
+  // yesterday's events are never shown for today after midnight or a missed daily run.
+  {match: /^astronomy$/, kind: {feed: 'D0107', batch: 2, name: () => 'USNO sun and moon (phase, illumination, rise and set)',
+    geometry: () => 'point (region harbor)', variables: ['phase', 'illumination_pct', 'moon', 'sun'], max_age_hours: 25,
+    licence: 'USNO public data (US Government work, no copyright in the US); attribute USNO',
+    read: (d, now) => {
+      const start = time(d.coverage_start), end = time(d.coverage_end);
+      if (start === null || end === null) return {valid: null, values: null};
+      if (now >= end) return {valid: start, values: null, why: `covers the local day ${String(d.date)} only, which ended ${d.coverage_end}`};
+      const events = (v: unknown) => rows(v).filter(r => typeof r.event === 'string' && time(r.time) !== null).map(r => ({event: r.event, time: r.time}));
+      const moon = events(d.moon), sun = events(d.sun);
+      if (!moon.length && !sun.length) return {valid: start, values: null};
+      const closest = typeof d.closest_phase === 'object' && d.closest_phase !== null ? d.closest_phase as Row : null;
+      return {valid: start, values: {date: typeof d.date === 'string' ? d.date : null, coverage_end: d.coverage_end, phase: typeof d.phase === 'string' ? d.phase : null,
+        illumination_pct: num(d.illumination_pct), closest_phase: closest && typeof closest.phase === 'string' && time(closest.time) !== null
+          ? {phase: closest.phase, time: closest.time} : null, moon, sun}};
+    }}},
 ];
 
 /** Batch feeds every region should carry; when its daily feed has none of one, an unknown layer says so. */
@@ -152,6 +170,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'chlorophyll', feed: 'D0056', batch: 2, name: 'VIIRS merged chlorophyll', match: /^chlorophyll$/, why: 'no chlorophyll grid in this region\'s daily feed'},
   {id: 'model-ncep_gfswave016', feed: 'D0083', batch: 2, name: 'NOAA GFS-Wave forecast', match: /^model-ncep_gfswave016$/, why: 'no GFS-Wave forecast in this region\'s daily feed'},
   {id: 'model-gfs_global', feed: 'D0093', batch: 2, name: 'NOAA GFS wind forecast', match: /^model-gfs_global$/, why: 'no GFS forecast in this region\'s daily feed'},
+  {id: 'astronomy', feed: 'D0107', batch: 2, name: 'USNO sun and moon', match: /^astronomy$/, why: 'no USNO sun and moon read in this region\'s daily feed'},
 ];
 
 const unknownLayer = (e: {id: string; feed: string; batch: number; name: string}, why: string, licence = NOAA, max = 0): IntakeLayer => ({id: e.id, feed: e.feed,
@@ -180,13 +199,13 @@ export function intakeLayer(key: string, source: Source | null | undefined, now:
   };
   if (!source) return out(null, 'unknown', null, 'not in the daily feed');
   if (source.status !== 'ok' || !data) return out(null, 'unknown', null, `the pipeline's last read failed${source.issue ? `: ${source.issue}` : ''}`);
-  const {valid, values} = kind.read(data, now);
+  const {valid, values, why} = kind.read(data, now);
   if (valid === null) return out(null, 'unknown', null, 'no dated data in the source');
   const ms = ageMs(valid);
   if (ms === null) return out(valid, 'unknown', null, 'no read time for the source');
   if (ms < 0) return out(valid, 'unknown', null, 'dated in the future');
   if (ms > max * HOUR) return out(valid, 'unknown', null, `older than ${max} h (${ageOf(valid)} h)`);
-  if (!values) return out(valid, 'unknown', null, 'no usable values in the source');
+  if (!values) return out(valid, 'unknown', null, why ?? 'no usable values in the source');
   return out(valid, 'current', values);
 }
 
