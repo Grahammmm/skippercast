@@ -34,7 +34,7 @@ test('the committed surf file re-parses from its verbatim segments and zones eve
     assert.deepEqual(dropped, i.dropped);
     assert.ok(i.zones.every(z => ZONES.includes(z)));
   }
-  const places = new Set(INDEX.shore.map(s => s.habitat_id));
+  const places = new Set([...INDEX.shore.map(s => s.habitat_id), ...(INDEX.pier ?? []).map(p => p.id)]);
   for (const p of places) assert.ok(p in SURF.places || p in SURF.unzoned, `${p} is zoned or named`);
   for (const p of Object.keys(SURF.places)) assert.ok(places.has(p), `${p} is an indexed place`);
   assert.equal(SURF.places['cayucos-beach'], 'CAZ340');

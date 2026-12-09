@@ -179,7 +179,9 @@ export function freezeSurf({products, zones, root = ROOT}) {
   const index = JSON.parse(read('catalog/advisor/fish-brain-spots.json'));
   const shore = [JSON.parse(read('catalog/shore-habitat/morro-bay.geojson')), JSON.parse(read('catalog/advisor/fish-brain-shore-public.geojson'))];
   const wanted = new Set(index.shore.map(s => s.habitat_id));
-  const features = shore.flatMap(c => c.features).filter(f => wanted.has(f.properties.id));
+  const features = [...shore.flatMap(c => c.features).filter(f => wanted.has(f.properties.id)),
+    // Wave 2 (b): each listed pier, jetty or breakwater by its CDFW point.
+    ...(index.pier ?? []).map(p => ({properties: {id: p.id}, geometry: {type: 'LineString', coordinates: [p.centre]}}))];
   const zoneRecs = zones.map(z => ({id: z.properties.id, name: z.properties.name, effective: z.properties.effectiveDate, geometry: z.geometry}));
   for (const id of ZONES) if (!zoneRecs.some(z => z.id === id)) throw new Error(`zone ${id} not given`);
   const issues = products.map(issueOf).filter(Boolean).sort((a, b) => a.issued_at.localeCompare(b.issued_at));

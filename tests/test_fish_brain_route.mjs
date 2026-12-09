@@ -179,8 +179,8 @@ test('Fish Brain wave 2: any indexed public place by id, admin only; unknown ids
     assert.ok(DECISIONS.has(x.decision), `${p.id}: ${x.decision}`);
     assert.ok(x.reasons.length >= 1 && x.reasons.length <= 3, `${p.id}: reasons`);
     assert.equal(x.label, 'early, unproven');
-    assert.equal(x.mode, p.kind === 'shore' ? 'shore' : 'boat', p.id);
-    assert.doesNotMatch(x.reasons.join(' '), /this beach has not been screened against the protected-area map/, `${p.id}: every place is closure-screened`);
+    assert.equal(x.mode, p.kind === 'launch' ? 'boat' : p.kind, p.id);
+    assert.doesNotMatch(x.reasons.join(' '), /has not been screened against the protected-area map/, `${p.id}: every place is closure-screened`);
     assert.equal(JSON.stringify(card).includes('centre'), false, `${p.id}: no coordinates leave the index`);
     assert.doesNotMatch(r.text, /"coordinates"|latitude|longitude/, p.id);
   }
@@ -189,6 +189,13 @@ test('Fish Brain wave 2: any indexed public place by id, admin only; unknown ids
   const mb = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=morro-bay-public-launch', {owner: ADMIN})).text).answers[0].result;
   assert.equal(mb.decision, 'cannot-recommend', 'no reviewed Morro Bay bar record: the boat answer fails closed');
   assert.ok(mb.where === null && mb.window === null, 'a fail-closed boat answer names no place');
+  // Wave 2 (b): CDFW's public piers, jetties and breakwaters on this coast; a listed-closed pier is never a go.
+  const piers = trial.places.filter(p => p.kind === 'pier');
+  assert.ok(piers.length >= 10, `${piers.length} piers`);
+  for (const id of ['cayucos-pier', 'harford-pier-port-san-luis', 'pismo-beach-pier', 'morro-bay-north-jetty']) assert.ok(piers.some(p => p.id === id), id);
+  const avila = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=avila-pier', {owner: ADMIN})).text).answers[0].result;
+  assert.equal(avila.decision, 'skip');
+  assert.match(avila.reasons[0], /CDFW lists Avila Pier as closed/);
 });
 
 // Fish Brain FB05 (AGE-2238): the week answers a POST from the signed-in admin only, never shared-cacheable; signed out or

@@ -36,13 +36,18 @@ export function linesFor(period: SurfPeriod, stretches: readonly ShoreStretch[])
   return hit.length ? {lines: hit, by_facing: true} : {lines: period.lines, by_facing: false};
 }
 
-/** FB04's local surf checks as of a replay time, keyed by place id; a place with no issue in force is absent. */
+/** The hazard headlines of one segment as NWS wrote them ("...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY..." -> the words). */
+export const headlinesOf = (text: string): string[] => [...text.matchAll(/^\.\.\.([A-Z][^\n]*?)\.\.\.\s*$/gm)].map(m => m[1]!.trim());
+
+/** FB04's local surf checks as of a replay time, keyed by place id; a place with no issue in force is absent. A shore
+ *  place needs a measured facing; a pier, jetty or breakwater (wave 2 b) takes the highest line, its facing unmeasured. */
 export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): Record<string, LocalSurf> {
   const at = Date.parse(asOf), out: Record<string, LocalSurf> = {};
   if (!Number.isFinite(at)) return out;
+  const piers = new Set((index.pier ?? []).map(p => p.id));
   for (const [place, zone] of Object.entries(surf.places)) {
     const issue = issueAt(surf, zone, at), stretches = measured(index, place);
-    if (!issue || !stretches.length) continue;
+    if (!issue || (!stretches.length && !piers.has(place))) continue;
     const facings = new Set<string>(), hours = new Map<string, number>();
     let widest = false;
     for (const p of issue.periods) {
@@ -54,9 +59,9 @@ export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): R
     }
     if (!hours.size) continue;
     const what = [facings.size ? `the ${[...facings].join(' and ')}-facing beach line${facings.size > 1 ? 's' : ''} (by measured facing)` : null,
-      widest ? 'the highest line where facing does not narrow it' : null].filter(Boolean).join('; ');
+      widest ? (stretches.length ? 'the highest line where facing does not narrow it' : 'the highest line (facing not measured here)') : null].filter(Boolean).join('; ');
     out[place] = {source: `NWS Surf Zone Forecast ${issue.office} ${zone}, ${what}`,
-      issued_at: issue.issued_at, hours: [...hours].map(([t, max_ft]) => ({t, max_ft}))};
+      issued_at: issue.issued_at, hours: [...hours].map(([t, max_ft]) => ({t, max_ft})), headlines: headlinesOf(issue.text)};
   }
   return out;
 }

@@ -29,8 +29,8 @@
  "built_from": {
   "spots": {
    "path": "catalog/advisor/fish-brain-spots.json",
-   "version": "fb04-spots-v2",
-   "sha256": "002b8055eb7db50d127c8119c4c37ecd4ae85121810ffd1f7944dd90f593de23"
+   "version": "fb04-spots-v3",
+   "sha256": "b354d0d7944fc1d134b8d35ba0abe08ced3d323122b358b643374328197422ed"
   },
   "shore_habitat": {
    "path": "catalog/shore-habitat/morro-bay.geojson",

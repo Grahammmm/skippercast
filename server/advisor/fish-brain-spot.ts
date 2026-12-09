@@ -44,7 +44,12 @@ export interface SeaCell {
   id: string; launch: string; launch_name: string; area: string; sector: string; forecast_point: string; corridor_nmi: number;
   corridor_check: string; centre: [number, number]; radius_m: number; species: string[]; unknowns: Unknown[];
 }
-export interface SpotIndex {version: string; as_of: string | null; shore: ShoreStretch[]; sea: SeaCell[]}
+export interface SpotIndex {version: string; as_of: string | null; shore: ShoreStretch[]; sea: SeaCell[]; pier?: PierPlace[]}
+/** Wave 2 (b) (AGE-2378): a CDFW-listed public pier, jetty or breakwater; its centre is internal to the closure screen. */
+export interface PierPlace {
+  id: string; name: string; kind: 'pier' | 'jetty' | 'breakwater'; listed_closed: boolean; licence_notes: string[]; forecast_point: string;
+  forecast_km: number; centre: [number, number]; radius_m: number; unknowns: Unknown[];
+}
 export interface WavePart {kind: string; ft: number; s: number | null; from: number}
 export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust_kt: number | null; wind_from: number | null; wave_ft: number | null; parts: WavePart[]}
 export interface FrozenDay {
@@ -57,19 +62,22 @@ export interface FrozenDay {
 }
 /** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
 export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
-/** A separate, reviewed local surf check for one shore place: its source, issue time and hourly upper bound (ft). */
-export interface LocalSurf {source: string; issued_at: string; hours: {t: string; max_ft: number}[]}
+/** A separate, reviewed local surf check for one shore place: its source, issue time and hourly upper bound (ft).
+ *  `headlines`: the issue's hazard headlines as NWS wrote them (wave 2 b: the pier gate reads high surf from them). */
+export interface LocalSurf {source: string; issued_at: string; hours: {t: string; max_ft: number}[]; headlines?: string[]}
 /** A reviewed bar or harbor-entrance record for one launch: either reviewed not applicable (`applies: false`, standing),
  *  or a current assessment for one date: `clear` over local hours [start, end], or `restricted`. */
 export interface EntranceCheck {source: string; reviewed_at: string; applies: boolean; date?: string; status?: 'clear' | 'restricted'; hours?: {start: string; end: string}}
 
 interface Common {date: string; available: {start: string; end: string}; fish_min: number; target: string; species: string[]}
 export interface ShoreRequest extends Common {mode: 'shore'; place: string; surf_limit_ft: number}
+/** Wave 2 (b): fishing from a listed public pier, jetty or breakwater. `surf_limit_ft` applies to a jetty or breakwater only. */
+export interface PierRequest extends Common {mode: 'pier'; place: string; max_gust_kt: number; surf_limit_ft: number}
 export interface BoatRequest extends Common {
   mode: 'boat'; launch: string; overhead_min: number; speed_kt: number; range_nmi: number; fuel_gal: number; reserve_gal: number;
   burn_gph: number; idle_gph: number; max_gust_kt: number; max_wave_ft: number; destination?: string | null;
 }
-export type SpotRequest = ShoreRequest | BoatRequest;
+export type SpotRequest = ShoreRequest | BoatRequest | PierRequest;
 /** FB06 (AGE-2296): the dated habitat index catalog/advisor/fish-brain-habitat.json, keyed by place id (shore stretch or
  *  sea cell). Each record names its layer, source, data age and footprint; outside a footprint it carries no value. */
 export interface HabitatRecord {layer: string; source_id: string; data_age: string | null; footprint: string; window?: string | null; text: string}
@@ -94,7 +102,7 @@ export interface StretchExposure {
   wind: {kt: number; from_deg: number; onshore_kt: number; alongshore_kt: number; gust_kt: number | null} | null;
 }
 export interface SpotResult {
-  label: typeof SPOT_LABEL; recipe: string; mode: 'shore' | 'boat'; date: string; as_of: string; target: string;
+  label: typeof SPOT_LABEL; recipe: string; mode: 'shore' | 'boat' | 'pier'; date: string; as_of: string; target: string;
   decision: SpotDecision; instruction: string; reasons: string[];
   window: {start: string; end: string; return_by?: string} | null;
   where: {area: string; sector?: string; launch?: string} | null;
@@ -433,4 +441,89 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
     evidence: goEvidence(inp, ph), trip: t};
 }
 
-export const evaluateSpot = (req: SpotRequest, inp: SpotInputs): SpotResult => req.mode === 'shore' ? evaluateShore(req, inp) : evaluateBoat(req, inp);
+/** Wave 2 (b): an NWS high-surf headline in the surf zone forecast in force ("HIGH SURF WARNING ...", "...ADVISORY ..."). */
+const surfHeadline = (surf: LocalSurf | null, kinds: RegExp) => (surf?.headlines ?? []).find(h => kinds.test(h)) ?? null;
+const LICENCE = 'no fishing licence is needed on a public pier (14 CCR 1.88); every other rule applies, two rods or lines at most';
+
+/**
+ * Wave 2 (b) (AGE-2378): the answer for one CDFW-listed public pier, jetty or breakwater. Gates: closures (as ashore),
+ * rules, CDFW's "closed" listing, NWS marine alerts, the surf zone forecast in force (a High Surf Warning skips any
+ * structure: NWS says powerful waves may damage piers and jetties; on a jetty or breakwater any high-surf headline or a
+ * zone surf line above the angler's surf limit skips, since waves wash over them), then the angler's gust limit at the
+ * nearest forecast point. A pier never inherits a boat or beach call. A go names the structure, the window, the gusts
+ * and the licence rule; the owner's current status stays an unknown.
+ */
+export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
+  const {at, common} = base(req, inp);
+  const pier = (inp.index.pier ?? []).find(p => p.id === req.place) ?? null;
+  const surf = inp.local_surf?.[req.place] ?? null;
+  const surfValid = !!surf && typeof surf.source === 'string' && surf.source.trim() !== '' && checkedBy(surf.issued_at, at) && Array.isArray(surf.hours);
+  const rules = rulesGate(inp.rules, req.species, req.date);
+  const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
+  const point = pier?.forecast_point ?? '';
+  const alerts = alertGate(inp.day, 'coastal', at, s0 === null ? null : epochAt(inp.day, point, s0), e0 === null ? null : epochAt(inp.day, point, e0));
+  const structure = pier?.kind === 'pier' ? 'pier' : 'jetty or breakwater';
+  const unknowns = uniqBy([...(pier?.unknowns ?? []), ...(surfValid ? [] : [{id: 'local_surf', why: 'no NWS surf zone forecast in force for this structure at the replay time'}]), RECHECK]);
+  const area = pier?.name ?? req.place;
+  const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
+    instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} ${req.target} from ${area} on ${req.date}: ${reasons[0]}.`,
+    reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null, habitat: null, search: null,
+    data: dataOf(inp, 'coastal', rules.checked, surfValid ? surf : null), ...extra});
+  if (!pier) return out('cannot-recommend', [NO_PLACE]);
+  const notDay = otherDay(inp.day, req) ?? (checkedBy(inp.day.issued_at, at) ? null : 'the frozen forecast was issued after the replay time');
+  if (notDay) return out('no-call', [notDay]);
+  if (s0 === null || e0 === null || !(req.fish_min > 0) || e0 - s0 < req.fish_min) return out('skip', ['your free time is shorter than your fishing time']);
+  const closures = inp.day.closures.places[req.place];
+  if (!closures) return out('cannot-recommend', [`this ${structure} has not been screened against the protected-area map`]);
+  if (!checkedBy(inp.day.closures.checked_at, at)) return out('cannot-recommend', [CLOSURES_UNCHECKED]);
+  if (closures.some(c => c.how === 'inside')) return out('do-not-target', [`this ${structure} lies inside a marine protected area`]);
+  if (rules.closed) return out('do-not-target', [rules.closed]);
+  if (pier.listed_closed) return out('skip', [`CDFW lists ${pier.name} as closed`]);
+  if (alerts.active) return out('skip', [alerts.active]);
+  const warning = surfValid ? surfHeadline(surf, /HIGH SURF WARNING/i) : null;
+  if (warning) return out('skip', [`the NWS surf zone forecast carries "${warning}": NWS says powerful waves may damage piers and jetties`]);
+  const wash = surfValid && pier.kind !== 'pier' ? surfHeadline(surf, /HIGH SURF|BEACH HAZARDS/i) : null;
+  if (wash) return out('skip', [`the NWS surf zone forecast carries "${wash}": waves can wash over jetties and breakwaters`]);
+  const pre = [closures.length ? `this ${structure} touches ${closures.map(c => c.name).join(', ')}: check where fishing is allowed` : null,
+    alerts.unchecked ?? null, rules.missing ?? null].filter((x): x is string => !!x);
+  type Cand = {status: Status; why: string[]; s: number; gust?: number; surf?: number};
+  const cands: Cand[] = [];
+  const cap = capOf(inp);
+  let capped = false;
+  for (let s = s0; s + req.fish_min <= e0; s += STEP_MIN) {
+    if (cands.length >= cap) { capped = true; break; }
+    const hours = hoursIn(inp.day, point, s, s + req.fish_min);
+    if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s}); continue; }
+    if (hours.some(h => h.gust_kt === null)) { cands.push({status: 'missing', why: ['the forecast has no gust value for part of your free time'], s}); continue; }
+    const gust = Math.max(...hours.map(h => h.gust_kt!));
+    if (gust > req.max_gust_kt) {
+      cands.push({status: 'hazard', why: [`gusts reach ${r1(gust)} kt by ${hours.find(h => h.gust_kt! > req.max_gust_kt)!.t.slice(11, 16)}, over your ${req.max_gust_kt} kt limit`], s}); continue;
+    }
+    const bounds = surfValid ? hours.map(h => surf.hours.find(x => x?.t === h.t) ?? null) : [];
+    if (!surfValid || bounds.some(x => !x || typeof x.max_ft !== 'number' || !Number.isFinite(x.max_ft) || x.max_ft < 0)) {
+      cands.push({status: 'missing', why: [surfValid ? 'the NWS surf zone forecast in force does not cover your whole free time' : 'no NWS surf zone forecast in force covers this structure: high surf cannot be ruled out'], s}); continue;
+    }
+    const top = Math.max(...bounds.map(x => x!.max_ft));
+    if (pier.kind !== 'pier' && top > req.surf_limit_ft) {
+      cands.push({status: 'hazard', why: [`the zone surf forecast reaches ${top} ft, above your ${req.surf_limit_ft} ft limit on a ${pier.kind}`], s}); continue;
+    }
+    cands.push({status: 'pass', why: [], s, gust, surf: top});
+  }
+  const search = {checked: cands.length, cap, complete: !capped};
+  if (capped) return out('cannot-recommend', [SEARCH_INCOMPLETE(cands.length)], {search});
+  const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || (a.gust ?? 0) - (b.gust ?? 0) || a.s - b.s)[0];
+  if (!best) return out('skip', ['your free time is shorter than your fishing time'], {search});
+  if (best.status !== 'pass' || pre.length) {
+    const decision = best.status === 'pass' ? 'cannot-recommend' : DECISION[best.status];
+    return out(decision, best.status === 'hazard' ? [...best.why, ...pre] : [...pre, ...best.why], {search});
+  }
+  const end = best.s + req.fish_min;
+  const advisory = surfHeadline(surf, /HIGH SURF ADVISORY|BEACH HAZARDS/i);
+  return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${pier.forecast_point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit`,
+    advisory ? `no NWS High Surf Warning for this zone; it carries "${advisory}"` : 'no NWS high-surf headline for this zone in the surf forecast in force',
+    pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search}),
+    instruction: `Fish from ${pier.name} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific.`, window: {start: hhmm(best.s), end: hhmm(end)}, where: {area: pier.name}, evidence: 'insufficient'};
+}
+
+export const evaluateSpot = (req: SpotRequest, inp: SpotInputs): SpotResult =>
+  req.mode === 'shore' ? evaluateShore(req, inp) : req.mode === 'pier' ? evaluatePier(req, inp) : evaluateBoat(req, inp);
