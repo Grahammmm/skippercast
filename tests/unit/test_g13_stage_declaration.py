@@ -68,7 +68,8 @@ def test_a3_new_region_without_pointer_is_declarable(tmp_path, monkeypatch, caps
     monkeypatch.setattr(preview, 'ROOT', trusted)
     args = SimpleNamespace(region=REGION, norm='norm', basemap=None, census=None, scope='public', region_config=None,
                            survey='none', survey_seams=None, provenance=None, exclude_source=[], qa_support=None,
-                           qa_fine_proof=[], coarse=None, water=None, coarse_source=None, coarse_date=None)
+                           qa_fine_proof=[], coarse=None, water=None, coarse_source=None, coarse_date=None,
+                           shore_edge=False)
     terrain = mode == 'none'
     assert ('contours' not in run_region.stage_extras(args, tmp_path)['package']) == terrain  # first build right
     required, forbidden = handoff._required(REGION, 'package')
