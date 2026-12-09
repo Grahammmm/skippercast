@@ -38,7 +38,8 @@ PINS = {
     # 2026-12-08: 80 Santa Monica-Palos Verdes spacings (BlueTopo, H11883, H11891, CoNED 8658); recipe inputs unchanged.
     # 2026-12-08: four Point Reyes to Pigeon CSMP candidates appended; recipe inputs unchanged.
     # 2026-12-08: 31 Outer Islands-Borderland CoNED 8658 product-grid spacings; recipe inputs unchanged.
-    'catalog/sources.json': '3296f795d0596f873bd35415df2fd3a5029d2978117d9d7cd5cdbb0b55186c97',
+    # 2026-12-08: 6 Channel Islands North CoNED 8658 product-grid spacings; recipe inputs unchanged.
+    'catalog/sources.json': '5a67a19afdedb1faac67a5457b288d75fd4d3d209698831178bebf9c2235386c',
     'catalog/coastal-sectors.json': 'bb876ebb25357c91e02d4984b2f353e88be86560a9fb87b15ac0573b416f2378',
     'research/scripts/build_coast_prefetch_plan.py': 'dfcee06d7f92f5030fdbcfd1bfadfadf2245b99b61949e366304f9d88f880c92',
     'src/skippercast/coastal/prefetch.py': '90c4c360c254d66e00c168d3c9117a79caf3667f3c2d552342188dec1217f185',
