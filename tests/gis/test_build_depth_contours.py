@@ -705,6 +705,29 @@ def test_v3_survey_edge_is_cut_at_the_region_and_short_parts_are_dropped():
     assert tool.v3_survey_edges(region, view, [(common, [])]) == []
 
 
+def test_v3_survey_edge_of_many_measured_blocks_is_fast_and_unchanged():
+    # A BlueTopo survey's measured water is ~10^5 separate blocks per tile; GEOS buffering that one multi-polygon ran
+    # for hours (san-diego contours, AGE-828). The outline must still be the closed union: blocks 4 m apart close into
+    # one area, a block alone stays alone (and is too short to be an edge).
+    import time
+    from shapely import unary_union
+    from shapely.geometry import LineString, box
+    x0, y0 = 690000, 3914000
+    bay = box(x0, y0, x0 + 1200, y0 + 1200).difference(box(x0 + 500, y0 + 500, x0 + 700, y0 + 700))
+    field = [box(x0 + 1500 + 8 * i, y0 + 8 * j, x0 + 1504 + 8 * i, y0 + 8 * j + 4) for i in range(150) for j in range(150)]
+    alone = [box(x0 + 40 * i, y0 + 1300, x0 + 40 * i + 8, y0 + 1308) for i in range(30)]
+    start = time.monotonic()
+    tool, _, features = _v3_edges([('survey-a', unary_union([bay, *field, *alone]))])
+    assert time.monotonic() - start < 20  # main took ~50 s here
+    assert [f['id'] for f in features] == ['survey-a-edge']
+    want = [box(x0, y0, x0 + 1200, y0 + 1200), box(x0 + 500, y0 + 500, x0 + 700, y0 + 700),
+            box(x0 + 1500, y0, x0 + 1500 + 8 * 149 + 4, y0 + 8 * 149 + 4)]
+    got = [LineString(line) for line in _utm_lines(features[0])]
+    assert len(got) == len(want)
+    for ring in want:
+        assert min(line.hausdorff_distance(ring.exterior) for line in got) < tool.EDGE_TOLERANCE_M
+
+
 def test_v3_measured_support_counts_only_measured_water_and_never_past_the_grid(tmp_path):
     import numpy as np
     import rasterio

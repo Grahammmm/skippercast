@@ -974,17 +974,31 @@ def v3_survey_edges(region, view, footprints):
             projections[key] = Transformer.from_crs(crs, local, always_xy=True)
         return shapely.transform(geometry, projections[key].transform, interleaved=False)
 
-    surveys = [(common, unary_union([project(crs, polygon) for crs, polygon in parts])) for common, parts in footprints]
+    def grown(geometries, distance):
+        # Growing every polygon and uniting the results equals growing their union, and shrinking each polygon of a
+        # union one by one equals shrinking the union. GEOS buffers one multi-polygon of ~10^5 measured-water blocks
+        # in hours (58 BlueTopo tiles of one survey, AGE-828), but each block alone in microseconds. Only blocks that
+        # can meet once grown are united; a block alone grows alone, and the shrunk parts stay disjoint.
+        pieces = shapely.get_parts(geometries)
+        moved = shapely.buffer(pieces, distance, quad_segs=2)
+        if distance < 0:
+            return shapely.multipolygons(shapely.get_parts(moved[~shapely.is_empty(moved)]))
+        left, right = shapely.STRtree(pieces).query(pieces, predicate='dwithin', distance=2 * distance)
+        near = np.zeros(len(pieces), dtype=bool)
+        near[left[left != right]] = True
+        return shapely.multipolygons([*moved[~near], *shapely.get_parts(unary_union(moved[near]))])
+
+    surveys = [(common, [project(crs, polygon) for crs, polygon in parts]) for common, parts in footprints]
     half = EDGE_TOLERANCE_M / 2
-    union = unary_union([area for _, area in surveys]).buffer(half, quad_segs=2).buffer(-half, quad_segs=2)
+    union = grown(grown([polygon for _, parts in surveys for polygon in parts], half), -half)
     # Keep coordinates strictly inside the region so rounding cannot move an endpoint across its bounds.
     eps = 10 ** -dc.DECIMALS
     inner = shapely.segmentize(box(west + eps, south + eps, east - eps, north - eps), 0.001)
     outline = union.boundary.intersection(project('EPSG:4326', inner))
     taken, features = None, []
     first_zoom = view['contours']['tiers'][0]['min_zoom']
-    for common, area in surveys:
-        zone = area.buffer(EDGE_TOLERANCE_M, quad_segs=2)
+    for common, parts in surveys:
+        zone = grown(parts, EDGE_TOLERANCE_M)
         mine = zone if taken is None else zone.difference(taken)
         taken = zone if taken is None else taken.union(zone)
         merged = line_merge(unary_union(list(line_parts(outline.intersection(mine)))))
