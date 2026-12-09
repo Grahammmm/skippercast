@@ -611,6 +611,76 @@ def cdip_buoys(das, text, sites):
                     "direction from, Ta average period). Not a surf, bar-crossing or safety call."}
 
 
+# USGS NWIS instantaneous values read by the river-gauge job: parameter code -> (field, unit the reply must state).
+USGS_PARAMETERS = {"00060": ("discharge_cfs", "ft3/s"), "00065": ("gage_height_ft", "ft")}
+
+
+def river_gauges(data, sites):
+    """USGS instantaneous discharge and gage height (registry D0099) at the named gauges over the reply's window.
+
+    Per gauge and parameter: the newest reading and the window's first, lowest and highest readings (an outflow pulse
+    shows as a rise). A reading equal to the series' noDataValue (USGS sends one while a rating is developed, for ice or
+    broken equipment) is left out, never 0; a real 0 ft3/s (a dry river) is kept. A parameter with no reading is None;
+    a gauge with neither is listed in `missing_sites`. A gauge with two series for one parameter (two sensors or
+    methods) keeps that parameter None and says so in `issues`, rather than guessing. Units, the statistic and the
+    gauges are checked against the request, so a contract change fails instead of being misread.
+    """
+    series = ((data or {}).get("value") or {}).get("timeSeries") if isinstance(data, dict) else None
+    if not isinstance(series, list):
+        raise ValueError("USGS instantaneous values reply has no time series")
+    found, names, issues = {}, {}, []
+    for ts in series:
+        info, variable = ts.get("sourceInfo") or {}, ts.get("variable") or {}
+        site = str(((info.get("siteCode") or [{}])[0]).get("value"))
+        code = str(((variable.get("variableCode") or [{}])[0]).get("value"))
+        if site not in sites:
+            raise ValueError(f"USGS returned a gauge not requested: {site}")
+        if code not in USGS_PARAMETERS:
+            continue
+        field, unit = USGS_PARAMETERS[code]
+        if (variable.get("unit") or {}).get("unitCode") != unit:
+            raise ValueError(f"USGS units changed: {site} {code}")
+        options = ((variable.get("options") or {}).get("option") or [])
+        if [o.get("optionCode") for o in options if o.get("name") == "Statistic"] != ["00000"]:
+            raise ValueError(f"USGS series is not instantaneous: {site} {code}")
+        nodata = numeric(variable.get("noDataValue"))
+        names[site] = plain(str(info.get("siteName") or "")) or None
+        blocks = [b for b in ts.get("values") or [] if isinstance(b, dict)]
+        readings = []
+        for block in blocks:
+            for p in block.get("value") or []:
+                v = numeric(p.get("value"))
+                if v is None or v == nodata:
+                    continue
+                readings.append({"time": iso_time(p["dateTime"]), "value": v, "qualifiers": list(p.get("qualifiers") or [])})
+        if (site, field) in found or sum(1 for b in blocks if b.get("value")) > 1:
+            found[(site, field)] = None
+            issues.append(f"{site} {field}: more than one series; withheld")
+            continue
+        found[(site, field)] = sorted(readings, key=lambda r: r["time"])
+    stations, missing = [], []
+    for site in sites:
+        entry = {"site": site, "name": names.get(site)}
+        for field, _unit in USGS_PARAMETERS.values():
+            r = found.get((site, field))
+            entry[field] = None if not r else {
+                "time": r[-1]["time"], "value": r[-1]["value"], "provisional": "P" in r[-1]["qualifiers"],
+                "first_time": r[0]["time"], "first_value": r[0]["value"], "min": min(x["value"] for x in r),
+                "max": max(x["value"] for x in r), "readings": len(r)}
+        if entry["discharge_cfs"] is None and entry["gage_height_ft"] is None:
+            missing.append(site)
+        else:
+            stations.append(entry)
+    if not stations:
+        raise ValueError("No named USGS gauge has a discharge or gage-height reading")
+    return {"sample_at": max(s[f]["time"] for s in stations for f in ("discharge_cfs", "gage_height_ft") if s[f]),
+            "stations": stations, "missing_sites": missing, "issues": issues,
+            "units": {f: u for f, u in USGS_PARAMETERS.values()},
+            "license": "USGS public domain (US Government work); attribute U.S. Geological Survey",
+            "note": "Provisional USGS river gauge readings (discharge and stage) near the coast; an outflow pulse is a "
+                    "rise over the window. Not a flood, bar-crossing or water-quality call."}
+
+
 def page_watch(body, keywords):
     """Detect a reviewed page changing, without pretending to interpret law."""
     text = watch_content_v4(body)
