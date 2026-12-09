@@ -8,12 +8,13 @@
 // (catalog/advisor/fish-brain-launches.json) give each launch its harbor-entrance input and, where published, its hours; a
 // record reviewed after the frozen day's as-of is not used for it, so the skiff still fails closed on that day.
 // Served only to the signed-in admin (routes/admin.ts /api/admin/fish-brain/spot), private, no-store. Early, unproven.
-import {fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainSpots, fishBrainSurf} from './data/catalog.ts';
+import {fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainSpots, fishBrainSurf} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
 import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt, type FrozenSurf} from './fish-brain-surf.ts';
+import {beachAlertsAt, type FrozenBeachAlerts} from './fish-brain-beach-alerts.ts';
 
 const DAY = fishBrainDay as unknown as FrozenDay;
 const INDEX = fishBrainSpots as unknown as SpotIndex;
@@ -22,6 +23,11 @@ export const HABITAT = fishBrainHabitat as unknown as HabitatIndex;
 /** Wave 2 e1 (AGE-2378): the frozen NWS Surf Zone Forecast issues; each shore answer reads the one in force at its as-of. */
 export const SURF = fishBrainSurf as unknown as FrozenSurf;
 const DAY_SURF = localSurfAt(SURF, INDEX, DAY.as_of ?? DAY.issued_at);
+/** Wave 2 e2 (AGE-2378): the frozen NWS coastal hazard alerts; each shore and pier answer reads the events in force at its
+ *  as-of for its place's beach zone (the surf file's zones). */
+export const BEACH_ALERTS = fishBrainBeachAlerts as unknown as FrozenBeachAlerts;
+export const beachAlertsFor = (asOf: string) => beachAlertsAt(BEACH_ALERTS, SURF.places, asOf);
+const DAY_BEACH = beachAlertsFor(DAY.as_of ?? DAY.issued_at);
 /** Wave 2 (b) boat (AGE-2378): the reviewed launch records (catalog/advisor/fish-brain-launches.json) as the evaluator's
  *  harbor-entrance and launch-hours inputs. Each entrance and hours record carries the file's review time, so a replay before it ignores it. */
 interface LaunchFile {reviewed_at: string; launches: Record<string, {entrance: {applies: boolean; source: string; how_to_check?: string} | null; hours: Omit<LaunchHours, 'reviewed_at'> | null}>}
@@ -108,6 +114,6 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
   const rules = await spotRules(db, now);
   const asked = place ? [placeRequest(place, mode)].filter(x => x !== null) : SPOT_PRESETS;
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
-    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, entrance: ENTRANCE, launch_hours: LAUNCH_HOURS, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
+    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, launch_hours: LAUNCH_HOURS, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
     places: [...SPOT_PLACES]};
 }
