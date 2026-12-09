@@ -377,8 +377,24 @@ class HTTPCache:
         key = hashlib.sha256(url.encode()).hexdigest()
         return self.directory / f"{key}.json", self.directory / f"{key}.body"
 
+    @staticmethod
+    def _owner_only(path: Path) -> bool:
+        """Make an existing cache file 0600 (entries written before stores were 0600 may be 0644).
+        False when it cannot be made private: the caller then treats the entry as absent."""
+        try:
+            if path.stat().st_mode & 0o077:
+                os.chmod(path, 0o600)
+                return not path.stat().st_mode & 0o077
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        return True
+
     def lookup(self, url: str) -> dict | None:
-        meta_path, _ = self._paths(url)
+        meta_path, body_path = self._paths(url)
+        if not (self._owner_only(meta_path) and self._owner_only(body_path)):
+            return None
         try:
             meta = json.loads(meta_path.read_text())
         except (OSError, ValueError):
@@ -393,6 +409,8 @@ class HTTPCache:
         With a `limit`, at most limit + 1 bytes are read and a larger body raises
         BodyTooLarge (the cache is left as it is: another caller may allow more)."""
         _, body_path = self._paths(url)
+        if not self._owner_only(body_path):
+            return None
         try:
             with body_path.open("rb") as handle:
                 body = handle.read() if limit is None else handle.read(limit + 1)
@@ -417,7 +435,9 @@ class HTTPCache:
             self.directory.mkdir(parents=True, exist_ok=True)
             for path, data in ((body_path, body), (meta_path, json.dumps(meta).encode())):
                 temporary = path.with_name(path.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
-                temporary.write_bytes(data)
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # bodies may be private
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(data)
                 temporary.replace(path)
 
     def forget(self, url: str) -> None:

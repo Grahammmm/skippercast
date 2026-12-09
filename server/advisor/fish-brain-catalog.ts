@@ -13,10 +13,11 @@
 //  - insufficient-evidence: no reviewed profile for that target, mode and area: no call.
 // No other choice ever gets the pilot boat call (charter, kayak, shore, pier, spear, another region). Early, unproven:
 // drivers and profiles, not a score, catch odds or legal or navigational clearance. Pure: no I/O, no clock.
-import {audiencePlaybook, bestBetGrounds, speciesDrivers} from './data/catalog.ts';
+import launchPoints from '../../catalog/launch-points.json' with {type: 'json'};
+import {audiencePlaybook, bestBetGrounds, homePorts, publicGrounds, speciesDrivers} from './data/catalog.ts';
 import {REEF_SPECIES} from './score/legal.ts';
 
-export const FISH_BRAIN_CATALOG_VERSION = 'fb03-catalog-v1';
+export const FISH_BRAIN_CATALOG_VERSION = 'fb03-catalog-v2';
 export type Support = 'pilot-call' | 'seasonal-card' | 'insufficient-evidence';
 
 interface RawDriver {value?: string | null; missing?: string; sources?: string[]; source_kind?: string; checked_at?: string; confidence?: string;
@@ -37,6 +38,8 @@ export interface CatalogChoice {target: string; mode: string; support: Support; 
 const PLAYBOOK = audiencePlaybook as unknown as Playbook;
 const CARDS = (speciesDrivers as unknown as {species: RawCard[]}).species;
 const GROUNDS = (bestBetGrounds as {regions: Record<string, unknown[]>}).regions;
+/** A caller-named key's own value; inherited keys such as `constructor` are not catalog names. */
+const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
 /** The mode whose call the FB01 card makes (get_best_bets' reference small boat). */
 export const PILOT_MODE = 'private_boat';
 
@@ -78,27 +81,56 @@ export function regionGroup(regionId: string): string | null {
  * pilot (a region with reviewed grounds, private boat, a reef fish) gets the FB01 boat call; nothing else borrows it.
  */
 export function catalogChoice(regionId: string, targetId: string, modeId: string): CatalogChoice {
-  const t = CATALOG_TARGETS.find(x => x.id === targetId), m = PLAYBOOK.modes[modeId], group = regionGroup(regionId);
+  const t = CATALOG_TARGETS.find(x => x.id === targetId), m = own(PLAYBOOK.modes, modeId), group = regionGroup(regionId);
   const no = (why: string): CatalogChoice => ({target: targetId, mode: modeId, support: 'insufficient-evidence', why});
   if (!t) return no(`no reviewed driver card for ${targetId}`);
   if (!m) return no(`no reviewed mode profile for ${modeId}`);
   if (!group) return no(`${regionId} is in no reviewed region group`);
   if (!t.region_groups.includes(group)) return no(`the ${t.name} card's sourced range does not cover the ${group} group`);
   if (!(m.species[group] ?? []).includes(targetId)) return no(`no reviewed ${m.label} profile for ${t.name} in the ${group} group`);
-  if (modeId === PILOT_MODE && (REEF_SPECIES as readonly string[]).includes(targetId) && (GROUNDS[regionId]?.length ?? 0) > 0) {
+  if (modeId === PILOT_MODE && (REEF_SPECIES as readonly string[]).includes(targetId) && (own(GROUNDS, regionId)?.length ?? 0) > 0) {
     return {target: targetId, mode: modeId, support: 'pilot-call', why: 'the FB01 boat/reef call for this region\'s reviewed grounds (/api/admin/fish-brain/today)'};
   }
   return {target: targetId, mode: modeId, support: 'seasonal-card', why: `${m.label} profile and the ${t.name} card for the ${group} group: drivers only, no trip call yet`};
 }
 
-export interface CatalogBlock {version: string; region_id: string; region_group: string | null; targets: CatalogTarget[]; modes: CatalogMode[];
-  choices: CatalogChoice[]; counts: Record<Support, number>}
+/** A public place a trip control can offer: an id, its public name and kind; never a coordinate. */
+export interface CatalogPlace {id: string; name: string; kind: string}
+export interface CatalogPlaces {entrances: CatalogPlace[]; launches: CatalogPlace[]; ports: CatalogPlace[]; destinations: CatalogPlace[];
+  missing: CatalogMissing[]}
 
-/** The catalog block the door serves for a region: all ten targets, six modes and the region's 60 choices. */
+const LAUNCHES = (launchPoints as {launch_points: {id: string; region: string; name: string; kind: string}[]}).launch_points;
+const PORTS = (homePorts as {ports: {id: string; region: string; name: string}[]}).ports;
+const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/**
+ * The public places the session-only trip controls (fish-brain-trip.ts) offer for a region: launches (the DBW facility list),
+ * charter ports (catalog/home-ports.json) and named public grounds as destinations (public-grounds.json, the only place names
+ * the advisor may say). No reviewed list of public foot entrances exists yet (FB04 indexes them): entrances is empty and missing.
+ */
+export function placesFor(regionId: string): CatalogPlaces {
+  const grounds = own((publicGrounds as {regions: Record<string, {name: string; kind: string}[]>}).regions, regionId) ?? [];
+  const places: CatalogPlaces = {
+    entrances: [],
+    launches: LAUNCHES.filter(l => l.region === regionId).map(l => ({id: l.id, name: l.name, kind: l.kind})),
+    ports: PORTS.filter(p => p.region === regionId).map(p => ({id: p.id, name: p.name, kind: 'port'})),
+    destinations: grounds.map(g => ({id: slug(g.name), name: g.name, kind: g.kind})),
+    missing: [{id: 'entrances', why: 'no reviewed list of public foot entrances for this area yet: shore, pier and spear trips cannot be placed'}],
+  };
+  if (!places.launches.length) places.missing.push({id: 'launches', why: 'no reviewed public launch for this area: no boat or kayak trip can start'});
+  if (!places.ports.length) places.missing.push({id: 'ports', why: 'no reviewed charter port for this area'});
+  if (!places.destinations.length) places.missing.push({id: 'destinations', why: 'no named public ground for this area: destination is open'});
+  return places;
+}
+
+export interface CatalogBlock {version: string; region_id: string; region_group: string | null; targets: CatalogTarget[]; modes: CatalogMode[];
+  choices: CatalogChoice[]; counts: Record<Support, number>; places: CatalogPlaces}
+
+/** The catalog block the door serves for a region: all ten targets, six modes, the region's 60 choices and its public places. */
 export function catalogFor(regionId: string): CatalogBlock {
   const choices = CATALOG_TARGETS.flatMap(t => CATALOG_MODES.map(m => catalogChoice(regionId, t.id, m.id)));
   const counts = {'pilot-call': 0, 'seasonal-card': 0, 'insufficient-evidence': 0} as Record<Support, number>;
   for (const c of choices) counts[c.support]++;
   return {version: FISH_BRAIN_CATALOG_VERSION, region_id: regionId, region_group: regionGroup(regionId), targets: [...CATALOG_TARGETS],
-    modes: [...CATALOG_MODES], choices, counts};
+    modes: [...CATALOG_MODES], choices, counts, places: placesFor(regionId)};
 }
