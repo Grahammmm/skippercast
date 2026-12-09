@@ -124,8 +124,8 @@ test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to
   assert.equal(r.status, 200, r.text);
   assert.equal(r.cache, 'private, no-store');
   const card = JSON.parse(r.text);
-  assert.deepEqual([card.label, card.frozen_day, card.answers.map(a => a.id)], ['early, unproven', '2026-12-10', ['cayucos-beach', 'morro-strand', 'psl-skiff']]);
-  const [cay, strand, skiff] = card.answers.map(a => a.result);
+  assert.deepEqual([card.label, card.frozen_day, card.answers.map(a => a.id)], ['early, unproven', '2026-12-10', ['cayucos-beach', 'morro-strand', 'psl-skiff', 'psl-kayak']]);
+  const [cay, strand, skiff, kayak] = card.answers.map(a => a.result);
   assert.notEqual(cay.decision, strand.decision, 'the sheltered and the open beach differ on the same day');
   assert.equal(strand.decision, 'skip');
   assert.ok(cay.exposure.length && strand.exposure.length && cay.reasons.length >= 2 && strand.reasons.length >= 2);
@@ -135,8 +135,14 @@ test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to
   assert.equal(skiff.decision, 'cannot-recommend', 'the Port San Luis entrance review postdates the frozen day: the boat answer fails closed');
   assert.match(skiff.reasons[0], /the harbor-entrance review for this launch is dated after the replay time/);
   assert.ok(skiff.reasons.length >= 2 && skiff.window === null && skiff.where === null && skiff.trip === null, 'a boat answer that names no place');
+  // Wave 2 (b) kayak: the same launch and day by kayak skips on the angler's sea limit, a kayak reason, never a boat range.
+  assert.equal(kayak.mode, 'kayak');
+  assert.equal(kayak.decision, 'skip');
+  assert.match(kayak.reasons[0], /^offshore waves reach [\d.]+ ft during the paddle, over your 4 ft limit$/);
+  assert.match(kayak.instruction, /^Skip a nearshore rockfish kayak trip on 2026-12-10: /);
+  assert.ok(kayak.trip === null && kayak.where === null && !/gal|fuel/.test(JSON.stringify(kayak)), 'a kayak never gets a boat range');
   assert.equal(card.as_of, '2026-12-08T19:47:28Z');
-  assert.ok([cay, strand, skiff].every(x => x.as_of === card.as_of));
+  assert.ok([cay, strand, skiff, kayak].every(x => x.as_of === card.as_of));
   assert.equal(JSON.stringify(card).includes('centre'), false, 'no coordinates leave the index');
   assert.equal((await get(db, '/api/admin/fish-brain/spot', {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
@@ -189,6 +195,16 @@ test('Fish Brain wave 2: any indexed public place by id, admin only; unknown ids
   const mb = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=morro-bay-public-launch', {owner: ADMIN})).text).answers[0].result;
   assert.equal(mb.decision, 'cannot-recommend', 'no reviewed Morro Bay bar record: the boat answer fails closed');
   assert.ok(mb.where === null && mb.window === null, 'a fail-closed boat answer names no place');
+  // Wave 2 (b): a launch takes &mode=boat|kayak; any other mode, or a mode on a shore place or with no place, is refused.
+  const pk = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=port-san-luis-launch&mode=kayak', {owner: ADMIN})).text).answers;
+  assert.deepEqual(pk.map(a => [a.id, a.title, a.request.mode, a.result.mode]), [['port-san-luis-launch', 'Port San Luis Boat Launch Facility, kayak for nearshore rockfish', 'kayak', 'kayak']]);
+  const pb = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=port-san-luis-launch&mode=boat', {owner: ADMIN})).text).answers;
+  assert.equal(pb[0].result.mode, 'boat');
+  for (const q of ['place=port-san-luis-launch&mode=pier', 'place=port-san-luis-launch&mode=', 'place=cayucos-beach&mode=kayak', 'mode=kayak']) {
+    const r = await get(db, `/api/admin/fish-brain/spot?${q}`, {owner: ADMIN});
+    assert.equal(r.status, 400, `${q}: ${r.text}`);
+    assert.match(r.cache ?? '', /no-store/);
+  }
 });
 
 // Fish Brain FB05 (AGE-2238): the week answers a POST from the signed-in admin only, never shared-cacheable; signed out or
