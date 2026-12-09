@@ -1,0 +1,10 @@
+{
+  "region": "bodega-point-reyes",
+  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. Bodega Harbor's inner rim in NOAA CUSP bulk cell N35W125 (cusp-bulk-20261130) is 26 NOAA rows (5645-5670: SRC_CITA 'ESRI - Microsoft', SRC_DATE 2010-06-16, HOR_ACC 7.1 m) that carry a citation and a date but no SOURCE_ID, so the approved-subset gate drops them and the harbour rim is open (two open ends 260-340 m from other shoreline). They are the only NOAA lines closing the harbour; admitted by row and listed approximate.",
+  "admit_noaa_rows": [
+    {
+      "cell": "N35W125",
+      "rows": [5645, 5646, 5647, 5648, 5649, 5650, 5651, 5652, 5653, 5654, 5655, 5656, 5657, 5658, 5659, 5660, 5661, 5662, 5663, 5664, 5665, 5666, 5667, 5668, 5669, 5670]
+    }
+  ]
+}

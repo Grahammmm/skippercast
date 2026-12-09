@@ -28,6 +28,13 @@
 // after status (and, ashore, exposure), never vetoes and never clears a hazard. One answer checks at most SEARCH_CAP
 // place-windows; past it the answer is "search incomplete", with no go. An optional neutral cache (fish-brain-cache.ts)
 // holds per-(stretch, hour) exposure only; every gate is computed on every answer.
+//
+// Wave 2 (b) kayak (AGE-2378, WAVE2-PLAN.md): a kayak trip starts at a launch like the boat and reuses its sea cells, closure
+// screen, entrance and launch-hours gates, but it paddles (paddle speed and a round-trip paddle range, no fuel) and never
+// gets a boat range (`trip` stays null). NWS Small Craft Advisory strength (sustained wind 21 kt or more, or seas above
+// 10 ft: NWS Western Region, S1550) is a hard veto for a kayak whatever the angler's own limits; under it the angler's
+// sustained-wind and sea limits apply. The boat launch's hoist hours do not bind a hand launch (its put-in and cold water
+// stay unknowns), and the trial answers daylight trips only: launch and return between sunrise and sunset.
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
@@ -82,7 +89,14 @@ export interface BoatRequest extends Common {
   mode: 'boat'; launch: string; overhead_min: number; speed_kt: number; range_nmi: number; fuel_gal: number; reserve_gal: number;
   burn_gph: number; idle_gph: number; max_gust_kt: number; max_wave_ft: number; destination?: string | null;
 }
-export type SpotRequest = ShoreRequest | BoatRequest | PierRequest;
+/** Wave 2 (b): a kayak from a launch. `range_nmi` is the round-trip paddle the angler will do; limits are sustained wind and seas. */
+export interface KayakRequest extends Common {
+  mode: 'kayak'; launch: string; overhead_min: number; paddle_kt: number; range_nmi: number; max_wind_kt: number; max_wave_ft: number;
+  destination?: string | null;
+}
+export type SpotRequest = ShoreRequest | BoatRequest | KayakRequest | PierRequest;
+/** NWS Western Region Small Craft Advisory: sustained wind 21-33 kt or seas above 10 ft (S1550). A kayak never goes in it. */
+export const SCA = {wind_kt: 21, seas_ft: 10} as const;
 /** FB06 (AGE-2296): the dated habitat index catalog/advisor/fish-brain-habitat.json, keyed by place id (shore stretch or
  *  sea cell). Each record names its layer, source, data age and footprint; outside a footprint it carries no value. */
 export interface HabitatRecord {layer: string; source_id: string; data_age: string | null; footprint: string; window?: string | null; text: string}
@@ -109,7 +123,7 @@ export interface StretchExposure {
   wind: {kt: number; from_deg: number; onshore_kt: number; alongshore_kt: number; gust_kt: number | null} | null;
 }
 export interface SpotResult {
-  label: typeof SPOT_LABEL; recipe: string; mode: 'shore' | 'boat' | 'pier'; date: string; as_of: string; target: string;
+  label: typeof SPOT_LABEL; recipe: string; mode: SpotRequest['mode']; date: string; as_of: string; target: string;
   decision: SpotDecision; instruction: string; reasons: string[];
   window: {start: string; end: string; return_by?: string} | null;
   where: {area: string; sector?: string; launch?: string} | null;
@@ -121,6 +135,8 @@ export interface SpotResult {
   /** Shore only: the requested place's measured stretches at the first hour of the free time (the place is the angler's). */
   exposure: StretchExposure[] | null;
   trip: {round_trip_nmi: number; transit_min: number; fuel_gal: number; spendable_gal: number; max_gust_kt: number; max_wave_ft: number} | null;
+  /** Wave 2 (b) kayak go only: the paddle and the conditions it met (a kayak never has `trip`). */
+  paddle?: {round_trip_nmi: number; paddle_min: number; max_wind_kt: number; max_gust_kt: number; max_wave_ft: number} | null;
   /** FB06: the answered place's habitat lines (a shore stretch, or the named sea cell on a go); null when none is answered. */
   habitat: PlaceHabitat | null;
   /** FB06: the bounded search over place-windows (`cap`: what this answer was allowed; a week passes its remaining
@@ -350,16 +366,31 @@ const zoneMetres = (c: [number, number]) => Math.hypot((c[0] - ZONE.lon) * 111_3
 
 const ENTRANCE_MISSING = 'no reviewed bar or harbor-entrance assessment for this launch covers your trip, and none is reviewed not applicable';
 const OTHERWISE_FITS = 'range, fuel, free time, alerts, gusts and offshore waves otherwise fit; a trip is named only after that review';
+const KAYAK_FITS = 'paddle range, free time, alerts, wind and offshore waves otherwise fit; a trip is named only after that review';
+const KAYAK_UNKNOWNS: Unknown[] = [
+  {id: 'kayak_launch', why: 'where and when to hand-launch at this harbor is not reviewed: distances run from the boat launch'},
+  {id: 'cold_water', why: 'cold water: about 1 minute of cold shock, then about 10 minutes of useful movement after a capsize (California Division of Boating and Waterways); dress for immersion'},
+];
+/** The sun's altitude (degrees) at epoch seconds `t` over [lon, lat] (low-precision almanac, about a minute in rise and set
+ *  times). The kayak trial answers daylight trips only: launch and return between sunrise and sunset (altitude -0.833°). */
+export function sunAltitude(t: number, [lon, lat]: [number, number]): number {
+  const d = t / 86400 - 10957.5, deg = Math.PI / 180;
+  const g = (357.529 + 0.98560028 * d) * deg, L = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * deg;
+  const e = (23.439 - 0.00000036 * d) * deg, ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const lha = ((18.697374558 + 24.06570982441908 * d) * 15 + lon) * deg - ra;
+  return Math.asin(Math.sin(lat * deg) * Math.sin(dec) + Math.cos(lat * deg) * Math.cos(dec) * Math.cos(lha)) / deg;
+}
+const SUNRISE_ALT = -0.833;
 /** The launch's bar or harbor-entrance gate over local minutes [s, e) (null: the record alone). Fails closed: a missing,
  *  unnamed, future-dated, other-date or partial record is missing; a restriction is a hazard; only a reviewed
  *  not-applicable record or a clear assessment for the trip date covering the whole trip passes (design: "Boat reach"). */
-function entranceGate(chk: EntranceCheck | null, req: BoatRequest, at: number, s: number | null, e: number | null): {status: Status; why: string[]} {
-  const missing = {status: 'missing' as const, why: [ENTRANCE_MISSING, OTHERWISE_FITS]};
+function entranceGate(chk: EntranceCheck | null, req: {date: string}, at: number, s: number | null, e: number | null, fits = OTHERWISE_FITS): {status: Status; why: string[]} {
+  const missing = {status: 'missing' as const, why: [ENTRANCE_MISSING, fits]};
   if (!chk || typeof chk.source !== 'string' || !chk.source.trim()) return missing;
-  if (!checkedBy(chk.reviewed_at, at)) return {status: 'missing', why: ['the harbor-entrance review for this launch is dated after the replay time', OTHERWISE_FITS]};
+  if (!checkedBy(chk.reviewed_at, at)) return {status: 'missing', why: ['the harbor-entrance review for this launch is dated after the replay time', fits]};
   if (chk.applies === false) return {status: 'pass', why: []};
   const toCheck = chk.applies === true && typeof chk.how_to_check === 'string' && chk.how_to_check.trim() && !chk.date && !chk.status
-    ? {status: 'missing' as const, why: [`no bar status for ${req.date} is on file for this launch's entrance: check ${chk.how_to_check.trim()} before crossing`, OTHERWISE_FITS]} : null;
+    ? {status: 'missing' as const, why: [`no bar status for ${req.date} is on file for this launch's entrance: check ${chk.how_to_check.trim()} before crossing`, fits]} : null;
   if (toCheck) return toCheck;
   if (chk.applies !== true || chk.date !== req.date) return missing;
   if (chk.status === 'restricted') return {status: 'hazard', why: ['the reviewed harbor-entrance assessment restricts passage on your trip date']};
@@ -369,28 +400,33 @@ function entranceGate(chk: EntranceCheck | null, req: BoatRequest, at: number, s
   return {status: 'pass', why: []};
 }
 
-/** The boat answer from one launch: the best eligible (cell, start), or the veto with no place. */
-export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
+/** The boat or kayak answer from one launch: the best eligible (cell, start), or the veto with no place. A kayak paddles (no
+ *  fuel, no boat range), is held to its sustained-wind and sea limits and, whatever they are, never goes at Small Craft
+ *  Advisory strength. */
+export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): SpotResult {
   const {at, common} = base(req, inp);
+  const kayak = req.mode === 'kayak';
   const rules = rulesGate(inp.rules, req.species, req.date);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
   const cells = inp.index.sea.filter(c => c.launch === req.launch && (!req.destination || c.id === req.destination));
   const point = cells[0]?.forecast_point ?? '';
   const alerts = alertGate(inp.day, 'coastal', at, null, null);
-  const spendable = r1(req.fuel_gal - req.reserve_gal);
+  const spendable = req.mode === 'boat' ? r1(req.fuel_gal - req.reserve_gal) : 0;
+  const fits = kayak ? KAYAK_FITS : OTHERWISE_FITS;
   const entrance = inp.entrance?.[req.launch] ?? null;
-  const entranceOk = !!entrance && entranceGate(entrance, req, at, null, null).status === 'pass';
-  const lh = inp.launch_hours?.[req.launch] ?? null;
+  const entranceOk = !!entrance && entranceGate(entrance, req, at, null, null, fits).status === 'pass';
+  // A boat launch's published hours are its hoist and ramp hours: they do not bind a hand-launched kayak, whose put-in stays an unknown.
+  const lh = kayak ? null : inp.launch_hours?.[req.launch] ?? null;
   const lh0 = minutes(lh?.start ?? ''), lh1 = minutes(lh?.end ?? '');
   const hoursLater = !!lh && !checkedBy(lh.reviewed_at, at);
   const hoursKnown = !!lh && !hoursLater && typeof lh.source === 'string' && !!lh.source.trim() && lh0 !== null && lh1 !== null && lh0 < lh1;
-  const hoursUnknown: Unknown = hoursKnown
+  const hoursUnknown: Unknown[] = kayak ? KAYAK_UNKNOWNS : [hoursKnown
     ? {id: 'launch_weather', why: `the launch runs ${lh!.start}-${lh!.end}${lh!.note ? ` "${lh!.note}"` : ''}: no published weather criteria, check with the operator before leaving`}
     : {id: 'launch_hours', why: hoursLater ? 'the launch-hours review is dated after the replay time: check launch and recovery hours with the harbor'
-      : 'launch and recovery hours are not in the index: check them with the harbor'};
-  const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), hoursUnknown, RECHECK]);
+      : 'launch and recovery hours are not in the index: check them with the harbor'}];
+  const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), ...hoursUnknown, RECHECK]);
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
-    instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} a ${req.target} boat trip on ${req.date}: ${reasons[0]}.`,
+    instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} a ${req.target} ${kayak ? 'kayak' : 'boat'} trip on ${req.date}: ${reasons[0]}.`,
     reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null, habitat: null, search: null,
     data: dataOf(inp, 'coastal', rules.checked, null), ...extra});
   if (!cells.length) return out('cannot-recommend', [NO_PLACE]);
@@ -401,7 +437,11 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
   if (alerts.unchecked) return out('cannot-recommend', [alerts.unchecked]);
   if (!checkedBy(inp.day.closures.checked_at, at)) return out('cannot-recommend', [CLOSURES_UNCHECKED]);
   if (s0 === null || e0 === null || !(req.fish_min > 0)) return out('skip', ['your free time could not be read']);
-  type Cand = {status: Status; why: string[]; cell: SeaCell; s: number; trip?: NonNullable<SpotResult['trip']>; fish?: [number, number]; ret?: number; gust?: number; wave?: number; period?: number | null};
+  if (req.mode === 'kayak' && ![req.paddle_kt, req.range_nmi, req.max_wind_kt, req.max_wave_ft].every(x => Number.isFinite(x) && x > 0))
+    return out('skip', ['your paddle speed, paddle range or wind and sea limits could not be read']);
+  const speed = req.mode === 'kayak' ? req.paddle_kt : req.speed_kt;
+  type Cand = {status: Status; why: string[]; cell: SeaCell; s: number; trip?: NonNullable<SpotResult['trip']>; fish?: [number, number]; ret?: number; gust?: number; wave?: number; period?: number | null;
+    paddle?: NonNullable<SpotResult['paddle']>};
   const cands: Cand[] = [];
   const cap = capOf(inp);
   let capped = false;
@@ -411,9 +451,10 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
     if (!closures) { cands.push({status: 'missing', why: ['a reachable sector has not been screened against the protected-area map'], cell: c, s: s0}); continue; }
     if (closures.length || zoneMetres(c.centre) <= ZONE.m + c.radius_m) continue;       // never a candidate, never named
     if (c.corridor_check !== 'water') { cands.push({status: 'missing', why: ['no water-only route is checked to a reachable sector'], cell: c, s: s0}); continue; }
-    const nmi = r1(2 * c.corridor_nmi), leg = Math.ceil(c.corridor_nmi / req.speed_kt * 60 / 5) * 5;   // each leg, up to 5 min
-    const fuel = r1(nmi / req.speed_kt * req.burn_gph + (req.fish_min + req.overhead_min) / 60 * req.idle_gph);
-    if (nmi > req.range_nmi) { cands.push({status: 'hazard', why: [`the nearest eligible sector is a ${nmi} nmi round trip, beyond your ${req.range_nmi} nmi range`], cell: c, s: s0}); continue; }
+    const nmi = r1(2 * c.corridor_nmi), leg = Math.ceil(c.corridor_nmi / speed * 60 / 5) * 5;   // each leg, up to 5 min
+    const fuel = req.mode === 'boat' ? r1(nmi / req.speed_kt * req.burn_gph + (req.fish_min + req.overhead_min) / 60 * req.idle_gph) : 0;
+    if (nmi > req.range_nmi) { cands.push({status: 'hazard', why: [kayak ? `the nearest eligible sector is a ${nmi} nmi round-trip paddle, beyond your ${req.range_nmi} nmi paddle range`
+      : `the nearest eligible sector is a ${nmi} nmi round trip, beyond your ${req.range_nmi} nmi range`], cell: c, s: s0}); continue; }
     if (fuel > spendable) { cands.push({status: 'hazard', why: [`the trip needs about ${fuel} gal, more than the ${spendable} gal you can spend above your reserve`], cell: c, s: s0}); continue; }
     const total = req.overhead_min + req.fish_min + 2 * leg;
     if (s0 + total > e0) { cands.push({status: 'hazard', why: [`the trip takes about ${total} min, longer than your free time ${req.available.start}-${req.available.end}`], cell: c, s: s0}); continue; }
@@ -429,6 +470,26 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
       const from = epochAt(inp.day, c.forecast_point, s), to = epochAt(inp.day, c.forecast_point, s + total);
       const active = alertGate(inp.day, 'coastal', at, from, to).active;
       if (active) { cands.push({status: 'hazard', why: [active.replace('your free time', 'your trip')], cell: c, s}); continue; }
+      if (req.mode === 'kayak') {
+        const up = epochAt(inp.day, c.forecast_point, s + half), back = epochAt(inp.day, c.forecast_point, ret);
+        if (up === null || back === null || sunAltitude(up, c.centre) < SUNRISE_ALT || sunAltitude(back, c.centre) < SUNRISE_ALT) {
+          cands.push({status: 'hazard', why: [`this paddle would launch at ${hhmm(s + half)} and be back at ${hhmm(ret)}, outside daylight: the kayak trial answers daylight trips only`], cell: c, s}); continue;
+        }
+        if (hours.some(h => h.wind_kt === null || h.wave_ft === null)) { cands.push({status: 'missing', why: ['the forecast has no wind or wave value for part of your paddle'], cell: c, s}); continue; }
+        const wind = Math.max(...hours.map(h => h.wind_kt!)), wave = Math.max(...hours.map(h => h.wave_ft!));
+        const gust = Math.max(wind, ...hours.map(h => h.gust_kt ?? 0));
+        const top = hours.find(h => h.wave_ft === wave)!, period = top.parts.find(p => p.kind === 'swell')?.s ?? null;
+        const by = (lim: number) => hours.find(h => h.wind_kt! >= lim)!.t.slice(11, 16);
+        if (wind >= SCA.wind_kt) { cands.push({status: 'hazard', why: [`sustained wind reaches ${r1(wind)} kt by ${by(SCA.wind_kt)}, Small Craft Advisory strength (${SCA.wind_kt} kt or more): never a kayak trip`], cell: c, s}); continue; }
+        if (wave > SCA.seas_ft) { cands.push({status: 'hazard', why: [`offshore seas reach ${r1(wave)} ft during the paddle, Small Craft Advisory strength (above ${SCA.seas_ft} ft): never a kayak trip`], cell: c, s}); continue; }
+        if (wind > req.max_wind_kt) { cands.push({status: 'hazard', why: [`sustained wind reaches ${r1(wind)} kt by ${hours.find(h => h.wind_kt! > req.max_wind_kt)!.t.slice(11, 16)} before you could be back, over your ${req.max_wind_kt} kt limit`], cell: c, s}); continue; }
+        if (wave > req.max_wave_ft) { cands.push({status: 'hazard', why: [`offshore waves reach ${r1(wave)} ft during the paddle, over your ${req.max_wave_ft} ft limit`], cell: c, s}); continue; }
+        const gate = entranceGate(entrance, req, at, s, s + total, fits);
+        if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s}); continue; }
+        cands.push({status: 'pass', why: [], cell: c, s, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period,
+          paddle: {round_trip_nmi: nmi, paddle_min: 2 * leg, max_wind_kt: r1(wind), max_gust_kt: r1(gust), max_wave_ft: r1(wave)}});
+        continue;
+      }
       if (hours.some(h => h.gust_kt === null || h.wave_ft === null)) { cands.push({status: 'missing', why: ['the forecast has no gust or wave value for part of your trip'], cell: c, s}); continue; }
       const gust = Math.max(...hours.map(h => h.gust_kt!)), wave = Math.max(...hours.map(h => h.wave_ft!));
       const top = hours.find(h => h.wave_ft === wave)!, period = top.parts.find(p => p.kind === 'swell')?.s ?? null;
@@ -453,14 +514,25 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
   if (best.status !== 'pass') return out(DECISION[best.status], best.why, {search});
   const ph = habitatOf.get(best.cell.id) ?? null;
   const [f0, f1] = best.fish!, t = best.trip!;
+  const open = `${req.species.filter(s => rules.open.includes(s)).join(' and ')} open in the rules table`;
+  const window = {start: hhmm(f0), end: hhmm(f1), return_by: hhmm(best.ret!)}, where = {area: best.cell.area, sector: best.cell.sector, launch: best.cell.launch_name};
+  if (req.mode === 'kayak') {
+    const p = best.paddle!;
+    return {...out('go', [
+      `a ${p.round_trip_nmi} nmi round-trip paddle at ${req.paddle_kt} kt (about ${p.paddle_min} min), inside your ${req.range_nmi} nmi paddle range`,
+      `sustained wind up to ${p.max_wind_kt} kt (gusts ${p.max_gust_kt} kt) through your return by ${hhmm(best.ret!)}, under your ${req.max_wind_kt} kt limit and below Small Craft Advisory strength`,
+      `offshore waves up to ${p.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${open}`],
+      {habitat: ph, search, unknowns: withHabitat(unknowns, ph)}),
+      instruction: `From ${best.cell.launch_name}, paddle to the public ${best.cell.area} (${best.cell.sector}) and bottom-fish on ${req.date}, ${hhmm(f0)}-${hhmm(f1)} Pacific; be back by ${hhmm(best.ret!)}.`,
+      window, where, evidence: goEvidence(inp, ph), trip: null, paddle: p};
+  }
   return {...out('go', [
     `uses about ${t.fuel_gal} of the ${spendable} gal you can spend (${t.round_trip_nmi} nmi round trip by water), leaving your ${req.reserve_gal} gal reserve`,
     `gusts up to ${t.max_gust_kt} kt through your return by ${hhmm(best.ret!)}, under your ${req.max_gust_kt} kt limit`,
-    `offshore waves up to ${t.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${req.species.filter(s => rules.open.includes(s)).join(' and ')} open in the rules table`],
+    `offshore waves up to ${t.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${open}`],
     {habitat: ph, search, unknowns: withHabitat(unknowns, ph)}),
     instruction: `From ${best.cell.launch_name}, bottom-fish the public ${best.cell.area} (${best.cell.sector}) on ${req.date}, ${hhmm(f0)}-${hhmm(f1)} Pacific; return by ${hhmm(best.ret!)}.`,
-    window: {start: hhmm(f0), end: hhmm(f1), return_by: hhmm(best.ret!)}, where: {area: best.cell.area, sector: best.cell.sector, launch: best.cell.launch_name},
-    evidence: goEvidence(inp, ph), trip: t};
+    window, where, evidence: goEvidence(inp, ph), trip: t};
 }
 
 /** Wave 2 (b): an NWS high-surf headline in the surf zone forecast in force ("HIGH SURF WARNING ...", "...ADVISORY ..."). */
