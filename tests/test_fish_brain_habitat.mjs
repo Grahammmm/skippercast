@@ -77,5 +77,6 @@ test('no coordinates, rasters or images in the index beyond the two reviewed win
   assert.doesNotMatch(rest, /"(centre|center|coordinates|lon|lat|longitude|latitude|bbox|geometry)"/);
   assert.doesNotMatch(rest, /-12[0-4]\.\d{2}|\b3[2-9]\.\d{3}/, 'no lon/lat-like numbers');
   assert.doesNotMatch(TEXT, /\.(png|jpe?g|webp)"/i, 'no preview images');
-  assert.ok(TEXT.length < 64_000, 'summaries only');
+  // Wave 2 (AGE-2378) indexes every public shore place, so the bound is per place: a raster or point list would break it.
+  assert.ok(TEXT.length < 1_000 * Object.keys(INDEX.places).length, 'summaries only');
 });

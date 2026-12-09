@@ -33,6 +33,29 @@ export const SPOT_PRESETS: {id: string; title: string; request: SpotRequest}[] =
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
   answers: {id: string; title: string; request: SpotRequest; result: SpotResult}[];
+  /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
+  places: SpotPlace[];
+}
+
+/** One public place in the index: a shore place (a beach or rocky shore by its public approaches) or a launch with sea cells. */
+export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch'; substrate?: string}
+
+/**
+ * Wave 2 (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md slice a): the indexed public places, in index order. A shore
+ * place is asked with the trial's shore trip (surfperch, 08:30-11:30, 3 ft surf limit); a launch with the trial's skiff.
+ */
+const PSL_SKIFF = SPOT_PRESETS.find(p => p.id === 'psl-skiff')!.request;
+export const SPOT_PLACES: readonly SpotPlace[] = Object.freeze([
+  ...[...new Map(INDEX.shore.map(s => [s.habitat_id, {id: s.habitat_id, name: s.area, kind: 'shore' as const, substrate: s.substrate}])).values()],
+  ...[...new Map(INDEX.sea.map(c => [c.launch, {id: c.launch, name: c.launch_name, kind: 'launch' as const}])).values()],
+]);
+export const isSpotPlace = (id: string): boolean => SPOT_PLACES.some(p => p.id === id);
+/** The request for one indexed place, or null for anything else. */
+export function placeRequest(id: string): {id: string; title: string; request: SpotRequest} | null {
+  const p = SPOT_PLACES.find(x => x.id === id);
+  if (!p) return null;
+  return p.kind === 'shore' ? {id, title: `${p.name}, surfperch from shore`, request: shore(id)}
+    : {id, title: `${p.name}, skiff for nearshore rockfish`, request: {...PSL_SKIFF, launch: id} as SpotRequest};
 }
 
 /** The rules table's answer for the trip date for each species the presets name; null when the table cannot be read. */
@@ -45,8 +68,11 @@ export async function spotRules(db: D1Database | null | undefined, now: number):
   } catch { return null; }
 }
 
-export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number): Promise<SpotCard> {
+/** The trial's three presets, or (wave 2) the one indexed place asked for by id; `place` must pass isSpotPlace first. */
+export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string): Promise<SpotCard> {
   const rules = await spotRules(db, now);
+  const asked = place ? [placeRequest(place)].filter(x => x !== null) : SPOT_PRESETS;
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
-    spots_as_of: INDEX.as_of, answers: SPOT_PRESETS.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, habitat: HABITAT, cache: FISH_BRAIN_CACHE})}))};
+    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
+    places: [...SPOT_PLACES]};
 }
