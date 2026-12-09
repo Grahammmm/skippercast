@@ -49,6 +49,7 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `fishBrainRegions` | `catalog/advisor/fish-brain-regions.json` | Fish Brain FB02 door: the 21 fishing regions and the feed each reads |
 | `fishBrainSpots` | `catalog/advisor/fish-brain-spots.json` | Fish Brain FB04 public place index: Estero Bay shore stretches and Port San Luis sea cells |
 | `fishBrainDay` | `catalog/advisor/fish-brain-day.json` | Fish Brain FB04 frozen as-issued forecast day for the spot trial |
+| `fishBrainWeek` | `catalog/advisor/fish-brain-week.json` | Fish Brain FB05 frozen as-issued week (today plus six Pacific dates, one issue) for the week window |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 

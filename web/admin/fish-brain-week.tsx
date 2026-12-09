@@ -1,0 +1,131 @@
+// Fish Brain FB05 "Next seven days" (specs 014 FB05, DESIGN-BRAIN.md "Choose one"; AGE-2238): the best window across today
+// and the next six Pacific dates for one trial trip, or why not, from POST /api/admin/fish-brain/week (server/advisor/
+// fish-brain-week.ts: FB04's evaluator once per covered free date, on one frozen forecast issue). The drawer shows one
+// window or a reason per date; "no forecast yet" differs from "no compatible window". "Too far" asks to confirm before it
+// limits the trip; the area, trip, free time, days and corrections live in this component's memory for the visit only:
+// sent in the request body (never a URL), never saved; reload or Reset clears them. Early, unproven.
+import {useEffect, useState} from 'preact/hooks';
+
+interface SpotData {forecast_issued: string; wind_run: string; waves_run: string; alerts_checked: string | null; closures_checked: string | null; rules_checked: string | null; day: string}
+interface SpotResult {decision: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
+  where: {area: string; sector?: string; launch?: string} | null; data_age_h: number | null; label: string; unknowns: {id: string; why: string}[]; data: SpotData}
+export interface WeekDay {date: string; state: string; decision: string | null; why: string; result: SpotResult | null}
+export interface TooFar {below_nmi?: number | null; places?: string[]}
+export interface WeekCard {
+  label: string; recipe: string; spot_recipe: string; region_id: string; region_name: string; precision: string; today: string; issued_at: string; as_of: string;
+  covered: string[]; only_today: boolean; headline: string; reasons: string[]; best: {date: string; result: SpotResult} | null; days: WeekDay[];
+  too_far: {question: string; apply: TooFar} | null; corrections: string[]; data: SpotData | null; preset: string;
+  trip: {available: {start: string; end: string}};
+  presets: {id: string; title: string; mode: string; start: string; end: string}[]; regions: {id: string; name: string; precision: string}[];
+}
+export interface WeekAsk {region: string; preset: string; days: string[] | null; start: string | null; end: string | null; too_far: TooFar}
+
+export const WEEK_COPY = {
+  heading: 'Next seven days',
+  intro: (from: string, issued: string, asOf: string) => `Today (${from}) and the next six dates from the forecast issued ${issued}, replayed as of ${asOf}. One window or why not; the same spot check as the trial below, once per date.`,
+  area: 'Area', trip: 'Trip', from: 'Free from', to: 'Back by', days: 'Free days',
+  session: 'Kept on this page only: sent with each request, never saved, cleared when you reload or reset.',
+  tooFar: 'Too far', confirm: 'Yes, limit it', cancel: 'Cancel', reset: 'Reset',
+  drawer: 'Each date', onlyToday: 'Only today is covered by the forecast.',
+  sources: (d: SpotData) => `Forecast issued ${d.forecast_issued} (wind run ${d.wind_run}, waves run ${d.waves_run}); alerts checked ${d.alerts_checked ?? 'not'}; closures checked ${d.closures_checked ?? 'not'}; rules table checked ${d.rules_checked ?? 'not'}.`,
+  age: (h: number) => `forecast ${h} h old at the replay time`,
+  states: {'not-free': 'Not free', 'no-forecast': 'No forecast yet', 'no-trip': 'No trip', 'no-place': 'No call'} as Record<string, string>,
+  decisions: {'go': 'Worth considering', 'skip': 'Skip', 'do-not-target': 'Do not target', 'cannot-recommend': 'Cannot recommend', 'no-call': 'No call'} as Record<string, string>,
+  footer: 'A replay on one frozen forecast issue, the rules table and the public place index. Catch odds are outside it, and so is legal or navigational clearance: check current NWS marine alerts and CDFW rules before you go.',
+  loading: 'Loading the week…', failed: 'The week did not load.',
+};
+const C = WEEK_COPY;
+const tone = (d: string | null) => (d === 'go' ? 'is-go' : d === 'skip' || d === 'do-not-target' ? 'is-rough' : 'is-caution');
+const weekday = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', {weekday: 'short', timeZone: 'UTC'});
+
+/** The week's API read: a same-origin POST (the trip stays out of the URL), never cached. */
+export async function postWeek(ask: WeekAsk): Promise<WeekCard> {
+  const response = await fetch('/api/admin/fish-brain/week', {method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(ask)});
+  const data = await response.json().catch(() => null) as WeekCard | null;
+  if (!response.ok || !data || !('days' in data)) throw new Error(`HTTP ${response.status}`);
+  return data;
+}
+
+export const FIRST_ASK: WeekAsk = {region: 'morro-bay', preset: 'psl-skiff', days: null, start: null, end: null, too_far: {}};
+/** A confirmed "too far" merged into the session's corrections: the lower round-trip ceiling, every beach left out. */
+export function mergeTooFar(had: TooFar, add: TooFar): TooFar {
+  const below = [had.below_nmi, add.below_nmi].filter((x): x is number => typeof x === 'number');
+  return {...(below.length ? {below_nmi: Math.min(...below)} : {}), places: [...new Set([...(had.places ?? []), ...(add.places ?? [])])]};
+}
+
+export function WeekDrawer() {
+  const [ask, setAsk] = useState<WeekAsk>(FIRST_ASK);
+  const [card, setCard] = useState<WeekCard | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setState('loading');
+    postWeek(ask).then(c => { if (live) { setCard(c); setState('ready'); } }).catch(() => { if (live) setState('failed'); });
+    return () => { live = false; };
+  }, [ask]);
+  const change = (patch: Partial<WeekAsk>) => { setAsking(false); setAsk(a => ({...a, ...patch})); };
+  return <WeekView card={card} state={state} ask={ask} asking={asking} change={change} setAsking={setAsking}
+    reset={() => { setAsking(false); setAsk(FIRST_ASK); }} />;
+}
+
+/** The drawer itself (pure: the container above owns the request). */
+export function WeekView({card, state, ask, asking, change, setAsking, reset}: {card: WeekCard | null; state: string; ask: WeekAsk; asking: boolean;
+    change: (patch: Partial<WeekAsk>) => void; setAsking: (on: boolean) => void; reset: () => void}) {
+  const value = (e: Event) => (e.currentTarget as HTMLInputElement | HTMLSelectElement).value;
+  const all = card?.days.map(d => d.date) ?? [];
+  const toggle = (date: string) => { const on = ask.days ?? all; change({days: on.includes(date) ? on.filter(d => d !== date) : [...on, date].sort()}); };
+  return (
+    <section aria-labelledby="fb-week">
+      <h3 id="fb-week">{C.heading}</h3>
+      <p class="admin-hint">{C.session}</p>
+      {card ? (
+        <div class="admin-filters">
+          <label><span>{C.area}</span>
+            <select value={ask.region} onChange={e => change({region: value(e)})}>
+              {card.regions.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+          <label><span>{C.trip}</span>
+            <select value={ask.preset} onChange={e => change({preset: value(e), start: null, end: null, too_far: {}})}>
+              {card.presets.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+            </select>
+          </label>
+          <label><span>{C.from}</span><input type="time" value={ask.start ?? card.trip.available.start} onChange={e => change({start: value(e) || null})} /></label>
+          <label><span>{C.to}</span><input type="time" value={ask.end ?? card.trip.available.end} onChange={e => change({end: value(e) || null})} /></label>
+          <fieldset><legend>{C.days}</legend>
+            {card.days.map(d => <label key={d.date}><input type="checkbox" checked={(ask.days ?? all).includes(d.date)} onChange={() => toggle(d.date)} /> {weekday(d.date)} {d.date.slice(5)}</label>)}
+          </fieldset>
+          <button type="button" class="admin-button" onClick={reset}>{C.reset}</button>
+        </div>
+      ) : null}
+      {state === 'failed' ? <p class="admin-error" role="alert">{C.failed}</p> : !card ? <p>{C.loading}</p> : (
+        <article class="admin-health" aria-labelledby="fb-week-head">
+          <h4 id="fb-week-head" class={tone(card.best ? 'go' : card.days.find(d => d.state === 'call')?.decision ?? null)}>{card.headline}</h4>
+          <p>{card.region_name} · {card.precision} · <em>{card.label}</em> · {card.recipe} / {card.spot_recipe}</p>
+          {card.reasons.length ? <ul>{card.reasons.map(r => <li key={r}>{r}</li>)}</ul> : null}
+          {card.only_today ? <p>{C.onlyToday}</p> : null}
+          {card.corrections.length ? <p><strong>{card.corrections.join(' ')}</strong></p> : null}
+          {card.too_far ? (asking
+            ? <p role="group">{card.too_far.question}{' '}
+              <button type="button" class="admin-button" onClick={() => change({too_far: mergeTooFar(ask.too_far, card.too_far!.apply)})}>{C.confirm}</button>{' '}
+              <button type="button" class="admin-button" onClick={() => setAsking(false)}>{C.cancel}</button></p>
+            : <p><button type="button" class="admin-button" onClick={() => setAsking(true)}>{C.tooFar}</button></p>) : null}
+          <details open>
+            <summary>{C.drawer}</summary>
+            <ul>{card.days.map(d => (
+              <li key={d.date} class={d.state === 'call' ? tone(d.decision) : undefined}>
+                <strong>{weekday(d.date)} {d.date}</strong>: {d.state === 'call' ? C.decisions[d.decision ?? ''] ?? d.decision : C.states[d.state] ?? d.state}
+                {d.result?.window ? ` · ${d.result.window.start}-${d.result.window.end}${d.result.window.return_by ? `, back by ${d.result.window.return_by}` : ''}` : ''} · {d.why}
+              </li>
+            ))}</ul>
+          </details>
+          <p class="admin-meta">{C.intro(card.today, card.issued_at, card.as_of)}</p>
+          {card.data ? <p class="admin-meta">{C.sources(card.data)}{card.best?.result.data_age_h != null ? ` ${C.age(card.best.result.data_age_h)}.` : ''}</p> : null}
+          <p class="admin-hint">{C.footer}</p>
+        </article>
+      )}
+    </section>
+  );
+}

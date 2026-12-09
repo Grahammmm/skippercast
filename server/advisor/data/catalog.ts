@@ -22,9 +22,10 @@ import speciesKb from '../../../catalog/advisor/species-kb.json' with {type: 'js
 import fishBrainRegions from '../../../catalog/advisor/fish-brain-regions.json' with {type: 'json'};
 import fishBrainSpots from '../../../catalog/advisor/fish-brain-spots.json' with {type: 'json'};
 import fishBrainDay from '../../../catalog/advisor/fish-brain-day.json' with {type: 'json'};
+import fishBrainWeek from '../../../catalog/advisor/fish-brain-week.json' with {type: 'json'};
 
 export {
   homePorts, speciesCatalog, targets, primaryStrategies, searchMethods, bestBetGrounds, speciesExtra,
   lookalikes, audiencePlaybook, speciesDrivers, portAliases, speciesSynonyms, mpaNotice, publicGrounds,
-  datedRules, protectedSpecies, speciesKb, fishBrainRegions, fishBrainSpots, fishBrainDay,
+  datedRules, protectedSpecies, speciesKb, fishBrainRegions, fishBrainSpots, fishBrainDay, fishBrainWeek,
 };

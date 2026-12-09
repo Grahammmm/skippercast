@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+// Fish Brain FB05 (specs 014 FB05, AGE-2238): freeze today plus the next six Pacific dates from ONE published forecast issue
+// for the week selector (server/advisor/fish-brain-week.ts), into catalog/advisor/fish-brain-week.json. Each date is FB04's
+// frozen day (scripts/advisor/freeze-fish-brain-day.mjs freezeDay, unchanged) from the same two feed files, so every date
+// shares one issue time, one as-of clock, one alert audit and one closure screen; only the hours differ. A date the issue
+// has no hours for is kept as "no forecast" with its reason: the week never stretches a shorter model or today's data
+// to a later date. Replays read this pinned file, never "latest".
+//
+//   node scripts/advisor/freeze-fish-brain-week.mjs <intelligence.json> <daily.json>
+//
+// "Today" is the Pacific date of the forecast issue. Public inputs only: no profile, request or private place.
+import {readFileSync, writeFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {freezeDay} from './freeze-fish-brain-day.mjs';
+
+const ROOT = new URL('../../', import.meta.url);
+export const OUT = 'catalog/advisor/fish-brain-week.json';
+export const VERSION = 'fb05-week-v1';
+export const WEEK_DAYS = 7;
+const TZ = 'America/Los_Angeles';
+const NO_HOURS = /^no \d{4}-\d{2}-\d{2} hours at /;
+export const NO_FORECAST = 'the issued forecast has no hours for this date';
+
+const dateIn = new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'});
+/** The Pacific date of an instant. */
+export const pacificDate = iso => dateIn.format(new Date(iso));
+/** A calendar date n days after `date` (YYYY-MM-DD). */
+export const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** The frozen week from the two published feeds' raw texts. */
+export function freezeWeek({intelText, dailyText, root = ROOT}) {
+  const intel = JSON.parse(intelText);
+  const today = pacificDate(intel.generated_at);
+  const dates = [];
+  let shared = null;
+  for (let i = 0; i < WEEK_DAYS; i++) {
+    const date = addDays(today, i);
+    let day;
+    try {
+      day = freezeDay({intelText, dailyText, date, root});
+    } catch (e) {
+      if (!NO_HOURS.test(e.message)) throw e;
+      dates.push({date, points: null, why: NO_FORECAST});
+      continue;
+    }
+    const {points, date: _date, version: dayVersion, method: _method, ...rest} = day;
+    shared ??= {day_version: dayVersion, ...rest};
+    dates.push({date, points});
+  }
+  if (!shared) throw new Error(`the issued forecast covers none of ${today} and the next ${WEEK_DAYS - 1} dates`);
+  const {schema_version: _s, label: _l, timezone: _t, ...rest} = shared;
+  return {
+    schema_version: 1, version: VERSION, label: 'early, unproven', timezone: TZ, today, horizon_days: WEEK_DAYS, ...rest,
+    method: `Today plus the next ${WEEK_DAYS - 1} Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it.`,
+    dates,
+  };
+}
+
+export const render = week => `${JSON.stringify(week, null, 1)}\n`;
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [intelPath, dailyPath] = process.argv.slice(2);
+  if (!intelPath || !dailyPath) throw new Error('usage: freeze-fish-brain-week.mjs <intelligence.json> <daily.json>');
+  const week = freezeWeek({intelText: readFileSync(intelPath, 'utf8'), dailyText: readFileSync(dailyPath, 'utf8')});
+  writeFileSync(new URL(OUT, ROOT), render(week));
+  console.log(`${OUT}: from ${week.today}, issued ${week.issued_at}, as of ${week.as_of}`);
+  for (const d of week.dates) console.log(`  ${d.date}: ${d.points ? Object.entries(d.points).map(([n, p]) => `${n} ${p.hours.length} h`).join(', ') : d.why}`);
+}
