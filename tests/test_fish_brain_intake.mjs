@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'hab-sampling', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'hab-sampling', 'ifcb-imaging', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -302,6 +302,44 @@ test('Fish Brain intake: USGS river gauges (daily job "river-gauges" shape) give
   const none = byId(intake.intakeLayers(feed(), NOW))['river-gauges'];
   assert.deepEqual([none.feed, none.state, none.values], ['D0099', 'unknown', null]);
   assert.match(none.why, /no USGS river gauge/);
+});
+
+test('Fish Brain intake: the California IFCB network (daily job "ifcb-imaging" shape) keeps sites with a bin from the last 14 days; others are withheld', () => {
+  // The source as parsers.ifcb_sites wrote it for santa-cruz-monterey-bay on 2026-12-09 10:00Z (live dashboard, daily lists trimmed).
+  const AT = Date.parse('2026-12-09T10:00:00Z');
+  const site = (s, t, extra = {}) => ({site: s, time: t, newest_bin_at: t, concentration: 39.69, mean_24h: 20.2, bins_24h: 44,
+    daily: [{date: '2026-12-07', mean: 22.62, bins: 60}, {date: '2026-12-08', mean: 19.79, bins: 44}], future_bins: 0, ...extra});
+  const data = {sample_at: '2026-12-08T21:07:22Z', window_days: 14, missing_sites: ['stearns-wharf'], issues: ['stearns-wharf: read failed (HTTPStatusError)'],
+    units: {concentration: 'ROIs/mL', mean_24h: 'ROIs/mL'}, license: 'IFCB licence',
+    sites: [site('santa-cruz-municipal-wharf', '2026-12-08T21:07:22Z'), site('mbari-power-buoy', '2026-12-02T08:16:31Z', {concentration: 2.8, mean_24h: 98.21}),
+      site('del-mar-mooring', null, {newest_bin_at: '2026-10-22T14:07:45Z', concentration: null, mean_24h: null, bins_24h: 0, daily: []})]};
+  const ifcb = (d, opts, at = AT) => { const f = feed(); f.sources['ifcb-imaging'] = src('ifcb-imaging', d, {max: 336, read: '2026-12-09T09:58:00Z', ...opts})[1];
+    return byId(intake.intakeLayers(f, at))['ifcb-imaging']; };
+  const l = ifcb(data);
+  assert.deepEqual([l.feed, l.batch, l.state, l.valid_at, l.age_hours, l.max_age_hours, l.licence],
+    ['D0065', 3, 'current', '2026-12-08T21:07:22.000Z', 12.9, 336, 'IFCB licence']);
+  assert.equal(l.geometry, 'IFCB sites santa-cruz-municipal-wharf, mbari-power-buoy, del-mar-mooring');
+  assert.deepEqual(l.variables, [{name: 'concentration', units: 'ROIs/mL'}, {name: 'mean_24h', units: 'ROIs/mL'}]);
+  assert.equal(l.values.sites_with_data, 2);
+  assert.deepEqual(l.values.sites[1], {site: 'mbari-power-buoy', time: '2026-12-02T08:16:31.000Z', age_hours: 169.7, concentration: 2.8, mean_24h: 98.21, bins_24h: 44,
+    daily: [{date: '2026-12-07', mean: 22.62, bins: 60}, {date: '2026-12-08', mean: 19.79, bins: 44}]});
+  // Past the window (no bin time) and a failed read: withheld, listed; never a zero concentration.
+  assert.deepEqual(l.values.stale_sites, ['del-mar-mooring', 'stearns-wharf']);
+  assert.ok(!('newest_bin_at' in l.values.sites[0]) && !('latitude' in l.values.sites[0]));
+  // MBARI 14 days after its bin while Santa Cruz is fresh: MBARI alone is withheld.
+  const later = ifcb({...data, sites: [site('santa-cruz-municipal-wharf', '2026-12-16T08:00:00Z'), data.sites[1]]}, {}, Date.parse('2026-12-16T09:00:00Z'));
+  assert.deepEqual([later.state, later.values.sites.map(s => s.site), later.values.stale_sites], ['current', ['santa-cruz-municipal-wharf'], ['mbari-power-buoy', 'stearns-wharf']]);
+  // A site dated after now, or one whose newest bin has no value, is withheld; alone it leaves the layer unknown.
+  const future = ifcb({...data, sites: [site('santa-cruz-municipal-wharf', '2026-12-09T12:00:00Z')]});
+  assert.deepEqual([future.state, future.values], ['unknown', null]);
+  const empty = ifcb({...data, sites: [site('santa-cruz-municipal-wharf', '2026-12-08T21:07:22Z', {concentration: null})]});
+  assert.deepEqual([empty.state, empty.values], ['unknown', null]);
+  assert.match(empty.why, /no IFCB site has a bin with a value/);
+  assert.equal(ifcb(data, {status: 'stale'}).state, 'unknown');
+  // A feed without the job (Morro Bay has no IFCB site, or an older daily feed): one unknown placeholder.
+  const none = byId(intake.intakeLayers(feed(), NOW))['ifcb-imaging'];
+  assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0065', 3, 'unknown', null]);
+  assert.match(none.why, /no California IFCB read/);
 });
 
 test('Fish Brain intake: the NCEI PDO index (daily job "climate-pdo" shape) is a monthly layer dated at month end; past 45 days it is unknown', () => {

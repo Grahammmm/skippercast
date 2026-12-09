@@ -85,7 +85,7 @@ EXTRA_HOSTS = frozenset({
     "api.weather.gov", "api.tidesandcurrents.noaa.gov", "www.ndbc.noaa.gov",
     "services2.arcgis.com", "www.socalfishreports.com", "www.ecfr.gov",
     "opendap.co-ops.nos.noaa.gov", "nomads.ncep.noaa.gov", "aa.usno.navy.mil", "tgftp.nws.noaa.gov", "thredds.cdip.ucsd.edu",
-    "waterservices.usgs.gov", "www.ncei.noaa.gov", "erddap.sccoos.org",
+    "waterservices.usgs.gov", "www.ncei.noaa.gov", "erddap.sccoos.org", "ifcb.caloos.org",
     # SkipperCast's own published forecast tiles and API (forecast/local.py)
     "skippercast.com", "raw.githubusercontent.com",
     # Morro Bay monitor (monitor/collector.py)

@@ -781,6 +781,92 @@ def hab_sites(texts, now=None):
                     "total, dDA dissolved) and harmful-algae cell counts. Not a shellfish-safety or health advisory."}
 
 
+# California IFCB network dashboard (ifcb.caloos.org): how far back the ifcb-imaging job reads each site's bins.
+IFCB_WINDOW_DAYS = 14
+# The dashboard's concentration series: imaged particles (regions of interest) per mL of sea water, one value per bin.
+IFCB_AXIS = "ROIs / ml"
+IFCB_MAX = 1_000_000
+
+
+def ifcb_time(value):
+    """A dashboard timestamp as an aware UTC datetime; anything else fails (a changed contract is never misread)."""
+    if not isinstance(value, str):
+        raise ValueError("IFCB timestamp is not text")
+    return datetime.fromisoformat(iso_time(value).replace("Z", "+00:00"))
+
+
+def ifcb_in_window(latest, now):
+    """Whether a site's newest bin (`api/most_recent_bin`) is inside the read window, so its series is worth one GET."""
+    if not isinstance(latest, dict) or not isinstance(latest.get("pid"), str):
+        raise ValueError("IFCB most_recent_bin answer changed")
+    return now - ifcb_time(latest.get("timestamp")) <= timedelta(days=IFCB_WINDOW_DAYS)
+
+
+def ifcb_sites(reads, now):
+    """California IFCB network (registry D0065): each site's imaged particle concentration from its newest bins.
+
+    `reads` maps a dashboard dataset to `(latest, series)` - its `api/most_recent_bin` answer and its
+    `api/time-series/concentration?resolution=bin` answer for the last `IFCB_WINDOW_DAYS` (None when the newest bin is
+    older than that, so the series was not read) - or to the error a read raised. The series must say `ROIs / ml` at bin
+    resolution with one value per time, else the job fails. The dashboard writes 0 for a bin with no value (and for a
+    negative one), so 0, a negative or an unreadable value is None, never a zero concentration. Bins after `now` are
+    counted and left out. Per site: the newest bin with a value, the mean of the 24 h of bins ending there, and the
+    mean per UTC day for the newest 7 days. A site with no bin in the window keeps only its newest bin time (values None)
+    for the intake to withhold; a failed read is listed in `missing_sites`. `sample_at` is the newest site bin with a
+    value; no such bin at any site fails the job.
+    """
+    sites, missing, issues = [], [], []
+    for site, read in reads.items():
+        if isinstance(read, BaseException):
+            missing.append(site)
+            issues.append(f"{site}: read failed ({type(read).__name__})")
+            continue
+        latest, series = read
+        newest = ifcb_time((latest or {}).get("timestamp"))
+        row = {"site": site, "time": None, "newest_bin_at": newest.isoformat().replace("+00:00", "Z"),
+               "concentration": None, "mean_24h": None, "bins_24h": 0, "daily": [], "future_bins": 0}
+        if series is not None:
+            if not isinstance(series, dict) or series.get("y-axis") != IFCB_AXIS or series.get("resolution") != "bin" \
+                    or not isinstance(series.get("x"), list) or not isinstance(series.get("y"), list) \
+                    or len(series["x"]) != len(series["y"]):
+                raise ValueError(f"IFCB concentration series changed: {site}")
+            bins = []
+            for x, y in zip(series["x"], series["y"]):
+                at = ifcb_time(x)
+                if at > now:
+                    row["future_bins"] += 1
+                    continue
+                v = numeric(y) if not isinstance(y, bool) else None
+                bins.append((at, v if v is not None and 0 < v <= IFCB_MAX else None))
+            valued = sorted((b for b in bins if b[1] is not None), key=lambda b: b[0])
+            if valued:
+                last = valued[-1][0]
+                day = [v for at, v in valued if last - at <= timedelta(hours=24)]
+                by_date = {}
+                for at, v in valued:
+                    by_date.setdefault(at.date().isoformat(), []).append(v)
+                row.update(time=last.isoformat().replace("+00:00", "Z"), concentration=round(valued[-1][1], 2),
+                           mean_24h=round(sum(day) / len(day), 2), bins_24h=len(day),
+                           daily=[{"date": d, "mean": round(sum(vs) / len(vs), 2), "bins": len(vs)}
+                                  for d, vs in sorted(by_date.items())[-7:]])
+            if len(valued) < len(bins):
+                issues.append(f"{site}: {len(bins) - len(valued)} bins without a value (left out)")
+        if row["future_bins"]:
+            issues.append(f"{site}: {row['future_bins']} bins dated after the read (left out)")
+        sites.append(row)
+    dated = [s["time"] for s in sites if s["time"]]
+    if not dated:
+        raise ValueError(f"No IFCB site has a bin with a value in the last {IFCB_WINDOW_DAYS} days")
+    return {"sample_at": max(dated, key=lambda t: datetime.fromisoformat(t.replace("Z", "+00:00"))), "sites": sites,
+            "missing_sites": missing, "issues": issues, "window_days": IFCB_WINDOW_DAYS,
+            "units": {"concentration": "ROIs/mL", "mean_24h": "ROIs/mL"},
+            "license": "California IFCB network (SCCOOS, CeNCOOS): the dashboard states no licence; its SCCOOS ERDDAP copy "
+                       "(ca_ifcb_data) says free to use and redistribute, not for legal use; attribute the California "
+                       "IFCB network and SCCOOS",
+            "note": "Imaging FlowCytobot: imaged particles (mostly phytoplankton) per mL of sea water at a pier or "
+                    "mooring. Total concentration, not species counts and not a shellfish-safety or health advisory."}
+
+
 def page_watch(body, keywords):
     """Detect a reviewed page changing, without pretending to interpret law."""
     text = watch_content_v4(body)
