@@ -2,7 +2,8 @@
 
 Contracts protected: released fish are never counted as kept (an unmarked count is "kept or unspecified");
 a blank or unreadable count is flagged, never a zero catch; a trip printed twice is one trip while two
-different trips sharing boat and trip type both stay; re-running a window rewrites nothing and keeps the
+different trips sharing boat and trip type both stay; a city that is no region port keeps its slug, flagged;
+re-running a window rewrites nothing and keeps the
 first as-of; a failed or not-published read never replaces a stored ok day, and only ok days feed the
 outcomes file; store files (the HTTP cache too) are 0600 in 0700 directories and the store is refused, before
 anything is written, outside ~/.local/share (a configured XDG data home is never followed), inside any
@@ -87,6 +88,15 @@ class OutcomeRowTest(unittest.TestCase):
         self.assertEqual((first["anglers"], first["kept_or_unspecified"]), (None, {"Lingcod": 5, "Rockfish": 40}))
         self.assertIn("no-anglers", first["flags"])
 
+    def test_boat_link_without_a_name_keeps_the_trip_flagged_no_boat(self):
+        nameless = MORRO.replace('href="/charter_boats/synthetic-star.php"><b>Synthetic Star</b>',
+                                 'href="/charter_boats/.php">', 1)
+        row = counts.parse_scores(fx.page(DAY, nameless), DAY).rows[0]
+        first = ct.outcomes([row], "t", None, PORTS)[0][0]
+        self.assertEqual((first["port"], first["anglers"], first["boat_slug"]), ("morro-bay", 21, None))
+        self.assertEqual(first["flags"], ["no-boat", "generic-label"])
+        self.assertEqual(first["key"], "sfr:2026-07-04:synthetic-landing:-:3-4-day-trip")
+
     def test_repeat_is_one_trip_but_two_trips_on_one_key_both_stay(self):
         first = self.rows[0]
         other = counts.BoatDay(**{**first.to_json(), "catches": (counts.Catch("Lingcod", 1, False),)})
@@ -101,6 +111,12 @@ class OutcomeRowTest(unittest.TestCase):
                  "Overnight Trip": "multi", "1.5 Day Trip": "multi", "Extended 1.5 Day": "multi",
                  "Lobster": "other", None: "other"}
         self.assertEqual({k: ct.trip_class(k) for k in cases}, cases)
+
+    def test_city_that_is_not_a_region_port_keeps_its_slug_flagged(self):
+        far = counts.parse_scores(fx.page(DAY, fx.NORTH), DAY).rows
+        rows, _ = ct.outcomes([*self.rows, *far], "t", None, PORTS)
+        self.assertEqual([(r["port"], "not-region-port" in r["flags"]) for r in rows],
+                         [("morro-bay", False), ("port-san-luis", False), ("westport", True)])
 
 
 class StoreTest(unittest.TestCase):

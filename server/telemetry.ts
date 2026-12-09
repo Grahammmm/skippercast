@@ -20,7 +20,7 @@ import {hash} from './http.ts';
 import {ClientError} from './errors.ts';
 import type {Env} from './env.ts';
 
-export const FUNNEL_EVENTS = ['port_selected', 'map_viewed', 'forecast_viewed', 'spot_saved', 'offline_saved', 'install',
+export const FUNNEL_EVENTS = ['port_selected', 'map_viewed', 'spot_saved', 'offline_saved',
   // TA-W1: the Text Advisor's public pages (08 § Telemetry).
   'advisor_port_view', 'advisor_species_view', 'advisor_boat_view', 'advisor_cta'] as const;
 export type FunnelEvent = typeof FUNNEL_EVENTS[number];

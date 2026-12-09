@@ -1,0 +1,225 @@
+"""AGE-2225: the relief edge follows the NOAA ocean polygon, not whole raster cells (synthetic, no region data)."""
+import argparse
+import json
+
+import pytest
+
+from skippercast.relief import receipts, tiles
+
+pytestmark = pytest.mark.gis
+
+
+def _rgba(np, painted_cols):
+    rgba = np.zeros((256, 256, 4), dtype='uint8')
+    rgba[:, :painted_cols, 0] = np.arange(painted_cols, dtype='uint8')
+    rgba[:, :painted_cols, 1:3] = 90
+    rgba[:, :painted_cols, 3] = 255
+    return rgba
+
+
+def test_alpha_is_the_water_fraction_and_fill_closes_the_shore_strip():
+    np = pytest.importorskip('numpy')
+    pytest.importorskip('scipy')
+    rgba = _rgba(np, 100)
+    fraction = np.zeros((256, 256), dtype='float32')
+    fraction[:, :104] = 1        # NOAA water runs 4 px past the last relief cell...
+    fraction[:, 104] = 0.5       # ...with one partial shore pixel
+    fraction[:, :10] = 0         # and the relief's own landward cells are land
+
+    out = tiles.shore_edge(rgba, fraction, True, fill_px=8)
+
+    np.testing.assert_array_equal(out[:, :10, 3], 0)            # relief over land is clipped
+    np.testing.assert_array_equal(out[:, 10:104, 3], 255)
+    np.testing.assert_array_equal(out[:, 104, 3], 128)          # anti-aliased, not a whole cell
+    np.testing.assert_array_equal(out[:, 105:, 3], 0)
+    # The strip takes the nearest relief colour; the measured pixels keep theirs.
+    np.testing.assert_array_equal(out[:, 100:108, :3], np.broadcast_to(rgba[:, 99:100, :3], (256, 8, 3)))
+    np.testing.assert_array_equal(out[:, :100, :3], rgba[:, :100, :3])
+    np.testing.assert_array_equal(out[:, 108:, :3], 0)          # nothing beyond the fill distance
+
+
+def test_no_fill_at_certified_zooms_and_outside_the_clip_region():
+    np = pytest.importorskip('numpy')
+    pytest.importorskip('scipy')
+    rgba = _rgba(np, 100)
+    fraction = np.ones((256, 256), dtype='float32')
+
+    clipped = tiles.shore_edge(rgba, fraction, True, fill_px=0)
+    np.testing.assert_array_equal(clipped[..., 3] != 0, rgba[..., 3] != 0)
+    np.testing.assert_array_equal(clipped, rgba)
+
+    region = np.ones((256, 256), dtype=bool)
+    region[128:] = False
+    out = tiles.shore_edge(rgba, fraction, region, fill_px=8)
+    np.testing.assert_array_equal(out[:128, 100:108, 3], 255)
+    np.testing.assert_array_equal(out[128:, 100:, 3], 0)
+
+    empty = np.zeros_like(rgba)
+    np.testing.assert_array_equal(tiles.shore_edge(empty, fraction, True, fill_px=8), empty)
+
+
+def test_water_fraction_supersamples_the_polygon_on_the_tile_grid():
+    np = pytest.importorskip('numpy')
+    shapely = pytest.importorskip('shapely')
+    pytest.importorskip('rasterio')
+    builder = tiles._builder()
+    z, x, y = 15, 5261, 12907
+    transform, _ = builder.tile_grid(z, x, y, pad=0)
+    size, res = builder.TILE, transform.a
+    left, top = transform.c, transform.f
+    bottom = top - size * res
+    # Ocean west of a diagonal shore across the tile.
+    water = shapely.Polygon([(left - 1e4, bottom - 1e4), (left + 0.3 * size * res, bottom - 1e4),
+                             (left + 0.7 * size * res, top + 1e4), (left - 1e4, top + 1e4)])
+    shapely.prepare(water)
+
+    frac = tiles.water_fraction(water, z, x, y, builder)
+
+    assert frac.shape == (size, size) and frac.dtype == np.float32
+    assert frac[:, :50].min() == 1 and frac[:, -50:].max() == 0
+    edge = frac[(frac > 0) & (frac < 1)]
+    assert edge.size >= size // 2  # the shore crosses on partial pixels, not whole cells
+    np.testing.assert_array_equal(np.rint(edge * 16), edge * 16)  # 4 x 4 samples
+    assert abs(frac.mean() - 0.5) < 0.01
+
+    inside = shapely.box(left - 1, bottom - 1, left + size * res + 1, top + 1)
+    shapely.prepare(inside)
+    assert tiles.water_fraction(inside, z, x, y, builder).min() == 1
+    far = shapely.box(0, 0, 1, 1)
+    shapely.prepare(far)
+    assert tiles.water_fraction(far, z, x, y, builder).max() == 0
+
+
+def test_read_water_projects_the_reviewed_geojson_and_rejects_an_empty_one(tmp_path):
+    pytest.importorskip('shapely')
+    pytest.importorskip('pyproj')
+    path = tmp_path / 'water.geojson'
+    ring = [[-120.9, 35.3], [-120.8, 35.3], [-120.8, 35.4], [-120.9, 35.4], [-120.9, 35.3]]
+    path.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {'region_id': 'morro-bay'}, 'geometry': {'type': 'Polygon', 'coordinates': [ring]}}]}))
+    water = tiles.read_water(path)
+    west, south, east, north = water.bounds
+    assert water.geom_type == 'Polygon'
+    assert -13_459_000 < west < -13_458_000 and 4_190_000 < south < 4_215_000 and east > west and north > south
+
+    path.write_text(json.dumps({'type': 'FeatureCollection', 'features': []}))
+    with pytest.raises(receipts.ReceiptError):
+        tiles.read_water(path)
+
+
+def test_water_is_an_optional_stage_argument():
+    parser = argparse.ArgumentParser()
+    tiles.add_arguments(parser)
+    assert parser.parse_args([]).water is None
+    assert str(parser.parse_args(['--water', 'w.geojson']).water) == 'w.geojson'
+
+
+def test_render_with_water_ends_relief_at_the_noaa_shore(tmp_path, monkeypatch):
+    # Mosaic land (x < 120 m) as in the land-mask control; NOAA says the shore is a diagonal at
+    # x = 150..250 m. With --water no opaque pixel lies on NOAA land and the edge is anti-aliased.
+    np = pytest.importorskip('numpy')
+    rio = pytest.importorskip('rasterio')
+    pytest.importorskip('scipy')
+    from pyproj import Transformer
+    from rasterio.errors import NotGeoreferencedWarning
+    from rasterio.io import MemoryFile
+    from rasterio.warp import transform_bounds
+    import warnings
+
+    from skippercast import style
+    from skippercast.seafloor.rough_first import read_tiles
+    from tests.gis.test_relief_render_tiles import _grid
+    from tests.gis.test_relief_stage_adapters import pmtiles_metadata
+
+    monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, '1')
+    mosaic = np.full((30, 30), -10, dtype='float32')
+    mosaic[:, :12] = 5
+    bg = _grid(rio, tmp_path / 'mosaic.tif', mosaic, (0, 300), 10)
+    native = _grid(rio, tmp_path / 'native.tif', np.full((420, 420), -1, dtype='float32'), (-60, 360), 1)
+    row = dict(id='synthetic', resolution_m=1, path=str(native), max_zoom=15)
+    bounds = transform_bounds('EPSG:3310', 'EPSG:4326', 5, 5, 295, 295, densify_pts=21)
+    to_wgs = Transformer.from_crs('EPSG:3310', 'EPSG:4326', always_xy=True)
+    ring = [list(to_wgs.transform(px, py)) for px, py in ((150, -500), (2000, -500), (2000, 1000), (250, 1000), (150, -500))]
+    path = tmp_path / 'water.geojson'
+    path.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {}, 'geometry': {'type': 'Polygon', 'coordinates': [ring]}}]}))
+    water = tiles.read_water(path)
+    builder = tiles._builder()
+    baked = style.load().view('baked')
+
+    archives = {}
+    for name, shore in (('plain', None), ('shore', water)):
+        out = tmp_path / name
+        out.mkdir()
+        tiles._render(bg, tmp_path / 'native.json', [row], bounds, out, 'synthetic', baked, water=shore)
+        archives[name] = (read_tiles((out / 'relief.pmtiles').read_bytes()), pmtiles_metadata(out / 'relief.pmtiles'))
+    assert 'shore_edge' not in archives['plain'][1]
+    assert archives['shore'][1]['shore_edge']['fill_m'] == tiles.SHORE_FILL_M
+
+    def counts(archive):
+        partial = land = 0
+        for (z, x, y), blob in archive.items():
+            if z < 14:
+                continue
+            with warnings.catch_warnings(), MemoryFile(blob, ext='.png') as memory:
+                warnings.simplefilter('ignore', NotGeoreferencedWarning)
+                with memory.open(driver='PNG') as image:
+                    alpha = image.read(4) if image.count == 4 else np.full((image.height, image.width), 255, 'uint8')
+            fraction = tiles.water_fraction(water, z, x, y, builder)
+            land += np.count_nonzero((alpha != 0) & (fraction == 0))
+            partial += np.count_nonzero((alpha > 0) & (alpha < 255))
+        return land, partial
+
+    plain_land, plain_partial = counts(archives['plain'][0])
+    assert plain_land > 0 and plain_partial == 0, 'control: whole-cell relief paints over NOAA land'
+    land, partial = counts(archives['shore'][0])
+    assert land == 0 and partial > 0, (land, partial)
+
+
+def test_shore_clip_never_changes_survey_support_or_coverage(tmp_path, monkeypatch):
+    # RETURN 1 (PR #4134): every supported native-zoom tile is clipped away entirely as NOAA land,
+    # while the z<=13 overview survives. Support and coverage must match the no-water run; the
+    # per-zoom tile counts must still match the tiles the archive holds.
+    np = pytest.importorskip('numpy')
+    rio = pytest.importorskip('rasterio')
+    shapely = pytest.importorskip('shapely')
+    pytest.importorskip('scipy')
+    from rasterio.warp import transform_bounds
+
+    from skippercast import style
+    from skippercast.seafloor.rough_first import read_tiles
+    from tests.gis.test_relief_render_tiles import _grid
+    from tests.gis.test_relief_stage_adapters import pmtiles_metadata
+
+    monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, '1')
+    bg = _grid(rio, tmp_path / 'mosaic.tif', np.full((30, 30), -10, dtype='float32'), (0, 300), 10)
+    native = _grid(rio, tmp_path / 'native.tif', np.full((420, 420), -1, dtype='float32'), (-60, 360), 1)
+    row = dict(id='synthetic', resolution_m=1, path=str(native), max_zoom=15)
+    bounds = transform_bounds('EPSG:3310', 'EPSG:4326', 5, 5, 295, 295, densify_pts=21)
+    baked = style.load().view('baked')
+
+    def fraction(water, z, x, y, builder, samples=tiles.SHORE_SAMPLES):
+        return np.full((builder.TILE, builder.TILE), 0.0 if z >= 14 else 1.0, dtype='float32')
+
+    monkeypatch.setattr(tiles, 'water_fraction', fraction)
+    runs = {}
+    for name, shore in (('plain', None), ('shore', shapely.box(0, 0, 1, 1))):
+        out = tmp_path / name
+        out.mkdir()
+        tiles._render(bg, tmp_path / 'native.json', [row], bounds, out, 'synthetic', baked, water=shore)
+        archive = read_tiles((out / 'relief.pmtiles').read_bytes())
+        runs[name] = (archive, pmtiles_metadata(out / 'relief.pmtiles'), (out / 'coverage.json').read_bytes())
+
+    plain, shore = runs['plain'], runs['shore']
+    assert any(z >= 14 for z, _, _ in plain[0]) and not any(z >= 14 for z, _, _ in shore[0])
+    assert shore[1]['maxzoom'] == 13
+    assert shore[2] == plain[2], 'coverage must not drop the native sources'
+    assert [s['id'] for s in json.loads(shore[2])['native']] == ['synthetic']
+    plain_zoom, shore_zoom = plain[1]['native_support_by_zoom'], shore[1]['native_support_by_zoom']
+    assert plain_zoom.keys() == shore_zoom.keys()
+    for z, entry in shore_zoom.items():
+        assert entry['sources'] == plain_zoom[z]['sources'], z
+        held = sum(1 for key in shore[0] if key[0] == int(z))
+        assert entry['tiles'] == held and plain_zoom[z]['tiles'] == held + entry['shore_clipped'], z
+    assert shore_zoom['15']['sources'] and shore_zoom['15']['tiles'] == 0 and shore_zoom['15']['shore_clipped'] > 0
+    assert all('shore_clipped' not in entry for entry in plain_zoom.values())

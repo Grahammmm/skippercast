@@ -136,6 +136,16 @@ class ParseScoresTest(unittest.TestCase):
         self.assertEqual((result.status, [r.anglers for r in result.rows]), ("ok", [None, 8]))
         self.assertEqual(result.rows[0].catches[0], counts.Catch("Rockfish", 40, False))
 
+    def test_boat_link_without_a_name_keeps_the_trip_and_never_matches(self):
+        nameless = CENTRAL.replace('href="/charter_boats/synthetic-star-sh.php"><b>Synthetic Star (SH)</b>',
+                                   'href="/charter_boats/.php">', 1)
+        result = counts.parse_scores(page(DAY, nameless), DAY)
+        first = result.rows[0]
+        self.assertEqual((result.status, first.boat, first.boat_name, first.boat_slug), ("ok", "", "", None))
+        self.assertEqual((first.landing_slug, first.city, first.anglers), ("synthetic-landing", "Synthetic Harbor", 21))
+        self.assertEqual(match.match(first, REGISTRY, 55.0).reason, "no-registry-name")
+        self.assertEqual(match.reused_names(result.rows), frozenset())
+
     def test_window_is_bounded(self):
         self.assertEqual(counts.days("2026-07-03", "2026-07-05"), ["2026-07-03", "2026-07-04", "2026-07-05"])
         with self.assertRaises(ValueError):

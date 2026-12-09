@@ -106,7 +106,7 @@ test('only allowed origins may post, and PUBLIC_LIMITER applies', async () => {
 });
 
 test('unknown regions are recorded as other; messages are scrubbed server-side', () => {
-  const batch = parseBatch({build: 'dev', events: [funnel('forecast_viewed', 'atlantis'), funnel('map_viewed')]});
+  const batch = parseBatch({build: 'dev', events: [funnel('offline_saved', 'atlantis'), funnel('map_viewed')]});
   assert.deepEqual(batch.events.map(e => e.region), ['other', '']);
   assert.equal(scrub('Failed https://a.test/x?token=1 for bob@example.org id 12345678'), 'Failed https://a.test/x for [email] id #');
   assert.ok(scrub('y'.repeat(400)).length <= 96);
@@ -127,9 +127,9 @@ test('at most 10 events a batch, and repeated funnel events in one batch are wri
   assert.equal(MAX_EVENTS, client.BATCH_SIZE);
   assert.throws(() => parseBatch({build: 'dev', events: Array.from({length: 11}, (_, i) => funnel('map_viewed', 'r' + i))}));
   const batch = parseBatch({build: 'dev', events: [funnel('map_viewed', 'morro-bay'), funnel('map_viewed', 'morro-bay'), funnel('map_viewed'),
-    funnel('forecast_viewed', 'atlantis'), funnel('forecast_viewed', 'narnia'), {type: 'error', kind: 'error', message: 'a'}, {type: 'error', kind: 'error', message: 'a'}]});
+    funnel('offline_saved', 'atlantis'), funnel('offline_saved', 'narnia'), {type: 'error', kind: 'error', message: 'a'}, {type: 'error', kind: 'error', message: 'a'}]});
   assert.deepEqual(batch.events.map(e => e.type === 'funnel' ? `${e.name}:${e.region}` : e.type),
-    ['map_viewed:morro-bay', 'map_viewed:', 'forecast_viewed:other', 'error', 'error'], 'unknown regions collapse to other before the repeat check');
+    ['map_viewed:morro-bay', 'map_viewed:', 'offline_saved:other', 'error', 'error'], 'unknown regions collapse to other before the repeat check');
   const {points, ANALYTICS} = sink();
   assert.equal((await worker.fetch(post({build: 'dev', events: Array(5).fill(funnel('spot_saved', 'morro-bay'))}), {ANALYTICS})).status, 204);
   assert.equal(of(points, 'client_event').length, 1);
@@ -165,12 +165,12 @@ test('Do Not Track and Global Privacy Control opt out', () => {
 
 test('events batch until BATCH_SIZE or the flush timer, and each step counts once per page and region', () => {
   const {t, sent, timers} = harness();
-  t.track('map_viewed'); t.track('map_viewed'); t.track('forecast_viewed');
+  t.track('map_viewed'); t.track('map_viewed'); t.track('offline_saved');
   assert.equal(sent.length, 0);
   assert.equal(timers.length, 1, 'one timer per batch');
   assert.equal(timers[0].ms, client.FLUSH_MS);
   timers[0].run();
-  assert.deepEqual(sent, [{build: '0123456789', events: [{type: 'funnel', name: 'map_viewed', region: 'morro-bay'}, {type: 'funnel', name: 'forecast_viewed', region: 'morro-bay'}]}]);
+  assert.deepEqual(sent, [{build: '0123456789', events: [{type: 'funnel', name: 'map_viewed', region: 'morro-bay'}, {type: 'funnel', name: 'offline_saved', region: 'morro-bay'}]}]);
   t.track('map_viewed', {region: 'other-port'});
   t.track('port_selected', {region: 'morro-bay', flush: true});
   assert.equal(sent.length, 2, 'flush: true sends at once (the page may navigate away)');
