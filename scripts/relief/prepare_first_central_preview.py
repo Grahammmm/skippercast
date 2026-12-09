@@ -23,6 +23,7 @@ from skippercast.relief import envelope, package, qa as relief_qa, receipts, sta
 ORIGIN = 'https://github.com/Grahammmm/skippercast.git'
 DETAIL = 'layers/contours/contours.geojson'
 OVERVIEW = 'layers/contours/contours-overview.geojson'
+FISH_BRAIN_BUILD = 'scripts/advisor/build-fish-brain-regions.mjs'
 
 
 def git(tree, *args):
@@ -81,6 +82,14 @@ def verified_inputs(review, region, pin):
     return pointer, pair
 
 
+def rebuild_fish_brain(tree):
+    """Rebuild the Fish Brain door list, which records each region's relief pointer (tests/test_fish_brain_door.mjs
+    fails on drift); return its path when the new pointer changed it. Stage scope admits only that field."""
+    subprocess.run(['node', str(tree / FISH_BRAIN_BUILD)], cwd=tree, check=True, timeout=120,
+                   stdout=subprocess.DEVNULL)
+    return {controller.FISH_BRAIN} if git(tree, 'diff', '--name-only', '--', controller.FISH_BRAIN) else set()
+
+
 def assemble(root, base, region, review, pin, out):
     root = root.resolve(strict=True)
     if len(review.parents) < 3 or review.absolute() != review.resolve(strict=True):
@@ -109,6 +118,7 @@ def assemble(root, base, region, review, pin, out):
         platform.build(tree)
         if sources.main(['--root', str(tree)]) or sources.main(['--root', str(tree), '--check']):
             raise ValueError('Sources rebuild failed')
+        paths |= rebuild_fish_brain(tree)
         for path, raw in zip(chart, pair, strict=True):
             # Repository publishing may change review metadata, not the QA'd geometry or attributes.
             generated = package.decode_document((tree / path).read_bytes())
@@ -117,7 +127,7 @@ def assemble(root, base, region, review, pin, out):
         git(tree, 'add', '--', *sorted(paths))
         if (set(git(tree, 'diff', '--cached', '--name-only').splitlines()) != paths
                 or git(tree, 'diff', '--name-only') or git(tree, 'ls-files', '--others', '--exclude-standard')):
-            raise ValueError('candidate does not change exactly the six first-preview paths')
+            raise ValueError('candidate does not change exactly the first-preview paths')
         git(tree, 'diff', '--cached', '--check')
         result = Path(scratch) / 'result'
         result.mkdir(mode=0o700)

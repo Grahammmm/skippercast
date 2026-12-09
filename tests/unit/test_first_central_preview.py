@@ -1,9 +1,12 @@
 """The first-preview command must not leave a candidate beside stale contours."""
+import json
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
 from scripts.relief import prepare_first_central_preview as producer
+from tests._support import ROOT
 from tests.unit.test_central_region_packet_compare import GEN, stage, write
 
 
@@ -78,3 +81,33 @@ def test_refuses_contour_receipt_replaced_since_qa(packet):
     stage(root, 'contours', 'f' * 64)
     with pytest.raises(ValueError, match='current contours does not match'):
         producer.verified_inputs(env, root.name, pin)
+
+
+def _region(region_id, west):
+    point = {'id': f'{region_id}-point', 'name': 'Point', 'latitude': 34.0, 'longitude': west + 0.1}
+    return {'id': region_id, 'name': region_id, 'status': 'preview', 'timezone': 'America/Los_Angeles',
+            'fishing_bounds': [west, 33.0, west + 0.5, 34.5], 'forecast_points': [point],
+            'default_forecast_point': point['id'], 'marine_zones': {}, 'daily_feed': 'd', 'intelligence_feed': 'i'}
+
+
+def test_first_pointer_rebuilds_the_fish_brain_door_list(tmp_path):
+    # FB02 (tests/test_fish_brain_door.mjs) fails a region PR whose door list still says relief_pointer false.
+    tree = tmp_path / 'tree'
+    build = tree / producer.FISH_BRAIN_BUILD
+    build.parent.mkdir(parents=True)
+    build.write_bytes((ROOT / producer.FISH_BRAIN_BUILD).read_bytes())
+    for region_id, west in (('alpha-coast', -120.0), ('beta-coast', -119.0)):
+        path = tree / 'regions' / region_id / 'region.json'
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(_region(region_id, west)))
+    (tree / 'catalog/advisor').mkdir(parents=True)
+    (tree / 'catalog/relief').mkdir()
+    subprocess.run(['node', str(build)], cwd=tree, check=True, capture_output=True)
+    for args in (('init', '-q'), ('add', '-A'), ('-c', 'user.name=F', '-c', 'user.email=f@example.invalid',
+                                                  'commit', '-q', '-m', 'main')):
+        subprocess.run(['git', '-C', str(tree), *args], check=True, capture_output=True)
+    assert producer.rebuild_fish_brain(tree) == set()  # no new pointer, nothing to carry
+    (tree / 'catalog/relief/alpha-coast.json').write_text('{}\n')
+    assert producer.rebuild_fish_brain(tree) == {producer.controller.FISH_BRAIN}
+    rows = json.loads((tree / producer.controller.FISH_BRAIN).read_text())['regions']
+    assert {r['id']: r['relief_pointer'] for r in rows} == {'alpha-coast': True, 'beta-coast': False}
