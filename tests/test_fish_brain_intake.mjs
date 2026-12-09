@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'hab-sampling', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -325,6 +325,39 @@ test('Fish Brain intake: the NCEI PDO index (daily job "climate-pdo" shape) is a
   const none = byId(intake.intakeLayers(feed(), NOW))['climate-pdo'];
   assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0113', 3, 'unknown', null]);
   assert.match(none.why, /no NCEI PDO index/);
+});
+
+test('Fish Brain intake: CalHABMAP sampling (daily job "hab-sampling" shape) keeps sites sampled in the last 21 days; older ones are withheld', () => {
+  // The source as parsers.hab_sites writes it for Morro Bay on 2026-12-09 (Cal Poly Pier 2026-12-06; the bay sites paused since October).
+  const site = (s, t, extra = {}) => ({site: s, time: t, depth: 0.5, Temp: 18.4, Avg_Chloro: 0.6, pDA: null, tDA: null, dDA: null,
+    Pseudo_nitzschia_delicatissima_group: 3731.537, Pseudo_nitzschia_seriata_group: 0, Alexandrium_spp: 0, Dinophysis_spp: 0, ...extra});
+  const data = {sample_at: '2026-12-06T17:32:00Z', missing_sites: ['MorroBayBackBay'], issues: ['MorroBayBackBay: read failed (HTTPStatusError)'],
+    units: {Temp: 'degree_C', Avg_Chloro: 'mg/m3', pDA: 'ng/mL', tDA: 'ng/mL', dDA: 'ng/mL', Pseudo_nitzschia_delicatissima_group: 'cells/L',
+      Pseudo_nitzschia_seriata_group: 'cells/L', Alexandrium_spp: 'cells/L', Dinophysis_spp: 'cells/L'}, license: 'SCCOOS licence',
+    sites: [site('CalPolyPier', '2026-12-06T17:32:00Z'), site('MorroBayFrontBay', '2026-10-13T18:20:00Z', {Pseudo_nitzschia_delicatissima_group: null})]};
+  const habs = (d, opts, at = NOW) => { const f = feed(); f.sources['hab-sampling'] = src('hab-sampling', d, {max: 504, ...opts})[1];
+    return byId(intake.intakeLayers(f, at))['hab-sampling']; };
+  const h = habs(data);
+  assert.deepEqual([h.feed, h.batch, h.state, h.valid_at, h.age_hours, h.max_age_hours, h.licence],
+    ['D0063', 3, 'current', '2026-12-06T17:32:00.000Z', 50.5, 504, 'SCCOOS licence']);
+  assert.equal(h.geometry, 'sampling sites CalPolyPier, MorroBayFrontBay');
+  assert.deepEqual(h.variables.find(v => v.name === 'pDA'), {name: 'pDA', units: 'ng/mL'});
+  assert.equal(h.values.sites_with_data, 1);
+  assert.deepEqual(h.values.stale_sites, ['MorroBayFrontBay', 'MorroBayBackBay']);
+  const cal = h.values.sites[0];
+  // Not measured stays null; a counted 0 stays 0.
+  assert.deepEqual([cal.site, cal.age_hours, cal.pDA, cal.Pseudo_nitzschia_seriata_group, cal.Pseudo_nitzschia_delicatissima_group], ['CalPolyPier', 50.5, null, 0, 3731.537]);
+  assert.ok(!('depth' in cal) && !('latitude' in cal));
+  // Every site over 21 days old (or dated in the future): unknown, values withheld; a failed read: unknown.
+  const late = habs(data, {}, Date.parse('2026-12-27T18:00:00Z'));
+  assert.deepEqual([late.state, late.values], ['unknown', null]);
+  const future = habs({...data, sites: [site('CalPolyPier', iso(-2))]});
+  assert.deepEqual([future.state, future.values], ['unknown', null]);
+  assert.equal(habs(data, {status: 'failed'}).state, 'unknown');
+  // A feed without the job (a region with no site sampling now, or an older daily feed): one unknown placeholder.
+  const none = byId(intake.intakeLayers(feed(), NOW))['hab-sampling'];
+  assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0063', 3, 'unknown', null]);
+  assert.match(none.why, /no CalHABMAP sampling/);
 });
 
 test('Fish Brain intake: the published CDIP MOP nearshore feed gives each site\'s model hour now; stale or errored sites are withheld', async () => {

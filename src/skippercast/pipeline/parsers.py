@@ -723,6 +723,59 @@ def pdo_index(text):
                     "Negative = cool phase off California. Not a bite signal by itself."}
 
 
+# CalHABMAP SCCOOS ERDDAP columns read by the hab-sampling job: column -> the unit its second CSV row must state.
+HAB_COLUMNS = {
+    "time": "UTC", "depth": "m", "Temp": "degree_C",
+    "Avg_Chloro": "mg/m3", "pDA": "ng/mL", "tDA": "ng/mL", "dDA": "ng/mL", "Pseudo_nitzschia_delicatissima_group": "cells/L",
+    "Pseudo_nitzschia_seriata_group": "cells/L", "Alexandrium_spp": "cells/L", "Dinophysis_spp": "cells/L",
+}
+HAB_QUERY = ",".join(HAB_COLUMNS) + "&orderByMax(%22time%22)"
+# Readable ranges; a value outside its range is left out (None), never clipped or read as 0.
+HAB_LIMITS = {"depth": (0, 100), "Temp": (-2, 40), "Avg_Chloro": (0, 1000), "pDA": (0, 100_000), "tDA": (0, 100_000),
+              "dDA": (0, 100_000), "Pseudo_nitzschia_delicatissima_group": (0, 1e10),
+              "Pseudo_nitzschia_seriata_group": (0, 1e10), "Alexandrium_spp": (0, 1e10), "Dinophysis_spp": (0, 1e10)}
+
+
+def hab_sites(texts):
+    """CalHABMAP pier and bay HAB sampling (registry D0063): each site's newest sample.
+
+    `texts` maps a site (SCCOOS dataset HABs-<site>) to the CSV of its newest sample (`HAB_QUERY`), or to the error its
+    read raised. The header and units rows must be exactly the requested columns and units, else the job fails (a
+    changed contract is never misread). NaN (not measured) and an out-of-range value are None, never 0; a measured 0
+    (no cells counted, no toxin detected) is kept. A site whose read failed, or which returns no row or more than one
+    row for its newest time (two depths), is listed in `missing_sites` with the reason in `issues`.
+    """
+    names, units = list(HAB_COLUMNS), list(HAB_COLUMNS.values())
+    sites, missing, issues = [], [], []
+    for site, text in texts.items():
+        if isinstance(text, BaseException):
+            missing.append(site)
+            issues.append(f"{site}: read failed ({type(text).__name__})")
+            continue
+        lines = list(csv.reader((text or "").splitlines()))
+        if len(lines) < 2 or lines[0] != names or lines[1] != units:
+            raise ValueError(f"CalHABMAP columns or units changed: {site}")
+        data = [row for row in lines[2:] if row]
+        if len(data) != 1 or len(data[0]) != len(names):
+            missing.append(site)
+            issues.append(f"{site}: {len(data)} rows for its newest sample; withheld")
+            continue
+        row = dict(zip(names, data[0]))
+        values = {}
+        for name, (low, high) in HAB_LIMITS.items():
+            v = numeric(row[name])
+            values[name] = v if v is not None and low <= v <= high else None
+        sites.append({"site": site, "time": iso_time(row["time"]), **values})
+    if not sites:
+        raise ValueError("No CalHABMAP site returned a sample")
+    return {"sample_at": max(s["time"] for s in sites), "sites": sites, "missing_sites": missing, "issues": issues,
+            "units": {k: u for k, u in HAB_COLUMNS.items() if k in HAB_LIMITS},
+            "license": "SCCOOS / CalHABMAP: may be used and redistributed for free, not intended for legal use; "
+                       "attribute CalHABMAP and SCCOOS",
+            "note": "Weekly CalHABMAP pier and bay samples: temperature, chlorophyll, domoic acid (pDA particulate, tDA "
+                    "total, dDA dissolved) and harmful-algae cell counts. Not a shellfish-safety or health advisory."}
+
+
 def page_watch(body, keywords):
     """Detect a reviewed page changing, without pretending to interpret law."""
     text = watch_content_v4(body)

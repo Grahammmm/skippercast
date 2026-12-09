@@ -310,6 +310,7 @@ class LegacyStationBytesTests(TestCase):
                  patch.object(daily, "CWF_ZONES", frozenset()), \
                  patch.object(daily, "RIVER_SITES", {}), \
                  patch.object(daily, "CLIMATE_INDICES", {}), \
+                 patch.object(daily, "HAB_SITES", {}), \
                  patch.dict(os.environ, {"GITHUB_RUN_ID": ""}):
                 feed = module.collect(NOW, days=0) if module is daily else module.collect(NOW)
             actual = (json.dumps(feed, separators=(",", ":"), allow_nan=False) + "\n").encode()
