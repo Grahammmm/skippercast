@@ -22,8 +22,12 @@ UA = http.USER_AGENT
 # 5xx and 429 are retried (with backoff and Retry-After); other 4xx fail at once.
 RETRY_STATUSES = frozenset(range(500, 600)) | {429}
 ERDDAP = "https://coastwatch.pfeg.noaa.gov/erddap"
+# USNO one-day sun and moon data (registry D0107); US Government work, no key, robots.txt absent (checked 2026-12-08).
+USNO_ONEDAY = "https://aa.usno.navy.mil/api/rstt/oneday"
 # TECK.net daily dock totals; the fleet teck-reports adapter reads the same sites' boat pages.
 TECK_DOCK_TOTALS = "https://www.socalfishreports.com/dock_totals/boats.php?date="
+# Region tide stations where NOAA CO-OPS serves observed water level (checked 2026-12-08; the others are prediction-only).
+WATER_LEVEL_STATIONS = frozenset({"9410170", "9410660", "9411340", "9412110", "9413450", "9418767", "9419750"})
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
 DATASETS = {
     "sst": ("jplMURSST41", ["analysed_sst", "analysis_error", "mask"], 5, 72),
@@ -325,6 +329,14 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
                    "time_zone": "gmt", "units": "english", "interval": "hilo", "format": "json"}
     url = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?" + urlencode(tide_params)
     jobs.append(("tides", tide_source_name(stations["tide_name"]), "prediction", url, 36, lambda c, u=url, s=stations["tide"], n=stations["tide_note"]: parsers.tides(c.get(u, True), s, n)))
+    # Observed water level (registry D0094) at the same station, last 24 h, only where CO-OPS serves it (a
+    # prediction-only station would fail daily and mark the feed degraded); its own kind keeps it out of buoy readers.
+    if stations["tide"] in WATER_LEVEL_STATIONS:
+        level_url = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?" + urlencode({
+            "product": "water_level", "application": "SkipperCast", "station": stations["tide"], "datum": "MLLW",
+            "range": 24, "time_zone": "gmt", "units": "english", "format": "json"})
+        jobs.append(("water-level", f"NOAA {stations['tide']} observed water level", "water-level", level_url, 6,
+                     lambda c, u=level_url, s=stations["tide"]: parsers.water_level(c.get(u, True), s)))
     for zone in dict.fromkeys(region["marine_zones"].values()):
         url = f"https://api.weather.gov/alerts/active/zone/{zone}"
         jobs.append(("alerts-" + zone, "NWS " + zone + " advisories", "advisory", url, 36, lambda c, u=url: parsers.alerts(c.get(u, True))))
@@ -352,6 +364,18 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     for model in config["model_ids"]:
         url, loader = model_loader(model, points)
         jobs.append(("model-" + model, model + " (SkipperCast NOAA/ECMWF tiles)", "forecast", url, 36, loader))
+    # Sun and moon for the local day at the harbor (Fish Brain intake, D0107). USNO takes only a fixed offset, so each
+    # UTC day the local day touches is read in UTC (tz=0) and the parser keeps the events between this day's local
+    # midnights in the region's zone (exact on 23 h and 25 h DST days). Its own kind keeps it out of the brief readers.
+    harbor = region.get("harbor") or {}
+    lat, lon = harbor.get("latitude"), harbor.get("longitude")
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lat, lon)):
+        zone = ZoneInfo(region["timezone"])
+        start, end = parsers.local_day_bounds(local_day, zone)
+        urls = {d: USNO_ONEDAY + "?" + urlencode({"date": d.isoformat(), "coords": f"{lat:.4f},{lon:.4f}", "tz": "0"})
+                for d in sorted({start.date(), (end - timedelta(microseconds=1)).date()})}
+        jobs.append(("astronomy", f"USNO sun and moon at {harbor.get('name') or 'the harbor'}", "astronomy", next(iter(urls.values())), 25,
+                     lambda c, u=urls, d=local_day, z=zone: parsers.astronomy({k: c.get(v, True) for k, v in u.items()}, d, z)))
     def run(job):
         from .failover import station_chain, ordered_source
         role = "tide" if job[0] == "tides" else next((r for r in ("nearshore_buoy", "offshore_buoy")

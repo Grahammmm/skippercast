@@ -81,6 +81,12 @@ class OutcomeRowTest(unittest.TestCase):
                          ("port-san-luis", {}, {}))
         self.assertEqual((second["catch_status"], second["flags"]), ("empty", ["catch-empty"]))
 
+    def test_negative_anglers_typo_keeps_the_trip_flagged_no_anglers(self):
+        row = counts.parse_scores(fx.page(DAY, MORRO.replace("21 Anglers", "-8 Anglers", 1)), DAY).rows[0]
+        first = ct.outcomes([row], "t", None, PORTS)[0][0]
+        self.assertEqual((first["anglers"], first["kept_or_unspecified"]), (None, {"Lingcod": 5, "Rockfish": 40}))
+        self.assertIn("no-anglers", first["flags"])
+
     def test_repeat_is_one_trip_but_two_trips_on_one_key_both_stay(self):
         first = self.rows[0]
         other = counts.BoatDay(**{**first.to_json(), "catches": (counts.Catch("Lingcod", 1, False),)})

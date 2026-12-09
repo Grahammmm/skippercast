@@ -135,14 +135,15 @@ def _page_date(root: Node) -> str | None:
 
 
 def _number(text: str, url: str) -> int | None:
-    """``"28 Anglers"`` -> 28; a blank cell is None and anything else is a changed layout."""
+    """``"28 Anglers"`` -> 28; a blank cell or a negative count (a publisher typo such as ``"-8 Anglers"``)
+    is None, and anything else is a changed layout."""
     text = " ".join(text.split())
     if not text:
         return None
-    match = re.fullmatch(r"(\d+)\s+Anglers?", text, re.I)
+    match = re.fullmatch(r"(-?)(\d+)\s+Anglers?", text, re.I)
     if not match:
         raise LayoutError(url, "trip row whose anglers cell is not '<n> Anglers'")
-    return int(match[1])
+    return None if match[1] else int(match[2])
 
 
 def _is_header(cols: list[Node]) -> bool:

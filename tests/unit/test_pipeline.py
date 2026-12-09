@@ -242,6 +242,19 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parsers.tides({"error": {"message": "outage"}}, "9413450", "Monterey reference")
 
+    def test_water_level_keeps_hourly_readings_and_never_zero_fills(self):
+        rows = [{"t": "2026-12-08 19:54", "v": "3.868", "q": "p"}, {"t": "2026-12-08 20:00", "v": "3.747", "q": "p"},
+                {"t": "2026-12-08 20:06", "v": "", "q": "p"}, {"t": "2026-12-08 20:12", "v": "3.5", "q": "p"}]
+        r = parsers.water_level({"metadata": {"id": "9412110"}, "data": rows}, "9412110")
+        self.assertEqual((r["datum"], r["units"], r["sample_at"], r["latest_ft"]), ("MLLW", "ft", "2026-12-08T20:12:00Z", 3.5))
+        self.assertEqual([o["time"] for o in r["observations"]], ["2026-12-08T20:00:00Z", "2026-12-08T20:12:00Z"])
+        self.assertEqual(r["blank_readings"], 1)
+        for bad, station in [({"error": {"message": "No data was found."}}, "9412110"),
+                             ({"metadata": {"id": "9413450"}, "data": rows}, "9412110"),
+                             ({"metadata": {"id": "9412110"}, "data": [{"t": "2026-12-08 20:00", "v": ""}]}, "9412110")]:
+            with self.assertRaises(ValueError):
+                parsers.water_level(bad, station)
+
     def _tide_data(self, *rows):
         return {"predictions": [{"t": t, "v": v, "type": k} for t, v, k in rows]}
 
