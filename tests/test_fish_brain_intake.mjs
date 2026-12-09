@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'coastal-forecast', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'coastal-forecast', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -267,6 +267,41 @@ test('Fish Brain intake: NWS Coastal Waters Forecast (daily job "coastal-forecas
   const none = byId(intake.intakeLayers(feed(), NOW))['coastal-forecast'];
   assert.deepEqual([none.feed, none.state, none.values], ['D0086', 'unknown', null]);
   assert.match(none.why, /no NWS Coastal Waters Forecast/);
+});
+
+test('Fish Brain intake: USGS river gauges (daily job "river-gauges" shape) give each gauge\'s newest discharge and stage; stale or no-data is withheld', () => {
+  // The source as parsers.river_gauges writes it (Avila Beach serves stage only while its rating is developed).
+  const p = (age, value, first = value, extra = {}) => ({time: iso(age), value, provisional: true, first_time: iso(age + 24), first_value: first,
+    min: Math.min(value, first), max: Math.max(value, first), readings: 96, ...extra});
+  const usgs = (stations, opts, at = NOW) => { const f = feed(); f.sources['river-gauges'] = src('river-gauges', {sample_at: iso(0.5), stations,
+    missing_sites: ['11143000'], issues: [], units: {discharge_cfs: 'ft3/s', gage_height_ft: 'ft'}, license: 'USGS licence'}, opts)[1];
+    return byId(intake.intakeLayers(f, at))['river-gauges']; };
+  const gauges = [{site: '11142010', name: 'SAN LUIS OBISPO C A AVILA BEACH CA', discharge_cfs: null, gage_height_ft: p(0.5, 6.35, 6.1)},
+    {site: '11152500', name: 'SALINAS R NR SPRECKELS CA', discharge_cfs: p(1, 0), gage_height_ft: p(8, 3.2)},
+    {site: '11160000', name: 'SOQUEL C A SOQUEL CA', discharge_cfs: p(7, 12), gage_height_ft: null}];
+  const r = usgs(gauges);
+  assert.deepEqual([r.feed, r.batch, r.state, r.geometry, r.valid_at, r.age_hours, r.max_age_hours, r.licence],
+    ['D0099', 2, 'current', 'gauges 11142010, 11152500, 11160000', iso(0.5), 0.5, 6, 'USGS licence']);
+  assert.deepEqual(r.variables.map(v => [v.name, v.units]), [['discharge_cfs', 'ft3/s'], ['gage_height_ft', 'ft']]);
+  // Avila: stage only (discharge null, never 0); Salinas: a real 0 ft3/s kept, its 8 h old stage withheld; Soquel: 7 h old,
+  // listed stale with the gauge the reply did not carry.
+  assert.deepEqual(r.values, {gauges_with_data: 2, stale_sites: ['11160000', '11143000'], gauges: [
+    {site: '11142010', name: 'SAN LUIS OBISPO C A AVILA BEACH CA', discharge_cfs: null, gage_height_ft: {value: 6.35, time: iso(0.5), age_hours: 0.5,
+      provisional: true, first_value: 6.1, first_time: iso(24.5), min: 6.1, max: 6.35}},
+    {site: '11152500', name: 'SALINAS R NR SPRECKELS CA', gage_height_ft: null, discharge_cfs: {value: 0, time: iso(1), age_hours: 1,
+      provisional: true, first_value: 0, first_time: iso(25), min: 0, max: 0}}]});
+  // Every gauge stale or future-dated, failed or empty: unknown with no values.
+  const stale = usgs([gauges[2]]);
+  assert.deepEqual([stale.state, stale.values], ['unknown', null]);
+  assert.match(stale.why, /older than 6 h/);
+  assert.equal(usgs([{site: '11142010', discharge_cfs: null, gage_height_ft: p(-0.5, 6)}]).why, 'dated in the future');
+  assert.equal(usgs([{site: '11142010', discharge_cfs: {time: iso(1), value: null}, gage_height_ft: null}]).state, 'unknown');
+  assert.equal(usgs(gauges, {status: 'failed'}).state, 'unknown');
+  assert.equal(usgs([]).state, 'unknown');
+  // A region without a listed gauge has no job: one unknown placeholder.
+  const none = byId(intake.intakeLayers(feed(), NOW))['river-gauges'];
+  assert.deepEqual([none.feed, none.state, none.values], ['D0099', 'unknown', null]);
+  assert.match(none.why, /no USGS river gauge/);
 });
 
 test('Fish Brain intake: the published CDIP MOP nearshore feed gives each site\'s model hour now; stale or errored sites are withheld', async () => {

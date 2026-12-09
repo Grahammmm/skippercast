@@ -202,6 +202,36 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
         expired: expires === null ? null : now >= expires, headlines: Array.isArray(d.headlines) ? d.headlines.filter(h => typeof h === 'string') : [],
         period: period(ahead[0]!), next: ahead.slice(1, 3).map(period)}};
     }}},
+  // D0099 USGS river gauges in the region (daily job "river-gauges", the last 24 h of discharge and gage height). Per
+  // gauge and parameter: the newest reading with its own time and the 24 h first/min/max (a rise = an outflow pulse); a
+  // parameter whose newest reading is over 6 h old or dated in the future is withheld (null), and a gauge with neither
+  // is listed in stale_sites. A gauge sending no-data values (a rating being developed) gives null, never 0 ft3/s.
+  {match: /^river-gauges$/, kind: {feed: 'D0099', batch: 2, name: () => 'USGS river gauges (discharge and gage height)',
+    geometry: (_k, d) => `gauges ${rows(d.stations).map(s => String(s.site)).join(', ') || 'none'}`, variables: ['discharge_cfs', 'gage_height_ft'],
+    max_age_hours: 6, licence: 'USGS public domain (US Government work, provisional data); attribute U.S. Geological Survey',
+    read: (d, now) => {
+      const reading = (p: unknown) => {
+        const r = typeof p === 'object' && p !== null ? p as Row : null;
+        const t = r ? time(r.time) : null;
+        if (!r || t === null || num(r.value) === null) return null;
+        return {t, row: {value: num(r.value), time: new Date(t).toISOString(), age_hours: hours(now - t), provisional: r.provisional === true,
+          first_value: num(r.first_value), first_time: typeof r.first_time === 'string' ? r.first_time : null, min: num(r.min), max: num(r.max)}};
+      };
+      const gauges = rows(d.stations).map(s => {
+        const all = {discharge_cfs: reading(s.discharge_cfs), gage_height_ft: reading(s.gage_height_ft)};
+        const fresh = Object.fromEntries(Object.entries(all).map(([k, r]) => [k, r && r.t <= now && now - r.t <= 6 * HOUR ? r : null]));
+        return {s, all, fresh};
+      });
+      const times = (xs: typeof gauges, key: 'all' | 'fresh') => xs.flatMap(g => Object.values(g[key]).filter(r => r !== null).map(r => r!.t));
+      const kept = gauges.filter(g => times([g], 'fresh').length);
+      const newest = (ts: number[]) => ts.length ? Math.max(...ts) : null;
+      if (!kept.length) return {valid: newest(times(gauges, 'all')), values: null, why: 'no gauge has a reading in the last 6 h'};
+      const missing = Array.isArray(d.missing_sites) ? d.missing_sites.map(String) : [];
+      return {valid: newest(times(kept, 'fresh')), values: {gauges_with_data: kept.length,
+        gauges: kept.map(g => ({site: g.s.site, name: typeof g.s.name === 'string' ? g.s.name : null,
+          discharge_cfs: g.fresh.discharge_cfs?.row ?? null, gage_height_ft: g.fresh.gage_height_ft?.row ?? null})),
+        stale_sites: [...gauges.filter(g => !kept.includes(g)).map(g => String(g.s.site)), ...missing]}};
+    }}},
   // D0077 CDIP MOP nearshore wave model at the region's reviewed sites: not a daily feed source but the live loop's
   // published nearshore.json (cdip_nearshore.py; the door passes it through nearshoreSource). Each available site gives the
   // model hour in effect now (the newest native hour at or before now, at most 3 h back); a site that errored, was issued
@@ -274,6 +304,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'astronomy', feed: 'D0107', batch: 2, name: 'USNO sun and moon', match: /^astronomy$/, why: 'no USNO sun and moon read in this region\'s daily feed'},
   {id: 'wave-buoys', feed: 'D0075', batch: 2, name: 'CDIP real-time wave buoys', match: /^wave-buoys$/, why: 'no CDIP wave buoy read in this region\'s daily feed (CDIP stations lie inside 6 regions\' bounds)'},
   {id: 'coastal-forecast', feed: 'D0086', batch: 2, name: 'NWS Coastal Waters Forecast', match: /^coastal-forecast-/, why: 'no NWS Coastal Waters Forecast in this region\'s daily feed'},
+  {id: 'river-gauges', feed: 'D0099', batch: 2, name: 'USGS river gauges', match: /^river-gauges$/, why: 'no USGS river gauge read in this region\'s daily feed (no active coastal-stream gauge in or beside its bounds)'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];

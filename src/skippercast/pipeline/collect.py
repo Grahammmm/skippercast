@@ -34,6 +34,23 @@ CDIP_SITES = {
     "southern-california": ("028p1", "045p1", "067p1", "092p1", "100p1", "103p1", "153p1", "191p1", "201p1", "203p1",
                             "213p1", "215p1", "220p1", "262p1", "264p1", "271p1", "284p1"),
 }
+# USGS river gauges (registry D0099): instantaneous discharge and gage height from NWIS Water Services, one request per
+# region for its gauges' last 24 h (US Government work, no key; waterservices.usgs.gov has no robots.txt, checked
+# 2026-12-09 - the newer api.waterdata.usgs.gov disallows its OGC items path, so it is not used). Per region, the
+# lowest active gauge on each stream reaching the sea in or just beside its bounds (USGS site service, 2026-12-09);
+# a region with none gets no job. 11142010 (Avila Beach) serves stage only while its rating is developed. Draft
+# regions (no daily feed yet: Santa Barbara Channel, San Pedro-Orange County, San Diego) are covered by southern-california.
+USGS_IV = "https://waterservices.usgs.gov/nwis/iv/"
+RIVER_SITES = {
+    "morro-bay": ("11142010",), "big-sur-coast": ("11143000",), "monterey-point-sur": ("11143250",),
+    "santa-cruz-monterey-bay": ("11152500", "11159500", "11160000", "11161000"),
+    "point-reyes-pigeon": ("11162500", "11162570", "11162630", "11460151"), "bodega-point-reyes": ("11460600", "11460750"),
+    "point-arena-bodega": ("11467000", "11467510"), "fort-bragg-point-arena": ("11468000", "11468500"),
+    "humboldt-bay-cape-mendocino": ("11469000", "11477000", "11481000"), "trinidad-klamath": ("11481200", "11482500", "11530500"),
+    "crescent-city": ("11532500",), "point-arguello-conception": ("11120600", "11134000"),
+    "southern-california": ("11118500", "11119500", "11119770", "11120520", "11078000", "11046530", "11042000", "11046000",
+                            "11023000"),
+}
 # TECK.net daily dock totals; the fleet teck-reports adapter reads the same sites' boat pages.
 TECK_DOCK_TOTALS = "https://www.socalfishreports.com/dock_totals/boats.php?date="
 # Region tide stations where NOAA CO-OPS serves observed water level (checked 2026-12-08; the others are prediction-only).
@@ -403,6 +420,13 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
             query = parsers.cdip_query(c.get(CDIP_NETWORK + ".dds"))
             return parsers.cdip_buoys(c.get(CDIP_NETWORK + ".das"), c.get(CDIP_NETWORK + ".ascii?" + query), sites)
         jobs.append(("wave-buoys", "CDIP real-time wave buoys (Scripps)", "wave-buoy", CDIP_NETWORK + ".html", 6, cdip))
+    # USGS river gauges in the region (Fish Brain intake, D0099): one request, last 24 h, discharge and stage. Own kind.
+    if region_id in RIVER_SITES:
+        sites = RIVER_SITES[region_id]
+        river_url = USGS_IV + "?" + urlencode({"format": "json", "sites": ",".join(sites), "parameterCd": "00060,00065",
+                                              "period": "P1D", "siteStatus": "all"})
+        jobs.append(("river-gauges", "USGS river gauges (discharge and stage)", "river-gauge", river_url, 6,
+                     lambda c, u=river_url, s=sites: parsers.river_gauges(c.get(u, True), s)))
     def run(job):
         from .failover import station_chain, ordered_source
         role = "tide" if job[0] == "tides" else next((r for r in ("nearshore_buoy", "offshore_buoy")
