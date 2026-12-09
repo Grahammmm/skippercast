@@ -31,7 +31,10 @@ A ``water-frame.json`` beside the region config (tile path only) grows the
 frame by ``connect_pad_km`` for shoreline and connectivity only, so a bay that
 meets the ocean just outside the frame edge (Monterey harbour north of the
 frame) stays ocean; the output is clipped back to the frame and ``water.json``
-lists the pad as approximate.
+lists the pad as approximate. It may also declare the grown east edge open
+water south of ``open_east_below_lat`` (a coast that leaves the frame across
+its south edge and runs out through the east edge, Point Conception), listed
+as approximate too.
 """
 
 from importlib.util import module_from_spec, spec_from_file_location
@@ -268,9 +271,10 @@ def ocean_polygon(
     clearance, connectivity and east-leak check only (``lines`` should then
     cover the grown frame); the output is clipped back to ``frame``, so water
     that meets the ocean just beyond a frame edge stays ocean. The grown frame
-    must still have an inland east edge (no ``open_east_below``/``open_frame``);
-    dropped components and cut arcs then describe the grown frame. It is
-    reported as approximate.
+    must still have an inland east edge (no ``open_frame``); with
+    ``open_east_below`` the grown east edge is open water from the grown south
+    edge up to that latitude. Dropped components and cut arcs then describe the
+    grown frame. It is reported as approximate.
 
     ``closures`` pairs an id with a WGS84 LineString barrier across a mouth.
     Each must end within ``close_m`` of the shoreline at both ends and be at
@@ -310,8 +314,8 @@ def ocean_polygon(
         raise ValueError("an open frame has no inland east edge to open")
     connect = bounds
     if connect_pad_km is not None:
-        if open_frame or open_east_below is not None:
-            raise ValueError("a connectivity pad needs a plain frame with an inland east edge")
+        if open_frame:
+            raise ValueError("a connectivity pad needs a frame with an inland east edge")
         connect = _pad_frame(bounds, connect_pad_km)
     frame_m, east, seed = _project_frame(connect, forward, open_east_below)
     lines_m = _project(MultiLineString(raw), forward)
@@ -474,12 +478,12 @@ def frame_pad_path(ctx):
 
 
 def _connect_pad(ctx, region_id):
-    """The pinned connectivity pad in km, or None when the region lists no file."""
+    """The pinned connectivity pad in km and optional open-east latitude, or Nones when the region lists no file."""
     pending = receipts.read_receipt(ctx.region.receipt_path('water', ctx.scope))
     assert pending is not None
     expected = next((row['sha256'] for row in pending['inputs'] if row['role'] == 'water-frame'), None)
     if expected is None:
-        return None, None
+        return None, None, None
     data = frame_pad_path(ctx).read_bytes()
     observed = receipts.sha256_bytes(data)
     if observed != expected:
@@ -491,9 +495,13 @@ def _connect_pad(ctx, region_id):
         if not (isinstance(doc['reason'], str) and doc['reason'].strip()):
             raise ValueError('expected a reason')
         pad = _check_pad(doc['connect_pad_km'])
+        open_east = doc.get('open_east_below_lat')
+        if open_east is not None and (isinstance(open_east, bool) or not isinstance(open_east, (int, float))
+                                      or not isfinite(open_east)):
+            raise ValueError('open_east_below_lat must be a finite latitude')
     except (ValueError, KeyError, TypeError) as exc:
         raise receipts.Held(f'unreadable {FRAME_PAD}: {exc}') from None
-    return pad, expected
+    return pad, open_east, expected
 
 
 def closures_path(ctx):
@@ -900,13 +908,15 @@ def build(ctx, out_dir):
     else:
         if sources_path(ctx).is_file():
             raise receipts.Held(f'{SOURCES} applies only to --shoreline-bulk')
-        pad, pad_sha = _connect_pad(ctx, region_id)
+        pad, open_east, pad_sha = _connect_pad(ctx, region_id)
         # A pad collects shoreline over the grown frame; its tiles must be listed like frame tiles.
         connect = frame if pad is None else _pad_frame(frame, pad)
         lines, accuracies, unavailable, source_inputs = _tile_lines(ctx.water_job, region_id, bounds, connect)
         if pad is not None:
             source_inputs['water_frame'] = {'sha256': pad_sha, 'approximate_connect_pad_km': pad}
-        islands, open_east, island_frame = [], None, False
+            if open_east is not None:
+                source_inputs['water_frame']['approximate_open_east_below_lat'] = open_east
+        islands, island_frame = [], False
     close_m = max(accuracies)
     closures = _closures(ctx, region_id)
     try:

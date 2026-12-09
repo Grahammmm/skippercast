@@ -697,9 +697,10 @@ def _harbour_tiles():
             _DECOY: [_off_frame_coast('2')]}
 
 
-def _write_pad(inputs, pad=1, region=_REGION):
+def _write_pad(inputs, pad=1, region=_REGION, **extra):
     path = inputs.config.parent / water.FRAME_PAD
-    path.write_text(json.dumps({'region': region, 'connect_pad_km': pad, 'reason': 'synthetic frame-cut harbour'}))
+    path.write_text(json.dumps({'region': region, 'connect_pad_km': pad, 'reason': 'synthetic frame-cut harbour',
+                                **extra}))
     return path
 
 
@@ -730,6 +731,26 @@ def test_C5_frame_pad_keeps_a_frame_cut_harbour(held, tmp_path):
     assert report['report']['unlisted_beyond_bound'] == []
 
 
+def test_C5_frame_pad_passes_an_open_east_latitude(held, tmp_path):
+    """C5: open_east_below_lat in water-frame.json reaches ocean_polygon and is listed approximate.
+
+    Here the grown east edge south of 38.01 is land, so the ocean equals the pad-only run.
+    """
+    held.write(_harbour_tiles())
+    _write_pad(held)
+    assert _run(held) == 0
+    pad_only = json.loads(_output_paths(held.region)[0].read_bytes())
+    path = _write_pad(held, open_east_below_lat=38.01)
+    out = tmp_path / 'open-east-out'
+    assert _run(held, out) == 0
+    geojson, report_path = _output_paths(out / _REGION)
+    assert json.loads(geojson.read_bytes()) == pad_only
+    report = json.loads(report_path.read_bytes())
+    assert report['inputs']['water_frame'] == {'sha256': _sha(path), 'approximate_connect_pad_km': 1,
+                                               'approximate_open_east_below_lat': 38.01}
+    assert report['report']['approximate_open_east_below_lat'] == 38.01
+
+
 def test_C5_frame_pad_needs_listed_tiles(held, capsys):
     """C5: Tiles the grown frame needs are held like frame tiles when the manifest lists none."""
     path = _write_pad(held)
@@ -755,6 +776,17 @@ def test_C5_frame_pad_refusals(held, capsys, pad, region, reason):
     _no_output(held.region)
 
 
+@pytest.mark.parametrize('lat', [pytest.param('38.01', id='C5: hold a text latitude'),
+                                 pytest.param(True, id='C5: hold a boolean latitude')])
+def test_C5_frame_pad_holds_a_bad_open_east_latitude(held, lat):
+    held.write(_harbour_tiles())
+    _write_pad(held, open_east_below_lat=lat)
+    assert _run(held) == 4
+    assert _receipt(held.region)['held_reason'] == (
+        f'unreadable {water.FRAME_PAD}: open_east_below_lat must be a finite latitude')
+    _no_output(held.region)
+
+
 def test_C5_frame_pad_is_tile_path_only(held, monkeypatch):
     monkeypatch.setattr(water, '_BULK_ARCHIVES', {})
     _write_pad(held)
@@ -769,3 +801,13 @@ def test_monterey_water_frame_parses():
     assert doc['region'] == 'monterey-point-sur' and water._check_pad(doc['connect_pad_km']) == 2
     frame = water._frame_bounds(json.loads((repo_root() / 'regions/monterey-point-sur/region.json').read_bytes())['bounds'])
     assert frame[3] == 36.625 and water._pad_frame(frame, 2)[3] > 36.637 > water._pad_frame(frame, 1)[3]
+
+
+def test_point_arguello_water_frame_parses():
+    """The reviewed Point Arguello pad reaches south of Point Conception (34.449); the east edge opens below 34.47."""
+    doc = json.loads((repo_root() / 'regions/point-arguello-conception' / water.FRAME_PAD).read_bytes())
+    assert doc['region'] == 'point-arguello-conception' and water._check_pad(doc['connect_pad_km']) == 1
+    frame = water._frame_bounds(json.loads((repo_root() / 'regions/point-arguello-conception/region.json')
+                                           .read_bytes())['bounds'])
+    assert frame[1] == 34.45 and water._pad_frame(frame, 1)[1] < 34.449
+    assert frame[1] < doc['open_east_below_lat'] < frame[3]

@@ -225,12 +225,44 @@ def test_c5_connect_pad_keeps_a_frame_cut_harbour(pad, harbour):
     pytest.param({"connect_pad_km": 0}, "connect_pad_km must be", id="C5: refuse a zero pad"),
     pytest.param({"connect_pad_km": 10.5}, "connect_pad_km must be", id="C5: refuse a pad that could cross a coast"),
     pytest.param({"connect_pad_km": True}, "connect_pad_km must be", id="C5: refuse a boolean pad"),
-    pytest.param({"connect_pad_km": 2, "open_east_below": 38.0}, "plain frame", id="C5: refuse a pad with an open east"),
-    pytest.param({"connect_pad_km": 2, "open_frame": True}, "plain frame", id="C5: refuse a pad on an island frame"),
+    pytest.param({"connect_pad_km": 2, "open_frame": True}, "inland east edge", id="C5: refuse a pad on an island frame"),
 ])
 def test_c5_connect_pad_refusals(kwargs, error):
     with pytest.raises(ValueError, match=error):
         ocean_polygon([(_line((0, -8000), (0, 8000)), 18)], FRAME, close_m=18, connect_m=250, **kwargs)
+
+
+# A headland whose tip (y = -2300 m) lies just south of the frame's south edge (y ~ -2224 m); east of it the
+# coast runs out through the east edge, so the strip between coast and south edge meets the ocean only round
+# the tip, outside the frame, and then runs into the open sea east of the frame: Point Conception at 34.45 N.
+_HEADLAND = ((0, 8000), (0, -1500), (-500, -2300), (300, -1900), (4000, -1900))
+_OPEN_EAST = _point(3200, -1700).y  # Above where the coast leaves the grown east edge (y = -1900 m).
+
+
+@pytest.mark.parametrize("kwargs,strip", [
+    pytest.param({}, False, id="C5: frame-only connectivity drops the strip east of the headland"),
+    pytest.param({"connect_pad_km": 1, "open_east_below": _OPEN_EAST}, True,
+                 id="C5: a pad round the tip with an open grown east edge keeps the strip"),
+])
+def test_c5_connect_pad_with_open_east_keeps_a_strip_past_a_headland(kwargs, strip):
+    """C5: A strip that reaches the ocean round a headland tip just outside the frame, then runs out east."""
+    water, report = ocean_polygon([(_line(*_HEADLAND), 18)], FRAME, close_m=18, connect_m=250, **kwargs)
+    assert [water.contains(_point(x, y)) for x, y in ((-1500, 0), (1000, -2100), (1000, 0))] == [True, strip, False]
+    assert box(*FRAME).covers(water)
+    assert report["cut_arcs"] == report["unlisted_beyond_bound"] == []
+    if strip:
+        assert report["approximate_connect_pad_km"] == 1 and report["approximate_open_east_below_lat"] == _OPEN_EAST
+        plain, _ = ocean_polygon([(_line(*_HEADLAND), 18)], FRAME, close_m=18, connect_m=250)
+        assert water.contains(plain.buffer(-1e-6))
+        added = shapely.transform(water.difference(plain), TO_METRES.transform, interleaved=False)
+        big = [p for p in shapely.get_parts(added) if p.area > 100]  # dilation seams along the coast are < 100 m2
+        assert len(big) == 1 and big[0].bounds[3] <= Y - 1900 + 19  # only the strip south of the east coast
+
+
+def test_c5_connect_pad_alone_cannot_open_a_strip_that_runs_out_east():
+    """C5: Without an open east edge the strip reaching round the tip leaks east and is refused."""
+    with pytest.raises(ValueError, match="still reaches the east"):
+        ocean_polygon([(_line(*_HEADLAND), 18)], FRAME, close_m=18, connect_m=250, connect_pad_km=1)
 
 
 @pytest.mark.parametrize("multi", [
