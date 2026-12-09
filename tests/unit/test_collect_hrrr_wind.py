@@ -15,7 +15,7 @@ from skippercast.pipeline import collect, parsers
 from skippercast.util.units import KT_PER_MS
 from tests._support import FIXTURES
 
-eccodes = pytest.importorskip('eccodes')
+eccodes = pytest.importorskip('eccodes', reason='Optional GRIB decoder not installed')
 
 CYCLE = datetime(2026, 12, 9, 18, tzinfo=timezone.utc)
 NOW = datetime(2026, 12, 9, 20, 30, tzinfo=timezone.utc)
