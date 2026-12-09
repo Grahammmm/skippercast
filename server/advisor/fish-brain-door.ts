@@ -22,7 +22,7 @@ import {lookupRules} from './answers/rules.ts';
 import {alertCheckCurrent, ALERT_CHECK_MAX_HOURS, BLOCKS, blockCoverage} from './score/best-bets.ts';
 import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from './score/legal.ts';
 import {localDate} from './answers/time.ts';
-import {FISH_BRAIN_INTAKE_VERSION, intakeLayers, type IntakeLayer} from './fish-brain-intake.ts';
+import {FISH_BRAIN_INTAKE_VERSION, intakeLayers, nearshoreSource, type IntakeLayer} from './fish-brain-intake.ts';
 import type {ExternalJSON, Region} from '../types.ts';
 
 export const FISH_BRAIN_DOOR_VERSION = 'fb02-door-v1';
@@ -65,6 +65,17 @@ export async function doorFeeds(regionId: string, read: FeedReader): Promise<[Ex
   if (!feed) return [null, null];
   const source = {id: feed.region_id, daily_feed: feed.daily_feed, intelligence_feed: feed.intelligence_feed} as unknown as Region;
   return Promise.all([intelligenceFeed(source, read), dailyFeed(source, read)]);
+}
+
+/**
+ * A region's published CDIP MOP nearshore feed (the live loop's nearshore.json beside its intelligence feed on the
+ * conditions branch) for the intake's D0077 layer, or null: a draft, a region with no reviewed MOP sites, or an unreadable
+ * feed. Read only, as the coast report reads it; nothing is republished.
+ */
+export async function doorNearshore(r: DoorRegion, read: FeedReader): Promise<unknown> {
+  const config = regionConfig(r.feed?.region_id) as (Region & {nearshore_model?: unknown}) | null;
+  if (r.broader || !r.feed || !config?.nearshore_model || !/\/intelligence\.json$/.test(r.feed.intelligence_feed)) return null;
+  try { return await read(r.feed.intelligence_feed.replace(/intelligence\.json$/, 'nearshore.json')); } catch { return null; }
 }
 
 export type ReefLegal = {legal: SpeciesLegal[]; shut: Set<string>};
@@ -124,16 +135,19 @@ type Today = 'open' | 'closed' | 'double-check';
  * The door's answer for one region now, or null for an unknown region. `deps.feeds` is a test seam (production: the published
  * feeds); `deps.db` is the rules table (absent: the rules input is missing, as the card then makes no legal call) and
  * `deps.rules` the read of it (the card passes its one shared read, sharedReefLegal); `port` (the card's harbor) limits the
- * forecast's departure point to that harbor.
+ * forecast's departure point to that harbor. `deps.nearshore` (the admin door only): also read the region's published
+ * nearshore feed for the intake's D0077 layer; the card does not, so it keeps one read per feed.
  */
-export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: string) => Promise<unknown>; now: () => number; db?: D1Database | null; rules?: ReefRules},
+export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: string) => Promise<unknown>; now: () => number; db?: D1Database | null; rules?: ReefRules;
+    nearshore?: boolean},
     port: string | null = null): Promise<DoorPayload | null> {
   const r = doorRegion(regionId);
   if (!r) return null;
   const now = deps.now(), date = localDate(now, r.timezone);
   const age = (t: string | null | undefined): number | null => t && Number.isFinite(Date.parse(t)) ? Math.round((now - Date.parse(t)) / HOUR * 10) / 10 : null;
-  const [[intel, daily], reef] = await Promise.all([doorFeeds(r.id, feedReader(deps.feeds ? {feeds: deps.feeds} : null)) as Promise<[Intel | null, Daily | null]>,
-    (deps.rules ?? reefLegal)(deps.db, r.id, [date], now)]);
+  const read = feedReader(deps.feeds ? {feeds: deps.feeds} : null);
+  const [[intel, daily], reef, nearshore] = await Promise.all([doorFeeds(r.id, read) as Promise<[Intel | null, Daily | null]>,
+    (deps.rules ?? reefLegal)(deps.db, r.id, [date], now), deps.nearshore ? doorNearshore(r, read) : null]);
   const inputs: DoorInput[] = [], missing: DoorMissing[] = [];
   const feedName = r.feed?.name ?? r.name;
 
@@ -228,5 +242,6 @@ export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: strin
 
   return {version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(now).toISOString(), date, region_id: r.id, region_name: r.name, status: r.status,
     precision: precisionOf(r), feed_region: r.feed?.region_id ?? null, broader: r.broader, inputs, missing,
-    intake: {version: FISH_BRAIN_INTAKE_VERSION, layers: intakeLayers(daily, now, r.broader?.name ?? null)}};
+    intake: {version: FISH_BRAIN_INTAKE_VERSION, layers: intakeLayers(daily, now, r.broader?.name ?? null,
+      {'nearshore-model': r.feed ? nearshoreSource(nearshore, r.feed.region_id) : undefined})}};
 }
