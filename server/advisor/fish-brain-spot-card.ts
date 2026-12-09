@@ -11,6 +11,7 @@ import {fishBrainDay, fishBrainHabitat, fishBrainSpots} from './data/catalog.ts'
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
 import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type FrozenDay, type HabitatIndex, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
+import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 
 const DAY = fishBrainDay as unknown as FrozenDay;
 const INDEX = fishBrainSpots as unknown as SpotIndex;
@@ -47,5 +48,5 @@ export async function spotRules(db: D1Database | null | undefined, now: number):
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number): Promise<SpotCard> {
   const rules = await spotRules(db, now);
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
-    spots_as_of: INDEX.as_of, answers: SPOT_PRESETS.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, habitat: HABITAT})}))};
+    spots_as_of: INDEX.as_of, answers: SPOT_PRESETS.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, habitat: HABITAT, cache: FISH_BRAIN_CACHE})}))};
 }

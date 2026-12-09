@@ -26,7 +26,9 @@
 // "Measured here" / "Not measured here" lines with source and data age. A measured layer replaces its unknown; outside a
 // footprint the unknown stays, worded "not measured here", and a go's evidence drops to 'insufficient'. Habitat ranks only
 // after status (and, ashore, exposure), never vetoes and never clears a hazard. One answer checks at most SEARCH_CAP
-// place-windows; past it the answer is "search incomplete", with no go.
+// place-windows; past it the answer is "search incomplete", with no go. An optional neutral cache (fish-brain-cache.ts)
+// holds per-(stretch, hour) exposure only; every gate is computed on every answer.
+import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
 export const SPOT_RECIPE = 'fb04-spot-v1';
@@ -82,6 +84,8 @@ export interface SpotInputs {
   habitat?: HabitatIndex;
   /** Place-windows one answer may check (default SEARCH_CAP); past it the answer is "search incomplete". */
   search_cap?: number;
+  /** FB06 PR-C: the neutral exposure cache (absent: compute every exposure). Never holds a gate, a request or a result. */
+  cache?: ExposureCache;
 }
 
 export interface PartExposure {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
@@ -261,8 +265,10 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const unknowns = uniqBy([...stretches.flatMap(s => s.unknowns).filter(u => !(surfValid && u.id === 'local_surf')),
     ...(all.length > stretches.length ? [{id: 'aspect', why: `${all.length - stretches.length} of ${all.length} stretches here have no single measured facing and are left out`}] : []), RECHECK]);
   const area = all[0]?.area ?? req.place;
+  const cache = inp.cache, rev = cache ? revisionOf(inp, cache.clock(), SPOT_RECIPE) : null;
+  const expo = (st: ShoreStretch, h: DayHour) => cache && rev ? cache.exposure(rev, `${st.id}@${point}`, h.t, () => stretchExposure(st, h)) : stretchExposure(st, h);
   const first = s0 === null ? null : hoursIn(inp.day, point, s0, s0 + 1)?.[0] ?? null;
-  const exposure = first ? stretches.map(s => stretchExposure(s, first)) : null;
+  const exposure = first ? stretches.map(s => expo(s, first)) : null;
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} ${req.target} from ${area} on ${req.date}: ${reasons[0]}.`,
     reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure, trip: null, habitat: null, search: null,
@@ -289,7 +295,7 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
     if (cands.length >= cap) { capped = true; break search; }
     const hours = hoursIn(inp.day, point, s, s + req.fish_min);
     if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s, stretch: st, score: Infinity}); continue; }
-    const ex = hours.map(h => stretchExposure(st, h));
+    const ex = hours.map(h => expo(st, h));
     const direct = ex.flatMap(e => e.parts).filter(p => p.ft >= MATERIAL_FT && p.exposure === 'direct' && p.ft > req.surf_limit_ft)[0];
     const score = Math.max(0, ...ex.flatMap(e => e.parts).filter(p => p.ft >= MATERIAL_FT && p.exposure !== 'less direct').map(p => p.incidence * p.ft));
     if (direct) { cands.push({status: 'hazard', why: [`open and head-on to ${partWords(direct)} offshore, above your ${req.surf_limit_ft} ft surf limit (offshore height, not surf)`], s, stretch: st, score}); continue; }
