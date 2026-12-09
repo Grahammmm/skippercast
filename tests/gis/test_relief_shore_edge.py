@@ -174,3 +174,52 @@ def test_render_with_water_ends_relief_at_the_noaa_shore(tmp_path, monkeypatch):
     assert plain_land > 0 and plain_partial == 0, 'control: whole-cell relief paints over NOAA land'
     land, partial = counts(archives['shore'][0])
     assert land == 0 and partial > 0, (land, partial)
+
+
+def test_shore_clip_never_changes_survey_support_or_coverage(tmp_path, monkeypatch):
+    # RETURN 1 (PR #4134): every supported native-zoom tile is clipped away entirely as NOAA land,
+    # while the z<=13 overview survives. Support and coverage must match the no-water run; the
+    # per-zoom tile counts must still match the tiles the archive holds.
+    np = pytest.importorskip('numpy')
+    rio = pytest.importorskip('rasterio')
+    shapely = pytest.importorskip('shapely')
+    pytest.importorskip('scipy')
+    from rasterio.warp import transform_bounds
+
+    from skippercast import style
+    from skippercast.seafloor.rough_first import read_tiles
+    from tests.gis.test_relief_render_tiles import _grid
+    from tests.gis.test_relief_stage_adapters import pmtiles_metadata
+
+    monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, '1')
+    bg = _grid(rio, tmp_path / 'mosaic.tif', np.full((30, 30), -10, dtype='float32'), (0, 300), 10)
+    native = _grid(rio, tmp_path / 'native.tif', np.full((420, 420), -1, dtype='float32'), (-60, 360), 1)
+    row = dict(id='synthetic', resolution_m=1, path=str(native), max_zoom=15)
+    bounds = transform_bounds('EPSG:3310', 'EPSG:4326', 5, 5, 295, 295, densify_pts=21)
+    baked = style.load().view('baked')
+
+    def fraction(water, z, x, y, builder, samples=tiles.SHORE_SAMPLES):
+        return np.full((builder.TILE, builder.TILE), 0.0 if z >= 14 else 1.0, dtype='float32')
+
+    monkeypatch.setattr(tiles, 'water_fraction', fraction)
+    runs = {}
+    for name, shore in (('plain', None), ('shore', shapely.box(0, 0, 1, 1))):
+        out = tmp_path / name
+        out.mkdir()
+        tiles._render(bg, tmp_path / 'native.json', [row], bounds, out, 'synthetic', baked, water=shore)
+        archive = read_tiles((out / 'relief.pmtiles').read_bytes())
+        runs[name] = (archive, pmtiles_metadata(out / 'relief.pmtiles'), (out / 'coverage.json').read_bytes())
+
+    plain, shore = runs['plain'], runs['shore']
+    assert any(z >= 14 for z, _, _ in plain[0]) and not any(z >= 14 for z, _, _ in shore[0])
+    assert shore[1]['maxzoom'] == 13
+    assert shore[2] == plain[2], 'coverage must not drop the native sources'
+    assert [s['id'] for s in json.loads(shore[2])['native']] == ['synthetic']
+    plain_zoom, shore_zoom = plain[1]['native_support_by_zoom'], shore[1]['native_support_by_zoom']
+    assert plain_zoom.keys() == shore_zoom.keys()
+    for z, entry in shore_zoom.items():
+        assert entry['sources'] == plain_zoom[z]['sources'], z
+        held = sum(1 for key in shore[0] if key[0] == int(z))
+        assert entry['tiles'] == held and plain_zoom[z]['tiles'] == held + entry['shore_clipped'], z
+    assert shore_zoom['15']['sources'] and shore_zoom['15']['tiles'] == 0 and shore_zoom['15']['shore_clipped'] > 0
+    assert all('shore_clipped' not in entry for entry in plain_zoom.values())

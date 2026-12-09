@@ -411,7 +411,7 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
     if not (-180 <= west < east <= 180 and -85.05112878 <= south < north <= 85.05112878):
         raise ValueError('clip bounds must be ordered W S E N within Web Mercator')
     clip = transform_bounds('EPSG:4326', 'EPSG:3857', *bounds)
-    tiles, by_zoom = {}, {}
+    tiles, by_zoom, evidence_top = {}, {}, -1
     with TemporaryDirectory(dir=out) as scratch, ExitStack() as stack:
         scratch = Path(scratch)
         if rows:
@@ -476,7 +476,7 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                 for x in range(max(xs.start, bx.start), min(xs.stop, bx.stop)):
                     for y in range(max(ys.start, by.start), min(ys.stop, by.stop)):
                         candidates.setdefault((x, y), []).append((row, image))
-            support, count, omitted = {}, 0, 0
+            support, count, omitted, clipped = {}, 0, 0, 0
             for (x, y), eligible in sorted(candidates.items()):
                 region = builder.tile_core_region(z, x, y, clip)
                 rgba = np.zeros((builder.TILE, builder.TILE, 4), dtype='uint8')
@@ -511,24 +511,30 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                         continue
                 if not rgba[..., 3].any():
                     continue
+                # Survey evidence is recorded before the display-only shore clip, so --water never
+                # changes support or coverage; 'tiles' still counts only the tiles the archive holds.
+                evidence_top = max(evidence_top, z)
+                for row in used:
+                    entry = support.setdefault(row['id'], dict(id=row['id'], resolution_m=row['resolution_m'], tiles=0))
+                    entry['tiles'] += 1
                 if water is not None:
                     # Certified zooms (z16+) only clip at the shore; they never get fill colour.
                     fill_px = int(SHORE_FILL_M / builder.tile_grid(z, x, y, pad=0)[1]) if z <= 15 else 0
                     rgba = shore_edge(rgba, water_fraction(water, z, x, y, builder), region, fill_px)
                     if not rgba[..., 3].any():
+                        clipped += 1
                         continue
                 tiles[z, x, y] = builder.encode_png(rgba)
                 count += 1
-                for row in used:
-                    entry = support.setdefault(row['id'], dict(id=row['id'], resolution_m=row['resolution_m'], tiles=0))
-                    entry['tiles'] += 1
             by_zoom[str(z)] = dict(tiles=count, omitted_uncertified=omitted,
                                    limit_m=builder.DETAIL_M if z > 15 else builder.SHALLOW_M,
                                    sources=sorted(support.values(), key=lambda s: (s['resolution_m'], s['id'])))
+            if water is not None:
+                by_zoom[str(z)]['shore_clipped'] = clipped
         if not tiles:
             raise ValueError('no survey support in requested zoom range')
         minzoom, maxzoom = min(t[0] for t in tiles), max(t[0] for t in tiles)
-        coverage = builder.coverage(bg, background.res, sources if maxzoom > 13 else [], bounds)
+        coverage = builder.coverage(bg, background.res, sources if evidence_top > 13 else [], bounds)
     center = ((west + east) / 2, (south + north) / 2)
     # Do not stamp a producer version or full-style hash into archive bytes: only
     # the baked style can affect those bytes, and the receipt owns provenance.
