@@ -145,6 +145,25 @@ test('AGE-2433 session: a new place hides the old answer at once; a late reply f
   s.reset();
   assert.deepEqual([snap.how, snap.place, snap.state], ['', '', 'loading']);
 
+  // A, B, A before anything settles: the newer A settles first, then B, then the older A last (a Go, then a failure).
+  // Neither the stale Go nor the stale failure may replace the newer A's Skip.
+  for (const late of ['resolve', 'reject']) {
+    s.setHow('shore'); pending.shift()?.resolve(cardOf([skip])); await settle();
+    s.setPlace('a'); const oldA = pending.shift();
+    s.setPlace('b'); const midB = pending.shift();
+    s.setPlace('a'); const newA = pending.shift();
+    assert.deepEqual([oldA.place, midB.place, newA.place], ['a', 'b', 'a']);
+    newA.resolve(cardOf([skip])); await settle();
+    assert.equal(snap.state, 'ready');
+    midB.resolve(cardOf([go])); await settle();
+    if (late === 'resolve') oldA.resolve(cardOf([go])); else oldA.reject(new Error('HTTP 500'));
+    await settle();
+    assert.deepEqual([snap.place, snap.state], ['a', 'ready'], `older A (${late}) is dropped`);
+    assert.match(shown(), /Elsewhere, surfperch from shore .* Skip/);
+    assert.doesNotMatch(shown(), /Go 08:30/);
+    s.reset(); pending.shift()?.resolve(cardOf([skip])); await settle();
+  }
+
   const t = m.askSession(get, x => { snap = x; });  // the first index read fails: where says failed, not "none indexed"
   t.start(); t.setHow('boat');
   pending.at(-1).reject(new Error('HTTP 503')); await settle();

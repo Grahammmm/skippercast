@@ -144,21 +144,24 @@ export interface AskSession {start(): void; stop(): void; setHow(how: string): v
 
 /**
  * The ask's session, kept in memory only (the place id is the one thing sent, as before). Every new place drops the
- * shown answer at once ('loading') and only the reply for the current place is taken, so an answer never shows under
- * another place. The index of places comes with the first reply; until it arrives (or if it fails) the Where question
+ * shown answer at once ('loading') and only the reply to the newest request is taken (success or failure), so an answer
+ * never shows under another place, and an older ask of the same place (A, B, A) never replaces the newer one. The
+ * index of places comes with the first reply; until it arrives (or if it fails) the Where question
  * says loading (or failed), not "none indexed".
  */
 export function askSession(get: (place: string) => Promise<SpotCard>, notify: (s: AskSnapshot) => void): AskSession {
   let snap: AskSnapshot = {how: '', place: '', places: [], placesState: 'loading', card: null, state: 'loading'};
   let live = false;
+  let asked = 0;   // the newest request; a reply to any older one is dropped, even for the same place (A, B, A)
   const set = (patch: Partial<AskSnapshot>) => { snap = {...snap, ...patch}; if (live) notify(snap); };
   const load = (place: string) => {
+    const mine = ++asked;
     set({place, card: null, state: 'loading'});
     get(place).then(c => {
-      if (!live || snap.place !== place) return;   // a reply for a place no longer asked
+      if (!live || mine !== asked) return;   // a reply to a request no longer the newest
       set({card: c, state: 'ready', ...(c.places?.length ? {places: c.places, placesState: 'ready' as Load} : {})});
     }).catch(() => {
-      if (!live || snap.place !== place) return;
+      if (!live || mine !== asked) return;
       set({state: 'failed', ...(snap.placesState === 'loading' ? {placesState: 'failed' as Load} : {})});
     });
   };
