@@ -2,7 +2,8 @@
 
 Contracts protected: released fish are never counted as kept (an unmarked count is "kept or unspecified");
 a blank or unreadable count is flagged, never a zero catch; a trip printed twice is one trip while two
-different trips sharing boat and trip type both stay; re-running a window rewrites nothing and keeps the
+different trips sharing boat and trip type both stay; a city that is no region port keeps its slug, flagged;
+re-running a window rewrites nothing and keeps the
 first as-of; a failed or not-published read never replaces a stored ok day, and only ok days feed the
 outcomes file; store files (the HTTP cache too) are 0600 in 0700 directories and the store is refused, before
 anything is written, outside ~/.local/share (a configured XDG data home is never followed), inside any
@@ -101,6 +102,12 @@ class OutcomeRowTest(unittest.TestCase):
                  "Overnight Trip": "multi", "1.5 Day Trip": "multi", "Extended 1.5 Day": "multi",
                  "Lobster": "other", None: "other"}
         self.assertEqual({k: ct.trip_class(k) for k in cases}, cases)
+
+    def test_city_that_is_not_a_region_port_keeps_its_slug_flagged(self):
+        far = counts.parse_scores(fx.page(DAY, fx.NORTH), DAY).rows
+        rows, _ = ct.outcomes([*self.rows, *far], "t", None, PORTS)
+        self.assertEqual([(r["port"], "not-region-port" in r["flags"]) for r in rows],
+                         [("morro-bay", False), ("port-san-luis", False), ("westport", True)])
 
 
 class StoreTest(unittest.TestCase):
