@@ -1,0 +1,202 @@
+// Fish Brain card clarity (AGE-2433, specs/work-flow/work/SKIPPERCAST/fish-brain-card-clarity-1209.md): the private spot
+// answer as G reads it on a phone. Two questions first, WHERE comes after HOW (shore, pier, kayak or boat), and nothing
+// else is asked. Each place's answer then leads with one headline (Go, Skip or Can't tell, plus the window on a go), gives
+// two or three plain reasons and one line of what was assumed, and keeps the rest in a collapsed Details block: window,
+// forecast age, local surf check, exposure, habitat, unknowns and sources.
+// The answers come from GET /api/admin/fish-brain/spot (server/advisor/fish-brain-spot-card.ts, FB04 and wave 2), and the
+// evaluator is unchanged. The assumed line comes from the request the server actually evaluated, so it cannot drift from
+// the call. The choices live in this component's memory only: they are not put in the URL, saved or sent beyond the place
+// id. Admin only. Early, unproven.
+import {useEffect, useState} from 'preact/hooks';
+import {ADMIN_COPY} from '../advisor/copy.ts';
+import {ApiError, when} from './api.ts';
+import {habitatLines, otherUnknowns, type SpotHabitat} from './fish-brain-week.tsx';
+
+interface SpotPart {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
+/** The request the server evaluated (server/advisor/fish-brain-spot.ts SpotRequest), as far as the assumed line reads it. */
+export interface SpotAsked {
+  mode: string; date?: string; available: {start: string; end: string}; fish_min: number; target: string; surf_limit_ft?: number;
+  overhead_min?: number; speed_kt?: number; range_nmi?: number; fuel_gal?: number; reserve_gal?: number; max_gust_kt?: number; max_wave_ft?: number;
+}
+export interface SpotAnswer {
+  id: string; title: string; request?: SpotAsked;
+  result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
+    where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
+    exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
+    data?: {local_surf: string | null; forecast_issued?: string; alerts_checked?: string | null; closures_checked?: string | null; rules_checked?: string | null}};
+}
+export type PlaceKind = 'shore' | 'launch' | 'pier';
+export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate?: string}
+export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
+  places?: SpotPlace[]}
+
+export const SPOT_COPY = {
+  heading: 'Ask Fish Brain',
+  intro: (day: string, issued: string, asOf: string) => `Answers for ${day} from the forecast issued ${issued}, replayed as of ${asOf} (its last alert and closure check).`,
+  how: 'How will you fish?',
+  where: 'Where?',
+  pickPlace: '— choose a place —',
+  startOver: 'Start over',
+  session: 'Only where and how are asked. Your choices stay on this page: not saved, cleared when you reload.',
+  trial: 'The three trial trips',
+  noPlaces: 'No public places of this kind are indexed yet, so Fish Brain can’t tell. Shore or boat can answer today.',
+  kayak: 'Kayak answers are not built yet, so Fish Brain can’t tell. Shore or boat can answer today.',
+  assumed: 'Assumed',
+  assumedWhy: 'Not asked yet. Fish Brain will ask about one of these only when it would change the call.',
+  details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
+  exposure: 'Exposure at the start of your free time',
+  window: 'Window',
+  where_: 'Where',
+  age: 'Forecast age at the replay time',
+  surf: 'Local surf check',
+  noSurf: 'none in force for this place at the replay time',
+  unknowns: 'Could not check',
+  habitat: 'Measured here / Not measured here',
+  recheck: 'Before you leave, check the current NWS marine alerts and CDFW rules again: this is a replay of one forecast day.',
+  headlines: {'go': 'Go', 'skip': 'Skip', 'do-not-target': 'Skip', 'cannot-recommend': 'Can’t tell', 'no-call': 'Can’t tell'} as Record<string, string>,
+  modes: [
+    {id: 'shore', label: 'Shore', kind: 'shore'},
+    {id: 'pier', label: 'Pier', kind: 'pier'},
+    {id: 'kayak', label: 'Kayak', kind: null},
+    {id: 'boat', label: 'Boat', kind: 'launch'},
+  ] as {id: string; label: string; kind: PlaceKind | null}[],
+};
+const S = SPOT_COPY;
+
+export const toneOf = (decision: string): string => (decision === 'go' ? 'is-go' : decision === 'skip' || decision === 'do-not-target' ? 'is-rough' : 'is-caution');
+const sentence = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+/** "2026-12-10" -> "Thu, Dec 10" (the trip date is a Pacific calendar date, read at noon UTC so no zone moves it). */
+export const dayName = (date: string): string => {
+  const d = new Date(`${date}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC'});
+};
+const hours = (min: number): string => (min % 60 === 0 ? `${min / 60} h` : `${(min / 60).toFixed(1).replace(/\.0$/, '')} h`);
+
+/** One line of what the server assumed for this answer, from the request it evaluated; empty when it sent none. */
+export function assumedLine(r: SpotAsked | undefined): string {
+  if (!r) return '';
+  const parts = [`free ${r.available.start}-${r.available.end}`, `at least ${hours(r.fish_min)} fishing`, r.target];
+  if (r.surf_limit_ft !== undefined) parts.push(`surf up to ${r.surf_limit_ft} ft`);
+  if (r.speed_kt !== undefined) parts.push(`a skiff at ${r.speed_kt} kt`);
+  if (r.range_nmi !== undefined) parts.push(`${r.range_nmi} nmi range`);
+  if (r.fuel_gal !== undefined) parts.push(`${r.fuel_gal} gal fuel${r.reserve_gal !== undefined ? ` (keep ${r.reserve_gal})` : ''}`);
+  if (r.max_gust_kt !== undefined) parts.push(`gusts up to ${r.max_gust_kt} kt`);
+  if (r.max_wave_ft !== undefined) parts.push(`waves up to ${r.max_wave_ft} ft`);
+  return parts.join(' · ');
+}
+
+/** What the first screen of one answer shows: one headline, at most three plain reasons, and the window on a go. */
+export function answerView(a: SpotAnswer): {headline: string; tone: string; window: string; reasons: string[]; assumed: string} {
+  const r = a.result;
+  const w = r.decision === 'go' && r.window ? `${r.window.start}-${r.window.end}${r.window.return_by ? `, back by ${r.window.return_by}` : ''}` : '';
+  return {headline: S.headlines[r.decision] ?? S.headlines['no-call']!, tone: toneOf(r.decision), window: w,
+    reasons: r.reasons.slice(0, 3).map(sentence), assumed: assumedLine(a.request)};
+}
+
+/** One place's answer: headline, reasons and assumed line first; everything else collapsed. */
+export function AnswerCard({answer: a, day}: {answer: SpotAnswer; day: string}) {
+  const v = answerView(a);
+  const r = a.result;
+  const mode = r.mode ?? a.request?.mode;
+  const habitat = habitatLines(r.habitat);
+  const unknowns = otherUnknowns(r.unknowns, r.habitat).filter(u => u.id !== 'departure_recheck');
+  return (
+    <article class="fb-answer" aria-labelledby={`fb-answer-${a.id}`}>
+      <p class="fb-answer-place">{a.title} · {dayName(day)}</p>
+      <h3 id={`fb-answer-${a.id}`} class={`fb-answer-headline ${v.tone}`}>{v.headline}{v.window ? <span class="fb-answer-window"> {v.window}</span> : null}</h3>
+      {r.decision === 'go' && r.where ? <p class="fb-answer-where">{r.where.area}{r.where.sector ? `, ${r.where.sector}` : ''}</p> : null}
+      <ul class="fb-answer-reasons">{v.reasons.map(t => <li key={t}>{t}</li>)}</ul>
+      {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{S.assumedWhy}</span></p> : null}
+      <details class="fb-answer-details">
+        <summary>{S.details(unknowns.length)}</summary>
+        {r.instruction ? <p>{r.instruction}</p> : null}
+        <dl class="admin-fields">
+          {r.window ? <><dt>{S.window}</dt><dd>{r.window.start}-{r.window.end}{r.window.return_by ? `, back by ${r.window.return_by}` : ''}</dd></> : null}
+          {r.where ? <><dt>{S.where_}</dt><dd>{r.where.area}{r.where.sector ? `, ${r.where.sector}` : ''}</dd></> : null}
+          <dt>{S.age}</dt><dd>{r.data_age_h === null ? '—' : `${r.data_age_h} h`}</dd>
+          {mode !== 'boat' ? <><dt>{S.surf}</dt><dd>{r.data?.local_surf ?? S.noSurf}</dd></> : null}
+        </dl>
+        {unknowns.length ? <><h4>{S.unknowns}</h4><ul>{unknowns.map(u => <li key={u.id}>{sentence(u.why)}</li>)}</ul></> : null}
+        {r.exposure?.length ? <><h4>{S.exposure}</h4><ul>{r.exposure.map(e => (
+          <li key={e.id}>faces {e.normal_deg}°: {e.parts.map(p => `${p.kind} ${p.ft} ft from ${p.from_deg}° ${p.exposure} (${p.fan})`).join('; ')}</li>
+        ))}</ul></> : null}
+        {habitat.length ? <><h4>{S.habitat}</h4><ul>{habitat.map(t => <li key={t}>{t}</li>)}</ul></> : null}
+        <p class="admin-hint">{S.recheck}</p>
+      </details>
+    </article>
+  );
+}
+
+/** `place`: one indexed public place by id (wave 2, AGE-2378); empty for the trial's three trips. */
+export async function getSpotTrial(place = ''): Promise<SpotCard> {
+  const response = await fetch(`/api/admin/fish-brain/spot${place ? `?place=${encodeURIComponent(place)}` : ''}`, {credentials: 'same-origin', cache: 'no-store'});
+  const data = await response.json().catch(() => null) as SpotCard | {error?: string} | null;
+  if (!response.ok || !data || !('answers' in data)) throw new ApiError(response.status, (data && 'error' in data && data.error) || `HTTP ${response.status}`);
+  return data;
+}
+
+export interface AskProps {
+  how: string; place: string; places: SpotPlace[]; card: SpotCard | null; failed: boolean;
+  setHow: (how: string) => void; setPlace: (place: string) => void; reset: () => void;
+}
+
+/** The two questions and the answers (pure: SpotAsk owns the state and the request). */
+export function AskView({how, place, places, card, failed, setHow, setPlace, reset}: AskProps) {
+  const mode = S.modes.find(m => m.id === how) ?? null;
+  const choices = mode?.kind ? places.filter(p => p.kind === mode.kind) : [];
+  const waiting = mode !== null && !place;   // a way is chosen and its place not yet: no answer to show
+  return (
+    <section class="fb-ask" aria-labelledby="fb-spot">
+      <h2 id="fb-spot">{S.heading}</h2>
+      <p class="fb-ask-q">{S.how}</p>
+      <div class="fb-ask-modes" role="group" aria-label={S.how}>
+        {S.modes.map(m => (
+          <button key={m.id} type="button" class={`admin-button${m.id === how ? ' is-primary' : ''}`} aria-pressed={m.id === how ? 'true' : 'false'}
+            onClick={() => setHow(m.id)}>{m.label}</button>
+        ))}
+      </div>
+      {mode ? (
+        mode.kind === null ? <p class="fb-ask-none">{S.kayak}</p>
+          : !choices.length ? <p class="fb-ask-none">{S.noPlaces}</p>
+          : (
+            <label class="fb-ask-where"><span class="fb-ask-q">{S.where}</span>
+              <select value={place} onChange={e => setPlace((e.currentTarget as HTMLSelectElement).value)}>
+                <option value="">{S.pickPlace}</option>
+                {choices.map(p => <option key={p.id} value={p.id}>{p.name}{p.substrate && p.substrate !== p.kind ? ` (${p.substrate})` : ''}</option>)}
+              </select>
+            </label>
+          )
+      ) : null}
+      <p class="admin-hint">{S.session} {how ? <button type="button" class="admin-button is-small" onClick={reset}>{S.startOver}</button> : null}</p>
+      {waiting || (mode && !mode.kind) ? null
+        : failed ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
+        : !card ? <p>{ADMIN_COPY.loading}</p>
+        : (
+          <>
+            {!place ? <h3>{S.trial}</h3> : null}
+            {card.answers.map(a => <AnswerCard key={a.id} answer={a} day={card.frozen_day} />)}
+            <p class="admin-meta">{S.intro(card.frozen_day, when(card.issued_at), when(card.as_of))} <em>{card.label}</em> · {card.recipe}</p>
+          </>
+        )}
+    </section>
+  );
+}
+
+/** The ask's session: where and how in memory only; the place id is the one thing sent, as before. */
+export function SpotAsk() {
+  const [how, setHowState] = useState('');
+  const [place, setPlace] = useState('');
+  const [card, setCard] = useState<SpotCard | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [places, setPlaces] = useState<SpotPlace[]>([]);
+  useEffect(() => {
+    let live = true;
+    setCard(null);
+    setFailed(false);
+    getSpotTrial(place).then(c => { if (live) { setCard(c); if (c.places?.length) setPlaces(c.places); } }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [place]);
+  const setHow = (h: string) => { setHowState(h); setPlace(''); };
+  return <AskView how={how} place={place} places={places} card={card} failed={failed} setHow={setHow} setPlace={setPlace}
+    reset={() => { setHowState(''); setPlace(''); }} />;
+}
