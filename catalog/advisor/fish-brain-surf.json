@@ -3,7 +3,7 @@
  "version": "fb-surf-v1",
  "label": "early, unproven",
  "timezone": "America/Los_Angeles",
- "spots": "fb04-spots-v2",
+ "spots": "fb04-spots-v3",
  "source": {
   "id": "D0355",
   "name": "NWS Surf Zone Forecast (SRF)",
@@ -72,7 +72,18 @@
   "oceano-dunes-state-vehicular-recreation-area": "CAZ340",
   "oso-flaco-lake": "CAZ340",
   "guadalupe-nipomo-dunes-national-wildlife-refuge": "CAZ340",
-  "rancho-guadalupe-dunes-county-park": "CAZ346"
+  "rancho-guadalupe-dunes-county-park": "CAZ346",
+  "san-simeon-pier": "CAZ340",
+  "cayucos-pier": "CAZ340",
+  "morro-bay-north-t-pier": "CAZ340",
+  "morro-bay-south-t-pier": "CAZ340",
+  "morro-bay-north-jetty": "CAZ340",
+  "anchor-memorial-park-pier": "CAZ340",
+  "morro-bay-south-jetty": "CAZ340",
+  "avila-pier": "CAZ340",
+  "harford-pier-port-san-luis": "CAZ340",
+  "port-san-luis-breakwater": "CAZ340",
+  "pismo-beach-pier": "CAZ340"
  },
  "unzoned": {},
  "issues": [

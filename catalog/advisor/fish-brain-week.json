@@ -22,7 +22,7 @@
   },
   "spots": {
    "path": "catalog/advisor/fish-brain-spots.json",
-   "version": "fb04-spots-v2"
+   "version": "fb04-spots-v3"
   }
  },
  "models": {
@@ -194,7 +194,43 @@
    "psl-diablo-near": [],
    "psl-diablo-far": [],
    "mb-coast-near": [],
-   "mb-coast-far": []
+   "mb-coast-far": [],
+   "san-simeon-pier": [],
+   "cayucos-pier": [],
+   "morro-bay-north-t-pier": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "morro-bay-south-t-pier": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "morro-bay-north-jetty": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "anchor-memorial-park-pier": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "morro-bay-south-jetty": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "avila-pier": [],
+   "harford-pier-port-san-luis": [],
+   "port-san-luis-breakwater": [],
+   "pismo-beach-pier": []
   }
  },
  "method": "Today plus the next 6 Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it.",

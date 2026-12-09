@@ -1,0 +1,302 @@
+{
+ "schema_version": 1,
+ "version": "fb-piers-v1",
+ "region_id": "morro-bay",
+ "label": "early, unproven",
+ "source": {
+  "id": "D0359",
+  "name": "CDFW Public Piers and Jetties (ds3090)",
+  "url": "https://services2.arcgis.com/Uq9r85Potqm3MfRV/arcgis/rest/services/biosds3090_fmu/FeatureServer/0/query?where=1%3D1&geometry=-121.40%2C34.90%2C-120.55%2C35.90&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=%2A&outSR=4326&f=geojson",
+  "fetched_at": "2026-12-09T16:00:56Z",
+  "sha256": "7ed84b0405c3f316bcf6482f3d696ab4922e1a4ce57752cca9fb450634c5af2e",
+  "licence": "CC BY 4.0",
+  "attribution": "California Department of Fish and Wildlife",
+  "metadata": "https://filelib.wildlife.ca.gov/Public/BDB/GIS/BIOS/metadata/DS3090.html"
+ },
+ "method": "Every CDFW ds3090 record in the morro-bay bounding box (scripts/advisor/import-fish-brain-piers.mjs), factual fields only. A record named \"(Closed)\" is listed_closed. Kind comes from the name. A public pier needs no fishing licence (14 CCR 1.88; every other rule applies); licence_notes name CDFW's codes for adjacent structures. point is internal to the closure screen and surf-zone match and never served. CDFW makes no accuracy guarantee; a listing is not the owner's current status.",
+ "piers": [
+  {
+   "id": "san-simeon-pier",
+   "name": "San Simeon Pier",
+   "kind": "pier",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 71,
+   "point": [
+    -121.18758,
+    35.64295
+   ],
+   "forecast_point": "north",
+   "forecast_km": 26.2,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    },
+    {
+     "id": "forecast_point",
+     "why": "the nearest forecast point (Point Estero) is 26.2 km away"
+    }
+   ]
+  },
+  {
+   "id": "cayucos-pier",
+   "name": "Cayucos Pier",
+   "kind": "pier",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 15,
+   "point": [
+    -120.90627,
+    35.44889
+   ],
+   "forecast_point": "north",
+   "forecast_km": 10.3,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    }
+   ]
+  },
+  {
+   "id": "morro-bay-north-t-pier",
+   "name": "Morro Bay North T-Pier",
+   "kind": "pier",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 97,
+   "point": [
+    -120.85822,
+    35.37076
+   ],
+   "forecast_point": "central",
+   "forecast_km": 7.5,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    }
+   ]
+  },
+  {
+   "id": "morro-bay-south-t-pier",
+   "name": "Morro Bay South T-Pier",
+   "kind": "pier",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 98,
+   "point": [
+    -120.85568,
+    35.36955
+   ],
+   "forecast_point": "central",
+   "forecast_km": 7.7,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    }
+   ]
+  },
+  {
+   "id": "morro-bay-north-jetty",
+   "name": "Morro Bay North Jetty",
+   "kind": "jetty",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 47,
+   "point": [
+    -120.86932,
+    35.36766
+   ],
+   "forecast_point": "central",
+   "forecast_km": 6.5,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    }
+   ]
+  },
+  {
+   "id": "anchor-memorial-park-pier",
+   "name": "Anchor Memorial Park Pier",
+   "kind": "pier",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 99,
+   "point": [
+    -120.85434,
+    35.36754
+   ],
+   "forecast_point": "central",
+   "forecast_km": 7.8,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    }
+   ]
+  },
+  {
+   "id": "morro-bay-south-jetty",
+   "name": "Morro Bay South Jetty",
+   "kind": "jetty",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 48,
+   "point": [
+    -120.86196,
+    35.3607
+   ],
+   "forecast_point": "central",
+   "forecast_km": 7.1,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    }
+   ]
+  },
+  {
+   "id": "avila-pier",
+   "name": "Avila Pier",
+   "kind": "pier",
+   "listed_closed": true,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 7,
+   "point": [
+    -120.73438,
+    35.17855
+   ],
+   "forecast_point": "avila",
+   "forecast_km": 11.7,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    }
+   ]
+  },
+  {
+   "id": "harford-pier-port-san-luis",
+   "name": "Harford Pier, Port San Luis",
+   "kind": "pier",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 33,
+   "point": [
+    -120.75597,
+    35.17099
+   ],
+   "forecast_point": "avila",
+   "forecast_km": 9.8,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    }
+   ]
+  },
+  {
+   "id": "port-san-luis-breakwater",
+   "name": "Port San Luis Breakwater",
+   "kind": "breakwater",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 96,
+   "point": [
+    -120.75246,
+    35.15794
+   ],
+   "forecast_point": "avila",
+   "forecast_km": 8.9,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    }
+   ]
+  },
+  {
+   "id": "pismo-beach-pier",
+   "name": "Pismo Beach Pier",
+   "kind": "pier",
+   "listed_closed": false,
+   "licence_notes": [],
+   "county": "San Luis Obispo",
+   "source_objectid": 62,
+   "point": [
+    -120.6435,
+    35.1386
+   ],
+   "forecast_point": "avila",
+   "forecast_km": 16.6,
+   "unknowns": [
+    {
+     "id": "owner_status",
+     "why": "CDFW's list is not the owner's current status, and the owner may close a pier at any time: check its notice"
+    },
+    {
+     "id": "rain",
+     "why": "rain is not in the frozen forecast"
+    },
+    {
+     "id": "forecast_point",
+     "why": "the nearest forecast point (Off Avila) is 16.6 km away"
+    }
+   ]
+  }
+ ]
+}

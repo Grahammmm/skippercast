@@ -185,8 +185,8 @@ test('Fish Brain wave 2: any indexed public place by id, admin only; unknown ids
     assert.ok(DECISIONS.has(x.decision), `${p.id}: ${x.decision}`);
     assert.ok(x.reasons.length >= 1 && x.reasons.length <= 3, `${p.id}: reasons`);
     assert.equal(x.label, 'early, unproven');
-    assert.equal(x.mode, p.kind === 'shore' ? 'shore' : 'boat', p.id);
-    assert.doesNotMatch(x.reasons.join(' '), /this beach has not been screened against the protected-area map/, `${p.id}: every place is closure-screened`);
+    assert.equal(x.mode, p.kind === 'launch' ? 'boat' : p.kind, p.id);
+    assert.doesNotMatch(x.reasons.join(' '), /has not been screened against the protected-area map/, `${p.id}: every place is closure-screened`);
     assert.equal(JSON.stringify(card).includes('centre'), false, `${p.id}: no coordinates leave the index`);
     assert.doesNotMatch(r.text, /"coordinates"|latitude|longitude/, p.id);
   }
@@ -195,6 +195,13 @@ test('Fish Brain wave 2: any indexed public place by id, admin only; unknown ids
   const mb = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=morro-bay-public-launch', {owner: ADMIN})).text).answers[0].result;
   assert.equal(mb.decision, 'cannot-recommend', 'no reviewed Morro Bay bar record: the boat answer fails closed');
   assert.ok(mb.where === null && mb.window === null, 'a fail-closed boat answer names no place');
+  // Wave 2 (b): CDFW's public piers, jetties and breakwaters on this coast; a listed-closed pier is never a go.
+  const piers = trial.places.filter(p => p.kind === 'pier');
+  assert.ok(piers.length >= 10, `${piers.length} piers`);
+  for (const id of ['cayucos-pier', 'harford-pier-port-san-luis', 'pismo-beach-pier', 'morro-bay-north-jetty']) assert.ok(piers.some(p => p.id === id), id);
+  const avila = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=avila-pier', {owner: ADMIN})).text).answers[0].result;
+  assert.equal(avila.decision, 'skip');
+  assert.match(avila.reasons[0], /CDFW lists Avila Pier as closed/);
   // Wave 2 (b): a launch takes &mode=boat|kayak; any other mode, or a mode on a shore place or with no place, is refused.
   const pk = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=port-san-luis-launch&mode=kayak', {owner: ADMIN})).text).answers;
   assert.deepEqual(pk.map(a => [a.id, a.title, a.request.mode, a.result.mode]), [['port-san-luis-launch', 'Port San Luis Boat Launch Facility, kayak for nearshore rockfish', 'kayak', 'kayak']]);

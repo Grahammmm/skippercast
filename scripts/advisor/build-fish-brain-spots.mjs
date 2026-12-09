@@ -26,9 +26,13 @@ import {landWaterModel, landWaterLines, placeOf} from '../../web/land-water.ts';
 
 const ROOT = new URL('../../', import.meta.url);
 export const OUT = 'catalog/advisor/fish-brain-spots.json';
-export const VERSION = 'fb04-spots-v2';
+export const VERSION = 'fb04-spots-v3';
 /** Wave 2 slice (a) (AGE-2378): every other public shore place on this coast (scripts/advisor/import-fish-brain-shore.py). */
 export const PUBLIC_SHORE = 'catalog/advisor/fish-brain-shore-public.geojson';
+/** Wave 2 slice (b) (AGE-2378): CDFW's public piers, jetties and breakwaters (scripts/advisor/import-fish-brain-piers.mjs). */
+export const PIERS = 'catalog/advisor/fish-brain-piers.json';
+/** A pier's closure-screen radius about its CDFW point (the longest pier here is about 510 m; the point is not its end). */
+const PIER_RADIUS_M = 300;
 const FAR_POINT_KM = 15;
 export const REGION = 'morro-bay';
 const STRETCH_M = 400, FAN_STEP = 10, RAY_M = 20_000, RAY_STEP = 100, OPEN_AFTER_M = 5_000, LAND_RUN = 2, SEAWARD_M = [150, 300];
@@ -249,6 +253,10 @@ export function fishBrainSpots(root = ROOT) {
   }
   const dates = [...habitat.features, ...pub.features].flatMap(f => (f.properties.access ?? []).map(x => x.checkedAt)).filter(Boolean).sort();
   const built = [habitat.builtAt, pub.builtAt].filter(Boolean).sort();
+  const pierText = read(root, PIERS), piers = JSON.parse(pierText);
+  if (piers.region_id !== REGION) throw new Error(`${PIERS} is for ${piers.region_id}, not ${REGION}`);
+  const pier = piers.piers.map(p => ({id: p.id, name: p.name, kind: p.kind, listed_closed: p.listed_closed, licence_notes: p.licence_notes,
+    forecast_point: p.forecast_point, forecast_km: p.forecast_km, centre: p.point, radius_m: PIER_RADIUS_M, unknowns: p.unknowns}));
   return {
     schema_version: 1, version: VERSION, region_id: REGION, label: 'early, unproven',
     as_of: built[built.length - 1] ?? null, access_checked_at: dates[dates.length - 1] ?? null,
@@ -257,8 +265,9 @@ export function fishBrainSpots(root = ROOT) {
     built_from: {shore_habitat: {path: `catalog/shore-habitat/${REGION}.geojson`, sha256: sha(habitatText), source_year: habitat.sourceYear ?? null},
       shore_public: {path: PUBLIC_SHORE, sha256: sha(publicText), version: pub.version, source_year: pub.sourceYear ?? null},
       land_water: source, launch_points: {path: 'catalog/launch-points.json', sha256: sha(launchText)},
-      public_grounds: {path: 'catalog/advisor/public-grounds.json', sha256: sha(groundsText), reviewed_at: JSON.parse(groundsText).reviewed_at ?? null}},
-    shore, sea,
+      public_grounds: {path: 'catalog/advisor/public-grounds.json', sha256: sha(groundsText), reviewed_at: JSON.parse(groundsText).reviewed_at ?? null},
+      piers: {path: PIERS, sha256: sha(pierText), version: piers.version, fetched_at: piers.source.fetched_at}},
+    shore, sea, pier,
   };
 }
 
