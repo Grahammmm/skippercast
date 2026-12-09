@@ -6,7 +6,7 @@
 // sent in the request body (never a URL), never saved; reload or Reset clears them. Early, unproven.
 import {useEffect, useState} from 'preact/hooks';
 
-interface SpotData {forecast_issued: string; wind_run: string; waves_run: string; alerts_checked: string | null; closures_checked: string | null; rules_checked: string | null; day: string}
+interface SpotData {forecast_issued: string; wind_run: string; waves_run: string; alerts_checked: string | null; closures_checked: string | null; rules_checked: string | null; day: string; local_surf?: string | null}
 interface SpotResult {decision: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
   where: {area: string; sector?: string; launch?: string} | null; data_age_h: number | null; label: string; unknowns: {id: string; why: string}[]; data: SpotData;
   habitat?: SpotHabitat | null}
@@ -39,7 +39,7 @@ export const WEEK_COPY = {
   tooFar: 'Too far', confirm: 'Yes, limit it', cancel: 'Cancel', reset: 'Reset',
   drawer: 'Each date', onlyToday: 'Only today is covered by the forecast.',
   habitat: 'Measured here / Not measured here',
-  sources: (d: SpotData) => `Forecast issued ${d.forecast_issued} (wind run ${d.wind_run}, waves run ${d.waves_run}); alerts checked ${d.alerts_checked ?? 'not'}; closures checked ${d.closures_checked ?? 'not'}; rules table checked ${d.rules_checked ?? 'not'}.`,
+  sources: (d: SpotData) => `Forecast issued ${d.forecast_issued} (wind run ${d.wind_run}, waves run ${d.waves_run}); alerts checked ${d.alerts_checked ?? 'not'}; closures checked ${d.closures_checked ?? 'not'}; rules table checked ${d.rules_checked ?? 'not'}.${d.local_surf ? ` Local surf check: ${d.local_surf}.` : ''}`,
   age: (h: number) => `forecast ${h} h old at the replay time`,
   states: {'not-free': 'Not free', 'no-forecast': 'No forecast yet', 'no-trip': 'No trip', 'no-place': 'No call'} as Record<string, string>,
   decisions: {'go': 'Worth considering', 'skip': 'Skip', 'do-not-target': 'Do not target', 'cannot-recommend': 'Cannot recommend', 'no-call': 'No call'} as Record<string, string>,

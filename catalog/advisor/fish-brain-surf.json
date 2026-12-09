@@ -1,0 +1,598 @@
+{
+ "schema_version": 1,
+ "version": "fb-surf-v1",
+ "label": "early, unproven",
+ "timezone": "America/Los_Angeles",
+ "spots": "fb04-spots-v2",
+ "source": {
+  "id": "D0355",
+  "name": "NWS Surf Zone Forecast (SRF)",
+  "office": "WFO Los Angeles/Oxnard (LOX)",
+  "url": "https://api.weather.gov/products/types/SRF/locations/LOX",
+  "licence": "US Government work, public domain"
+ },
+ "method": "As-issued NWS Surf Zone Forecast segments for CAZ340 and CAZ346 (scripts/advisor/freeze-fish-brain-surf.mjs), copied verbatim and parsed: a named day is local 6:00-18:00, a night 18:00-6:00, \"today\" and \"this afternoon\" start at the issue hour; each Surf Height line keeps its highest number in feet. A place is in the beach zone holding every vertex of its public shore line (within 1500 m). The evaluator uses the latest issue made by the replay time and not past its UGC expiry, and the lines whose facing (+-45 degrees) meets the place's measured stretch facings; when none or not every line has a facing, the highest line. A forecast for the zone, not a measurement at the beach; not a safety clearance.",
+ "zones": [
+  {
+   "id": "CAZ340",
+   "name": "San Luis Obispo County Beaches",
+   "effective": "2026-04-16T18:00:00+00:00",
+   "geometry_sha256": "eb0e228dae7b3ec3124f0dfd003cb687e30692dc561c2b361846dd0e5db8c089"
+  },
+  {
+   "id": "CAZ346",
+   "name": "Santa Barbara County Central Coast Beaches",
+   "effective": "2026-04-16T18:00:00+00:00",
+   "geometry_sha256": "2a5c900778d4d0755310c6d032e42e022eeb49cebd3695a07d8c9f737cb5f11c"
+  }
+ ],
+ "places": {
+  "hearst-memorial-beach": "CAZ340",
+  "morro-strand": "CAZ340",
+  "cayucos-beach": "CAZ340",
+  "pismo-beach": "CAZ340",
+  "oceano-beach": "CAZ340",
+  "estero-bluffs": "CAZ340",
+  "ragged-point-trail-and-overlook": "CAZ340",
+  "san-carpoforo-beach-rocky-shore": "CAZ340",
+  "san-carpoforo-beach-sandy-beach": "CAZ340",
+  "arroyo-de-la-cruz-beach-rocky-shore": "CAZ340",
+  "arroyo-de-la-cruz-beach-sandy-beach": "CAZ340",
+  "old-piedras-blancas-motel-rocky-shore": "CAZ340",
+  "old-piedras-blancas-motel-sandy-beach": "CAZ340",
+  "point-piedras-blancas": "CAZ340",
+  "oak-knoll-creek-beach-rocky-shore": "CAZ340",
+  "oak-knoll-creek-beach-sandy-beach": "CAZ340",
+  "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres": "CAZ340",
+  "san-simeon-creek-access-to-shamel-county-park-sandy-beach": "CAZ340",
+  "leffingwell-landing-to-moonstone-boardwalk-rocky-shore": "CAZ340",
+  "shamel-county-park-rocky-shore": "CAZ340",
+  "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park": "CAZ340",
+  "morro-strand-state-beach-north-rocky-shore": "CAZ340",
+  "morro-strand-state-beach-north-sandy-beach": "CAZ340",
+  "morro-strand-state-beach-torro-creek-rd": "CAZ340",
+  "north-point-natural-area-to-path-to-beach-toro-lane": "CAZ340",
+  "coleman-city-park-to-morro-rock": "CAZ340",
+  "baywood-park-beach": "CAZ340",
+  "montana-de-oro-state-park-sand-spit-rd": "CAZ340",
+  "montana-de-oro-state-park-rocky-shore": "CAZ340",
+  "montana-de-oro-state-park-sandy-beach": "CAZ340",
+  "coon-creek-beach-sand-and-gravel-beach": "CAZ340",
+  "coon-creek-beach-rocky-shore": "CAZ340",
+  "coon-creek-beach-sandy-beach": "CAZ340",
+  "avila-beach-and-pier": "CAZ340",
+  "olde-port-beach-to-port-san-luis": "CAZ340",
+  "cave-landing-road-access-rocky-shore": "CAZ340",
+  "cave-landing-road-access-sandy-beach": "CAZ340",
+  "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore": "CAZ340",
+  "ebb-tide-park-and-beach-stairway-to-blufftop-path-seacliff-drive-sandy-beach": "CAZ340",
+  "margo-dodd-city-park-sandy-beach": "CAZ340",
+  "blufftop-path-at-pismo-lighthouse-suites-to-pismo-beach-wilmar-avenue-sandy-beach": "CAZ340",
+  "pismo-dunes-natural-preserve": "CAZ340",
+  "oceano-dunes-state-vehicular-recreation-area": "CAZ340",
+  "oso-flaco-lake": "CAZ340",
+  "guadalupe-nipomo-dunes-national-wildlife-refuge": "CAZ340",
+  "rancho-guadalupe-dunes-county-park": "CAZ346"
+ },
+ "unzoned": {},
+ "issues": [
+  {
+   "id": "b882bf02-0ec8-4970-90aa-241a2e4ef151",
+   "office": "KLOX",
+   "issued_at": "2026-12-07T09:34:00Z",
+   "expires": "2026-12-07T23:15:00Z",
+   "zones": [
+    "CAZ340",
+    "CAZ346"
+   ],
+   "product_sha256": "cd54f5398b23d79496c344ae07aae33ecd12a0579d636e191fd0b664e50f2b71",
+   "text": "CAZ340-346-072315-\nSan Luis Obispo County Beaches-\nSanta Barbara Central Coast Beaches-\n134 AM PST Mon Dec 7 2026\n\n...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY...\n\n.TODAY...\nSurf Height...................Northwest Facing Beaches - 8 to 12 feet.\n                              Southwest Facing Beaches - 4 to 7 feet.\nThunderstorm Potential........None expected.\nWater Temperature.............67 to 69 degrees.\nAstronomical Tides............Low 2.7 feet (MLLW) 01:39 AM PST.\n                              High 6.0 feet (MLLW) 07:59 AM PST.\n                              Low -0.5 feet (MLLW) 03:31 PM PST.\n                              High 3.6 feet (MLLW) 10:19 PM PST.\nRemarks.......................West swell.\n\n.TUESDAY...\nSurf Height...................Northwest Facing Beaches - 6 to 10 feet.\n                              Southwest Facing Beaches - 3 to 6 feet.\nThunderstorm Potential........None expected.\nAstronomical Tides............Low 2.9 feet (MLLW) 02:12 AM PST.\n                              High 5.9 feet (MLLW) 08:29 AM PST.\n                              Low -0.6 feet (MLLW) 04:06 PM PST.\n                              High 3.6 feet (MLLW) 11:02 PM PST.\nRemarks.......................West swell.",
+   "periods": [
+    {
+     "name": "TODAY",
+     "start": "2026-12-07T06",
+     "end": "2026-12-07T18",
+     "hours": [
+      "2026-12-07T06:00:00-08:00",
+      "2026-12-07T07:00:00-08:00",
+      "2026-12-07T08:00:00-08:00",
+      "2026-12-07T09:00:00-08:00",
+      "2026-12-07T10:00:00-08:00",
+      "2026-12-07T11:00:00-08:00",
+      "2026-12-07T12:00:00-08:00",
+      "2026-12-07T13:00:00-08:00",
+      "2026-12-07T14:00:00-08:00",
+      "2026-12-07T15:00:00-08:00",
+      "2026-12-07T16:00:00-08:00",
+      "2026-12-07T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 8 to 12 feet",
+       "max_ft": 12
+      },
+      {
+       "facing": "Southwest",
+       "facing_deg": 225,
+       "text": "Southwest Facing Beaches - 4 to 7 feet",
+       "max_ft": 7
+      }
+     ]
+    },
+    {
+     "name": "TUESDAY",
+     "start": "2026-12-08T06",
+     "end": "2026-12-08T18",
+     "hours": [
+      "2026-12-08T06:00:00-08:00",
+      "2026-12-08T07:00:00-08:00",
+      "2026-12-08T08:00:00-08:00",
+      "2026-12-08T09:00:00-08:00",
+      "2026-12-08T10:00:00-08:00",
+      "2026-12-08T11:00:00-08:00",
+      "2026-12-08T12:00:00-08:00",
+      "2026-12-08T13:00:00-08:00",
+      "2026-12-08T14:00:00-08:00",
+      "2026-12-08T15:00:00-08:00",
+      "2026-12-08T16:00:00-08:00",
+      "2026-12-08T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 6 to 10 feet",
+       "max_ft": 10
+      },
+      {
+       "facing": "Southwest",
+       "facing_deg": 225,
+       "text": "Southwest Facing Beaches - 3 to 6 feet",
+       "max_ft": 6
+      }
+     ]
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "f268c16c-158e-4891-b6e2-00d35f3a0bef",
+   "office": "KLOX",
+   "issued_at": "2026-12-07T20:20:00Z",
+   "expires": "2026-12-08T14:00:00Z",
+   "zones": [
+    "CAZ340",
+    "CAZ346"
+   ],
+   "product_sha256": "b5c809526e5ac07eb4b2e3a9b3f20449c7a4b658fe9b62b598fd6a61f9a85e22",
+   "text": "CAZ340-346-081400-\nSan Luis Obispo County Beaches-\nSanta Barbara Central Coast Beaches-\n1220 PM PST Mon Dec 7 2026\n\n...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY...\n\n.THIS AFTERNOON THROUGH TUESDAY...\nSurf Height...................Northwest Facing Beaches - 8 to 12 feet.\n                              Southwest Facing Beaches - 3 to 6 feet.\nThunderstorm Potential........None expected.\nWater Temperature.............64 to 66 degrees.\nAstronomical Tides............Low 2.9 feet (MLLW) 02:12 AM PST.\n                              High 5.9 feet (MLLW) 08:29 AM PST.\n                              Low -0.6 feet (MLLW) 04:06 PM PST.\n                              High 3.6 feet (MLLW) 11:02 PM PST.\nRemarks.......................West swell.\n\n.WEDNESDAY...\nSurf Height...................Northwest Facing Beaches - 10 to 15 feet.\n                              Southwest Facing Beaches - 4 to 7 feet.\nThunderstorm Potential........None expected.\nAstronomical Tides............Low 3.0 feet (MLLW) 02:44 AM PST.\n                              High 5.8 feet (MLLW) 09:00 AM PST.\n                              Low -0.6 feet (MLLW) 04:42 PM PST.\n                              High 3.6 feet (MLLW) 11:43 PM PST.\nRemarks.......................West swell.",
+   "periods": [
+    {
+     "name": "THIS AFTERNOON THROUGH TUESDAY",
+     "start": "2026-12-07T13",
+     "end": "2026-12-08T18",
+     "hours": [
+      "2026-12-07T13:00:00-08:00",
+      "2026-12-07T14:00:00-08:00",
+      "2026-12-07T15:00:00-08:00",
+      "2026-12-07T16:00:00-08:00",
+      "2026-12-07T17:00:00-08:00",
+      "2026-12-07T18:00:00-08:00",
+      "2026-12-07T19:00:00-08:00",
+      "2026-12-07T20:00:00-08:00",
+      "2026-12-07T21:00:00-08:00",
+      "2026-12-07T22:00:00-08:00",
+      "2026-12-07T23:00:00-08:00",
+      "2026-12-08T00:00:00-08:00",
+      "2026-12-08T01:00:00-08:00",
+      "2026-12-08T02:00:00-08:00",
+      "2026-12-08T03:00:00-08:00",
+      "2026-12-08T04:00:00-08:00",
+      "2026-12-08T05:00:00-08:00",
+      "2026-12-08T06:00:00-08:00",
+      "2026-12-08T07:00:00-08:00",
+      "2026-12-08T08:00:00-08:00",
+      "2026-12-08T09:00:00-08:00",
+      "2026-12-08T10:00:00-08:00",
+      "2026-12-08T11:00:00-08:00",
+      "2026-12-08T12:00:00-08:00",
+      "2026-12-08T13:00:00-08:00",
+      "2026-12-08T14:00:00-08:00",
+      "2026-12-08T15:00:00-08:00",
+      "2026-12-08T16:00:00-08:00",
+      "2026-12-08T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 8 to 12 feet",
+       "max_ft": 12
+      },
+      {
+       "facing": "Southwest",
+       "facing_deg": 225,
+       "text": "Southwest Facing Beaches - 3 to 6 feet",
+       "max_ft": 6
+      }
+     ]
+    },
+    {
+     "name": "WEDNESDAY",
+     "start": "2026-12-09T06",
+     "end": "2026-12-09T18",
+     "hours": [
+      "2026-12-09T06:00:00-08:00",
+      "2026-12-09T07:00:00-08:00",
+      "2026-12-09T08:00:00-08:00",
+      "2026-12-09T09:00:00-08:00",
+      "2026-12-09T10:00:00-08:00",
+      "2026-12-09T11:00:00-08:00",
+      "2026-12-09T12:00:00-08:00",
+      "2026-12-09T13:00:00-08:00",
+      "2026-12-09T14:00:00-08:00",
+      "2026-12-09T15:00:00-08:00",
+      "2026-12-09T16:00:00-08:00",
+      "2026-12-09T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 10 to 15 feet",
+       "max_ft": 15
+      },
+      {
+       "facing": "Southwest",
+       "facing_deg": 225,
+       "text": "Southwest Facing Beaches - 4 to 7 feet",
+       "max_ft": 7
+      }
+     ]
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "5248bb19-3125-4ec7-9335-8315a887cee3",
+   "office": "KLOX",
+   "issued_at": "2026-12-08T04:21:00Z",
+   "expires": "2026-12-08T18:00:00Z",
+   "zones": [
+    "CAZ340",
+    "CAZ346"
+   ],
+   "product_sha256": "d37c04f8b923ee9ca1170dd4e9bad261cba5d0d75acb3c6b2a685806dd1d3110",
+   "text": "CAZ340-346-081800-\nSan Luis Obispo County Beaches-\nSanta Barbara Central Coast Beaches-\n821 PM PST Mon Dec 7 2026\n\n...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY...\n\n.TUESDAY...\nSurf Height...................Northwest Facing Beaches - 8 to 12 feet.\n                              Southwest Facing Beaches - 3 to 6 feet.\nThunderstorm Potential........None expected.\nWater Temperature.............64 to 66 degrees.\nAstronomical Tides............Low 2.9 feet (MLLW) 02:12 AM PST.\n                              High 5.9 feet (MLLW) 08:29 AM PST.\n                              Low -0.6 feet (MLLW) 04:06 PM PST.\n                              High 3.6 feet (MLLW) 11:02 PM PST.\nRemarks.......................West swell.\n\n.WEDNESDAY...\nSurf Height...................Northwest Facing Beaches - 10 to 15 feet.\n                              Southwest Facing Beaches - 4 to 7 feet.\nThunderstorm Potential........None expected.\nAstronomical Tides............Low 3.0 feet (MLLW) 02:44 AM PST.\n                              High 5.8 feet (MLLW) 09:00 AM PST.\n                              Low -0.6 feet (MLLW) 04:42 PM PST.\n                              High 3.6 feet (MLLW) 11:43 PM PST.\nRemarks.......................West swell.",
+   "periods": [
+    {
+     "name": "TUESDAY",
+     "start": "2026-12-08T06",
+     "end": "2026-12-08T18",
+     "hours": [
+      "2026-12-08T06:00:00-08:00",
+      "2026-12-08T07:00:00-08:00",
+      "2026-12-08T08:00:00-08:00",
+      "2026-12-08T09:00:00-08:00",
+      "2026-12-08T10:00:00-08:00",
+      "2026-12-08T11:00:00-08:00",
+      "2026-12-08T12:00:00-08:00",
+      "2026-12-08T13:00:00-08:00",
+      "2026-12-08T14:00:00-08:00",
+      "2026-12-08T15:00:00-08:00",
+      "2026-12-08T16:00:00-08:00",
+      "2026-12-08T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 8 to 12 feet",
+       "max_ft": 12
+      },
+      {
+       "facing": "Southwest",
+       "facing_deg": 225,
+       "text": "Southwest Facing Beaches - 3 to 6 feet",
+       "max_ft": 6
+      }
+     ]
+    },
+    {
+     "name": "WEDNESDAY",
+     "start": "2026-12-09T06",
+     "end": "2026-12-09T18",
+     "hours": [
+      "2026-12-09T06:00:00-08:00",
+      "2026-12-09T07:00:00-08:00",
+      "2026-12-09T08:00:00-08:00",
+      "2026-12-09T09:00:00-08:00",
+      "2026-12-09T10:00:00-08:00",
+      "2026-12-09T11:00:00-08:00",
+      "2026-12-09T12:00:00-08:00",
+      "2026-12-09T13:00:00-08:00",
+      "2026-12-09T14:00:00-08:00",
+      "2026-12-09T15:00:00-08:00",
+      "2026-12-09T16:00:00-08:00",
+      "2026-12-09T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 10 to 15 feet",
+       "max_ft": 15
+      },
+      {
+       "facing": "Southwest",
+       "facing_deg": 225,
+       "text": "Southwest Facing Beaches - 4 to 7 feet",
+       "max_ft": 7
+      }
+     ]
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "18103f5c-edd1-40c3-b97b-53135e41cbb9",
+   "office": "KLOX",
+   "issued_at": "2026-12-08T10:19:00Z",
+   "expires": "2026-12-09T00:15:00Z",
+   "zones": [
+    "CAZ340",
+    "CAZ346"
+   ],
+   "product_sha256": "3ac8084b8d17a99d23361551bda7bd830ff0e4e512f12a9e113fa34019a7eeaf",
+   "text": "CAZ340-346-090015-\nSan Luis Obispo County Beaches-\nSanta Barbara Central Coast Beaches-\n219 AM PST Tue Dec 8 2026\n\n...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY...\n\n.TODAY...\nSurf Height...................Northwest Facing Beaches - 7 to 11 feet.\n                              Southwest Facing Beaches - 3 to 6 feet.\nThunderstorm Potential........None expected.\nWater Temperature.............64 to 66 degrees.\nAstronomical Tides............Low 2.9 feet (MLLW) 02:12 AM PST.\n                              High 5.9 feet (MLLW) 08:29 AM PST.\n                              Low -0.6 feet (MLLW) 04:06 PM PST.\n                              High 3.6 feet (MLLW) 11:02 PM PST.\nRemarks.......................West swell.\n\n.WEDNESDAY...\nSurf Height...................Northwest Facing Beaches - 9 to 13 feet.\n                              South Facing Beaches - 4 to 7 feet.\nThunderstorm Potential........None expected.\nAstronomical Tides............Low 3.0 feet (MLLW) 02:44 AM PST.\n                              High 5.8 feet (MLLW) 09:00 AM PST.\n                              Low -0.6 feet (MLLW) 04:42 PM PST.\n                              High 3.6 feet (MLLW) 11:43 PM PST.\nRemarks.......................West swell.",
+   "periods": [
+    {
+     "name": "TODAY",
+     "start": "2026-12-08T06",
+     "end": "2026-12-08T18",
+     "hours": [
+      "2026-12-08T06:00:00-08:00",
+      "2026-12-08T07:00:00-08:00",
+      "2026-12-08T08:00:00-08:00",
+      "2026-12-08T09:00:00-08:00",
+      "2026-12-08T10:00:00-08:00",
+      "2026-12-08T11:00:00-08:00",
+      "2026-12-08T12:00:00-08:00",
+      "2026-12-08T13:00:00-08:00",
+      "2026-12-08T14:00:00-08:00",
+      "2026-12-08T15:00:00-08:00",
+      "2026-12-08T16:00:00-08:00",
+      "2026-12-08T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 7 to 11 feet",
+       "max_ft": 11
+      },
+      {
+       "facing": "Southwest",
+       "facing_deg": 225,
+       "text": "Southwest Facing Beaches - 3 to 6 feet",
+       "max_ft": 6
+      }
+     ]
+    },
+    {
+     "name": "WEDNESDAY",
+     "start": "2026-12-09T06",
+     "end": "2026-12-09T18",
+     "hours": [
+      "2026-12-09T06:00:00-08:00",
+      "2026-12-09T07:00:00-08:00",
+      "2026-12-09T08:00:00-08:00",
+      "2026-12-09T09:00:00-08:00",
+      "2026-12-09T10:00:00-08:00",
+      "2026-12-09T11:00:00-08:00",
+      "2026-12-09T12:00:00-08:00",
+      "2026-12-09T13:00:00-08:00",
+      "2026-12-09T14:00:00-08:00",
+      "2026-12-09T15:00:00-08:00",
+      "2026-12-09T16:00:00-08:00",
+      "2026-12-09T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 9 to 13 feet",
+       "max_ft": 13
+      },
+      {
+       "facing": "South",
+       "facing_deg": 180,
+       "text": "South Facing Beaches - 4 to 7 feet",
+       "max_ft": 7
+      }
+     ]
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "3b44324d-a470-49ef-b347-9a4c294d93bd",
+   "office": "KLOX",
+   "issued_at": "2026-12-08T22:35:00Z",
+   "expires": "2026-12-09T12:15:00Z",
+   "zones": [
+    "CAZ340",
+    "CAZ346"
+   ],
+   "product_sha256": "c824e30898cf5206e3880fcda9e87ed03729ab7c4da0cec4b81b93e32e17f81d",
+   "text": "CAZ340-346-091215-\nSan Luis Obispo County Beaches-\nSanta Barbara Central Coast Beaches-\n235 PM PST Tue Dec 8 2026\n\n...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY...\n\n.THIS AFTERNOON THROUGH WEDNESDAY...\nSurf Height...................Northwest Facing Beaches - 9 to 13 feet.\n                              South Facing Beaches - 4 to 7 feet.\nThunderstorm Potential........None expected.\nWater Temperature.............64 to 66 degrees.\nAstronomical Tides............Low 3.0 feet (MLLW) 02:44 AM PST.\n                              High 5.8 feet (MLLW) 09:00 AM PST.\n                              Low -0.6 feet (MLLW) 04:42 PM PST.\n                              High 3.6 feet (MLLW) 11:43 PM PST.\nRemarks.......................West swell.\n\n.THURSDAY...\nSurf Height...................Northwest Facing Beaches - 7 to 11 feet.\n                              Southwest Facing Beaches - 3 to 6 feet.\nThunderstorm Potential........None expected.\nAstronomical Tides............Low 3.0 feet (MLLW) 03:18 AM PST.\n                              High 5.7 feet (MLLW) 09:33 AM PST.\n                              Low -0.5 feet (MLLW) 05:19 PM PST.\nRemarks.......................West swell.",
+   "periods": [
+    {
+     "name": "THIS AFTERNOON THROUGH WEDNESDAY",
+     "start": "2026-12-08T15",
+     "end": "2026-12-09T18",
+     "hours": [
+      "2026-12-08T15:00:00-08:00",
+      "2026-12-08T16:00:00-08:00",
+      "2026-12-08T17:00:00-08:00",
+      "2026-12-08T18:00:00-08:00",
+      "2026-12-08T19:00:00-08:00",
+      "2026-12-08T20:00:00-08:00",
+      "2026-12-08T21:00:00-08:00",
+      "2026-12-08T22:00:00-08:00",
+      "2026-12-08T23:00:00-08:00",
+      "2026-12-09T00:00:00-08:00",
+      "2026-12-09T01:00:00-08:00",
+      "2026-12-09T02:00:00-08:00",
+      "2026-12-09T03:00:00-08:00",
+      "2026-12-09T04:00:00-08:00",
+      "2026-12-09T05:00:00-08:00",
+      "2026-12-09T06:00:00-08:00",
+      "2026-12-09T07:00:00-08:00",
+      "2026-12-09T08:00:00-08:00",
+      "2026-12-09T09:00:00-08:00",
+      "2026-12-09T10:00:00-08:00",
+      "2026-12-09T11:00:00-08:00",
+      "2026-12-09T12:00:00-08:00",
+      "2026-12-09T13:00:00-08:00",
+      "2026-12-09T14:00:00-08:00",
+      "2026-12-09T15:00:00-08:00",
+      "2026-12-09T16:00:00-08:00",
+      "2026-12-09T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 9 to 13 feet",
+       "max_ft": 13
+      },
+      {
+       "facing": "South",
+       "facing_deg": 180,
+       "text": "South Facing Beaches - 4 to 7 feet",
+       "max_ft": 7
+      }
+     ]
+    },
+    {
+     "name": "THURSDAY",
+     "start": "2026-12-10T06",
+     "end": "2026-12-10T18",
+     "hours": [
+      "2026-12-10T06:00:00-08:00",
+      "2026-12-10T07:00:00-08:00",
+      "2026-12-10T08:00:00-08:00",
+      "2026-12-10T09:00:00-08:00",
+      "2026-12-10T10:00:00-08:00",
+      "2026-12-10T11:00:00-08:00",
+      "2026-12-10T12:00:00-08:00",
+      "2026-12-10T13:00:00-08:00",
+      "2026-12-10T14:00:00-08:00",
+      "2026-12-10T15:00:00-08:00",
+      "2026-12-10T16:00:00-08:00",
+      "2026-12-10T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 7 to 11 feet",
+       "max_ft": 11
+      },
+      {
+       "facing": "Southwest",
+       "facing_deg": 225,
+       "text": "Southwest Facing Beaches - 3 to 6 feet",
+       "max_ft": 6
+      }
+     ]
+    }
+   ],
+   "dropped": []
+  },
+  {
+   "id": "abebc5f2-1536-4e50-a725-3cd37c963d91",
+   "office": "KLOX",
+   "issued_at": "2026-12-09T09:42:00Z",
+   "expires": "2026-12-10T00:00:00Z",
+   "zones": [
+    "CAZ340",
+    "CAZ346"
+   ],
+   "product_sha256": "fece2df7f8197f94348ef51b59b871603b63d87e00dc1d98388c41c447ea6906",
+   "text": "CAZ340-346-100000-\nSan Luis Obispo County Beaches-\nSanta Barbara Central Coast Beaches-\n142 AM PST Wed Dec 9 2026\n\n...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY...\n...COASTAL FLOOD ADVISORY FROM 5 AM WEDNESDAY THROUGH 12 PM THIS EVENING...\n\n.TODAY...\nSurf Height...................Northwest Facing Beaches - 10 to 15 feet.\n                              South Facing Beaches - 4 to 7 feet.\nThunderstorm Potential........None expected.\nWater Temperature.............67 to 69 degrees.\nAstronomical Tides............Low 3.0 feet (MLLW) 02:44 AM PST.\n                              High 5.8 feet (MLLW) 09:00 AM PST.\n                              Low -0.6 feet (MLLW) 04:42 PM PST.\n                              High 3.6 feet (MLLW) 11:43 PM PST.\nRemarks.......................West swell.\n\n.THURSDAY...\nSurf Height...................Northwest Facing Beaches - 7 to 12 feet.\n                              Southwest Facing Beaches - 3 to 6 feet.\nThunderstorm Potential........None expected.\nAstronomical Tides............Low 3.0 feet (MLLW) 03:18 AM PST.\n                              High 5.7 feet (MLLW) 09:33 AM PST.\n                              Low -0.5 feet (MLLW) 05:19 PM PST.\nRemarks.......................West swell.",
+   "periods": [
+    {
+     "name": "TODAY",
+     "start": "2026-12-09T06",
+     "end": "2026-12-09T18",
+     "hours": [
+      "2026-12-09T06:00:00-08:00",
+      "2026-12-09T07:00:00-08:00",
+      "2026-12-09T08:00:00-08:00",
+      "2026-12-09T09:00:00-08:00",
+      "2026-12-09T10:00:00-08:00",
+      "2026-12-09T11:00:00-08:00",
+      "2026-12-09T12:00:00-08:00",
+      "2026-12-09T13:00:00-08:00",
+      "2026-12-09T14:00:00-08:00",
+      "2026-12-09T15:00:00-08:00",
+      "2026-12-09T16:00:00-08:00",
+      "2026-12-09T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 10 to 15 feet",
+       "max_ft": 15
+      },
+      {
+       "facing": "South",
+       "facing_deg": 180,
+       "text": "South Facing Beaches - 4 to 7 feet",
+       "max_ft": 7
+      }
+     ]
+    },
+    {
+     "name": "THURSDAY",
+     "start": "2026-12-10T06",
+     "end": "2026-12-10T18",
+     "hours": [
+      "2026-12-10T06:00:00-08:00",
+      "2026-12-10T07:00:00-08:00",
+      "2026-12-10T08:00:00-08:00",
+      "2026-12-10T09:00:00-08:00",
+      "2026-12-10T10:00:00-08:00",
+      "2026-12-10T11:00:00-08:00",
+      "2026-12-10T12:00:00-08:00",
+      "2026-12-10T13:00:00-08:00",
+      "2026-12-10T14:00:00-08:00",
+      "2026-12-10T15:00:00-08:00",
+      "2026-12-10T16:00:00-08:00",
+      "2026-12-10T17:00:00-08:00"
+     ],
+     "lines": [
+      {
+       "facing": "Northwest",
+       "facing_deg": 315,
+       "text": "Northwest Facing Beaches - 7 to 12 feet",
+       "max_ft": 12
+      },
+      {
+       "facing": "Southwest",
+       "facing_deg": 225,
+       "text": "Southwest Facing Beaches - 3 to 6 feet",
+       "max_ft": 6
+      }
+     ]
+    }
+   ],
+   "dropped": []
+  }
+ ]
+}

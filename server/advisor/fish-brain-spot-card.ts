@@ -7,16 +7,20 @@
 // get_best_bets makes), read when served; a failed read is no rules (no go). No reviewed harbor-entrance record exists for
 // Port San Luis yet, so the skiff fails closed (cannot recommend) until one is reviewed.
 // Served only to the signed-in admin (routes/admin.ts /api/admin/fish-brain/spot), private, no-store. Early, unproven.
-import {fishBrainDay, fishBrainHabitat, fishBrainSpots} from './data/catalog.ts';
+import {fishBrainDay, fishBrainHabitat, fishBrainSpots, fishBrainSurf} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
 import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type FrozenDay, type HabitatIndex, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
+import {localSurfAt, type FrozenSurf} from './fish-brain-surf.ts';
 
 const DAY = fishBrainDay as unknown as FrozenDay;
 const INDEX = fishBrainSpots as unknown as SpotIndex;
 /** FB06 (AGE-2296): the dated habitat index; each answer shows its place's measured and not-measured layers. */
 export const HABITAT = fishBrainHabitat as unknown as HabitatIndex;
+/** Wave 2 e1 (AGE-2378): the frozen NWS Surf Zone Forecast issues; each shore answer reads the one in force at its as-of. */
+export const SURF = fishBrainSurf as unknown as FrozenSurf;
+const DAY_SURF = localSurfAt(SURF, INDEX, DAY.as_of ?? DAY.issued_at);
 const REGION = 'morro-bay';
 const shore = (place: string): SpotRequest => ({mode: 'shore', place, date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120,
   target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3});
@@ -73,6 +77,6 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
   const rules = await spotRules(db, now);
   const asked = place ? [placeRequest(place)].filter(x => x !== null) : SPOT_PRESETS;
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
-    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
+    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
     places: [...SPOT_PLACES]};
 }
