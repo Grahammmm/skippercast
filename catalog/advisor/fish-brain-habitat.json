@@ -1,0 +1,1108 @@
+{
+ "schema_version": 1,
+ "version": "fb06-habitat-v1",
+ "region_id": "morro-bay",
+ "label": "early, unproven",
+ "method": "Dated habitat features for the FB04/FB05 spot evaluator (scripts/advisor/build-fish-brain-habitat.py). Each record names its source, data age and footprint; outside a footprint it reads \"not measured here\" and carries no value, and a missing layer is never filled from a neighbour or from hillshade. \"Possible rocky structure\" appears only inside the two reviewed CoNED sample windows after the near-land edge and 6-91 m depth masks. Summaries only: no rasters, images or new coordinates. Not a fishing mark, a catch figure or a navigation product.",
+ "constants": {
+  "station_m": 20,
+  "transect_m": 150,
+  "foreshore_navd88_m": [
+   0.0,
+   2.0
+  ],
+  "covered_share": 0.8,
+  "window_m": 3200,
+  "band_m": [
+   6.0,
+   91.0
+  ],
+  "edge_m": 30,
+  "rough_relief_m": 0.35,
+  "rough_share": 0.1,
+  "measured_share": 0.5,
+  "grade_tan_beta": {
+   "steep_at_least": 0.1,
+   "gentle_below": 0.0333
+  }
+ },
+ "built_from": {
+  "spots": {
+   "path": "catalog/advisor/fish-brain-spots.json",
+   "version": "fb04-spots-v1",
+   "sha256": "07be64ef99d440e9813f05510f8a6171c260b96c5e7429fa837648de0e8fd697"
+  },
+  "shore_habitat": {
+   "path": "catalog/shore-habitat/morro-bay.geojson",
+   "sha256": "f44973e7d4c4125483826f85ef2a60cafa8964816c1c8eb7f6db71b508df76da"
+  }
+ },
+ "sources": {
+  "coned": {
+   "source_id": "usgs-coned-ca-8657",
+   "title": "USGS CoNED Central California topobathymetric DEM (1 m), NOAA OCM Digital Coast 8657",
+   "doi": "https://doi.org/10.5066/F76H4GCW",
+   "datum": "NAVD88 (not chart datum)",
+   "compiled": "2017",
+   "surveys": "1929-2017",
+   "caveat": "A 2017 compilation of past surveys, interpolated and blended; beaches change with seasons and storms. Not for navigation.",
+   "tiles": [
+    {
+     "name": "CentCA_south_Topobathy_CoNED_1m_C5.tif",
+     "sha256": "f03cb9677048117a81c22081ce82c189c739b380ec2e043492b3dd6b925e7fd6"
+    },
+    {
+     "name": "CentCA_south_Topobathy_CoNED_1m_D6.tif",
+     "sha256": "76b08c0e477530936e5220cf4b3c639995b6e65169d773e081c90bfbcdfbe18f"
+    },
+    {
+     "name": "CentCA_south_Topobathy_CoNED_1m_E6.tif",
+     "sha256": "a25fef5e537f2e0f4557d9b611b73674fa244aa352e03b5342273eb609c7e871"
+    },
+    {
+     "name": "CentCA_south_Topobathy_CoNED_1m_E7.tif",
+     "sha256": "86f64787a72c8332ea35f33846d913f9433edb90fbf912dd65e5a6b935feea68"
+    },
+    {
+     "name": "CentCA_south_Topobathy_CoNED_1m_E8.tif",
+     "sha256": "b46a41e0668a706dd0f1dd5b58b28ca5797a81a8aa216a64bfa4bff439af0876"
+    },
+    {
+     "name": "CentCA_south_Topobathy_CoNED_1m_F8.tif",
+     "sha256": "ca40b25c4ed61de610467d227122359b340bd48203666b95a215ffec94128fbd"
+    }
+   ],
+   "metadata_sha256": "4f0c91ae6dec5c81d70c67fecab468f7e5d5671feef5e4f49071a94ff19056a6"
+  },
+  "D0134": {
+   "source_id": "D0134",
+   "title": "CDFW Predicted Nearshore Benthic Substrates of California (BIOS ds3091)",
+   "url": "https://filelib.wildlife.ca.gov/Public/BDB/GIS/BIOS/metadata/ds3091.html",
+   "held": false,
+   "why": "layer not held on this build (no new downloads)"
+  },
+  "D0123": {
+   "source_id": "D0123",
+   "title": "USGS benthic habitat offshore of Morro Bay, ver. 1.1 (CMECS substrate)",
+   "url": "https://doi.org/10.5066/P9HEZNRO",
+   "held": false,
+   "why": "substrate class not qualified: 0 verified class tables for these blocks in the DS781 audit"
+  },
+  "windows": [
+   {
+    "id": "point-buchon",
+    "name": "Point Buchon",
+    "reviewed": "2026-12-07"
+   },
+   {
+    "id": "piedras-blancas",
+    "name": "Piedras Blancas",
+    "reviewed": "2026-12-07"
+   }
+  ]
+ },
+ "places": {
+  "hearst-memorial-beach-1": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.96,
+     "transects": 23,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.037,
+      "tan_beta_p25_p75": [
+       0.035,
+       0.04
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 27 (moderate), 0 to +2 m NAVD88, median of 22 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "hearst-memorial-beach-2": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.86,
+     "transects": 21,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.027,
+      "tan_beta_p25_p75": [
+       0.025,
+       0.032
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 36 (gentle), 0 to +2 m NAVD88, median of 18 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "hearst-memorial-beach-3": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 21,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.028,
+      "tan_beta_p25_p75": [
+       0.025,
+       0.029
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 36 (gentle), 0 to +2 m NAVD88, median of 21 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "morro-strand-1": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.95,
+     "transects": 21,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.019,
+      "tan_beta_p25_p75": [
+       0.018,
+       0.019
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 53 (gentle), 0 to +2 m NAVD88, median of 20 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "morro-strand-2": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.3,
+     "transects": 20,
+     "footprint": "partial",
+     "value": null,
+     "text": "Not measured here: foreshore slope (6 of 20 transects valid; CoNED, compiled 2017)"
+    }
+   ]
+  },
+  "morro-strand-3": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.74,
+     "transects": 19,
+     "footprint": "partial",
+     "value": null,
+     "text": "Not measured here: foreshore slope (14 of 19 transects valid; CoNED, compiled 2017)"
+    }
+   ]
+  },
+  "morro-strand-4": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.05,
+     "transects": 22,
+     "footprint": "partial",
+     "value": null,
+     "text": "Not measured here: foreshore slope (1 of 22 transects valid; CoNED, compiled 2017)"
+    }
+   ]
+  },
+  "morro-strand-5": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.4,
+     "transects": 20,
+     "footprint": "partial",
+     "value": null,
+     "text": "Not measured here: foreshore slope (8 of 20 transects valid; CoNED, compiled 2017)"
+    }
+   ]
+  },
+  "morro-strand-6": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.9,
+     "transects": 21,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.026,
+      "tan_beta_p25_p75": [
+       0.02,
+       0.031
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 39 (gentle), 0 to +2 m NAVD88, median of 19 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "morro-strand-7": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.76,
+     "transects": 21,
+     "footprint": "partial",
+     "value": null,
+     "text": "Not measured here: foreshore slope (16 of 21 transects valid; CoNED, compiled 2017)"
+    }
+   ]
+  },
+  "morro-strand-8": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.9,
+     "transects": 21,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.015,
+      "tan_beta_p25_p75": [
+       0.015,
+       0.023
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 65 (gentle), 0 to +2 m NAVD88, median of 19 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "cayucos-beach-1": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 26,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.027,
+      "tan_beta_p25_p75": [
+       0.026,
+       0.028
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 37 (gentle), 0 to +2 m NAVD88, median of 26 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "cayucos-beach-2": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 18,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.035,
+      "tan_beta_p25_p75": [
+       0.034,
+       0.036
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 29 (moderate), 0 to +2 m NAVD88, median of 18 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "cayucos-beach-3": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.95,
+     "transects": 22,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.02,
+      "tan_beta_p25_p75": [
+       0.018,
+       0.022
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 50 (gentle), 0 to +2 m NAVD88, median of 21 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "pismo-beach-1": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 22,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.021,
+      "tan_beta_p25_p75": [
+       0.017,
+       0.028
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 47 (gentle), 0 to +2 m NAVD88, median of 22 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "pismo-beach-2": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 22,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.019,
+      "tan_beta_p25_p75": [
+       0.019,
+       0.02
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 52 (gentle), 0 to +2 m NAVD88, median of 22 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "pismo-beach-3": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 22,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.017,
+      "tan_beta_p25_p75": [
+       0.015,
+       0.02
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 60 (gentle), 0 to +2 m NAVD88, median of 22 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "pismo-beach-4": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 16,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.018,
+      "tan_beta_p25_p75": [
+       0.016,
+       0.019
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 54 (gentle), 0 to +2 m NAVD88, median of 16 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "pismo-beach-5": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 16,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.017,
+      "tan_beta_p25_p75": [
+       0.016,
+       0.02
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 59 (gentle), 0 to +2 m NAVD88, median of 16 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "pismo-beach-6": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 17,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.017,
+      "tan_beta_p25_p75": [
+       0.013,
+       0.024
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 58 (gentle), 0 to +2 m NAVD88, median of 17 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "pismo-beach-7": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 18,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.017,
+      "tan_beta_p25_p75": [
+       0.017,
+       0.018
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 58 (gentle), 0 to +2 m NAVD88, median of 18 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "pismo-beach-8": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 17,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.017,
+      "tan_beta_p25_p75": [
+       0.017,
+       0.018
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 58 (gentle), 0 to +2 m NAVD88, median of 17 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "oceano-beach-1": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 0.95,
+     "transects": 20,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.022,
+      "tan_beta_p25_p75": [
+       0.02,
+       0.026
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 46 (gentle), 0 to +2 m NAVD88, median of 19 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "oceano-beach-2": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 21,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.024,
+      "tan_beta_p25_p75": [
+       0.023,
+       0.025
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 42 (gentle), 0 to +2 m NAVD88, median of 21 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "oceano-beach-3": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 20,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.021,
+      "tan_beta_p25_p75": [
+       0.02,
+       0.022
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 48 (gentle), 0 to +2 m NAVD88, median of 20 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "oceano-beach-4": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 20,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.02,
+      "tan_beta_p25_p75": [
+       0.019,
+       0.023
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 49 (gentle), 0 to +2 m NAVD88, median of 20 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "oceano-beach-5": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 20,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.021,
+      "tan_beta_p25_p75": [
+       0.021,
+       0.021
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 47 (gentle), 0 to +2 m NAVD88, median of 20 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "oceano-beach-6": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 19,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.018,
+      "tan_beta_p25_p75": [
+       0.017,
+       0.019
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 56 (gentle), 0 to +2 m NAVD88, median of 19 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "oceano-beach-7": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 21,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.021,
+      "tan_beta_p25_p75": [
+       0.018,
+       0.026
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 47 (gentle), 0 to +2 m NAVD88, median of 21 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-1": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 4,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.064,
+      "tan_beta_p25_p75": [
+       0.061,
+       0.067
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 16 (moderate), 0 to +2 m NAVD88, median of 4 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-2": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 8,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.044,
+      "tan_beta_p25_p75": [
+       0.034,
+       0.062
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 23 (moderate), 0 to +2 m NAVD88, median of 8 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-3": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 7,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.039,
+      "tan_beta_p25_p75": [
+       0.036,
+       0.045
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 26 (moderate), 0 to +2 m NAVD88, median of 7 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-4": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 4,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.041,
+      "tan_beta_p25_p75": [
+       0.032,
+       0.051
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 24 (moderate), 0 to +2 m NAVD88, median of 4 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-5": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 3,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.033,
+      "tan_beta_p25_p75": [
+       0.03,
+       0.033
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 31 (gentle), 0 to +2 m NAVD88, median of 3 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-6": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 4,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.017,
+      "tan_beta_p25_p75": [
+       0.016,
+       0.019
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 57 (gentle), 0 to +2 m NAVD88, median of 4 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-7": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 4,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.04,
+      "tan_beta_p25_p75": [
+       0.039,
+       0.054
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 25 (moderate), 0 to +2 m NAVD88, median of 4 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-8": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 23,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.058,
+      "tan_beta_p25_p75": [
+       0.047,
+       0.075
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 17 (moderate), 0 to +2 m NAVD88, median of 23 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-9": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 4,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.048,
+      "tan_beta_p25_p75": [
+       0.042,
+       0.065
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 21 (moderate), 0 to +2 m NAVD88, median of 4 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-10": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "footprint": "not-measured",
+     "covered_share": 0.0,
+     "transects": 0,
+     "value": null,
+     "text": "Not measured here: foreshore slope (no seaward facing for this stretch)"
+    }
+   ]
+  },
+  "estero-bluffs-11": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 21,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.025,
+      "tan_beta_p25_p75": [
+       0.022,
+       0.033
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 40 (gentle), 0 to +2 m NAVD88, median of 21 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-12": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 20,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.024,
+      "tan_beta_p25_p75": [
+       0.022,
+       0.027
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 41 (gentle), 0 to +2 m NAVD88, median of 20 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-13": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 14,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.021,
+      "tan_beta_p25_p75": [
+       0.021,
+       0.023
+      ],
+      "grade": "gentle"
+     },
+     "text": "Measured here: foreshore about 1 in 47 (gentle), 0 to +2 m NAVD88, median of 14 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "estero-bluffs-14": {
+   "kind": "shore",
+   "records": [
+    {
+     "layer": "foreshore_slope",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "transects": 3,
+     "footprint": "covered",
+     "value": {
+      "tan_beta_p50": 0.037,
+      "tan_beta_p25_p75": [
+       0.035,
+       0.045
+      ],
+      "grade": "moderate"
+     },
+     "text": "Measured here: foreshore about 1 in 27 (moderate), 0 to +2 m NAVD88, median of 3 transects; CoNED, compiled 2017"
+    }
+   ]
+  },
+  "psl-diablo-near": {
+   "kind": "sea",
+   "records": [
+    {
+     "layer": "depth_band",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "footprint": "covered",
+     "value": {
+      "depth_m_p5_p50_p95": [
+       16.1,
+       28.8,
+       31.5
+      ],
+      "datum": "NAVD88"
+     },
+     "text": "Measured here: depth about 16-32 m below NAVD88 (middle 29 m) across this cell; CoNED, compiled 2017"
+    },
+    {
+     "layer": "structure",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "footprint": "not-measured",
+     "window": null,
+     "covered_share": 0.0,
+     "value": null,
+     "text": "Not measured here: structure is measured only inside the two reviewed CoNED sample windows (Point Buchon, Piedras Blancas)"
+    },
+    {
+     "layer": "substrate_cdfw",
+     "source_id": "D0134",
+     "data_age": null,
+     "footprint": "not-measured",
+     "covered_share": 0.0,
+     "value": null,
+     "text": "Not measured here: CDFW Predicted Nearshore Benthic Substrates of California (BIOS ds3091) (layer not held on this build (no new downloads))"
+    },
+    {
+     "layer": "substrate_usgs",
+     "source_id": "D0123",
+     "data_age": null,
+     "footprint": "not-measured",
+     "covered_share": 0.0,
+     "value": null,
+     "text": "Not measured here: USGS benthic habitat offshore of Morro Bay, ver. 1.1 (CMECS substrate) (substrate class not qualified: 0 verified class tables for these blocks in the DS781 audit)"
+    }
+   ]
+  },
+  "psl-diablo-far": {
+   "kind": "sea",
+   "records": [
+    {
+     "layer": "depth_band",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "covered_share": 1.0,
+     "footprint": "covered",
+     "value": {
+      "depth_m_p5_p50_p95": [
+       17.0,
+       24.1,
+       27.8
+      ],
+      "datum": "NAVD88"
+     },
+     "text": "Measured here: depth about 17-28 m below NAVD88 (middle 24 m) across this cell; CoNED, compiled 2017"
+    },
+    {
+     "layer": "structure",
+     "source_id": "usgs-coned-ca-8657",
+     "data_age": "compiled 2017",
+     "footprint": "not-measured",
+     "window": null,
+     "covered_share": 0.0,
+     "value": null,
+     "text": "Not measured here: structure is measured only inside the two reviewed CoNED sample windows (Point Buchon, Piedras Blancas)"
+    },
+    {
+     "layer": "substrate_cdfw",
+     "source_id": "D0134",
+     "data_age": null,
+     "footprint": "not-measured",
+     "covered_share": 0.0,
+     "value": null,
+     "text": "Not measured here: CDFW Predicted Nearshore Benthic Substrates of California (BIOS ds3091) (layer not held on this build (no new downloads))"
+    },
+    {
+     "layer": "substrate_usgs",
+     "source_id": "D0123",
+     "data_age": null,
+     "footprint": "not-measured",
+     "covered_share": 0.0,
+     "value": null,
+     "text": "Not measured here: USGS benthic habitat offshore of Morro Bay, ver. 1.1 (CMECS substrate) (substrate class not qualified: 0 verified class tables for these blocks in the DS781 audit)"
+    }
+   ]
+  }
+ }
+}

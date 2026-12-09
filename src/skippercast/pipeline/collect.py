@@ -38,6 +38,11 @@ CDIP_SITES = {
 TECK_DOCK_TOTALS = "https://www.socalfishreports.com/dock_totals/boats.php?date="
 # Region tide stations where NOAA CO-OPS serves observed water level (checked 2026-12-08; the others are prediction-only).
 WATER_LEVEL_STATIONS = frozenset({"9410170", "9410660", "9411340", "9412110", "9413450", "9418767", "9419750"})
+# NWS Coastal Waters Forecast text per marine zone (registry D0086; tgftp has no robots.txt, checked 2026-12-09). The
+# region marine zones with a CWF zone file (all 23 served on 2026-12-09); a zone not listed gets no job.
+CWF_URL = "https://tgftp.nws.noaa.gov/data/forecasts/marine/coastal/pz/{}.txt"
+CWF_ZONES = frozenset(f"PZZ{n}" for n in (356, 376, 450, 455, 470, 475, 535, 540, 545, 560, 565, 570, 571, 575, 576, 645,
+                                          650, 655, 670, 673, 676, 740, 745))
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
 DATASETS = {
     "sst": ("jplMURSST41", ["analysed_sst", "analysis_error", "mask"], 5, 72),
@@ -350,6 +355,11 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     for zone in dict.fromkeys(region["marine_zones"].values()):
         url = f"https://api.weather.gov/alerts/active/zone/{zone}"
         jobs.append(("alerts-" + zone, "NWS " + zone + " advisories", "advisory", url, 36, lambda c, u=url: parsers.alerts(c.get(u, True))))
+        # The zone's official forecast text (Fish Brain intake, D0086), periods dated in the region's zone; own kind.
+        if zone in CWF_ZONES:
+            cwf = CWF_URL.format(zone.lower())
+            jobs.append(("coastal-forecast-" + zone, "NWS " + zone + " coastal waters forecast", "marine-forecast", cwf, 36,
+                         lambda c, u=cwf, z=zone, tz=ZoneInfo(region["timezone"]): parsers.coastal_forecast(c.get(u), z, tz)))
     mpa_url = "https://services2.arcgis.com/Uq9r85Potqm3MfRV/arcgis/rest/services/biosds582_fpu/FeatureServer/0/query?" + urlencode({
         "where":"1=1", "geometry":",".join(str(v) for v in region["mpa"]["bounds"]),
         "geometryType":"esriGeometryEnvelope", "inSR":"4326", "spatialRel":"esriSpatialRelIntersects",
