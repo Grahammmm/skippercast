@@ -6,7 +6,7 @@
                   [--census FILE --census-sha256 HEX]
                   [--coarse TIF --water GEOJSON --coarse-source ID [--coarse-date D]]
                   [--basemap PMTILES] [--qa-support TIF] [--qa-fine-proof ZOOM TIF ...]
-                  [--shots-camera LON LAT]
+                  [--shots-camera LON LAT] [--shore-edge]
     run_region.py <region> --out <OUT> --through <stage> --inputs FILE
     run_region.py <region> [--out <OUT>] --dry-run  # preview the full chain without stage inputs
 
@@ -26,6 +26,9 @@ the resulting cache and the source-label file given by --provenance (without it,
 back to $SC_RELIEF_PROVENANCE, else PROVENANCE-LABELS.json in the working directory; an --inputs
 record can SHA-256 pin it). Zone fills omitted coarse and water paths from done stage receipts;
 when using stage coarse it defaults the source ID to the family in the receipted coarse.json.
+``--shore-edge`` (needs --water) also passes that NOAA ocean GeoJSON to tiles, so the relief ends at
+the official shoreline with an anti-aliased edge and z14-15 native gaps show the mosaic overview
+(AGE-2225); without it tiles runs exactly as before.
 Package reads the inventory and its public producer receipts, including the unscoped contours receipt
 for style provenance, except for a terrain-only region (the trusted relief pointer): it
 publishes no contours, so its package omits that upstream and its release style pins no contours.
@@ -428,6 +431,8 @@ def stage_extras(args, out):
     for name in ('coarse', 'water', 'coarse-source', 'coarse-date'):
         if value := getattr(args, name.replace('-', '_')):
             extra['zone'] += [f'--{name}', value]
+    if args.shore_edge:
+        extra['tiles'] += ['--water', args.water]
     if args.qa_support:
         extra['qa'] += ['--support', args.qa_support]
     for zoom, path in args.qa_fine_proof or ():
@@ -1230,6 +1235,8 @@ def parse(argv):
     parser.add_argument('--census-sha256', help='expected SHA-256 of --census (required with --census)')
     parser.add_argument('--coarse', help='zone input: EPSG:3310 elevation TIFF (defaults to done coarse output)')
     parser.add_argument('--water', help='zone input: WGS84 ocean-water GeoJSON (defaults to done water output)')
+    parser.add_argument('--shore-edge', action='store_true',
+                        help='also give tiles the --water GeoJSON: relief ends at the NOAA shoreline (needs --water)')
     parser.add_argument('--coarse-source', help='zone source ID (required with --coarse; otherwise defaults to the coarse family)')
     parser.add_argument('--coarse-date', help='zone input: optional date of --coarse')
     parser.add_argument('--inputs', metavar='FILE', help='region input record (sc-run-inputs/1), with SHA-256 pinned files')
@@ -1305,6 +1312,8 @@ def main(argv=None, cfg=None):
                     say(f'run_region: refused input {name}: {problem}')
         if any(checks.values()):
             return EXIT_REFUSED
+    if args.shore_edge and not args.water:
+        parser.error('--shore-edge needs --water (the reviewed NOAA ocean GeoJSON) given or pinned')
     norm = args.norm
     missing = missing_inputs(args, args.through)
     if missing and not full_preview:
