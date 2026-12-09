@@ -65,3 +65,28 @@ test('refusal_precedes_sql_generation', {skip: sqliteUnavailable ?? false}, () =
   assert.equal(generated, false);
   assert.ok(JSON.stringify(sql.prepare('SELECT * FROM advisor_rules').all()) === before, 'stored rows unchanged');
 });
+
+test('dataset seed is a separate origin, safe to rerun at a different time', {skip: sqliteUnavailable ?? false}, t => {
+  const {sql} = advisorDatabase();
+  t.after(() => sql.close());
+  const all = () => sql.prepare('SELECT * FROM advisor_rules ORDER BY id').all();
+  sql.exec(importer.rulesSql(importer.importRows(NOW)));
+  const published = all();
+  const run = () => assert.fail('must not apply remotely');
+  const seed = now => importer.main(['--ca-rules-2026'], {now, log: text => sql.exec(text), run});
+  assert.throws(() => importer.main(['--ca-rules-2026', '--apply'], {run}), /only prints seed SQL/);
+  assert.equal(seed(NOW), 0);
+  const first = all();
+  const added = first.filter(r => r.import_origin === importer.DATASET_ORIGIN);
+  assert.equal(added.length, importer.datasetRows(NOW).length);
+  assert.ok(added.length > 0 && added.every(r => r.status === 'review' && r.reviewed_at.startsWith('2026-12-06')));
+  assert.deepEqual(first.filter(r => r.import_origin !== importer.DATASET_ORIGIN), published);
+  const version = () => sql.prepare("SELECT * FROM job_state WHERE key='advisor.pages.version'").get();
+  const before = version();
+  assert.equal(seed(NOW + 86400000), 0);
+  assert.deepEqual(all(), first);
+  assert.deepEqual(version(), before);
+  // Even a colliding ID with different content must not overwrite the other origin.
+  sql.exec(importer.rulesSql([{...added[0], id: published[0].id}], {origin: importer.DATASET_ORIGIN}));
+  assert.deepEqual(all(), first);
+});
