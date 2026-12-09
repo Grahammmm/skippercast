@@ -484,6 +484,70 @@ jobs:
           echo "::error::Deployment of ${DEPLOY_SHA} ${reason} and was rolled back to Worker version ${PREVIOUS}, now live${note}. D1 migrations, if any, were not reverted; see docs/operations/runbooks/rollback-release.md."
           exit 1
 
+  import_rules:
+    needs: [source, deploy]
+    if: >-
+      github.repository == 'Grahammmm/skippercast' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      needs.deploy.result == 'success' && needs.deploy.outputs.held == 'false' && needs.deploy.outputs.deployed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - name: Check for a changed dated rules batch since the previous deployment
+        id: rules
+        shell: bash
+        env:
+          PREVIOUS_SHA: ${{ needs.deploy.outputs.production }}
+        run: |
+          # The controller can deploy a checked ancestor from before this job was added.
+          if ! git grep -q '^  import_rules:$' HEAD -- .github/workflows/deploy-cloudflare.yml; then exit 0; fi
+          [[ "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$PREVIOUS_SHA" --quiet
+          # Including the importer bootstraps the batch already on main when CI takes over.
+          changed=$(git diff --name-only "$PREVIOUS_SHA" HEAD -- catalog/advisor/ca-rules-2026.json scripts/advisor/import-rules.mjs)
+          if [[ -n "$changed" ]]; then echo 'changed=true' >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.rules.outputs.changed == 'true'
+        with:
+          node-version: "22"
+      - name: Dry-run and verify the private-preview database
+        if: steps.rules.outputs.changed == 'true'
+        shell: bash
+        env:
+          SITE: ${{ vars.CLOUDFLARE_SITE_URL }}
+          DEPLOY_SHA: ${{ needs.source.outputs.sha }}
+        run: |
+          # Re-running failed jobs may reuse a previous deploy result. Never import an older batch.
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            if ! curl -fs --max-time 15 "${SITE%/}/deploy.json?rules-import=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" |
+                 jq -e --arg sha "$DEPLOY_SHA" '.commit == $sha' >/dev/null 2>&1; then
+              echo '::error::The exact deployment could not be confirmed; rules import stopped.'
+              exit 1
+            fi
+          fi
+          plan=$(node scripts/advisor/import-rules.mjs --ca-rules-2026 --expect-database=skippercast)
+          if [[ ! "$plan" =~ ^database=skippercast\ rows=[1-9][0-9]*$ ]]; then
+            echo '::error::Unexpected private-preview database or row count; rules import stopped.'
+            exit 1
+          fi
+          echo "Dry-run rules batch rows: ${plan##*=}"
+      - name: Apply the review-only dated rules batch
+        if: steps.rules.outputs.changed == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo '::error::Private-preview rules import requires the existing Cloudflare deploy credentials.'
+            exit 1
+          fi
+          node scripts/advisor/import-rules.mjs --ca-rules-2026 --expect-database=skippercast --apply
+
   stage_relief:
     needs: source
     if: >-

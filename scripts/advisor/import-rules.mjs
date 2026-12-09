@@ -18,6 +18,7 @@
 //   node scripts/advisor/import-rules.mjs            print the SQL
 //   node scripts/advisor/import-rules.mjs --apply    run it on the remote D1 (wrangler)
 //   node scripts/advisor/import-rules.mjs --ca-rules-2026   print SQL for the private-preview dataset only
+// CI adds --expect-database=skippercast for a count-only dry run and guarded apply.
 // Add --complete=<jurisdiction> only for a verified complete snapshot of that jurisdiction.
 import {createHash} from 'node:crypto';
 import {readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync} from 'node:fs';
@@ -216,27 +217,63 @@ export function rulesSql(rows, {state = 'seed', jurisdiction, origin = IMPORT_OR
 
 export const wranglerArgs = file => ['--yes', 'wrangler', 'd1', 'execute', DATABASE, '--remote', '--file', file];
 
+class PreviewImportError extends Error {}
+
+function applyPreview(run, dir, file) {
+  // Do not let the checked-in Worker config's placeholder UUID override the database name.
+  const config = join(dir, 'wrangler.json');
+  writeFileSync(config, '{}');
+  const result = run('npx', ['--yes', 'wrangler@4.142.0', 'd1', 'execute', DATABASE, '--remote', '--file', file,
+    '--config', config, '--json'], {cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
+  if (result.status === 0) return;
+  // Wrangler can include a signed upload URL and SQL in its diagnostics. Never forward either stream.
+  for (const output of [result.stdout, result.stderr]) {
+    let error;
+    try { error = JSON.parse(output)?.error; } catch { continue; }
+    if (error?.status === 403 || error?.code === 10000)
+      throw new PreviewImportError('NEEDS G: The stored Cloudflare credential was denied. Required permission: Account > D1 > Edit on the SkipperCast account.');
+  }
+  throw new PreviewImportError('Private-preview D1 rules import failed; no Wrangler output was published.');
+}
+
 export function main(argv, {run = spawnSync, log = console.log, now = Date.now()} = {}) {
-  let jurisdiction, dataset = false;
+  let jurisdiction, expectedDatabase, dataset = false;
   for (const a of argv) {
     if (a === '--apply') continue;
     if (a === '--ca-rules-2026' && !dataset) dataset = true;
+    else if (expectedDatabase === undefined && a.startsWith('--expect-database=')) expectedDatabase = a.slice('--expect-database='.length);
     else if (jurisdiction === undefined && /^--complete=[\w-]+$/.test(a)) jurisdiction = a.slice('--complete='.length);
-    else throw Error(`unknown option ${a}\nusage: node scripts/advisor/import-rules.mjs [--apply] [--complete=<jurisdiction>] | --ca-rules-2026`);
+    else throw Error(`unknown option ${a}\nusage: node scripts/advisor/import-rules.mjs [--apply] [--complete=<jurisdiction>] | --ca-rules-2026 [--expect-database=<name> [--apply]]`);
   }
-  if (dataset && (jurisdiction !== undefined || argv.includes('--apply'))) throw Error('--ca-rules-2026 only prints seed SQL');
-  const sql = dataset ? rulesSql(datasetRows(now), {origin: DATASET_ORIGIN})
+  const apply = argv.includes('--apply');
+  const preview = expectedDatabase !== undefined;
+  if (preview && (!dataset || jurisdiction !== undefined || expectedDatabase !== DATABASE))
+    throw new PreviewImportError('Private-preview D1 database or import mode did not match the expected target');
+  if (dataset && (jurisdiction !== undefined || (apply && !preview))) throw Error('--ca-rules-2026 only prints seed SQL without an expected database');
+  const rows = dataset ? datasetRows(now) : null;
+  const sql = dataset ? rulesSql(rows, {origin: DATASET_ORIGIN})
     : rulesSql(importRows(now), jurisdiction === undefined ? undefined : {state: 'complete', jurisdiction});
+  if (preview && !sql) throw new PreviewImportError('Private-preview rules batch is empty');
   if (!sql) return 0;
-  if (!argv.includes('--apply')) { log(sql.trimEnd()); return 0; }
+  if (!apply) { log(preview ? `database=${DATABASE} rows=${rows.length}` : sql.trimEnd()); return 0; }
   const dir = mkdtempSync(join(tmpdir(), 'skippercast-rules-')), file = join(dir, 'advisor-rules.sql');
   try {
     writeFileSync(file, sql);
+    if (preview) {
+      applyPreview(run, dir, file);
+      log(`Imported rules batch rows: ${rows.length}`);
+      return 0;
+    }
     const result = run('npx', wranglerArgs(file), {stdio: 'inherit'});
     return result.status ?? 1;
   } finally { rmSync(dir, {recursive: true, force: true}); }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exitCode = 2; }
+  try { process.exitCode = main(process.argv.slice(2)); } catch (e) {
+    // In the workflow, parsing/IO errors must not print input fragments or temp paths either.
+    console.error(process.argv.some(arg => arg.startsWith('--expect-database=')) &&
+      !(e instanceof PreviewImportError) ? 'Private-preview rules import could not prepare the batch.' : e.message);
+    process.exitCode = 2;
+  }
 }

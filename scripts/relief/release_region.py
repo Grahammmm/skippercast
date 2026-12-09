@@ -166,7 +166,36 @@ def approval_line(args, pointer):
     return f'APPROVED release {args.region} envelope={pointer["envelope_sha256"]}'
 
 
-def review_request(args, pointer_bytes, pointer, origin):
+# The first Central preview stamps these from source review (central_preview_assets.derivatives).
+CONTOUR_STAMP = ('review_expires', 'review_days')
+CONTOUR_FILES = (('depth-contours.geojson', 'contours.geojson'),
+                 ('depth-contours-overview.geojson', 'contours-overview.geojson'))
+
+
+def contour_lines(args, pointer):
+    """Staged contour pair = local layers/contours except the preview's expiry stamp; say so for R8."""
+    if (pointer.get('style') or {}).get('contours') is None:
+        return ''
+    lines = []
+    for staged_name, local_name in CONTOUR_FILES:
+        staged_raw = blob(args.head, f'dist/regions/{args.region}/{staged_name}')
+        local_path = args.out / args.region / 'layers' / 'contours' / local_name
+        require(local_path.is_file(), f'local layers/contours/{local_name} is missing')
+        local_raw = local_path.read_bytes()
+        staged, local = json.loads(staged_raw), json.loads(local_raw)
+        stamp = {key: staged['provenance'].pop(key) for key in CONTOUR_STAMP if key in staged['provenance']}
+        require(staged == local and not set(CONTOUR_STAMP) & set(local['provenance']),
+                f'staged {staged_name} differs from local layers/contours/{local_name} beyond the expiry stamp')
+        stamped = ' and '.join(f'provenance.{key}={json.dumps(value)}' for key, value in stamp.items())
+        lines.append(f'regions/{args.region}/{staged_name} (SHA-256 {hashlib.sha256(staged_raw).hexdigest()}) = '
+                     f'layers/contours/{local_name} (SHA-256 {hashlib.sha256(local_raw).hexdigest()})'
+                     + (f' plus only {stamped}' if stamped else ''))
+    return ('Contours (release_region.py checked; compare by content, not bytes): '
+            + '; '.join(lines) + '. The preview stamps only the source-review expiry fields '
+            '(scripts/relief/central_preview_assets.py); any other difference is a finding.\n')
+
+
+def review_request(args, pointer_bytes, pointer, origin, contours=''):
     pin = hashlib.sha256(pointer_bytes).hexdigest()
     envelope = pointer['envelope_sha256']
     title = f'[R8] {args.region} #{args.pr} @{args.head} run {args.preview_run}'
@@ -176,6 +205,7 @@ def review_request(args, pointer_bytes, pointer, origin):
         f'Candidate: {args.head}\nPointer SHA-256: {pin}\nEnvelope SHA-256: {envelope}\n'
         f'Preview: {WEB}/actions/runs/{args.preview_run}\nStage: {origin}/map?region={args.region}&layers=seafloor\n'
         f'Local review root: {args.out}/{args.region} (generation {pointer["generation"]}).\n'
+        f'{contours}'
         'Verify the chain and all layers, compare staged public objects to the draft, and verify Sources and '
         'phone/desktop Chart (including contours if pinned and not for navigation). Confirm the live preview '
         'commit before and after reading it. Do not print signed links or write any release files or settings.\n'
@@ -339,8 +369,8 @@ def run(args):
             raise Refusal(f'apply requires the dedicated transport hold first ({error})') from None
         return
     origin = preview(args, pointer_bytes, pointer)
-    title, body, verdict = review_request(args, pointer_bytes, pointer, origin)
     release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
+    title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contour_lines(args, pointer))
     if not args.apply:
         if args.review_packet:
             print(json.dumps({'schema': 'sc-preview-review/1', 'region': args.region, 'pr': args.pr,
