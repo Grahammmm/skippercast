@@ -5,12 +5,14 @@ import io
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from tools import host_identity as hi
+from tests._support import ROOT
 
 NODE = "fixture-node"
 FQDN_HOSTS = "fixture-node.fixture.invalid"          # canonical name from a hosts file (RETURN 2 shape)
@@ -139,6 +141,25 @@ class RuleH(unittest.TestCase):
             env = {"HOME": "/home/runner", "GITHUB_ACTIONS": "true"}
             self.assertEqual(hi.run(repo, env=env, nodename="fv", out=io.StringIO(), err=io.StringIO()), 0)
             self.assertEqual(hi.run(repo, env=env, nodename="fv", fail_on_match=True, out=io.StringIO(), err=io.StringIO()), 1)
+
+    def test_T10b_ci_entry_point_is_blocking(self):
+        """The CI step runs tools/check_public_tree.py: a committed box name must fail it, not just be counted."""
+        with tempfile.TemporaryDirectory() as d:
+            repo = make_repo(d, [("a.txt", f"{FQDN_TS}\n")], [("u@" + FQDN_TS, "u@" + FQDN_TS)])
+            (repo / "tools").mkdir()
+            for name in ("check_public_tree.py", "host_identity.py"):
+                (repo / "tools" / name).write_bytes((ROOT / "tools" / name).read_bytes())
+            env = dict(os.environ, HOME="/home/runner", GITHUB_ACTIONS="true")
+            dirty = subprocess.run([sys.executable, "tools/check_public_tree.py"], cwd=repo, env=env, capture_output=True,
+                                   text=True)
+            (repo / "a.txt").write_text("clean\n", encoding="utf-8")
+            git(repo, "commit", "-q", "-am", "clean")
+            clean = subprocess.run([sys.executable, "tools/check_public_tree.py"], cwd=repo, env=env, capture_output=True,
+                                   text=True)
+        self.assertEqual(dirty.returncode, 1, dirty.stderr)
+        self.assertIn("scan: 1 matching", dirty.stdout)
+        self.assertNotIn(FQDN_TS, dirty.stdout + dirty.stderr)
+        self.assertEqual(clean.returncode, 0, clean.stderr)
 
     def test_T11_return2_end_to_end_on_a_box(self):
         with tempfile.TemporaryDirectory() as d:
