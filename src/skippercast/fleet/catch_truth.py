@@ -11,7 +11,8 @@ directories, 0600 files, the HTTP cache included):
   replaces a day already stored as ok.
 - ``outcomes-v1.jsonl``: every stored ok day's rows, by date, rebuilt from the day files.
 
-One row per reported trip: date, port (the region config's port id for the city, else the city's slug),
+One row per reported trip: date, port (the region config's port id for the city, else the city's slug,
+flagged ``not-region-port``),
 landing, boat page, trip type (raw and a coarse class), ``boats`` (1), anglers, species counts split
 ``released`` (marked Released by the landing) and ``kept_or_unspecified`` (everything else: never a verified
 retained count), source, ``as_of`` and the response's Date, a dedup ``key`` and quality ``flags``. v1 keeps
@@ -114,7 +115,10 @@ def outcomes(rows: Iterable[counts.BoatDay], as_of: str, http_date: str | None,
     used: Counter[str] = Counter()
     out, dropped = [], 0
     for row in rows:
-        doc = outcome(row, as_of, http_date, match.port_id(row.city, port_of))
+        region_port = port_of(row.city)
+        doc = outcome(row, as_of, http_date, region_port or match.port_id(row.city))
+        if not region_port:  # another state's port, an inland city or a misspelt one: kept, never a region port
+            doc["flags"].append("not-region-port")
         content = json.dumps({k: v for k, v in doc.items() if k not in ("as_of", "http_date")}, sort_keys=True)
         if content in seen:
             dropped += 1
