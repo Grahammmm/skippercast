@@ -1106,11 +1106,11 @@ def test_region_directory_symlink_out_of_out_is_refused(box, capsys):
     assert 'leaves' in capsys.readouterr().out
 
 
-def test_five_runs_already_on_the_box_refuse_a_sixth(box, capsys):
-    # Contract: at most 5 run_region.py processes at once (the host's map-job limit, raised from 3
-    # on 2026-12-08), this one included; wrappers and our own pid are not counted. Bug caught:
-    # counting `timeout ... run_region.py` twice, or not at all; a stale cap of 3 that refused the
-    # fourth and fifth region while mapgate allowed them.
+def test_seven_runs_already_on_the_box_refuse_an_eighth(box, capsys):
+    # Contract: at most 7 run_region.py processes at once (the host's map-job limit, raised from 3
+    # on 2026-12-08 and to 7 on 2026-12-09), this one included; wrappers and our own pid are not
+    # counted. Bug caught: counting `timeout ... run_region.py` twice, or not at all; a stale cap
+    # (3, then 5) that refused regions mapgate had already started.
     box.fake_process(424242, 'python3', 'scripts/relief/run_region.py', 'x')  # ourselves
     box.fake_process(101, 'python3', '/repo/scripts/relief/run_region.py', 'a')
     box.fake_process(102, 'timeout', '9h', 'python3', '/repo/scripts/relief/run_region.py', 'a')  # wrapper
@@ -1124,9 +1124,13 @@ def test_five_runs_already_on_the_box_refuse_a_sixth(box, capsys):
     box.fake_process(106, 'python3', 'run_region.py', 'd')
     assert box.run(through='select') == 0  # four other runs: this is the fifth
     box.fake_process(107, 'python3', 'run_region.py', 'e')
+    assert box.run(through='select') == 0  # five other runs: this is the sixth
+    box.fake_process(108, 'python3', 'run_region.py', 'f')
+    assert box.run(through='select') == 0  # six other runs: this is the seventh
+    box.fake_process(109, 'python3', 'run_region.py', 'g')
     assert box.run(through='select') == 5
-    assert 'at most 5 at once' in capsys.readouterr().out
-    assert box.ran() == ['select'] * 4  # only the earlier allowed runs
+    assert 'at most 7 at once' in capsys.readouterr().out
+    assert box.ran() == ['select'] * 6  # only the earlier allowed runs
 
 
 def test_interpreter_options_do_not_hide_a_run(box, capsys):
@@ -1141,26 +1145,28 @@ def test_interpreter_options_do_not_hide_a_run(box, capsys):
     box.fake_process(106, 'python3', '-u', 'run_region.py', 'c')
     box.fake_process(107, 'python3', '-W', 'error', 'run_region.py', 'd')
     box.fake_process(108, 'python3', '-X', 'utf8', '/repo/scripts/relief/run_region.py', 'e')
-    assert RR.other_runs(box.cfg) == [101, 102, 106, 107, 108]
+    box.fake_process(109, 'python3', '-u', '-X', 'utf8', 'run_region.py', 'f')
+    box.fake_process(110, 'python3', '-W', 'ignore', '/repo/scripts/relief/run_region.py', 'g')
+    assert RR.other_runs(box.cfg) == [101, 102, 106, 107, 108, 109, 110]
     assert box.run(through='select') == 5 and box.ran() == []
-    assert 'at most 5 at once' in capsys.readouterr().out
+    assert 'at most 7 at once' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize('proc_change, expected, reason', [
-    ('extra-run', 5, 'at most 5 at once'),
+    ('extra-run', 5, 'at most 7 at once'),
     ('unreadable-cmdline', 3, 'cannot establish how many runs'),
 ])
 def test_process_count_is_rechecked_between_stages(box, monkeypatch, capsys, proc_change, expected, reason):
     # Contract: holding a slot does not substitute for checking legacy runners or a broken /proc
     # before the next stage. Bug caught: retaining the process-table check only at startup.
-    for pid in (100, 101, 102, 103):  # four others: this run is the fifth, the last allowed
+    for pid in (100, 101, 102, 103, 104, 105):  # six others: this run is the seventh, the last allowed
         box.fake_process(pid, 'python3', 'run_region.py', 'other')
     run = RR.subprocess.run
 
     def change_proc_after_stage(*args, **kwargs):
         result = run(*args, **kwargs)
         if proc_change == 'extra-run':
-            box.fake_process(104, 'python3', 'run_region.py', 'sixth')
+            box.fake_process(106, 'python3', 'run_region.py', 'eighth')
         else:
             cmdline = box.proc / '101' / 'cmdline'
             cmdline.unlink()
@@ -1191,14 +1197,14 @@ def test_unreadable_process_table_refuses_instead_of_counting_zero(box, capsys, 
 
 
 def test_run_cap_is_atomic_through_slot_locks(box, capsys):
-    # Contract: the box-wide cap is a set of five kernel locks, so it holds with nothing in /proc and
+    # Contract: the box-wide cap is a set of seven kernel locks, so it holds with nothing in /proc and
     # when starts are simultaneous (each start takes a distinct slot or is refused). Bug caught: a
     # count-then-start check that lets two racing runs both see one other run and both start.
-    fds = [RR.acquire_slot(box.cfg) for _ in range(5)]
+    fds = [RR.acquire_slot(box.cfg) for _ in range(7)]
     try:
         assert None not in fds
-        assert RR.acquire_slot(box.cfg) is None  # a sixth racer gets no slot
-        assert RR.slots_held(box.cfg) == 5
+        assert RR.acquire_slot(box.cfg) is None  # an eighth racer gets no slot
+        assert RR.slots_held(box.cfg) == 7
         assert box.run(through='select') == 5 and box.ran() == []
         assert 'run slots' in capsys.readouterr().out
         assert box.run('--dry-run') == 0 and 'REFUSE run-cap' in capsys.readouterr().out
