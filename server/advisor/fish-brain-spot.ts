@@ -64,8 +64,9 @@ export interface LocalSurf {source: string; issued_at: string; hours: {t: string
 export interface EntranceCheck {source: string; reviewed_at: string; applies: boolean; date?: string; status?: 'clear' | 'restricted'; hours?: {start: string; end: string};
   /** Wave 2 (b) boat: where the angler reads the status this record lacks (an entrance that applies, with no status on file). */
   how_to_check?: string}
-/** Wave 2 (b) boat (AGE-2378): a launch's published operating hours (local HH:MM), its source, and the operator's own words. */
-export interface LaunchHours {start: string; end: string; source: string; note?: string}
+/** Wave 2 (b) boat (AGE-2378): a launch's published operating hours (local HH:MM), its source, the operator's own words, and
+ *  the review time: a replay before it treats the hours as unknown. */
+export interface LaunchHours {start: string; end: string; source: string; reviewed_at: string; note?: string}
 
 interface Common {date: string; available: {start: string; end: string}; fish_min: number; target: string; species: string[]}
 export interface ShoreRequest extends Common {mode: 'shore'; place: string; surf_limit_ft: number}
@@ -373,10 +374,12 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
   const entranceOk = !!entrance && entranceGate(entrance, req, at, null, null).status === 'pass';
   const lh = inp.launch_hours?.[req.launch] ?? null;
   const lh0 = minutes(lh?.start ?? ''), lh1 = minutes(lh?.end ?? '');
-  const hoursKnown = !!lh && typeof lh.source === 'string' && !!lh.source.trim() && lh0 !== null && lh1 !== null && lh0 < lh1;
+  const hoursLater = !!lh && !checkedBy(lh.reviewed_at, at);
+  const hoursKnown = !!lh && !hoursLater && typeof lh.source === 'string' && !!lh.source.trim() && lh0 !== null && lh1 !== null && lh0 < lh1;
   const hoursUnknown: Unknown = hoursKnown
     ? {id: 'launch_weather', why: `the launch runs ${lh!.start}-${lh!.end}${lh!.note ? ` "${lh!.note}"` : ''}: no published weather criteria, check with the operator before leaving`}
-    : {id: 'launch_hours', why: 'launch and recovery hours are not in the index: check them with the harbor'};
+    : {id: 'launch_hours', why: hoursLater ? 'the launch-hours review is dated after the replay time: check launch and recovery hours with the harbor'
+      : 'launch and recovery hours are not in the index: check them with the harbor'};
   const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), hoursUnknown, RECHECK]);
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} a ${req.target} boat trip on ${req.date}: ${reasons[0]}.`,

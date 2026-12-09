@@ -23,14 +23,15 @@ export const HABITAT = fishBrainHabitat as unknown as HabitatIndex;
 export const SURF = fishBrainSurf as unknown as FrozenSurf;
 const DAY_SURF = localSurfAt(SURF, INDEX, DAY.as_of ?? DAY.issued_at);
 /** Wave 2 (b) boat (AGE-2378): the reviewed launch records (catalog/advisor/fish-brain-launches.json) as the evaluator's
- *  harbor-entrance and launch-hours inputs. Each entrance carries the file's review time, so a replay before it ignores it. */
-interface LaunchFile {reviewed_at: string; launches: Record<string, {entrance: {applies: boolean; source: string; how_to_check?: string} | null; hours: LaunchHours | null}>}
+ *  harbor-entrance and launch-hours inputs. Each entrance and hours record carries the file's review time, so a replay before it ignores it. */
+interface LaunchFile {reviewed_at: string; launches: Record<string, {entrance: {applies: boolean; source: string; how_to_check?: string} | null; hours: Omit<LaunchHours, 'reviewed_at'> | null}>}
 const LAUNCHES = fishBrainLaunches as unknown as LaunchFile;
 export const ENTRANCE: Record<string, EntranceCheck> = Object.fromEntries(Object.entries(LAUNCHES.launches).filter(([, l]) => l.entrance)
   .map(([id, l]) => [id, {source: l.entrance!.source, reviewed_at: LAUNCHES.reviewed_at, applies: l.entrance!.applies,
     ...(l.entrance!.how_to_check ? {how_to_check: l.entrance!.how_to_check} : {})}]));
 export const LAUNCH_HOURS: Record<string, LaunchHours> = Object.fromEntries(Object.entries(LAUNCHES.launches).filter(([, l]) => l.hours)
-  .map(([id, l]) => [id, {start: l.hours!.start, end: l.hours!.end, source: l.hours!.source, ...(l.hours!.note ? {note: l.hours!.note} : {})}]));
+  .map(([id, l]) => [id, {start: l.hours!.start, end: l.hours!.end, source: l.hours!.source, reviewed_at: LAUNCHES.reviewed_at,
+    ...(l.hours!.note ? {note: l.hours!.note} : {})}]));
 const REGION = 'morro-bay';
 const shore = (place: string): SpotRequest => ({mode: 'shore', place, date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120,
   target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3});

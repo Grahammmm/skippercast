@@ -2,7 +2,7 @@
 // boat answer's harbor-entrance and launch-hours inputs (server/advisor/fish-brain-spot-card.ts ENTRANCE, LAUNCH_HOURS ->
 // fish-brain-spot.ts evaluateBoat). Contracts: (1) one record per index launch, each quoting its public sources; Port San
 // Luis is reviewed not applicable (33 CFR 165.1196 names no bar there), Morro Bay applies with no status on file and names
-// where to read it; (2) a record reviewed after the replay's as-of is not used; (3) Morro Bay fails closed and says where
+// where to read it; (2) a record (entrance or hours) reviewed after the replay's as-of is not used; (3) Morro Bay fails closed and says where
 // the bar status is read; (4) Port San Luis passes the entrance gate once reviewed, and its published hours bound launch and
 // recovery: a trip outside them skips, and the operator's "weather permitting" stays an unknown. Offline.
 import assert from 'node:assert/strict';
@@ -85,4 +85,44 @@ test('Port San Luis: reviewed not applicable passes the entrance; launch hours b
   const unknownHours = run({available: {start: '04:00', end: '06:30'}}, {launch_hours: undefined});
   assert.doesNotMatch(unknownHours.reasons.join(' '), /the launch runs/);
   assert.ok(unknownHours.unknowns.some(u => u.id === 'launch_hours'));
+});
+
+// Review RETURN 1 (#4161): the hours carry the file's review time like the entrance does. A replay before it keeps the
+// hours unknown and never classifies a trip with them; the frozen week (which predates the review) does the same.
+const {weekWindow} = await import('../server/advisor/fish-brain-week.ts');
+const WEEK = read('../catalog/advisor/fish-brain-week.json');
+/** Test-only: a not-applicable entrance reviewed before the frozen day, so only the hours' review time differs. */
+const EARLY_ENTRANCE = {'port-san-luis-launch': {source: 'test entrance review', reviewed_at: DAY.issued_at, applies: false}};
+
+test('launch hours carry the review time; a replay before it keeps them unknown and does not use them', () => {
+  assert.equal(LAUNCH_HOURS['port-san-luis-launch'].reviewed_at, LAUNCHES.reviewed_at);
+  const pre = {as_of: undefined, entrance: EARLY_ENTRANCE};
+  const early = run({available: {start: '04:00', end: '06:30'}}, pre);
+  const noHours = run({available: {start: '04:00', end: '06:30'}}, {...pre, launch_hours: undefined});
+  assert.doesNotMatch(early.reasons.join(' '), /the launch runs/);
+  assert.deepEqual([early.decision, early.reasons, early.window], [noHours.decision, noHours.reasons, noHours.window]);
+  assert.ok(!early.unknowns.some(u => u.id === 'launch_weather'));
+  assert.match(early.unknowns.find(u => u.id === 'launch_hours').why, /launch-hours review is dated after the replay time/);
+  const day = run({}, pre);
+  assert.ok(!day.unknowns.some(u => u.id === 'launch_weather'));
+  assert.ok(day.unknowns.some(u => u.id === 'launch_hours'));
+  // The same request after the review: the hours apply and stop the early trip.
+  const postEarly = run({available: {start: '04:00', end: '06:30'}}, {entrance: EARLY_ENTRANCE});
+  assert.equal(postEarly.decision, 'skip');
+  assert.match(postEarly.reasons[0], /the launch runs 06:00-16:00/);
+});
+
+test('week path: the frozen week predates the review, so every day keeps launch hours unknown; after it, they apply', () => {
+  assert.ok(Date.parse(WEEK.as_of ?? WEEK.issued_at) < Date.parse(LAUNCHES.reviewed_at), 'the frozen week predates the review');
+  const {date: _d, ...trip} = {...SKIFF, available: {start: '04:00', end: '06:30'}};
+  const inp = {week: WEEK, index: INDEX, rules: OPEN_REEF, entrance: EARLY_ENTRANCE, launch_hours: LAUNCH_HOURS};
+  const pre = weekWindow(trip, null, inp).days.filter(d => d.result);
+  assert.ok(pre.length, 'some week day is evaluated');
+  for (const d of pre) {
+    assert.ok(!d.result.unknowns.some(u => u.id === 'launch_weather'), d.date);
+    assert.ok(d.result.unknowns.some(u => u.id === 'launch_hours'), d.date);
+    assert.doesNotMatch(d.result.reasons.join(' '), /the launch runs/, d.date);
+  }
+  const post = weekWindow(trip, null, {...inp, week: {...WEEK, as_of: after}}).days.filter(d => d.result);
+  assert.ok(post.length && post.every(d => d.result.unknowns.some(u => u.id === 'launch_weather')));
 });
