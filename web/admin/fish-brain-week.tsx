@@ -8,7 +8,18 @@ import {useEffect, useState} from 'preact/hooks';
 
 interface SpotData {forecast_issued: string; wind_run: string; waves_run: string; alerts_checked: string | null; closures_checked: string | null; rules_checked: string | null; day: string}
 interface SpotResult {decision: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
-  where: {area: string; sector?: string; launch?: string} | null; data_age_h: number | null; label: string; unknowns: {id: string; why: string}[]; data: SpotData}
+  where: {area: string; sector?: string; launch?: string} | null; data_age_h: number | null; label: string; unknowns: {id: string; why: string}[]; data: SpotData;
+  habitat?: SpotHabitat | null}
+/** FB06: the answered place's habitat lines (server/advisor/fish-brain-spot.ts PlaceHabitat); each text names its source and age. */
+export interface SpotHabitat {place: string; version: string; records: {layer: string; source_id: string; data_age: string | null; footprint: string; text: string}[]}
+/** "Measured here" lines first, then "Not measured here"; each text already carries its source and data age. */
+export const habitatLines = (h: SpotHabitat | null | undefined): string[] =>
+  !h ? [] : [...h.records.filter(r => r.footprint === 'covered'), ...h.records.filter(r => r.footprint !== 'covered')].map(r => r.text);
+/** Unknowns not already shown as a "Not measured here" line. */
+export const otherUnknowns = <U extends {why: string}>(unknowns: U[], h: SpotHabitat | null | undefined): U[] => {
+  const shown = new Set(habitatLines(h));
+  return unknowns.filter(u => !shown.has(u.why));
+};
 export interface WeekDay {date: string; state: string; decision: string | null; why: string; result: SpotResult | null}
 export interface TooFar {below_nmi?: number | null; places?: string[]}
 export interface WeekCard {
@@ -27,6 +38,7 @@ export const WEEK_COPY = {
   session: 'Kept on this page only: sent with each request, never saved, cleared when you reload or reset.',
   tooFar: 'Too far', confirm: 'Yes, limit it', cancel: 'Cancel', reset: 'Reset',
   drawer: 'Each date', onlyToday: 'Only today is covered by the forecast.',
+  habitat: 'Measured here / Not measured here',
   sources: (d: SpotData) => `Forecast issued ${d.forecast_issued} (wind run ${d.wind_run}, waves run ${d.waves_run}); alerts checked ${d.alerts_checked ?? 'not'}; closures checked ${d.closures_checked ?? 'not'}; rules table checked ${d.rules_checked ?? 'not'}.`,
   age: (h: number) => `forecast ${h} h old at the replay time`,
   states: {'not-free': 'Not free', 'no-forecast': 'No forecast yet', 'no-trip': 'No trip', 'no-place': 'No call'} as Record<string, string>,
@@ -126,6 +138,7 @@ export function WeekView({card, state, ask, asking, change, setAsking, confirm, 
           <h4 id="fb-week-head" class={tone(card.best ? 'go' : card.days.find(d => d.state === 'call')?.decision ?? null)}>{card.headline}</h4>
           <p>{card.region_name} · {card.precision} · <em>{card.label}</em> · {card.recipe} / {card.spot_recipe}</p>
           {card.reasons.length ? <ul>{card.reasons.map(r => <li key={r}>{r}</li>)}</ul> : null}
+          {habitatLines(card.best?.result.habitat).length ? <><p>{C.habitat}</p><ul>{habitatLines(card.best?.result.habitat).map(t => <li key={t}>{t}</li>)}</ul></> : null}
           {card.only_today ? <p>{C.onlyToday}</p> : null}
           {card.corrections.length ? <p><strong>{card.corrections.join(' ')}</strong></p> : null}
           {card.too_far ? (asking
@@ -139,6 +152,7 @@ export function WeekView({card, state, ask, asking, change, setAsking, confirm, 
               <li key={d.date} class={d.state === 'call' ? tone(d.decision) : undefined}>
                 <strong>{weekday(d.date)} {d.date}</strong>: {d.state === 'call' ? C.decisions[d.decision ?? ''] ?? d.decision : C.states[d.state] ?? d.state}
                 {d.result?.window ? ` · ${d.result.window.start}-${d.result.window.end}${d.result.window.return_by ? `, back by ${d.result.window.return_by}` : ''}` : ''} · {d.why}
+                {habitatLines(d.result?.habitat).length ? <ul aria-label={C.habitat}>{habitatLines(d.result?.habitat).map(t => <li key={t}>{t}</li>)}</ul> : null}
               </li>
             ))}</ul>
           </details>

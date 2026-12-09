@@ -21,6 +21,12 @@
 // answer always carries that place's measured exposure (the comparison G asked for), never a "go" from offshore data:
 // a beach needs a separate local surf check. Lee is "less direct", never protected. Not a catch prediction, a legal
 // finding, a surf forecast, a navigation route or clearance.
+//
+// FB06 (AGE-2296): an optional dated habitat index (catalog/advisor/fish-brain-habitat.json) adds the answered place's
+// "Measured here" / "Not measured here" lines with source and data age. A measured layer replaces its unknown; outside a
+// footprint the unknown stays, worded "not measured here", and a go's evidence drops to 'insufficient'. Habitat ranks only
+// after status (and, ashore, exposure), never vetoes and never clears a hazard. One answer checks at most SEARCH_CAP
+// place-windows; past it the answer is "search incomplete", with no go.
 
 export const SPOT_LABEL = 'early, unproven' as const;
 export const SPOT_RECIPE = 'fb04-spot-v1';
@@ -62,7 +68,21 @@ export interface BoatRequest extends Common {
   burn_gph: number; idle_gph: number; max_gust_kt: number; max_wave_ft: number; destination?: string | null;
 }
 export type SpotRequest = ShoreRequest | BoatRequest;
-export interface SpotInputs {index: SpotIndex; day: FrozenDay; rules: SpotRules; local_surf?: Record<string, LocalSurf>; entrance?: Record<string, EntranceCheck>; as_of?: string}
+/** FB06 (AGE-2296): the dated habitat index catalog/advisor/fish-brain-habitat.json, keyed by place id (shore stretch or
+ *  sea cell). Each record names its layer, source, data age and footprint; outside a footprint it carries no value. */
+export interface HabitatRecord {layer: string; source_id: string; data_age: string | null; footprint: string; window?: string | null; text: string}
+/** A reviewed structure window: a square of half-side `half_m` around a public headland point, in the builder's metric grid. */
+export interface HabitatWindow {id: string; name?: string; reviewed?: string; footprint?: {centre: [number, number]; half_m: number}}
+export interface HabitatIndex {version: string; sources?: {windows?: HabitatWindow[]}; places: Record<string, {kind: string; records: HabitatRecord[]}>}
+/** What the answer shows for its place: every layer as "Measured here" (covered) or "Not measured here", never a value. */
+export interface PlaceHabitat {place: string; version: string; records: {layer: string; source_id: string; data_age: string | null; footprint: 'covered' | 'not-measured'; text: string}[]}
+export interface SpotInputs {
+  index: SpotIndex; day: FrozenDay; rules: SpotRules; local_surf?: Record<string, LocalSurf>; entrance?: Record<string, EntranceCheck>; as_of?: string;
+  /** Absent: FB04 behaviour (no habitat lines, a go keeps evidence 'limited'). */
+  habitat?: HabitatIndex;
+  /** Place-windows one answer may check (default SEARCH_CAP); past it the answer is "search incomplete". */
+  search_cap?: number;
+}
 
 export interface PartExposure {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
 export interface StretchExposure {
@@ -77,11 +97,16 @@ export interface SpotResult {
   fit: 'insufficient evidence'; evidence: 'limited' | 'insufficient';
   data_age_h: number | null;
   data: {forecast_issued: string; wind_run: string; waves_run: string; alerts_checked: string | null; closures_checked: string | null;
-    rules_checked: string | null; spots: string; day: string; local_surf: string | null};
+    rules_checked: string | null; spots: string; day: string; local_surf: string | null; habitat: string | null};
   unknowns: Unknown[];
   /** Shore only: the requested place's measured stretches at the first hour of the free time (the place is the angler's). */
   exposure: StretchExposure[] | null;
   trip: {round_trip_nmi: number; transit_min: number; fuel_gal: number; spendable_gal: number; max_gust_kt: number; max_wave_ft: number} | null;
+  /** FB06: the answered place's habitat lines (a shore stretch, or the named sea cell on a go); null when none is answered. */
+  habitat: PlaceHabitat | null;
+  /** FB06: the bounded search over place-windows (`cap`: what this answer was allowed; a week passes its remaining
+   *  budget); null when a gate answered before any search. */
+  search: {checked: number; cap: number; complete: boolean} | null;
 }
 
 const MATERIAL_FT = 1, DIRECT = 0.5, STEP_MIN = 30, ALERT_MAX_H = 36, LONG_PERIOD_S = 14;
@@ -176,9 +201,51 @@ function dataOf(inp: SpotInputs, role: string, rulesChecked: string | null, surf
   const zone = Object.values(inp.day.alerts).find(z => z.role === role);
   return {forecast_issued: inp.day.issued_at, wind_run: inp.day.models.wind.run, waves_run: inp.day.models.waves.run,
     alerts_checked: zone?.checked_at ?? null, closures_checked: inp.day.closures.checked_at, rules_checked: rulesChecked,
-    spots: inp.index.version, day: inp.day.version, local_surf: surf ? `${surf.source} issued ${surf.issued_at}` : null};
+    spots: inp.index.version, day: inp.day.version, local_surf: surf ? `${surf.source} issued ${surf.issued_at}` : null, habitat: inp.habitat?.version ?? null};
 }
 const RECHECK: Unknown = {id: 'departure_recheck', why: 'a frozen forecast day: alerts, closures and conditions need a fresh official check before leaving'};
+
+/** DESIGN-BRAIN sizing: 64 places x 7 days x 8 starts. One answer never checks more place-windows than this. */
+export const SEARCH_CAP = 3584;
+export const SEARCH_INCOMPLETE = (n: number) => `search incomplete: checked ${n} place-windows, the most one answer checks, before finishing; narrow your area or time`;
+const NOT_MEASURED = 'Not measured here';
+/** The unknown a habitat layer answers in the place index. */
+const UNKNOWN_OF: Record<string, string> = {foreshore_slope: 'slope', structure: 'structure'};
+/** Slack against the builder's projected grid (grid convergence and scale): a place must clear the window edge by this much. */
+const WINDOW_MARGIN_M = 100;
+/** True when the circle (lon/lat centre, radius) lies wholly inside the footprint of the reviewed window `id`, with the
+ *  margin. A missing id, unknown window, missing or malformed footprint, or no place geometry contains nothing. */
+export function insideWindow(h: HabitatIndex | undefined, id: string | null | undefined, at: {centre: [number, number]; radius_m: number} | null): boolean {
+  const w = id ? (h?.sources?.windows ?? []).find(x => x?.id === id) : undefined, f = w?.footprint;
+  if (!at || !f || !Array.isArray(f.centre) || !Array.isArray(at.centre) || ![...f.centre, f.half_m, ...at.centre, at.radius_m].every(Number.isFinite) || !(f.half_m > 0) || !(at.radius_m >= 0)) return false;
+  const [lon, lat] = f.centre;
+  const dx = Math.abs(at.centre[0] - lon) * 111_320 * Math.cos(rad(lat)), dy = Math.abs(at.centre[1] - lat) * 110_540;
+  return Math.max(dx, dy) + at.radius_m + WINDOW_MARGIN_M <= f.half_m;
+}
+/** One place's habitat lines, failing closed: a record counts as measured only when it is marked covered, names a source
+ *  and says "Measured here"; "structure" also needs a sea cell lying wholly inside the footprint of the reviewed window
+ *  the record names (checked here from the cell's centre and radius, not taken from the record). Everything else reads
+ *  "Not measured here" and carries no value or class. */
+export function placeHabitat(h: HabitatIndex | undefined, id: string, cell: {centre: [number, number]; radius_m: number} | null = null): PlaceHabitat | null {
+  const p = h?.places?.[id];
+  if (!h || !p || !Array.isArray(p.records)) return null;
+  return {place: id, version: h.version, records: p.records.map(r => {
+    const text = typeof r.text === 'string' ? r.text : '';
+    const covered = r.footprint === 'covered' && typeof r.source_id === 'string' && r.source_id !== '' && text.startsWith('Measured here:')
+      && (r.layer !== 'structure' || insideWindow(h, r.window, cell));
+    return {layer: r.layer, source_id: r.source_id, data_age: r.data_age ?? null, footprint: covered ? 'covered' as const : 'not-measured' as const,
+      text: covered ? text : text.startsWith(NOT_MEASURED) ? text : `${NOT_MEASURED}: ${r.layer.replace(/_/g, ' ')}`};
+  })};
+}
+const measured = (ph: PlaceHabitat | null) => !!ph?.records.some(r => r.footprint === 'covered');
+/** The place's unknowns with its habitat applied: a measured layer drops its unknown, an unmeasured one says so. */
+const withHabitat = (unknowns: Unknown[], ph: PlaceHabitat | null): Unknown[] => !ph ? unknowns : unknowns.flatMap(u => {
+  const r = ph.records.find(x => UNKNOWN_OF[x.layer] === u.id);
+  return !r ? [u] : r.footprint === 'covered' ? [] : [{id: u.id, why: r.text}];
+});
+/** A go's evidence: with a habitat index, 'limited' only when the place has a measured layer; without one, FB04's 'limited'. */
+const goEvidence = (inp: SpotInputs, ph: PlaceHabitat | null): SpotResult['evidence'] => !inp.habitat || measured(ph) ? 'limited' : 'insufficient';
+const capOf = (inp: SpotInputs) => typeof inp.search_cap === 'number' && inp.search_cap >= 0 ? Math.floor(inp.search_cap) : SEARCH_CAP;
 
 /** The shore answer for one requested place (a public beach in the index). */
 export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
@@ -198,7 +265,7 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const exposure = first ? stretches.map(s => stretchExposure(s, first)) : null;
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} ${req.target} from ${area} on ${req.date}: ${reasons[0]}.`,
-    reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure, trip: null,
+    reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure, trip: null, habitat: null, search: null,
     data: dataOf(inp, 'coastal', rules.checked, surf), ...extra});
   if (!all.length) return {...out('cannot-recommend', [NO_PLACE]), exposure: null};
   const notDay = otherDay(inp.day, req) ?? (checkedBy(inp.day.issued_at, at) ? null : 'the frozen forecast was issued after the replay time');
@@ -216,7 +283,10 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   // Each stretch x start: exposure veto (open, head-on, above the surf limit offshore), then the local surf check.
   type Cand = {status: Status; why: string[]; s: number; stretch: ShoreStretch; score: number};
   const cands: Cand[] = [];
-  for (const st of stretches) for (let s = s0; s + req.fish_min <= e0; s += STEP_MIN) {
+  const cap = capOf(inp);
+  let capped = false;
+  search: for (const st of stretches) for (let s = s0; s + req.fish_min <= e0; s += STEP_MIN) {
+    if (cands.length >= cap) { capped = true; break search; }
     const hours = hoursIn(inp.day, point, s, s + req.fish_min);
     if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s, stretch: st, score: Infinity}); continue; }
     const ex = hours.map(h => stretchExposure(st, h));
@@ -235,18 +305,24 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
     cands.push(over ? {status: 'hazard', why: [`the local surf check reaches ${over.max_ft} ft, above your ${req.surf_limit_ft} ft limit`], s, stretch: st, score}
       : {status: 'pass', why: [], s, stretch: st, score});
   }
-  const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || a.score - b.score || a.s - b.s || (a.stretch.id < b.stretch.id ? -1 : 1))[0]!;
+  const search = {checked: cands.length, cap, complete: !capped};
+  if (capped) return out('cannot-recommend', [SEARCH_INCOMPLETE(cands.length)], {search});
+  // Habitat never vetoes and never clears a hazard: it ranks only after status and exposure, measured stretch first.
+  const habitatOf = new Map(stretches.map(s => [s.id, placeHabitat(inp.habitat, s.id)]));
+  const cov = (c: Cand) => measured(habitatOf.get(c.stretch.id) ?? null) ? 0 : 1;
+  const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || a.score - b.score || cov(a) - cov(b) || a.s - b.s || (a.stretch.id < b.stretch.id ? -1 : 1))[0]!;
+  const ph = habitatOf.get(best.stretch.id) ?? null, placed = {habitat: ph, search, unknowns: withHabitat(unknowns, ph)};
   const ex = exposure?.find(e => e.id === best.stretch.id) ?? null, w = ex ? worst(ex) : null;
   const facing = `faces ${best.stretch.normal_deg}° (measured ${best.stretch.normal_spread_deg![0]}-${best.stretch.normal_spread_deg![1]}°)`;
   const why = w ? `${facing}; ${partWords(w)} is ${w.exposure === 'less direct' ? `less direct here (${w.fan === 'blocked' ? 'the coast intercepts it' : 'it arrives from behind the beach'}${w.period_s && w.period_s >= LONG_PERIOD_S ? `; ${Math.round(w.period_s)} s swell can still wrap a point` : ''})` : `${w.exposure} (incidence ${w.incidence})`}` : facing;
   if (best.status !== 'pass' || pre.length) {
     const decision = best.status === 'pass' ? 'cannot-recommend' : DECISION[best.status];
-    return out(decision, best.status === 'hazard' ? [...best.why, ...pre, why] : [...pre, ...best.why, why]);
+    return out(decision, best.status === 'hazard' ? [...best.why, ...pre, why] : [...pre, ...best.why, why], placed);
   }
   const end = best.s + req.fish_min;
-  return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`]),
+  return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`], placed),
     instruction: `Fish the public ${area} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific.`, window: {start: hhmm(best.s), end: hhmm(end)},
-    where: {area}, evidence: 'limited'};
+    where: {area}, evidence: goEvidence(inp, ph)};
 }
 
 const zoneMetres = (c: [number, number]) => Math.hypot((c[0] - ZONE.lon) * 111_320 * Math.cos(rad(ZONE.lat)), (c[1] - ZONE.lat) * 110_540);
@@ -282,7 +358,7 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
   const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), {id: 'launch_hours', why: 'launch and recovery hours are not in the index: check them with the harbor'}, RECHECK]);
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} a ${req.target} boat trip on ${req.date}: ${reasons[0]}.`,
-    reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null,
+    reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null, habitat: null, search: null,
     data: dataOf(inp, 'coastal', rules.checked, null), ...extra});
   if (!cells.length) return out('cannot-recommend', [NO_PLACE]);
   const notDay = otherDay(inp.day, req) ?? (checkedBy(inp.day.issued_at, at) ? null : 'the frozen forecast was issued after the replay time');
@@ -294,7 +370,10 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
   if (s0 === null || e0 === null || !(req.fish_min > 0)) return out('skip', ['your free time could not be read']);
   type Cand = {status: Status; why: string[]; cell: SeaCell; s: number; trip?: NonNullable<SpotResult['trip']>; fish?: [number, number]; ret?: number; gust?: number; wave?: number; period?: number | null};
   const cands: Cand[] = [];
-  for (const c of cells) {
+  const cap = capOf(inp);
+  let capped = false;
+  cells: for (const c of cells) {
+    if (cands.length >= cap) { capped = true; break cells; }
     const closures = inp.day.closures.places[c.id];
     if (!closures) { cands.push({status: 'missing', why: ['a reachable sector has not been screened against the protected-area map'], cell: c, s: s0}); continue; }
     if (closures.length || zoneMetres(c.centre) <= ZONE.m + c.radius_m) continue;       // never a candidate, never named
@@ -306,6 +385,7 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
     const total = req.overhead_min + req.fish_min + 2 * leg;
     if (s0 + total > e0) { cands.push({status: 'hazard', why: [`the trip takes about ${total} min, longer than your free time ${req.available.start}-${req.available.end}`], cell: c, s: s0}); continue; }
     for (let s = s0; s + total <= e0; s += STEP_MIN) {
+      if (cands.length >= cap) { capped = true; break cells; }
       const hours = hoursIn(inp.day, c.forecast_point, s, s + total);
       const trip = {round_trip_nmi: nmi, transit_min: 2 * leg, fuel_gal: fuel, spendable_gal: spendable, max_gust_kt: 0, max_wave_ft: 0};
       const half = Math.floor(req.overhead_min / 2), fishStart = s + half + leg, ret = s + total - (req.overhead_min - half);
@@ -326,18 +406,25 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
       cands.push({status: 'pass', why: [], cell: c, s, trip: {...trip, max_gust_kt: r1(gust), max_wave_ft: r1(wave)}, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period});
     }
   }
-  if (!cands.length) return out('do-not-target', ['every reachable sector lies in a protected area or a security zone']);
-  // Fit is the same for every cell here (regional habitat only), so: status, then shorter travel, then earlier start, then id.
-  const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || a.cell.corridor_nmi - b.cell.corridor_nmi || a.s - b.s || (a.cell.id < b.cell.id ? -1 : 1))[0]!;
-  if (best.status !== 'pass') return out(DECISION[best.status], best.why);
+  const search = {checked: cands.length, cap, complete: !capped};
+  if (capped) return out('cannot-recommend', [SEARCH_INCOMPLETE(cands.length)], {search});
+  if (!cands.length) return out('do-not-target', ['every reachable sector lies in a protected area or a security zone'], {search});
+  // Habitat never vetoes and never clears a hazard; after status, a cell with a measured layer ranks first (FB06), then
+  // shorter travel, then earlier start, then id. A veto names no cell, so it carries no habitat lines.
+  const habitatOf = new Map(cells.map(c => [c.id, placeHabitat(inp.habitat, c.id, c)]));
+  const cov = (c: Cand) => measured(habitatOf.get(c.cell.id) ?? null) ? 0 : 1;
+  const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || cov(a) - cov(b) || a.cell.corridor_nmi - b.cell.corridor_nmi || a.s - b.s || (a.cell.id < b.cell.id ? -1 : 1))[0]!;
+  if (best.status !== 'pass') return out(DECISION[best.status], best.why, {search});
+  const ph = habitatOf.get(best.cell.id) ?? null;
   const [f0, f1] = best.fish!, t = best.trip!;
   return {...out('go', [
     `uses about ${t.fuel_gal} of the ${spendable} gal you can spend (${t.round_trip_nmi} nmi round trip by water), leaving your ${req.reserve_gal} gal reserve`,
     `gusts up to ${t.max_gust_kt} kt through your return by ${hhmm(best.ret!)}, under your ${req.max_gust_kt} kt limit`,
-    `offshore waves up to ${t.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${req.species.filter(s => rules.open.includes(s)).join(' and ')} open in the rules table`]),
+    `offshore waves up to ${t.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${req.species.filter(s => rules.open.includes(s)).join(' and ')} open in the rules table`],
+    {habitat: ph, search, unknowns: withHabitat(unknowns, ph)}),
     instruction: `From ${best.cell.launch_name}, bottom-fish the public ${best.cell.area} (${best.cell.sector}) on ${req.date}, ${hhmm(f0)}-${hhmm(f1)} Pacific; return by ${hhmm(best.ret!)}.`,
     window: {start: hhmm(f0), end: hhmm(f1), return_by: hhmm(best.ret!)}, where: {area: best.cell.area, sector: best.cell.sector, launch: best.cell.launch_name},
-    evidence: 'limited', trip: t};
+    evidence: goEvidence(inp, ph), trip: t};
 }
 
 export const evaluateSpot = (req: SpotRequest, inp: SpotInputs): SpotResult => req.mode === 'shore' ? evaluateShore(req, inp) : evaluateBoat(req, inp);

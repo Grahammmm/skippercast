@@ -2,7 +2,7 @@
 // specs 014 FB06, AGE-2296). The builder needs held CoNED tiles, so CI checks the committed file's contracts instead of
 // rebuilding it: (1) every FB04 place has records and every record names its source, data age and footprint; (2) outside a
 // footprint a record reads "not measured here" and carries no value; (3) "possible rocky structure" appears only in a
-// covered structure record inside a reviewed window; (4) no coordinates, catch or best-spot wording. Offline.
+// covered structure record inside a reviewed window; (4) no coordinates beyond the two reviewed windows' footprints, no catch or best-spot wording. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -64,9 +64,18 @@ test('"possible rocky structure" only inside a reviewed window; no catch, best-s
   }
 });
 
-test('no coordinates, rasters or images in the index', () => {
-  assert.doesNotMatch(TEXT, /"(centre|center|coordinates|lon|lat|longitude|latitude|bbox|geometry)"/);
-  assert.doesNotMatch(TEXT, /-12[0-4]\.\d{2}|\b3[2-9]\.\d{3}/, 'no lon/lat-like numbers');
+test('no coordinates, rasters or images in the index beyond the two reviewed windows\' footprints', () => {
+  // The only coordinates are each reviewed window's footprint: the public headland reference point and half-side the
+  // builder used (scripts/advisor/build-fish-brain-habitat.py WINDOWS), so the evaluator can check a place against it.
+  const script = read('scripts/advisor/build-fish-brain-habitat.py');
+  for (const w of INDEX.sources.windows) {
+    assert.deepEqual(Object.keys(w.footprint).sort(), ['centre', 'half_m'], w.id);
+    assert.equal(w.footprint.half_m, 1600, w.id);
+    assert.ok(script.includes(`'id': '${w.id}', 'name': '${w.name}', 'centre': (${w.footprint.centre.join(', ')})`), `${w.id}: the builder's centre`);
+  }
+  const rest = JSON.stringify({...INDEX, sources: {...INDEX.sources, windows: INDEX.sources.windows.map(({footprint, ...w}) => w)}});
+  assert.doesNotMatch(rest, /"(centre|center|coordinates|lon|lat|longitude|latitude|bbox|geometry)"/);
+  assert.doesNotMatch(rest, /-12[0-4]\.\d{2}|\b3[2-9]\.\d{3}/, 'no lon/lat-like numbers');
   assert.doesNotMatch(TEXT, /\.(png|jpe?g|webp)"/i, 'no preview images');
   assert.ok(TEXT.length < 64_000, 'summaries only');
 });

@@ -6,7 +6,7 @@ import {useEffect, useState} from 'preact/hooks';
 import {ADMIN_COPY} from '../advisor/copy.ts';
 import {ApiError, when} from './api.ts';
 import {TripControls} from './fish-brain-trip.tsx';   // FB03: session-only trip controls
-import {WeekDrawer} from './fish-brain-week.tsx';     // FB05: best window across seven dates
+import {WeekDrawer, habitatLines, otherUnknowns, type SpotHabitat} from './fish-brain-week.tsx';     // FB05: best window across seven dates; FB06 habitat lines
 import {FISH_BRAIN_VIEW} from './route.ts';
 
 export const FISH_BRAIN_LABEL = 'Fish Brain';
@@ -118,7 +118,7 @@ export interface SpotAnswer {
   id: string; title: string;
   result: {decision: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
-    exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null};
+    exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null};
 }
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[]}
 
@@ -129,6 +129,7 @@ export const SPOT_COPY = {
   window: 'Window',
   age: 'Forecast age at the replay time',
   unknowns: 'Unknowns',
+  habitat: 'Measured here / Not measured here',
   decisions: {'go': 'Worth considering', 'skip': 'Skip', 'do-not-target': 'Do not target', 'cannot-recommend': 'Cannot recommend', 'no-call': 'No call'} as Record<string, string>,
 };
 
@@ -166,7 +167,8 @@ function SpotTrial() {
               {a.result.exposure?.length ? <><h4>{S.exposure}</h4><ul>{a.result.exposure.map(e => (
                 <li key={e.id}>faces {e.normal_deg}°: {e.parts.map(p => `${p.kind} ${p.ft} ft from ${p.from_deg}° ${p.exposure} (${p.fan})`).join('; ')}</li>
               ))}</ul></> : null}
-              {a.result.unknowns.length ? <><h4>{S.unknowns}</h4><ul>{a.result.unknowns.map(u => <li key={u.id}>{u.why}</li>)}</ul></> : null}
+              {habitatLines(a.result.habitat).length ? <><h4>{S.habitat}</h4><ul>{habitatLines(a.result.habitat).map(t => <li key={t}>{t}</li>)}</ul></> : null}
+              {otherUnknowns(a.result.unknowns, a.result.habitat).length ? <><h4>{S.unknowns}</h4><ul>{otherUnknowns(a.result.unknowns, a.result.habitat).map(u => <li key={u.id}>{u.why}</li>)}</ul></> : null}
             </article>
           ))}
         </>
