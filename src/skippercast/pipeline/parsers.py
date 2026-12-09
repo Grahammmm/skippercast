@@ -681,6 +681,48 @@ def river_gauges(data, sites):
                     "rise over the window. Not a flood, bar-crossing or water-quality call."}
 
 
+PDO_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+PDO_MISSING = 99.99
+
+
+def pdo_index(text):
+    """NOAA NCEI ERSST PDO index (registry D0113): the newest monthly value and the 12 months before it.
+
+    The file is plain text: an "ERSST PDO Index:" title, a "Year Jan ... Dec" header, then one row per year with 12
+    values, 99.99 for a month not yet computed. The years must run on without a gap and the missing months may only
+    trail the newest value; any other shape (a missing month inside the series, a short row, a value outside +-10)
+    fails, so a changed file is never misread. `sample_at` is the end of the newest month (the instant its mean is
+    complete); `month` names it.
+    """
+    lines = [line.split() for line in (text or "").splitlines() if line.strip()]
+    if len(lines) < 3 or lines[0] != ["ERSST", "PDO", "Index:"] or lines[1] != ["Year", *PDO_MONTHS]:
+        raise ValueError("NCEI PDO file not recognized")
+    series, year = [], None
+    for row in lines[2:]:
+        if len(row) != 13 or not re.fullmatch(r"\d{4}", row[0]):
+            raise ValueError("NCEI PDO row not recognized")
+        if year is not None and int(row[0]) != year + 1:
+            raise ValueError("NCEI PDO years are not consecutive")
+        year = int(row[0])
+        for month, cell in enumerate(row[1:], 1):
+            value = numeric(cell)
+            if value is None or (value != PDO_MISSING and abs(value) > 10):
+                raise ValueError(f"NCEI PDO value not recognized: {year}-{month:02d}")
+            series.append(((year, month), None if value == PDO_MISSING else value))
+    known = [i for i, (_m, v) in enumerate(series) if v is not None]
+    if not known or len(known) != known[-1] + 1:
+        raise ValueError("NCEI PDO has a missing month inside the series")
+    (y, m), value = series[known[-1]]
+    end = datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=timezone.utc)
+    label = lambda ym: f"{ym[0]}-{ym[1]:02d}"
+    recent = [{"month": label(ym), "value": v} for ym, v in series[max(0, known[-1] - 12):known[-1] + 1]]
+    return {"index": "PDO", "product": "NOAA NCEI ERSST v6 PDO index", "month": label((y, m)), "value": value,
+            "sample_at": end.isoformat().replace("+00:00", "Z"), "recent": recent, "units": {"pdo": "index"},
+            "license": "NOAA NCEI public data (US Government work, no copyright in the US); attribute NOAA NCEI",
+            "note": "Monthly Pacific Decadal Oscillation index (statewide climate background, not a local reading). "
+                    "Negative = cool phase off California. Not a bite signal by itself."}
+
+
 def page_watch(body, keywords):
     """Detect a reviewed page changing, without pretending to interpret law."""
     text = watch_content_v4(body)

@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'coastal-forecast', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -302,6 +302,29 @@ test('Fish Brain intake: USGS river gauges (daily job "river-gauges" shape) give
   const none = byId(intake.intakeLayers(feed(), NOW))['river-gauges'];
   assert.deepEqual([none.feed, none.state, none.values], ['D0099', 'unknown', null]);
   assert.match(none.why, /no USGS river gauge/);
+});
+
+test('Fish Brain intake: the NCEI PDO index (daily job "climate-pdo" shape) is a monthly layer dated at month end; past 45 days it is unknown', () => {
+  // The source as parsers.pdo_index writes it for the live file of 2026-12-09 (November -0.49, posted 2026-12-03).
+  const data = {index: 'PDO', month: '2026-11', value: -0.49, sample_at: '2026-12-01T00:00:00Z', units: {pdo: 'index'}, license: 'NCEI licence',
+    recent: [{month: '2026-09', value: -0.73}, {month: '2026-10', value: -1.34}, {month: '2026-11', value: -0.49}]};
+  const pdo = (d, opts, at = NOW) => { const f = feed(); f.sources['climate-pdo'] = src('climate-pdo', d, {max: 1080, ...opts})[1];
+    return byId(intake.intakeLayers(f, at))['climate-pdo']; };
+  const p = pdo(data);
+  assert.deepEqual([p.feed, p.batch, p.state, p.geometry, p.valid_at, p.age_hours, p.max_age_hours, p.licence],
+    ['D0113', 3, 'current', 'index (North Pacific, statewide)', '2026-12-01T00:00:00.000Z', 188, 1080, 'NCEI licence']);
+  assert.deepEqual(p.variables, [{name: 'pdo', units: 'index'}]);
+  assert.deepEqual(p.values, {month: '2026-11', pdo: -0.49, recent: data.recent});
+  // 45 days after month end with no newer month: unknown, values withheld; a missing value or failed read: unknown, never 0.
+  const late = pdo(data, {}, Date.parse('2027-01-15T01:00:00Z'));
+  assert.deepEqual([late.state, late.values], ['unknown', null]);
+  assert.match(late.why, /older than 1080 h/);
+  assert.deepEqual([pdo({...data, value: null}).state, pdo({...data, value: null}).values], ['unknown', null]);
+  assert.equal(pdo(data, {status: 'failed'}).state, 'unknown');
+  // A feed without the job (an older daily feed): one unknown placeholder.
+  const none = byId(intake.intakeLayers(feed(), NOW))['climate-pdo'];
+  assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0113', 3, 'unknown', null]);
+  assert.match(none.why, /no NCEI PDO index/);
 });
 
 test('Fish Brain intake: the published CDIP MOP nearshore feed gives each site\'s model hour now; stale or errored sites are withheld', async () => {
