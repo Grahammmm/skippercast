@@ -1,8 +1,10 @@
 // Fish Brain card clarity (AGE-2433, specs/work-flow/work/SKIPPERCAST/fish-brain-card-clarity-1209.md): the private spot
-// answer as G reads it on a phone. Two questions first, WHERE comes after HOW (shore, pier, kayak or boat), and nothing
-// else is asked. Each place's answer then leads with one headline (Go, Skip or Can't tell, plus the window on a go), gives
-// two or three plain reasons and one line of what was assumed, and keeps the rest in a collapsed Details block: window,
-// forecast age, local surf check, exposure, habitat, unknowns and sources.
+// answer as G reads it on a phone. Two questions first, WHERE (a beach, pier or launch) and then HOW (only the ways that
+// place allows: shore, pier, kayak or boat; one way is chosen for you), and nothing else is asked (G 12-09, the journey
+// outline approved on AGE-2481: Where, then How, then the answer). Each place's answer then leads with one headline
+// (Go, Skip or Can't tell, plus the window on a go), gives two or three plain reasons and one line of what was assumed,
+// and keeps the rest in a collapsed Details block: window, forecast age, local surf check, exposure, habitat, unknowns
+// and sources.
 // The answers come from GET /api/admin/fish-brain/spot (server/advisor/fish-brain-spot-card.ts, FB04 and wave 2), and the
 // evaluator is unchanged. The assumed line comes from the request the server actually evaluated, so it cannot drift from
 // the call. The choices live in this component's memory only: they are not put in the URL, saved or sent beyond the place
@@ -34,13 +36,15 @@ export interface SpotCard {label: string; recipe: string; frozen_day: string; is
 export const SPOT_COPY = {
   heading: 'Ask Fish Brain',
   intro: (day: string, issued: string, asOf: string) => `Answers for ${day} from the forecast issued ${issued}, replayed as of ${asOf} (its last alert and closure check).`,
+  where: 'Where will you fish?',
   how: 'How will you fish?',
-  where: 'Where?',
   pickPlace: '— choose a place —',
   startOver: 'Start over',
   session: 'Only where and how are asked. Your choices stay on this page: not saved, cleared when you reload.',
   trial: 'The trial trips',
-  noPlaces: 'No public places of this kind are indexed yet, so Fish Brain can’t tell. Shore, kayak or boat can answer today.',
+  noPlaces: 'No public places are indexed yet, so Fish Brain can’t tell.',
+  kinds: {shore: 'Beaches', pier: 'Piers', launch: 'Launches'} as Record<PlaceKind, string>,
+  notIndexed: (kinds: string[]) => `No ${kinds.join(' or ').toLowerCase()} are indexed yet.`,
   assumed: 'Assumed',
   assumedWhy: 'Not asked yet. Fish Brain will ask about one of these only when it would change the call.',
   details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
@@ -64,6 +68,9 @@ export const SPOT_COPY = {
   ] as {id: string; label: string; kind: PlaceKind}[],
 };
 const S = SPOT_COPY;
+const KINDS: PlaceKind[] = ['shore', 'pier', 'launch'];
+/** The ways of fishing a place of this kind allows, in button order (a launch: kayak or boat; a beach: shore only). */
+export const waysFor = (kind: PlaceKind | undefined): string[] => S.modes.filter(m => m.kind === kind).map(m => m.id);
 
 export const toneOf = (decision: string): string => (decision === 'go' ? 'is-go' : decision === 'skip' || decision === 'do-not-target' ? 'is-rough' : 'is-caution');
 const sentence = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
@@ -152,18 +159,24 @@ export interface AskSession {start(): void; stop(): void; setHow(how: string): v
  * never shows under another place, and an older ask of the same place (A, B, A) never replaces the newer one. The
  * index of places comes with the first reply; until it arrives (or if it fails) the Where question
  * says loading (or failed), not "none indexed".
+ * Where comes first (G 12-09): a place keeps the chosen way if it allows it, takes its only way (a beach: shore), or
+ * waits for How (a launch: kayak or boat) with nothing asked and no answer shown. A way the place does not allow is
+ * ignored, so a place is never asked about by the wrong way.
  */
 export function askSession(get: (place: string, how: string) => Promise<SpotCard>, notify: (s: AskSnapshot) => void): AskSession {
   let snap: AskSnapshot = {how: '', place: '', places: [], placesState: 'loading', card: null, state: 'loading'};
   let live = false;
   let asked = 0;   // the newest request; a reply to any older one is dropped, even for the same place (A, B, A)
   const set = (patch: Partial<AskSnapshot>) => { snap = {...snap, ...patch}; if (live) notify(snap); };
+  const ways = (place: string) => waysFor(snap.places.find(p => p.id === place)?.kind);
   const load = (place: string) => {
     const mine = ++asked;
     set({place, card: null, state: 'loading'});
     get(place, snap.how).then(c => {
       if (!live || mine !== asked) return;   // a reply to a request no longer the newest
-      set({card: c, state: 'ready', ...(c.places?.length ? {places: c.places, placesState: 'ready' as Load} : {})});
+      // The index arrives with the replies; an empty list is taken only while none has loaded (then "none indexed").
+      const index = Array.isArray(c.places) && (c.places.length || snap.placesState !== 'ready');
+      set({card: c, state: 'ready', ...(index ? {places: c.places!, placesState: 'ready' as Load} : {})});
     }).catch(() => {
       if (!live || mine !== asked) return;
       set({state: 'failed', ...(snap.placesState === 'loading' ? {placesState: 'failed' as Load} : {})});
@@ -172,44 +185,60 @@ export function askSession(get: (place: string, how: string) => Promise<SpotCard
   return {
     start() { live = true; notify(snap); load(''); },
     stop() { live = false; },
-    setHow(how) { if (how === snap.how) return; set({how}); if (snap.place) load(''); },
-    setPlace(place) { if (place !== snap.place) load(place); },
+    setPlace(place) {
+      if (place === snap.place) return;
+      if (!place) { set({how: ''}); load(''); return; }
+      const w = ways(place);
+      if (!w.length) return;   // not an indexed place
+      set({how: w.includes(snap.how) ? snap.how : w.length === 1 ? w[0]! : ''});
+      if (snap.how) { load(place); return; }
+      ++asked;   // waiting for How: drop any reply still in flight, show no answer
+      set({place, card: null, state: 'loading'});
+    },
+    setHow(how) { if (how !== snap.how && snap.place && ways(snap.place).includes(how)) { set({how}); load(snap.place); } },
     reset() { set({how: ''}); if (snap.place || snap.state === 'failed') load(''); },
   };
 }
 
 export interface AskProps extends AskSnapshot {setHow: (how: string) => void; setPlace: (place: string) => void; reset: () => void}
 
-/** The two questions and the answers (pure: askSession owns the state and the requests). */
+/** The two questions, Where then How, and the answers (pure: askSession owns the state and the requests). */
 export function AskView({how, place, places, placesState, card, state, setHow, setPlace, reset}: AskProps) {
-  const mode = S.modes.find(m => m.id === how) ?? null;
-  const choices = mode?.kind ? places.filter(p => p.kind === mode.kind) : [];
-  const waiting = mode !== null && !place;   // a way is chosen and its place not yet: no answer to show
+  const chosen = places.find(p => p.id === place) ?? null;
+  const ways = S.modes.filter(m => chosen && m.kind === chosen.kind);
+  const missing = KINDS.filter(k => !places.some(p => p.kind === k)).map(k => S.kinds[k]);
+  const waiting = chosen !== null && !how;   // a place is chosen and its way not yet: no answer to show
   const shown = state === 'ready' && card ? card : null;
   return (
     <section class="fb-ask" aria-labelledby="fb-spot">
       <h2 id="fb-spot">{S.heading}</h2>
-      <p class="fb-ask-q">{S.how}</p>
-      <div class="fb-ask-modes" role="group" aria-label={S.how}>
-        {S.modes.map(m => (
-          <button key={m.id} type="button" class={`admin-button${m.id === how ? ' is-primary' : ''}`} aria-pressed={m.id === how ? 'true' : 'false'}
-            onClick={() => setHow(m.id)}>{m.label}</button>
-        ))}
-      </div>
-      {mode ? (
-        placesState === 'loading' ? <p>{S.placesLoading}</p>
-          : placesState === 'failed' ? <p class="admin-error" role="alert">{S.placesFailed}</p>
-          : !choices.length ? <p class="fb-ask-none">{S.noPlaces}</p>
-          : (
-            <label class="fb-ask-where"><span class="fb-ask-q">{S.where}</span>
-              <select value={place} onChange={e => setPlace((e.currentTarget as HTMLSelectElement).value)}>
-                <option value="">{S.pickPlace}</option>
-                {choices.map(p => <option key={p.id} value={p.id}>{p.name}{p.substrate && p.substrate !== p.kind ? ` (${p.substrate})` : ''}</option>)}
-              </select>
-            </label>
-          )
-      ) : null}
-      <p class="admin-hint">{S.session} {how ? <button type="button" class="admin-button is-small" onClick={reset}>{S.startOver}</button> : null}</p>
+      {placesState === 'loading' ? <p>{S.placesLoading}</p>
+        : placesState === 'failed' ? <p class="admin-error" role="alert">{S.placesFailed}</p>
+        : !places.length ? <p class="fb-ask-none">{S.noPlaces}</p>
+        : (
+          <label class="fb-ask-where"><span class="fb-ask-q">{S.where}</span>
+            <select value={place} onChange={e => setPlace((e.currentTarget as HTMLSelectElement).value)}>
+              <option value="">{S.pickPlace}</option>
+              {KINDS.map(k => {
+                const these = places.filter(p => p.kind === k);
+                return these.length ? <optgroup key={k} label={S.kinds[k]}>
+                  {these.map(p => <option key={p.id} value={p.id}>{p.name}{p.substrate && p.substrate !== p.kind ? ` (${p.substrate})` : ''}</option>)}
+                </optgroup> : null;
+              })}
+            </select>
+            {missing.length ? <span class="admin-muted">{S.notIndexed(missing)}</span> : null}
+          </label>
+        )}
+      {chosen ? <>
+        <p class="fb-ask-q">{S.how}</p>
+        <div class="fb-ask-modes" role="group" aria-label={S.how}>
+          {ways.map(m => (
+            <button key={m.id} type="button" class={`admin-button${m.id === how ? ' is-primary' : ''}`} aria-pressed={m.id === how ? 'true' : 'false'}
+              onClick={() => setHow(m.id)}>{m.label}</button>
+          ))}
+        </div>
+      </> : null}
+      <p class="admin-hint">{S.session} {place || how ? <button type="button" class="admin-button is-small" onClick={reset}>{S.startOver}</button> : null}</p>
       {waiting ? null
         : state === 'failed' ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
         : !shown ? <p>{ADMIN_COPY.loading}</p>
