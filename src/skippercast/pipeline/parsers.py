@@ -257,44 +257,61 @@ def erddap_grid(data, meta, variables, kind):
             "native_resolution_degrees": [g.get("geospatial_lat_resolution"), g.get("geospatial_lon_resolution")]}
 
 
-def astronomy(data, day, offset_hours):
-    """USNO one-day sun and moon data (registry D0107) for one local day, event times in UTC.
+def local_day_bounds(day, zone):
+    """The UTC instants of a local day's midnight and the next local midnight in `zone` (23 h or 25 h on DST days)."""
+    start = datetime(day.year, day.month, day.day, tzinfo=zone)
+    nxt = day + timedelta(days=1)
+    return start.astimezone(timezone.utc), datetime(nxt.year, nxt.month, nxt.day, tzinfo=zone).astimezone(timezone.utc)
 
-    The request's tz is the region's UTC offset that day, so its "HH:MM" times are local; an event the day lacks
-    (no moonset, say) is simply absent. A missing or unreadable illumination stays None, never 0.
+
+def astronomy(replies, day, zone):
+    """USNO one-day sun and moon data (registry D0107) for one local day in `zone`, event times in UTC.
+
+    `replies` maps each UTC date the local day touches to USNO's reply for it read in UTC (tz=0). The events kept are
+    those between the day's local midnight and the next local midnight in the zone, so a DST day's 23 or 25 hours are
+    exact; coverage_start/coverage_end say which instants the events cover. An event the day lacks (no moonset, say) is
+    simply absent. Phase and illumination are USNO's for the UTC date holding local noon. A missing or unreadable
+    illumination stays None, never 0.
     """
-    props = ((data or {}).get("properties") or {}).get("data")
-    if not isinstance(props, dict):
-        raise ValueError("USNO one-day response not recognized")
-    if (props.get("year"), props.get("month"), props.get("day")) != (day.year, day.month, day.day):
-        raise ValueError("USNO date mismatch")
-    if numeric(props.get("tz")) != offset_hours:
-        raise ValueError("USNO time zone mismatch")
-    start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc) - timedelta(hours=offset_hours)
-
-    def events(rows):
-        out = []
-        for row in rows if isinstance(rows, list) else []:
-            match = re.fullmatch(r"(\d{2}):(\d{2})", str(row.get("time", "")).strip()) if isinstance(row, dict) else None
-            if match and isinstance(row.get("phen"), str):
-                at = start + timedelta(hours=int(match[1]), minutes=int(match[2]))
-                out.append({"event": row["phen"], "time": at.isoformat().replace("+00:00", "Z")})
-        return out
-
-    moon, sun = events(props.get("moondata")), events(props.get("sundata"))
+    start, end = local_day_bounds(day, zone)
+    need = sorted({start.date(), (end - timedelta(microseconds=1)).date()})
+    if sorted(replies) != need:
+        raise ValueError("USNO replies do not cover the local day")
+    z = lambda t: t.isoformat().replace("+00:00", "Z")
+    moon, sun, props_by_day = [], [], {}
+    for utc_day in need:
+        props = ((replies[utc_day] or {}).get("properties") or {}).get("data")
+        if not isinstance(props, dict):
+            raise ValueError("USNO one-day response not recognized")
+        if (props.get("year"), props.get("month"), props.get("day")) != (utc_day.year, utc_day.month, utc_day.day):
+            raise ValueError("USNO date mismatch")
+        if numeric(props.get("tz")) != 0:
+            raise ValueError("USNO time zone mismatch")
+        props_by_day[utc_day] = props
+        midnight = datetime(utc_day.year, utc_day.month, utc_day.day, tzinfo=timezone.utc)
+        for key, out in (("moondata", moon), ("sundata", sun)):
+            rows = props.get(key)
+            for row in rows if isinstance(rows, list) else []:
+                match = re.fullmatch(r"(\d{2}):(\d{2})", str(row.get("time", "")).strip()) if isinstance(row, dict) else None
+                if match and isinstance(row.get("phen"), str):
+                    at = midnight + timedelta(hours=int(match[1]), minutes=int(match[2]))
+                    if start <= at < end:
+                        out.append((at, row["phen"]))
+    moon, sun = ([{"event": e, "time": z(t)} for t, e in sorted(x)] for x in (moon, sun))
     if not moon and not sun:
         raise ValueError("USNO one-day response has no sun or moon events")
+    noon_day = datetime(day.year, day.month, day.day, 12, tzinfo=zone).astimezone(timezone.utc).date()
+    props = props_by_day.get(noon_day, props_by_day[need[0]])
     illum = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*%\s*", str(props.get("fracillum", "")))
     closest = props.get("closestphase")
     closest = closest if isinstance(closest, dict) else {}
     closest_at = None
     try:
         hour, minute = (int(x) for x in str(closest.get("time")).split(":"))
-        local = datetime(int(closest["year"]), int(closest["month"]), int(closest["day"]), hour, minute, tzinfo=timezone.utc)
-        closest_at = (local - timedelta(hours=offset_hours)).isoformat().replace("+00:00", "Z")
+        closest_at = z(datetime(int(closest["year"]), int(closest["month"]), int(closest["day"]), hour, minute, tzinfo=timezone.utc))
     except (KeyError, TypeError, ValueError):
         pass
-    return {"date": day.isoformat(), "timezone_offset_hours": offset_hours, "sample_at": start.isoformat().replace("+00:00", "Z"),
+    return {"date": day.isoformat(), "timezone": str(zone), "sample_at": z(start), "coverage_start": z(start), "coverage_end": z(end),
             "phase": props.get("curphase") if isinstance(props.get("curphase"), str) else None,
             "illumination_pct": float(illum[1]) if illum else None, "units": {"illumination_pct": "%"},
             "closest_phase": {"phase": closest.get("phase"), "time": closest_at} if closest_at and isinstance(closest.get("phase"), str) else None,

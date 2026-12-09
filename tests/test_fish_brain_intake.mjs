@@ -155,25 +155,46 @@ test('Fish Brain intake: observed water level (PR #4118 collector shape) is a da
   assert.equal(intake.intakeLayers(f, NOW).filter(l => l.feed === 'D0094').length, 1);
 });
 
-test('Fish Brain intake: USNO sun and moon (daily job "astronomy" shape) is a dated layer; missing illumination stays null', () => {
-  // The source as parsers.astronomy writes it for the local day 2026-12-08 (tz -8): valid = local midnight 08:00Z.
-  const astro = (data, opts) => { const f = feed(); f.sources.astronomy = src('astronomy', {date: '2026-12-08', timezone_offset_hours: -8,
-    sample_at: '2026-12-08T08:00:00Z', phase: 'New Moon', illumination_pct: 0, units: {illumination_pct: '%'},
-    closest_phase: {phase: 'New Moon', time: '2026-12-09T00:52:00Z'}, moon: [{event: 'Rise', time: '2026-12-08T14:58:00Z'}],
-    sun: [{event: 'Rise', time: '2026-12-08T15:00:00Z'}], license: 'USNO public data', ...data}, {max: 36, ...opts})[1];
-    return byId(intake.intakeLayers(f, NOW)).astronomy; };
+test('Fish Brain intake: USNO sun and moon (daily job "astronomy" shape) is a dated layer only inside the local day it covers', () => {
+  // The source as parsers.astronomy writes it for the local day 2026-12-08 in America/Los_Angeles: 08:00Z to 08:00Z.
+  const astro = (data, opts, at = NOW) => { const f = feed(); f.sources.astronomy = src('astronomy', {date: '2026-12-08', timezone: 'America/Los_Angeles',
+    sample_at: '2026-12-08T08:00:00Z', coverage_start: '2026-12-08T08:00:00Z', coverage_end: '2026-12-09T08:00:00Z', phase: 'New Moon', illumination_pct: 0,
+    units: {illumination_pct: '%'}, closest_phase: {phase: 'New Moon', time: '2026-12-09T00:52:00Z'}, moon: [{event: 'Rise', time: '2026-12-08T14:58:00Z'}],
+    sun: [{event: 'Rise', time: '2026-12-08T15:00:00Z'}], license: 'USNO public data', ...data}, {max: 25, ...opts})[1];
+    return byId(intake.intakeLayers(f, at)).astronomy; };
   const a = astro();
   assert.deepEqual([a.feed, a.batch, a.state, a.geometry, a.valid_at, a.age_hours, a.max_age_hours, a.licence],
-    ['D0107', 2, 'current', 'point (region harbor)', '2026-12-08T08:00:00.000Z', 12, 36, 'USNO public data']);
-  assert.deepEqual(a.values, {date: '2026-12-08', phase: 'New Moon', illumination_pct: 0, closest_phase: {phase: 'New Moon', time: '2026-12-09T00:52:00Z'},
-    moon: [{event: 'Rise', time: '2026-12-08T14:58:00Z'}], sun: [{event: 'Rise', time: '2026-12-08T15:00:00Z'}]});
+    ['D0107', 2, 'current', 'point (region harbor)', '2026-12-08T08:00:00.000Z', 12, 25, 'USNO public data']);
+  assert.deepEqual(a.values, {date: '2026-12-08', coverage_end: '2026-12-09T08:00:00Z', phase: 'New Moon', illumination_pct: 0,
+    closest_phase: {phase: 'New Moon', time: '2026-12-09T00:52:00Z'}, moon: [{event: 'Rise', time: '2026-12-08T14:58:00Z'}], sun: [{event: 'Rise', time: '2026-12-08T15:00:00Z'}]});
   assert.deepEqual(a.variables.find(v => v.name === 'illumination_pct'), {name: 'illumination_pct', units: '%'});
   const noIllum = astro({illumination_pct: null});
   assert.deepEqual([noIllum.state, noIllum.values.illumination_pct, noIllum.unknown], ['current', null, ['illumination_pct']]);
-  assert.deepEqual([astro({}, {status: 'failed'}).state, astro({moon: [], sun: []}).state], ['unknown', 'unknown']);
-  const old = astro({sample_at: '2026-12-07T07:00:00Z'});
-  assert.deepEqual([old.state, old.values], ['unknown', null]);
-  assert.match(old.why, /older than 36 h/);
+  assert.deepEqual([astro({}, {status: 'failed'}).state, astro({moon: [], sun: []}).state, astro({coverage_end: null}).state], ['unknown', 'unknown', 'unknown']);
+  // Midnight rollover: the last minute of the day is current; at the next local midnight (before the 04:17 run) and
+  // after a missed daily run, yesterday's events are unknown with the reason, never shown for today.
+  const t = s => Date.parse(s);
+  assert.equal(astro({}, {}, t('2026-12-09T07:59:00Z')).state, 'current');
+  for (const at of ['2026-12-09T08:00:00Z', '2026-12-09T08:59:00Z']) {
+    const old = astro({}, {}, t(at));
+    assert.deepEqual([old.state, old.values], ['unknown', null], at);
+    assert.match(old.why, /covers the local day 2026-12-08 only, which ended 2026-12-09T08:00:00Z/);
+  }
+  // Missed daily run: still unknown through the next day.
+  for (const at of ['2026-12-09T12:17:00Z', '2026-12-10T12:00:00Z']) {
+    const missed = astro({}, {}, t(at));
+    assert.deepEqual([missed.state, missed.values], ['unknown', null], at);
+    assert.match(missed.why, /older than 25 h/);
+  }
+  assert.equal(astro({}, {}, t('2026-12-08T07:59:00Z')).why, 'dated in the future');
+  // DST days: a 23 h day (2027-03-14, 08:00Z to 07:00Z) ends at its own next local midnight, not 24 h later.
+  const spring = {date: '2027-03-14', sample_at: '2027-03-14T08:00:00Z', coverage_start: '2027-03-14T08:00:00Z', coverage_end: '2027-03-15T07:00:00Z'};
+  assert.equal(astro(spring, {}, t('2027-03-15T06:59:00Z')).state, 'current');
+  assert.equal(astro(spring, {}, t('2027-03-15T07:00:00Z')).state, 'unknown');
+  // A 25 h day (2027-11-07, 07:00Z to 08:00Z) stays current through its last hour.
+  const fall = {date: '2027-11-07', sample_at: '2027-11-07T07:00:00Z', coverage_start: '2027-11-07T07:00:00Z', coverage_end: '2027-11-08T08:00:00Z'};
+  assert.equal(astro(fall, {}, t('2027-11-08T07:59:00Z')).state, 'current');
+  assert.equal(astro(fall, {}, t('2027-11-08T08:00:00Z')).state, 'unknown');
   // Absent from the daily feed: one unknown placeholder, never a missing row.
   const none = byId(intake.intakeLayers(feed(), NOW)).astronomy;
   assert.deepEqual([none.feed, none.state, none.values], ['D0107', 'unknown', null]);
