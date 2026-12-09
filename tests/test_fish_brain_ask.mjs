@@ -218,3 +218,16 @@ test('wave 2 kayak: only a launch asked by kayak sends mode=kayak; the trial and
   assert.deepEqual(urls, ['/api/admin/fish-brain/spot', '/api/admin/fish-brain/spot', '/api/admin/fish-brain/spot?place=port-san-luis-launch&mode=kayak',
     '/api/admin/fish-brain/spot?place=port-san-luis-launch', '/api/admin/fish-brain/spot?place=cayucos-beach']);
 });
+
+test('wave 2 e3: a Morro Bay boat answer names its bar estimate in Details, never on the first screen', async () => {
+  const m = await loadUi();
+  const card = await fishBrainSpotCard(null, Date.parse('2026-12-09T22:00:00Z'), 'morro-bay-public-launch');
+  const a = card.answers[0];
+  assert.match(a.result.data.bar, /^Morro Bay entrance: offshore bar estimate/);
+  const one = m.render(m.h(m.AnswerCard, {answer: a, day: card.frozen_day}));
+  const details = text(one.split('<details')[1]);
+  assert.match(details, /Bar estimate \(not a Coast Guard bar status\) Morro Bay entrance: offshore bar estimate \(Port San Luis 9412110 tide predictions, fb-tides-v1\)/);
+  assert.doesNotMatch(firstScreen(one), /Bar estimate/);
+  const psl = (await fishBrainSpotCard(null, Date.parse('2026-12-09T22:00:00Z'), 'port-san-luis-launch')).answers[0];
+  assert.doesNotMatch(m.render(m.h(m.AnswerCard, {answer: psl, day: card.frozen_day})), /Bar estimate/, 'no regulated bar at Port San Luis');
+});

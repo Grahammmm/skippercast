@@ -54,6 +54,7 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `fishBrainSurf` | `catalog/advisor/fish-brain-surf.json` | Fish Brain wave 2 (e1) frozen as-issued NWS Surf Zone Forecast segments (LOX, CAZ340/CAZ346) and each public place's beach zone: the spot evaluator's local surf check |
 | `fishBrainLaunches` | `catalog/advisor/fish-brain-launches.json` | Fish Brain wave 2 (b) reviewed launch records with quoted public sources: each index launch's harbor-entrance input (Port San Luis not applicable; Morro Bay applies, no status on file) and published launch hours |
 | `fishBrainBeachAlerts` | `catalog/advisor/fish-brain-beach-alerts.json` | Fish Brain wave 2 (e2) frozen as-issued NWS coastal hazard alert messages (LOX, CAZ340/CAZ346: high surf, beach hazards, rip current, coastal flood), reduced to send time, event and P-VTEC: the spot evaluator's beach hazard gate |
+| `fishBrainTides` | `catalog/advisor/fish-brain-tides.json` | Fish Brain wave 2 (e3) NOAA CO-OPS high and low tide predictions for Port San Luis (9412110), the region's reference station: ebb and flood for the offshore bar estimate at the Morro Bay entrance (a skip only; never a bar clearance) |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 
