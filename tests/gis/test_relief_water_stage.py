@@ -688,6 +688,16 @@ def test_san_pedro_orange_county_water_sources_parse():
     assert sorted(index for _, index in extra['admit_rows']) == [777, 778, 779, 786, 1372, 1374]
 
 
+def test_bodega_point_reyes_water_sources_parse():
+    """The reviewed Bodega admission adds only the 26 Bodega Harbor rim rows; the harbour entrance is not closed."""
+    data = (repo_root() / 'regions/bodega-point-reyes/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'bodega-point-reyes')
+    assert admit == set() and substitutes == [] and extra['open_east_below_lat'] is None
+    assert sorted(extra['admit_rows']) == [('N35W125', index) for index in range(5645, 5671)]
+    closures = json.loads((repo_root() / 'regions/bodega-point-reyes/water-closures.json').read_bytes())
+    assert 'bodega-harbor-entrance' not in {row['id'] for row in closures['closures']}
+
+
 _SOUTH_WEST, _SOUTH_EAST = '12/682/1580', '12/683/1580'  # Needed only by a frame grown 1 km.
 _HARBOUR = Point(-119.975, 38.035)  # Meets the ocean only round a breakwater end north of the frame (38.04).
 
