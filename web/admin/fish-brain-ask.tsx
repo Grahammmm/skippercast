@@ -16,7 +16,8 @@ interface SpotPart {kind: string; ft: number; period_s: number | null; from_deg:
 /** The request the server evaluated (server/advisor/fish-brain-spot.ts SpotRequest), as far as the assumed line reads it. */
 export interface SpotAsked {
   mode: string; date?: string; available: {start: string; end: string}; fish_min: number; target: string; surf_limit_ft?: number;
-  overhead_min?: number; speed_kt?: number; range_nmi?: number; fuel_gal?: number; reserve_gal?: number; max_gust_kt?: number; max_wave_ft?: number;
+  overhead_min?: number; speed_kt?: number; paddle_kt?: number; range_nmi?: number; fuel_gal?: number; reserve_gal?: number; max_gust_kt?: number;
+  max_wind_kt?: number; max_wave_ft?: number;
 }
 export interface SpotAnswer {
   id: string; title: string; request?: SpotAsked;
@@ -38,9 +39,8 @@ export const SPOT_COPY = {
   pickPlace: '— choose a place —',
   startOver: 'Start over',
   session: 'Only where and how are asked. Your choices stay on this page: not saved, cleared when you reload.',
-  trial: 'The three trial trips',
-  noPlaces: 'No public places of this kind are indexed yet, so Fish Brain can’t tell. Shore or boat can answer today.',
-  kayak: 'Kayak answers are not built yet, so Fish Brain can’t tell. Shore or boat can answer today.',
+  trial: 'The trial trips',
+  noPlaces: 'No public places of this kind are indexed yet, so Fish Brain can’t tell. Shore, kayak or boat can answer today.',
   assumed: 'Assumed',
   assumedWhy: 'Not asked yet. Fish Brain will ask about one of these only when it would change the call.',
   details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
@@ -59,9 +59,9 @@ export const SPOT_COPY = {
   modes: [
     {id: 'shore', label: 'Shore', kind: 'shore'},
     {id: 'pier', label: 'Pier', kind: 'pier'},
-    {id: 'kayak', label: 'Kayak', kind: null},
+    {id: 'kayak', label: 'Kayak', kind: 'launch'},
     {id: 'boat', label: 'Boat', kind: 'launch'},
-  ] as {id: string; label: string; kind: PlaceKind | null}[],
+  ] as {id: string; label: string; kind: PlaceKind}[],
 };
 const S = SPOT_COPY;
 
@@ -80,9 +80,11 @@ export function assumedLine(r: SpotAsked | undefined): string {
   const parts = [`free ${r.available.start}-${r.available.end}`, `at least ${hours(r.fish_min)} fishing`, r.target];
   if (r.surf_limit_ft !== undefined) parts.push(`surf up to ${r.surf_limit_ft} ft`);
   if (r.speed_kt !== undefined) parts.push(`a skiff at ${r.speed_kt} kt`);
+  if (r.paddle_kt !== undefined) parts.push(`paddling at ${r.paddle_kt} kt`);
   if (r.range_nmi !== undefined) parts.push(`${r.range_nmi} nmi range`);
   if (r.fuel_gal !== undefined) parts.push(`${r.fuel_gal} gal fuel${r.reserve_gal !== undefined ? ` (keep ${r.reserve_gal})` : ''}`);
   if (r.max_gust_kt !== undefined) parts.push(`gusts up to ${r.max_gust_kt} kt`);
+  if (r.max_wind_kt !== undefined) parts.push(`wind up to ${r.max_wind_kt} kt`);
   if (r.max_wave_ft !== undefined) parts.push(`waves up to ${r.max_wave_ft} ft`);
   return parts.join(' · ');
 }
@@ -129,9 +131,11 @@ export function AnswerCard({answer: a, day}: {answer: SpotAnswer; day: string}) 
   );
 }
 
-/** `place`: one indexed public place by id (wave 2, AGE-2378); empty for the trial's three trips. */
-export async function getSpotTrial(place = ''): Promise<SpotCard> {
-  const response = await fetch(`/api/admin/fish-brain/spot${place ? `?place=${encodeURIComponent(place)}` : ''}`, {credentials: 'same-origin', cache: 'no-store'});
+/** `place`: one indexed public place by id (wave 2, AGE-2378); empty for the trial trips. A launch asked with `how`
+ *  'kayak' is sent with mode=kayak (the route's only other launch mode is the default boat). */
+export async function getSpotTrial(place = '', how = ''): Promise<SpotCard> {
+  const query = place ? `?place=${encodeURIComponent(place)}${how === 'kayak' ? '&mode=kayak' : ''}` : '';
+  const response = await fetch(`/api/admin/fish-brain/spot${query}`, {credentials: 'same-origin', cache: 'no-store'});
   const data = await response.json().catch(() => null) as SpotCard | {error?: string} | null;
   if (!response.ok || !data || !('answers' in data)) throw new ApiError(response.status, (data && 'error' in data && data.error) || `HTTP ${response.status}`);
   return data;
@@ -149,7 +153,7 @@ export interface AskSession {start(): void; stop(): void; setHow(how: string): v
  * index of places comes with the first reply; until it arrives (or if it fails) the Where question
  * says loading (or failed), not "none indexed".
  */
-export function askSession(get: (place: string) => Promise<SpotCard>, notify: (s: AskSnapshot) => void): AskSession {
+export function askSession(get: (place: string, how: string) => Promise<SpotCard>, notify: (s: AskSnapshot) => void): AskSession {
   let snap: AskSnapshot = {how: '', place: '', places: [], placesState: 'loading', card: null, state: 'loading'};
   let live = false;
   let asked = 0;   // the newest request; a reply to any older one is dropped, even for the same place (A, B, A)
@@ -157,7 +161,7 @@ export function askSession(get: (place: string) => Promise<SpotCard>, notify: (s
   const load = (place: string) => {
     const mine = ++asked;
     set({place, card: null, state: 'loading'});
-    get(place).then(c => {
+    get(place, snap.how).then(c => {
       if (!live || mine !== asked) return;   // a reply to a request no longer the newest
       set({card: c, state: 'ready', ...(c.places?.length ? {places: c.places, placesState: 'ready' as Load} : {})});
     }).catch(() => {
@@ -193,8 +197,7 @@ export function AskView({how, place, places, placesState, card, state, setHow, s
         ))}
       </div>
       {mode ? (
-        mode.kind === null ? <p class="fb-ask-none">{S.kayak}</p>
-          : placesState === 'loading' ? <p>{S.placesLoading}</p>
+        placesState === 'loading' ? <p>{S.placesLoading}</p>
           : placesState === 'failed' ? <p class="admin-error" role="alert">{S.placesFailed}</p>
           : !choices.length ? <p class="fb-ask-none">{S.noPlaces}</p>
           : (
@@ -207,7 +210,7 @@ export function AskView({how, place, places, placesState, card, state, setHow, s
           )
       ) : null}
       <p class="admin-hint">{S.session} {how ? <button type="button" class="admin-button is-small" onClick={reset}>{S.startOver}</button> : null}</p>
-      {waiting || (mode && !mode.kind) ? null
+      {waiting ? null
         : state === 'failed' ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
         : !shown ? <p>{ADMIN_COPY.loading}</p>
         : (
