@@ -75,8 +75,9 @@ test('three sample audiences: spear in Morro Bay, shore in San Diego, charter ou
   assert.equal(new Set([spear, shore, charter].map(r => checks(r).join())).size, 3, 'three different check orders');
   for (const r of [spear, shore, charter]) assert.equal(r.note, APPROACH_NOTE);
   // Each also gets its own worth_it next to the diver's safety notes: white seabass in December is out of its season
-  // months; its temperature range is where it is found, so it points neither way.
-  assert.deepEqual([spear.worth_it.call, shore.worth_it.call, charter.worth_it.call], ['poor-timing', 'no-call', 'no-call']);
+  // months; its temperature range is where it is found, so it points neither way. Surfperch in December is inside the
+  // beach guides' peak months.
+  assert.deepEqual([spear.worth_it.call, shore.worth_it.call, charter.worth_it.call], ['poor-timing', 'good-timing', 'no-call']);
   assert.deepEqual(spear.worth_it.drivers.map(d => [d.driver, d.effect]), [['season', 'hurts'], ['water_temp', 'neutral']]);
 });
 
@@ -274,10 +275,13 @@ test('get_approach worth_it: the named day, the harbor water, and no reading wit
   assert.deepEqual([summer.worth_it.call, summer.worth_it.no_reading], ['good-timing', SEA_TOO_FAR], 'today\'s water never stands for next summer');
   const today = await approach({species_key: 'halibut', date: 'last year'}, {home_port: 'morro-bay'});
   assert.equal(today.worth_it.date, '2026-12-05', 'an unreadable or past day is read as today');
-  const offline = await approach({mode: 'shore', species_key: 'surfperch'}, {home_port: 'morro-bay'}, {feeds: async () => { throw Error('down'); }});
-  assert.deepEqual([offline.worth_it.missing, offline.worth_it.no_reading], [['season'], NO_SEA_TEMP]);
+  const offline = await approach({mode: 'shore', species_key: 'rockfish'}, {home_port: 'morro-bay'}, {feeds: async () => { throw Error('down'); }});
+  assert.deepEqual([offline.worth_it.missing, offline.worth_it.no_reading], [['season'], undefined], 'rockfish has no temperature window to read');
   assert.ok(offline.drivers.missing.some(m => m.driver === 'season'), 'what is missing is said once, in drivers.missing');
   assert.equal(offline.worth_it.call, 'no-call');
+  // Surfperch now has season months (the beach guides): December helps even with the water feed down.
+  const perch = await approach({mode: 'shore', species_key: 'surfperch'}, {home_port: 'morro-bay'}, {feeds: async () => { throw Error('down'); }});
+  assert.deepEqual([perch.worth_it.call, perch.worth_it.missing, perch.worth_it.no_reading], ['good-timing', undefined, NO_SEA_TEMP]);
   assert.equal((await approach({mode: 'shore', species_key: 'unicorn'}, {home_port: 'morro-bay'})).worth_it, undefined, 'no card, no read');
   assert.equal((await approach({mode: 'shore'}, {home_port: 'morro-bay'})).worth_it, undefined, 'no species, no read');
 });
