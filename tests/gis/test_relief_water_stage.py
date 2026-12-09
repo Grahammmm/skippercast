@@ -530,7 +530,7 @@ _BULK_FIELDS_ORDER = ('DAT_SET_CR', 'SOURCE_ID', 'SRC_CITA', 'SRC_DATE', 'HOR_AC
 
 @pytest.mark.parametrize('case', ['open east and admitted row', 'no open east', 'no admitted row',
                                   'admitted row already gated', 'open east outside frame', 'admitted row absent',
-                                  'cited collection year', 'uncited collection year'])
+                                  'cited collection year', 'uncited collection year', 'null open east'])
 def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
     """A coast that leaves the east edge needs a pinned open-east latitude; a named NOAA row lacking a source ID
     closes a gap only when water-sources.json admits it. Both are listed approximate; the inland edge stays checked."""
@@ -554,6 +554,8 @@ def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
         doc['open_east_below_lat'] = 38.05
     elif case == 'admitted row absent':
         doc['admit_noaa_rows'][0]['rows'] = [1, 7]
+    elif case == 'null open east':
+        doc['open_east_below_lat'] = None
     sources = held.config.parent / water.SOURCES
     sources.write_text(json.dumps(doc))
     code = cli.main(['water', '--out', str(held.out), '--region', _REGION, '--region-config', str(held.config),
@@ -562,7 +564,8 @@ def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
     reasons = {'no open east': 'still reaches the east frame', 'no admitted row': 'still reaches the east frame',
                'admitted row already gated': 'which the gate already admits',
                'open east outside frame': 'strictly inside the frame', 'admitted row absent': "('N35W125', 7)",
-               'uncited collection year': 'lacks a source date'}
+               'uncited collection year': 'lacks a source date',
+               'null open east': 'open_east_below_lat must be a finite latitude'}
     if case in reasons:
         assert code == 4 and receipt['status'] == 'held' and reasons[case] in receipt['held_reason']
         _no_output(held.region)
@@ -777,7 +780,8 @@ def test_C5_frame_pad_refusals(held, capsys, pad, region, reason):
 
 
 @pytest.mark.parametrize('lat', [pytest.param('38.01', id='C5: hold a text latitude'),
-                                 pytest.param(True, id='C5: hold a boolean latitude')])
+                                 pytest.param(True, id='C5: hold a boolean latitude'),
+                                 pytest.param(None, id='C5: hold a null latitude')])
 def test_C5_frame_pad_holds_a_bad_open_east_latitude(held, lat):
     held.write(_harbour_tiles())
     _write_pad(held, open_east_below_lat=lat)

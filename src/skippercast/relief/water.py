@@ -477,6 +477,16 @@ def frame_pad_path(ctx):
     return mosaic.region_config(ctx).parent / FRAME_PAD
 
 
+def _open_east_lat(doc):
+    """The optional open-east latitude: None when the key is absent; a present value (null too) must be finite."""
+    if 'open_east_below_lat' not in doc:
+        return None
+    lat = doc['open_east_below_lat']
+    if isinstance(lat, bool) or not isinstance(lat, (int, float)) or not isfinite(lat):
+        raise ValueError('open_east_below_lat must be a finite latitude')
+    return lat
+
+
 def _connect_pad(ctx, region_id):
     """The pinned connectivity pad in km and optional open-east latitude, or Nones when the region lists no file."""
     pending = receipts.read_receipt(ctx.region.receipt_path('water', ctx.scope))
@@ -495,10 +505,7 @@ def _connect_pad(ctx, region_id):
         if not (isinstance(doc['reason'], str) and doc['reason'].strip()):
             raise ValueError('expected a reason')
         pad = _check_pad(doc['connect_pad_km'])
-        open_east = doc.get('open_east_below_lat')
-        if open_east is not None and (isinstance(open_east, bool) or not isinstance(open_east, (int, float))
-                                      or not isfinite(open_east)):
-            raise ValueError('open_east_below_lat must be a finite latitude')
+        open_east = _open_east_lat(doc)
     except (ValueError, KeyError, TypeError) as exc:
         raise receipts.Held(f'unreadable {FRAME_PAD}: {exc}') from None
     return pad, open_east, expected
@@ -565,10 +572,7 @@ def _read_sources(data, region_id):
         if (not isinstance(row['replaces']['cell'], str) or not rows
                 or not all(isinstance(v, int) and v >= 0 for v in rows)):
             raise ValueError(f"substitute {row['id']!r} must replace named bulk rows")
-    open_east = doc.get('open_east_below_lat')
-    if open_east is not None and (isinstance(open_east, bool) or not isinstance(open_east, (int, float))
-                                  or not isfinite(open_east)):
-        raise ValueError('open_east_below_lat must be a finite latitude')
+    open_east = _open_east_lat(doc)
     admit_rows = set()
     for group in doc.get('admit_noaa_rows', []):
         rows = group['rows']
