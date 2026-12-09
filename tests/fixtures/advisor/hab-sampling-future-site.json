@@ -1,0 +1,63 @@
+{
+  "sample_at": "2026-12-06T17:32:00Z",
+  "sites": [
+    {
+      "site": "CalPolyPier",
+      "time": "2026-12-06T17:32:00Z",
+      "depth": 0.5,
+      "Temp": 18.4,
+      "Avg_Chloro": 0.6,
+      "pDA": null,
+      "tDA": null,
+      "dDA": null,
+      "Pseudo_nitzschia_delicatissima_group": 3731.537,
+      "Pseudo_nitzschia_seriata_group": 0.0,
+      "Alexandrium_spp": 0.0,
+      "Dinophysis_spp": 0.0
+    },
+    {
+      "site": "MorroBayFrontBay",
+      "time": "2026-12-10T08:00:00Z",
+      "depth": 0.5,
+      "Temp": 18.44,
+      "Avg_Chloro": 1.18,
+      "pDA": null,
+      "tDA": null,
+      "dDA": null,
+      "Pseudo_nitzschia_delicatissima_group": null,
+      "Pseudo_nitzschia_seriata_group": null,
+      "Alexandrium_spp": null,
+      "Dinophysis_spp": null
+    },
+    {
+      "site": "MorroBayBackBay",
+      "time": "2026-10-13T19:04:00Z",
+      "depth": 0.5,
+      "Temp": 18.78,
+      "Avg_Chloro": 2.49,
+      "pDA": null,
+      "tDA": null,
+      "dDA": null,
+      "Pseudo_nitzschia_delicatissima_group": 4264.614,
+      "Pseudo_nitzschia_seriata_group": 4797.6904,
+      "Alexandrium_spp": 0.0,
+      "Dinophysis_spp": 0.0
+    }
+  ],
+  "missing_sites": [],
+  "issues": [],
+  "units": {
+    "depth": "m",
+    "Temp": "degree_C",
+    "Avg_Chloro": "mg/m3",
+    "pDA": "ng/mL",
+    "tDA": "ng/mL",
+    "dDA": "ng/mL",
+    "Pseudo_nitzschia_delicatissima_group": "cells/L",
+    "Pseudo_nitzschia_seriata_group": "cells/L",
+    "Alexandrium_spp": "cells/L",
+    "Dinophysis_spp": "cells/L"
+  },
+  "license": "SCCOOS / CalHABMAP: may be used and redistributed for free, not intended for legal use; attribute CalHABMAP and SCCOOS",
+  "note": "Weekly CalHABMAP pier and bay samples: temperature, chlorophyll, domoic acid (pDA particulate, tDA total, dDA dissolved) and harmful-algae cell counts. Not a shellfish-safety or health advisory."
+}

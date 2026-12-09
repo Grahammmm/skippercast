@@ -55,6 +55,19 @@ RIVER_SITES = {
 # names as its source (13 KB plain text, US Government work, no key; www.ncei.noaa.gov/robots.txt disallows /data* and
 # /orders*, not /pub/, checked 2026-12-09). Statewide, so every region reads the same file once a day.
 CLIMATE_INDICES = {"climate-pdo": "https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/v6/index/ersst.v6.pdo.dat"}
+# CalHABMAP pier and bay sampling (registry D0063): weekly phytoplankton, chlorophyll and domoic acid, one SCCOOS ERDDAP
+# dataset per site (erddap.sccoos.org has no robots.txt, checked 2026-12-09; the CeNCOOS mirror disallows ERDDAP queries).
+# Per region, the CalHABMAP sites inside its bounds (SCCOOS search, 2026-12-09). A site paused for a while stays listed
+# beside an active one and the intake withholds its old sample; regions whose only sites stopped in spring 2026
+# (bodega-point-reyes: Bodega and Tomales Bay; humboldt-bay-cape-mendocino; trinidad-klamath) get no job, since a
+# source stale every day would mark their whole daily feed degraded (as for prediction-only tide stations). One small
+# request per site per day (its newest sample only).
+HAB_ERDDAP = "https://erddap.sccoos.org/erddap/tabledap/HABs-"
+HAB_SITES = {
+    "morro-bay": ("CalPolyPier", "MorroBayFrontBay", "MorroBayBackBay"),
+    "santa-cruz-monterey-bay": ("SantaCruzWharf", "MontereyWharf"), "monterey-point-sur": ("MontereyWharf",),
+    "southern-california": ("StearnsWharf", "SantaMonicaPier", "NewportBeachPier", "ScrippsPier"),
+}
 # TECK.net daily dock totals; the fleet teck-reports adapter reads the same sites' boat pages.
 TECK_DOCK_TOTALS = "https://www.socalfishreports.com/dock_totals/boats.php?date="
 # Region tide stations where NOAA CO-OPS serves observed water level (checked 2026-12-08; the others are prediction-only).
@@ -437,6 +450,19 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
         pdo_url = CLIMATE_INDICES["climate-pdo"]
         jobs.append(("climate-pdo", "NOAA NCEI PDO index (monthly)", "climate-index", pdo_url, 45 * 24,
                      lambda c, u=pdo_url: parsers.pdo_index(c.get(u))))
+    # CalHABMAP sites in the region (Fish Brain intake, D0063): each site's newest sample. Weekly sampling plus the lab's
+    # turnaround, so 21 days from the newest site's sample. A site whose read fails is listed, not fatal. Own kind.
+    if region_id in HAB_SITES:
+        def habs(c, sites=HAB_SITES[region_id]):
+            texts = {}
+            for site in sites:
+                try:
+                    texts[site] = c.get(HAB_ERDDAP + site + ".csv?" + parsers.HAB_QUERY)
+                except Exception as error:
+                    texts[site] = error
+            return parsers.hab_sites(texts, now)
+        jobs.append(("hab-sampling", "CalHABMAP pier and bay HAB sampling (SCCOOS)", "hab-sampling",
+                     HAB_ERDDAP + HAB_SITES[region_id][0] + ".html", 21 * 24, habs))
     def run(job):
         from .failover import station_chain, ordered_source
         role = "tide" if job[0] == "tides" else next((r for r in ("nearshore_buoy", "offshore_buoy")

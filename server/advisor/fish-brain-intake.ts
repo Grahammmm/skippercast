@@ -69,6 +69,8 @@ const MODELS = [
 ] as const;
 const modelUnits = (d: Record<string, unknown>) => (rows(d.points)[0]?.hourly_units ?? {}) as Record<string, unknown>;
 const OCEAN_VARS = ['temperature_c', 'u_mps', 'v_mps', 'temperature_gradient_c_per_km'] as const;
+const HAB_VARS = ['Temp', 'Avg_Chloro', 'pDA', 'tDA', 'dDA', 'Pseudo_nitzschia_delicatissima_group', 'Pseudo_nitzschia_seriata_group',
+  'Alexandrium_spp', 'Dinophysis_spp'] as const;
 
 /**
  * A model forecast at the current hour across its region points: valid = the model run (cycle) time, values = the mean
@@ -244,6 +246,23 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
       return {valid, values: {month: d.month, pdo: value,
         recent: rows(d.recent).filter(r => typeof r.month === 'string').map(r => ({month: r.month, value: num(r.value)}))}};
     }}},
+  // D0063 CalHABMAP pier and bay HAB sampling (daily job "hab-sampling", each site's newest weekly sample). A site whose
+  // sample is over 21 days old (weekly sampling plus the lab's turnaround) or dated in the future is withheld into
+  // stale_sites; valid = the newest kept sample. Not measured (NaN at the source) stays null; a counted 0 stays 0.
+  {match: /^hab-sampling$/, kind: {feed: 'D0063', batch: 3, name: () => 'CalHABMAP pier and bay HAB sampling (weekly)',
+    geometry: (_k, d) => `sampling sites ${rows(d.sites).map(s => String(s.site)).join(', ') || 'none'}`, variables: HAB_VARS, max_age_hours: 21 * 24,
+    licence: 'SCCOOS / CalHABMAP: free to use and redistribute, not for legal use; attribute CalHABMAP and SCCOOS',
+    read: (d, now) => {
+      const all = rows(d.sites).map(s => ({s, t: time(s.time)})).filter(x => x.t !== null);
+      const fresh = all.filter(x => x.t! <= now && now - x.t! <= 21 * 24 * HOUR);
+      const newest = (xs: typeof all) => xs.length ? Math.max(...xs.map(x => x.t!)) : null;
+      if (!fresh.length) return {valid: newest(all), values: null, why: 'no CalHABMAP site has a sample from the last 21 days'};
+      const missing = Array.isArray(d.missing_sites) ? d.missing_sites.map(String) : [];
+      return {valid: newest(fresh), values: {sites_with_data: fresh.length,
+        sites: fresh.map(({s, t}) => ({site: String(s.site), time: new Date(t!).toISOString(), age_hours: hours(now - t!),
+          ...Object.fromEntries(HAB_VARS.map(v => [v, num(s[v])]))})),
+        stale_sites: [...all.filter(x => !fresh.includes(x)).map(x => String(x.s.site)), ...missing]}};
+    }}},
   // D0077 CDIP MOP nearshore wave model at the region's reviewed sites: not a daily feed source but the live loop's
   // published nearshore.json (cdip_nearshore.py; the door passes it through nearshoreSource). Each available site gives the
   // model hour in effect now (the newest native hour at or before now, at most 3 h back); a site that errored, was issued
@@ -318,6 +337,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'coastal-forecast', feed: 'D0086', batch: 2, name: 'NWS Coastal Waters Forecast', match: /^coastal-forecast-/, why: 'no NWS Coastal Waters Forecast in this region\'s daily feed'},
   {id: 'river-gauges', feed: 'D0099', batch: 2, name: 'USGS river gauges', match: /^river-gauges$/, why: 'no USGS river gauge read in this region\'s daily feed (no active coastal-stream gauge in or beside its bounds)'},
   {id: 'climate-pdo', feed: 'D0113', batch: 3, name: 'NOAA NCEI PDO index', match: /^climate-pdo$/, why: 'no NCEI PDO index read in this region\'s daily feed'},
+  {id: 'hab-sampling', feed: 'D0063', batch: 3, name: 'CalHABMAP pier and bay HAB sampling', match: /^hab-sampling$/, why: 'no CalHABMAP sampling read in this region\'s daily feed (no site sampling now in its bounds)'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];
