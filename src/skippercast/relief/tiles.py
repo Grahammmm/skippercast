@@ -28,7 +28,8 @@ VARIANT = 'medium'  # MB-01's fixed Deep ramp with medium relief
 # AGE-2225 shore edge: with --water, a tile pixel's alpha is its fraction of the reviewed NOAA ocean
 # polygon (SHORE_SAMPLES^2 samples), so the relief ends at the official shoreline with an anti-aliased
 # edge instead of whole z15 cells. Up to SHORE_FILL_M (z<=15 only) from painted relief, water pixels
-# take the nearest painted colour so no flat strip is left at the shore (display only, never support).
+# take the nearest painted colour so no flat strip is left at the shore (display only, never support),
+# but only where the mosaic itself is water (QA's +3 m land mask), so the fill never paints mosaic land.
 SHORE_SAMPLES = 4
 SHORE_FILL_M = 30.0
 # With --water, z14-15 pixels the native grids leave unpainted (intertidal flats above 0 m, native gaps)
@@ -116,10 +117,12 @@ def near_water(water, z, x, y, builder, band_px):
     return distance_transform_edt(wet == 0)[core, core] <= band_px
 
 
-def shore_edge(rgba, fraction, region=True, fill_px=0, near=True):
+def shore_edge(rgba, fraction, region=True, fill_px=0, near=True, evidence=True):
     """Alpha from the water fraction; colour for unpainted pixels within fill_px of painted relief.
 
     Outside ``near`` (farther than the shore band from NOAA ocean) pixels keep their alpha and get no fill.
+    Fill pixels only show where ``evidence`` holds (the mosaic's own water, as QA's land mask reads it),
+    so NOAA water over mosaic land or outside the mosaic never gets paint.
     """
     import numpy as np
     from scipy.ndimage import distance_transform_edt
@@ -134,7 +137,7 @@ def shore_edge(rgba, fraction, region=True, fill_px=0, near=True):
         # Land pixels get colour too (alpha 0) so resampling never blends towards black at the shore.
         near_fill = ~painted & (dist <= fill_px) & region & near
         out[near_fill, :3] = rgba[iy[near_fill], ix[near_fill], :3]
-        shown = painted | near_fill
+        shown = painted | (near_fill & evidence)
     alpha = np.where(shown, np.rint(255 * np.clip(fraction, 0, 1)), 0).astype('uint8')
     keep = painted & ~np.asarray(near, dtype=bool)
     alpha[keep] = rgba[..., 3][keep]
@@ -591,7 +594,12 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                 if water is not None:
                     # Certified zooms (z16+) only clip at the shore; they never get fill colour.
                     fill_px = int(SHORE_FILL_M / ground) if z <= 15 else 0
-                    rgba = shore_edge(rgba, fraction, region, fill_px, near)
+                    # Fill may only show on the mosaic's own water (QA's MB-01 land mask), never on its land.
+                    evidence = True
+                    if fill_px > 0:
+                        evidence = (has_evidence if has_evidence is not None
+                                    else _mosaic_evidence(bg, background, z, x, y, builder))
+                    rgba = shore_edge(rgba, fraction, region, fill_px, near, evidence)
                     if not rgba[..., 3].any():
                         clipped += int(surveyed)
                         continue
