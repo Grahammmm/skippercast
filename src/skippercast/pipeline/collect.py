@@ -22,6 +22,8 @@ UA = http.USER_AGENT
 # 5xx and 429 are retried (with backoff and Retry-After); other 4xx fail at once.
 RETRY_STATUSES = frozenset(range(500, 600)) | {429}
 ERDDAP = "https://coastwatch.pfeg.noaa.gov/erddap"
+# USNO one-day sun and moon data (registry D0107); US Government work, no key, robots.txt absent (checked 2026-12-08).
+USNO_ONEDAY = "https://aa.usno.navy.mil/api/rstt/oneday"
 # TECK.net daily dock totals; the fleet teck-reports adapter reads the same sites' boat pages.
 TECK_DOCK_TOTALS = "https://www.socalfishreports.com/dock_totals/boats.php?date="
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
@@ -352,6 +354,16 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     for model in config["model_ids"]:
         url, loader = model_loader(model, points)
         jobs.append(("model-" + model, model + " (SkipperCast NOAA/ECMWF tiles)", "forecast", url, 36, loader))
+    # Sun and moon for the local day at the harbor (Fish Brain intake, D0107): one request, tz = that day's UTC offset
+    # so the day's events are the local day's. Its own kind keeps it out of the brief and buoy readers.
+    harbor = region.get("harbor") or {}
+    lat, lon = harbor.get("latitude"), harbor.get("longitude")
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lat, lon)):
+        zone = ZoneInfo(region["timezone"])
+        offset = (datetime(local_day.year, local_day.month, local_day.day, 12, tzinfo=zone).utcoffset() or timedelta()).total_seconds() / 3600
+        astro_url = USNO_ONEDAY + "?" + urlencode({"date": local_day.isoformat(), "coords": f"{lat:.4f},{lon:.4f}", "tz": f"{offset:g}"})
+        jobs.append(("astronomy", f"USNO sun and moon at {harbor.get('name') or 'the harbor'}", "astronomy", astro_url, 36,
+                     lambda c, u=astro_url, d=local_day, o=offset: parsers.astronomy(c.get(u, True), d, o)))
     def run(job):
         from .failover import station_chain, ordered_source
         role = "tide" if job[0] == "tides" else next((r for r in ("nearshore_buoy", "offshore_buoy")

@@ -1,6 +1,6 @@
 """Small, strict parsers for published facts. Missing is never calm or zero."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import html
 from html.parser import HTMLParser
@@ -255,6 +255,51 @@ def erddap_grid(data, meta, variables, kind):
             "units": unit_map, "valid_cells": valid, "total_cells": len(samples), "samples": samples,
             "title": g.get("title"), "license": g.get("license"), "kind": kind,
             "native_resolution_degrees": [g.get("geospatial_lat_resolution"), g.get("geospatial_lon_resolution")]}
+
+
+def astronomy(data, day, offset_hours):
+    """USNO one-day sun and moon data (registry D0107) for one local day, event times in UTC.
+
+    The request's tz is the region's UTC offset that day, so its "HH:MM" times are local; an event the day lacks
+    (no moonset, say) is simply absent. A missing or unreadable illumination stays None, never 0.
+    """
+    props = ((data or {}).get("properties") or {}).get("data")
+    if not isinstance(props, dict):
+        raise ValueError("USNO one-day response not recognized")
+    if (props.get("year"), props.get("month"), props.get("day")) != (day.year, day.month, day.day):
+        raise ValueError("USNO date mismatch")
+    if numeric(props.get("tz")) != offset_hours:
+        raise ValueError("USNO time zone mismatch")
+    start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc) - timedelta(hours=offset_hours)
+
+    def events(rows):
+        out = []
+        for row in rows if isinstance(rows, list) else []:
+            match = re.fullmatch(r"(\d{2}):(\d{2})", str(row.get("time", "")).strip()) if isinstance(row, dict) else None
+            if match and isinstance(row.get("phen"), str):
+                at = start + timedelta(hours=int(match[1]), minutes=int(match[2]))
+                out.append({"event": row["phen"], "time": at.isoformat().replace("+00:00", "Z")})
+        return out
+
+    moon, sun = events(props.get("moondata")), events(props.get("sundata"))
+    if not moon and not sun:
+        raise ValueError("USNO one-day response has no sun or moon events")
+    illum = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*%\s*", str(props.get("fracillum", "")))
+    closest = props.get("closestphase")
+    closest = closest if isinstance(closest, dict) else {}
+    closest_at = None
+    try:
+        hour, minute = (int(x) for x in str(closest.get("time")).split(":"))
+        local = datetime(int(closest["year"]), int(closest["month"]), int(closest["day"]), hour, minute, tzinfo=timezone.utc)
+        closest_at = (local - timedelta(hours=offset_hours)).isoformat().replace("+00:00", "Z")
+    except (KeyError, TypeError, ValueError):
+        pass
+    return {"date": day.isoformat(), "timezone_offset_hours": offset_hours, "sample_at": start.isoformat().replace("+00:00", "Z"),
+            "phase": props.get("curphase") if isinstance(props.get("curphase"), str) else None,
+            "illumination_pct": float(illum[1]) if illum else None, "units": {"illumination_pct": "%"},
+            "closest_phase": {"phase": closest.get("phase"), "time": closest_at} if closest_at and isinstance(closest.get("phase"), str) else None,
+            "moon": moon, "sun": sun, "license": "USNO public data (US Government work, no copyright in the US); attribute USNO",
+            "note": "Sun and moon times at the region's harbor. Moon and light are untested fishing factors, not a bite signal."}
 
 
 def page_watch(body, keywords):

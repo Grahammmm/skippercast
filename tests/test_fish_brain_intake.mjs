@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'sst', 'tides', 'water-level']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'sst', 'tides', 'water-level']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -153,6 +153,30 @@ test('Fish Brain intake: observed water level (PR #4118 collector shape) is a da
   // Exactly one water-level layer either way: a known source never also gets the "not in the feed" placeholder.
   const f = feed(); const [k, v] = level(0.4); f.sources[k] = v;
   assert.equal(intake.intakeLayers(f, NOW).filter(l => l.feed === 'D0094').length, 1);
+});
+
+test('Fish Brain intake: USNO sun and moon (daily job "astronomy" shape) is a dated layer; missing illumination stays null', () => {
+  // The source as parsers.astronomy writes it for the local day 2026-12-08 (tz -8): valid = local midnight 08:00Z.
+  const astro = (data, opts) => { const f = feed(); f.sources.astronomy = src('astronomy', {date: '2026-12-08', timezone_offset_hours: -8,
+    sample_at: '2026-12-08T08:00:00Z', phase: 'New Moon', illumination_pct: 0, units: {illumination_pct: '%'},
+    closest_phase: {phase: 'New Moon', time: '2026-12-09T00:52:00Z'}, moon: [{event: 'Rise', time: '2026-12-08T14:58:00Z'}],
+    sun: [{event: 'Rise', time: '2026-12-08T15:00:00Z'}], license: 'USNO public data', ...data}, {max: 36, ...opts})[1];
+    return byId(intake.intakeLayers(f, NOW)).astronomy; };
+  const a = astro();
+  assert.deepEqual([a.feed, a.batch, a.state, a.geometry, a.valid_at, a.age_hours, a.max_age_hours, a.licence],
+    ['D0107', 2, 'current', 'point (region harbor)', '2026-12-08T08:00:00.000Z', 12, 36, 'USNO public data']);
+  assert.deepEqual(a.values, {date: '2026-12-08', phase: 'New Moon', illumination_pct: 0, closest_phase: {phase: 'New Moon', time: '2026-12-09T00:52:00Z'},
+    moon: [{event: 'Rise', time: '2026-12-08T14:58:00Z'}], sun: [{event: 'Rise', time: '2026-12-08T15:00:00Z'}]});
+  assert.deepEqual(a.variables.find(v => v.name === 'illumination_pct'), {name: 'illumination_pct', units: '%'});
+  const noIllum = astro({illumination_pct: null});
+  assert.deepEqual([noIllum.state, noIllum.values.illumination_pct, noIllum.unknown], ['current', null, ['illumination_pct']]);
+  assert.deepEqual([astro({}, {status: 'failed'}).state, astro({moon: [], sun: []}).state], ['unknown', 'unknown']);
+  const old = astro({sample_at: '2026-12-07T07:00:00Z'});
+  assert.deepEqual([old.state, old.values], ['unknown', null]);
+  assert.match(old.why, /older than 36 h/);
+  // Absent from the daily feed: one unknown placeholder, never a missing row.
+  const none = byId(intake.intakeLayers(feed(), NOW)).astronomy;
+  assert.deepEqual([none.feed, none.state, none.values], ['D0107', 'unknown', null]);
 });
 
 test('Fish Brain intake: the door carries its own feed\'s layers; a draft takes none from the broader feed', async () => {
