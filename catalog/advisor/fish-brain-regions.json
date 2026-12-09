@@ -372,7 +372,7 @@
         "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/san-pedro-orange-county/intelligence.json"
       },
       "broader": null,
-      "relief_pointer": false
+      "relief_pointer": true
     },
     {
       "id": "santa-barbara-channel",
