@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "san-pedro-orange-county",
   "name": "San Pedro Bay\u2013Orange County",
-  "status": "draft",
+  "status": "preview",
   "timezone": "America/Los_Angeles",
   "jurisdiction": "California \u00b7 Southern Groundfish Management Area",
   "bounds": [

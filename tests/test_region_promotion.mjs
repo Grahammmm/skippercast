@@ -211,14 +211,15 @@ test('HTTP 200 alone is not smoke success: revision, app shell and regional brie
   ]) { const s=site(); mutate(s); assert.equal(row(await s.run(),'smoke').pass,false); }
 });
 
-test('CLI exit 0/1, JSON, multiple regions, draft reasons, global network failure and input errors', async () => {
+test('CLI exit 0/1, JSON, multiple regions, unpublished reasons, global network failure and input errors', async () => {
   const s=site(), lines=[], options={fetchFn:s.fetchFn,now:NOW,print:x=>lines.push(x)};
   assert.equal(await main(['--base',BASE,'morro-bay'],options),0);
   assert.ok(lines.some(l=>l==='PASS morro-bay'));
   lines.length=0;
   assert.equal(await main(['--base',BASE,'--json','morro-bay','san-diego'],options),1);
   const report=JSON.parse(lines[0]); assert.equal(report.results.length,2);
-  assert.equal(report.results[1].region,'san-diego'); assert.match(report.results[1].checks[0].detail,/draft/);
+  // san-diego is preview since the 2026-12-09 Southern promotion; this synthetic site does not publish it.
+  assert.equal(report.results[1].region,'san-diego'); assert.equal(report.results[1].checks[0].detail,'region-not-published');
   assert.match(report.scope,/human\/legal approval/);
   lines.length=0;
   assert.equal(await main(['--base',BASE,'--json'],options),1);

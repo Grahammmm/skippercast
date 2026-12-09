@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "santa-monica-palos-verdes",
   "name": "Santa Monica Bay\u2013Palos Verdes",
-  "status": "draft",
+  "status": "preview",
   "timezone": "America/Los_Angeles",
   "jurisdiction": "California \u00b7 Southern Groundfish Management Area",
   "bounds": [
