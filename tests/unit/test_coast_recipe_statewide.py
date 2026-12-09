@@ -92,7 +92,7 @@ def test_complete_statewide_coverage_exactly_once():
 
 def test_channel_discovery_frame_preserves_fishing_extent():
     region = json.loads((ROOT / 'regions/santa-barbara-channel/region.json').read_text())
-    assert region['status'] == 'draft'
+    assert region['status'] == 'preview'  # promoted 2026-12-09 (AGE-1668, G option A)
     assert region['map']['discovery_bounds'] == [-120.85, 34.0, -118.95, 34.45]
     assert region['fishing_bounds'] == [-120.6, 34.0, -118.95, 34.45]
 

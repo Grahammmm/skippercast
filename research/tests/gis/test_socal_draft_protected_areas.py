@@ -1,4 +1,4 @@
-"""Draft closure receipts remain bounded, source-bound and unpublished."""
+"""Southern closure receipts remain bounded and source-bound; the published copy matches them."""
 import hashlib
 import json
 from copy import deepcopy
@@ -51,8 +51,12 @@ def test_staged_mpas_and_gea_coverage(rid, minimum):
     assert raw["rights"]["license"] == "CC-BY-4.0"
     assert raw["rights"]["attribution"] == "CDFW Marine Region GIS Lab"
     assert snapshot["staged_for"] == "dist/" + region["assets"]["protected_areas"]
-    assert region["status"] == "draft"
-    assert not (ROOT / "dist/regions" / rid).exists()
+    # Promoted to preview 2026-12-09 (AGE-1668, G option A): the published copy is the same CDFW response.
+    assert region["status"] == "preview"
+    published = load(ROOT / snapshot["staged_for"])
+    assert published["region_id"] == rid and published["source_url"] == snapshot["source_url"]
+    assert published["verification_sha256"] == raw["sha256"]
+    assert published["features"] == snapshot["features"]
     gea = load(ROOT / GEA_PATH)
     selected = [f for f in gea["features"]
                 if shape(f["geometry"]).intersects(box(*region["mpa"]["bounds"]))]

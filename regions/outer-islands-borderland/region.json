@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "outer-islands-borderland",
   "name": "Outer islands and Borderland",
-  "status": "draft",
+  "status": "preview",
   "timezone": "America/Los_Angeles",
   "jurisdiction": "California \u00b7 Southern Groundfish Management Area",
   "bounds": [

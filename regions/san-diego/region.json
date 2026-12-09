@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "san-diego",
   "name": "San Diego",
-  "status": "draft",
+  "status": "preview",
   "timezone": "America/Los_Angeles",
   "jurisdiction": "California \u00b7 Southern Groundfish Management Area",
   "bounds": [

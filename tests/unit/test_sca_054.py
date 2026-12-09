@@ -129,7 +129,7 @@ def test_build_reads_once_and_keeps_its_snapshot(tmp_path, monkeypatch, syntheti
 def test_channel_extents_in_generated_index(tmp_path, monkeypatch, synthetic_build):
     ids, _ = synthetic_build
     channel = json.loads((ROOT / 'regions/santa-barbara-channel/region.json').read_text())
-    assert channel['status'] == 'draft'
+    assert channel['status'] == 'preview'  # promoted 2026-12-09 (AGE-1668, G option A)
     original_load = build.load_region
 
     def load_fixture(ident, *args, **kwargs):

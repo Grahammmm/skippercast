@@ -50,7 +50,8 @@ def test_refuses_incomplete_or_inconsistent_settings(fault):
 def test_draft_subregions_use_containment_not_status_promotion(tmp_path):
     planned, detail = settings()
     coverage = check_detail.check_detail(planned, detail)
-    assert next(b['containers'] for b in coverage if b['id'] == 'san-diego') == ['southern-california']
+    # San Diego is an indexed preview since 2026-12-09 (AGE-1668), so it has its own box as well.
+    assert next(b['containers'] for b in coverage if b['id'] == 'san-diego') == ['san-diego', 'southern-california']
     # Keep the real extraction regions, then add a draft beyond every box.
     for path in (ROOT / 'regions').glob('*/region.json'):
         target = tmp_path / 'regions' / path.parent.name / 'region.json'
@@ -152,9 +153,13 @@ def test_c2_c5_manifest_passes_names_missing_preview_and_passes_after_restore(sa
     """C2: Report every indexed region. C5: Name the stale preview gap, then recover."""
     path, document = saved_manifest
     boxes = document['regions']
-    # The committed Cambria box is also contained by Morro Bay. No draft is indexed.
+    # The committed Cambria box is also contained by Morro Bay, and the six Southern previews
+    # (indexed since 2026-12-09, AGE-1668) by Southern California. No draft is indexed.
+    southern = {'channel-islands-north', 'outer-islands-borderland', 'san-diego', 'san-pedro-orange-county',
+                'santa-barbara-channel', 'santa-monica-palos-verdes'}
     expected = ''.join(f"PASS {box['id']}: inside manifest detail box {box['id']}"
-                       + (', morro-bay' if box['id'] == 'cambria-san-simeon' else '') + '\n'
+                       + (', morro-bay' if box['id'] == 'cambria-san-simeon' else '')
+                       + (', southern-california' if box['id'] in southern else '') + '\n'
                        for box in boxes) + _manifest_summary(len(boxes))
     path.write_text(json.dumps(document))
     passed = _detail_cli('--manifest', path)
@@ -288,21 +293,21 @@ def test_c4_default_and_saved_plan_keep_legacy_bytes(tmp_path):
 big-sur-coast|big-sur-coast [-122.2, 35.9, -121.45, 36.3]
 bodega-point-reyes|bodega-point-reyes [-123.7, 37.95, -122.7, 38.5]
 cambria-san-simeon|cambria-san-simeon, morro-bay [-121.95, 35.45, -120.95, 35.66]
-channel-islands-north|southern-california [-120.6, 33.85, -119.3, 34.15]
+channel-islands-north|channel-islands-north, southern-california [-120.6, 33.85, -119.3, 34.15]
 crescent-city|crescent-city [-124.75, 41.55, -124.05, 42.0]
 fort-bragg-point-arena|fort-bragg-point-arena [-124.4, 38.958333333333336, -123.25, 39.45]
 humboldt-bay-cape-mendocino|humboldt-bay-cape-mendocino [-124.8, 40.166666666666664, -123.9, 40.95]
 monterey-point-sur|monterey-point-sur [-122.35, 36.3, -121.65, 36.625]
 morro-bay|morro-bay [-121.95, 34.95, -120.55, 35.85]
-outer-islands-borderland|southern-california [-119.7, 32.75, -118.25, 33.6]
+outer-islands-borderland|outer-islands-borderland, southern-california [-119.7, 32.75, -118.25, 33.6]
 point-arena-bodega|point-arena-bodega [-124.2, 38.4, -122.85, 39.0]
 point-arguello-conception|point-arguello-conception [-121.25, 34.45, -120.35, 35.07]
 point-reyes-pigeon|point-reyes-pigeon [-123.3, 37.18333333333333, -122.28, 37.95]
-san-diego|southern-california [-117.6, 32.5343, -117.05, 33.4]
-san-pedro-orange-county|southern-california [-118.35, 33.35, -117.5, 33.8]
-santa-barbara-channel|southern-california [-120.85, 34.0, -118.95, 34.45]
+san-diego|san-diego, southern-california [-117.6, 32.5343, -117.05, 33.4]
+san-pedro-orange-county|san-pedro-orange-county, southern-california [-118.35, 33.35, -117.5, 33.8]
+santa-barbara-channel|santa-barbara-channel, southern-california [-120.85, 34.0, -118.95, 34.45]
 santa-cruz-monterey-bay|santa-cruz-monterey-bay [-122.75, 36.6, -121.6, 37.18333333333333]
-santa-monica-palos-verdes|southern-california [-119.0, 33.65, -118.25, 34.05]
+santa-monica-palos-verdes|santa-monica-palos-verdes, southern-california [-119.0, 33.65, -118.25, 34.05]
 shelter-cove-north-mendocino|shelter-cove-north-mendocino [-124.8, 39.45, -123.6, 40.166666666666664]
 south-big-sur-san-simeon|south-big-sur-san-simeon [-122.0, 35.66, -121.2, 35.9]
 southern-california|southern-california [-121.0, 32.5, -117.05, 34.45]

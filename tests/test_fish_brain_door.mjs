@@ -1,7 +1,7 @@
 // Fish Brain FB02's data door (server/advisor/fish-brain-door.ts; specs 014 FB02, AGE-2058): one versioned answer per
 // fishing region {version, as_of, region_id, inputs, missing}. Contracts: (1) the door serves exactly the 21 fishing regions
 // of regions/*/region.json (not the southern-california umbrella), and its catalog is the builder's current output;
-// (2) San Diego, a draft with no feed of its own, reads the named broader southern-california feed at its own La Jolla
+// (2) a draft with no feed of its own (San Diego as it was until the 2026-12-09 promotion, AGE-1668) reads the named broader southern-california feed at its own La Jolla
 // forecast point and its own NWS zones, and says its regional feed, grounds, map and landings are missing; (3) a region
 // never takes another region's inputs: Morro Bay's feeds served for every URL leave San Diego's feed inputs missing;
 // (4) a stale forecast, an old alert check or an expired rules summary is reported missing, never as current; with no rules
@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
+import {asDraft as draftPath} from './_fish_brain_draft.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS ??= {'morro-bay': read('../regions/morro-bay/region.json')};
@@ -44,8 +45,9 @@ function socal({ageH = 4, alertH = 1, through = '2026-12-31', points = SOCAL.for
 const serve = f => async url => url === SOCAL.intelligence_feed ? f.intel : url === SOCAL.daily_feed ? f.daily : Promise.reject(Error('no feed'));
 const at = (id, feeds) => door.fishBrainDoor(id, {feeds, now: () => NOW});
 const ids = list => list.map(x => x.id);
+const asDraft = fn => draftPath(door, fn);
 
-test('Fish Brain FB02: the door serves the 21 fishing regions from the current catalog; drafts read only the named umbrella', () => {
+test('Fish Brain FB02: the door serves the 21 fishing regions from the current catalog; drafts read only the named umbrella', async () => {
   assert.deepEqual(fishBrainRegions(), CATALOG, `rerun: node scripts/advisor/build-fish-brain-regions.mjs (${OUT})`);
   const list = door.doorRegions();
   assert.equal(list.length, 21);
@@ -57,12 +59,16 @@ test('Fish Brain FB02: the door serves the 21 fishing regions from the current c
     assert.ok(r.feed?.region_id === r.id || (r.status === 'draft' && r.feed?.region_id === 'southern-california' && r.broader?.id === 'southern-california'), r.id);
   }
   const sd = list.find(r => r.id === 'san-diego');
-  assert.deepEqual([sd.status, sd.precision, sd.feed_region], ['draft', door.COARSE, 'southern-california']);
+  assert.deepEqual([sd.status, sd.precision, sd.feed_region], ['preview', door.COARSE, 'san-diego']);
+  await asDraft(() => {
+    const draft = door.doorRegions().find(r => r.id === 'san-diego');
+    assert.deepEqual([draft.status, draft.precision, draft.feed_region], ['draft', door.COARSE, 'southern-california']);
+  });
   assert.equal(list.find(r => r.id === 'morro-bay').precision, 'pilot grounds');
   assert.equal(list.filter(r => r.precision === 'pilot grounds').length, 1, 'only Morro Bay has reviewed grounds');
 });
 
-test('Fish Brain FB02: San Diego reads the broader southern-california feed at La Jolla, with as-of times and its missing inputs', async () => {
+test('Fish Brain FB02: San Diego reads the broader southern-california feed at La Jolla, with as-of times and its missing inputs', () => asDraft(async () => {
   const sd = await at('san-diego', serve(socal()));
   assert.deepEqual([sd.version, sd.label, sd.region_id, sd.date, sd.as_of, sd.precision, sd.feed_region],
     [door.FISH_BRAIN_DOOR_VERSION, 'early, unproven', 'san-diego', '2026-12-08', new Date(NOW).toISOString(), door.COARSE, 'southern-california']);
@@ -85,9 +91,9 @@ test('Fish Brain FB02: San Diego reads the broader southern-california feed at L
   const text = JSON.stringify(sd);
   assert.doesNotMatch(text, /morro|avila|estero/i, 'no pilot-port input');
   assert.doesNotMatch(text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'T'), COORDINATE, 'no coordinate');
-});
+}));
 
-test('Fish Brain FB02: no region borrows another region\'s inputs; stale or expired inputs are missing, never current', async () => {
+test('Fish Brain FB02: no region borrows another region\'s inputs; stale or expired inputs are missing, never current', () => asDraft(async () => {
   // Morro Bay's feeds for every URL: San Diego gets none of them.
   const morro = {intel: {region_id: 'morro-bay', forecast: {requested_points: MORRO.forecast_points.map(p => [p.id, 0, 0]), models: {}}},
     daily: {...socal().daily, region_id: 'morro-bay', regulations: {...socal().daily.regulations, jurisdiction_id: 'california-central'}}};
@@ -128,7 +134,7 @@ test('Fish Brain FB02: no region borrows another region\'s inputs; stale or expi
   }
   assert.equal(await at('southern-california', serve(socal())), null, 'the umbrella is not a fishing region');
   assert.equal(await at('nowhere', serve(socal())), null);
-});
+}));
 
 test('Fish Brain FB02: one card reads the rules once; a second ask gets the same answer, and a different ask gets none', async () => {
   // Terra RETURN 2 at 5357459a: the door and get_best_bets must decide from one rules read, never two.

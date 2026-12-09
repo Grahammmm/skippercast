@@ -86,6 +86,19 @@ def test_C3_real_release_bounds():
     assert coast.coverage(coast.load_regions(ROOT)) == {
         'gaps': [],
         'overlaps': [
+            {'regions': ['san-diego', 'southern-california'], 'latitudes': [32.5343, 33.4]},
+            {'regions': ['san-diego', 'outer-islands-borderland'], 'latitudes': [32.75, 33.4]},
+            {'regions': ['san-diego', 'san-pedro-orange-county'], 'latitudes': [33.35, 33.4]},
+            {'regions': ['southern-california', 'outer-islands-borderland'], 'latitudes': [32.75, 33.6]},
+            {'regions': ['southern-california', 'san-pedro-orange-county'], 'latitudes': [33.35, 33.8]},
+            {'regions': ['southern-california', 'santa-monica-palos-verdes'], 'latitudes': [33.65, 34.05]},
+            {'regions': ['southern-california', 'channel-islands-north'], 'latitudes': [33.85, 34.15]},
+            {'regions': ['southern-california', 'santa-barbara-channel'], 'latitudes': [34.0, 34.45]},
+            {'regions': ['outer-islands-borderland', 'san-pedro-orange-county'], 'latitudes': [33.35, 33.6]},
+            {'regions': ['san-pedro-orange-county', 'santa-monica-palos-verdes'], 'latitudes': [33.65, 33.8]},
+            {'regions': ['santa-monica-palos-verdes', 'channel-islands-north'], 'latitudes': [33.85, 34.05]},
+            {'regions': ['santa-monica-palos-verdes', 'santa-barbara-channel'], 'latitudes': [34.0, 34.05]},
+            {'regions': ['channel-islands-north', 'santa-barbara-channel'], 'latitudes': [34.0, 34.15]},
             {'regions': ['point-arguello-conception', 'morro-bay'], 'latitudes': [34.95, 35.07]},
             {'regions': ['morro-bay', 'cambria-san-simeon'], 'latitudes': [35.45, 35.66]},
             {'regions': ['morro-bay', 'south-big-sur-san-simeon'], 'latitudes': [35.66, 35.85]},
@@ -95,8 +108,10 @@ def test_C3_real_release_bounds():
         ],
         'beyond': [{'region': 'southern-california', 'edge': 'south',
                     'by_deg': 0.034300000000001774}],
-        'islands_inside': {'channel-islands-north': 'southern-california',
-                           'outer-islands-borderland': 'southern-california'},
+        # The six Southern areas are indexed previews since 2026-12-09 (AGE-1668), so each island
+        # region is its own lexically first container.
+        'islands_inside': {'channel-islands-north': 'channel-islands-north',
+                           'outer-islands-borderland': 'outer-islands-borderland'},
         'islands_partial': [],
         'ok': False,
     }

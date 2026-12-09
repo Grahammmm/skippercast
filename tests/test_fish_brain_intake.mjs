@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
+import {asDraft} from './_fish_brain_draft.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS ??= {'morro-bay': read('../regions/morro-bay/region.json')};
@@ -425,7 +426,7 @@ test('Fish Brain intake: the published CDIP MOP nearshore feed gives each site\'
   await door.fishBrainDoor('morro-bay', {feeds: serve, now: () => NOW});
   assert.ok(!asked.includes(nearshoreUrl));
   asked.length = 0;
-  const sd = byId((await door.fishBrainDoor('san-diego', {feeds: serve, now: () => NOW, nearshore: true})).intake.layers)['nearshore-model'];
+  const sd = byId((await asDraft(door, () => door.fishBrainDoor('san-diego', {feeds: serve, now: () => NOW, nearshore: true}))).intake.layers)['nearshore-model'];
   assert.equal(sd.state, 'unknown');
   assert.ok(!asked.some(u => u.endsWith('/nearshore.json')));
 });
@@ -494,7 +495,7 @@ test('Fish Brain intake: the published WCOFS surface forecast gives the model fr
   asked.length = 0;
   await door.fishBrainDoor('morro-bay', {feeds: serve(manifest()), now: () => NOW});
   assert.ok(!asked.some(u => /habitat/.test(u)));
-  await door.fishBrainDoor('san-diego', {feeds: serve(manifest()), now: () => NOW, ocean: true});
+  await asDraft(door, () => door.fishBrainDoor('san-diego', {feeds: serve(manifest()), now: () => NOW, ocean: true}));
   assert.ok(!asked.some(u => /habitat/.test(u)));
 });
 
@@ -503,6 +504,6 @@ test('Fish Brain intake: the door carries its own feed\'s layers; a draft takes 
   const morro = await door.fishBrainDoor('morro-bay', {feeds: serve(() => feed()), now: () => NOW});
   assert.equal(morro.intake.version, intake.FISH_BRAIN_INTAKE_VERSION);
   assert.deepEqual(morro.intake.layers.filter(l => l.state === 'current').map(l => l.id), ['buoy-46215', 'buoy-46215-swell', 'currents', 'tides']);
-  const sd = await door.fishBrainDoor('san-diego', {feeds: serve(() => ({...feed(), region_id: 'southern-california'})), now: () => NOW});
+  const sd = await asDraft(door, () => door.fishBrainDoor('san-diego', {feeds: serve(() => ({...feed(), region_id: 'southern-california'})), now: () => NOW}));
   assert.ok(sd.intake.layers.length && sd.intake.layers.every(l => l.state === 'unknown' && l.values === null && /broader/.test(l.why)));
 });
