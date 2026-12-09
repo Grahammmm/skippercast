@@ -48,7 +48,7 @@
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
 //   GET  /api/admin/fish-brain/today   ?port=morro-bay|port-san-luis   Fish Brain FB01 card (advisor/fish-brain.ts); private, no-store
 //   GET  /api/admin/fish-brain/door    [?region=<id>]   Fish Brain FB02 data door (advisor/fish-brain-door.ts): the 21 regions, or one region's dated inputs and FB03 catalog (advisor/fish-brain-catalog.ts); private, no-store
-//   GET  /api/admin/fish-brain/spot   Fish Brain FB04 spot trial on one frozen day (advisor/fish-brain-spot-card.ts); private, no-store
+//   GET  /api/admin/fish-brain/spot   Fish Brain FB04 spot trial on one frozen day (advisor/fish-brain-spot-card.ts; ?place=<id> one indexed place); private, no-store
 //   POST /api/admin/fish-brain/week   {region, preset, days?, start?, end?, too_far?}   Fish Brain FB05 best window over seven dates (advisor/fish-brain-week.ts); private, no-store
 import {Hono} from 'hono';
 import {json, body} from '../http.ts';
@@ -97,7 +97,7 @@ import {listTrips, tripDetail, addLabel, deleteLabel, approveTrip} from '../flee
 // Fish Brain FB01: the private boat/reef card.
 import {fishBrainToday, fishBrainDeps, FISH_BRAIN_PORTS} from '../advisor/fish-brain.ts';
 import {fishBrainDoor, doorRegions, DOOR_LABEL, FISH_BRAIN_DOOR_VERSION} from '../advisor/fish-brain-door.ts';
-import {fishBrainSpotCard} from '../advisor/fish-brain-spot-card.ts';
+import {fishBrainSpotCard, isSpotPlace} from '../advisor/fish-brain-spot-card.ts';
 import {fishBrainWeekCard, readWeekAsk} from '../advisor/fish-brain-week.ts';
 import {catalogFor, CATALOG_MODES, CATALOG_TARGETS, FISH_BRAIN_CATALOG_VERSION} from '../advisor/fish-brain-catalog.ts';
 import type {AppEnv} from '../env.ts';
@@ -189,9 +189,12 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   });
 
   // Fish Brain FB04 (specs 014, AGE-2155): the spot trial on one frozen as-issued day (Cayucos vs Morro Strand from shore,
-  // the Port San Luis skiff). Signed-in admin only, never cached.
+  // the Port San Luis skiff). Wave 2 (AGE-2378): ?place=<id> asks the same day about one indexed public place instead
+  // (an unknown id is refused). Signed-in admin only, never cached.
   admin.get('/api/admin/fish-brain/spot', async c => {
-    const response = json(await fishBrainSpotCard(c.env.DB ?? null, fishBrainDeps.now()));
+    const place = c.req.query('place');
+    const response = place !== undefined && !isSpotPlace(place) ? json({error: 'unknown place'}, 400)
+      : json(await fishBrainSpotCard(c.env.DB ?? null, fishBrainDeps.now(), place));
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex');
     return response;

@@ -139,6 +139,56 @@ test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to
   assert.equal((await get(db, '/api/admin/fish-brain/spot', {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
 
+// Wave 2 (AGE-2378, WAVE2-PLAN.md slice a): every indexed public place on the coast answers through the same evaluator, by
+// id only. Signed out it reveals nothing; an unknown id is refused, not guessed; each place gets one answer on the frozen
+// day with a decision, 2-3 reasons and no coordinate; a place inside a protected area is never a go; a launch without a
+// reviewed bar record fails closed.
+test('Fish Brain wave 2: any indexed public place by id, admin only; unknown ids refused; no coordinates', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
+    const r = await get(db, '/api/admin/fish-brain/spot?place=coon-creek-beach-sandy-beach', {owner});
+    assert.ok([401, 404].includes(r.status), `${who}: ${r.status}`);
+    assert.doesNotMatch(r.text, /coon|surfperch|early, unproven/i, who);
+    assert.match(r.cache ?? '', /no-store/, who);
+  }
+  for (const bad of ['nowhere', 'cayucos-beach-1', 'psl-diablo-near', '']) {
+    const r = await get(db, `/api/admin/fish-brain/spot?place=${bad}`, {owner: ADMIN});
+    assert.equal(r.status, 400, `${bad}: ${r.text}`);
+    assert.match(r.cache ?? '', /no-store/);
+  }
+  const trial = JSON.parse((await get(db, '/api/admin/fish-brain/spot', {owner: ADMIN})).text);
+  const shore = trial.places.filter(p => p.kind === 'shore'), launches = trial.places.filter(p => p.kind === 'launch');
+  assert.ok(shore.length >= 40, `${shore.length} shore places`);
+  assert.deepEqual(launches.map(p => p.id), ['port-san-luis-launch', 'morro-bay-public-launch']);
+  for (const id of ['cayucos-beach', 'morro-strand', 'estero-bluffs', 'rancho-guadalupe-dunes-county-park', 'ragged-point-trail-and-overlook']) {
+    assert.ok(shore.some(p => p.id === id), id);
+  }
+  const DECISIONS = new Set(['go', 'skip', 'do-not-target', 'cannot-recommend', 'no-call']);
+  for (const p of trial.places) {
+    const r = await get(db, `/api/admin/fish-brain/spot?place=${p.id}`, {owner: ADMIN});
+    assert.equal(r.status, 200, `${p.id}: ${r.text}`);
+    assert.equal(r.cache, 'private, no-store');
+    const card = JSON.parse(r.text);
+    assert.deepEqual(card.answers.map(a => a.id), [p.id]);
+    const x = card.answers[0].result;
+    assert.ok(DECISIONS.has(x.decision), `${p.id}: ${x.decision}`);
+    assert.ok(x.reasons.length >= 1 && x.reasons.length <= 3, `${p.id}: reasons`);
+    assert.equal(x.label, 'early, unproven');
+    assert.equal(x.mode, p.kind === 'shore' ? 'shore' : 'boat', p.id);
+    assert.doesNotMatch(x.reasons.join(' '), /this beach has not been screened against the protected-area map/, `${p.id}: every place is closure-screened`);
+    assert.equal(JSON.stringify(card).includes('centre'), false, `${p.id}: no coordinates leave the index`);
+    assert.doesNotMatch(r.text, /"coordinates"|latitude|longitude/, p.id);
+  }
+  const inside = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=old-piedras-blancas-motel-sandy-beach', {owner: ADMIN})).text).answers[0].result;
+  assert.equal(inside.decision, 'do-not-target', 'a place inside a marine protected area');
+  const mb = JSON.parse((await get(db, '/api/admin/fish-brain/spot?place=morro-bay-public-launch', {owner: ADMIN})).text).answers[0].result;
+  assert.equal(mb.decision, 'cannot-recommend', 'no reviewed Morro Bay bar record: the boat answer fails closed');
+  assert.ok(mb.where === null && mb.window === null, 'a fail-closed boat answer names no place');
+});
+
 // Fish Brain FB05 (AGE-2238): the week answers a POST from the signed-in admin only, never shared-cacheable; signed out or
 // not an admin it reveals no week field. The trip travels in the body, so nothing of it is in the URL.
 const WEEK_FIELDS = /fb05|headline|no forecast yet|diablo|early, unproven/i;

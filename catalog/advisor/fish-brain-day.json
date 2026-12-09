@@ -21,7 +21,7 @@
   },
   "spots": {
    "path": "catalog/advisor/fish-brain-spots.json",
-   "version": "fb04-spots-v1"
+   "version": "fb04-spots-v2"
   }
  },
  "models": {
@@ -1348,8 +1348,128 @@
    "pismo-beach": [],
    "oceano-beach": [],
    "estero-bluffs": [],
+   "ragged-point-trail-and-overlook": [],
+   "san-carpoforo-beach-rocky-shore": [],
+   "san-carpoforo-beach-sandy-beach": [],
+   "arroyo-de-la-cruz-beach-rocky-shore": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "arroyo-de-la-cruz-beach-sandy-beach": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "old-piedras-blancas-motel-rocky-shore": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "old-piedras-blancas-motel-sandy-beach": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "inside"
+    }
+   ],
+   "point-piedras-blancas": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "oak-knoll-creek-beach-rocky-shore": [],
+   "oak-knoll-creek-beach-sandy-beach": [],
+   "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "leffingwell-landing-to-moonstone-boardwalk-rocky-shore": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "shamel-county-park-rocky-shore": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    },
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "morro-strand-state-beach-north-rocky-shore": [],
+   "morro-strand-state-beach-north-sandy-beach": [],
+   "morro-strand-state-beach-torro-creek-rd": [],
+   "north-point-natural-area-to-path-to-beach-toro-lane": [],
+   "coleman-city-park-to-morro-rock": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "baywood-park-beach": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "inside"
+    },
+    {
+     "name": "Morro Bay SMR",
+     "how": "touches"
+    }
+   ],
+   "montana-de-oro-state-park-sand-spit-rd": [],
+   "montana-de-oro-state-park-rocky-shore": [],
+   "montana-de-oro-state-park-sandy-beach": [],
+   "coon-creek-beach-sand-and-gravel-beach": [],
+   "coon-creek-beach-rocky-shore": [
+    {
+     "name": "Point Buchon SMR",
+     "how": "touches"
+    }
+   ],
+   "coon-creek-beach-sandy-beach": [
+    {
+     "name": "Point Buchon SMR",
+     "how": "touches"
+    }
+   ],
+   "avila-beach-and-pier": [],
+   "olde-port-beach-to-port-san-luis": [],
+   "cave-landing-road-access-rocky-shore": [],
+   "cave-landing-road-access-sandy-beach": [],
+   "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore": [],
+   "ebb-tide-park-and-beach-stairway-to-blufftop-path-seacliff-drive-sandy-beach": [],
+   "margo-dodd-city-park-sandy-beach": [],
+   "blufftop-path-at-pismo-lighthouse-suites-to-pismo-beach-wilmar-avenue-sandy-beach": [],
+   "pismo-dunes-natural-preserve": [],
+   "oceano-dunes-state-vehicular-recreation-area": [],
+   "oso-flaco-lake": [],
+   "guadalupe-nipomo-dunes-national-wildlife-refuge": [],
+   "rancho-guadalupe-dunes-county-park": [],
    "psl-diablo-near": [],
-   "psl-diablo-far": []
+   "psl-diablo-far": [],
+   "mb-coast-near": [],
+   "mb-coast-far": []
   }
  }
 }

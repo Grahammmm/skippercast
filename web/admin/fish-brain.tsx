@@ -120,11 +120,16 @@ export interface SpotAnswer {
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null};
 }
-export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[]}
+export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
+  places?: {id: string; name: string; kind: 'shore' | 'launch'; substrate?: string}[]}
 
 export const SPOT_COPY = {
   heading: 'Spot trial · one frozen day',
   intro: (day: string, issued: string, asOf: string) => `Answers for ${day} from the forecast issued ${issued}, replayed as of ${asOf} (its last alert and closure check).`,
+  pick: 'Place',
+  trial: 'The three trial trips',
+  shorePlaces: 'Public shore places (surfperch from shore)',
+  launches: 'Launches (skiff, nearshore rockfish)',
   exposure: 'Exposure at the start of your free time',
   window: 'Window',
   age: 'Forecast age at the replay time',
@@ -133,8 +138,9 @@ export const SPOT_COPY = {
   decisions: {'go': 'Worth considering', 'skip': 'Skip', 'do-not-target': 'Do not target', 'cannot-recommend': 'Cannot recommend', 'no-call': 'No call'} as Record<string, string>,
 };
 
-export async function getSpotTrial(): Promise<SpotCard> {
-  const response = await fetch('/api/admin/fish-brain/spot', {credentials: 'same-origin', cache: 'no-store'});
+/** `place`: one indexed public place by id (wave 2, AGE-2378); empty for the trial's three trips. */
+export async function getSpotTrial(place = ''): Promise<SpotCard> {
+  const response = await fetch(`/api/admin/fish-brain/spot${place ? `?place=${encodeURIComponent(place)}` : ''}`, {credentials: 'same-origin', cache: 'no-store'});
   const data = await response.json().catch(() => null) as SpotCard | {error?: string} | null;
   if (!response.ok || !data || !('answers' in data)) throw new ApiError(response.status, (data && 'error' in data && data.error) || `HTTP ${response.status}`);
   return data;
@@ -143,15 +149,28 @@ export async function getSpotTrial(): Promise<SpotCard> {
 function SpotTrial() {
   const [card, setCard] = useState<SpotCard | null>(null);
   const [failed, setFailed] = useState(false);
+  const [place, setPlace] = useState('');
+  const [places, setPlaces] = useState<NonNullable<SpotCard['places']>>([]);
   useEffect(() => {
     let live = true;
-    getSpotTrial().then(c => { if (live) setCard(c); }).catch(() => { if (live) setFailed(true); });
+    setCard(null);
+    setFailed(false);
+    getSpotTrial(place).then(c => { if (live) { setCard(c); if (c.places?.length) setPlaces(c.places); } }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, []);
+  }, [place]);
   const S = SPOT_COPY;
   return (
     <section aria-labelledby="fb-spot">
       <h2 id="fb-spot">{S.heading}</h2>
+      {places.length ? (
+        <p><label>{S.pick}{' '}
+          <select value={place} onChange={e => setPlace((e.target as HTMLSelectElement).value)}>
+            <option value="">{S.trial}</option>
+            <optgroup label={S.shorePlaces}>{places.filter(p => p.kind === 'shore').map(p => <option key={p.id} value={p.id}>{p.name}{p.substrate ? ` (${p.substrate})` : ''}</option>)}</optgroup>
+            <optgroup label={S.launches}>{places.filter(p => p.kind === 'launch').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+          </select>
+        </label></p>
+      ) : null}
       {failed ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p> : !card ? <p>{ADMIN_COPY.loading}</p> : (
         <>
           <p>{S.intro(card.frozen_day, when(card.issued_at), when(card.as_of))} <em>{card.label}</em> · {card.recipe}</p>

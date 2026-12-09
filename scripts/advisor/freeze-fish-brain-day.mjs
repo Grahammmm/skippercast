@@ -77,7 +77,10 @@ export function freezeDay({intelText, dailyText, date, root = ROOT}) {
   const intel = JSON.parse(intelText), daily = JSON.parse(dailyText);
   const region = JSON.parse(readFileSync(new URL(`regions/${intel.region_id}/region.json`, root), 'utf8'));
   const index = JSON.parse(readFileSync(new URL('catalog/advisor/fish-brain-spots.json', root), 'utf8'));
-  const habitat = JSON.parse(readFileSync(new URL(`catalog/shore-habitat/${intel.region_id}.geojson`, root), 'utf8'));
+  const reviewed = JSON.parse(readFileSync(new URL(`catalog/shore-habitat/${intel.region_id}.geojson`, root), 'utf8'));
+  // Wave 2 (AGE-2378): the public shore places the index adds are screened too (catalog/advisor/fish-brain-shore-public.geojson).
+  const pub = JSON.parse(readFileSync(new URL('catalog/advisor/fish-brain-shore-public.geojson', root), 'utf8'));
+  const habitat = {...reviewed, features: [...reviewed.features, ...(pub.regionId === intel.region_id ? pub.features : [])]};
   const f = intel.forecast, names = f.requested_points.map(p => p[0]);
   const wind = f.models[WIND_MODEL], wave = f.models[WAVE_MODEL];
   if (!wind || !wave) throw new Error('the intelligence feed has no GFS wind or GFS-Wave model');

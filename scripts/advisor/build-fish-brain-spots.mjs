@@ -26,7 +26,10 @@ import {landWaterModel, landWaterLines, placeOf} from '../../web/land-water.ts';
 
 const ROOT = new URL('../../', import.meta.url);
 export const OUT = 'catalog/advisor/fish-brain-spots.json';
-export const VERSION = 'fb04-spots-v1';
+export const VERSION = 'fb04-spots-v2';
+/** Wave 2 slice (a) (AGE-2378): every other public shore place on this coast (scripts/advisor/import-fish-brain-shore.py). */
+export const PUBLIC_SHORE = 'catalog/advisor/fish-brain-shore-public.geojson';
+const FAR_POINT_KM = 15;
 export const REGION = 'morro-bay';
 const STRETCH_M = 400, FAN_STEP = 10, RAY_M = 20_000, RAY_STEP = 100, OPEN_AFTER_M = 5_000, LAND_RUN = 2, SEAWARD_M = [150, 300];
 const NM = 1852;
@@ -43,6 +46,15 @@ export const SEA = [
       legs: [[35.152, -120.746], [35.148, -120.762], [35.152, -120.790]], radius_m: 600},
     {id: 'psl-diablo-far', area: 'Diablo coast', sector: 'farther sector, toward Pecho Rock', forecast_point: 'avila',
       legs: [[35.152, -120.746], [35.148, -120.762], [35.165, -120.810], [35.185, -120.835]], radius_m: 600},
+  ]},
+  // Wave 2 (AGE-2378): Morro Bay to two broad sectors of the public "Morro Bay coast" area, legs from the launch record's
+  // departure point outside the breakwater. No reviewed bar record exists for Morro Bay, so a boat answer from here fails
+  // closed until one is reviewed. Public reference positions for a broad sector, not a fishing mark.
+  {launch: 'morro-bay-public-launch', cells: [
+    {id: 'mb-coast-near', area: 'Morro Bay coast', sector: 'nearer sector, off Morro Rock and Morro Strand', forecast_point: 'central',
+      legs: [[35.375, -120.895]], radius_m: 600},
+    {id: 'mb-coast-far', area: 'Morro Bay coast', sector: 'farther sector, Estero Bay toward Point Estero', forecast_point: 'central',
+      legs: [[35.375, -120.895], [35.420, -120.940]], radius_m: 600},
   ]},
 ];
 
@@ -184,6 +196,9 @@ export function shoreStretches(f, at) {
     if (a.normal !== null && !fanText) unknowns.push({id: 'shelter', why: 'no water start point just seaward of this stretch for the shelter fan'});
     unknowns.push({id: 'local_surf', why: 'no reviewed local surf forecast for this beach: offshore wave height is not surf'});
     unknowns.push({id: 'slope', why: 'no measured beach profile joined to this stretch'});
+    // Wave 2 places (import-fish-brain-shore.py) say what was not reviewed by hand and how far the forecast is read from.
+    if (p.accessReviewed === false) unknowns.push({id: 'access', why: 'public approach from the Coastal Commission inventory, not reviewed by hand for this place'});
+    if (p.forecastPoint && p.forecastPoint.km > FAR_POINT_KM) unknowns.push({id: 'forecast_point', why: `the nearest forecast point (${p.forecastPoint.name}) is ${p.forecastPoint.km} km away: conditions here may differ`});
     out.push({id: `${p.id}-${++n}`, habitat_id: p.id, area: p.name, area_id: p.areaId, substrate: p.substrate, shore_class: p.shoreClass,
       substrate_source: `NOAA ESI ${p.sourceYear}`, length_m: round(s.length), vertices: s.points.length,
       normal_deg: a.normal, normal_spread_deg: a.normal === null ? null : a.spread, fan: fanText,
@@ -196,11 +211,15 @@ export function shoreStretches(f, at) {
 /** The index from a checkout (`root`, a file URL ending in /). */
 export function fishBrainSpots(root = ROOT) {
   const habitatText = read(root, `catalog/shore-habitat/${REGION}.geojson`), habitat = JSON.parse(habitatText);
+  const publicText = read(root, PUBLIC_SHORE), pub = JSON.parse(publicText);
+  if (pub.regionId !== REGION) throw new Error(`${PUBLIC_SHORE} is for ${pub.regionId}, not ${REGION}`);
+  const reviewedIds = new Set(habitat.features.map(f => f.properties.id));
+  for (const f of pub.features) if (reviewedIds.has(f.properties.id)) throw new Error(`${f.properties.id} is already a reviewed place`);
   const launchText = read(root, 'catalog/launch-points.json'), launches = JSON.parse(launchText).launch_points ?? JSON.parse(launchText);
   const groundsText = read(root, 'catalog/advisor/public-grounds.json'), grounds = JSON.parse(groundsText).regions[REGION] ?? [];
   const {at, source} = screen(root);
   const shore = [];
-  for (const f of habitat.features) shore.push(...shoreStretches(f, at));
+  for (const f of [...habitat.features, ...pub.features]) shore.push(...shoreStretches(f, at));
   const sea = [];
   for (const {launch, cells} of SEA) {
     const l = launches.find(x => x.id === launch);
@@ -227,13 +246,15 @@ export function fishBrainSpots(root = ROOT) {
           {id: 'structure', why: 'regional habitat only: no measured structure assigned to this cell'}]});
     }
   }
-  const dates = habitat.features.flatMap(f => (f.properties.access ?? []).map(x => x.checkedAt)).filter(Boolean).sort();
+  const dates = [...habitat.features, ...pub.features].flatMap(f => (f.properties.access ?? []).map(x => x.checkedAt)).filter(Boolean).sort();
+  const built = [habitat.builtAt, pub.builtAt].filter(Boolean).sort();
   return {
     schema_version: 1, version: VERSION, region_id: REGION, label: 'early, unproven',
-    as_of: habitat.builtAt ?? null, access_checked_at: dates[dates.length - 1] ?? null,
+    as_of: built[built.length - 1] ?? null, access_checked_at: dates[dates.length - 1] ?? null,
     method: 'Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.',
     constants: {stretch_m: STRETCH_M, fan_step_deg: FAN_STEP, ray_m: RAY_M, land_run: LAND_RUN, open_after_m: OPEN_AFTER_M},
     built_from: {shore_habitat: {path: `catalog/shore-habitat/${REGION}.geojson`, sha256: sha(habitatText), source_year: habitat.sourceYear ?? null},
+      shore_public: {path: PUBLIC_SHORE, sha256: sha(publicText), version: pub.version, source_year: pub.sourceYear ?? null},
       land_water: source, launch_points: {path: 'catalog/launch-points.json', sha256: sha(launchText)},
       public_grounds: {path: 'catalog/advisor/public-grounds.json', sha256: sha(groundsText), reviewed_at: JSON.parse(groundsText).reviewed_at ?? null}},
     shore, sea,

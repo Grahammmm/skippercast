@@ -81,8 +81,11 @@ test('Fish Brain FB03 trip: the DESIGN-BRAIN Port San Luis skiff is ready; a ret
 test('Fish Brain FB03 trip: public places carry no coordinate; an area without a reviewed list says so', () => {
   assert.deepEqual(MB.launches.map(l => l.id).sort(), ['morro-bay-public-launch', 'olde-port-beach', 'port-san-luis-launch']);
   assert.ok(MB.ports.length >= 1 && MB.destinations.length >= 1);
-  assert.deepEqual(MB.entrances, []);
-  assert.ok(MB.missing.some(m => m.id === 'entrances'));
+  assert.deepEqual(MB.entrances.slice(0, 6).map(e => e.id), ['hearst-memorial-beach', 'morro-strand', 'cayucos-beach', 'pismo-beach', 'oceano-beach', 'estero-bluffs']);
+  assert.ok(MB.entrances.length >= 40 && MB.entrances.every(e => e.name && ['sandy beach', 'sand and gravel beach', 'rocky shore'].includes(e.kind)));
+  assert.ok(!MB.missing.some(m => m.id === 'entrances'), 'wave 2: the spot index lists this area\'s public shore places');
+  assert.deepEqual(cat.placesFor('san-diego').entrances, []);
+  assert.ok(cat.placesFor('san-diego').missing.some(m => m.id === 'entrances'));
   const sd = cat.placesFor('san-diego');
   assert.deepEqual(sd.launches, []);
   assert.ok(sd.missing.some(m => m.id === 'launches' && /no boat or kayak trip/.test(m.why)));
