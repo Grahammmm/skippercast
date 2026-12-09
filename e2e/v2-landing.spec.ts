@@ -470,10 +470,10 @@ test('the landing shows the hero and every reading with its source and age; a st
   await expect(page.locator('.landing-dots a[data-layer]')).toHaveCount(10);   // one per rail entry, Temp contrast, Temp fronts, chlorophyll and stations included
   const layerIds = await page.locator('.landing-dots a[data-layer]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-layer')));
   expect(layerIds).toEqual(['seafloor', 'currents', 'water-temp', 'sst-contrast', 'chlorophyll', 'swell', 'stations', 'fleet', 'clouds', 'sst-fronts']);
-  await expect(page.locator('.landing-dots a[data-layer="chlorophyll"]')).toHaveAttribute('href', /\/map\?region=morro-bay&layers=chlorophyll&ui=v2$/);
-  await expect(page.locator('.landing-dots a[data-layer="sst-contrast"]')).toHaveAttribute('href', /\/map\?region=morro-bay&layers=sst-contrast&ui=v2$/);
-  await expect(page.locator('.landing-dots a[data-layer="stations"]')).toHaveAttribute('href', /\/map\?region=morro-bay&layers=stations&ui=v2$/);
-  await expect(page.locator('.landing-dots a[data-layer="currents"]')).toHaveAttribute('href', /\/map\?region=morro-bay&layers=currents&current=wcofs&ui=v2$/);
+  await expect(page.locator('.landing-dots a[data-layer="chlorophyll"]')).toHaveAttribute('href', /\/map\?region=morro-bay&layers=chlorophyll$/);
+  await expect(page.locator('.landing-dots a[data-layer="sst-contrast"]')).toHaveAttribute('href', /\/map\?region=morro-bay&layers=sst-contrast$/);
+  await expect(page.locator('.landing-dots a[data-layer="stations"]')).toHaveAttribute('href', /\/map\?region=morro-bay&layers=stations$/);
+  await expect(page.locator('.landing-dots a[data-layer="currents"]')).toHaveAttribute('href', /\/map\?region=morro-bay&layers=currents&current=wcofs$/);
   await page.locator('[data-reading="tide"] summary').click();
   await expect(page.locator('[data-reading="tide"] .ui-popover-body')).toContainText('mean lower low water');
   await expect(page.locator('[data-reading="tide"] .ui-popover-body')).toContainText('not a Morro Bay bar-current prediction');
@@ -565,7 +565,7 @@ test('the first run asks for the port, warms that region, then asks the profile 
   await input.press('Enter');
   await step.locator('[data-profile="shore"]').click();
   await expect(page).toHaveURL(/\/map\?/);
-  expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ui: 'v2', region: 'morro-bay', port: 'morro-bay', profile: 'shore'});
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({region: 'morro-bay', port: 'morro-bay', profile: 'shore'});
   expect(await page.evaluate(key => localStorage.getItem(key), PORT_KEY)).toBe('morro-bay');
   await expect(page.locator('.app-firstrun')).toHaveCount(0);
   expect(pageErrors).toEqual([]);
