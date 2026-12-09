@@ -10,12 +10,13 @@ import {readFileSync} from 'node:fs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
-const DAY = read('../catalog/advisor/fish-brain-day.json');
-const WEEK = read('../catalog/advisor/fish-brain-week.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
+const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
 const HABITAT = read('../catalog/advisor/fish-brain-habitat.json');
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
 const {weekWindow} = await import('../server/advisor/fish-brain-week.ts');
 const {ExposureCache, nextPacificMidnight, revisionOf, CACHE_MAX} = await import('../server/advisor/fish-brain-cache.ts');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 const RULES = ['rockfish', 'lingcod', 'surfperch'].map(species => ({species, checked: '2026-11-30'}));
 const SURF = {'cayucos-beach': {source: 'test local surf check', issued_at: DAY.issued_at, hours: DAY.points.central.hours.map(h => ({t: h.t, max_ft: 2}))}};

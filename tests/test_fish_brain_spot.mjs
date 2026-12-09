@@ -70,7 +70,7 @@ test('Port San Luis: two public Diablo coast cells by water, outside the Diablo 
 // beach; (9) the Port San Luis skiff gets the nearer sector, and less fuel, a missed return or a mandatory farther sector
 // change the answer without moving the boat; (10) vetoes name no place they chose.
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
-const DAY = JSON.parse(readFileSync(new URL('../catalog/advisor/fish-brain-day.json', import.meta.url), 'utf8'));
+const DAY = JSON.parse(readFileSync(new URL('./fixtures/fish-brain-replay-1210/fish-brain-day.json', import.meta.url), 'utf8'));
 const OPEN_REEF = [{species: 'rockfish', checked: '2026-11-30'}, {species: 'lingcod', checked: '2026-11-30'}];
 /** A test-only reviewed entrance assessment for the skiff's launch (no real one exists yet: the card fails closed). */
 const ENTRANCE = {'port-san-luis-launch': {source: 'test entrance review', reviewed_at: DAY.issued_at, applies: true, date: DAY.date, status: 'clear', hours: {start: '05:00', end: '17:00'}}};

@@ -16,6 +16,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 import {fishBrainSpotCard} from '../server/advisor/fish-brain-spot-card.ts';
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 let ui;
 async function loadUi() {

@@ -10,14 +10,15 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
-const SURF = read('../catalog/advisor/fish-brain-surf.json');
+const SURF = read('./fixtures/fish-brain-replay-1210/fish-brain-surf.json');
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
-const DAY = read('../catalog/advisor/fish-brain-day.json');
-const WEEK = read('../catalog/advisor/fish-brain-week.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
+const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
 const {parseSegment, ugc, periodSpan, surfLine, VERSION, ZONES} = await import('../scripts/advisor/freeze-fish-brain-surf.mjs');
 const {localSurfAt, issueAt, linesFor} = await import('../server/advisor/fish-brain-surf.ts');
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
 const wk = await import('../server/advisor/fish-brain-week.ts');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 const OPEN = ['rockfish', 'lingcod', 'surfperch'].map(species => ({species, checked: '2026-11-30'}));
 const stretch = (lo, hi) => ({normal_deg: lo, normal_spread_deg: [lo, hi], unknowns: []});
 
