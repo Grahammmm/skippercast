@@ -222,7 +222,7 @@ class Config:
     backup_floor: int = 400 * GB
     forbidden_root: str = '/mnt/privatevault'
     basemap_roots: tuple = (Path.home(), Path('/mnt/agentorange-backup'))
-    max_runs: int = 3  # run_region.py processes on the box, this one included (host map-job limit)
+    max_runs: int = 5  # run_region.py processes on the box, this one included (host map-job limit, 5 since 2026-12-08)
     slot_dir: Path = Path('/tmp') / f'run_region-slots-{os.getuid()}'  # box-wide: never TMPDIR
     proc_root: str = '/proc'
     is_mount: object = field(default=os.path.ismount)

@@ -37,8 +37,9 @@ PINS = {
     # 2026-12-08: 87 CoNED product-grid spacings added (San Diego, Santa Barbara, Pigeon); recipe inputs unchanged.
     # 2026-12-08: 80 Santa Monica-Palos Verdes spacings (BlueTopo, H11883, H11891, CoNED 8658); recipe inputs unchanged.
     # 2026-12-08: four Point Reyes to Pigeon CSMP candidates appended; recipe inputs unchanged.
-    # 2026-12-08: 11 San Pedro Bay-Orange County CoNED 8658 product-grid spacings; recipe inputs unchanged.
-    'catalog/sources.json': 'f798a53ec0ea5e871ec9aaa3a6a2136353cbba8df9f51616b2232058daffcca1',
+    # 2026-12-08: 31 Outer Islands-Borderland CoNED 8658 product-grid spacings; recipe inputs unchanged.
+    # 2026-12-08: 10 San Pedro Bay-Orange County CoNED 8658 product-grid spacings; recipe inputs unchanged.
+    'catalog/sources.json': 'd7690be00513cf4f00414cea15bfbeee9bf75905ef1e237334ff30479ed2a20b',
     'catalog/coastal-sectors.json': 'bb876ebb25357c91e02d4984b2f353e88be86560a9fb87b15ac0573b416f2378',
     'research/scripts/build_coast_prefetch_plan.py': 'dfcee06d7f92f5030fdbcfd1bfadfadf2245b99b61949e366304f9d88f880c92',
     'src/skippercast/coastal/prefetch.py': '90c4c360c254d66e00c168d3c9117a79caf3667f3c2d552342188dec1217f185',
