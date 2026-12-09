@@ -345,6 +345,131 @@ def astronomy(replies, day, zone):
             "note": "Sun and moon times at the region's harbor. Moon and light are untested fishing factors, not a bite signal."}
 
 
+# NWS Coastal Waters Forecast (registry D0086): the per-zone text product on tgftp.nws.noaa.gov.
+CWF_TZ = {"PST": -8, "PDT": -7}
+CWF_WEEKDAYS = {name: i for i, names in enumerate((("MON", "MONDAY"), ("TUE", "TUESDAY"), ("WED", "WEDNESDAY"),
+                ("THU", "THURSDAY"), ("FRI", "FRIDAY"), ("SAT", "SATURDAY"), ("SUN", "SUNDAY"))) for name in names}
+CWF_MONTHS = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
+
+
+def _ugc(header):
+    """A UGC line ("PZZ670-673-091130-", "PZZ650>655-...") as its zone codes and its DDHHMM expiry."""
+    tokens = [t for t in header.split("-") if t]
+    if len(tokens) < 2 or not re.fullmatch(r"\d{6}", tokens[-1]):
+        raise ValueError("NWS UGC line not recognized")
+    zones, prefix = set(), None
+    for token in tokens[:-1]:
+        m = re.fullmatch(r"([A-Z]{2}Z)?(\d{3})(?:>(\d{3}))?", token)
+        if not m or not (m[1] or prefix):
+            raise ValueError("NWS UGC line not recognized")
+        prefix = m[1] or prefix
+        zones.update(f"{prefix}{n:03d}" for n in range(int(m[2]), int(m[3] or m[2]) + 1))
+    return zones, tokens[-1]
+
+
+def _cwf_range(text, unit):
+    """The lowest and highest number given in `unit` ("10 to 20 kt", "3 ft or less", "1 foot"); None when none is given."""
+    found = [int(n) for pair in re.findall(rf"(\d+)(?: to (\d+))? {unit}", text) for n in pair if n]
+    return (min(found), max(found)) if found else (None, None)
+
+
+def coastal_forecast(text, zone, tz):
+    """One zone's segment of an NWS Coastal Waters Forecast (registry D0086), times in UTC.
+
+    issued_at is the segment's issuance line (checked against the WMO header), expires_at its UGC expiry. Each period
+    (".TONIGHT...", ".WED NIGHT...") is dated in the region's zone `tz`: a day period runs to 18:00 local, a night period
+    from 18:00 to 06:00, one after another from the issuance; a weekday name that does not match its date fails. Wind,
+    gust and seas numbers are read from the text; a number the text does not give stays None, never 0.
+    """
+    lines = [line.rstrip() for line in text.replace("\r", "").split("\n")]
+    wmo = next((m for m in (re.fullmatch(r"FZUS\d\d (K[A-Z]{3}) (\d{2})(\d{2})(\d{2})", l) for l in lines[:5]) if m), None)
+    if not wmo or not any(l.startswith("CWF") for l in lines[:6]):
+        raise ValueError("NWS coastal waters forecast not recognized")
+    start, expiry = None, ""
+    for i, line in enumerate(lines):
+        if re.match(r"[A-Z]{2}Z\d{3}[->]", line):
+            header, j = line, i
+            while not re.search(r"\d{6}-$", header) and j + 1 < len(lines):
+                j += 1
+                header += lines[j]
+            zones, expiry = _ugc(header)
+            if zone in zones:
+                start = j + 1
+                break
+    if start is None:
+        raise ValueError(f"NWS coastal waters forecast has no {zone} segment")
+    end = next((k for k in range(start, len(lines)) if lines[k].strip() == "$$"), len(lines))
+    body = lines[start:end]
+    issued_at, name_lines, k = None, [], 0
+    for k, line in enumerate(body):
+        m = re.fullmatch(r"(\d{1,2})(\d{2}) (AM|PM) ([A-Z]{3}) [A-Z][a-z]{2} ([A-Z][a-z]{2}) (\d{1,2}) (\d{4})", line.strip())
+        if m:
+            if m[4] not in CWF_TZ or m[5] not in CWF_MONTHS or not 1 <= int(m[1]) <= 12:
+                raise ValueError("NWS issuance time not recognized")
+            local = datetime(int(m[7]), CWF_MONTHS[m[5]], int(m[6]), int(m[1]) % 12 + (12 if m[3] == "PM" else 0), int(m[2]),
+                             tzinfo=timezone(timedelta(hours=CWF_TZ[m[4]])))
+            issued_at = local.astimezone(timezone.utc)
+            break
+        if line.strip():
+            name_lines.append(line.strip())
+    if issued_at is None:
+        raise ValueError("NWS coastal waters forecast has no issuance time")
+    sent = issued_at.replace(day=int(wmo[2]), hour=int(wmo[3]), minute=int(wmo[4]))  # an impossible day raises ValueError
+    if abs((sent - issued_at).total_seconds()) > 2 * 3600:
+        raise ValueError("NWS issuance time does not match the WMO header")
+    expires_at = None
+    for month_step in (0, 1):
+        y, mo = divmod(issued_at.month - 1 + month_step, 12)
+        try:
+            candidate = datetime(issued_at.year + y, mo + 1, int(expiry[:2]), int(expiry[2:4]), int(expiry[4:]), tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if issued_at <= candidate <= issued_at + timedelta(days=7):
+            expires_at = candidate
+            break
+    if expires_at is None:
+        raise ValueError("NWS UGC expiry not recognized")
+    rest = body[k + 1:]
+    first = next((n for n, line in enumerate(rest) if re.match(r"\.[A-Z][A-Z ]*\.\.\.", line)), len(rest))
+    headlines = [" ".join(h.split()) for h in re.findall(r"\.\.\.(.+?)\.\.\.", " ".join(rest[:first]))]
+    periods, cursor = [], issued_at.astimezone(tz)
+    for line in rest[first:]:
+        m = re.match(r"\.([A-Z][A-Z ]*)\.\.\.(.*)", line)
+        if m:
+            periods.append([m[1].strip(), m[2].strip()])
+        elif periods and line.strip():
+            periods[-1][1] += " " + line.strip()
+    if not periods:
+        raise ValueError("NWS coastal waters forecast has no periods")
+    z = lambda t: t.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    at = lambda d, hour: datetime(d.year, d.month, d.day, hour, tzinfo=tz)
+    out = []
+    for name, words in periods:
+        if "NIGHT" in name or "EVENING" in name:
+            begin = at(cursor, 18) if 6 <= cursor.hour < 18 else cursor
+            finish = at(begin.date() + timedelta(days=1 if begin.hour >= 6 else 0), 6)
+        else:
+            begin = at(cursor, 6) if cursor.hour < 6 else at(cursor.date() + timedelta(days=1), 6) if cursor.hour >= 18 else cursor
+            finish = at(begin, 18)
+        day = name.split()[0]
+        if day in CWF_WEEKDAYS and begin.weekday() != CWF_WEEKDAYS[day]:
+            raise ValueError(f"NWS period {name} does not fall on its day")
+        words = " ".join(words.split())
+        wind_lo, wind_hi = _cwf_range(re.sub(r"[Gg]usts?(?: up)? to \d+ kt", "", words), "kt")
+        gusts = [int(g) for g in re.findall(r"[Gg]usts?(?: up)? to (\d+) kt", words)]
+        seas = re.search(r"\bSeas\b(.*?)(?<!\.)\.(?:\s|$)", words)
+        seas_lo, seas_hi = _cwf_range(seas[1], "(?:ft|foot|feet)") if seas else (None, None)
+        out.append({"name": name, "start": z(begin), "end": z(finish), "text": words, "wind_kt_min": wind_lo, "wind_kt_max": wind_hi,
+                    "gust_kt": max(gusts) if gusts else None, "seas_ft_min": seas_lo, "seas_ft_max": seas_hi})
+        cursor = finish
+    return {"zone": zone, "zone_name": " ".join(" ".join(name_lines).split()).rstrip("-").strip() or None, "office": wmo[1],
+            "issued_at": z(issued_at), "sample_at": z(issued_at), "expires_at": z(expires_at), "coverage_end": out[-1]["end"],
+            "headlines": headlines, "periods": out,
+            "units": {"wind_kt": "kt", "gust_kt": "kt", "seas_ft": "ft"},
+            "license": "NWS public data (US Government work, no copyright in the US); attribute NOAA National Weather Service",
+            "note": "Official NWS zone forecast text, read once a day; NWS issues a new one about every 6 hours."}
+
+
 # CDIP real-time wave buoys (registry D0075), read from CDIP's network file of the last three days (30-minute records).
 CDIP_WINDOW = 12  # the newest 12 records, 6 h
 CDIP_WAVE = {"waveHs": "meter", "waveTp": "second", "waveDp": "degreeT", "waveTa": "second"}

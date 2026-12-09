@@ -177,6 +177,28 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
       const missing = Array.isArray(d.missing_sites) ? d.missing_sites.map(String) : [];
       return {valid: pick(fresh), values: {stations_with_data: stations.length, stations, stale_sites: [...stale, ...missing]}};
     }}},
+  // D0086 NWS Coastal Waters Forecast per marine zone (daily job "coastal-forecast-<zone>"): valid = the product's issue
+  // time. Current while a dated period covers now or lies ahead (the next one when now falls between the issuance and the
+  // first period); values = that period and the two after it. Past the product's own expiry it stays readable but says
+  // expired (NWS has issued a newer one; read once a day). A wind, gust or seas number the text omits stays null.
+  {match: /^coastal-forecast-([A-Z]{3}\d{3})$/, kind: {feed: 'D0086', batch: 2, name: k => `NWS Coastal Waters Forecast, zone ${k.slice('coastal-forecast-'.length)}`,
+    geometry: (k, d) => `marine zone ${k.slice('coastal-forecast-'.length)}${typeof d.zone_name === 'string' ? ` (${d.zone_name})` : ''}`,
+    variables: ['wind_kt', 'gust_kt', 'seas_ft', 'headlines'], max_age_hours: 36,
+    licence: 'NWS public data (US Government work, no copyright in the US); attribute NOAA National Weather Service',
+    read: (d, now) => {
+      const valid = time(d.issued_at);
+      const periods = rows(d.periods).map(p => ({p, start: time(p.start), end: time(p.end)})).filter(x => x.start !== null && x.end !== null && x.end > x.start!)
+        .sort((a, b) => a.start! - b.start!);
+      const ahead = periods.filter(x => x.end! > now);
+      if (!ahead.length) return {valid, values: null, why: periods.length ? `its last period ended ${new Date(periods.at(-1)!.end!).toISOString()}` : 'no dated periods'};
+      const period = (x: typeof periods[number]) => ({name: typeof x.p.name === 'string' ? x.p.name : null, start: new Date(x.start!).toISOString(),
+        end: new Date(x.end!).toISOString(), wind_kt_min: num(x.p.wind_kt_min), wind_kt_max: num(x.p.wind_kt_max), gust_kt: num(x.p.gust_kt),
+        seas_ft_min: num(x.p.seas_ft_min), seas_ft_max: num(x.p.seas_ft_max), text: typeof x.p.text === 'string' ? x.p.text : null});
+      const expires = time(d.expires_at);
+      return {valid, values: {zone: typeof d.zone === 'string' ? d.zone : null, expires_at: expires === null ? null : new Date(expires).toISOString(),
+        expired: expires === null ? null : now >= expires, headlines: Array.isArray(d.headlines) ? d.headlines.filter(h => typeof h === 'string') : [],
+        period: period(ahead[0]!), next: ahead.slice(1, 3).map(period)}};
+    }}},
 ];
 
 /** Batch feeds every region should carry; when its daily feed has none of one, an unknown layer says so. */
@@ -192,6 +214,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'model-gfs_global', feed: 'D0093', batch: 2, name: 'NOAA GFS wind forecast', match: /^model-gfs_global$/, why: 'no GFS forecast in this region\'s daily feed'},
   {id: 'astronomy', feed: 'D0107', batch: 2, name: 'USNO sun and moon', match: /^astronomy$/, why: 'no USNO sun and moon read in this region\'s daily feed'},
   {id: 'wave-buoys', feed: 'D0075', batch: 2, name: 'CDIP real-time wave buoys', match: /^wave-buoys$/, why: 'no CDIP wave buoy read in this region\'s daily feed (CDIP stations lie inside 6 regions\' bounds)'},
+  {id: 'coastal-forecast', feed: 'D0086', batch: 2, name: 'NWS Coastal Waters Forecast', match: /^coastal-forecast-/, why: 'no NWS Coastal Waters Forecast in this region\'s daily feed'},
 ];
 
 const unknownLayer = (e: {id: string; feed: string; batch: number; name: string}, why: string, licence = NOAA, max = 0): IntakeLayer => ({id: e.id, feed: e.feed,

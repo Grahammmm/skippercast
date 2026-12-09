@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'coastal-forecast', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -226,6 +226,47 @@ test('Fish Brain intake: CDIP wave buoys (daily job "wave-buoys" shape) give eac
   const none = byId(intake.intakeLayers(feed(), NOW))['wave-buoys'];
   assert.deepEqual([none.feed, none.state, none.values], ['D0075', 'unknown', null]);
   assert.match(none.why, /no CDIP wave buoy/);
+});
+
+test('Fish Brain intake: NWS Coastal Waters Forecast (daily job "coastal-forecast-<zone>" shape) gives the period in effect and the next two', () => {
+  // The source as parsers.coastal_forecast writes it (numbers from the live PZZ670 product of 2026-12-08, times shifted).
+  const per = (name, from, to, wind, gust, seas) => ({name, start: iso(from), end: iso(to), text: `${name} text`, wind_kt_min: wind[0], wind_kt_max: wind[1],
+    gust_kt: gust, seas_ft_min: seas[0], seas_ft_max: seas[1]});
+  const PERIODS = [per('TODAY', 2, -6, [10, 20], 25, [9, 11]), per('TONIGHT', -6, -18, [10, 20], 25, [10, 12]), per('WED', -18, -30, [10, 20], null, [10, 12]),
+    per('WED NIGHT', -30, -42, [10, 15], null, [null, null]), {name: 'BROKEN', start: 'not a time', end: iso(-50)}];
+  const cwf = (data = {}, opts = {}, at = NOW, zones = ['PZZ670']) => { const f = feed(); for (const z of zones) f.sources[`coastal-forecast-${z}`] = src(`coastal-forecast-${z}`, {zone: z,
+    zone_name: 'Point Piedras Blancas to Point Sal from 10 to 60 NM', office: 'KLOX', issued_at: iso(2), sample_at: iso(2), expires_at: iso(-10),
+    headlines: ['SMALL CRAFT ADVISORY IN EFFECT THROUGH WEDNESDAY AFTERNOON'], periods: PERIODS, units: {wind_kt: 'kt', gust_kt: 'kt', seas_ft: 'ft'},
+    license: 'NWS licence', ...data}, {max: 36, ...opts})[1]; return intake.intakeLayers(f, at); };
+  const c = byId(cwf())['coastal-forecast-PZZ670'];
+  assert.deepEqual([c.feed, c.batch, c.state, c.geometry, c.valid_at, c.age_hours, c.max_age_hours, c.licence],
+    ['D0086', 2, 'current', 'marine zone PZZ670 (Point Piedras Blancas to Point Sal from 10 to 60 NM)', iso(2), 2, 36, 'NWS licence']);
+  assert.deepEqual(c.variables.map(v => [v.name, v.units]), [['wind_kt', 'kt'], ['gust_kt', 'kt'], ['seas_ft', 'ft'], ['headlines', '-']]);
+  assert.deepEqual([c.values.zone, c.values.expires_at, c.values.expired, c.values.headlines], ['PZZ670', iso(-10), false, ['SMALL CRAFT ADVISORY IN EFFECT THROUGH WEDNESDAY AFTERNOON']]);
+  assert.deepEqual(c.values.period, {name: 'TODAY', start: iso(2), end: iso(-6), wind_kt_min: 10, wind_kt_max: 20, gust_kt: 25, seas_ft_min: 9, seas_ft_max: 11, text: 'TODAY text'});
+  assert.deepEqual(c.values.next.map(p => [p.name, p.gust_kt]), [['TONIGHT', 25], ['WED', null]]);
+  // Past the product's expiry (NWS has issued a newer one): still the dated period now, marked expired.
+  const later = byId(cwf({}, {}, NOW + 12 * 3_600_000))['coastal-forecast-PZZ670'];
+  assert.deepEqual([later.state, later.values.period.name, later.values.expired, later.values.next.map(p => p.name)], ['current', 'TONIGHT', true, ['WED', 'WED NIGHT']]);
+  // A number the text omits stays null, never 0.
+  const night = byId(cwf({}, {}, NOW + 33 * 3_600_000))['coastal-forecast-PZZ670'].values.period;
+  assert.deepEqual([night.name, night.seas_ft_min, night.seas_ft_max], ['WED NIGHT', null, null]);
+  // Between the issuance and the first period (an afternoon product starting TONIGHT): the period ahead.
+  const gap = byId(cwf({periods: PERIODS.slice(1)}))['coastal-forecast-PZZ670'];
+  assert.deepEqual([gap.state, gap.values.period.name], ['current', 'TONIGHT']);
+  // Every period over, older than 36 h, future-dated or failed: unknown with no values.
+  const over = byId(cwf({periods: PERIODS.slice(0, 1)}, {}, NOW + 7 * 3_600_000))['coastal-forecast-PZZ670'];
+  assert.deepEqual([over.state, over.values], ['unknown', null]);
+  assert.equal(over.why, `its last period ended ${iso(-6)}`);
+  assert.match(byId(cwf({}, {}, NOW + 35 * 3_600_000))['coastal-forecast-PZZ670'].why, /older than 36 h/);
+  assert.equal(byId(cwf({issued_at: iso(-1)}))['coastal-forecast-PZZ670'].why, 'dated in the future');
+  assert.equal(byId(cwf({}, {status: 'failed'}))['coastal-forecast-PZZ670'].state, 'unknown');
+  // One layer per zone and no placeholder; a feed without the read gets one unknown placeholder.
+  const both = cwf({}, {}, NOW, ['PZZ645', 'PZZ670']);
+  assert.deepEqual(both.filter(l => l.feed === 'D0086').map(l => [l.id, l.state]), [['coastal-forecast-PZZ645', 'current'], ['coastal-forecast-PZZ670', 'current']]);
+  const none = byId(intake.intakeLayers(feed(), NOW))['coastal-forecast'];
+  assert.deepEqual([none.feed, none.state, none.values], ['D0086', 'unknown', null]);
+  assert.match(none.why, /no NWS Coastal Waters Forecast/);
 });
 
 test('Fish Brain intake: the door carries its own feed\'s layers; a draft takes none from the broader feed', async () => {
