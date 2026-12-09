@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Deploy SkipperCast to its own Cloudflare account (see docs/cloudflare.md).
 # Creates the D1 database and R2 buckets on first run, backs up D1, applies
-# migrations, deploys the built Worker and static site, then uploads optional
-# secrets. The workflow smoke-tests the result and rolls back on failure.
+# migrations, then uploads the built Worker and static site with their secrets.
+# The gradual workflow routes and smoke-tests that version and rolls back on failure.
 # Requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; run after `pnpm build`.
 set -euo pipefail
 WRANGLER="npx --yes wrangler@4.142.0"
@@ -22,7 +22,15 @@ fi
 # key and existing subscriptions stay valid. Rotation: docs/operations/runbooks/secrets-rotation.md.
 # The check runs before any deploy step, so a malformed key stops the job without a rollback.
 mkdir -p var
-trap 'rm -f var/vapid.json' EXIT
+upload_output=''
+trap 'rm -f var/vapid.json var/cloudflare-secrets.json; if [ -n "$upload_output" ]; then rm -f "$upload_output"; fi' EXIT
+
+# Use the same version ID whose commit passed the controller's production recheck.
+previous_version=${PRODUCTION_VERSION:-}
+[[ "$previous_version" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || {
+  echo '::error::No verified previous Worker version; refusing gradual deploy.' >&2
+  exit 1
+}
 if [ -z "${VAPID_PUBLIC_KEY:-}" ] || [ -z "${VAPID_PRIVATE_KEY:-}" ]; then
   rm -f var/vapid.json
   # Only a missing object may generate a new pair: any other failure (auth, outage,
@@ -144,14 +152,7 @@ rm -f "$backup"
 echo 'D1 backup saved to the private backup bucket.'
 
 $WRANGLER d1 migrations apply "$DB_NAME" --remote --config "$CONFIG"
-# Record the version serving traffic now, so a failed smoke test can roll back to it.
-# A bare `wrangler rollback` would not: the secrets upload below adds a second deployment,
-# and Wrangler would pick this commit's own code version (#568). Empty on the first deploy.
-previous_version=""
-if $WRANGLER deployments list --json --config "$CONFIG" > var/deployments.json 2>/dev/null; then
-  previous_version=$(node scripts/worker_versions.mjs live var/deployments.json 2>/dev/null || true)
-fi
-rm -f var/deployments.json
+
 echo "Live Worker version before this deploy: ${previous_version:-none}"
 if [ -n "${GITHUB_OUTPUT:-}" ] && [ -n "$previous_version" ]; then echo "previous_version=$previous_version" >> "$GITHUB_OUTPUT"; fi
 # The build id this deploy serves (pages are NAME.<build>.html), for checking a rollback took effect.
@@ -160,10 +161,8 @@ for page in dist/client/*.html; do
   if [[ "$page" =~ \.([0-9a-f]{10})\.html$ ]]; then build=${BASH_REMATCH[1]}; break; fi
 done
 if [ -n "${GITHUB_OUTPUT:-}" ] && [ -n "$build" ]; then echo "build=$build" >> "$GITHUB_OUTPUT"; fi
-$WRANGLER deploy --config "$CONFIG" --message "${DEPLOY_SHA:-${GITHUB_SHA:-local}} run ${GITHUB_RUN_ID:-local}"
-if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "deployed=true" >> "$GITHUB_OUTPUT"; fi
-
 # Secrets uploaded to the Worker; optional ones only when provided to this job.
+umask 077
 python3 - <<'PY' > var/cloudflare-secrets.json
 import json, os
 secrets = {name: os.environ[source] for name, source in [
@@ -209,8 +208,11 @@ if secrets.get('CF_ANALYTICS_TOKEN') and os.environ.get('CLOUDFLARE_ACCOUNT_ID')
     secrets['CLOUDFLARE_ACCOUNT_ID'] = os.environ['CLOUDFLARE_ACCOUNT_ID']
 print(json.dumps(secrets))
 PY
-if [ "$(cat var/cloudflare-secrets.json)" != "{}" ]; then
-  $WRANGLER secret bulk var/cloudflare-secrets.json --config "$CONFIG"
-fi
-rm -f var/cloudflare-secrets.json
-echo "Deployed SkipperCast to Cloudflare."
+upload_output=$(mktemp)
+WRANGLER_OUTPUT_FILE_PATH="$upload_output" $WRANGLER versions upload --config "$CONFIG" \
+  --secrets-file var/cloudflare-secrets.json --message "${DEPLOY_SHA:-${GITHUB_SHA:-local}} run ${GITHUB_RUN_ID:-local}"
+version=$(jq -ers '[.[] | select(.type == "version-upload" and .version == 1 and .worker_name == "skippercast")] |
+  select(length == 1) | .[0].version_id | strings | select(test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))' "$upload_output")
+[[ "$version" != "$previous_version" ]]
+echo "version=$version" >> "$GITHUB_OUTPUT"
+echo "Uploaded Worker version $version (no traffic sent yet)."

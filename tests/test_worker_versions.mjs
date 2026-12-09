@@ -71,6 +71,14 @@ test('a previous commit with only a code version (no secrets upload) is the targ
   assert.equal(rollbackTarget(DEPLOYMENTS, versions), PREV_CODE);
 });
 
+test('a version uploaded or only canaried before this release cannot be the default rollback', () => {
+  const aborted = version('a1b2c3d4-0000-4000-8000-000000000005', '2026-10-10T19:00:00Z', `${'a'.repeat(40)} run 38110000000`);
+  const split = {...deployment('split', '2026-10-10T19:00:01Z', PREV_SECRETS, 'wrangler'), versions: [
+    {version_id: PREV_SECRETS, percentage: 90}, {version_id: aborted.id, percentage: 10},
+  ]};
+  assert.equal(rollbackTarget([...DEPLOYMENTS, split], [...VERSIONS, aborted]), PREV_SECRETS);
+});
+
 test('no target when there is no earlier version from a different commit', () => {
   assert.equal(rollbackTarget([], VERSIONS), '');
   assert.equal(rollbackTarget(DEPLOYMENTS, []), '');
