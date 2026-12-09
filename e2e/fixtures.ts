@@ -51,7 +51,7 @@ export interface LcpCandidate {ms: number; tag: string; cls: string; size: numbe
 export interface LcpMeasurement {ms: number; winner: LcpCandidate | null; candidates: LcpCandidate[]; settled: boolean}
 
 export interface V2 {
-  /** Path of a v2 page with `ui=v2`: the app at `/map` and the landing at `/` (design § 14). */
+  /** Path of a v2 page: the app at `/map` and the landing at `/` (design § 14). */
   url(page: V2Page, params?: Record<string, string>): string;
   /** Open a v2 page, at a viewport preset when given. `/feeds/` answers 404 unless `feed` stubbed the path; `/api/` keeps the shared stubs above. */
   open(page: V2Page, params?: Record<string, string>, viewport?: ViewportName): Promise<void>;
@@ -137,7 +137,7 @@ export const test = base.extend<{pageErrors: string[]; v2: V2}>({
   }, {auto: true}],
   v2: async ({page}, use, info) => {
     const url: V2['url'] = (name, params = {}) => {
-      const search = new URLSearchParams({...params, ui: 'v2'});
+      const search = new URLSearchParams(params);
       return `${name === 'app' ? '/map' : '/'}?${search}`;
     };
     // The local Worker serves /feeds/ from its R2 only (seeded by e2e/serve.mjs); a v2 page never reaches it, so every feed is an explicit stub.
