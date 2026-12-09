@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'sst', 'tides', 'water-level']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -198,6 +198,34 @@ test('Fish Brain intake: USNO sun and moon (daily job "astronomy" shape) is a da
   // Absent from the daily feed: one unknown placeholder, never a missing row.
   const none = byId(intake.intakeLayers(feed(), NOW)).astronomy;
   assert.deepEqual([none.feed, none.state, none.values], ['D0107', 'unknown', null]);
+});
+
+test('Fish Brain intake: CDIP wave buoys (daily job "wave-buoys" shape) give each station\'s own newest record; stale stations are withheld', () => {
+  // The source as parsers.cdip_buoys writes it: good-QC records of the last 6 h per station, missing sites listed.
+  const obs = (age, hs) => ({time: iso(age), waveHs: hs, waveTp: 15.38, waveDp: 268.3, waveTa: null});
+  const cdip = (stations, opts, at = NOW) => { const f = feed(); f.sources['wave-buoys'] = src('wave-buoys', {sample_at: iso(1),
+    units: {waveHs: 'meter', waveTp: 'second', waveDp: 'degreeT', waveTa: 'second'}, missing_sites: ['285p1'], license: 'CDIP licence', stations}, opts)[1];
+    return byId(intake.intakeLayers(f, at))['wave-buoys']; };
+  const two = [{site: '076p1', wmo: '46215', name: 'DIABLO CANYON, CA', observations: [obs(1.5, 9), obs(1, 2.9)]},
+    {site: '071p1', wmo: '46218', name: 'HARVEST, CA', observations: [obs(7, 3.4)]}];
+  const w = cdip(two);
+  assert.deepEqual([w.feed, w.batch, w.state, w.geometry, w.valid_at, w.age_hours, w.max_age_hours, w.licence],
+    ['D0075', 2, 'current', 'stations 076p1, 071p1', iso(1), 1, 6, 'CDIP licence']);
+  assert.deepEqual(w.variables.map(v => [v.name, v.units]), [['waveHs', 'meter'], ['waveTp', 'second'], ['waveDp', 'degreeT'], ['waveTa', 'second']]);
+  // 071p1's newest record is 7 h old: withheld and listed with the site the file did not have, never shown as current.
+  assert.deepEqual(w.values, {stations_with_data: 1, stale_sites: ['071p1', '285p1'], stations: [{site: '076p1', wmo: '46215', name: 'DIABLO CANYON, CA',
+    time: iso(1), age_hours: 1, waveHs: 2.9, waveTp: 15.38, waveDp: 268.3, waveTa: null}]});
+  // Every station stale, future-dated, failed or empty: unknown with no values.
+  const allStale = cdip([two[1]]);
+  assert.deepEqual([allStale.state, allStale.values], ['unknown', null]);
+  assert.match(allStale.why, /older than 6 h/);
+  assert.equal(cdip([{site: '076p1', observations: [obs(-0.5, 1)]}]).why, 'dated in the future');
+  assert.equal(cdip(two, {status: 'failed'}).state, 'unknown');
+  assert.equal(cdip([]).state, 'unknown');
+  // A region without CDIP stations has no job: one unknown placeholder.
+  const none = byId(intake.intakeLayers(feed(), NOW))['wave-buoys'];
+  assert.deepEqual([none.feed, none.state, none.values], ['D0075', 'unknown', null]);
+  assert.match(none.why, /no CDIP wave buoy/);
 });
 
 test('Fish Brain intake: the door carries its own feed\'s layers; a draft takes none from the broader feed', async () => {

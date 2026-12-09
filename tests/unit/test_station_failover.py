@@ -306,6 +306,7 @@ class LegacyStationBytesTests(TestCase):
                  patch("skippercast.pipeline.collect.stamp", return_value=NOW.isoformat()), \
                  patch.object(daily, "regulatory_snapshot", return_value={}), \
                  patch.object(daily, "WATER_LEVEL_STATIONS", frozenset()), \
+                 patch.object(daily, "CDIP_SITES", {}), \
                  patch.dict(os.environ, {"GITHUB_RUN_ID": ""}):
                 feed = module.collect(NOW, days=0) if module is daily else module.collect(NOW)
             actual = (json.dumps(feed, separators=(",", ":"), allow_nan=False) + "\n").encode()
