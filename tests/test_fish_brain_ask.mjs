@@ -51,7 +51,7 @@ test('AGE-2433: the trial trips lead with Skip / Can\'t tell, plain reasons, the
   assert.match(page, /Ask Fish Brain How will you fish\? Shore Pier Kayak Boat/);
   assert.doesNotMatch(page, /Where\?/, 'where comes only after how');
   assert.match(page, /The trial trips/);
-  assert.deepEqual(card.answers.map(a => a.id), ['cayucos-beach', 'morro-strand', 'psl-skiff', 'psl-kayak']);
+  assert.deepEqual(card.answers.map(a => a.id), ['cayucos-beach', 'morro-strand', 'psl-skiff', 'psl-kayak'], 'the Estero Bay pair, the skiff and (wave 2 b, AGE-2378) the kayak');
   for (const a of card.answers) {
     const one = m.render(m.h(m.AnswerCard, {answer: a, day: card.frozen_day}));
     const top = firstScreen(one);
