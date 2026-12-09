@@ -31,6 +31,10 @@ VARIANT = 'medium'  # MB-01's fixed Deep ramp with medium relief
 # take the nearest painted colour so no flat strip is left at the shore (display only, never support).
 SHORE_SAMPLES = 4
 SHORE_FILL_M = 30.0
+# With --water, z14-15 pixels the native grids leave unpainted (intertidal flats above 0 m, native gaps)
+# show the mosaic overview colour; native colour ramps into it over SHORE_BLEND_PX so no seam shows.
+# Display only: survey support, coverage and certification still come from the native paint alone.
+SHORE_BLEND_PX = 4
 
 
 def elevation(ctx):
@@ -107,6 +111,26 @@ def shore_edge(rgba, fraction, region=True, fill_px=0):
     return out
 
 
+def underlay(rgba, bg, allowed, blend_px=SHORE_BLEND_PX):
+    """Overview colour under unpainted pixels where allowed; painted colour ramps into it over blend_px."""
+    import numpy as np
+    from scipy.ndimage import distance_transform_edt
+
+    painted = rgba[..., 3] != 0
+    under = allowed & (bg[..., 3] != 0)
+    fill = ~painted & under
+    out = rgba.copy()
+    if not fill.any():
+        return out
+    out[fill] = bg[fill]
+    if painted.any() and blend_px > 0:
+        weight = np.clip(distance_transform_edt(painted) / blend_px, 0, 1)
+        ramp = painted & (weight < 1) & under
+        w = weight[ramp][:, None]
+        out[ramp, :3] = np.rint(w * rgba[ramp, :3] + (1 - w) * bg[ramp, :3]).astype('uint8')
+    return out
+
+
 def plan(ctx):
     native = mosaic.selected(ctx, 'native.json')
     inputs = [receipts.Input(mosaic.region_config(ctx), 'region'), receipts.Input(elevation(ctx), 'elevation'),
@@ -122,7 +146,8 @@ def plan(ctx):
     water = _water_arg(ctx)
     if water is not None:
         inputs.append(receipts.Input(water, 'water'))
-        params = dict(params, shore={'samples': SHORE_SAMPLES, 'fill_m': SHORE_FILL_M})
+        params = dict(params, shore={'samples': SHORE_SAMPLES, 'fill_m': SHORE_FILL_M,
+                                     'underlay': 'mosaic-overview', 'blend_px': SHORE_BLEND_PX})
     # Use the same verified tokens in build, even if the default moves after planning.
     ctx.tiles_style = (version, tokens, sha)
     return receipts.Plan(inputs, params)
@@ -463,6 +488,7 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
         _bake_all(jobs, baked)
         products = [(row, cap, {v: stack.enter_context(rasterio.open(path)) for v, path in paths.items()})
                     for row, cap, paths in planned]
+        overview_image = products[0][2]['overview']  # the mosaic product (row None) comes first
         top = max(cap if 'certified' in images else min(cap, 15) for _, cap, images in products)
         for z in range(builder.MINZOOM, top + 1):
             use = [(row, images) for row, cap, images in products if z <= cap and (row is None) == (z <= 13)]
@@ -476,7 +502,7 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                 for x in range(max(xs.start, bx.start), min(xs.stop, bx.stop)):
                     for y in range(max(ys.start, by.start), min(ys.stop, by.stop)):
                         candidates.setdefault((x, y), []).append((row, image))
-            support, count, omitted, clipped = {}, 0, 0, 0
+            support, count, omitted, clipped, underlay_only = {}, 0, 0, 0, 0
             for (x, y), eligible in sorted(candidates.items()):
                 region = builder.tile_core_region(z, x, y, clip)
                 rgba = np.zeros((builder.TILE, builder.TILE, 4), dtype='uint8')
@@ -509,11 +535,18 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                     if ((native_core | (background_core != builder.NODATA)) & region & ~measured).any():
                         omitted += 1
                         continue
+                surveyed = bool(rgba[..., 3].any())
+                if water is not None and 13 < z <= 15:
+                    # Display-only underlay: native gaps and intertidal flats show the mosaic overview.
+                    bg_tile = _tile(overview_image, z, x, y, builder)
+                    if bg_tile is not None:
+                        rgba = underlay(rgba, bg_tile, region & has_evidence)
                 if not rgba[..., 3].any():
                     continue
                 # Survey evidence is recorded before the display-only shore clip, so --water never
                 # changes support or coverage; 'tiles' still counts only the tiles the archive holds.
-                evidence_top = max(evidence_top, z)
+                if surveyed:
+                    evidence_top = max(evidence_top, z)
                 for row in used:
                     entry = support.setdefault(row['id'], dict(id=row['id'], resolution_m=row['resolution_m'], tiles=0))
                     entry['tiles'] += 1
@@ -522,15 +555,18 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                     fill_px = int(SHORE_FILL_M / builder.tile_grid(z, x, y, pad=0)[1]) if z <= 15 else 0
                     rgba = shore_edge(rgba, water_fraction(water, z, x, y, builder), region, fill_px)
                     if not rgba[..., 3].any():
-                        clipped += 1
+                        clipped += int(surveyed)
                         continue
                 tiles[z, x, y] = builder.encode_png(rgba)
                 count += 1
+                underlay_only += int(not surveyed)
             by_zoom[str(z)] = dict(tiles=count, omitted_uncertified=omitted,
                                    limit_m=builder.DETAIL_M if z > 15 else builder.SHALLOW_M,
                                    sources=sorted(support.values(), key=lambda s: (s['resolution_m'], s['id'])))
             if water is not None:
+                # tiles - shore_underlay_only + shore_clipped = the tiles a run without --water holds.
                 by_zoom[str(z)]['shore_clipped'] = clipped
+                by_zoom[str(z)]['shore_underlay_only'] = underlay_only
         if not tiles:
             raise ValueError('no survey support in requested zoom range')
         minzoom, maxzoom = min(t[0] for t in tiles), max(t[0] for t in tiles)
@@ -549,7 +585,8 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                     shallow_limit_m=builder.SHALLOW_M, feather_m=builder.FEATHER_M if sources else 0,
                     native_support_by_zoom=by_zoom, detail_coverage=coverage)
     if water is not None:
-        metadata['shore_edge'] = dict(shoreline='NOAA ocean polygon', samples=SHORE_SAMPLES, fill_m=SHORE_FILL_M)
+        metadata['shore_edge'] = dict(shoreline='NOAA ocean polygon', samples=SHORE_SAMPLES, fill_m=SHORE_FILL_M,
+                                      underlay='mosaic-overview', blend_px=SHORE_BLEND_PX)
     write_pmtiles(out / 'relief.pmtiles', tiles.items(), metadata=metadata, bounds=bounds,
                   minzoom=minzoom, maxzoom=maxzoom, center=(10, *center))
     (out / 'coverage.json').write_bytes(receipts.canonical(dict(coverage, archive='relief.pmtiles')) + b'\n')
