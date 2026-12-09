@@ -38,7 +38,7 @@ export const SPOT_COPY = {
   pickPlace: '— choose a place —',
   startOver: 'Start over',
   session: 'Only where and how are asked. Your choices stay on this page: not saved, cleared when you reload.',
-  trial: 'The three trial trips',
+  trial: 'The trial trips',
   noPlaces: 'No public places of this kind are indexed yet, so Fish Brain can’t tell. Shore or boat can answer today.',
   kayak: 'Kayak answers are not built yet, so Fish Brain can’t tell. Shore or boat can answer today.',
   assumed: 'Assumed',
