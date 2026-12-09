@@ -1,5 +1,6 @@
 """Small, strict parsers for published facts. Missing is never calm or zero."""
 
+import csv
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import html
@@ -342,6 +343,128 @@ def astronomy(replies, day, zone):
             "closest_phase": {"phase": closest.get("phase"), "time": closest_at} if closest_at and isinstance(closest.get("phase"), str) else None,
             "moon": moon, "sun": sun, "license": "USNO public data (US Government work, no copyright in the US); attribute USNO",
             "note": "Sun and moon times at the region's harbor. Moon and light are untested fishing factors, not a bite signal."}
+
+
+# CDIP real-time wave buoys (registry D0075), read from CDIP's network file of the last three days (30-minute records).
+CDIP_WINDOW = 12  # the newest 12 records, 6 h
+CDIP_WAVE = {"waveHs": "meter", "waveTp": "second", "waveDp": "degreeT", "waveTa": "second"}
+CDIP_FLAGS = "good not_evaluated questionable bad missing"
+
+
+def dap_dims(dds):
+    """Dimension sizes from a DAP2 `.dds` reply, e.g. {"waveTime": 144, "stationCount": 99}."""
+    dims = {}
+    for name, size in re.findall(r"\[(\w+) = (\d+)\]", dds):
+        if dims.setdefault(name, int(size)) != int(size):
+            raise ValueError(f"DAP dimension {name} has two sizes")
+    return dims
+
+
+def cdip_query(dds, window=CDIP_WINDOW):
+    """The ASCII constraint for the newest `window` wave records of every station in the network file."""
+    dims = dap_dims(dds)
+    times, stations = dims.get("waveTime"), dims.get("stationCount")
+    if not times or not stations:
+        raise ValueError("CDIP network file dimensions missing")
+    t = f"[{max(0, times - window)}:1:{times - 1}]"
+    grid = t + f"[0:1:{stations - 1}]"
+    return ",".join(["metaSiteLabel", "metaStationName", "metaWMOid", "waveTime" + t, "waveTimeOffset" + grid,
+                     "waveFlagPrimary" + grid] + [v + grid for v in CDIP_WAVE])
+
+
+def dap_ascii(text):
+    """A DAP2 ASCII reply -> {name: rows}; a 1-D array is one row, a 2-D array one row per first index. Quoted values
+    keep their commas. A row out of order or a length that differs from the declared shape raises."""
+    parts = re.split(r"\n-{10,}\s*\n", text)
+    if len(parts) != 2 or not parts[1].strip():
+        raise ValueError("Invalid DAP ASCII response")
+    out = {}
+    for group in re.split(r"\n\s*\n", parts[1].strip()):
+        lines = group.splitlines()
+        head = re.fullmatch(r"(\w+)((?:\[\d+\])+)", lines[0].strip())
+        if not head or head[1] in out:
+            raise ValueError("Unexpected or duplicate DAP variable")
+        shape = [int(n) for n in re.findall(r"\d+", head[2])]
+        if len(shape) > 2:
+            raise ValueError(f"DAP variable {head[1]} has more than two dimensions")
+        rows = []
+        for i, line in enumerate(lines[1:]):
+            cells = [c.strip() for c in next(csv.reader([line], skipinitialspace=True))]
+            if len(shape) == 2:
+                if not cells or cells[0] != f"[{i}]":
+                    raise ValueError(f"Misaligned DAP row in {head[1]}")
+                cells = cells[1:]
+            rows.append(cells)
+        if len(rows) != (shape[0] if len(shape) == 2 else 1) or any(len(r) != shape[-1] for r in rows):
+            raise ValueError(f"Incomplete DAP array: {head[1]}")
+        out[head[1]] = rows
+    return out
+
+
+def _das_attr(das, variable, attr):
+    block = re.search(r"\n\s+" + variable + r" \{([\s\S]*?)\n\s+\}", das)
+    value = re.search(r'\bString ' + attr + r' "([^"]*)";', block[1]) if block else None
+    return value[1] if value else None
+
+
+def cdip_buoys(das, text, sites):
+    """The newest good wave records of the named CDIP stations (site labels such as "076p1") over the last 6 h.
+
+    Only records whose primary QC flag is 1 (good) are kept; a fill or out-of-range value in a good record stays None,
+    never 0, and a record without a wave height is left out. A station absent from the network file, or with no good
+    record in the window, is listed in `missing_sites`. Units, the time origin and the flag meanings are checked
+    against the file's metadata, so a contract change fails instead of being misread.
+    """
+    for name, unit in CDIP_WAVE.items():
+        if _das_attr(das, name, "units") != unit:
+            raise ValueError(f"CDIP units changed: {name}")
+    if _das_attr(das, "waveDp", "standard_name") != "sea_surface_wave_from_direction":
+        raise ValueError("CDIP direction convention changed")
+    if _das_attr(das, "waveTime", "units") != "seconds since 1970-01-01 00:00:00 UTC":
+        raise ValueError("CDIP time origin changed")
+    if _das_attr(das, "waveFlagPrimary", "flag_meanings") != CDIP_FLAGS:
+        raise ValueError("CDIP quality flag contract changed")
+    d = dap_ascii(text)
+    labels = d.get("metaSiteLabel", [[]])[0]
+    times = [numeric(t) for t in d.get("waveTime", [[]])[0]]
+    if not labels or not times or any(t is None for t in times):
+        raise ValueError("CDIP network file has no stations or times")
+    for key in ("metaStationName", "metaWMOid", "waveTimeOffset", "waveFlagPrimary", *CDIP_WAVE):
+        rows = d.get(key)
+        if not rows or len(rows[-1]) != len(labels) or (key not in ("metaStationName", "metaWMOid") and len(rows) != len(times)):
+            raise ValueError(f"CDIP array missing or misshaped: {key}")
+    limits = {"waveHs": (0, 20), "waveTp": (0, 40), "waveDp": (0, 360), "waveTa": (0, 40)}
+    stations, missing = [], []
+    for site in sites:
+        if site not in labels:
+            missing.append(site)
+            continue
+        j = labels.index(site)
+        rows = []
+        for i, base in enumerate(times):
+            offset, flag = numeric(d["waveTimeOffset"][i][j]), numeric(d["waveFlagPrimary"][i][j])
+            if flag != 1 or offset is None or offset == -99999:
+                continue
+            values = {}
+            for name, (low, high) in limits.items():
+                v = numeric(d[name][i][j])
+                values[name] = round(v, 2) if v is not None and low <= v <= high else None
+            if values["waveHs"] is None:
+                continue
+            at = datetime.fromtimestamp(base + offset, timezone.utc)
+            rows.append({"time": at.isoformat().replace("+00:00", "Z"), **values})
+        if not rows:
+            missing.append(site)
+            continue
+        name = re.sub(r"\s+BUOY\b.*$", "", d["metaStationName"][0][j].rstrip("_ ")).strip()
+        stations.append({"site": site, "wmo": d["metaWMOid"][0][j] or None, "name": name, "observations": rows})
+    if not stations:
+        raise ValueError("No named CDIP station has a good wave record in the last 6 h")
+    return {"sample_at": max(o["time"] for s in stations for o in s["observations"]), "stations": stations,
+            "missing_sites": missing, "units": dict(CDIP_WAVE), "flag": "primary QC flag 1 (good) only",
+            "license": "These data may be redistributed and used without restriction (CDIP); data from CDIP, Scripps Institution of Oceanography",
+            "note": "Measured waves at CDIP Waverider buoys in the region (Hs significant height, Tp peak period, Dp peak "
+                    "direction from, Ta average period). Not a surf, bar-crossing or safety call."}
 
 
 def page_watch(body, keywords):

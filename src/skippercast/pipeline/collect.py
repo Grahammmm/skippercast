@@ -24,6 +24,16 @@ RETRY_STATUSES = frozenset(range(500, 600)) | {429}
 ERDDAP = "https://coastwatch.pfeg.noaa.gov/erddap"
 # USNO one-day sun and moon data (registry D0107); US Government work, no key, robots.txt absent (checked 2026-12-08).
 USNO_ONEDAY = "https://aa.usno.navy.mil/api/rstt/oneday"
+# CDIP real-time wave buoys (registry D0075): one network file of every station's last three days on CDIP THREDDS
+# (no robots.txt, checked 2026-12-08; licence "redistributed and used without restriction"). The stations inside each
+# region's bounds (primary "p1" deployments, from the file's metadata 2026-12-08); regions with none get no job.
+CDIP_NETWORK = "https://thredds.cdip.ucsd.edu/thredds/dodsC/cdip/realtime/latest_3day.nc"
+CDIP_SITES = {
+    "morro-bay": ("076p1", "285p1"), "point-arguello-conception": ("071p1",), "humboldt-bay-cape-mendocino": ("168p1",),
+    "point-reyes-pigeon": ("142p1",), "santa-cruz-monterey-bay": ("156p1",),
+    "southern-california": ("028p1", "045p1", "067p1", "092p1", "100p1", "103p1", "153p1", "191p1", "201p1", "203p1",
+                            "213p1", "215p1", "220p1", "262p1", "264p1", "271p1", "284p1"),
+}
 # TECK.net daily dock totals; the fleet teck-reports adapter reads the same sites' boat pages.
 TECK_DOCK_TOTALS = "https://www.socalfishreports.com/dock_totals/boats.php?date="
 # Region tide stations where NOAA CO-OPS serves observed water level (checked 2026-12-08; the others are prediction-only).
@@ -376,6 +386,13 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
                 for d in sorted({start.date(), (end - timedelta(microseconds=1)).date()})}
         jobs.append(("astronomy", f"USNO sun and moon at {harbor.get('name') or 'the harbor'}", "astronomy", next(iter(urls.values())), 25,
                      lambda c, u=urls, d=local_day, z=zone: parsers.astronomy({k: c.get(v, True) for k, v in u.items()}, d, z)))
+    # CDIP wave buoys in the region (Fish Brain intake, D0075): the file's shape (.dds) sets the newest-6-h slice, its
+    # metadata (.das) is checked for units and flags, then one ASCII read of that slice. Own kind: no brief reads it.
+    if region_id in CDIP_SITES:
+        def cdip(c, sites=CDIP_SITES[region_id]):
+            query = parsers.cdip_query(c.get(CDIP_NETWORK + ".dds"))
+            return parsers.cdip_buoys(c.get(CDIP_NETWORK + ".das"), c.get(CDIP_NETWORK + ".ascii?" + query), sites)
+        jobs.append(("wave-buoys", "CDIP real-time wave buoys (Scripps)", "wave-buoy", CDIP_NETWORK + ".html", 6, cdip))
     def run(job):
         from .failover import station_chain, ordered_source
         role = "tide" if job[0] == "tides" else next((r for r in ("nearshore_buoy", "offshore_buoy")

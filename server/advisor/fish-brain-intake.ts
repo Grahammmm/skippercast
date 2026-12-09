@@ -157,6 +157,26 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
         illumination_pct: num(d.illumination_pct), closest_phase: closest && typeof closest.phase === 'string' && time(closest.time) !== null
           ? {phase: closest.phase, time: closest.time} : null, moon, sun}};
     }}},
+  // D0075 CDIP real-time wave buoys in the region (daily job "wave-buoys", good-QC records of the last 6 h). Each
+  // station gives its newest record with its own time; a station whose newest record is older than 6 h or dated in the
+  // future is listed in stale_sites, never shown as current. valid = the newest station record kept.
+  {match: /^wave-buoys$/, kind: {feed: 'D0075', batch: 2, name: () => 'CDIP real-time wave buoys (height, peak period and direction)',
+    geometry: (_k, d) => `stations ${rows(d.stations).map(s => String(s.site)).join(', ') || 'none'}`, variables: ['waveHs', 'waveTp', 'waveDp', 'waveTa'],
+    max_age_hours: 6, licence: 'CDIP: may be redistributed and used without restriction; data from CDIP, Scripps Institution of Oceanography',
+    read: (d, now) => {
+      const newest = rows(d.stations).map(s => {
+        const r = rows(s.observations).map(o => ({o, t: time(o.time)})).filter(x => x.t !== null).sort((a, b) => b.t! - a.t!)[0];
+        return r ? {s, r} : null;
+      }).filter((x): x is {s: Row; r: {o: Row; t: number | null}} => x !== null);
+      const fresh = newest.filter(x => x.r.t! <= now && now - x.r.t! <= 6 * HOUR);
+      const pick = (xs: typeof newest) => xs.length ? Math.max(...xs.map(x => x.r.t!)) : null;
+      if (!fresh.length) return {valid: pick(newest), values: null};
+      const stations = fresh.map(({s, r}) => ({site: s.site, wmo: typeof s.wmo === 'string' ? s.wmo : null, name: typeof s.name === 'string' ? s.name : null,
+        time: new Date(r.t!).toISOString(), age_hours: hours(now - r.t!), waveHs: num(r.o.waveHs), waveTp: num(r.o.waveTp), waveDp: num(r.o.waveDp), waveTa: num(r.o.waveTa)}));
+      const stale = newest.filter(x => !fresh.includes(x)).map(x => String(x.s.site));
+      const missing = Array.isArray(d.missing_sites) ? d.missing_sites.map(String) : [];
+      return {valid: pick(fresh), values: {stations_with_data: stations.length, stations, stale_sites: [...stale, ...missing]}};
+    }}},
 ];
 
 /** Batch feeds every region should carry; when its daily feed has none of one, an unknown layer says so. */
@@ -171,6 +191,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'model-ncep_gfswave016', feed: 'D0083', batch: 2, name: 'NOAA GFS-Wave forecast', match: /^model-ncep_gfswave016$/, why: 'no GFS-Wave forecast in this region\'s daily feed'},
   {id: 'model-gfs_global', feed: 'D0093', batch: 2, name: 'NOAA GFS wind forecast', match: /^model-gfs_global$/, why: 'no GFS forecast in this region\'s daily feed'},
   {id: 'astronomy', feed: 'D0107', batch: 2, name: 'USNO sun and moon', match: /^astronomy$/, why: 'no USNO sun and moon read in this region\'s daily feed'},
+  {id: 'wave-buoys', feed: 'D0075', batch: 2, name: 'CDIP real-time wave buoys', match: /^wave-buoys$/, why: 'no CDIP wave buoy read in this region\'s daily feed (CDIP stations lie inside 6 regions\' bounds)'},
 ];
 
 const unknownLayer = (e: {id: string; feed: string; batch: number; name: string}, why: string, licence = NOAA, max = 0): IntakeLayer => ({id: e.id, feed: e.feed,
