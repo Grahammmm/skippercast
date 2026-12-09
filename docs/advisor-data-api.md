@@ -50,6 +50,7 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `fishBrainSpots` | `catalog/advisor/fish-brain-spots.json` | Fish Brain FB04 public place index: Estero Bay shore stretches and Port San Luis sea cells |
 | `fishBrainDay` | `catalog/advisor/fish-brain-day.json` | Fish Brain FB04 frozen as-issued forecast day for the spot trial |
 | `fishBrainWeek` | `catalog/advisor/fish-brain-week.json` | Fish Brain FB05 frozen as-issued week (today plus six Pacific dates, one issue) for the week window |
+| `fishBrainHabitat` | `catalog/advisor/fish-brain-habitat.json` | Fish Brain FB06 habitat index: per-place measured/not-measured footprint summaries (slope, depth band, structure), no values or rasters |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 
