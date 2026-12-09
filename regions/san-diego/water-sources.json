@@ -1,6 +1,6 @@
 {
   "region": "san-diego",
-  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. In this frame every NOAA CUSP row naming an NGS project leaves SRC_CITA blank, and three blank-provenance 2010-05-03 rows (near 32.93, 33.01 and 33.23 N) are the only NOAA lines closing the shore there.",
+  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. In this frame every NOAA CUSP row naming an NGS project leaves SRC_CITA blank, and three blank-provenance 2010-05-03 rows (near 32.93, 33.01 and 33.23 N) are the only NOAA lines closing the shore there. San Diego Bay's rim and Coronado's ocean shore in NOAA CUSP bulk cell N30W120 (cusp-bulk-20261130) are 34 NOAA rows with no SOURCE_ID (31 USDA-FSA photography rows dated 2001-03-08, 2010-05-01/03 or 2012, HOR_ACC 9-12 m; rows 1297-1299 blank citation, 2013-07-22, HOR_ACC 5 m), so the approved-subset gate drops them: the middle/south bay and the Shelter Island basin are then cut off from the ocean, and North Island/Coronado (row 794) count as water. They are the only NOAA lines there; admitted by row and listed approximate. Rows 1357/1358 (HOR_ACC 18 m) stay out.",
   "admit_blank_citation_source_ids": [
     "GC10511",
     "GC10871",
@@ -26,6 +26,12 @@
       "SOURCE_ID": "GC10871",
       "ATTRIBUTE": "Natural.Mean High Water",
       "replaces": {"cell": "N30W120", "rows": [795, 797, 805]}
+    }
+  ],
+  "admit_noaa_rows": [
+    {
+      "cell": "N30W120",
+      "rows": [14, 750, 751, 754, 755, 756, 758, 762, 763, 764, 765, 766, 767, 768, 769, 773, 774, 775, 787, 792, 793, 794, 913, 914, 915, 916, 917, 918, 919, 941, 947, 1297, 1298, 1299]
     }
   ]
 }

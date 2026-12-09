@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "region": "san-diego",
+  "note": "Approximate closures across short openings in the official NOAA CUSP shoreline round San Diego Bay; each joins NOAA shoreline at both ends.",
+  "closures": [
+    {
+      "id": "sweetwater-river-channel",
+      "name": "Sweetwater River channel (National City)",
+      "line": [[-117.10479, 32.65118], [-117.10439, 32.65029]]
+    },
+    {
+      "id": "ballast-point-gap",
+      "name": "Ballast Point shoreline gap (Point Loma)",
+      "line": [[-117.23705, 32.68745], [-117.23588, 32.68720]]
+    },
+    {
+      "id": "la-playa-gap",
+      "name": "La Playa shoreline gap (Point Loma)",
+      "line": [[-117.23681, 32.70875], [-117.23691, 32.70950]]
+    }
+  ]
+}

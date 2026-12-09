@@ -698,6 +698,19 @@ def test_bodega_point_reyes_water_sources_parse():
     assert 'bodega-harbor-entrance' not in {row['id'] for row in closures['closures']}
 
 
+def test_san_diego_water_sources_parse():
+    """The reviewed San Diego admission adds the 34 bay-rim/Coronado rows (not 1357/1358) and closes three bay gaps."""
+    data = (repo_root() / 'regions/san-diego/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'san-diego')
+    assert 'GC10871' in admit and [row['id'] for row in substitutes] == ['ca1101a-gc10871-mhw']
+    rows = {index for cell, index in extra['admit_rows'] if cell == 'N30W120'}
+    assert len(extra['admit_rows']) == len(rows) == 34 and {14, 794, 1297, 1299} <= rows
+    assert not rows & {1357, 1358} and not rows & {795, 797, 805}  # HOR_ACC 18 m rows; CA1101A replaces the others.
+    closures = json.loads((repo_root() / 'regions/san-diego/water-closures.json').read_bytes())
+    assert closures['region'] == 'san-diego'
+    assert {row['id'] for row in closures['closures']} == {'sweetwater-river-channel', 'ballast-point-gap', 'la-playa-gap'}
+
+
 _SOUTH_WEST, _SOUTH_EAST = '12/682/1580', '12/683/1580'  # Needed only by a frame grown 1 km.
 _HARBOUR = Point(-119.975, 38.035)  # Meets the ocean only round a breakwater end north of the frame (38.04).
 
