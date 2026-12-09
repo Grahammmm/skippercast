@@ -1,6 +1,7 @@
 """AGE-2225: the relief edge follows the NOAA ocean polygon, not whole raster cells (synthetic, no region data)."""
 import argparse
 import json
+import math
 
 import pytest
 
@@ -90,6 +91,34 @@ def test_water_fraction_supersamples_the_polygon_on_the_tile_grid():
     assert tiles.water_fraction(far, z, x, y, builder).max() == 0
 
 
+def test_shore_band_keeps_relief_the_ocean_polygon_left_out():
+    # A harbour the water stage dropped is NOAA land to the clip; only pixels within the band of the
+    # ocean polygon are trimmed, and the band is measured across the tile edge.
+    np = pytest.importorskip('numpy')
+    shapely = pytest.importorskip('shapely')
+    pytest.importorskip('rasterio')
+    pytest.importorskip('scipy')
+    builder = tiles._builder()
+    z, x, y = 15, 5261, 12907
+    transform, _ = builder.tile_grid(z, x, y, pad=0)
+    size, res = builder.TILE, transform.a
+    left, top = transform.c, transform.f
+    # Ocean ends 5 px WEST of this tile: the tile itself holds no ocean at all.
+    water = shapely.box(left - 1e4, top - 2 * size * res, left - 5 * res, top + size * res)
+    shapely.prepare(water)
+
+    near = tiles.near_water(water, z, x, y, builder, band_px=20)
+    assert tiles.water_fraction(water, z, x, y, builder).max() == 0
+    assert near[:, :15].all() and not near[:, 16:].any()   # 5 px gap + 15 px into the tile
+    assert not tiles.near_water(shapely.box(0, 0, 1, 1), z, x, y, builder, band_px=20).any()
+
+    rgba = _rgba(np, 100)
+    out = tiles.shore_edge(rgba, np.zeros((size, size), dtype='float32'), True, fill_px=8, near=near)
+    np.testing.assert_array_equal(out[:, :15, 3], 0)          # shore trim inside the band
+    np.testing.assert_array_equal(out[:, 16:], rgba[:, 16:])  # dropped harbour: relief kept, no fill
+    np.testing.assert_array_equal(tiles.shore_edge(rgba, np.zeros((size, size)), True, near=True)[..., 3], 0)
+
+
 def test_read_water_projects_the_reviewed_geojson_and_rejects_an_empty_one(tmp_path):
     pytest.importorskip('shapely')
     pytest.importorskip('pyproj')
@@ -155,9 +184,10 @@ def test_render_with_water_ends_relief_at_the_noaa_shore(tmp_path, monkeypatch):
         archives[name] = (read_tiles((out / 'relief.pmtiles').read_bytes()), pmtiles_metadata(out / 'relief.pmtiles'))
     assert 'shore_edge' not in archives['plain'][1]
     assert archives['shore'][1]['shore_edge']['fill_m'] == tiles.SHORE_FILL_M
+    assert archives['shore'][1]['shore_edge']['band_m'] == tiles.SHORE_BAND_M
 
     def counts(archive):
-        partial = land = 0
+        partial = land = far = 0
         for (z, x, y), blob in archive.items():
             if z < 14:
                 continue
@@ -166,14 +196,19 @@ def test_render_with_water_ends_relief_at_the_noaa_shore(tmp_path, monkeypatch):
                 with memory.open(driver='PNG') as image:
                     alpha = image.read(4) if image.count == 4 else np.full((image.height, image.width), 255, 'uint8')
             fraction = tiles.water_fraction(water, z, x, y, builder)
-            land += np.count_nonzero((alpha != 0) & (fraction == 0))
+            band_px = math.ceil(tiles.SHORE_BAND_M / builder.tile_grid(z, x, y, pad=0)[1])
+            near = tiles.near_water(water, z, x, y, builder, band_px)
+            land += np.count_nonzero((alpha != 0) & (fraction == 0) & near)
+            far += np.count_nonzero((alpha == 255) & (fraction == 0) & ~near)
             partial += np.count_nonzero((alpha > 0) & (alpha < 255))
-        return land, partial
+        return land, far, partial
 
-    plain_land, plain_partial = counts(archives['plain'][0])
+    plain_land, plain_far, plain_partial = counts(archives['plain'][0])
     assert plain_land > 0 and plain_partial == 0, 'control: whole-cell relief paints over NOAA land'
-    land, partial = counts(archives['shore'][0])
+    land, far, partial = counts(archives['shore'][0])
     assert land == 0 and partial > 0, (land, partial)
+    # Beyond the shore band the clip leaves relief as it was (NOAA land there may be a dropped bay).
+    assert far == plain_far > 0, (far, plain_far)
 
 
 def test_shore_clip_never_changes_survey_support_or_coverage(tmp_path, monkeypatch):
@@ -202,6 +237,8 @@ def test_shore_clip_never_changes_survey_support_or_coverage(tmp_path, monkeypat
         return np.full((builder.TILE, builder.TILE), 0.0 if z >= 14 else 1.0, dtype='float32')
 
     monkeypatch.setattr(tiles, 'water_fraction', fraction)
+    monkeypatch.setattr(tiles, 'near_water', lambda water, z, x, y, builder, band_px: np.ones(
+        (builder.TILE, builder.TILE), dtype=bool))
     runs = {}
     for name, shore in (('plain', None), ('shore', shapely.box(0, 0, 1, 1))):
         out = tmp_path / name
@@ -327,3 +364,12 @@ def test_render_with_water_underlays_native_gaps_without_changing_support(tmp_pa
     z15 = shore[1]['native_support_by_zoom']['15']
     assert z15['sources'] == [] and z15['tiles'] == z15['shore_underlay_only'] > 0
     assert json.loads(shore[2])['native'] == []
+
+    # Farther than the shore band from NOAA ocean (a harbour the water stage dropped), --water changes
+    # nothing: no underlay, no clip, the same tiles as the plain run.
+    monkeypatch.setattr(tiles, 'water_fraction', lambda water, z, x, y, builder, samples=4: np.zeros(
+        (builder.TILE, builder.TILE), dtype='float32'))
+    monkeypatch.setattr(tiles, 'near_water', lambda water, z, x, y, builder, band_px: np.zeros(
+        (builder.TILE, builder.TILE), dtype=bool))
+    plain, shore = render('far', flats)
+    assert plain[0] == shore[0]
