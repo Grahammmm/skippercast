@@ -37,7 +37,7 @@ def test_one_declaration_flip_changes_all_consumers(tmp_path, monkeypatch, capsy
     args = SimpleNamespace(region=REGION, norm='norm', basemap=None, census=None, scope='public',
                            region_config=None, survey='none', survey_seams=None, provenance=None,
                            exclude_source=[], qa_support=None, qa_fine_proof=[], coarse=None,
-                           water=None, coarse_source=None, coarse_date=None)
+                           water=None, coarse_source=None, coarse_date=None, shore_edge=False)
 
     def catalog_contours_ok():
         rows = catalog_check.check_catalog(candidate, trusted_root=trusted)
