@@ -23,7 +23,8 @@ spec.loader.exec_module(hab)
 
 def test_stretch_cut_matches_the_spots_builder():
     spots = json.loads((ROOT / hab.SPOTS).read_text())
-    geometry = hab.shore_geometry(json.loads((ROOT / hab.SHORE_HABITAT).read_text()))
+    features = [f for p in (hab.SHORE_HABITAT, hab.PUBLIC_SHORE) for f in json.loads((ROOT / p).read_text())['features']]
+    geometry = hab.shore_geometry({'features': features})
     assert sorted(geometry) == sorted(s['id'] for s in spots['shore'])
     for s in spots['shore']:
         g = geometry[s['id']]
