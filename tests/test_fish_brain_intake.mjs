@@ -254,6 +254,16 @@ test('Fish Brain intake: the published CDIP MOP nearshore feed gives each site\'
   assert.equal(mop([site('SL097', -1, hrs(-2, 7, 2))]).why, 'dated in the future');
   assert.equal(mop([two[1]]).why, 'older than 48 h (50 h)');
   assert.equal(mop([]).state, 'unknown');
+  // cdip_nearshore nulls height, period and direction of a bad-quality sample yet keeps the site when another hour is
+  // good: an all-null hour now is no data. Alone the layer is unknown; beside a site with values it is listed stale.
+  const blank = id => site(id, 6, hrs(-2, 70, 2).map((h, i) => i === 0 ? {...h, waveFt: null, periodS: null, directionDeg: null} : h));
+  const empty = mop([blank('SL097')]);
+  assert.deepEqual([empty.state, empty.values, empty.why], ['unknown', null, 'no MOP site has a current model hour']);
+  const mixed = mop([blank('SL097'), site('SL300', 6, hrs(-2, 70, 5))]);
+  assert.deepEqual([mixed.state, mixed.values.sites_with_data, mixed.values.sites.map(s => s.id), mixed.values.stale_sites], ['current', 1, ['SL300'], ['SL097']]);
+  // One value is enough: a period-only hour stays, the others shown as null.
+  const periodOnly = mop([site('SL097', 6, hrs(-2, 70, 2).map((h, i) => i === 0 ? {...h, waveFt: null} : h))]);
+  assert.deepEqual([periodOnly.state, periodOnly.values.sites[0].wave_ft, periodOnly.values.sites[0].period_s], ['current', null, 14]);
   // Another region's, another schema's or a malformed feed is no source; a daily-feed key of that name is never read.
   assert.equal(intake.nearshoreSource(published(two, {region_id: 'southern-california'}), 'morro-bay'), undefined);
   assert.equal(intake.nearshoreSource(published(two, {schema_version: 2}), 'morro-bay'), undefined);

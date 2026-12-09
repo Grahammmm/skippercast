@@ -181,7 +181,7 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
   // D0077 CDIP MOP nearshore wave model at the region's reviewed sites: not a daily feed source but the live loop's
   // published nearshore.json (cdip_nearshore.py; the door passes it through nearshoreSource). Each available site gives the
   // model hour in effect now (the newest native hour at or before now, at most 3 h back); a site that errored, was issued
-  // over 48 h ago or in the future, or has no hour covering now is listed in stale_sites. valid = the oldest issue time
+  // over 48 h ago or in the future, or has no hour covering now, or whose hour now has no value is listed in stale_sites. valid = the oldest issue time
   // kept. Modelled height at a MOP point, not breakers at a beach.
   {match: /^nearshore-model$/, kind: {feed: 'D0077', batch: 2, name: () => 'CDIP MOP nearshore wave model (modelled height, period and direction)',
     geometry: (_k, d) => `MOP sites ${rows(d.nearshore).map(s => String(s.id)).join(', ') || 'none'}`, variables: ['wave_ft', 'period_s', 'direction_deg'],
@@ -192,7 +192,9 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
         const issued = time(s.issuedAt);
         const hour = rows(s.hours).map(h => ({h, t: time(h.at)})).filter(x => x.t !== null && x.t <= now && now - x.t <= 3 * HOUR)
           .sort((a, b) => b.t! - a.t!)[0];
-        const ok = s.availability === 'available' && issued !== null && issued <= now && now - issued <= 48 * HOUR && hour;
+        // An hour with height, period and direction all null (cdip_nearshore nulls a bad-quality sample) is no data.
+        const usable = hour && [hour.h.waveFt, hour.h.periodS, hour.h.directionDeg].some(v => num(v) !== null);
+        const ok = s.availability === 'available' && issued !== null && issued <= now && now - issued <= 48 * HOUR && usable;
         return {s, issued, row: ok ? {id: s.id, name: typeof s.name === 'string' ? s.name : null, issued_at: new Date(issued!).toISOString(),
           time: new Date(hour.t!).toISOString(), wave_ft: num(hour.h.waveFt), period_s: num(hour.h.periodS), direction_deg: num(hour.h.directionDeg)} : null};
       });
