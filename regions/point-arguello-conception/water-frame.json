@@ -1,0 +1,6 @@
+{
+  "region": "point-arguello-conception",
+  "connect_pad_km": 1,
+  "open_east_below_lat": 34.47,
+  "reason": "Point Conception (34.449) lies just south of the frame's south edge (34.45), so a frame-only opening drops the 4.2 km2 strip between the coast east of Conception and that edge [-120.421, 34.45, -120.35, 34.459] (plus a 0.2 km2 piece near the tip). A 1 km pad reaches round the tip; east of it the strip runs out to open sea through the east edge, where the coast leaves the grown frame at 34.4596, so the grown east edge is open water below 34.47. The output stays clipped to the frame."
+}

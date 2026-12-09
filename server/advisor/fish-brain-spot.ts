@@ -67,7 +67,12 @@ export type SpotRules = {species: string; checked: string | null; closed?: strin
 export interface LocalSurf {source: string; issued_at: string; hours: {t: string; max_ft: number}[]; headlines?: string[]}
 /** A reviewed bar or harbor-entrance record for one launch: either reviewed not applicable (`applies: false`, standing),
  *  or a current assessment for one date: `clear` over local hours [start, end], or `restricted`. */
-export interface EntranceCheck {source: string; reviewed_at: string; applies: boolean; date?: string; status?: 'clear' | 'restricted'; hours?: {start: string; end: string}}
+export interface EntranceCheck {source: string; reviewed_at: string; applies: boolean; date?: string; status?: 'clear' | 'restricted'; hours?: {start: string; end: string};
+  /** Wave 2 (b) boat: where the angler reads the status this record lacks (an entrance that applies, with no status on file). */
+  how_to_check?: string}
+/** Wave 2 (b) boat (AGE-2378): a launch's published operating hours (local HH:MM), its source, the operator's own words, and
+ *  the review time: a replay before it treats the hours as unknown. */
+export interface LaunchHours {start: string; end: string; source: string; reviewed_at: string; note?: string}
 
 interface Common {date: string; available: {start: string; end: string}; fish_min: number; target: string; species: string[]}
 export interface ShoreRequest extends Common {mode: 'shore'; place: string; surf_limit_ft: number}
@@ -88,6 +93,8 @@ export interface HabitatIndex {version: string; sources?: {windows?: HabitatWind
 export interface PlaceHabitat {place: string; version: string; records: {layer: string; source_id: string; data_age: string | null; footprint: 'covered' | 'not-measured'; text: string}[]}
 export interface SpotInputs {
   index: SpotIndex; day: FrozenDay; rules: SpotRules; local_surf?: Record<string, LocalSurf>; entrance?: Record<string, EntranceCheck>; as_of?: string;
+  /** Wave 2 (b): reviewed launch hours by launch id (catalog/advisor/fish-brain-launches.json); absent: hours stay unknown. */
+  launch_hours?: Record<string, LaunchHours>;
   /** Absent: FB04 behaviour (no habitat lines, a go keeps evidence 'limited'). */
   habitat?: HabitatIndex;
   /** Place-windows one answer may check (default SEARCH_CAP); past it the answer is "search incomplete". */
@@ -348,8 +355,12 @@ const OTHERWISE_FITS = 'range, fuel, free time, alerts, gusts and offshore waves
  *  not-applicable record or a clear assessment for the trip date covering the whole trip passes (design: "Boat reach"). */
 function entranceGate(chk: EntranceCheck | null, req: BoatRequest, at: number, s: number | null, e: number | null): {status: Status; why: string[]} {
   const missing = {status: 'missing' as const, why: [ENTRANCE_MISSING, OTHERWISE_FITS]};
-  if (!chk || typeof chk.source !== 'string' || !chk.source.trim() || !checkedBy(chk.reviewed_at, at)) return missing;
+  if (!chk || typeof chk.source !== 'string' || !chk.source.trim()) return missing;
+  if (!checkedBy(chk.reviewed_at, at)) return {status: 'missing', why: ['the harbor-entrance review for this launch is dated after the replay time', OTHERWISE_FITS]};
   if (chk.applies === false) return {status: 'pass', why: []};
+  const toCheck = chk.applies === true && typeof chk.how_to_check === 'string' && chk.how_to_check.trim() && !chk.date && !chk.status
+    ? {status: 'missing' as const, why: [`no bar status for ${req.date} is on file for this launch's entrance: check ${chk.how_to_check.trim()} before crossing`, OTHERWISE_FITS]} : null;
+  if (toCheck) return toCheck;
   if (chk.applies !== true || chk.date !== req.date) return missing;
   if (chk.status === 'restricted') return {status: 'hazard', why: ['the reviewed harbor-entrance assessment restricts passage on your trip date']};
   if (chk.status !== 'clear') return missing;
@@ -369,7 +380,15 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
   const spendable = r1(req.fuel_gal - req.reserve_gal);
   const entrance = inp.entrance?.[req.launch] ?? null;
   const entranceOk = !!entrance && entranceGate(entrance, req, at, null, null).status === 'pass';
-  const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), {id: 'launch_hours', why: 'launch and recovery hours are not in the index: check them with the harbor'}, RECHECK]);
+  const lh = inp.launch_hours?.[req.launch] ?? null;
+  const lh0 = minutes(lh?.start ?? ''), lh1 = minutes(lh?.end ?? '');
+  const hoursLater = !!lh && !checkedBy(lh.reviewed_at, at);
+  const hoursKnown = !!lh && !hoursLater && typeof lh.source === 'string' && !!lh.source.trim() && lh0 !== null && lh1 !== null && lh0 < lh1;
+  const hoursUnknown: Unknown = hoursKnown
+    ? {id: 'launch_weather', why: `the launch runs ${lh!.start}-${lh!.end}${lh!.note ? ` "${lh!.note}"` : ''}: no published weather criteria, check with the operator before leaving`}
+    : {id: 'launch_hours', why: hoursLater ? 'the launch-hours review is dated after the replay time: check launch and recovery hours with the harbor'
+      : 'launch and recovery hours are not in the index: check them with the harbor'};
+  const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), hoursUnknown, RECHECK]);
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} a ${req.target} boat trip on ${req.date}: ${reasons[0]}.`,
     reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null, habitat: null, search: null,
@@ -403,6 +422,9 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
       const hours = hoursIn(inp.day, c.forecast_point, s, s + total);
       const trip = {round_trip_nmi: nmi, transit_min: 2 * leg, fuel_gal: fuel, spendable_gal: spendable, max_gust_kt: 0, max_wave_ft: 0};
       const half = Math.floor(req.overhead_min / 2), fishStart = s + half + leg, ret = s + total - (req.overhead_min - half);
+      if (hoursKnown && (s + half < lh0! || ret > lh1!)) {
+        cands.push({status: 'hazard', why: [`the launch runs ${lh!.start}-${lh!.end}: this trip would launch at ${hhmm(s + half)} and recover at ${hhmm(ret)}`], cell: c, s}); continue;
+      }
       if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your trip'], cell: c, s}); continue; }
       const from = epochAt(inp.day, c.forecast_point, s), to = epochAt(inp.day, c.forecast_point, s + total);
       const active = alertGate(inp.day, 'coastal', at, from, to).active;

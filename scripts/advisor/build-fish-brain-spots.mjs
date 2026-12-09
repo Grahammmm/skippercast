@@ -52,8 +52,9 @@ export const SEA = [
       legs: [[35.152, -120.746], [35.148, -120.762], [35.165, -120.810], [35.185, -120.835]], radius_m: 600},
   ]},
   // Wave 2 (AGE-2378): Morro Bay to two broad sectors of the public "Morro Bay coast" area, legs from the launch record's
-  // departure point outside the breakwater. No reviewed bar record exists for Morro Bay, so a boat answer from here fails
-  // closed until one is reviewed. Public reference positions for a broad sector, not a fishing mark.
+  // departure point outside the breakwater. Morro Bay's bar is regulated (33 CFR 165.1196) and no bar status is on file
+  // (catalog/advisor/fish-brain-launches.json), so a boat answer from here fails closed. Public reference positions for a
+  // broad sector, not a fishing mark.
   {launch: 'morro-bay-public-launch', cells: [
     {id: 'mb-coast-near', area: 'Morro Bay coast', sector: 'nearer sector, off Morro Rock and Morro Strand', forecast_point: 'central',
       legs: [[35.375, -120.895]], radius_m: 600},

@@ -132,8 +132,8 @@ test('Fish Brain FB04: the spot trial shows the Estero Bay pair and the skiff to
   assert.ok(cay.exposure.every(e => e.parts.find(p => p.kind === 'swell').exposure === 'less direct'));
   assert.ok(strand.exposure.some(e => e.parts.find(p => p.kind === 'swell').exposure === 'direct'));
   assert.equal(skiff.mode, 'boat');
-  assert.equal(skiff.decision, 'cannot-recommend', 'no reviewed Port San Luis entrance record yet: the boat answer fails closed');
-  assert.match(skiff.reasons[0], /no reviewed bar or harbor-entrance assessment for this launch/);
+  assert.equal(skiff.decision, 'cannot-recommend', 'the Port San Luis entrance review postdates the frozen day: the boat answer fails closed');
+  assert.match(skiff.reasons[0], /the harbor-entrance review for this launch is dated after the replay time/);
   assert.ok(skiff.reasons.length >= 2 && skiff.window === null && skiff.where === null && skiff.trip === null, 'a boat answer that names no place');
   assert.equal(card.as_of, '2026-12-08T19:47:28Z');
   assert.ok([cay, strand, skiff].every(x => x.as_of === card.as_of));
@@ -223,9 +223,9 @@ test('Fish Brain FB05: the week answers the admin only, private and no-store, an
   assert.equal(r.cache, 'private, no-store');
   const week = JSON.parse(r.text);
   assert.deepEqual([week.label, week.recipe, week.region_id, week.days.length], ['early, unproven', 'fb05-week-v1', 'morro-bay', 7]);
-  // No reviewed Port San Luis entrance record: every evaluated date fails closed, and the week says why without a place.
+  // The Port San Luis entrance review postdates the frozen week: every evaluated date fails closed, and the week says why without a place.
   assert.equal(week.best, null);
-  assert.match(week.headline, /^No compatible window in your free time this week: no reviewed bar or harbor-entrance assessment/);
+  assert.match(week.headline, /^No compatible window in your free time this week: the harbor-entrance review for this launch is dated after the replay time/);
   const calls = week.days.filter(d => d.state === 'call');
   assert.ok(calls.length >= 5 && calls.every(d => d.decision !== 'go') && calls.some(d => d.decision === 'cannot-recommend'), JSON.stringify(calls.map(d => d.decision)));
   assert.equal(week.too_far.apply.below_nmi, 11.2);

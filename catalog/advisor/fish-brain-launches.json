@@ -1,0 +1,41 @@
+{
+ "version": "fb-launches-v1",
+ "reviewed_at": "2026-12-09T16:45:00Z",
+ "method": "Fish Brain wave 2 (b) boat (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md): reviewed records for the two launches of the spot index, read by server/advisor/fish-brain-spot.ts as the boat answer's harbor-entrance and launch-hours inputs. Each record quotes its public sources as read on the review date. An entrance that applies with no status on file fails closed (cannot recommend) and names where the angler reads the status; a record dated after a replay's as-of is not used for that replay. Not a navigation clearance.",
+ "launches": {
+  "port-san-luis-launch": {
+   "name": "Port San Luis Boat Launch Facility",
+   "entrance": {
+    "applies": false,
+    "source": "Port San Luis has no regulated bar: 33 CFR 165.1196(a) names four bar entrances (Humboldt Bay, Noyo River, Crescent City Harbor, Estero-Morro Bay) and not Port San Luis; U.S. Coast Pilot 7 ch. 6 describes San Luis Obispo Bay as entered by buoyed routes past charted rocks, behind a 2,400-foot breakwater, with no bar",
+    "basis": [
+     {"text": "Each of the following areas is a regulated navigation area (RNA): (1) Humboldt Bay Entrance Channel ... (2) Noyo River Entrance Channel ... (3) Crescent City Harbor Entrance Channel ... (4) Estero-Morro Bay Harbor Entrance Channel", "source": "33 CFR 165.1196(a)", "url": "https://www.ecfr.gov/current/title-33/section-165.1196"},
+     {"text": "A 2,400-foot breakwater, extending southeast from Point San Luis through Whalers Island to a ledge partly bare at low water, provides some protection to vessels at anchor or at the wharves.", "source": "U.S. Coast Pilot 7, chapter 6, para (37)", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf"},
+     {"text": "All anchorages are exposed to weather from the south and southeast, which causes heavy swells.", "source": "U.S. Coast Pilot 7, chapter 6, para (35)", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf"}
+    ],
+    "caveat": "No bar is not no hazard: the harbor is open to south and southeast swell. The offshore wave and gust limits and NWS alerts still gate every trip."
+   },
+   "hours": {
+    "start": "06:00",
+    "end": "16:00",
+    "note": "daily weather permitting",
+    "source": "Port San Luis Boatyard, Sport Launch Rates page (the launch operator listed by the Port San Luis Harbor District): \"6:00 a.m - 4:00 p.m. daily weather permitting\"",
+    "url": "https://www.portsanluisboatyard.com/rates"
+   }
+  },
+  "morro-bay-public-launch": {
+   "name": "Morro Bay Public Launch Facility",
+   "entrance": {
+    "applies": true,
+    "source": "Estero-Morro Bay Harbor Entrance Channel is a regulated navigation area (33 CFR 165.1196(a)(4)); the Coast Guard Captain of the Port restricts or closes the bar and announces it by Broadcast Notice to Mariners (165.1196(c)(1)(iii)). No machine-readable bar status was found, so no status is on file for any date.",
+    "how_to_check": "the Coast Guard Broadcast Notice to Mariners (VHF-FM 16 and 22A) and the Morro Bay Rough Bar Warning Light (it flashes when seas exceed 4 ft; dark is no guarantee the bar is safe), or the harbormaster on VHF 16 or 12",
+    "basis": [
+     {"text": "The Coast Guard will notify the public of bar restrictions and bar closures via a Broadcast Notice to Mariners on VHF-FM Channel 16 and 22A.", "source": "33 CFR 165.1196(c)(1)(iii)", "url": "https://www.ecfr.gov/current/title-33/section-165.1196"},
+     {"text": "Morro Bay Rough Bar Warning Light is on the north end of the USCG and Harbormasters Office pier. The light will flash when seas exceed four feet in height. The light is extinguished for lesser bar conditions, but with no guarantee that bar is safe.", "source": "U.S. Coast Pilot 7, chapter 6, para (74)", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf"},
+     {"text": "Swells from North Pacific winter storms sometimes break across the entire entrance.", "source": "U.S. Coast Pilot 7, chapter 6, para (75)", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf"}
+    ]
+   },
+   "hours": null
+  }
+ }
+}

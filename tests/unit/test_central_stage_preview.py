@@ -114,7 +114,8 @@ def test_a_contour_region_uses_the_central_contour_stage_path(region):
     assert controller.data_paths(region) == {
         f'catalog/relief/{region}.json', f'catalog/depth-contours/{region}.geojson',
         f'dist/regions/{region}/depth-contours.geojson', f'dist/regions/{region}/depth-contours-overview.geojson',
-        f'dist/regions/{region}/region.json', 'dist/sources.html', f'regions/{region}/survey-seams.json'}
+        f'dist/regions/{region}/region.json', 'dist/sources.html', f'regions/{region}/survey-seams.json',
+        controller.FISH_BRAIN}
     assert set(overlay.inputs(region)) == {'pointer', 'catalogue', 'detail', 'overview'}
     assert region in contours.WHOLE_LINE_BUDGET_REGIONS
     # Released pointers must still agree with their contour files. Before first release, neither is required.
@@ -138,7 +139,7 @@ def test_terrain_only_stage_policy_and_scope(terrain_policy):
     assert preview.STAGE_TARGETS[region] == target(region)
     # Only the pointer and the generated register: no contour import, contour files or region.json.
     assert controller.data_paths(region) == {f'catalog/relief/{region}.json', 'dist/sources.html',
-                                             f'regions/{region}/survey-seams.json'}
+                                             f'regions/{region}/survey-seams.json', controller.FISH_BRAIN}
     assert overlay.inputs(region) == {'pointer': f'catalog/relief/{region}.json', 'catalogue': 'catalog/sources.json'}
 
 
@@ -245,6 +246,55 @@ def test_scope_admits_only_the_named_region_data(repo, base):
         controller.scope(repo, base, sha)
     with pytest.raises(controller.HoldError, match='outside the cambria-san-simeon data'):
         controller.scope(repo, base, sha, 'cambria-san-simeon')
+
+
+# The generated Fish Brain door list (scripts/advisor/build-fish-brain-regions.mjs) records each region's relief
+# pointer, so a first pointer flips that region's relief_pointer and its PR must carry the rebuilt list.
+def fish_brain(changes=None):
+    doc = {'schema_version': 1, 'method': 'fixture', 'umbrellas': [], 'regions': [
+        {'id': 'big-sur-coast', 'status': 'preview', 'relief_pointer': False},
+        {'id': 'cambria-san-simeon', 'status': 'preview', 'relief_pointer': True}]}
+    for row in doc['regions']:
+        row.update((changes or {}).get(row['id'], {}))
+    return json.dumps(doc, indent=2) + '\n'
+
+
+def first_pointer(repo, door):
+    region = 'big-sur-coast'
+    base = commit(repo, {'dist/sources.html': f'<html>reviewed\n{register.BEGIN}\nold\n{register.END}\n</html>\n',
+                         REGION_JSON: region_json([]), controller.FISH_BRAIN: fish_brain()}, 'main with the door list')
+    files = {preview.pointer_path(region): pointer_bytes(region), REGION_JSON: region_json(BOTH_CONTOURS),
+             f'dist/regions/{region}/depth-contours.geojson': '{}\n',
+             f'dist/regions/{region}/depth-contours-overview.geojson': '{}\n', controller.FISH_BRAIN: door}
+    return base, commit(repo, files, 'first pointer')
+
+
+def test_scope_admits_a_first_pointer_that_flips_only_its_fish_brain_relief_pointer(repo):
+    base, sha = first_pointer(repo, fish_brain({'big-sur-coast': {'relief_pointer': True}}))
+    assert controller.FISH_BRAIN in controller.scope(repo, base, sha, 'big-sur-coast')
+    assert controller.main(['scope', '--tree', str(repo), '--base', base, '--sha', sha, '--region', 'big-sur-coast']) == 0
+
+
+@pytest.mark.parametrize('door, match', [
+    # Re-serialised but not flipped: the candidate has the pointer, so the list must say so.
+    (json.dumps(json.loads(fish_brain())) + '\n', 'changes more than the big-sur-coast relief_pointer'),
+    (fish_brain({'big-sur-coast': {'relief_pointer': True, 'status': 'live'}}), 'changes more than'),
+    (fish_brain({'big-sur-coast': {'relief_pointer': True}, 'cambria-san-simeon': {'relief_pointer': False}}),
+     'changes more than'),
+    (fish_brain({'big-sur-coast': {'relief_pointer': True}}).replace('"fixture"', '"other"'), 'changes more than'),
+    ('not json\n', 'is not JSON'),
+], ids=['not-flipped', 'own-status', 'other-region', 'top-level', 'not-json'])
+def test_scope_holds_any_other_fish_brain_change(repo, door, match):
+    base, sha = first_pointer(repo, door)
+    with pytest.raises(controller.HoldError, match=match):
+        controller.scope(repo, base, sha, 'big-sur-coast')
+
+
+def test_scope_holds_a_fish_brain_flip_without_the_pointer(repo):
+    main = commit(repo, {controller.FISH_BRAIN: fish_brain()}, 'main with the door list')
+    sha = commit(repo, {controller.FISH_BRAIN: fish_brain({'big-sur-coast': {'relief_pointer': True}})}, 'door only')
+    with pytest.raises(controller.HoldError, match='changes more than the big-sur-coast relief_pointer'):
+        controller.scope(repo, main, sha, 'big-sur-coast')
 
 
 def contour_candidate(repo, region_doc):
