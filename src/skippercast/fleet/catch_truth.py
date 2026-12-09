@@ -38,7 +38,7 @@ from typing import Any, Callable, Iterable
 from .. import http
 from ..paths import repo_root
 from .grounds import counts, match
-from .grounds.__main__ import _private_dir, region_port_lookup, robots_policy, write_private
+from .grounds.__main__ import _private_dir, robots_policy, write_private
 
 SOURCE = "sfr"
 SCHEMA = 1
@@ -248,13 +248,28 @@ def session_for(root: Path, interval: float = MIN_INTERVAL) -> http.Session:
                         cache=_private_dir(root / "http-cache"))
 
 
+def region_port_of(region: Any) -> PortOf:
+    """City -> region port id: the one port with that place in its name, else a port whose id is the city's
+    slug (a city in two port names, or a port named after its harbor); None only for a city of no region port."""
+    from .adapters.teck_reports import match_port
+
+    ids = {p.id for p in region.ports}
+
+    def port_of(city: str | None) -> str | None:
+        slug = match.port_id(city)
+        return match_port(region, city) or (slug if slug in ids else None)
+    return port_of
+
+
 def run_collect(args: argparse.Namespace, get: Callable[[str], http.Response], root: Path,
                 region_port: PortOf | None = None, now: Callable[[], str] | None = None) -> dict[str, Any]:
     dates = counts.days(args.start, args.end)
     can_fetch = robots_policy(get)
     if not can_fetch(counts.day_url(dates[0])):
         return {"status": "refused", "reason": "robots.txt disallows the count pages"}
-    region_port = region_port or region_port_lookup(args.region)
+    if region_port is None:
+        from .config import load_region
+        region_port = region_port_of(load_region(args.region))
     now = now or (lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     writes: Counter[str] = Counter()
     results = counts.collect(dates, get, can_fetch)
