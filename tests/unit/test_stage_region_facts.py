@@ -51,7 +51,7 @@ def test_one_declaration_flip_changes_all_consumers(tmp_path, monkeypatch, capsy
         controller.scope(candidate, 'a' * 40, 'b' * 40, REGION)
     assert not (trusted / rel).exists()
 
-    expected = {rel, 'dist/sources.html', f'regions/{REGION}/survey-seams.json'}
+    expected = {rel, 'dist/sources.html', f'regions/{REGION}/survey-seams.json', controller.FISH_BRAIN}
     for mode in ('none', 'fit-whole-line'):
         # Only the trusted declaration changes; there is still no trusted release pointer.
         declare.write_text(json.dumps({
