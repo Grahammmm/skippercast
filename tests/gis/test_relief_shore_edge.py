@@ -38,6 +38,14 @@ def test_alpha_is_the_water_fraction_and_fill_closes_the_shore_strip():
     np.testing.assert_array_equal(out[:, :100, :3], rgba[:, :100, :3])
     np.testing.assert_array_equal(out[:, 108:, :3], 0)          # nothing beyond the fill distance
 
+    # Fill only shows on the mosaic's own water: NOAA water over mosaic land keeps colour, alpha 0.
+    evidence = np.ones((256, 256), dtype=bool)
+    evidence[:, 102:] = False
+    held = tiles.shore_edge(rgba, fraction, True, fill_px=8, evidence=evidence)
+    np.testing.assert_array_equal(held[:, :102], out[:, :102])
+    np.testing.assert_array_equal(held[:, 102:, 3], 0)
+    np.testing.assert_array_equal(held[..., :3], out[..., :3])
+
 
 def test_no_fill_at_certified_zooms_and_outside_the_clip_region():
     np = pytest.importorskip('numpy')
@@ -209,6 +217,50 @@ def test_render_with_water_ends_relief_at_the_noaa_shore(tmp_path, monkeypatch):
     assert land == 0 and partial > 0, (land, partial)
     # Beyond the shore band the clip leaves relief as it was (NOAA land there may be a dropped bay).
     assert far == plain_far > 0, (far, plain_far)
+
+
+def test_shore_fill_never_paints_what_qa_reads_as_land(tmp_path, monkeypatch):
+    # Morro build (run 50): NOAA water reaching over mosaic land (> +3 m, e.g. a 10 m cell on the beach)
+    # let the 30 m fill paint QA land (land_leak_pct > 0) and cells outside the mosaic. Here NOAA water
+    # covers mosaic land at x = 50..120 m; with --water the archive must still pass QA's MB-01 land test.
+    np = pytest.importorskip('numpy')
+    rio = pytest.importorskip('rasterio')
+    pytest.importorskip('scipy')
+    from pyproj import Transformer
+    from rasterio.warp import transform_bounds
+
+    from skippercast import style
+    from skippercast.relief import qa
+    from skippercast.seafloor.rough_first import read_tiles
+    from tests.gis.test_relief_render_tiles import _grid
+
+    monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, '1')
+    mosaic = np.full((30, 30), -10, dtype='float32')
+    mosaic[:, :12] = 5
+    bg = _grid(rio, tmp_path / 'mosaic.tif', mosaic, (0, 300), 10)
+    native = _grid(rio, tmp_path / 'native.tif', np.full((420, 420), -1, dtype='float32'), (-60, 360), 1)
+    row = dict(id='synthetic', resolution_m=1, path=str(native), max_zoom=15)
+    bounds = transform_bounds('EPSG:3310', 'EPSG:4326', 5, 5, 295, 295, densify_pts=21)
+    to_wgs = Transformer.from_crs('EPSG:3310', 'EPSG:4326', always_xy=True)
+    ring = [list(to_wgs.transform(px, py)) for px, py in ((50, -500), (2000, -500), (2000, 1000), (50, 1000), (50, -500))]
+    path = tmp_path / 'water.geojson'
+    path.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {}, 'geometry': {'type': 'Polygon', 'coordinates': [ring]}}]}))
+    out = tmp_path / 'shore'
+    out.mkdir()
+    tiles._render(bg, tmp_path / 'native.json', [row], bounds, out, 'synthetic', style.load().view('baked'),
+                  water=tiles.read_water(path))
+
+    land_paint = unevidenced = painted = 0
+    with rio.open(bg) as elevation:
+        for (z, x, y), blob in read_tiles((out / 'relief.pmtiles').read_bytes()).items():
+            opaque = _alpha_rgb(np, blob)[..., 3] != 0
+            elev = qa._on_tile(elevation, qa._tile_grid(z, x, y), 'float32', float('nan'))
+            land_paint += np.count_nonzero(opaque & np.isfinite(elev) & (elev > 3))
+            unevidenced += np.count_nonzero(opaque & ~np.isfinite(elev))
+            painted += np.count_nonzero(opaque)
+    assert painted > 0
+    assert (land_paint, unevidenced) == (0, 0)
 
 
 def test_shore_clip_never_changes_survey_support_or_coverage(tmp_path, monkeypatch):
