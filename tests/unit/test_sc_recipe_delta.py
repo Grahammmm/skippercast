@@ -51,7 +51,8 @@ SOURCE_PINS = {
     # 2026-12-08: rebind after 87 CoNED product-grid spacings added (San Diego, Santa Barbara, Pigeon) (catalog pin only).
     # 2026-12-08: rebind after 80 Santa Monica-Palos Verdes product-grid spacings (catalog pin only).
     # 2026-12-08: rebind after four Point Reyes to Pigeon CSMP candidates (catalog pin only).
-    'tests/unit/test_coast_recipe.py': 'a3ef10644b720a3c9d3eb5457714d7ef203f5f32cbe9b6317887c5c173dcee88',
+    # 2026-12-08: rebind after 11 San Pedro Bay-Orange County CoNED spacings (catalog pin only).
+    'tests/unit/test_coast_recipe.py': '4d805b680c8f3323b8133fd9cf1415ed699b54abe18a9004cc762b6be8286cad',
 }
 # Exactly the metadata files the existing validator reads for one recipe.
 READ_SET = {SCHEMA, 'catalog/sources.json', 'catalog/coastal-sectors.json',
