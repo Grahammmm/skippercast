@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'coastal-forecast', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'coastal-forecast', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -73,7 +73,7 @@ test('Fish Brain intake: stale, failed, empty or expired is unknown with no valu
   // A source missing from the feed, and no feed at all.
   const f = feed(); delete f.sources.tides;
   assert.equal(byId(intake.intakeLayers(f, NOW)).tides.why, 'no tide predictions in this region\'s daily feed');
-  assert.ok(intake.intakeLayers(null, NOW).filter(l => l.id !== 'nearshore-model').every(l => l.state === 'unknown' && l.why === 'no readable daily feed'));
+  assert.ok(intake.intakeLayers(null, NOW).filter(l => l.id !== 'nearshore-model' && l.id !== 'ocean-model').every(l => l.state === 'unknown' && l.why === 'no readable daily feed'));
   assert.equal(intake.intakeLayer('mpa-boundaries', {status: 'ok'}, NOW), null, 'not an intake source');
 });
 
@@ -332,6 +332,74 @@ test('Fish Brain intake: the published CDIP MOP nearshore feed gives each site\'
   const sd = byId((await door.fishBrainDoor('san-diego', {feeds: serve, now: () => NOW, nearshore: true})).intake.layers)['nearshore-model'];
   assert.equal(sd.state, 'unknown');
   assert.ok(!asked.some(u => u.endsWith('/nearshore.json')));
+});
+
+test('Fish Brain intake: the published WCOFS surface forecast gives the model frame now over the region; stale, failed or mismatched tiles are unknown', async () => {
+  // habitat_dynamics.py's habitat-dynamics.json layer wcofs-surface-forecast (3-hourly frames, epoch seconds) and its tiles.
+  const FIELDS = ['latitude', 'longitude', 'temperature_c', 'u_mps', 'v_mps', 'temperature_gradient_c_per_km'];
+  const at = hoursAgo => (NOW - hoursAgo * 3_600_000) / 1000;
+  const times = [5, 2, -1, -4].map(at);
+  const ref = (n, extra = {}) => ({path: `habitat-tiles/wcofs-surface-forecast--244-${n}-${String(n).repeat(16).slice(0, 16)}.json`, bounds: [-122, 35, -121.5, 35.5],
+    sha256: 'a'.repeat(64), bytes: 100, ...extra});
+  const manifest = ({issued = 17, status = 'ok', region = 'morro-bay', tiles = [ref(1), ref(2)], frames = times} = {}) => ({schema_version: 1, region_id: region,
+    generated_at: iso(0.5), sources: {'wcofs-surface-forecast': {data_retrieved_at: iso(16.5)}},
+    layers: {'wcofs-surface-forecast': {id: 'wcofs-surface-forecast', kind: 'forecast', status, issued_at: iso(issued), fields: FIELDS, max_age_hours: 36,
+      license: 'Public NOAA model data; retain attribution', valid_through: at(-4), frames: frames.map(time => ({time, valid_cells: 2, total_cells: 3})), tiles}}});
+  // Tile 1: at the frame now one ocean cell and one with nothing; tile 2: a cell with temperature and u but no v.
+  const tile = (n, cells, extra = {}) => ({schema_version: 1, region_id: 'morro-bay', layer_id: 'wcofs-surface-forecast', fields: FIELDS, bounds: [-122, 35, -121.5, 35.5],
+    frames: times.map((time, i) => ({time, cells: i === 1 ? cells : [[35.1, -121, 30 + i, 9, 9, 9]], valid_cells: cells.length})), ...extra});
+  const tiles = () => [tile(1, [[35.1, -121, 14, 0.1, 0.2, 0.05], [35.1, -120.96, null, null, null, null]]), tile(2, [[35.2, -121, 16, 0.3, null, 0.12]])];
+  const ocean = (m = manifest(), t = tiles(), now = NOW) => byId(intake.intakeLayers(feed(), now, null, {'ocean-model': intake.oceanModelSource(m, t, 'morro-bay')}))['ocean-model'];
+  const o = ocean();
+  assert.deepEqual([o.feed, o.batch, o.state, o.geometry, o.issued_at, o.valid_at, o.age_hours, o.lag_hours, o.max_age_hours, o.licence],
+    ['D0036', 2, 'current', 'grid 4 km (region box), surface 0 m', iso(16.5), iso(17), 17, 0.5, 36, 'Public NOAA model data; retain attribution']);
+  assert.deepEqual(o.variables.map(v => [v.name, v.units]), [['temperature_c', 'degC'], ['u_mps', 'm/s'], ['v_mps', 'm/s'], ['temperature_gradient_c_per_km', 'degC/km']]);
+  // The frame in effect now is 2 h back (never the next one, 1 h ahead); currents only where both components exist.
+  assert.deepEqual(o.values, {frame_time: iso(2), cells_with_data: 2, cells: 3, mean_temperature_c: 15, min_temperature_c: 14, max_temperature_c: 16,
+    mean_u_m_s: 0.1, mean_v_m_s: 0.2, mean_speed_m_s: 0.224, max_gradient_c_per_km: 0.12, forecast_end: iso(-4)});
+  assert.ok(!/latitude|longitude/.test(JSON.stringify(o)), 'no coordinate in the layer');
+  // Old cycle, a cycle in the future, no frame covering now, a frame now with no value: unknown, values withheld.
+  assert.equal(ocean(manifest({issued: 37})).why, 'older than 36 h (37 h)');
+  assert.equal(ocean(manifest({issued: -1})).why, 'dated in the future');
+  // 9 h on, the cycle is still inside 36 h but the last frame (4 h ahead of NOW) is 5 h back: the forecast has run out.
+  const late = ocean(manifest(), tiles(), NOW + 9 * 3_600_000);
+  assert.deepEqual([late.state, late.values, late.why], ['unknown', null, 'no model frame covers now (3-hourly frames, at most 3 h back)']);
+  const gap = byId(intake.intakeLayers(feed(), NOW, null, {'ocean-model': intake.oceanModelSource(manifest({frames: [at(4), at(-1)]}),
+    tiles().map(t => ({...t, frames: [at(4), at(-1)].map(time => ({time, cells: [[35.1, -121, 14, 0.1, 0.2, 0.05]]}))})), 'morro-bay')}))['ocean-model'];
+  assert.deepEqual([gap.state, gap.values, gap.why], ['unknown', null, 'no model frame covers now (3-hourly frames, at most 3 h back)']);
+  const blank = ocean(manifest(), [tile(1, [[35.1, -121, null, null, null, null]]), tile(2, [])]);
+  assert.deepEqual([blank.state, blank.why], ['unknown', 'the model frame now has no ocean cell with a value']);
+  // A layer that is not ok, a missing tile, another region's or layer's tile, other fields, or an unlisted frame time: failed.
+  assert.match(ocean(manifest({status: 'failed'})).why, /failed: the published layer's status is failed/);
+  for (const bad of [[tiles()[0], null], [tiles()[0]], [tiles()[0], {...tiles()[1], region_id: 'big-sur-coast'}], [tiles()[0], {...tiles()[1], layer_id: 'sst-analysis'}],
+    [tiles()[0], {...tiles()[1], fields: FIELDS.slice(0, 5)}], [tiles()[0], {...tiles()[1], frames: [{time: at(1), cells: []}]}]]) {
+    const x = ocean(manifest(), bad);
+    assert.deepEqual([x.state, x.values], ['unknown', null]);
+    assert.match(x.why, /failed: (a WCOFS tile is missing or does not match the manifest|the published layer lists no readable tiles)/);
+  }
+  // Another region's manifest or no forecast layer is no source; a daily-feed key of that name is never read.
+  assert.equal(intake.oceanModelSource(manifest({region: 'big-sur-coast'}), tiles(), 'morro-bay'), undefined);
+  assert.equal(intake.oceanModelSource({...manifest(), layers: {}}, tiles(), 'morro-bay'), undefined);
+  const smuggled = feed(); smuggled.sources['ocean-model'] = intake.oceanModelSource(manifest(), tiles(), 'morro-bay');
+  assert.match(byId(intake.intakeLayers(smuggled, NOW))['ocean-model'].why, /no readable published WCOFS surface forecast/);
+  // Through the door: Morro Bay reads habitat-dynamics.json and its tiles beside the intelligence feed; a tile path outside
+  // habitat-tiles/ is never read; without deps.ocean (the card) or for a draft no extra read is made.
+  const folder = MORRO.intelligence_feed.replace(/intelligence\.json$/, '');
+  const asked = [];
+  const serve = m => async url => { asked.push(url); return url === MORRO.daily_feed ? feed() : url === `${folder}habitat-dynamics.json` ? m
+    : url === folder + ref(1).path ? tiles()[0] : url === folder + ref(2).path ? tiles()[1] : Promise.reject(Error('no feed')); };
+  const d = byId((await door.fishBrainDoor('morro-bay', {feeds: serve(manifest()), now: () => NOW, ocean: true})).intake.layers)['ocean-model'];
+  assert.deepEqual([d.state, d.values.mean_temperature_c], ['current', 15]);
+  assert.ok(asked.includes(folder + ref(2).path));
+  asked.length = 0;
+  const odd = byId((await door.fishBrainDoor('morro-bay', {feeds: serve(manifest({tiles: [ref(1), ref(2, {path: 'habitat-tiles/../intelligence.json'})]})), now: () => NOW, ocean: true})).intake.layers)['ocean-model'];
+  assert.match(odd.why, /a WCOFS tile is missing/);
+  assert.ok(!asked.some(u => u.includes('..')));
+  asked.length = 0;
+  await door.fishBrainDoor('morro-bay', {feeds: serve(manifest()), now: () => NOW});
+  assert.ok(!asked.some(u => /habitat/.test(u)));
+  await door.fishBrainDoor('san-diego', {feeds: serve(manifest()), now: () => NOW, ocean: true});
+  assert.ok(!asked.some(u => /habitat/.test(u)));
 });
 
 test('Fish Brain intake: the door carries its own feed\'s layers; a draft takes none from the broader feed', async () => {
