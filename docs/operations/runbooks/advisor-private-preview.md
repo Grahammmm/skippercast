@@ -69,12 +69,20 @@ private preview right now." and nothing is stored.
      with that account's `users.id`. This grants the role; it does not create a session. Run the dark preflight
      shown in step 5 with the signed-in admin session. If it reports `no session`, a non-admin response, or an
      unavailable endpoint, stop and resolve that first. None of those results proves that rules are missing.
-   - **4c. Rules present.** Only if authenticated dark preflight check 6 says `no row` for rockfish, lingcod, or
-     halibut, the key holder reviews the dry run (`node scripts/advisor/import-rules.mjs` from the deployed commit)
-     and confirms the intended remote D1 database before running `node scripts/advisor/import-rules.mjs --apply`
-     without `--complete`. The current inputs yield 96 upserts across jurisdictions, not just Morro Bay. New or
-     changed rows enter `review`; unchanged active rows stay active. Re-run the dark preflight. If a required row
-     is still missing, stop with replies off rather than repeating the import. Row presence alone is not a pass.
+   - **4c. Rules present.** After a successful, smoke-tested main deploy with a changed dated rules batch, the
+     `import_rules` job dry-runs the batch, checks for the `skippercast` D1 database used by the private preview,
+     and applies it with the existing GitHub Actions Cloudflare credential. No key-holder step. New or changed
+     rows enter `review`; unchanged active rows stay active. The import does not turn on or share the preview.
+     If the job reports a permission denial, stop and report `NEEDS G` on AGE-915: the existing credential needs
+     **Account → D1 → Edit** on the SkipperCast account. Do not create or replace credentials. Re-run the dark
+     preflight; if a required row is missing, stop with replies off and hand off to the release owner rather than
+     manually importing or repeating the import. Row presence alone is not a pass.
+
+   For the first batch, verify that the job succeeded for the deployed main SHA and run
+   `node scripts/advisor/eval.mjs --questions <approved-private-questions-file> --rules-coverage` from that SHA.
+   Record only the aggregate source-date candidate and gap counts on AGE-915 (expected: 18 and 32), with the
+   successful import run link. This evaluator checks the deployed revision's inputs offline; it does not query D1
+   or substitute for the authenticated preflight.
 
 5. **Activate the Central rules rows.** New and changed rules rows are imported as `review`, and while a row is in `review` the
    friend tells the visitor to double-check for that fish on every day. In Admin → Rules, for EVERY `california-central`
