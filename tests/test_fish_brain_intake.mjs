@@ -39,7 +39,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['buoy-46215', 'buoy-46215-swell', 'currents', 'tides', 'water-level']);
+  assert.deepEqual(Object.keys(L).sort(), ['buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'currents', 'model-gfs_global', 'model-ncep_gfswave016', 'sst', 'tides', 'water-level']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -74,7 +74,48 @@ test('Fish Brain intake: stale, failed, empty or expired is unknown with no valu
   const f = feed(); delete f.sources.tides;
   assert.equal(byId(intake.intakeLayers(f, NOW)).tides.why, 'no tide predictions in this region\'s daily feed');
   assert.ok(intake.intakeLayers(null, NOW).every(l => l.state === 'unknown' && l.why === 'no readable daily feed'));
-  assert.equal(intake.intakeLayer('sst', {status: 'ok'}, NOW), null, 'not a batch-1 source');
+  assert.equal(intake.intakeLayer('mpa-boundaries', {status: 'ok'}, NOW), null, 'not an intake source');
+});
+
+test('Fish Brain intake batch 2: SST and chlorophyll grids and model forecasts (daily feed shapes) are dated layers', () => {
+  // Shapes as the published Morro Bay daily feed carries them (values invented): a grid with per-cell samples, and a
+  // forecast with a model cycle, per-point hourly arrays (unix seconds) and hourly_units.
+  const H = 3600, t0 = Math.floor((NOW - 2 * 3_600_000) / 1000);
+  const hourly = (vals, extra = {}) => ({time: [0, 1, 2, 3, 4].map(i => t0 + i * H), ...vals, ...extra});
+  const wave = (hs, dir) => ({hourly_units: {time: 'unixtime', wave_height: 'ft', wave_period: 's', wave_direction: '°', swell_wave_height: 'ft', swell_wave_period: 's', swell_wave_direction: '°'},
+    hourly: hourly({wave_height: [9, 9, hs, 9, 9], wave_period: [1, 1, 12, 1, 1], wave_direction: [0, 0, dir, 0, 0], swell_wave_height: [0, 0, 4, 0, 0], swell_wave_period: [0, 0, 14, 0, 0], swell_wave_direction: [0, 0, null, 0, 0]})});
+  const f = feed();
+  const put = ([k, v]) => { f.sources[k] = v; };
+  put(src('sst', {sample_at: iso(32), units: {analysed_sst: 'degree_C'}, license: 'free/open GHRSST; attribute NOAA CoastWatch',
+    samples: [{analysed_sst: 13.5, latitude: 35, longitude: -121}, {analysed_sst: 14.5}, {analysed_sst: null}]}, {max: 72}));
+  put(src('chlorophyll', null, {status: 'failed', max: 96}));
+  f.sources.chlorophyll.issue = 'ValueError: Legacy NOAA chlorophyll access on hold pending a permitted source';
+  put(src('model-ncep_gfswave016', {model: 'ncep_gfswave016', sample_at: iso(8), meta: {cycle_iso: iso(8), data_end_time: t0 + 190 * H}, points: [wave(5, 350), wave(7, 10)]}, {max: 36}));
+  put(src('model-gfs_global', {model: 'gfs_global', meta: {cycle_iso: iso(40)}, points: []}, {max: 36}));
+  const L = byId(intake.intakeLayers(f, NOW));
+  const s = L.sst;
+  assert.deepEqual([s.feed, s.batch, s.state, s.geometry, s.valid_at, s.age_hours, s.max_age_hours], ['D0007', 2, 'current', 'grid 5 km (region box)', iso(32), 32, 72]);
+  assert.deepEqual(s.values, {cells_with_data: 2, cells: 3, mean_sst: 14, min_sst: 13.5, max_sst: 14.5});
+  assert.deepEqual(s.variables, [{name: 'analysed_sst', units: 'degree_C'}]);
+  assert.match(s.licence, /GHRSST/);
+  assert.deepEqual([L.chlorophyll.feed, L.chlorophyll.state, L.chlorophyll.values], ['D0056', 'unknown', null]);
+  assert.match(L.chlorophyll.why, /failed: ValueError: Legacy NOAA chlorophyll access on hold/);
+  const w = L['model-ncep_gfswave016'];
+  assert.deepEqual([w.feed, w.state, w.geometry, w.valid_at, w.age_hours, w.lag_hours], ['D0083', 'current', '2 forecast points (region)', iso(8), 8, 7.8]);
+  // The hour in effect now, averaged over points; directions 350 and 10 average to 0 (north), never 180; a variable no
+  // point gives stays null and is listed.
+  assert.deepEqual([w.values.points_with_data, w.values.wave_height, w.values.wave_period, w.values.wave_direction, w.values.swell_wave_direction], [2, 6, 12, 0, null]);
+  assert.deepEqual(w.unknown, ['swell_wave_direction']);
+  assert.deepEqual(w.variables.find(v => v.name === 'wave_height'), {name: 'wave_height', units: 'ft'});
+  const g = L['model-gfs_global'];
+  assert.deepEqual([g.feed, g.state, g.values], ['D0093', 'unknown', null]);
+  assert.match(g.why, /older than 36 h/);
+  // A forecast whose hours have all run out has no values, and an ECMWF run is labelled with no registry id.
+  const [, ran] = src('model-ecmwf_wam', {model: 'ecmwf_wam', meta: {cycle_iso: iso(10)}, points: [{hourly: {time: [t0 - 10 * H], wave_height: [3]}}]}, {max: 36});
+  const e = intake.intakeLayer('model-ecmwf_wam', ran, NOW);
+  assert.deepEqual([e.feed, e.state, e.values, e.why], ['no registry id', 'unknown', null, 'no usable values in the source']);
+  assert.match(e.licence, /ECMWF/);
+  assert.ok(!/latitude|longitude/.test(JSON.stringify(L)), 'no coordinate in a layer');
 });
 
 test('Fish Brain intake: freshness is judged on unrounded times; future-dated or just past max age is unknown', () => {

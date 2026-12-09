@@ -3,8 +3,9 @@
 // grid, never a coordinate), when (issued = when the pipeline read it, valid = the time the data is for), which registry
 // feed it is (TOP30-AND-GAPS-v2 D-number), its licence and its lag. A layer that is stale, failed, absent or empty is
 // `unknown` with its values withheld (null) and a reason; a single missing value stays null and is listed in `unknown`,
-// never read as zero. Batch 1 (swell direction and period, buoys, tides, surface currents) reads sources the region's
-// daily feed already carries; later batches add feeds to the pipeline and a row here. Pure: no fetch, no clock.
+// never read as zero. Batch 1 (swell direction and period, buoys, tides, surface currents) and batch 2 (SST and chlorophyll
+// grids, GFS-Wave, GFS and ECMWF forecasts) read sources the region's daily feed already carries; later batches add feeds
+// to the pipeline and a row here. Pure: no fetch, no clock.
 export const FISH_BRAIN_INTAKE_VERSION = 'fb-intake-v1';
 
 export interface IntakeVariable {name: string; units: string}
@@ -28,6 +29,8 @@ const rows = (v: unknown): Row[] => Array.isArray(v) ? v.filter((r): r is Row =>
 interface Kind {
   feed: string; batch: number; name: (key: string) => string; geometry: (key: string, data: Record<string, unknown>) => string;
   variables: readonly string[]; max_age_hours: number; licence: string;
+  /** Per-variable units when the source does not keep them in `data.units`. */
+  units?: (data: Record<string, unknown>) => Record<string, unknown>;
   /** valid time and values from the source's data; null values = no usable data in it. */
   read: (data: Record<string, unknown>, now: number) => {valid: number | null; values: Record<string, unknown> | null};
 }
@@ -42,6 +45,56 @@ function latest(data: Record<string, unknown>, variables: readonly string[]) {
 
 const BUOY_VARS = ['WVHT', 'DPD', 'APD', 'MWD', 'WDIR', 'WSPD', 'GST', 'WTMP', 'ATMP', 'PRES'] as const;
 const SWELL_VARS = ['WVHT', 'SwH', 'SwP', 'SwD', 'WWH', 'WWP', 'WWD', 'MWD'] as const;
+
+/** A grid's cells that hold the variable, summarised (mean, min, max); an empty grid is no values, never a zero field. */
+function gridSummary(d: Record<string, unknown>, variable: string, prefix: string, digits: number) {
+  const cells = rows(d.samples).map(r => num(r[variable])).filter((v): v is number => v !== null);
+  const valid = time(d.sample_at);
+  if (!cells.length) return {valid, values: null};
+  const r = (x: number) => Math.round(x * 10 ** digits) / 10 ** digits;
+  return {valid, values: {cells_with_data: cells.length, cells: rows(d.samples).length, [`mean_${prefix}`]: r(cells.reduce((s, v) => s + v, 0) / cells.length),
+    [`min_${prefix}`]: r(Math.min(...cells)), [`max_${prefix}`]: r(Math.max(...cells))}};
+}
+
+const WAVE_VARS = ['wave_height', 'wave_period', 'wave_direction', 'swell_wave_height', 'swell_wave_period', 'swell_wave_direction'] as const;
+const WIND_VARS = ['wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m'] as const;
+const ECMWF = 'ECMWF open data (CC BY 4.0); attribute ECMWF';
+const MODELS = [
+  {model: 'ncep_gfswave016', feed: 'D0083', name: 'NOAA GFS-Wave (WAVEWATCH III) wave forecast', variables: WAVE_VARS, licence: NOAA},
+  {model: 'gfs_global', feed: 'D0093', name: 'NOAA GFS wind forecast', variables: WIND_VARS, licence: NOAA},
+  {model: 'ecmwf_wam', feed: 'no registry id', name: 'ECMWF WAM wave forecast', variables: WAVE_VARS, licence: ECMWF},
+  {model: 'ecmwf_ifs025', feed: 'no registry id', name: 'ECMWF IFS 0.25 degree wind forecast', variables: WIND_VARS, licence: ECMWF},
+] as const;
+const modelUnits = (d: Record<string, unknown>) => (rows(d.points)[0]?.hourly_units ?? {}) as Record<string, unknown>;
+
+/**
+ * A model forecast at the current hour across its region points: valid = the model run (cycle) time, values = the mean
+ * over points of each variable at the hour in effect now (directions as a circular mean). A forecast that has run out
+ * (no hour covers now) has no values; a variable no point gives stays null.
+ */
+function modelNow(d: Record<string, unknown>, variables: readonly string[], now: number) {
+  const meta = (d.meta ?? {}) as Record<string, unknown>;
+  const valid = time(meta.cycle_iso) ?? time(d.sample_at);
+  const at = rows(d.points).map(p => {
+    const hourly = (p.hourly ?? {}) as Record<string, unknown>;
+    const times = Array.isArray(hourly.time) ? hourly.time.map(t => num(t)) : [];
+    const i = times.findIndex(t => t !== null && t * 1000 <= now && now < t * 1000 + HOUR);
+    return i < 0 ? null : Object.fromEntries(variables.map(v => [v, Array.isArray(hourly[v]) ? num((hourly[v] as unknown[])[i]) : null]));
+  }).filter((x): x is Record<string, number | null> => x !== null);
+  if (!at.length) return {valid, values: null};
+  const values: Record<string, unknown> = {points_with_data: at.length};
+  for (const v of variables) {
+    const xs = at.map(p => p[v]).filter((x): x is number => x !== null);
+    if (!xs.length) { values[v] = null; continue; }
+    const deg = Math.PI / 180;
+    values[v] = /direction/.test(v)
+      ? Math.round((Math.atan2(xs.reduce((s, x) => s + Math.sin(x * deg), 0), xs.reduce((s, x) => s + Math.cos(x * deg), 0)) / deg + 360) % 360)
+      : Math.round(xs.reduce((s, x) => s + x, 0) / xs.length * 10) / 10;
+  }
+  const end = num(meta.data_end_time);
+  if (end !== null) values.forecast_end = new Date(end * 1000).toISOString();
+  return {valid, values: variables.some(v => values[v] !== null) ? values : null};
+}
 
 // The batch-1 feeds, keyed by the daily feed's source id. Registry ids: D0081 NDBC met and waves, D0095 CO-OPS tide
 // predictions, D0069 HF radar surface currents (TOP30-AND-GAPS-v2 ranks 4, 7, 3).
@@ -76,15 +129,29 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
   {match: /^water-level$/, kind: {feed: 'D0094', batch: 1, name: () => 'NOAA CO-OPS observed water level (preliminary)',
     geometry: (_k, d) => `station ${typeof d.station === 'string' ? d.station : 'unnamed'}`, variables: ['height_ft'], max_age_hours: 6, licence: NOAA,
     read: d => latest(d, ['height_ft'])}},
+  // Batch 2: gridded ocean and model-forecast sources the daily feed already carries. D0007 Geo-Polar Blended SST
+  // (the region's SST grid), D0056 VIIRS merged chlorophyll (on hold upstream today, so unknown), D0083 GFS-Wave and
+  // D0093 GFS atmosphere; ECMWF WAM and IFS have no registry id.
+  {match: /^sst$/, kind: {feed: 'D0007', batch: 2, name: () => 'NOAA Geo-Polar Blended night SST, 5 km', geometry: () => 'grid 5 km (region box)',
+    variables: ['analysed_sst'], max_age_hours: 72, licence: NOAA, read: d => gridSummary(d, 'analysed_sst', 'sst', 2)}},
+  {match: /^chlorophyll$/, kind: {feed: 'D0056', batch: 2, name: () => 'VIIRS merged chlorophyll, near real time', geometry: () => 'grid 4 km (region box)',
+    variables: ['chlorophyll'], max_age_hours: 96, licence: NOAA, read: d => gridSummary(d, 'chlorophyll', 'chl', 3)}},
+  ...MODELS.map(m => ({match: new RegExp(`^model-${m.model}$`), kind: {feed: m.feed, batch: 2, name: () => m.name,
+    geometry: (_k: string, d: Record<string, unknown>) => `${rows(d.points).length} forecast points (region)`, variables: m.variables,
+    max_age_hours: 36, licence: m.licence, units: modelUnits, read: (d: Record<string, unknown>, now: number) => modelNow(d, m.variables, now)} as Kind})),
 ];
 
-/** Batch-1 feeds every region should carry; when its daily feed has none of one, an unknown layer says so. */
+/** Batch feeds every region should carry; when its daily feed has none of one, an unknown layer says so. */
 const EXPECTED: {id: string; feed: string; batch: number; name: string; match: RegExp; why: string}[] = [
   {id: 'buoy', feed: 'D0081', batch: 1, name: 'NDBC buoy observations', match: /^buoy-[0-9A-Za-z]+$/, why: 'no NDBC buoy in this region\'s daily feed'},
   {id: 'buoy-swell', feed: 'D0081', batch: 1, name: 'NDBC swell components (direction and period)', match: /^buoy-[0-9A-Za-z]+-swell$/, why: 'no buoy swell components in this region\'s daily feed'},
   {id: 'tides', feed: 'D0095', batch: 1, name: 'NOAA CO-OPS tide predictions', match: /^tides$/, why: 'no tide predictions in this region\'s daily feed'},
   {id: 'currents', feed: 'D0069', batch: 1, name: 'HF radar surface currents', match: /^currents$/, why: 'no HF radar currents in this region\'s daily feed'},
   {id: 'water-level', feed: 'D0094', batch: 1, name: 'NOAA CO-OPS observed water level', match: /^water-level$/, why: 'no observed water level in this region\'s daily feed (CO-OPS observes it at 7 region tide stations; collector PR #4118)'},
+  {id: 'sst', feed: 'D0007', batch: 2, name: 'NOAA Geo-Polar Blended SST', match: /^sst$/, why: 'no SST grid in this region\'s daily feed'},
+  {id: 'chlorophyll', feed: 'D0056', batch: 2, name: 'VIIRS merged chlorophyll', match: /^chlorophyll$/, why: 'no chlorophyll grid in this region\'s daily feed'},
+  {id: 'model-ncep_gfswave016', feed: 'D0083', batch: 2, name: 'NOAA GFS-Wave forecast', match: /^model-ncep_gfswave016$/, why: 'no GFS-Wave forecast in this region\'s daily feed'},
+  {id: 'model-gfs_global', feed: 'D0093', batch: 2, name: 'NOAA GFS wind forecast', match: /^model-gfs_global$/, why: 'no GFS forecast in this region\'s daily feed'},
 ];
 
 const unknownLayer = (e: {id: string; feed: string; batch: number; name: string}, why: string, licence = NOAA, max = 0): IntakeLayer => ({id: e.id, feed: e.feed,
@@ -96,7 +163,7 @@ export function intakeLayer(key: string, source: Source | null | undefined, now:
   const kind = KINDS.find(k => k.match.test(key))?.kind;
   if (!kind) return null;
   const data = source?.data && typeof source.data === 'object' ? source.data : null;
-  const units = (data?.units ?? {}) as Record<string, unknown>;
+  const units = (data && kind.units ? kind.units(data) : data?.units ?? {}) as Record<string, unknown>;
   const max = num(source?.max_age_hours) ?? kind.max_age_hours;
   const issued = time(source?.data_retrieved_at) ?? time(source?.last_success_at) ?? time(source?.checked_at);
   const base = {id: key, feed: kind.feed, name: kind.name(key), batch: kind.batch, geometry: data ? kind.geometry(key, data) : 'none',
