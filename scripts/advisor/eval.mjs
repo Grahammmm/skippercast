@@ -371,7 +371,7 @@ async function rulesCoverage(args) {
   const {DATED_RULES} = await import(new URL('server/advisor/answers/dated-rules.ts', root));
   const {isDate} = await import(new URL('server/advisor/score/legal.ts', root));
   const {localDate} = await import(new URL('server/advisor/answers/time.ts', root));
-  const {importRows, rulesSql} = await import('./import-rules.mjs');
+  const {DATASET_ORIGIN, datasetRows, importRows, rulesSql} = await import('./import-rules.mjs');
   const knownDated = new Set(DATED_RULES.map(r => r.id));
   const scoped = new Set(DATED_RULES.filter(r => Array.isArray(r.species)).map(r => r.id));
   const rows = [];
@@ -386,7 +386,10 @@ async function rulesCoverage(args) {
     const now = Date.parse(spec.as_of), probes = [], reasons = coverage_note ? [coverage_note] : [];
     const {db, sql} = advisorDatabase();
     try {
-      sql.exec(rulesSql(importRows(now)));
+      const published = importRows(now);
+      const dataset = datasetRows(now).filter(r => r.reviewed_at.slice(0, 10) <= localDate(now));
+      sql.exec(rulesSql(published));
+      sql.exec(rulesSql(dataset, {origin: DATASET_ORIGIN}));
       for (const step of tool_plan) {
         if (step?.tool !== 'get_rules' || typeof step.input?.species_key !== 'string' || !step.input.species_key.trim()) fail('expected get_rules probe with species_key');
         const {region, species_key, date} = step.input;
@@ -398,14 +401,22 @@ async function rulesCoverage(args) {
         const {result} = await getRules.run({region, species_key, date: trip_day}, {db, now, contact: {home_port: spec.port}, settings: {}});
         if (result.region !== region) fail('tool region differed from the pinned region');
         const dated = (result.dated_rules ?? []).filter(r => scoped.has(r.id) || dated_rule_ids.includes(r.id));
-        // Every table row here was imported by this replay, so its `checked` is the replay clock (as_of), not a date
-        // anyone checked the source. Only dated rules carry a real source-check date; table rows never make a candidate.
-        const replay_stamped = result.rules.length;
-        const matches = dated.filter(r => /^https:\/\//.test(r.source_url) && isDate(r.checked)
-          && !judgeQuestion({...spec, reply_not: []}, `${r.source_name}; checked ${r.checked}.`).length)
+        // get_rules omits table IDs. Match a shown row to its seeded citation; an ambiguous
+        // citation (also present in the published feed) cannot prove a dataset date.
+        const key = (r, checked) => JSON.stringify([r.species_key, r.source_name, r.source_url, checked, r.review_due]);
+        const citations = rows => new Set(rows.filter(r => r.jurisdiction === jurisdiction)
+          .map(r => key(r, r.reviewed_at.slice(0, 10))));
+        const replayCitations = citations(published), datasetCitations = citations(dataset);
+        const replay_stamped = result.rules.filter(r => replayCitations.has(key(r, r.checked))).length;
+        const fromDataset = result.rules.filter(r => datasetCitations.has(key(r, r.checked)) && !replayCitations.has(key(r, r.checked)));
+        const matchesCitation = r => /^https:\/\//.test(r.source_url) && isDate(r.checked)
+          && !judgeQuestion({...spec, reply_not: []}, `${r.source_name}; checked ${r.checked}.`).length;
+        const matches = dated.filter(matchesCitation)
           .map(r => ({source_url: r.source_url, checked: r.checked, review_required: r.review_required,
             dated_rule_id: r.id, applies: r.applies, status: r.status}));
-        if (!matches.length) reasons.push(replay_stamped
+        matches.push(...fromDataset.filter(matchesCitation).map(r => ({source_url: r.source_url, checked: r.checked,
+          review_required: r.stale, import_origin: DATASET_ORIGIN})));
+        if (!matches.length) reasons.push(replay_stamped && !fromDataset.length
           ? `no source-check evidence for ${species_key} in ${region}: ${replay_stamped} table row(s) carry only the replay date`
           : `no matching source and date for ${species_key} in ${region}`);
         probes.push({region: result.region, jurisdiction, species_key, trip_day, replay_stamped, matches});

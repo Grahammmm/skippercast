@@ -21,6 +21,7 @@ globalThis.BUILD_ID = 'build-test';
 const importer = await import('../scripts/advisor/import-rules.mjs');
 const {lookupRules, markJurisdictionForReview, isStale, ruleKeys} = await import('../server/advisor/answers/rules.ts');
 const {TOOL_BY_NAME} = await import('../server/advisor/tools/index.ts');
+const {TOOL_RESULT_MAX} = await import('../server/advisor/tools/tool.ts');
 const {advisorSettings} = await import('../server/advisor/settings.ts');
 const {runTurn} = await import('../server/advisor/engine.ts');
 
@@ -43,6 +44,22 @@ function seeded(now = T0) {
 }
 
 // ---- the importer --------------------------------------------------------------------
+
+dbTest('Morro Bay get_rules shows dated dataset rows within the tool result limit', async t => {
+  const now = Date.parse('2026-12-08T18:00:00Z');
+  const {db, sql} = seeded(now);
+  t.after(() => sql.close());
+  sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
+  const tool = TOOL_BY_NAME.get('get_rules');
+  for (const species_key of ['rockfish', 'lingcod', 'dungeness']) {
+    const {result} = await tool.run({region: 'morro-bay', species_key}, {db, now, contact: {home_port: 'morro-bay'}, settings: {}});
+    assert.equal(result.region, 'morro-bay');
+    assert.ok(JSON.stringify(result).length <= TOOL_RESULT_MAX);
+    // Only the dataset, not the published-feed rows stamped Dec 8, carries this date.
+    assert.ok(result.rules.some(r => r.species_key === species_key && r.stale && r.checked === '2026-12-06'), species_key);
+    assert.match(result.note, /double-check/);
+  }
+});
 
 test('the importer reads every regulations file: one per jurisdiction, each species in each file becomes a row', () => {
   const files = regulationFiles();
@@ -391,8 +408,6 @@ function longRows(sql, count) {
       .run(`long${i}`, `Lingcod area ${i}`, LONG, LONG, LONG, 'active');
   }
 }
-const {TOOL_RESULT_MAX} = await import('../server/advisor/tools/tool.ts');
-
 for (const [count, date, status] of [[1, '2027-01-01', 'check_cdfw'], [3, '2027-01-01', 'check_cdfw'], [5, '2026-11-28', 'in_force']]) {
   dbTest(`get_rules reaches the model whole with ${count} long local row(s) + the table row on ${date}: dated rule, its guidance and whole rows`, async () => {
     const {sql, db} = seeded();
