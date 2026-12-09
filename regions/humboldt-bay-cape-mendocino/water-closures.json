@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "region": "humboldt-bay-cape-mendocino",
+  "note": "Approximate closures across short gaps in the official NOAA CUSP shoreline on tidal channels around Humboldt Bay; each joins NOAA shoreline at both ends, so the channel landward of it is not joined to the land face and the bay stays ocean.",
+  "closures": [
+    {
+      "id": "mad-river-slough-tyee-city",
+      "name": "Mad River Slough at Tyee City",
+      "line": [[-124.12712, 40.90793], [-124.12673, 40.90808]]
+    },
+    {
+      "id": "mad-river-mckinleyville",
+      "name": "Mad River near the US 101 crossing, McKinleyville",
+      "line": [[-124.09332, 40.91700], [-124.09311, 40.91659]]
+    },
+    {
+      "id": "freshwater-slough-myrtletown",
+      "name": "Freshwater Slough near Myrtletown",
+      "line": [[-124.12032, 40.79546], [-124.12032, 40.79580]]
+    }
+  ]
+}
