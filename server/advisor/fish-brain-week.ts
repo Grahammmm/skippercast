@@ -18,6 +18,7 @@ import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
 import {doorRegions} from './fish-brain-door.ts';
 import {HABITAT, SPOT_PRESETS} from './fish-brain-spot-card.ts';
+import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {ClientError} from '../errors.ts';
 import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type ShoreRequest, type SpotDecision, type SpotIndex,
   type SpotInputs, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
@@ -42,7 +43,7 @@ export interface WeekResult {
   data: SpotResult['data'] | null;
 }
 export interface WeekInputs {week: FrozenWeek; index: SpotIndex; rules: SpotRules; local_surf?: SpotInputs['local_surf']; entrance?: SpotInputs['entrance'];
-  habitat?: SpotInputs['habitat']; search_cap?: number}
+  habitat?: SpotInputs['habitat']; search_cap?: number; cache?: SpotInputs['cache']}
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
 const minutes = (hhmm: string): number | null => { const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm); return m ? +m[1]! * 60 + +m[2]! : null; };
@@ -113,7 +114,7 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
     if (start >= e0) return day('no-trip', `your free time on this date had passed by the replay time (${hhmm(now.min)} Pacific)`);
     if (!points) return day('no-forecast', `no forecast yet: ${why ?? 'the issued forecast has no hours for this date'}`);
     const result = evaluate({...req, date, available: {start: hhmm(start), end: req.available.end}} as SpotRequest,
-      {index, day: dayOf(week, date)!, rules: inp.rules, local_surf: inp.local_surf, entrance: inp.entrance, habitat: inp.habitat, search_cap: left});
+      {index, day: dayOf(week, date)!, rules: inp.rules, local_surf: inp.local_surf, entrance: inp.entrance, habitat: inp.habitat, search_cap: left, cache: inp.cache});
     left = Math.max(0, left - (result.search?.checked ?? 0));
     if (result.decision === 'no-call') return day('no-forecast', `no forecast yet for your free time: ${result.reasons[0] ?? 'not covered'}`, result);
     // FB04 ranks a hazard at one sector above another sector's missing hours: say when part of the free time is unknown.
@@ -213,5 +214,5 @@ export async function fishBrainWeekCard(db: D1Database | null | undefined, now: 
       reach: null, too_far: null, corrections: [], data: null};
   }
   const rules = await weekRules(db, week.region_id, trip.species, week.dates.map(d => d.date), now);
-  return {...head, ...weekWindow(trip, ask.days, {week, index, rules, habitat: HABITAT}, ask.too_far)};
+  return {...head, ...weekWindow(trip, ask.days, {week, index, rules, habitat: HABITAT, cache: FISH_BRAIN_CACHE}, ask.too_far)};
 }
