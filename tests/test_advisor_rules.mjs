@@ -61,6 +61,25 @@ dbTest('Morro Bay get_rules shows dated dataset rows within the tool result limi
   }
 });
 
+dbTest('get_rules does not mix Northern and Central/Southern vermilion limits', async t => {
+  const now = Date.parse('2026-12-08T18:00:00Z');
+  const {db, sql} = advisorDatabase();
+  t.after(() => sql.close());
+  // Isolate the conflicting species rules so group rows cannot hide a bad row behind the tool cut.
+  const dataset = importer.datasetRows(now).filter(r => r.species_key === 'vermilion');
+  sql.exec(importer.rulesSql(dataset, {origin: importer.DATASET_ORIGIN}));
+  const tool = TOOL_BY_NAME.get('get_rules');
+  for (const [region, limit] of [['crescent-city', 4], ['morro-bay', 2], ['southern-california', 2]]) {
+    const {result} = await tool.run({region, species_key: 'vermilion'}, {db, now, contact: {home_port: region}, settings: {}});
+    assert.equal(result.region, region);
+    assert.ok(JSON.stringify(result).length <= TOOL_RESULT_MAX);
+    assert.equal(result.rules_not_shown, undefined, region);
+    const shown = result.rules.filter(r => r.species_key === 'vermilion' && r.checked === '2026-12-06');
+    assert.ok(shown.length > 0, `no dated vermilion rule for ${region}`);
+    assert.deepEqual([...new Set(shown.map(r => r.bag_limit))], [limit], region);
+  }
+});
+
 test('the importer reads every regulations file: one per jurisdiction, each species in each file becomes a row', () => {
   const files = regulationFiles();
   assert.equal(files.length, 5, 'central, mendocino, northern, san-francisco, southern');

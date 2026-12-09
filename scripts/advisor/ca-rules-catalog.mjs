@@ -7,13 +7,41 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {isDate} from '../../server/advisor/score/legal.ts';
 import {speciesKeyFor} from './import-rules.mjs';
 
-const AREAS = ['northern', 'mendocino', 'san-francisco', 'central', 'southern'].map(a => `california-${a}`);
+const AREAS = ['northern', 'mendocino', 'san-francisco', 'central', 'southern'];
+const NORTH_OF_CONCEPTION = AREAS.slice(0, -1);
+// A table row applies to its whole jurisdiction. Only map dataset area labels
+// to jurisdictions they cover; do not infer scope from "california" or a name
+// containing "statewide". Keep partial jurisdictions out of the table.
+const AREA_SCOPE = new Map([
+  ...['California statewide ocean waters', 'Statewide', 'Statewide ocean waters',
+    'Statewide (all Groundfish Management Areas)', 'Statewide (state waters and state rules for landings)',
+    'Statewide ocean waters and San Francisco Bay District'].map(name => [name, AREAS]),
+  ['Northern Groundfish Management Area', ['northern']],
+  ['Mendocino Groundfish Management Area', ['mendocino']],
+  ['San Francisco Groundfish Management Area', ['san-francisco']],
+  ['Central Groundfish Management Area (Pigeon Point to Point Conception)', ['central']],
+  ['Southern Groundfish Management Area (Point Conception to U.S./Mexico border)', ['southern']],
+  ['Mendocino, San Francisco, Central and Southern Groundfish Management Areas', AREAS.slice(1)],
+  ['Central and Southern GMAs (statewide rule)', ['central', 'southern']],
+  ['North of Point Conception', NORTH_OF_CONCEPTION],
+  ['Fishing Zones 1-5: California/Oregon border to Point Conception', NORTH_OF_CONCEPTION],
+  ['South of Point Conception', ['southern']],
+  ['North of Point Arena', ['northern', 'mendocino']],
+  ['Statewide (except south of Point Conception from March 15 to June 15)', NORTH_OF_CONCEPTION],
+  ['California Klamath Management Zone (KMZ)', ['northern']],
+  ['Fort Bragg', ['mendocino']],
+  ['San Francisco', ['san-francisco']],
+  ['Monterey', ['central', 'southern']],
+  ['Del Norte, Humboldt and Mendocino counties', ['northern', 'mendocino']],
+  // The county boundary splits the San Francisco GMA; the rule also excludes the bays.
+  ['All counties other than Del Norte, Humboldt and Mendocino', ['central', 'southern']],
+]);
 const OUTPUT = fileURLToPath(new URL('../../catalog/advisor/ca-rules-2026.json', import.meta.url));
 const FIELDS = ['species_label', 'size_min_in', 'size_max_in', 'bag_limit', 'bag_notes', 'depth_limit_ft', 'gear_notes'];
 const seasonDate = value => value == null || isDate(value) || (/^\d{2}-\d{2}$/.test(value) && isDate(`2024-${value}`));
 
 export function convertRules(dir) {
-  const counts = {read: 0, kept_confirmed: 0, skipped_likely: 0, skipped_federal: 0, skipped_unknown_species: 0};
+  const counts = {read: 0, kept_confirmed: 0, skipped_likely: 0, skipped_federal: 0, skipped_unknown_species: 0, skipped_restricted_area: 0};
   const rows = [], seen = new Set();
   for (const file of readdirSync(dir).filter(f => f.endsWith('.json')).sort()) {
     const data = JSON.parse(readFileSync(join(dir, file), 'utf8'));
@@ -27,10 +55,13 @@ export function convertRules(dir) {
       if (rule.jurisdiction === 'federal') { counts.skipped_federal++; continue; }
       const species_key = speciesKeyFor(rule.species_key);
       if (species_key === 'other') { counts.skipped_unknown_species++; continue; }
-      const areas = rule.jurisdiction === 'california' ? AREAS : [rule.jurisdiction];
-      if (areas.some(a => !AREAS.includes(a)) || rule.region !== '*') throw Error(`${rule.id}: unexpected scope`);
+      if ((rule.jurisdiction !== 'california' && !AREAS.some(a => `california-${a}` === rule.jurisdiction))
+          || rule.region !== '*') throw Error(`${rule.id}: unexpected scope`);
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(rule.id ?? '') || seen.has(rule.id)) throw Error(`${rule.id}: missing or duplicate rule id`);
       seen.add(rule.id);
+      const areas = (AREA_SCOPE.get(rule.area?.name) ?? []).map(a => `california-${a}`)
+        .filter(a => rule.jurisdiction === 'california' || rule.jurisdiction === a);
+      if (!areas.length) { counts.skipped_restricted_area++; continue; }
       const latest = (rule.sources ?? []).reduce((best, s) => {
         if (!isDate(s.access_date)) throw Error(`${rule.id}: invalid source access date`);
         return !best || s.access_date > best.access_date || (s.access_date === best.access_date && s.url === rule.source_url) ? s : best;

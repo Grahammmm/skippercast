@@ -14,21 +14,32 @@ test('catalog conversion is deterministic, keeps only scoped confirmed rules and
   t.after(() => rmSync(dir, {recursive: true, force: true}));
   const input = join(dir, 'rules.json');
   const base = {id: 'ca-example', confidence: 'CONFIRMED', jurisdiction: 'california', region: '*', species_key: 'lingcod',
+    area: {name: 'Statewide ocean waters'},
     species_label: 'Lingcod', source_url: 'https://example.invalid/older', season_open: '11-01', season_close: '03-31',
     sources: [{url: 'https://example.invalid/newer', title: 'Newer rule text', access_date: '2026-12-06'},
       {url: 'https://example.invalid/older', title: 'Older rule text', access_date: '2026-12-03'}], notes: 'Not an advisor field'};
   writeFileSync(input, JSON.stringify({rules: [base, {...base, id: 'ca-example-likely', confidence: 'LIKELY'},
     {...base, id: 'ca-example-federal', jurisdiction: 'federal'}, {...base, id: 'ca-example-other', species_key: 'unmapped'},
-    {...base, id: 'ca-example-closed', jurisdiction: 'california-central', bag_limit: 0, bag_notes: 'Closed (boat)'}]}));
+    {...base, id: 'ca-example-closed', jurisdiction: 'california-central', bag_limit: 0, bag_notes: 'Closed (boat)'},
+    {...base, id: 'ca-example-north', area: {name: 'Northern Groundfish Management Area'}},
+    {...base, id: 'ca-example-south', area: {name: 'Mendocino, San Francisco, Central and Southern Groundfish Management Areas'}},
+    {...base, id: 'ca-example-near-pier', area: {name: 'Statewide except the local pier'}},
+    {...base, id: 'ca-example-no-area', area: undefined},
+    {...base, id: 'ca-example-cove', jurisdiction: 'california-central', area: {name: 'A local cove'}}]}));
   writeFileSync(join(dir, 'mpas.json'), JSON.stringify({mpas: [{id: 'synthetic-mpa'}]}));
   const run = output => spawnSync(process.execPath, [script, dir, output], {encoding: 'utf8'});
   const first = run(join(dir, 'first.out')), second = run(join(dir, 'second.out'));
   assert.equal(first.status, 0, first.stderr);
   assert.equal(second.status, 0, second.stderr);
-  assert.deepEqual(JSON.parse(first.stdout), {read: 5, kept_confirmed: 2, skipped_likely: 1, skipped_federal: 1, skipped_unknown_species: 1, catalog_rows: 6});
+  assert.deepEqual(JSON.parse(first.stdout), {read: 10, kept_confirmed: 4, skipped_likely: 1, skipped_federal: 1, skipped_unknown_species: 1,
+    skipped_restricted_area: 3, catalog_rows: 11});
   const bytes = readFileSync(join(dir, 'first.out'));
   assert.deepEqual(bytes, readFileSync(join(dir, 'second.out')));
   const rows = JSON.parse(bytes);
+  const jurisdictions = id => rows.filter(r => r.id === id).map(r => r.jurisdiction).sort();
+  assert.deepEqual(jurisdictions('ca-example-north'), ['california-northern']);
+  assert.deepEqual(jurisdictions('ca-example-south'), ['california-central', 'california-mendocino', 'california-san-francisco', 'california-southern']);
+  for (const id of ['ca-example-near-pier', 'ca-example-no-area', 'ca-example-cove']) assert.deepEqual(jurisdictions(id), []);
   const statewide = rows.filter(r => r.id === base.id);
   assert.deepEqual(statewide.map(r => r.jurisdiction).sort(), ['california-central', 'california-mendocino', 'california-northern', 'california-san-francisco', 'california-southern']);
   for (const r of statewide) {
