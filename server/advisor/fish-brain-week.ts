@@ -5,7 +5,8 @@
 // fit, then evidence, then shorter travel, then earlier start, then area id. A back-by time not after the free-from time
 // is no trip on every free date (no evaluator call), checked before coverage; otherwise a date the issue has no hours for,
 // or whose hours do not cover the free time, is "no forecast yet", never a poor fit, and a headline without a winner names
-// those unknown dates instead of ruling them out. Today's hours already past at the replay time are clipped.
+// those unknown dates, and the dates whose free time is only partly forecast, instead of ruling them out. Today's hours
+// already past at the replay time are clipped.
 //
 // "Too far" (DESIGN-BRAIN.md "For this trip"): the answer offers one confirm question (a boat: trips under the named trip's
 // or the farthest reachable sector's round trip; a beach: leave it out). The page sends the correction back only after the
@@ -96,6 +97,7 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
   if (leftOut && req.mode === 'shore') corrections.push(`This visit only: ${areaOf(index, req.place)} left out.`);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
   const now = local(week.as_of ?? week.issued_at, week.timezone);
+  const partly = new Set<string>();
 
   const out: WeekDay[] = week.dates.map(({date, points, why}) => {
     const day = (state: DayState, text: string, result: SpotResult | null = null): WeekDay => ({date, state, decision: result?.decision ?? null, why: text, result});
@@ -114,6 +116,7 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
     const hours = Object.values(points).flatMap(p => p.hours.map(h => +h.t.slice(11, 13) * 60 + +h.t.slice(14, 16)));
     const span = hours.length ? [Math.min(...hours), Math.max(...hours) + 60] as const : null;
     const part = result.decision !== 'go' && span && (start < span[0] || e0 > span[1]) ? ` (the forecast covers only ${hhmm(span[0])}-${hhmm(span[1])} of this date: the rest of your free time is unknown)` : '';
+    if (part) partly.add(date);
     return day('call', `${result.instruction || result.reasons[0] || result.decision}${part}`, result);
   });
 
@@ -121,13 +124,20 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
   const best = goes[0] ?? null;
   const freeDays = out.filter(d => d.state !== 'not-free');
   const miss = out.find(d => d.state === 'call') ?? out.find(d => d.state === 'no-trip') ?? null;
-  // A rejected forecast day says nothing about a free day without one: name the unknown days instead of ruling them out.
+  // A rejected forecast day says nothing about a free day without one, and a veto on a date's covered hours says nothing
+  // about its unforecast hours: name the unknown and partly unknown days instead of ruling them out.
   const unknown = freeDays.filter(d => d.state === 'no-forecast').map(d => d.date);
+  const part = freeDays.filter(d => partly.has(d.date));
+  const ruled = freeDays.filter(d => d.state === 'no-trip' || (d.state === 'call' && !partly.has(d.date)));
+  const why = (d: WeekDay) => d.result?.reasons[0] ?? d.why;
+  const firstRuled = ruled.find(d => d.state === 'call') ?? ruled[0];
   const headline = best ? `Best this week: ${best.result.instruction}`
     : !freeDays.length ? 'No free day chosen: pick at least one date.'
     : unknown.length === freeDays.length ? `No forecast yet for your free days${covered.length ? `: the issued forecast covers ${covered[0]} to ${covered[covered.length - 1]}` : ''}.`
-    : unknown.length ? `No forecast yet for your free time on ${unknown.join(', ')} (unknown, not ruled out); no compatible window on your other free days: ${miss!.result?.reasons[0] ?? miss!.why}.`
-    : `No compatible window in your free time this week: ${miss!.result?.reasons[0] ?? miss!.why}.`;
+    : !unknown.length && !part.length ? `No compatible window in your free time this week: ${why(miss!)}.`
+    : [unknown.length ? `No forecast yet for your free time on ${unknown.join(', ')} (unknown, not ruled out)` : '',
+      part.length ? `${unknown.length ? 'the' : 'The'} forecast covers only part of your free time on ${part.map(d => d.date).join(', ')} (the rest is unknown, not ruled out); no compatible window in its covered hours: ${why(part[0]!)}` : '',
+      firstRuled ? `no compatible window on your other free days: ${why(firstRuled)}` : ''].filter(Boolean).join('; ') + '.';
   const reasons = best ? best.result.reasons : miss?.result?.reasons ?? (miss ? [miss.why] : []);
 
   const reach = req.mode === 'boat' ? reachOf(index, req) : null;

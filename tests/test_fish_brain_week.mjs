@@ -126,6 +126,14 @@ test('FB05 week: "no forecast yet" differs from a poor fit and never reads as on
   const both = wk.weekWindow({...SKIFF, max_gust_kt: 1}, [d3], inputs({week: {...WEEK, dates: short}}));
   assert.equal(both.days[3].decision, 'skip');
   assert.match(both.days[3].why, /the forecast covers only 04:00-08:00 of this date: the rest of your free time is unknown\)$/);
+  // ...and so does the headline: a veto on the covered hours does not rule out the unforecast ones.
+  assert.match(both.headline, new RegExp(`^The forecast covers only part of your free time on ${d3} \\(the rest is unknown, not ruled out\\); no compatible window in its covered hours: `));
+  assert.doesNotMatch(both.headline, /this week|other free days/);
+  const mixed = wk.weekWindow({...SKIFF, max_gust_kt: 1}, [d1, d2, d3], inputs({week: {...WEEK, dates: short}}));
+  assert.deepEqual(mixed.days.filter(d => d.state !== 'not-free').map(d => [d.date, d.state]), [[d1, 'call'], [d2, 'no-forecast'], [d3, 'call']]);
+  assert.equal(mixed.headline.startsWith(`No forecast yet for your free time on ${d2} (unknown, not ruled out); the forecast covers only part of your free time on ${d3} (the rest is unknown, not ruled out); no compatible window in its covered hours: `), true, mixed.headline);
+  assert.match(mixed.headline, /; no compatible window on your other free days: gusts reach/);
+  assert.doesNotMatch(mixed.headline, /this week/);
   const none = wk.weekWindow(SKIFF, [d2], inputs({week: {...WEEK, dates: short}}));
   assert.match(none.headline, /^No forecast yet for your free days: the issued forecast covers /);
   const onlyToday = wk.weekWindow(SKIFF, null, inputs({week: {...WEEK, dates: WEEK.dates.map((d, i) => i ? {date: d.date, points: null} : d)}}));
