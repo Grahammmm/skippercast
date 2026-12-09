@@ -100,11 +100,12 @@ const hours = (min: number): string => (min % 60 === 0 ? `${min / 60} h` : `${(m
 
 /** One line of what the server assumed for this answer, from the request it evaluated; empty when it sent none. A value
  *  the angler set (the answer's `changed`) is marked "yours"; every other value is a stated default. */
-export function assumedLine(r: SpotAsked | undefined, changed: string[] = []): string {
+export function assumedLine(r: SpotAsked | undefined, changed: string[] = [], place?: SpotPlace | null): string {
   if (!r) return '';
   const mine = (ids: string[], t: string) => (ids.some(id => changed.includes(id)) ? `${t} (${S.yours})` : t);
   const parts = [mine(['start', 'end'], `free ${r.available.start}-${r.available.end}`), `at least ${hours(r.fish_min)} fishing`, r.target];
-  const add = (id: keyof SpotAsked, t: (v: number) => string) => { const v = r[id]; if (typeof v === 'number') parts.push(mine([id], t(v))); };
+  const unused = unusedFor(r.mode, place);
+  const add = (id: keyof SpotAsked, t: (v: number) => string) => { const v = r[id]; if (typeof v === 'number' && !unused.includes(id)) parts.push(mine([id], t(v))); };
   add('surf_limit_ft', v => `surf up to ${v} ft`);
   add('speed_kt', v => `a skiff at ${v} kt`);
   add('paddle_kt', v => `paddling at ${v} kt`);
@@ -117,7 +118,7 @@ export function assumedLine(r: SpotAsked | undefined, changed: string[] = []): s
 }
 
 /** The defaults each way of fishing lets the angler correct (POST /api/admin/fish-brain/spot, AGE-2378 7628b1b9). A pier
- *  takes a surf limit only at a jetty or breakwater, which is when the server's answer carries one. */
+ *  takes a surf limit only at a jetty or breakwater (unusedFor). */
 export const CORRECTABLE: Record<string, string[]> = {
   shore: ['start', 'end', 'surf_limit_ft'],
   pier: ['start', 'end', 'max_gust_kt', 'surf_limit_ft'],
@@ -128,10 +129,18 @@ export const CORRECTABLE: Record<string, string[]> = {
 export type Limits = Record<string, string | number>;
 export interface CorrectField {id: string; label: string; kind: 'time' | 'number'; value: string}
 
-/** The boxes for one answer: each correctable field of this way of fishing that the evaluated request carries. */
-export function correctionFields(how: string, r: SpotAsked | undefined): CorrectField[] {
+/** The defaults a request carries that its place never reads: a plain pier's surf limit (the evaluator and the server's
+ *  correctableFor read it only on a jetty or breakwater), so it is neither shown as assumed nor offered as a box. */
+export function unusedFor(how: string, place?: SpotPlace | null): string[] {
+  return how === 'pier' && place?.kind === 'pier' && place.substrate === 'pier' ? ['surf_limit_ft'] : [];
+}
+
+/** The boxes for one answer: each correctable field of this way of fishing that the evaluated request carries and the
+ *  place reads. */
+export function correctionFields(how: string, r: SpotAsked | undefined, place?: SpotPlace | null): CorrectField[] {
   if (!r) return [];
-  return (CORRECTABLE[how] ?? []).flatMap(id => {
+  const unused = unusedFor(how, place);
+  return (CORRECTABLE[how] ?? []).filter(id => !unused.includes(id)).flatMap(id => {
     const v = id === 'start' || id === 'end' ? r.available[id] : r[id as keyof SpotAsked];
     return typeof v === 'number' || typeof v === 'string'
       ? [{id, label: S.fields[id] ?? id, kind: id === 'start' || id === 'end' ? 'time' as const : 'number' as const, value: String(v)}] : [];
@@ -158,16 +167,16 @@ export function readCorrection(fields: CorrectField[], draft: Record<string, str
 }
 
 /** What the first screen of one answer shows: one headline, at most three plain reasons, and the window on a go. */
-export function answerView(a: SpotAnswer): {headline: string; tone: string; window: string; reasons: string[]; assumed: string} {
+export function answerView(a: SpotAnswer, place?: SpotPlace | null): {headline: string; tone: string; window: string; reasons: string[]; assumed: string} {
   const r = a.result;
   const w = r.decision === 'go' && r.window ? `${r.window.start}-${r.window.end}${r.window.return_by ? `, back by ${r.window.return_by}` : ''}` : '';
   return {headline: S.headlines[r.decision] ?? S.headlines['no-call']!, tone: toneOf(r.decision), window: w,
-    reasons: r.reasons.slice(0, 3).map(sentence), assumed: assumedLine(a.request, a.changed ?? [])};
+    reasons: r.reasons.slice(0, 3).map(sentence), assumed: assumedLine(a.request, a.changed ?? [], place)};
 }
 
 /** One place's answer: headline, reasons and assumed line first; everything else collapsed. */
-export function AnswerCard({answer: a, day, correctable = false}: {answer: SpotAnswer; day: string; correctable?: boolean}) {
-  const v = answerView(a);
+export function AnswerCard({answer: a, day, correctable = false, place = null}: {answer: SpotAnswer; day: string; correctable?: boolean; place?: SpotPlace | null}) {
+  const v = answerView(a, place);
   const r = a.result;
   const mode = r.mode ?? a.request?.mode;
   const habitat = habitatLines(r.habitat);
@@ -328,7 +337,7 @@ export function AskView({how, place, places, placesState, card, state, limits = 
   const waiting = chosen !== null && !how;   // a place is chosen and its way not yet: no answer to show
   const shown = state === 'ready' && card ? card : null;
   // Corrections are for one asked place and way only (not the trial trips), from the request its answer evaluated.
-  const fields = chosen && how && correct ? correctionFields(how, asked) : [];
+  const fields = chosen && how && correct ? correctionFields(how, asked, chosen) : [];
   return (
     <section class="fb-ask" aria-labelledby="fb-spot">
       <h2 id="fb-spot">{S.heading}</h2>
@@ -365,7 +374,7 @@ export function AskView({how, place, places, placesState, card, state, limits = 
         : (
           <>
             {!place ? <h3>{S.trial}</h3> : null}
-            {shown.answers.map(a => <AnswerCard key={a.id} answer={a} day={shown.frozen_day} correctable={fields.length > 0} />)}
+            {shown.answers.map(a => <AnswerCard key={a.id} answer={a} day={shown.frozen_day} correctable={fields.length > 0} place={place ? chosen : null} />)}
           </>
         )}
       {fields.length && correct ? <CorrectForm key={`${place}|${how}|${JSON.stringify(asked)}`} fields={fields} limits={limits} refused={refused} correct={correct} /> : null}

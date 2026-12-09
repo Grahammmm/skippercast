@@ -243,6 +243,14 @@ test('AGE-2433 check 4: the assumed defaults are correctable for the chosen way 
   const pier = {mode: 'pier', available: {start: '07:00', end: '10:00'}, fish_min: 60, target: 'perch', max_gust_kt: 20, speed_kt: 12};
   assert.deepEqual(ids('pier', pier), ['start', 'end', 'max_gust_kt'], 'a pier with no surf limit gets no surf box, and never a skiff\'s');
   assert.deepEqual(ids('shore', undefined), []);
+  // A plain pier never reads its surf limit (the server refuses it there), a jetty or breakwater does: real places.
+  const place = id => trial.places.find(p => p.id === id);
+  for (const [id, surf] of [['cayucos-pier', false], ['port-san-luis-breakwater', true]]) {
+    const r = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), id)).answers[0].request;
+    assert.equal(typeof r.surf_limit_ft, 'number', `${id} request carries a surf limit`);
+    assert.equal(m.correctionFields('pier', r, place(id)).some(f => f.id === 'surf_limit_ft'), surf, `${id} surf box`);
+    assert.equal(/surf up to/.test(m.assumedLine(r, [], place(id))), surf, `${id} assumed surf`);
+  }
 
   // Only what the angler changed (or already set) is sent; an empty box is the default again; a bad box is refused here.
   const f = m.correctionFields('kayak', req('psl-kayak'));
