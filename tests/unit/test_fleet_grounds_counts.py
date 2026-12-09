@@ -130,6 +130,12 @@ class ParseScoresTest(unittest.TestCase):
         with self.assertRaises(counts.LayoutError):
             counts.parse_scores(page(DAY, anglers), DAY)
 
+    def test_negative_anglers_typo_is_no_anglers_not_a_failed_day(self):
+        typo = CENTRAL.replace("21 Anglers", "-8 Anglers", 1)
+        result = counts.parse_scores(page(DAY, typo), DAY)
+        self.assertEqual((result.status, [r.anglers for r in result.rows]), ("ok", [None, 8]))
+        self.assertEqual(result.rows[0].catches[0], counts.Catch("Rockfish", 40, False))
+
     def test_window_is_bounded(self):
         self.assertEqual(counts.days("2026-07-03", "2026-07-05"), ["2026-07-03", "2026-07-04", "2026-07-05"])
         with self.assertRaises(ValueError):
