@@ -22,7 +22,7 @@ async function loadUi() {
   if (ui) return ui;
   const out = join(await mkdtemp(join(tmpdir(), 'fb-ask-')), 'ask.mjs');
   await build({stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
-    export {AskView, AnswerCard, answerView, askSession, assumedLine, dayName, getSpotTrial, SPOT_COPY, waysFor} from './web/admin/fish-brain-ask.tsx';
+    export {AskView, AnswerCard, answerView, askSession, assumedLine, correctionFields, dayName, getSpotTrial, readCorrection, SPOT_COPY, waysFor} from './web/admin/fish-brain-ask.tsx';
     export {SPOT_COPY as REEXPORTED} from './web/admin/fish-brain.tsx';
     export {render} from 'preact-render-to-string';
     export {h} from 'preact';`},
@@ -230,4 +230,119 @@ test('wave 2 e3: a Morro Bay boat answer names its bar estimate in Details, neve
   assert.doesNotMatch(firstScreen(one), /Bar estimate/);
   const psl = (await fishBrainSpotCard(null, Date.parse('2026-12-09T22:00:00Z'), 'port-san-luis-launch')).answers[0];
   assert.doesNotMatch(m.render(m.h(m.AnswerCard, {answer: psl, day: card.frozen_day})), /Bar estimate/, 'no regulated bar at Port San Luis');
+});
+
+test('AGE-2433 check 4: the assumed defaults are correctable for the chosen way only, marked yours, and sent in a POST body', async () => {
+  const m = await loadUi();
+  const trial = await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'));
+  const req = id => trial.answers.find(a => a.id === id).request;
+  const ids = (how, r) => m.correctionFields(how, r).map(f => f.id);
+  assert.deepEqual(ids('shore', req('cayucos-beach')), ['start', 'end', 'surf_limit_ft']);
+  assert.deepEqual(ids('boat', req('psl-skiff')), ['start', 'end', 'speed_kt', 'range_nmi', 'fuel_gal', 'max_gust_kt', 'max_wave_ft']);
+  assert.deepEqual(ids('kayak', req('psl-kayak')), ['start', 'end', 'paddle_kt', 'range_nmi', 'max_wind_kt', 'max_wave_ft']);
+  const pier = {mode: 'pier', available: {start: '07:00', end: '10:00'}, fish_min: 60, target: 'perch', max_gust_kt: 20, speed_kt: 12};
+  assert.deepEqual(ids('pier', pier), ['start', 'end', 'max_gust_kt'], 'a pier with no surf limit gets no surf box, and never a skiff\'s');
+  assert.deepEqual(ids('shore', undefined), []);
+
+  // Only what the angler changed (or already set) is sent; an empty box is the default again; a bad box is refused here.
+  const f = m.correctionFields('kayak', req('psl-kayak'));
+  const range = f.find(x => x.id === 'range_nmi');
+  assert.deepEqual(m.readCorrection(f, {}, {}), {limits: {}});
+  assert.deepEqual(m.readCorrection(f, {range_nmi: '3', start: '05:30'}, {}), {limits: {start: '05:30', range_nmi: 3}});
+  assert.deepEqual(m.readCorrection(f, {}, {range_nmi: Number(range.value)}), {limits: {range_nmi: Number(range.value)}}, 'a set value stays set');
+  assert.deepEqual(m.readCorrection(f, {range_nmi: ' '}, {range_nmi: 3}), {limits: {}}, 'an empty box goes back to the default');
+  assert.match(m.readCorrection(f, {range_nmi: 'far'}, {}).error, /^Range \(nmi\): enter a number/);
+  assert.match(m.readCorrection(f, {end: '25:00'}, {}).error, /^Free until: enter a time/);
+
+  const line = m.assumedLine({...req('psl-kayak'), range_nmi: 3}, ['range_nmi', 'start']);
+  assert.match(line, /^free \d\d:\d\d-\d\d:\d\d \(yours\) · /);
+  assert.match(line, /3 nmi range \(yours\)/);
+  assert.doesNotMatch(line, /paddling at [\d.]+ kt \(yours\)|wind up to \d+ kt \(yours\)/, 'only the set values are marked');
+  assert.doesNotMatch(m.assumedLine(req('psl-kayak')), /yours/);
+
+  const calls = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { calls.push([String(url), init.method ?? 'GET', init.body ?? null]); return new Response(JSON.stringify(cardOf([])), {status: 200}); };
+  try {
+    await m.getSpotTrial('port-san-luis-launch', 'kayak', {range_nmi: 3});
+    await m.getSpotTrial('port-san-luis-launch', 'boat', {speed_kt: 15});
+    await m.getSpotTrial('cayucos-beach', 'shore', {surf_limit_ft: 4, start: '06:00'});
+    await m.getSpotTrial('cayucos-beach', 'shore', {});
+    await m.getSpotTrial('', '', {surf_limit_ft: 4});
+  } finally { globalThis.fetch = real; }
+  assert.deepEqual(calls, [
+    ['/api/admin/fish-brain/spot', 'POST', '{"place":"port-san-luis-launch","mode":"kayak","range_nmi":3}'],
+    ['/api/admin/fish-brain/spot', 'POST', '{"place":"port-san-luis-launch","speed_kt":15}'],
+    ['/api/admin/fish-brain/spot', 'POST', '{"place":"cayucos-beach","surf_limit_ft":4,"start":"06:00"}'],
+    ['/api/admin/fish-brain/spot?place=cayucos-beach', 'GET', null],
+    ['/api/admin/fish-brain/spot', 'GET', null],
+  ], 'a correction is a POST with the values in the body, never in the URL; no correction is the plain GET');
+});
+
+test('AGE-2433 check 4 session: a correction asks again for this place and way; a refusal says why; a new place drops it', async () => {
+  const m = await loadUi();
+  const pending = [];
+  const get = (place, how, limits) => new Promise((resolve, reject) => pending.push({place, how, limits, resolve, reject}));
+  let snap = null;
+  const s = m.askSession(get, x => { snap = x; });
+  const props = () => ({...snap, ...handlers, correct: s.correct});
+  const shown = () => m.render(m.h(m.AskView, props()));
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const shoreReq = surf => ({mode: 'shore', available: {start: '08:30', end: '11:30'}, fish_min: 90, target: 'surfperch', surf_limit_ft: surf});
+  const answer = (surf, changed) => ({...go, request: shoreReq(surf), ...(changed ? {changed} : {})});
+
+  s.start(); pending.shift().resolve(cardOf([skip])); await settle();
+  assert.doesNotMatch(shown(), /Change what was assumed/, 'the trial trips are not correctable');
+  s.correct({surf_limit_ft: 4});
+  assert.equal(pending.length, 0, 'no correction without a place and a way');
+
+  s.setPlace('a');
+  assert.deepEqual(pending.at(-1).limits, {});
+  pending.shift().resolve(cardOf([answer(3)])); await settle();
+  let html = shown();
+  assert.match(html, /<details class="fb-correct"><summary>Change what was assumed<\/summary>/, 'collapsed until opened');
+  assert.match(html, /name="surf_limit_ft" value="3"/);
+  assert.match(text(html), /Change any of these below\. Alerts, closures, the rules table and bar or entrance checks never move\./);
+  assert.doesNotMatch(text(html), /Use the defaults/);
+
+  s.correct({surf_limit_ft: 4});
+  const ask4 = pending.shift();
+  assert.deepEqual([ask4.place, ask4.how, ask4.limits, snap.state, snap.card], ['a', 'shore', {surf_limit_ft: 4}, 'loading', null]);
+  assert.match(shown(), /name="surf_limit_ft" value="3"/, 'the boxes stay while it asks again');
+  s.correct({surf_limit_ft: 5});                    // asked again before 4 answered: 4's late reply is dropped
+  const ask5 = pending.shift();
+  ask5.resolve(cardOf([answer(5, ['surf_limit_ft'])])); await settle();
+  ask4.resolve(cardOf([answer(4, ['surf_limit_ft'])])); await settle();
+  html = shown();
+  assert.match(text(html), /surf up to 5 ft \(yours\)/);
+  assert.match(html, /<details class="fb-correct" open/, 'open while the angler has set a value');
+  assert.match(text(html), /Surf limit \(ft\) \(yours\)/);
+  assert.match(text(html), /Use the defaults/);
+
+  s.correct({surf_limit_ft: 99});                   // the server refuses: say why, keep the boxes
+  pending.shift().reject(Object.assign(new Error('surf_limit_ft out of bounds'), {status: 400})); await settle();
+  assert.deepEqual([snap.state, snap.placesState], ['failed', 'ready']);
+  html = shown();
+  assert.match(text(html), /Fish Brain did not take that change \(surf_limit_ft out of bounds\)\. Fix it or use the defaults\./);
+  assert.match(html, /name="surf_limit_ft"/);
+  s.correct({surf_limit_ft: 4});                    // anything but a 400 is a plain load failure
+  pending.shift().reject(Object.assign(new Error('boom'), {status: 500})); await settle();
+  assert.doesNotMatch(text(shown()), /did not take that change|boom/);
+
+  s.correct({});                                     // the defaults again
+  assert.deepEqual(pending.at(-1).limits, {});
+  pending.shift().resolve(cardOf([answer(3)])); await settle();
+  s.correct({surf_limit_ft: 4}); pending.shift().resolve(cardOf([answer(4, ['surf_limit_ft'])])); await settle();
+
+  s.setPlace('l');                                   // a new place drops the corrections (and a launch waits for how)
+  assert.deepEqual([snap.limits, snap.asked, snap.refused], [{}, undefined, '']);
+  assert.doesNotMatch(shown(), /Change what was assumed/, 'no boxes before how');
+  s.setHow('kayak');
+  assert.deepEqual(pending.at(-1).limits, {});
+  pending.shift().resolve(cardOf([{...go, request: {mode: 'kayak', available: {start: '07:00', end: '10:00'}, fish_min: 60, target: 'rockfish', paddle_kt: 2.5, range_nmi: 6}}])); await settle();
+  s.correct({range_nmi: 3}); pending.shift();
+  s.setHow('boat');                                  // a new way drops them too
+  assert.deepEqual([pending.at(-1).how, pending.at(-1).limits], ['boat', {}]);
+  s.reset();
+  assert.deepEqual([snap.limits, snap.place, snap.how], [{}, '', '']);
 });
