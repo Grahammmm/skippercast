@@ -36,8 +36,24 @@ export function linesFor(period: SurfPeriod, stretches: readonly ShoreStretch[])
   return hit.length ? {lines: hit, by_facing: true} : {lines: period.lines, by_facing: false};
 }
 
-/** The hazard headlines of one segment as NWS wrote them ("...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY..." -> the words). */
-export const headlinesOf = (text: string): string[] => [...text.matchAll(/^\.\.\.([A-Z][^\n]*?)\.\.\.\s*$/gm)].map(m => m[1]!.trim());
+/** The hazard headlines of one segment as NWS wrote them ("...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY..." -> the words).
+ *  A headline may wrap ("...HIGH SURF WARNING THROUGH 3 PM\nTHURSDAY..."): its lines are joined up to the closing "...".
+ *  Fails closed: a headline with no closing "..." before a blank line keeps the words it has, so a gate still reads them. */
+export function headlinesOf(text: string): string[] {
+  const lines = text.split('\n').map(l => l.trim()), out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\.\.\.[A-Z]/.test(lines[i]!)) continue;
+    const parts: string[] = [];
+    let j = i;
+    for (; j < lines.length && lines[j]; j++) {
+      parts.push(lines[j]!);
+      if (/[^.]\.\.\.$/.test(lines[j]!)) break;
+    }
+    out.push(parts.join(' ').replace(/^\.\.\./, '').replace(/\.\.\.$/, '').trim());
+    i = j;
+  }
+  return out;
+}
 
 /** FB04's local surf checks as of a replay time, keyed by place id; a place with no issue in force is absent. A shore
  *  place needs a measured facing; a pier, jetty or breakwater (wave 2 b) takes the highest line, its facing unmeasured. */
