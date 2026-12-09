@@ -445,7 +445,7 @@
         "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/santa-monica-palos-verdes/intelligence.json"
       },
       "broader": null,
-      "relief_pointer": true
+      "relief_pointer": false
     },
     {
       "id": "shelter-cove-north-mendocino",
