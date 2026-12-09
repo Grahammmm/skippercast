@@ -232,6 +232,18 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
           discharge_cfs: g.fresh.discharge_cfs?.row ?? null, gage_height_ft: g.fresh.gage_height_ft?.row ?? null})),
         stale_sites: [...gauges.filter(g => !kept.includes(g)).map(g => String(g.s.site)), ...missing]}};
     }}},
+  // D0113 NOAA NCEI ERSST PDO index (daily job "climate-pdo", monthly, statewide). valid = the end of the newest month
+  // (when its mean is complete), 45 days limit from then (NCEI posts a few days after month end). Values: that month's
+  // index and the 12 months before it; a missing value stays null, never 0.
+  {match: /^climate-pdo$/, kind: {feed: 'D0113', batch: 3, name: () => 'NOAA NCEI PDO index (monthly, statewide)',
+    geometry: () => 'index (North Pacific, statewide)', variables: ['pdo'], max_age_hours: 45 * 24,
+    licence: 'NOAA NCEI public data (US Government work, no copyright in the US); attribute NOAA NCEI',
+    read: d => {
+      const valid = time(d.sample_at), value = num(d.value);
+      if (valid === null || typeof d.month !== 'string' || value === null) return {valid, values: null};
+      return {valid, values: {month: d.month, pdo: value,
+        recent: rows(d.recent).filter(r => typeof r.month === 'string').map(r => ({month: r.month, value: num(r.value)}))}};
+    }}},
   // D0077 CDIP MOP nearshore wave model at the region's reviewed sites: not a daily feed source but the live loop's
   // published nearshore.json (cdip_nearshore.py; the door passes it through nearshoreSource). Each available site gives the
   // model hour in effect now (the newest native hour at or before now, at most 3 h back); a site that errored, was issued
@@ -305,6 +317,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'wave-buoys', feed: 'D0075', batch: 2, name: 'CDIP real-time wave buoys', match: /^wave-buoys$/, why: 'no CDIP wave buoy read in this region\'s daily feed (CDIP stations lie inside 6 regions\' bounds)'},
   {id: 'coastal-forecast', feed: 'D0086', batch: 2, name: 'NWS Coastal Waters Forecast', match: /^coastal-forecast-/, why: 'no NWS Coastal Waters Forecast in this region\'s daily feed'},
   {id: 'river-gauges', feed: 'D0099', batch: 2, name: 'USGS river gauges', match: /^river-gauges$/, why: 'no USGS river gauge read in this region\'s daily feed (no active coastal-stream gauge in or beside its bounds)'},
+  {id: 'climate-pdo', feed: 'D0113', batch: 3, name: 'NOAA NCEI PDO index', match: /^climate-pdo$/, why: 'no NCEI PDO index read in this region\'s daily feed'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];

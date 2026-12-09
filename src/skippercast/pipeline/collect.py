@@ -51,6 +51,10 @@ RIVER_SITES = {
     "southern-california": ("11118500", "11119500", "11119770", "11120520", "11078000", "11046530", "11042000", "11046000",
                             "11023000"),
 }
+# Monthly climate indices (Fish Brain intake): job id -> URL. D0113 NOAA NCEI ERSST v6 PDO, the file the NCEI PDO page
+# names as its source (13 KB plain text, US Government work, no key; www.ncei.noaa.gov/robots.txt disallows /data* and
+# /orders*, not /pub/, checked 2026-12-09). Statewide, so every region reads the same file once a day.
+CLIMATE_INDICES = {"climate-pdo": "https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/v6/index/ersst.v6.pdo.dat"}
 # TECK.net daily dock totals; the fleet teck-reports adapter reads the same sites' boat pages.
 TECK_DOCK_TOTALS = "https://www.socalfishreports.com/dock_totals/boats.php?date="
 # Region tide stations where NOAA CO-OPS serves observed water level (checked 2026-12-08; the others are prediction-only).
@@ -427,6 +431,12 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
                                               "period": "P1D", "siteStatus": "all"})
         jobs.append(("river-gauges", "USGS river gauges (discharge and stage)", "river-gauge", river_url, 6,
                      lambda c, u=river_url, s=sites: parsers.river_gauges(c.get(u, True), s)))
+    # Monthly PDO index (Fish Brain intake, D0113): the newest month's value is complete at month end and NCEI posts it a
+    # few days later, so 45 days from month end covers a late posting. Own kind: no brief reads it.
+    if "climate-pdo" in CLIMATE_INDICES:
+        pdo_url = CLIMATE_INDICES["climate-pdo"]
+        jobs.append(("climate-pdo", "NOAA NCEI PDO index (monthly)", "climate-index", pdo_url, 45 * 24,
+                     lambda c, u=pdo_url: parsers.pdo_index(c.get(u))))
     def run(job):
         from .failover import station_chain, ordered_source
         role = "tide" if job[0] == "tides" else next((r for r in ("nearshore_buoy", "offshore_buoy")
