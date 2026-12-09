@@ -21,7 +21,7 @@
   },
   "spots": {
    "path": "catalog/advisor/fish-brain-spots.json",
-   "version": "fb04-spots-v2"
+   "version": "fb04-spots-v3"
   }
  },
  "models": {
@@ -1469,7 +1469,43 @@
    "psl-diablo-near": [],
    "psl-diablo-far": [],
    "mb-coast-near": [],
-   "mb-coast-far": []
+   "mb-coast-far": [],
+   "san-simeon-pier": [],
+   "cayucos-pier": [],
+   "morro-bay-north-t-pier": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "morro-bay-south-t-pier": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "morro-bay-north-jetty": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "anchor-memorial-park-pier": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "morro-bay-south-jetty": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "avila-pier": [],
+   "harford-pier-port-san-luis": [],
+   "port-san-luis-breakwater": [],
+   "pismo-beach-pier": []
   }
  }
 }

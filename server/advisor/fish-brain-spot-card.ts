@@ -41,23 +41,30 @@ export interface SpotCard {
   places: SpotPlace[];
 }
 
-/** One public place in the index: a shore place (a beach or rocky shore by its public approaches) or a launch with sea cells. */
-export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch'; substrate?: string}
+/** One public place in the index: a shore place (a beach or rocky shore by its public approaches), a launch with sea cells,
+ *  or (wave 2 b) a CDFW-listed public pier, jetty or breakwater. */
+export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' | 'pier'; substrate?: string}
 
 /**
- * Wave 2 (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md slice a): the indexed public places, in index order. A shore
- * place is asked with the trial's shore trip (surfperch, 08:30-11:30, 3 ft surf limit); a launch with the trial's skiff.
+ * Wave 2 (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md slices a and b): the indexed public places, in index order. A
+ * shore place is asked with the trial's shore trip (surfperch, 08:30-11:30, 3 ft surf limit); a launch with the trial's
+ * skiff; a pier with the same free time, a 20 kt gust limit and (jetty or breakwater only) the 3 ft surf limit.
  */
 const PSL_SKIFF = SPOT_PRESETS.find(p => p.id === 'psl-skiff')!.request;
 export const SPOT_PLACES: readonly SpotPlace[] = Object.freeze([
   ...[...new Map(INDEX.shore.map(s => [s.habitat_id, {id: s.habitat_id, name: s.area, kind: 'shore' as const, substrate: s.substrate}])).values()],
   ...[...new Map(INDEX.sea.map(c => [c.launch, {id: c.launch, name: c.launch_name, kind: 'launch' as const}])).values()],
+  ...(INDEX.pier ?? []).map(p => ({id: p.id, name: p.name, kind: 'pier' as const, substrate: p.kind})),
 ]);
 export const isSpotPlace = (id: string): boolean => SPOT_PLACES.some(p => p.id === id);
 /** The request for one indexed place, or null for anything else. */
 export function placeRequest(id: string): {id: string; title: string; request: SpotRequest} | null {
   const p = SPOT_PLACES.find(x => x.id === id);
   if (!p) return null;
+  if (p.kind === 'pier') {
+    const {mode: _m, surf_limit_ft, ...trip} = shore(id) as Extract<SpotRequest, {mode: 'shore'}>;
+    return {id, title: `${p.name}, surfperch from the ${p.substrate ?? 'pier'}`, request: {...trip, mode: 'pier', max_gust_kt: 20, surf_limit_ft}};
+  }
   return p.kind === 'shore' ? {id, title: `${p.name}, surfperch from shore`, request: shore(id)}
     : {id, title: `${p.name}, skiff for nearshore rockfish`, request: {...PSL_SKIFF, launch: id} as SpotRequest};
 }

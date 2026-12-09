@@ -116,12 +116,12 @@ export function FishBrainView({port}: {port: string}) {
 interface SpotPart {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
 export interface SpotAnswer {
   id: string; title: string;
-  result: {decision: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
+  result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null; data?: {local_surf: string | null}};
 }
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
-  places?: {id: string; name: string; kind: 'shore' | 'launch'; substrate?: string}[]}
+  places?: {id: string; name: string; kind: 'shore' | 'launch' | 'pier'; substrate?: string}[]}
 
 export const SPOT_COPY = {
   heading: 'Spot trial · one frozen day',
@@ -130,6 +130,7 @@ export const SPOT_COPY = {
   trial: 'The three trial trips',
   shorePlaces: 'Public shore places (surfperch from shore)',
   launches: 'Launches (skiff, nearshore rockfish)',
+  piers: 'Public piers, jetties and breakwaters (surfperch)',
   exposure: 'Exposure at the start of your free time',
   window: 'Window',
   age: 'Forecast age at the replay time',
@@ -170,6 +171,7 @@ function SpotTrial() {
             <option value="">{S.trial}</option>
             <optgroup label={S.shorePlaces}>{places.filter(p => p.kind === 'shore').map(p => <option key={p.id} value={p.id}>{p.name}{p.substrate ? ` (${p.substrate})` : ''}</option>)}</optgroup>
             <optgroup label={S.launches}>{places.filter(p => p.kind === 'launch').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+            <optgroup label={S.piers}>{places.filter(p => p.kind === 'pier').map(p => <option key={p.id} value={p.id}>{p.name}{p.substrate && p.substrate !== 'pier' ? ` (${p.substrate})` : ''}</option>)}</optgroup>
           </select>
         </label></p>
       ) : null}
@@ -184,7 +186,7 @@ function SpotTrial() {
               <dl class="admin-fields">
                 {a.result.window ? <><dt>{S.window}</dt><dd>{a.result.window.start}-{a.result.window.end}{a.result.window.return_by ? `, back by ${a.result.window.return_by}` : ''}{a.result.where ? ` · ${a.result.where.area}${a.result.where.sector ? `, ${a.result.where.sector}` : ''}` : ''}</dd></> : null}
                 <dt>{S.age}</dt><dd>{a.result.data_age_h === null ? '—' : `${a.result.data_age_h} h`}</dd>
-                {a.result.exposure ? <><dt>{S.surf}</dt><dd>{a.result.data?.local_surf ?? S.noSurf}</dd></> : null}
+                {a.result.mode !== 'boat' ? <><dt>{S.surf}</dt><dd>{a.result.data?.local_surf ?? S.noSurf}</dd></> : null}
               </dl>
               {a.result.exposure?.length ? <><h4>{S.exposure}</h4><ul>{a.result.exposure.map(e => (
                 <li key={e.id}>faces {e.normal_deg}°: {e.parts.map(p => `${p.kind} ${p.ft} ft from ${p.from_deg}° ${p.exposure} (${p.fan})`).join('; ')}</li>
