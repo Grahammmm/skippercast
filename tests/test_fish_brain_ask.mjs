@@ -1,0 +1,172 @@
+// Fish Brain card clarity (AGE-2433, specs/work-flow/work/SKIPPERCAST/fish-brain-card-clarity-1209.md): the admin's spot
+// answer reads in five seconds. Contracts: (1) only HOW and then WHERE are asked; kayak and a kind with no indexed place say
+// "can't tell" and why in one line, with no answer shown; a places list still loading or failed says so instead;
+// (2) each answer leads with one headline (Go / Skip / Can't tell, the window on a go), at most three plain reasons, one
+// assumed line taken from the request the server evaluated and the full before-you-leave recheck (alerts, closures and
+// conditions); (3) everything else sits in a collapsed Details block, and the first screen carries no decision codes or
+// ids; (4) an answer only ever shows under the place it was asked for: a new place hides the old answer at once and a
+// late reply for an older place is dropped; (5) the early, unproven label stays.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {build} from 'esbuild';
+import {fishBrainSpotCard} from '../server/advisor/fish-brain-spot-card.ts';
+
+let ui;
+async function loadUi() {
+  if (ui) return ui;
+  const out = join(await mkdtemp(join(tmpdir(), 'fb-ask-')), 'ask.mjs');
+  await build({stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
+    export {AskView, AnswerCard, answerView, askSession, assumedLine, dayName, SPOT_COPY} from './web/admin/fish-brain-ask.tsx';
+    export {SPOT_COPY as REEXPORTED} from './web/admin/fish-brain.tsx';
+    export {render} from 'preact-render-to-string';
+    export {h} from 'preact';`},
+  bundle: true, format: 'esm', platform: 'node', outfile: out, write: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact'});
+  ui = await import(pathToFileURL(out).href);
+  return ui;
+}
+const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+const noop = () => {};
+const handlers = {setHow: noop, setPlace: noop, reset: noop};
+const firstScreen = html => text(html.split('<details')[0]);
+const RECHECK = /Before you leave, get a fresh official check of alerts, closures and conditions \(current NWS marine alerts and CDFW rules\): this answer replays one frozen forecast day\./;
+
+const go = {id: 'x', title: 'Somewhere, surfperch from shore', request: {mode: 'shore', available: {start: '08:30', end: '11:30'}, fish_min: 90, target: 'surfperch', surf_limit_ft: 3},
+  result: {decision: 'go', mode: 'shore', instruction: 'Fish here.', reasons: ['surf 2 ft, under your 3 ft limit', 'rules table open', 'light wind', 'fourth reason'],
+    window: {start: '08:30', end: '10:30'}, where: {area: 'North end', sector: 'by the creek'}, data_age_h: 3, unknowns: [], exposure: null, habitat: null, data: {local_surf: null}}};
+const skip = {...go, id: 'y', title: 'Elsewhere, surfperch from shore', result: {...go.result, decision: 'skip', window: null, where: null, reasons: ['surf 7 ft, above your 3 ft limit']}};
+const PLACES = [{id: 'a', name: 'A Beach', kind: 'shore'}, {id: 'b', name: 'B Beach', kind: 'shore'}, {id: 'l', name: 'A Launch', kind: 'launch'}];
+const cardOf = (answers, places = PLACES) => ({label: 'early, unproven', recipe: 'r', frozen_day: '2026-12-10', issued_at: '2026-12-08T19:37:02Z', as_of: '2026-12-08T19:47:28Z',
+  served_at: '', answers, places});
+
+test('AGE-2433: the trial trio leads with Skip / Can\'t tell, plain reasons, the assumed line, the recheck, and collapsed details', async () => {
+  const m = await loadUi();
+  const card = await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'));
+  const html = m.render(m.h(m.AskView, {how: '', place: '', places: card.places, placesState: 'ready', card, state: 'ready', ...handlers}));
+  const page = text(html);
+  assert.match(page, /Ask Fish Brain How will you fish\? Shore Pier Kayak Boat/);
+  assert.doesNotMatch(page, /Where\?/, 'where comes only after how');
+  assert.match(page, /The three trial trips/);
+  assert.equal(card.answers.length, 3);
+  for (const a of card.answers) {
+    const one = m.render(m.h(m.AnswerCard, {answer: a, day: card.frozen_day}));
+    const top = firstScreen(one);
+    const v = m.answerView(a);
+    assert.ok(['Go', 'Skip', 'Can\'t tell'].includes(v.headline.replace('’', '\'')), v.headline);
+    assert.ok(v.reasons.length >= 1 && v.reasons.length <= 3);
+    assert.ok(v.reasons.every(r => /^[A-Z0-9]/.test(r)), 'each reason reads as a sentence');
+    assert.match(top, new RegExp(`${m.dayName(card.frozen_day)}`));
+    assert.match(top, /Assumed: free \d\d:\d\d-\d\d:\d\d · at least [\d.]+ h fishing/);
+    assert.match(top, RECHECK, 'the full recheck is on the first screen');
+    assert.doesNotMatch(top, /cannot-recommend|do-not-target|no-call|departure_recheck|fb04|recipe|_/, 'no codes or ids on the first screen');
+    assert.match(one, /<details class="fb-answer-details"><summary>/, 'details start collapsed (no open attribute)');
+  }
+  const [cayucos, strand, skiff] = card.answers.map(a => m.answerView(a));
+  assert.equal(strand.headline, 'Skip');
+  assert.match(m.assumedLine(card.answers[0].request), /surfperch · surf up to 3 ft$/);
+  assert.match(skiff.assumed, /a skiff at 12 kt · 20 nmi range · 12 gal fuel \(keep 4\) · gusts up to 10 kt · waves up to 8 ft/);
+  assert.equal(cayucos.window, '', 'no window unless it is a go');
+  assert.match(page, /early, unproven/);
+  assert.equal(m.REEXPORTED, m.SPOT_COPY, 'fish-brain.tsx still exports the spot copy');
+  assert.doesNotMatch(JSON.stringify(m.SPOT_COPY), /will catch|guaranteed|validated|best odds|hot bite|best spot/i);
+});
+
+test('AGE-2433: a go leads with its window and area; kayak, an empty kind, and a loading or failed places list each say why', async () => {
+  const m = await loadUi();
+  const v = m.answerView(go);
+  assert.deepEqual([v.headline, v.window, v.reasons.length, v.tone], ['Go', '08:30-10:30', 3, 'is-go']);
+  const top = firstScreen(m.render(m.h(m.AnswerCard, {answer: go, day: '2026-12-10'})));
+  assert.match(top, /Go 08:30-10:30 North end, by the creek Surf 2 ft/);
+  assert.match(top, /at least 1.5 h fishing/);
+  assert.doesNotMatch(top, /fourth reason/);
+
+  const card = cardOf([go]);
+  const view = (how, place = '', placesState = 'ready', places = PLACES) =>
+    text(m.render(m.h(m.AskView, {how, place, places, placesState, card, state: 'ready', ...handlers})));
+  assert.match(view('kayak'), /Kayak answers are not built yet, so Fish Brain can't tell/);
+  assert.doesNotMatch(view('kayak'), /Go 08:30/);
+  assert.match(view('pier'), /No public places of this kind are indexed yet/);
+  const boat = view('boat');
+  assert.match(boat, /Where\? — choose a place — A Launch/);
+  assert.doesNotMatch(boat, /A Beach|Go 08:30/, 'only that way\'s places, and no answer before a place');
+  assert.match(view('shore', 'a'), /Start over .*Go 08:30-10:30/);
+  for (const how of ['shore', 'boat', 'pier']) {
+    const loading = view(how, '', 'loading', []);
+    assert.match(loading, /Loading the places/);
+    assert.doesNotMatch(loading, /indexed yet|Where\?/, 'loading is not "none indexed"');
+    const failed = view(how, '', 'failed', []);
+    assert.match(failed, /The list of places did not load, so Fish Brain can't ask where yet/);
+    assert.doesNotMatch(failed, /indexed yet|Where\?/, 'a failed list is not "none indexed"');
+  }
+});
+
+test('AGE-2433 session: a new place hides the old answer at once; a late reply for an older place is dropped', async () => {
+  const m = await loadUi();
+  const pending = [];
+  const get = place => new Promise((resolve, reject) => pending.push({place, resolve, reject}));
+  let snap = null;
+  const s = m.askSession(get, x => { snap = x; });
+  const shown = () => text(m.render(m.h(m.AskView, {...snap, ...handlers})));
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  s.start();
+  assert.deepEqual([snap.state, snap.placesState], ['loading', 'loading']);
+  s.setHow('shore');
+  assert.match(shown(), /Loading the places/, 'before the index arrives, where says loading');
+  pending.shift().resolve(cardOf([skip, skip])); await settle();
+  assert.equal(snap.placesState, 'ready');
+  assert.match(shown(), /Where\? — choose a place — A Beach B Beach/);
+
+  s.setPlace('a');
+  const askA = pending.shift();
+  assert.equal(askA.place, 'a');
+  s.setPlace('b');                                  // changed before A answered
+  assert.deepEqual([snap.place, snap.state, snap.card], ['b', 'loading', null]);
+  askA.resolve(cardOf([go])); await settle();      // A's late Go must not show under B
+  assert.deepEqual([snap.place, snap.state, snap.card], ['b', 'loading', null]);
+  assert.doesNotMatch(shown(), /Go 08:30/);
+  pending.shift().resolve(cardOf([skip])); await settle();
+  assert.equal(snap.state, 'ready');
+  assert.match(shown(), /Elsewhere, surfperch from shore .* Skip/);
+
+  s.setPlace('a');                                  // the shown Skip goes away at once while A loads
+  assert.deepEqual([snap.state, snap.card], ['loading', null]);
+  assert.doesNotMatch(shown(), /Skip|Go 08:30/);
+  pending.shift().resolve(cardOf([go])); await settle();
+  assert.match(shown(), /Somewhere, surfperch from shore .* Go 08:30-10:30/);
+
+  s.setPlace('b');                                  // a failed reply for the current place says so; an old one is ignored
+  pending.shift().reject(new Error('HTTP 500')); await settle();
+  assert.equal(snap.state, 'failed');
+  assert.equal(snap.placesState, 'ready', 'a failed answer does not lose the loaded index');
+  s.reset();
+  assert.deepEqual([snap.how, snap.place, snap.state], ['', '', 'loading']);
+
+  // A, B, A before anything settles: the newer A settles first, then B, then the older A last (a Go, then a failure).
+  // Neither the stale Go nor the stale failure may replace the newer A's Skip.
+  for (const late of ['resolve', 'reject']) {
+    s.setHow('shore'); pending.shift()?.resolve(cardOf([skip])); await settle();
+    s.setPlace('a'); const oldA = pending.shift();
+    s.setPlace('b'); const midB = pending.shift();
+    s.setPlace('a'); const newA = pending.shift();
+    assert.deepEqual([oldA.place, midB.place, newA.place], ['a', 'b', 'a']);
+    newA.resolve(cardOf([skip])); await settle();
+    assert.equal(snap.state, 'ready');
+    midB.resolve(cardOf([go])); await settle();
+    if (late === 'resolve') oldA.resolve(cardOf([go])); else oldA.reject(new Error('HTTP 500'));
+    await settle();
+    assert.deepEqual([snap.place, snap.state], ['a', 'ready'], `older A (${late}) is dropped`);
+    assert.match(shown(), /Elsewhere, surfperch from shore .* Skip/);
+    assert.doesNotMatch(shown(), /Go 08:30/);
+    s.reset(); pending.shift()?.resolve(cardOf([skip])); await settle();
+  }
+
+  const t = m.askSession(get, x => { snap = x; });  // the first index read fails: where says failed, not "none indexed"
+  t.start(); t.setHow('boat');
+  pending.at(-1).reject(new Error('HTTP 503')); await settle();
+  assert.deepEqual([snap.state, snap.placesState], ['failed', 'failed']);
+  assert.match(shown(), /The list of places did not load/);
+});
