@@ -52,7 +52,9 @@ export const SPOT_COPY = {
   noSurf: 'none in force for this place at the replay time',
   unknowns: 'Could not check',
   habitat: 'Measured here / Not measured here',
-  recheck: 'Before you leave, check the current NWS marine alerts and CDFW rules again: this is a replay of one forecast day.',
+  recheck: 'Before you leave, get a fresh official check of alerts, closures and conditions (current NWS marine alerts and CDFW rules): this answer replays one frozen forecast day.',
+  placesLoading: 'Loading the places…',
+  placesFailed: 'The list of places did not load, so Fish Brain can’t ask where yet. Reload to try again.',
   headlines: {'go': 'Go', 'skip': 'Skip', 'do-not-target': 'Skip', 'cannot-recommend': 'Can’t tell', 'no-call': 'Can’t tell'} as Record<string, string>,
   modes: [
     {id: 'shore', label: 'Shore', kind: 'shore'},
@@ -107,6 +109,7 @@ export function AnswerCard({answer: a, day}: {answer: SpotAnswer; day: string}) 
       {r.decision === 'go' && r.where ? <p class="fb-answer-where">{r.where.area}{r.where.sector ? `, ${r.where.sector}` : ''}</p> : null}
       <ul class="fb-answer-reasons">{v.reasons.map(t => <li key={t}>{t}</li>)}</ul>
       {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{S.assumedWhy}</span></p> : null}
+      <p class="fb-answer-recheck">{S.recheck}</p>
       <details class="fb-answer-details">
         <summary>{S.details(unknowns.length)}</summary>
         {r.instruction ? <p>{r.instruction}</p> : null}
@@ -121,7 +124,6 @@ export function AnswerCard({answer: a, day}: {answer: SpotAnswer; day: string}) 
           <li key={e.id}>faces {e.normal_deg}°: {e.parts.map(p => `${p.kind} ${p.ft} ft from ${p.from_deg}° ${p.exposure} (${p.fan})`).join('; ')}</li>
         ))}</ul></> : null}
         {habitat.length ? <><h4>{S.habitat}</h4><ul>{habitat.map(t => <li key={t}>{t}</li>)}</ul></> : null}
-        <p class="admin-hint">{S.recheck}</p>
       </details>
     </article>
   );
@@ -135,16 +137,48 @@ export async function getSpotTrial(place = ''): Promise<SpotCard> {
   return data;
 }
 
-export interface AskProps {
-  how: string; place: string; places: SpotPlace[]; card: SpotCard | null; failed: boolean;
-  setHow: (how: string) => void; setPlace: (place: string) => void; reset: () => void;
+export type Load = 'loading' | 'ready' | 'failed';
+/** What the ask shows. `card` is the answer to the current place, never an older one; `places` is the index's state. */
+export interface AskSnapshot {how: string; place: string; places: SpotPlace[]; placesState: Load; card: SpotCard | null; state: Load}
+export interface AskSession {start(): void; stop(): void; setHow(how: string): void; setPlace(place: string): void; reset(): void}
+
+/**
+ * The ask's session, kept in memory only (the place id is the one thing sent, as before). Every new place drops the
+ * shown answer at once ('loading') and only the reply for the current place is taken, so an answer never shows under
+ * another place. The index of places comes with the first reply; until it arrives (or if it fails) the Where question
+ * says loading (or failed), not "none indexed".
+ */
+export function askSession(get: (place: string) => Promise<SpotCard>, notify: (s: AskSnapshot) => void): AskSession {
+  let snap: AskSnapshot = {how: '', place: '', places: [], placesState: 'loading', card: null, state: 'loading'};
+  let live = false;
+  const set = (patch: Partial<AskSnapshot>) => { snap = {...snap, ...patch}; if (live) notify(snap); };
+  const load = (place: string) => {
+    set({place, card: null, state: 'loading'});
+    get(place).then(c => {
+      if (!live || snap.place !== place) return;   // a reply for a place no longer asked
+      set({card: c, state: 'ready', ...(c.places?.length ? {places: c.places, placesState: 'ready' as Load} : {})});
+    }).catch(() => {
+      if (!live || snap.place !== place) return;
+      set({state: 'failed', ...(snap.placesState === 'loading' ? {placesState: 'failed' as Load} : {})});
+    });
+  };
+  return {
+    start() { live = true; notify(snap); load(''); },
+    stop() { live = false; },
+    setHow(how) { if (how === snap.how) return; set({how}); if (snap.place) load(''); },
+    setPlace(place) { if (place !== snap.place) load(place); },
+    reset() { set({how: ''}); if (snap.place || snap.state === 'failed') load(''); },
+  };
 }
 
-/** The two questions and the answers (pure: SpotAsk owns the state and the request). */
-export function AskView({how, place, places, card, failed, setHow, setPlace, reset}: AskProps) {
+export interface AskProps extends AskSnapshot {setHow: (how: string) => void; setPlace: (place: string) => void; reset: () => void}
+
+/** The two questions and the answers (pure: askSession owns the state and the requests). */
+export function AskView({how, place, places, placesState, card, state, setHow, setPlace, reset}: AskProps) {
   const mode = S.modes.find(m => m.id === how) ?? null;
   const choices = mode?.kind ? places.filter(p => p.kind === mode.kind) : [];
   const waiting = mode !== null && !place;   // a way is chosen and its place not yet: no answer to show
+  const shown = state === 'ready' && card ? card : null;
   return (
     <section class="fb-ask" aria-labelledby="fb-spot">
       <h2 id="fb-spot">{S.heading}</h2>
@@ -157,6 +191,8 @@ export function AskView({how, place, places, card, failed, setHow, setPlace, res
       </div>
       {mode ? (
         mode.kind === null ? <p class="fb-ask-none">{S.kayak}</p>
+          : placesState === 'loading' ? <p>{S.placesLoading}</p>
+          : placesState === 'failed' ? <p class="admin-error" role="alert">{S.placesFailed}</p>
           : !choices.length ? <p class="fb-ask-none">{S.noPlaces}</p>
           : (
             <label class="fb-ask-where"><span class="fb-ask-q">{S.where}</span>
@@ -169,34 +205,22 @@ export function AskView({how, place, places, card, failed, setHow, setPlace, res
       ) : null}
       <p class="admin-hint">{S.session} {how ? <button type="button" class="admin-button is-small" onClick={reset}>{S.startOver}</button> : null}</p>
       {waiting || (mode && !mode.kind) ? null
-        : failed ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
-        : !card ? <p>{ADMIN_COPY.loading}</p>
+        : state === 'failed' ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
+        : !shown ? <p>{ADMIN_COPY.loading}</p>
         : (
           <>
             {!place ? <h3>{S.trial}</h3> : null}
-            {card.answers.map(a => <AnswerCard key={a.id} answer={a} day={card.frozen_day} />)}
-            <p class="admin-meta">{S.intro(card.frozen_day, when(card.issued_at), when(card.as_of))} <em>{card.label}</em> · {card.recipe}</p>
+            {shown.answers.map(a => <AnswerCard key={a.id} answer={a} day={shown.frozen_day} />)}
+            <p class="admin-meta">{S.intro(shown.frozen_day, when(shown.issued_at), when(shown.as_of))} <em>{shown.label}</em> · {shown.recipe}</p>
           </>
         )}
     </section>
   );
 }
 
-/** The ask's session: where and how in memory only; the place id is the one thing sent, as before. */
 export function SpotAsk() {
-  const [how, setHowState] = useState('');
-  const [place, setPlace] = useState('');
-  const [card, setCard] = useState<SpotCard | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [places, setPlaces] = useState<SpotPlace[]>([]);
-  useEffect(() => {
-    let live = true;
-    setCard(null);
-    setFailed(false);
-    getSpotTrial(place).then(c => { if (live) { setCard(c); if (c.places?.length) setPlaces(c.places); } }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, [place]);
-  const setHow = (h: string) => { setHowState(h); setPlace(''); };
-  return <AskView how={how} place={place} places={places} card={card} failed={failed} setHow={setHow} setPlace={setPlace}
-    reset={() => { setHowState(''); setPlace(''); }} />;
+  const [snap, setSnap] = useState<AskSnapshot>({how: '', place: '', places: [], placesState: 'loading', card: null, state: 'loading'});
+  const [session] = useState(() => askSession(getSpotTrial, setSnap));
+  useEffect(() => { session.start(); return () => session.stop(); }, [session]);
+  return <AskView {...snap} setHow={session.setHow} setPlace={session.setPlace} reset={session.reset} />;
 }
