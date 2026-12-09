@@ -17,9 +17,9 @@ import {fishBrainSpots, fishBrainWeek as weekCatalog} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
 import {doorRegions} from './fish-brain-door.ts';
-import {SPOT_PRESETS} from './fish-brain-spot-card.ts';
+import {HABITAT, SPOT_PRESETS} from './fish-brain-spot-card.ts';
 import {ClientError} from '../errors.ts';
-import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type ShoreRequest, type SpotDecision, type SpotIndex,
+import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type ShoreRequest, type SpotDecision, type SpotIndex,
   type SpotInputs, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 
 export const WEEK_RECIPE = 'fb05-week-v1';
@@ -41,7 +41,8 @@ export interface WeekResult {
   too_far: {question: string; apply: TooFar} | null; corrections: string[];
   data: SpotResult['data'] | null;
 }
-export interface WeekInputs {week: FrozenWeek; index: SpotIndex; rules: SpotRules; local_surf?: SpotInputs['local_surf']; entrance?: SpotInputs['entrance']}
+export interface WeekInputs {week: FrozenWeek; index: SpotIndex; rules: SpotRules; local_surf?: SpotInputs['local_surf']; entrance?: SpotInputs['entrance'];
+  habitat?: SpotInputs['habitat']; search_cap?: number}
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
 const minutes = (hhmm: string): number | null => { const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm); return m ? +m[1]! * 60 + +m[2]! : null; };
@@ -98,6 +99,8 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
   const now = local(week.as_of ?? week.issued_at, week.timezone);
   const partly = new Set<string>();
+  // FB06: one place-window budget for the whole week (DESIGN-BRAIN sizing), shared by the dates in order.
+  let left = typeof inp.search_cap === 'number' && inp.search_cap >= 0 ? Math.floor(inp.search_cap) : SEARCH_CAP;
 
   const out: WeekDay[] = week.dates.map(({date, points, why}) => {
     const day = (state: DayState, text: string, result: SpotResult | null = null): WeekDay => ({date, state, decision: result?.decision ?? null, why: text, result});
@@ -110,7 +113,8 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
     if (start >= e0) return day('no-trip', `your free time on this date had passed by the replay time (${hhmm(now.min)} Pacific)`);
     if (!points) return day('no-forecast', `no forecast yet: ${why ?? 'the issued forecast has no hours for this date'}`);
     const result = evaluate({...req, date, available: {start: hhmm(start), end: req.available.end}} as SpotRequest,
-      {index, day: dayOf(week, date)!, rules: inp.rules, local_surf: inp.local_surf, entrance: inp.entrance});
+      {index, day: dayOf(week, date)!, rules: inp.rules, local_surf: inp.local_surf, entrance: inp.entrance, habitat: inp.habitat, search_cap: left});
+    left = Math.max(0, left - (result.search?.checked ?? 0));
     if (result.decision === 'no-call') return day('no-forecast', `no forecast yet for your free time: ${result.reasons[0] ?? 'not covered'}`, result);
     // FB04 ranks a hazard at one sector above another sector's missing hours: say when part of the free time is unknown.
     const hours = Object.values(points).flatMap(p => p.hours.map(h => +h.t.slice(11, 13) * 60 + +h.t.slice(14, 16)));
@@ -121,7 +125,9 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
   });
 
   const goes = out.filter(d => d.result?.decision === 'go').map(d => ({date: d.date, result: d.result!})).sort(rankGo);
-  const best = goes[0] ?? null;
+  // FB06: a capped search on any free date means the week's "best" is unproven: no winner is named.
+  const cut = out.filter(d => d.result?.search?.complete === false);
+  const best = cut.length ? null : goes[0] ?? null;
   const freeDays = out.filter(d => d.state !== 'not-free');
   const miss = out.find(d => d.state === 'call') ?? out.find(d => d.state === 'no-trip') ?? null;
   // A rejected forecast day says nothing about a free day without one, and a veto on a date's covered hours says nothing
@@ -131,14 +137,15 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
   const ruled = freeDays.filter(d => d.state === 'no-trip' || (d.state === 'call' && !partly.has(d.date)));
   const why = (d: WeekDay) => d.result?.reasons[0] ?? d.why;
   const firstRuled = ruled.find(d => d.state === 'call') ?? ruled[0];
-  const headline = best ? `Best this week: ${best.result.instruction}`
+  const headline = cut.length ? `Search incomplete on ${cut.map(d => d.date).join(', ')}: no best window is named; narrow your area or time.`
+    : best ? `Best this week: ${best.result.instruction}`
     : !freeDays.length ? 'No free day chosen: pick at least one date.'
     : unknown.length === freeDays.length ? `No forecast yet for your free days${covered.length ? `: the issued forecast covers ${covered[0]} to ${covered[covered.length - 1]}` : ''}.`
     : !unknown.length && !part.length ? `No compatible window in your free time this week: ${why(miss!)}.`
     : [unknown.length ? `No forecast yet for your free time on ${unknown.join(', ')} (unknown, not ruled out)` : '',
       part.length ? `${unknown.length ? 'the' : 'The'} forecast covers only part of your free time on ${part.map(d => d.date).join(', ')} (the rest is unknown, not ruled out); no compatible window in its covered hours: ${why(part[0]!)}` : '',
       firstRuled ? `no compatible window on your other free days: ${why(firstRuled)}` : ''].filter(Boolean).join('; ') + '.';
-  const reasons = best ? best.result.reasons : miss?.result?.reasons ?? (miss ? [miss.why] : []);
+  const reasons = cut.length ? cut[0]!.result!.reasons : best ? best.result.reasons : miss?.result?.reasons ?? (miss ? [miss.why] : []);
 
   const reach = req.mode === 'boat' ? reachOf(index, req) : null;
   const farthest = best?.result.trip?.round_trip_nmi ?? (reach?.length ? reach[reach.length - 1]! : null);
@@ -206,5 +213,5 @@ export async function fishBrainWeekCard(db: D1Database | null | undefined, now: 
       reach: null, too_far: null, corrections: [], data: null};
   }
   const rules = await weekRules(db, week.region_id, trip.species, week.dates.map(d => d.date), now);
-  return {...head, ...weekWindow(trip, ask.days, {week, index, rules}, ask.too_far)};
+  return {...head, ...weekWindow(trip, ask.days, {week, index, rules, habitat: HABITAT}, ask.too_far)};
 }
