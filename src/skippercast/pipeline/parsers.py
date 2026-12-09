@@ -368,9 +368,17 @@ def _ugc(header):
 
 
 def _cwf_range(text, unit):
-    """The lowest and highest number given in `unit` ("10 to 20 kt", "3 ft or less", "1 foot"); None when none is given."""
-    found = [int(n) for pair in re.findall(rf"(\d+)(?: to (\d+))? {unit}", text) for n in pair if n]
-    return (min(found), max(found)) if found else (None, None)
+    """The lowest and highest number given in `unit` ("10 to 20 kt", "1 foot"); None when none is given.
+
+    A one-sided amount keeps its open side None: "less than 10 kt", "3 ft or less" and "up to 5 ft" give no minimum,
+    "8 ft or more" / "or greater" no maximum; across several amounts in one period an open side anywhere stays open.
+    """
+    found = re.findall(rf"(less than |up to )?(\d+)(?: to (\d+))? {unit}( or (?:less|more|greater))?", text)
+    if not found:
+        return None, None
+    lows = [int(a) for below, a, b, after in found if not below and after != " or less"]
+    highs = [int(b or a) for below, a, b, after in found if after not in (" or more", " or greater")]
+    return (min(lows) if len(lows) == len(found) else None), (max(highs) if len(highs) == len(found) else None)
 
 
 def coastal_forecast(text, zone, tz):

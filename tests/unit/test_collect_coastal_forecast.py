@@ -97,10 +97,36 @@ $$
     assert [(x['name'], x['start'], x['end']) for x in r['periods']] == [
         ('TONIGHT', '2027-11-07T01:00:00Z', '2027-11-07T14:00:00Z'), ('SUN', '2027-11-07T14:00:00Z', '2027-11-08T02:00:00Z')]
     assert [(x['wind_kt_min'], x['wind_kt_max'], x['gust_kt'], x['seas_ft_min'], x['seas_ft_max']) for x in r['periods']] == [
-        (10, 10, 20, 3, 5), (10, 10, None, None, None)]
+        (10, 10, 20, 3, 5), (None, 10, None, None, None)]
     assert parsers.coastal_forecast(text, 'PZZ750', LA)['zone'] == 'PZZ750'
     with pytest.raises(ValueError, match='no PZZ746 segment'):
         parsers.coastal_forecast(text, 'PZZ746', LA)
+
+
+@pytest.mark.parametrize('words, unit, expected', [
+    ('Wind variable less than 10 kt.', 'kt', (None, 10)),
+    ('W wind 10 kt or less.', 'kt', (None, 10)),
+    ('Wind variable less than 10 kt, becoming W 10 to 15 kt.', 'kt', (None, 15)),
+    ('N wind 10 to 20 kt, becoming 15 to 25 kt.', 'kt', (10, 25)),
+    ('NE wind 10 kt.', 'kt', (10, 10)),
+    (' 3 ft or less', '(?:ft|foot|feet)', (None, 3)),
+    (' less than 1 foot', '(?:ft|foot|feet)', (None, 1)),
+    (' up to 5 ft', '(?:ft|foot|feet)', (None, 5)),
+    (' 8 ft or greater', '(?:ft|foot|feet)', (8, None)),
+    (' 10 ft or more', '(?:ft|foot|feet)', (10, None)),
+    (' 9 to 11 ft', '(?:ft|foot|feet)', (9, 11)),
+    (' 3 ft...building to 4 to 5 ft late', '(?:ft|foot|feet)', (3, 5)),
+    (' building', '(?:ft|foot|feet)', (None, None)),
+])
+def test_coastal_forecast_one_sided_amounts_keep_the_open_bound_none(words, unit, expected):
+    assert parsers._cwf_range(words, unit) == expected
+
+
+def test_coastal_forecast_one_sided_amounts_in_a_product():
+    text = PZZ670.replace('Seas 9 to 11 ft.', 'Seas 3 ft or less.').replace('N wind 10 to 15 kt. Seas 10 to 11 ft.', 'Wind variable less than 10 kt. Seas 10 ft or more.')
+    p = parsers.coastal_forecast(text, 'PZZ670', LA)['periods']
+    assert [(x['name'], x['wind_kt_min'], x['wind_kt_max'], x['seas_ft_min'], x['seas_ft_max']) for x in (p[0], p[3])] == [
+        ('TODAY', 10, 20, None, 3), ('WED NIGHT', None, 10, 10, None)]
 
 
 def test_coastal_forecast_bad_products_fail():
