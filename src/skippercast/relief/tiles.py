@@ -25,13 +25,86 @@ CHUNK = 512
 BAKE_WORKERS = 4
 BAKE_WORKERS_ENV = 'SKIPPERCAST_RELIEF_BAKE_WORKERS'
 VARIANT = 'medium'  # MB-01's fixed Deep ramp with medium relief
+# AGE-2225 shore edge: with --water, a tile pixel's alpha is its fraction of the reviewed NOAA ocean
+# polygon (SHORE_SAMPLES^2 samples), so the relief ends at the official shoreline with an anti-aliased
+# edge instead of whole z15 cells. Up to SHORE_FILL_M (z<=15 only) from painted relief, water pixels
+# take the nearest painted colour so no flat strip is left at the shore (display only, never support).
+SHORE_SAMPLES = 4
+SHORE_FILL_M = 30.0
 
 
 def elevation(ctx):
     return mosaic.upstream_file(ctx, 'mosaic.public', ctx.region.dir / 'mosaic/public/elevation.tif')
 
 
-add_arguments = mosaic.add_region_config
+def add_arguments(parser):
+    mosaic.add_region_config(parser)
+    parser.add_argument('--water', type=Path,
+                        help='reviewed local WGS84 ocean-water GeoJSON; clips the relief at the NOAA shoreline')
+
+
+def _water_arg(ctx):
+    return getattr(ctx.args, 'water', None)
+
+
+def read_water(path):
+    """The ocean polygon of a reviewed WGS84 water GeoJSON, in EPSG:3857 and prepared."""
+    import json
+
+    import shapely
+    from pyproj import Transformer
+    from shapely.geometry import shape
+
+    doc = json.loads(Path(path).read_text(encoding='utf-8'))
+    parts = [shape(row['geometry']) for row in doc.get('features', []) if row.get('geometry')]
+    water = shapely.union_all(parts) if parts else None
+    if water is None or water.is_empty or water.geom_type not in ('Polygon', 'MultiPolygon'):
+        raise receipts.ReceiptError('water GeoJSON has no ocean polygon')
+    forward = Transformer.from_crs('EPSG:4326', 'EPSG:3857', always_xy=True)
+    water = shapely.transform(water, forward.transform, interleaved=False)
+    shapely.prepare(water)
+    return water
+
+
+def water_fraction(water, z, x, y, builder, samples=SHORE_SAMPLES):
+    """Fraction of each tile pixel inside the ocean polygon, from samples x samples centre points."""
+    import numpy as np
+    import shapely
+    from affine import Affine
+    from rasterio.features import rasterize
+
+    transform, _ = builder.tile_grid(z, x, y, pad=0)
+    size = builder.TILE
+    left, top = transform.c, transform.f
+    tile = shapely.box(left, top + transform.e * size, left + transform.a * size, top)
+    if water.contains(tile):
+        return np.ones((size, size), dtype='float32')
+    if not water.intersects(tile):
+        return np.zeros((size, size), dtype='float32')
+    part = shapely.clip_by_rect(water, *tile.bounds)
+    fine = rasterize([part], out_shape=(size * samples, size * samples), transform=transform @ Affine.scale(1 / samples),
+                     fill=0, default_value=1, dtype='uint8')
+    return fine.reshape(size, samples, size, samples).mean(axis=(1, 3), dtype='float32')
+
+
+def shore_edge(rgba, fraction, region=True, fill_px=0):
+    """Alpha from the water fraction; colour for unpainted pixels within fill_px of painted relief."""
+    import numpy as np
+    from scipy.ndimage import distance_transform_edt
+
+    painted = rgba[..., 3] != 0
+    out = rgba.copy()
+    if not painted.any():
+        return out
+    shown = painted
+    if fill_px > 0 and not painted.all():
+        dist, (iy, ix) = distance_transform_edt(~painted, return_indices=True)
+        # Land pixels get colour too (alpha 0) so resampling never blends towards black at the shore.
+        near = ~painted & (dist <= fill_px) & region
+        out[near, :3] = rgba[iy[near], ix[near], :3]
+        shown = painted | near
+    out[..., 3] = np.where(shown, np.rint(255 * np.clip(fraction, 0, 1)), 0).astype('uint8')
+    return out
 
 
 def plan(ctx):
@@ -46,6 +119,10 @@ def plan(ctx):
         params = {'engine': 'nearshore', 'baked': tokens.digest('baked')}
         index = mosaic.read_json(render_config.repo_root() / 'style/index.json')
         sha = index['versions'][version]['sha256']
+    water = _water_arg(ctx)
+    if water is not None:
+        inputs.append(receipts.Input(water, 'water'))
+        params = dict(params, shore={'samples': SHORE_SAMPLES, 'fill_m': SHORE_FILL_M})
     # Use the same verified tokens in build, even if the default moves after planning.
     ctx.tiles_style = (version, tokens, sha)
     return receipts.Plan(inputs, params)
@@ -63,7 +140,9 @@ def build(ctx, out):
     native = mosaic.selected(ctx, 'native.json')
     rows = mosaic.read_json(native)
     mosaic.verify_rasters(mosaic.raster_refs(native, rows))
-    cells = _render(elevation(ctx), native, rows, region['bounds'], out, ctx.region.id, tokens.view('baked'))
+    water = read_water(_water_arg(ctx)) if _water_arg(ctx) is not None else None
+    cells = _render(elevation(ctx), native, rows, region['bounds'], out, ctx.region.id, tokens.view('baked'),
+                    water=water)
     return {'clip_bounds': region['bounds'], 'clip_status': 'applied', 'cell_m_by_grid': cells,
             'style': {'built_with': version, 'sha256': sha, 'baked': tokens.digest('baked')},
             'engine_digest': parity.engine_digest(), 'engine_epoch': ENGINE_EPOCH,
@@ -71,6 +150,8 @@ def build(ctx, out):
 
 
 def _legacy(ctx, out):
+    if _water_arg(ctx) is not None:
+        raise receipts.ReceiptError('--water needs the nearshore engine (a region style)')
     region = mosaic.read_json(mosaic.region_config(ctx))
     if region['id'] != ctx.region.id:
         raise receipts.ReceiptError('region config id differs from the requested region')
@@ -319,7 +400,7 @@ def _bake_all(jobs, baked):
             pass
 
 
-def _render(source, manifest, rows, bounds, out, label, baked):
+def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
     import numpy as np
     import rasterio
     from rasterio.warp import transform_bounds
@@ -430,6 +511,12 @@ def _render(source, manifest, rows, bounds, out, label, baked):
                         continue
                 if not rgba[..., 3].any():
                     continue
+                if water is not None:
+                    # Certified zooms (z16+) only clip at the shore; they never get fill colour.
+                    fill_px = int(SHORE_FILL_M / builder.tile_grid(z, x, y, pad=0)[1]) if z <= 15 else 0
+                    rgba = shore_edge(rgba, water_fraction(water, z, x, y, builder), region, fill_px)
+                    if not rgba[..., 3].any():
+                        continue
                 tiles[z, x, y] = builder.encode_png(rgba)
                 count += 1
                 for row in used:
@@ -455,6 +542,8 @@ def _render(source, manifest, rows, bounds, out, label, baked):
                     native_sources=[{k: row[k] for k in fields if k in row} for row in sources],
                     shallow_limit_m=builder.SHALLOW_M, feather_m=builder.FEATHER_M if sources else 0,
                     native_support_by_zoom=by_zoom, detail_coverage=coverage)
+    if water is not None:
+        metadata['shore_edge'] = dict(shoreline='NOAA ocean polygon', samples=SHORE_SAMPLES, fill_m=SHORE_FILL_M)
     write_pmtiles(out / 'relief.pmtiles', tiles.items(), metadata=metadata, bounds=bounds,
                   minzoom=minzoom, maxzoom=maxzoom, center=(10, *center))
     (out / 'coverage.json').write_bytes(receipts.canonical(dict(coverage, archive='relief.pmtiles')) + b'\n')
