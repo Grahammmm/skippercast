@@ -161,6 +161,31 @@ def tides(data, station, note):
             "note": note}
 
 
+def water_level(data, station):
+    """NOAA CO-OPS observed water level (preliminary 6-minute), kept hourly. A blank reading stays out, never 0."""
+    if not isinstance(station, str) or not station.isdigit() or len(station) != 7:
+        raise ValueError("NOAA water-level station identity missing")
+    if data.get("error") or not isinstance(data.get("data"), list) or not data["data"]:
+        raise ValueError("NOAA observed water level unavailable")
+    if str((data.get("metadata") or {}).get("id")) != station:
+        raise ValueError("NOAA water-level station mismatch")
+    rows, blank = [], 0
+    for p in data["data"]:
+        height = numeric(p.get("v"))
+        if height is None:
+            blank += 1
+            continue
+        rows.append({"time": iso_time(p["t"].replace(" ", "T") + "Z"), "height_ft": height, "quality": p.get("q")})
+    if not rows:
+        raise ValueError("NOAA observed water level has no readings")
+    hourly = [r for r in rows if r["time"][14:16] == "00"]
+    if rows[-1] not in hourly:
+        hourly.append(rows[-1])
+    return {"station": station, "datum": "MLLW", "units": "ft", "timezone": "UTC", "sample_at": rows[-1]["time"],
+            "latest_ft": rows[-1]["height_ft"], "blank_readings": blank, "observations": hourly,
+            "note": "Observed water level at the region's tide station (preliminary). Not a current or bar-condition reading."}
+
+
 def alerts(data):
     if data.get("type") != "FeatureCollection" or not isinstance(data.get("features"), list):
         raise ValueError("NWS alert response not recognized")
