@@ -53,6 +53,7 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `fishBrainHabitat` | `catalog/advisor/fish-brain-habitat.json` | Fish Brain FB06 habitat index: per-place measured/not-measured footprint summaries (slope, depth band, structure), no values or rasters |
 | `fishBrainSurf` | `catalog/advisor/fish-brain-surf.json` | Fish Brain wave 2 (e1) frozen as-issued NWS Surf Zone Forecast segments (LOX, CAZ340/CAZ346) and each public place's beach zone: the spot evaluator's local surf check |
 | `fishBrainLaunches` | `catalog/advisor/fish-brain-launches.json` | Fish Brain wave 2 (b) reviewed launch records with quoted public sources: each index launch's harbor-entrance input (Port San Luis not applicable; Morro Bay applies, no status on file) and published launch hours |
+| `fishBrainBeachAlerts` | `catalog/advisor/fish-brain-beach-alerts.json` | Fish Brain wave 2 (e2) frozen as-issued NWS coastal hazard alert messages (LOX, CAZ340/CAZ346: high surf, beach hazards, rip current, coastal flood), reduced to send time, event and P-VTEC: the spot evaluator's beach hazard gate |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 

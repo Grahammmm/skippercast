@@ -95,8 +95,14 @@ test('a place takes the line its measured facing meets, else the highest line', 
 test('the frozen week: shore answers skip on the surf check where an issue covers the date; a 2 ft check reaches go', async () => {
   const card = await wk.fishBrainWeekCard(null, Date.parse(WEEK.as_of), {region: 'morro-bay', preset: 'cayucos-beach', days: null, start: null, end: null, too_far: {}});
   const on = d => card.days.find(x => x.date === d);
+  // Wave 2 e2: the served week now skips 12-09 and 12-10 first on the NWS High Surf Advisory then in force for the zone;
+  // without the beach hazard input the same week still skips them on the surf check itself.
   assert.equal(on('2026-12-09').decision, 'skip');
-  assert.match(on('2026-12-09').why, /the local surf check reaches 7 ft, above your 3 ft limit/);
+  assert.match(on('2026-12-09').why, /an NWS High Surf Advisory for this beach zone covers your free time/);
+  const {date: _date, ...trip} = {mode: 'shore', place: 'cayucos-beach', available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3};
+  const bare = wk.weekWindow(trip, null, {week: WEEK, index: INDEX, rules: OPEN, local_surf: localSurfAt(SURF, INDEX, WEEK.as_of)}).days.find(x => x.date === '2026-12-09');
+  assert.equal(bare.decision, 'skip');
+  assert.match(bare.why, /the local surf check reaches 7 ft, above your 3 ft limit/);
   assert.equal(on('2026-12-10').decision, 'skip');
   assert.match(on('2026-12-10').result.data.local_surf, /^NWS Surf Zone Forecast KLOX CAZ340, .* issued 2026-12-08T22:35:00Z$/);
   assert.ok(!/local surf check reaches/.test(on('2026-12-11').why), 'no issue covers 12-11: no surf call is made for it');
