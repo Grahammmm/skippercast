@@ -170,13 +170,14 @@ test('driver cards match the CDFW pages read 2026-12-05', () => {
 
 // Typed from the CDFG beach guides (caseagrant.ucsd.edu C.CAsurfbro.pdf, S.CAsurfbro.pdf) and the CDFW striped bass
 // page (wildlife.ca.gov/Fishing/Inland/Striped-Bass), read 2026-12-09.
-test('surfperch and striped bass season, tide and light match the beach guides read 2026-12-09', () => {
+test('surfperch, striped bass and halibut season, tide and light match the beach guides read 2026-12-09', () => {
   const d = (id, name) => CARD.get(id).drivers[name];
   // "Surfperch October – June" (Central) and "Surfperch September – May" (Southern): only the shared months.
   assert.deepEqual(d('surfperch', 'season').fit.months, [10, 11, 12, 1, 2, 3, 4, 5]);
   assert.deepEqual(d('striped-bass', 'season').fit.months, [4, 5, 6, 7, 8, 9]);  // "Striped Bass April – September"
   assert.match(d('striped-bass', 'season').value, /do not feed actively in cold water/); // CDFW Seasons
-  for (const id of ['surfperch', 'striped-bass']) {
+  // Both guides list California halibut among the commonly caught surf species, so their when-to-go advice covers it too.
+  for (const id of ['surfperch', 'striped-bass', 'halibut']) {
     assert.match(d(id, 'tide_current').value, /incoming high tide/);            // "On an incoming high tide"
     assert.match(d(id, 'light').value, /early morning or the hour before dusk/); // "In the early morning or an hour before dusk"
     // Generic angling advice, not a catch study: never more than a rough guide, and never typed for the score.
