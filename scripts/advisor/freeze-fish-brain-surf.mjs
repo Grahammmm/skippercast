@@ -118,7 +118,11 @@ export function parseSegment(text, issuedAt) {
     const rows = block.split('\n'), at = rows.findIndex(r => /^Surf Height\.{2,}/.test(r));
     if (at < 0) { dropped.push(`${name}: no surf height`); continue; }
     const raw = [rows[at].replace(/^Surf Height\.+/, '')];
-    for (let i = at + 1; i < rows.length && /^\s{4,}\S/.test(rows[i]) && !/\.{3,}/.test(rows[i]); i++) raw.push(rows[i]);
+    // A wrapped row continues the line above it unless it starts a new facing ("Southwest Facing Beaches - ..."): NWS wraps
+    // "12 to 16 feet with local sets\n    to 18 feet today, decreasing to 10 to 15 feet Thursday." mid-sentence.
+    for (let i = at + 1; i < rows.length && /^\s{4,}\S/.test(rows[i]) && !/\.{3,}/.test(rows[i]); i++) {
+      if (/^\s*[A-Za-z ]+? Facing Beaches\s*-/i.test(rows[i])) raw.push(rows[i]); else raw[raw.length - 1] += ` ${rows[i].trim()}`;
+    }
     const lines = raw.map(surfLine);
     if (lines.some(l => l === null)) { dropped.push(`${name}: surf height not read`); continue; }
     periods.push({name, start: span.start, end: span.end, hours: hoursOf(span, issuedAt), lines});
