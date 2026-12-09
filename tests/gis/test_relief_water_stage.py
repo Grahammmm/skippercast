@@ -683,3 +683,89 @@ def test_san_pedro_orange_county_water_sources_parse():
     assert len(admit) == 21 and 'GC11920' in admit and substitutes == []
     assert extra['open_east_below_lat'] is None
     assert sorted(index for _, index in extra['admit_rows']) == [777, 778, 779, 786, 1372, 1374]
+
+
+_SOUTH_WEST, _SOUTH_EAST = '12/682/1580', '12/683/1580'  # Needed only by a frame grown 1 km.
+_HARBOUR = Point(-119.975, 38.035)  # Meets the ocean only round a breakwater end north of the frame (38.04).
+
+
+def _harbour_tiles():
+    # The breakwater crosses the 682/683 tile seam at -119.9707; both halves meet within close_m.
+    return {_WEST: [_line(_WEST, '18', (-119.9707, 38.03), (-119.985, 38.03), (-119.985, 38.045))],
+            _EAST: [_coast(), _ISLAND, _line(_EAST, '18', (-119.962, 38.03), (-119.9707, 38.03))],
+            _SOUTH_WEST: None, _SOUTH_EAST: [_line(_SOUTH_EAST, '18', (-119.962, 37.998), (-119.962, 37.97))],
+            _DECOY: [_off_frame_coast('2')]}
+
+
+def _write_pad(inputs, pad=1, region=_REGION):
+    path = inputs.config.parent / water.FRAME_PAD
+    path.write_text(json.dumps({'region': region, 'connect_pad_km': pad, 'reason': 'synthetic frame-cut harbour'}))
+    return path
+
+
+def test_C5_frame_pad_keeps_a_frame_cut_harbour(held, tmp_path):
+    """C5: A pinned water-frame.json pad keeps a harbour cut off by the frame edge; output stays in the frame."""
+    held.write(_harbour_tiles())
+    assert _run(held) == 0
+    plain = shape(json.loads(_output_paths(held.region)[0].read_bytes())['features'][0]['geometry'])
+    assert not plain.contains(_HARBOUR) and plain.contains(Point(-119.99, 38.02))
+
+    path = _write_pad(held)
+    padded_out = tmp_path / 'padded-out'
+    assert _run(held, padded_out) == 0
+    region = padded_out / _REGION
+    receipt = _receipt(region)
+    assert {'path': str(path), 'role': 'water-frame', 'sha256': _sha(path)} in receipt['inputs']
+    geojson, report_path = _output_paths(region)
+    ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
+    assert ocean.contains(_HARBOUR) and ocean.contains(Point(-119.99, 38.02))
+    assert not ocean.contains(Point(-119.955, 38.02)) and not ocean.contains(Point(-119.967, 38.02))
+    assert water.box(*_FRAME).covers(ocean) and ocean.contains(plain.buffer(-1e-5))
+    report = json.loads(report_path.read_bytes())
+    assert report['frame_wgs84'] == _BOUNDS
+    assert report['inputs']['water_frame'] == {'sha256': _sha(path), 'approximate_connect_pad_km': 1}
+    assert report['report']['approximate_connect_pad_km'] == 1
+    w, s, e, n = report['report']['connect_frame_wgs84']
+    assert w < _FRAME[0] and s < _FRAME[1] and e > _FRAME[2] and n > _FRAME[3]
+    assert report['report']['unlisted_beyond_bound'] == []
+
+
+def test_C5_frame_pad_needs_listed_tiles(held, capsys):
+    """C5: Tiles the grown frame needs are held like frame tiles when the manifest lists none."""
+    path = _write_pad(held)
+    assert _run(held) == 4
+    reason = (f"shoreline manifest lists no served or unavailable row for frame tiles "
+              f"['{_SOUTH_WEST}', '{_SOUTH_EAST}']")
+    receipt = _receipt(held.region)
+    assert capsys.readouterr() == (f'[water] HELD generation {receipt["generation"][:12]}: {reason}\n', '')
+    assert receipt['inputs'] == [*_inputs(held), {'path': str(path), 'role': 'water-frame', 'sha256': _sha(path)}]
+    _no_output(held.region)
+
+
+@pytest.mark.parametrize('pad,region,reason', [
+    pytest.param(0, _REGION, 'connect_pad_km must be a number in (0, 10]', id='C5: hold a zero pad'),
+    pytest.param(25, _REGION, 'connect_pad_km must be a number in (0, 10]', id='C5: hold an oversized pad'),
+    pytest.param(1, 'other-region', "lists region 'other-region'", id='C5: hold another region pad'),
+])
+def test_C5_frame_pad_refusals(held, capsys, pad, region, reason):
+    held.write(_harbour_tiles())
+    _write_pad(held, pad, region)
+    assert _run(held) == 4
+    assert _receipt(held.region)['held_reason'] == f'unreadable {water.FRAME_PAD}: {reason}'
+    _no_output(held.region)
+
+
+def test_C5_frame_pad_is_tile_path_only(held, monkeypatch):
+    monkeypatch.setattr(water, '_BULK_ARCHIVES', {})
+    _write_pad(held)
+    assert cli.main(['water', '--out', str(held.out), '--region', _REGION, '--region-config', str(held.config),
+                     '--shoreline-bulk', str(held.dir)]) == 4
+    assert _receipt(held.region)['held_reason'] == f'{water.FRAME_PAD} applies only to --shoreline-manifest'
+
+
+def test_monterey_water_frame_parses():
+    """The reviewed Monterey pad is 2 km: 1 km stops short of Point Pinos (36.637) above the 36.625 frame edge."""
+    doc = json.loads((repo_root() / 'regions/monterey-point-sur' / water.FRAME_PAD).read_bytes())
+    assert doc['region'] == 'monterey-point-sur' and water._check_pad(doc['connect_pad_km']) == 2
+    frame = water._frame_bounds(json.loads((repo_root() / 'regions/monterey-point-sur/region.json').read_bytes())['bounds'])
+    assert frame[3] == 36.625 and water._pad_frame(frame, 2)[3] > 36.637 > water._pad_frame(frame, 1)[3]

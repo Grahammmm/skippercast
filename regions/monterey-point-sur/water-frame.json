@@ -1,0 +1,5 @@
+{
+  "region": "monterey-point-sur",
+  "connect_pad_km": 2,
+  "reason": "Monterey harbour meets the ocean only north of the frame's north edge (36.625; Point Pinos is at 36.637), so a frame-only opening drops the 9.3 km2 harbour strip [-121.916, 36.601, -121.846, 36.625]. A 2 km pad reaches round Point Pinos; the output stays clipped to the frame."
+}

@@ -187,6 +187,52 @@ def test_c4_island_rings_bar_water_without_setting_close_m():
         ocean_polygon([(coast, 18)], FRAME, close_m=18, connect_m=250, islands=[_line((-800, 0), (-600, 0))])
 
 
+# A harbour that meets the ocean only north of the frame's north edge (y ~ +2224 m), round a
+# breakwater whose end (y = 3000 m) lies outside the frame: Monterey harbour north of 36.625.
+_HOOK = ((0, 1500), (-1500, 1500), (-1500, 3000))
+
+
+@pytest.mark.parametrize("pad,harbour", [
+    pytest.param(None, False, id="C5: frame-only connectivity drops the frame-cut harbour"),
+    pytest.param(0.5, False, id="C5: a pad short of the breakwater end changes nothing"),
+    pytest.param(2, True, id="C5: a 2 km pad reaches round the breakwater; output stays in the frame"),
+])
+def test_c5_connect_pad_keeps_a_frame_cut_harbour(pad, harbour):
+    """C5: Water connected to the ocean just beyond the frame edge is ocean only with a pad."""
+    coast, hook = _line((0, -8000), (0, 8000)), _line(*_HOOK)
+    water, report = ocean_polygon([(coast, 18), (hook, 18)], FRAME, close_m=18, connect_m=250,
+                                  connect_pad_km=pad)
+    assert [water.contains(_point(x, y)) for x, y in ((-1000, 0), (-700, 1900), (500, 0))] == [True, harbour, False]
+    assert box(*FRAME).covers(water)
+    assert report["cut_arcs"] == report["unlisted_beyond_bound"] == []
+    plain, _ = ocean_polygon([(coast, 18), (hook, 18)], FRAME, close_m=18, connect_m=250)
+    if pad is None:
+        assert "approximate_connect_pad_km" not in report
+    else:
+        assert report["approximate_connect_pad_km"] == pad
+        w, s, e, n = report.pop("connect_frame_wgs84")
+        assert w < FRAME[0] and s < FRAME[1] and e > FRAME[2] and n > FRAME[3]
+        assert TO_METRES.transform(FRAME[0], 38)[0] - TO_METRES.transform(w, 38)[0] == pytest.approx(pad * 1000, rel=0.01)
+    if not harbour:
+        assert water.equals(plain)
+    else:
+        added = shapely.transform(water.difference(plain), TO_METRES.transform, interleaved=False)
+        assert added.bounds[0] > TO_METRES.transform(-120, 38)[0] - 1500 - 1  # only the harbour strip
+        assert shapely.transform(plain.difference(water), TO_METRES.transform, interleaved=False).area < 1
+
+
+@pytest.mark.parametrize("kwargs,error", [
+    pytest.param({"connect_pad_km": 0}, "connect_pad_km must be", id="C5: refuse a zero pad"),
+    pytest.param({"connect_pad_km": 10.5}, "connect_pad_km must be", id="C5: refuse a pad that could cross a coast"),
+    pytest.param({"connect_pad_km": True}, "connect_pad_km must be", id="C5: refuse a boolean pad"),
+    pytest.param({"connect_pad_km": 2, "open_east_below": 38.0}, "plain frame", id="C5: refuse a pad with an open east"),
+    pytest.param({"connect_pad_km": 2, "open_frame": True}, "plain frame", id="C5: refuse a pad on an island frame"),
+])
+def test_c5_connect_pad_refusals(kwargs, error):
+    with pytest.raises(ValueError, match=error):
+        ocean_polygon([(_line((0, -8000), (0, 8000)), 18)], FRAME, close_m=18, connect_m=250, **kwargs)
+
+
 @pytest.mark.parametrize("multi", [
     pytest.param(False, id="C3: Polygon with an oriented hole"),
     pytest.param(True, id="C3: MultiPolygon with an oriented hole"),
