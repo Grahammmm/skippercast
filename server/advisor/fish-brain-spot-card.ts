@@ -8,6 +8,8 @@
 // (catalog/advisor/fish-brain-launches.json) give each launch its harbor-entrance input and, where published, its hours; a
 // record reviewed after the frozen day's as-of is not used for it, so the skiff still fails closed on that day.
 // Served only to the signed-in admin (routes/admin.ts /api/admin/fish-brain/spot), private, no-store. Early, unproven.
+// Wave 2 f (AGE-2378): POST asks one place with the angler's corrections to its stated defaults (readSpotAsk).
+import {ClientError} from '../errors.ts';
 import {fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
@@ -61,7 +63,7 @@ export const SPOT_PRESETS: {id: string; title: string; request: SpotRequest}[] =
 
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
-  answers: {id: string; title: string; request: SpotRequest; result: SpotResult}[];
+  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]}[];
   /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
   places: SpotPlace[];
 }
@@ -102,6 +104,67 @@ export function placeRequest(id: string, mode?: LaunchMode): {id: string; title:
     : {id, title: `${p.name}, skiff for nearshore rockfish`, request: {...PSL_SKIFF, launch: id} as SpotRequest};
 }
 
+/**
+ * Wave 2 f (AGE-2378; AGE-2433 check 4, "safe stated defaults shown in one correctable line"): the trip fields the angler
+ * may correct on one place's answer, by way of fishing. Only their own free time and personal limits: no field moves a hard
+ * veto (NWS alerts, the kayak Small Craft Advisory rule, beach hazards, closures, the rules table, bar or entrance checks,
+ * daylight, launch hours). Ranges follow the trip controls (fish-brain-trip.ts TRIP_FIELDS), kept above zero.
+ */
+export const CORRECTABLE: Readonly<Record<SpotRequest['mode'], readonly string[]>> = Object.freeze({
+  shore: ['start', 'end', 'surf_limit_ft'],
+  pier: ['start', 'end', 'max_gust_kt', 'surf_limit_ft'],
+  boat: ['start', 'end', 'speed_kt', 'range_nmi', 'fuel_gal', 'max_gust_kt', 'max_wave_ft'],
+  kayak: ['start', 'end', 'paddle_kt', 'range_nmi', 'max_wind_kt', 'max_wave_ft'],
+});
+const BOUNDS: Readonly<Record<string, readonly [number, number, string]>> = Object.freeze({
+  surf_limit_ft: [0.5, 30, 'ft'], max_wave_ft: [0.5, 30, 'ft'], max_gust_kt: [1, 60, 'kt'], max_wind_kt: [1, 60, 'kt'],
+  speed_kt: [1, 60, 'kt'], paddle_kt: [0.5, 8, 'kt'], range_nmi: [0.5, 400, 'nmi'], fuel_gal: [1, 1000, 'gal'],
+});
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const hhmm = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** The fields one place's answer may correct: a plain pier has no surf limit (only a jetty or breakwater reads it). */
+export function correctableFor(id: string, mode?: LaunchMode): readonly string[] {
+  const r = placeRequest(id, mode)?.request;
+  if (!r) return [];
+  const p = SPOT_PLACES.find(x => x.id === id)!;
+  return r.mode === 'pier' && p.substrate === 'pier' ? CORRECTABLE.pier.filter(f => f !== 'surf_limit_ft') : CORRECTABLE[r.mode];
+}
+
+/** One place asked with corrections (POST /api/admin/fish-brain/spot): `set` holds only the fields the angler changed. */
+export interface SpotAsk {place: string; mode?: LaunchMode; set: Record<string, string | number>}
+
+/** Reads the POST body {place, mode?, <field>?...}. An unknown place or mode, a field this way of fishing does not take, a
+ *  value out of range, "back by" not after "free from", or fuel that the reserve keeps whole is a 400 with a fixed reason. */
+export function readSpotAsk(body: Record<string, unknown>): SpotAsk {
+  const bad = (why: string): never => { throw new ClientError(why); };
+  const place = typeof body.place === 'string' && isSpotPlace(body.place) ? body.place : bad('unknown place');
+  const mode = body.mode == null ? undefined
+    : typeof body.mode === 'string' && isPlaceMode(place, body.mode) ? body.mode as LaunchMode : bad('unknown mode');
+  const fields = correctableFor(place, mode), set: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(body)) {
+    if (k === 'place' || k === 'mode' || v == null || v === '') continue;
+    const known = k === 'start' || k === 'end' || Object.hasOwn(BOUNDS, k);
+    if (!fields.includes(k)) bad(known ? `${k}: not a field for this place` : 'unknown field');
+    if (k === 'start' || k === 'end') set[k] = typeof v === 'string' && HHMM.test(v) ? v : bad(`${k}: HH:MM`);
+    else {
+      const [lo, hi, unit] = BOUNDS[k]!;
+      set[k] = typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : bad(`${k}: ${lo}-${hi} ${unit}`);
+    }
+  }
+  const base = placeRequest(place, mode)!.request;
+  const start = (set.start ?? base.available.start) as string, end = (set.end ?? base.available.end) as string;
+  if (hhmm(end) <= hhmm(start)) bad('end: not after start');
+  if (base.mode === 'boat' && typeof set.fuel_gal === 'number' && set.fuel_gal <= base.reserve_gal) bad(`fuel_gal: more than the ${base.reserve_gal} gal reserve`);
+  return {place, ...(mode ? {mode} : {}), set};
+}
+
+/** The request with the angler's corrections applied (fields read by readSpotAsk only). */
+function corrected(req: SpotRequest, set: Record<string, string | number>): SpotRequest {
+  const {start, end, ...limits} = set;
+  return {...req, ...limits, available: {start: (start ?? req.available.start) as string, end: (end ?? req.available.end) as string}} as SpotRequest;
+}
+
 /** The rules table's answer for the trip date for each species the presets name; null when the table cannot be read. */
 export async function spotRules(db: D1Database | null | undefined, now: number): Promise<SpotRules> {
   if (!db) return null;
@@ -113,10 +176,13 @@ export async function spotRules(db: D1Database | null | undefined, now: number):
 }
 
 /** The trial's presets, or (wave 2) the one indexed place asked for by id (a launch by skiff, or by kayak with
- *  `mode` 'kayak'); `place` must pass isSpotPlace and `mode` isPlaceMode first. */
-export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode): Promise<SpotCard> {
+ *  `mode` 'kayak'); `place` must pass isSpotPlace and `mode` isPlaceMode first. Wave 2 f: `set` (from readSpotAsk) corrects
+ *  that place's stated defaults; its answer then names the fields changed, in the order CORRECTABLE lists them. */
+export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode,
+  set?: Record<string, string | number>): Promise<SpotCard> {
   const rules = await spotRules(db, now);
-  const asked = place ? [placeRequest(place, mode)].filter(x => x !== null) : SPOT_PRESETS;
+  const asked = place ? [placeRequest(place, mode)].filter(x => x !== null).map(p => !set ? p
+    : {...p, request: corrected(p.request, set), changed: CORRECTABLE[p.request.mode].filter(f => Object.hasOwn(set, f))}) : SPOT_PRESETS;
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
     spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, launch_hours: LAUNCH_HOURS, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
     places: [...SPOT_PLACES]};
