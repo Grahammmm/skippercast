@@ -22,7 +22,7 @@ import {lookupRules} from './answers/rules.ts';
 import {alertCheckCurrent, ALERT_CHECK_MAX_HOURS, BLOCKS, blockCoverage} from './score/best-bets.ts';
 import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from './score/legal.ts';
 import {localDate} from './answers/time.ts';
-import {FISH_BRAIN_INTAKE_VERSION, intakeLayers, nearshoreSource, type IntakeLayer} from './fish-brain-intake.ts';
+import {FISH_BRAIN_INTAKE_VERSION, intakeLayers, nearshoreSource, oceanModelSource, WCOFS_LAYER, type IntakeLayer} from './fish-brain-intake.ts';
 import type {ExternalJSON, Region} from '../types.ts';
 
 export const FISH_BRAIN_DOOR_VERSION = 'fb02-door-v1';
@@ -76,6 +76,27 @@ export async function doorNearshore(r: DoorRegion, read: FeedReader): Promise<un
   const config = regionConfig(r.feed?.region_id) as (Region & {nearshore_model?: unknown}) | null;
   if (r.broader || !r.feed || !config?.nearshore_model || !/\/intelligence\.json$/.test(r.feed.intelligence_feed)) return null;
   try { return await read(r.feed.intelligence_feed.replace(/intelligence\.json$/, 'nearshore.json')); } catch { return null; }
+}
+
+const OCEAN_TILE = /^habitat-tiles\/[a-z0-9-]+-[a-f0-9]{16}\.json$/;
+/**
+ * A region's published WCOFS surface forecast for the intake's D0036 layer: the habitat-dynamics.json manifest beside its
+ * intelligence feed and the forecast layer's tiles (at most 64, each a content-named habitat-tiles/ object in that same
+ * folder; an unreadable or oddly named tile is null, so the layer says a tile failed), or null for a draft or an
+ * unreadable manifest. Read only, as the map reads them; nothing is republished.
+ */
+export async function doorOcean(r: DoorRegion, read: FeedReader): Promise<{manifest: unknown; tiles: unknown[]} | null> {
+  if (r.broader || !r.feed || !/\/intelligence\.json$/.test(r.feed.intelligence_feed)) return null;
+  const folder = r.feed.intelligence_feed.replace(/intelligence\.json$/, '');
+  let manifest: unknown;
+  try { manifest = await read(`${folder}habitat-dynamics.json`); } catch { return null; }
+  const refs = (manifest as {layers?: Record<string, {tiles?: unknown}>} | null)?.layers?.[WCOFS_LAYER]?.tiles;
+  if (!Array.isArray(refs) || refs.length > 64) return {manifest, tiles: []};
+  const tiles = await Promise.all(refs.map(ref => {
+    const path = (ref as {path?: unknown} | null)?.path;
+    return typeof path === 'string' && OCEAN_TILE.test(path) ? read(`${folder}${path}`).catch(() => null) : Promise.resolve(null);
+  }));
+  return {manifest, tiles};
 }
 
 export type ReefLegal = {legal: SpeciesLegal[]; shut: Set<string>};
@@ -136,18 +157,20 @@ type Today = 'open' | 'closed' | 'double-check';
  * feeds); `deps.db` is the rules table (absent: the rules input is missing, as the card then makes no legal call) and
  * `deps.rules` the read of it (the card passes its one shared read, sharedReefLegal); `port` (the card's harbor) limits the
  * forecast's departure point to that harbor. `deps.nearshore` (the admin door only): also read the region's published
- * nearshore feed for the intake's D0077 layer; the card does not, so it keeps one read per feed.
+ * nearshore feed for the intake's D0077 layer, and `deps.ocean` its published WCOFS forecast (doorOcean) for D0036; the card
+ * reads neither, so it keeps one read per feed.
  */
 export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: string) => Promise<unknown>; now: () => number; db?: D1Database | null; rules?: ReefRules;
-    nearshore?: boolean},
+    nearshore?: boolean; ocean?: boolean},
     port: string | null = null): Promise<DoorPayload | null> {
   const r = doorRegion(regionId);
   if (!r) return null;
   const now = deps.now(), date = localDate(now, r.timezone);
   const age = (t: string | null | undefined): number | null => t && Number.isFinite(Date.parse(t)) ? Math.round((now - Date.parse(t)) / HOUR * 10) / 10 : null;
   const read = feedReader(deps.feeds ? {feeds: deps.feeds} : null);
-  const [[intel, daily], reef, nearshore] = await Promise.all([doorFeeds(r.id, read) as Promise<[Intel | null, Daily | null]>,
-    (deps.rules ?? reefLegal)(deps.db, r.id, [date], now), deps.nearshore ? doorNearshore(r, read) : null]);
+  const [[intel, daily], reef, nearshore, ocean] = await Promise.all([doorFeeds(r.id, read) as Promise<[Intel | null, Daily | null]>,
+    (deps.rules ?? reefLegal)(deps.db, r.id, [date], now), deps.nearshore ? doorNearshore(r, read) : null,
+    deps.ocean ? doorOcean(r, read) : null]);
   const inputs: DoorInput[] = [], missing: DoorMissing[] = [];
   const feedName = r.feed?.name ?? r.name;
 
@@ -243,5 +266,6 @@ export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: strin
   return {version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(now).toISOString(), date, region_id: r.id, region_name: r.name, status: r.status,
     precision: precisionOf(r), feed_region: r.feed?.region_id ?? null, broader: r.broader, inputs, missing,
     intake: {version: FISH_BRAIN_INTAKE_VERSION, layers: intakeLayers(daily, now, r.broader?.name ?? null,
-      {'nearshore-model': r.feed ? nearshoreSource(nearshore, r.feed.region_id) : undefined})}};
+      {'nearshore-model': r.feed ? nearshoreSource(nearshore, r.feed.region_id) : undefined,
+       'ocean-model': r.feed && ocean ? oceanModelSource(ocean.manifest, ocean.tiles, r.feed.region_id) : undefined})}};
 }

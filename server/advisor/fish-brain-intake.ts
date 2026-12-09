@@ -5,7 +5,8 @@
 // `unknown` with its values withheld (null) and a reason; a single missing value stays null and is listed in `unknown`,
 // never read as zero. Batch 1 (swell direction and period, buoys, tides, surface currents) and batch 2 (SST and chlorophyll
 // grids, GFS-Wave, GFS and ECMWF forecasts) read sources the region's daily feed already carries (D0077 nearshore model:
-// the live loop's own published nearshore feed, passed in by the admin door); later batches add feeds
+// the live loop's own published nearshore feed, passed in by the admin door; D0036 WCOFS surface forecast: the region's
+// published habitat-dynamics layer and tiles, likewise); later batches add feeds
 // to the pipeline and a row here. Pure: no fetch, no clock.
 export const FISH_BRAIN_INTAKE_VERSION = 'fb-intake-v1';
 
@@ -67,6 +68,7 @@ const MODELS = [
   {model: 'ecmwf_ifs025', feed: 'no registry id', name: 'ECMWF IFS 0.25 degree wind forecast', variables: WIND_VARS, licence: ECMWF},
 ] as const;
 const modelUnits = (d: Record<string, unknown>) => (rows(d.points)[0]?.hourly_units ?? {}) as Record<string, unknown>;
+const OCEAN_VARS = ['temperature_c', 'u_mps', 'v_mps', 'temperature_gradient_c_per_km'] as const;
 
 /**
  * A model forecast at the current hour across its region points: valid = the model run (cycle) time, values = the mean
@@ -206,6 +208,34 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
       return {valid: Math.min(...kept.map(x => x.issued!)), values: {sites_with_data: kept.length, sites: kept.map(x => x.row),
         stale_sites: sites.filter(x => !x.row).map(x => String(x.s.id))}};
     }}},
+  // D0036 WCOFS surface forecast: not a daily feed source but the region's published habitat-dynamics.json layer
+  // wcofs-surface-forecast and its tiles (habitat_dynamics.py; the door passes them through oceanModelSource). valid = the
+  // model cycle (issued_at), 36 h limit; values = the model frame in effect now (the newest populated 3-hourly frame at or
+  // before now, at most 3 h back) over the region's ocean cells. Surface (0 m) only: not fish depth, bottom flow or drift.
+  {match: /^ocean-model$/, kind: {feed: 'D0036', batch: 2, name: () => 'NOAA WCOFS surface forecast (temperature and currents, about 4 km)',
+    geometry: () => 'grid 4 km (region box), surface 0 m', variables: OCEAN_VARS,
+    units: () => ({temperature_c: 'degC', u_mps: 'm/s', v_mps: 'm/s', temperature_gradient_c_per_km: 'degC/km'}), max_age_hours: 36, licence: NOAA,
+    read: (d, now) => {
+      const valid = time(d.issued_at), fields = Array.isArray(d.fields) ? d.fields : [];
+      const frame = rows(d.frames).map(f => ({f, t: num(f.time)})).filter(x => x.t !== null && x.t * 1000 <= now && now - x.t * 1000 <= 3 * HOUR)
+        .sort((a, b) => b.t! - a.t!)[0];
+      if (!frame) return {valid, values: null, why: 'no model frame covers now (3-hourly frames, at most 3 h back)'};
+      const cells = (Array.isArray(frame.f.cells) ? frame.f.cells : []).filter((c): c is unknown[] => Array.isArray(c));
+      const col = (name: string) => { const i = fields.indexOf(name); return cells.map(c => i < 0 ? null : num(c[i])); };
+      const [t, u, v, g] = OCEAN_VARS.map(col) as [(number | null)[], (number | null)[], (number | null)[], (number | null)[]];
+      const temps = t.filter((x): x is number => x !== null), grads = g.filter((x): x is number => x !== null);
+      const flow = u.map((x, i) => [x, v[i]]).filter((c): c is [number, number] => c[0] !== null && c[1] !== null);
+      const r = (x: number, digits: number) => Math.round(x * 10 ** digits) / 10 ** digits;
+      const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+      const withData = cells.filter((_, i) => t[i] !== null || (u[i] !== null && v[i] !== null)).length;
+      if (!withData) return {valid, values: null, why: 'the model frame now has no ocean cell with a value'};
+      return {valid, values: {frame_time: new Date(frame.t! * 1000).toISOString(), cells_with_data: withData, cells: cells.length,
+        mean_temperature_c: temps.length ? r(mean(temps), 2) : null, min_temperature_c: temps.length ? r(Math.min(...temps), 2) : null,
+        max_temperature_c: temps.length ? r(Math.max(...temps), 2) : null,
+        mean_u_m_s: flow.length ? r(mean(flow.map(c => c[0])), 3) : null, mean_v_m_s: flow.length ? r(mean(flow.map(c => c[1])), 3) : null,
+        mean_speed_m_s: flow.length ? r(mean(flow.map(c => Math.hypot(c[0], c[1]))), 3) : null,
+        max_gradient_c_per_km: grads.length ? r(Math.max(...grads), 3) : null, forecast_end: typeof d.valid_through === 'string' ? d.valid_through : null}};
+    }}},
 ];
 
 /** Batch feeds every region should carry; when its daily feed has none of one, an unknown layer says so. `own`: read from its own published feed, not the daily feed. */
@@ -222,6 +252,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'astronomy', feed: 'D0107', batch: 2, name: 'USNO sun and moon', match: /^astronomy$/, why: 'no USNO sun and moon read in this region\'s daily feed'},
   {id: 'wave-buoys', feed: 'D0075', batch: 2, name: 'CDIP real-time wave buoys', match: /^wave-buoys$/, why: 'no CDIP wave buoy read in this region\'s daily feed (CDIP stations lie inside 6 regions\' bounds)'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
+  {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];
 
 const unknownLayer = (e: {id: string; feed: string; batch: number; name: string}, why: string, licence = NOAA, max = 0): IntakeLayer => ({id: e.id, feed: e.feed,
@@ -270,6 +301,40 @@ export function nearshoreSource(feed: unknown, regionId: string): Source | undef
   if (!f || f.schema_version !== 1 || f.region_id !== regionId || !Array.isArray(f.nearshore)) return undefined;
   const read = typeof f.completed_at === 'string' ? f.completed_at : typeof f.generated_at === 'string' ? f.generated_at : undefined;
   return {id: 'nearshore-model', name: 'CDIP MOP nearshore wave model', status: 'ok', data_retrieved_at: read, max_age_hours: 48, data: f};
+}
+
+const obj = (v: unknown): Record<string, unknown> | null => typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : null;
+export const WCOFS_LAYER = 'wcofs-surface-forecast';
+
+/**
+ * The region's published WCOFS surface forecast (conditions/regions/<id>/habitat-dynamics.json layer wcofs-surface-forecast,
+ * habitat_dynamics.py) and its tiles, in the manifest's tile order, as the intake source `ocean-model`: read when the
+ * pipeline retrieved it, the layer's own age limit. undefined when the manifest is not that region's of schema 1 or has no
+ * such forecast layer (the layer stays unknown); a source that failed, with the reason, when the layer is not ok or a
+ * tile is missing or does not match the manifest (region, layer, fields, listed frame times). Tile hashes are not
+ * checked here: the door reads parsed JSON from the content-named objects.
+ */
+export function oceanModelSource(manifest: unknown, tiles: readonly unknown[], regionId: string): Source | undefined {
+  const m = obj(manifest), layer = obj(obj(m?.layers)?.[WCOFS_LAYER]);
+  if (!m || m.schema_version !== 1 || m.region_id !== regionId || !layer || layer.kind !== 'forecast') return undefined;
+  const fields = Array.isArray(layer.fields) ? layer.fields : [], listed = rows(layer.frames).map(f => num(f.time)).filter((t): t is number => t !== null);
+  const meta = obj(obj(m.sources)?.[WCOFS_LAYER]);
+  const read = typeof meta?.data_retrieved_at === 'string' ? meta.data_retrieved_at : typeof m.generated_at === 'string' ? m.generated_at : undefined;
+  const base = {id: 'ocean-model', name: 'NOAA WCOFS surface forecast', data_retrieved_at: read, max_age_hours: num(layer.max_age_hours) ?? 36};
+  const failed = (issue: string): Source => ({...base, status: 'failed', issue, data: null});
+  if (layer.status !== 'ok' && layer.status !== 'retained') return failed(`the published layer's status is ${String(layer.status)}`);
+  if (fields[0] !== 'latitude' || fields[1] !== 'longitude' || !Array.isArray(layer.tiles) || !layer.tiles.length || tiles.length !== layer.tiles.length)
+    return failed('the published layer lists no readable tiles');
+  const merged = new Map<number, unknown[]>();
+  for (const tile of tiles) {
+    const t = obj(tile);
+    if (!t || t.region_id !== regionId || t.layer_id !== WCOFS_LAYER || JSON.stringify(t.fields) !== JSON.stringify(fields) || !Array.isArray(t.frames)
+      || !rows(t.frames).every(f => listed.includes(num(f.time)!) && Array.isArray(f.cells))) return failed('a WCOFS tile is missing or does not match the manifest');
+    for (const f of rows(t.frames)) merged.set(f.time as number, [...merged.get(f.time as number) ?? [], ...(f.cells as unknown[])]);
+  }
+  const through = num(layer.valid_through);
+  return {...base, status: 'ok', data: {issued_at: layer.issued_at, fields, license: typeof layer.license === 'string' ? layer.license : undefined,
+    valid_through: through === null ? null : new Date(through * 1000).toISOString(), frames: [...merged].map(([time, cells]) => ({time, cells}))}};
 }
 
 /**
