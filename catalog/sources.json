@@ -5883,7 +5883,13 @@
         "e42ec4159b2825b0e1ec5171f86c98b03aa6ec227f492cb9417fa58e95770751": 1.0,
         "e587d7c7ff5b5c03eef1633c92f3c73276b5dbb5cce61f0d73af3af50ca23c1a": 1.0,
         "ec649c7d707528ca7af810e9a8c34bfefc954e7d43e5de04d1e59eedfcf4cc6e": 1.0,
-        "fdbedc524a155006269e265c18d5f5c5f57638b4dbf707f1299cf82e7e55cca4": 1.0
+        "fdbedc524a155006269e265c18d5f5c5f57638b4dbf707f1299cf82e7e55cca4": 1.0,
+        "7a4a4473c43cdbc88d869fb4fb8a8c26251c2f1bea5245549fad2c0c392a7742": 1.0,
+        "bbc22d66a74dbad7fd7b2632aada0f1ea6bb75ed88d08475ef1be90303ab556e": 1.0,
+        "cbc6c58a8030cd4451e7a420e030f02bf36a1f83a9851722d8d29aaf39617d5d": 1.0,
+        "cc34b7ca205fae055893d5177abc4797ebab9c2f01c876e05f09f43fe7b5938e": 1.0,
+        "db5b9f6068c2cc3d579e40e9175aa9e6d1cf5b09103811ec26030fddd4417a0f": 1.0,
+        "de8530eae05c9e5601b05f4719ec6303def6c1a2c69a854ec7a13048e9efc7e2": 1.0
       },
       "name": "USGS CoNED Southern California and Channel Islands topobathy DEM",
       "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
