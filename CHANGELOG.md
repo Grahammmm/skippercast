@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Six Southern California areas (Santa Barbara Channel, Northern Channel Islands, Santa Monica Bay-Palos Verdes, San Pedro Bay-Orange County, outer islands and Borderland, San Diego) open as browse previews. Their fishing rules use the 19 official sources whose text is unchanged or already reviewed; 15 changed sources are held, so rule cards for those topics say to check the official rules. Marine protected areas are screened from the official CDFW layer.
+- Six Southern California areas (Santa Barbara Channel, Northern Channel Islands, Santa Monica Bay-Palos Verdes, San Pedro Bay-Orange County, outer islands and Borderland, San Diego) open as browse previews. Their fishing rules use all 34 official Southern sources, rechecked 2026-12-09; 15 of them changed since the September review and are approved at their current text, with a full recheck due when the 2027 rules start on January 1. Marine protected areas are screened from the official CDFW layer.
 
 - Chart depth shading keeps the park tint on dry land without drawing it over water, where straight park boundaries could look like steps in the seabed.
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": "2026-12-09-southern-map-regions-bind-and-hold",
-  "reviewed_at": "2026-12-09T14:16:21Z",
+  "revision": "2026-12-09-southern-map-regions-approve-all",
+  "reviewed_at": "2026-12-09T15:17:05Z",
   "valid_from": "2026-09-22",
   "valid_through": "2026-12-31",
   "timezone": "America/Los_Angeles",
@@ -18,9 +18,9 @@
         "27.60"
       ],
       "approved_content_sha256": "04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558",
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
     },
     "rules-invertebrates": {
       "name": "CDFW invertebrate gear rules",
@@ -30,9 +30,9 @@
         "trap"
       ],
       "approved_content_sha256": "6fa8d09c6f530755e1b5e887d3e6549671a99d4a0dce57812bb0fc0c5acfd10c",
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
     },
     "rules-whales": {
       "name": "CDFW whale-safe crab restrictions",
@@ -41,10 +41,10 @@
         "recreational",
         "crab"
       ],
-      "approved_content_sha256": null,
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "approved_content_sha256": "ab589a2a13b2db501ff7a19915298bf64f840e95170ea8071bcf2bce284ebb2b",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-health": {
       "name": "CDFW fishery health closures",
@@ -53,10 +53,10 @@
         "health",
         "advisories"
       ],
-      "approved_content_sha256": null,
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "approved_content_sha256": "55dcf0b7d63ecd778278cffdb580ecb415fa1f17bfffd793190b228ab4dbba34",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-ocean": {
       "name": "CDFW official regulation index",
@@ -66,9 +66,9 @@
         "Tunas"
       ],
       "approved_content_sha256": "d3d91c464dd356fb6d07a1bbda60ae971fe94651828e36e82216cfa4b11c16b9",
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
     },
     "rules-groundfish": {
       "name": "CDFW groundfish",
@@ -78,9 +78,9 @@
         "regulations"
       ],
       "approved_content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2",
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
     },
     "rules-inseason": {
       "name": "CDFW in-season changes",
@@ -89,10 +89,10 @@
         "in-season",
         "ocean"
       ],
-      "approved_content_sha256": null,
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "approved_content_sha256": "2947d8331ed33aceb95469dd0f35e5da9da8dc29ea432f5a66e6324ef8d9c9b2",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-salmon": {
       "name": "CDFW salmon",
@@ -101,10 +101,10 @@
         "salmon",
         "season"
       ],
-      "approved_content_sha256": null,
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "approved_content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-crab": {
       "name": "CDFW crab",
@@ -114,9 +114,9 @@
         "recreational"
       ],
       "approved_content_sha256": "59d3d2891cf002d936889aef8260de731bb8092cd395872adc055c73652e6bf9",
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
     },
     "rules-southern": {
       "name": "CDFW Southern Region rules",
@@ -126,10 +126,10 @@
         "halibut",
         "2026"
       ],
-      "approved_content_sha256": null,
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "approved_content_sha256": "8d8c97ad56f3cbcc157b6bf568c142cc23a9705d10ef830e077e1ed061624c12",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-gea": {
       "name": "NOAA groundfish exclusion areas",
@@ -138,10 +138,10 @@
         "Groundfish",
         "Exclusion"
       ],
-      "approved_content_sha256": null,
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "approved_content_sha256": "8b94d826c4a5b09f2868a610bead6b68dd11c959da5832541c4d05b685363531",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-lobster": {
       "name": "CDFW recreational spiny lobster rules and notices",
@@ -151,10 +151,10 @@
         "2026",
         "report card"
       ],
-      "approved_content_sha256": null,
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "approved_content_sha256": "c29d44cfa2fa8f663e091d180748516140979fb756255ddccdbbb23cae3ee01c",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-anacapa": {
       "name": "CDFW Anacapa MPA and special closures",
@@ -164,10 +164,10 @@
         "20",
         "January"
       ],
-      "approved_content_sha256": null,
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "approved_content_sha256": "35d9b328aa7f11cc9b2a7ae2a32886dffc54f24e4822e1d71d21dcd107203923",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-mpa": {
       "name": "CDFW MPA overview and official regulations access",
@@ -176,170 +176,170 @@
         "marine",
         "protected"
       ],
-      "approved_content_sha256": null,
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "approved_content_sha256": "1900b2fde537ea04d70f45e0891572373bd8bcb3cfaeefa29088b83655a99887",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "text-and-links-v4",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-book": {
       "name": "CDFW 2026 ocean sport fishing booklet",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985",
       "approved_content_sha256": "d0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
+      "reviewed_at": "2026-12-09T15:17:05Z",
       "normalization": "pdf-bytes-v1",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
     },
     "rules-proposals": {
       "name": "California FGC rulemaking: effective and pending changes",
       "url": "https://fgc.ca.gov/Regulations/2026-New-and-Proposed",
-      "approved_content_sha256": null,
+      "approved_content_sha256": "e7f9463437cf50b20a117ee2c1da6a865ba240a4d164ba4d91ec75e4ff914379",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-tuna-federal": {
       "name": "Federal recreational Pacific tuna rules · 50 CFR 660.721",
       "url": "https://www.ecfr.gov/current/title-50/chapter-VI/part-660/subpart-K/section-660.721",
       "approved_content_sha256": "0799bb1a7b08712821a373e7fefec86f5c8b9898b47b5c76d20b8a206555922b",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-salmon-pdf": {
       "name": "CDFW 2026 ocean salmon season flyer · August update",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=242581&inline=",
       "approved_content_sha256": "87f644927fa005c96536346d86c3a018d2eab8e5259b525405615a0877250e03",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Fetched text matches the hash G already approved for the same official URL in another California registry (2026-11-14 review). Trip-time access is separate."
     },
     "rules-groundfish-pdf": {
       "name": "CDFW Southern groundfish season table",
       "url": "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=185058&inline=",
       "approved_content_sha256": "c21b251f1d5119938de99e0ec30314060faa8b31e302c3f9221bd2034f400942",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-park": {
       "name": "Channel Islands National Park laws and policies",
       "url": "https://www.nps.gov/chis/learn/management/lawsandpolicies.htm",
-      "approved_content_sha256": null,
+      "approved_content_sha256": "2927c8c0f6e8ce3e9c5141bae5f7e11fb0e5aeaad7c6433e4aec707c1c300011",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-park-compendium": {
       "name": "Channel Islands National Park compendium · December 18, 2025",
       "url": "https://www.nps.gov/chis/learn/management/upload/CHIS-Superintendent-s-Compendium-12-18-2025.pdf",
       "approved_content_sha256": "3cd2f084dc1d0be866029c5a2511e6c6fcd115d9f9c71617988b042412771acf",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-san-miguel": {
       "name": "CDFW San Miguel Island special closure",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Judith-Rock-San-Miguel-Island",
-      "approved_content_sha256": null,
+      "approved_content_sha256": "4a1074969aa4e16f001ceaf7463ff13020104a11a5fe62cb3892f5e18053f5b4",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-catalina-blue": {
       "name": "CDFW Catalina Blue Cavern MPAs",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Blue-Cavern",
-      "approved_content_sha256": null,
+      "approved_content_sha256": "d38d5bbe9a38c2f30ff451c67d5aa39eee0a11e799bfc0117fe72dc885f6b1f7",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-catalina-arrow": {
       "name": "CDFW Catalina Arrow Point to Lion Head Point SMCA",
       "url": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Arrow-Point-to-Lion-Head-Point",
-      "approved_content_sha256": null,
+      "approved_content_sha256": "c1c5e8ed1315076bf622615e327699677886a7042c6ff4342e2f53c46f3c0b76",
       "normalization": "text-and-links-v4",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-navy-sci": {
       "name": "San Clemente Island safety zone · 33 CFR 165.1141",
       "url": "https://www.ecfr.gov/current/title-33/chapter-I/subchapter-P/part-165/subpart-F/section-165.1141",
       "approved_content_sha256": "64084771d461542275d3a271bbe3974585880abaf0c904238fa3c90975a9b3f1",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-navy-sci-base": {
       "name": "San Clemente safety zone · 2025 CFR text (read with amendment)",
       "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title33-vol2/pdf/CFR-2025-title33-vol2-sec165-1141.pdf",
-      "approved_content_sha256": null,
+      "approved_content_sha256": "c171df235112d603c0667e627003d53ff5734c9c4fb0861cde5e3a66e49875dd",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Content changed since the 2026-09-24 Southern review; held (not approved) until a fresh source review. The app shows this source as needing review."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 06:22 PST (AGE-1668 c1d1aabf: \"Approve all 15 (cards show current rules; recheck when 2027 rules start Jan 1)\"), at the text hash observed 2026-12-09T03:19Z in packet da51fd3f39e5. Content changed since the 2026-09-24 Southern review; recheck at the 2027-01-02 refetch. Trip-time access is separate."
     },
     "rules-navy-sci-amendment": {
       "name": "San Clemente safety-zone amendment · effective November 24, 2025",
       "url": "https://www.govinfo.gov/content/pkg/FR-2025-11-24/pdf/2025-20727.pdf",
       "approved_content_sha256": "473d6ce760a640e943ab60b9d8392df278cef32659ff137d6f5c86e47b1e1488",
       "normalization": "pdf-bytes-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-navy-sni": {
       "name": "San Nicolas Island restricted area · 33 CFR 334.980",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.980",
       "approved_content_sha256": "97d1eca415d68fa73cb0eb011ccd58950835dfaeab142b19b84a16bd82f630be",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-point-mugu": {
       "name": "Point Mugu restricted area · 33 CFR 334.1126",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.1126",
       "approved_content_sha256": "2973977825969c17bf1977e7a5f95bb217621343b5fc49e69fd3b1647552a458",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-san-diego-naval": {
       "name": "San Diego Naval Amphibious Base restricted area",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.860",
       "approved_content_sha256": "5feefa0a33e3313a39692b868f2ec4eef2eef767e3720fb7a9eefff32a314ffc",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-pendleton": {
       "name": "Camp Pendleton boat basin restricted area",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.900",
       "approved_content_sha256": "617fe1fe9ade3a89f97b87adca7a26ae327e23d5795635beba0eda890e574bc3",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-fallbrook": {
       "name": "Fallbrook replenishment anchorage",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.905",
       "approved_content_sha256": "f4037d89810acd5397d53ccbb38c30f85a88907b0a36e4bd9155f444527d34e2",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-sci-east": {
       "name": "San Clemente Island east-coast restricted area",
       "url": "https://www.ecfr.gov/current/title-33/chapter-II/part-334/section-334.920",
       "approved_content_sha256": "d9b8de754c6ac9a0acfa18eae33ec4d9a1aa4bbc5de866c519ec91f3108317a3",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     },
     "rules-sni-anchorage": {
       "name": "San Nicolas Island restricted anchorage",
       "url": "https://www.ecfr.gov/current/title-33/chapter-I/subchapter-I/part-110/subpart-B/section-110.220",
       "approved_content_sha256": "ed34fa57abc9a8a8a69e228a620fde69355c21fc805301ee786c988825ee0707",
       "normalization": "ecfr-section-text-v1",
-      "reviewed_at": "2026-12-09T14:16:21Z",
-      "review_note": "G decision 2026-12-09 (AGE-1668, option A: approve the 19, hold the 15). Rechecked at the same normalized content hash as the 2026-09-24 Southern review; that legal review still applies. Trip-time access is separate."
+      "reviewed_at": "2026-12-09T15:17:05Z",
+      "review_note": "G decision 2026-12-09 05:4x PST (AGE-1668 788ead55, option A: approve the 19 unchanged or previously approved). Rechecked at the same normalized content hash as the 2026-09-24 Southern review. Trip-time access is separate."
     }
   },
   "species": {
@@ -1049,7 +1049,7 @@
       "source_status": "ok"
     },
     "rules-whales": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:25Z",
       "content_sha256": "ab589a2a13b2db501ff7a19915298bf64f840e95170ea8071bcf2bce284ebb2b",
@@ -1058,7 +1058,7 @@
       "source_status": "ok"
     },
     "rules-health": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:25Z",
       "content_sha256": "55dcf0b7d63ecd778278cffdb580ecb415fa1f17bfffd793190b228ab4dbba34",
@@ -1085,7 +1085,7 @@
       "source_status": "ok"
     },
     "rules-inseason": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:26Z",
       "content_sha256": "2947d8331ed33aceb95469dd0f35e5da9da8dc29ea432f5a66e6324ef8d9c9b2",
@@ -1094,7 +1094,7 @@
       "source_status": "ok"
     },
     "rules-salmon": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:26Z",
       "content_sha256": "4146a7096805516e86fbeb82b3f4b58b291f7261c5daba78e9ad223e61b1f816",
@@ -1112,7 +1112,7 @@
       "source_status": "ok"
     },
     "rules-southern": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:26Z",
       "content_sha256": "8d8c97ad56f3cbcc157b6bf568c142cc23a9705d10ef830e077e1ed061624c12",
@@ -1121,7 +1121,7 @@
       "source_status": "ok"
     },
     "rules-gea": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:26Z",
       "content_sha256": "8b94d826c4a5b09f2868a610bead6b68dd11c959da5832541c4d05b685363531",
@@ -1130,7 +1130,7 @@
       "source_status": "ok"
     },
     "rules-lobster": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:26Z",
       "content_sha256": "c29d44cfa2fa8f663e091d180748516140979fb756255ddccdbbb23cae3ee01c",
@@ -1139,7 +1139,7 @@
       "source_status": "ok"
     },
     "rules-anacapa": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:27Z",
       "content_sha256": "35d9b328aa7f11cc9b2a7ae2a32886dffc54f24e4822e1d71d21dcd107203923",
@@ -1148,7 +1148,7 @@
       "source_status": "ok"
     },
     "rules-mpa": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:27Z",
       "content_sha256": "1900b2fde537ea04d70f45e0891572373bd8bcb3cfaeefa29088b83655a99887",
@@ -1166,7 +1166,7 @@
       "source_status": "ok"
     },
     "rules-proposals": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:27Z",
       "content_sha256": "e7f9463437cf50b20a117ee2c1da6a865ba240a4d164ba4d91ec75e4ff914379",
@@ -1202,7 +1202,7 @@
       "source_status": "ok"
     },
     "rules-park": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:27Z",
       "content_sha256": "2927c8c0f6e8ce3e9c5141bae5f7e11fb0e5aeaad7c6433e4aec707c1c300011",
@@ -1220,7 +1220,7 @@
       "source_status": "ok"
     },
     "rules-san-miguel": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:28Z",
       "content_sha256": "4a1074969aa4e16f001ceaf7463ff13020104a11a5fe62cb3892f5e18053f5b4",
@@ -1229,7 +1229,7 @@
       "source_status": "ok"
     },
     "rules-catalina-blue": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:28Z",
       "content_sha256": "d38d5bbe9a38c2f30ff451c67d5aa39eee0a11e799bfc0117fe72dc885f6b1f7",
@@ -1238,7 +1238,7 @@
       "source_status": "ok"
     },
     "rules-catalina-arrow": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:29Z",
       "content_sha256": "c1c5e8ed1315076bf622615e327699677886a7042c6ff4342e2f53c46f3c0b76",
@@ -1256,7 +1256,7 @@
       "source_status": "ok"
     },
     "rules-navy-sci-base": {
-      "status": "unreviewed",
+      "status": "unchanged",
       "checked_at": "2026-12-09T03:19:25Z",
       "data_retrieved_at": "2026-12-09T03:19:29Z",
       "content_sha256": "c171df235112d603c0667e627003d53ff5734c9c4fb0861cde5e3a66e49875dd",
@@ -1337,24 +1337,8 @@
       "source_status": "ok"
     }
   },
-  "checked_at": "2026-12-09T14:16:21Z",
-  "review_required": [
-    "rules-whales",
-    "rules-health",
-    "rules-inseason",
-    "rules-salmon",
-    "rules-southern",
-    "rules-gea",
-    "rules-lobster",
-    "rules-anacapa",
-    "rules-mpa",
-    "rules-proposals",
-    "rules-park",
-    "rules-san-miguel",
-    "rules-catalina-blue",
-    "rules-catalina-arrow",
-    "rules-navy-sci-base"
-  ],
+  "checked_at": "2026-12-09T15:17:05Z",
+  "review_required": [],
   "region_id": "southern-california",
   "primary_source_id": "rules-southern",
   "jurisdiction_id": "california-southern",
