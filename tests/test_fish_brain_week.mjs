@@ -88,13 +88,18 @@ test('FB05 week: the rank is fit, then evidence, then shorter travel, then earli
 });
 
 test('FB05 week: a back-by time not after the free-from time gives no trip on every date, with no evaluator call', () => {
+  // The last date has no forecast hours: a trip that cannot fit is still no trip there, not "no forecast yet".
+  const gap = {...WEEK, dates: WEEK.dates.map((d, i) => i === 6 ? {date: d.date, points: null, why: 'the issued forecast has no hours for this date'} : d)};
   for (const available of [{start: '10:30', end: '06:30'}, {start: '08:00', end: '08:00'}]) {
     const {calls, evaluate} = counting();
-    const r = wk.weekWindow({...SKIFF, available}, null, inputs(), {}, evaluate);
+    const r = wk.weekWindow({...SKIFF, available}, null, inputs({week: gap}), {}, evaluate);
     assert.deepEqual(calls, []);
     assert.equal(r.best, null);
-    assert.ok(r.days.every(d => d.state === 'no-trip' && /back-by time is not after your free-from time/.test(d.why)));
+    assert.ok(r.days.every(d => d.state === 'no-trip' && /back-by time is not after your free-from time/.test(d.why)), JSON.stringify(r.days.map(d => d.state)));
     assert.match(r.headline, /^No compatible window in your free time this week: your back-by time is not after/);
+    const uncovered = wk.weekWindow({...SKIFF, available}, [WEEK.dates[6].date], inputs({week: gap}), {}, evaluate);
+    assert.deepEqual([uncovered.days[6].state, calls], ['no-trip', []]);
+    assert.match(uncovered.headline, /^No compatible window in your free time this week: your back-by time is not after/);
   }
 });
 
@@ -112,7 +117,11 @@ test('FB05 week: "no forecast yet" differs from a poor fit and never reads as on
   assert.deepEqual([by[d2].state, by[d3].state], ['no-forecast', 'no-forecast']);
   assert.match(by[d2].why, /^no forecast yet/);
   assert.match(by[d3].why, /^no forecast yet for your free time: the frozen forecast day does not cover your trip/);
-  assert.match(r.headline, /^No compatible window in your free time this week: gusts reach/);
+  // A rejected covered day says nothing about the unknown ones: the headline names them and does not rule them out.
+  assert.equal(r.headline.startsWith(`No forecast yet for your free time on ${d2}, ${d3} (unknown, not ruled out); no compatible window on your other free days: gusts reach`), true, r.headline);
+  assert.doesNotMatch(r.headline, /this week/);
+  // Every free date covered and rejected: then, and only then, no compatible window this week.
+  assert.match(wk.weekWindow(near, [d1], inputs({week: {...WEEK, dates: short}})).headline, /^No compatible window in your free time this week: gusts reach/);
   // Both sectors: FB04 lets the far sector's fuel veto outrank the near sector's missing hours, so the week says the rest is unknown.
   const both = wk.weekWindow({...SKIFF, max_gust_kt: 1}, [d3], inputs({week: {...WEEK, dates: short}}));
   assert.equal(both.days[3].decision, 'skip');
@@ -184,7 +193,7 @@ async function loadUi() {
   if (ui) return ui;
   const out = join(await mkdtemp(join(tmpdir(), 'fb-week-')), 'week.mjs');
   await build({stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
-    export {WeekView, WEEK_COPY, mergeTooFar, FIRST_ASK} from './web/admin/fish-brain-week.tsx';
+    export {WeekView, WEEK_COPY, mergeTooFar, FIRST_ASK, weekSession} from './web/admin/fish-brain-week.tsx';
     export {render} from 'preact-render-to-string';
     export {h} from 'preact';`},
   bundle: true, format: 'esm', platform: 'node', outfile: out, write: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact'});
@@ -200,7 +209,7 @@ test('FB05 drawer: one window or a reason per date, "no forecast yet" apart from
   const noop = () => {};
   const short = WEEK.dates.map((d, i) => i === 6 ? {date: d.date, points: null} : d);
   const r = card(wk.weekWindow(SKIFF, null, inputs({week: {...WEEK, dates: short}})));
-  const view = asking => text(m.render(m.h(m.WeekView, {card: r, state: 'ready', ask: m.FIRST_ASK, asking, change: noop, setAsking: noop, reset: noop})));
+  const view = asking => text(m.render(m.h(m.WeekView, {card: r, state: 'ready', ask: m.FIRST_ASK, asking, change: noop, setAsking: noop, confirm: noop, reset: noop})));
   const closed = view(false);
   assert.match(closed, /Next seven days/);
   assert.match(closed, /Best this week: From Port San Luis/);
@@ -215,6 +224,53 @@ test('FB05 drawer: one window or a reason per date, "no forecast yet" apart from
   assert.match(open, /Too far\? Limit this trip to under 5.4 nmi round trip for this visit\? Yes, limit it Cancel/);
   assert.deepEqual(m.mergeTooFar({below_nmi: 11.2, places: ['a']}, {below_nmi: 5.4, places: ['b']}), {below_nmi: 5.4, places: ['a', 'b']});
   assert.doesNotMatch(JSON.stringify(m.WEEK_COPY), /will catch|guaranteed|validated|best odds|hot bite/i);
+});
+
+test('FB05 drawer: while a changed ask loads, the old answer and its "too far" question are hidden, and a late old reply is dropped', async () => {
+  const m = await loadUi();
+  const skiff = card(wk.weekWindow(SKIFF, null, inputs()));
+  const sd = card(await wk.fishBrainWeekCard(null, Date.parse(WEEK.as_of), {...m.FIRST_ASK, region: 'san-diego'}));
+  // A delayed server: each POST waits until the test answers it.
+  const pending = [];
+  const post = ask => new Promise((resolve, reject) => pending.push({ask, resolve, reject}));
+  let snap = null;
+  const s = m.weekSession(post, x => { snap = x; });
+  const shown = () => text(m.render(m.h(m.WeekView, {...snap, change: s.change, setAsking: s.setAsking, confirm: s.confirm, reset: s.reset})));
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  s.start();
+  assert.match(shown(), /Loading the week/);
+  pending.shift().resolve(skiff); await settle();
+  assert.equal(snap.state, 'ready');
+  s.setAsking(true);
+  assert.match(shown(), /Too far\? Limit this trip to under 5.4 nmi round trip for this visit\? Yes, limit it Cancel/);
+  // Change the area with the question open: the old card, its headline and the question go away until the new reply.
+  s.change({region: 'san-diego'});
+  const page = shown();
+  assert.deepEqual([snap.state, snap.asking, snap.ask.region], ['loading', false, 'san-diego']);
+  assert.match(page, /Loading the week/);
+  assert.doesNotMatch(page, /Best this week|Too far|Yes, limit it|Worth considering/);
+  assert.match(page, /Area/, 'the controls stay usable while it loads');
+  // Nothing to confirm against a stale answer: no correction is sent with the new ask.
+  s.setAsking(true); s.confirm();
+  assert.equal(pending.length, 1);
+  assert.deepEqual([snap.asking, pending[0].ask.too_far], [false, {}]);
+  // Change again before the reply: the reply to the superseded ask arrives late and is dropped.
+  s.change({region: 'morro-bay', days: [later[0]]});
+  const [stale, fresh] = pending.splice(0);
+  assert.deepEqual(stale.ask.region, 'san-diego');
+  stale.resolve(sd); await settle();
+  assert.equal(snap.state, 'loading');
+  assert.doesNotMatch(shown(), /No call for San Diego/);
+  fresh.resolve(skiff); await settle();
+  assert.equal(snap.state, 'ready');
+  assert.match(shown(), /Best this week: From Port San Luis/);
+  // Confirming against the current answer sends the correction once; Reset drops it; stop() drops a reply in flight.
+  s.setAsking(true); s.confirm();
+  assert.deepEqual(pending.shift().ask.too_far, {below_nmi: 5.4, places: []});
+  s.reset();
+  assert.deepEqual(pending[0].ask, m.FIRST_ASK);
+  s.stop(); pending.shift().resolve(skiff); await settle();
+  assert.equal(snap.state, 'loading');
 });
 
 test('FB05 drawer: the trip stays in memory and leaves only in one POST body', () => {

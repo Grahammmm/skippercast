@@ -2,9 +2,10 @@
 // next six Pacific dates, or why not. Not a second scorer: each free date that the frozen week covers gets one call of
 // FB04's evaluator (fish-brain-spot.ts evaluateSpot) on that date's frozen day, all as of the week's one as-of clock
 // (catalog/advisor/fish-brain-week.json, scripts/advisor/freeze-fish-brain-week.mjs). Then one winner among the go answers:
-// fit, then evidence, then shorter travel, then earlier start, then area id. A date the issue has no hours for, or whose
-// hours do not cover the free time, is "no forecast yet", never a poor fit; a back-by time not after the free-from time is
-// no trip on every date (no evaluator call). Today's hours already past at the replay time are clipped.
+// fit, then evidence, then shorter travel, then earlier start, then area id. A back-by time not after the free-from time
+// is no trip on every free date (no evaluator call), checked before coverage; otherwise a date the issue has no hours for,
+// or whose hours do not cover the free time, is "no forecast yet", never a poor fit, and a headline without a winner names
+// those unknown dates instead of ruling them out. Today's hours already past at the replay time are clipped.
 //
 // "Too far" (DESIGN-BRAIN.md "For this trip"): the answer offers one confirm question (a boat: trips under the named trip's
 // or the farthest reachable sector's round trip; a beach: leave it out). The page sends the correction back only after the
@@ -99,12 +100,13 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
   const out: WeekDay[] = week.dates.map(({date, points, why}) => {
     const day = (state: DayState, text: string, result: SpotResult | null = null): WeekDay => ({date, state, decision: result?.decision ?? null, why: text, result});
     if (!free.has(date)) return day('not-free', 'not one of your free days');
-    if (!points) return day('no-forecast', `no forecast yet: ${why ?? 'the issued forecast has no hours for this date'}`);
+    // What rules a trip out without any forecast comes first: an uncovered date is "no forecast yet" only if a trip could fit.
     if (s0 === null || e0 === null || e0 <= s0) return day('no-trip', 'your back-by time is not after your free-from time: no trip fits');
     if (leftOut && req.mode === 'shore') return day('no-trip', `you marked ${areaOf(index, req.place)} too far for this visit (Reset brings it back)`);
     if (date < now.date) return day('no-trip', 'this date was over by the replay time');
     const start = date === now.date ? Math.max(s0, Math.ceil(now.min / 30) * 30) : s0;
     if (start >= e0) return day('no-trip', `your free time on this date had passed by the replay time (${hhmm(now.min)} Pacific)`);
+    if (!points) return day('no-forecast', `no forecast yet: ${why ?? 'the issued forecast has no hours for this date'}`);
     const result = evaluate({...req, date, available: {start: hhmm(start), end: req.available.end}} as SpotRequest,
       {index, day: dayOf(week, date)!, rules: inp.rules, local_surf: inp.local_surf, entrance: inp.entrance});
     if (result.decision === 'no-call') return day('no-forecast', `no forecast yet for your free time: ${result.reasons[0] ?? 'not covered'}`, result);
@@ -119,9 +121,12 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
   const best = goes[0] ?? null;
   const freeDays = out.filter(d => d.state !== 'not-free');
   const miss = out.find(d => d.state === 'call') ?? out.find(d => d.state === 'no-trip') ?? null;
+  // A rejected forecast day says nothing about a free day without one: name the unknown days instead of ruling them out.
+  const unknown = freeDays.filter(d => d.state === 'no-forecast').map(d => d.date);
   const headline = best ? `Best this week: ${best.result.instruction}`
     : !freeDays.length ? 'No free day chosen: pick at least one date.'
-    : freeDays.every(d => d.state === 'no-forecast') ? `No forecast yet for your free days${covered.length ? `: the issued forecast covers ${covered[0]} to ${covered[covered.length - 1]}` : ''}.`
+    : unknown.length === freeDays.length ? `No forecast yet for your free days${covered.length ? `: the issued forecast covers ${covered[0]} to ${covered[covered.length - 1]}` : ''}.`
+    : unknown.length ? `No forecast yet for your free time on ${unknown.join(', ')} (unknown, not ruled out); no compatible window on your other free days: ${miss!.result?.reasons[0] ?? miss!.why}.`
     : `No compatible window in your free time this week: ${miss!.result?.reasons[0] ?? miss!.why}.`;
   const reasons = best ? best.result.reasons : miss?.result?.reasons ?? (miss ? [miss.why] : []);
 

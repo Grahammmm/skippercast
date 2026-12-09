@@ -54,28 +54,49 @@ export function mergeTooFar(had: TooFar, add: TooFar): TooFar {
   return {...(below.length ? {below_nmi: Math.min(...below)} : {}), places: [...new Set([...(had.places ?? []), ...(add.places ?? [])])]};
 }
 
-export function WeekDrawer() {
-  const [ask, setAsk] = useState<WeekAsk>(FIRST_ASK);
-  const [card, setCard] = useState<WeekCard | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [asking, setAsking] = useState(false);
-  useEffect(() => {
-    let live = true;
-    setState('loading');
-    postWeek(ask).then(c => { if (live) { setCard(c); setState('ready'); } }).catch(() => { if (live) setState('failed'); });
-    return () => { live = false; };
-  }, [ask]);
-  const change = (patch: Partial<WeekAsk>) => { setAsking(false); setAsk(a => ({...a, ...patch})); };
-  return <WeekView card={card} state={state} ask={ask} asking={asking} change={change} setAsking={setAsking}
-    reset={() => { setAsking(false); setAsk(FIRST_ASK); }} />;
+/** What the drawer shows. `card` is the last answer received (its area, trip and date lists keep the controls usable);
+ * it answers the current ask only when `state` is 'ready'. */
+export interface WeekSnapshot {ask: WeekAsk; card: WeekCard | null; state: 'loading' | 'ready' | 'failed'; asking: boolean}
+export interface WeekSession {start(): void; stop(): void; change(patch: Partial<WeekAsk>): void; setAsking(on: boolean): void; confirm(): void; reset(): void}
+/**
+ * The drawer's session, kept in memory only. Every change of the ask marks the shown answer stale ('loading': the view hides
+ * the old result and its "too far" question) and drops an open question; only the response for the latest ask is taken,
+ * and "too far" is confirmed only against an answer to the current ask.
+ */
+export function weekSession(post: (ask: WeekAsk) => Promise<WeekCard>, notify: (s: WeekSnapshot) => void): WeekSession {
+  let snap: WeekSnapshot = {ask: FIRST_ASK, card: null, state: 'loading', asking: false};
+  let seq = 0, live = false;
+  const emit = (patch: Partial<WeekSnapshot>) => { snap = {...snap, ...patch}; if (live) notify(snap); };
+  const load = (ask: WeekAsk) => {
+    const mine = ++seq;
+    emit({ask, state: 'loading', asking: false});
+    post(ask).then(card => { if (mine === seq) emit({card, state: 'ready'}); }, () => { if (mine === seq) emit({state: 'failed'}); });
+  };
+  return {
+    start() { live = true; load(snap.ask); },
+    stop() { live = false; seq++; },
+    change(patch) { load({...snap.ask, ...patch}); },
+    setAsking(on) { emit({asking: on && snap.state === 'ready' && !!snap.card?.too_far}); },
+    confirm() { const offer = snap.state === 'ready' ? snap.card?.too_far : null; if (offer) load({...snap.ask, too_far: mergeTooFar(snap.ask.too_far, offer.apply)}); },
+    reset() { load(FIRST_ASK); },
+  };
 }
 
-/** The drawer itself (pure: the container above owns the request). */
-export function WeekView({card, state, ask, asking, change, setAsking, reset}: {card: WeekCard | null; state: string; ask: WeekAsk; asking: boolean;
-    change: (patch: Partial<WeekAsk>) => void; setAsking: (on: boolean) => void; reset: () => void}) {
+export function WeekDrawer() {
+  const [snap, setSnap] = useState<WeekSnapshot>({ask: FIRST_ASK, card: null, state: 'loading', asking: false});
+  const [session] = useState(() => weekSession(postWeek, setSnap));
+  useEffect(() => { session.start(); return () => session.stop(); }, [session]);
+  return <WeekView card={snap.card} state={snap.state} ask={snap.ask} asking={snap.asking} change={session.change} setAsking={session.setAsking}
+    confirm={session.confirm} reset={session.reset} />;
+}
+
+/** The drawer itself (pure: the session above owns the request). While a changed ask loads, only the controls stay. */
+export function WeekView({card, state, ask, asking, change, setAsking, confirm, reset}: {card: WeekCard | null; state: string; ask: WeekAsk; asking: boolean;
+    change: (patch: Partial<WeekAsk>) => void; setAsking: (on: boolean) => void; confirm: () => void; reset: () => void}) {
   const value = (e: Event) => (e.currentTarget as HTMLInputElement | HTMLSelectElement).value;
   const all = card?.days.map(d => d.date) ?? [];
   const toggle = (date: string) => { const on = ask.days ?? all; change({days: on.includes(date) ? on.filter(d => d !== date) : [...on, date].sort()}); };
+  const preset = card?.presets.find(p => p.id === ask.preset);
   return (
     <section aria-labelledby="fb-week">
       <h3 id="fb-week">{C.heading}</h3>
@@ -92,15 +113,15 @@ export function WeekView({card, state, ask, asking, change, setAsking, reset}: {
               {card.presets.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
             </select>
           </label>
-          <label><span>{C.from}</span><input type="time" value={ask.start ?? card.trip.available.start} onChange={e => change({start: value(e) || null})} /></label>
-          <label><span>{C.to}</span><input type="time" value={ask.end ?? card.trip.available.end} onChange={e => change({end: value(e) || null})} /></label>
+          <label><span>{C.from}</span><input type="time" value={ask.start ?? preset?.start ?? ''} onChange={e => change({start: value(e) || null})} /></label>
+          <label><span>{C.to}</span><input type="time" value={ask.end ?? preset?.end ?? ''} onChange={e => change({end: value(e) || null})} /></label>
           <fieldset><legend>{C.days}</legend>
             {card.days.map(d => <label key={d.date}><input type="checkbox" checked={(ask.days ?? all).includes(d.date)} onChange={() => toggle(d.date)} /> {weekday(d.date)} {d.date.slice(5)}</label>)}
           </fieldset>
           <button type="button" class="admin-button" onClick={reset}>{C.reset}</button>
         </div>
       ) : null}
-      {state === 'failed' ? <p class="admin-error" role="alert">{C.failed}</p> : !card ? <p>{C.loading}</p> : (
+      {state === 'failed' ? <p class="admin-error" role="alert">{C.failed}</p> : state !== 'ready' || !card ? <p role="status">{C.loading}</p> : (
         <article class="admin-health" aria-labelledby="fb-week-head">
           <h4 id="fb-week-head" class={tone(card.best ? 'go' : card.days.find(d => d.state === 'call')?.decision ?? null)}>{card.headline}</h4>
           <p>{card.region_name} · {card.precision} · <em>{card.label}</em> · {card.recipe} / {card.spot_recipe}</p>
@@ -109,7 +130,7 @@ export function WeekView({card, state, ask, asking, change, setAsking, reset}: {
           {card.corrections.length ? <p><strong>{card.corrections.join(' ')}</strong></p> : null}
           {card.too_far ? (asking
             ? <p role="group">{card.too_far.question}{' '}
-              <button type="button" class="admin-button" onClick={() => change({too_far: mergeTooFar(ask.too_far, card.too_far!.apply)})}>{C.confirm}</button>{' '}
+              <button type="button" class="admin-button" onClick={confirm}>{C.confirm}</button>{' '}
               <button type="button" class="admin-button" onClick={() => setAsking(false)}>{C.cancel}</button></p>
             : <p><button type="button" class="admin-button" onClick={() => setAsking(true)}>{C.tooFar}</button></p>) : null}
           <details open>
