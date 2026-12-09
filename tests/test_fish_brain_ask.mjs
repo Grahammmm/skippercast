@@ -42,15 +42,15 @@ const PLACES = [{id: 'a', name: 'A Beach', kind: 'shore'}, {id: 'b', name: 'B Be
 const cardOf = (answers, places = PLACES) => ({label: 'early, unproven', recipe: 'r', frozen_day: '2026-12-10', issued_at: '2026-12-08T19:37:02Z', as_of: '2026-12-08T19:47:28Z',
   served_at: '', answers, places});
 
-test('AGE-2433: the trial trio leads with Skip / Can\'t tell, plain reasons, the assumed line, the recheck, and collapsed details', async () => {
+test('AGE-2433: the trial trips lead with Skip / Can\'t tell, plain reasons, the assumed line, the recheck, and collapsed details', async () => {
   const m = await loadUi();
   const card = await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'));
   const html = m.render(m.h(m.AskView, {how: '', place: '', places: card.places, placesState: 'ready', card, state: 'ready', ...handlers}));
   const page = text(html);
   assert.match(page, /Ask Fish Brain How will you fish\? Shore Pier Kayak Boat/);
   assert.doesNotMatch(page, /Where\?/, 'where comes only after how');
-  assert.match(page, /The three trial trips/);
-  assert.equal(card.answers.length, 3);
+  assert.match(page, /The trial trips/);
+  assert.equal(card.answers.length, 4, 'the Estero Bay pair, the skiff and (wave 2 b, AGE-2378) the kayak');
   for (const a of card.answers) {
     const one = m.render(m.h(m.AnswerCard, {answer: a, day: card.frozen_day}));
     const top = firstScreen(one);
@@ -64,8 +64,10 @@ test('AGE-2433: the trial trio leads with Skip / Can\'t tell, plain reasons, the
     assert.doesNotMatch(top, /cannot-recommend|do-not-target|no-call|departure_recheck|fb04|recipe|_/, 'no codes or ids on the first screen');
     assert.match(one, /<details class="fb-answer-details"><summary>/, 'details start collapsed (no open attribute)');
   }
-  const [cayucos, strand, skiff] = card.answers.map(a => m.answerView(a));
+  const [cayucos, strand, skiff, kayak] = card.answers.map(a => m.answerView(a));
   assert.equal(strand.headline, 'Skip');
+  assert.match(kayak.assumed, /6 nmi range · waves up to 4 ft$/);
+  assert.doesNotMatch(kayak.assumed, /skiff|gal fuel/, 'a kayak is never given a skiff or fuel');
   assert.match(m.assumedLine(card.answers[0].request), /surfperch · surf up to 3 ft$/);
   assert.match(skiff.assumed, /a skiff at 12 kt · 20 nmi range · 12 gal fuel \(keep 4\) · gusts up to 10 kt · waves up to 8 ft/);
   assert.equal(cayucos.window, '', 'no window unless it is a go');
