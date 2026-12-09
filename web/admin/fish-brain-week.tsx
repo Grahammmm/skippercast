@@ -152,6 +152,7 @@ export function WeekView({card, state, ask, asking, change, setAsking, confirm, 
               <li key={d.date} class={d.state === 'call' ? tone(d.decision) : undefined}>
                 <strong>{weekday(d.date)} {d.date}</strong>: {d.state === 'call' ? C.decisions[d.decision ?? ''] ?? d.decision : C.states[d.state] ?? d.state}
                 {d.result?.window ? ` · ${d.result.window.start}-${d.result.window.end}${d.result.window.return_by ? `, back by ${d.result.window.return_by}` : ''}` : ''} · {d.why}
+                {habitatLines(d.result?.habitat).length ? <ul aria-label={C.habitat}>{habitatLines(d.result?.habitat).map(t => <li key={t}>{t}</li>)}</ul> : null}
               </li>
             ))}</ul>
           </details>

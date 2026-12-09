@@ -92,12 +92,26 @@
    {
     "id": "point-buchon",
     "name": "Point Buchon",
-    "reviewed": "2026-12-07"
+    "reviewed": "2026-12-07",
+    "footprint": {
+     "centre": [
+      -120.915,
+      35.248
+     ],
+     "half_m": 1600
+    }
    },
    {
     "id": "piedras-blancas",
     "name": "Piedras Blancas",
-    "reviewed": "2026-12-07"
+    "reviewed": "2026-12-07",
+    "footprint": {
+     "centre": [
+      -121.292,
+      35.657
+     ],
+     "half_m": 1600
+    }
    }
   ]
  },

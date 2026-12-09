@@ -3,7 +3,7 @@
 // an index nothing changes but the two new fields; (2) a covered layer becomes a "Measured here" line with source and
 // data age and replaces its unknown; (3) outside a footprint the place reads "Not measured here", carries no value, keeps
 // the unknown and a go's evidence drops to 'insufficient'; (4) a record that claims coverage without the source, the
-// wording or (for structure) a reviewed window fails closed; (5) habitat never vetoes and never clears a hazard; (6) past
+// wording or (for structure) a sea cell wholly inside the footprint of the reviewed window it names fails closed; (5) habitat never vetoes and never clears a hazard; (6) past
 // the place-window cap the answer is "search incomplete" with no go and no place, and the week names no best; (7) the
 // admin card and drawer show the lines, "Measured here" first, without repeating them as unknowns. Offline.
 import assert from 'node:assert/strict';
@@ -20,7 +20,7 @@ const INDEX = read('../catalog/advisor/fish-brain-spots.json');
 const DAY = read('../catalog/advisor/fish-brain-day.json');
 const WEEK = read('../catalog/advisor/fish-brain-week.json');
 const HABITAT = read('../catalog/advisor/fish-brain-habitat.json');
-const {evaluateSpot, SEARCH_CAP} = await import('../server/advisor/fish-brain-spot.ts');
+const {evaluateSpot, insideWindow, placeHabitat, SEARCH_CAP} = await import('../server/advisor/fish-brain-spot.ts');
 const wk = await import('../server/advisor/fish-brain-week.ts');
 
 const RULES = ['rockfish', 'lingcod', 'surfperch'].map(species => ({species, checked: '2026-11-30'}));
@@ -106,18 +106,48 @@ test('FB06: a record that claims coverage without its source, wording or a revie
     assert.equal(go.evidence, 'insufficient');
   }
   const cells = INDEX.sea.map(c => c.id);
-  const fake = (window) => editHabitat(cells, r => r.layer !== 'structure' ? notMeasured(r)
+  const fake = (window, ids = cells) => editHabitat(ids, r => r.layer !== 'structure' ? notMeasured(r)
     : {...r, footprint: 'covered', window, value: {class: 'possible rocky structure'}, text: 'Measured here: possible rocky structure (test)'});
-  for (const window of [null, 'somewhere-else']) {
+  // A valid, reviewed window id is not enough: both trial cells lie outside every window's footprint, so a record naming
+  // one (or none, or an unknown one) stays "Not measured here".
+  for (const window of [null, 'somewhere-else', 'point-buchon', 'piedras-blancas']) {
     const r = evaluateSpot(SKIFF, inputs({habitat: fake(window)}));
     const s = r.habitat.records.find(x => x.layer === 'structure');
     assert.equal(s.footprint, 'not-measured', `window ${window}`);
     assert.doesNotMatch(s.text, /possible rocky structure/);
+    assert.ok(r.unknowns.some(u => u.id === 'structure'), `window ${window}: the structure unknown stays`);
     assert.equal(r.evidence, 'insufficient');
   }
-  const inside = evaluateSpot(SKIFF, inputs({habitat: fake('point-buchon')}));
-  assert.equal(inside.habitat.records.find(x => x.layer === 'structure').footprint, 'covered', 'a reviewed window may carry the class');
+  // A cell truly inside the Point Buchon footprint (a test copy of the index with the near cell moved there) may carry
+  // the class, but only under the window it lies in.
+  const [near] = [...INDEX.sea].sort((a, b) => a.corridor_nmi - b.corridor_nmi);
+  const buchon = HABITAT.sources.windows.find(w => w.id === 'point-buchon').footprint;
+  const moved = {...INDEX, sea: INDEX.sea.map(c => c.id === near.id ? {...c, centre: buchon.centre} : c)};
+  const inside = evaluateSpot(SKIFF, inputs({index: moved, habitat: fake('point-buchon', [near.id])}));
+  assert.equal(inside.habitat.place, near.id);
+  assert.equal(inside.habitat.records.find(x => x.layer === 'structure').footprint, 'covered', 'inside a reviewed window the class may show');
   assert.equal(inside.unknowns.some(u => u.id === 'structure'), false);
+  const mismatched = evaluateSpot(SKIFF, inputs({index: moved, habitat: fake('piedras-blancas', [near.id])}));
+  assert.equal(mismatched.habitat.records.find(x => x.layer === 'structure').footprint, 'not-measured', 'inside one window, claiming another');
+});
+
+test('FB06: the window check needs the whole cell inside the footprint, with a margin, and a well-formed footprint', () => {
+  const f = HABITAT.sources.windows.find(w => w.id === 'point-buchon').footprint;
+  const east = m => [f.centre[0] + m / (111_320 * Math.cos(f.centre[1] * Math.PI / 180)), f.centre[1]];
+  assert.equal(insideWindow(HABITAT, 'point-buchon', {centre: f.centre, radius_m: 600}), true);
+  assert.equal(insideWindow(HABITAT, 'point-buchon', {centre: east(800), radius_m: 600}), true, '100 m clear of the edge');
+  assert.equal(insideWindow(HABITAT, 'point-buchon', {centre: east(950), radius_m: 600}), false, 'inside the edge but within the margin');
+  assert.equal(insideWindow(HABITAT, 'point-buchon', {centre: east(1200), radius_m: 600}), false, 'the circle crosses the edge');
+  assert.equal(insideWindow(HABITAT, 'piedras-blancas', {centre: f.centre, radius_m: 600}), false, 'another window');
+  assert.equal(insideWindow(HABITAT, 'point-buchon', null), false, 'no place geometry (a shore stretch)');
+  for (const footprint of [undefined, null, {centre: f.centre}, {centre: [f.centre[0], 'x'], half_m: 1600}, {centre: f.centre, half_m: -1}]) {
+    const h = {...HABITAT, sources: {...HABITAT.sources, windows: [{id: 'point-buchon', footprint}]}};
+    assert.equal(insideWindow(h, 'point-buchon', {centre: f.centre, radius_m: 600}), false, JSON.stringify(footprint));
+  }
+  // A shore place never carries structure: with no geometry the record reads "Not measured here".
+  const stretch = INDEX.shore[0].id;
+  const h = editHabitat([stretch], r => ({...r, layer: 'structure', window: 'point-buchon', footprint: 'covered', text: 'Measured here: possible rocky structure (test)'}));
+  assert.ok(placeHabitat(h, stretch).records.every(r => r.footprint === 'not-measured'));
 });
 
 test('FB06: habitat never vetoes and never clears a hazard or a missing check', () => {
@@ -221,4 +251,24 @@ test('FB06 admin: the card and the week drawer show "Measured here" first, then 
   const html = text(m.render(m.h(m.WeekView, {card, state: 'ready', ask: m.FIRST_ASK, asking: false, change: noop, setAsking: noop, confirm: noop, reset: noop})));
   assert.match(html, /Measured here \/ Not measured here Measured here: depth about .* CoNED, compiled 2017 Not measured here: structure/);
   assert.doesNotMatch(JSON.stringify([m.SPOT_COPY, m.WEEK_COPY, HABITAT]), /will catch|guaranteed|validated|best odds|hot bite|best spot/i);
+});
+
+test('FB06 admin: with no best (a live shore preset with no local surf check) each date in the drawer shows its place\'s lines', async () => {
+  const m = await loadUi();
+  const noop = () => {};
+  for (const [place, line] of [['cayucos-beach', /Measured here: foreshore about 1 in \d+/], ['morro-strand', /Not measured here: foreshore slope/]]) {
+    const req = {...shore(place), date: undefined};
+    const r = wk.weekWindow(req, null, {week: WEEK, index: INDEX, rules: RULES, entrance: ENTRANCE, habitat: HABITAT});
+    assert.equal(r.best, null, `${place}: no local surf check, so no go`);
+    const answered = r.days.filter(d => d.result?.habitat);
+    assert.ok(answered.length >= 1, `${place}: a daily non-go answer carries its place's habitat`);
+    const card = {...r, region_name: 'Morro Bay', precision: 'pilot grounds', preset: place, trip: req,
+      presets: [{id: place, title: place, mode: 'shore', start: '08:30', end: '11:30'}], regions: [{id: 'morro-bay', name: 'Morro Bay', precision: 'pilot grounds'}]};
+    const raw = m.render(m.h(m.WeekView, {card, state: 'ready', ask: {...m.FIRST_ASK, preset: place}, asking: false, change: noop, setAsking: noop, confirm: noop, reset: noop}));
+    const drawer = text(raw.slice(raw.indexOf('<details')));
+    assert.match(drawer, line, `${place}: the drawer shows the answered place's line`);
+    // Each answered date shows its own place's lines, right after its reason.
+    for (const d of answered) assert.ok(drawer.includes(`${d.date} : ${m.WEEK_COPY.decisions[d.decision]} · ${d.why} ${m.habitatLines(d.result.habitat).join(' ')}`), `${place} ${d.date}`);
+    assert.doesNotMatch(text(raw.slice(0, raw.indexOf('<details'))), /Measured here \/ Not measured here/, 'no best, so no headline lines');
+  }
 });

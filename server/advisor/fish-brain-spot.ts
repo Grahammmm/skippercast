@@ -71,7 +71,9 @@ export type SpotRequest = ShoreRequest | BoatRequest;
 /** FB06 (AGE-2296): the dated habitat index catalog/advisor/fish-brain-habitat.json, keyed by place id (shore stretch or
  *  sea cell). Each record names its layer, source, data age and footprint; outside a footprint it carries no value. */
 export interface HabitatRecord {layer: string; source_id: string; data_age: string | null; footprint: string; window?: string | null; text: string}
-export interface HabitatIndex {version: string; sources?: {windows?: {id: string}[]}; places: Record<string, {kind: string; records: HabitatRecord[]}>}
+/** A reviewed structure window: a square of half-side `half_m` around a public headland point, in the builder's metric grid. */
+export interface HabitatWindow {id: string; name?: string; reviewed?: string; footprint?: {centre: [number, number]; half_m: number}}
+export interface HabitatIndex {version: string; sources?: {windows?: HabitatWindow[]}; places: Record<string, {kind: string; records: HabitatRecord[]}>}
 /** What the answer shows for its place: every layer as "Measured here" (covered) or "Not measured here", never a value. */
 export interface PlaceHabitat {place: string; version: string; records: {layer: string; source_id: string; data_age: string | null; footprint: 'covered' | 'not-measured'; text: string}[]}
 export interface SpotInputs {
@@ -209,17 +211,28 @@ export const SEARCH_INCOMPLETE = (n: number) => `search incomplete: checked ${n}
 const NOT_MEASURED = 'Not measured here';
 /** The unknown a habitat layer answers in the place index. */
 const UNKNOWN_OF: Record<string, string> = {foreshore_slope: 'slope', structure: 'structure'};
+/** Slack against the builder's projected grid (grid convergence and scale): a place must clear the window edge by this much. */
+const WINDOW_MARGIN_M = 100;
+/** True when the circle (lon/lat centre, radius) lies wholly inside the footprint of the reviewed window `id`, with the
+ *  margin. A missing id, unknown window, missing or malformed footprint, or no place geometry contains nothing. */
+export function insideWindow(h: HabitatIndex | undefined, id: string | null | undefined, at: {centre: [number, number]; radius_m: number} | null): boolean {
+  const w = id ? (h?.sources?.windows ?? []).find(x => x?.id === id) : undefined, f = w?.footprint;
+  if (!at || !f || !Array.isArray(f.centre) || !Array.isArray(at.centre) || ![...f.centre, f.half_m, ...at.centre, at.radius_m].every(Number.isFinite) || !(f.half_m > 0) || !(at.radius_m >= 0)) return false;
+  const [lon, lat] = f.centre;
+  const dx = Math.abs(at.centre[0] - lon) * 111_320 * Math.cos(rad(lat)), dy = Math.abs(at.centre[1] - lat) * 110_540;
+  return Math.max(dx, dy) + at.radius_m + WINDOW_MARGIN_M <= f.half_m;
+}
 /** One place's habitat lines, failing closed: a record counts as measured only when it is marked covered, names a source
- *  and says "Measured here"; "structure" also needs one of the index's reviewed windows. Everything else reads "Not measured
- *  here" and carries no value or class. */
-function placeHabitat(h: HabitatIndex | undefined, id: string): PlaceHabitat | null {
+ *  and says "Measured here"; "structure" also needs a sea cell lying wholly inside the footprint of the reviewed window
+ *  the record names (checked here from the cell's centre and radius, not taken from the record). Everything else reads
+ *  "Not measured here" and carries no value or class. */
+export function placeHabitat(h: HabitatIndex | undefined, id: string, cell: {centre: [number, number]; radius_m: number} | null = null): PlaceHabitat | null {
   const p = h?.places?.[id];
   if (!h || !p || !Array.isArray(p.records)) return null;
-  const windows = new Set((h.sources?.windows ?? []).map(w => w.id));
   return {place: id, version: h.version, records: p.records.map(r => {
     const text = typeof r.text === 'string' ? r.text : '';
     const covered = r.footprint === 'covered' && typeof r.source_id === 'string' && r.source_id !== '' && text.startsWith('Measured here:')
-      && (r.layer !== 'structure' || (!!r.window && windows.has(r.window)));
+      && (r.layer !== 'structure' || insideWindow(h, r.window, cell));
     return {layer: r.layer, source_id: r.source_id, data_age: r.data_age ?? null, footprint: covered ? 'covered' as const : 'not-measured' as const,
       text: covered ? text : text.startsWith(NOT_MEASURED) ? text : `${NOT_MEASURED}: ${r.layer.replace(/_/g, ' ')}`};
   })};
@@ -398,7 +411,7 @@ export function evaluateBoat(req: BoatRequest, inp: SpotInputs): SpotResult {
   if (!cands.length) return out('do-not-target', ['every reachable sector lies in a protected area or a security zone'], {search});
   // Habitat never vetoes and never clears a hazard; after status, a cell with a measured layer ranks first (FB06), then
   // shorter travel, then earlier start, then id. A veto names no cell, so it carries no habitat lines.
-  const habitatOf = new Map(cells.map(c => [c.id, placeHabitat(inp.habitat, c.id)]));
+  const habitatOf = new Map(cells.map(c => [c.id, placeHabitat(inp.habitat, c.id, c)]));
   const cov = (c: Cand) => measured(habitatOf.get(c.cell.id) ?? null) ? 0 : 1;
   const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || cov(a) - cov(b) || a.cell.corridor_nmi - b.cell.corridor_nmi || a.s - b.s || (a.cell.id < b.cell.id ? -1 : 1))[0]!;
   if (best.status !== 'pass') return out(DECISION[best.status], best.why, {search});

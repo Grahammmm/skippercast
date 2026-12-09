@@ -422,7 +422,10 @@ def build(tile_dir, metadata_xml=None):
                                  'sha256': hashlib.sha256(spots_text.encode()).hexdigest()},
                        'shore_habitat': {'path': SHORE_HABITAT, 'sha256': hashlib.sha256(habitat_text.encode()).hexdigest()}},
         'sources': {'coned': coned, 'D0134': D0134, 'D0123': D0123,
-                    'windows': [{'id': w['id'], 'name': w['name'], 'reviewed': w['reviewed']} for w in WINDOWS]},
+                    # Each window's footprint (public headland reference point, square half-side in the build CRS), so the
+                    # evaluator can check a place against it rather than trust a record's window id.
+                    'windows': [{'id': w['id'], 'name': w['name'], 'reviewed': w['reviewed'],
+                                 'footprint': {'centre': list(w['centre']), 'half_m': WINDOW_HALF_M}} for w in WINDOWS]},
         'places': places,
     }
 
