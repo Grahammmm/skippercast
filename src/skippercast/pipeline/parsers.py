@@ -349,6 +349,7 @@ def astronomy(replies, day, zone):
 CDIP_WINDOW = 12  # the newest 12 records, 6 h
 CDIP_WAVE = {"waveHs": "meter", "waveTp": "second", "waveDp": "degreeT", "waveTa": "second"}
 CDIP_FLAGS = "good not_evaluated questionable bad missing"
+CDIP_FLAG_VALUES = (1, 2, 3, 4, 9)  # paired with CDIP_FLAGS: 1 is good
 
 
 def dap_dims(dds):
@@ -407,13 +408,22 @@ def _das_attr(das, variable, attr):
     return value[1] if value else None
 
 
+def _das_flag_values(das, variable):
+    """One integral `flag_values` vector of a DAS variable; a missing, repeated or malformed declaration is None."""
+    block = re.search(r"\n\s+" + variable + r" \{([\s\S]*?)\n\s+\}", das)
+    found = re.findall(r"[^;\n]*\bflag_values\b[^;]*;?", block[1]) if block else []
+    match = len(found) == 1 and re.fullmatch(r"\s*(?:Byte|Int16|Int32)\s+flag_values\s+"
+                                             r"([+-]?\d+(?:\s*,\s*[+-]?\d+)*)\s*;\s*", found[0])
+    return tuple(int(n) for n in match[1].split(",")) if match else None
+
+
 def cdip_buoys(das, text, sites):
     """The newest good wave records of the named CDIP stations (site labels such as "076p1") over the last 6 h.
 
     Only records whose primary QC flag is 1 (good) are kept; a fill or out-of-range value in a good record stays None,
     never 0, and a record without a wave height is left out. A station absent from the network file, or with no good
-    record in the window, is listed in `missing_sites`. Units, the time origin and the flag meanings are checked
-    against the file's metadata, so a contract change fails instead of being misread.
+    record in the window, is listed in `missing_sites`. Units, the time origin and the flag values and meanings are
+    checked against the file's metadata, so a contract change fails instead of being misread.
     """
     for name, unit in CDIP_WAVE.items():
         if _das_attr(das, name, "units") != unit:
@@ -422,7 +432,8 @@ def cdip_buoys(das, text, sites):
         raise ValueError("CDIP direction convention changed")
     if _das_attr(das, "waveTime", "units") != "seconds since 1970-01-01 00:00:00 UTC":
         raise ValueError("CDIP time origin changed")
-    if _das_attr(das, "waveFlagPrimary", "flag_meanings") != CDIP_FLAGS:
+    if (_das_attr(das, "waveFlagPrimary", "flag_meanings") != CDIP_FLAGS
+            or _das_flag_values(das, "waveFlagPrimary") != CDIP_FLAG_VALUES):
         raise ValueError("CDIP quality flag contract changed")
     d = dap_ascii(text)
     labels = d.get("metaSiteLabel", [[]])[0]

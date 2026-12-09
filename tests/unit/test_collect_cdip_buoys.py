@@ -121,6 +121,16 @@ def test_metadata_contract_change_fails(old, new):
         parsers.cdip_buoys(DAS.replace(old, new), ascii(), ("076p1",))
 
 
+# RETURN 1 on #4135: the numeric flag mapping is checked with the meanings, so a remap (good and bad swapped, same
+# meanings) or a missing, repeated or malformed flag_values declaration fails instead of accepting bad records as good.
+@pytest.mark.parametrize("new", ["Byte flag_values 4, 2, 3, 1, 9;", "", "Byte flag_values 1, 2, 3, 4;",
+                                 "Float32 flag_values 1, 2, 3, 4, 9;", "Byte flag_values 1, 2, 3, 4, 9",
+                                 "Byte flag_values 1, 2, 3, 4, 9;\n        Byte flag_values 4, 2, 3, 1, 9;"])
+def test_flag_values_remapped_or_unreadable_fails(new):
+    with pytest.raises(ValueError, match="quality flag contract"):
+        parsers.cdip_buoys(DAS.replace("Byte flag_values 1, 2, 3, 4, 9;", new), ascii(), ("076p1",))
+
+
 def test_no_good_record_or_misshaped_reply_fails():
     with pytest.raises(ValueError, match="No named CDIP station"):
         parsers.cdip_buoys(DAS, ascii(), ("071p1",))
