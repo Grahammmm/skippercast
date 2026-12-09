@@ -223,3 +223,107 @@ def test_shore_clip_never_changes_survey_support_or_coverage(tmp_path, monkeypat
         assert entry['tiles'] == held and plain_zoom[z]['tiles'] == held + entry['shore_clipped'], z
     assert shore_zoom['15']['sources'] and shore_zoom['15']['tiles'] == 0 and shore_zoom['15']['shore_clipped'] > 0
     assert all('shore_clipped' not in entry for entry in plain_zoom.values())
+
+
+def test_underlay_fills_unpainted_pixels_and_ramps_the_seam():
+    np = pytest.importorskip('numpy')
+    pytest.importorskip('scipy')
+    rgba = _rgba(np, 100)
+    bg = np.zeros_like(rgba)
+    bg[..., :3] = 200
+    bg[:, :180, 3] = 255                                     # overview evidence ends at column 180
+    allowed = np.ones((256, 256), dtype=bool)
+    allowed[200:] = False                                    # outside the clip region
+
+    out = tiles.underlay(rgba, bg, allowed, blend_px=4)
+
+    np.testing.assert_array_equal(out[:200, 100:180], bg[:200, 100:180])   # gap shows the overview
+    np.testing.assert_array_equal(out[:, 180:], rgba[:, 180:])             # no overview, stays empty
+    np.testing.assert_array_equal(out[200:], rgba[200:])                   # never outside the region
+    np.testing.assert_array_equal(out[:200, :96], rgba[:200, :96])         # native interior untouched
+    edge = out[:200, 96:100, 1].astype(int)                  # 90 -> 200 ramp on the last 3 native px
+    assert (np.diff(edge, axis=1) > 0).all() and (edge[:, 0] == 90).all() and (edge[:, -1] < 200).all()
+    np.testing.assert_array_equal(out[:200, 96:100, 3], 255)
+    np.testing.assert_array_equal(tiles.underlay(rgba, np.zeros_like(rgba), allowed), rgba)
+
+
+def _alpha_rgb(np, blob):
+    from rasterio.errors import NotGeoreferencedWarning
+    from rasterio.io import MemoryFile
+    import warnings
+
+    with warnings.catch_warnings(), MemoryFile(blob, ext='.png') as memory:
+        warnings.simplefilter('ignore', NotGeoreferencedWarning)
+        with memory.open(driver='PNG') as image:
+            data = image.read()
+    if data.shape[0] == 3:
+        data = np.concatenate([data, np.full((1,) + data.shape[1:], 255, 'uint8')])
+    return np.moveaxis(data, 0, -1)
+
+
+def test_render_with_water_underlays_native_gaps_without_changing_support(tmp_path, monkeypatch):
+    # Intertidal flats (+1 m): the mosaic keeps them (<= 3 m), the native mask drops them (> 0 m), so
+    # z14-15 left them blank. With --water they show the overview colour; native pixels away from the
+    # seam, survey support and coverage are unchanged. A tile with no native paint at all is emitted
+    # only as display (shore_underlay_only) and never raises the coverage zoom.
+    np = pytest.importorskip('numpy')
+    rio = pytest.importorskip('rasterio')
+    shapely = pytest.importorskip('shapely')
+    pytest.importorskip('scipy')
+    from rasterio.warp import transform_bounds
+    from scipy.ndimage import distance_transform_edt
+
+    from skippercast import style
+    from skippercast.seafloor.rough_first import read_tiles
+    from tests.gis.test_relief_render_tiles import _grid
+    from tests.gis.test_relief_stage_adapters import pmtiles_metadata
+
+    monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, '1')
+    monkeypatch.setattr(tiles, 'water_fraction', lambda water, z, x, y, builder, samples=4: np.ones(
+        (builder.TILE, builder.TILE), dtype='float32'))
+    bounds = transform_bounds('EPSG:3310', 'EPSG:4326', 5, 5, 295, 295, densify_pts=21)
+    baked = style.load().view('baked')
+    mosaic = np.full((30, 30), -10, dtype='float32')
+    mosaic[:, :15] = 1
+    bg = _grid(rio, tmp_path / 'mosaic.tif', mosaic, (0, 300), 10)
+
+    def render(case, native_values):
+        native = _grid(rio, tmp_path / f'{case}-native.tif', native_values, (-60, 360), 1)
+        row = dict(id='synthetic', resolution_m=1, path=str(native), max_zoom=15)
+        runs = {}
+        for name, shore in (('plain', None), ('shore', shapely.box(0, 0, 1, 1))):
+            out = tmp_path / f'{case}-{name}'
+            out.mkdir()
+            tiles._render(bg, tmp_path / 'native.json', [row], bounds, out, 'synthetic', baked, water=shore)
+            runs[name] = (read_tiles((out / 'relief.pmtiles').read_bytes()), pmtiles_metadata(out / 'relief.pmtiles'),
+                          (out / 'coverage.json').read_bytes())
+        plain, shore = runs['plain'], runs['shore']
+        assert shore[2] == plain[2], 'coverage must not change'
+        assert shore[1]['shore_edge']['underlay'] == 'mosaic-overview'
+        for z, entry in shore[1]['native_support_by_zoom'].items():
+            before = plain[1]['native_support_by_zoom'][z]
+            assert entry['sources'] == before['sources'], z
+            held = sum(1 for key in shore[0] if key[0] == int(z))
+            assert entry['tiles'] == held, z
+            assert before['tiles'] == held - entry['shore_underlay_only'] + entry['shore_clipped'], z
+        return plain, shore
+
+    flats = np.full((420, 420), -1, dtype='float32')
+    flats[:, :210] = 1                                       # x < 150 m: flats
+    plain, shore = render('flats', flats)
+    gained = 0
+    for key in (k for k in plain[0] if k[0] == 15):
+        before, after = _alpha_rgb(np, plain[0][key]), _alpha_rgb(np, shore[0][key])
+        painted = before[..., 3] != 0
+        assert painted.any() and (after[..., 3][painted] == 255).all()
+        interior = distance_transform_edt(painted) > tiles.SHORE_BLEND_PX
+        np.testing.assert_array_equal(after[interior], before[interior])
+        gained += np.count_nonzero((after[..., 3] != 0) & ~painted)
+    assert gained > 1000, gained
+
+    plain, shore = render('dry', np.full((420, 420), 1, dtype='float32'))
+    assert not any(z >= 14 for z, _, _ in plain[0])
+    assert any(z == 15 for z, _, _ in shore[0])
+    z15 = shore[1]['native_support_by_zoom']['15']
+    assert z15['sources'] == [] and z15['tiles'] == z15['shore_underlay_only'] > 0
+    assert json.loads(shore[2])['native'] == []
