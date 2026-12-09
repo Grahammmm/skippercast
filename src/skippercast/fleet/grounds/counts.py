@@ -11,7 +11,8 @@ an unchanged day is not downloaded twice. Rows stay private: never republished, 
 
 A page whose structure changed raises ``LayoutError``, so the day is recorded as failed and never as
 a successful empty or partial day: a dated page without any region panel, a panel without trip rows,
-and any row that is neither the panel's header row nor a complete trip row all raise. A day the
+and any row that is neither the panel's header row nor a complete trip row all raise. A boat link printed
+without a name keeps its trip with an empty boat name, which never matches a registry vessel. A day the
 publisher has no counts for (its page then shows another date) is recorded as ``not-published``,
 never as zero trips. A day that fails is recorded with its error and the run continues with the
 other days.
@@ -154,10 +155,10 @@ def _is_header(cols: list[Node]) -> bool:
 def _row(cols: list[Node], day: str, region: str, url: str) -> BoatDay:
     first = cols[0]
     boat_link = first.find("a", where=lambda n: "/charter_boats/" in n.attrs.get("href", ""))
-    if boat_link is None or not boat_link.text():
+    if boat_link is None:
         raise LayoutError(url, "trip row without a linked boat name")
     landing_link = first.find("a", where=lambda n: "/landings/" in n.attrs.get("href", ""))
-    boat = boat_link.text()
+    boat = boat_link.text()  # "" when the publisher printed the boat link without a name: kept, never matched
     landing = landing_link.text() if landing_link is not None else None
     rest = first.text()
     for part in (boat, landing or ""):

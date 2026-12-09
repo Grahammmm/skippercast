@@ -85,6 +85,8 @@ def outcome(row: counts.BoatDay, as_of: str, http_date: str | None, port: str | 
     flags = []
     if row.anglers is None:
         flags.append("no-anglers")
+    if not row.boat:
+        flags.append("no-boat")
     if row.catch_status != "ok":
         flags.append(f"catch-{row.catch_status}")
     if any(item.species.lower() in GENERIC for item in row.catches):
