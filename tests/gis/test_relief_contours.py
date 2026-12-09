@@ -751,6 +751,8 @@ def test_region_stage_preserves_siblings_and_refuses_ineligible_mosaic_cells(tmp
             'select': receipts.check(r, 'select').receipt, 'mosaic.public': receipts.check(r, 'mosaic', 'public').receipt})
         contours.plan(ctx)
         traced = {}
+        # Room for two workers whatever the runner's MemAvailable (CI runners have < 16 GiB free).
+        monkeypatch.setattr(contours, '_mem_available', lambda: 64 * 2**30)
         for workers in ('1', '2'):
             monkeypatch.setenv(contours.CONTOUR_WORKERS_ENV, workers)
             assert contours._contour_workers(2) == int(workers)
