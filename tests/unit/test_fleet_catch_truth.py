@@ -87,6 +87,15 @@ class OutcomeRowTest(unittest.TestCase):
         self.assertEqual((first["anglers"], first["kept_or_unspecified"]), (None, {"Lingcod": 5, "Rockfish": 40}))
         self.assertIn("no-anglers", first["flags"])
 
+    def test_boat_link_without_a_name_keeps_the_trip_flagged_no_boat(self):
+        nameless = MORRO.replace('href="/charter_boats/synthetic-star.php"><b>Synthetic Star</b>',
+                                 'href="/charter_boats/.php">', 1)
+        row = counts.parse_scores(fx.page(DAY, nameless), DAY).rows[0]
+        first = ct.outcomes([row], "t", None, PORTS)[0][0]
+        self.assertEqual((first["port"], first["anglers"], first["boat_slug"]), ("morro-bay", 21, None))
+        self.assertEqual(first["flags"], ["no-boat", "generic-label"])
+        self.assertEqual(first["key"], "sfr:2026-07-04:synthetic-landing:-:3-4-day-trip")
+
     def test_repeat_is_one_trip_but_two_trips_on_one_key_both_stay(self):
         first = self.rows[0]
         other = counts.BoatDay(**{**first.to_json(), "catches": (counts.Catch("Lingcod", 1, False),)})
