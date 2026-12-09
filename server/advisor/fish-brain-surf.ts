@@ -1,0 +1,62 @@
+// Fish Brain wave 2 slice e1 (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md): the local surf check for shore places,
+// from the frozen NWS Surf Zone Forecast issues (catalog/advisor/fish-brain-surf.json,
+// scripts/advisor/freeze-fish-brain-surf.mjs). Pure: for a replay time it picks, per zoned place, the latest issue made by
+// then and not past its UGC expiry, and gives FB04's LocalSurf (fish-brain-spot.ts): an hourly upper bound in feet over
+// the hours the issue's periods cover. Each hour's bound is the highest Surf Height line whose facing (+-45 degrees) meets
+// one of the place's measured stretch facings (the stretches the evaluator itself uses); when no line meets them, or a line
+// names no facing, it is the highest line of the period. Fails closed: no issue, no zone, no measured facing or an hour no
+// period covers leaves that hour out, and the evaluator then says the check does not cover the free time. A zone forecast,
+// not a measurement at the beach; not a safety clearance. Early, unproven.
+import type {LocalSurf, ShoreStretch, SpotIndex} from './fish-brain-spot.ts';
+
+export interface SurfLine {facing: string | null; facing_deg: number | null; text: string; max_ft: number}
+export interface SurfPeriod {name: string; start: string; end: string; hours: string[]; lines: SurfLine[]}
+export interface SurfIssue {id: string; office: string; issued_at: string; expires: string | null; zones: string[]; product_sha256: string; text: string; periods: SurfPeriod[]; dropped: string[]}
+export interface FrozenSurf {version: string; places: Record<string, string>; unzoned?: Record<string, string>; issues: SurfIssue[]}
+
+const SECTOR = 45;
+const cw = (a: number, b: number) => ((b - a) % 360 + 360) % 360;
+/** Does the clockwise arc [a, a + wa] meet [b, b + wb]? */
+const meets = (a: number, wa: number, b: number, wb: number) => cw(a, b) <= wa || cw(b, a) <= wb;
+/** The stretches the evaluator reads for a place: one measured facing, no aspect unknown. */
+const measured = (index: SpotIndex, place: string): ShoreStretch[] => index.shore.filter(s => s.habitat_id === place && s.normal_deg !== null
+  && !!s.normal_spread_deg && !s.unknowns.some(u => u.id === 'aspect'));
+
+/** The issue in force for a zone at a replay time: issued by then, not expired by then, the latest such. */
+export function issueAt(surf: FrozenSurf, zone: string, at: number): SurfIssue | null {
+  const ok = surf.issues.filter(i => i.zones.includes(zone) && Date.parse(i.issued_at) <= at && (!i.expires || Date.parse(i.expires) >= at));
+  return ok.sort((a, b) => Date.parse(b.issued_at) - Date.parse(a.issued_at))[0] ?? null;
+}
+
+/** The lines of one period that apply to a place's measured facings (all of them when facing cannot narrow it). */
+export function linesFor(period: SurfPeriod, stretches: readonly ShoreStretch[]): {lines: SurfLine[]; by_facing: boolean} {
+  if (!stretches.length || period.lines.some(l => l.facing_deg === null)) return {lines: period.lines, by_facing: false};
+  const hit = period.lines.filter(l => stretches.some(s => meets(s.normal_spread_deg![0], cw(s.normal_spread_deg![0], s.normal_spread_deg![1]),
+    (l.facing_deg! - SECTOR + 360) % 360, 2 * SECTOR)));
+  return hit.length ? {lines: hit, by_facing: true} : {lines: period.lines, by_facing: false};
+}
+
+/** FB04's local surf checks as of a replay time, keyed by place id; a place with no issue in force is absent. */
+export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): Record<string, LocalSurf> {
+  const at = Date.parse(asOf), out: Record<string, LocalSurf> = {};
+  if (!Number.isFinite(at)) return out;
+  for (const [place, zone] of Object.entries(surf.places)) {
+    const issue = issueAt(surf, zone, at), stretches = measured(index, place);
+    if (!issue || !stretches.length) continue;
+    const facings = new Set<string>(), hours = new Map<string, number>();
+    let widest = false;
+    for (const p of issue.periods) {
+      const {lines, by_facing} = linesFor(p, stretches);
+      const top = Math.max(...lines.map(l => l.max_ft));
+      if (!lines.length || !Number.isFinite(top)) continue;
+      if (by_facing) for (const l of lines) facings.add(l.facing!.toLowerCase()); else widest = true;
+      for (const t of p.hours) hours.set(t, Math.max(hours.get(t) ?? 0, top));
+    }
+    if (!hours.size) continue;
+    const what = [facings.size ? `the ${[...facings].join(' and ')}-facing beach line${facings.size > 1 ? 's' : ''} (by measured facing)` : null,
+      widest ? 'the highest line where facing does not narrow it' : null].filter(Boolean).join('; ');
+    out[place] = {source: `NWS Surf Zone Forecast ${issue.office} ${zone}, ${what}`,
+      issued_at: issue.issued_at, hours: [...hours].map(([t, max_ft]) => ({t, max_ft}))};
+  }
+  return out;
+}

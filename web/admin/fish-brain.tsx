@@ -118,7 +118,7 @@ export interface SpotAnswer {
   id: string; title: string;
   result: {decision: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
-    exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null};
+    exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null; data?: {local_surf: string | null}};
 }
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
   places?: {id: string; name: string; kind: 'shore' | 'launch'; substrate?: string}[]}
@@ -133,6 +133,8 @@ export const SPOT_COPY = {
   exposure: 'Exposure at the start of your free time',
   window: 'Window',
   age: 'Forecast age at the replay time',
+  surf: 'Local surf check',
+  noSurf: 'none in force for this place at the replay time',
   unknowns: 'Unknowns',
   habitat: 'Measured here / Not measured here',
   decisions: {'go': 'Worth considering', 'skip': 'Skip', 'do-not-target': 'Do not target', 'cannot-recommend': 'Cannot recommend', 'no-call': 'No call'} as Record<string, string>,
@@ -182,6 +184,7 @@ function SpotTrial() {
               <dl class="admin-fields">
                 {a.result.window ? <><dt>{S.window}</dt><dd>{a.result.window.start}-{a.result.window.end}{a.result.window.return_by ? `, back by ${a.result.window.return_by}` : ''}{a.result.where ? ` · ${a.result.where.area}${a.result.where.sector ? `, ${a.result.where.sector}` : ''}` : ''}</dd></> : null}
                 <dt>{S.age}</dt><dd>{a.result.data_age_h === null ? '—' : `${a.result.data_age_h} h`}</dd>
+                {a.result.exposure ? <><dt>{S.surf}</dt><dd>{a.result.data?.local_surf ?? S.noSurf}</dd></> : null}
               </dl>
               {a.result.exposure?.length ? <><h4>{S.exposure}</h4><ul>{a.result.exposure.map(e => (
                 <li key={e.id}>faces {e.normal_deg}°: {e.parts.map(p => `${p.kind} ${p.ft} ft from ${p.from_deg}° ${p.exposure} (${p.fan})`).join('; ')}</li>

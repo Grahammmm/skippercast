@@ -17,8 +17,9 @@ import {fishBrainSpots, fishBrainWeek as weekCatalog} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
 import {doorRegions} from './fish-brain-door.ts';
-import {HABITAT, SPOT_PRESETS} from './fish-brain-spot-card.ts';
+import {HABITAT, SPOT_PRESETS, SURF} from './fish-brain-spot-card.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
+import {localSurfAt} from './fish-brain-surf.ts';
 import {ClientError} from '../errors.ts';
 import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type ShoreRequest, type SpotDecision, type SpotIndex,
   type SpotInputs, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
@@ -214,5 +215,5 @@ export async function fishBrainWeekCard(db: D1Database | null | undefined, now: 
       reach: null, too_far: null, corrections: [], data: null};
   }
   const rules = await weekRules(db, week.region_id, trip.species, week.dates.map(d => d.date), now);
-  return {...head, ...weekWindow(trip, ask.days, {week, index, rules, habitat: HABITAT, cache: FISH_BRAIN_CACHE}, ask.too_far)};
+  return {...head, ...weekWindow(trip, ask.days, {week, index, rules, local_surf: localSurfAt(SURF, index, week.as_of ?? week.issued_at), habitat: HABITAT, cache: FISH_BRAIN_CACHE}, ask.too_far)};
 }
