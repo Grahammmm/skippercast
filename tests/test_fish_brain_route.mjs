@@ -15,6 +15,7 @@ globalThis.SHELLS ??= {'/': '/index.0123456789.html', '/admin.html': '/admin.012
 globalThis.BUILD_ID ??= 'build-test';
 const {default: deployed} = await import('../server/index.ts');
 const {fishBrainDeps} = await import('../server/advisor/fish-brain.ts');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 const worker = withSessions(deployed);
 
 const ORIGIN = 'https://skippercast.com', ADMIN = 'admin-fb-1', ANGLER = 'user-fb-2';

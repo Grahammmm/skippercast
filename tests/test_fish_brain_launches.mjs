@@ -12,9 +12,10 @@ import {readFileSync} from 'node:fs';
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const LAUNCHES = read('../catalog/advisor/fish-brain-launches.json');
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
-const DAY = read('../catalog/advisor/fish-brain-day.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
 const {ENTRANCE, LAUNCH_HOURS} = await import('../server/advisor/fish-brain-spot-card.ts');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const OPEN_REEF = [{species: 'rockfish', checked: '2026-11-30'}, {species: 'lingcod', checked: '2026-11-30'}];
 const SKIFF = {mode: 'boat', launch: 'port-san-luis-launch', date: DAY.date, available: {start: '06:30', end: '10:30'}, fish_min: 90, overhead_min: 30,
@@ -90,7 +91,7 @@ test('Port San Luis: reviewed not applicable passes the entrance; launch hours b
 // Review RETURN 1 (#4161): the hours carry the file's review time like the entrance does. A replay before it keeps the
 // hours unknown and never classifies a trip with them; the frozen week (which predates the review) does the same.
 const {weekWindow} = await import('../server/advisor/fish-brain-week.ts');
-const WEEK = read('../catalog/advisor/fish-brain-week.json');
+const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
 /** Test-only: a not-applicable entrance reviewed before the frozen day, so only the hours' review time differs. */
 const EARLY_ENTRANCE = {'port-san-luis-launch': {source: 'test entrance review', reviewed_at: DAY.issued_at, applies: false}};
 

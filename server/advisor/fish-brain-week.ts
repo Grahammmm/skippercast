@@ -17,7 +17,7 @@ import {fishBrainSpots, fishBrainWeek as weekCatalog} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
 import {doorRegions} from './fish-brain-door.ts';
-import {BAR_INPUT, beachAlertsFor, ENTRANCE, HABITAT, LAUNCH_HOURS, SPOT_PRESETS, SURF} from './fish-brain-spot-card.ts';
+import {BAR_INPUT, beachAlertsFor, ENTRANCE, HABITAT, LAUNCH_HOURS, SPOT_PRESETS, SURF, useSpotReplay, type SpotReplayFiles} from './fish-brain-spot-card.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt} from './fish-brain-surf.ts';
 import {ClientError} from '../errors.ts';
@@ -161,7 +161,9 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
 }
 
 // ---- the admin route's request and card ----
-const WEEK = weekCatalog as unknown as FrozenWeek;
+let WEEK = weekCatalog as unknown as FrozenWeek;
+/** Wave 2 g (AGE-2378): serve (or, in a test, pin) one dated replay for the week and the spot card together. */
+export function useReplay(files: SpotReplayFiles & {week: FrozenWeek}): void { useSpotReplay(files); WEEK = files.week; }
 const INDEX = fishBrainSpots as unknown as SpotIndex;
 const DATE = /^\d{4}-\d{2}-\d{2}$/, PLACE = /^[a-z0-9-]{1,64}$/;
 export interface WeekAsk {region: string; preset: string; days: string[] | null; start: string | null; end: string | null; too_far: TooFar}
