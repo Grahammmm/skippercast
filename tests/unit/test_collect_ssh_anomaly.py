@@ -86,6 +86,7 @@ def test_every_daily_region_reads_it_through_the_polite_session(monkeypatch, reg
     SEEN.clear()
     with monkeypatch.context() as mp:
         mp.setattr(collect, 'settings', lambda region_id: {**original(region_id), 'report_ports': {}})
+        mp.setattr(collect, 'grid_loader', lambda kind, bounds=None, config=None: None)  # no GIS packages in the core leg
         mp.setattr(collect, 'source', fake_source)
         collect.collect(NOW, region_id=region)
     kind, max_age, url, factory = SEEN['ssh-anomaly']
