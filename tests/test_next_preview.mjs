@@ -26,6 +26,14 @@ test('next_window_today: today reads "This morning"', () => {
   assert.equal(nextWindow(answers(['comfortable', 'rough', 'rough']), days).headline, 'This morning');
 });
 
+test('next_window_after_noon: an answer that rates the afternoon is never a morning; the next morning wins and the count leaves it out', () => {
+  const late = (verdicts, rates) => new Map([...answers(verdicts)].map(([day, a], i) => [day, {...a, rates: rates[i]}]));
+  const card = nextWindow(late(['comfortable', 'marginal', 'comfortable'], ['afternoon', 'morning', 'morning']), days);
+  assert.deepEqual([card.state, card.headline, card.day], ['go', 'Sat morning', '2026-12-12']);
+  const none = nextWindow(late(['comfortable', 'rough', 'rough'], ['afternoon', 'morning', 'morning']), days);
+  assert.deepEqual([none.state, none.headline], ['none', 'No good morning in the next 2 days']);
+});
+
 test('next_window_marginal_best: with no Comfortable morning the first Marginal one is the best on offer', () => {
   const card = nextWindow(answers(['rough', 'marginal', 'unknown']), days);
   assert.deepEqual([card.state, card.headline, card.chip], ['marginal', 'Fri morning', 'Marginal']);

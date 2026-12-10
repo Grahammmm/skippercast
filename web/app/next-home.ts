@@ -34,15 +34,17 @@ export function dayWords(day: HorizonDayLike, today: string): string {
 
 /**
  * The Next good window card from the day answers (an empty map: no live answer yet; `failed`: the forecast read
- * failed). The first Comfortable morning wins; else the first Marginal one is the best on offer; else every day is
+ * failed). Only mornings count: a day whose answer rates the afternoon (today once noon has passed) is left out.
+ * The first Comfortable morning wins; else the first Marginal one is the best on offer; else every day is
  * Rough, or none can be told.
  */
-export function nextWindow(answers: ReadonlyMap<string, DayAnswer>, days: readonly HorizonDayLike[], failed = false): WindowCard {
-  if (!answers.size || !days.length) {
+export function nextWindow(answers: ReadonlyMap<string, DayAnswer>, allDays: readonly HorizonDayLike[], failed = false): WindowCard {
+  if (!answers.size || !allDays.length) {
     return failed ? {state: 'failed', headline: "Couldn't load the forecast", why: 'Your spot is saved.'}
       : {state: 'pending', headline: '', why: 'Checking the forecast...'};
   }
-  const today = days[0]!.day;
+  const today = allDays[0]!.day;
+  const days = allDays.filter(d => answers.get(d.day)?.rates !== 'afternoon');
   const find = (verdict: DayVerdict) => days.find(d => answers.get(d.day)?.verdict === verdict);
   const reason = (d: HorizonDayLike): string => {
     const a = answers.get(d.day);
