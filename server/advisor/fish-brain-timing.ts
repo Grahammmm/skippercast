@@ -37,14 +37,24 @@ const SUNRISE_ALT = -0.833, LIGHT_MIN = 60;
 const HM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const minOf = (t: string): number | null => { const m = HM.exec(t); return m ? +m[1]! * 60 + +m[2]! : null; };
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-const PARTS = new Intl.DateTimeFormat('en-US', {timeZone: PACIFIC, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'});
+const PARTS = new Intl.DateTimeFormat('en-US', {timeZone: PACIFIC, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'});
+const partsOf = (ms: number) => Object.fromEntries(PARTS.formatToParts(ms).map(x => [x.type, x.value]));
 /** Epoch ms of local midnight (Pacific) on `date` (YYYY-MM-DD). */
 export function pacificMidnight(date: string): number {
   const utc = Date.parse(`${date}T00:00:00Z`);
   // Pacific minus UTC in ms at UTC midnight, which is the afternoon before in Pacific time. The clocks change at 02:00
   // local, so that afternoon and local midnight always share an offset.
-  const p = Object.fromEntries(PARTS.formatToParts(utc).map(x => [x.type, x.value]));
+  const p = partsOf(utc);
   return utc - (Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!) - utc);
+}
+
+/** Wave 2 dst (AGE-2378): the Pacific wall-clock minute of instant `ms`, counted on `date`'s clock face: 0 at its midnight,
+ *  negative the day before, 1440 and up the day after. On the two change days this is what a clock reads, not the time
+ *  elapsed since midnight (03:00 on the spring day is minute 180, though only 120 minutes have passed). */
+export function wallMinutes(ms: number, date: string): number {
+  const p = partsOf(ms);
+  const days = (Date.UTC(+p.year!, +p.month! - 1, +p.day!) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000;
+  return days * 1440 + +p.hour! * 60 + +p.minute! + +p.second! / 60;
 }
 
 /** Intersections of two sorted lists of [start, end) minute spans. */
@@ -55,24 +65,26 @@ function cross(a: [number, number][], b: [number, number][]): [number, number][]
 }
 const spans = (xs: [number, number][]): Span[] => xs.map(([s, e]) => ({start: hhmm(s), end: hhmm(e)}));
 
-/** Local minutes of `date` on a rising tide (low to high) within [s, e), or null when the predictions do not bracket it. */
+/** Local (wall-clock) minutes of `date` on a rising tide (low to high) within [s, e), or null when the predictions do not
+ *  bracket it. */
 export function risingMinutes(tides: FrozenTides, date: string, s: number, e: number): [number, number][] | null {
-  const midnight = pacificMidnight(date);
-  const ev = tides.events.map(x => ({m: (Date.parse(x.at) - midnight) / 60000, type: x.type})).filter(x => Number.isFinite(x.m)).sort((a, b) => a.m - b.m);
+  const ev = tides.events.map(x => ({t: Date.parse(x.at), type: x.type})).filter(x => Number.isFinite(x.t))
+    .map(x => ({m: wallMinutes(x.t, date), type: x.type})).sort((a, b) => a.m - b.m);
   if (!ev.length || ev[0]!.m > s || ev[ev.length - 1]!.m < e) return null;
   const up: [number, number][] = [];
   for (let i = 1; i < ev.length; i++) if (ev[i - 1]!.type === 'L' && ev[i]!.type === 'H') up.push([Math.round(ev[i - 1]!.m), Math.round(ev[i]!.m)]);
   return cross(up, [[s, e]]);
 }
 
-/** Sunrise and sunset at a point ([lon, lat]) on `date`, local minutes (altitude -0.833°, as the kayak daylight check). */
+/** Sunrise and sunset at a point ([lon, lat]) on `date`, local wall-clock minutes (altitude -0.833°, as the kayak daylight
+ *  check). */
 export function sunTimes(date: string, at: [number, number]): {rise: number; set: number} | null {
-  const midnight = pacificMidnight(date) / 1000;
+  const midnight = pacificMidnight(date);
   let rise: number | null = null, set: number | null = null;
   for (let m = 1; m < 1440; m++) {
-    const was = sunAltitude(midnight + (m - 1) * 60, at) >= SUNRISE_ALT, is = sunAltitude(midnight + m * 60, at) >= SUNRISE_ALT;
-    if (!was && is && rise === null) rise = m;
-    if (was && !is) set = m;
+    const was = sunAltitude(midnight / 1000 + (m - 1) * 60, at) >= SUNRISE_ALT, is = sunAltitude(midnight / 1000 + m * 60, at) >= SUNRISE_ALT;
+    if (!was && is && rise === null) rise = wallMinutes(midnight + m * 60000, date);
+    if (was && !is) set = wallMinutes(midnight + m * 60000, date);
   }
   return rise !== null && set !== null && set > rise ? {rise, set} : null;
 }
