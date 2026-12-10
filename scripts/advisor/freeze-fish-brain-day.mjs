@@ -87,14 +87,15 @@ const r2 = x => Math.round(x * 100) / 100;
 
 /** A GFS-Wave station bulletin (WAVEWATCH III `.bull`): station, position, model run and, by epoch second, the total
  *  height (m), the count of systems over 0.15 m not in the table and every listed system (m, s, direction TOWARD).
- *  Throws on anything it cannot read, so a changed format never reads as calm. */
+ *  Throws on anything it cannot read, so a changed format never reads as calm; a row that breaks the table's shape is
+ *  left out (its hour has no systems) and listed in `rejected`. */
 export function parseBulletin(text) {
   const loc = /Location\s*:\s*(\S+)\s+\(\s*(\d+(?:\.\d+)?)([NS])\s+(\d+(?:\.\d+)?)([EW])\s*\)/.exec(text);
   const cyc = /Cycle\s*:\s*(\d{4})(\d\d)(\d\d)\s+(\d{1,2})\s+UTC/.exec(text);
   if (!loc || !cyc) throw new Error('the wave bulletin has no Location or Cycle line');
   const [y, mo, d, hh] = cyc.slice(1).map(Number);
   const run = Date.UTC(y, mo - 1, d, hh) / 1000;
-  const rows = new Map();
+  const rows = new Map(), rejected = [];
   let last = run - 3600, seen = false;
   for (const line of text.split('\n')) {
     const cells = line.trim().split('|').map(s => s.trim());
@@ -112,16 +113,28 @@ export function parseBulletin(text) {
     seen = true; last = t;
     // A row with no total (the model has no sea state at the point that hour) gives the hour no row: it fails closed.
     if (head[1] === undefined) continue;
-    const fields = cells.slice(3).filter(Boolean).map(c => {
+    const sys = cells.slice(3, -1), listed = sys.filter(Boolean);
+    const fields = listed.map(c => {
       const m = /^(\*\s*)?(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+)$/.exec(c);
       if (!m) throw new Error(`the wave bulletin cell "${c}" cannot be read`);
       return {m: +m[2], s: +m[3], toward: +m[4], local_wind: !!m[1]};
     });
-    rows.set(t, {total_m: +head[1], n: +head[2], unlisted: head[3] === undefined ? 0 : +head[3], fields});
+    // The table's shape: six system cells; the n systems over 0.05 m listed up to six, with no blank cell before a listed
+    // one; x (systems over 0.15 m left out) only past the sixth; directions 0-360. Every row with a total in the 918
+    // points of the 2026-12-10 00Z run keeps it. A row that breaks it gives its hour no systems (it fails closed, as an
+    // hour with no row), since a blanked or cut-off system could be the one from the open side.
+    const n = +head[2], unlisted = head[3] === undefined ? 0 : +head[3];
+    const why = cells.length !== 10 || cells[9] !== '' ? `it has ${cells.length - 4 + (cells[cells.length - 1] === '' ? 0 : 1)} system cells, not 6`
+      : sys.some((c, i) => !c && sys.slice(i + 1).some(Boolean)) ? 'a system cell before a listed one is blank'
+        : listed.length !== Math.min(n, 6) ? `it lists ${listed.length} systems of the ${n} it counts`
+          : unlisted > Math.max(0, n - 6) ? `it counts ${unlisted} systems left out of ${n}, more than past the sixth`
+            : fields.some(f => f.toward > 360) ? 'a direction is over 360°' : null;
+    if (why) { rejected.push({at: iso(t), why}); continue; }
+    rows.set(t, {total_m: +head[1], n, unlisted, fields});
   }
   if (!rows.size) throw new Error('the wave bulletin has no rows');
   const lat = +loc[2] * (loc[3] === 'S' ? -1 : 1), lon = +loc[4] * (loc[5] === 'W' ? -1 : 1);
-  return {station: loc[1], latitude: lat, longitude: lon, position: `${loc[2]}${loc[3]} ${loc[4]}${loc[5]}`, run: iso(run), rows};
+  return {station: loc[1], latitude: lat, longitude: lon, position: `${loc[2]}${loc[3]} ${loc[4]}${loc[5]}`, run: iso(run), rows, rejected};
 }
 
 /** One hour's systems from a bulletin row: heights in ft, direction FROM (the bulletin gives TOWARD). */
@@ -200,7 +213,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     schema_version: 1, version: VERSION, region_id: intel.region_id, label: 'early, unproven', date, timezone: TZ,
     issued_at: intel.generated_at, as_of: asOf,
     method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.'
-      + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out.` : ''),
+      + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
@@ -229,6 +242,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     systemsText: systemsPath ? readFileSync(systemsPath, 'utf8') : null});
   writeFileSync(new URL(OUT, ROOT), render(day));
   console.log(`${OUT}: ${date}, issued ${day.issued_at}; wind run ${day.models.wind.run}, waves run ${day.models.waves.run}`);
+  for (const r of systemsPath ? parseBulletin(readFileSync(systemsPath, 'utf8')).rejected : []) console.log(`  wave bulletin row ${r.at} left out: ${r.why}`);
   for (const [name, p] of Object.entries(day.points)) console.log(`  ${name}: ${p.hours.length} hours${p.hours.some(h => h.systems) ? `, ${p.hours.filter(h => h.systems).length} with wave systems` : ''}`);
   for (const [place, hits] of Object.entries(day.closures.places)) if (hits.length) console.log(`  closure ${place}: ${hits.map(h => `${h.how} ${h.name}`).join(', ')}`);
 }

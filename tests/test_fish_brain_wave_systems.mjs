@@ -5,7 +5,8 @@
 // its systems agree with the same run's GRIB trains at avila; (3) a bulletin system from the open side at the 8 ft mark,
 // scaled up to the harbor point's total seas, is a skip; under it a go names it; (4) a complete bulletin row answers for a
 // train the harbor point leaves out or gives without direction, and the go names the bulletin; (5) fails closed: a row
-// with a system left out, an hour with no row, another run or another point; (6) frozen without the bulletin, the day is as
+// with a system left out, a row that breaks the table's shape (its hour gets no systems), an hour with no row, another
+// run or another point; (6) frozen without the bulletin, the day is as
 // before. Offline: the fixture is the published gfswave.46215.bull of run 2026-12-08 12Z (noaa-gfs-bdp-pds).
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -70,6 +71,10 @@ function feedsOf(day, at) {
   return {intelText: JSON.stringify(intel), dailyText: JSON.stringify(daily), date: day.date};
 }
 const angle = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+/** A bulletin row in the published layout: day and hour, the "Hst n x" cell, and six system cells (blank past the list). */
+const rowText = (dh, hst, cells) => ` | ${dh} | ${hst} |${[...cells, ...Array(6 - cells.length).fill('')].map(c => ` ${c.padStart(15)} |`).join('')}`;
+/** The pinned bulletin with its 2026-12-10 16Z row (08:00 at Port San Luis) changed. */
+const BULL_0800 = fn => BULL.split('\n').map(l => (l.startsWith(' | 10 16 |') ? fn(l) : l)).join('\n');
 
 test('the parser reads the published 46215 bulletin of the pinned run: point, run, every hourly row, systems left out', () => {
   const b = parseBulletin(BULL);
@@ -82,10 +87,11 @@ test('the parser reads the published 46215 bulletin of the pinned run: point, ru
     {m: 2.17, s: 16.6, toward: 112, local_wind: false}, {m: 0.22, s: 14.3, toward: 24, local_wind: false}]});
   // A system left out, a local-wind mark, a month turning over, and a row with no total (no row for that hour).
   const head = BULL.split('\n').slice(0, 7).join('\n').replace('20261208 12 UTC', '20261231 23 UTC');
-  const s = parseBulletin(`${head}\n | 31 23 | 1.30  7 1 |   0.82 11.6 116 | * 0.64  6.3 124 |\n |  1  0 | 1.31  2   |   0.82 11.6 116 |   0.20 17.9  46 |\n`
-    + ' |  1  1 |       0   |                 |                 |\n |  1  2 | 1.32  1   |   1.32 11.6 116 |                 |\n');
+  const s = parseBulletin(`${head}\n${rowText('31 23', '1.30  7 1', ['0.82 11.6 116', '* 0.64  6.3 124', '0.30  9.0 200', '0.20 12.0 250', '0.10  8.0 300', '0.06  5.0  10'])}\n`
+    + `${rowText(' 1  0', '1.31  2  ', ['0.82 11.6 116', '0.20 17.9  46'])}\n${rowText(' 1  1', '      0  ', [])}\n${rowText(' 1  2', '1.32  1  ', ['1.32 11.6 116'])}\n`);
   assert.deepEqual([...s.rows.keys()], ['2026-12-31T23:00:00Z', '2027-01-01T00:00:00Z', '2027-01-01T02:00:00Z'].map(x => Date.parse(x) / 1000));
   assert.deepEqual([s.rows.get(Date.parse('2026-12-31T23:00:00Z') / 1000).unlisted, s.rows.get(Date.parse('2026-12-31T23:00:00Z') / 1000).fields[1].local_wind], [1, true]);
+  assert.deepEqual(s.rejected, []);
   // Anything it cannot read throws, so a changed format never reads as calm.
   const east = parseBulletin(BULL.replace('(35.20N 120.86W)', '( 8.33S  72.66E)'));
   assert.deepEqual([east.latitude, east.longitude, east.position], [-8.33, 72.66, '8.33S 72.66E'], 'padded positions, other hemispheres');
@@ -178,6 +184,39 @@ test('fails closed: a row that leaves a system out, an hour with no row, no tota
     /the wave bulletin is from run 2026-12-08T12:00:00Z, not the GFS-Wave run 2026-12-08T18:00:00Z the day reads/);
   assert.throws(() => parseBulletin(BULL.replace('20261208 12 UTC', '20261208 6 UTC')), /first row "\|  8 12 \|.*" is not its run time$/);
   assert.throws(() => freezeDay({...feeds, systemsText: BULL.replace('46215      (35.20N', '46011      (34.88N')}), /the wave bulletin is for point 46011, not 46215/);
+});
+
+test('fails closed: a bulletin row that breaks the table\'s shape gives its hour no systems, so that trip cannot be recommended', () => {
+  const feeds = feedsOf(DAY, after), AT0800 = '2026-12-10T16:00:00Z';
+  const GAP = /^the forecast gives no wind sea at 08:00, so a wave train of 8 ft or more from Port San Luis Boat Launch Facility's open side could not be ruled out$/;
+  const line = BULL.split('\n').find(l => l.startsWith(' | 10 16 |'));
+  assert.equal(line, ' | 10 16 | 2.14  2   |   2.12 16.5 112 |   0.22 14.0  24 |                 |                 |                 |                 |');
+  const control = freezeDay({...feeds, systemsText: BULL});
+  assert.ok(control.points.avila.hours.find(h => h.t.slice(11, 16) === '08:00').systems, 'control: the 08:00 row is read');
+  assert.equal(run(SKIFF, control).decision, 'go', 'control');
+  for (const [tag, fn, why] of [
+    ['the second of n = 2 systems blanked', l => l.replace('|   0.22 14.0  24 |', '|                 |'), 'it lists 1 systems of the 2 it counts'],
+    ['the first system blanked', l => l.replace('|   2.12 16.5 112 |', '|                 |'), 'a system cell before a listed one is blank'],
+    ['cut off after the first system', l => l.slice(0, l.indexOf('|   0.22') + 1), 'it has 1 system cells, not 6'],
+    ['cut off with no closing bar', l => l.slice(0, l.lastIndexOf('|')), 'it has 5 system cells, not 6'],
+    ['a seventh system with no closing bar', l => `${l}   0.30  9.0 180`, 'it has 7 system cells, not 6'],
+    ['n raised over the list', l => l.replace('2.14  2   |', '2.14  3   |'), 'it lists 2 systems of the 3 it counts'],
+    ['x with no system past the sixth', l => l.replace('2.14  2   |', '2.14  2 1 |'), 'it counts 1 systems left out of 2, more than past the sixth'],
+    ['a direction over 360', l => l.replace('2.12 16.5 112', '2.12 16.5 472'), 'a direction is over 360°'],
+  ]) {
+    const text = BULL_0800(fn);
+    assert.deepEqual(parseBulletin(text).rejected, [{at: AT0800, why}], tag);
+    const day = freezeDay({...feeds, systemsText: text});
+    const hours = day.points.avila.hours;
+    assert.ok(!Object.hasOwn(hours.find(h => h.t.slice(11, 16) === '08:00'), 'systems'), `${tag}: 08:00 has no systems`);
+    assert.ok(hours.filter(h => h.t.slice(11, 16) !== '08:00').every(h => h.systems), `${tag}: every other hour keeps its row`);
+    const r = run(SKIFF, day);
+    assert.equal(r.decision, 'cannot-recommend', `${tag}: ${r.reasons.join(' | ')}`);
+    assert.match(r.reasons[0], GAP, tag);
+  }
+  // A direction of exactly 360 (published: 0-360) is read, as 180 FROM.
+  const north = freezeDay({...feeds, systemsText: BULL_0800(l => l.replace('0.22 14.0  24', '0.22 14.0 360'))});
+  assert.deepEqual(north.points.avila.hours.find(h => h.t.slice(11, 16) === '08:00').systems.fields[1], {ft: 0.72, s: 14, from: 180});
 });
 
 test('frozen without the bulletin, the day and week are as before', () => {
