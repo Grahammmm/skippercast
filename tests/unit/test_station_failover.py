@@ -315,6 +315,7 @@ class LegacyStationBytesTests(TestCase):
                  patch.object(daily, "HRRR_STEPS", ()), \
                  patch.object(daily, "SSH_ANOMALY", None), \
                  patch.object(daily, "ERDDAP_BATCH", {}), \
+                 patch.object(daily, "GLIDER_MAX_AGE", 0), \
                  patch.dict(os.environ, {"GITHUB_RUN_ID": ""}):
                 feed = module.collect(NOW, days=0) if module is daily else module.collect(NOW)
             actual = (json.dumps(feed, separators=(",", ":"), allow_nan=False) + "\n").encode()

@@ -13,7 +13,7 @@ import {ClientError} from '../errors.ts';
 import {fishBrainAccess, fishBrainBarReport, fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainMpaTake, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {everyRowLegal} from './score/legal.ts';
-import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type AccessFile, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type MpaTakeFile, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
+import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type AccessFile, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type LaunchHoursUnpublished, type MpaTakeFile, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt, type FrozenSurf} from './fish-brain-surf.ts';
 import {beachAlertsAt, type FrozenBeachAlerts} from './fish-brain-beach-alerts.ts';
@@ -54,14 +54,17 @@ export let BAR_REPORT: Record<string, BarReportInput> = barReportInputs(fishBrai
 /** Wave 2 (b) boat (AGE-2378): the reviewed launch records (catalog/advisor/fish-brain-launches.json) as the evaluator's
  *  harbor-entrance and launch-hours inputs. Each entrance and hours record carries the file's review time, so a replay before it ignores it. */
 interface LaunchFile {reviewed_at: string; launches: Record<string, {entrance: {applies: boolean; source: string; how_to_check?: string} | null; hours: Omit<LaunchHours, 'reviewed_at'> | null;
-  exposure?: HarborExposure | null}>}
+  hours_unpublished?: {reviewed_at: string; checked: string; how_to_check: string} | null; exposure?: HarborExposure | null}>}
 const LAUNCHES = fishBrainLaunches as unknown as LaunchFile;
 export const ENTRANCE: Record<string, EntranceCheck> = Object.fromEntries(Object.entries(LAUNCHES.launches).filter(([, l]) => l.entrance)
   .map(([id, l]) => [id, {source: l.entrance!.source, reviewed_at: LAUNCHES.reviewed_at, applies: l.entrance!.applies,
     ...(l.entrance!.how_to_check ? {how_to_check: l.entrance!.how_to_check} : {})}]));
-export const LAUNCH_HOURS: Record<string, LaunchHours> = Object.fromEntries(Object.entries(LAUNCHES.launches).filter(([, l]) => l.hours)
-  .map(([id, l]) => [id, {start: l.hours!.start, end: l.hours!.end, source: l.hours!.source, reviewed_at: LAUNCHES.reviewed_at,
-    ...(l.hours!.note ? {note: l.hours!.note} : {})}]));
+/** Published hours carry the file's review time; wave 2 b4: a not-published record (no hours given) carries its own. */
+export const LAUNCH_HOURS: Record<string, LaunchHours | LaunchHoursUnpublished> = Object.fromEntries(Object.entries(LAUNCHES.launches)
+  .flatMap(([id, l]): [string, LaunchHours | LaunchHoursUnpublished][] => l.hours
+    ? [[id, {start: l.hours.start, end: l.hours.end, source: l.hours.source, reviewed_at: LAUNCHES.reviewed_at, ...(l.hours.note ? {note: l.hours.note} : {})}]]
+    : l.hours_unpublished ? [[id, {published: false, checked: l.hours_unpublished.checked, how_to_check: l.hours_unpublished.how_to_check,
+      reviewed_at: l.hours_unpublished.reviewed_at}]] : []));
 /** Wave 2 e5 (AGE-2378): the reviewed open-harbor exposure records (Port San Luis), each with its own review time; only
  *  the fields the evaluator reads. */
 export const HARBOR: Record<string, HarborExposure> = Object.fromEntries(Object.entries(LAUNCHES.launches).filter(([, l]) => l.exposure)
