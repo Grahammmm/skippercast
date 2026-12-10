@@ -9,6 +9,7 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import socket
 import threading
+import time
 import unittest
 
 from skippercast import http
@@ -17,28 +18,46 @@ from skippercast.pipeline import collect, erddap_polite
 from skippercast.pipeline.erddap_polite import INTERVAL, PoliteSession, robots_exempt
 
 ROBOTS = b"User-agent: *\nDisallow: /\n"
+REAL_INTERVAL = 0.2  # the threaded tests run on the real clock with a short interval
 
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         host = self.headers.get("Host", "").split(":")[0]
+        started = time.monotonic()
         self.server.hits.append((host, self.path, self.headers.get("User-Agent")))
         if self.path == "/robots.txt":
+            if self.server.robots_gate is not None:  # hold a robots.txt read open while another thread runs
+                self.server.robots_started.set()
+                self.server.robots_gate.wait(5)
             status, body = 200, ROBOTS
         elif self.path.startswith("/erddap/moved"):  # as coastwatch.pfeg.noaa.gov sends some datasets on
-            self.send_response(302)
-            self.send_header("Location", "https://coastwatch.noaa.gov/erddap/busy" + self.path[len("/erddap/moved"):])
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+            self._redirect("https://coastwatch.noaa.gov/erddap/busy" + self.path[len("/erddap/moved"):])
             return
+        elif self.path.startswith("/erddap/elsewhere"):  # a redirect off the exemption, to a robots-disallowed path
+            self._redirect("https://data.example.org/erddap/griddap/x.json")
+            return
+        elif self.path.startswith("/erddap/held-busy"):  # 503 once the test lets the in-flight read finish
+            self.server.busy_started.set()
+            self.server.busy_gate.wait(5)
+            status, body = 503, b"busy"
         elif self.path.startswith("/erddap/busy"):
             status, body = 503, b"busy"
         else:
+            if self.path.startswith("/erddap/slow"):
+                time.sleep(0.03)
             status, body = 200, b'{"ok": "' + self.path.encode() + b'"}'
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+        self.server.spans.append((self.path, started, time.monotonic()))
+
+    def _redirect(self, location):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def log_message(self, *args):
         pass
@@ -58,6 +77,11 @@ class PoliteSessionTests(unittest.TestCase):
 
     def setUp(self):
         self.server.hits.clear()
+        self.server.spans = []
+        self.server.robots_gate = None
+        self.server.robots_started = threading.Event()
+        self.server.busy_gate = threading.Event()
+        self.server.busy_started = threading.Event()
         self.now = [100.0]
         self.slept = []
 
@@ -71,9 +95,29 @@ class PoliteSessionTests(unittest.TestCase):
             self.slept.append(round(seconds, 3))
             self.now[0] += seconds
 
-        self.net = PoliteSession({"data.example.org"}, sleep=sleep, clock=lambda: self.now[0], wall_clock=lambda: 0.0,
-                                 connection_factory=factory, resolver=resolver, cache=None, attempts=2,
-                                 backoff_base=1.0, rand=lambda: 1.0)
+        self.connection = dict(connection_factory=factory, resolver=resolver, cache=None, wall_clock=lambda: 0.0)
+        self.net = PoliteSession({"data.example.org"}, sleep=sleep, clock=lambda: self.now[0], attempts=2,
+                                 backoff_base=1.0, rand=lambda: 1.0, **self.connection)
+
+    def real_clock_session(self, sleep=time.sleep, **options):
+        options = {"attempts": 2, "backoff_base": 0.01, "rand": lambda: 1.0, **options}
+        return PoliteSession({"data.example.org"}, interval=REAL_INTERVAL, sleep=sleep, clock=time.monotonic,
+                             **options, **self.connection)
+
+    @staticmethod
+    def run_threads(targets):
+        results = [None] * len(targets)
+
+        def run(i, call):
+            try:
+                results[i] = call()
+            except Exception as error:  # noqa: BLE001 - the test inspects what each thread got
+                results[i] = error
+
+        threads = [threading.Thread(target=run, args=(i, call)) for i, call in enumerate(targets)]
+        for t in threads:
+            t.start()
+        return threads, results
 
     def test_only_erddap_paths_of_named_hosts_are_exempt(self):
         self.assertTrue(robots_exempt("https://coastwatch.noaa.gov/erddap/griddap/noaacwBLENDEDsshDaily.json?sla"))
@@ -99,16 +143,26 @@ class PoliteSessionTests(unittest.TestCase):
         self.net.get("https://erddap.cencoos.org/erddap/b.json")
         self.assertEqual(self.slept, [INTERVAL])
 
-    def test_interval_holds_across_threads(self):
-        # The clock stands still while threads wait, so each thread's reserved slot shows as its wait.
-        self.net.sleep = self.net.session.sleep = self.slept.append
-        threads = [threading.Thread(target=self.net.get, args=(f"https://coastwatch.noaa.gov/erddap/t{i}.json",))
-                   for i in range(4)]
+    def test_interval_holds_across_threads_even_when_sleeps_wake_early_or_late(self):
+        # Real clock: every connection to the host starts at least the interval after the previous one ended, with
+        # no overlap, although sleeps here wake early (half the asked time) or late (up to 0.15 s extra).
+        calls = iter(range(10_000))
+
+        def erratic_sleep(seconds):
+            n = next(calls)
+            time.sleep(seconds / 2 if n % 2 else seconds + 0.05 * (n % 4))
+
+        net = self.real_clock_session(sleep=erratic_sleep)
+        threads, results = self.run_threads(
+            [lambda i=i: net.get(f"https://coastwatch.noaa.gov/erddap/slow{i}.json") for i in range(6)])
         for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-        self.assertEqual(sorted(self.slept), [INTERVAL, 2 * INTERVAL, 3 * INTERVAL])
+            t.join(30)
+        self.assertTrue(all(isinstance(r, http.Response) for r in results), results)
+        spans = sorted((start, end) for path, start, end in self.server.spans if path.startswith("/erddap/slow"))
+        self.assertEqual(len(spans), 6)
+        for (start, end), (next_start, _end) in zip(spans, spans[1:]):
+            self.assertGreater(next_start, end)  # one connection at a time
+            self.assertGreaterEqual(next_start - start, REAL_INTERVAL)
 
     def test_other_host_still_honours_robots(self):
         with self.assertRaises(Skipped) as caught:
@@ -149,6 +203,61 @@ class PoliteSessionTests(unittest.TestCase):
             self.net.get("https://coastwatch.pfeg.noaa.gov/erddap/moved/b.json")
         self.assertEqual(caught.exception.reason, "backoff-redirect")
         self.assertEqual(len(self.server.hits), hits + 1)
+
+    def test_threads_waiting_on_a_host_are_refused_once_it_answers_503(self):
+        # A's read is in flight on the host; B and C queue for it. A gets 503, retries (B and C may not connect in
+        # between: the host is held for A's request), gets 503 again -> cooled; B and C never connect.
+        net = self.real_clock_session()
+        first, a = self.run_threads([lambda: net.get("https://coastwatch.noaa.gov/erddap/held-busy.json")])
+        self.assertTrue(self.server.busy_started.wait(5))
+        queued, rest = self.run_threads(
+            [lambda i=i: net.get(f"https://coastwatch.noaa.gov/erddap/griddap/q{i}.json") for i in range(2)])
+        time.sleep(0.1)  # B and C are now waiting for the host
+        self.server.busy_gate.set()
+        for t in first + queued:
+            t.join(30)
+        self.assertIsInstance(a[0], http.HTTPStatusError)
+        self.assertEqual([type(r) for r in rest], [Skipped, Skipped])
+        self.assertEqual({r.reason for r in rest}, {"backoff"})
+        self.assertEqual([p for _h, p, _ua in self.server.hits], ["/erddap/held-busy.json", "/erddap/held-busy.json"])
+
+    def test_cooling_while_a_thread_sleeps_in_the_gate_refuses_its_connection(self):
+        self.net.get("https://coastwatch.noaa.gov/erddap/a.json")
+
+        def sleep(seconds):  # another thread's read ends in 503 while this one waits out the interval
+            self.now[0] += seconds
+            self.net.cooled.add("coastwatch.noaa.gov")
+
+        self.net.sleep = sleep
+        with self.assertRaises(Skipped) as caught:
+            self.net.get("https://coastwatch.noaa.gov/erddap/b.json")
+        self.assertEqual(caught.exception.reason, "backoff")
+        self.assertEqual([p for _h, p, _ua in self.server.hits], ["/erddap/a.json"])
+
+    def test_another_threads_robots_lookup_never_lets_a_redirect_skip_robots(self):
+        # Thread 1 is mid robots.txt lookup for data.example.org (FleetSession's _internal_robots on); thread 2's
+        # exempt read redirects onto a robots-disallowed data.example.org path. It must be refused, not fetched.
+        net = self.real_clock_session()
+        self.server.robots_gate = threading.Event()
+        lookup, one = self.run_threads([lambda: net.get("https://data.example.org/erddap/griddap/y.json")])
+        self.assertTrue(self.server.robots_started.wait(5))
+        redirect, two = self.run_threads([lambda: net.get("https://coastwatch.noaa.gov/erddap/elsewhere.json")])
+        time.sleep(0.1)
+        self.server.robots_gate.set()
+        for t in lookup + redirect:
+            t.join(30)
+        self.assertEqual((type(one[0]), one[0].reason), (Skipped, "robots"))
+        self.assertEqual((type(two[0]), two[0].reason), (Skipped, "robots-redirect"))
+        # The test server cannot tell hosts apart: data.example.org was asked only for its robots.txt, once.
+        self.assertEqual([p for _h, p, _ua in self.server.hits], ["/robots.txt", "/erddap/elsewhere.json"])
+
+    def test_robots_request_state_is_per_thread(self):
+        self.net._checked, self.net._internal_robots = "https://data.example.org/x", True
+        seen = []
+        t = threading.Thread(target=lambda: seen.append((self.net._checked, self.net._internal_robots)))
+        t.start()
+        t.join()
+        self.assertEqual(seen, [(None, False)])
 
     def test_repeat_read_comes_from_the_process_memo(self):
         first = self.net.get("https://coastwatch.noaa.gov/erddap/info/d/index.json")
