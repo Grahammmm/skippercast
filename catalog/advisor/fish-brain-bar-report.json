@@ -10,8 +10,8 @@
   "licence": "US Government work, public domain"
  },
  "method": "The latest Coast Guard report for each regulated bar a Fish Brain launch crosses, as NWS Portland publishes it (scripts/advisor/freeze-fish-brain-bar-report.mjs). Report times are Pacific local time. An observation at its time, not a forecast: the spot evaluator lets a same-day closed or restricted report stop a crossing after it, and never lets a report clear the bar.",
- "fetched_at": "2026-12-10T01:17:14Z",
- "response_sha256": "de18a5b24acb6371e5d07164ae7c2fc649e6b59fa0926d2c390ad8e7237ace23",
+ "fetched_at": "2026-12-10T10:19:52Z",
+ "response_sha256": "d24dc878799aa2447efa5113f947a504dd7ca8689c10ab3730a4fff13e33dcf6",
  "reports": {
   "morro-bay-public-launch": {
    "bar": "Morro Bay",
