@@ -10,7 +10,8 @@
 // each stretch the tangent is the principal axis of its vertices in local metres (vertex order cannot flip it), and the
 // seaward normal is the perpendicular whose side the published land-water screen (dist/regions/<region>/land-water*.json,
 // web/land-water.ts) calls water while the other side is land; anything else leaves the aspect unknown. The spread of the
-// stretch's edge normals is kept. A 36-bearing fan is traced from three points just seaward of the stretch (both ends and
+// stretch's 50 m chord normals is kept (wave 2 i: single digitised edges are finer than any swell sees). A 36-bearing
+// fan is traced from three points just seaward of the stretch (both ends and
 // the middle) toward each bearing the sea could come from: open (water to the ray's end, or into a NOAA tile with no
 // served shoreline after at least 5 km of water: a ray over water reaches such a tile without crossing a shoreline),
 // blocked (200 m of land or shoreline within 20 km) or unknown; the three combine to open, blocked, mixed or unknown.
@@ -36,6 +37,11 @@ const PIER_RADIUS_M = 300;
 const FAR_POINT_KM = 15;
 export const REGION = 'morro-bay';
 const STRETCH_M = 400, FAN_STEP = 10, RAY_M = 20_000, RAY_STEP = 100, OPEN_AFTER_M = 5_000, LAND_RUN = 2, SEAWARD_M = [150, 300];
+/** Wave 2 (i): the facing spread is measured over chords of CHORD_M slid along the stretch every CHORD_STEP_M, not over
+ *  single digitised edges. A 10 s swell is about 150 m long in deep water, so a zigzag under 50 m (a digitising step or a
+ *  boulder) is not a facing the swell sees. A stretch whose 50 m chords still span more than MAX_SPREAD_DEG keeps the
+ *  aspect unknown. */
+const CHORD_M = 50, CHORD_STEP_M = 10, MAX_SPREAD_DEG = 60;
 const NM = 1852;
 
 /**
@@ -165,6 +171,26 @@ function fan(at, points, n) {
   return out;
 }
 
+/** The point `d` metres along a polyline with cumulative lengths `cum`. */
+function along(points, cum, d) {
+  let i = 1;
+  while (i < points.length - 1 && cum[i] < d) i++;
+  const t = cum[i] === cum[i - 1] ? 0 : Math.min(1, Math.max(0, (d - cum[i - 1]) / (cum[i] - cum[i - 1])));
+  return [points[i - 1][0] + t * (points[i][0] - points[i - 1][0]), points[i - 1][1] + t * (points[i][1] - points[i - 1][1])];
+}
+
+/** Chords of CHORD_M starting every CHORD_STEP_M along the stretch (the whole stretch when it is shorter than a chord). */
+function chords(points) {
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + metres(points[i - 1], points[i]));
+  const total = cum[cum.length - 1];
+  if (total <= CHORD_M) return [[points[0], points[points.length - 1]]];
+  const out = [];
+  for (let s = 0; s + CHORD_M <= total + 1e-9; s += CHORD_STEP_M) out.push([along(points, cum, s), along(points, cum, s + CHORD_M)]);
+  if ((total - CHORD_M) % CHORD_STEP_M > 1e-9) out.push([along(points, cum, total - CHORD_M), points[points.length - 1]]);
+  return out;
+}
+
 /** Seaward normal and spread for a stretch, or the reason the aspect is unknown. */
 function aspect(at, points) {
   const t = tangent(points), mid = middle(points);
@@ -174,11 +200,11 @@ function aspect(at, points) {
   const sea = (s, o) => s.filter(x => x === 'water').length >= 2 && !o.includes('water') && o.includes('land');
   const n = sea(sa, sb) ? a : sea(sb, sa) ? b : null;
   if (n === null) return {normal: null, why: `land-water screen does not separate land and sea across this stretch (${sa.join('/')} vs ${sb.join('/')})`};
-  // Edge normals oriented to the chosen seaward side; their range about the stretch normal.
+  // Chord normals (CHORD_M chords) oriented to the chosen seaward side; their range about the stretch normal.
   const devs = [];
-  for (let i = 1; i < points.length; i++) {
-    if (metres(points[i - 1], points[i]) < 1) continue;
-    const p = projector(points[i - 1][1]), [x1, y1] = p.xy(points[i - 1]), [x2, y2] = p.xy(points[i]);
+  for (const [a0, b0] of chords(points)) {
+    if (metres(a0, b0) < 1) continue;
+    const p = projector(a0[1]), [x1, y1] = p.xy(a0), [x2, y2] = p.xy(b0);
     const e = wrap360(deg(Math.atan2(x2 - x1, y2 - y1)));
     const cands = [wrap360(e + 90), wrap360(e - 90)];
     devs.push(diff(Math.abs(diff(cands[0], n)) <= Math.abs(diff(cands[1], n)) ? cands[0] : cands[1], n));
@@ -197,7 +223,7 @@ export function shoreStretches(f, at) {
     const a = aspect(at, s.points), unknowns = [];
     const fanText = a.normal === null ? null : fan(at, s.points, a.normal);
     if (a.normal === null) unknowns.push({id: 'aspect', why: a.why});
-    else if (a.spread_deg > 60) unknowns.push({id: 'aspect', why: `edge normals span ${a.spread_deg}° on this stretch: too curved for one facing`});
+    else if (a.spread_deg > MAX_SPREAD_DEG) unknowns.push({id: 'aspect', why: `${CHORD_M} m chord normals span ${a.spread_deg}° on this stretch: too curved for one facing`});
     if (a.normal !== null && !fanText) unknowns.push({id: 'shelter', why: 'no water start point just seaward of this stretch for the shelter fan'});
     unknowns.push({id: 'local_surf', why: 'no reviewed local surf forecast for this beach: offshore wave height is not surf'});
     unknowns.push({id: 'slope', why: 'no measured beach profile joined to this stretch'});
@@ -260,8 +286,8 @@ export function fishBrainSpots(root = ROOT) {
   return {
     schema_version: 1, version: VERSION, region_id: REGION, label: 'early, unproven',
     as_of: built[built.length - 1] ?? null, access_checked_at: dates[dates.length - 1] ?? null,
-    method: 'Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.',
-    constants: {stretch_m: STRETCH_M, fan_step_deg: FAN_STEP, ray_m: RAY_M, land_run: LAND_RUN, open_after_m: OPEN_AFTER_M},
+    method: 'Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; normal_spread_deg is the range of its 50 m chord normals, and a stretch whose range exceeds 60° keeps the aspect unknown; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.',
+    constants: {stretch_m: STRETCH_M, chord_m: CHORD_M, chord_step_m: CHORD_STEP_M, max_spread_deg: MAX_SPREAD_DEG, fan_step_deg: FAN_STEP, ray_m: RAY_M, land_run: LAND_RUN, open_after_m: OPEN_AFTER_M},
     built_from: {shore_habitat: {path: `catalog/shore-habitat/${REGION}.geojson`, sha256: sha(habitatText), source_year: habitat.sourceYear ?? null},
       shore_public: {path: PUBLIC_SHORE, sha256: sha(publicText), version: pub.version, source_year: pub.sourceYear ?? null},
       land_water: source, launch_points: {path: 'catalog/launch-points.json', sha256: sha(launchText)},

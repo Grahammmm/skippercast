@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a beach's facing is now measured along 50 m stretches of shoreline instead of between single map points, so small zigzags in the map no longer leave a beach with "no measured facing". Eight more public places (Ragged Point, San Carpoforo and Arroyo de la Cruz rocky shores, both Oak Knoll Creek beaches, the Montaña de Oro rocky shore, Margo Dodd City Park and the sandy beach from the Pismo Lighthouse Suites blufftop path to Wilmar Avenue) now get a normal answer. A truly curved shore still says its facing is unknown.
+
 - Fish Brain (admin preview): when NWS wraps a beach surf-height line in its Surf Zone Forecast mid-sentence, the line is now read whole (its highest height) instead of dropping that forecast period.
 
 - Fish Brain (admin preview): one place can now be asked with the angler's own free time and limits instead of the stated defaults (surf limit ashore, gust limit on a pier, speed, range, fuel and sea limits by boat, paddle speed, range, wind and sea limits by kayak). The answer names what was changed. NWS alerts, beach hazards, closures, the rules table, the kayak small-craft rule and bar or entrance checks still apply whatever the limits.
