@@ -403,3 +403,45 @@ test('Fish Brain wave 2 h: a beach or pier answer carries its timing advice to t
   const launch = JSON.parse((await get(db, `${PATH}?place=port-san-luis-launch&mode=kayak`, {owner: ADMIN})).text).answers[0];
   assert.equal(launch.timing, undefined);
 });
+
+test('Fish Brain wave 2 t2: nearshore rockfish from a rocky shore, jetty or breakwater only; its own rules rows; no timing', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-10T12:00:00Z')), {origin: importer.DATASET_ORIGIN}));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  // A review date only the rockfish and lingcod rows carry, so the answer shows which rows its rules gate read.
+  sql.exec("UPDATE advisor_rules SET reviewed_at='2026-12-04T00:00:00.000Z' WHERE species_key IN ('rockfish', 'lingcod');");
+  const PATH = '/api/admin/fish-brain/spot';
+  const signedOut = await post(db, PATH, {place: 'estero-bluffs', target: 'nearshore rockfish'}, {});
+  assert.ok([401, 403, 404].includes(signedOut.status), `signed out: ${signedOut.status}`);
+  assert.doesNotMatch(signedOut.text, /rockfish|estero|fish/i);
+  const answer = async (data) => {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 200, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(r.cache, 'private, no-store');
+    return JSON.parse(r.text);
+  };
+  const card = await answer({place: 'estero-bluffs', target: 'nearshore rockfish'});
+  const rock = card.answers[0];
+  assert.deepEqual([rock.title, rock.changed, rock.request.target, rock.request.species], ['Estero Bluffs, nearshore rockfish from shore', ['target'], 'nearshore rockfish', ['rockfish', 'lingcod']]);
+  assert.equal(rock.result.data.rules_checked, '2026-12-04', 'the rockfish and lingcod rows');
+  assert.deepEqual([rock.season, rock.timing], [undefined, undefined], 'the rockfish card has no peak months and found no tide effect');
+  const perch = (await answer({place: 'estero-bluffs', surf_limit_ft: 4})).answers[0];
+  assert.equal(rock.result.decision, perch.result.decision, 'hard vetoes stand for every fish');
+  const jetty = (await answer({place: 'morro-bay-north-jetty', target: 'nearshore rockfish'})).answers[0];
+  assert.deepEqual([jetty.title, jetty.request.species], ['Morro Bay North Jetty, nearshore rockfish from the jetty', ['rockfish', 'lingcod']]);
+  // Each place names the fish it offers: rock, a jetty or a breakwater adds rockfish; a sand beach or plain pier does not.
+  const fish = Object.fromEntries(card.places.map(p => [p.id, p.fish]));
+  assert.deepEqual([fish['estero-bluffs'], fish['port-san-luis-breakwater'], fish['cayucos-beach'], fish['cayucos-pier'], fish['port-san-luis-launch']],
+    [['surfperch', 'striped bass', 'nearshore rockfish'], ['surfperch', 'striped bass', 'nearshore rockfish'], ['surfperch', 'striped bass'], ['surfperch', 'striped bass'], undefined]);
+  for (const [data, why] of [
+    [{place: 'cayucos-beach', target: 'nearshore rockfish'}, 'target: surfperch or striped bass'],
+    [{place: 'cayucos-pier', target: 'nearshore rockfish'}, 'target: surfperch or striped bass'],
+    [{place: 'estero-bluffs', target: 'rockfish'}, 'target: surfperch or striped bass or nearshore rockfish'],
+  ]) {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 400, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(JSON.parse(r.text).error, why);
+  }
+});

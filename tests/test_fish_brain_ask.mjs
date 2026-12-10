@@ -16,7 +16,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
-import {fishBrainSpotCard, SHORE_FISH} from '../server/advisor/fish-brain-spot-card.ts';
+import {fishBrainSpotCard, placeRequest, SHORE_FISH} from '../server/advisor/fish-brain-spot-card.ts';
 await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 let ui;
@@ -381,11 +381,12 @@ test('wave 2 t: a beach or pier answer can be asked for another fish; it says th
   const m = await loadUi();
   assert.deepEqual(m.SHORE_FISH, SHORE_FISH.map(f => f.target), 'the UI offers exactly the server\'s fish, default first');
   const plain = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-beach')).answers[0];
-  const [fish] = m.correctionFields('shore', plain.request);
+  const sand = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'))).places.find(p => p.id === 'cayucos-beach');
+  const [fish] = m.correctionFields('shore', plain.request, sand);
   assert.deepEqual(fish, {id: 'target', label: 'Fish', kind: 'choice', value: 'surfperch', options: ['surfperch', 'striped bass']});
   assert.deepEqual(m.correctionFields('boat', {mode: 'boat', available: {start: '06:00', end: '10:00'}, fish_min: 90, target: 'nearshore rockfish', speed_kt: 12})
     .map(f => f.id), ['start', 'end', 'speed_kt'], 'a launch never offers the fish');
-  const fields = m.correctionFields('shore', plain.request);
+  const fields = m.correctionFields('shore', plain.request, sand);
   assert.deepEqual(m.readCorrection(fields, {target: 'striped bass'}, {}), {limits: {target: 'striped bass'}});
   assert.deepEqual(m.readCorrection(fields, {target: 'surfperch'}, {}), {limits: {}}, 'the default again is no change');
   assert.deepEqual(m.readCorrection(fields, {}, {target: 'surfperch'}), {limits: {target: 'surfperch'}}, 'a set fish stays set');
@@ -410,6 +411,24 @@ test('wave 2 t: a beach or pier answer can be asked for another fish; it says th
   globalThis.fetch = async (url, init = {}) => { calls.push([String(url), init.method ?? 'GET', init.body ?? null]); return new Response(JSON.stringify(cardOf([])), {status: 200}); };
   try { await m.getSpotTrial('cayucos-pier', 'pier', {target: 'striped bass'}); } finally { globalThis.fetch = real; }
   assert.deepEqual(calls, [['/api/admin/fish-brain/spot', 'POST', '{"place":"cayucos-pier","target":"striped bass"}']]);
+});
+
+test('wave 2 t2: the Fish choice lists the place\'s own fish: rockfish only on rock, a jetty or a breakwater', async () => {
+  const m = await loadUi();
+  const card = await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'estero-bluffs');
+  const place = id => card.places.find(p => p.id === id);
+  const rocky = m.correctionFields('shore', card.answers[0].request, place('estero-bluffs'))[0];
+  assert.deepEqual(rocky.options, ['surfperch', 'striped bass', 'nearshore rockfish']);
+  const jetty = m.correctionFields('pier', {...card.answers[0].request, mode: 'pier', max_gust_kt: 20}, place('morro-bay-south-jetty'))[0];
+  assert.deepEqual(jetty.options, ['surfperch', 'striped bass', 'nearshore rockfish']);
+  const sand = m.correctionFields('shore', card.answers[0].request, place('morro-strand'));
+  assert.match(m.readCorrection(sand, {target: 'nearshore rockfish'}, {}).error, /^Fish: choose surfperch or striped bass\.$/, 'refused here, before asking');
+  assert.deepEqual(m.readCorrection([rocky], {target: 'nearshore rockfish'}, {}), {limits: {target: 'nearshore rockfish'}});
+  const form = m.render(m.h(m.CorrectForm, {fields: [rocky], limits: {}, refused: '', correct: noop}));
+  assert.match(form, /<option value="nearshore rockfish">nearshore rockfish<\/option><\/select>/);
+  // The server never asks a place for a fish it does not offer: the default fish, not a guess.
+  assert.equal(placeRequest('morro-strand', undefined, 'nearshore rockfish').request.target, 'surfperch');
+  assert.equal(placeRequest('estero-bluffs', undefined, 'nearshore rockfish').request.target, 'nearshore rockfish');
 });
 
 test('wave 2 h: a beach or pier answer says when inside its time the card\'s tide and light advice holds, and the bait; advice only', async () => {
