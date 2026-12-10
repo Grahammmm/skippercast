@@ -112,10 +112,10 @@ _HRRR_LOCK = threading.Lock()
 # Per region the cells around its box (two small requests). Own kind: no brief reads it.
 SSH_ANOMALY = {"dataset": "noaacwBLENDEDsshDaily", "variables": ["sla"], "stride": 1,
                "base_url": "https://coastwatch.noaa.gov/erddap"}
-# The rest of the CoastWatch ERDDAP batch (registry D0001, D0005, D0006, D0009, D0177), read the same way under the same
-# yes: per region the newest grid around its box, strided to about 0.04-0.05 degree (one small request per region; the
-# metadata once per run). ACSPO and GOES cells keep SST and fronts only at quality_level 5 (best); MUR SST only on open
-# sea. Own kinds: no brief reads them. Job id -> (name, max age in hours, grid config).
+# The rest of the CoastWatch ERDDAP batch (registry D0001, D0005, D0006, D0009, D0177, D0044), read the same way under
+# the same yes: per region the newest grid around its box, strided to about 0.04-0.05 degree (one small request per
+# region; the metadata once per run). ACSPO and GOES cells keep SST and fronts only at quality_level 5 (best); MUR SST
+# only on open sea. Own kinds: no brief reads them. Job id -> (name, max age in hours, grid config).
 ERDDAP_BATCH = {
     "mur-sst": ("NASA JPL MUR SST, daily 0.01 degree (CoastWatch ERDDAP)", 72,
                 {"dataset": "jplMURSST41", "variables": ["analysed_sst", "mask"], "stride": 4, "base_url": ERDDAP}),
@@ -132,6 +132,14 @@ ERDDAP_BATCH = {
     "sardine-habitat": ("NOAA Pacific sardine potential habitat, daily (CoastWatch ERDDAP)", 96,
                         {"dataset": "sardine_habitat_modis_v2", "variables": ["potential_habitat_probability"],
                          "stride": 2, "base_url": ERDDAP}),
+    # D0044: the freshest free no-key chlorophyll. The near-real-time copy runs about 3 days behind (the science-quality
+    # copy about 10, with its newest days all cloud over the pilot boxes on 2026-12-10), so a 120 h window. The anomaly
+    # is signed (below the 61-day composite is negative, kept); fill, out-of-range and cloud cells are null, and an
+    # all-cloud day is "missing", never 0.
+    "chl-anomaly": ("NOAA-20 VIIRS chlorophyll-a anomaly (daily minus 61-day composite), near real time, 2 km "
+                    "(CoastWatch ERDDAP)", 120,
+                    {"dataset": "noaacwN20VIIRSchlanomdifDaily", "variables": ["chlor_a_diff"], "stride": 2,
+                     "base_url": SSH_ANOMALY["base_url"]}),
 }
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
 DATASETS = {
