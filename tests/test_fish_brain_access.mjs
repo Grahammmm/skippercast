@@ -128,6 +128,12 @@ test('a seasonal closure stops the answer in season and is named out of it; a pa
   assert.ok(accessGate(winter, REFUGE, '2027-02-15', listed).stop);
   assert.equal(accessGate(winter, REFUGE, '2027-02-16', listed).stop, undefined);
   assert.equal(ask(shoreReq(REFUGE), winter).decision, 'cannot-recommend');
+  // Real edge dates read: 02-29 (leap years), 04-30, 12-31.
+  const leap = withPlace(REFUGE, [{...FILE.places[REFUGE].rules[0], from: '02-29', to: '04-30'}]);
+  assert.ok(accessGate(leap, REFUGE, '2028-02-29', listed).stop);
+  assert.ok(accessGate(leap, REFUGE, '2027-04-30', listed).stop);
+  assert.equal(accessGate(leap, REFUGE, '2027-02-28', listed).stop, undefined);
+  assert.equal(accessGate(withPlace(REFUGE, [{...FILE.places[REFUGE].rules[0], from: '12-31', to: '12-31'}]), REFUGE, '2026-12-31', listed).stop?.startsWith('the Refuge beach'), true);
   // Approaches: some closed is named; every listed one closed stops it.
   const sherwood = 'sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park';
   const part = accessGate(FILE, sherwood, DAY.date, ['ccc-789', 'ccc-790', 'ccc-791']);
@@ -137,13 +143,28 @@ test('a seasonal closure stops the answer in season and is named out of it; a pa
   assert.equal(accessGate(FILE, sherwood, DAY.date, []).stop, undefined, 'no listed approach (a pier): named only');
   const allShut = withPlace(REFUGE, [{kind: 'approach_closed', source: 'FWS-GND-RULES', quote: 'test', words: 'test closure', access: listed}]);
   assert.match(ask(shoreReq(REFUGE), allShut).reasons[0], /^every listed public approach here is closed: test closure/);
+  // Closures in separate records add up: A closed by one record and B by another leaves no listed approach open.
+  const shut = (words, access) => ({kind: 'approach_closed', source: 'SLOCO-ALERTS', quote: 'test', words, access});
+  const split = withPlace(sherwood, [shut('A shut', ['ccc-789']), shut('B shut', ['ccc-790', 'ccc-x']), shut('C shut', ['ccc-791'])]);
+  assert.equal(accessGate(split, sherwood, DAY.date, ['ccc-789', 'ccc-790', 'ccc-791']).stop,
+    `every listed public approach here is closed: A shut (SLO County Parks, Alerts & Current Conditions, ${READ}); B shut (SLO County Parks, Alerts & Current Conditions, ${READ}); C shut (SLO County Parks, Alerts & Current Conditions, ${READ})`);
+  assert.equal(accessGate(split, sherwood, DAY.date, ['ccc-789', 'ccc-791']).stop,
+    `every listed public approach here is closed: A shut (SLO County Parks, Alerts & Current Conditions, ${READ}); C shut (SLO County Parks, Alerts & Current Conditions, ${READ})`, 'only the records that close a listed approach are named');
+  const twoOfThree = accessGate(withPlace(sherwood, [shut('A shut', ['ccc-789']), shut('C shut', ['ccc-791'])]), sherwood, DAY.date, ['ccc-789', 'ccc-790', 'ccc-791']);
+  assert.equal(twoOfThree.stop, undefined, 'one listed approach still open: named only');
+  assert.equal(twoOfThree.lines[0].why.split('use another listed approach').length, 3);
+  const e2e = ask(shoreReq(sherwood), split);
+  assert.equal(e2e.decision, 'cannot-recommend');
+  assert.match(e2e.reasons[0], /^every listed public approach here is closed: A shut \(.+\); B shut \(.+\); C shut \(/);
 });
 
 test('a record the evaluator cannot read stops the answer; no record reads as before', () => {
   const ok = FILE.places[MDO].rules[0];
   const bads = [[], [{...ok, kind: 'open'}], [{...ok, source: 'NOPE'}], [{...ok, quote: ' '}], [{...ok, words: undefined}], [{...ok, open: '6:00'}],
     [{...ok, close: '06:00'}], [{...ok, close: '24:00'}], [{kind: 'seasonal_closed', source: 'SP-592', quote: 'q', words: 'w', from: '3-01', to: '09-30'}],
-    [{kind: 'seasonal_closed', source: 'SP-592', quote: 'q', words: 'w', from: '02-30x', to: '09-30'}], [{kind: 'approach_closed', source: 'SP-592', quote: 'q', words: 'w', access: []}], [null]];
+    [{kind: 'seasonal_closed', source: 'SP-592', quote: 'q', words: 'w', from: '02-30x', to: '09-30'}], [{kind: 'approach_closed', source: 'SP-592', quote: 'q', words: 'w', access: []}], [null],
+    ...['02-30', '02-31', '04-31', '06-31', '09-31', '11-31', '00-10', '13-01', '01-00', '01-32'].flatMap(d => [
+      [{kind: 'seasonal_closed', source: 'SP-592', quote: 'q', words: 'w', from: d, to: '12-31'}], [{kind: 'seasonal_closed', source: 'SP-592', quote: 'q', words: 'w', from: '01-01', to: d}]])];
   for (const rules of bads) {
     const r = ask(shoreReq(MDO), withPlace(MDO, rules));
     assert.equal(r.decision, 'cannot-recommend', JSON.stringify(rules));

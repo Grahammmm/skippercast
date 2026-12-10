@@ -311,6 +311,9 @@ function rulesGate(rules: SpotRules, species: readonly string[], date: string): 
 }
 
 const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Days in each month; 02-29 is a real date in leap years, so a season may name it (MM-DD compares as text). */
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const monthDay = (s: string | undefined) => !!s && MONTH_DAY.test(s) && Number(s.slice(3)) <= (MONTH_DAYS[Number(s.slice(0, 2)) - 1] ?? 0);
 const ACCESS_KINDS = ['no_fishing', 'closed', 'approach_closed', 'seasonal_closed', 'hours', 'note'];
 /**
  * Wave 2 acc (AGE-2378): the owner records of one place for the trip date. `stop`: a reason that stops the answer (a
@@ -325,16 +328,19 @@ export function accessGate(file: AccessFile | undefined, place: string, date: st
   const okRule = (r: AccessRule) => !!r && ACCESS_KINDS.includes(r.kind) && typeof r.words === 'string' && r.words.trim() !== '' && typeof r.quote === 'string' && r.quote.trim() !== ''
     && typeof src(r)?.title === 'string' && typeof src(r)?.url === 'string' && src(r)!.url.startsWith('https://')
     && (r.kind !== 'hours' || (minutes(r.open ?? '') !== null && minutes(r.close ?? '') !== null && minutes(r.close!)! > minutes(r.open!)!))
-    && (r.kind !== 'seasonal_closed' || (MONTH_DAY.test(r.from ?? '') && MONTH_DAY.test(r.to ?? '')))
+    && (r.kind !== 'seasonal_closed' || (monthDay(r.from) && monthDay(r.to)))
     && (r.kind !== 'approach_closed' || (Array.isArray(r.access) && r.access.length > 0 && r.access.every(a => typeof a === 'string')));
   const day = /^\d{4}-(\d{2}-\d{2})$/.exec(date)?.[1];
   if (!Array.isArray(rec?.rules) || !rec.rules.length || !rec.rules.every(okRule) || typeof file.read_at !== 'string' || !Number.isFinite(Date.parse(file.read_at)) || !day)
     return {stop: 'the owner record for this place cannot be read', open: null, lines: []};
   const said = (r: AccessRule) => `${r.words} (${src(r)!.title}, read ${file.read_at.slice(0, 10)})`;
   const inForce = (r: AccessRule) => r.from! <= r.to! ? day >= r.from! && day <= r.to! : day >= r.from! || day <= r.to!;
-  const stop = rec.rules.find(r => r.kind === 'no_fishing' || r.kind === 'closed' || (r.kind === 'seasonal_closed' && inForce(r))
-    || (r.kind === 'approach_closed' && listed.length > 0 && listed.every(id => r.access!.includes(id))));
-  if (stop) return {stop: `${stop.kind === 'approach_closed' ? 'every listed public approach here is closed: ' : ''}${said(stop)}`, open: null, lines: []};
+  const stop = rec.rules.find(r => r.kind === 'no_fishing' || r.kind === 'closed' || (r.kind === 'seasonal_closed' && inForce(r)));
+  if (stop) return {stop: said(stop), open: null, lines: []};
+  // Approaches closed by separate records add up: the place stops when their union covers every listed approach.
+  const shut = rec.rules.filter(r => r.kind === 'approach_closed' && listed.some(id => r.access!.includes(id)));
+  if (listed.length > 0 && listed.every(id => shut.some(r => r.access!.includes(id))))
+    return {stop: `every listed public approach here is closed: ${shut.map(said).join('; ')}`, open: null, lines: []};
   const hours = rec.rules.filter(r => r.kind === 'hours');
   const open: [number, number] | null = hours.length ? [Math.max(...hours.map(r => minutes(r.open!)!)), Math.min(...hours.map(r => minutes(r.close!)!))] : null;
   const lines = rec.rules.map(r => r.kind === 'hours' ? `posted hours: ${said(r)}; this answer stays inside them`
