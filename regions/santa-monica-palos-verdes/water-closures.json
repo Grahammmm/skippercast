@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "region": "santa-monica-palos-verdes",
+  "note": "Approximate closure across an opening in the official NOAA CUSP shoreline: Ballona Creek's bank lines end open inland 50 m apart; it joins NOAA shoreline at both ends.",
+  "closures": [
+    {
+      "id": "ballona-creek-channel",
+      "name": "Ballona Creek channel (Del Rey)",
+      "line": [[-118.42200, 33.98233], [-118.42166, 33.98198]]
+    }
+  ]
+}
