@@ -24,7 +24,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .. import __version__, http
-from ..fleet.net import FleetSession, Skipped
+from ..fleet.net import FleetSession, Skipped, _HopRefused
 
 HOSTS = frozenset({"coastwatch.noaa.gov", "coastwatch.pfeg.noaa.gov", "erddap.cencoos.org", "gliders.ioos.us"})
 ERDDAP_PATH = "/erddap/"
@@ -53,6 +53,7 @@ class PoliteSession(FleetSession):
         self._memo: dict[str, http.Response] = {}
         self._memo_bytes = 0
         self.cooled: set[str] = set()
+        self._hop = threading.local()  # host of this thread's latest hop
 
     def _wait(self, host: str) -> None:
         with self._lock:
@@ -65,6 +66,15 @@ class PoliteSession(FleetSession):
     def _robots_allows(self, url: str, host: str) -> bool:
         return robots_exempt(url) or super()._robots_allows(url, host)
 
+    def _before_hop(self, url: str) -> None:
+        # The host of this hop (a redirect may move a read to another host): a cooled host is not contacted, and a
+        # 429/503 cools the host that answered it, not the one first asked.
+        host = (urlsplit(url).hostname or "").lower()
+        if host in self.cooled:
+            raise _HopRefused("backoff", f"{host} answered 429/503 earlier in this run")
+        self._hop.host = host
+        super()._before_hop(url)
+
     def _request(self, method: str, url: str, **options: Any) -> http.Response:
         host = (urlsplit(url).hostname or "").lower()
         if host in self.cooled:
@@ -73,11 +83,12 @@ class PoliteSession(FleetSession):
                                                           "retry_statuses", "cache"}
         if plain and url in self._memo:
             return self._memo[url]
+        self._hop.host = host
         try:
             response = super()._request(method, url, **options)
         except http.HTTPStatusError as error:
             if error.status in BACKOFF_STATUSES:
-                self.cooled.add(host)
+                self.cooled.add(self._hop.host)
             raise
         if plain and 200 <= response.status < 300 and self._memo_bytes + len(response.body or b"") <= MEMO_MAX_BYTES:
             self._memo[url] = response

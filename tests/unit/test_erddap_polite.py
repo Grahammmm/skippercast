@@ -25,6 +25,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.hits.append((host, self.path, self.headers.get("User-Agent")))
         if self.path == "/robots.txt":
             status, body = 200, ROBOTS
+        elif self.path.startswith("/erddap/moved"):  # as coastwatch.pfeg.noaa.gov sends some datasets on
+            self.send_response(302)
+            self.send_header("Location", "https://coastwatch.noaa.gov/erddap/busy" + self.path[len("/erddap/moved"):])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         elif self.path.startswith("/erddap/busy"):
             status, body = 503, b"busy"
         else:
@@ -132,6 +138,17 @@ class PoliteSessionTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "backoff")
         self.assertEqual(len(self.server.hits), 2)
         self.net.get("https://erddap.cencoos.org/erddap/a.json")  # other hosts unaffected
+
+    def test_503_after_a_redirect_cools_the_host_that_answered(self):
+        with self.assertRaises(http.HTTPStatusError):
+            self.net.get("https://coastwatch.pfeg.noaa.gov/erddap/moved/a.json")
+        self.assertEqual(self.net.cooled, {"coastwatch.noaa.gov"})
+        self.net.get("https://coastwatch.pfeg.noaa.gov/erddap/griddap/x.json")  # the asking host keeps working
+        hits = len(self.server.hits)
+        with self.assertRaises(Skipped) as caught:  # a redirect onto the cooled host is refused before connecting
+            self.net.get("https://coastwatch.pfeg.noaa.gov/erddap/moved/b.json")
+        self.assertEqual(caught.exception.reason, "backoff-redirect")
+        self.assertEqual(len(self.server.hits), hits + 1)
 
     def test_repeat_read_comes_from_the_process_memo(self):
         first = self.net.get("https://coastwatch.noaa.gov/erddap/info/d/index.json")
