@@ -59,7 +59,9 @@ test('Fish Brain FB02: the door serves the 21 fishing regions from the current c
     assert.ok(r.feed?.region_id === r.id || (r.status === 'draft' && r.feed?.region_id === 'southern-california' && r.broader?.id === 'southern-california'), r.id);
   }
   const sd = list.find(r => r.id === 'san-diego');
-  assert.deepEqual([sd.status, sd.precision, sd.feed_region], ['preview', door.COARSE, 'san-diego']);
+  // A region with a reviewed relief pointer (its preview data PR) is no longer "no served map".
+  const sdPrecision = CATALOG.regions.find(r => r.id === 'san-diego').relief_pointer ? 'regional, no reviewed grounds' : door.COARSE;
+  assert.deepEqual([sd.status, sd.precision, sd.feed_region], ['preview', sdPrecision, 'san-diego']);
   await asDraft(() => {
     const draft = door.doorRegions().find(r => r.id === 'san-diego');
     assert.deepEqual([draft.status, draft.precision, draft.feed_region], ['draft', door.COARSE, 'southern-california']);
