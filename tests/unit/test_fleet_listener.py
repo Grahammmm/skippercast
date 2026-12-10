@@ -465,6 +465,25 @@ class DayFileTest(unittest.TestCase):
             self.assertTrue(store.day_path(datetime(2026, 7, 4).date()).exists())
             self.assertIsNotNone(listener.last_retention_at)
 
+    def test_retention_leaves_the_next_day_once_the_cutoff_passes_mid_pass(self):
+        cutoff = datetime(2026, 12, 31, tzinfo=timezone.utc).timestamp()
+        first, second = datetime(2026, 3, 1).date(), datetime(2026, 3, 2).date()   # past all three limits
+        for crosses in (False, True):
+            with self.subTest(crosses=crosses), tempfile.TemporaryDirectory() as tmp:
+                gone = []   # filled once the store exists: the first day's path
+
+                def clock():   # the cutoff passes while the first expired day is being deleted
+                    return cutoff + 2 if crosses and gone and not gone[0].exists() else cutoff - 2
+                listener = make_listener(tmp, clock=clock)
+                for day in (first, second):
+                    listener.store.connect(day).close()
+                gone.append(listener.store.day_path(first))
+                self.assertFalse(listener.paused())
+                asyncio.run(listener.retain())
+                self.assertFalse(listener.store.day_path(first).exists(), 'a day already started finishes')
+                self.assertEqual(listener.store.day_path(second).exists(), crosses,
+                                 'after the cutoff the next expired day stays')
+
     def test_write_failures_are_counted_not_raised(self):
         with tempfile.TemporaryDirectory() as tmp:
             listener = make_listener(tmp)

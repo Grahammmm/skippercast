@@ -729,15 +729,17 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
         def paused() -> bool:   # read the clock again before each deletion; ages still use the run's ``now``
             return live_positions_paused(root, max(now, round(clock() * 1000)))
         if window is None and not paused():
-            try:
+            try:   # ``stop``: the cutoff or an early-stop marker can arrive in the middle of a pass
                 result = ctx.store.apply_retention(retention_limits(region), today=datetime.fromtimestamp(
-                    now / 1000, timezone.utc).date())
+                    now / 1000, timezone.utc).date(), stop=paused)
                 counts["retention"] = {"deleted": len(result.deleted_files), "emptied": len(result.emptied)}
+                if result.stopped:
+                    counts["retention"]["stopped"] = True
             except FileNotFoundError:   # the listener's own retention removed a file first; the next run finishes
                 counts["retention"] = {"raced": True}
             if not paused():   # live retention can take long enough to cross the cutoff
                 from .backfill import retention as backfill_retention   # lazy: backfill imports this module
-                counts["backfill_retention"] = backfill_retention(root, region, now)
+                counts["backfill_retention"] = backfill_retention(root, region, now, stop=paused)
         if window is None:
             worker.post("activity", {"region": region.id, "processed": {"run_id": ctx.run_id, "counts": counts}})
         state.log_run(ctx.run_id, ctx.computed_at, iso_utc(round(time.time() * 1000)), counts)

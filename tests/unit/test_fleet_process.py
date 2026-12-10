@@ -199,6 +199,28 @@ class RunTests(ProcessTestCase):
                     self.assertEqual(self.store.days(), [], 'before the cutoff retention runs')
                     self.assertEqual(counts['retention']['deleted'], 1)
 
+    def test_a_live_retention_pass_leaves_the_next_day_once_the_cutoff_passes_inside_it(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        old = cutoff - 100 * DAY     # past every raw table's retention (static_days 90)
+        for crosses in (False, True):
+            with self.subTest(crosses=crosses):
+                self.root = Path(self.tmp.name) / f'crosses-{crosses}' / 'ais'
+                self.store = AisStore(self.root)
+                self.store.write(positions=track(old - 3 * DAY) + track(old))
+                first, second = (self.store.day_path(day) for day in self.store.days())
+
+                def clock():   # the cutoff passes while the first expired day is deleted
+                    return (cutoff + 2_000 if crosses and not first.exists() else cutoff - 2_000) / 1000
+                counts = process.run(REGION, FakeWorker(vessels=[]), root=self.root, hook_table={}, clock=clock)
+                self.assertFalse(first.exists(), 'a day already started finishes')
+                if crosses:
+                    self.assertTrue(second.exists(), 'the next expired day stays after the cutoff')
+                    self.assertEqual(counts['retention'], {'deleted': 1, 'emptied': 0, 'stopped': True})
+                    self.assertNotIn('backfill_retention', counts)
+                else:
+                    self.assertFalse(second.exists())
+                    self.assertEqual(counts['retention'], {'deleted': 2, 'emptied': 0})
+
     def test_resume_heartbeat_and_stale_cutoff(self):
         now = 1_798_675_200_000
         self.root.mkdir(parents=True, exist_ok=True)

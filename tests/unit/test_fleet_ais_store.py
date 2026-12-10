@@ -423,6 +423,25 @@ class RetentionTest(unittest.TestCase):
         again = self.store.apply_retention(self.LIMITS, today=self.TODAY)
         self.assertEqual((again.deleted_files, again.emptied), ([], {}))
 
+    def test_stop_ends_the_pass_before_the_next_expired_day(self):
+        for stops in (False, True):
+            with self.subTest(stops=stops):
+                self.store = AisStore(Path(self.tmp.name) / f'stop-{stops}')
+                oldest, old, partial = self.fill(400), self.fill(91), self.fill(31)
+                # stop() turns true once the oldest file is gone (e.g. the cutoff passed during its deletion)
+                result = self.store.apply_retention(self.LIMITS, today=self.TODAY,
+                                                    stop=lambda: stops and not oldest.exists())
+                self.assertFalse(oldest.exists(), 'a day already started finishes')
+                self.assertEqual(result.stopped, stops)
+                if stops:
+                    self.assertEqual(result.deleted_files, [oldest.name])
+                    self.assertEqual(result.emptied, {})
+                    self.assertTrue(old.exists(), 'the next expired day is left')
+                    self.assertEqual(self.counts(partial), (1, 1, 1))
+                else:
+                    self.assertEqual(result.deleted_files, [oldest.name, old.name])
+                    self.assertEqual(result.emptied, {partial.name: ['positions', 'discovery']})
+
     def test_clock_and_missing_store(self):
         self.assertEqual(self.store.apply_retention(self.LIMITS, today=self.TODAY).deleted_files, [])
         old = self.fill(100)

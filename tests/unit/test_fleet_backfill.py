@@ -503,6 +503,55 @@ class RetentionTests(BackfillTestCase):
                     self.assertIn("backfill_retention", counts)
                     self.assertEqual(self.store.days(), [], "active: ordinary retention runs")
 
+    def test_a_processor_backfill_pass_leaves_the_next_day_once_paused_inside_it(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        for cause in (None, "cutoff", "marker"):
+            with self.subTest(cause=cause):
+                self.root = Path(self.tmp.name) / f"cause-{cause}" / "CA" / "ais"
+                self.store = bf.backfill_store(self.root)
+                self.seed_expired_days()
+                first = self.store.day_path(self.store.days()[0])
+                marker = self.root / "aisstream-paused.json"
+
+                def clock():   # pauses while the first expired day is being deleted
+                    if cause and not first.exists():
+                        if cause == "marker":
+                            marker.write_text("{}")   # the listener latched an early feed stop
+                        else:
+                            return (cutoff + 2_000) / 1000
+                    return (cutoff - 2_000) / 1000
+                counts = process.run(REGION, FakeWorker(), root=self.root, hook_table={}, clock=clock)
+                self.assertFalse(first.exists(), "a day already started finishes")
+                if cause:
+                    self.assertEqual(counts["backfill_retention"], {"deleted": 1, "emptied": 0, "stopped": True})
+                    self.assertEqual(len(self.store.days()), 1, "the next expired day stays")
+                else:
+                    self.assertEqual(counts["backfill_retention"], {"deleted": 2, "emptied": 0})
+                    self.assertEqual(self.store.days(), [])
+
+    def test_a_standalone_backfill_leaves_the_next_day_once_the_cutoff_passes_inside_retention(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        nothing = FakeSession({day_url(date(2026, 7, 1)): (404, b""), day_url(date(2026, 7, 2)): (404, b"")})
+        for crosses in (False, True):
+            with self.subTest(crosses=crosses):
+                self.root = Path(self.tmp.name) / f"crosses-{crosses}" / "CA" / "ais"
+                self.store = bf.backfill_store(self.root)
+                self.seed_expired_days()
+                first = self.store.day_path(self.store.days()[0])
+
+                def clock():   # the cutoff passes while the first expired day is being deleted
+                    return (cutoff + 2_000 if crosses and not first.exists() else cutoff - 2_000) / 1000
+                source = MarineCadastreSource(session=nothing, workdir=self.store.root / "staging")
+                counts = bf.backfill(REGION, FakeWorker(), first=date(2026, 7, 1), last=date(2026, 7, 1),
+                                     root=self.root, source=source, clock=clock)
+                self.assertFalse(first.exists(), "a day already started finishes")
+                if crosses:
+                    self.assertEqual(counts["retention"], {"deleted": 1, "emptied": 0, "stopped": True})
+                    self.assertEqual(len(self.store.days()), 1, "the next expired day stays")
+                else:
+                    self.assertEqual(counts["retention"], {"deleted": 2, "emptied": 0})
+                    self.assertEqual(self.store.days(), [])
+
 
 def event(trip, source, start_min, end_min, vessel="v1"):
     return Event(id=f"{trip}-e", trip_id=trip, segment_id=f"{trip}-s", vessel_id=vessel, region="CA",

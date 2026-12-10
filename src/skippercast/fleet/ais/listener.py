@@ -529,7 +529,8 @@ class Listener:
         now = self.clock()
         today = datetime.fromtimestamp(now, timezone.utc).date()
         try:
-            result = await asyncio.to_thread(self.store.apply_retention, self.retention, today)
+            # self.paused before each expired day: the cutoff or an early stop can arrive mid-pass
+            result = await asyncio.to_thread(self.store.apply_retention, self.retention, today, stop=self.paused)
         except Exception as error:
             self.last_error = f"retention failed: {type(error).__name__}: {str(error)[:200]}"
             log.error("AIS retention failed: %s", error, extra={"region": self.region})
