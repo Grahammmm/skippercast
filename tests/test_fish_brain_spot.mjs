@@ -29,6 +29,28 @@ test('reversing every beach line changes no stretch, facing or fan', () => {
   }
 });
 
+test('a facing is measured at the swell scale: a 50 m chord spread ignores digitising zigzags, a real curve stays unknown', () => {
+  // Synthetic coast, water to the west of lon -120.9: a 400 m straight beach digitised with a +-4 m zigzag every 10 m.
+  // Single edges swing about 39 degrees either way of west (spread about 77 degrees, over the 60 degree limit); 50 m chords
+  // swing under 10 degrees, so the stretch keeps one measured facing (about 270).
+  const props = {id: 'synthetic', name: 'Synthetic', areaId: 'central', substrate: 'sand', shoreClass: '3A', sourceYear: 2006, access: []};
+  const kx = 111_320 * Math.cos(35.4 * Math.PI / 180), lon0 = -120.9;
+  const zig = Array.from({length: 41}, (_, i) => [lon0 + (i % 2 ? 4 : -4) / kx, 35.4 + i * 10 / 110_540]);
+  const west = q => (q[0] < lon0 ? 'water' : 'land');
+  const [s] = shoreStretches({type: 'Feature', properties: props, geometry: {type: 'LineString', coordinates: zig}}, west);
+  assert.ok(!s.unknowns.some(u => u.id === 'aspect'), JSON.stringify(s.unknowns));
+  assert.ok(Math.abs(diff(s.normal_deg, 270)) <= 2, `normal ${s.normal_deg}`);
+  const width = ((s.normal_spread_deg[1] - s.normal_spread_deg[0]) % 360 + 360) % 360;
+  assert.ok(width <= 20, `spread ${s.normal_spread_deg}`);
+  // A real curve: half of a 160 m island's shore (about 500 m, one stretch) faces 180 degrees of sea; still unknown.
+  const c = [-120.9, 35.4], r = 160;
+  const arc = Array.from({length: 61}, (_, i) => { const b = (i * 3) * Math.PI / 180; return [c[0] + r * Math.sin(b) / kx, c[1] + r * Math.cos(b) / 110_540]; });
+  const island = q => (Math.hypot((q[0] - c[0]) * kx, (q[1] - c[1]) * 110_540) < r ? 'land' : 'water');
+  const curved = shoreStretches({type: 'Feature', properties: props, geometry: {type: 'LineString', coordinates: arc}}, island);
+  assert.equal(curved.length, 1);
+  assert.match(curved[0].unknowns.find(u => u.id === 'aspect')?.why ?? '', /^50 m chord normals span \d+° on this stretch: too curved for one facing$/);
+});
+
 test('Estero Bay: Cayucos and Morro Strand have measured facings and differ in shelter toward the WNW-NW', () => {
   const pick = id => INDEX.shore.filter(s => s.habitat_id === id && s.normal_deg !== null && !s.unknowns.some(u => u.id === 'aspect'));
   const cayucos = pick('cayucos-beach'), strand = pick('morro-strand');
