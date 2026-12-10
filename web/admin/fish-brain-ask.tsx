@@ -7,8 +7,10 @@
 // and sources.
 // The answers come from GET /api/admin/fish-brain/spot (server/advisor/fish-brain-spot-card.ts, FB04 and wave 2), and the
 // evaluator is unchanged. The assumed line comes from the request the server actually evaluated, so it cannot drift from
-// the call. The choices live in this component's memory only: they are not put in the URL, saved or sent beyond the place
-// id. Admin only. Early, unproven.
+// the call. Check 4: the angler can correct those defaults (times and personal limits for the chosen way) under the
+// answer; a corrected ask is a POST with the values in the body (AGE-2378 7628b1b9), each value the angler set is marked
+// "yours", and the hard vetoes do not move. The choices live in this component's memory only: they are not put in the
+// URL or saved, and are sent only as the ask itself. Admin only. Early, unproven.
 import {useEffect, useState} from 'preact/hooks';
 import {ADMIN_COPY} from '../advisor/copy.ts';
 import {ApiError, when} from './api.ts';
@@ -22,7 +24,7 @@ export interface SpotAsked {
   max_wind_kt?: number; max_wave_ft?: number;
 }
 export interface SpotAnswer {
-  id: string; title: string; request?: SpotAsked;
+  id: string; title: string; request?: SpotAsked; changed?: string[];
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
@@ -47,6 +49,18 @@ export const SPOT_COPY = {
   notIndexed: (kinds: string[]) => `No ${kinds.join(' or ').toLowerCase()} are indexed yet.`,
   assumed: 'Assumed',
   assumedWhy: 'Not asked yet. Fish Brain will ask about one of these only when it would change the call.',
+  assumedFix: 'Change any of these below. Alerts, closures, the rules table and bar or entrance checks never move.',
+  yours: 'yours',
+  correct: 'Change what was assumed',
+  correctAsk: 'Ask again',
+  correctDefaults: 'Use the defaults',
+  correctBlank: 'Leave a box empty to use its default.',
+  correctBad: (label: string) => `${label}: enter a number or leave it empty.`,
+  correctBadTime: (label: string) => `${label}: enter a time like 06:30 or leave it empty.`,
+  correctRefused: (why: string) => `Fish Brain did not take that change (${why}). Fix it or use the defaults.`,
+  fields: {start: 'Free from', end: 'Free until', surf_limit_ft: 'Surf limit (ft)', max_gust_kt: 'Gust limit (kt)',
+    speed_kt: 'Skiff speed (kt)', paddle_kt: 'Paddle speed (kt)', range_nmi: 'Range (nmi)', fuel_gal: 'Fuel (gal)',
+    max_wind_kt: 'Wind limit (kt)', max_wave_ft: 'Wave limit (ft)'} as Record<string, string>,
   details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
   exposure: 'Exposure at the start of your free time',
   window: 'Window',
@@ -84,32 +98,85 @@ export const dayName = (date: string): string => {
 };
 const hours = (min: number): string => (min % 60 === 0 ? `${min / 60} h` : `${(min / 60).toFixed(1).replace(/\.0$/, '')} h`);
 
-/** One line of what the server assumed for this answer, from the request it evaluated; empty when it sent none. */
-export function assumedLine(r: SpotAsked | undefined): string {
+/** One line of what the server assumed for this answer, from the request it evaluated; empty when it sent none. A value
+ *  the angler set (the answer's `changed`) is marked "yours"; every other value is a stated default. */
+export function assumedLine(r: SpotAsked | undefined, changed: string[] = [], place?: SpotPlace | null): string {
   if (!r) return '';
-  const parts = [`free ${r.available.start}-${r.available.end}`, `at least ${hours(r.fish_min)} fishing`, r.target];
-  if (r.surf_limit_ft !== undefined) parts.push(`surf up to ${r.surf_limit_ft} ft`);
-  if (r.speed_kt !== undefined) parts.push(`a skiff at ${r.speed_kt} kt`);
-  if (r.paddle_kt !== undefined) parts.push(`paddling at ${r.paddle_kt} kt`);
-  if (r.range_nmi !== undefined) parts.push(`${r.range_nmi} nmi range`);
-  if (r.fuel_gal !== undefined) parts.push(`${r.fuel_gal} gal fuel${r.reserve_gal !== undefined ? ` (keep ${r.reserve_gal})` : ''}`);
-  if (r.max_gust_kt !== undefined) parts.push(`gusts up to ${r.max_gust_kt} kt`);
-  if (r.max_wind_kt !== undefined) parts.push(`wind up to ${r.max_wind_kt} kt`);
-  if (r.max_wave_ft !== undefined) parts.push(`waves up to ${r.max_wave_ft} ft`);
+  const mine = (ids: string[], t: string) => (ids.some(id => changed.includes(id)) ? `${t} (${S.yours})` : t);
+  const parts = [mine(['start', 'end'], `free ${r.available.start}-${r.available.end}`), `at least ${hours(r.fish_min)} fishing`, r.target];
+  const unused = unusedFor(r.mode, place);
+  const add = (id: keyof SpotAsked, t: (v: number) => string) => { const v = r[id]; if (typeof v === 'number' && !unused.includes(id)) parts.push(mine([id], t(v))); };
+  add('surf_limit_ft', v => `surf up to ${v} ft`);
+  add('speed_kt', v => `a skiff at ${v} kt`);
+  add('paddle_kt', v => `paddling at ${v} kt`);
+  add('range_nmi', v => `${v} nmi range`);
+  add('fuel_gal', v => `${v} gal fuel${r.reserve_gal !== undefined ? ` (keep ${r.reserve_gal})` : ''}`);
+  add('max_gust_kt', v => `gusts up to ${v} kt`);
+  add('max_wind_kt', v => `wind up to ${v} kt`);
+  add('max_wave_ft', v => `waves up to ${v} ft`);
   return parts.join(' · ');
 }
 
+/** The defaults each way of fishing lets the angler correct (POST /api/admin/fish-brain/spot, AGE-2378 7628b1b9). A pier
+ *  takes a surf limit only at a jetty or breakwater (unusedFor). */
+export const CORRECTABLE: Record<string, string[]> = {
+  shore: ['start', 'end', 'surf_limit_ft'],
+  pier: ['start', 'end', 'max_gust_kt', 'surf_limit_ft'],
+  boat: ['start', 'end', 'speed_kt', 'range_nmi', 'fuel_gal', 'max_gust_kt', 'max_wave_ft'],
+  kayak: ['start', 'end', 'paddle_kt', 'range_nmi', 'max_wind_kt', 'max_wave_ft'],
+};
+/** The values the angler set, by the request's own field names; kept in memory only. */
+export type Limits = Record<string, string | number>;
+export interface CorrectField {id: string; label: string; kind: 'time' | 'number'; value: string}
+
+/** The defaults a request carries that its place never reads: a plain pier's surf limit (the evaluator and the server's
+ *  correctableFor read it only on a jetty or breakwater), so it is neither shown as assumed nor offered as a box. */
+export function unusedFor(how: string, place?: SpotPlace | null): string[] {
+  return how === 'pier' && place?.kind === 'pier' && place.substrate === 'pier' ? ['surf_limit_ft'] : [];
+}
+
+/** The boxes for one answer: each correctable field of this way of fishing that the evaluated request carries and the
+ *  place reads. */
+export function correctionFields(how: string, r: SpotAsked | undefined, place?: SpotPlace | null): CorrectField[] {
+  if (!r) return [];
+  const unused = unusedFor(how, place);
+  return (CORRECTABLE[how] ?? []).filter(id => !unused.includes(id)).flatMap(id => {
+    const v = id === 'start' || id === 'end' ? r.available[id] : r[id as keyof SpotAsked];
+    return typeof v === 'number' || typeof v === 'string'
+      ? [{id, label: S.fields[id] ?? id, kind: id === 'start' || id === 'end' ? 'time' as const : 'number' as const, value: String(v)}] : [];
+  });
+}
+
+/** The limits to send from the boxes: a field the angler already set, or one whose box now differs from the shown
+ *  value; an empty box goes back to its default. A box that is not a time or a number is refused here, before asking. */
+export function readCorrection(fields: CorrectField[], draft: Record<string, string>, limits: Limits): {limits: Limits} | {error: string} {
+  const out: Limits = {};
+  for (const f of fields) {
+    const v = (draft[f.id] ?? f.value).trim();
+    if (!v || (!(f.id in limits) && v === f.value)) continue;
+    if (f.kind === 'time') {
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return {error: S.correctBadTime(f.label)};
+      out[f.id] = v;
+    } else {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return {error: S.correctBad(f.label)};
+      out[f.id] = n;
+    }
+  }
+  return {limits: out};
+}
+
 /** What the first screen of one answer shows: one headline, at most three plain reasons, and the window on a go. */
-export function answerView(a: SpotAnswer): {headline: string; tone: string; window: string; reasons: string[]; assumed: string} {
+export function answerView(a: SpotAnswer, place?: SpotPlace | null): {headline: string; tone: string; window: string; reasons: string[]; assumed: string} {
   const r = a.result;
   const w = r.decision === 'go' && r.window ? `${r.window.start}-${r.window.end}${r.window.return_by ? `, back by ${r.window.return_by}` : ''}` : '';
   return {headline: S.headlines[r.decision] ?? S.headlines['no-call']!, tone: toneOf(r.decision), window: w,
-    reasons: r.reasons.slice(0, 3).map(sentence), assumed: assumedLine(a.request)};
+    reasons: r.reasons.slice(0, 3).map(sentence), assumed: assumedLine(a.request, a.changed ?? [], place)};
 }
 
 /** One place's answer: headline, reasons and assumed line first; everything else collapsed. */
-export function AnswerCard({answer: a, day}: {answer: SpotAnswer; day: string}) {
-  const v = answerView(a);
+export function AnswerCard({answer: a, day, correctable = false, place = null}: {answer: SpotAnswer; day: string; correctable?: boolean; place?: SpotPlace | null}) {
+  const v = answerView(a, place);
   const r = a.result;
   const mode = r.mode ?? a.request?.mode;
   const habitat = habitatLines(r.habitat);
@@ -120,7 +187,7 @@ export function AnswerCard({answer: a, day}: {answer: SpotAnswer; day: string}) 
       <h3 id={`fb-answer-${a.id}`} class={`fb-answer-headline ${v.tone}`}>{v.headline}{v.window ? <span class="fb-answer-window"> {v.window}</span> : null}</h3>
       {r.decision === 'go' && r.where ? <p class="fb-answer-where">{r.where.area}{r.where.sector ? `, ${r.where.sector}` : ''}</p> : null}
       <ul class="fb-answer-reasons">{v.reasons.map(t => <li key={t}>{t}</li>)}</ul>
-      {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{S.assumedWhy}</span></p> : null}
+      {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{correctable ? S.assumedFix : S.assumedWhy}</span></p> : null}
       <p class="fb-answer-recheck">{S.recheck}</p>
       <details class="fb-answer-details">
         <summary>{S.details(unknowns.length)}</summary>
@@ -144,47 +211,64 @@ export function AnswerCard({answer: a, day}: {answer: SpotAnswer; day: string}) 
 }
 
 /** `place`: one indexed public place by id (wave 2, AGE-2378); empty for the trial trips. A launch asked with `how`
- *  'kayak' is sent with mode=kayak (the route's only other launch mode is the default boat). */
-export async function getSpotTrial(place = '', how = ''): Promise<SpotCard> {
-  const query = place ? `?place=${encodeURIComponent(place)}${how === 'kayak' ? '&mode=kayak' : ''}` : '';
-  const response = await fetch(`/api/admin/fish-brain/spot${query}`, {credentials: 'same-origin', cache: 'no-store'});
+ *  'kayak' is sent with mode=kayak (the route's only other launch mode is the default boat). With `limits` (the defaults
+ *  the angler corrected) the ask is a POST, so trip details stay out of the URL; without them it is the plain GET. */
+export async function getSpotTrial(place = '', how = '', limits: Limits = {}): Promise<SpotCard> {
+  const corrected = place && Object.keys(limits).length;
+  const query = place && !corrected ? `?place=${encodeURIComponent(place)}${how === 'kayak' ? '&mode=kayak' : ''}` : '';
+  const response = await fetch(`/api/admin/fish-brain/spot${query}`, corrected
+    ? {method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({place, ...(how === 'kayak' ? {mode: how} : {}), ...limits})}
+    : {credentials: 'same-origin', cache: 'no-store'});
   const data = await response.json().catch(() => null) as SpotCard | {error?: string} | null;
   if (!response.ok || !data || !('answers' in data)) throw new ApiError(response.status, (data && 'error' in data && data.error) || `HTTP ${response.status}`);
   return data;
 }
 
 export type Load = 'loading' | 'ready' | 'failed';
-/** What the ask shows. `card` is the answer to the current place, never an older one; `places` is the index's state. */
-export interface AskSnapshot {how: string; place: string; places: SpotPlace[]; placesState: Load; card: SpotCard | null; state: Load}
-export interface AskSession {start(): void; stop(): void; setHow(how: string): void; setPlace(place: string): void; reset(): void}
+/** What the ask shows. `card` is the answer to the current place, never an older one; `places` is the index's state.
+ *  `limits` are the defaults the angler corrected for this place and way, `asked` the request the last answer for them
+ *  evaluated (the correction boxes start from it), and `refused` the server's reason when it refused a correction. */
+export interface AskSnapshot {how: string; place: string; places: SpotPlace[]; placesState: Load; card: SpotCard | null; state: Load;
+  limits: Limits; asked?: SpotAsked; refused: string}
+export interface AskSession {start(): void; stop(): void; setHow(how: string): void; setPlace(place: string): void; reset(): void; correct(limits: Limits): void}
+export const EMPTY_ASK: AskSnapshot = {how: '', place: '', places: [], placesState: 'loading', card: null, state: 'loading', limits: {}, refused: ''};
 
 /**
- * The ask's session, kept in memory only (the place id is the one thing sent, as before). Every new place drops the
- * shown answer at once ('loading') and only the reply to the newest request is taken (success or failure), so an answer
- * never shows under another place, and an older ask of the same place (A, B, A) never replaces the newer one. The
- * index of places comes with the first reply; until it arrives (or if it fails) the Where question
+ * The ask's session, kept in memory only (the place id, the way and any corrected defaults are all that is sent). Every
+ * new place drops the shown answer at once ('loading') and only the reply to the newest request is taken (success or
+ * failure), so an answer never shows under another place, and an older ask of the same place (A, B, A) never replaces
+ * the newer one. The index of places comes with the first reply; until it arrives (or if it fails) the Where question
  * says loading (or failed), not "none indexed".
  * Where comes first (G 12-09): a place keeps the chosen way if it allows it, takes its only way (a beach: shore), or
  * waits for How (a launch: kayak or boat) with nothing asked and no answer shown. A way the place does not allow is
  * ignored, so a place is never asked about by the wrong way.
+ * Corrected defaults (AGE-2433 check 4) belong to one place and way: a new place, a new way or Start over drops them, so
+ * a kayak's range never rides along to a beach. A correction asks again under the same newest-only rule.
  */
-export function askSession(get: (place: string, how: string) => Promise<SpotCard>, notify: (s: AskSnapshot) => void): AskSession {
-  let snap: AskSnapshot = {how: '', place: '', places: [], placesState: 'loading', card: null, state: 'loading'};
+export function askSession(get: (place: string, how: string, limits: Limits) => Promise<SpotCard>, notify: (s: AskSnapshot) => void): AskSession {
+  let snap: AskSnapshot = EMPTY_ASK;
   let live = false;
   let asked = 0;   // the newest request; a reply to any older one is dropped, even for the same place (A, B, A)
   const set = (patch: Partial<AskSnapshot>) => { snap = {...snap, ...patch}; if (live) notify(snap); };
   const ways = (place: string) => waysFor(snap.places.find(p => p.id === place)?.kind);
+  const fresh = {limits: {}, asked: undefined, refused: ''};
   const load = (place: string) => {
     const mine = ++asked;
-    set({place, card: null, state: 'loading'});
-    get(place, snap.how).then(c => {
+    const limits = snap.limits;
+    set({place, card: null, state: 'loading', refused: ''});
+    get(place, snap.how, limits).then(c => {
       if (!live || mine !== asked) return;   // a reply to a request no longer the newest
       // The index arrives with the replies; an empty list is taken only while none has loaded (then "none indexed").
       const index = Array.isArray(c.places) && (c.places.length || snap.placesState !== 'ready');
-      set({card: c, state: 'ready', ...(index ? {places: c.places!, placesState: 'ready' as Load} : {})});
-    }).catch(() => {
+      set({card: c, state: 'ready', asked: place ? c.answers[0]?.request : undefined,
+        ...(index ? {places: c.places!, placesState: 'ready' as Load} : {})});
+    }).catch((e: unknown) => {
       if (!live || mine !== asked) return;
-      set({state: 'failed', ...(snap.placesState === 'loading' ? {placesState: 'failed' as Load} : {})});
+      // A correction the server refuses (400) says why, so the angler can fix the box; anything else is a load failure.
+      const status = (e as {status?: unknown} | null)?.status;
+      const refused = status === 400 && Object.keys(limits).length ? String((e as Error).message || status) : '';
+      set({state: 'failed', refused, ...(snap.placesState === 'loading' ? {placesState: 'failed' as Load} : {})});
     });
   };
   return {
@@ -192,28 +276,68 @@ export function askSession(get: (place: string, how: string) => Promise<SpotCard
     stop() { live = false; },
     setPlace(place) {
       if (place === snap.place) return;
-      if (!place) { set({how: ''}); load(''); return; }
+      if (!place) { set({how: '', ...fresh}); load(''); return; }
       const w = ways(place);
       if (!w.length) return;   // not an indexed place
-      set({how: w.includes(snap.how) ? snap.how : w.length === 1 ? w[0]! : ''});
+      set({how: w.includes(snap.how) ? snap.how : w.length === 1 ? w[0]! : '', ...fresh});
       if (snap.how) { load(place); return; }
       ++asked;   // waiting for How: drop any reply still in flight, show no answer
       set({place, card: null, state: 'loading'});
     },
-    setHow(how) { if (how !== snap.how && snap.place && ways(snap.place).includes(how)) { set({how}); load(snap.place); } },
-    reset() { set({how: ''}); if (snap.place || snap.state === 'failed') load(''); },
+    setHow(how) { if (how !== snap.how && snap.place && ways(snap.place).includes(how)) { set({how, ...fresh}); load(snap.place); } },
+    reset() { set({how: '', ...fresh}); if (snap.place || snap.state === 'failed') load(''); },
+    correct(limits) { if (snap.place && snap.how) { set({limits}); load(snap.place); } },
   };
 }
 
-export interface AskProps extends AskSnapshot {setHow: (how: string) => void; setPlace: (place: string) => void; reset: () => void}
+/** The boxes for the defaults one answer assumed, collapsed until opened (open while the angler has set any). */
+export function CorrectForm({fields, limits, refused, correct}: {fields: CorrectField[]; limits: Limits; refused: string; correct: (l: Limits) => void}) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const set = Object.keys(limits).length > 0;
+  const submit = (e: Event) => {
+    e.preventDefault();
+    const r = readCorrection(fields, draft, limits);
+    if ('error' in r) { setError(r.error); return; }
+    setError('');
+    correct(r.limits);
+  };
+  return (
+    <details class="fb-correct" open={set || !!refused}>
+      <summary>{S.correct}</summary>
+      <form onSubmit={submit}>
+        <div class="fb-correct-fields">
+          {fields.map(f => (
+            <label key={f.id}><span>{f.label}{f.id in limits ? ` (${S.yours})` : ''}</span>
+              {f.kind === 'time'
+                ? <input type="time" name={f.id} value={draft[f.id] ?? f.value} onInput={e => setDraft({...draft, [f.id]: (e.currentTarget as HTMLInputElement).value})} />
+                : <input type="number" inputMode="decimal" step="any" name={f.id} value={draft[f.id] ?? f.value}
+                  onInput={e => setDraft({...draft, [f.id]: (e.currentTarget as HTMLInputElement).value})} />}
+            </label>
+          ))}
+        </div>
+        <p class="admin-hint">{S.correctBlank}</p>
+        {error ? <p class="admin-error" role="alert">{error}</p> : null}
+        <div class="fb-correct-actions">
+          <button type="submit" class="admin-button is-primary">{S.correctAsk}</button>
+          {set ? <button type="button" class="admin-button" onClick={() => { setDraft({}); setError(''); correct({}); }}>{S.correctDefaults}</button> : null}
+        </div>
+      </form>
+    </details>
+  );
+}
+
+export interface AskProps extends AskSnapshot {setHow: (how: string) => void; setPlace: (place: string) => void; reset: () => void; correct?: (l: Limits) => void}
 
 /** The two questions, Where then How, and the answers (pure: askSession owns the state and the requests). */
-export function AskView({how, place, places, placesState, card, state, setHow, setPlace, reset}: AskProps) {
+export function AskView({how, place, places, placesState, card, state, limits = {}, asked, refused = '', setHow, setPlace, reset, correct}: AskProps) {
   const chosen = places.find(p => p.id === place) ?? null;
   const ways = S.modes.filter(m => chosen && m.kind === chosen.kind);
   const missing = KINDS.filter(k => !places.some(p => p.kind === k)).map(k => S.kinds[k]);
   const waiting = chosen !== null && !how;   // a place is chosen and its way not yet: no answer to show
   const shown = state === 'ready' && card ? card : null;
+  // Corrections are for one asked place and way only (not the trial trips), from the request its answer evaluated.
+  const fields = chosen && how && correct ? correctionFields(how, asked, chosen) : [];
   return (
     <section class="fb-ask" aria-labelledby="fb-spot">
       <h2 id="fb-spot">{S.heading}</h2>
@@ -245,22 +369,23 @@ export function AskView({how, place, places, placesState, card, state, setHow, s
       </> : null}
       <p class="admin-hint">{S.session} {place || how ? <button type="button" class="admin-button is-small" onClick={reset}>{S.startOver}</button> : null}</p>
       {waiting ? null
-        : state === 'failed' ? <p class="admin-error" role="alert">{ADMIN_COPY.loadFailed}</p>
+        : state === 'failed' ? <p class="admin-error" role="alert">{refused ? S.correctRefused(refused) : ADMIN_COPY.loadFailed}</p>
         : !shown ? <p>{ADMIN_COPY.loading}</p>
         : (
           <>
             {!place ? <h3>{S.trial}</h3> : null}
-            {shown.answers.map(a => <AnswerCard key={a.id} answer={a} day={shown.frozen_day} />)}
-            <p class="admin-meta">{S.intro(shown.frozen_day, when(shown.issued_at), when(shown.as_of))} <em>{shown.label}</em> · {shown.recipe}</p>
+            {shown.answers.map(a => <AnswerCard key={a.id} answer={a} day={shown.frozen_day} correctable={fields.length > 0} place={place ? chosen : null} />)}
           </>
         )}
+      {fields.length && correct ? <CorrectForm key={`${place}|${how}|${JSON.stringify(asked)}`} fields={fields} limits={limits} refused={refused} correct={correct} /> : null}
+      {!waiting && shown ? <p class="admin-meta">{S.intro(shown.frozen_day, when(shown.issued_at), when(shown.as_of))} <em>{shown.label}</em> · {shown.recipe}</p> : null}
     </section>
   );
 }
 
 export function SpotAsk() {
-  const [snap, setSnap] = useState<AskSnapshot>({how: '', place: '', places: [], placesState: 'loading', card: null, state: 'loading'});
+  const [snap, setSnap] = useState<AskSnapshot>(EMPTY_ASK);
   const [session] = useState(() => askSession(getSpotTrial, setSnap));
   useEffect(() => { session.start(); return () => session.stop(); }, [session]);
-  return <AskView {...snap} setHow={session.setHow} setPlace={session.setPlace} reset={session.reset} />;
+  return <AskView {...snap} setHow={session.setHow} setPlace={session.setPlace} reset={session.reset} correct={session.correct} />;
 }

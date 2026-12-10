@@ -311,6 +311,7 @@ class LegacyStationBytesTests(TestCase):
                  patch.object(daily, "RIVER_SITES", {}), \
                  patch.object(daily, "CLIMATE_INDICES", {}), \
                  patch.object(daily, "HAB_SITES", {}), \
+                 patch.object(daily, "IFCB_SITES", {}), \
                  patch.object(daily, "HRRR_STEPS", ()), \
                  patch.dict(os.environ, {"GITHUB_RUN_ID": ""}):
                 feed = module.collect(NOW, days=0) if module is daily else module.collect(NOW)

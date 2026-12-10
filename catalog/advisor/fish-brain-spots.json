@@ -5,9 +5,12 @@
  "label": "early, unproven",
  "as_of": "2026-12-09T14:47:25.050Z",
  "access_checked_at": "2026-12-09T14:47:25.050Z",
- "method": "Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.",
+ "method": "Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; normal_spread_deg is the range of its 50 m chord normals, and a stretch whose range exceeds 60° keeps the aspect unknown; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.",
  "constants": {
   "stretch_m": 400,
+  "chord_m": 50,
+  "chord_step_m": 10,
+  "max_spread_deg": 60,
   "fan_step_deg": 10,
   "ray_m": 20000,
   "land_run": 2,
@@ -59,8 +62,8 @@
    "vertices": 30,
    "normal_deg": 192,
    "normal_spread_deg": [
-    170,
-    239
+    180,
+    211
    ],
    "fan": "xxxxxxxxxxxxxxxooooouummxxxxxxxxxxxx",
    "access": [
@@ -73,10 +76,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 69° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -99,8 +98,8 @@
    "vertices": 26,
    "normal_deg": 173,
    "normal_spread_deg": [
-    161,
-    239
+    162,
+    213
    ],
    "fan": "xxxxxxxxxxxxxxxoooouuuxxxxxxxxxxxxxx",
    "access": [
@@ -113,10 +112,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 78° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -139,8 +134,8 @@
    "vertices": 36,
    "normal_deg": 144,
    "normal_spread_deg": [
-    106,
-    164
+    117,
+    162
    ],
    "fan": "xxxxxxxxxxxxxxxoommmxxxxxxxxxxxxxxxx",
    "access": [
@@ -175,8 +170,8 @@
    "vertices": 23,
    "normal_deg": 258,
    "normal_spread_deg": [
-    237,
-    281
+    243,
+    274
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooooooooooxxxxxx",
    "access": [
@@ -218,8 +213,8 @@
    "vertices": 18,
    "normal_deg": 252,
    "normal_spread_deg": [
-    241,
-    266
+    245,
+    263
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxmoooooooooomxxxxx",
    "access": [
@@ -261,8 +256,8 @@
    "vertices": 13,
    "normal_deg": 258,
    "normal_spread_deg": [
-    251,
-    264
+    252,
+    263
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxoooooooooooxxxxx",
    "access": [
@@ -304,8 +299,8 @@
    "vertices": 17,
    "normal_deg": 264,
    "normal_spread_deg": [
-    256,
-    268
+    258,
+    267
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxoooooooooooxxxxx",
    "access": [
@@ -347,8 +342,8 @@
    "vertices": 15,
    "normal_deg": 263,
    "normal_spread_deg": [
-    257,
-    273
+    258,
+    271
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxoooooooooooxxxxx",
    "access": [
@@ -391,7 +386,7 @@
    "normal_deg": 267,
    "normal_spread_deg": [
     259,
-    275
+    271
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxoooooooooooxxxxx",
    "access": [
@@ -433,8 +428,8 @@
    "vertices": 18,
    "normal_deg": 263,
    "normal_spread_deg": [
-    251,
-    274
+    252,
+    269
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxmooooooooooxxxxx",
    "access": [
@@ -476,8 +471,8 @@
    "vertices": 25,
    "normal_deg": 270,
    "normal_spread_deg": [
-    258,
-    282
+    263,
+    276
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxmmooooooooxxxxx",
    "access": [
@@ -519,8 +514,8 @@
    "vertices": 42,
    "normal_deg": 217,
    "normal_spread_deg": [
-    194,
-    243
+    203,
+    236
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
    "access": [
@@ -562,8 +557,8 @@
    "vertices": 44,
    "normal_deg": 230,
    "normal_spread_deg": [
-    163,
-    295
+    215,
+    246
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmoooooooooxxxxxxxx",
    "access": [
@@ -583,10 +578,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 132° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -609,8 +600,8 @@
    "vertices": 29,
    "normal_deg": 231,
    "normal_spread_deg": [
-    215,
-    240
+    218,
+    238
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooooooooooxxxxxxx",
    "access": [
@@ -652,8 +643,8 @@
    "vertices": 32,
    "normal_deg": 229,
    "normal_spread_deg": [
-    188,
-    261
+    207,
+    239
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmoooooooooxxxxxxxx",
    "access": [
@@ -673,10 +664,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 73° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -699,8 +686,8 @@
    "vertices": 23,
    "normal_deg": 237,
    "normal_spread_deg": [
-    224,
-    251
+    229,
+    247
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooooooooomxxxxxxx",
    "access": [
@@ -742,8 +729,8 @@
    "vertices": 23,
    "normal_deg": 241,
    "normal_spread_deg": [
-    228,
-    249
+    234,
+    247
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoouoooooooxxxxxxx",
    "access": [
@@ -785,8 +772,8 @@
    "vertices": 13,
    "normal_deg": 247,
    "normal_spread_deg": [
-    238,
-    252
+    242,
+    250
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooouooooooxxxxxxx",
    "access": [
@@ -828,8 +815,8 @@
    "vertices": 16,
    "normal_deg": 244,
    "normal_spread_deg": [
-    235,
-    259
+    238,
+    254
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooouooooooxxxxxxx",
    "access": [
@@ -871,8 +858,8 @@
    "vertices": 17,
    "normal_deg": 245,
    "normal_spread_deg": [
-    238,
-    260
+    239,
+    254
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooouuoooooxxxxxxx",
    "access": [
@@ -914,8 +901,8 @@
    "vertices": 15,
    "normal_deg": 249,
    "normal_spread_deg": [
-    245,
-    258
+    246,
+    253
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooouuoooooxxxxxxx",
    "access": [
@@ -957,8 +944,8 @@
    "vertices": 16,
    "normal_deg": 245,
    "normal_spread_deg": [
-    238,
-    252
+    241,
+    250
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooouuoooooxxxxxxx",
    "access": [
@@ -1001,7 +988,7 @@
    "normal_deg": 257,
    "normal_spread_deg": [
     252,
-    265
+    263
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooouuuooooxxxxxx",
    "access": [
@@ -1036,8 +1023,8 @@
    "vertices": 17,
    "normal_deg": 266,
    "normal_spread_deg": [
-    258,
-    273
+    260,
+    270
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuoooxxxxxx",
    "access": [
@@ -1072,8 +1059,8 @@
    "vertices": 17,
    "normal_deg": 264,
    "normal_spread_deg": [
-    254,
-    270
+    255,
+    269
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuoooxxxxxx",
    "access": [
@@ -1144,8 +1131,8 @@
    "vertices": 17,
    "normal_deg": 267,
    "normal_spread_deg": [
-    256,
-    270
+    258,
+    269
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuuoomxxxxx",
    "access": [
@@ -1180,8 +1167,8 @@
    "vertices": 16,
    "normal_deg": 270,
    "normal_spread_deg": [
-    262,
-    277
+    263,
+    275
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuuuooxxxxx",
    "access": [
@@ -1216,8 +1203,8 @@
    "vertices": 15,
    "normal_deg": 267,
    "normal_spread_deg": [
-    262,
-    271
+    263,
+    270
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuuuuoxxxxx",
    "access": [
@@ -1252,8 +1239,8 @@
    "vertices": 15,
    "normal_deg": 167,
    "normal_spread_deg": [
-    111,
-    209
+    140,
+    188
    ],
    "fan": "xxxxxxxxxxxxxxxxooooooooooouxxxxxxxx",
    "access": [
@@ -1288,10 +1275,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 98° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -1313,8 +1296,8 @@
    "vertices": 29,
    "normal_deg": 195,
    "normal_spread_deg": [
-    108,
-    282
+    158,
+    211
    ],
    "fan": "xxxxxxxxxxxxxxxxooooooooouuuxxxxxxxx",
    "access": [
@@ -1349,10 +1332,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 174° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -1374,8 +1353,8 @@
    "vertices": 28,
    "normal_deg": 223,
    "normal_spread_deg": [
-    159,
-    304
+    202,
+    244
    ],
    "fan": "xxxxxxxxxxxxxxxxooooooooooooxxxxxxxx",
    "access": [
@@ -1410,10 +1389,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 144° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -1435,8 +1410,8 @@
    "vertices": 12,
    "normal_deg": 241,
    "normal_spread_deg": [
-    215,
-    262
+    234,
+    245
    ],
    "fan": "xxxxxxxxxxxxxxxxooooooooooooxxxxxxxx",
    "access": [
@@ -1492,8 +1467,8 @@
    "vertices": 12,
    "normal_deg": 170,
    "normal_spread_deg": [
-    148,
-    220
+    169,
+    175
    ],
    "fan": "xxxxxxxxxxxxxxxxooooooooooooxxxxxxxx",
    "access": [
@@ -1528,10 +1503,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 72° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -1553,8 +1524,8 @@
    "vertices": 13,
    "normal_deg": 220,
    "normal_spread_deg": [
-    169,
-    263
+    202,
+    236
    ],
    "fan": "xxxxxxxxxxxxxxxxmooooooooooooxxxxxxx",
    "access": [
@@ -1589,10 +1560,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 94° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -1614,8 +1581,8 @@
    "vertices": 17,
    "normal_deg": 146,
    "normal_spread_deg": [
-    58,
-    221
+    137,
+    146
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooomxxxxxxx",
    "access": [
@@ -1650,10 +1617,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 163° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -1675,8 +1638,8 @@
    "vertices": 90,
    "normal_deg": 205,
    "normal_spread_deg": [
-    134,
-    294
+    182,
+    232
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooooxxxxxxx",
    "access": [
@@ -1710,10 +1673,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 160° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -1736,8 +1695,8 @@
    "vertices": 20,
    "normal_deg": 253,
    "normal_spread_deg": [
-    181,
-    326
+    228,
+    281
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooooxxxxxxx",
    "access": [
@@ -1771,10 +1730,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 145° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -1855,8 +1810,8 @@
    "vertices": 78,
    "normal_deg": 158,
    "normal_spread_deg": [
-    73,
-    246
+    75,
+    179
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
    "access": [
@@ -1892,7 +1847,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 173° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 105° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -1916,8 +1871,8 @@
    "vertices": 68,
    "normal_deg": 191,
    "normal_spread_deg": [
-    105,
-    279
+    116,
+    277
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
    "access": [
@@ -1953,7 +1908,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 174° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 161° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -1977,8 +1932,8 @@
    "vertices": 49,
    "normal_deg": 196,
    "normal_spread_deg": [
-    109,
-    281
+    169,
+    255
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooooxxxxxxx",
    "access": [
@@ -2014,7 +1969,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 172° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 85° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -2038,8 +1993,8 @@
    "vertices": 15,
    "normal_deg": 143,
    "normal_spread_deg": [
-    90,
-    226
+    135,
+    155
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
    "access": [
@@ -2074,10 +2029,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 136° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -2099,8 +2050,8 @@
    "vertices": 44,
    "normal_deg": 224,
    "normal_spread_deg": [
-    181,
-    263
+    197,
+    247
    ],
    "fan": "xxxxxxxxxxxxxxxxxoooooooooooooooxxxx",
    "access": [
@@ -2113,10 +2064,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 82° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -2147,8 +2094,8 @@
    "vertices": 20,
    "normal_deg": 264,
    "normal_spread_deg": [
-    218,
-    334
+    226,
+    312
    ],
    "fan": "xxxxxxxxxxxxxxxxxoooooooooooooooxxxx",
    "access": [
@@ -2163,7 +2110,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 116° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 86° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -2195,8 +2142,8 @@
    "vertices": 22,
    "normal_deg": 262,
    "normal_spread_deg": [
-    244,
-    316
+    249,
+    281
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmmomoooooooooomxxx",
    "access": [
@@ -2209,10 +2156,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 72° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -2243,8 +2186,8 @@
    "vertices": 10,
    "normal_deg": 280,
    "normal_spread_deg": [
-    246,
-    1
+    258,
+    301
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmmoomoouoooooooxxx",
    "access": [
@@ -2257,10 +2200,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 115° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -2381,8 +2320,8 @@
    "vertices": 20,
    "normal_deg": 226,
    "normal_spread_deg": [
-    191,
-    291
+    216,
+    256
    ],
    "fan": "xxxxxxxxxxxxxxxxxoooooooouoooooooxxx",
    "access": [
@@ -2395,10 +2334,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 100° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -2429,8 +2364,8 @@
    "vertices": 31,
    "normal_deg": 267,
    "normal_spread_deg": [
-    251,
-    298
+    261,
+    279
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmoooooooooooooxxxx",
    "access": [
@@ -2473,8 +2408,8 @@
    "vertices": 29,
    "normal_deg": 268,
    "normal_spread_deg": [
-    256,
-    297
+    260,
+    277
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmomoooooooooooxxxx",
    "access": [
@@ -2517,8 +2452,8 @@
    "vertices": 9,
    "normal_deg": 287,
    "normal_spread_deg": [
-    270,
-    307
+    285,
+    289
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmmooooooooooooxxxx",
    "access": [
@@ -2561,8 +2496,8 @@
    "vertices": 6,
    "normal_deg": 266,
    "normal_spread_deg": [
-    261,
-    274
+    266,
+    266
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooooooxxxx",
    "access": [
@@ -2605,8 +2540,8 @@
    "vertices": 4,
    "normal_deg": 274,
    "normal_spread_deg": [
-    270,
-    278
+    274,
+    274
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooooooxxxx",
    "access": [
@@ -2649,8 +2584,8 @@
    "vertices": 28,
    "normal_deg": 295,
    "normal_spread_deg": [
-    257,
-    343
+    272,
+    314
    ],
    "fan": "xxxxxxxxxxxxxxxxxmooooommuoooooooxxx",
    "access": [
@@ -2663,10 +2598,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 86° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -2697,8 +2628,8 @@
    "vertices": 47,
    "normal_deg": 254,
    "normal_spread_deg": [
-    168,
-    343
+    228,
+    284
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxmoooooooooooomxxx",
    "access": [
@@ -2711,10 +2642,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 176° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -2745,8 +2672,8 @@
    "vertices": 32,
    "normal_deg": 275,
    "normal_spread_deg": [
-    235,
-    298
+    239,
+    287
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxoooooooooooooxxx",
    "access": [
@@ -2759,10 +2686,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 63° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -2838,8 +2761,8 @@
    "vertices": 14,
    "normal_deg": 194,
    "normal_spread_deg": [
-    118,
-    227
+    167,
+    217
    ],
    "fan": "xxxxxxxxxxxxxxxxomooooooooooooommmxx",
    "access": [
@@ -2852,10 +2775,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 108° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -2886,8 +2805,8 @@
    "vertices": 35,
    "normal_deg": 283,
    "normal_spread_deg": [
-    234,
-    337
+    249,
+    310
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxmooooooooooooxxx",
    "access": [
@@ -2902,7 +2821,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 103° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 61° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -2934,8 +2853,8 @@
    "vertices": 30,
    "normal_deg": 309,
    "normal_spread_deg": [
-    290,
-    337
+    295,
+    324
    ],
    "fan": "xxxxxxxxxxxxxxxxxmmmmoooooooooooomxx",
    "access": [
@@ -2978,8 +2897,8 @@
    "vertices": 63,
    "normal_deg": 267,
    "normal_spread_deg": [
-    181,
-    353
+    205,
+    285
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooooooomxxx",
    "access": [
@@ -2994,7 +2913,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 172° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 79° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -3026,8 +2945,8 @@
    "vertices": 6,
    "normal_deg": 275,
    "normal_spread_deg": [
-    271,
-    283
+    275,
+    275
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmooooooooooooooxxx",
    "access": [
@@ -3070,8 +2989,8 @@
    "vertices": 4,
    "normal_deg": 252,
    "normal_spread_deg": [
-    244,
-    260
+    252,
+    252
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooooooxxxx",
    "access": [
@@ -3114,8 +3033,8 @@
    "vertices": 14,
    "normal_deg": 248,
    "normal_spread_deg": [
-    230,
-    266
+    240,
+    256
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooooooxxxx",
    "access": [
@@ -3158,8 +3077,8 @@
    "vertices": 24,
    "normal_deg": 243,
    "normal_spread_deg": [
-    197,
-    270
+    208,
+    261
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmooooooooooooooxxx",
    "access": [
@@ -3172,10 +3091,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 73° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -3206,8 +3121,8 @@
    "vertices": 16,
    "normal_deg": 273,
    "normal_spread_deg": [
-    249,
-    294
+    255,
+    283
    ],
    "fan": "xxxxxxxxxxxxxxxxxmmooooooooooooomxxx",
    "access": [
@@ -3250,8 +3165,8 @@
    "vertices": 19,
    "normal_deg": 258,
    "normal_spread_deg": [
-    214,
-    297
+    248,
+    285
    ],
    "fan": "xxxxxxxxxxxxxxxxxxmooooooooooooooxxx",
    "access": [
@@ -3264,10 +3179,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 83° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -3298,8 +3209,8 @@
    "vertices": 61,
    "normal_deg": 274,
    "normal_spread_deg": [
-    209,
-    328
+    251,
+    306
    ],
    "fan": "xxxxxxxxxxxxxxxxmmmommmmooooooooomxx",
    "access": [
@@ -3312,10 +3223,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 119° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -3346,8 +3253,8 @@
    "vertices": 10,
    "normal_deg": 125,
    "normal_spread_deg": [
-    107,
-    174
+    125,
+    128
    ],
    "fan": "xxxxxxxxxxxxxoooooooooooxxxxxxxxxxxx",
    "access": [
@@ -3360,10 +3267,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 67° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -3394,8 +3297,8 @@
    "vertices": 60,
    "normal_deg": 127,
    "normal_spread_deg": [
-    40,
-    214
+    61,
+    206
    ],
    "fan": "xxxxxxxxxxxxxooooooooooommmmxxxxxxxx",
    "access": [
@@ -3410,7 +3313,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 174° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 145° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -3442,8 +3345,8 @@
    "vertices": 34,
    "normal_deg": 308,
    "normal_spread_deg": [
-    245,
-    27
+    219,
+    28
    ],
    "fan": "xxxxxxxxxxxxxxxmmmmmmmmmmmooooooooxx",
    "access": [
@@ -3458,7 +3361,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 141° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 169° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -3535,8 +3438,8 @@
    "vertices": 6,
    "normal_deg": 214,
    "normal_spread_deg": [
-    203,
-    257
+    214,
+    215
    ],
    "fan": "xxxxxxxxxxxxxoooooooooooooommxxmooxx",
    "access": [
@@ -3579,8 +3482,8 @@
    "vertices": 16,
    "normal_deg": 207,
    "normal_spread_deg": [
-    188,
-    220
+    204,
+    209
    ],
    "fan": "xxxxxxxxxxxxxoooooooooooooooomxmooxx",
    "access": [
@@ -3623,8 +3526,8 @@
    "vertices": 5,
    "normal_deg": 214,
    "normal_spread_deg": [
-    211,
-    217
+    214,
+    214
    ],
    "fan": "xxxxxxxxxxxxxoooooooooooooooomxmooxx",
    "access": [
@@ -3667,8 +3570,8 @@
    "vertices": 37,
    "normal_deg": 179,
    "normal_spread_deg": [
-    102,
-    227
+    148,
+    203
    ],
    "fan": "xxxxxxxxxxxxxxooooooooooooooxxxxxxxx",
    "access": [
@@ -3681,10 +3584,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 125° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -3715,8 +3614,8 @@
    "vertices": 21,
    "normal_deg": 212,
    "normal_spread_deg": [
-    167,
-    263
+    182,
+    232
    ],
    "fan": "xxxxxxxxxxxxxxooooooooooooooxxxxxxxx",
    "access": [
@@ -3729,10 +3628,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 97° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -3763,8 +3658,8 @@
    "vertices": 20,
    "normal_deg": 199,
    "normal_spread_deg": [
-    170,
-    285
+    165,
+    226
    ],
    "fan": "xxxxxxxxxxxxxxooooooooooooooxxxxxxxx",
    "access": [
@@ -3777,10 +3672,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 115° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -3811,8 +3702,8 @@
    "vertices": 27,
    "normal_deg": 209,
    "normal_spread_deg": [
-    167,
-    247
+    190,
+    227
    ],
    "fan": "xxxxxxxxxxxxxxmoouuuoooooooomxxxxxxx",
    "access": [
@@ -3825,10 +3716,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 81° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -3911,8 +3798,8 @@
    "vertices": 23,
    "normal_deg": 244,
    "normal_spread_deg": [
-    195,
-    332
+    163,
+    333
    ],
    "fan": "xxxxxxxxxxxxxxxmooooooooouooooxxxxxx",
    "access": [
@@ -3934,7 +3821,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 137° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 170° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -3966,8 +3853,8 @@
    "vertices": 14,
    "normal_deg": 242,
    "normal_spread_deg": [
-    235,
-    256
+    236,
+    255
    ],
    "fan": "xxxxxxxxxxxxxxxoooooooooouuoooxxxxxx",
    "access": [
@@ -4017,8 +3904,8 @@
    "vertices": 19,
    "normal_deg": 242,
    "normal_spread_deg": [
-    229,
-    265
+    232,
+    254
    ],
    "fan": "xxxxxxxxxxxxxxxooooooooooouoooxxxxxx",
    "access": [
@@ -4068,8 +3955,8 @@
    "vertices": 19,
    "normal_deg": 230,
    "normal_spread_deg": [
-    219,
-    247
+    221,
+    238
    ],
    "fan": "xxxxxxxxxxxxxxxxooooooooooooooxxxxxx",
    "access": [
@@ -4147,8 +4034,8 @@
    "vertices": 21,
    "normal_deg": 242,
    "normal_spread_deg": [
-    232,
-    270
+    236,
+    252
    ],
    "fan": "xxxxxxxxxxxxxxxxooooooooooooooxxxxxx",
    "access": [
@@ -4226,8 +4113,8 @@
    "vertices": 24,
    "normal_deg": 255,
    "normal_spread_deg": [
-    220,
-    282
+    229,
+    278
    ],
    "fan": "xxxxxxxxxxxxxxxxooooooooooooooxxxxxx",
    "access": [
@@ -4276,10 +4163,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 62° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -4309,8 +4192,8 @@
    "vertices": 22,
    "normal_deg": 255,
    "normal_spread_deg": [
-    227,
-    275
+    236,
+    273
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooooooomxxxxx",
    "access": [
@@ -4388,8 +4271,8 @@
    "vertices": 19,
    "normal_deg": 254,
    "normal_spread_deg": [
-    224,
-    267
+    226,
+    262
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooooooooxxxxx",
    "access": [
@@ -4467,8 +4350,8 @@
    "vertices": 25,
    "normal_deg": 239,
    "normal_spread_deg": [
-    173,
-    292
+    192,
+    266
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooooooooxxxxx",
    "access": [
@@ -4518,7 +4401,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 118° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 74° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -4550,8 +4433,8 @@
    "vertices": 41,
    "normal_deg": 245,
    "normal_spread_deg": [
-    213,
-    280
+    215,
+    266
    ],
    "fan": "xxxxxxxxxxxxxxxxoouuuooooooooooxxxxx",
    "access": [
@@ -4600,10 +4483,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 66° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -4633,8 +4512,8 @@
    "vertices": 23,
    "normal_deg": 251,
    "normal_spread_deg": [
-    235,
-    281
+    237,
+    267
    ],
    "fan": "xxxxxxxxxxxxxxxxoouuuuoooooooooxxxxx",
    "access": [
@@ -4712,8 +4591,8 @@
    "vertices": 5,
    "normal_deg": 266,
    "normal_spread_deg": [
-    233,
-    278
+    262,
+    268
    ],
    "fan": "xxxxxxxxxxxxxxxxooouuuuooooooooxxxxx",
    "access": [
@@ -4791,8 +4670,8 @@
    "vertices": 7,
    "normal_deg": 267,
    "normal_spread_deg": [
-    232,
-    279
+    261,
+    276
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooooooooxxxxx",
    "access": [
@@ -4842,8 +4721,8 @@
    "vertices": 32,
    "normal_deg": 198,
    "normal_spread_deg": [
-    129,
-    270
+    159,
+    238
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooooooooxxxxx",
    "access": [
@@ -4865,7 +4744,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 141° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 79° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -4897,8 +4776,8 @@
    "vertices": 36,
    "normal_deg": 222,
    "normal_spread_deg": [
-    152,
-    292
+    159,
+    257
    ],
    "fan": "xxxxxxxxxxxxxxxxoouuoooooooooooxxxxx",
    "access": [
@@ -4920,7 +4799,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 140° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 98° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -4952,8 +4831,8 @@
    "vertices": 10,
    "normal_deg": 275,
    "normal_spread_deg": [
-    212,
-    298
+    257,
+    290
    ],
    "fan": "xxxxxxxxxxxxxxxxoouuuooooooooooxxxxx",
    "access": [
@@ -4973,10 +4852,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 86° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -5007,8 +4882,8 @@
    "vertices": 11,
    "normal_deg": 223,
    "normal_spread_deg": [
-    204,
-    274
+    208,
+    254
    ],
    "fan": "xxxxxxxxxxxxxxxxooouuuuooooooooxxxxx",
    "access": [
@@ -5021,10 +4896,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 70° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -5051,8 +4922,8 @@
    "vertices": 4,
    "normal_deg": 268,
    "normal_spread_deg": [
-    266,
-    270
+    268,
+    268
    ],
    "fan": "xxxxxxxxxxxxxxxxooouuuuooooooooxxxxx",
    "access": [
@@ -5091,7 +4962,7 @@
    "vertices": 59,
    "normal_deg": 237,
    "normal_spread_deg": [
-    157,
+    204,
     291
    ],
    "fan": "xxxxxxxxxxxxxxxxmoouuuuuoooooooxxxxx",
@@ -5107,7 +4978,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 134° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 87° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -5135,8 +5006,8 @@
    "vertices": 4,
    "normal_deg": 207,
    "normal_spread_deg": [
-    200,
-    250
+    207,
+    209
    ],
    "fan": "xxxxxxxxxxxxxxxxxoouuuuuoooooooxxxxx",
    "access": [
@@ -5175,8 +5046,8 @@
    "vertices": 49,
    "normal_deg": 218,
    "normal_spread_deg": [
-    138,
-    303
+    170,
+    269
    ],
    "fan": "xxxxxxxxxxxxxxmooooouuuuuuooooooxxxx",
    "access": [
@@ -5205,7 +5076,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 164° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 99° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -5233,8 +5104,8 @@
    "vertices": 23,
    "normal_deg": 240,
    "normal_spread_deg": [
-    200,
-    272
+    209,
+    270
    ],
    "fan": "xxxxxxxxxxxxxxmooooouuuuuuoooommxxxx",
    "access": [
@@ -5262,10 +5133,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 72° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -5291,8 +5158,8 @@
    "vertices": 9,
    "normal_deg": 254,
    "normal_spread_deg": [
-    217,
-    267
+    239,
+    260
    ],
    "fan": "xxxxxxxxxxxxxxoooooouuuuuuooooooxxxx",
    "access": [
@@ -5345,8 +5212,8 @@
    "vertices": 37,
    "normal_deg": 235,
    "normal_spread_deg": [
-    201,
-    272
+    203,
+    268
    ],
    "fan": "xxxxxxxxxxxxxxoooooouuuuuuooooooxxxx",
    "access": [
@@ -5375,7 +5242,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 71° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 65° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -5403,8 +5270,8 @@
    "vertices": 7,
    "normal_deg": 226,
    "normal_spread_deg": [
-    213,
-    239
+    224,
+    227
    ],
    "fan": "xxxxxxxxxxxxxxoooooouuuuuuooooooxxxx",
    "access": [
@@ -5457,8 +5324,8 @@
    "vertices": 6,
    "normal_deg": 253,
    "normal_spread_deg": [
-    236,
-    270
+    250,
+    254
    ],
    "fan": "xxxxxxxxxxxxxxooooooouuuuuooooooxxxx",
    "access": [
@@ -5511,8 +5378,8 @@
    "vertices": 10,
    "normal_deg": 226,
    "normal_spread_deg": [
-    186,
-    277
+    190,
+    271
    ],
    "fan": "xxxxxxxxxxxxxxooooooouuuuuuoooooxxxx",
    "access": [
@@ -5541,7 +5408,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 91° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 81° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -5569,8 +5436,8 @@
    "vertices": 10,
    "normal_deg": 238,
    "normal_spread_deg": [
-    185,
-    273
+    206,
+    260
    ],
    "fan": "xxxxxxxxxxxxxxooooooouuuuuuoooooxxxx",
    "access": [
@@ -5597,10 +5464,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 88° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -5627,8 +5490,8 @@
    "vertices": 26,
    "normal_deg": 212,
    "normal_spread_deg": [
-    173,
-    273
+    186,
+    241
    ],
    "fan": "xxxxxxxxxxxxxxooooooouuuuuuoooooxxxx",
    "access": [
@@ -5656,10 +5519,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 100° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -5685,8 +5544,8 @@
    "vertices": 12,
    "normal_deg": 212,
    "normal_spread_deg": [
-    199,
-    229
+    208,
+    217
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooooooooooxxxxxxx",
    "access": [
@@ -5725,8 +5584,8 @@
    "vertices": 24,
    "normal_deg": 231,
    "normal_spread_deg": [
-    208,
-    242
+    214,
+    241
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooooooooooxxxxxxx",
    "access": [
@@ -5765,8 +5624,8 @@
    "vertices": 20,
    "normal_deg": 237,
    "normal_spread_deg": [
-    232,
-    245
+    233,
+    241
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxooooooooooxxxxxxx",
    "access": [
@@ -5805,8 +5664,8 @@
    "vertices": 17,
    "normal_deg": 245,
    "normal_spread_deg": [
-    238,
-    253
+    241,
+    250
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooooooooooxxxxxx",
    "access": [
@@ -5845,8 +5704,8 @@
    "vertices": 21,
    "normal_deg": 242,
    "normal_spread_deg": [
-    232,
-    251
+    234,
+    245
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooooooooooxxxxxx",
    "access": [
@@ -5885,8 +5744,8 @@
    "vertices": 20,
    "normal_deg": 253,
    "normal_spread_deg": [
-    227,
-    264
+    242,
+    259
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooooooooooxxxxxx",
    "access": [
@@ -5925,8 +5784,8 @@
    "vertices": 18,
    "normal_deg": 256,
    "normal_spread_deg": [
-    212,
-    274
+    218,
+    272
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooooooooooxxxxxx",
    "access": [
@@ -5946,10 +5805,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 62° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -5976,7 +5831,7 @@
    "vertices": 16,
    "normal_deg": 237,
    "normal_spread_deg": [
-    232,
+    234,
     240
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooooooooooxxxxxx",
@@ -6023,8 +5878,8 @@
    "vertices": 32,
    "normal_deg": 285,
    "normal_spread_deg": [
-    255,
-    9
+    263,
+    354
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxxmmmmmoooxxxxx",
    "access": [
@@ -6053,7 +5908,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 114° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 91° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6081,8 +5936,8 @@
    "vertices": 15,
    "normal_deg": 204,
    "normal_spread_deg": [
-    165,
-    240
+    188,
+    216
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxmmmxxxxxxxxxxxx",
    "access": [
@@ -6109,10 +5964,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 75° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -6194,8 +6045,8 @@
    "vertices": 17,
    "normal_deg": 250,
    "normal_spread_deg": [
-    224,
-    261
+    239,
+    260
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxoooooooommxxxxxx",
    "access": [
@@ -6248,8 +6099,8 @@
    "vertices": 33,
    "normal_deg": 345,
    "normal_spread_deg": [
-    312,
-    30
+    317,
+    19
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
    "access": [
@@ -6264,7 +6115,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 77° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 62° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6293,7 +6144,7 @@
    "normal_deg": 293,
    "normal_spread_deg": [
     280,
-    305
+    304
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxoooooooooooomxx",
    "access": [
@@ -6332,8 +6183,8 @@
    "vertices": 17,
    "normal_deg": 285,
    "normal_spread_deg": [
-    271,
-    301
+    275,
+    298
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxoooooooooooooxx",
    "access": [
@@ -6372,7 +6223,7 @@
    "vertices": 13,
    "normal_deg": 289,
    "normal_spread_deg": [
-    285,
+    286,
     292
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxoooooooooooooxx",
@@ -6412,8 +6263,8 @@
    "vertices": 17,
    "normal_deg": 303,
    "normal_spread_deg": [
-    223,
-    23
+    288,
+    328
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxooouuuuuooooox",
    "access": [
@@ -6426,10 +6277,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 160° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -6456,8 +6303,8 @@
    "vertices": 16,
    "normal_deg": 322,
    "normal_spread_deg": [
-    258,
-    43
+    295,
+    340
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxooouuuuuooooox",
    "access": [
@@ -6470,10 +6317,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 145° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -6500,8 +6343,8 @@
    "vertices": 41,
    "normal_deg": 275,
    "normal_spread_deg": [
-    206,
-    1
+    232,
+    348
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxmouuuuuuuoooox",
    "access": [
@@ -6516,7 +6359,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 155° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 116° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6544,8 +6387,8 @@
    "vertices": 41,
    "normal_deg": 252,
    "normal_spread_deg": [
-    208,
-    325
+    212,
+    294
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxxmuuuuuuuoooox",
    "access": [
@@ -6560,7 +6403,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 117° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 82° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6588,8 +6431,8 @@
    "vertices": 16,
    "normal_deg": 3,
    "normal_spread_deg": [
-    282,
-    88
+    285,
+    36
    ],
    "fan": null,
    "access": [
@@ -6604,7 +6447,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 166° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 111° on this stretch: too curved for one facing"
     },
     {
      "id": "shelter",
@@ -6636,7 +6479,7 @@
    "vertices": 64,
    "normal_deg": 9,
    "normal_spread_deg": [
-    288,
+    279,
     95
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxxmuuuuuuuoooox",
@@ -6652,7 +6495,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 168° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 176° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6680,8 +6523,8 @@
    "vertices": 19,
    "normal_deg": 282,
    "normal_spread_deg": [
-    228,
-    339
+    247,
+    335
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxxxxxuuuuuoooox",
    "access": [
@@ -6696,7 +6539,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 111° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 88° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6765,8 +6608,8 @@
    "vertices": 15,
    "normal_deg": 289,
    "normal_spread_deg": [
-    261,
-    317
+    273,
+    309
    ],
    "fan": "mxxxxxxxxxxxxxxxxxmmmoouuuuuuuuuoooo",
    "access": [
@@ -6806,7 +6649,7 @@
    "normal_deg": 291,
    "normal_spread_deg": [
     201,
-    19
+    13
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxmoouuuuuuuuuoooo",
    "access": [
@@ -6821,7 +6664,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 178° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 172° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6849,8 +6692,8 @@
    "vertices": 37,
    "normal_deg": 283,
    "normal_spread_deg": [
-    203,
-    10
+    237,
+    358
    ],
    "fan": "mxxxxxxxxxxxxxxxxxxxxmouuuuuuuuuoooo",
    "access": [
@@ -6865,7 +6708,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 167° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 121° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6893,8 +6736,8 @@
    "vertices": 34,
    "normal_deg": 339,
    "normal_spread_deg": [
-    256,
-    56
+    251,
+    66
    ],
    "fan": "mxxxxxxxxxxxxxxxxxxxmmmuuuuuuuuuoooo",
    "access": [
@@ -6909,7 +6752,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 160° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 175° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6978,8 +6821,8 @@
    "vertices": 16,
    "normal_deg": 279,
    "normal_spread_deg": [
-    225,
-    336
+    246,
+    321
    ],
    "fan": "mxxxxxxxxxxxxxxxxxxxxmmuuuuuuuuuoooo",
    "access": [
@@ -6994,7 +6837,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 111° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 74° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -7022,8 +6865,8 @@
    "vertices": 3,
    "normal_deg": 331,
    "normal_spread_deg": [
-    328,
-    333
+    331,
+    331
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxmmuuuuuuuuuoooo",
    "access": [
@@ -7062,8 +6905,8 @@
    "vertices": 10,
    "normal_deg": 222,
    "normal_spread_deg": [
-    191,
-    232
+    216,
+    226
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooouuuuuuuuuomxm",
    "access": [
@@ -7143,8 +6986,8 @@
    "vertices": 41,
    "normal_deg": 204,
    "normal_spread_deg": [
-    118,
-    294
+    186,
+    287
    ],
    "fan": "xxxxxxxxxxxxxxxooooooomxxxxxxxxxxxxx",
    "access": [
@@ -7159,7 +7002,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 176° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 101° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -7267,8 +7110,8 @@
    "vertices": 9,
    "normal_deg": 190,
    "normal_spread_deg": [
-    186,
-    206
+    188,
+    195
    ],
    "fan": "xxxxxxxxxxxxxxxooooooooxxxxxxxxxxxxx",
    "access": [
@@ -7307,8 +7150,8 @@
    "vertices": 9,
    "normal_deg": 194,
    "normal_spread_deg": [
-    191,
-    200
+    192,
+    196
    ],
    "fan": "xxxxxxxxxxxxxxxoooooooomxxxxxxxxxxxx",
    "access": [
@@ -7347,8 +7190,8 @@
    "vertices": 15,
    "normal_deg": 207,
    "normal_spread_deg": [
-    181,
-    264
+    194,
+    229
    ],
    "fan": "xxxxxxxxxxxxxxxoooooooooxxxxxxxxxxxx",
    "access": [
@@ -7361,10 +7204,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 83° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -7391,8 +7230,8 @@
    "vertices": 26,
    "normal_deg": 172,
    "normal_spread_deg": [
-    163,
-    187
+    167,
+    182
    ],
    "fan": "xxxxxxxxxxxxxxxoooooomxxxxxxxxxxxxxx",
    "access": [
@@ -7438,8 +7277,8 @@
    "vertices": 43,
    "normal_deg": 146,
    "normal_spread_deg": [
-    60,
-    182
+    111,
+    176
    ],
    "fan": "xxxxxxxxxxxxxxmooomomxxxxxxxxxxxxxxx",
    "access": [
@@ -7461,7 +7300,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 122° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 65° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -7489,8 +7328,8 @@
    "vertices": 14,
    "normal_deg": 145,
    "normal_spread_deg": [
-    122,
-    182
+    142,
+    149
    ],
    "fan": "xxxxxxxxxxxxxxoooomoxxxxxxxxxxxxxxxx",
    "access": [
@@ -7536,8 +7375,8 @@
    "vertices": 28,
    "normal_deg": 147,
    "normal_spread_deg": [
-    128,
-    181
+    136,
+    159
    ],
    "fan": "xxxxxxxxxxxxxxooooomxxxxxxxxxxxxxxxx",
    "access": [
@@ -7583,8 +7422,8 @@
    "vertices": 8,
    "normal_deg": 100,
    "normal_spread_deg": [
-    89,
-    136
+    96,
+    107
    ],
    "fan": "xxxxxxxxxxxxxxoooooxxxxxxxxxxxxxxxxx",
    "access": [
@@ -7630,8 +7469,8 @@
    "vertices": 5,
    "normal_deg": 182,
    "normal_spread_deg": [
-    177,
-    189
+    182,
+    182
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -7670,7 +7509,7 @@
    "vertices": 3,
    "normal_deg": 240,
    "normal_spread_deg": [
-    239,
+    240,
     240
    ],
    "fan": "xxxxxxxxxxxxxxxoooooooooxxxxxxxxxxxx",
@@ -7751,8 +7590,8 @@
    "vertices": 17,
    "normal_deg": 182,
    "normal_spread_deg": [
-    118,
-    265
+    149,
+    226
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -7767,7 +7606,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 147° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 78° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -7795,8 +7634,8 @@
    "vertices": 13,
    "normal_deg": 155,
    "normal_spread_deg": [
-    118,
-    195
+    135,
+    172
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -7809,10 +7648,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 77° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -7839,8 +7674,8 @@
    "vertices": 14,
    "normal_deg": 173,
    "normal_spread_deg": [
-    98,
-    256
+    171,
+    244
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -7855,7 +7690,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 157° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 73° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -7883,8 +7718,8 @@
    "vertices": 12,
    "normal_deg": 177,
    "normal_spread_deg": [
-    125,
-    258
+    156,
+    214
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -7897,10 +7732,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 132° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -7968,8 +7799,8 @@
    "vertices": 14,
    "normal_deg": 202,
    "normal_spread_deg": [
-    142,
-    257
+    183,
+    214
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -7982,10 +7813,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 114° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -8012,8 +7839,8 @@
    "vertices": 28,
    "normal_deg": 193,
    "normal_spread_deg": [
-    112,
-    251
+    151,
+    230
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -8028,7 +7855,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 139° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 79° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -8056,8 +7883,8 @@
    "vertices": 11,
    "normal_deg": 148,
    "normal_spread_deg": [
-    122,
-    172
+    140,
+    154
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -8096,8 +7923,8 @@
    "vertices": 15,
    "normal_deg": 220,
    "normal_spread_deg": [
-    155,
-    255
+    213,
+    232
    ],
    "fan": "xxxxxxxxxxxxxxxooooooooomxxxxxxxxxxx",
    "access": [
@@ -8110,10 +7937,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 100° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -8140,8 +7963,8 @@
    "vertices": 45,
    "normal_deg": 199,
    "normal_spread_deg": [
-    114,
-    278
+    166,
+    232
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -8156,7 +7979,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 164° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 66° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -8184,8 +8007,8 @@
    "vertices": 12,
    "normal_deg": 145,
    "normal_spread_deg": [
-    95,
-    222
+    117,
+    188
    ],
    "fan": "xxxxxxxxxxxxxxxmoooooooooxxxxxxxxxxx",
    "access": [
@@ -8200,7 +8023,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 127° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 71° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -8228,8 +8051,8 @@
    "vertices": 31,
    "normal_deg": 155,
    "normal_spread_deg": [
-    83,
-    243
+    73,
+    174
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooxxxxxxxxxxx",
    "access": [
@@ -8244,7 +8067,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 159° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 101° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -8272,8 +8095,8 @@
    "vertices": 18,
    "normal_deg": 196,
    "normal_spread_deg": [
-    185,
-    211
+    188,
+    202
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooomxxxxxxxxxxx",
    "access": [
@@ -8312,8 +8135,8 @@
    "vertices": 13,
    "normal_deg": 216,
    "normal_spread_deg": [
-    194,
-    235
+    209,
+    227
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooomxxxxxxxxx",
    "access": [
@@ -8401,8 +8224,8 @@
    "vertices": 11,
    "normal_deg": 220,
    "normal_spread_deg": [
-    208,
-    232
+    217,
+    224
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooxxxxxxxxx",
    "access": [
@@ -8490,8 +8313,8 @@
    "vertices": 10,
    "normal_deg": 189,
    "normal_spread_deg": [
-    147,
-    274
+    181,
+    203
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooxxxxxxxxx",
    "access": [
@@ -8553,10 +8376,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 127° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -8583,8 +8402,8 @@
    "vertices": 15,
    "normal_deg": 231,
    "normal_spread_deg": [
-    181,
-    302
+    208,
+    243
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooxxxxxxxxx",
    "access": [
@@ -8646,10 +8465,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 120° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -8676,8 +8491,8 @@
    "vertices": 27,
    "normal_deg": 205,
    "normal_spread_deg": [
-    121,
-    285
+    119,
+    294
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooxxxxxxxxx",
    "access": [
@@ -8741,7 +8556,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 164° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 174° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -8769,8 +8584,8 @@
    "vertices": 85,
    "normal_deg": 205,
    "normal_spread_deg": [
-    122,
-    291
+    116,
+    273
    ],
    "fan": "xxxxxxxxxxxxxxxxxmooooooooooxxxxxxxx",
    "access": [
@@ -8834,7 +8649,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 170° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 157° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -8862,8 +8677,8 @@
    "vertices": 44,
    "normal_deg": 164,
    "normal_spread_deg": [
-    78,
-    239
+    131,
+    241
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
    "access": [
@@ -8927,7 +8742,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 161° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 110° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -8955,8 +8770,8 @@
    "vertices": 12,
    "normal_deg": 212,
    "normal_spread_deg": [
-    148,
-    254
+    171,
+    243
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -9020,7 +8835,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 107° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 72° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -9048,8 +8863,8 @@
    "vertices": 7,
    "normal_deg": 201,
    "normal_spread_deg": [
-    188,
-    229
+    198,
+    203
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
    "access": [
@@ -9137,8 +8952,8 @@
    "vertices": 32,
    "normal_deg": 237,
    "normal_spread_deg": [
-    187,
-    289
+    215,
+    267
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -9200,10 +9015,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 102° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -9230,8 +9041,8 @@
    "vertices": 9,
    "normal_deg": 220,
    "normal_spread_deg": [
-    173,
-    282
+    202,
+    244
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -9294,10 +9105,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 109° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -9323,8 +9130,8 @@
    "vertices": 8,
    "normal_deg": 204,
    "normal_spread_deg": [
-    181,
-    231
+    195,
+    211
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -9412,8 +9219,8 @@
    "vertices": 7,
    "normal_deg": 198,
    "normal_spread_deg": [
-    181,
-    224
+    194,
+    204
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -9501,8 +9308,8 @@
    "vertices": 20,
    "normal_deg": 245,
    "normal_spread_deg": [
-    162,
-    327
+    215,
+    281
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -9566,7 +9373,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 166° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 67° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -9594,8 +9401,8 @@
    "vertices": 37,
    "normal_deg": 199,
    "normal_spread_deg": [
-    146,
-    282
+    115,
+    256
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -9659,7 +9466,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 136° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 141° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -9687,8 +9494,8 @@
    "vertices": 33,
    "normal_deg": 179,
    "normal_spread_deg": [
-    112,
-    253
+    142,
+    206
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
    "access": [
@@ -9752,7 +9559,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 141° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 64° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -9780,8 +9587,8 @@
    "vertices": 26,
    "normal_deg": 198,
    "normal_spread_deg": [
-    113,
-    270
+    153,
+    230
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
    "access": [
@@ -9845,7 +9652,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 157° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 77° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -9873,8 +9680,8 @@
    "vertices": 55,
    "normal_deg": 159,
    "normal_spread_deg": [
-    89,
-    245
+    121,
+    202
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
    "access": [
@@ -9938,7 +9745,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 156° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 82° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -9966,8 +9773,8 @@
    "vertices": 18,
    "normal_deg": 169,
    "normal_spread_deg": [
-    138,
-    181
+    166,
+    172
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooomoxxxxxxxx",
    "access": [
@@ -10055,8 +9862,8 @@
    "vertices": 50,
    "normal_deg": 212,
    "normal_spread_deg": [
-    136,
-    292
+    175,
+    302
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
    "access": [
@@ -10120,7 +9927,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 156° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 127° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -10148,8 +9955,8 @@
    "vertices": 30,
    "normal_deg": 200,
    "normal_spread_deg": [
-    112,
-    284
+    141,
+    235
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
    "access": [
@@ -10213,7 +10020,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 172° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 94° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -10241,8 +10048,8 @@
    "vertices": 19,
    "normal_deg": 161,
    "normal_spread_deg": [
-    123,
-    208
+    152,
+    169
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -10305,10 +10112,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 85° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -10334,8 +10137,8 @@
    "vertices": 53,
    "normal_deg": 140,
    "normal_spread_deg": [
-    58,
-    227
+    53,
+    222
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
    "access": [
@@ -10399,7 +10202,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 169° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 168° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -10427,8 +10230,8 @@
    "vertices": 13,
    "normal_deg": 209,
    "normal_spread_deg": [
-    195,
-    257
+    201,
+    224
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -10490,10 +10293,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 62° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -10610,8 +10409,8 @@
    "vertices": 27,
    "normal_deg": 206,
    "normal_spread_deg": [
-    134,
-    230
+    162,
+    225
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -10675,7 +10474,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "edge normals span 96° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 64° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -10703,8 +10502,8 @@
    "vertices": 10,
    "normal_deg": 220,
    "normal_spread_deg": [
-    181,
-    233
+    215,
+    227
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -10882,8 +10681,8 @@
    "vertices": 9,
    "normal_deg": 271,
    "normal_spread_deg": [
-    220,
-    335
+    260,
+    271
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -10946,10 +10745,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 115° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -10975,8 +10770,8 @@
    "vertices": 19,
    "normal_deg": 231,
    "normal_spread_deg": [
-    221,
-    273
+    226,
+    249
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooomxxxxxxxxx",
    "access": [
@@ -11036,8 +10831,8 @@
    "vertices": 12,
    "normal_deg": 215,
    "normal_spread_deg": [
-    195,
-    239
+    206,
+    221
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooxxxxxxxxx",
    "access": [
@@ -11097,8 +10892,8 @@
    "vertices": 18,
    "normal_deg": 242,
    "normal_spread_deg": [
-    181,
-    281
+    234,
+    259
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooxxxxxxxxx",
    "access": [
@@ -11133,10 +10928,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 100° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -11162,8 +10953,8 @@
    "vertices": 8,
    "normal_deg": 221,
    "normal_spread_deg": [
-    210,
-    242
+    216,
+    226
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooxxxxxxxxx",
    "access": [
@@ -11223,8 +11014,8 @@
    "vertices": 12,
    "normal_deg": 238,
    "normal_spread_deg": [
-    224,
-    256
+    233,
+    242
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooxxxxxxxxx",
    "access": [
@@ -11284,8 +11075,8 @@
    "vertices": 12,
    "normal_deg": 274,
    "normal_spread_deg": [
-    189,
-    328
+    261,
+    284
    ],
    "fan": "xxxxxxxxxxxxxxxxxooooooooooxxxxxxxxx",
    "access": [
@@ -11320,10 +11111,6 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "edge normals span 139° on this stretch: too curved for one facing"
-    },
-    {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
@@ -11349,8 +11136,8 @@
    "vertices": 15,
    "normal_deg": 216,
    "normal_spread_deg": [
-    164,
-    270
+    190,
+    245
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooommmmxxxxxxxx",
    "access": [
@@ -11363,10 +11150,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 106° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -11393,8 +11176,8 @@
    "vertices": 23,
    "normal_deg": 188,
    "normal_spread_deg": [
-    121,
-    228
+    179,
+    204
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
    "access": [
@@ -11421,10 +11204,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "edge normals span 106° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -11455,8 +11234,8 @@
    "vertices": 25,
    "normal_deg": 267,
    "normal_spread_deg": [
-    253,
-    277
+    255,
+    274
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxoooouuuuuuuoxxxxx",
    "access": [
@@ -11499,8 +11278,8 @@
    "vertices": 23,
    "normal_deg": 272,
    "normal_spread_deg": [
-    260,
-    291
+    264,
+    285
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxooouuuuuuuuuoxxx",
    "access": [
@@ -11543,8 +11322,8 @@
    "vertices": 28,
    "normal_deg": 277,
    "normal_spread_deg": [
-    253,
-    306
+    263,
+    291
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxooouuuuuuuuuoxxx",
    "access": [
@@ -11587,8 +11366,8 @@
    "vertices": 26,
    "normal_deg": 282,
    "normal_spread_deg": [
-    266,
-    302
+    272,
+    290
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxooouuuuuuuuuomxx",
    "access": [
@@ -11632,7 +11411,7 @@
    "normal_deg": 277,
    "normal_spread_deg": [
     262,
-    292
+    290
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxooouuuuuuuuuooxx",
    "access": [
@@ -11675,8 +11454,8 @@
    "vertices": 20,
    "normal_deg": 278,
    "normal_spread_deg": [
-    270,
-    285
+    273,
+    282
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxooouuuuuuuuuooxx",
    "access": [
@@ -11719,8 +11498,8 @@
    "vertices": 24,
    "normal_deg": 281,
    "normal_spread_deg": [
-    252,
-    298
+    262,
+    293
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxooouuuuuuuuuooxx",
    "access": [
@@ -11763,8 +11542,8 @@
    "vertices": 18,
    "normal_deg": 281,
    "normal_spread_deg": [
-    275,
-    291
+    277,
+    286
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxoouuuuuuuuuuuoox",
    "access": [
@@ -11807,8 +11586,8 @@
    "vertices": 21,
    "normal_deg": 280,
    "normal_spread_deg": [
-    275,
-    288
+    278,
+    284
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxoouuuuuuuuuuuoox",
    "access": [
@@ -11851,8 +11630,8 @@
    "vertices": 18,
    "normal_deg": 280,
    "normal_spread_deg": [
-    276,
-    288
+    278,
+    287
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxoouuuuuuuuuuuoox",
    "access": [
@@ -11895,8 +11674,8 @@
    "vertices": 15,
    "normal_deg": 285,
    "normal_spread_deg": [
-    267,
-    299
+    272,
+    298
    ],
    "fan": "oxxxxxxxxxxxxxxxxxxuuuuuuuuuuuuuuuuo",
    "access": [
@@ -11939,8 +11718,8 @@
    "vertices": 16,
    "normal_deg": 284,
    "normal_spread_deg": [
-    257,
-    302
+    261,
+    295
    ],
    "fan": "oxxxxxxxxxxxxxxxxxxuuuuuuuuuuuuuuuuo",
    "access": [
@@ -11983,8 +11762,8 @@
    "vertices": 20,
    "normal_deg": 285,
    "normal_spread_deg": [
-    264,
-    308
+    272,
+    301
    ],
    "fan": "oxxxxxxxxxxxxxxxxuuuuuuuuuuuuuuuuuuo",
    "access": [
