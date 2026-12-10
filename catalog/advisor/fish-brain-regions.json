@@ -324,7 +324,7 @@
         "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/point-reyes-pigeon/intelligence.json"
       },
       "broader": null,
-      "relief_pointer": false
+      "relief_pointer": true
     },
     {
       "id": "san-diego",
