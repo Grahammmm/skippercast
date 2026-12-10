@@ -82,7 +82,7 @@
       "rules_topics": ["shore-based groundfish rules (they can differ from boat rules)", "shore gear rules for the white shark area", "marine protected areas", "bag and size limits for the target species"],
       "answer_order": ["high_surf_alert", "safety_gate", "conditions", "tide", "season_or_closure", "species_drivers", "recent_reports", "confidence", "closer"],
       "never": ["give boat-only depth advice", "call the beach or rocks safe"],
-      "species": {"North": ["surfperch", "rockfish", "lingcod", "striped-bass"], "Central": ["surfperch", "striped-bass", "rockfish", "halibut"], "South": ["surfperch", "halibut", "kelp-bass"]}
+      "species": {"North": ["surfperch", "rockfish", "lingcod", "striped-bass"], "Central": ["surfperch", "striped-bass", "rockfish", "halibut", "cabezon"], "South": ["surfperch", "halibut", "kelp-bass"]}
     },
     "pier": {
       "label": "pier or jetty",
@@ -96,7 +96,7 @@
       "rules_topics": ["public pier license rule", "hoop net and crab or lobster gear rules", "marine protected areas", "bag and size limits for the target species"],
       "answer_order": ["high_surf_alert", "safety_gate", "conditions", "tide", "season_or_closure", "species_drivers", "recent_reports", "confidence", "closer"],
       "never": ["give boat-only depth advice", "call a jetty safe"],
-      "species": {"North": ["dungeness", "surfperch", "rockfish"], "Central": ["surfperch", "halibut", "rockfish", "dungeness", "striped-bass"], "South": ["halibut", "surfperch", "kelp-bass", "lobster"]}
+      "species": {"North": ["dungeness", "surfperch", "rockfish"], "Central": ["surfperch", "halibut", "rockfish", "dungeness", "striped-bass", "cabezon"], "South": ["halibut", "surfperch", "kelp-bass", "lobster"]}
     },
     "spear": {
       "label": "spearfishing or freediving",

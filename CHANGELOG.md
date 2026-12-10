@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a rocky shore, a jetty or a breakwater can now be asked for cabezon (under "Change what was assumed", Fish). Its new driver card is typed from CDFW's Marine Species Portal cabezon page (read 2026-12-10): depth, habitat (kelp beds, jetties, rocky reefs, tide pools), bait and the October-March spawn; season, water temperature, tide and light stay unknown. The rules gate reads cabezon's own rows, so a closed or disagreeing day is never a go. California corbina was not added: CDFW gives its range as Point Conception south, outside the Morro Bay pilot.
+
 - Fish Brain (admin preview): a Morro Bay boat answer now says that the City of Morro Bay publishes no launch or recovery hours for its public ramp (read 2026-12-10 on the City's Harbor and Boating Facilities page, harbor brochure and Harbor Rules and Regulations) and who to ask: the Harbor Department office, (805) 772-6254, or the Harbor Patrol on VHF 12. The hours stay unknown; nothing about them bounds or clears a trip, and the Morro Bay bar still fails closed. It shows once the replay day is dated after the 2026-12-10 review.
 
 - Fish Brain (admin preview): under one place's answer, "Which day this week?" now asks the next seven days for that same place, way and fish, with any changes made under "Change what was assumed" (free time, limits, fish). It runs the same spot check once per date the frozen forecast covers and shows the week's headline and one line per date: Go with its window, or the date's first reason. Before this, the week answered only the four trial trips. The Season and Timing lines stay on the day's answer. Early, unproven.
