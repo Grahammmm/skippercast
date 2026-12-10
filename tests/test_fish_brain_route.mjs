@@ -298,10 +298,14 @@ test('Fish Brain wave 2 f: one place with corrected defaults, admin only; hard v
   assert.deepEqual([seas.changed, seas.request.max_wave_ft, seas.request.max_wind_kt], [['max_wave_ft'], 12, 10]);
   assert.doesNotMatch(seas.result.reasons.join(' '), /over your 4 ft limit/);
   assert.ok(seas.result.trip === null && !/gal|fuel/.test(JSON.stringify(seas.result)), 'a kayak never gets a boat range');
-  // A pier's gust limit is the angler's own: a 1 kt limit turns the answer into a skip on it.
-  const pier = await answer({place: 'cayucos-pier', max_gust_kt: 1});
+  // A pier's gust limit is the angler's own: a 1 kt limit turns the answer into a skip on it. (Wave 2 acc: Cayucos Pier is
+  // closed by its owner, which stops it whatever the limits; San Simeon Pier is used here.)
+  const pier = await answer({place: 'san-simeon-pier', max_gust_kt: 1});
   assert.deepEqual([pier.changed, pier.result.decision], [['max_gust_kt'], 'skip']);
   assert.ok(pier.result.reasons.some(x => /over your 1 kt limit$/.test(x)), JSON.stringify(pier.result.reasons));
+  const closed = await answer({place: 'cayucos-pier', max_gust_kt: 1});
+  assert.deepEqual([closed.changed, closed.result.decision], [['max_gust_kt'], 'cannot-recommend']);
+  assert.match(closed.result.reasons[0], /^SLO County Parks closed Cayucos Pier on 11\/24\/2026/);
   // Hard vetoes stand: the High Surf Advisory still skips Cayucos Beach whatever surf the angler accepts.
   const beach = await answer({place: 'cayucos-beach', surf_limit_ft: 30, start: '07:00', end: '12:00'});
   assert.deepEqual([beach.changed, beach.request.available, beach.result.decision], [['start', 'end', 'surf_limit_ft'], {start: '07:00', end: '12:00'}, 'skip']);

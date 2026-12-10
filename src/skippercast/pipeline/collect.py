@@ -106,6 +106,12 @@ HRRR_BOX = {"leftlon": -125, "rightlon": -117, "toplat": 42.2, "bottomlat": 32.3
 HRRR_STEPS = tuple(range(0, 18)) + tuple(range(18, 49, 3))
 _HRRR_READS = {}  # newest synoptic cycle tried -> (cycle, files, receipts) or the error, for this process
 _HRRR_LOCK = threading.Lock()
+# NOAA CoastWatch blended sea level anomaly (registry D0307): daily, 0.25 degree, ~2 days behind. coastwatch.noaa.gov's
+# robots.txt disallows /erddap/; read under the owner's 2026-12-10 yes for public US-government ERDDAP data through
+# erddap_polite (at most 1 request per 5 s per host, contact user agent, 429/503 back-off, metadata read once per run).
+# Per region the cells around its box (two small requests). Own kind: no brief reads it.
+SSH_ANOMALY = {"dataset": "noaacwBLENDEDsshDaily", "variables": ["sla"], "stride": 1,
+               "base_url": "https://coastwatch.noaa.gov/erddap"}
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
 DATASETS = {
     "sst": ("jplMURSST41", ["analysed_sst", "analysis_error", "mask"], 5, 72),
@@ -309,11 +315,11 @@ def grid_loader(kind, bounds=None, config=None):
         if kind != "currents": raise ValueError("NOAA NCSS HFR adapter only supports currents")
         from .noaa_hfr import fetch
         return lambda client: fetch(client, bounds)
-    dataset, variables, stride, _ = DATASETS[kind]
-    base_url = ERDDAP
     if config:
-        dataset, variables, stride = config["dataset"], config["variables"], config["stride"]
-        base_url = config["base_url"]
+        dataset, variables, stride, base_url = config["dataset"], config["variables"], config["stride"], config["base_url"]
+    else:
+        dataset, variables, stride, _ = DATASETS[kind]
+        base_url = ERDDAP
     def load(client):
         metadata_url = f"{base_url}/info/{dataset}/index.json"
         meta = parsers.erddap_metadata(client.get(metadata_url, True))
@@ -576,8 +582,16 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     if HRRR_STEPS and points:
         jobs.append(("hrrr-wind", "NOAA HRRR 3 km wind forecast (NOMADS)", "hrrr-wind", HRRR_PAGE, HRRR_STEPS[-1],
                      hrrr_loader(points, now)))
+    # CoastWatch sea level anomaly around the region's box (Fish Brain intake, D0307), through the polite ERDDAP session.
+    if SSH_ANOMALY:
+        from . import erddap_polite
+        jobs.append(("ssh-anomaly", "NOAA CoastWatch sea level anomaly, daily 0.25 degree (ERDDAP)", "ssh-anomaly",
+                     f"{SSH_ANOMALY['base_url']}/info/{SSH_ANOMALY['dataset']}/index.html", 96,
+                     grid_loader("ssh-anomaly", bounds, SSH_ANOMALY), client_factory(erddap_polite.default_session())))
     def run(job):
         from .failover import station_chain, ordered_source
+        if len(job) > 6:  # a job with its own client factory (the polite ERDDAP session)
+            return source(*job[:6], now=now, previous=old_sources.get(job[0]), client_factory=job[6])
         role = "tide" if job[0] == "tides" else next((r for r in ("nearshore_buoy", "offshore_buoy")
                 if r in stations.get("roles", {}) and
                 job[0] in ("buoy-" + stations[r], "buoy-" + stations[r] + "-swell")), None)

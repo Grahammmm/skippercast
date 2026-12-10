@@ -1,0 +1,54 @@
+{
+ "version": "fb-access-v1",
+ "method": "Fish Brain wave 2 (acc) (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md): what the owner or manager of a public shore place or pier posts about using it, read by hand from the owner's own page and quoted as posted on the read date. Read by server/advisor/fish-brain-spot.ts for the place it names. Every record only restricts, so it applies whenever it is present, whatever the replay time: `no_fishing` (the listed public approach posts a fishing ban) and `closed` (the owner says the place is closed) stop the answer; `approach_closed` names listed approaches the owner says are closed (all of a place's listed approaches closed stops it); `seasonal_closed` stops it on dates from `from` to `to` (MM-DD, each year) and is named on other dates; `hours` (open and close, HH:MM Pacific) keep the search inside the posted hours; `note` is named only. A record the evaluator cannot read stops the answer. Not a legal finding, and a closure read on `read_at` may since have lifted or changed: the answer says to recheck with the owner. Sources were picked from the shore-access dossier (reports/goals/finish/fish-brain-research/shore-access-slo-20261209.json) and each quote was re-read on the owner's page on the read date.",
+ "read_at": "2026-12-10T16:50:00Z",
+ "sources": {
+  "PGE-PB-RULES": {"title": "PG&E, Point Buchon Trail Rules and Regulations", "url": "https://www.pge.com/assets/pge/docs/about/in-your-community/Point-Buchon-Rules-and-Regulations.pdf"},
+  "SP-592": {"title": "California State Parks, Montaña de Oro State Park", "url": "https://www.parks.ca.gov/?page_id=592"},
+  "SP-593": {"title": "California State Parks, Morro Strand State Beach", "url": "https://www.parks.ca.gov/?page_id=593"},
+  "SLOCO-ALERTS": {"title": "SLO County Parks, Alerts & Current Conditions", "url": "https://slocountyparks.com/alerts-current-conditions/"},
+  "FWS-GND-RULES": {"title": "U.S. Fish & Wildlife Service, Guadalupe-Nipomo Dunes National Wildlife Refuge, Rules & Policies", "url": "https://www.fws.gov/refuge/guadalupe-nipomo-dunes/visit-us/rules-policies"}
+ },
+ "places": {
+  "coon-creek-beach-rocky-shore": {"rules": [
+   {"kind": "no_fishing", "source": "PGE-PB-RULES", "quote": "No fishing", "words": "this place's listed public approach is the Point Buchon Trail, and PG&E's trail rules say \"No fishing\" (and \"No beach access other than at Coon Creek\")"}
+  ]},
+  "coon-creek-beach-sand-and-gravel-beach": {"rules": [
+   {"kind": "no_fishing", "source": "PGE-PB-RULES", "quote": "No fishing", "words": "this place's listed public approach is the Point Buchon Trail, and PG&E's trail rules say \"No fishing\" (and \"No beach access other than at Coon Creek\")"}
+  ]},
+  "coon-creek-beach-sandy-beach": {"rules": [
+   {"kind": "no_fishing", "source": "PGE-PB-RULES", "quote": "No fishing", "words": "this place's listed public approach is the Point Buchon Trail, and PG&E's trail rules say \"No fishing\" (and \"No beach access other than at Coon Creek\")"}
+  ]},
+  "montana-de-oro-state-park-rocky-shore": {"rules": [
+   {"kind": "hours", "source": "SP-592", "quote": "Park is open 6am-10pm", "open": "06:00", "close": "22:00", "words": "Montaña de Oro State Park is open 6am-10pm"}
+  ]},
+  "montana-de-oro-state-park-sand-spit-rd": {"rules": [
+   {"kind": "hours", "source": "SP-592", "quote": "Park is open 6am-10pm", "open": "06:00", "close": "22:00", "words": "Montaña de Oro State Park is open 6am-10pm"}
+  ]},
+  "montana-de-oro-state-park-sandy-beach": {"rules": [
+   {"kind": "hours", "source": "SP-592", "quote": "Park is open 6am-10pm", "open": "06:00", "close": "22:00", "words": "Montaña de Oro State Park is open 6am-10pm"}
+  ]},
+  "morro-strand": {"rules": [
+   {"kind": "hours", "source": "SP-593", "quote": "Park day use is open 6am-10pm", "open": "06:00", "close": "22:00", "words": "Morro Strand State Beach day use is open 6am-10pm"}
+  ]},
+  "morro-strand-state-beach-north-rocky-shore": {"rules": [
+   {"kind": "hours", "source": "SP-593", "quote": "Park day use is open 6am-10pm", "open": "06:00", "close": "22:00", "words": "Morro Strand State Beach day use is open 6am-10pm"}
+  ]},
+  "morro-strand-state-beach-north-sandy-beach": {"rules": [
+   {"kind": "hours", "source": "SP-593", "quote": "Park day use is open 6am-10pm", "open": "06:00", "close": "22:00", "words": "Morro Strand State Beach day use is open 6am-10pm"}
+  ]},
+  "morro-strand-state-beach-torro-creek-rd": {"rules": [
+   {"kind": "hours", "source": "SP-593", "quote": "Park day use is open 6am-10pm", "open": "06:00", "close": "22:00", "words": "Morro Strand State Beach day use is open 6am-10pm"}
+  ]},
+  "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park": {"rules": [
+   {"kind": "approach_closed", "source": "SLOCO-ALERTS", "quote": "Cambria: Wedgewood accessway and Lampton Cliffs are closed due to storm damage.", "access": ["ccc-789", "ccc-791"], "words": "SLO County Parks says the Wedgewood accessway and Lampton Cliffs are closed due to storm damage"}
+  ]},
+  "guadalupe-nipomo-dunes-national-wildlife-refuge": {"rules": [
+   {"kind": "seasonal_closed", "source": "FWS-GND-RULES", "quote": "The Refuge beach is closed annually from March - September to protect nesting habitat for federally threatened western snowy plover.", "from": "03-01", "to": "09-30", "words": "the Refuge beach is closed every year from March to September (western snowy plover nesting)"},
+   {"kind": "note", "source": "FWS-GND-RULES", "quote": "Fishing can be conducted on the beach, below the mean high tide line in accordance with State and local laws.", "words": "fishing on the Refuge is only on the beach below the mean high tide line; stay on designated trails and roads"}
+  ]},
+  "cayucos-pier": {"rules": [
+   {"kind": "closed", "source": "SLOCO-ALERTS", "quote": "Cayucos Pier and Cayucos Landing Parking Lot will close 11/24/2026 at 5:30PM due to forecasted high tides and dangerous surf conditions. Both areas will remain closed until conditions improve.", "words": "SLO County Parks closed Cayucos Pier on 11/24/2026 at 5:30 PM for high tides and dangerous surf, until conditions improve"}
+  ]}
+ }
+}
