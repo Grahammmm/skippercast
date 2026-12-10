@@ -249,7 +249,8 @@ def erddap_grid(data, meta, variables, kind):
     if not required.issubset(keys) or unit_map.get("time") != "UTC":
         raise ValueError("ERDDAP grid columns/time units changed")
     expected = {"analysed_sst": "degree_C", "analysis_error": "degree_C", "chlorophyll": "mg m-3",
-                "water_u": "m s-1", "water_v": "m s-1", "sla": "m"}
+                "water_u": "m s-1", "water_v": "m s-1", "sla": "m", "sea_surface_temperature": "degree_C",
+                "potential_habitat_probability": "1"}
     for v in variables:
         if v in expected and unit_map[v] != expected[v]:
             raise ValueError(f"Unexpected {v} units")
@@ -264,7 +265,11 @@ def erddap_grid(data, meta, variables, kind):
             if value is not None and (value == fill or (low is not None and value < low) or (high is not None and value > high)):
                 value = None
             row[v] = round(value, 5) if value is not None else None
-        if kind == "sst" and (row.get("mask") is None or int(row["mask"]) & 1 == 0 or int(row["mask"]) & 2):
+        if "quality_level" in variables and row["quality_level"] != 5:  # GHRSST quality: only 5 (best) is kept
+            for v in variables:
+                if v != "quality_level":
+                    row[v] = None
+        if kind in ("sst", "mur-sst") and (row.get("mask") is None or int(row["mask"]) & 1 == 0 or int(row["mask"]) & 2):
             row["analysed_sst"] = None
         if kind == "currents" and (row.get("number_of_sites") is None or row["number_of_sites"] < 2):
             row["water_u"] = row["water_v"] = None

@@ -112,6 +112,27 @@ _HRRR_LOCK = threading.Lock()
 # Per region the cells around its box (two small requests). Own kind: no brief reads it.
 SSH_ANOMALY = {"dataset": "noaacwBLENDEDsshDaily", "variables": ["sla"], "stride": 1,
                "base_url": "https://coastwatch.noaa.gov/erddap"}
+# The rest of the CoastWatch ERDDAP batch (registry D0001, D0005, D0006, D0009, D0177), read the same way under the same
+# yes: per region the newest grid around its box, strided to about 0.04-0.05 degree (one small request per region; the
+# metadata once per run). ACSPO and GOES cells keep SST and fronts only at quality_level 5 (best); MUR SST only on open
+# sea. Own kinds: no brief reads them. Job id -> (name, max age in hours, grid config).
+ERDDAP_BATCH = {
+    "mur-sst": ("NASA JPL MUR SST, daily 0.01 degree (CoastWatch ERDDAP)", 72,
+                {"dataset": "jplMURSST41", "variables": ["analysed_sst", "mask"], "stride": 4, "base_url": ERDDAP}),
+    "acspo-sst": ("NOAA ACSPO L3S-LEO SST and thermal fronts, daily 0.02 degree (CoastWatch ERDDAP)", 72,
+                  {"dataset": "noaacwLEOACSPOSSTL3SnrtCDaily",
+                   "variables": ["sea_surface_temperature", "sst_front_position", "quality_level"], "stride": 2,
+                   "base_url": SSH_ANOMALY["base_url"]}),  # coastwatch.pfeg redirects its grid reads there
+    "goes-sst": ("NOAA GOES-West hourly SST and thermal fronts, 0.02 degree (CoastWatch ERDDAP)", 12,
+                 {"dataset": "goes_west", "variables": ["sea_surface_temperature", "sst_front_position", "quality_level"],
+                  "stride": 2, "base_url": ERDDAP}),
+    "mur-fronts": ("MUR SST frontal edges and gradient, US West Coast daily (CoastWatch ERDDAP)", 120,
+                   {"dataset": "erdMurFront41USWest", "variables": ["magnitude_gradient", "edges"], "stride": 4,
+                    "base_url": ERDDAP}),
+    "sardine-habitat": ("NOAA Pacific sardine potential habitat, daily (CoastWatch ERDDAP)", 96,
+                        {"dataset": "sardine_habitat_modis_v2", "variables": ["potential_habitat_probability"],
+                         "stride": 2, "base_url": ERDDAP}),
+}
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
 DATASETS = {
     "sst": ("jplMURSST41", ["analysed_sst", "analysis_error", "mask"], 5, 72),
@@ -583,11 +604,14 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
         jobs.append(("hrrr-wind", "NOAA HRRR 3 km wind forecast (NOMADS)", "hrrr-wind", HRRR_PAGE, HRRR_STEPS[-1],
                      hrrr_loader(points, now)))
     # CoastWatch sea level anomaly around the region's box (Fish Brain intake, D0307), through the polite ERDDAP session.
+    from . import erddap_polite
     if SSH_ANOMALY:
-        from . import erddap_polite
         jobs.append(("ssh-anomaly", "NOAA CoastWatch sea level anomaly, daily 0.25 degree (ERDDAP)", "ssh-anomaly",
                      f"{SSH_ANOMALY['base_url']}/info/{SSH_ANOMALY['dataset']}/index.html", 96,
                      grid_loader("ssh-anomaly", bounds, SSH_ANOMALY), client_factory(erddap_polite.default_session())))
+    for ident, (title, max_age, grid) in ERDDAP_BATCH.items():
+        jobs.append((ident, title, ident, f"{grid['base_url']}/info/{grid['dataset']}/index.html", max_age,
+                     grid_loader(ident, bounds, grid), client_factory(erddap_polite.default_session())))
     def run(job):
         from .failover import station_chain, ordered_source
         if len(job) > 6:  # a job with its own client factory (the polite ERDDAP session)

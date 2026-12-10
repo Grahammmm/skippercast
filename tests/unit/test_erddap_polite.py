@@ -52,11 +52,13 @@ class _Handler(BaseHTTPRequestHandler):
             if self.path.startswith("/erddap/slow"):
                 time.sleep(0.03)
             status, body = 200, b'{"ok": "' + self.path.encode() + b'"}'
+        # Record the span before the client can see the reply: otherwise a loaded machine can let the test read
+        # spans before this thread appends (5 != 6) or start the next request before this end time is taken.
+        self.server.spans.append((self.path, started, time.monotonic()))
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        self.server.spans.append((self.path, started, time.monotonic()))
 
     def _redirect(self, location):
         self.send_response(302)
