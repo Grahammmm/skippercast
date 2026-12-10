@@ -114,7 +114,8 @@ themselves keep their own receipts. A run log that cannot be written is reported
 not stop the chain.
 
 Exit codes: 0 chain complete (or dry run), 2 usage error or stage not available, 3 a guard
-or input check refused, 4 held right after select because selected originals lack the reviewed
+or input check refused, 4 held right after select because select skipped census rows whose path
+crosses a symlink, or because selected originals lack the reviewed
 grid spacing their ft-v3 contours need (``original_spacing.py`` names them and pins them), 5 region
 already running or three runs already on the box (3 when
 that cannot be established), 6 stopped by this run's own stop file, anything else is the code of
@@ -168,7 +169,7 @@ STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
 
 EXIT_USAGE = 2  # also: region.py reports an unknown stage with 2
 EXIT_REFUSED = 3
-EXIT_HELD = 4  # select chose originals whose ft-v3 contours would be withheld (original_spacing.py)
+EXIT_HELD = 4  # held after select: census rows skipped behind a symlink, or contours withheld (original_spacing.py)
 EXIT_RUNNING = 5
 EXIT_STOPPED = 6  # this run's own stop file: distinct from 3/5, which waiters retry
 
@@ -221,6 +222,36 @@ def unpinned_spacing(cfg, out, region):
     first = module.summary(region, result)[0]
     return (f'{first}. Pin them first: {module.pin_command(cfg.python, script, region, out)}, '
             'then merge that data PR and rerun (select is reused)')
+
+
+SYMLINK_SKIP = 'symlink input refused'  # select.local_path's reason for a census path that crosses a symlink
+
+
+def symlinked_census_rows(out, region):
+    """After select: why the run must stop because select skipped census rows behind a symlink, or None.
+
+    select refuses any input path that crosses a symlink, records the row as skipped and carries on, so
+    the region builds without that source and nothing fails (Fort Bragg and Point Arena-Bodega lost
+    their CoNED 9181 tiles when seafloor-data-1 became a symlink).
+    """
+    path = Path(out) / region / 'select' / 'selection.json'
+    try:
+        files = json.loads(path.read_bytes()).get('files', [])
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, AttributeError) as exc:
+        return f'cannot read {path} to check for census rows behind a symlink: {exc!r}'
+    rows = [row for row in files if isinstance(row, dict) and row.get('reason') == SYMLINK_SKIP]
+    if not rows:
+        return None
+    counts = {}
+    for row in rows:
+        source = row.get('source_id') or '(no source id)'
+        counts[source] = counts.get(source, 0) + 1
+    named = ', '.join(f'{source} {count}' for source, count in sorted(counts.items()))
+    return (f'{region}: select skipped {len(rows)} census rows because their path crosses a symlink '
+            f'({named}; first {rows[0].get("path")}). Rebind the census with each such path resolved to the '
+            'real file (same size and SHA-256), then rerun')
 
 
 @dataclass
@@ -1226,7 +1257,8 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
                 state = exit_zero_state(before, read_receipt_doc(receipt)) if receipt else step_state(0)
                 log.step(step, 0, state, seconds)
                 say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)' + (', unchanged' if state == 'unchanged' else ''))
-                if stage == 'select' and not attest and (held := cfg.spacing_check(cfg, out, region)):
+                if stage == 'select' and not attest and (held := symlinked_census_rows(out, region)
+                                                         or cfg.spacing_check(cfg, out, region)):
                     return end('stopped', EXIT_HELD, f'HELD after select: {held}')
                 continue
             log.step(step, code, step_state(code), seconds)
