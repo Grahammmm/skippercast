@@ -253,6 +253,517 @@
    "harford-pier-port-san-luis": [],
    "port-san-luis-breakwater": [],
    "pismo-beach-pier": []
+  },
+  "stretches": {
+   "arroyo-de-la-cruz-beach-rocky-shore-1": [],
+   "arroyo-de-la-cruz-beach-rocky-shore-2": [],
+   "arroyo-de-la-cruz-beach-rocky-shore-3": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "arroyo-de-la-cruz-beach-rocky-shore-4": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "inside"
+    }
+   ],
+   "arroyo-de-la-cruz-beach-sandy-beach-1.1": [],
+   "arroyo-de-la-cruz-beach-sandy-beach-1.2": [],
+   "arroyo-de-la-cruz-beach-sandy-beach-2": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "old-piedras-blancas-motel-rocky-shore-1.1": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "inside"
+    }
+   ],
+   "old-piedras-blancas-motel-rocky-shore-1.2": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "old-piedras-blancas-motel-rocky-shore-2": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "inside"
+    }
+   ],
+   "point-piedras-blancas-1": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "point-piedras-blancas-2": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "inside"
+    }
+   ],
+   "point-piedras-blancas-3.1": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "point-piedras-blancas-3.2": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "inside"
+    }
+   ],
+   "point-piedras-blancas-4": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "point-piedras-blancas-5": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "inside"
+    }
+   ],
+   "point-piedras-blancas-6": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "inside"
+    }
+   ],
+   "point-piedras-blancas-7": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "touches"
+    }
+   ],
+   "point-piedras-blancas-8": [
+    {
+     "name": "Piedras Blancas SMR",
+     "how": "inside"
+    }
+   ],
+   "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-1": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-2.1": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-2.2": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-3": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-4": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-1": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-2": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-3": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-4": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-5": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-6.1": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-6.2": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-7": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-8": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "san-simeon-creek-access-to-shamel-county-park-sandy-beach-9": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-1": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-2": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-3.1": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-3.2": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-4": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "shamel-county-park-rocky-shore-1": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "shamel-county-park-rocky-shore-2": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "shamel-county-park-rocky-shore-3.1": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    }
+   ],
+   "shamel-county-park-rocky-shore-3.2": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "shamel-county-park-rocky-shore-3.3": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "shamel-county-park-rocky-shore-4": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-1.1": [
+    {
+     "name": "Cambria SMCA",
+     "how": "inside"
+    },
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-1.2": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    },
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-2": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    },
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-3": [
+    {
+     "name": "Cambria SMCA",
+     "how": "touches"
+    },
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-4.1": [
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-4.2": [
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-5": [
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-6": [
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-7": [
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-8": [
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-9": [
+    {
+     "name": "White Rock SMCA",
+     "how": "touches"
+    }
+   ],
+   "coleman-city-park-to-morro-rock-1.1": [],
+   "coleman-city-park-to-morro-rock-1.2": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "coleman-city-park-to-morro-rock-2": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "inside"
+    }
+   ],
+   "coleman-city-park-to-morro-rock-3": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "touches"
+    }
+   ],
+   "coleman-city-park-to-morro-rock-4": [
+    {
+     "name": "Morro Bay SMRMA",
+     "how": "inside"
+    }
+   ],
+   "coon-creek-beach-rocky-shore-1.1": [],
+   "coon-creek-beach-rocky-shore-1.2": [],
+   "coon-creek-beach-rocky-shore-2.1": [],
+   "coon-creek-beach-rocky-shore-2.2": [],
+   "coon-creek-beach-rocky-shore-3.1": [],
+   "coon-creek-beach-rocky-shore-3.2": [],
+   "coon-creek-beach-rocky-shore-4": [
+    {
+     "name": "Point Buchon SMR",
+     "how": "touches"
+    }
+   ],
+   "coon-creek-beach-sandy-beach-1": [],
+   "coon-creek-beach-sandy-beach-2": [],
+   "coon-creek-beach-sandy-beach-3": [
+    {
+     "name": "Point Buchon SMR",
+     "how": "touches"
+    }
+   ]
+  },
+  "ends": {
+   "arroyo-de-la-cruz-beach-rocky-shore-1": [
+    [
+     -121.31427,
+     35.72385
+    ],
+    [
+     -121.31317,
+     35.72133
+    ]
+   ],
+   "arroyo-de-la-cruz-beach-rocky-shore-2": [
+    [
+     -121.31317,
+     35.72133
+    ],
+    [
+     -121.3132,
+     35.71857
+    ]
+   ],
+   "arroyo-de-la-cruz-beach-sandy-beach-1.1": [
+    [
+     -121.3132,
+     35.71857
+    ],
+    [
+     -121.31299,
+     35.71725
+    ]
+   ],
+   "arroyo-de-la-cruz-beach-sandy-beach-1.2": [
+    [
+     -121.31299,
+     35.71725
+    ],
+    [
+     -121.31385,
+     35.71597
+    ]
+   ],
+   "coleman-city-park-to-morro-rock-1.1": [
+    [
+     -120.86425,
+     35.37483
+    ],
+    [
+     -120.86457,
+     35.37267
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-1.1": [
+    [
+     -120.89367,
+     35.26413
+    ],
+    [
+     -120.89398,
+     35.26266
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-1.2": [
+    [
+     -120.89398,
+     35.26266
+    ],
+    [
+     -120.89455,
+     35.26237
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-2.1": [
+    [
+     -120.89455,
+     35.26237
+    ],
+    [
+     -120.89548,
+     35.26152
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-2.2": [
+    [
+     -120.89548,
+     35.26152
+    ],
+    [
+     -120.89489,
+     35.26028
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-3.1": [
+    [
+     -120.89557,
+     35.25899
+    ],
+    [
+     -120.8972,
+     35.25895
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-3.2": [
+    [
+     -120.8972,
+     35.25895
+    ],
+    [
+     -120.89695,
+     35.25807
+    ]
+   ],
+   "coon-creek-beach-sandy-beach-1": [
+    [
+     -120.89489,
+     35.26028
+    ],
+    [
+     -120.89525,
+     35.25913
+    ]
+   ],
+   "coon-creek-beach-sandy-beach-2": [
+    [
+     -120.89525,
+     35.25913
+    ],
+    [
+     -120.89557,
+     35.25899
+    ]
+   ]
   }
  },
  "method": "Today plus the next 6 Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it. Wave systems at avila: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), as in freezeDay.",

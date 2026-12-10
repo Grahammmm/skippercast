@@ -1,0 +1,161 @@
+{
+  "bounds": [
+    -120.6,
+    33.85,
+    -119.3,
+    34.15
+  ],
+  "bytes": 133097433,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 16.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-8658",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0000000000000013,
+        "source_id": "usgs-coned-ca-8658",
+        "support_class": 2
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "f972dfa309d8d7778e4f3957d87c5ce477062fc7289da64653ddba2c19f34021",
+  "envelope_sha256": "78a238b5c64efa9ac66f4e52eb4218fec992339e344bcb8334faac5cd7d911d1",
+  "generation": "e353533a0544a2a8bcff7444d78e9ebebbd3c56102b257fe9a4070b16a6ad94c",
+  "maxzoom": 15,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 8
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 24
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 69
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 243
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 105
+        },
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0000000000000013,
+          "tiles": 75
+        }
+      ],
+      "tiles": 907
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 339
+        },
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0000000000000013,
+          "tiles": 237
+        }
+      ],
+      "tiles": 3302
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 2
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 3
+    }
+  },
+  "previous": null,
+  "private": false,
+  "region": "channel-islands-north",
+  "release_sha256": "a3a729ad38ad9d6d3e1e01ae8c175d09659da94e86ad5fb9638320faf8a99394",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "3785974f98490aa93a90f7056d9250e91ea3b9801360abbb74dde9f0109d7f27",
+  "sources": [
+    {
+      "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+      "estimated": true,
+      "id": "noaa-bluetopo",
+      "label": "estimated",
+      "provider": "NOAA National Ocean Service, Office of Coast Survey",
+      "rights": {
+        "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+        "attribution_required": false,
+        "commercial_use": "unknown",
+        "license": "U.S. public domain/CC0-1.0 product; check each contributor RAT for source restrictions",
+        "public_display": "allowed",
+        "terms_url": "https://nauticalcharts.noaa.gov/data/bluetopo_faq.html"
+      },
+      "rights_class": "public",
+      "source_url": "https://nauticalcharts.noaa.gov/data/bluetopo_specs.html",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "NAVD88"
+    },
+    {
+      "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+      "estimated": true,
+      "id": "usgs-coned-ca-8658",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/55359"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/55359",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  }
+}

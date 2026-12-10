@@ -250,14 +250,21 @@ function pieces(at, points, from = 0) {
   return [...pieces(at, points.slice(0, best + 1), from), ...pieces(at, points.slice(best), from + best)];
 }
 
-/** The stretches of one shore-habitat feature, with facing, spread, fan, substrate, public access and unknowns. */
-export function shoreStretches(f, at) {
-  const p = f.properties, out = [];
+/** Wave 2 (m): the ~400 m stretches of one shore-habitat feature before any facing is measured, [{sid, points, length}]
+ *  in index order (`<place>-<n>`). The day freeze screens a stretch's own vertices (or a piece's slice of them,
+ *  piece_of.vertices) against the protected areas from these. */
+export function stretchLines(f) {
   const parts = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
   const lines = parts.filter(l => l.length >= 2).map(canonical).sort((x, y) => byEnds(x, y));
   let n = 0;
-  for (const line of lines) for (const s of stretches(line)) {
-    const sid = `${p.id}-${++n}`, ps = pieces(at, s.points);
+  return lines.flatMap(line => stretches(line).map(s => ({sid: `${f.properties.id}-${++n}`, ...s})));
+}
+
+/** The stretches of one shore-habitat feature, with facing, spread, fan, substrate, public access and unknowns. */
+export function shoreStretches(f, at) {
+  const p = f.properties, out = [];
+  for (const s of stretchLines(f)) {
+    const sid = s.sid, ps = pieces(at, s.points);
     ps.forEach((q, k) => {
       const a = q.a, unknowns = [];
       const fanText = a.normal === null ? null : fan(at, q.points, a.normal);

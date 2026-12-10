@@ -415,16 +415,21 @@ test('Fish Brain intake: HRRR wind (daily job "hrrr-wind", collector fixture) gi
   assert.deepEqual(h.variables.map(v => [v.name, v.units]), [['wind_kn', 'kn'], ['gust_kn', 'kn'], ['wind_from_deg', 'degrees from, true']]);
   assert.match(h.licence, /NOAA/);
   // 20:30Z: the 18Z step (2.5 h back) is in effect, never the 21Z one; the next 12 h top is the 21Z step.
-  assert.deepEqual([h.values.points_with_data, h.values.stale_points, h.values.forecast_end], [15, [], '2026-12-09T21:00:00Z']);
+  assert.deepEqual([h.values.points_with_data, h.values.stale_points, h.values.land_points, h.values.forecast_end], [15, [], [], '2026-12-09T21:00:00Z']);
   assert.deepEqual(h.values.points[0], {name: 'Point Estero', time: '2026-12-09T18:00:00.000Z', wind_kn: 19.8, gust_kn: 22.8, wind_from_deg: 69,
-    next_12h_max_wind_kn: 7.7, next_12h_max_gust_kn: 10.9});
+    next_12h_max_wind_kn: 7.7, next_12h_max_gust_kn: 10.9, cell: 'sea', cell_km: 1.42});
   assert.ok(!/latitude|longitude/.test(JSON.stringify(h)), 'no coordinate in the layer');
+  // The cell each point read: a point left on a land cell is listed in land_points; an older feed without the cell keeps null.
+  const onLand = hrrr({...data, points: data.points.map((p, i) => i ? p : {...p, cell: 'land', distance_km: 0.3})}, '2026-12-09T20:30:00Z');
+  assert.deepEqual([onLand.state, onLand.values.land_points, onLand.values.points[0].cell, onLand.values.points[0].cell_km], ['current', ['Point Estero'], 'land', 0.3]);
+  const noCell = hrrr({...data, points: data.points.map(({cell, distance_km, ...p}) => p)}, '2026-12-09T20:30:00Z');
+  assert.deepEqual([noCell.values.points[0].cell, noCell.values.points[0].cell_km, noCell.values.land_points], [null, null, []]);
   // 21:30Z: the 21Z step; nothing ahead, so the 12 h top is null (not 0).
   const later = hrrr(data, '2026-12-09T21:30:00Z').values.points[0];
   assert.deepEqual([later.time, later.wind_kn, later.next_12h_max_wind_kn], ['2026-12-09T21:00:00.000Z', 7.7, null]);
   // The run's last step over 3 h back, a run over 48 h old or in the future, a failed read: unknown, values withheld.
   const ranOut = hrrr(data, '2026-12-10T00:30:00Z');
-  assert.deepEqual([ranOut.state, ranOut.values, ranOut.why], ['unknown', null, 'no forecast step covers now at any point (3-hourly steps, at most 3 h back)']);
+  assert.deepEqual([ranOut.state, ranOut.values, ranOut.why], ['unknown', null, 'no forecast step covers now at any point (steps at most 3 h back)']);
   assert.equal(hrrr({...data, points: data.points.map(p => ({...p, hours: [{...p.hours[0], time: '2026-12-11T18:00:00Z'}]}))}, '2026-12-11T19:00:00Z').why, 'older than 48 h (49 h)');
   assert.equal(hrrr(data, '2026-12-09T17:00:00Z').why, 'dated in the future');
   assert.equal(hrrr(data, '2026-12-09T20:30:00Z', {status: 'failed'}).state, 'unknown');
