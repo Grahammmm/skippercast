@@ -1,6 +1,6 @@
 {
   "region": "santa-monica-palos-verdes",
-  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. In this frame every NOAA CUSP row naming an NGS project leaves SRC_CITA blank (census 2026-12-07 of N30W120, cusp-bulk-20261130), so the approved-subset gate admitted no line; these project IDs are admitted as named. The NOAA coast (GC10638 rip rap, Los Angeles harbor breakwater) leaves the east frame edge at 33.71563 N, so the edge south of 33.716 N is open water; two NOAA rows without a SOURCE_ID (2010-04-30 USDA-FSA photography, HOR_ACC 9 m; 2017-01-16 without a citation, HOR_ACC 18 m) are the only NOAA lines closing the shore there and are listed approximate.",
+  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. In this frame every NOAA CUSP row naming an NGS project leaves SRC_CITA blank (census 2026-12-07 of N30W120, cusp-bulk-20261130), so the approved-subset gate admitted no line; these project IDs are admitted as named. The NOAA coast (GC10638 rip rap, Los Angeles harbor breakwater) leaves the east frame edge at 33.71563 N, so the edge south of 33.716 N is open water; two NOAA rows without a SOURCE_ID (2010-04-30 USDA-FSA photography, HOR_ACC 9 m; 2017-01-16 without a citation, HOR_ACC 18 m) are the only NOAA lines closing the shore there and are listed approximate. The Port of LA slip and Terminal Island rims are 9 NOAA rows with no SOURCE_ID (rows 173, 177, 178, 181, 182, 186, 188, 189: ESRI - USGS 2004-01-15, HOR_ACC 8.19 m; row 692: USDA-FSA 2010-04-25, HOR_ACC 9 m), so the gate dropped them and the harbour stayed land; they are the only NOAA lines there, admitted by row and listed approximate. The harbour channels run on past the east frame edge into Long Beach and Angels Gate sits at that edge, so the open edge runs to 33.775 N (harbour max 33.7712 N); Ballona Creek's bank lines end open inland, so water-closures.json closes the channel there.",
   "admit_blank_citation_source_ids": [
     "DM10341",
     "GC10638",
@@ -15,11 +15,20 @@
     "GC12106",
     "p-CA1101"
   ],
-  "open_east_below_lat": 33.716,
+  "open_east_below_lat": 33.775,
   "admit_noaa_rows": [
     {
       "cell": "N30W120",
       "rows": [
+        173,
+        177,
+        178,
+        181,
+        182,
+        186,
+        188,
+        189,
+        692,
         749,
         1335
       ]

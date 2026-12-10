@@ -671,12 +671,16 @@ def test_santa_barbara_water_sources_parse():
 
 
 def test_santa_monica_palos_verdes_water_sources_parse():
-    """The reviewed Santa Monica-Palos Verdes admission adds 12 NGS projects, two rows and the open-east latitude."""
+    """The reviewed Santa Monica-Palos Verdes admission adds 12 NGS projects, the Port of LA rim rows and Ballona Creek."""
     data = (repo_root() / 'regions/santa-monica-palos-verdes/water-sources.json').read_bytes()
     admit, substitutes, extra = water._read_sources(data, 'santa-monica-palos-verdes')
     assert len(admit) == 12 and 'p-CA1101' in admit and substitutes == []
-    assert extra['open_east_below_lat'] == 33.716
-    assert sorted(extra['admit_rows']) == [('N30W120', 749), ('N30W120', 1335)]
+    assert extra['open_east_below_lat'] == 33.775  # North of the Port of LA (max 33.7712 N); channels leave east.
+    assert sorted(extra['admit_rows']) == [('N30W120', index)
+                                           for index in (173, 177, 178, 181, 182, 186, 188, 189, 692, 749, 1335)]
+    closures = json.loads((repo_root() / 'regions/santa-monica-palos-verdes/water-closures.json').read_bytes())
+    assert closures['region'] == 'santa-monica-palos-verdes'
+    assert [row['id'] for row in closures['closures']] == ['ballona-creek-channel']
 
 
 def test_san_pedro_orange_county_water_sources_parse():
