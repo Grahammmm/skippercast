@@ -35,6 +35,9 @@ const AREA_SCOPE = new Map([
   ['Del Norte, Humboldt and Mendocino counties', ['northern', 'mendocino']],
   // The county boundary splits the San Francisco GMA; the rule also excludes the bays.
   ['All counties other than Del Norte, Humboldt and Mendocino', ['central', 'southern']],
+  // 14 CCR 28.59 surfperch: every ocean water and bay except San Francisco and San Pablo bays. The San Francisco
+  // jurisdiction holds both bays (closed April 1 - July 31 there), so a whole-jurisdiction row would be wrong for it.
+  ['All ocean waters and bays except San Francisco Bay and San Pablo Bay', AREAS.filter(a => a !== 'san-francisco')],
 ]);
 const OUTPUT = fileURLToPath(new URL('../../catalog/advisor/ca-rules-2026.json', import.meta.url));
 const FIELDS = ['species_label', 'size_min_in', 'size_max_in', 'bag_limit', 'bag_notes', 'depth_limit_ft', 'gear_notes'];

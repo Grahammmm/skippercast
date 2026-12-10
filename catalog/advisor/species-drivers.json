@@ -80,7 +80,7 @@
       }
     },
     {
-      "id": "surfperch", "name": "Surfperch (barred and redtail)", "advisor_key": null, "regulations_ref": null,
+      "id": "surfperch", "name": "Surfperch (barred and redtail)", "advisor_key": "surfperch", "regulations_ref": "surfperch",
       "region_groups": ["North", "Central", "South"],
       "drivers": {
         "season": {"value": "Peak beach months in the CDFG beach guides: October to June in Central California and September to May in Southern California; the months both share (October to May) are used here. No guide covers the North.", "fit": {"months": [10, 11, 12, 1, 2, 3, 4, 5]}, "sources": ["https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf", "https://caseagrant.ucsd.edu/sites/default/files/S.CAsurfbro.pdf"], "source_kind": "agency", "checked_at": "2026-12-09", "confidence": "medium"},

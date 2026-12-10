@@ -17,6 +17,7 @@
     {"key": "quillback", "name": "Quillback rockfish", "scientific_name": "Sebastes maliger", "parent": "rockfish"},
     {"key": "cabezon", "name": "Cabezon", "scientific_name": "Scorpaenichthys marmoratus", "parent": null, "target": "reef"},
     {"key": "kelp-greenling", "name": "Kelp greenling", "scientific_name": "Hexagrammos decagrammus", "parent": null, "target": "reef"},
+    {"key": "surfperch", "name": "Surfperch", "scientific_name": "Embiotocidae (family)", "parent": null, "target": "surfperch"},
     {"key": "california-halibut", "name": "California halibut", "scientific_name": "Paralichthys californicus", "parent": "halibut", "same_as_parent": true},
     {"key": "king-salmon", "name": "King (Chinook) salmon", "scientific_name": "Oncorhynchus tshawytscha", "parent": "salmon", "same_as_parent": true}
   ]

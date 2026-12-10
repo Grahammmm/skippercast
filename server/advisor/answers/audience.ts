@@ -56,8 +56,8 @@ export const modeLabel = (mode: string | null | undefined): string | null =>
   mode && MODE_IDS.includes(mode) ? `${PLAYBOOK.modes[mode]!.label} (${mode})` : null;
 
 /**
- * The driver card for a species: the card id or its name before the bracket first ("striped bass", "surfperch",
- * which the advisor does not key yet, so "striped bass" never falls through to a shorter bass word), then
+ * The driver card for a species: the card id or its name before the bracket first ("striped bass", which the advisor
+ * does not key yet, so "striped bass" never falls through to a shorter bass word), then
  * resolveSpecies to the card's advisor_key or that key's species-extra parent (vermilion -> rockfish).
  */
 export function cardFor(text: string | null | undefined): Card | null {

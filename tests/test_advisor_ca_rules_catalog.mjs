@@ -58,3 +58,24 @@ test('catalog conversion is deterministic, keeps only scoped confirmed rules and
   assert.notEqual(invalid.status, 0);
   assert.match(invalid.stderr, /missing dated HTTPS source/);
 });
+
+test('the surfperch area (every ocean water and bay except SF and San Pablo bays) maps to the four jurisdictions without those bays', t => {
+  // Fish Brain wave 2 (r): a row for "all except the two bays" must not land in california-san-francisco, which holds both
+  // bays and their April-July closure; the bays' own row has no whole-jurisdiction scope and is skipped.
+  const dir = mkdtempSync(join(tmpdir(), 'ca-rules-catalog-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const base = {id: 'ca-perch', confidence: 'CONFIRMED', jurisdiction: 'california', region: '*', species_key: 'surfperch',
+    species_label: 'Surfperch', season_open: '01-01', season_close: '12-31', bag_limit: 20,
+    area: {name: 'All ocean waters and bays except San Francisco Bay and San Pablo Bay'},
+    sources: [{url: 'https://example.invalid/28.59', title: '14 CCR 28.59', access_date: '2026-12-06'}]};
+  writeFileSync(join(dir, 'rules.json'), JSON.stringify({rules: [base,
+    {...base, id: 'ca-perch-bays', jurisdiction: 'california-san-francisco', area: {name: 'San Francisco Bay and San Pablo Bay'}}]}));
+  const out = join(dir, 'out.json');
+  const r = spawnSync(process.execPath, [script, dir, out], {encoding: 'utf8'});
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).skipped_restricted_area, 1);
+  const rows = JSON.parse(readFileSync(out, 'utf8'));
+  assert.deepEqual(rows.map(x => [x.id, x.jurisdiction, x.species_key]).sort(), [
+    ['ca-perch', 'california-central', 'surfperch'], ['ca-perch', 'california-mendocino', 'surfperch'],
+    ['ca-perch', 'california-northern', 'surfperch'], ['ca-perch', 'california-southern', 'surfperch']]);
+});

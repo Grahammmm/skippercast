@@ -28,7 +28,7 @@ const FIRST_SET = ['rockfish', 'lingcod', 'halibut', 'white-seabass', 'kelp-bass
 const DRIVERS = ['season', 'depth', 'habitat', 'water_temp', 'tide_current', 'light', 'bait', 'spawning', 'rules'];
 // Not species the advisor keys (no species page or fish-ID target yet): get_approach finds their cards by name
 // (answers/audience.ts cardFor, tests/test_advisor_audience.mjs); everything else must resolve to its own key.
-const NOT_YET_KEYED = new Set(['surfperch', 'striped-bass']);
+const NOT_YET_KEYED = new Set(['striped-bass']);
 const INTERNAL_HOSTS = /sportfishingreport|psmfc\.org|recfin/i;
 const NO_ODDS = /\d\s*%|\bodds\b|\bchances?\b|guarantee|hotspot|bite score/i;
 const CARD = new Map(CARDS.species.map(c => [c.id, c]));
