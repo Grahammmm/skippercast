@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): the spot and week rules gate now reads every row the rules table holds for a target, not the first by name. Central surfperch has three rows (all surfperch, redtail, shiner), so a surfperch trip can read go only once an admin has confirmed all three; rows that disagree on a day (the January boat rockfish closure beside the shore exemption) read "check the current CDFW rules", never open. Early, unproven.
+
 - Fish Brain (admin preview): a go on a beach with more than one stretch now names the stretch it checked, by its two ends ("Fish the public Cayucos sandy shore, the 511 m stretch from 35.44863° N, 120.90635° W to 35.44594° N, 120.90189° W, on ..."), instead of sending the angler to the whole beach, whose other stretches may face the waves differently. The answer also says the other stretches were not the one chosen. A one-stretch beach reads as before.
 
 - Fish Brain (admin preview): a public beach or pier in or next to a marine protected area whose rules allow the trip's take is now answered on its merits. Cambria SMCA allows recreational take (14 CCR 632(b)(89)); Morro Bay SMRMA allows recreational finfish take north of 35° 19.700' N (632(b)(91)), so the Morro Bay piers north of that line can be answered for surfperch, never a beach there. A go names the area and its rule and says it is not a legal finding. Every other area, a target the rule does not cover or a record reviewed after the replay still blocks as before.

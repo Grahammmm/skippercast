@@ -15,7 +15,7 @@
 // not a catch prediction, a legal finding, a surf forecast or a navigation clearance.
 import {fishBrainSpots, fishBrainWeek as weekCatalog} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
-import {speciesLegal} from './score/legal.ts';
+import {everyRowLegal} from './score/legal.ts';
 import {doorRegions} from './fish-brain-door.ts';
 import {BAR_INPUT, BAR_REPORT, beachAlertsFor, ENTRANCE, HABITAT, HARBOR, LAUNCH_HOURS, MPA_TAKE, SPOT_PRESETS, SURF, useSpotReplay, type SpotReplayFiles} from './fish-brain-spot-card.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
@@ -190,7 +190,7 @@ export async function weekRules(db: D1Database | null | undefined, region: strin
   if (!db) return null;
   try {
     const rows = await Promise.all(species.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
-    return species.map((s, i) => speciesLegal(rows[i]!, s, dates));
+    return species.map((s, i) => everyRowLegal(rows[i]!, s, dates));
   } catch { return null; }
 }
 
