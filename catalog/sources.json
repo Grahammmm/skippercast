@@ -5984,7 +5984,9 @@
         "dd1ac6057dbc961d58a4f56048602dd0fc560efce5ab419667085c7e61e970aa": 1.0,
         "e26ecd58867dca805e611802d5515be6c1b7fd7f6db74ee981e6d68c0e5c0d6b": 1.0,
         "f0d4085aa0f661a2e2d6185bc62bfebfa897f73cdb5d86604b939af592ad5e42": 1.0,
-        "fa4305e46ea8974e38f19d8eb1869df4239deafea3c7dfd8df500545baffe0f1": 1.0
+        "fa4305e46ea8974e38f19d8eb1869df4239deafea3c7dfd8df500545baffe0f1": 1.0,
+        "4214132b352b3c86d7330eaf95e517ab9c3f8a836c7c1fff65a21d74904ee3c3": 1.0,
+        "54edf2d98926594e465dc0791b3dc8268c15ec6e657505e0c09fddee5d3e0131": 1.0
       },
       "name": "USGS CoNED Northern California topobathy DEM",
       "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
