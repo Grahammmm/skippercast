@@ -374,7 +374,7 @@ export function contourMark(properties: Record<string, unknown> | null | undefin
     const depth = p.depth_m;
     if (typeof depth !== 'number' || !Number.isInteger(depth) || depth <= 0) return null;
     return {id: `depth-contours:${s.source_id}:${depth}m`, name: `${depth} m depth contour`, kind: p.index ? 'Index contour' : 'Depth contour',
-      reading: `Estimated: ${depth} m below the survey's ${s.vertical_datum}; not a sounding or chart depth. Not for navigation.${more}`,
+      reading: `Estimated: ${depth} m below the survey's ${s.vertical_datum}; not a sounding or chart depth.${more}`,
       source, basis, ...(terms ? {terms} : {}), ...copyTerms,
       copy: {name: [cp(cid('metre.name'), {depth})], kind: [cp(cid(p.index ? 'metre.index' : 'metre.minor'))], ...common,
         reading: [cp(cid('metre.reading'), {depth, datum: s.vertical_datum}), ...moreCopy]}};

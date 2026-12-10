@@ -1142,7 +1142,7 @@
 "mark.layer.contour.metre.name":{"en":"{depth} m depth contour"},
 "mark.layer.contour.metre.index":{"en":"Index contour"},
 "mark.layer.contour.metre.minor":{"en":"Depth contour"},
-"mark.layer.contour.metre.reading":{"en":"Estimated: {depth} m below the survey's {datum}; not a sounding or chart depth. Not for navigation."},
+"mark.layer.contour.metre.reading":{"en":"Estimated: {depth} m below the survey's {datum}; not a sounding or chart depth."},
 "layer.depth-contours.v3.basis":{"en":"Depth lines in feet to 300 ft, estimated from reviewed survey grids. Lines get closer together as you zoom in. Heavier lines mark 60, 150 and 300 ft at wide zoom, every 50 ft closer in, and every 10 ft at the closest zoom. Not for navigation."},
 "layer.depth-contours.v3.legend0":{"en":"Depth lines in feet; closer as you zoom in; heavier lines every 50 ft, then every 10 ft, as you zoom in"},
 "layer.mpas.label":{"en":"Marine protected areas"},
