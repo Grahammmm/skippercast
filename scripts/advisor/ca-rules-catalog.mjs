@@ -35,7 +35,12 @@ const AREA_SCOPE = new Map([
   ['Del Norte, Humboldt and Mendocino counties', ['northern', 'mendocino']],
   // The county boundary splits the San Francisco GMA; the rule also excludes the bays.
   ['All counties other than Del Norte, Humboldt and Mendocino', ['central', 'southern']],
+  // Both bays lie inside the San Francisco GMA, so only the other four GMAs are wholly outside them.
+  ['All areas other than San Francisco Bay and San Pablo Bay', ['northern', 'mendocino', 'central', 'southern']],
 ]);
+// Rules-table keys for fish with no catalog or species-extra entry. get_rules looks rows up by the asked key, so
+// these answer a sanddab or surfperch question without adding a species page, photo ID target or link.
+const RULES_ONLY_KEYS = new Set(['sanddab', 'scorpionfish', 'surfperch', 'striped-bass', 'abalone']);
 const OUTPUT = fileURLToPath(new URL('../../catalog/advisor/ca-rules-2026.json', import.meta.url));
 const FIELDS = ['species_label', 'size_min_in', 'size_max_in', 'bag_limit', 'bag_notes', 'depth_limit_ft', 'gear_notes'];
 const seasonDate = value => value == null || isDate(value) || (/^\d{2}-\d{2}$/.test(value) && isDate(`2024-${value}`));
@@ -53,7 +58,7 @@ export function convertRules(dir) {
       if (rule.confidence === 'LIKELY') { counts.skipped_likely++; continue; }
       if (rule.confidence !== 'CONFIRMED') throw Error(`${rule.id}: unexpected confidence`);
       if (rule.jurisdiction === 'federal') { counts.skipped_federal++; continue; }
-      const species_key = speciesKeyFor(rule.species_key);
+      const species_key = RULES_ONLY_KEYS.has(rule.species_key) ? rule.species_key : speciesKeyFor(rule.species_key);
       if (species_key === 'other') { counts.skipped_unknown_species++; continue; }
       if ((rule.jurisdiction !== 'california' && !AREAS.some(a => `california-${a}` === rule.jurisdiction))
           || rule.region !== '*') throw Error(`${rule.id}: unexpected scope`);

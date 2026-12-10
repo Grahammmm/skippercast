@@ -80,7 +80,8 @@ test('dataset seed is a separate origin, safe to rerun at a different time', {sk
   const first = all();
   const added = first.filter(r => r.import_origin === importer.DATASET_ORIGIN);
   assert.equal(added.length, importer.datasetRows(NOW).length);
-  assert.ok(added.length > 0 && added.every(r => r.status === 'review' && r.reviewed_at.startsWith('2026-12-06')));
+  // reviewed_at is the source-check day of its batch (12-06 dataset, 12-09 quote recheck), never the import clock.
+  assert.ok(added.length > 0 && added.every(r => r.status === 'review' && ['2026-12-06', '2026-12-09'].includes(r.reviewed_at.slice(0, 10))));
   assert.deepEqual(first.filter(r => r.import_origin !== importer.DATASET_ORIGIN), published);
   const version = () => sql.prepare("SELECT * FROM job_state WHERE key='advisor.pages.version'").get();
   const before = version();
