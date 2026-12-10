@@ -29,6 +29,7 @@ import warnings
 from skippercast.paths import repo_root
 from skippercast.platform.depth_contours import FT_V2, FT_V3, V2_MINZOOM, V2_NATIVE_ZOOM, v3_rule, v3_view
 from skippercast.relief import package, receipts, stage_regions
+from skippercast.relief import tiles as relief_tiles
 from skippercast.seafloor.rough_first import read_tiles
 
 ARCHIVE_BUDGET = 1_500_000_000
@@ -236,7 +237,29 @@ def _seam_excess(seam_counts, same_counts) -> tuple[dict, bool]:
             failed_bin or actual > SEAM_TOTAL_FACTOR * expected + SEAM_EXCESS_FLOOR)
 
 
-def _raster_metrics(path, release, region_bounds, elevation, contributor, fine):
+class _Lattice:
+    """The tile lattice in the shape tiles.water_fraction expects (QA's _tile_grid, no padding)."""
+    TILE = 256
+
+    @staticmethod
+    def tile_grid(z, x, y, pad=0):
+        if pad:
+            raise ValueError('QA reads the unpadded tile lattice only')
+        return _tile_grid(z, x, y), None
+
+
+def _shore_water(region, tile):
+    """The NOAA ocean polygon the tile producer clipped its relief to (its pinned 'water' input), or None."""
+    pinned = [row for row in tile['inputs'] if row['role'] == 'water']
+    if not pinned:
+        return None
+    path = region.resolve(pinned[0]['path'])
+    if len(pinned) != 1 or receipts.sha256_file(path) != pinned[0]['sha256']:
+        raise ValueError("land_leak_pct: not the packaged tile producer's water input")
+    return relief_tiles.read_water(path), pinned[0]['sha256']
+
+
+def _raster_metrics(path, release, region_bounds, elevation, contributor, fine, water=None):
     import numpy as np
     from rasterio.errors import NotGeoreferencedWarning
     from rasterio.io import MemoryFile
@@ -244,6 +267,7 @@ def _raster_metrics(path, release, region_bounds, elevation, contributor, fine):
 
     sizes = defaultdict(list)
     painted = transparent = land = land_paint = outside = uncertified = unevidenced = seam_n = 0
+    noaa_over_mosaic_land = alpha_over_share = 0
     seam_max = 0.0
     edges = {}
     seam_counts = np.zeros((len(SEAM_DEPTH_EDGES) * (len(SEAM_STEP_EDGES) - 1), 2), dtype='int64')
@@ -327,7 +351,8 @@ def _raster_metrics(path, release, region_bounds, elevation, contributor, fine):
                                 or channels not in (['red', 'green', 'blue'], ['red', 'green', 'blue', 'alpha'])):
                             raise ValueError('expected a 256×256 8-bit RGB or RGBA tile')
                         rgb = tile.read([1, 2, 3])
-                        opaque = tile.read(4) != 0 if tile.count == 4 else tile.dataset_mask() != 0
+                        alpha = tile.read(4) if tile.count == 4 else tile.dataset_mask()
+                        opaque = alpha != 0
                 grid = _tile_grid(z, x, y)
                 elevation_m = _on_tile(elevation, grid, 'float32', float('nan'))
                 # Nodata and cells outside the evidence grid warp to NaN, which is neither land nor
@@ -335,6 +360,20 @@ def _raster_metrics(path, release, region_bounds, elevation, contributor, fine):
                 # counting as non-land.
                 has_evidence = np.isfinite(elevation_m)
                 is_land = has_evidence & (elevation_m > 3)  # MB-01: +3 m NAVD88 mask
+                if water is not None:
+                    # G's standard is the official NOAA shoreline: where the tile producer clipped to
+                    # a reviewed NOAA ocean polygon, a pixel that polygon touches is not land and the
+                    # polygon is land/water evidence of its own, but only while the tile's alpha stays
+                    # within the producer's rounded 255 x ocean share there. Paint past that share
+                    # (incl. an opaque RGB tile) covers the land part of the pixel and stays land.
+                    share = relief_tiles.water_fraction(water, z, x, y, _Lattice)
+                    wet = share > 0
+                    over = wet & (alpha > np.rint(255 * np.clip(share, 0, 1)))
+                    noaa_over_mosaic_land += int(np.count_nonzero(is_land & wet))
+                    alpha_over_share += int(np.count_nonzero(over))
+                    clipped = wet & ~over
+                    is_land &= ~clipped
+                    has_evidence |= clipped
                 painted += int(np.count_nonzero(opaque))
                 unevidenced += int(np.count_nonzero(opaque & ~has_evidence))
                 transparent += int(np.count_nonzero(~opaque))
@@ -394,6 +433,11 @@ def _raster_metrics(path, release, region_bounds, elevation, contributor, fine):
                    navigation_archive=package.DISCLAIMER in str(meta.get('description', '')),
                    zooms_ok=([min(sizes), max(sizes)] == [release['minzoom'], release['maxzoom']]
                              == header_zooms and max(sizes) <= 17))
+    if water is not None:
+        metrics['shore_water'] = dict(land_rule='MB-01 +3 m mask, except pixels the NOAA ocean polygon touches '
+                                                'whose alpha is at most round(255 x ocean share)',
+                                      noaa_water_over_mosaic_land_pixels=noaa_over_mosaic_land,
+                                      alpha_over_ocean_share_pixels=alpha_over_share)
     failures = [name for name, failed in (
         ('land_leak_pct', land_paint), ('painted_without_land_evidence', unevidenced),
         ('painted_pixels', not painted), ('bounds_vs_region', not bounds_ok),
@@ -438,7 +482,7 @@ def _bind_evidence(region, package_receipt, archive, evidence):
         owners = (mosaics[0],) if role in ('contributor', 'support') else (mosaics[0], tile)
         if role != 'elevation' and not any(owns(doc, ref) for doc in owners):
             raise ValueError(f'{role}: not an output of the packaged tile producer or its elevation producer')
-    return mosaics[0]
+    return mosaics[0], tile
 
 
 def _bind_contours(contour, pinned, mosaic):
@@ -588,6 +632,7 @@ def code_files():
     """The exact code inputs used by both the QA producer and rebuild planner."""
     return [('qa.py', Path(__file__)), ('pmtiles_reader', Path(read_tiles.__code__.co_filename)),
             ('stage_regions', Path(stage_regions.__file__)),
+            ('relief_tiles', Path(relief_tiles.__file__)),
             ('contour_contract', Path(__file__).parent.parent / 'platform/depth_contours.py')]
 
 
@@ -654,8 +699,9 @@ def main(argv=None):
         for row in layers:
             if package.layer_record(region.dir, row['path']) != row:
                 raise ValueError(f'layer_sha256: {row["path"]} does not match release')
-        mosaic = _bind_evidence(region, upstream, next(r for r in layers if r['path'] == package.ARCHIVE),
-                                {role: (region.record(path), pin[role]) for role, path in evidence.items()})
+        mosaic, tile = _bind_evidence(region, upstream, next(r for r in layers if r['path'] == package.ARCHIVE),
+                                      {role: (region.record(path), pin[role]) for role, path in evidence.items()})
+        shore = _shore_water(region, tile)
         contour_pins = {CONTOURS: pin['contours']}
         if require_pair:
             contour_pins[OVERVIEW] = pin['contours_overview']
@@ -686,7 +732,10 @@ def main(argv=None):
                         raise ValueError('mosaic evidence grids are not aligned')
                 fine = {z: stack.enter_context(rasterio.open(p)) for z, p in fine_paths.items()}
                 raster, failures = _raster_metrics(package.artifact_path(region.dir, package.ARCHIVE),
-                                                    release, bounds, elevation, contributor, fine)
+                                                    release, bounds, elevation, contributor, fine,
+                                                    water=shore[0] if shore else None)
+                if shore:
+                    raster['shore_water']['sha256'] = shore[1]
                 metrics.update(raster)
                 detail = _collection(region.dir, DETAIL, region.id)
                 metrics['measured_label_uncertified_cells'] = _detail_count(detail, elevation, support)
