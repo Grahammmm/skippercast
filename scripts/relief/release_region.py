@@ -207,7 +207,10 @@ def review_request(args, pointer_bytes, pointer, origin, contours=''):
         f'Local review root: {args.out}/{args.region} (generation {pointer["generation"]}).\n'
         f'{contours}'
         'Verify the chain and all layers, compare staged public objects to the draft, and verify Sources and '
-        'phone/desktop Chart (including contours if pinned and not for navigation). Confirm the live preview '
+        'phone/desktop Chart (including contours if pinned and not for navigation). Chart browser: foreground '
+        'the tab first (e.g. CDP Page.bringToFront) and check document.visibilityState is "visible" (a hidden '
+        'tab draws no frames, so the chart stays gray at "Loading the map"), then zoom out or pan until the coast '
+        'shows (the opening camera can sit over water past the relief). Confirm the live preview '
         'commit before and after reading it. Do not print signed links or write any release files or settings.\n'
         f'Put exactly this line in your completed run summary if it all passes: {verdict}\n'
         'Otherwise return numbered findings; do not include an approval line.'
@@ -222,7 +225,9 @@ def authenticate(doc, title, body, verdict):
     if task['status'] in ('todo', 'ready', 'running'):
         return None
     runs = doc['runs']
-    require(task['status'] == 'done' and runs, 'R8 is not complete; inspect its findings')
+    require(task['status'] == 'done', f'R8 {task["id"]} is {task["status"]}, not done; read its block reason or '
+                                      f'findings (hermes kanban --board skippercast show {task["id"]})')
+    require(runs, 'R8 is not complete; inspect its findings')
     latest = max(runs, key=lambda row: row['id'])
     summary = (latest['summary'] or '').splitlines()
     require(latest['profile'] == REVIEWER and latest['status'] == 'done' and latest['outcome'] == 'completed'

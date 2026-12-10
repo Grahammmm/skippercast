@@ -45,6 +45,24 @@ def test_only_current_native_r8_run_can_approve(failure):
         op.authenticate(doc, 'pinned title', 'pinned body', verdict)
 
 
+@pytest.mark.parametrize('status', ['blocked', 'triage', 'archived'])
+def test_unfinished_r8_names_its_status(status):
+    # AGE-729: three lane runs read "not complete" as pending while t_7f070d03 sat blocked, then in triage.
+    task = {'id': 't_f00d', 'title': 't', 'body': 'b', 'assignee': op.REVIEWER, 'status': status}
+    with pytest.raises(op.Refusal, match=f'R8 t_f00d is {status}, not done; read its block reason'):
+        op.authenticate({'task': task, 'runs': []}, 't', 'b', 'APPROVED')
+
+
+def test_r8_body_tells_the_reviewer_to_foreground_the_tab():
+    # AGE-729 R8 t_7f070d03 blocked twice on a gray chart: the headless tab was hidden (0 animation frames).
+    args = SimpleNamespace(pr=42, head='a' * 40, region='test-region', preview_run=321, out='fixture')
+    pointer = {'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
+    body = op.review_request(args, b'{}', pointer, 'https://stage.fixture')[1]
+    hint = body[body.index('Chart browser:'):body.index('Confirm the live preview')]
+    for part in ('Page.bringToFront', 'document.visibilityState', 'Loading the map', 'zoom out'):
+        assert part in hint
+
+
 APPLY = ['--pr', '42', '--head', 'a' * 40, '--region', 'test-region', '--preview-run', '321',
          '--out', '.', '--apply']
 
