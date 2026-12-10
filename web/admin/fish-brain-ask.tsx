@@ -283,12 +283,14 @@ export async function postPlaceWeek(place: string, how: string, limits: Limits):
   if (!response.ok || !data || !('days' in data)) throw new ApiError(response.status, (data && 'error' in data && data.error) || `HTTP ${response.status}`);
   return data;
 }
-/** One line per date: Go with its window, or the date's first reason. */
+/** The week's own qualifier on a call that covers only part of the free time (fish-brain-week.ts weekWindow `part`). */
+const PARTLY = / \(the forecast covers only [^)]*\)$/;
+/** One line per date: Go with its window, or the date's first reason, keeping the week's "the rest is unknown" qualifier. */
 export const weekLines = (card: WeekCard): string[] => card.days.map(d => {
   const r = d.result;
   const what = d.state !== 'call' || !r ? sentence(d.why)
     : r.decision === 'go' && r.window ? `${S.headlines.go} ${r.window.start}-${r.window.end}${r.window.return_by ? `, back by ${r.window.return_by}` : ''}`
-    : `${S.headlines[r.decision] ?? S.headlines['no-call']}: ${r.reasons[0] ?? ''}`;
+    : `${S.headlines[r.decision] ?? S.headlines['no-call']}: ${r.reasons[0] ?? ''}${PARTLY.exec(d.why)?.[0] ?? ''}`;
   return `${dayName(d.date)}: ${what}`;
 });
 /** The week button and its answer, for one place, way and set of corrections (AskView keys it by them, so a change starts

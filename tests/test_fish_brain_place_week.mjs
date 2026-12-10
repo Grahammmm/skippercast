@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mkdtemp} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -134,4 +135,29 @@ test('wave 2 w: the button shows under one asked place only, and a reply after t
   m.placeWeekAsk('cayucos-beach', 'shore', {}, () => Promise.reject(new Error('HTTP 500')), s => failed.push(s.state)).ask();
   await new Promise(r => setTimeout(r, 0));
   assert.deepEqual(failed, ['loading', 'failed']);
+});
+
+test('wave 2 w (#4249 RETURN): a date the forecast covers only in part keeps "the rest is unknown", beside a Go on another date', async () => {
+  const m = await loadUi();
+  const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
+  const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
+  const [, , d3] = WEEK.dates.slice(1).map(d => d.date);
+  // As test_fish_brain_week.mjs: d3's hours stop at 08:00, and a 1 kt gust limit skips the covered hours of both sectors.
+  const short = WEEK.dates.map(d => d.date !== d3 ? d
+    : {...d, points: Object.fromEntries(Object.entries(d.points).map(([k, p]) => [k, {...p, hours: p.hours.filter(h => h.t.slice(11, 13) < '08')}]))});
+  const SKIFF = {mode: 'boat', launch: 'port-san-luis-launch', available: {start: '06:30', end: '10:30'}, fish_min: 90, overhead_min: 30,
+    target: 'nearshore rockfish', species: ['rockfish', 'lingcod'], speed_kt: 12, range_nmi: 20, fuel_gal: 12, reserve_gal: 4, burn_gph: 8, idle_gph: 1,
+    max_gust_kt: 1, max_wave_ft: 8};
+  const r = wk.weekWindow(SKIFF, [d3], {week: {...WEEK, dates: short}, index: read('../catalog/advisor/fish-brain-spots.json'),
+    rules: ['rockfish', 'lingcod'].map(species => ({species, checked: '2026-11-30'})),
+    entrance: {'port-san-luis-launch': {source: 'test entrance review', reviewed_at: WEEK.issued_at, applies: false}}});
+  const part = r.days.find(d => d.date === d3);
+  assert.equal(part.result.decision, 'skip');
+  const go = {date: '2026-12-12', state: 'call', decision: 'go', why: '', result: {decision: 'go', reasons: ['r'], window: {start: '07:00', end: '09:00'}}};
+  const lines = m.weekLines({days: [go, part]});
+  assert.equal(lines[0], 'Sat, Dec 12: Go 07:00-09:00');
+  assert.ok(lines[1].endsWith('(the forecast covers only 04:00-08:00 of this date: the rest of your free time is unknown)'), lines[1]);
+  assert.ok(lines[1].includes(`Skip: ${part.result.reasons[0]}`), lines[1]);
+  // A fully covered skip gets no qualifier.
+  assert.doesNotMatch(m.weekLines({days: [{...part, why: part.result.reasons[0]}]})[0], /covers only/);
 });
