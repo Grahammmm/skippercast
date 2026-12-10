@@ -1,0 +1,10 @@
+{
+  "region": "point-reyes-pigeon",
+  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. Pillar Point Harbor's north rim in NOAA CUSP bulk cell N35W125 (cusp-bulk-20261130) is 5 NOAA rows (12-16: SRC_DATE 1998-04-15, HOR_ACC 7 m, blank SRC_CITA) with no SOURCE_ID, so the approved-subset gate drops them and the harbour rim is open (two open ends at -122.49314 37.50167 and -122.47871 37.50313); the basin then joins the land face and is cut at the breakwater entrance. They are the only NOAA lines closing the harbour; admitted by row and listed approximate.",
+  "admit_noaa_rows": [
+    {
+      "cell": "N35W125",
+      "rows": [12, 13, 14, 15, 16]
+    }
+  ]
+}

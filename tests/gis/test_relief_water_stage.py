@@ -710,6 +710,16 @@ def test_bodega_point_reyes_water_sources_parse():
     assert 'bodega-harbor-entrance' not in {row['id'] for row in closures['closures']}
 
 
+def test_point_reyes_pigeon_water_sources_parse():
+    """The reviewed Point Reyes-Pigeon admission adds only the 5 Pillar Point Harbor north-rim rows; closures unchanged."""
+    data = (repo_root() / 'regions/point-reyes-pigeon/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'point-reyes-pigeon')
+    assert admit == set() and substitutes == [] and extra['open_east_below_lat'] is None
+    assert sorted(extra['admit_rows']) == [('N35W125', index) for index in range(12, 17)]
+    closures = json.loads((repo_root() / 'regions/point-reyes-pigeon/water-closures.json').read_bytes())
+    assert len(closures['closures']) == 5 and 'golden-gate' in {row['id'] for row in closures['closures']}
+
+
 def test_san_diego_water_sources_parse():
     """The reviewed San Diego admission adds the 34 bay-rim/Coronado rows (not 1357/1358) and closes three bay gaps."""
     data = (repo_root() / 'regions/san-diego/water-sources.json').read_bytes()
