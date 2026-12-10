@@ -350,7 +350,7 @@ class GradualRolloutTests(unittest.TestCase):
         # listing. A failed pinned smoke must never reach promotion.
         rollback = DEPLOY_JOB.split('      - name: Roll back after a failed smoke test\n', 1)[1]
         rollback = textwrap.dedent(rollback.split('        run: |\n', 1)[1].split('\n  import_rules:', 1)[0])
-        for scenario in ('compatible', 'different_build', 'bad_canary', 'bad_promoted'):
+        for scenario in ('compatible', 'different_build', 'bad_canary', 'bad_promoted', 'late_version', 'missing_version'):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
                 folder = Path(tmp)
                 (folder / 'scripts').mkdir()
@@ -371,6 +371,10 @@ class GradualRolloutTests(unittest.TestCase):
                         printf '%s\\n' "$*" >> calls
                         case "$1 $2" in
                           'deployments list') exec cat traffic.json;;
+                          'versions view')
+                            # Cloudflare may not list a just-uploaded version yet (code 100146).
+                            echo . >> views
+                            [ "$3" = "$VERSION" ] && [ "$(wc -l < views)" -gt "$VIEW_FAILS" ]; exit;;
                           'versions deploy') set -- "$3" "$4";;
                           'triggers deploy') exit 0;;
                           'rollback '*) set -- "$2@100";;
@@ -389,13 +393,26 @@ class GradualRolloutTests(unittest.TestCase):
                        'SITE': 'https://example.invalid', 'SMOKE': 'failure', 'FAILED_BUILD': 'abcdef0123',
                        'BUILD': 'abcdef0123', 'PRODUCTION_SHA': B, 'DEPLOY_SHA': D, 'GITHUB_RUN_ID': '123',
                        'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_OUTPUT': str(output), 'GITHUB_STEP_SUMMARY': 'summary',
-                       'SCENARIO': scenario, 'PREVIOUS': '1' * 36, 'VERSION': '2' * 36}
+                       'SCENARIO': scenario, 'PREVIOUS': '1' * 36, 'VERSION': '2' * 36,
+                       'VIEW_FAILS': {'late_version': '2', 'missing_version': '99'}.get(scenario, '0')}
                 old, new = env['PREVIOUS'], env['VERSION']
                 (folder / 'traffic.json').write_text(json.dumps([{'created_on': '2026-11-01T00:00:00Z',
                     'versions': [{'version_id': old, 'percentage': 100}]}]))
                 result = subprocess.run(['bash', str(ROOT / 'scripts/cloudflare_rollout.sh')], cwd=folder,
                                         env=env, text=True, capture_output=True, timeout=15)
                 calls = (folder / 'calls').read_text()
+                if scenario == 'missing_version':
+                    # Never routes traffic to a version Cloudflare cannot read back, and leaves
+                    # nothing for the rollback step (rollout_started stays unset).
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f'{new} is still not readable after 12 tries', result.stderr)
+                    self.assertEqual(calls.count(f'versions view {new}'), 12)
+                    self.assertEqual(calls.count('wait 10'), 11)
+                    self.assertNotIn('versions deploy', calls)
+                    self.assertFalse(output.exists())
+                    continue
+                self.assertLess(calls.rindex(f'versions view {new}'), calls.index('versions deploy'))
+                self.assertEqual(calls.count('wait 10'), 2 if scenario == 'late_version' else 0)
                 baseline, share = (100, 0) if scenario == 'different_build' else (90, 10)
                 self.assertIn(f'versions deploy {old}@{baseline} {new}@{share}', calls)
                 self.assertIn(f'wait 30\nsmoke {new} {D}', calls)

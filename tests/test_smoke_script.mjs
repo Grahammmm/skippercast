@@ -14,7 +14,7 @@ import {fileURLToPath} from 'node:url';
 // a rolled-back Worker built before FE-61: / is the v1 shell, /map answers only with ?ui=v2, /coast is its own page.
 const revision = '1'.repeat(40);
 const pin = '12345678-0000-4000-8000-000000000001';
-function site({forgedSignedIn=false, swCache='public, max-age=0, must-revalidate', publicKey='B'.repeat(87), shell='v2', broken='', pinned=false, rollout='123-2'}={}) {
+function site({forgedSignedIn=false, swCache='public, max-age=0, must-revalidate', publicKey='B'.repeat(87), shell='v2', broken='', pinned=false, rollout='123-2', staleDeploy=0, deployReads=[]}={}) {
   const body = shell === 'v2' ? '<body class="landing-body">\n' : '<body class="atlas-app">\n';
   const page = '<!doctype html>\n<html><head><title>SkipperCast</title></head>\n' + body + 'x'.repeat(400000) + '</body></html>';
   const small = title => `<!doctype html><html><head><title>${title}</title></head><body></body></html>`;
@@ -22,7 +22,8 @@ function site({forgedSignedIn=false, swCache='public, max-age=0, must-revalidate
     const json = body => { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(body)); };
     if (pinned && req.headers['cloudflare-workers-version-overrides'] !== `skippercast="${pin}"`) { res.writeHead(409); return res.end(); }
     if (req.url === '/api/health') return json({service: 'SkipperCast', version: '0.3.0', build: 'abcdef0123', revision});
-    if (req.url.startsWith('/deploy.json?smoke=')) return json({commit: revision, rollout});
+    // staleDeploy: the first N reads reach the previous version (its own rollout id), as right after promotion.
+    if (req.url.startsWith('/deploy.json?smoke=')) { deployReads.push(req.url); return json({commit: revision, rollout: deployReads.length <= staleDeploy ? '99-1' : rollout}); }
     if (req.url === '/api/session') return json({signedIn: forgedSignedIn && !!req.headers['oai-authenticated-user-id'], publicKey, signIn: null});
     if (req.url === '/feeds/conditions/latest.json') return json({completed_at: new Date().toISOString()});
     if (req.url === '/sw.js') { res.writeHead(200, {'Content-Type': 'text/javascript', 'Cache-Control': swCache}); return res.end('self.x=1'); }
@@ -66,6 +67,34 @@ test('canary smoke pins every request and rejects a preceding attempt of the sam
   const fail = await smoke({pinned: true, rollout: '123-1'}, {env});
   assert.notEqual(fail.code, 0);
   assert.match(fail.out, /deploy.json did not confirm/);
+});
+
+test('canary smoke reads deploy.json once: a pinned wrong answer fails at once', async () => {
+  const deployReads = [];
+  const env = {SMOKE_VERSION: pin, SMOKE_COMMIT: revision, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', SMOKE_RETRY_SLEEP: '0'};
+  const fail = await smoke({pinned: true, staleDeploy: 1, deployReads}, {env});
+  assert.notEqual(fail.code, 0);
+  assert.match(fail.out, /deploy.json did not confirm .*\(1 tries\)/);
+  assert.equal(deployReads.length, 1);
+});
+
+test('promoted smoke reads deploy.json again while the previous version still answers (runs 48533084770, 48596120847)', async () => {
+  const deployReads = [];
+  const env = {SMOKE_COMMIT: revision, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', SMOKE_RETRY_SLEEP: '0'};
+  const pass = await smoke({staleDeploy: 2, deployReads}, {env});
+  assert.equal(pass.code, 0, pass.out);
+  assert.equal(deployReads.length, 3);
+  assert.equal(new Set(deployReads).size, 3, 'each read has its own query so no cache answers it');
+  assert.match(pass.out, /Waiting for deploy.json to confirm rollout 123-2 \(try 2\)/);
+});
+
+test('promoted smoke still fails after 12 reads of a previous rollout', async () => {
+  const deployReads = [];
+  const env = {SMOKE_COMMIT: revision, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', SMOKE_RETRY_SLEEP: '0'};
+  const fail = await smoke({rollout: '123-1', deployReads}, {env});
+  assert.notEqual(fail.code, 0);
+  assert.match(fail.out, /deploy.json did not confirm the expected commit and rollout attempt \(12 tries\)/);
+  assert.equal(deployReads.length, 12);
 });
 
 test('smoke test fails when forged identity headers are accepted', async () => {

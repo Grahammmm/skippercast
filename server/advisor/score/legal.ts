@@ -93,6 +93,26 @@ export function speciesLegal(rules: readonly Rule[], species: string, dates: rea
   return {species, checked: row ? row.reviewed_at.slice(0, 10) : null, ...(closed.length ? {closed} : {}), ...(double_check.length ? {double_check} : {})};
 }
 
+/**
+ * The Fish Brain spot and week rules gate (wave 2, AGE-2378): every one of the species' own rows, not the first by label.
+ * The table can hold several rows under one key (surfperch: family, redtail and shiner rows; rockfish: closures, gear and
+ * mode rows), and lookupRules orders them by label, so the first is not the season row. A day is open only when the species
+ * has a row and every row is reviewed, in date and open that day; closed only when every row says closed; otherwise
+ * double-check, so an unapproved row or two rows that disagree (a boat closure beside a shore exemption) never read open.
+ * `checked` is the oldest row's review day.
+ */
+export function everyRowLegal(rules: readonly Rule[], species: string, dates: readonly string[]): SpeciesLegal {
+  const rows = rules.filter(r => r.species_key === species && r.applies_as === 'species');
+  const closed: string[] = [], double_check: string[] = [];
+  for (const date of dates) {
+    const seen = new Set(rows.map(row => dayStatus(row, date)));
+    const status: DayStatus = seen.size === 1 ? [...seen][0]! : 'double_check';
+    if (status !== 'open') (status === 'closed' ? closed : double_check).push(date);
+  }
+  const checked = rows.map(r => r.reviewed_at.slice(0, 10)).sort()[0] ?? null;
+  return {species, checked, ...(closed.length ? {closed} : {}), ...(double_check.length ? {double_check} : {})};
+}
+
 /** The trip days on which the table's season leaves out every reef species (each species' rules): no best bet those days. */
 export function shutDays(rulesBySpecies: readonly (readonly Rule[])[], species: readonly string[], dates: readonly string[]): Set<string> {
   if (!species.length) return new Set();

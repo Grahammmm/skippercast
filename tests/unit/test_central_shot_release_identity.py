@@ -1,5 +1,6 @@
 """Shots planning must bind package identity as well as its attested bytes."""
 from argparse import Namespace
+import json
 
 import pytest
 
@@ -100,6 +101,70 @@ def test_explicit_node_used_for_both_version_and_capture(shot_request, tmp_path,
     monkeypatch.setattr(shots, 'capture', capture)
     assert shots.plan(ctx).params['node_major'] == 22
     shots.build(ctx, target)
+
+
+@pytest.fixture
+def harbor(tmp_path, monkeypatch):
+    """Point shots at a synthetic repo whose regions/<id>/region.json carries the given harbor."""
+    repo = tmp_path / 'repo'
+    monkeypatch.setattr(shots, 'repo_root', lambda: repo)
+
+    def write(value):
+        config = repo / 'regions' / REGION / 'region.json'
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({'id': REGION} if value is None else {'id': REGION, 'harbor': value}))
+
+    return write
+
+
+# The release centre is open sea in many regions; its z13/z15 shots then fail QA with "no rendered
+# Chart content" (bodega-point-reyes 12-07, santa-monica-palos-verdes 12-08, monterey-point-sur and
+# santa-barbara-channel 12-10), and each lane re-ran shots with a hand-picked --shots-camera.
+@pytest.mark.parametrize(('value', 'camera'), [
+    ({'name': 'Synthetic Harbor', 'longitude': -122.5, 'latitude': 36.75}, [-122.5, 36.75]),
+    ({'name': 'Harbor outside the release', 'longitude': -121.9, 'latitude': 36.6}, []),
+    ({'name': 'Harbor without a position'}, []),
+    ({'longitude': True, 'latitude': 36.75}, []),
+    (None, []),
+], ids=['harbor-inside', 'harbor-outside', 'no-position', 'not-a-number', 'no-harbor'])
+def test_default_camera_is_the_region_harbor_inside_the_release(shot_request, harbor, monkeypatch, value, camera):
+    monkeypatch.setattr(shots.subprocess, 'check_output', lambda *a, **kw: 'v22.23.1\n')
+    harbor(value)
+    ctx, _, _ = shot_request(REGION, GENERATION)
+    ctx.args.lon = ctx.args.lat = None
+    assert shots.plan(ctx).params['camera'] == camera  # [] = qa_shots.mjs uses the release centre
+
+
+def test_default_camera_without_a_region_config_is_the_release_centre(shot_request, harbor, monkeypatch):
+    monkeypatch.setattr(shots.subprocess, 'check_output', lambda *a, **kw: 'v22.23.1\n')
+    ctx, _, _ = shot_request(REGION, GENERATION)
+    ctx.args.lon = ctx.args.lat = None
+    assert shots.plan(ctx).params['camera'] == []
+
+
+def test_explicit_camera_wins_over_the_harbor_and_is_captured(shot_request, harbor, tmp_path, monkeypatch):
+    harbor({'longitude': -122.5, 'latitude': 36.75})
+    ctx, release, basemap = shot_request(REGION, GENERATION)
+    target = tmp_path / 'capture'
+    target.mkdir()
+    seen = []
+
+    def capture(argv, **kwargs):
+        seen.append(argv[-2:])
+        target.mkdir()
+        (target / 'shots.json').write_text('{}')
+
+    monkeypatch.setattr(shots.subprocess, 'check_output', lambda *a, **kw: 'v22.23.1\n')
+    monkeypatch.setattr(shots, 'capture', capture)
+    assert shots.plan(ctx).params['camera'] == [-123.0, 36.0]
+    shots.build(ctx, target)
+    assert seen == [['-123.0', '36.0']]
+    ctx.args.lon = ctx.args.lat = None
+    (target / 'shots.json').unlink()
+    target.rmdir()
+    target.mkdir()
+    shots.build(ctx, target)
+    assert seen[-1] == ['-122.5', '36.75']  # the default the plan recorded is the one captured
 
 
 @pytest.mark.parametrize(('region', 'generation', 'field'), [

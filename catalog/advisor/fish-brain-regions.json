@@ -251,7 +251,7 @@
         "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/outer-islands-borderland/intelligence.json"
       },
       "broader": null,
-      "relief_pointer": false
+      "relief_pointer": true
     },
     {
       "id": "point-arena-bodega",
@@ -348,7 +348,7 @@
         "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/san-diego/intelligence.json"
       },
       "broader": null,
-      "relief_pointer": false
+      "relief_pointer": true
     },
     {
       "id": "san-pedro-orange-county",
@@ -396,7 +396,7 @@
         "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/santa-barbara-channel/intelligence.json"
       },
       "broader": null,
-      "relief_pointer": false
+      "relief_pointer": true
     },
     {
       "id": "santa-cruz-monterey-bay",
