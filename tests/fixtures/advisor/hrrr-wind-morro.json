@@ -34,7 +34,8 @@
    ],
    "grid_latitude": 35.4423,
    "grid_longitude": -121.0075,
-   "distance_km": 1.42
+   "distance_km": 1.42,
+   "cell": "sea"
   },
   {
    "name": "Estero Bay",
@@ -56,7 +57,8 @@
    ],
    "grid_latitude": 35.3709,
    "grid_longitude": -120.9505,
-   "distance_km": 1.54
+   "distance_km": 1.54,
+   "cell": "sea"
   },
   {
    "name": "Point Buchon",
@@ -78,7 +80,8 @@
    ],
    "grid_latitude": 35.2338,
    "grid_longitude": -120.9409,
-   "distance_km": 0.7
+   "distance_km": 0.7,
+   "cell": "sea"
   },
   {
    "name": "Off Avila",
@@ -100,7 +103,8 @@
    ],
    "grid_latitude": 35.0909,
    "grid_longitude": -120.8274,
-   "distance_km": 1.22
+   "distance_km": 1.22,
+   "cell": "sea"
   },
   {
    "name": "Offshore south \u00b7 inner",
@@ -122,7 +126,8 @@
    ],
    "grid_latitude": 35.0544,
    "grid_longitude": -121.2579,
-   "distance_km": 0.87
+   "distance_km": 0.87,
+   "cell": "sea"
   },
   {
    "name": "Offshore south \u00b7 middle",
@@ -144,7 +149,8 @@
    ],
    "grid_latitude": 35.0581,
    "grid_longitude": -121.4974,
-   "distance_km": 0.93
+   "distance_km": 0.93,
+   "cell": "sea"
   },
   {
    "name": "Offshore south \u00b7 outer",
@@ -166,7 +172,8 @@
    ],
    "grid_latitude": 35.0613,
    "grid_longitude": -121.7369,
-   "distance_km": 1.73
+   "distance_km": 1.73,
+   "cell": "sea"
   },
   {
    "name": "Offshore central \u00b7 inner",
@@ -188,7 +195,8 @@
    ],
    "grid_latitude": 35.3094,
    "grid_longitude": -121.238,
-   "distance_km": 1.51
+   "distance_km": 1.51,
+   "cell": "sea"
   },
   {
    "name": "Offshore central \u00b7 middle",
@@ -210,7 +218,8 @@
    ],
    "grid_latitude": 35.3062,
    "grid_longitude": -121.5102,
-   "distance_km": 1.16
+   "distance_km": 1.16,
+   "cell": "sea"
   },
   {
    "name": "Offshore central \u00b7 outer",
@@ -232,7 +241,8 @@
    ],
    "grid_latitude": 35.3094,
    "grid_longitude": -121.7505,
-   "distance_km": 1.04
+   "distance_km": 1.04,
+   "cell": "sea"
   },
   {
    "name": "Offshore north \u00b7 inner",
@@ -254,7 +264,8 @@
    ],
    "grid_latitude": 35.5576,
    "grid_longitude": -121.25,
-   "distance_km": 0.84
+   "distance_km": 0.84,
+   "cell": "sea"
   },
   {
    "name": "Offshore north \u00b7 middle",
@@ -276,7 +287,8 @@
    ],
    "grid_latitude": 35.5613,
    "grid_longitude": -121.4911,
-   "distance_km": 1.49
+   "distance_km": 1.49,
+   "cell": "sea"
   },
   {
    "name": "Offshore north \u00b7 outer",
@@ -298,7 +310,8 @@
    ],
    "grid_latitude": 35.5575,
    "grid_longitude": -121.7642,
-   "distance_km": 1.53
+   "distance_km": 1.53,
+   "cell": "sea"
   },
   {
    "name": "Offshore south \u00b7 shoreward",
@@ -320,7 +333,8 @@
    ],
    "grid_latitude": 35.057,
    "grid_longitude": -120.9867,
-   "distance_km": 1.44
+   "distance_km": 1.44,
+   "cell": "sea"
   },
   {
    "name": "Offshore middle row \u00b7 shoreward",
@@ -342,23 +356,24 @@
    ],
    "grid_latitude": 35.3052,
    "grid_longitude": -120.9978,
-   "distance_km": 0.61
+   "distance_km": 0.61,
+   "cell": "sea"
   }
  ],
  "license": "NOAA public data (US Government work, no copyright in the US); attribute NOAA NCEP",
- "note": "HRRR model forecast at the nearest 3 km cell to each forecast point (3-hourly steps); wind turned from the model grid to true north. A forecast, not an observation.",
+ "note": "HRRR model forecast at the nearest 3 km cell to each forecast point, or the nearest sea cell when that one is land (3-hourly steps); wind turned from the model grid to true north. A forecast, not an observation.",
  "files": [
   {
    "step": 0,
-   "url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl?dir=%2Fhrrr.20261209%2Fconus&file=hrrr.t18z.wrfsfcf00.grib2&var_UGRD=on&var_VGRD=on&var_GUST=on&lev_10_m_above_ground=on&lev_surface=on&subregion=&leftlon=-125&rightlon=-117&toplat=42.2&bottomlat=32.3",
-   "bytes": 6536,
-   "sha256": "465f476d597111f8abcc91894c361129a4c5838e3a31481755f99ad046ef3eef"
+   "url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl?dir=%2Fhrrr.20261209%2Fconus&file=hrrr.t18z.wrfsfcf00.grib2&var_UGRD=on&var_VGRD=on&var_GUST=on&var_LAND=on&lev_10_m_above_ground=on&lev_surface=on&subregion=&leftlon=-125&rightlon=-117&toplat=42.2&bottomlat=32.3",
+   "bytes": 13428,
+   "sha256": "bbffb3fb61e108eec01a8c914028fde7b26b268b5a95fdeae4c308116b17d21e"
   },
   {
    "step": 3,
-   "url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl?dir=%2Fhrrr.20261209%2Fconus&file=hrrr.t18z.wrfsfcf03.grib2&var_UGRD=on&var_VGRD=on&var_GUST=on&lev_10_m_above_ground=on&lev_surface=on&subregion=&leftlon=-125&rightlon=-117&toplat=42.2&bottomlat=32.3",
-   "bytes": 6059,
-   "sha256": "e19b3c05d5a2894163f265cbdf21215e19cf74cebd20e06ee23bc48fccdf6e8d"
+   "url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl?dir=%2Fhrrr.20261209%2Fconus&file=hrrr.t18z.wrfsfcf03.grib2&var_UGRD=on&var_VGRD=on&var_GUST=on&var_LAND=on&lev_10_m_above_ground=on&lev_surface=on&subregion=&leftlon=-125&rightlon=-117&toplat=42.2&bottomlat=32.3",
+   "bytes": 12940,
+   "sha256": "8d65f2da7b779eddd1191449ae9a1d6182565a2a0aeb0c134e34d6f2e57a3875"
   }
  ]
 }
