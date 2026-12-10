@@ -334,6 +334,35 @@ def test_asset_redirect_never_forwards_the_github_token(monkeypatch, host):
     assert requests[0].get_header('Authorization') == 'Bearer offline-read-token'
 
 
+@pytest.mark.parametrize('codes, outcome', [
+    ([503], 'asset'), ([429, 502], 'asset'), ([500, 502, 503, 504], 'HTTP 504'), ([404], 'HTTP 404'), ([403], 'HTTP 403'),
+])
+def test_asset_download_retries_only_transient_github_errors(monkeypatch, codes, outcome):
+    # Deploy runs 48558771355 and 48584455678 held every region on one asset GET:
+    # retry GitHub 429/5xx a bounded number of times; refuse other codes at once.
+    requests, waits = [], []
+
+    def respond(request):
+        requests.append(request)
+        if len(requests) <= len(codes):
+            raise HTTPError(request.full_url, codes[len(requests) - 1], 'offline', {}, None)
+        return Body(b'asset')
+
+    monkeypatch.setattr(stage, '_open', respond)
+    monkeypatch.setattr(stage.time, 'sleep', waits.append)
+    release = stage.GitHubRelease('offline-read-token')
+    if outcome == 'asset':
+        with release.download(stage.Asset(42, 5)) as stream:
+            assert stream.read() == b'asset'
+        assert len(requests) == len(codes) + 1
+    else:
+        with pytest.raises(stage.StageError, match=f'download refused \\({outcome}\\)'):
+            release.download(stage.Asset(42, 5))
+        assert len(requests) == min(len(codes), len(stage._RETRY_WAITS) + 1)
+    assert waits == list(stage._RETRY_WAITS[:len(requests) - 1])
+    assert all(r.get_header('Authorization') == 'Bearer offline-read-token' for r in requests)
+
+
 def test_real_opener_refuses_redirect_before_forwarding_authorization(monkeypatch):
     # Application checks need to see the 302; urllib's default redirect handler
     # would follow Location first and forward the API Authorization header.
