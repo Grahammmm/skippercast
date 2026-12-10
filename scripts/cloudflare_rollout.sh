@@ -17,6 +17,16 @@ old_only=$(jq -cn --arg old "$PREVIOUS" '[[$old, 100]]')
 new_only=$(jq -cn --arg new "$VERSION" '[[$new, 100]]')
 traffic_is "$old_only" || fail 'Production traffic changed since the source recheck; not routing the candidate.'
 
+# A just-uploaded version can be missing from Cloudflare's versions API for a few
+# seconds; `versions deploy` then fails "could not be found [code: 100146]" (deploy
+# runs 48552440090, 48580677983). Wait until it reads back, before any traffic change.
+views=0
+until $WRANGLER versions view "$VERSION" --config "$CONFIG" >/dev/null 2>&1; do
+  views=$((views + 1))
+  [ "$views" -lt 12 ] || fail "Uploaded version $VERSION is still not readable after $views tries; traffic not changed."
+  sleep 10
+done
+
 # Cloudflare picks a version per request. Different fingerprinted shells/JS/CSS
 # cannot safely share public traffic without cross-version asset routing. Keep that
 # candidate at 0% while exercising it explicitly rather than breaking visitors.
