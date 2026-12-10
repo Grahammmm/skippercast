@@ -143,6 +143,20 @@ class RunnerSwitchTests(unittest.TestCase):
         installs = re.findall(r'(?:if: ([^\n]+)\n\s+)?run: pnpm exec playwright install ([^\n]+)', ci)
         self.assertEqual(installs, [('', '--with-deps chromium')], 'CI must install Chromium and its system dependencies unconditionally')
 
+    def test_browser_installs_first_ensure_the_ubuntu_archive(self):
+        # Some hosted VMs start with no Ubuntu archive in apt's sources (CI run 48548166825 e2e (4)).
+        for name in ('ci.yml', 'e2e-timing.yml'):
+            found = 0
+            for job in yaml.safe_load((ROOT / '.github/workflows' / name).read_text())['jobs'].values():
+                runs = [step.get('run', '') for step in job.get('steps', [])]
+                for index, run in enumerate(runs):
+                    if run.startswith('pnpm exec playwright install --with-deps'):
+                        found += 1
+                        with self.subTest(workflow=name):
+                            self.assertGreater(index, 0)
+                            self.assertEqual(runs[index - 1], 'sh scripts/ensure_ubuntu_apt_source.sh')
+            self.assertGreaterEqual(found, 1, name)  # ci.yml shares one anchored step list across its e2e jobs
+
 
 if __name__ == '__main__':
     unittest.main()

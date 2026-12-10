@@ -235,6 +235,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build Worker and public assets
         run: pnpm build
+      # Some hosted VMs start with no Ubuntu archive in apt's sources, so the next step fails
+      # with "Unable to locate package fonts-unifont" (exit 100). The script adds it when missing.
+      - name: Ubuntu archive in apt sources
+        run: sh scripts/ensure_ubuntu_apt_source.sh
       - name: Install Playwright's Chromium (with system libraries on GitHub-hosted runners)
         run: pnpm exec playwright install --with-deps chromium
       # Playwright splits its own test list, so the shards together run exactly the suite
