@@ -97,12 +97,13 @@ CWF_ZONES = frozenset(f"PZZ{n}" for n in (356, 376, 450, 455, 470, 475, 535, 540
 # NOAA HRRR 3 km winds (registry D0090): 10 m wind and surface gust from the NOMADS grib filter (filter_hrrr_2d; no key,
 # nomads.ncep.noaa.gov has no robots.txt, checked 2026-12-09; NOMADS OPeNDAP is retired, SCN 25-81). One statewide subset
 # per step covers every region's forecast points; it is read once per process and shared by every region, so a daily
-# run makes about 17 requests of ~0.5 MB. The cycle is the newest 00/06/12/18 UTC run whose 48 h step is posted (NOMADS
-# answers "Request for Future Data" until then), read 3-hourly to 48 h so one daily read covers the day after it.
+# run makes 29 sequential requests of ~0.5 MB. The cycle is the newest 00/06/12/18 UTC run whose 48 h step is posted
+# (NOMADS answers "Request for Future Data" until then), read hourly to 18 h (the fishing day: wind shifts and the
+# afternoon sea breeze fall between 3-hourly steps), then 3-hourly to 48 h so one daily read covers the day after it.
 HRRR_FILTER = "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl"
 HRRR_PAGE = "https://nomads.ncep.noaa.gov/gribfilter.php?ds=hrrr_2d"
 HRRR_BOX = {"leftlon": -125, "rightlon": -117, "toplat": 42.2, "bottomlat": 32.3}  # every region forecast point inside
-HRRR_STEPS = tuple(range(0, 49, 3))
+HRRR_STEPS = tuple(range(0, 18)) + tuple(range(18, 49, 3))
 _HRRR_READS = {}  # newest synoptic cycle tried -> (cycle, files, receipts) or the error, for this process
 _HRRR_LOCK = threading.Lock()
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
