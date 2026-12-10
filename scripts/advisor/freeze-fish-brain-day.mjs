@@ -13,6 +13,13 @@
 // feed's CDFW DS582 protected-area polygons (a shore place by every vertex of its public beach line, a sea cell or a pier
 // by its centre and radius): `inside` (wholly in one), `touches` (part in or within 200 m) or clear. The two input files are bound
 // by sha256. Public inputs only: no profile, request or private place.
+//
+// Wave 2 e6 (AGE-2378): optionally (`--systems <gfswave.46215.bull>`) the GFS-Wave station bulletin of the same model run
+// (noaa-gfs-bdp-pds gfs.<date>/<hh>/wave/station/gfswave.t<hh>z.bull_tar), bound by sha256: each avila hour gets
+// `systems`, every wave system the run lists at its point 46215 (Hs over 0.05 m) with period and direction FROM, plus the
+// count of systems over 0.15 m the table left out. The bulletin's direction is where the waves travel TOWARD (checked
+// against the same run's GRIB swell at avila and the 46215 buoy), so it is turned round here. Without it the day is
+// frozen exactly as before.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -72,8 +79,55 @@ export function closureScreen(mpas, habitat, sea) {
   return out;
 }
 
-/** The frozen day from the two published feeds (parsed) and their raw texts. */
-export function freezeDay({intelText, dailyText, date, root = ROOT}) {
+/** The bulletin point each forecast point reads its wave systems from (wave 2 e6): 46215 is GFS-Wave's nearest point to
+ *  Port San Luis (CDIP 076 Diablo Canyon). */
+export const SYSTEMS_POINT = {point: 'avila', station: '46215'};
+const M_TO_FT = 1 / 0.3048;
+const r2 = x => Math.round(x * 100) / 100;
+
+/** A GFS-Wave station bulletin (WAVEWATCH III `.bull`): station, position, model run and, by epoch second, the total
+ *  height (m), the count of systems over 0.15 m not in the table and every listed system (m, s, direction TOWARD).
+ *  Throws on anything it cannot read, so a changed format never reads as calm. */
+export function parseBulletin(text) {
+  const loc = /Location\s*:\s*(\S+)\s+\((\d+(?:\.\d+)?)([NS])\s+(\d+(?:\.\d+)?)([EW])\)/.exec(text);
+  const cyc = /Cycle\s*:\s*(\d{4})(\d\d)(\d\d)\s+(\d{1,2})\s+UTC/.exec(text);
+  if (!loc || !cyc) throw new Error('the wave bulletin has no Location or Cycle line');
+  const [y, mo, d, hh] = cyc.slice(1).map(Number);
+  const run = Date.UTC(y, mo - 1, d, hh) / 1000;
+  const rows = new Map();
+  let last = run - 3600;
+  for (const line of text.split('\n')) {
+    const cells = line.trim().split('|').map(s => s.trim());
+    const dh = /^(\d{1,2})\s+(\d{1,2})$/.exec(cells[1] ?? '');
+    if (cells[0] !== '' || !dh) continue;
+    // The row's day of month and hour, on the first such instant after the previous row (a bulletin spans < 17 days).
+    let t = null;
+    for (let k = 0; k < 40 && t === null; k++) {
+      const c = new Date((last + 3600 * (k + 1)) * 1000);
+      if (c.getUTCDate() === +dh[1] && c.getUTCHours() === +dh[2]) t = last + 3600 * (k + 1);
+    }
+    const head = /^(\d+(?:\.\d+)?)\s+(\d+)(?:\s+(\d+))?$/.exec(cells[2] ?? '');
+    if (t === null || !head) throw new Error(`the wave bulletin row "${line.trim()}" cannot be read`);
+    if (!rows.size && t !== run) throw new Error(`the wave bulletin's first row "${line.trim()}" is not its run time`);
+    const fields = cells.slice(3).filter(Boolean).map(c => {
+      const m = /^(\*\s*)?(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+)$/.exec(c);
+      if (!m) throw new Error(`the wave bulletin cell "${c}" cannot be read`);
+      return {m: +m[2], s: +m[3], toward: +m[4], local_wind: !!m[1]};
+    });
+    rows.set(t, {total_m: +head[1], n: +head[2], unlisted: head[3] === undefined ? 0 : +head[3], fields});
+    last = t;
+  }
+  if (!rows.size) throw new Error('the wave bulletin has no rows');
+  const lat = +loc[2] * (loc[3] === 'S' ? -1 : 1), lon = +loc[4] * (loc[5] === 'W' ? -1 : 1);
+  return {station: loc[1], latitude: lat, longitude: lon, position: `${loc[2]}${loc[3]} ${loc[4]}${loc[5]}`, run: iso(run), rows};
+}
+
+/** One hour's systems from a bulletin row: heights in ft, direction FROM (the bulletin gives TOWARD). */
+const systemsOf = (row, at) => ({at, total_ft: r2(row.total_m * M_TO_FT), unlisted: row.unlisted,
+  fields: row.fields.map(f => ({ft: r2(f.m * M_TO_FT), s: f.s, from: (f.toward + 180) % 360}))});
+
+/** The frozen day from the two published feeds (parsed) and their raw texts (and, optionally, the wave bulletin's). */
+export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText = null}) {
   const intel = JSON.parse(intelText), daily = JSON.parse(dailyText);
   const region = JSON.parse(readFileSync(new URL(`regions/${intel.region_id}/region.json`, root), 'utf8'));
   const index = JSON.parse(readFileSync(new URL('catalog/advisor/fish-brain-spots.json', root), 'utf8'));
@@ -121,6 +175,21 @@ export function freezeDay({intelText, dailyText, date, root = ROOT}) {
   const features = mpa?.data?.geojson?.features ?? [];
   if (!features.length) throw new Error('the daily feed has no DS582 protected-area geometry');
   const sha = text => createHash('sha256').update(text).digest('hex');
+  // Wave 2 e6: the same run's wave systems at the bulletin point, on the forecast point that reads them.
+  let systems = null;
+  if (systemsText !== null) {
+    const b = parseBulletin(systemsText), waveRun = iso(wave.meta.last_run_initialisation_time);
+    if (b.station !== SYSTEMS_POINT.station) throw new Error(`the wave bulletin is for point ${b.station}, not ${SYSTEMS_POINT.station}`);
+    if (b.run !== waveRun) throw new Error(`the wave bulletin is from run ${b.run}, not the GFS-Wave run ${waveRun} the day reads`);
+    const at = `the GFS-Wave run ${b.run} bulletin at point ${b.station} (${b.position})`;
+    for (const h of points[SYSTEMS_POINT.point].hours) {
+      const row = b.rows.get(h.epoch);
+      if (row) h.systems = systemsOf(row, at);
+    }
+    const [, y, mo, d, hh] = /^(\d{4})-(\d\d)-(\d\d)T(\d\d)/.exec(b.run);
+    systems = {path: `noaa-gfs-bdp-pds gfs.${y}${mo}${d}/${hh}/wave/station/gfswave.t${hh}z.bull_tar: gfswave.${b.station}.bull`,
+      station: b.station, latitude: b.latitude, longitude: b.longitude, run: b.run, for_point: SYSTEMS_POINT.point, sha256: sha(systemsText)};
+  }
   const closuresChecked = mpa.data.checked_at ?? mpa.checked_at ?? null;
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
   const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
@@ -128,11 +197,13 @@ export function freezeDay({intelText, dailyText, date, root = ROOT}) {
   return {
     schema_version: 1, version: VERSION, region_id: intel.region_id, label: 'early, unproven', date, timezone: TZ,
     issued_at: intel.generated_at, as_of: asOf,
-    method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.',
+    method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.'
+      + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
       spots: {path: 'catalog/advisor/fish-brain-spots.json', version: index.version},
+      ...(systems ? {systems} : {}),
     },
     models: {
       wind: {id: WIND_MODEL, run: iso(wind.meta.last_run_initialisation_time)},
@@ -147,11 +218,15 @@ export function freezeDay({intelText, dailyText, date, root = ROOT}) {
 export const render = day => `${JSON.stringify(day, null, 1)}\n`;
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [intelPath, dailyPath, date] = process.argv.slice(2);
-  if (!intelPath || !dailyPath || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) throw new Error('usage: freeze-fish-brain-day.mjs <intelligence.json> <daily.json> <YYYY-MM-DD>');
-  const day = freezeDay({intelText: readFileSync(intelPath, 'utf8'), dailyText: readFileSync(dailyPath, 'utf8'), date});
+  const args = process.argv.slice(2), at = args.indexOf('--systems');
+  const systemsPath = at < 0 ? null : args.splice(at, 2)[1];
+  const [intelPath, dailyPath, date] = args;
+  if (!intelPath || !dailyPath || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') || (at >= 0 && !systemsPath))
+    throw new Error('usage: freeze-fish-brain-day.mjs <intelligence.json> <daily.json> <YYYY-MM-DD> [--systems <gfswave.46215.bull>]');
+  const day = freezeDay({intelText: readFileSync(intelPath, 'utf8'), dailyText: readFileSync(dailyPath, 'utf8'), date,
+    systemsText: systemsPath ? readFileSync(systemsPath, 'utf8') : null});
   writeFileSync(new URL(OUT, ROOT), render(day));
   console.log(`${OUT}: ${date}, issued ${day.issued_at}; wind run ${day.models.wind.run}, waves run ${day.models.waves.run}`);
-  for (const [name, p] of Object.entries(day.points)) console.log(`  ${name}: ${p.hours.length} hours`);
+  for (const [name, p] of Object.entries(day.points)) console.log(`  ${name}: ${p.hours.length} hours${p.hours.some(h => h.systems) ? `, ${p.hours.filter(h => h.systems).length} with wave systems` : ''}`);
   for (const [place, hits] of Object.entries(day.closures.places)) if (hits.length) console.log(`  closure ${place}: ${hits.map(h => `${h.how} ${h.name}`).join(', ')}`);
 }

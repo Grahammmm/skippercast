@@ -79,9 +79,12 @@ export interface PierPlace {
   forecast_km: number; centre: [number, number]; radius_m: number; unknowns: Unknown[];
 }
 export interface WavePart {kind: string; ft: number; s: number | null; from: number}
-/** `undirected` (wave 2 e5, only when there is one): a wave train the forecast gives a height for but no direction. */
+/** `undirected` (wave 2 e5, only when there is one): a wave train the forecast gives a height for but no direction.
+ *  `systems` (wave 2 e6, only when frozen with the same run's station bulletin): every wave system the bulletin lists for
+ *  the hour at its point (`at`), with the bulletin's total and its count of systems over 0.15 m left out (`unlisted`). */
 export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust_kt: number | null; wind_from: number | null; wave_ft: number | null; parts: WavePart[];
-  undirected?: Omit<WavePart, 'from'>[]}
+  undirected?: Omit<WavePart, 'from'>[]; systems?: WaveSystems}
+export interface WaveSystems {at: string; total_ft: number; unlisted: number; fields: {ft: number; s: number | null; from: number}[]}
 export interface FrozenDay {
   /** `as_of`: the latest of the forecast issue and the day's alert and closure checks; a replay runs as of it. */
   version: string; date: string; issued_at: string; as_of?: string; direction: string;
