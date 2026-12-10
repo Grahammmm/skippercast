@@ -54,7 +54,7 @@ class Site:
         archive, index = release
         self.pointer: dict = dict(region='fixture-bay', sha256=sha(archive), bytes=len(archive),
                             minzoom=8, maxzoom=10, digest_root_sha256=sha(index['root.json']))
-        stem = f"tiles/relief/fixture-bay/{self.pointer['sha256']}"
+        stem = f"feeds/tiles/relief/fixture-bay/{self.pointer['sha256']}"
         self.archive = stem + '.pmtiles'
         self.prefix = f"{stem}.digests/{self.pointer['digest_root_sha256']}/"
         self.root = self.prefix + 'root.json'

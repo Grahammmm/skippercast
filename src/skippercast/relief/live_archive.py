@@ -56,7 +56,8 @@ def check_archive(pointer, fetch, *, budget=20, _verify_archive_hash: bool = Tru
     ``_verify_archive_hash=False`` is for isolated tile tamper tests only; the
     streaming cap still applies. No tile or range requests are made.
     """
-    stem = f"tiles/relief/{pointer['region']}/{pointer['sha256']}"
+    # The site serves relief objects under feeds/ (web/map/bottom-relief.ts); the bare path is 404.
+    stem = f"feeds/tiles/relief/{pointer['region']}/{pointer['sha256']}"
     archive_key = f'{stem}.pmtiles'
     digest_prefix = f"{stem}.digests/{pointer['digest_root_sha256']}/"
     root_key = f'{digest_prefix}root.json'

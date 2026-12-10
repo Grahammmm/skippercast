@@ -87,7 +87,10 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   assert.equal(sd.cache, 'private, no-store');
   const row = JSON.parse(sd.text);
   // The feeds are unreachable here: the coarse row says what is missing, and never borrows Morro Bay's.
-  assert.deepEqual([row.region_id, row.feed_region, row.precision, row.inputs], ['san-diego', 'san-diego', 'coarse regional estimate — no served map', []]);
+  // A reviewed relief pointer (the region's preview data PR) adds the pointer input and moves the label off "no served map".
+  const sdPointer = read('../catalog/advisor/fish-brain-regions.json').regions.find(r => r.id === 'san-diego').relief_pointer;
+  assert.deepEqual([row.region_id, row.feed_region, row.precision, row.inputs.map(i => i.id)],
+    ['san-diego', 'san-diego', ...(sdPointer ? ['regional, no reviewed grounds', ['relief_map']] : ['coarse regional estimate — no served map', []])]);
   assert.ok(['forecast', 'marine_alerts', 'rules', 'rules_summary'].every(id => row.missing.some(m => m.id === id)), sd.text);
   // A region with its own feed reads the nearshore note that names the one reviewed MOP region; that is not a borrowed input.
   assert.doesNotMatch(sd.text.replace('(MOP sites are reviewed for Morro Bay only)', ''), /morro|avila/i);

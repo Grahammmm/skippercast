@@ -55,7 +55,7 @@ def release(tmp_path):
     digests.write_index(BytesIO(archive), index)
     digest = sha256(archive).hexdigest()
     root_digest = sha256((index / 'root.json').read_bytes()).hexdigest()
-    stem = f'tiles/relief/{REGION}/{digest}'
+    stem = f'feeds/tiles/relief/{REGION}/{digest}'  # the served path (web/map/bottom-relief.ts)
     prefix = f'{stem}.digests/{root_digest}/'
     pointer = dict(region=REGION, generation=GENERATION, sha256=digest, bytes=len(archive),
                    minzoom=8, maxzoom=9, digest_root_sha256=root_digest,
@@ -103,12 +103,16 @@ def site(release, checkout):
     responses['deploy.json'] = 200, {}, encoded({'commit': checkout.deployed})
     requests = []
     encodings = {}
+    agents = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             requests.append((self.command, self.path, self.headers.get('Range')))
             encodings[self.path] = self.headers.get('Accept-Encoding')
+            agents.append(self.headers.get('User-Agent'))
             status, headers, body = responses.get(self.path.removeprefix('/'), (404, {}, b''))
+            if (self.headers.get('User-Agent') or '').startswith('Python-urllib/'):
+                status, headers, body = 403, {}, b''  # as the skippercast.com edge does
             self.send_response(status)
             for key, value in headers.items():
                 self.send_header(key, value)
@@ -126,7 +130,7 @@ def site(release, checkout):
         thread.start()
         try:
             yield SimpleNamespace(base=f'http://127.0.0.1:{server.server_port}',
-                                  responses=responses, requests=requests, encodings=encodings)
+                                  responses=responses, requests=requests, encodings=encodings, agents=agents)
         finally:
             server.shutdown()
             thread.join()
@@ -162,6 +166,7 @@ def test_C1_dispatch_fetches_new_descendant_and_proves_merge_not_head(checkout, 
     assert json.loads(checkout.report.read_bytes()) == report(
         checkout, site, checkout.deployed, verified(release) + [row('contours', 'none-merged', key=CONTOURS)], 'PASS', 8)
     assert site.requests == trace('deploy.json', POINTER, release.archive, release.root, *release.chunks, CONTOURS)
+    assert set(site.agents) == {live_check.USER_AGENT}  # the edge refuses urllib's default agent
 
 
 @pytest.mark.parametrize('case, reason', [

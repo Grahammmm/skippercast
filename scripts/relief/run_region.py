@@ -248,6 +248,24 @@ class Config:
     r8_packet_py: Path = Path(__file__).resolve().with_name('r8_packet.py')
     clock: object = field(default=lambda: datetime.now(timezone.utc))
     spacing_check: object = field(default=unpinned_spacing)
+    node_modules: Path = Path(__file__).resolve().parents[2] / 'node_modules'  # this checkout's, as shots resolves it
+
+
+SHOTS_PACKAGES = ('@playwright/test', 'esbuild')  # what scripts/relief/qa_shots.mjs imports
+
+
+def shots_runtime_problem(cfg):
+    """Why this checkout cannot run the shots stage, or None.
+
+    A fresh producer worktree has no node_modules. Without this check a run spends hours in
+    tiles and contours and only then fails at shots.
+    """
+    missing = [name for name in SHOTS_PACKAGES if not (cfg.node_modules / name / 'package.json').is_file()]
+    if not missing:
+        return None
+    return (f'shots-runtime: {cfg.node_modules} has no {", ".join(missing)} (a fresh worktree does not inherit '
+            "the main clone's packages); install them or copy a matching-lock donor's node_modules into this "
+            'checkout, then rerun')
 
 
 def effective_norm(option, environ=None):
@@ -1061,6 +1079,9 @@ def dry_run(cfg, region, out, norm, through, extra, inputs, missing, basemap, *,
         say(f'  REFUSE {stage} inputs: a real run through {through} needs ' + ', '.join(flags))
     if zone_problem:
         say(f'  REFUSE {zone_problem}')
+    if 'shots' in chain_through(through, extra.get(SKIP, ())) and (shots_problem := shots_runtime_problem(cfg)):
+        say(f'  REFUSE {shots_problem}')
+        refused = True
     for name, ok, detail in check_guards(cfg, out, norm, inputs, basemap=basemap):
         say(f'  {"ok     " if ok else "REFUSE "}{name}: {detail}')
         refused = refused or not ok
@@ -1106,6 +1127,8 @@ def run_chain(cfg, region, out, norm, through, extra, inputs, basemap):
     if not problems and 'zone' in chain_through(through):
         if problem := zone_input_problem(cfg, out, region, extra):
             problems.append(problem)
+    if 'shots' in chain_through(through, extra.get(SKIP, ())) and (problem := shots_runtime_problem(cfg)):
+        problems.append(problem)
     if problems:
         first = 'census-bind' if 'census-bind' in extra else STAGES[0]
         say(f'run_region: refused before {first}: ' + '; '.join(problems))
