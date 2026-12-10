@@ -1,7 +1,7 @@
 """The CoastWatch ERDDAP batch (registry D0001 MUR SST, D0005 ACSPO, D0006 GOES-West, D0009 MUR fronts, D0177 sardine
-habitat) in the daily feed (spec fb-feed-intake-erddap-1210, AGE-2685): every region reads each through the polite
-ERDDAP session; ACSPO/GOES cells keep SST and fronts only at quality level 5, MUR SST only on open sea; missing stays
-null, never 0. Offline: replies shaped as the live 2026-12-10 reads."""
+habitat, D0044 VIIRS chlorophyll anomaly) in the daily feed (spec fb-feed-intake-erddap-1210, AGE-2685): every region
+reads each through the polite ERDDAP session; ACSPO/GOES cells keep SST and fronts only at quality level 5, MUR SST only
+on open sea; missing stays null, never 0. Offline: replies shaped as the live 2026-12-10 reads."""
 from datetime import datetime, timezone
 
 import pytest
@@ -92,6 +92,25 @@ def test_sardine_habitat_probability_zero_kept_fill_null():
     assert [s['potential_habitat_probability'] for s in result['data']['samples']] == [0.12482, 0.0, None]
 
 
+def test_chl_anomaly_keeps_signed_values_and_drops_fill_and_out_of_range():
+    variables = ['chlor_a_diff']
+    attrs = {'chlor_a_diff': {'units': 'mg m^-3', '_FillValue': '-999.0', 'valid_min': '-20.0', 'valid_max': '20.0'}}
+    info = meta(variables, attrs, '-0.0208')
+    info['table']['rows'] = [r if r[0] != 'variable' else [*r[:4], 'time, altitude, latitude, longitude']
+                             for r in info['table']['rows']]  # as served: a one-value altitude axis
+    info['table']['rows'].append(['dimension', 'altitude', '', 'double', 'nValues=1, onlyValue=0.0'])
+    result, client = run('chl-anomaly', {'info': info,
+                                         'grid': grid(variables, ['mg m^-3'], [[-0.412], [0.0], [1.25], [-999.0], [35.0]])})
+    assert result['status'] == 'ok'
+    assert [s['chlor_a_diff'] for s in result['data']['samples']] == [-0.412, 0.0, 1.25, None, None]
+    assert (result['data']['valid_cells'], result['data']['total_cells']) == (3, 5)
+    assert client.urls[0] == 'https://coastwatch.noaa.gov/erddap/info/noaacwN20VIIRSchlanomdifDaily/index.json'
+    assert client.urls[1].startswith('https://coastwatch.noaa.gov/erddap/griddap/noaacwN20VIIRSchlanomdifDaily.json?'
+                                     'chlor_a_diff%5B(2026-12-10T13:00:00Z)%5D%5B0%5D%5B(35.85):2:(34.95)%5D')
+    changed, _ = run('chl-anomaly', {'info': meta(variables, attrs), 'grid': grid(variables, ['mg m-3'], [[0.1]])})
+    assert changed['status'] == 'failed' and 'units' in changed['issue']
+
+
 SEEN = {}
 
 
@@ -117,6 +136,7 @@ def test_every_daily_region_reads_the_batch_through_the_polite_session(monkeypat
         'goes-sst': ('goes-sst', 12, 'https://coastwatch.pfeg.noaa.gov/erddap/info/goes_west/index.html'),
         'mur-fronts': ('mur-fronts', 120, 'https://coastwatch.pfeg.noaa.gov/erddap/info/erdMurFront41USWest/index.html'),
         'sardine-habitat': ('sardine-habitat', 96, 'https://coastwatch.pfeg.noaa.gov/erddap/info/sardine_habitat_modis_v2/index.html'),
+        'chl-anomaly': ('chl-anomaly', 120, 'https://coastwatch.noaa.gov/erddap/info/noaacwN20VIIRSchlanomdifDaily/index.html'),
     }
     assert all(SEEN[k][3](NOW).session is erddap_polite.default_session() for k in collect.ERDDAP_BATCH)
     assert all(erddap_polite.robots_exempt(SEEN[k][2]) for k in collect.ERDDAP_BATCH)  # only approved ERDDAP hosts

@@ -206,6 +206,13 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
       geometry: (_k: string, d: Record<string, unknown>) => `mooring ${String(d.dataset ?? id)} (${rows(d.depths).length} depths)`, variables,
       max_age_hours: max, licence: 'CeNCOOS: may be used and redistributed for free, not intended for legal use; reference CeNCOOS and NOAA',
       read: (d: Record<string, unknown>, now: number) => mooringNow(d, variables, max, now)} as Kind})),
+  // D0044 VIIRS chlorophyll-a anomaly (daily job "chl-anomaly", near-real-time copy): signed mg m^-3 against the
+  // 61-day composite, about 3 days behind upstream, so 120 h from the grid's day; a negative cell is a real value,
+  // cloud stays out (an all-cloud day is unknown).
+  {match: /^chl-anomaly$/, kind: {feed: 'D0044', batch: 4, name: () => 'NOAA-20 VIIRS chlorophyll-a anomaly (daily minus 61-day composite), near real time, 2 km',
+    geometry: () => 'grid 0.04 degree (region box)', variables: ['chlor_a_diff'], max_age_hours: 120,
+    licence: 'NOAA CoastWatch public data: "These data may be redistributed and used without restriction"; attribute NOAA CoastWatch',
+    read: d => gridSummary(d, 'chlor_a_diff', 'chl_anomaly', 3)}},
   ...MODELS.map(m => ({match: new RegExp(`^model-${m.model}$`), kind: {feed: m.feed, batch: 2, name: () => m.name,
     geometry: (_k: string, d: Record<string, unknown>) => `${rows(d.points).length} forecast points (region)`, variables: m.variables,
     max_age_hours: 36, licence: m.licence, units: modelUnits, read: (d: Record<string, unknown>, now: number) => modelNow(d, m.variables, now)} as Kind})),
@@ -461,6 +468,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'sardine-habitat', feed: 'D0177', batch: 4, name: 'NOAA Pacific sardine potential habitat', match: /^sardine-habitat$/, why: 'no sardine habitat read in this region\'s daily feed'},
   {id: 'mooring-del-mar', feed: 'D0026', batch: 4, name: 'Del Mar mooring temperature and salinity profile', match: /^mooring-del-mar$/, why: 'no Del Mar mooring read in this region\'s daily feed (the mooring lies in southern-california and san-diego only)'},
   {id: 'mooring-bml', feed: 'D0147', batch: 4, name: 'Bodega Marine Laboratory seawater intake water quality', match: /^mooring-bml$/, why: 'no Bodega Marine Laboratory intake read in this region\'s daily feed (it lies in bodega-point-reyes only)'},
+  {id: 'chl-anomaly', feed: 'D0044', batch: 4, name: 'NOAA-20 VIIRS chlorophyll-a anomaly', match: /^chl-anomaly$/, why: 'no VIIRS chlorophyll anomaly read in this region\'s daily feed'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];

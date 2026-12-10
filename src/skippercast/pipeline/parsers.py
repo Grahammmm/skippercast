@@ -250,7 +250,7 @@ def erddap_grid(data, meta, variables, kind):
         raise ValueError("ERDDAP grid columns/time units changed")
     expected = {"analysed_sst": "degree_C", "analysis_error": "degree_C", "chlorophyll": "mg m-3",
                 "water_u": "m s-1", "water_v": "m s-1", "sla": "m", "sea_surface_temperature": "degree_C",
-                "potential_habitat_probability": "1"}
+                "potential_habitat_probability": "1", "chlor_a_diff": "mg m^-3"}
     for v in variables:
         if v in expected and unit_map[v] != expected[v]:
             raise ValueError(f"Unexpected {v} units")
