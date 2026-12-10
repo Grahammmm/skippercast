@@ -43,7 +43,7 @@ def make_release(tmp, fixture, payload, *, previous=None):
     pointer.update(region=REGION, sha256=digest, bytes=len(archive), digest_root_sha256=root_digest)
     if previous is not None:
         pointer['previous']['sha256'] = json.loads(previous.pointer)['sha256']
-    stem = f'tiles/relief/{REGION}/{digest}'
+    stem = f'feeds/tiles/relief/{REGION}/{digest}'  # the served path (web/map/bottom-relief.ts)
     archive_key = stem + '.pmtiles'
     prefix = f'{stem}.digests/{root_digest}/'
     root, chunk = prefix + 'root.json', prefix + '8/0_0.json'
