@@ -42,13 +42,50 @@ test('a facing is measured at the swell scale: a 50 m chord spread ignores digit
   assert.ok(Math.abs(diff(s.normal_deg, 270)) <= 2, `normal ${s.normal_deg}`);
   const width = ((s.normal_spread_deg[1] - s.normal_spread_deg[0]) % 360 + 360) % 360;
   assert.ok(width <= 20, `spread ${s.normal_spread_deg}`);
-  // A real curve: half of a 160 m island's shore (about 500 m, one stretch) faces 180 degrees of sea; still unknown.
+  // A real curve: half of a 160 m island's shore (about 500 m, one stretch) faces 180 degrees of sea. Wave 2 (i2) cuts it
+  // once (two pieces of about 250 m, each still about 90 degrees; neither can be cut again into 150 m pieces): unknown.
   const c = [-120.9, 35.4], r = 160;
   const arc = Array.from({length: 61}, (_, i) => { const b = (i * 3) * Math.PI / 180; return [c[0] + r * Math.sin(b) / kx, c[1] + r * Math.cos(b) / 110_540]; });
   const island = q => (Math.hypot((q[0] - c[0]) * kx, (q[1] - c[1]) * 110_540) < r ? 'land' : 'water');
   const curved = shoreStretches({type: 'Feature', properties: props, geometry: {type: 'LineString', coordinates: arc}}, island);
-  assert.equal(curved.length, 1);
-  assert.match(curved[0].unknowns.find(u => u.id === 'aspect')?.why ?? '', /^50 m chord normals span \d+° on this stretch: too curved for one facing$/);
+  assert.deepEqual(curved.map(s => [s.id, s.piece_of]), [['synthetic-1.1', {id: 'synthetic-1', vertices: [0, 30]}], ['synthetic-1.2', {id: 'synthetic-1', vertices: [30, 60]}]]);
+  for (const s of curved) assert.match(s.unknowns.find(u => u.id === 'aspect')?.why ?? '', /^50 m chord normals span \d+° on this stretch: too curved for one facing$/);
+  // Under two pieces' length (a 250 m arc of the same island): not cut, unknown as before.
+  const short = shoreStretches({type: 'Feature', properties: props, geometry: {type: 'LineString', coordinates: arc.slice(0, 31)}}, island);
+  assert.deepEqual(short.map(s => [s.id, s.piece_of ?? null]), [['synthetic-1', null]]);
+  assert.match(short[0].unknowns.find(u => u.id === 'aspect')?.why ?? '', /too curved for one facing$/);
+});
+
+test('wave 2 (i2): a stretch bent at two headlands is cut at each bend, and each straight piece gets its own measured facing', () => {
+  // A staircase shore, a vertex every 10 m, from its northern end: 160 m south (sea to the west), 160 m west (sea to the
+  // north), 270 m south (sea to the west). One 590 m stretch whose 50 m chords span about 90 degrees. Cutting at either
+  // bend adds up to the same spread; the one nearer the middle is taken, and the bent 320 m piece is cut again.
+  const props = {id: 'bend', name: 'Bend', areaId: 'central', substrate: 'rocky', shoreClass: '1A', sourceYear: 2006, access: []};
+  const kx = 111_320 * Math.cos(35.4 * Math.PI / 180), dy = 10 / 110_540, dx = 10 / kx;
+  const lon0 = -120.9, lat0 = 35.4, lat1 = lat0 + 27 * dy, lon1 = lon0 + 16 * dx;
+  const line = [...Array.from({length: 17}, (_, i) => [lon1, lat1 + (16 - i) * dy]), ...Array.from({length: 16}, (_, i) => [lon1 - (i + 1) * dx, lat1]),
+    ...Array.from({length: 27}, (_, i) => [lon0, lat1 - (i + 1) * dy])];
+  const at = q => ((q[0] > lon0 && q[1] < lat1) || (q[0] > lon1 && q[1] < lat1 + 16 * dy) ? 'land' : 'water');
+  const out = shoreStretches({type: 'Feature', properties: props, geometry: {type: 'LineString', coordinates: line}}, at);
+  assert.deepEqual(out.map(s => [s.id, s.piece_of, s.vertices, s.length_m]), [['bend-1.1', {id: 'bend-1', vertices: [0, 16]}, 17, 160],
+    ['bend-1.2', {id: 'bend-1', vertices: [16, 32]}, 17, 160], ['bend-1.3', {id: 'bend-1', vertices: [32, 59]}, 28, 270]]);
+  for (const s of out) assert.ok(!s.unknowns.some(u => u.id === 'aspect'), `${s.id}: ${JSON.stringify(s.unknowns)}`);
+  assert.deepEqual(out.map(s => s.normal_deg), [270, 0, 270]);
+  for (const s of out) assert.deepEqual(s.normal_spread_deg, [s.normal_deg, s.normal_deg], `${s.id} is straight`);
+  // The committed index: every piece names a stretch that is no longer listed, and the pieces cover it end to end.
+  const byParent = new Map();
+  for (const s of INDEX.shore.filter(x => x.piece_of)) byParent.set(s.piece_of.id, [...(byParent.get(s.piece_of.id) ?? []), s]);
+  assert.ok(byParent.size > 0);
+  for (const [id, ps] of byParent) {
+    assert.ok(!INDEX.shore.some(s => s.id === id), `${id} is listed beside its pieces`);
+    assert.deepEqual(ps.map(p => p.id), ps.map((_, k) => `${id}.${k + 1}`));
+    assert.equal(ps[0].piece_of.vertices[0], 0);
+    ps.forEach((p, k) => {
+      assert.equal(p.vertices, p.piece_of.vertices[1] - p.piece_of.vertices[0] + 1);
+      assert.ok(p.length_m >= 149, `${p.id} is ${p.length_m} m`);
+      if (k) assert.equal(p.piece_of.vertices[0], ps[k - 1].piece_of.vertices[1]);
+    });
+  }
 });
 
 test('Estero Bay: Cayucos and Morro Strand have measured facings and differ in shelter toward the WNW-NW', () => {

@@ -141,6 +141,19 @@ def shore_geometry(habitat):
     return out
 
 
+def stretch_geometry(geometry, s):
+    """The points and length of one spots record: a stretch, or (wave 2 i2) a piece of a stretch too curved for one
+    facing, which names that stretch and its vertex span (piece_of). None when neither is found."""
+    if not s.get('piece_of'):
+        return geometry.get(s['id'])
+    parent = geometry.get(s['piece_of']['id'])
+    if parent is None:
+        return None
+    i, j = s['piece_of']['vertices']
+    pts = parent['points'][i:j + 1]
+    return {'points': pts, 'length': sum(metres(pts[k - 1], pts[k]) for k in range(1, len(pts)))}
+
+
 def stations(points, step=STATION_M):
     """Points every `step` m along a polyline (both ends included when the spacing allows)."""
     cum = [0.0]
@@ -373,7 +386,7 @@ def build(tile_dir, metadata_xml=None):
     mosaic = Mosaic(tile_dir)
     places = {}
     for s in spots['shore']:
-        g = geometry.get(s['id'])
+        g = stretch_geometry(geometry, s)
         if g is None or len(g['points']) != s['vertices'] or round_half_up(g['length']) != s['length_m']:
             raise SystemExit(f"{s['id']}: stretch geometry differs from {SPOTS}; rebuild that first")
         if s['normal_deg'] is None:

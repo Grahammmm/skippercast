@@ -25,11 +25,22 @@ def test_stretch_cut_matches_the_spots_builder():
     spots = json.loads((ROOT / hab.SPOTS).read_text())
     features = [f for p in (hab.SHORE_HABITAT, hab.PUBLIC_SHORE) for f in json.loads((ROOT / p).read_text())['features']]
     geometry = hab.shore_geometry({'features': features})
-    assert sorted(geometry) == sorted(s['id'] for s in spots['shore'])
-    for s in spots['shore']:
-        g = geometry[s['id']]
+    shore = spots['shore']
+    assert sorted(geometry) == sorted({s['piece_of']['id'] if s.get('piece_of') else s['id'] for s in shore})
+    for s in shore:
+        g = hab.stretch_geometry(geometry, s)
         assert len(g['points']) == s['vertices'], s['id']
         assert hab.round_half_up(g['length']) == s['length_m'], s['id']
+    # Wave 2 (i2): the pieces of a cut stretch run from its first vertex to its last, neighbours sharing the cut vertex.
+    pieces = {}
+    for s in shore:
+        if s.get('piece_of'):
+            pieces.setdefault(s['piece_of']['id'], []).append(s['piece_of']['vertices'])
+    assert pieces
+    for sid, spans in pieces.items():
+        assert spans[0][0] == 0 and spans[-1][1] == len(geometry[sid]['points']) - 1, sid
+        assert all(a[1] == b[0] for a, b in zip(spans, spans[1:])), sid
+        assert sid not in {s['id'] for s in shore}, sid
 
 
 def profile(slope, n=301, centre=150, z_centre=1.0):
