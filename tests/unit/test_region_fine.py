@@ -149,6 +149,19 @@ def test_native_jobs_invoke_only_fixed_runner(prepared):
         assert job['cwd'] == str(fine.ROOT)
 
 
+def test_qa_support_reaches_native_envelope_qa(prepared):
+    out, record, _, _, doc = prepared
+    support = pin(record.parent / 'support.tif', b'support')
+    doc['inputs']['qa_support'] = support
+    record.write_text(json.dumps(doc))
+    _, args = fine.validate('morro-bay', str(out), str(record))
+    envelope = fine.job_for('morro-bay', str(out), args, 'envelope')
+    assert envelope['argv'][-2:] == ['--qa-support', support['path']]
+    _, runner_args = fine.rr.parse(envelope['argv'][2:])
+    assert fine.stage_extras(runner_args, out)['qa'] == fine.stage_extras(args, out)['qa']
+    assert ['--support', support['path']] == fine.stage_extras(runner_args, out)['qa'][-2:]
+
+
 def test_changed_pinned_input_refuses_before_advancing(prepared, tmp_path, monkeypatch):
     out, record, _, _, doc = prepared
     queue = tmp_path / 'queue'

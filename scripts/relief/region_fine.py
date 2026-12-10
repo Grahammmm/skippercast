@@ -24,8 +24,9 @@ parse, load_inputs, resolve_options = rr.parse, rr.load_inputs, rr.resolve_optio
 input_problem, steps_through, stage_extras = rr.input_problem, rr.steps_through, rr.stage_extras
 
 ROOT = Path(__file__).resolve().parents[2]
-QUEUE = Path('/home/user/agent-work/local-queue')
-QUEUE_PYTHON = Path('/home/user/agent-work/tools/venv-pr816/bin/python')
+AGENT_WORK = Path.home() / 'agent-work'
+QUEUE = AGENT_WORK / 'local-queue'
+QUEUE_PYTHON = AGENT_WORK / 'tools/venv-pr816/bin/python'
 PHASES = ('tiles', 'contours', 'package', 'envelope')
 
 
@@ -86,6 +87,8 @@ def job_for(region, out, args, phase='tiles'):
         argv += ['--node', args.node]
     if phase == 'envelope' and args.shots_camera:
         argv += ['--shots-camera', *args.shots_camera]
+    if phase == 'envelope' and args.qa_support:
+        argv += ['--qa-support', args.qa_support]
     argv = [str(value) for value in argv]
     job = {'owner': 'AGE-2115', 'cwd': str(ROOT), 'argv': argv}
     if phase == 'tiles':
