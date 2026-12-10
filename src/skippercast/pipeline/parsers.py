@@ -1247,7 +1247,8 @@ def glider_profile(text, dataset, bounds, now):
         if kept:
             profile["readings"].append((depth, kept))
     for (at, profile_id), profile in sorted(profiles.items(), key=lambda item: item[0][0], reverse=True):
-        temps = sorted((d, k) for d, k in profile["readings"] if "temperature_c" in k)
+        # by depth only (stable: tied depths keep file order); readings dicts are never compared
+        temps = sorted(((d, k) for d, k in profile["readings"] if "temperature_c" in k), key=lambda item: item[0])
         if len(temps) < GLIDER_MIN_READINGS:
             continue
         levels = []
@@ -1256,7 +1257,8 @@ def glider_profile(text, dataset, bounds, now):
             for _, field, _, _ in GLIDER_VARIABLES.values():
                 near = [(abs(d - target), d, k[field]) for d, k in profile["readings"] if field in k
                         and abs(d - target) <= GLIDER_DEPTH_TOLERANCE]
-                _, measured, (value, qc) = min(near) if near else (None, None, (None, None))
+                _, measured, (value, qc) = (min(near, key=lambda item: item[:2]) if near
+                                            else (None, None, (None, None)))
                 level.update({field: value, f"{field}_qc": qc, f"{field}_depth_m": measured})
             levels.append(level)
         surface = temps[0] if temps[0][0] <= GLIDER_SURFACE_MAX else None

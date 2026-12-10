@@ -116,6 +116,24 @@ def test_job_reads_each_overlapping_glider_and_keeps_one_failure_apart():
     assert len(client.urls) == 3
 
 
+REPEATED_DEPTH = HEAD + SPRAY_UNITS + rows(700, '2026-12-10T19:10:00Z', 36.84, -122.12, [
+    (2.0, 18.4, 33.70, 1, 1), (2.0, 18.6, 33.68, 1, 1), (10.0, 18.1, 33.72, 1, 1), (10.0, 18.3, 33.71, 2, 2),
+    (25.0, 17.9, 33.75, 1, 1)])  # two valid samples at 2 m and at 10 m with different readings
+
+
+def test_profile_with_repeated_depth_and_different_readings_is_kept():
+    p = parsers.glider_profile(REPEATED_DEPTH, 'sp055', MONTEREY, NOW)
+    assert (p['profile_id'], p['kept_temperature_readings'], p['surface_depth_m']) == ('700', 5, 2.0)
+    assert p['surface_temperature_c'] == 18.4  # the first of the tied shallowest rows, in file order
+    levels = {lv['depth_m']: lv for lv in p['levels']}
+    assert (levels[10]['temperature_c_depth_m'], levels[25]['temperature_c']) == (10.0, 17.9)
+    assert (levels[10]['temperature_c'], levels[10]['temperature_c_qc']) == (18.1, 'pass')  # tie: first in file order
+    result, client = run(MONTEREY, {'allDatasets': INDEX, 'sp055-': REPEATED_DEPTH, 'sp999-later': HEAD + SPRAY_UNITS})
+    assert result['status'] == 'ok'
+    assert [(g['dataset'], g['profile_id']) for g in result['data']['gliders']] == [('sp055-20260930T1713', '700')]
+    assert [s['dataset'] for s in result['data']['skipped']] == ['sp999-later']  # no profile there, not a crash
+
+
 def test_job_with_no_glider_in_the_region_is_missing_never_zero():
     result, client = run({'latitude': [40, 41], 'longitude': [-125, -124]}, {'allDatasets': INDEX})
     assert (result['status'], result['data']['gliders'], result['data']['sample_at']) == ('missing', [], None)
