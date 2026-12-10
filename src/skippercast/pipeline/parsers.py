@@ -249,7 +249,7 @@ def erddap_grid(data, meta, variables, kind):
     if not required.issubset(keys) or unit_map.get("time") != "UTC":
         raise ValueError("ERDDAP grid columns/time units changed")
     expected = {"analysed_sst": "degree_C", "analysis_error": "degree_C", "chlorophyll": "mg m-3",
-                "water_u": "m s-1", "water_v": "m s-1"}
+                "water_u": "m s-1", "water_v": "m s-1", "sla": "m"}
     for v in variables:
         if v in expected and unit_map[v] != expected[v]:
             raise ValueError(f"Unexpected {v} units")

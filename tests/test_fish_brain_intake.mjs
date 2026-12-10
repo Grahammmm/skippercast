@@ -40,7 +40,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'hab-sampling', 'hrrr-wind', 'ifcb-imaging', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'hab-sampling', 'hrrr-wind', 'ifcb-imaging', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'ssh-anomaly', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -364,6 +364,34 @@ test('Fish Brain intake: the NCEI PDO index (daily job "climate-pdo" shape) is a
   const none = byId(intake.intakeLayers(feed(), NOW))['climate-pdo'];
   assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0113', 3, 'unknown', null]);
   assert.match(none.why, /no NCEI PDO index/);
+});
+
+test('Fish Brain intake: CoastWatch sea level anomaly (daily job "ssh-anomaly", ERDDAP grid shape) is a dated grid layer; empty or old is unknown', () => {
+  // The source as parsers.erddap_grid writes it (values from the live Morro Bay read of 2026-12-10), dated ~2 days before NOW.
+  const day = '2026-12-07T00:00:00Z';
+  const data = {sample_at: day, units: {time: 'UTC', latitude: 'degrees_north', longitude: 'degrees_east', sla: 'm'}, kind: 'ssh-anomaly',
+    valid_cells: 3, total_cells: 4, license: 'Data courtesy of NOAA; Sentinel data courtesy of Copernicus Program; Generated using AVISO+ products.',
+    samples: [{time: day, latitude: 35.125, longitude: -121.125, sla: 0.3023}, {time: day, latitude: 35.125, longitude: -120.875, sla: 0.3369},
+      {time: day, latitude: 35.375, longitude: -121.125, sla: 0.3459}, {time: day, latitude: 35.375, longitude: -120.625, sla: null}]};
+  const ssh = (d, opts, at = NOW) => { const f = feed(); f.sources['ssh-anomaly'] = src('ssh-anomaly', d, {max: 96, ...opts})[1];
+    return byId(intake.intakeLayers(f, at))['ssh-anomaly']; };
+  const s = ssh(data);
+  assert.deepEqual([s.feed, s.batch, s.state, s.geometry, s.valid_at, s.age_hours, s.max_age_hours],
+    ['D0307', 4, 'current', 'grid 0.25 degree (region box)', '2026-12-07T00:00:00.000Z', 44, 96]);
+  assert.deepEqual(s.variables, [{name: 'sla', units: 'm'}]);
+  assert.match(s.licence, /AVISO\+/);
+  // Cells without data stay out of the summary, never 0; no coordinate leaves the layer.
+  assert.deepEqual(s.values, {cells_with_data: 3, cells: 4, mean_sla_m: 0.328, min_sla_m: 0.302, max_sla_m: 0.346});
+  assert.ok(!/latitude|longitude/.test(JSON.stringify(s)), 'no coordinate in the layer');
+  // Past 96 h from the grid's day, an all-empty grid, or a failed read: unknown, values withheld.
+  const late = ssh(data, {}, Date.parse('2026-12-11T01:00:00Z'));
+  assert.deepEqual([late.state, late.values], ['unknown', null]);
+  const empty = ssh({...data, valid_cells: 0, samples: data.samples.map(c => ({...c, sla: null}))}, {status: 'missing'});
+  assert.deepEqual([empty.state, empty.values], ['unknown', null]);
+  assert.equal(ssh(data, {status: 'failed'}).state, 'unknown');
+  const none = byId(intake.intakeLayers(feed(), NOW))['ssh-anomaly'];
+  assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0307', 4, 'unknown', null]);
+  assert.match(none.why, /no CoastWatch sea level anomaly/);
 });
 
 test('Fish Brain intake: CalHABMAP sampling (daily job "hab-sampling" shape) keeps sites sampled in the last 21 days; older ones are withheld', () => {
