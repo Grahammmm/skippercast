@@ -17,8 +17,8 @@ dependencies = []
 [project.optional-dependencies]
 # Scheduled ocean collectors: NetCDF/GRIB decoders (requirements-ocean.txt).
 ocean = ["numpy==2.5.3", "netCDF4==1.7.5.1.post1", "scipy==1.17.1", "eccodes==2.50.1"]
-# Daily NOAA SST subset parser (requirements-sst.txt).
-sst = ["numpy==2.5.3", "scipy==1.17.1"]
+# Daily NOAA SST subset parser and HRRR wind GRIB decoder (requirements-sst.txt).
+sst = ["numpy==2.5.3", "scipy==1.17.1", "eccodes==2.50.1"]
 # Original-survey and seafloor geometry (requirements-survey.txt); Python 3.12+ in CI.
 survey = [
     "numpy==2.5.3",

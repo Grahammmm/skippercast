@@ -190,7 +190,7 @@ version and switch the default in one PR.
    `stacking_sha256`, `base` (an indexed nearshore version), `kit_zip_sha256`,
    `fragment` (`generated/maplibre-layers-v<X.Y.Z>.json`),
    `fragment_canonical_sha256` (the kit's own fragment digest, from the private
-   kit parity run on AgentOrange, `scripts/style/kit_layers_parity.py`) and
+   kit parity run on the ops host, `scripts/style/kit_layers_parity.py`) and
    `"status": "rolling"`. Set `layers_default` to the new id.
 3. Generate and check:
 
@@ -256,7 +256,7 @@ merge on required CI and independent review, and let the normal deploy follow.
   one to fix.
 - The nearshore parity run against the private kit
   (`scripts/style/kit_parity.py`) and the layers parity run
-  (`scripts/style/kit_layers_parity.py`) run on AgentOrange only; the kit is not
+  (`scripts/style/kit_layers_parity.py`) run on the ops host only; the kit is not
   in the repository.
 - This runbook never starts a region build. `run_region.py` is attended and
   guarded; use it only with `--dry-run` here.

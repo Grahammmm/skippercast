@@ -11,7 +11,7 @@ per missing record) and keeps one GitHub issue per feed per staleness event, lab
   * unknown     -> a crashed check (or a stale report naming no feed) opens one `freshness-check` issue and leaves
                    every per-feed issue open: not knowing is not a recovery.
 
-Same shape as AgentOrange's bin/unitfeed.py + bin/alertowner.py (modes/ALERTS.log: one line when first seen, a
+Same shape as the ops host's bin/unitfeed.py + bin/alertowner.py (modes/ALERTS.log: one line when first seen, a
 `still: N h` line on a fixed interval, a closed line). Runs from the hourly Live feed freshness workflow
 (.github/workflows/feed-freshness.yml); it replaces that workflow's old "comment the whole message every hour" and
 "close everything" stale-feed steps. The issue lands in the repository's notifications: the owner and anyone

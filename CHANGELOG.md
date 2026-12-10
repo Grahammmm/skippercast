@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fish Brain (admin preview): a boat or kayak answer from Morro Bay now says what the Coast Guard's last bar report read and when (NWS Local Bar Observations). A report from the trip date stops every crossing after it when the bar is closed, or restricted for a kayak; a boat under a length restriction cannot be recommended, since its length is not asked. A report never clears the bar. Early and unproven.
+- Fish Brain (admin preview): when NWS wraps a beach surf-height line in its Surf Zone Forecast mid-sentence, the line is now read whole (its highest height) instead of dropping that forecast period.
 
 - Fish Brain (admin preview): one place can now be asked with the angler's own free time and limits instead of the stated defaults (surf limit ashore, gust limit on a pier, speed, range, fuel and sea limits by boat, paddle speed, range, wind and sea limits by kayak). The answer names what was changed. NWS alerts, beach hazards, closures, the rules table, the kayak small-craft rule and bar or entrance checks still apply whatever the limits.
 

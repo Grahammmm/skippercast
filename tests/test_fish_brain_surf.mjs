@@ -64,6 +64,28 @@ test('UGC lines, period names and surf lines parse as NWS writes them; the unrea
   assert.equal(periods[0].hours[0], '2026-12-10T06:00:00-08:00', 'hour keys match the frozen day');
 });
 
+// Wave 2 g (AGE-2378): NWS wraps a facing's surf line mid-sentence. The LOX SRF issued 2026-12-09 20:32Z (12:32 PM PST)
+// wrote this period, and the parser used to read "feet Thursday." as a line of its own, find no number and drop the period.
+test('a wrapped surf line continues its facing: the highest number of the whole sentence, the period kept', () => {
+  const seg = ['CAZ340-346-101045-', 'San Luis Obispo County Beaches-', 'Santa Barbara Central Coast Beaches-', '1232 PM PST Wed Dec 9 2026', '',
+    '...HIGH SURF ADVISORY THROUGH 9 PM SATURDAY...', '', '.THIS AFTERNOON THROUGH THURSDAY...',
+    'Surf Height...................Northwest Facing Beaches - 12 to 16 feet with local sets',
+    '                              to 18 feet today, decreasing to 10 to 15 feet Thursday.',
+    '                              Southwest Facing Beaches - 5 to 8 feet, decreasing to 4 to 7',
+    '                              feet Thursday.',
+    'Thunderstorm Potential........None expected.', 'Remarks.......................West swell.', '',
+    '.FRIDAY...', 'Surf Height...................Northwest Facing Beaches - 12 to 16 feet.', '                              Southwest Facing Beaches - 5 to 8 feet.',
+    'Remarks.......................West swell.', ''].join('\n');
+  const {periods, dropped} = parseSegment(seg, '2026-12-09T20:32:00Z');
+  assert.deepEqual(dropped, []);
+  assert.deepEqual(periods.map(p => [p.name, p.lines.map(l => [l.facing, l.max_ft])]),
+    [['THIS AFTERNOON THROUGH THURSDAY', [['Northwest', 18], ['Southwest', 8]]], ['FRIDAY', [['Northwest', 16], ['Southwest', 8]]]]);
+  assert.equal(periods[0].lines[0].text, 'Northwest Facing Beaches - 12 to 16 feet with local sets to 18 feet today, decreasing to 10 to 15 feet Thursday');
+  // A bare continuation under an unfaced line joins it too: one line, its highest number.
+  const bare = parseSegment('CAZ340-346-100000-\nX-\n\n.THURSDAY...\nSurf Height...................3 to 5 feet with sets\n                              to 7 feet.\n', '2026-12-09T09:42:00Z');
+  assert.deepEqual(bare.periods[0].lines.map(l => [l.facing, l.max_ft]), [[null, 7]]);
+});
+
 test('a replay uses only the latest issue made by its as-of and not expired', () => {
   assert.equal(issueAt(SURF, 'CAZ340', Date.parse(DAY.as_of)).issued_at, '2026-12-08T10:19:00Z');
   assert.equal(issueAt(SURF, 'CAZ340', Date.parse(WEEK.as_of)).issued_at, '2026-12-08T22:35:00Z');

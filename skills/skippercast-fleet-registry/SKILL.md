@@ -32,10 +32,10 @@ Nothing schedules this skill yet: an agent session runs it on request. These
 parts of #468 are **not built**, and the skill names them as gaps instead of
 working around them:
 
-- the AgentOrange host check `scripts/agentorange/check_host.sh` and the host
+- the ops-host check `scripts/<ops-host>/check_host.sh` and the host
   profile `docs/operations/agentorange.md`;
 - the status script `scripts/check_registry.py`;
-- Hermes scheduling of the skill, and Telegram alerts (the AgentOrange side
+- Hermes scheduling of the skill, and Telegram alerts (the ops-host side
   belongs to Codex's trial and coordinator work);
 - a workflow that runs `watch-check`, `report` or `coverage-status` against the
   live registry. Those commands read the Worker with the fleet-job identity,
@@ -179,8 +179,8 @@ One short message, counts only, no names or ids:
 
 ## Install
 
-On AgentOrange, symlink this folder from the repository checkout the
-`AGENTS.md` AgentOrange section names, so it updates with `git pull`. For
+On the ops host, symlink this folder from the repository checkout the
+`AGENTS.md` ops-host section names, so it updates with `git pull`. For
 Claude Code: `ln -s "$PWD/skills/skippercast-fleet-registry" ~/.claude/skills/`
 from the checkout root. Where Hermes and Codex load skills is not recorded in
 this repository yet: that is part of #468's foundation step (the host profile).

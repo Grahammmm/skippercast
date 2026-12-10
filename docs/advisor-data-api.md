@@ -1,6 +1,6 @@
 # SkipperCast data API (the Fishing Friend's data door), v1
 
-Spec 012 FR-004 / SC-003 (AgentOrange `specs/012-fishing-friend-brain`): every advisor
+Spec 012 FR-004 / SC-003 (ops repo `specs/012-fishing-friend-brain`): every advisor
 tool reads SkipperCast data through one documented API, and a future SkipperCast MCP server
 exposes the same list. This page is that list. `tests/test_advisor_data_door.mjs` keeps it
 equal to the code.

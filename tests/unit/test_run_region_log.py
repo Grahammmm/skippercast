@@ -149,3 +149,25 @@ def test_interrupted_run_keeps_its_finished_steps(box, monkeypatch):
     _, doc = the_log(box)
     assert [s['step'] for s in doc['steps']] == ['select', 'mosaic']
     assert (doc['outcome'], doc['exit']) == ('interrupted', 130)
+
+
+def test_own_stop_file_ends_the_run_before_the_next_stage_and_frees_it(box, capsys):
+    # AGE-828 (PIPELINE-BUG AGE-1671 d4a4033c): a lane ends its superseded build with an ordinary
+    # file write; unattended runs cannot stop a unit.
+    stop = box.slots / f'stop-morro-bay-{NOW:%Y%m%dT%H%M%SZ}-p424242'
+    box.codes({}, trip_after='mosaic', trip_file=str(stop))
+    assert box.run(through='tiles') == RR.EXIT_STOPPED == 6
+    assert box.ran() == ['select', 'mosaic']
+    _, doc = the_log(box)
+    assert doc['stop_file'] == str(stop)
+    assert (doc['outcome'], doc['exit']) == ('stopped', 6)
+    assert doc['reason'] == f'stopped by stop file before tiles: {stop} present'
+    out = capsys.readouterr().out.splitlines()
+    assert f'run_region: to stop this run before its next stage, create {stop}' in out
+    assert out[-1] == f'run_region: {doc["reason"]}'
+    # Lock and slot are free, and the next run has its own name, so the old file does not stop it.
+    box.codes({})
+    box.cfg.clock = lambda: NOW.replace(second=1)
+    assert box.run(through='tiles') == 0
+    assert box.ran()[-1] == 'tiles'
+    assert stop.exists()

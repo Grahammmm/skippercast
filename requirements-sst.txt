@@ -1,3 +1,5 @@
 # NOAA THREDDS NetCDF classic subset parser for the daily public SST feed.
 numpy==2.5.3
 scipy==1.17.1
+# GRIB2 decoder for the daily NOAA HRRR wind read (pipeline/collect.py hrrr-wind); same pin as requirements-ocean.txt.
+eccodes==2.50.1

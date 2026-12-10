@@ -35,7 +35,7 @@ complete, so a `--project` run saves rows but publishes nothing.
   Cold rows have some, so cold transfer bytes are a lower bound; `body_bytes` sums the bodies.
 - Not measured: 3D terrain rendering, forecast and feed bytes (blocked), service-worker caching.
 
-## Local run (2026-11-02, AgentOrange, branch merged with main at 42cfe12d)
+## Local run (2026-11-02, ops host, branch merged with main at 42cfe12d)
 
 | View | Project | Pass | Requests | Transfer B | Cache reused | Reused from cold | Tiles | Feeds | API | Settled |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

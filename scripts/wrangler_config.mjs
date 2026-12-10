@@ -196,7 +196,11 @@ export function deployConfig(text, databaseId, bucket, domains = '', {queues = f
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === '--snapshot') {
     // Written after pnpm build, which clears dist/client, and before Wrangler uploads assets.
-    writeFileSync(process.argv[4], JSON.stringify(deploySnapshot(process.argv[3], process.env), null, 2) + '\n');
+    const snapshot = deploySnapshot(process.argv[3], process.env);
+    const rollout = `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`;
+    // Disambiguate manual redeploys of the same commit; never copy arbitrary env values.
+    if (/^\d+-\d+$/.test(rollout)) snapshot.rollout = rollout;
+    writeFileSync(process.argv[4], JSON.stringify(snapshot, null, 2) + '\n');
   } else if (process.argv[2] === '--summary') {
     writeFileSync(process.env.GITHUB_STEP_SUMMARY, deploySummary(JSON.parse(readFileSync(process.argv[3], 'utf8'))), {flag: 'a'});
   } else {

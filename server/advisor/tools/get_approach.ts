@@ -1,4 +1,4 @@
-// get_approach (spec 012 check 2, AgentOrange AGE-937): how to answer this person for the way they fish, from
+// get_approach (spec 012 check 2, ops tracker AGE-937): how to answer this person for the way they fish, from
 // the reviewed audience playbook and species driver cards (answers/audience.ts). The mode is the one the model
 // passes (from what they said), else the contact's saved fishing_mode; with neither it returns need_mode and the
 // one short question, so the Friend asks once and saves the answer with update_profile. The region is the named
