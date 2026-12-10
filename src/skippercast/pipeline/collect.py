@@ -373,10 +373,11 @@ def model_loader(model, points=None):
 
 
 def hrrr_url(cycle, step):
-    """The NOMADS grib-filter URL of one HRRR step: 10 m u/v and surface gust over `HRRR_BOX`."""
+    """The NOMADS grib-filter URL of one HRRR step: 10 m u/v, surface gust and land cover over `HRRR_BOX`."""
     return HRRR_FILTER + "?" + urlencode({
         "dir": f"/hrrr.{cycle:%Y%m%d}/conus", "file": f"hrrr.t{cycle:%H}z.wrfsfcf{step:02d}.grib2", "var_UGRD": "on",
-        "var_VGRD": "on", "var_GUST": "on", "lev_10_m_above_ground": "on", "lev_surface": "on", "subregion": "", **HRRR_BOX})
+        "var_VGRD": "on", "var_GUST": "on", "var_LAND": "on", "lev_10_m_above_ground": "on", "lev_surface": "on",
+        "subregion": "", **HRRR_BOX})
 
 
 def _hrrr_read(client, newest):

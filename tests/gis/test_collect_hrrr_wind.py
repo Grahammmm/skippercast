@@ -1,7 +1,8 @@
 """Fish Brain feed intake (AGE-2170): the daily feed reads NOAA HRRR 3 km wind (D0090) from NOMADS grib-filter subsets,
 once per run for every region, at each region's forecast points under its own kind. The wind is turned from the HRRR
 grid to true north; a changed product, error page or point outside the grid read fails; a step not posted yet makes
-the job read the previous cycle. Fixtures: real NOMADS subsets of the 2026-12-09 18Z run (f00, f03) around Morro Bay."""
+the job read the previous cycle. A point whose nearest cell is land reads the nearest sea cell (HRRR land cover).
+Fixtures: real NOMADS subsets of the 2026-12-09 18Z run (f00, f03, with LAND) around Morro Bay."""
 from datetime import datetime, timezone
 import json
 import math
@@ -52,7 +53,7 @@ def test_each_point_reads_its_nearest_cell_with_wind_turned_to_true_north():
     assert (r['cycle'], r['sample_at'], r['valid_through'], r['steps']) == ('2026-12-09T18:00:00Z', '2026-12-09T18:00:00Z', '2026-12-09T21:00:00Z', [0, 3])
     assert r['units'] == {'wind_kn': 'kn', 'gust_kn': 'kn', 'wind_from_deg': 'degrees from, true'}
     for (name, lat, lon), p in zip(POINTS, r['points']):
-        assert (p['name'], p['latitude'], p['longitude']) == (name, lat, lon) and p['distance_km'] <= 3
+        assert (p['name'], p['latitude'], p['longitude'], p['cell']) == (name, lat, lon, 'sea') and p['distance_km'] <= 3
         assert [h['time'] for h in p['hours']] == ['2026-12-09T18:00:00Z', '2026-12-09T21:00:00Z']
         for blob, h in zip((F00, F03), p['hours']):
             u, v, cell = raw_grid_wind(blob, lat, lon)
@@ -65,6 +66,19 @@ def test_each_point_reads_its_nearest_cell_with_wind_turned_to_true_north():
     # At Morro Bay the turn is about -14.6 degrees (west of the grid's 97.5 W orientation).
     assert -15 < math.sin(math.radians(38.5)) * (r['points'][0]['grid_longitude'] + 97.5) < -14
     json.dumps(r, allow_nan=False)
+
+
+def test_a_point_on_land_reads_the_nearest_sea_cell_and_one_far_inland_stays_marked_land():
+    # Los Osos: its nearest cell (0.3 km) is land; the nearest sea cell (Morro Bay estuary mouth) is 4.4 km away.
+    # Paso Robles: no sea cell within 10 km, so it keeps its nearest cell and says land.
+    r = parsers.hrrr_wind({0: F00, 3: F03}, CYCLE, [('Los Osos', 35.31, -120.83), ('Paso Robles', 35.63, -120.69)])
+    shore, inland = r['points']
+    assert (shore['cell'], shore['grid_latitude'], shore['grid_longitude'], shore['distance_km']) == ('sea', 35.3323, -120.87, 4.39)
+    for blob, h in zip((F00, F03), shore['hours']):
+        u, v, _ = raw_grid_wind(blob, shore['grid_latitude'], shore['grid_longitude'])
+        assert h['wind_kn'] == round(math.hypot(u, v) * KT_PER_MS, 1)
+    assert (inland['cell'], inland['distance_km']) == ('land', 1.01)
+    assert all(h['wind_kn'] is not None for h in inland['hours'])
 
 
 def without(blob, name):
@@ -84,6 +98,7 @@ def without(blob, name):
     ({0: F00}, datetime(2026, 12, 9, 12, tzinfo=timezone.utc), POINTS, 'not from the requested cycle'),
     ({3: F00}, CYCLE, POINTS, 'not from the requested cycle and step'),
     ({0: without(F00, 'gust')}, CYCLE, POINTS, 'lacks gust'),
+    ({0: without(F00, 'lsm')}, CYCLE, POINTS, 'lacks lsm'),
     ({0: F00 + split_messages(F00)[1]}, CYCLE, POINTS, 'unexpected or repeated'),
     ({0: F00}, CYCLE, [('Cape Mendocino', 40.4, -124.5)], 'outside the HRRR grid read'),
     ({}, CYCLE, POINTS, 'No HRRR forecast step'),
@@ -106,6 +121,7 @@ class GribClient:
         GribClient.urls.append(url)
         q = {k: v[0] for k, v in parse_qs(urlsplit(url).query, keep_blank_values=True).items()}
         assert {k: float(q[k]) for k in collect.HRRR_BOX} == collect.HRRR_BOX and q['subregion'] == ''
+        assert all(q[k] == 'on' for k in ('var_UGRD', 'var_VGRD', 'var_GUST', 'var_LAND', 'lev_10_m_above_ground', 'lev_surface'))
         key = (q['dir'][6:14], q['file'][6:8], int(q['file'][-8:-6]))
         if key not in GribClient.posted:
             raise http.HTTPStatusError('HTTP 403', 403)

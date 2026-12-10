@@ -875,6 +875,8 @@ def ifcb_sites(reads, now):
 # NOAA HRRR fields the hrrr-wind job reads (NOMADS filter_hrrr_2d subset): GRIB2 shortName -> (typeOfLevel, level).
 HRRR_FIELDS = {"10u": ("heightAboveGround", 10), "10v": ("heightAboveGround", 10), "gust": ("surface", 0)}
 HRRR_NEAREST_KM = 3.0  # HRRR cells are 3 km: a point farther than this from the nearest cell is outside the grid read
+HRRR_MASK = ("lsm", "surface", 0)  # HRRR land cover (LAND, 0-1): a cell at 0.5 or more is land
+HRRR_WATER_KM = 10.0  # a point whose nearest cell is land takes the nearest sea cell within this distance
 
 
 def _lambert_cone(latin1, latin2):
@@ -889,9 +891,12 @@ def hrrr_wind(files, cycle, points):
     """NOAA HRRR 3 km 10 m wind and surface gust (registry D0090) at the region's forecast points.
 
     `files` maps a forecast step (hours) to the GRIB2 bytes NOMADS returned for it; `cycle` is the model run (UTC) and
-    `points` the region's (name, latitude, longitude). Every message must be one of `HRRR_FIELDS` at that cycle and step,
-    on one Lambert grid in m/s, each exactly once per step, else the job fails (an error page or changed product is never
-    misread). Each point takes the nearest cell (over 3 km away: the point is outside the grid read, the job fails).
+    `points` the region's (name, latitude, longitude). Every message must be one of `HRRR_FIELDS` (in m/s) or the land
+    cover `HRRR_MASK` at that cycle and step, on one Lambert grid, each exactly once per step, else the job fails (an
+    error page or changed product is never misread). Each point takes the nearest cell (over 3 km away: the point is
+    outside the grid read, the job fails);
+    when that cell is land (the step's HRRR land cover, `HRRR_MASK`), the nearest sea cell within `HRRR_WATER_KM`, so
+    an island or shore point reads marine wind. `cell` says which ("land" only when no sea cell is that close).
     HRRR u and v are relative to the grid; they are turned to true north (the cell's longitude minus the grid's
     orientation longitude, times the cone constant) before the direction the wind comes from is taken. A missing value
     stays None, never calm. `sample_at` is the cycle; `valid_through` its last step.
@@ -903,7 +908,7 @@ def hrrr_wind(files, cycle, points):
     if not files:
         raise ValueError("No HRRR forecast step read")
     out = [{"name": n, "latitude": la, "longitude": lo, "hours": []} for n, la, lo in points]
-    grid, picks, angles = None, [], []
+    grid, picks, angles = None, None, []
     for step in sorted(files):
         fields = {}
         for message in split_messages(files[step]):
@@ -912,10 +917,14 @@ def hrrr_wind(files, cycle, points):
                 def get(key):
                     return eccodes.codes_get(handle, key)
                 name = get("shortName")
-                if HRRR_FIELDS.get(name) != (get("typeOfLevel"), get("level")) or name in fields:
+                level = (get("typeOfLevel"), get("level"))
+                mask = (name, *level) == HRRR_MASK
+                if (not mask and HRRR_FIELDS.get(name) != level) or name in fields:
                     raise ValueError(f"HRRR step {step}: unexpected or repeated field {name}")
-                if get("gridType") != "lambert" or get("units") != "m s**-1" or get("stepType") != "instant":
-                    raise ValueError(f"HRRR step {step}: {name} is not an instant Lambert field in m/s")
+                if get("gridType") != "lambert" or get("units") != ("(0 - 1)" if mask else "m s**-1") \
+                        or get("stepType") != "instant":
+                    raise ValueError(f"HRRR step {step}: {name} is not an instant Lambert field in "
+                                     f"{'0-1' if mask else 'm/s'}")
                 if (get("dataDate"), get("dataTime"), get("endStep")) != (int(f"{cycle:%Y%m%d}"), cycle.hour * 100, step):
                     raise ValueError(f"HRRR step {step}: {name} is not from the requested cycle and step")
                 key = tuple(get(k) for k in ("Ni", "Nj", "LoVInDegrees", "Latin1InDegrees", "Latin2InDegrees",
@@ -924,29 +933,37 @@ def hrrr_wind(files, cycle, points):
                     grid = key
                     lats = np.asarray(eccodes.codes_get_array(handle, "latitudes"), dtype=float)
                     lons = (np.asarray(eccodes.codes_get_array(handle, "longitudes"), dtype=float) + 180) % 360 - 180
-                    picks, cells = [], []
-                    for p in out:
-                        km = np.hypot((lats - p["latitude"]) * 111.2,
-                                      (lons - p["longitude"]) * 111.2 * math.cos(math.radians(p["latitude"])))
-                        i = int(np.argmin(km))
-                        if km[i] > HRRR_NEAREST_KM:
-                            raise ValueError(f"{p['name']} lies outside the HRRR grid read")
-                        picks.append(i)
-                        p.update(grid_latitude=round(float(lats[i]), 4), grid_longitude=round(float(lons[i]), 4),
-                                 distance_km=round(float(km[i]), 2))
-                        cells.append(float(lons[i]))
-                    cone, lov = _lambert_cone(key[3], key[4]), key[2]
-                    angles = [math.radians(cone * ((lon - lov + 180) % 360 - 180)) for lon in cells]
                 elif key != grid:
                     raise ValueError(f"HRRR step {step}: the grid changed")
-                values = eccodes.codes_get_values(handle)
-                missing = get("missingValue") if get("bitmapPresent") else None
-                fields[name] = ([None if not math.isfinite(v) or v == missing else float(v) for v in (values[i] for i in picks)],
-                                get("uvRelativeToGrid"))
+                values = np.asarray(eccodes.codes_get_values(handle), dtype=float)
+                if get("bitmapPresent"):
+                    values[values == get("missingValue")] = np.nan
+                fields[name] = (values, get("uvRelativeToGrid"))
             finally:
                 eccodes.codes_release(handle)
-        if set(fields) != set(HRRR_FIELDS):
-            raise ValueError(f"HRRR step {step} lacks {', '.join(sorted(set(HRRR_FIELDS) - set(fields)))}")
+        if set(fields) != {*HRRR_FIELDS, HRRR_MASK[0]}:
+            lacking = {*HRRR_FIELDS, HRRR_MASK[0]} - set(fields)
+            raise ValueError(f"HRRR step {step} lacks {', '.join(sorted(lacking))}")
+        if picks is None:
+            land = fields.pop(HRRR_MASK[0])[0]
+            picks, cells = [], []
+            for p in out:
+                km = np.hypot((lats - p["latitude"]) * 111.2,
+                              (lons - p["longitude"]) * 111.2 * math.cos(math.radians(p["latitude"])))
+                i = int(np.argmin(km))
+                if km[i] > HRRR_NEAREST_KM:
+                    raise ValueError(f"{p['name']} lies outside the HRRR grid read")
+                sea = np.where(land < 0.5, km, np.inf)  # a missing land value (NaN) is never taken as sea
+                if not land[i] < 0.5 and sea.min() <= HRRR_WATER_KM:
+                    i = int(np.argmin(sea))
+                picks.append(i)
+                p.update(grid_latitude=round(float(lats[i]), 4), grid_longitude=round(float(lons[i]), 4),
+                         distance_km=round(float(km[i]), 2), cell="sea" if land[i] < 0.5 else "land")
+                cells.append(float(lons[i]))
+            cone, lov = _lambert_cone(grid[3], grid[4]), grid[2]
+            angles = [math.radians(cone * ((lon - lov + 180) % 360 - 180)) for lon in cells]
+        fields = {k: ([None if not math.isfinite(v) else float(v) for v in values[picks]], rel)
+                  for k, (values, rel) in fields.items() if k in HRRR_FIELDS}
         if fields["10u"][1] != fields["10v"][1]:
             raise ValueError(f"HRRR step {step}: u and v differ in their reference")
         valid = (cycle + timedelta(hours=step)).isoformat().replace("+00:00", "Z")
@@ -966,7 +983,8 @@ def hrrr_wind(files, cycle, points):
             "sample_at": iso(cycle), "valid_through": iso(cycle + timedelta(hours=max(files))), "steps": sorted(files),
             "units": {"wind_kn": "kn", "gust_kn": "kn", "wind_from_deg": "degrees from, true"}, "points": out,
             "license": "NOAA public data (US Government work, no copyright in the US); attribute NOAA NCEP",
-            "note": "HRRR model forecast at the nearest 3 km cell to each forecast point (3-hourly steps); wind turned "
+            "note": "HRRR model forecast at the nearest 3 km cell to each forecast point, or the nearest sea cell when that "
+                    "one is land (3-hourly steps); wind turned "
                     "from the model grid to true north. A forecast, not an observation."}
 
 
