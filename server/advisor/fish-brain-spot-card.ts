@@ -12,7 +12,7 @@
 import {ClientError} from '../errors.ts';
 import {fishBrainBarReport, fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainMpaTake, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
-import {speciesLegal} from './score/legal.ts';
+import {everyRowLegal} from './score/legal.ts';
 import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type MpaTakeFile, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt, type FrozenSurf} from './fish-brain-surf.ts';
@@ -202,7 +202,7 @@ export async function spotRules(db: D1Database | null | undefined, now: number):
   const species = [...new Set(SPOT_PRESETS.flatMap(p => p.request.species))];
   try {
     const rows = await Promise.all(species.map(speciesKey => lookupRules(db, {region: REGION, speciesKey, now})));
-    return species.map((s, i) => speciesLegal(rows[i]!, s, [DAY.date]));
+    return species.map((s, i) => everyRowLegal(rows[i]!, s, [DAY.date]));
   } catch { return null; }
 }
 
