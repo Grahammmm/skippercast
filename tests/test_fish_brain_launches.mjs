@@ -44,7 +44,47 @@ test('one reviewed record per index launch, each quoting its sources', () => {
   assert.deepEqual(ENTRANCE['port-san-luis-launch'], {source: psl.entrance.source, reviewed_at: LAUNCHES.reviewed_at, applies: false});
   assert.equal(ENTRANCE['morro-bay-public-launch'].date, undefined);
   assert.equal(ENTRANCE['morro-bay-public-launch'].status, undefined);
-  assert.deepEqual(Object.keys(LAUNCH_HOURS), ['port-san-luis-launch']);
+  assert.deepEqual(Object.keys(LAUNCH_HOURS).sort(), ['morro-bay-public-launch', 'port-san-luis-launch']);
+  assert.equal(LAUNCH_HOURS['morro-bay-public-launch'].published, false, 'Morro Bay is a not-published record, never hours');
+});
+
+// Wave 2 b4 (AGE-2378; RESEARCH-TO-WORK-1210 rank 8): the City of Morro Bay posts no launch-ramp hours. A reviewed
+// not-published record (its own review time) keeps the hours unknown, says which City pages were read and names the
+// official channel; it never bounds or clears a trip, and the bar still fails closed.
+test('Morro Bay: no published launch hours, read on the City pages, stay unknown and name who to ask', () => {
+  const rec = LAUNCHES.launches['morro-bay-public-launch'].hours_unpublished;
+  assert.ok(Number.isFinite(Date.parse(rec.reviewed_at)) && rec.reviewed_at.endsWith('Z'));
+  assert.ok(Date.parse(rec.reviewed_at) > Date.parse(LAUNCHES.reviewed_at), 'its own review time, after the file review');
+  assert.ok(rec.basis.length >= 3);
+  for (const b of rec.basis) assert.ok(b.text.trim() && b.source.trim() && b.url.startsWith('https://morrobayca.gov/'), b.source);
+  assert.match(rec.how_to_check, /\(805\) 772-6254/);
+  assert.match(rec.how_to_check, /VHF 12/);
+  assert.deepEqual(LAUNCH_HOURS['morro-bay-public-launch'],
+    {published: false, checked: rec.checked, how_to_check: rec.how_to_check, reviewed_at: rec.reviewed_at});
+  const MB = {launch: 'morro-bay-public-launch', max_gust_kt: 40, max_wave_ft: 30};
+  const at = new Date(Date.parse(rec.reviewed_at) + 3600_000).toISOString();
+  // Test-only: the pinned day's marine alert check, re-dated to the review time so it is still current an hour later.
+  const fresh = {...DAY, alerts: Object.fromEntries(Object.entries(DAY.alerts).map(([k, z]) => [k, {...z, checked_at: rec.reviewed_at}]))};
+  const r = run(MB, {as_of: at, day: fresh});
+  assert.equal(r.decision, 'cannot-recommend');
+  assert.match(r.reasons[0], /no bar status for .* is on file/);
+  const why = r.unknowns.find(u => u.id === 'launch_hours').why;
+  assert.match(why, /^no launch or recovery hours are published for this launch \(read 2026-12-10: the City of Morro Bay's .*\): check them with the Harbor Department/);
+  assert.ok(why.includes(rec.how_to_check), why);
+  assert.ok(!r.unknowns.some(u => u.id === 'launch_weather'));
+  // Before its review time the record is not used: the dated-after line, as for any hours record.
+  const pre = run(MB);
+  assert.match(pre.unknowns.find(u => u.id === 'launch_hours').why, /launch-hours review is dated after the replay time/);
+  assert.equal(pre.decision, 'cannot-recommend');
+  assert.match(pre.reasons[0], /no bar status for .* is on file/);
+  // A test-only clear bar status for the whole day: no published hours never bound or clear a trip; the hours stay an unknown.
+  const CLEAR = {...ENTRANCE, 'morro-bay-public-launch': {source: 'test bar status', reviewed_at: DAY.issued_at, applies: true, date: DAY.date,
+    status: 'clear', hours: {start: '00:00', end: '23:59'}}};
+  const early = run({...MB, available: {start: '04:00', end: '06:30'}}, {as_of: at, day: fresh, entrance: CLEAR});
+  const none = run({...MB, available: {start: '04:00', end: '06:30'}}, {as_of: at, day: fresh, entrance: CLEAR, launch_hours: undefined});
+  assert.deepEqual([early.decision, early.reasons, early.window], [none.decision, none.reasons, none.window]);
+  assert.doesNotMatch(JSON.stringify(early), /the launch runs|launch is open/);
+  assert.ok(early.unknowns.find(u => u.id === 'launch_hours').why.includes(rec.how_to_check));
 });
 
 test('a record reviewed after the replay as-of is not used: the frozen trial day still fails closed', () => {

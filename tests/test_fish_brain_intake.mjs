@@ -40,7 +40,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['acspo-sst', 'astronomy', 'buoy-46215', 'buoy-46215-swell', 'chl-anomaly', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'goes-sst', 'hab-sampling', 'hrrr-wind', 'ifcb-imaging', 'model-gfs_global', 'model-ncep_gfswave016', 'mooring-bml', 'mooring-del-mar', 'mur-fronts', 'mur-sst', 'nearshore-model', 'ocean-model', 'river-gauges', 'sardine-habitat', 'ssh-anomaly', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['acspo-sst', 'astronomy', 'buoy-46215', 'buoy-46215-swell', 'chl-anomaly', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'gliders', 'goes-sst', 'hab-sampling', 'hrrr-wind', 'ifcb-imaging', 'model-gfs_global', 'model-ncep_gfswave016', 'mooring-bml', 'mooring-del-mar', 'mur-fronts', 'mur-sst', 'nearshore-model', 'ocean-model', 'river-gauges', 'sardine-habitat', 'ssh-anomaly', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -479,6 +479,42 @@ test('Fish Brain intake: CalHABMAP sampling (daily job "hab-sampling" shape) kee
   const none = byId(intake.intakeLayers(feed(), NOW))['hab-sampling'];
   assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0063', 3, 'unknown', null]);
   assert.match(none.why, /no CalHABMAP sampling/);
+});
+
+test('Fish Brain intake: IOOS gliders (daily job "gliders", parsers.gliders shape) keep each glider\'s profile from the last 24 h; older are withheld, no position leaves the layer', () => {
+  // The source as parsers.gliders writes it (values from the live Santa Cruz / Monterey Bay read of 2026-12-10, re-dated).
+  const level = (depth_m, temperature_c, salinity_psu) => ({depth_m, temperature_c, temperature_c_qc: temperature_c === null ? null : 'pass',
+    temperature_c_depth_m: temperature_c === null ? null : depth_m, salinity_psu, salinity_psu_qc: salinity_psu === null ? null : 'pass',
+    salinity_psu_depth_m: salinity_psu === null ? null : depth_m});
+  const glider = (dataset, at, extra = {}) => ({dataset, profile_id: '657', profile_time: at, latitude: 36.84, longitude: -122.13,
+    surface_temperature_c: 18.77, surface_depth_m: 2.3, max_depth_m: 118.4, kept_temperature_readings: 36,
+    levels: [level(10, 18.715, 33.734), level(25, 18.695, 33.733), level(50, 18.668, 33.724), level(100, 17.846, 33.564), level(200, null, null)], ...extra});
+  const data = {sample_at: iso(1.5), units: {temperature_c: 'degree_C', salinity_psu: 'practical salinity (PSU)', depth_m: 'm'},
+    license: 'IOOS Glider DAC: per deployment licence (NOAA public domain or CC BY 4.0); credit the operator and the IOOS Glider DAC',
+    skipped: [], gliders: [glider('sp055-20260930T1713', iso(1.5)), glider('old-glider', iso(30)), glider('sp999', iso(6), {surface_temperature_c: null})]};
+  const gl = (d, opts, at = NOW) => { const f = feed(); f.sources.gliders = src('gliders', d, {max: 24, ...opts})[1];
+    return byId(intake.intakeLayers(f, at)).gliders; };
+  const g = gl(data);
+  assert.deepEqual([g.feed, g.batch, g.state, g.geometry, g.valid_at, g.age_hours, g.max_age_hours],
+    ['D0018', 4, 'current', '3 glider profile(s) inside the region', iso(1.5), 1.5, 24]);
+  assert.deepEqual(g.variables, [{name: 'temperature_c', units: 'degree_C'}, {name: 'salinity_psu', units: 'practical salinity (PSU)'}]);
+  assert.deepEqual([g.values.gliders_with_data, g.values.gliders.map(x => [x.dataset, x.age_hours]), g.values.stale_gliders],
+    [2, [['sp055-20260930T1713', 1.5], ['sp999', 6]], ['old-glider']]);
+  // A missing surface reading or a depth with no kept reading stays null, never 0.
+  assert.deepEqual([g.values.gliders[1].surface_temperature_c, g.values.gliders[0].levels[4]], [null, {depth_m: 200, temperature_c: null, salinity_psu: null}]);
+  assert.deepEqual(g.values.gliders[0].levels[3], {depth_m: 100, temperature_c: 17.846, salinity_psu: 33.564});
+  assert.ok(!/latitude|longitude/.test(JSON.stringify(g)), 'no coordinate in the layer');
+  // Every glider past 24 h, a future-dated profile, or a region with no glider (status missing): unknown, values withheld.
+  const late = gl(data, {}, NOW + 26 * 3_600_000);
+  assert.deepEqual([late.state, late.values], ['unknown', null]);
+  assert.deepEqual(gl({...data, gliders: [glider('ahead', iso(-2))]}).values, null);
+  const none = gl({...data, sample_at: null, gliders: [], skipped: [{dataset: 'sp055', reason: 'no profile with readings inside the region'}]},
+    {status: 'missing'});
+  assert.deepEqual([none.state, none.values], ['unknown', null]);
+  assert.match(none.why, /failed/);
+  const absent = byId(intake.intakeLayers(feed(), NOW)).gliders;
+  assert.deepEqual([absent.feed, absent.batch, absent.state, absent.values], ['D0018', 4, 'unknown', null]);
+  assert.match(absent.why, /no IOOS glider/);
 });
 
 test('Fish Brain intake: HRRR wind (daily job "hrrr-wind", collector fixture) gives each point\'s step now and the next 12 h top; run out or old is unknown', () => {
