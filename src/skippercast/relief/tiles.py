@@ -29,7 +29,8 @@ VARIANT = 'medium'  # MB-01's fixed Deep ramp with medium relief
 # polygon (SHORE_SAMPLES^2 samples), so the relief ends at the official shoreline with an anti-aliased
 # edge instead of whole z15 cells. Up to SHORE_FILL_M (z<=15 only) from painted relief, water pixels
 # take the nearest painted colour so no flat strip is left at the shore (display only, never support),
-# but only where the mosaic itself is water (QA's +3 m land mask), so the fill never paints mosaic land.
+# but only where QA's land test reads water (mosaic water under the +3 m mask, or any pixel the NOAA
+# ocean polygon touches), so the fill never paints land.
 SHORE_SAMPLES = 4
 SHORE_FILL_M = 30.0
 # With --water, z14-15 pixels the native grids leave unpainted (intertidal flats above 0 m, native gaps)
@@ -121,8 +122,8 @@ def shore_edge(rgba, fraction, region=True, fill_px=0, near=True, evidence=True)
     """Alpha from the water fraction; colour for unpainted pixels within fill_px of painted relief.
 
     Outside ``near`` (farther than the shore band from NOAA ocean) pixels keep their alpha and get no fill.
-    Fill pixels only show where ``evidence`` holds (the mosaic's own water, as QA's land mask reads it),
-    so NOAA water over mosaic land or outside the mosaic never gets paint.
+    Fill pixels only show where ``evidence`` holds (water to QA's land test: mosaic water or NOAA ocean),
+    so the fill never paints land or a pixel without land/water evidence.
     """
     import numpy as np
     from scipy.ndimage import distance_transform_edt
@@ -594,11 +595,12 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                 if water is not None:
                     # Certified zooms (z16+) only clip at the shore; they never get fill colour.
                     fill_px = int(SHORE_FILL_M / ground) if z <= 15 else 0
-                    # Fill may only show on the mosaic's own water (QA's MB-01 land mask), never on its land.
+                    # Fill may only show where QA's land test reads water: the mosaic's own water (MB-01
+                    # +3 m mask) or a pixel the NOAA ocean polygon touches (G's NOAA-shoreline standard).
                     evidence = True
                     if fill_px > 0:
                         evidence = (has_evidence if has_evidence is not None
-                                    else _mosaic_evidence(bg, background, z, x, y, builder))
+                                    else _mosaic_evidence(bg, background, z, x, y, builder)) | (fraction > 0)
                     rgba = shore_edge(rgba, fraction, region, fill_px, near, evidence)
                     if not rgba[..., 3].any():
                         clipped += int(surveyed)

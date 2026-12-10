@@ -221,8 +221,9 @@ def test_render_with_water_ends_relief_at_the_noaa_shore(tmp_path, monkeypatch):
 
 def test_shore_fill_never_paints_what_qa_reads_as_land(tmp_path, monkeypatch):
     # Morro build (run 50): NOAA water reaching over mosaic land (> +3 m, e.g. a 10 m cell on the beach)
-    # let the 30 m fill paint QA land (land_leak_pct > 0) and cells outside the mosaic. Here NOAA water
-    # covers mosaic land at x = 50..120 m; with --water the archive must still pass QA's MB-01 land test.
+    # let the 30 m fill paint QA land (land_leak_pct > 0). Run 73: gating the fill on mosaic water left
+    # stepped holes on those 10 m cells. Here NOAA water covers mosaic land at x = 50..120 m: the fill
+    # now reaches it, and QA's land test with the pinned water (NOAA ocean is not land) still passes.
     np = pytest.importorskip('numpy')
     rio = pytest.importorskip('rasterio')
     pytest.importorskip('scipy')
@@ -246,21 +247,23 @@ def test_shore_fill_never_paints_what_qa_reads_as_land(tmp_path, monkeypatch):
     path = tmp_path / 'water.geojson'
     path.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
         {'type': 'Feature', 'properties': {}, 'geometry': {'type': 'Polygon', 'coordinates': [ring]}}]}))
+    water = tiles.read_water(path)
     out = tmp_path / 'shore'
     out.mkdir()
     tiles._render(bg, tmp_path / 'native.json', [row], bounds, out, 'synthetic', style.load().view('baked'),
-                  water=tiles.read_water(path))
+                  water=water)
 
-    land_paint = unevidenced = painted = 0
+    archive = out / 'relief.pmtiles'
+    zooms = sorted({z for z, _, _ in read_tiles(archive.read_bytes())})
+    release = dict(bounds=bounds, minzoom=zooms[0], maxzoom=zooms[-1])
     with rio.open(bg) as elevation:
-        for (z, x, y), blob in read_tiles((out / 'relief.pmtiles').read_bytes()).items():
-            opaque = _alpha_rgb(np, blob)[..., 3] != 0
-            elev = qa._on_tile(elevation, qa._tile_grid(z, x, y), 'float32', float('nan'))
-            land_paint += np.count_nonzero(opaque & np.isfinite(elev) & (elev > 3))
-            unevidenced += np.count_nonzero(opaque & ~np.isfinite(elev))
-            painted += np.count_nonzero(opaque)
-    assert painted > 0
-    assert (land_paint, unevidenced) == (0, 0)
+        shore, _ = qa._raster_metrics(archive, release, bounds, elevation, elevation, {}, water=water)
+        mb01, _ = qa._raster_metrics(archive, release, bounds, elevation, elevation, {})
+    assert shore['painted_pixels'] > 0
+    assert (shore['painted_land_pixels'], shore['painted_without_land_evidence']) == (0, 0)
+    # The fill now closes the NOAA water over mosaic land, which the bare +3 m mask calls land.
+    assert shore['shore_water']['noaa_water_over_mosaic_land_pixels'] > 0
+    assert mb01['painted_land_pixels'] > 0
 
 
 def test_shore_clip_never_changes_survey_support_or_coverage(tmp_path, monkeypatch):

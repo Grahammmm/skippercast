@@ -437,6 +437,59 @@ def test_paint_on_a_tile_the_evidence_does_not_cover_fails(tmp_path):
     assert metrics['painted_without_land_evidence'] == 256 ** 2 and metrics['land_pixels'] == 0
 
 
+def test_noaa_ocean_the_tiles_clipped_to_is_not_land(tmp_path):
+    # AGE-2225 run 73: the shore fill stopped on 10 m mosaic land cells (> +3 m) inside the NOAA ocean
+    # polygon, leaving stepped holes. With the tile producer's pinned water, a pixel that polygon touches
+    # is water to MB-01 and has land/water evidence; elsewhere the +3 m mask is unchanged.
+    import shapely
+
+    z, x, y = 13, 1345, 3232
+    grid = qa._tile_grid(z, x, y)
+    bounds = transform_bounds('EPSG:3857', 'EPSG:4326', *array_bounds(256, 256, grid))
+    release = dict(bounds=bounds, minzoom=z, maxzoom=z)
+    archive = tmp_path / 'relief.pmtiles'
+    tiles.write_pmtiles(archive, {(z, x, y): tiles.encode_png(np.full((256, 256, 4), 200, dtype='uint8'))},
+                        metadata={}, **release, center=(z, bounds[0], bounds[1]))
+    # NOAA ocean: the west half of the tile (128 columns), nothing else.
+    water = shapely.box(grid.c - 1e4, grid.f + 256 * grid.e - 1e4, grid.c + 128 * grid.a, grid.f + 1e4)
+    shapely.prepare(water)
+    half = 128 * 256
+    for name, place, counts in (('mosaic land', grid, (2 * half, half, 0)),
+                                ('no mosaic', qa._tile_grid(z, x + 40, y), (0, 0, half))):
+        elevation, contributor = tmp_path / f'{name}-elev.tif', tmp_path / f'{name}-owner.tif'
+        raster(elevation, place, np.full((1, 256, 256), 9, dtype='float32'), -9999)
+        raster(contributor, place, np.ones((1, 256, 256), dtype='uint16'), 0)
+        with rasterio.open(elevation) as depth, rasterio.open(contributor) as owner:
+            plain, _ = qa._raster_metrics(archive, release, bounds, depth, owner, {})
+            shore, failures = qa._raster_metrics(archive, release, bounds, depth, owner, {}, water=water)
+        assert 'shore_water' not in plain
+        assert (plain['painted_land_pixels'], shore['painted_land_pixels'],
+                shore['painted_without_land_evidence']) == counts, name
+        assert shore['shore_water']['noaa_water_over_mosaic_land_pixels'] == (half if place is grid else 0)
+        assert ('land_leak_pct' in failures) == (place is grid)
+
+
+def test_qa_takes_water_only_from_the_tile_producer_pin(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    path = tmp_path / 'water' / 'water.geojson'
+    path.parent.mkdir()
+    ring = [[-120.9, 35.3], [-120.8, 35.3], [-120.8, 35.4], [-120.9, 35.4], [-120.9, 35.3]]
+    path.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {}, 'geometry': {'type': 'Polygon', 'coordinates': [ring]}}]}))
+    region = SimpleNamespace(resolve=lambda recorded: tmp_path / recorded)
+    tile = {'inputs': [{'role': 'elevation', 'path': 'mosaic/public/elevation.tif', 'sha256': '0' * 64}]}
+    assert qa._shore_water(region, tile) is None
+    sha = receipts.sha256_file(path)
+    tile['inputs'].append({'role': 'water', 'path': 'water/water.geojson', 'sha256': sha})
+    polygon, pinned = qa._shore_water(region, tile)
+    assert polygon.geom_type == 'Polygon' and pinned == sha
+    tile['inputs'][-1]['sha256'] = '0' * 64
+    with pytest.raises(ValueError, match='water input'):
+        qa._shore_water(region, tile)
+
+
 @pytest.fixture
 def measure_seam(tmp_path):
     def measure(*, texture=False):
