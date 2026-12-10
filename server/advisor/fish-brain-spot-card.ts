@@ -238,8 +238,9 @@ export function readSpotAsk(body: Record<string, unknown>): SpotAsk {
   return {place, ...(mode ? {mode} : {}), set};
 }
 
-/** The request with the angler's corrections applied (fields read by readSpotAsk only); the fish is placeRequest's. */
-function corrected(req: SpotRequest, set: Record<string, string | number>): SpotRequest {
+/** The request with the angler's corrections applied (fields read by readSpotAsk only); the fish is placeRequest's.
+ *  Wave 2 w: the week asks a place with the same corrections. */
+export function corrected(req: SpotRequest, set: Record<string, string | number>): SpotRequest {
   const {start, end, target: _fish, ...limits} = set;
   return {...req, ...limits, available: {start: (start ?? req.available.start) as string, end: (end ?? req.available.end) as string}} as SpotRequest;
 }

@@ -51,6 +51,7 @@
 //   GET  /api/admin/fish-brain/spot   Fish Brain FB04 spot trial on one frozen day (advisor/fish-brain-spot-card.ts; ?place=<id> one indexed place, &mode=boat|kayak for a launch); private, no-store
 //   POST /api/admin/fish-brain/spot   {place, mode?, start?, end?, <limit>?}   the same for one place with the angler's corrections to its stated defaults (wave 2 f); private, no-store
 //   POST /api/admin/fish-brain/week   {region, preset, days?, start?, end?, too_far?}   Fish Brain FB05 best window over seven dates (advisor/fish-brain-week.ts); private, no-store
+//                                     or {place, mode?, <the spot POST's corrections>, region?, days?, too_far?}: the same for one indexed place (wave 2 w)
 import {Hono} from 'hono';
 import {json, body} from '../http.ts';
 import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
@@ -216,6 +217,7 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
 
   // Fish Brain FB05 (specs 014, AGE-2238): the best window across today and the next six Pacific dates on the frozen week,
   // or why not. POST so the trip's free time, days and "too far" stay out of URLs; signed-in admin only, never cached.
+  // Wave 2 w (AGE-2378): {place, ...} asks the week of one indexed place with the spot ask's way and corrections.
   admin.post('/api/admin/fish-brain/week', async c => {
     const ask = readWeekAsk(await body(c.req.raw, 4096));
     const response = json(await fishBrainWeekCard(c.env.DB ?? null, fishBrainDeps.now(), ask));

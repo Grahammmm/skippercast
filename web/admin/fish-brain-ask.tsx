@@ -10,12 +10,13 @@
 // the call. Check 4: the angler can correct those defaults (times and personal limits for the chosen way; wave 2 t, AGE-2378:
 // the fish on a beach or pier) under the
 // answer; a corrected ask is a POST with the values in the body (AGE-2378 7628b1b9), each value the angler set is marked
-// "yours", and the hard vetoes do not move. The choices live in this component's memory only: they are not put in the
+// "yours", and the hard vetoes do not move. Wave 2 w: "Which day this week?" under one place's answer asks the week
+// (POST /api/admin/fish-brain/week) for the same place, way and corrections. The choices live in this component's memory only: they are not put in the
 // URL or saved, and are sent only as the ask itself. Admin only. Early, unproven.
 import {useEffect, useState} from 'preact/hooks';
 import {ADMIN_COPY} from '../advisor/copy.ts';
 import {ApiError, when} from './api.ts';
-import {habitatLines, otherUnknowns, type SpotHabitat} from './fish-brain-week.tsx';
+import {habitatLines, otherUnknowns, type SpotHabitat, type WeekCard} from './fish-brain-week.tsx';
 
 interface SpotPart {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
 /** The request the server evaluated (server/advisor/fish-brain-spot.ts SpotRequest), as far as the assumed line reads it. */
@@ -102,6 +103,10 @@ export const SPOT_COPY = {
   habitat: 'Measured here / Not measured here',
   recheck: 'Before you leave, get a fresh official check of alerts, closures and conditions (current NWS marine alerts and CDFW rules): this answer replays one frozen forecast day.',
   placesLoading: 'Loading the places…',
+  weekAsk: 'Which day this week?',
+  weekLoading: 'Checking each date…',
+  weekFailed: 'The week did not load.',
+  weekNote: 'The same place, way and changes, checked on each date the frozen forecast covers. Season, tide and light lines are for the day above only.',
   placesFailed: 'The list of places did not load, so Fish Brain can’t ask where yet. Reload to try again.',
   headlines: {'go': 'Go', 'skip': 'Skip', 'do-not-target': 'Skip', 'cannot-recommend': 'Can’t tell', 'no-call': 'Can’t tell'} as Record<string, string>,
   modes: [
@@ -268,6 +273,53 @@ export async function getSpotTrial(place = '', how = '', limits: Limits = {}): P
 }
 
 export type Load = 'loading' | 'ready' | 'failed';
+
+/** Wave 2 w (AGE-2378): the week of the shown answer's place, way and corrections (POST /api/admin/fish-brain/week, the
+ *  corrected spot ask's body: nothing in a URL, nothing saved). */
+export async function postPlaceWeek(place: string, how: string, limits: Limits): Promise<WeekCard> {
+  const response = await fetch('/api/admin/fish-brain/week', {method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({place, ...(how === 'kayak' ? {mode: how} : {}), ...limits})});
+  const data = await response.json().catch(() => null) as WeekCard | {error?: string} | null;
+  if (!response.ok || !data || !('days' in data)) throw new ApiError(response.status, (data && 'error' in data && data.error) || `HTTP ${response.status}`);
+  return data;
+}
+/** One line per date: Go with its window, or the date's first reason. */
+export const weekLines = (card: WeekCard): string[] => card.days.map(d => {
+  const r = d.result;
+  const what = d.state !== 'call' || !r ? sentence(d.why)
+    : r.decision === 'go' && r.window ? `${S.headlines.go} ${r.window.start}-${r.window.end}${r.window.return_by ? `, back by ${r.window.return_by}` : ''}`
+    : `${S.headlines[r.decision] ?? S.headlines['no-call']}: ${r.reasons[0] ?? ''}`;
+  return `${dayName(d.date)}: ${what}`;
+});
+/** The week button and its answer, for one place, way and set of corrections (AskView keys it by them, so a change starts
+ *  over; placeWeekAsk drops a reply that comes after it stopped). */
+export interface PlaceWeekSnap {state: Load | 'idle'; card: WeekCard | null}
+type PostWeek = (place: string, how: string, limits: Limits) => Promise<WeekCard>;
+export function placeWeekAsk(place: string, how: string, limits: Limits, post: PostWeek, notify: (s: PlaceWeekSnap) => void): {ask(): void; stop(): void} {
+  let live = true;
+  return {
+    ask() {
+      notify({state: 'loading', card: null});
+      post(place, how, limits).then(card => { if (live) notify({state: 'ready', card}); }, () => { if (live) notify({state: 'failed', card: null}); });
+    },
+    stop() { live = false; },
+  };
+}
+export function PlaceWeekView({state, card, ask}: PlaceWeekSnap & {ask: () => void}) {
+  return (
+    <div class="fb-place-week">
+      {state === 'idle' || state === 'failed' ? <button type="button" class="admin-button" onClick={ask}>{S.weekAsk}</button> : null}
+      {state === 'loading' ? <p>{S.weekLoading}</p> : state === 'failed' ? <p class="admin-error" role="alert">{S.weekFailed}</p> : null}
+      {card ? <><h4>{card.headline}</h4><ul>{weekLines(card).map(t => <li key={t}>{t}</li>)}</ul><p class="admin-hint">{S.weekNote}</p></> : null}
+    </div>
+  );
+}
+export function PlaceWeek({place, how, limits}: {place: string; how: string; limits: Limits}) {
+  const [s, setS] = useState<PlaceWeekSnap>({state: 'idle', card: null});
+  const [asker] = useState(() => placeWeekAsk(place, how, limits, postPlaceWeek, setS));
+  useEffect(() => () => asker.stop(), [asker]);
+  return <PlaceWeekView {...s} ask={asker.ask} />;
+}
 /** What the ask shows. `card` is the answer to the current place, never an older one; `places` is the index's state.
  *  `limits` are the defaults the angler corrected for this place and way, `asked` the request the last answer for them
  *  evaluated (the correction boxes start from it), and `refused` the server's reason when it refused a correction. */
@@ -424,6 +476,7 @@ export function AskView({how, place, places, placesState, card, state, limits = 
           </>
         )}
       {fields.length && correct ? <CorrectForm key={`${place}|${how}|${JSON.stringify(asked)}`} fields={fields} limits={limits} refused={refused} correct={correct} /> : null}
+      {chosen && how && shown ? <PlaceWeek key={`${place}|${how}|${JSON.stringify(limits)}`} place={place} how={how} limits={limits} /> : null}
       {!waiting && shown ? <p class="admin-meta">{S.intro(shown.frozen_day, when(shown.issued_at), when(shown.as_of))} <em>{shown.label}</em> · {shown.recipe}</p> : null}
     </section>
   );
