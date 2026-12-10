@@ -75,7 +75,8 @@ HAB_SITES = {
 # intake withholds it. Left out: trinidad-pier-ifcb-162 (12 days of data in 60; alone in trinidad-klamath its source
 # would be stale most days and mark that daily feed degraded), cal-poly-humboldt-hioc and san-francisco-pier-17 (stopped
 # 2024 and 2021), cruise datasets. Per site one small newest-bin GET, plus one series GET only when that bin is in the
-# window. Morro Bay has no IFCB site.
+# window. Morro Bay has no IFCB site. The reads are published in the public daily data branch with their source credit
+# (owner approved 2026-12-09; data-rights register row ifcb-caloos).
 IFCB_API = "https://ifcb.caloos.org/api/"
 IFCB_SITES = {
     "santa-cruz-monterey-bay": ("santa-cruz-municipal-wharf", "mbari-power-buoy"),
@@ -501,7 +502,8 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
                         continue
                 reads[site] = (latest, series)
             return parsers.ifcb_sites(reads, now)
-        jobs.append(("ifcb-imaging", "California IFCB network particle concentration", "ifcb-imaging",
+        jobs.append(("ifcb-imaging", "California IFCB network particle concentration (ifcb.caloos.org, SCCOOS)",
+                     "ifcb-imaging",
                      IFCB_API + "most_recent_bin?" + urlencode({"dataset": IFCB_SITES[region_id][0]}),
                      parsers.IFCB_WINDOW_DAYS * 24, ifcb))
     def run(job):

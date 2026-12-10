@@ -171,3 +171,45 @@ def test_job_fails_on_a_changed_newest_bin_answer_and_is_stale_past_14_days(monk
     kind, url, max_age, loader = LOADERS['ifcb-imaging']
     stale = collect.source('ifcb-imaging', 'IFCB', kind, url, max_age, loader, late, client_factory=SiteClient)
     assert stale['status'] == 'stale'
+
+
+def test_public_daily_feed_carries_ifcb_with_its_source_credit(monkeypatch, tmp_path):
+    # The owner approved publishing IFCB reads with source credit (2026-12-09). The daily writer publishes
+    # regions/<region>/latest.json and history/<day>.json to the public data branch (/feeds/data/), so check those
+    # files: the IFCB source keeps its credit, licence and dashboard URL, and its sites carry only the approved fields.
+    from scripts import refresh_regions
+    from skippercast.platform.contracts import load_region
+
+    real_source, original = collect.source, collect.settings
+
+    def one_source(ident, name, kind, url, max_age, loader, now, previous=None, client_factory=None):
+        if ident == 'ifcb-imaging':
+            return real_source(ident, name, kind, url, max_age, loader, now, previous, client_factory=SiteClient)
+        return {'id': ident, 'name': name, 'kind': kind, 'url': url, 'checked_at': STAMP, 'max_age_hours': max_age,
+                'status': 'failed', 'data': None, 'issue': 'offline test', 'requests': []}
+
+    monkeypatch.setattr(collect, 'settings', lambda region_id: {**original(region_id), 'report_ports': {}})
+    monkeypatch.setattr(collect, 'grid_loader', lambda kind, bounds=None, config=None: None)
+    monkeypatch.setattr(collect, 'source', one_source)
+    monkeypatch.setattr(collect, 'IFCB_SITES', {'santa-cruz-monterey-bay': ('santa-cruz-municipal-wharf',
+                                                                          'mbari-power-buoy')})
+    region = load_region('santa-cruz-monterey-bay')
+    refresh_regions.refresh_region('daily', region, tmp_path, None, NOW, 'morro-bay')
+    target = tmp_path / 'regions' / 'santa-cruz-monterey-bay'
+    for path in (target / 'latest.json', target / 'history' / '2026-12-09.json'):
+        row = json.loads(path.read_text(encoding='utf-8'))['sources']['ifcb-imaging']
+        assert (row['status'], row['kind']) == ('ok', 'ifcb-imaging'), path
+        assert row['name'] == 'California IFCB network particle concentration (ifcb.caloos.org, SCCOOS)'
+        assert row['url'] == API + 'most_recent_bin?dataset=santa-cruz-municipal-wharf'
+        data = row['data']
+        assert data['credit'] == parsers.IFCB_CREDIT
+        assert 'California IFCB network' in data['credit'] and 'ifcb.caloos.org' in data['credit']
+        assert 'SCCOOS' in data['credit'] and 'attribute the California IFCB network and SCCOOS' in data['license']
+        assert 'not species counts' in data['note']
+        assert [s['site'] for s in data['sites']] == ['santa-cruz-municipal-wharf', 'mbari-power-buoy']
+        assert data['sites'][0]['concentration'] == 39.69
+        # Only the reviewed per-site fields go out: no coordinates, instrument temperature/humidity or bin ids.
+        allowed = {'site', 'time', 'newest_bin_at', 'concentration', 'mean_24h', 'bins_24h', 'daily', 'future_bins'}
+        assert all(set(s) <= allowed for s in data['sites'])
+        assert not {'pid', 'temperature', 'humidity', 'lat', 'lon', 'latitude', 'longitude'} & set(
+            json.dumps(data).replace('"', ' ').split())

@@ -783,6 +783,8 @@ def hab_sites(texts, now=None):
 
 # California IFCB network dashboard (ifcb.caloos.org): how far back the ifcb-imaging job reads each site's bins.
 IFCB_WINDOW_DAYS = 14
+# Source credit published with every ifcb-imaging read (owner approved public use with source credit, 2026-12-09).
+IFCB_CREDIT = "Data: California IFCB network (WHOI IFCB dashboard, ifcb.caloos.org) and SCCOOS"
 # The dashboard's concentration series: imaged particles (regions of interest) per mL of sea water, one value per bin.
 IFCB_AXIS = "ROIs / ml"
 IFCB_MAX = 1_000_000
@@ -863,6 +865,7 @@ def ifcb_sites(reads, now):
             "license": "California IFCB network (SCCOOS, CeNCOOS): the dashboard states no licence; its SCCOOS ERDDAP copy "
                        "(ca_ifcb_data) says free to use and redistribute, not for legal use; attribute the California "
                        "IFCB network and SCCOOS",
+            "credit": IFCB_CREDIT,
             "note": "Imaging FlowCytobot: imaged particles (mostly phytoplankton) per mL of sea water at a pier or "
                     "mooring. Total concentration, not species counts and not a shellfish-safety or health advisory."}
 
