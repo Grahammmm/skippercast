@@ -166,6 +166,7 @@ a.admin-button { display: inline-flex; align-items: center; text-decoration: non
 .fb-answer-where { margin: 0 0 var(--space-2); font-weight: var(--weight-semibold); }
 .fb-answer-reasons { margin: 0; padding-left: 1.2em; display: grid; gap: var(--space-1); }
 .fb-answer-assumed { margin: var(--space-3) 0 0; font-size: var(--text-13); }
+.fb-answer-season { margin: var(--space-2) 0 0; font-size: var(--text-13); }
 .fb-answer-recheck { margin: var(--space-2) 0 0; font-size: var(--text-13); color: var(--muted); }
 .fb-answer-details { margin-top: var(--space-3); border-top: 1px solid var(--line); }
 .fb-answer-details > summary, .fb-more > summary { cursor: pointer; min-height: var(--touch-min); display: flex; align-items: center; font-weight: var(--weight-semibold); color: var(--mint); }
@@ -175,7 +176,7 @@ a.admin-button { display: inline-flex; align-items: center; text-decoration: non
 .fb-correct > summary { cursor: pointer; min-height: var(--touch-min); display: flex; align-items: center; font-weight: var(--weight-semibold); color: var(--mint); }
 .fb-correct-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); }
 .fb-correct-fields label { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-13); color: var(--muted); }
-.fb-correct-fields input { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--text-15); min-height: var(--touch-min); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); }
+.fb-correct-fields input, .fb-correct-fields select { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--text-15); min-height: var(--touch-min); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); }
 .fb-correct-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-3); }
 @media (max-width: 900px) {
   .admin-week { grid-template-columns: 1fr; }

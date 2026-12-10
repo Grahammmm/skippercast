@@ -7,7 +7,8 @@
 // and sources.
 // The answers come from GET /api/admin/fish-brain/spot (server/advisor/fish-brain-spot-card.ts, FB04 and wave 2), and the
 // evaluator is unchanged. The assumed line comes from the request the server actually evaluated, so it cannot drift from
-// the call. Check 4: the angler can correct those defaults (times and personal limits for the chosen way) under the
+// the call. Check 4: the angler can correct those defaults (times and personal limits for the chosen way; wave 2 t, AGE-2378:
+// the fish on a beach or pier) under the
 // answer; a corrected ask is a POST with the values in the body (AGE-2378 7628b1b9), each value the angler set is marked
 // "yours", and the hard vetoes do not move. The choices live in this component's memory only: they are not put in the
 // URL or saved, and are sent only as the ask itself. Admin only. Early, unproven.
@@ -25,6 +26,8 @@ export interface SpotAsked {
 }
 export interface SpotAnswer {
   id: string; title: string; request?: SpotAsked; changed?: string[];
+  /** Wave 2 t (AGE-2378): what the fish's driver card says of the trip month (shore and pier); never a veto. */
+  season?: {fish: string; peak: string; month: string; inside: boolean; said: string; sources: string[]};
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
@@ -57,10 +60,13 @@ export const SPOT_COPY = {
   correctBlank: 'Leave a box empty to use its default.',
   correctBad: (label: string) => `${label}: enter a number or leave it empty.`,
   correctBadTime: (label: string) => `${label}: enter a time like 06:30 or leave it empty.`,
+  correctBadChoice: (label: string, options: string[]) => `${label}: choose ${options.join(' or ')}.`,
   correctRefused: (why: string) => `Fish Brain did not take that change (${why}). Fix it or use the defaults.`,
-  fields: {start: 'Free from', end: 'Free until', surf_limit_ft: 'Surf limit (ft)', max_gust_kt: 'Gust limit (kt)',
+  fields: {target: 'Fish', start: 'Free from', end: 'Free until', surf_limit_ft: 'Surf limit (ft)', max_gust_kt: 'Gust limit (kt)',
     speed_kt: 'Skiff speed (kt)', paddle_kt: 'Paddle speed (kt)', range_nmi: 'Range (nmi)', fuel_gal: 'Fuel (gal)',
     max_wind_kt: 'Wind limit (kt)', max_wave_ft: 'Wave limit (ft)'} as Record<string, string>,
+  season: (s: NonNullable<SpotAnswer['season']>) => `Season: ${s.month} is ${s.inside ? 'inside' : 'outside'} the peak months for ${s.fish} (${s.peak}). Only a seasonal guess: it does not change the answer.`,
+  seasonCard: 'Season (driver card)',
   details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
   exposure: 'Exposure at the start of your free time',
   window: 'Window',
@@ -103,7 +109,7 @@ const hours = (min: number): string => (min % 60 === 0 ? `${min / 60} h` : `${(m
 export function assumedLine(r: SpotAsked | undefined, changed: string[] = [], place?: SpotPlace | null): string {
   if (!r) return '';
   const mine = (ids: string[], t: string) => (ids.some(id => changed.includes(id)) ? `${t} (${S.yours})` : t);
-  const parts = [mine(['start', 'end'], `free ${r.available.start}-${r.available.end}`), `at least ${hours(r.fish_min)} fishing`, r.target];
+  const parts = [mine(['start', 'end'], `free ${r.available.start}-${r.available.end}`), `at least ${hours(r.fish_min)} fishing`, mine(['target'], r.target)];
   const unused = unusedFor(r.mode, place);
   const add = (id: keyof SpotAsked, t: (v: number) => string) => { const v = r[id]; if (typeof v === 'number' && !unused.includes(id)) parts.push(mine([id], t(v))); };
   add('surf_limit_ft', v => `surf up to ${v} ft`);
@@ -118,16 +124,18 @@ export function assumedLine(r: SpotAsked | undefined, changed: string[] = [], pl
 }
 
 /** The defaults each way of fishing lets the angler correct (POST /api/admin/fish-brain/spot, AGE-2378 7628b1b9). A pier
- *  takes a surf limit only at a jetty or breakwater (unusedFor). */
+ *  takes a surf limit only at a jetty or breakwater (unusedFor). Wave 2 t: a beach or pier also takes the fish. */
 export const CORRECTABLE: Record<string, string[]> = {
-  shore: ['start', 'end', 'surf_limit_ft'],
-  pier: ['start', 'end', 'max_gust_kt', 'surf_limit_ft'],
+  shore: ['target', 'start', 'end', 'surf_limit_ft'],
+  pier: ['target', 'start', 'end', 'max_gust_kt', 'surf_limit_ft'],
   boat: ['start', 'end', 'speed_kt', 'range_nmi', 'fuel_gal', 'max_gust_kt', 'max_wave_ft'],
   kayak: ['start', 'end', 'paddle_kt', 'range_nmi', 'max_wind_kt', 'max_wave_ft'],
 };
+/** Wave 2 t: the fish a beach or pier answer can be asked for (the server's SHORE_FISH targets, first the default). */
+export const SHORE_FISH = ['surfperch', 'striped bass'];
 /** The values the angler set, by the request's own field names; kept in memory only. */
 export type Limits = Record<string, string | number>;
-export interface CorrectField {id: string; label: string; kind: 'time' | 'number'; value: string}
+export interface CorrectField {id: string; label: string; kind: 'time' | 'number' | 'choice'; value: string; options?: string[]}
 
 /** The defaults a request carries that its place never reads: a plain pier's surf limit (the evaluator and the server's
  *  correctableFor read it only on a jetty or breakwater), so it is neither shown as assumed nor offered as a box. */
@@ -140,21 +148,26 @@ export function unusedFor(how: string, place?: SpotPlace | null): string[] {
 export function correctionFields(how: string, r: SpotAsked | undefined, place?: SpotPlace | null): CorrectField[] {
   if (!r) return [];
   const unused = unusedFor(how, place);
-  return (CORRECTABLE[how] ?? []).filter(id => !unused.includes(id)).flatMap(id => {
+  return (CORRECTABLE[how] ?? []).filter(id => !unused.includes(id)).flatMap((id): CorrectField[] => {
     const v = id === 'start' || id === 'end' ? r.available[id] : r[id as keyof SpotAsked];
+    if (id === 'target') return typeof v === 'string' ? [{id, label: S.fields[id] ?? id, kind: 'choice' as const, value: v, options: [...SHORE_FISH]}] : [];
     return typeof v === 'number' || typeof v === 'string'
       ? [{id, label: S.fields[id] ?? id, kind: id === 'start' || id === 'end' ? 'time' as const : 'number' as const, value: String(v)}] : [];
   });
 }
 
 /** The limits to send from the boxes: a field the angler already set, or one whose box now differs from the shown
- *  value; an empty box goes back to its default. A box that is not a time or a number is refused here, before asking. */
+ *  value; an empty box goes back to its default. A box that is not a time, a number or one of its choices is refused
+ *  here, before asking. */
 export function readCorrection(fields: CorrectField[], draft: Record<string, string>, limits: Limits): {limits: Limits} | {error: string} {
   const out: Limits = {};
   for (const f of fields) {
     const v = (draft[f.id] ?? f.value).trim();
     if (!v || (!(f.id in limits) && v === f.value)) continue;
-    if (f.kind === 'time') {
+    if (f.kind === 'choice') {
+      if (!f.options?.includes(v)) return {error: S.correctBadChoice(f.label, f.options ?? [])};
+      out[f.id] = v;
+    } else if (f.kind === 'time') {
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return {error: S.correctBadTime(f.label)};
       out[f.id] = v;
     } else {
@@ -187,6 +200,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
       <h3 id={`fb-answer-${a.id}`} class={`fb-answer-headline ${v.tone}`}>{v.headline}{v.window ? <span class="fb-answer-window"> {v.window}</span> : null}</h3>
       {r.decision === 'go' && r.where ? <p class="fb-answer-where">{r.where.area}{r.where.sector ? `, ${r.where.sector}` : ''}</p> : null}
       <ul class="fb-answer-reasons">{v.reasons.map(t => <li key={t}>{t}</li>)}</ul>
+      {a.season ? <p class="fb-answer-season">{S.season(a.season)}</p> : null}
       {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{correctable ? S.assumedFix : S.assumedWhy}</span></p> : null}
       <p class="fb-answer-recheck">{S.recheck}</p>
       <details class="fb-answer-details">
@@ -199,6 +213,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
           {mode !== 'boat' ? <><dt>{S.surf}</dt><dd>{r.data?.local_surf ?? S.noSurf}</dd></> : null}
           {mode === 'shore' || mode === 'pier' ? <><dt>{S.beach}</dt><dd>{r.data?.beach_alerts ?? S.noBeach}</dd></> : null}
           {r.data?.bar ? <><dt>{S.bar}</dt><dd>{r.data.bar}</dd></> : null}
+          {a.season ? <><dt>{S.seasonCard}</dt><dd>{a.season.said}{a.season.sources.length ? ` (${a.season.sources.join(', ')})` : ''}</dd></> : null}
         </dl>
         {unknowns.length ? <><h4>{S.unknowns}</h4><ul>{unknowns.map(u => <li key={u.id}>{sentence(u.why)}</li>)}</ul></> : null}
         {r.exposure?.length ? <><h4>{S.exposure}</h4><ul>{r.exposure.map(e => (
@@ -309,7 +324,11 @@ export function CorrectForm({fields, limits, refused, correct}: {fields: Correct
         <div class="fb-correct-fields">
           {fields.map(f => (
             <label key={f.id}><span>{f.label}{f.id in limits ? ` (${S.yours})` : ''}</span>
-              {f.kind === 'time'
+              {f.kind === 'choice'
+                ? <select name={f.id} value={draft[f.id] ?? f.value} onChange={e => setDraft({...draft, [f.id]: (e.currentTarget as HTMLSelectElement).value})}>
+                  {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
+                </select>
+                : f.kind === 'time'
                 ? <input type="time" name={f.id} value={draft[f.id] ?? f.value} onInput={e => setDraft({...draft, [f.id]: (e.currentTarget as HTMLInputElement).value})} />
                 : <input type="number" inputMode="decimal" step="any" name={f.id} value={draft[f.id] ?? f.value}
                   onInput={e => setDraft({...draft, [f.id]: (e.currentTarget as HTMLInputElement).value})} />}
