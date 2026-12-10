@@ -10,7 +10,7 @@
 // Served only to the signed-in admin (routes/admin.ts /api/admin/fish-brain/spot), private, no-store. Early, unproven.
 // Wave 2 f (AGE-2378): POST asks one place with the angler's corrections to its stated defaults (readSpotAsk).
 import {ClientError} from '../errors.ts';
-import {fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
+import {fishBrainBarReport, fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
 import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
@@ -19,14 +19,15 @@ import {localSurfAt, type FrozenSurf} from './fish-brain-surf.ts';
 import {beachAlertsAt, type FrozenBeachAlerts} from './fish-brain-beach-alerts.ts';
 import {barInputs, type FrozenTides} from './fish-brain-bar.ts';
 import type {HarborExposure} from './fish-brain-harbor.ts';
+import {barReportInputs, type BarReportInput, type FrozenBarReport} from './fish-brain-bar-report.ts';
 
 /**
  * Wave 2 g (AGE-2378, WAVE2-PLAN.md slice g): the served replay's frozen, dated inputs (day, surf zone forecast issues,
- * beach hazard alerts, tide predictions). By default the catalog files, which a morning re-freeze moves to the next day;
+ * beach hazard alerts, tide predictions and, wave 2 e4, the Coast Guard bar report). By default the catalog files, which a morning re-freeze moves to the next day;
  * tests pin one dated copy (tests/fixtures/fish-brain-replay-1210/) with useSpotReplay so their outcomes do not move with
- * it. ES module bindings are live, so every importer reads the current values. Not a request input: no route calls it.
+ * it; that copy has no bar report on file (`bar_report` absent). ES module bindings are live, so every importer reads the current values. Not a request input: no route calls it.
  */
-export interface SpotReplayFiles {day: FrozenDay; surf: FrozenSurf; beach_alerts: FrozenBeachAlerts; tides: FrozenTides}
+export interface SpotReplayFiles {day: FrozenDay; surf: FrozenSurf; beach_alerts: FrozenBeachAlerts; tides: FrozenTides; bar_report?: FrozenBarReport}
 let DAY = fishBrainDay as unknown as FrozenDay;
 const INDEX = fishBrainSpots as unknown as SpotIndex;
 /** FB06 (AGE-2296): the dated habitat index; each answer shows its place's measured and not-measured layers. */
@@ -42,6 +43,9 @@ let DAY_BEACH = beachAlertsFor(DAY.as_of ?? DAY.issued_at);
 /** Wave 2 e3 (AGE-2378): the offshore bar estimate input for a launch that crosses a regulated bar (Morro Bay), read
  *  with the frozen Port San Luis tide predictions (catalog/advisor/fish-brain-tides.json). It only ever adds a skip. */
 export let BAR_INPUT = barInputs(fishBrainTides as unknown as FrozenTides);
+/** Wave 2 e4 (AGE-2378): the Coast Guard's last bar report for that launch (catalog/advisor/fish-brain-bar-report.json). A
+ *  same-day closed or restricted report stops later crossings; it never clears the bar. */
+export let BAR_REPORT: Record<string, BarReportInput> = barReportInputs(fishBrainBarReport as unknown as FrozenBarReport);
 /** Wave 2 (b) boat (AGE-2378): the reviewed launch records (catalog/advisor/fish-brain-launches.json) as the evaluator's
  *  harbor-entrance and launch-hours inputs. Each entrance and hours record carries the file's review time, so a replay before it ignores it. */
 interface LaunchFile {reviewed_at: string; launches: Record<string, {entrance: {applies: boolean; source: string; how_to_check?: string} | null; hours: Omit<LaunchHours, 'reviewed_at'> | null;
@@ -79,6 +83,7 @@ export const SPOT_PRESETS: {id: string; title: string; request: SpotRequest}[] =
  *  move to its date. */
 export function useSpotReplay(files: SpotReplayFiles): void {
   DAY = files.day; SURF = files.surf; BEACH_ALERTS = files.beach_alerts; BAR_INPUT = barInputs(files.tides);
+  BAR_REPORT = files.bar_report ? barReportInputs(files.bar_report) : {};
   DAY_SURF = localSurfAt(SURF, INDEX, DAY.as_of ?? DAY.issued_at);
   DAY_BEACH = beachAlertsFor(DAY.as_of ?? DAY.issued_at);
   for (const p of SPOT_PRESETS) p.request.date = DAY.date;
@@ -207,6 +212,6 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
   const asked = place ? [placeRequest(place, mode)].filter(x => x !== null).map(p => !set ? p
     : {...p, request: corrected(p.request, set), changed: CORRECTABLE[p.request.mode].filter(f => Object.hasOwn(set, f))}) : SPOT_PRESETS;
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
-    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
+    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
     places: [...SPOT_PLACES]};
 }

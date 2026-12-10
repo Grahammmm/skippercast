@@ -55,6 +55,7 @@ only the private preview's tools can call, never shared or public LLM traffic.
 | `fishBrainLaunches` | `catalog/advisor/fish-brain-launches.json` | Fish Brain wave 2 (b) reviewed launch records with quoted public sources: each index launch's harbor-entrance input (Port San Luis not applicable; Morro Bay applies, no status on file) and published launch hours; wave 2 (e5) Port San Luis open-harbor exposure (south and southeast; storm marks 13 kt wind or 8 ft waves from that side are a skip; a wave train the forecast does not give is never read as no wave) |
 | `fishBrainBeachAlerts` | `catalog/advisor/fish-brain-beach-alerts.json` | Fish Brain wave 2 (e2) frozen as-issued NWS coastal hazard alert messages (LOX, CAZ340/CAZ346: high surf, beach hazards, rip current, coastal flood), reduced to send time, event and P-VTEC: the spot evaluator's beach hazard gate |
 | `fishBrainTides` | `catalog/advisor/fish-brain-tides.json` | Fish Brain wave 2 (e3) NOAA CO-OPS high and low tide predictions for Port San Luis (9412110), the region's reference station: ebb and flood for the offshore bar estimate at the Morro Bay entrance (a skip only; never a bar clearance) |
+| `fishBrainBarReport` | `catalog/advisor/fish-brain-bar-report.json` | Fish Brain wave 2 (e4) the Coast Guard's last Morro Bay bar report as NWS Local Bar Observations publishes it (Pacific time, status, restrictions, conditions; an observation, not a forecast): a same-day closed or restricted report stops later crossings; it never clears the bar |
 
 ### Feeds (`server/advisor/data/feeds.ts`)
 

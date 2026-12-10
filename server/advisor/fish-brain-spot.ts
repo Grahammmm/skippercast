@@ -48,8 +48,13 @@
 // Wave 2 e5 (AGE-2378): a launch with a reviewed open-harbor exposure record (Port San Luis: open to south and southeast
 // weather, fish-brain-harbor.ts) skips any trip with storm-strength wind or waves from the open side over its hours, by
 // boat or kayak, whatever the angler's own limits; a lesser wave train from that side is named as an unknown on a go.
+//
+// Wave 2 e4 (AGE-2378): the Coast Guard's last bar report for that launch (fish-brain-bar-report.ts), when observed by the
+// replay time on the trip date, stops each crossing at or after it that it closes or restricts for the trip's vessel. It
+// never clears the bar either; the answer always says what the report on file read and when.
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
+import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
 import {harborExposure, type HarborExposure} from './fish-brain-harbor.ts';
 import {PACIFIC} from './answers/time.ts';
 
@@ -138,6 +143,9 @@ export interface SpotInputs {
   /** Wave 2 e5: reviewed open-harbor exposure records by launch id (fish-brain-harbor.ts). Absent: not wired; the entrance
    *  record alone decides the harbor. */
   harbor?: Record<string, HarborExposure>;
+  /** Wave 2 e4: the Coast Guard's last bar report by launch id (fish-brain-bar-report.ts barReportInputs). Absent: none on
+   *  file; the entrance gate decides as before. */
+  bar_report?: Record<string, BarReportInput>;
   /** Absent: FB04 behaviour (no habitat lines, a go keeps evidence 'limited'). */
   habitat?: HabitatIndex;
   /** Place-windows one answer may check (default SEARCH_CAP); past it the answer is "search incomplete". */
@@ -162,6 +170,8 @@ export interface SpotResult {
     rules_checked: string | null; spots: string; day: string; local_surf: string | null; habitat: string | null; beach_alerts: string | null;
     /** Wave 2 e3: the bar estimate's source for a launch that crosses a regulated bar, when wired; else null. */
     bar?: string | null;
+    /** Wave 2 e4: the Coast Guard bar report on file for the launch (source, time and status), when one is; else absent. */
+    bar_report?: string | null;
     /** Wave 2 e5: the launch's reviewed open-harbor exposure record, when wired for it. */
     harbor_exposure?: string};
   unknowns: Unknown[];
@@ -283,13 +293,15 @@ function base(req: SpotRequest, inp: SpotInputs) {
   return {asOf, at, common: {label: SPOT_LABEL, recipe: SPOT_RECIPE, mode: req.mode, date: req.date, as_of: asOf, target: req.target,
     fit: 'insufficient evidence' as const, data_age_h: runs.every(Number.isFinite) ? r1((at - Math.min(...runs)) / 3600_000) : null}};
 }
-function dataOf(inp: SpotInputs, role: string, rulesChecked: string | null, surf: LocalSurf | null, beach: BeachAlertCheck | null = null, bar: BarInput | null = null) {
+function dataOf(inp: SpotInputs, role: string, rulesChecked: string | null, surf: LocalSurf | null, beach: BeachAlertCheck | null = null, bar: BarInput | null = null,
+  report: BarReportInput | null = null) {
   const zone = Object.values(inp.day.alerts).find(z => z.role === role);
   return {forecast_issued: inp.day.issued_at, wind_run: inp.day.models.wind.run, waves_run: inp.day.models.waves.run,
     alerts_checked: zone?.checked_at ?? null, closures_checked: inp.day.closures.checked_at, rules_checked: rulesChecked,
     spots: inp.index.version, day: inp.day.version, local_surf: surf ? `${surf.source} issued ${surf.issued_at}` : null, habitat: inp.habitat?.version ?? null,
     beach_alerts: beach ? `${beach.source} as of ${beach.checked_at}: ${beach.alerts.length ? beach.alerts.map(a => a.event).join(', ') : 'none in force'}` : null,
-    ...(bar ? {bar: `${bar.entrance.name}: ${bar.source}`} : {})};
+    ...(bar ? {bar: `${bar.entrance.name}: ${bar.source}`} : {}),
+    ...(report ? {bar_report: `${report.source}: ${report.report.bar} ${report.report.observed_local} Pacific, ${report.report.status}${report.report.restrictions ? ` (${report.report.restrictions})` : ''}`} : {})};
 }
 const RECHECK: Unknown = {id: 'departure_recheck', why: 'a frozen forecast day: alerts, closures and conditions need a fresh official check before leaving'};
 
@@ -473,6 +485,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
   const entrance = inp.entrance?.[req.launch] ?? null;
   const bar = inp.bar?.[req.launch] ?? null;
   const harbor = inp.harbor?.[req.launch] ?? null;
+  const report = inp.bar_report?.[req.launch] ?? null;
   /** Wave 2 e3: the bar estimate for a trip launching at local minute `up` and back at `back` (null: no regulated bar). */
   const barAt = (c: SeaCell, up: number, back: number): BarCrossing | null => {
     if (!bar) return null;
@@ -495,11 +508,12 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
     ? {id: 'launch_weather', why: `the launch runs ${lh!.start}-${lh!.end}${lh!.note ? ` "${lh!.note}"` : ''}: no published weather criteria, check with the operator before leaving`}
     : {id: 'launch_hours', why: hoursLater ? 'the launch-hours review is dated after the replay time: check launch and recovery hours with the harbor'
       : 'launch and recovery hours are not in the index: check them with the harbor'}];
-  const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), ...hoursUnknown, RECHECK]);
+  const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), ...hoursUnknown,
+    ...(report ? [{id: 'bar_report', why: reportLine(report, req.date, at)}] : []), RECHECK]);
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} a ${req.target} ${kayak ? 'kayak' : 'boat'} trip on ${req.date}: ${reasons[0]}.`,
     reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null, habitat: null, search: null,
-    data: {...dataOf(inp, 'coastal', rules.checked, null, null, bar), ...(harbor ? {harbor_exposure: `open-harbor exposure: open from ${harbor.open_from_deg[0]}-${harbor.open_from_deg[1]}° true, storm marks ${harbor.storm_wind_kt} kt wind or ${harbor.storm_wave_ft} ft waves from that side (reviewed ${harbor.reviewed_at})`} : {})}, ...extra});
+    data: {...dataOf(inp, 'coastal', rules.checked, null, null, bar, report), ...(harbor ? {harbor_exposure: `open-harbor exposure: open from ${harbor.open_from_deg[0]}-${harbor.open_from_deg[1]}° true, storm marks ${harbor.storm_wind_kt} kt wind or ${harbor.storm_wave_ft} ft waves from that side (reviewed ${harbor.reviewed_at})`} : {})}, ...extra});
   if (!cells.length) return out('cannot-recommend', [NO_PLACE]);
   const notDay = otherDay(inp.day, req) ?? (checkedBy(inp.day.issued_at, at) ? null : 'the frozen forecast was issued after the replay time');
   if (notDay) return out('no-call', [notDay]);
@@ -559,6 +573,8 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
         if (bx?.band === 'Hazardous') { cands.push({status: 'hazard', why: barHazard(c, bx), cell: c, s}); continue; }
         const hx = harbor ? harborExposure(harbor, hours, at, c.launch_name) : null;
         if (hx?.status === 'hazard') { cands.push({status: 'hazard', why: hx.why, cell: c, s}); continue; }
+        const rk = reportGate(report, req.date, at, true, epochAt(inp.day, c.forecast_point, ret));
+        if (rk) { cands.push({status: rk.status, why: rk.why, cell: c, s}); continue; }
         const gate = entranceGate(entrance, req, at, s, s + total, fits);
         if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s, bar: bx}); continue; }
         if (hx?.status === 'missing') { cands.push({status: 'missing', why: [...hx.why, fits], cell: c, s}); continue; }
@@ -578,6 +594,8 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
       if (bx?.band === 'Hazardous') { cands.push({status: 'hazard', why: barHazard(c, bx), cell: c, s}); continue; }
       const hx = harbor ? harborExposure(harbor, hours, at, c.launch_name) : null;
       if (hx?.status === 'hazard') { cands.push({status: 'hazard', why: hx.why, cell: c, s}); continue; }
+      const rk = reportGate(report, req.date, at, false, epochAt(inp.day, c.forecast_point, ret));
+      if (rk) { cands.push({status: rk.status, why: rk.status === 'missing' ? [...rk.why, OTHERWISE_FITS] : rk.why, cell: c, s, bar: bx}); continue; }
       const gate = entranceGate(entrance, req, at, s, s + total);
       if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s, bar: bx}); continue; }
       if (hx?.status === 'missing') { cands.push({status: 'missing', why: [...hx.why, fits], cell: c, s}); continue; }
