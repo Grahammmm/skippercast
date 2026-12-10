@@ -15,6 +15,7 @@ import sqlite3
 import struct
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -252,6 +253,73 @@ class ReconnectTest(unittest.TestCase):
             stub = make_listener(tmp, source=DatalasticSource())
             with self.assertRaises(NotConfigured):
                 asyncio.run(stub.read_forever())
+
+
+class PauseTest(unittest.TestCase):
+    def test_hanging_stream_is_closed_at_deadline_without_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connector = Connector(['hang'])
+            listener = make_listener(tmp, connector, clock=time.time, settings=Settings(idle_seconds=10))
+            async def scenario():
+                task = asyncio.create_task(listener.read_forever())
+                await asyncio.sleep(0.6)
+                self.assertTrue(listener.paused())
+                self.assertTrue(connector.sockets[0].closed)
+                self.assertEqual(connector.calls, 1)
+                self.assertEqual(listener.counters.reconnects, 0)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            with mock.patch.object(listener_module, 'AISSTREAM_PAUSE_AT', time.time() + 0.25):
+                asyncio.run(scenario())
+
+    def test_cutoff_pauses_without_connect_and_resume_switch_reopens(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clock = FakeClock(listener_module.AISSTREAM_PAUSE_AT)
+            connector, delays = Connector(), []
+            listener = make_listener(tmp, connector, clock=clock, sleep=recording_sleep(1, delays))
+            with self.assertRaises(Stop):
+                asyncio.run(listener.read_forever())
+            self.assertEqual(connector.calls, 0)
+            self.assertTrue(listener.heartbeat()['paused'])
+            listener.resume_live = True
+            with self.assertRaises(Stop):
+                asyncio.run(listener.read_forever())
+            self.assertEqual(connector.calls, 1)
+            self.assertFalse(listener.heartbeat()['paused'])
+
+    def test_stop_latches_after_two_hours_and_survives_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clock = FakeClock()
+            connector, delays = Connector(), []
+            listener = make_listener(tmp, connector, clock=clock,
+                                     sleep=recording_sleep(3, delays, lambda _: setattr(clock, 'now', clock.now + 3600)))
+            with self.assertRaises(Stop):
+                asyncio.run(listener.read_forever())
+            self.assertEqual(connector.calls, 3)
+            self.assertTrue(listener.pause_marker.exists())
+            restarted = make_listener(tmp, connector, clock=clock, sleep=recording_sleep(1, []))
+            with self.assertRaises(Stop):
+                asyncio.run(restarted.read_forever())
+            self.assertEqual(connector.calls, 3)
+            self.assertTrue(restarted.heartbeat()['paused'])
+            restarted.resume_live = True
+            self.assertFalse(restarted.paused())
+
+    def test_stream_closes_at_cutoff_without_accepting_late_position(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clock = FakeClock(listener_module.AISSTREAM_PAUSE_AT - 1)
+            connector = Connector([envelope()])
+            listener = make_listener(tmp, connector, clock=clock, sleep=recording_sleep(1, []))
+            original = FakeSocket.recv
+            async def after_cutoff(sock):
+                clock.now = listener_module.AISSTREAM_PAUSE_AT
+                return await original(sock)
+            with mock.patch.object(FakeSocket, 'recv', after_cutoff), self.assertRaises(Stop):
+                asyncio.run(listener.read_forever())
+            self.assertEqual(connector.calls, 1)
+            self.assertTrue(connector.sockets[0].closed)
+            self.assertEqual(len(listener.queue), 0)
+            self.assertEqual(listener.counters.reconnects, 0)
 
 
 class QueueTest(unittest.TestCase):
@@ -897,7 +965,7 @@ def region_root(tmp, mutate):
     return root
 
 
-TODAY_KEYS = {'schema_version', 'region', 'source', 'written_at', 'started_at', 'git_sha', 'interval_s', 'connected',
+TODAY_KEYS = {'schema_version', 'region', 'source', 'written_at', 'started_at', 'git_sha', 'interval_s', 'connected', 'paused', 'resume_live',
               'last_message_at', 'messages_per_min', 'watched_messages_per_min', 'vessels', 'reconnects',
               'idle_reconnects', 'last_error', 'drops', 'written', 'ignored', 'stale', 'malformed', 'queue_depth',
               'queue_max', 'watch_size', 'watch_generated_at', 'watch_errors', 'retention_at'}

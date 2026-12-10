@@ -16,8 +16,8 @@
 #      SKIPPERCAST_FLEET_VAR, SKIPPERCAST_GIT_SHA);
 #   4. installs the user unit skippercast-fleet-ais@.service, enables and restarts
 #      skippercast-fleet-ais@<REGION>;
-#   5. fails unless <FLEET_VAR>/<REGION>/ais/heartbeat.json shows this revision receiving
-#      messages within HEARTBEAT_TIMEOUT seconds (90);
+#   5. fails unless this revision's heartbeat shows messages or an intentional pause
+#      within HEARTBEAT_TIMEOUT seconds (90);
 #   6. keeps the newest KEEP_REVISIONS revisions (3), always including current and previous.
 #
 # --rollback repoints app/current at a kept revision (default: app/previous), rewrites only
@@ -231,43 +231,14 @@ activate() {
   systemctl --user restart "$UNIT"
 }
 
-# heartbeat_ok <sha> <since epoch>: 0 once this revision's heartbeat shows a message.
+# heartbeat_ok <sha> <since epoch>: this revision is receiving or intentionally paused.
 heartbeat_ok() {
-  "$PYTHON" - "$HEARTBEAT" "$1" "$2" "${3:-}" <<'PY'
-from datetime import datetime
-import json
-import sys
-
-path, sha, since, verbose = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4] == "verbose"
-
-
-def stamp(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() if value else None
-
-
-try:
-    with open(path, encoding="utf-8") as handle:
-        doc = json.load(handle)
-    started, last = stamp(doc.get("started_at")), stamp(doc.get("last_message_at"))
-except (OSError, ValueError, AttributeError):
-    if verbose:
-        print(f"no readable heartbeat at {path}")
-    sys.exit(1)
-fresh = doc.get("git_sha") == sha and started is not None and started >= since - 5
-ok = fresh and last is not None and last >= started
-if ok or verbose:
-    fields = ("git_sha", "started_at", "written_at", "connected", "last_message_at", "messages_per_min",
-              "watched_messages_per_min", "vessels", "reconnects", "last_error", "queue_depth", "watch_size")
-    print("heartbeat: " + ", ".join(f"{name}={doc.get(name)!r}" for name in fields))
-    if not fresh:
-        print("heartbeat is not from the process this install started (old git_sha or started_at)")
-sys.exit(0 if ok else 1)
-PY
+  "$PYTHON" "$(dirname "$0")/check_listener_heartbeat.py" "$HEARTBEAT" "$1" "$2" "${3:-}"
 }
 
 wait_for_heartbeat() {
   local sha=$1 since=$2 deadline=$(( $(date +%s) + HEARTBEAT_TIMEOUT ))
-  note "waiting up to ${HEARTBEAT_TIMEOUT}s for $HEARTBEAT to show messages"
+  note "waiting up to ${HEARTBEAT_TIMEOUT}s for $HEARTBEAT to show messages or a pause"
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if heartbeat_ok "$sha" "$since"; then return 0; fi
     sleep "$HEARTBEAT_POLL"

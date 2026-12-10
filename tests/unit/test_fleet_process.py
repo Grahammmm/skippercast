@@ -161,6 +161,36 @@ class DeriveTests(ProcessTestCase):
 
 
 class RunTests(ProcessTestCase):
+    def test_paused_run_preserves_raw_history_and_sends_pause(self):
+        self.store.write(positions=track())
+        now = 1_798_675_200_000  # 2026-12-31 UTC
+        (self.root / 'heartbeat.json').write_text(json.dumps({
+            'written_at': iso_utc(now), 'paused': True, 'source': 'aisstream'}))
+        worker = FakeWorker(vessels=[])
+        with patch.object(AisStore, 'apply_retention', side_effect=AssertionError('history retention ran')):
+            counts = self.run_once(worker, now)
+        self.assertTrue(self.store.days())
+        self.assertTrue(worker.posts('heartbeat')[0]['heartbeat']['paused'])
+        self.assertNotIn('retention', counts)
+        self.assertNotIn('backfill_retention', counts)
+
+    def test_resume_heartbeat_and_stale_cutoff(self):
+        now = 1_798_675_200_000
+        self.root.mkdir(parents=True, exist_ok=True)
+        beat = self.root / 'heartbeat.json'
+        beat.write_text(json.dumps({'written_at': iso_utc(now), 'paused': False, 'resume_live': True}))
+        self.assertFalse(process.live_positions_paused(self.root, now, 'aisstream'))
+        self.assertTrue(process.live_positions_paused(self.root, now + 181_000, 'aisstream'))
+
+    def test_pre_pause_heartbeat_does_not_override_pause_marker_or_deadline(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        beat = self.root / 'heartbeat.json'
+        beat.write_text(json.dumps({'written_at': iso_utc(1_798_675_199_000), 'paused': False, 'resume_live': False}))
+        self.assertTrue(process.live_positions_paused(self.root, 1_798_675_200_000, 'aisstream'))
+        beat.write_text(json.dumps({'written_at': iso_utc(T0), 'paused': False, 'resume_live': False}))
+        (self.root / 'aisstream-paused.json').write_text('{}')
+        self.assertTrue(process.live_positions_paused(self.root, T0, 'aisstream'))
+
     def test_reprocessing_a_window_twice_sends_identical_rows(self):
         self.store.write(positions=track())
         window, now = (T0 - HOUR, T0 + 12 * HOUR), T0 + 24 * HOUR

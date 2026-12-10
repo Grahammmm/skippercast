@@ -154,6 +154,7 @@ class InstallScriptRunTests(unittest.TestCase):
             (self.repo / rel).write_text(body, encoding='utf-8')
         (self.repo / 'scripts/fleet').mkdir(parents=True)
         shutil.copy2(SCRIPT, self.repo / 'scripts/fleet/install_listener.sh')
+        shutil.copy2(SCRIPT.with_name('check_listener_heartbeat.py'), self.repo / 'scripts/fleet/check_listener_heartbeat.py')
         shutil.copy2(UNIT, self.repo / 'scripts/fleet' / UNIT.name)
         self.git('init', '-q')
         self.shas = [self.commit('first')]

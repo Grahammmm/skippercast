@@ -107,7 +107,7 @@ SOURCE_PRECEDENCE = ("aisstream", "datalastic", "marinecadastre")
 STORES: dict[str, Callable[[Path], AisStore]] = {"aisstream": AisStore,
                                                  "marinecadastre": lambda root: AisStore(Path(root) / "backfill")}
 HOOKS = ("refresh_watch", "match")
-HEARTBEAT_FIELDS = ("source", "written_at", "started_at", "last_message_at", "connected", "messages_per_min",
+HEARTBEAT_FIELDS = ("source", "written_at", "started_at", "last_message_at", "connected", "paused", "messages_per_min",
                     "watched_messages_per_min", "vessels", "reconnects", "queue_depth", "watch_size", "git_sha")
 
 log = logging.getLogger("skippercast.fleet.ais.process")
@@ -666,6 +666,23 @@ def push_aggregates(ctx: Context, seasons: Iterable[str], allow_prune: bool = Fa
     return counts
 
 
+def live_positions_paused(root: Path, now_ms: int, source: str) -> bool:
+    """Preserve raw history while paused, including if the listener has stopped."""
+    if source != "aisstream":
+        return False
+    from .listener import AISSTREAM_PAUSE_AT
+    automatic_pause = now_ms >= AISSTREAM_PAUSE_AT * 1000 or (root / "aisstream-paused.json").exists()
+    try:
+        beat = json.loads((root / "heartbeat.json").read_text(encoding="utf-8"))
+        written = datetime.fromisoformat(beat["written_at"].replace("Z", "+00:00")).timestamp() * 1000
+        if (0 <= now_ms - written <= 180_000 and isinstance(beat.get("paused"), bool)
+                and (not automatic_pause or beat.get("resume_live") is True)):
+            return beat["paused"]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return automatic_pause
+
+
 def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None = None, source: str = "aisstream",
         window: tuple[int, int] | None = None, mmsis: Iterable[int] | None = None,
         hook_table: Mapping[str, Callable] | None = None, allow_prune: bool = False,
@@ -701,7 +718,7 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
             raise ValueError("historical target selection changed; retry with the current approved identities")
         counts["trips"], seasons = push_trips(ctx, targets, window)
         counts["aggregates"] = push_aggregates(ctx, seasons, allow_prune)
-        if window is None:
+        if window is None and not live_positions_paused(root, now, source):
             try:
                 result = ctx.store.apply_retention(retention_limits(region), today=datetime.fromtimestamp(
                     now / 1000, timezone.utc).date())
@@ -710,6 +727,7 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
                 counts["retention"] = {"raced": True}
             from .backfill import retention as backfill_retention   # lazy: backfill imports this module
             counts["backfill_retention"] = backfill_retention(root, region, now)
+        if window is None:
             worker.post("activity", {"region": region.id, "processed": {"run_id": ctx.run_id, "counts": counts}})
         state.log_run(ctx.run_id, ctx.computed_at, iso_utc(round(time.time() * 1000)), counts)
         return counts

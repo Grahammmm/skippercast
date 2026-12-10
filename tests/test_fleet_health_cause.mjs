@@ -5,11 +5,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {build} from 'esbuild';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json')};
 globalThis.DEPLOYMENT = read('../deployments/production.json');
-const {staleCause, health, activityDeps, CAUSE_TOLERANCE_S, STALE_HOURS, AIS_MESSAGE_STALE_S} = await import('../server/fleet/activity.ts');
+const {staleCause, health, heartbeat, activityDeps, CAUSE_TOLERANCE_S, STALE_HOURS, AIS_MESSAGE_STALE_S} = await import('../server/fleet/activity.ts');
+const {aisHealth} = await import('../server/fleet/admin/ais-health.ts');
 
 const LIMIT = STALE_HOURS * 3600;
 const c = (ageS, limit = LIMIT) => ({age_s: ageS, stale: ageS === null || ageS > limit});
@@ -74,7 +76,7 @@ test('end to end: unparseable times are no-data; the body contains only health m
     ({body} = await health(db, 'CA'));
     assert.equal(body.stale, true);
     assert.equal(body.cause, 'processor-not-delivered');
-    assert.deepEqual(Object.keys(body).sort(), ['cause', 'checked_at', 'checks', 'last_message_stale_after_s', 'region', 'stale', 'stale_after_s']);
+    assert.deepEqual(Object.keys(body).sort(), ['cause', 'checked_at', 'checks', 'last_message_stale_after_s', 'paused', 'region', 'stale', 'stale_after_s']);
     assert.equal(JSON.stringify(body).includes('messages'), false, 'no counters or listener state in the health answer');
 
     put('fleet.ais.CA.heartbeat', {written_at: 'soon', last_message_at: '2026-10-05T11:49:00Z'});
@@ -82,4 +84,58 @@ test('end to end: unparseable times are no-data; the body contains only health m
     assert.equal(body.checks.heartbeat.age_s, null);
     assert.equal(body.cause, 'no-data', 'an unparseable written_at does not throw');
   } finally { activityDeps.now = saved; sql.close(); }
+});
+
+test('pause suppresses silence only with a fresh heartbeat and preserves history and processor faults', {skip: sqliteUnavailable ?? false}, async () => {
+  const {sql, db} = advisorDatabase(), saved = activityDeps.now;
+  const now = '2026-10-05T12:00:00.000Z';
+  const put = (key, value, at = now) => sql.prepare('INSERT OR REPLACE INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key, JSON.stringify(value), at);
+  const push = async beat => heartbeat(db, new Request('http://localhost/', {method: 'POST', body: JSON.stringify({region: 'CA', heartbeat: beat})}));
+  const beat = {written_at: '2026-10-05T11:59:00Z', last_message_at: '2026-10-05T06:00:00Z', connected: false, paused: true};
+  try {
+    activityDeps.now = () => new Date(now);
+    assert.equal((await push({...beat, paused: 'true'})).status, 400);
+    assert.equal((await push(beat)).status, 200);
+    assert.equal(JSON.parse(sql.prepare('SELECT value FROM job_state WHERE key=?').get('fleet.ais.CA.heartbeat').value).paused, true);
+    put('fleet.ais.CA.processed', {at: now});
+    let result = (await health(db, 'CA')).body;
+    assert.equal(result.paused, true); assert.equal(result.stale, false);
+    assert.equal(result.checks.last_message.age_s, 21600); assert.equal(result.checks.last_message.stale, false);
+    let admin = (await aisHealth(db, 'CA', new Date(now))).regions[0];
+    assert.equal(admin.paused, true); assert.equal(admin.stale, false); assert.equal(admin.last_message_at, beat.last_message_at);
+    assert.equal(admin.hours_24.length, 24); assert.ok(admin.outages.length);
+    put('fleet.ais.CA.processed', {at: '2026-10-05T08:00:00Z'}, '2026-10-05T08:00:00Z');
+    result = (await health(db, 'CA')).body;
+    assert.equal(result.stale, true); assert.equal(result.checks.processed.stale, true); assert.equal(result.cause, 'processor-not-delivered');
+    admin = (await aisHealth(db, 'CA', new Date(now))).regions[0];
+    assert.ok(admin.processor.age_s > LIMIT);
+    for (const written_at of ['2026-10-05T08:00:00Z', '2026-10-05T12:00:01Z', 'invalid']) {
+      put('fleet.ais.CA.heartbeat', {...beat, written_at});
+      result = (await health(db, 'CA')).body;
+      admin = (await aisHealth(db, 'CA', new Date(now))).regions[0];
+      assert.equal(result.paused, false, written_at); assert.equal(result.stale, true, written_at);
+      assert.equal(admin.paused, false, written_at); assert.equal(admin.stale, true, written_at);
+    }
+    assert.equal((await push({...beat, paused: false})).status, 200);
+    assert.equal((await health(db, 'CA')).body.checks.last_message.stale, true);
+  } finally { activityDeps.now = saved; sql.close(); }
+});
+
+test('admin renders a plain paused state while retaining historical and processor details', async () => {
+  const output = await build({stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
+    export {RegionHealth} from './web/admin/fleet-ais.tsx';
+    export {h} from 'preact'; export {render} from 'preact-render-to-string';`},
+    bundle: true, write: false, format: 'esm', platform: 'node', jsx: 'automatic', jsxImportSource: 'preact'});
+  const {RegionHealth, h, render} = await import(`data:text/javascript;base64,${Buffer.from(output.outputFiles[0].contents).toString('base64')}`);
+  const uptime = {pct: 100, up_hours: 24, hours: 24};
+  const region = {region: 'CA', paused: true, stale: false, heartbeat_unreadable: false,
+    heartbeat: {age_s: 30, connected: false}, last_message_at: '2026-10-05T06:00:00Z', last_message_age_s: 21600,
+    messages_per_min: 0, watched_messages_per_min: 0, last_24h: {messages: 42, reconnects: 0, dropped: 0, hours_reported: 24},
+    hours_24: [], gaps: [], outages: [], uptime: {d7: uptime, d30: uptime}, processor: {last_run_at: '2026-10-05T11:00:00Z', age_s: 60},
+    watch: {watched: 0, candidates: 0, listener: 0}};
+  const html = render(h(RegionHealth, {h: region}));
+  assert.match(html, /Live boat positions paused/); assert.doesNotMatch(html, /role="alert"/);
+  assert.match(html, />42</); assert.match(html, /Last message age<\/dt><dd>6 h/); assert.match(html, /Processor/);
+  const broken = render(h(RegionHealth, {h: {...region, paused: false, stale: true, heartbeat: {...region.heartbeat, age_s: LIMIT + 1}, processor: null}}));
+  assert.match(broken, /role="alert"/); assert.match(broken, /Listener heartbeat is stale or unavailable/); assert.match(broken, /is-rough/);
 });

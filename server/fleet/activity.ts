@@ -154,7 +154,7 @@ const CELL = {id: 'id', region: 'token', module: 'token', params_json: 'text', c
 const HOUR = {hour: 'hour', messages: 'int', watched_messages: 'int', vessels: 'int', reconnects: 'int', max_gap_s: 'int', dropped: 'int'};
 const BEAT = {source: 'token?', written_at: 'time', started_at: 'time?', last_message_at: 'time?', connected: 'bool?',
   messages_per_min: 'num?', watched_messages_per_min: 'num?', vessels: 'int?', reconnects: 'int?', dropped: 'int?',
-  queue_depth: 'int?', watch_size: 'int?', git_sha: 'token?'};
+  queue_depth: 'int?', watch_size: 'int?', git_sha: 'token?', paused: 'bool?'};
 const WINDOW = {mmsi: 'mmsi', from: 'iso', to: 'iso'};
 
 const marks = (n: number): string => Array(n).fill('?').join(',');
@@ -338,6 +338,11 @@ export function aisLastMessageCheck(at: unknown, now: number): Check {
   return checkAge(at, now, AIS_MESSAGE_STALE_S, true);
 }
 
+/** A pause is authoritative only while the listener clock is current and not in the future. */
+export function listenerPaused(beat: Record<string, unknown>, now: number): boolean {
+  return beat.paused === true && !checkAge(beat.written_at, now, STALE_S, true).stale;
+}
+
 /** GET /api/fleet/jobs/health: staleness booleans and ages, nothing else. */
 export async function health(db: D1Database, region: string | undefined): Promise<Result> {
   if (!region || !REGION.test(region)) return {status: 400, body: {error: 'invalid region'}};
@@ -345,9 +350,11 @@ export async function health(db: D1Database, region: string | undefined): Promis
     .all<{key: string; value: string}>()).results;
   const read = (key: string): Record<string, unknown> => { try { return JSON.parse(rows.find(r => r.key === key)?.value ?? '{}') ?? {}; } catch { return {}; } };
   const beat = read(heartbeatKey(region)), done = read(processedKey(region)), now = activityDeps.now(), time = now.getTime();
-  const checks = {heartbeat: checkAge(beat.written_at, time), last_message: aisLastMessageCheck(beat.last_message_at, time), processed: checkAge(done.at, time)};
+  const paused = listenerPaused(beat, time), lastMessage = aisLastMessageCheck(beat.last_message_at, time);
+  const checks = {heartbeat: checkAge(beat.written_at, time), last_message: {...lastMessage, stale: paused ? false : lastMessage.stale}, processed: checkAge(done.at, time)};
+  const cause = paused && checks.processed.stale ? (checks.processed.age_s === null ? 'no-data' : 'processor-not-delivered') : staleCause(checks, beat);
   return {status: 200, body: {region, checked_at: now.toISOString(), stale_after_s: STALE_S,
-    last_message_stale_after_s: AIS_MESSAGE_STALE_S, stale: Object.values(checks).some(c => c.stale), checks, cause: staleCause(checks, beat)}};
+    last_message_stale_after_s: AIS_MESSAGE_STALE_S, paused, stale: Object.values(checks).some(c => c.stale), checks, cause}};
 }
 
 /** How much older than the last processor push the heartbeat may be and still count as current at that push. */
