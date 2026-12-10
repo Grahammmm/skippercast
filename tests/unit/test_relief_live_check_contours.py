@@ -94,6 +94,22 @@ def test_C2_no_merged_blob(checkout, release, site, status, reason):
     assert site.requests == trace('deploy.json', POINTER, release.archive, release.root, *release.chunks, CONTOURS)
 
 
+def test_C1_projection_sees_the_reviewed_pointer(checkout, release, site, projection, monkeypatch):
+    """C1: Pointer-selected contour sources are bound by catalog/relief/<region>.json, as in the site build;
+    without it publish_depth_contours falls back to the static bindings and refuses them."""
+    seen = []
+    publish = live_check.publish_depth_contours
+
+    def spy(root, definition, output, sources):
+        path = root / POINTER
+        seen.append(path.read_bytes() if path.exists() else None)
+        return publish(root, definition, output, sources)
+
+    monkeypatch.setattr(live_check, 'publish_depth_contours', spy)
+    live_check.main(argv(checkout, site))
+    assert seen == [release.objects[POINTER]]
+
+
 def test_C1_mismatched_region_identity_is_local_refusal(checkout, site, projection):
     """C1: The writer must not select a different contours input based on a mismatched region ID."""
     (checkout.repo / f'regions/{REGION}/region.json').write_bytes(encoded(dict(id='other-region')))

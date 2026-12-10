@@ -22,6 +22,7 @@ from skippercast.relief.stage_transport import ARCHIVE_LIMIT
 _LIMIT = 20
 _METADATA_LIMIT = 1 << 20
 _GIT_TIMEOUT = 60
+USER_AGENT = 'SkipperCast-relief-live-check'
 
 
 class LocalError(ValueError):
@@ -44,6 +45,8 @@ class Site:
     def __init__(self, base):
         self.base = base
         self.opener = build_opener(NoRedirect())
+        # The site edge answers 403 to urllib's default "Python-urllib/x.y" agent; name the tool.
+        self.opener.addheaders = [('User-Agent', USER_AGENT)]
         # The first Git fetch counts as one operation against the same budget.
         self.requests = 1
         # Operations still owed to later steps of the proof; a wait never spends them.
@@ -137,7 +140,9 @@ def _project_contours(repo, head, region, scratch):
     root = scratch / 'contours-input'
     region_key = f'regions/{region}/region.json'
     sources_key = 'catalog/sources.json'
-    for name in (key, region_key, sources_key):
+    # The reviewed pointer binds pointer-selected contour sources, as in the site build.
+    pointer_key = f'catalog/relief/{region}.json'
+    for name in (key, region_key, sources_key, pointer_key):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(_git(repo, 'show', f'{head}:{name}').stdout)
