@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a boat or kayak trip from Port San Luis is now skipped when the forecast has wind of 13 kt or more, or a wave train of 8 ft or more, from the south or southeast during the trip, whatever the angler's own limits. That is the side the breakwater leaves open: the Coast Pilot and the Harbor District's own code describe southerly storms there. A smaller wave train from that side is named, with where to ask (Harbor Patrol VHF 12, harbormaster VHF 16). Early and unproven.
+
 - Fish Brain (admin preview): when NWS wraps a beach surf-height line in its Surf Zone Forecast mid-sentence, the line is now read whole (its highest height) instead of dropping that forecast period.
 
 - Fish Brain (admin preview): one place can now be asked with the angler's own free time and limits instead of the stated defaults (surf limit ashore, gust limit on a pier, speed, range, fuel and sea limits by boat, paddle speed, range, wind and sea limits by kayak). The answer names what was changed. NWS alerts, beach hazards, closures, the rules table, the kayak small-craft rule and bar or entrance checks still apply whatever the limits.

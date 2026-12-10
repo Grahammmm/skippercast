@@ -26,7 +26,7 @@ const after = new Date(Date.parse(LAUNCHES.reviewed_at) + 3600_000).toISOString(
 const run = (req = {}, over = {}) => evaluateSpot({...SKIFF, ...req}, {index: INDEX, day: DAY, rules: OPEN_REEF, entrance: ENTRANCE, launch_hours: LAUNCH_HOURS, as_of: after, ...over});
 
 test('one reviewed record per index launch, each quoting its sources', () => {
-  assert.equal(LAUNCHES.version, 'fb-launches-v1');
+  assert.equal(LAUNCHES.version, 'fb-launches-v2');
   assert.ok(Number.isFinite(Date.parse(LAUNCHES.reviewed_at)) && LAUNCHES.reviewed_at.endsWith('Z'));
   assert.deepEqual(Object.keys(LAUNCHES.launches).sort(), [...new Set(INDEX.sea.map(c => c.launch))].sort());
   for (const [id, l] of Object.entries(LAUNCHES.launches)) {

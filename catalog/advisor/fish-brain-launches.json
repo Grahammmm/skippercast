@@ -1,7 +1,7 @@
 {
- "version": "fb-launches-v1",
+ "version": "fb-launches-v2",
  "reviewed_at": "2026-12-09T16:45:00Z",
- "method": "Fish Brain wave 2 (b) boat (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md): reviewed records for the two launches of the spot index, read by server/advisor/fish-brain-spot.ts as the boat answer's harbor-entrance and launch-hours inputs. Each record quotes its public sources as read on the review date. An entrance that applies with no status on file fails closed (cannot recommend) and names where the angler reads the status; a record dated after a replay's as-of is not used for that replay. Not a navigation clearance.",
+ "method": "Fish Brain wave 2 (b) boat (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md): reviewed records for the two launches of the spot index, read by server/advisor/fish-brain-spot.ts as the boat answer's harbor-entrance and launch-hours inputs. Each record quotes its public sources as read on the review date. An entrance that applies with no status on file fails closed (cannot recommend) and names where the angler reads the status; a record dated after a replay's as-of is not used for that replay. Wave 2 e5: a launch's `exposure` record (its own reviewed_at; server/advisor/fish-brain-harbor.ts) names the harbor's open sector and the storm marks its sources give; storm-strength wind or waves from that side over a trip's hours is a skip. Not a navigation clearance.",
  "launches": {
   "port-san-luis-launch": {
    "name": "Port San Luis Boat Launch Facility",
@@ -21,6 +21,22 @@
     "note": "daily weather permitting",
     "source": "Port San Luis Boatyard, Sport Launch Rates page (the launch operator listed by the Port San Luis Harbor District): \"6:00 a.m - 4:00 p.m. daily weather permitting\"",
     "url": "https://www.portsanluisboatyard.com/rates"
+   },
+   "exposure": {
+    "reviewed_at": "2026-12-10T01:55:00Z",
+    "open_from_deg": [112.5, 202.5],
+    "storm_wind_kt": 13,
+    "storm_wave_ft": 8,
+    "source": "the Harbor District says southerly winter storms bring 15-55 mph winds out of the south and 8-10 ft breaking waves throughout the mooring field, and the breakwater offers no protection from them",
+    "how_to_check": "the Harbor Patrol on VHF 12 or the harbormaster on VHF-FM 16",
+    "reading": "Open sector: the Coast Pilot's south and southeast as compass sectors (SE 112.5-157.5, S 157.5-202.5 degrees true, FROM). Storm marks: 15 mph (13 kt) sustained wind, the low end of the District's storm range, and a wave train of 8 ft, the low end of the breaking waves it names; either one from the open sector over a trip's hours is a skip. No source publishes a safe height below them.",
+    "basis": [
+     {"text": "All anchorages are exposed to weather from the south and southeast, which causes heavy swells.", "source": "U.S. Coast Pilot 7, chapter 6, para (35)", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf"},
+     {"text": "However, the breakwater offers no protection from the strong winds and swells that result from southerly winter storms, which can produce wind speeds of 15 -55 mph out of the south and generate 8'-10' breaking waves throughout the mooring field.", "source": "Port San Luis Harbor District Code of Ordinances, chapter 16, section 16.410", "url": "https://portsanluis.com/DocumentCenter/View/35/Chapter-16-Mooring-and-Water-Use-Regulations"},
+     {"text": "Port San Luis Harbor is an open harbor and fully exposed to southerly storms, which are often severe.", "source": "Port San Luis Harbor District, Mooring and Boating Services", "url": "https://portsanluis.com/2159/Services-Listing"},
+     {"text": "The Harbor Patrol may be contacted on VHF radio, channel 12 for assistance.", "source": "Port San Luis Harbor District, Mooring and Boating Services", "url": "https://portsanluis.com/2159/Services-Listing"},
+     {"text": "The harbormaster monitors VHF-FM channel 16", "source": "U.S. Coast Pilot 7, chapter 6, para (44)", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf"}
+    ]
    }
   },
   "morro-bay-public-launch": {
