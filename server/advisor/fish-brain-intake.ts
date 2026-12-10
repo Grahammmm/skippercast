@@ -141,6 +141,12 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
     variables: ['analysed_sst'], max_age_hours: 72, licence: NOAA, read: d => gridSummary(d, 'analysed_sst', 'sst', 2)}},
   {match: /^chlorophyll$/, kind: {feed: 'D0056', batch: 2, name: () => 'VIIRS merged chlorophyll, near real time', geometry: () => 'grid 4 km (region box)',
     variables: ['chlorophyll'], max_age_hours: 96, licence: NOAA, read: d => gridSummary(d, 'chlorophyll', 'chl', 3)}},
+  // D0307 NOAA CoastWatch blended sea level anomaly (daily job "ssh-anomaly", ERDDAP under the owner's 2026-12-10 yes):
+  // valid = the grid's day (about 2 days behind), 96 h limit from then; cells without data stay out, never 0.
+  {match: /^ssh-anomaly$/, kind: {feed: 'D0307', batch: 4, name: () => 'NOAA CoastWatch sea level anomaly, daily 0.25 degree',
+    geometry: () => 'grid 0.25 degree (region box)', variables: ['sla'], max_age_hours: 96,
+    licence: 'NOAA CoastWatch public data (US Government work; Sentinel data courtesy of Copernicus, generated using AVISO+ products); attribute NOAA CoastWatch',
+    read: d => gridSummary(d, 'sla', 'sla_m', 3)}},
   ...MODELS.map(m => ({match: new RegExp(`^model-${m.model}$`), kind: {feed: m.feed, batch: 2, name: () => m.name,
     geometry: (_k: string, d: Record<string, unknown>) => `${rows(d.points).length} forecast points (region)`, variables: m.variables,
     max_age_hours: 36, licence: m.licence, units: modelUnits, read: (d: Record<string, unknown>, now: number) => modelNow(d, m.variables, now)} as Kind})),
@@ -388,6 +394,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'climate-pdo', feed: 'D0113', batch: 3, name: 'NOAA NCEI PDO index', match: /^climate-pdo$/, why: 'no NCEI PDO index read in this region\'s daily feed'},
   {id: 'hab-sampling', feed: 'D0063', batch: 3, name: 'CalHABMAP pier and bay HAB sampling', match: /^hab-sampling$/, why: 'no CalHABMAP sampling read in this region\'s daily feed (no site sampling now in its bounds)'},
   {id: 'hrrr-wind', feed: 'D0090', batch: 3, name: 'NOAA HRRR 3 km wind forecast', match: /^hrrr-wind$/, why: 'no HRRR wind read in this region\'s daily feed'},
+  {id: 'ssh-anomaly', feed: 'D0307', batch: 4, name: 'NOAA CoastWatch sea level anomaly', match: /^ssh-anomaly$/, why: 'no CoastWatch sea level anomaly read in this region\'s daily feed'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];
