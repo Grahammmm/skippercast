@@ -54,12 +54,25 @@ def test_dry_run_prints_exact_job_and_order_without_writes(prepared, capsys):
     text = capsys.readouterr().out
     jobs, remainder = json.JSONDecoder().raw_decode(text)
     _, args = fine.validate('morro-bay', str(out), str(record))
+    args.node = str(fine.DEFAULT_NODE)
     assert jobs == [fine.job_for('morro-bay', str(out), args, stage)
                     for stage in ('tiles', 'contours', 'package', 'envelope')]
     assert 'census-bind -> select -> mosaic -> tiles -> zone' in text[remainder:]
     assert 'contours -> nearshore_vectors -> package -> status:package -> shots -> status:shots -> qa -> envelope' in text
     assert 'native queue jobs' in text and 'no handoff or release' in text
     assert sorted(str(p) for p in out.rglob('*')) == before
+
+
+@pytest.mark.parametrize('node', [None, '/custom/node'])
+def test_node_is_pinned_only_in_envelope_job(prepared, capsys, node):
+    out, record, _, _, _ = prepared
+    argv = ['morro-bay', '--out', str(out), '--inputs', str(record), '--dry-run']
+    if node:
+        argv += ['--node', node]
+    assert fine.main(argv) == 0
+    jobs, _ = json.JSONDecoder().raw_decode(capsys.readouterr().out)
+    assert all('--node' not in job['argv'] for job in jobs[:-1])
+    assert jobs[-1]['argv'][-2:] == ['--node', node or str(fine.DEFAULT_NODE)]
 
 
 @pytest.mark.parametrize('broken', ['source', 'pin', 'record-region', 'census-region', 'changed-record'])
