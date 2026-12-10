@@ -69,6 +69,22 @@ HAB_SITES = {
     "santa-cruz-monterey-bay": ("SantaCruzWharf", "MontereyWharf"), "monterey-point-sur": ("MontereyWharf",),
     "southern-california": ("StearnsWharf", "SantaMonicaPier", "NewportBeachPier", "ScrippsPier"),
 }
+# California IFCB network (registry D0065): Imaging FlowCytobot particle concentration at piers and moorings, from the
+# WHOI IFCB dashboard's public API (ifcb.caloos.org, no key, robots.txt 404 checked 2026-12-09). Per region, the
+# dashboard datasets whose bins lie inside its bounds (bin positions read 2026-12-09). Sites upload in bursts (gaps of up
+# to 10 days in Oct-Dec 2026), so the job reads 14 days; a site paused longer stays listed beside an active one and the
+# intake withholds it. Left out: trinidad-pier-ifcb-162 (12 days of data in 60; alone in trinidad-klamath its source
+# would be stale most days and mark that daily feed degraded), cal-poly-humboldt-hioc and san-francisco-pier-17 (stopped
+# 2024 and 2021), cruise datasets. Per site one small newest-bin GET, plus one series GET only when that bin is in the
+# window. Morro Bay has no IFCB site. The reads are published in the public daily data branch with their source credit
+# (owner approved 2026-12-09; data-rights register row ifcb-caloos).
+IFCB_API = "https://ifcb.caloos.org/api/"
+IFCB_SITES = {
+    "santa-cruz-monterey-bay": ("santa-cruz-municipal-wharf", "mbari-power-buoy"),
+    "bodega-point-reyes": ("bodega-marine-lab",),
+    "southern-california": ("newport-beach-pier", "stearns-wharf", "scripps-pier-ifcb-158", "scripps-pier-ifcb-183",
+                            "del-mar-mooring"),
+}
 # TECK.net daily dock totals; the fleet teck-reports adapter reads the same sites' boat pages.
 TECK_DOCK_TOTALS = "https://www.socalfishreports.com/dock_totals/boats.php?date="
 # Region tide stations where NOAA CO-OPS serves observed water level (checked 2026-12-08; the others are prediction-only).
@@ -526,6 +542,33 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
             return parsers.hab_sites(texts, now)
         jobs.append(("hab-sampling", "CalHABMAP pier and bay HAB sampling (SCCOOS)", "hab-sampling",
                      HAB_ERDDAP + HAB_SITES[region_id][0] + ".html", 21 * 24, habs))
+    # California IFCB sites in the region (Fish Brain intake, D0065): each site's newest bin, then its last 14 days of bins
+    # when that bin is inside them. A site whose read fails is listed, not fatal. Own kind: no brief reads it.
+    if region_id in IFCB_SITES:
+        def ifcb(c, sites=IFCB_SITES[region_id]):
+            start = (now - timedelta(days=parsers.IFCB_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            reads = {}
+            for site in sites:
+                # Only a failed read is per site; an answer whose shape changed fails the job (never misread).
+                try:
+                    latest = c.get(IFCB_API + "most_recent_bin?" + urlencode({"dataset": site}), True)
+                except Exception as error:
+                    reads[site] = error
+                    continue
+                series = None
+                if parsers.ifcb_in_window(latest, now):
+                    try:
+                        series = c.get(IFCB_API + "time-series/concentration?" + urlencode(
+                            {"dataset": site, "resolution": "bin", "start": start}), True)
+                    except Exception as error:
+                        reads[site] = error
+                        continue
+                reads[site] = (latest, series)
+            return parsers.ifcb_sites(reads, now)
+        jobs.append(("ifcb-imaging", "California IFCB network particle concentration (ifcb.caloos.org, SCCOOS)",
+                     "ifcb-imaging",
+                     IFCB_API + "most_recent_bin?" + urlencode({"dataset": IFCB_SITES[region_id][0]}),
+                     parsers.IFCB_WINDOW_DAYS * 24, ifcb))
     # HRRR 3 km wind and gust at the region's forecast points (Fish Brain intake, D0090): one statewide read shared by
     # every region (hrrr_files). 48 h from the cycle, its last step. Own kind: no brief reads it.
     if HRRR_STEPS and points:

@@ -234,6 +234,27 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
           discharge_cfs: g.fresh.discharge_cfs?.row ?? null, gage_height_ft: g.fresh.gage_height_ft?.row ?? null})),
         stale_sites: [...gauges.filter(g => !kept.includes(g)).map(g => String(g.s.site)), ...missing]}};
     }}},
+  // D0065 California IFCB network (daily job "ifcb-imaging"): Imaging FlowCytobot particle concentration (ROIs/mL) at
+  // piers and moorings. Each site's newest bin with a value, the mean of the 24 h of bins ending there and its daily
+  // means. A site with no such bin in the last 14 days (sites upload in bursts) or dated in the future is withheld into
+  // stale_sites; valid = the newest kept bin. The dashboard writes 0 for a missing bin, so the pipeline keeps that null.
+  {match: /^ifcb-imaging$/, kind: {feed: 'D0065', batch: 3, name: () => 'California IFCB network particle concentration (Imaging FlowCytobot)',
+    geometry: (_k, d) => `IFCB sites ${rows(d.sites).map(s => String(s.site)).join(', ') || 'none'}`, variables: ['concentration', 'mean_24h'],
+    max_age_hours: 14 * 24, licence: 'California IFCB network (SCCOOS): free to use and redistribute per the SCCOOS ERDDAP copy, not for legal use; attribute the network and SCCOOS',
+    read: (d, now) => {
+      const all = rows(d.sites).map(s => ({s, t: time(s.time)}));
+      const fresh = all.filter(x => x.t !== null && x.t <= now && now - x.t <= 14 * 24 * HOUR && num(x.s.concentration) !== null);
+      if (!fresh.length) {
+        const dated = all.map(x => x.t).filter((t): t is number => t !== null);
+        return {valid: dated.length ? Math.max(...dated) : null, values: null, why: 'no IFCB site has a bin with a value from the last 14 days'};
+      }
+      const missing = Array.isArray(d.missing_sites) ? d.missing_sites.map(String) : [];
+      return {valid: Math.max(...fresh.map(x => x.t!)), values: {sites_with_data: fresh.length,
+        sites: fresh.map(({s, t}) => ({site: String(s.site), time: new Date(t!).toISOString(), age_hours: hours(now - t!),
+          concentration: num(s.concentration), mean_24h: num(s.mean_24h), bins_24h: num(s.bins_24h),
+          daily: rows(s.daily).filter(r => typeof r.date === 'string').map(r => ({date: r.date, mean: num(r.mean), bins: num(r.bins)}))})),
+        stale_sites: [...all.filter(x => !fresh.includes(x)).map(x => String(x.s.site)), ...missing]}};
+    }}},
   // D0113 NOAA NCEI ERSST PDO index (daily job "climate-pdo", monthly, statewide). valid = the end of the newest month
   // (when its mean is complete), 45 days limit from then (NCEI posts a few days after month end). Values: that month's
   // index and the 12 months before it; a missing value stays null, never 0.
@@ -359,6 +380,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'wave-buoys', feed: 'D0075', batch: 2, name: 'CDIP real-time wave buoys', match: /^wave-buoys$/, why: 'no CDIP wave buoy read in this region\'s daily feed (CDIP stations lie inside 6 regions\' bounds)'},
   {id: 'coastal-forecast', feed: 'D0086', batch: 2, name: 'NWS Coastal Waters Forecast', match: /^coastal-forecast-/, why: 'no NWS Coastal Waters Forecast in this region\'s daily feed'},
   {id: 'river-gauges', feed: 'D0099', batch: 2, name: 'USGS river gauges', match: /^river-gauges$/, why: 'no USGS river gauge read in this region\'s daily feed (no active coastal-stream gauge in or beside its bounds)'},
+  {id: 'ifcb-imaging', feed: 'D0065', batch: 3, name: 'California IFCB network particle concentration', match: /^ifcb-imaging$/, why: 'no California IFCB read in this region\'s daily feed (no IFCB site uploading now in its bounds)'},
   {id: 'climate-pdo', feed: 'D0113', batch: 3, name: 'NOAA NCEI PDO index', match: /^climate-pdo$/, why: 'no NCEI PDO index read in this region\'s daily feed'},
   {id: 'hab-sampling', feed: 'D0063', batch: 3, name: 'CalHABMAP pier and bay HAB sampling', match: /^hab-sampling$/, why: 'no CalHABMAP sampling read in this region\'s daily feed (no site sampling now in its bounds)'},
   {id: 'hrrr-wind', feed: 'D0090', batch: 3, name: 'NOAA HRRR 3 km wind forecast', match: /^hrrr-wind$/, why: 'no HRRR wind read in this region\'s daily feed'},
