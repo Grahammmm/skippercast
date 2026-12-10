@@ -80,12 +80,15 @@ test('the parser reads the published 46215 bulletin of the pinned run: point, ru
   t.forEach((x, i) => assert.equal(x, run0 + 3600 * i, `row ${i} is hourly from the run`));
   assert.deepEqual(b.rows.get(Date.parse('2026-12-10T12:00:00Z') / 1000), {total_m: 2.18, n: 2, unlisted: 0, fields: [
     {m: 2.17, s: 16.6, toward: 112, local_wind: false}, {m: 0.22, s: 14.3, toward: 24, local_wind: false}]});
-  // A system left out, a local-wind mark, and a month turning over.
+  // A system left out, a local-wind mark, a month turning over, and a row with no total (no row for that hour).
   const head = BULL.split('\n').slice(0, 7).join('\n').replace('20261208 12 UTC', '20261231 23 UTC');
-  const s = parseBulletin(`${head}\n | 31 23 | 1.30  7 1 |   0.82 11.6 116 | * 0.64  6.3 124 |\n |  1  0 | 1.31  2   |   0.82 11.6 116 |   0.20 17.9  46 |\n`);
-  assert.deepEqual([...s.rows.keys()], [Date.parse('2026-12-31T23:00:00Z') / 1000, Date.parse('2027-01-01T00:00:00Z') / 1000]);
+  const s = parseBulletin(`${head}\n | 31 23 | 1.30  7 1 |   0.82 11.6 116 | * 0.64  6.3 124 |\n |  1  0 | 1.31  2   |   0.82 11.6 116 |   0.20 17.9  46 |\n`
+    + ' |  1  1 |       0   |                 |                 |\n |  1  2 | 1.32  1   |   1.32 11.6 116 |                 |\n');
+  assert.deepEqual([...s.rows.keys()], ['2026-12-31T23:00:00Z', '2027-01-01T00:00:00Z', '2027-01-01T02:00:00Z'].map(x => Date.parse(x) / 1000));
   assert.deepEqual([s.rows.get(Date.parse('2026-12-31T23:00:00Z') / 1000).unlisted, s.rows.get(Date.parse('2026-12-31T23:00:00Z') / 1000).fields[1].local_wind], [1, true]);
   // Anything it cannot read throws, so a changed format never reads as calm.
+  const east = parseBulletin(BULL.replace('(35.20N 120.86W)', '( 8.33S  72.66E)'));
+  assert.deepEqual([east.latitude, east.longitude, east.position], [-8.33, 72.66, '8.33S 72.66E'], 'padded positions, other hemispheres');
   assert.throws(() => parseBulletin(BULL.replace(/Cycle.*\n/, '\n')), /no Location or Cycle/);
   assert.throws(() => parseBulletin(BULL.replace('|   2.17 16.6 112 |', '|   2.17 16.6 E   |')), /cell "2\.17 16\.6 E" cannot be read/);
   assert.throws(() => parseBulletin(BULL.replace('| 10 12 |', '| 10 15 |')), /cannot be read/, 'a row out of hourly order');

@@ -89,13 +89,13 @@ const r2 = x => Math.round(x * 100) / 100;
  *  height (m), the count of systems over 0.15 m not in the table and every listed system (m, s, direction TOWARD).
  *  Throws on anything it cannot read, so a changed format never reads as calm. */
 export function parseBulletin(text) {
-  const loc = /Location\s*:\s*(\S+)\s+\((\d+(?:\.\d+)?)([NS])\s+(\d+(?:\.\d+)?)([EW])\)/.exec(text);
+  const loc = /Location\s*:\s*(\S+)\s+\(\s*(\d+(?:\.\d+)?)([NS])\s+(\d+(?:\.\d+)?)([EW])\s*\)/.exec(text);
   const cyc = /Cycle\s*:\s*(\d{4})(\d\d)(\d\d)\s+(\d{1,2})\s+UTC/.exec(text);
   if (!loc || !cyc) throw new Error('the wave bulletin has no Location or Cycle line');
   const [y, mo, d, hh] = cyc.slice(1).map(Number);
   const run = Date.UTC(y, mo - 1, d, hh) / 1000;
   const rows = new Map();
-  let last = run - 3600;
+  let last = run - 3600, seen = false;
   for (const line of text.split('\n')) {
     const cells = line.trim().split('|').map(s => s.trim());
     const dh = /^(\d{1,2})\s+(\d{1,2})$/.exec(cells[1] ?? '');
@@ -106,16 +106,18 @@ export function parseBulletin(text) {
       const c = new Date((last + 3600 * (k + 1)) * 1000);
       if (c.getUTCDate() === +dh[1] && c.getUTCHours() === +dh[2]) t = last + 3600 * (k + 1);
     }
-    const head = /^(\d+(?:\.\d+)?)\s+(\d+)(?:\s+(\d+))?$/.exec(cells[2] ?? '');
+    const head = /^(?:(\d+\.\d+)\s+)?(\d+)(?:\s+(\d+))?$/.exec(cells[2] ?? '');
     if (t === null || !head) throw new Error(`the wave bulletin row "${line.trim()}" cannot be read`);
-    if (!rows.size && t !== run) throw new Error(`the wave bulletin's first row "${line.trim()}" is not its run time`);
+    if (!seen && t !== run) throw new Error(`the wave bulletin's first row "${line.trim()}" is not its run time`);
+    seen = true; last = t;
+    // A row with no total (the model has no sea state at the point that hour) gives the hour no row: it fails closed.
+    if (head[1] === undefined) continue;
     const fields = cells.slice(3).filter(Boolean).map(c => {
       const m = /^(\*\s*)?(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+)$/.exec(c);
       if (!m) throw new Error(`the wave bulletin cell "${c}" cannot be read`);
       return {m: +m[2], s: +m[3], toward: +m[4], local_wind: !!m[1]};
     });
     rows.set(t, {total_m: +head[1], n: +head[2], unlisted: head[3] === undefined ? 0 : +head[3], fields});
-    last = t;
   }
   if (!rows.size) throw new Error('the wave bulletin has no rows');
   const lat = +loc[2] * (loc[3] === 'S' ? -1 : 1), lon = +loc[4] * (loc[5] === 'W' ? -1 : 1);
