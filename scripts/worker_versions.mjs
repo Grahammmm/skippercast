@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 // Pick Worker versions for a rollback from Wrangler's JSON listings.
-// A deploy makes two deployments a few seconds apart: `wrangler deploy` (the code,
-// with message "<sha> run <run id>") and `wrangler secret bulk` (a new version of
-// the same code with no message). A bare `wrangler rollback` skips only the newest
-// deployment, so it lands on the code version of the commit that just failed
-// (#568). These helpers name the version to roll back to instead: the version live
-// before the current commit's deploy.
+// A release can have intermediate deployments of the same commit (a gradual split,
+// or the legacy code + secrets deployments). A bare `wrangler rollback` can land
+// on those instead of the last good release, so always select a specific version.
 // Usage (the files hold `wrangler deployments list --json` / `versions list --json`):
 //   node scripts/worker_versions.mjs live <deployments.json>
 //   node scripts/worker_versions.mjs rollback-target <deployments.json> <versions.json>   (the version live before the current commit's deploy)
@@ -20,7 +17,7 @@ const time = value => Date.parse(value ?? '') || 0;
 // The version serving 100% of traffic in the newest deployment, or ''.
 export function liveVersion(deployments = []) {
   const newest = [...deployments].sort((a, b) => time(b.created_on) - time(a.created_on))[0];
-  return newest?.versions?.find(v => Number(v.percentage) === 100)?.version_id ?? '';
+  return fullTraffic(newest);
 }
 
 // The commit sha in a version's deploy message ("<40-hex sha> run <run id>"), or null.
@@ -34,23 +31,24 @@ const created = version => time(version?.metadata?.created_on);
 // The version that was live just before the excluded commit's deploy: the newest version
 // older than the earliest version of that commit. That is the previous commit's secrets
 // upload when it has one (it carries that commit's final secrets), else its code version.
-// Versions with no commit (secrets uploads) qualify. excludeCommit defaults to the live
+// Only versions that served 100% qualify (including legacy secrets uploads).
+// excludeCommit defaults to the live
 // version's commit or, when the live version is a secrets upload (no message), the commit
 // of the newest earlier version that has one. Returns '' when nothing qualifies.
 export function rollbackTarget(deployments = [], versions = [], {excludeCommit} = {}) {
   const liveId = liveVersion(deployments);
   const live = versions.find(v => v.id === liveId);
   if (!live) return '';
-  const older = versions.filter(v => v.id !== liveId && created(v) < created(live))
+  const deployed = new Set(deployments.map(fullTraffic));
+  const older = versions.filter(v => deployed.has(v.id) && created(v) < created(live))
     .sort((a, b) => created(b) - created(a));
   const exclude = excludeCommit === undefined
     ? commitOf(live) ?? older.map(commitOf).find(Boolean) ?? null
     : excludeCommit;
   if (!exclude) return '';
-  const first = Math.min(...versions.filter(v => commitOf(v) === exclude).map(created));
+  const first = Math.min(...versions.filter(v => deployed.has(v.id) && commitOf(v) === exclude).map(created));
   if (!Number.isFinite(first)) return '';
-  return versions.filter(v => created(v) < first)
-    .sort((a, b) => created(b) - created(a))[0]?.id ?? '';
+  return older.find(v => created(v) < first)?.id ?? '';
 }
 
 // The exact message cloudflare_deploy.sh gives a code version ("<sha> run <run id>"), or null.

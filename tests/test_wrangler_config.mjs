@@ -59,10 +59,11 @@ test('snapshot CLI and successful-deploy summary use the same file and selected 
   const out = join(dir, 'deploy.json'), summary = join(dir, 'summary.md'), commit = 'c'.repeat(40);
   try {
     const run = spawnSync(process.execPath, [script, '--snapshot', commit, out], {cwd: dir, encoding: 'utf8',
-      env: {...process.env, ...PRIVATE_VARS, GITHUB_SHA: 'd'.repeat(40), COAST_FEEDS: ' ocean,history ', ENABLE_QUEUES: 'false'}});
+      env: {...process.env, ...PRIVATE_VARS, GITHUB_SHA: 'd'.repeat(40), GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', COAST_FEEDS: ' ocean,history ', ENABLE_QUEUES: 'false'}});
     assert.equal(run.status, 0, run.stderr);
     const snapshot = JSON.parse(readFileSync(out, 'utf8'));
     assert.equal(snapshot.commit, commit, 'selected SHA, not the newer workflow GITHUB_SHA');
+    assert.equal(snapshot.rollout, '123-2');
     assert.equal(snapshot.variables.COAST_FEEDS, 'ocean,history');
     writeFileSync(summary, 'Existing outcome\n');
     const report = spawnSync(process.execPath, [script, '--summary', out], {cwd: dir, encoding: 'utf8',
@@ -72,9 +73,9 @@ test('snapshot CLI and successful-deploy summary use the same file and selected 
     assert.doesNotMatch(readFileSync(out, 'utf8') + readFileSync(summary, 'utf8') + run.stdout + run.stderr, /private-value/);
     const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
     assert.match(workflow, /node "\$CONTROLLER\/scripts\/wrangler_config.mjs" --snapshot "\$DEPLOY_SHA" dist\/client\/deploy.json/);
-    assert.match(workflow, /Summarize the deployed production switches\n        if: steps.deploy.outputs.deployed == 'true' && steps.smoke.outcome == 'success'\n        run: node "\$CONTROLLER\/scripts\/wrangler_config.mjs" --summary dist\/client\/deploy.json/);
+    assert.match(workflow, /Summarize the deployed production switches\n        if: steps.smoke.outputs.deployed == 'true'\n        run: node "\$CONTROLLER\/scripts\/wrangler_config.mjs" --summary dist\/client\/deploy.json/);
     // The same receipt is kept per run, only after a smoke-tested deploy, named for the selected commit.
-    assert.match(workflow, /Keep the deployed switches snapshot as a run artifact\n        if: steps.deploy.outputs.deployed == 'true' && steps.smoke.outcome == 'success'\n(?:        #[^\n]*\n)?        continue-on-error: true\n        uses: actions\/upload-artifact@[0-9a-f]{40}[^\n]*\n        with:\n(?:          #[^\n]*\n)?          name: deploy-json-\$\{\{ needs.source.outputs.sha \}\}\n          path: dist\/client\/deploy.json\n          if-no-files-found: error\n/);
+    assert.match(workflow, /Keep the deployed switches snapshot as a run artifact\n        if: steps.smoke.outputs.deployed == 'true'\n(?:        #[^\n]*\n)?        continue-on-error: true\n        uses: actions\/upload-artifact@[0-9a-f]{40}[^\n]*\n        with:\n(?:          #[^\n]*\n)?          name: deploy-json-\$\{\{ needs.source.outputs.sha \}\}\n          path: dist\/client\/deploy.json\n          if-no-files-found: error\n/);
   } finally { rmSync(dir, {recursive: true, force: true}); }
 });
 
@@ -189,7 +190,7 @@ test('the deploy script takes the VAPID pair from the backup bucket, generating 
     writeFileSync(join(dir, 'npx'), '#!/bin/sh\nexec "' + fileURLToPath(new URL('./fixtures/fake-wrangler.sh', import.meta.url)) + '" "$@"\n', {mode: 0o755});
     const script = fileURLToPath(new URL('../scripts/cloudflare_deploy.sh', import.meta.url));
     const run = keys => spawnSync('bash', [script], {cwd: dir, encoding: 'utf8',
-      env: {PATH: `${dir}:${process.env.PATH}`, HOME: dir, CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'a', FAKE_LOG: log, FAKE_STORE: join(dir, 'stored.json'), ...keys}});
+      env: {PATH: `${dir}:${process.env.PATH}`, HOME: dir, CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'a', PRODUCTION_VERSION: '12345678-0000-4000-8000-000000000001', FAKE_LOG: log, FAKE_STORE: join(dir, 'stored.json'), ...keys}});
     const first = run({});
     assert.match(first.stdout, /generated and saved to r2:\/\/skippercast-backups\/secrets\/vapid\.json/, first.stderr);
     assert.ok(readFileSync(join(dir, 'npx.log'), 'utf8').includes('d1 list'), 'the key step completed and the deploy went on: ' + first.stderr);
@@ -212,7 +213,7 @@ test('the deploy script takes the VAPID pair from the backup bucket, generating 
     const short = run({VAPID_PUBLIC_KEY: 'B'.repeat(86), VAPID_PRIVATE_KEY: 'k'.repeat(43)});
     assert.equal(short.status, 1);
     assert.match(short.stderr, /wrong length/);
-    assert.doesNotMatch(readFileSync(log, 'utf8'), /d1 export|migrations apply|deploy --config/, 'nothing deployed on a bad pair');
+    assert.doesNotMatch(readFileSync(log, 'utf8'), /d1 export|migrations apply|versions upload|deploy --config/, 'nothing deployed on a bad pair');
   } finally { rmSync(dir, {recursive: true, force: true}); }
 });
 

@@ -37,6 +37,9 @@ case "$*" in
   *"versions list"*) [ -n "$FAKE_LIST_FAIL" ] && exit 1; cat "$FAKE_VERSIONS";;
   *"d1 list"*) echo '[{"name":"skippercast","uuid":"00000000-0000-4000-8000-000000000001"}]';;
   *"time-travel info"*) echo '{"bookmark":"bm-1"}';;
+  *"versions upload"*)
+    test -s var/cloudflare-secrets.json || exit 1
+    printf '%s\n' '{"type":"version-upload","version":1,"worker_name":"skippercast","version_id":"abc12345-0000-4000-8000-000000000002"}' > "$WRANGLER_OUTPUT_FILE_PATH";;
 esac
 exit 0
 '''
@@ -284,6 +287,18 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertTrue(any(call.endswith('--message ' + HEAD + ' run ' + RUN_ID) for call in self.wrangler_calls()))
         self.assertIn('GITHUB_SHA="$DEPLOY_SHA" bash scripts/cloudflare_deploy.sh', step('Back up D1, migrate and deploy'))
+
+    def test_version_upload_is_not_a_deployment_and_keeps_the_selected_label(self):
+        old = 'abc12345-0000-4000-8000-000000000001'
+        run = subprocess.run(['bash', str(ROOT / 'scripts/cloudflare_deploy.sh')], cwd=self.candidate,
+                             env={**self.env(), 'PRODUCTION_VERSION': old}, capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.outputs(), {'previous_version': old, 'version': 'abc12345-0000-4000-8000-000000000002'})
+        calls = self.wrangler_calls()
+        self.assertIn('--yes wrangler@4.142.0 versions upload --config wrangler.deploy.jsonc '
+                      f'--secrets-file var/cloudflare-secrets.json --message {self.sha} run {RUN_ID}', calls)
+        self.assertFalse(any('wrangler@4.142.0 deploy ' in call or 'versions deploy' in call or 'secret bulk' in call for call in calls))
+        self.assertFalse((self.candidate / 'var/cloudflare-secrets.json').exists())
 
     def test_unknown_production_holds_on_every_event_without_writes(self):
         untagged = VERSIONS + [{'id': 'v-hand', 'metadata': {'created_on': '2026-10-20T13:00:00Z'},

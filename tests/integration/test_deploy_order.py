@@ -283,8 +283,10 @@ class SourceSelectionTests(unittest.TestCase):
         self.assertEqual(commands, [['deployments', 'list'], ['versions', 'list']])
         self.assertIn('node "$CONTROLLER/scripts/worker_versions.mjs" live-commit', read_step)
         self.assertNotIn('exit 1', read_step, 'an unreadable production is a hold, decided by the recheck')
-        self.assertIn("if: steps.deploy.outputs.deployed == 'true'", deploy, 'the smoke test is unchanged')
-        self.assertIn("if: failure() && steps.deploy.outputs.deployed == 'true'", deploy, 'the rollback is unchanged')
+        self.assertIn("if: steps.deploy.outputs.deployed == 'true' || steps.deploy.outputs.version != ''", deploy)
+        self.assertIn('deployed: ${{ steps.smoke.outputs.deployed }}', deploy, 'upload alone must not report a deploy')
+        self.assertIn('PRODUCTION_VERSION: ${{ steps.production.outputs.version }}', deploy)
+        self.assertIn("if: (failure() || cancelled()) && (steps.deploy.outputs.deployed == 'true' || steps.smoke.outputs.rollout_started == 'true')", deploy)
         self.assertNotIn('needs: source', ROLLBACK)
         self.assertNotIn('check_deploy_source', ROLLBACK)
         self.assertIn("inputs.action == 'rollback'", ROLLBACK)
@@ -340,6 +342,80 @@ class BackupOutputTests(unittest.TestCase):
                 else:
                     self.assertIn('migrated', result.stdout)
                     self.assertEqual((folder / 'uploaded.sql').read_text(), 'fixture-only SQL\n')
+
+
+class GradualRolloutTests(unittest.TestCase):
+    def test_split_smoke_promotion_and_explicit_rollback(self):
+        # Run the real rollout and rollback shell bodies against a fake deployment
+        # listing. A failed pinned smoke must never reach promotion.
+        rollback = DEPLOY_JOB.split('      - name: Roll back after a failed smoke test\n', 1)[1]
+        rollback = textwrap.dedent(rollback.split('        run: |\n', 1)[1].split('\n  import_rules:', 1)[0])
+        for scenario in ('compatible', 'different_build', 'bad_canary', 'bad_promoted'):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                (folder / 'scripts').mkdir()
+                (folder / 'scripts/worker_versions.mjs').write_bytes((ROOT / 'scripts/worker_versions.mjs').read_bytes())
+                (folder / 'scripts/wrangler_config.mjs').write_text('')  # inert config generation
+                (folder / 'scripts/smoke_test.sh').write_text(textwrap.dedent('''\
+                    printf 'smoke %s %s\\n' "${SMOKE_VERSION:-unpinned}" "$SMOKE_COMMIT" >> calls
+                    if [ -n "${SMOKE_VERSION:-}" ]; then [ "$SCENARIO" != bad_canary ];
+                    else [ "$SCENARIO" != bad_promoted ]; fi
+                '''))
+                for name, body in {
+                    'curl': '''\
+                        [ "$SCENARIO" != different_build ] || BUILD=9876543210
+                        printf '{"service":"SkipperCast","revision":"%s","build":"%s"}\\n' "$PRODUCTION_SHA" "$BUILD"
+                    ''',
+                    'sleep': 'printf "wait %s\\n" "$1" >> calls\n',
+                    'wrangler': '''\
+                        printf '%s\\n' "$*" >> calls
+                        case "$1 $2" in
+                          'deployments list') exec cat traffic.json;;
+                          'versions deploy') set -- "$3" "$4";;
+                          'triggers deploy') exit 0;;
+                          'rollback '*) set -- "$2@100";;
+                          *) exit 99;;
+                        esac
+                        jq -n --args '[{created_on:"2026-11-01T00:00:00Z", versions:
+                          [$ARGS.positional[] | select(contains("@")) | split("@") |
+                           {version_id:.[0], percentage:(.[1]|tonumber)}]}]' -- "$@" > traffic.json
+                    ''',
+                }.items():
+                    tool = folder / name
+                    tool.write_text('#!/bin/bash\nset -eu\n' + textwrap.dedent(body))
+                    tool.chmod(0o755)
+                output = folder / 'output'
+                env = {'PATH': f'{folder}:{os.environ["PATH"]}', 'WRANGLER': str(folder / 'wrangler'),
+                       'SITE': 'https://example.invalid', 'SMOKE': 'failure', 'FAILED_BUILD': 'abcdef0123',
+                       'BUILD': 'abcdef0123', 'PRODUCTION_SHA': B, 'DEPLOY_SHA': D, 'GITHUB_RUN_ID': '123',
+                       'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_OUTPUT': str(output), 'GITHUB_STEP_SUMMARY': 'summary',
+                       'SCENARIO': scenario, 'PREVIOUS': '1' * 36, 'VERSION': '2' * 36}
+                old, new = env['PREVIOUS'], env['VERSION']
+                (folder / 'traffic.json').write_text(json.dumps([{'created_on': '2026-11-01T00:00:00Z',
+                    'versions': [{'version_id': old, 'percentage': 100}]}]))
+                result = subprocess.run(['bash', str(ROOT / 'scripts/cloudflare_rollout.sh')], cwd=folder,
+                                        env=env, text=True, capture_output=True, timeout=15)
+                calls = (folder / 'calls').read_text()
+                baseline, share = (100, 0) if scenario == 'different_build' else (90, 10)
+                self.assertIn(f'versions deploy {old}@{baseline} {new}@{share}', calls)
+                self.assertIn(f'wait 30\nsmoke {new} {D}', calls)
+                if scenario.startswith('bad_'):
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(output.read_text(), 'rollout_started=true\n')
+                    if scenario == 'bad_canary':
+                        self.assertNotIn(f'versions deploy {new}@100', calls)
+                    script = folder / 'rollback.sh'
+                    script.write_text(rollback)
+                    restored = subprocess.run(['bash', '-eo', 'pipefail', str(script)], cwd=folder,
+                                              env={**env, 'SITE': ''}, text=True, capture_output=True, timeout=15)
+                    self.assertEqual(restored.returncode, 1, restored.stderr)
+                    self.assertIn(f'rolled back to Worker version {old}, now live', restored.stdout)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('deployed=true', output.read_text())
+                    self.assertLess(calls.index(f'smoke {new}'), calls.index(f'versions deploy {new}@100'))
+                    self.assertIn(f'smoke unpinned {D}', calls)
+                    self.assertIn(f'`{new}` at 100%', (folder / 'summary').read_text())
 
 
 class ReportTests(unittest.TestCase):

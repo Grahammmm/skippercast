@@ -12,13 +12,17 @@ import {fileURLToPath} from 'node:url';
 // rolled back every deploy after #26).
 // FE-60: `v2` (the default) serves the landing at /, the app at /map and redirects /coast to it; `v1` is
 // a rolled-back Worker built before FE-61: / is the v1 shell, /map answers only with ?ui=v2, /coast is its own page.
-function site({forgedSignedIn=false, swCache='public, max-age=0, must-revalidate', publicKey='B'.repeat(87), shell='v2', broken=''}={}) {
+const revision = '1'.repeat(40);
+const pin = '12345678-0000-4000-8000-000000000001';
+function site({forgedSignedIn=false, swCache='public, max-age=0, must-revalidate', publicKey='B'.repeat(87), shell='v2', broken='', pinned=false, rollout='123-2'}={}) {
   const body = shell === 'v2' ? '<body class="landing-body">\n' : '<body class="atlas-app">\n';
   const page = '<!doctype html>\n<html><head><title>SkipperCast</title></head>\n' + body + 'x'.repeat(400000) + '</body></html>';
   const small = title => `<!doctype html><html><head><title>${title}</title></head><body></body></html>`;
   return createServer((req, res) => {
     const json = body => { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify(body)); };
-    if (req.url === '/api/health') return json({service: 'SkipperCast', version: '0.3.0', build: 'abcdef0123'});
+    if (pinned && req.headers['cloudflare-workers-version-overrides'] !== `skippercast="${pin}"`) { res.writeHead(409); return res.end(); }
+    if (req.url === '/api/health') return json({service: 'SkipperCast', version: '0.3.0', build: 'abcdef0123', revision});
+    if (req.url.startsWith('/deploy.json?smoke=')) return json({commit: revision, rollout});
     if (req.url === '/api/session') return json({signedIn: forgedSignedIn && !!req.headers['oai-authenticated-user-id'], publicKey, signIn: null});
     if (req.url === '/feeds/conditions/latest.json') return json({completed_at: new Date().toISOString()});
     if (req.url === '/sw.js') { res.writeHead(200, {'Content-Type': 'text/javascript', 'Cache-Control': swCache}); return res.end('self.x=1'); }
@@ -39,12 +43,12 @@ function site({forgedSignedIn=false, swCache='public, max-age=0, must-revalidate
     res.writeHead(404); res.end();
   });
 }
-async function smoke(options, {args = ['abcdef0123'], cwd} = {}) {
+async function smoke(options, {args = ['abcdef0123'], cwd, env = {}} = {}) {
   const server = site(options);
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
   try {
-    return await new Promise(resolve => execFile('bash', [fileURLToPath(new URL('../scripts/smoke_test.sh', import.meta.url)), url, ...args], {cwd, env: {...process.env, HTTPS_PROXY: '', https_proxy: '', HTTP_PROXY: '', http_proxy: '', NO_PROXY: '*'}},
+    return await new Promise(resolve => execFile('bash', [fileURLToPath(new URL('../scripts/smoke_test.sh', import.meta.url)), url, ...args], {cwd, env: {...process.env, HTTPS_PROXY: '', https_proxy: '', HTTP_PROXY: '', http_proxy: '', NO_PROXY: '*', ...env}},
       (error, stdout, stderr) => resolve({code: error ? error.code : 0, out: stdout + stderr})));
   } finally { server.close(); }
 }
@@ -53,6 +57,15 @@ test('smoke test passes a healthy site with a large home page', async () => {
   const {code, out} = await smoke();
   assert.equal(code, 0, out);
   assert.match(out, /Smoke test passed/);
+});
+
+test('canary smoke pins every request and rejects a preceding attempt of the same commit', async () => {
+  const env = {SMOKE_VERSION: pin, SMOKE_COMMIT: revision, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2'};
+  const pass = await smoke({pinned: true}, {env});
+  assert.equal(pass.code, 0, pass.out);
+  const fail = await smoke({pinned: true, rollout: '123-1'}, {env});
+  assert.notEqual(fail.code, 0);
+  assert.match(fail.out, /deploy.json did not confirm/);
 });
 
 test('smoke test fails when forged identity headers are accepted', async () => {
