@@ -17,11 +17,12 @@ import {fishBrainSpots, fishBrainWeek as weekCatalog} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {everyRowLegal} from './score/legal.ts';
 import {doorRegions} from './fish-brain-door.ts';
-import {ACCESS, BAR_INPUT, BAR_REPORT, beachAlertsFor, ENTRANCE, HABITAT, HARBOR, LAUNCH_HOURS, MPA_TAKE, SPOT_PRESETS, SURF, useSpotReplay, type SpotReplayFiles} from './fish-brain-spot-card.ts';
+import {ACCESS, BAR_INPUT, BAR_REPORT, beachAlertsFor, CORRECTABLE, corrected, ENTRANCE, HABITAT, HARBOR, LAUNCH_HOURS, MPA_TAKE, placeRequest, readSpotAsk, SPOT_PRESETS, SURF, useSpotReplay,
+  type SpotAsk, type SpotReplayFiles} from './fish-brain-spot-card.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt} from './fish-brain-surf.ts';
 import {ClientError} from '../errors.ts';
-import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type KayakRequest, type ShoreRequest, type SpotDecision, type SpotIndex,
+import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type KayakRequest, type PierRequest, type ShoreRequest, type SpotDecision, type SpotIndex,
   type SpotInputs, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 
 export const WEEK_RECIPE = 'fb05-week-v1';
@@ -29,7 +30,7 @@ export interface FrozenWeek extends Omit<FrozenDay, 'date' | 'points' | 'version
   version: string; region_id: string; today: string; horizon_days: number; timezone: string;
   dates: {date: string; points: FrozenDay['points'] | null; why?: string}[];
 }
-export type WeekTrip = Omit<ShoreRequest, 'date'> | Omit<BoatRequest, 'date'> | Omit<KayakRequest, 'date'>;
+export type WeekTrip = Omit<ShoreRequest, 'date'> | Omit<BoatRequest, 'date'> | Omit<KayakRequest, 'date'> | Omit<PierRequest, 'date'>;
 /** Session-only corrections the angler confirmed ("too far"): a boat's round-trip ceiling, beaches left out. */
 export interface TooFar {below_nmi?: number | null; places?: string[]}
 export type DayState = 'not-free' | 'no-forecast' | 'no-trip' | 'call' | 'no-place';
@@ -167,22 +168,32 @@ let WEEK = weekCatalog as unknown as FrozenWeek;
 export function useReplay(files: SpotReplayFiles & {week: FrozenWeek}): void { useSpotReplay(files); WEEK = files.week; }
 const INDEX = fishBrainSpots as unknown as SpotIndex;
 const DATE = /^\d{4}-\d{2}-\d{2}$/, PLACE = /^[a-z0-9-]{1,64}$/;
-export interface WeekAsk {region: string; preset: string; days: string[] | null; start: string | null; end: string | null; too_far: TooFar}
+/** A trial preset, or (wave 2 w) one indexed place read as the spot ask reads it (`place`, with its way and corrections). */
+export interface WeekAsk {region: string; preset: string | null; place?: SpotAsk; days: string[] | null; start: string | null; end: string | null; too_far: TooFar}
+const WEEK_FIELDS = ['region', 'preset', 'days', 'start', 'end', 'too_far'];
 
-/** Reads the POST body strictly; anything else is a 400. Nothing in it is stored or logged. */
+/** Reads the POST body strictly; anything else is a 400. Nothing in it is stored or logged. Wave 2 w (AGE-2378): with
+ *  `place` instead of `preset`, every field but region, days and too_far is the spot ask's (readSpotAsk: its 400s too),
+ *  and the region may be left out (the frozen week's); a place is indexed for that region only. */
 export function readWeekAsk(body: Record<string, unknown>): WeekAsk {
   const bad = (why: string): never => { throw new ClientError(why); };
-  const region = typeof body.region === 'string' && doorRegions().some(r => r.id === body.region) ? body.region : bad('unknown region');
-  const preset = typeof body.preset === 'string' && SPOT_PRESETS.some(p => p.id === body.preset) ? body.preset : bad('unknown trip');
+  let place: SpotAsk | undefined;
+  if (body.place != null) {
+    if (body.preset != null) bad('preset or place, not both');
+    if (body.region != null && body.region !== WEEK.region_id) bad('place: not indexed for this region');
+    place = readSpotAsk(Object.fromEntries(Object.entries(body).filter(([k]) => !WEEK_FIELDS.includes(k) || k === 'start' || k === 'end')));
+  }
+  const region = place ? WEEK.region_id : typeof body.region === 'string' && doorRegions().some(r => r.id === body.region) ? body.region : bad('unknown region');
+  const preset = place ? null : typeof body.preset === 'string' && SPOT_PRESETS.some(p => p.id === body.preset) ? body.preset : bad('unknown trip');
   const days = body.days == null ? null : Array.isArray(body.days) && body.days.length <= 7 && body.days.every(d => typeof d === 'string' && DATE.test(d))
     ? body.days as string[] : bad('days: up to seven YYYY-MM-DD dates');
-  const time = (v: unknown, name: string) => v == null || v === '' ? null : typeof v === 'string' && minutes(v) !== null ? v : bad(`${name}: HH:MM`);
+  const time = (v: unknown, name: string) => place || v == null || v === '' ? null : typeof v === 'string' && minutes(v) !== null ? v : bad(`${name}: HH:MM`);
   const tf = (body.too_far ?? {}) as Record<string, unknown>;
   if (typeof tf !== 'object' || Array.isArray(tf)) bad('too_far: an object');
   const below = tf.below_nmi == null ? null : typeof tf.below_nmi === 'number' && tf.below_nmi > 0 && tf.below_nmi <= 400 ? tf.below_nmi : bad('too_far.below_nmi: 0-400');
   const places = tf.places == null ? [] : Array.isArray(tf.places) && tf.places.length <= 10 && tf.places.every(p => typeof p === 'string' && PLACE.test(p))
     ? tf.places as string[] : bad('too_far.places: up to ten place ids');
-  return {region, preset, days, start: time(body.start, 'start'), end: time(body.end, 'end'), too_far: {below_nmi: below, places}};
+  return {region, preset, ...(place ? {place} : {}), days, start: time(body.start, 'start'), end: time(body.end, 'end'), too_far: {below_nmi: below, places}};
 }
 
 /** The rules table's answer for the week's dates for one trip's species; null when the table cannot be read. */
@@ -195,20 +206,25 @@ export async function weekRules(db: D1Database | null | undefined, region: strin
 }
 
 export interface WeekCard extends WeekResult {
-  region_name: string; precision: string; preset: string; trip: WeekTrip; served_at: string;
+  region_name: string; precision: string; preset: string | null; trip: WeekTrip; served_at: string;
+  /** Wave 2 w: the place asked (its spot answer's title) and the fields the angler changed; null for a trial preset. */
+  place: {id: string; title: string; changed: string[]} | null;
   presets: {id: string; title: string; mode: string; start: string; end: string}[];
   regions: {id: string; name: string; precision: string}[];
 }
 
-/** The admin's week card for one ask. Another region than the frozen week's gets its why-not, with no place named. */
+/** The admin's week card for one ask. Another region than the frozen week's gets its why-not, with no place named. Wave 2
+ *  w: a place ask is the spot ask's trip (placeRequest with the same corrections) on each covered date. */
 export async function fishBrainWeekCard(db: D1Database | null | undefined, now: number, ask: WeekAsk, week: FrozenWeek = WEEK, index: SpotIndex = INDEX): Promise<WeekCard> {
   const regions = doorRegions().map(r => ({id: r.id, name: r.name, precision: r.precision}));
   const region = regions.find(r => r.id === ask.region)!;
-  const preset = SPOT_PRESETS.find(p => p.id === ask.preset)!;
-  const {date: _date, ...base} = preset.request;
-  const trip = {...base, available: {start: ask.start ?? base.available.start, end: ask.end ?? base.available.end}} as WeekTrip;
+  const spot = ask.place, picked = spot ? placeRequest(spot.place, spot.mode, spot.set.target as string | undefined) : null;
+  const preset = picked ? null : SPOT_PRESETS.find(p => p.id === ask.preset)!;
+  const {date: _date, ...base} = picked ? corrected(picked.request, spot!.set) : preset!.request;
+  const trip = (picked ? base : {...base, available: {start: ask.start ?? base.available.start, end: ask.end ?? base.available.end}}) as WeekTrip;
   const presets = SPOT_PRESETS.map(p => ({id: p.id, title: p.title, mode: p.request.mode, start: p.request.available.start, end: p.request.available.end}));
-  const head = {region_name: region.name, precision: region.precision, preset: preset.id, trip, served_at: new Date(now).toISOString(), presets, regions};
+  const place = picked ? {id: picked.id, title: picked.title, changed: CORRECTABLE[picked.request.mode].filter(f => Object.hasOwn(spot!.set, f))} : null;
+  const head = {region_name: region.name, precision: region.precision, preset: preset?.id ?? null, place, trip, served_at: new Date(now).toISOString(), presets, regions};
   if (region.id !== week.region_id) {
     const why = `no reviewed public places or frozen forecast week for ${region.name} yet (${region.precision}): no place is named`;
     const free = new Set(ask.days ?? week.dates.map(d => d.date));

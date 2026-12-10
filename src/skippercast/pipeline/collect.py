@@ -112,10 +112,10 @@ _HRRR_LOCK = threading.Lock()
 # Per region the cells around its box (two small requests). Own kind: no brief reads it.
 SSH_ANOMALY = {"dataset": "noaacwBLENDEDsshDaily", "variables": ["sla"], "stride": 1,
                "base_url": "https://coastwatch.noaa.gov/erddap"}
-# The rest of the CoastWatch ERDDAP batch (registry D0001, D0005, D0006, D0009, D0177), read the same way under the same
-# yes: per region the newest grid around its box, strided to about 0.04-0.05 degree (one small request per region; the
-# metadata once per run). ACSPO and GOES cells keep SST and fronts only at quality_level 5 (best); MUR SST only on open
-# sea. Own kinds: no brief reads them. Job id -> (name, max age in hours, grid config).
+# The rest of the CoastWatch ERDDAP batch (registry D0001, D0005, D0006, D0009, D0177, D0044), read the same way under
+# the same yes: per region the newest grid around its box, strided to about 0.04-0.05 degree (one small request per
+# region; the metadata once per run). ACSPO and GOES cells keep SST and fronts only at quality_level 5 (best); MUR SST
+# only on open sea. Own kinds: no brief reads them. Job id -> (name, max age in hours, grid config).
 ERDDAP_BATCH = {
     "mur-sst": ("NASA JPL MUR SST, daily 0.01 degree (CoastWatch ERDDAP)", 72,
                 {"dataset": "jplMURSST41", "variables": ["analysed_sst", "mask"], "stride": 4, "base_url": ERDDAP}),
@@ -132,7 +132,31 @@ ERDDAP_BATCH = {
     "sardine-habitat": ("NOAA Pacific sardine potential habitat, daily (CoastWatch ERDDAP)", 96,
                         {"dataset": "sardine_habitat_modis_v2", "variables": ["potential_habitat_probability"],
                          "stride": 2, "base_url": ERDDAP}),
+    # D0044: the freshest free no-key chlorophyll. The near-real-time copy runs about 3 days behind (the science-quality
+    # copy about 10, with its newest days all cloud over the pilot boxes on 2026-12-10), so a 120 h window. The anomaly
+    # is signed (below the 61-day composite is negative, kept); fill, out-of-range and cloud cells are null, and an
+    # all-cloud day is "missing", never 0.
+    "chl-anomaly": ("NOAA-20 VIIRS chlorophyll-a anomaly (daily minus 61-day composite), near real time, 2 km "
+                    "(CoastWatch ERDDAP)", 120,
+                    {"dataset": "noaacwN20VIIRSchlanomdifDaily", "variables": ["chlor_a_diff"], "stride": 2,
+                     "base_url": SSH_ANOMALY["base_url"]}),
 }
+# CeNCOOS ERDDAP moorings (registry D0026 Del Mar, D0147 Bodega Marine Laboratory seawater intake), read under the same
+# yes (erddap.cencoos.org's robots.txt disallows ERDDAP queries) through erddap_polite: one small tabledap CSV of the
+# mooring's last window per region that holds it. Job id -> (dataset, name, variables, window hours, max age hours).
+# Del Mar posts a daily profile about 2-3 days late (newest 2026-12-08 00Z on 12-10); BML posts every 10 minutes.
+# Left out: D0019 MBARI M1 (org_mbari_m1): CeNCOOS answers 500 "Currently unknown datasetID" from its upstream
+# (erddap.sensors.axds.co) and its newest sample is 2026-12-02, checked 2026-12-10; its historic dataset ended 2024-06.
+CENCOOS_TABLEDAP = "https://erddap.cencoos.org/erddap/tabledap/"
+MOORINGS = {
+    "mooring-del-mar": ("del-mar-mooring-1", "Del Mar mooring temperature and salinity profile (CeNCOOS ERDDAP)",
+                        ("temperature", "salinity"), 7 * 24, 120),
+    "mooring-bml": ("bodega-bay-bml_wts", "Bodega Marine Laboratory seawater intake water quality (CeNCOOS ERDDAP)",
+                    ("temperature", "salinity", "chlorophyll"), 24, 12),
+}
+# The published daily regions whose bounds hold each mooring (checked 2026-12-10).
+MOORING_REGIONS = {"southern-california": ("mooring-del-mar",), "san-diego": ("mooring-del-mar",),
+                   "bodega-point-reyes": ("mooring-bml",)}
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
 DATASETS = {
     "sst": ("jplMURSST41", ["analysed_sst", "analysis_error", "mask"], 5, 72),
@@ -612,6 +636,13 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     for ident, (title, max_age, grid) in ERDDAP_BATCH.items():
         jobs.append((ident, title, ident, f"{grid['base_url']}/info/{grid['dataset']}/index.html", max_age,
                      grid_loader(ident, bounds, grid), client_factory(erddap_polite.default_session())))
+    # CeNCOOS moorings in the region (Fish Brain intake, D0026, D0147), through the polite ERDDAP session. Own kind.
+    for ident in MOORING_REGIONS.get(region_id, ()):
+        dataset, title, variables, window, max_age = MOORINGS[ident]
+        mooring_url = parsers.mooring_url(CENCOOS_TABLEDAP + dataset, variables, now, window)
+        jobs.append((ident, title, "mooring", CENCOOS_TABLEDAP + dataset + ".html", max_age,
+                     lambda c, u=mooring_url, d=dataset, v=variables: parsers.mooring(c.get(u), d, v, now),
+                     client_factory(erddap_polite.default_session())))
     def run(job):
         from .failover import station_chain, ordered_source
         if len(job) > 6:  # a job with its own client factory (the polite ERDDAP session)
