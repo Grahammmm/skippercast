@@ -99,8 +99,7 @@ class FleetSession:
     def __init__(self, hosts: Iterable[str], off_limits: Iterable[str], *, budget: int = 600,
                  interval: float = 1.0, sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic, **session_options: Any):
-        self.session = _DenySession(off_limits, self._before_hop, allowed_hosts=(), sleep=sleep, clock=clock,
-                                    **session_options)
+        self.session = self._make_session(off_limits, allowed_hosts=(), sleep=sleep, clock=clock, **session_options)
         self.hosts = {h.lower() for h in hosts}
         self.budget, self.interval = budget, interval
         self.sleep, self.clock = sleep, clock
@@ -112,6 +111,9 @@ class FleetSession:
         self._robots_unavailable: set[str] = set()  # three 401/403 responses, not a parsed Disallow rule
         self._checked: str | None = None  # the URL whose robots.txt get() already checked
         self._internal_robots = False  # True only while _fetch_robots runs its own policy lookup
+
+    def _make_session(self, off_limits: Iterable[str], **options: Any) -> _DenySession:
+        return _DenySession(off_limits, self._before_hop, **options)
 
     @classmethod
     def for_region(cls, region: FleetRegion, **options: Any) -> "FleetSession":
