@@ -1,0 +1,204 @@
+// Wave 2 m2 (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md slice m2): protected areas whose rules allow the trip's take.
+// Contracts: (1) the committed record file quotes 14 CCR 632(b) for each area (as CDFW posts it), names areas the served
+// day screens against, and never holds a marine reserve; (2) a shore place or pier that lies in or touches only allowing
+// areas is answered on the merits, and a go names the area and its rule; (3) everything else blocks as before: no record,
+// a record reviewed after the replay time, a malformed record, a target the record does not cover, a beach against a
+// lat-conditioned record, a structure whose screening circle reaches south of the line, or any other area touched;
+// (4) a hazard is never cleared by a record; (5) the card and the week pass the records to the evaluator. Offline.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+
+const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
+const FILE = read('../catalog/advisor/fish-brain-mpa-take.json');
+const INDEX = read('../catalog/advisor/fish-brain-spots.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
+const SURF = read('./fixtures/fish-brain-replay-1210/fish-brain-surf.json');
+const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
+const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
+const {localSurfAt} = await import('../server/advisor/fish-brain-surf.ts');
+const card = await import('../server/advisor/fish-brain-spot-card.ts');
+const wk = await import('../server/advisor/fish-brain-week.ts');
+
+/** The committed records, reviewed (for the test only) before the pinned replay's as-of. */
+const EARLY = '2026-12-08T00:00:00Z';
+const reviewed = (t = EARLY, over = {}) => ({...FILE, areas: Object.fromEntries(Object.entries(FILE.areas).map(([k, v]) => [k, {...v, reviewed_at: t, ...(over[k] ?? {})}]))});
+const TAKE = reviewed();
+const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+test('the record file quotes 14 CCR 632(b) for each area the served day screens, and holds no marine reserve', () => {
+  assert.equal(FILE.version, 'fb-mpa-take-v1');
+  assert.deepEqual(Object.keys(FILE.areas).sort(), ['Cambria SMCA', 'Morro Bay SMRMA']);
+  assert.ok(FILE.finfish.includes('surfperch'));
+  const served = read('../catalog/advisor/fish-brain-day.json');
+  const names = new Set(Object.values(served.closures.places).flat().map(h => h.name));
+  for (const [name, r] of Object.entries(FILE.areas)) {
+    assert.ok(names.has(name), `${name} is a DS582 name the served day screens against`);
+    assert.doesNotMatch(name, /\bSMR$/, 'a marine reserve never gets a record');
+    assert.match(r.section, /^14 CCR 632\(b\)\(\d+\)$/);
+    assert.ok(['all', 'finfish'].includes(r.take));
+    assert.ok(r.north_of_lat === null || Number.isFinite(r.north_of_lat));
+    assert.ok(r.quote.startsWith('It is unlawful to injure, damage, take, or possess any living, geological, or cultural marine resource, EXCEPT:'));
+    assert.match(r.source, /^https:\/\/wildlife\.ca\.gov\//);
+    assert.ok(Number.isFinite(Date.parse(r.reviewed_at)));
+  }
+  assert.equal(FILE.areas['Cambria SMCA'].take, 'all');
+  assert.match(FILE.areas['Cambria SMCA'].quote, /EXCEPT: Recreational take is allowed\.$/);
+  assert.deepEqual([FILE.areas['Morro Bay SMRMA'].take, FILE.areas['Morro Bay SMRMA'].north_of_lat], ['finfish', 35.328333]);
+  assert.match(FILE.areas['Morro Bay SMRMA'].quote, /North of latitude 35° 19\.700' N only: Recreational take of finfish/);
+  assert.equal(Math.round(FILE.areas['Morro Bay SMRMA'].north_of_lat * 60 * 1000) % 60_000, 19_700, "35° 19.700' N");
+  assert.deepEqual(card.MPA_TAKE, FILE, 'the card serves the committed file');
+});
+
+// Shore: Cayucos is a go on the pinned replay with a 2 ft local surf check (test_fish_brain_spot.mjs); here it is given
+// test areas in the day's closure screen.
+const SHORE = {mode: 'shore', place: 'cayucos-beach', date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120,
+  target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3};
+const shoreSurf = ft => ({'cayucos-beach': {source: 'test local surf check', issued_at: DAY.issued_at, hours: DAY.points.central.hours.map(h => ({t: h.t, max_ft: ft}))}});
+const withHits = (hits, stretches) => ({...DAY, closures: {...DAY.closures, places: {...DAY.closures.places, 'cayucos-beach': hits},
+  ...(stretches ? {stretches} : {})}});
+const shore = (hits, over = {}, req = {}) => evaluateSpot({...SHORE, ...req}, {index: INDEX, day: withHits(hits), rules: [{species: 'surfperch', checked: '2026-11-30'}, {species: 'crab', checked: '2026-11-30'}],
+  local_surf: shoreSurf(2), mpa_take: TAKE, ...over});
+const CAMBRIA = [{name: 'Cambria SMCA', how: 'touches'}];
+const CAMBRIA_RULE = '(Cambria SMCA allows recreational take under the general sport fishing rules)';
+
+test('a beach that lies in or touches only Cambria SMCA is answered, and a go names the area and its rule', () => {
+  assert.ok(Date.parse(DAY.as_of) > Date.parse(EARLY));
+  for (const how of ['touches', 'inside']) {
+    const r = shore([{name: 'Cambria SMCA', how}]);
+    assert.equal(r.decision, 'go', `${how}: ${r.reasons.join(' | ')}`);
+    assert.match(r.instruction, new RegExp(`^Fish the public Cayucos sandy shore on 2026-12-10, \\d\\d:\\d\\d-\\d\\d:\\d\\d Pacific ${esc(CAMBRIA_RULE)}\\.$`));
+    assert.deepEqual(r.where, {area: 'Cayucos sandy shore'}, 'the whole beach: every part of it is in an area that allows the take, or in none');
+    const u = r.unknowns.filter(x => x.id === 'mpa_take');
+    assert.equal(u.length, 1);
+    assert.equal(u[0].why, `this beach ${how === 'inside' ? 'lies in' : 'touches'} Cambria SMCA, where 14 CCR 632(b)(89) allows recreational take under the general sport fishing rules (CDFW's posted text, reviewed 2026-12-08); not a legal finding: check the CDFW rules and map before fishing, and keep to what that area allows`);
+    assert.ok(!r.unknowns.some(x => x.id === 'mpa_boundary'));
+  }
+  // The same beach clear of every area: no take line.
+  const clear = shore([]);
+  assert.equal(clear.decision, 'go');
+  assert.ok(!clear.unknowns.some(x => x.id === 'mpa_take'));
+  assert.ok(!clear.instruction.includes('allows'));
+  // A day that also screened its stretches (the served days do, wave 2 m): with only allowing areas the whole beach is
+  // answered, never cut to one stretch.
+  const ids = INDEX.shore.filter(s => s.habitat_id === 'cayucos-beach' && s.normal_deg !== null && s.normal_spread_deg && !s.unknowns.some(u => u.id === 'aspect')).map(s => s.id);
+  assert.ok(ids.length >= 2);
+  const screened = Object.fromEntries(ids.map((id, i) => [id, i ? CAMBRIA : []]));
+  const day = {...withHits(CAMBRIA, screened), closures: {...withHits(CAMBRIA, screened).closures, ends: {[ids[0]]: [[-120.9, 35.45], [-120.9, 35.451]]}}};
+  const whole = evaluateSpot(SHORE, {index: INDEX, day, rules: [{species: 'surfperch', checked: '2026-11-30'}], local_surf: shoreSurf(2), mpa_take: TAKE});
+  assert.equal(whole.decision, 'go');
+  assert.deepEqual(whole.where, {area: 'Cayucos sandy shore'});
+  assert.ok(!whole.unknowns.some(x => x.id === 'mpa_boundary'));
+  assert.ok(whole.instruction.endsWith(`Pacific ${CAMBRIA_RULE}.`));
+  // Without the record the same day answers only the clear stretch (wave 2 m), with no take line.
+  const cut = evaluateSpot(SHORE, {index: INDEX, day, rules: [{species: 'surfperch', checked: '2026-11-30'}], local_surf: shoreSurf(2)});
+  assert.equal(cut.decision, 'go', cut.reasons.join(' | '));
+  assert.match(cut.where.sector, /^the \d+ m stretch from 35\.45000° N, 120\.90000° W to 35\.45100° N, 120\.90000° W$/);
+  assert.ok(!cut.unknowns.some(x => x.id === 'mpa_take'));
+});
+
+test('a beach stays blocked without a usable record, against a lat-conditioned record, or next to another area', () => {
+  const touching = 'part of this beach touches Cambria SMCA: only a checked portion could be fished';
+  const blocked = (r, first = touching) => { assert.equal(r.decision, 'cannot-recommend', r.reasons.join(' | ')); assert.equal(r.reasons[0], first); assert.equal(r.window, null); };
+  blocked(shore(CAMBRIA, {mpa_take: undefined}));
+  blocked(shore(CAMBRIA, {mpa_take: reviewed(new Date(Date.parse(DAY.as_of) + 1000).toISOString())}), touching);
+  blocked(shore(CAMBRIA, {mpa_take: reviewed('not a time')}));
+  for (const bad of [{take: 'some'}, {quote: ' '}, {quote: undefined}, {section: undefined}, {words: undefined}, {north_of_lat: '35'}])
+    blocked(shore(CAMBRIA, {mpa_take: reviewed(EARLY, {'Cambria SMCA': bad})}));
+  blocked(shore(CAMBRIA, {mpa_take: {...TAKE, areas: {'Cambria SMCA ': TAKE.areas['Cambria SMCA']}}}));
+  // An area with no record (White Rock SMCA allows no recreational take) still blocks the whole place, even next to Cambria.
+  blocked(shore([...CAMBRIA, {name: 'White Rock SMCA', how: 'touches'}]), 'part of this beach touches Cambria SMCA, White Rock SMCA: only a checked portion could be fished');
+  assert.equal(shore([{name: 'Cambria SMCA', how: 'inside'}, {name: 'White Rock SMCA', how: 'inside'}]).decision, 'do-not-target');
+  assert.equal(shore([{name: 'Piedras Blancas SMR', how: 'inside'}]).decision, 'do-not-target');
+  // Morro Bay SMRMA holds only north of a line, and the evaluator does not hold a beach's extent: never ashore.
+  blocked(shore([{name: 'Morro Bay SMRMA', how: 'touches'}]), 'part of this beach touches Morro Bay SMRMA: only a checked portion could be fished');
+  assert.equal(shore([{name: 'Morro Bay SMRMA', how: 'inside'}]).decision, 'do-not-target');
+  // Moved south of nothing: the same record without its line allows a finfish trip, and only finfish.
+  const noLine = reviewed(EARLY, {'Morro Bay SMRMA': {north_of_lat: null}});
+  assert.equal(shore([{name: 'Morro Bay SMRMA', how: 'touches'}], {mpa_take: noLine}).decision, 'go');
+  blocked(shore([{name: 'Morro Bay SMRMA', how: 'touches'}], {mpa_take: noLine}, {target: 'crab', species: ['crab']}), 'part of this beach touches Morro Bay SMRMA: only a checked portion could be fished');
+  blocked(shore([{name: 'Morro Bay SMRMA', how: 'touches'}], {mpa_take: noLine}, {species: ['surfperch', 'crab']}), 'part of this beach touches Morro Bay SMRMA: only a checked portion could be fished');
+  blocked(shore([{name: 'Morro Bay SMRMA', how: 'touches'}], {mpa_take: {...noLine, finfish: undefined}}), 'part of this beach touches Morro Bay SMRMA: only a checked portion could be fished');
+  // Cambria allows any recreational take: a crab trip passes the area (the rules table still decides the species).
+  assert.equal(shore(CAMBRIA, {}, {target: 'crab', species: ['crab']}).decision, 'go');
+  assert.equal(shore(CAMBRIA, {}, {target: 'crab', species: []}).reasons[0], touching, 'no species named: nothing to allow');
+  // The area's name must match the record's exactly.
+  blocked(shore([{name: 'Cambria SMCA ', how: 'touches'}]), 'part of this beach touches Cambria SMCA : only a checked portion could be fished');
+});
+
+test('a record never clears a hazard or a closed species', () => {
+  const skip = shore(CAMBRIA, {local_surf: shoreSurf(4)});
+  assert.equal(skip.decision, 'skip');
+  assert.match(skip.reasons[0], /above your 3 ft limit/);
+  const closed = shore(CAMBRIA, {rules: [{species: 'surfperch', checked: '2026-11-30', closed: [DAY.date]}]});
+  assert.equal(closed.decision, 'do-not-target');
+  assert.match(closed.reasons[0], /closed on 2026-12-10/);
+});
+
+// Piers: the Morro Bay T-piers touch Morro Bay SMRMA in the pinned day's own screen; the 22:35Z surf issue is in force.
+const pday = {...DAY, as_of: '2026-12-09T01:00:00Z'};
+const SURF_AT = localSurfAt(SURF, INDEX, pday.as_of);
+const calm = place => ({[place]: {...SURF_AT[place], hours: SURF_AT[place].hours.map(h => ({...h, max_ft: 2})), headlines: []}});
+const PIER = {mode: 'pier', date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], max_gust_kt: 40, surf_limit_ft: 3};
+const pier = (place, over = {}, req = {}, index = INDEX) => evaluateSpot({...PIER, place, ...req}, {index, day: pday, rules: [{species: 'surfperch', checked: '2026-11-30'}, {species: 'crab', checked: '2026-11-30'}],
+  local_surf: calm(place), mpa_take: TAKE, ...over});
+const MB_RULE = "(Morro Bay SMRMA allows recreational take of finfish only, and only north of 35° 19.700' N)";
+const withPierAt = (id, lat) => ({...INDEX, pier: INDEX.pier.map(p => (p.id === id ? {...p, centre: [p.centre[0], lat]} : p))});
+
+test('a Morro Bay pier north of the line is answered for finfish, and a go names the area and its rule', () => {
+  for (const id of ['morro-bay-north-t-pier', 'morro-bay-south-t-pier', 'anchor-memorial-park-pier']) {
+    assert.deepEqual(pday.closures.places[id], [{name: 'Morro Bay SMRMA', how: 'touches'}], `${id} touches the SMRMA in the pinned day`);
+    const before = pier(id, {mpa_take: undefined});
+    assert.equal(before.decision, 'cannot-recommend');
+    assert.equal(before.reasons[0], 'this pier touches Morro Bay SMRMA: check where fishing is allowed');
+    const r = pier(id);
+    assert.equal(r.decision, 'go', `${id}: ${r.reasons.join(' | ')}`);
+    assert.match(r.instruction, new RegExp(`^Fish from .+ on 2026-12-10, \\d\\d:\\d\\d-\\d\\d:\\d\\d Pacific ${esc(MB_RULE)}\\.$`));
+    assert.match(r.unknowns.find(x => x.id === 'mpa_take')?.why ?? '', /^this pier touches Morro Bay SMRMA, where 14 CCR 632\(b\)\(91\) allows recreational take of finfish only, and only north of 35° 19\.700' N \(CDFW's posted text, reviewed 2026-12-08\); not a legal finding/);
+    assert.ok(r.unknowns.some(x => x.id === 'owner_status'), 'the pier unknowns stay');
+  }
+  // Not finfish, or reviewed after the replay time: blocked as before.
+  const crab = pier('morro-bay-north-t-pier', {}, {target: 'crab', species: ['crab']});
+  assert.equal(crab.decision, 'cannot-recommend');
+  assert.equal(crab.reasons[0], 'this pier touches Morro Bay SMRMA: check where fishing is allowed');
+  assert.equal(pier('morro-bay-north-t-pier', {mpa_take: reviewed('2026-12-09T01:00:01Z')}).decision, 'cannot-recommend');
+  assert.equal(pier('morro-bay-north-t-pier', {mpa_take: reviewed('2026-12-09T01:00:00Z')}).decision, 'go', 'reviewed at the replay time is in time');
+  // A clear pier gets no take line.
+  const clear = pier('cayucos-pier');
+  assert.equal(clear.decision, 'go');
+  assert.ok(!clear.unknowns.some(x => x.id === 'mpa_take'));
+  assert.match(clear.instruction, /Pacific\.$/);
+});
+
+test('a pier whose screening circle reaches south of the line, or has no usable centre, stays blocked', () => {
+  const id = 'morro-bay-north-t-pier', line = FILE.areas['Morro Bay SMRMA'].north_of_lat, r = 300 / 110_540;
+  assert.equal(INDEX.pier.find(p => p.id === id).radius_m, 300);
+  assert.equal(pier(id, {}, {}, withPierAt(id, line + r + 1e-5)).decision, 'go', 'the whole circle north of the line');
+  assert.equal(pier(id, {}, {}, withPierAt(id, line + r - 1e-5)).decision, 'cannot-recommend', 'its south edge over the line');
+  assert.equal(pier(id, {}, {}, withPierAt(id, line + r)).decision, 'cannot-recommend', 'on the line is not north of it');
+  assert.equal(pier(id, {}, {}, withPierAt(id, Number.NaN)).decision, 'cannot-recommend');
+  const noRadius = {...INDEX, pier: INDEX.pier.map(p => (p.id === id ? {...p, radius_m: -1} : p))};
+  assert.equal(pier(id, {}, {}, noRadius).decision, 'cannot-recommend');
+  // Cambria's record has no line: a structure there passes wherever it is.
+  const inCambria = {...pday, closures: {...pday.closures, places: {...pday.closures.places, 'cayucos-pier': CAMBRIA}}};
+  const c = evaluateSpot({...PIER, place: 'cayucos-pier'}, {index: INDEX, day: inCambria, rules: [{species: 'surfperch', checked: '2026-11-30'}], local_surf: calm('cayucos-pier'), mpa_take: TAKE});
+  assert.equal(c.decision, 'go');
+  assert.ok(c.instruction.endsWith(`Pacific ${CAMBRIA_RULE}.`));
+  const inside = {...pday, closures: {...pday.closures, places: {...pday.closures.places, 'cayucos-pier': [{name: 'Cambria SMCA', how: 'inside'}]}}};
+  const ci = evaluateSpot({...PIER, place: 'cayucos-pier'}, {index: INDEX, day: inside, rules: [{species: 'surfperch', checked: '2026-11-30'}], local_surf: calm('cayucos-pier'), mpa_take: TAKE});
+  assert.equal(ci.decision, 'go', 'a structure inside an area that allows the take');
+  assert.match(ci.unknowns.find(x => x.id === 'mpa_take').why, /^this pier lies in Cambria SMCA, where/);
+  assert.equal(evaluateSpot({...PIER, place: 'cayucos-pier'}, {index: INDEX, day: inside, rules: [{species: 'surfperch', checked: '2026-11-30'}], local_surf: calm('cayucos-pier')}).decision, 'do-not-target');
+  // A jetty touching the SMRMA still meets its own hazards first (the jetties are skipped on a high-surf headline).
+  const jetty = pier('morro-bay-north-jetty', {local_surf: {'morro-bay-north-jetty': {...calm('morro-bay-north-jetty')['morro-bay-north-jetty'], headlines: ['HIGH SURF ADVISORY THROUGH 9 PM']}}});
+  assert.equal(jetty.decision, 'skip');
+});
+
+test('the week passes the records to every evaluator call', () => {
+  const seen = [];
+  const evaluate = (req, inp) => { seen.push(inp.mpa_take); return evaluateSpot(req, inp); };
+  const SHORE_W = {mode: 'shore', place: 'cayucos-beach', available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3};
+  wk.weekWindow(SHORE_W, null, {week: WEEK, index: INDEX, rules: [{species: 'surfperch', checked: '2026-11-30'}], mpa_take: TAKE}, {}, evaluate);
+  assert.ok(seen.length > 0);
+  assert.ok(seen.every(x => x === TAKE));
+});

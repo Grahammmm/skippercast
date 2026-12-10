@@ -57,6 +57,12 @@
 // screened at least 200 m outside every area (closures.stretches, ends in closures.ends); a go then names that one stretch
 // by its ends, says it is the only part assessed, and names the boundary as an unknown.
 // A day without that screen, or a place with no such measured stretch, stays cannot-recommend as before.
+//
+// Wave 2 m2 (AGE-2378): a reviewed take record (catalog/advisor/fish-brain-mpa-take.json, 14 CCR 632(b) as CDFW posts it)
+// lets a shore or pier trip pass an area whose rules allow its take: Cambria SMCA (recreational take), and Morro Bay SMRMA
+// (recreational finfish, north of 35° 19.700' N: only a structure whose whole screening circle lies north of it; never a
+// beach, whose extent is not held here). A go there names the area and its rule. A record reviewed after the replay
+// time, a target it does not cover or any other area still blocks as before; boat and kayak sea cells are unchanged.
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
 import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
@@ -103,6 +109,10 @@ export interface FrozenDay {
     /** Wave 2 (m): each clear stretch's two ends ([lon, lat]), so a go names the one stretch it assessed. */
     ends?: Record<string, [[number, number], [number, number]]>};
 }
+/** Wave 2 m2 (AGE-2378): what 14 CCR 632(b) allows in one protected area, as reviewed, by the area's DS582 short name.
+ *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */
+export interface MpaTake {name: string; section: string; take: 'all' | 'finfish'; north_of_lat: number | null; words: string; quote: string; source: string; reviewed_at: string}
+export interface MpaTakeFile {version: string; finfish: string[]; areas: Record<string, MpaTake>}
 /** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
 export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
 /** A separate, reviewed local surf check for one shore place: its source, issue time and hourly upper bound (ft).
@@ -161,6 +171,9 @@ export interface SpotInputs {
   /** Wave 2 e4: the Coast Guard's last bar report by launch id (fish-brain-bar-report.ts barReportInputs). Absent: none on
    *  file; the entrance gate decides as before. */
   bar_report?: Record<string, BarReportInput>;
+  /** Wave 2 m2: reviewed take records for protected areas (catalog/advisor/fish-brain-mpa-take.json). Absent: any area a
+   *  place lies in or touches blocks it as before. */
+  mpa_take?: MpaTakeFile;
   /** Absent: FB04 behaviour (no habitat lines, a go keeps evidence 'limited'). */
   habitat?: HabitatIndex;
   /** Place-windows one answer may check (default SEARCH_CAP); past it the answer is "search incomplete". */
@@ -394,7 +407,10 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const closures = inp.day.closures.places[req.place];
   if (!closures) return out('cannot-recommend', ['this beach has not been screened against the protected-area map']);
   if (!checkedBy(inp.day.closures.checked_at, at)) return out('cannot-recommend', [CLOSURES_UNCHECKED]);
-  if (closures.some(c => c.how === 'inside')) return out('do-not-target', ['this beach lies inside a marine protected area']);
+  // Wave 2 m2: an area whose reviewed record allows this trip's take does not block; a lat-conditioned one never applies
+  // ashore (the evaluator does not hold the beach's extent).
+  const take = takeSplit(inp, at, req.species, closures, null), blocking = take.blocking;
+  if (blocking.some(c => c.how === 'inside')) return out('do-not-target', ['this beach lies inside a marine protected area']);
   if (rules.closed) return out('do-not-target', [rules.closed]);
   if (!stretches.length) return out('cannot-recommend', ['no stretch of this beach has one measured facing']);
   if (alerts.active) return out('skip', [alerts.active]);
@@ -402,10 +418,10 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   // Wave 2 (m): a place that only touches an area is answered for its stretches the day screened at least 200 m outside
   // every area and gave ends for; without that screen, or with none of its measured stretches clear, the whole place
   // stays unanswered. A go then names the one stretch it assessed by its ends, never the rest of the beach.
-  const screened = closures.length ? inp.day.closures.stretches : undefined, ends = inp.day.closures.ends;
+  const screened = blocking.length ? inp.day.closures.stretches : undefined, ends = inp.day.closures.ends;
   const outside = screened ? stretches.filter(s => Array.isArray(screened[s.id]) && screened[s.id]!.length === 0 && endsOf(ends?.[s.id])) : [];
   const areas = closures.map(c => c.name).join(', ');
-  const pre = [closures.length && !outside.length ? `part of this beach touches ${areas}: only a checked portion could be fished` : null,
+  const pre = [blocking.length && !outside.length ? `part of this beach touches ${areas}: only a checked portion could be fished` : null,
     alerts.unchecked ?? null, beach.unchecked ?? null, rules.missing ?? null].filter((x): x is string => !!x);
   // Each stretch x start: exposure veto (open, head-on, above the surf limit offshore), then the local surf check.
   type Cand = {status: Status; why: string[]; s: number; stretch: ShoreStretch; score: number};
@@ -449,9 +465,12 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const end = best.s + req.fish_min;
   const part = outside.length ? endsOf(ends?.[best.stretch.id]) : null;
   const only = part ? `the ${best.stretch.length_m} m stretch from ${part[0]} to ${part[1]}` : null;
+  const tw = blocking.length ? null : takeWords(take.allowed, 'beach');
+  const goUnknowns = [...placed.unknowns, ...(only ? [{id: 'mpa_boundary', why: `this answer is for ${only} only, at least 200 m outside ${areas} on the published CDFW map, not a legal finding; the rest of this beach was not assessed for it, and where the boundary meets the beach is not marked here: check it on the CDFW map before fishing`}] : []),
+    ...(tw ? [tw.unknown] : [])];
   return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`],
-    only ? {...placed, unknowns: [...placed.unknowns, {id: 'mpa_boundary', why: `this answer is for ${only} only, at least 200 m outside ${areas} on the published CDFW map, not a legal finding; the rest of this beach was not assessed for it, and where the boundary meets the beach is not marked here: check it on the CDFW map before fishing`}]} : placed),
-    instruction: `Fish the public ${area}${only ? `, only ${only} (at least 200 m outside ${areas}),` : ''} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific.`, window: {start: hhmm(best.s), end: hhmm(end)},
+    {...placed, unknowns: goUnknowns}),
+    instruction: `Fish the public ${area}${only ? `, only ${only} (at least 200 m outside ${areas}),` : ''} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)},
     where: only ? {area, sector: only} : {area}, evidence: goEvidence(inp, ph)};
 }
 
@@ -462,6 +481,35 @@ function endsOf(e: unknown): [string, string] | null {
   if (!Array.isArray(e) || e.length !== 2 || !ok(e[0]) || !ok(e[1])) return null;
   const words = ([lon, lat]: [number, number]) => `${Math.abs(lat).toFixed(5)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(5)}° ${lon < 0 ? 'W' : 'E'}`;
   return [words(e[0]), words(e[1])];
+}
+
+type AreaHit = {name: string; how: 'inside' | 'touches'};
+/**
+ * Wave 2 m2 (AGE-2378): split the areas a place lies in or touches into those whose reviewed record allows this trip's
+ * take there (`allowed`) and the rest (`blocking`). A record allows only when it is well formed, reviewed by the replay
+ * time, covers every target species (finfish: each is in the file's finfish list) and, if it holds only north of a
+ * latitude, the place's southmost point (`south`; null when not known, as ashore) lies north of it. A marine reserve
+ * never has a record, so it always blocks.
+ */
+function takeSplit(inp: SpotInputs, at: number, species: readonly string[], hits: AreaHit[], south: number | null): {blocking: AreaHit[]; allowed: (AreaHit & {rec: MpaTake})[]} {
+  const file = inp.mpa_take, finfish = Array.isArray(file?.finfish) ? file!.finfish : [];
+  const allowed: (AreaHit & {rec: MpaTake})[] = [], blocking: AreaHit[] = [];
+  for (const h of hits) {
+    const rec = file?.areas && Object.hasOwn(file.areas, h.name) ? file.areas[h.name] : undefined;
+    const ok = !!rec && typeof rec.section === 'string' && typeof rec.words === 'string' && typeof rec.quote === 'string' && rec.quote.trim() !== ''
+      && checkedBy(rec.reviewed_at, at) && species.length > 0
+      && (rec.take === 'all' || (rec.take === 'finfish' && species.every(s => finfish.includes(s))))
+      && (rec.north_of_lat === null || (typeof rec.north_of_lat === 'number' && Number.isFinite(rec.north_of_lat) && south !== null && south > rec.north_of_lat));
+    if (ok) allowed.push({...h, rec: rec!}); else blocking.push(h);
+  }
+  return {blocking, allowed};
+}
+/** Wave 2 m2: the unknown and the instruction words a go carries when its place lies in or touches an allowing area. */
+function takeWords(allowed: (AreaHit & {rec: MpaTake})[], what: string): {unknown: Unknown; note: string} | null {
+  if (!allowed.length) return null;
+  const each = allowed.map(a => `${a.how === 'inside' ? 'lies in' : 'touches'} ${a.name}, where ${a.rec.section} allows ${a.rec.words} (CDFW's posted text, reviewed ${a.rec.reviewed_at.slice(0, 10)})`);
+  return {unknown: {id: 'mpa_take', why: `this ${what} ${each.join('; it ')}; not a legal finding: check the CDFW rules and map before fishing, and keep to what that area allows`},
+    note: ` (${allowed.map(a => `${a.name} allows ${a.rec.words}`).join('; ')})`};
 }
 
 const zoneMetres = (c: [number, number]) => Math.hypot((c[0] - ZONE.lon) * 111_320 * Math.cos(rad(ZONE.lat)), (c[1] - ZONE.lat) * 110_540);
@@ -707,7 +755,11 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const closures = inp.day.closures.places[req.place];
   if (!closures) return out('cannot-recommend', [`this ${structure} has not been screened against the protected-area map`]);
   if (!checkedBy(inp.day.closures.checked_at, at)) return out('cannot-recommend', [CLOSURES_UNCHECKED]);
-  if (closures.some(c => c.how === 'inside')) return out('do-not-target', [`this ${structure} lies inside a marine protected area`]);
+  // Wave 2 m2: an area whose reviewed record allows this trip's take does not block; a lat-conditioned one needs the whole
+  // structure (its centre less its screening radius) north of the line.
+  const take = takeSplit(inp, at, req.species, closures, Array.isArray(pier.centre) && Number.isFinite(pier.centre[1]) && Number.isFinite(pier.radius_m) && pier.radius_m >= 0
+    ? pier.centre[1] - pier.radius_m / 110_540 : null), blocking = take.blocking;
+  if (blocking.some(c => c.how === 'inside')) return out('do-not-target', [`this ${structure} lies inside a marine protected area`]);
   if (rules.closed) return out('do-not-target', [rules.closed]);
   if (pier.listed_closed) return out('skip', [`CDFW lists ${pier.name} as closed`]);
   if (alerts.active) return out('skip', [alerts.active]);
@@ -716,7 +768,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const wash = surfValid && pier.kind !== 'pier' ? surfHeadline(surf, /HIGH SURF|BEACH HAZARDS/i) : null;
   if (wash) return out('skip', [`the NWS surf zone forecast carries "${wash}": waves can wash over jetties and breakwaters`]);
   if (beach.active) return out('skip', [`${beach.active}: ${pier.kind === 'pier' ? 'NWS says powerful waves may damage piers and jetties' : 'waves can wash over jetties and breakwaters'}`]);
-  const pre = [closures.length ? `this ${structure} touches ${closures.map(c => c.name).join(', ')}: check where fishing is allowed` : null,
+  const pre = [blocking.length ? `this ${structure} touches ${blocking.map(c => c.name).join(', ')}: check where fishing is allowed` : null,
     alerts.unchecked ?? null, beach.unchecked ?? null, rules.missing ?? null].filter((x): x is string => !!x);
   type Cand = {status: Status; why: string[]; s: number; gust?: number; surf?: number};
   const cands: Cand[] = [];
@@ -751,10 +803,11 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   }
   const end = best.s + req.fish_min;
   const advisory = surfHeadline(surf, /HIGH SURF ADVISORY|BEACH HAZARDS/i);
+  const tw = takeWords(take.allowed, structure);
   return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${pier.forecast_point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit`,
     advisory ? `no NWS High Surf Warning for this zone; it carries "${advisory}"` : 'no NWS high-surf headline for this zone in the surf forecast in force',
-    pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search}),
-    instruction: `Fish from ${pier.name} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific.`, window: {start: hhmm(best.s), end: hhmm(end)}, where: {area: pier.name}, evidence: 'insufficient'};
+    pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search, ...(tw ? {unknowns: [...unknowns, tw.unknown]} : {})}),
+    instruction: `Fish from ${pier.name} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)}, where: {area: pier.name}, evidence: 'insufficient'};
 }
 
 export const evaluateSpot = (req: SpotRequest, inp: SpotInputs): SpotResult =>

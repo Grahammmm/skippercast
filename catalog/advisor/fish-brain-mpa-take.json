@@ -1,0 +1,27 @@
+{
+ "version": "fb-mpa-take-v1",
+ "method": "Fish Brain wave 2 m2 (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md): reviewed records of the recreational take 14 CCR 632(b) allows inside a protected area, by the area's short name in the CDFW DS582 boundaries the frozen day screens against. Read by server/advisor/fish-brain-spot.ts for a shore place or a pier that lies in or touches the area. `take`: 'all' (any recreational take under the general sport rules) or 'finfish' (only the species keys listed in `finfish`). `north_of_lat`: the allowance holds only north of that latitude (decimal degrees), so it applies only where the place's whole extent is known to lie north of it (a pier's centre and radius; never a shore place, whose extent the evaluator does not hold). A record reviewed after a replay's as-of is not used for that replay. Marine reserves (SMR) never get a record. Each record quotes the regulation as CDFW posts it on the review date. Not a legal finding: an answer that uses a record names the area and the rule and says to check the CDFW rules and map.",
+ "finfish": ["surfperch", "rockfish", "lingcod"],
+ "areas": {
+  "Cambria SMCA": {
+   "name": "Cambria State Marine Conservation Area and State Marine Park",
+   "section": "14 CCR 632(b)(89)",
+   "take": "all",
+   "north_of_lat": null,
+   "words": "recreational take under the general sport fishing rules",
+   "quote": "It is unlawful to injure, damage, take, or possess any living, geological, or cultural marine resource, EXCEPT: Recreational take is allowed.",
+   "source": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Cambria-White-Rock (Regulations: Cambria SMCA and State Marine Park), citing 14 CCR 632(b)(89) as posted at https://wildlife.ca.gov/CCR-T14-MPAs",
+   "reviewed_at": "2026-12-10T12:45:00Z"
+  },
+  "Morro Bay SMRMA": {
+   "name": "Morro Bay State Marine Recreational Management Area",
+   "section": "14 CCR 632(b)(91)",
+   "take": "finfish",
+   "north_of_lat": 35.328333,
+   "words": "recreational take of finfish only, and only north of 35° 19.700' N",
+   "quote": "It is unlawful to injure, damage, take, or possess any living, geological, or cultural marine resource, EXCEPT: Take of waterfowl in accordance with general waterfowl regulations is allowed. North of latitude 35° 19.700' N only: Recreational take of finfish, commercial oyster aquaculture, and storing finfish taken outside of the SMRMA for bait purposes is allowed.",
+   "source": "https://wildlife.ca.gov/Conservation/Marine/MPAs/Morro-Bay (Regulations: Morro Bay SMRMA), citing 14 CCR 632(b)(91) as posted at https://wildlife.ca.gov/CCR-T14-MPAs",
+   "reviewed_at": "2026-12-10T12:45:00Z"
+  }
+ }
+}

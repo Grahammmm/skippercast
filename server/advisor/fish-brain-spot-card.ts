@@ -10,10 +10,10 @@
 // Served only to the signed-in admin (routes/admin.ts /api/admin/fish-brain/spot), private, no-store. Early, unproven.
 // Wave 2 f (AGE-2378): POST asks one place with the angler's corrections to its stated defaults (readSpotAsk).
 import {ClientError} from '../errors.ts';
-import {fishBrainBarReport, fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
+import {fishBrainBarReport, fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainMpaTake, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
-import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
+import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type MpaTakeFile, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt, type FrozenSurf} from './fish-brain-surf.ts';
 import {beachAlertsAt, type FrozenBeachAlerts} from './fish-brain-beach-alerts.ts';
@@ -62,6 +62,9 @@ export const LAUNCH_HOURS: Record<string, LaunchHours> = Object.fromEntries(Obje
 export const HARBOR: Record<string, HarborExposure> = Object.fromEntries(Object.entries(LAUNCHES.launches).filter(([, l]) => l.exposure)
   .map(([id, l]) => { const x = l.exposure!; return [id, {source: x.source, reviewed_at: x.reviewed_at, open_from_deg: x.open_from_deg,
     storm_wind_kt: x.storm_wind_kt, storm_wave_ft: x.storm_wave_ft, how_to_check: x.how_to_check}]; }));
+/** Wave 2 m2 (AGE-2378): reviewed records of the take a protected area's rules allow (catalog/advisor/fish-brain-mpa-take.json);
+ *  each carries its own review time, so a replay before it ignores it. */
+export const MPA_TAKE = fishBrainMpaTake as unknown as MpaTakeFile;
 const REGION = 'morro-bay';
 const shore = (place: string): SpotRequest => ({mode: 'shore', place, date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120,
   target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3});
@@ -212,6 +215,6 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
   const asked = place ? [placeRequest(place, mode)].filter(x => x !== null).map(p => !set ? p
     : {...p, request: corrected(p.request, set), changed: CORRECTABLE[p.request.mode].filter(f => Object.hasOwn(set, f))}) : SPOT_PRESETS;
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
-    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
+    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
     places: [...SPOT_PLACES]};
 }
