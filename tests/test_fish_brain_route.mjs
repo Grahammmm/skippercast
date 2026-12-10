@@ -334,3 +334,51 @@ test('Fish Brain wave 2 f: one place with corrected defaults, admin only; hard v
   assert.deepEqual([raw.status, (await raw.json()).error], [400, 'unknown field'], 'a prototype key is a field it does not take');
   assert.equal((await post(db, PATH, {place: 'cayucos-pier'}, {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
+
+test('Fish Brain wave 2 t: a beach or pier asked for striped bass reads its own rules rows and names its season', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-10T12:00:00Z')), {origin: importer.DATASET_ORIGIN}));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  // A review date only the striped bass rows carry, so the answer shows which rows its rules gate read.
+  sql.exec("UPDATE advisor_rules SET reviewed_at='2026-12-07T00:00:00.000Z' WHERE jurisdiction='california-central' AND species_key='striped-bass';");
+  const PATH = '/api/admin/fish-brain/spot';
+  const signedOut = await post(db, PATH, {place: 'cayucos-beach', target: 'striped bass'}, {});
+  assert.ok([401, 403, 404].includes(signedOut.status), `signed out: ${signedOut.status}`);
+  assert.doesNotMatch(signedOut.text, /striped|season|surfperch/i);
+  const answer = async (data) => {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 200, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(r.cache, 'private, no-store');
+    return JSON.parse(r.text).answers[0];
+  };
+  const perch = await answer({place: 'cayucos-beach', surf_limit_ft: 4});
+  const bass = await answer({place: 'cayucos-beach', target: 'striped bass'});
+  assert.deepEqual([bass.title, bass.changed, bass.request.target, bass.request.species], ['Cayucos sandy shore, striped bass from shore', ['target'], 'striped bass', ['striped-bass']]);
+  assert.deepEqual([perch.title, perch.request.target, perch.request.species], ['Cayucos sandy shore, surfperch from shore', 'surfperch', ['surfperch']]);
+  assert.equal(bass.result.data.rules_checked, '2026-12-07', 'the striped bass rows, not the surfperch rows');
+  assert.notEqual(perch.result.data.rules_checked, '2026-12-07');
+  assert.match(bass.result.instruction, /^Skip striped bass from Cayucos sandy shore on 2026-12-10: an NWS High Surf Advisory/, 'hard vetoes stand for every fish');
+  assert.equal(bass.result.decision, perch.result.decision);
+  // Season: from each fish's driver card, the trip month against its peak months; never a veto.
+  assert.deepEqual([bass.season.fish, bass.season.peak, bass.season.month, bass.season.inside], ['striped bass', 'Apr-Sep', 'December', false]);
+  assert.match(bass.season.said, /^Peak beach months in Central California are April to September/);
+  assert.ok(bass.season.sources.length > 0);
+  assert.deepEqual([perch.season.fish, perch.season.peak, perch.season.inside], ['surfperch', 'Oct-May', true]);
+  const pier = await answer({place: 'cayucos-pier', target: 'striped bass', max_gust_kt: 25});
+  assert.deepEqual([pier.title, pier.changed, pier.request.species, pier.season.fish], ['Cayucos Pier, striped bass from the pier', ['target', 'max_gust_kt'], ['striped-bass'], 'striped bass']);
+  const launch = JSON.parse((await get(db, `${PATH}?place=port-san-luis-launch`, {owner: ADMIN})).text).answers[0];
+  assert.equal(launch.season, undefined, 'a launch trip has no shore fish season');
+  // Refused, not guessed: a fish not offered, a fish as anything but its name, a fish for a launch.
+  for (const [data, why] of [
+    [{place: 'cayucos-beach', target: 'halibut'}, 'target: surfperch or striped bass'], [{place: 'cayucos-beach', target: 'Striped Bass'}, 'target: surfperch or striped bass'],
+    [{place: 'cayucos-pier', target: ['striped bass']}, 'target: surfperch or striped bass'],
+    [{place: 'port-san-luis-launch', target: 'striped bass'}, 'target: not a field for this place'],
+    [{place: 'port-san-luis-launch', mode: 'kayak', target: 'surfperch'}, 'target: not a field for this place'],
+  ]) {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 400, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(JSON.parse(r.text).error, why);
+  }
+});

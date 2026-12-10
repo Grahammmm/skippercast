@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a beach or pier answer can now be asked for striped bass as well as surfperch, under "Change what was assumed" (Fish). The rules gate then reads the striped bass rows (14 CCR 27.85) instead of the surfperch rows, and the alerts, closures and other checks are unchanged. Each beach and pier answer also says whether the trip month is inside the fish's peak months on its driver card (striped bass April to September; surfperch October to May). This is only a seasonal guess and never changes the answer. California halibut is not offered yet because the rules table has no Central row for it. Early, unproven.
+
 - Fish Brain (admin preview): the spot and week rules gate now reads every row the rules table holds for a target, not the first by name. Central surfperch has three rows (all surfperch, redtail, shiner), so a surfperch trip can read go only once an admin has confirmed all three; rows that disagree on a day (the January boat rockfish closure beside the shore exemption) read "check the current CDFW rules", never open. Early, unproven.
 
 - Fish Brain (admin preview): a go on a beach with more than one stretch now names the stretch it checked, by its two ends ("Fish the public Cayucos sandy shore, the 511 m stretch from 35.44863° N, 120.90635° W to 35.44594° N, 120.90189° W, on ..."), instead of sending the angler to the whole beach, whose other stretches may face the waves differently. The answer also says the other stretches were not the one chosen. A one-stretch beach reads as before.

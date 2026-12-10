@@ -20,6 +20,8 @@ import {beachAlertsAt, type FrozenBeachAlerts} from './fish-brain-beach-alerts.t
 import {barInputs, type FrozenTides} from './fish-brain-bar.ts';
 import type {HarborExposure} from './fish-brain-harbor.ts';
 import {barReportInputs, type BarReportInput, type FrozenBarReport} from './fish-brain-bar-report.ts';
+import {cardFor} from './answers/audience.ts';
+import {monthRuns} from './score/drivers.ts';
 
 /**
  * Wave 2 g (AGE-2378, WAVE2-PLAN.md slice g): the served replay's frozen, dated inputs (day, surf zone forecast issues,
@@ -94,7 +96,7 @@ export function useSpotReplay(files: SpotReplayFiles): void {
 
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
-  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]}[];
+  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason}[];
   /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
   places: SpotPlace[];
 }
@@ -122,28 +124,57 @@ export type LaunchMode = typeof LAUNCH_MODES[number];
 /** True when `mode` (absent: the place's default) can be asked of the indexed place `id`. */
 export const isPlaceMode = (id: string, mode: string | undefined): boolean => mode === undefined
   || (SPOT_PLACES.find(p => p.id === id)?.kind === 'launch' && (LAUNCH_MODES as readonly string[]).includes(mode));
-/** The request for one indexed place (a launch by skiff, or by kayak when asked), or null for anything else. */
-export function placeRequest(id: string, mode?: LaunchMode): {id: string; title: string; request: SpotRequest} | null {
+/** The request for one indexed place (a launch by skiff, or by kayak when asked), or null for anything else. Wave 2 t: a
+ *  shore place or pier is asked for `target` (one of SHORE_FISH; anything else, or none, is the default surfperch). */
+export function placeRequest(id: string, mode?: LaunchMode, target?: string): {id: string; title: string; request: SpotRequest} | null {
   const p = SPOT_PLACES.find(x => x.id === id);
   if (!p) return null;
+  const fish = SHORE_FISH.find(f => f.target === target) ?? SHORE_FISH[0]!;
+  const ask = {...shore(id), target: fish.target, species: [...fish.species]} as Extract<SpotRequest, {mode: 'shore'}>;
   if (p.kind === 'pier') {
-    const {mode: _m, surf_limit_ft, ...trip} = shore(id) as Extract<SpotRequest, {mode: 'shore'}>;
-    return {id, title: `${p.name}, surfperch from the ${p.substrate ?? 'pier'}`, request: {...trip, mode: 'pier', max_gust_kt: 20, surf_limit_ft}};
+    const {mode: _m, surf_limit_ft, ...trip} = ask;
+    return {id, title: `${p.name}, ${fish.target} from the ${p.substrate ?? 'pier'}`, request: {...trip, mode: 'pier', max_gust_kt: 20, surf_limit_ft}};
   }
-  return p.kind === 'shore' ? {id, title: `${p.name}, surfperch from shore`, request: shore(id)}
+  return p.kind === 'shore' ? {id, title: `${p.name}, ${fish.target} from shore`, request: ask}
     : mode === 'kayak' ? {id, title: `${p.name}, kayak for nearshore rockfish`, request: {...PSL_KAYAK, launch: id} as SpotRequest}
     : {id, title: `${p.name}, skiff for nearshore rockfish`, request: {...PSL_SKIFF, launch: id} as SpotRequest};
 }
 
 /**
+ * Wave 2 t (AGE-2378, WAVE2-PLAN.md slice t): the fish a shore or pier trip may name, the first being the default. Each
+ * has its rules-table key (the rules gate reads its rows, so a fish without a confirmed open row never reads go) and its
+ * driver card (catalog/advisor/species-drivers.json), whose peak months the answer names. California halibut waits for a
+ * Central rules row.
+ */
+export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string}[] = Object.freeze([
+  {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
+  {target: 'striped bass', species: ['striped-bass'], card: 'striped-bass'},
+]);
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** Wave 2 t: what the target's driver card says of the trip's month, for a shore or pier trip: the card's peak months
+ *  (e.g. "Apr-Sep"), whether the trip date falls inside them, and the card's own words and sources. Named only: it
+ *  never vetoes and never makes a go (only a seasonal guess). Null for a launch, or a card with no season months. */
+export interface SpotSeason {fish: string; peak: string; month: string; inside: boolean; said: string; sources: string[]}
+export function seasonOf(req: SpotRequest): SpotSeason | null {
+  if (req.mode !== 'shore' && req.mode !== 'pier') return null;
+  const fish = SHORE_FISH.find(f => f.target === req.target);
+  const s = fish ? cardFor(fish.card)?.drivers.season : undefined;
+  const months = s?.fit?.months, m = Number(req.date.slice(5, 7));
+  if (!fish || !s?.value || !Array.isArray(months) || !months.length || !(m >= 1 && m <= 12)) return null;
+  return {fish: fish.target, peak: monthRuns(months), month: MONTH_NAMES[m - 1]!, inside: months.includes(m), said: s.value, sources: [...(s.sources ?? [])]};
+}
+
+/**
  * Wave 2 f (AGE-2378; AGE-2433 check 4, "safe stated defaults shown in one correctable line"): the trip fields the angler
- * may correct on one place's answer, by way of fishing. Only their own free time and personal limits: no field moves a hard
- * veto (NWS alerts, the kayak Small Craft Advisory rule, beach hazards, closures, the rules table, bar or entrance checks,
- * daylight, launch hours). Ranges follow the trip controls (fish-brain-trip.ts TRIP_FIELDS), kept above zero.
+ * may correct on one place's answer, by way of fishing. Only their own free time, personal limits and (wave 2 t, shore and
+ * pier) the fish they are after: no field moves a hard veto (NWS alerts, the kayak Small Craft Advisory rule, beach
+ * hazards, closures, the rules table, bar or entrance checks, daylight, launch hours); a new fish is checked against its
+ * own rules rows. Ranges follow the trip controls (fish-brain-trip.ts TRIP_FIELDS), kept above zero.
  */
 export const CORRECTABLE: Readonly<Record<SpotRequest['mode'], readonly string[]>> = Object.freeze({
-  shore: ['start', 'end', 'surf_limit_ft'],
-  pier: ['start', 'end', 'max_gust_kt', 'surf_limit_ft'],
+  shore: ['target', 'start', 'end', 'surf_limit_ft'],
+  pier: ['target', 'start', 'end', 'max_gust_kt', 'surf_limit_ft'],
   boat: ['start', 'end', 'speed_kt', 'range_nmi', 'fuel_gal', 'max_gust_kt', 'max_wave_ft'],
   kayak: ['start', 'end', 'paddle_kt', 'range_nmi', 'max_wind_kt', 'max_wave_ft'],
 });
@@ -166,7 +197,8 @@ export function correctableFor(id: string, mode?: LaunchMode): readonly string[]
 export interface SpotAsk {place: string; mode?: LaunchMode; set: Record<string, string | number>}
 
 /** Reads the POST body {place, mode?, <field>?...}. An unknown place or mode, a field this way of fishing does not take, a
- *  value out of range, "back by" not after "free from", or fuel that the reserve keeps whole is a 400 with a fixed reason. */
+ *  value out of range, a fish not in SHORE_FISH, "back by" not after "free from", or fuel that the reserve keeps whole
+ *  is a 400 with a fixed reason. */
 export function readSpotAsk(body: Record<string, unknown>): SpotAsk {
   const bad = (why: string): never => { throw new ClientError(why); };
   const place = typeof body.place === 'string' && isSpotPlace(body.place) ? body.place : bad('unknown place');
@@ -175,9 +207,10 @@ export function readSpotAsk(body: Record<string, unknown>): SpotAsk {
   const fields = correctableFor(place, mode), set: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(body)) {
     if (k === 'place' || k === 'mode' || v == null || v === '') continue;
-    const known = k === 'start' || k === 'end' || Object.hasOwn(BOUNDS, k);
+    const known = k === 'start' || k === 'end' || k === 'target' || Object.hasOwn(BOUNDS, k);
     if (!fields.includes(k)) bad(known ? `${k}: not a field for this place` : 'unknown field');
     if (k === 'start' || k === 'end') set[k] = typeof v === 'string' && HHMM.test(v) ? v : bad(`${k}: HH:MM`);
+    else if (k === 'target') set[k] = typeof v === 'string' && SHORE_FISH.some(f => f.target === v) ? v : bad(`target: ${SHORE_FISH.map(f => f.target).join(' or ')}`);
     else {
       const [lo, hi, unit] = BOUNDS[k]!;
       set[k] = typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : bad(`${k}: ${lo}-${hi} ${unit}`);
@@ -190,16 +223,17 @@ export function readSpotAsk(body: Record<string, unknown>): SpotAsk {
   return {place, ...(mode ? {mode} : {}), set};
 }
 
-/** The request with the angler's corrections applied (fields read by readSpotAsk only). */
+/** The request with the angler's corrections applied (fields read by readSpotAsk only); the fish is placeRequest's. */
 function corrected(req: SpotRequest, set: Record<string, string | number>): SpotRequest {
-  const {start, end, ...limits} = set;
+  const {start, end, target: _fish, ...limits} = set;
   return {...req, ...limits, available: {start: (start ?? req.available.start) as string, end: (end ?? req.available.end) as string}} as SpotRequest;
 }
 
-/** The rules table's answer for the trip date for each species the presets name; null when the table cannot be read. */
+/** The rules table's answer for the trip date for each species the presets and SHORE_FISH name; null when the table
+ *  cannot be read. */
 export async function spotRules(db: D1Database | null | undefined, now: number): Promise<SpotRules> {
   if (!db) return null;
-  const species = [...new Set(SPOT_PRESETS.flatMap(p => p.request.species))];
+  const species = [...new Set([...SPOT_PRESETS.flatMap(p => p.request.species), ...SHORE_FISH.flatMap(f => f.species)])];
   try {
     const rows = await Promise.all(species.map(speciesKey => lookupRules(db, {region: REGION, speciesKey, now})));
     return species.map((s, i) => everyRowLegal(rows[i]!, s, [DAY.date]));
@@ -208,12 +242,14 @@ export async function spotRules(db: D1Database | null | undefined, now: number):
 
 /** The trial's presets, or (wave 2) the one indexed place asked for by id (a launch by skiff, or by kayak with
  *  `mode` 'kayak'); `place` must pass isSpotPlace and `mode` isPlaceMode first. Wave 2 f: `set` (from readSpotAsk) corrects
- *  that place's stated defaults; its answer then names the fields changed, in the order CORRECTABLE lists them. */
+ *  that place's stated defaults; its answer then names the fields changed, in the order CORRECTABLE lists them. Wave 2 t:
+ *  each shore and pier answer carries `season` (seasonOf) when its fish's card has season months. */
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode,
   set?: Record<string, string | number>): Promise<SpotCard> {
   const rules = await spotRules(db, now);
-  const asked = place ? [placeRequest(place, mode)].filter(x => x !== null).map(p => !set ? p
+  const picked = place ? [placeRequest(place, mode, set?.target as string | undefined)].filter(x => x !== null).map(p => !set ? p
     : {...p, request: corrected(p.request, set), changed: CORRECTABLE[p.request.mode].filter(f => Object.hasOwn(set, f))}) : SPOT_PRESETS;
+  const asked = picked.map(p => { const season = seasonOf(p.request); return season ? {...p, season} : p; });
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
     spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
     places: [...SPOT_PLACES]};
