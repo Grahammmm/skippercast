@@ -25,14 +25,15 @@ test('catalog conversion is deterministic, keeps only scoped confirmed rules and
     {...base, id: 'ca-example-south', area: {name: 'Mendocino, San Francisco, Central and Southern Groundfish Management Areas'}},
     {...base, id: 'ca-example-near-pier', area: {name: 'Statewide except the local pier'}},
     {...base, id: 'ca-example-no-area', area: undefined},
-    {...base, id: 'ca-example-cove', jurisdiction: 'california-central', area: {name: 'A local cove'}}]}));
+    {...base, id: 'ca-example-cove', jurisdiction: 'california-central', area: {name: 'A local cove'}},
+    {...base, id: 'ca-example-perch', species_key: 'surfperch', area: {name: 'All areas other than San Francisco Bay and San Pablo Bay'}}]}));
   writeFileSync(join(dir, 'mpas.json'), JSON.stringify({mpas: [{id: 'synthetic-mpa'}]}));
   const run = output => spawnSync(process.execPath, [script, dir, output], {encoding: 'utf8'});
   const first = run(join(dir, 'first.out')), second = run(join(dir, 'second.out'));
   assert.equal(first.status, 0, first.stderr);
   assert.equal(second.status, 0, second.stderr);
-  assert.deepEqual(JSON.parse(first.stdout), {read: 10, kept_confirmed: 4, skipped_likely: 1, skipped_federal: 1, skipped_unknown_species: 1,
-    skipped_restricted_area: 3, catalog_rows: 11});
+  assert.deepEqual(JSON.parse(first.stdout), {read: 11, kept_confirmed: 5, skipped_likely: 1, skipped_federal: 1, skipped_unknown_species: 1,
+    skipped_restricted_area: 3, catalog_rows: 15});
   const bytes = readFileSync(join(dir, 'first.out'));
   assert.deepEqual(bytes, readFileSync(join(dir, 'second.out')));
   const rows = JSON.parse(bytes);
@@ -40,6 +41,9 @@ test('catalog conversion is deterministic, keeps only scoped confirmed rules and
   assert.deepEqual(jurisdictions('ca-example-north'), ['california-northern']);
   assert.deepEqual(jurisdictions('ca-example-south'), ['california-central', 'california-mendocino', 'california-san-francisco', 'california-southern']);
   for (const id of ['ca-example-near-pier', 'ca-example-no-area', 'ca-example-cove']) assert.deepEqual(jurisdictions(id), []);
+  // A rules-only key (no species page) keeps its own key, so get_rules finds it; both bays sit in the San Francisco GMA.
+  assert.deepEqual(jurisdictions('ca-example-perch'), ['california-central', 'california-mendocino', 'california-northern', 'california-southern']);
+  assert.ok(rows.filter(r => r.id === 'ca-example-perch').every(r => r.species_key === 'surfperch'));
   const statewide = rows.filter(r => r.id === base.id);
   assert.deepEqual(statewide.map(r => r.jurisdiction).sort(), ['california-central', 'california-mendocino', 'california-northern', 'california-san-francisco', 'california-southern']);
   for (const r of statewide) {
