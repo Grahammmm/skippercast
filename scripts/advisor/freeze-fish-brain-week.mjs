@@ -27,8 +27,8 @@ export const pacificDate = iso => dateIn.format(new Date(iso));
 /** A calendar date n days after `date` (YYYY-MM-DD). */
 export const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/** The frozen week from the two published feeds' raw texts. */
-export function freezeWeek({intelText, dailyText, root = ROOT}) {
+/** The frozen week from the two published feeds' raw texts (and, optionally, the same run's wave bulletin: wave 2 e6). */
+export function freezeWeek({intelText, dailyText, root = ROOT, systemsText = null}) {
   const intel = JSON.parse(intelText);
   const today = pacificDate(intel.generated_at);
   const dates = [];
@@ -37,7 +37,7 @@ export function freezeWeek({intelText, dailyText, root = ROOT}) {
     const date = addDays(today, i);
     let day;
     try {
-      day = freezeDay({intelText, dailyText, date, root});
+      day = freezeDay({intelText, dailyText, date, root, systemsText});
     } catch (e) {
       if (!NO_HOURS.test(e.message)) throw e;
       dates.push({date, points: null, why: NO_FORECAST});
@@ -51,7 +51,8 @@ export function freezeWeek({intelText, dailyText, root = ROOT}) {
   const {schema_version: _s, label: _l, timezone: _t, ...rest} = shared;
   return {
     schema_version: 1, version: VERSION, label: 'early, unproven', timezone: TZ, today, horizon_days: WEEK_DAYS, ...rest,
-    method: `Today plus the next ${WEEK_DAYS - 1} Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it.`,
+    method: `Today plus the next ${WEEK_DAYS - 1} Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it.`
+      + (rest.sources.systems ? ` Wave systems at avila: the same GFS-Wave run's station bulletin at point ${rest.sources.systems.station} (sources.systems), as in freezeDay.` : ''),
     dates,
   };
 }
@@ -59,9 +60,12 @@ export function freezeWeek({intelText, dailyText, root = ROOT}) {
 export const render = week => `${JSON.stringify(week, null, 1)}\n`;
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [intelPath, dailyPath] = process.argv.slice(2);
-  if (!intelPath || !dailyPath) throw new Error('usage: freeze-fish-brain-week.mjs <intelligence.json> <daily.json>');
-  const week = freezeWeek({intelText: readFileSync(intelPath, 'utf8'), dailyText: readFileSync(dailyPath, 'utf8')});
+  const args = process.argv.slice(2), at = args.indexOf('--systems');
+  const systemsPath = at < 0 ? null : args.splice(at, 2)[1];
+  const [intelPath, dailyPath] = args;
+  if (!intelPath || !dailyPath || (at >= 0 && !systemsPath)) throw new Error('usage: freeze-fish-brain-week.mjs <intelligence.json> <daily.json> [--systems <gfswave.46215.bull>]');
+  const week = freezeWeek({intelText: readFileSync(intelPath, 'utf8'), dailyText: readFileSync(dailyPath, 'utf8'),
+    systemsText: systemsPath ? readFileSync(systemsPath, 'utf8') : null});
   writeFileSync(new URL(OUT, ROOT), render(week));
   console.log(`${OUT}: from ${week.today}, issued ${week.issued_at}, as of ${week.as_of}`);
   for (const d of week.dates) console.log(`  ${d.date}: ${d.points ? Object.entries(d.points).map(([n, p]) => `${n} ${p.hours.length} h`).join(', ') : d.why}`);
