@@ -386,3 +386,20 @@ test('Fish Brain wave 2 t: a beach or pier asked for striped bass reads its own 
     assert.equal(JSON.parse(r.text).error, why);
   }
 });
+
+test('Fish Brain wave 2 h: a beach or pier answer carries its timing advice to the admin only', {skip: sqliteUnavailable || false}, async () => {
+  const db = setup();
+  const PATH = '/api/admin/fish-brain/spot';
+  for (const r of [await get(db, `${PATH}?place=cayucos-beach`, {}), await post(db, PATH, {place: 'cayucos-pier', target: 'striped bass'}, {})]) {
+    assert.ok([401, 403, 404].includes(r.status), `signed out: ${r.status}`);
+    assert.doesNotMatch(r.text, /timing|sunrise|rising|bait|tide/i);
+  }
+  const beach = JSON.parse((await get(db, `${PATH}?place=cayucos-beach`, {owner: ADMIN})).text).answers[0];
+  assert.deepEqual([beach.timing.span.of, beach.timing.rising, beach.timing.sunrise, beach.timing.tides],
+    ['free time', [{start: '08:30', end: '09:33'}], '07:02', 'Port San Luis 9412110 tide predictions (fb-tides-v1)']);
+  const pier = await post(db, PATH, {place: 'cayucos-pier', target: 'striped bass'}, {owner: ADMIN});
+  assert.equal(pier.cache, 'private, no-store');
+  assert.match(JSON.parse(pier.text).answers[0].timing.bait.said, /^Anchovies and shrimp/);
+  const launch = JSON.parse((await get(db, `${PATH}?place=port-san-luis-launch&mode=kayak`, {owner: ADMIN})).text).answers[0];
+  assert.equal(launch.timing, undefined);
+});

@@ -411,3 +411,48 @@ test('wave 2 t: a beach or pier answer can be asked for another fish; it says th
   try { await m.getSpotTrial('cayucos-pier', 'pier', {target: 'striped bass'}); } finally { globalThis.fetch = real; }
   assert.deepEqual(calls, [['/api/admin/fish-brain/spot', 'POST', '{"place":"cayucos-pier","target":"striped bass"}']]);
 });
+
+test('wave 2 h: a beach or pier answer says when inside its time the card\'s tide and light advice holds, and the bait; advice only', async () => {
+  const m = await loadUi();
+  // From the server on the pinned 12-10 replay: Cayucos, surfperch, free 08:30-11:30 (a skip that day).
+  const plain = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-beach')).answers[0];
+  assert.deepEqual([plain.timing.span, plain.timing.rising, plain.timing.sunrise, plain.timing.sunset, plain.timing.light],
+    [{start: '08:30', end: '11:30', of: 'free time'}, [{start: '08:30', end: '09:33'}], '07:02', '16:51', []]);
+  const html = m.render(m.h(m.AnswerCard, {answer: plain, day: '2026-12-10'}));
+  assert.match(firstScreen(html), /Timing in your free time 08:30-11:30 \(beach-guide advice, low confidence\): rising tide 08:30-09:33; sunrise 07:02, sunset 16:51\. Advice only: it does not change the answer\./);
+  assert.match(firstScreen(html), /Bait \(driver card, what surfperch eat\): Sand crabs \(Pacific mole crabs\) and amphipods\./);
+  assert.match(text(html), /Tide and light \(driver card\) Beach-guide advice, not a catch study: fish bite more on an incoming high tide.*\(https:\/\/caseagrant\.ucsd\.edu\//);
+  assert.match(text(html), /Tides read Port San Luis 9412110 tide predictions \(fb-tides-v1\)/);
+  assert.match(text(html), /Bait \(driver card\) Sand crabs .*\(https:\/\/marinespecies\.wildlife\.ca\.gov\//);
+
+  // A go reads its window; light and both are named when the window holds them; unknown parts are said, not guessed.
+  const go = {...plain, result: {...plain.result, decision: 'go', window: {start: '15:00', end: '17:00'}},
+    timing: {...plain.timing, span: {start: '15:00', end: '17:00', of: 'go window'}, rising: [{start: '15:00', end: '16:00'}],
+      light: [{start: '15:51', end: '16:51'}], both: [{start: '15:51', end: '16:00'}]}};
+  assert.match(firstScreen(m.render(m.h(m.AnswerCard, {answer: go, day: '2026-12-10'}))),
+    /Timing in your go window 15:00-17:00 \(beach-guide advice, low confidence\): rising tide 15:00-16:00; sunrise 07:02, sunset 16:51 \(first or last hour of light: 15:51-16:51\); both at once 15:51-16:00\./);
+  const blind = {...plain, timing: {...plain.timing, rising: null, sunrise: null, sunset: null, light: null, both: null, bait: null}};
+  const blindHtml = m.render(m.h(m.AnswerCard, {answer: blind, day: '2026-12-10'}));
+  assert.match(firstScreen(blindHtml), /: no tide predictions for your free time; sun not timed here\. Advice only/);
+  assert.doesNotMatch(text(blindHtml), /Bait/, 'no bait words on the card: no bait line');
+  assert.match(firstScreen(m.render(m.h(m.AnswerCard, {answer: {...plain, timing: {...plain.timing, rising: []}}, day: '2026-12-10'}))), /: no rising tide; sunrise/);
+  assert.doesNotMatch(text(m.render(m.h(m.AnswerCard, {answer: {...plain, timing: undefined}, day: '2026-12-10'}))), /Timing|Bait|Tides read/);
+
+  // A launch trip has no timing; the striped bass answer reads its own card.
+  const launch = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'port-san-luis-launch')).answers[0];
+  assert.equal(launch.timing, undefined);
+  const bass = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-pier', undefined, {target: 'striped bass'})).answers[0];
+  assert.deepEqual([bass.timing.fish, bass.timing.span.of, bass.timing.sunrise, bass.timing.sunset], ['striped bass', 'free time', '07:02', '16:51'], 'a pier is timed at its own centre');
+  assert.match(firstScreen(m.render(m.h(m.AnswerCard, {answer: bass, day: '2026-12-10'}))), /Bait \(driver card, what striped bass eat\): Anchovies and shrimp/);
+  assert.equal(bass.result.decision, (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-pier')).answers[0].result.decision);
+
+  // The served answer reads the replay's own tide predictions: a replay without them names that, then the pin returns.
+  const {useSpotReplay} = await import('../server/advisor/fish-brain-spot-card.ts');
+  const {replay1210, pinReplay} = await import('./_fish_brain_replay.mjs');
+  const files = replay1210();
+  try {
+    useSpotReplay({...files, tides: {...files.tides, events: []}});
+    const none = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-beach')).answers[0];
+    assert.deepEqual([none.timing.rising, none.timing.both, none.timing.sunrise], [null, null, '07:02']);
+  } finally { await pinReplay(); }
+});

@@ -22,6 +22,7 @@ import type {HarborExposure} from './fish-brain-harbor.ts';
 import {barReportInputs, type BarReportInput, type FrozenBarReport} from './fish-brain-bar-report.ts';
 import {cardFor} from './answers/audience.ts';
 import {monthRuns} from './score/drivers.ts';
+import {timingOf, type SpotTiming} from './fish-brain-timing.ts';
 
 /**
  * Wave 2 g (AGE-2378, WAVE2-PLAN.md slice g): the served replay's frozen, dated inputs (day, surf zone forecast issues,
@@ -45,6 +46,8 @@ let DAY_BEACH = beachAlertsFor(DAY.as_of ?? DAY.issued_at);
 /** Wave 2 e3 (AGE-2378): the offshore bar estimate input for a launch that crosses a regulated bar (Morro Bay), read
  *  with the frozen Port San Luis tide predictions (catalog/advisor/fish-brain-tides.json). It only ever adds a skip. */
 export let BAR_INPUT = barInputs(fishBrainTides as unknown as FrozenTides);
+/** Wave 2 h (AGE-2378): the same frozen tide predictions, read for the rising tide inside a beach or pier answer's span. */
+let TIDES = fishBrainTides as unknown as FrozenTides;
 /** Wave 2 e4 (AGE-2378): the Coast Guard's last bar report for that launch (catalog/advisor/fish-brain-bar-report.json). A
  *  same-day closed or restricted report stops later crossings; it never clears the bar. */
 export let BAR_REPORT: Record<string, BarReportInput> = barReportInputs(fishBrainBarReport as unknown as FrozenBarReport);
@@ -89,7 +92,7 @@ export const SPOT_PRESETS: {id: string; title: string; request: SpotRequest}[] =
 /** Wave 2 g: serve (or, in a test, pin) one dated replay: every derived input is rebuilt from it and the trial's presets
  *  move to its date. */
 export function useSpotReplay(files: SpotReplayFiles): void {
-  DAY = files.day; SURF = files.surf; BEACH_ALERTS = files.beach_alerts; BAR_INPUT = barInputs(files.tides);
+  DAY = files.day; SURF = files.surf; BEACH_ALERTS = files.beach_alerts; BAR_INPUT = barInputs(files.tides); TIDES = files.tides;
   BAR_REPORT = files.bar_report ? barReportInputs(files.bar_report) : {};
   DAY_SURF = localSurfAt(SURF, INDEX, DAY.as_of ?? DAY.issued_at);
   DAY_BEACH = beachAlertsFor(DAY.as_of ?? DAY.issued_at);
@@ -98,7 +101,7 @@ export function useSpotReplay(files: SpotReplayFiles): void {
 
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
-  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason}[];
+  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming}[];
   /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
   places: SpotPlace[];
 }
@@ -242,17 +245,30 @@ export async function spotRules(db: D1Database | null | undefined, now: number):
   } catch { return null; }
 }
 
+/** Wave 2 h: the point a beach or pier is timed at for sunrise and sunset (a shore stretch's first end, or the pier's
+ *  centre); internal, never in an answer. Null when the index has none. */
+function placePoint(req: SpotRequest): [number, number] | null {
+  if (req.mode === 'pier') return (INDEX.pier ?? []).find(p => p.id === req.place)?.centre ?? null;
+  return req.mode === 'shore' ? INDEX.shore.find(s => s.habitat_id === req.place && s.ends)?.ends?.[0] ?? null : null;
+}
+
 /** The trial's presets, or (wave 2) the one indexed place asked for by id (a launch by skiff, or by kayak with
  *  `mode` 'kayak'); `place` must pass isSpotPlace and `mode` isPlaceMode first. Wave 2 f: `set` (from readSpotAsk) corrects
  *  that place's stated defaults; its answer then names the fields changed, in the order CORRECTABLE lists them. Wave 2 t:
- *  each shore and pier answer carries `season` (seasonOf) when its fish's card has season months. */
+ *  each shore and pier answer carries `season` (seasonOf) when its fish's card has season months. Wave 2 h: and `timing`
+ *  (fish-brain-timing.ts timingOf), the card's tide, light and bait advice applied to the answer's span; advice only. */
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode,
   set?: Record<string, string | number>): Promise<SpotCard> {
   const rules = await spotRules(db, now);
   const picked = place ? [placeRequest(place, mode, set?.target as string | undefined)].filter(x => x !== null).map(p => !set ? p
     : {...p, request: corrected(p.request, set), changed: CORRECTABLE[p.request.mode].filter(f => Object.hasOwn(set, f))}) : SPOT_PRESETS;
   const asked = picked.map(p => { const season = seasonOf(p.request); return season ? {...p, season} : p; });
+  const answers = asked.map(p => {
+    const result = evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, access: ACCESS, habitat: HABITAT, cache: FISH_BRAIN_CACHE});
+    const fish = SHORE_FISH.find(f => f.target === p.request.target);
+    const timing = fish ? timingOf(p.request, result, cardFor(fish.card), TIDES, placePoint(p.request)) : null;
+    return timing ? {...p, result, timing} : {...p, result};
+  });
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
-    spots_as_of: INDEX.as_of, answers: asked.map(p => ({...p, result: evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, access: ACCESS, habitat: HABITAT, cache: FISH_BRAIN_CACHE})})),
-    places: [...SPOT_PLACES]};
+    spots_as_of: INDEX.as_of, answers, places: [...SPOT_PLACES]};
 }
