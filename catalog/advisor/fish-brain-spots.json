@@ -62,6 +62,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 457,
    "vertices": 30,
+   "ends": [
+    [
+     -121.18769,
+     35.64301
+    ],
+    [
+     -121.18296,
+     35.64198
+    ]
+   ],
    "normal_deg": 192,
    "normal_spread_deg": [
     180,
@@ -98,6 +108,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 411,
    "vertices": 26,
+   "ends": [
+    [
+     -121.18769,
+     35.64301
+    ],
+    [
+     -121.19201,
+     35.64272
+    ]
+   ],
    "normal_deg": 173,
    "normal_spread_deg": [
     162,
@@ -134,6 +154,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 420,
    "vertices": 36,
+   "ends": [
+    [
+     -121.19201,
+     35.64272
+    ],
+    [
+     -121.19564,
+     35.64057
+    ]
+   ],
    "normal_deg": 144,
    "normal_spread_deg": [
     117,
@@ -170,6 +200,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 411,
    "vertices": 23,
+   "ends": [
+    [
+     -120.86938,
+     35.4035
+    ],
+    [
+     -120.86832,
+     35.39996
+    ]
+   ],
    "normal_deg": 258,
    "normal_spread_deg": [
     243,
@@ -213,6 +253,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 396,
    "vertices": 18,
+   "ends": [
+    [
+     -120.86832,
+     35.39996
+    ],
+    [
+     -120.867,
+     35.39658
+    ]
+   ],
    "normal_deg": 252,
    "normal_spread_deg": [
     245,
@@ -256,6 +306,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 377,
    "vertices": 13,
+   "ends": [
+    [
+     -120.867,
+     35.39658
+    ],
+    [
+     -120.86615,
+     35.39324
+    ]
+   ],
    "normal_deg": 258,
    "normal_spread_deg": [
     252,
@@ -299,6 +359,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 422,
    "vertices": 17,
+   "ends": [
+    [
+     -120.86615,
+     35.39324
+    ],
+    [
+     -120.86558,
+     35.38946
+    ]
+   ],
    "normal_deg": 264,
    "normal_spread_deg": [
     258,
@@ -342,6 +412,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 381,
    "vertices": 15,
+   "ends": [
+    [
+     -120.86558,
+     35.38946
+    ],
+    [
+     -120.86514,
+     35.38604
+    ]
+   ],
    "normal_deg": 263,
    "normal_spread_deg": [
     258,
@@ -385,6 +465,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 410,
    "vertices": 15,
+   "ends": [
+    [
+     -120.86514,
+     35.38604
+    ],
+    [
+     -120.86491,
+     35.38235
+    ]
+   ],
    "normal_deg": 267,
    "normal_spread_deg": [
     259,
@@ -428,6 +518,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 401,
    "vertices": 18,
+   "ends": [
+    [
+     -120.86491,
+     35.38235
+    ],
+    [
+     -120.86432,
+     35.37877
+    ]
+   ],
    "normal_deg": 263,
    "normal_spread_deg": [
     252,
@@ -471,6 +571,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 403,
    "vertices": 25,
+   "ends": [
+    [
+     -120.86432,
+     35.37877
+    ],
+    [
+     -120.86425,
+     35.37514
+    ]
+   ],
    "normal_deg": 270,
    "normal_spread_deg": [
     263,
@@ -514,6 +624,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 511,
    "vertices": 42,
+   "ends": [
+    [
+     -120.90635,
+     35.44863
+    ],
+    [
+     -120.90189,
+     35.44594
+    ]
+   ],
    "normal_deg": 217,
    "normal_spread_deg": [
     203,
@@ -557,6 +677,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 358,
    "vertices": 44,
+   "ends": [
+    [
+     -120.89681,
+     35.44215
+    ],
+    [
+     -120.89434,
+     35.43985
+    ]
+   ],
    "normal_deg": 230,
    "normal_spread_deg": [
     215,
@@ -600,6 +730,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 429,
    "vertices": 29,
+   "ends": [
+    [
+     -120.89405,
+     35.43949
+    ],
+    [
+     -120.891,
+     35.43656
+    ]
+   ],
    "normal_deg": 231,
    "normal_spread_deg": [
     218,
@@ -643,6 +783,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 429,
    "vertices": 32,
+   "ends": [
+    [
+     -120.65191,
+     35.14812
+    ],
+    [
+     -120.64874,
+     35.14534
+    ]
+   ],
    "normal_deg": 229,
    "normal_spread_deg": [
     207,
@@ -686,6 +836,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 429,
    "vertices": 23,
+   "ends": [
+    [
+     -120.64874,
+     35.14534
+    ],
+    [
+     -120.64614,
+     35.14213
+    ]
+   ],
    "normal_deg": 237,
    "normal_spread_deg": [
     229,
@@ -729,6 +889,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 431,
    "vertices": 23,
+   "ends": [
+    [
+     -120.64614,
+     35.14213
+    ],
+    [
+     -120.64386,
+     35.13874
+    ]
+   ],
    "normal_deg": 241,
    "normal_spread_deg": [
     234,
@@ -772,6 +942,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 306,
    "vertices": 13,
+   "ends": [
+    [
+     -120.64375,
+     35.13854
+    ],
+    [
+     -120.64243,
+     35.136
+    ]
+   ],
    "normal_deg": 247,
    "normal_spread_deg": [
     242,
@@ -815,6 +995,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 312,
    "vertices": 16,
+   "ends": [
+    [
+     -120.64243,
+     35.136
+    ],
+    [
+     -120.64093,
+     35.13348
+    ]
+   ],
    "normal_deg": 244,
    "normal_spread_deg": [
     238,
@@ -858,6 +1048,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 333,
    "vertices": 17,
+   "ends": [
+    [
+     -120.64093,
+     35.13348
+    ],
+    [
+     -120.63947,
+     35.13074
+    ]
+   ],
    "normal_deg": 245,
    "normal_spread_deg": [
     239,
@@ -901,6 +1101,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 351,
    "vertices": 15,
+   "ends": [
+    [
+     -120.63947,
+     35.13074
+    ],
+    [
+     -120.63806,
+     35.1278
+    ]
+   ],
    "normal_deg": 249,
    "normal_spread_deg": [
     246,
@@ -944,6 +1154,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 326,
    "vertices": 16,
+   "ends": [
+    [
+     -120.63806,
+     35.1278
+    ],
+    [
+     -120.63654,
+     35.12513
+    ]
+   ],
    "normal_deg": 245,
    "normal_spread_deg": [
     241,
@@ -987,6 +1207,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 385,
    "vertices": 17,
+   "ends": [
+    [
+     -120.63322,
+     35.11393
+    ],
+    [
+     -120.63228,
+     35.11054
+    ]
+   ],
    "normal_deg": 257,
    "normal_spread_deg": [
     252,
@@ -1023,6 +1253,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 414,
    "vertices": 17,
+   "ends": [
+    [
+     -120.63228,
+     35.11054
+    ],
+    [
+     -120.63186,
+     35.10681
+    ]
+   ],
    "normal_deg": 266,
    "normal_spread_deg": [
     260,
@@ -1059,6 +1299,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 387,
    "vertices": 17,
+   "ends": [
+    [
+     -120.63186,
+     35.10681
+    ],
+    [
+     -120.63133,
+     35.10335
+    ]
+   ],
    "normal_deg": 264,
    "normal_spread_deg": [
     255,
@@ -1095,6 +1345,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 395,
    "vertices": 14,
+   "ends": [
+    [
+     -120.63133,
+     35.10335
+    ],
+    [
+     -120.63088,
+     35.0998
+    ]
+   ],
    "normal_deg": 264,
    "normal_spread_deg": [
     261,
@@ -1131,6 +1391,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 398,
    "vertices": 17,
+   "ends": [
+    [
+     -120.63088,
+     35.0998
+    ],
+    [
+     -120.63062,
+     35.09621
+    ]
+   ],
    "normal_deg": 267,
    "normal_spread_deg": [
     258,
@@ -1167,6 +1437,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 373,
    "vertices": 16,
+   "ends": [
+    [
+     -120.63062,
+     35.09621
+    ],
+    [
+     -120.63057,
+     35.09285
+    ]
+   ],
    "normal_deg": 270,
    "normal_spread_deg": [
     263,
@@ -1203,6 +1483,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 408,
    "vertices": 15,
+   "ends": [
+    [
+     -120.63057,
+     35.09285
+    ],
+    [
+     -120.6303,
+     35.08917
+    ]
+   ],
    "normal_deg": 267,
    "normal_spread_deg": [
     263,
@@ -1239,6 +1529,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 77,
    "vertices": 15,
+   "ends": [
+    [
+     -120.97051,
+     35.45983
+    ],
+    [
+     -120.97115,
+     35.45967
+    ]
+   ],
    "normal_deg": 167,
    "normal_spread_deg": [
     140,
@@ -1296,6 +1596,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 141,
    "vertices": 29,
+   "ends": [
+    [
+     -120.97328,
+     35.45953
+    ],
+    [
+     -120.97199,
+     35.45948
+    ]
+   ],
    "normal_deg": 195,
    "normal_spread_deg": [
     158,
@@ -1353,6 +1663,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 124,
    "vertices": 28,
+   "ends": [
+    [
+     -120.96595,
+     35.4584
+    ],
+    [
+     -120.96512,
+     35.45776
+    ]
+   ],
    "normal_deg": 223,
    "normal_spread_deg": [
     202,
@@ -1410,6 +1730,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 65,
    "vertices": 12,
+   "ends": [
+    [
+     -120.9645,
+     35.45721
+    ],
+    [
+     -120.96413,
+     35.45672
+    ]
+   ],
    "normal_deg": 241,
    "normal_spread_deg": [
     234,
@@ -1467,6 +1797,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 59,
    "vertices": 12,
+   "ends": [
+    [
+     -120.96266,
+     35.45616
+    ],
+    [
+     -120.96326,
+     35.45611
+    ]
+   ],
    "normal_deg": 170,
    "normal_spread_deg": [
     169,
@@ -1524,6 +1864,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 77,
    "vertices": 13,
+   "ends": [
+    [
+     -120.96046,
+     35.45515
+    ],
+    [
+     -120.95987,
+     35.45477
+    ]
+   ],
    "normal_deg": 220,
    "normal_spread_deg": [
     202,
@@ -1581,6 +1931,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 62,
    "vertices": 17,
+   "ends": [
+    [
+     -120.95858,
+     35.45492
+    ],
+    [
+     -120.95892,
+     35.45481
+    ]
+   ],
    "normal_deg": 146,
    "normal_spread_deg": [
     137,
@@ -1638,6 +1998,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 441,
    "vertices": 90,
+   "ends": [
+    [
+     -120.95652,
+     35.45379
+    ],
+    [
+     -120.95256,
+     35.45247
+    ]
+   ],
    "normal_deg": 205,
    "normal_spread_deg": [
     182,
@@ -1695,6 +2065,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 79,
    "vertices": 20,
+   "ends": [
+    [
+     -120.95136,
+     35.45138
+    ],
+    [
+     -120.95125,
+     35.45089
+    ]
+   ],
    "normal_deg": 253,
    "normal_spread_deg": [
     228,
@@ -1752,6 +2132,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 179,
    "vertices": 45,
+   "ends": [
+    [
+     -120.95136,
+     35.44964
+    ],
+    [
+     -120.95119,
+     35.44903
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -1817,6 +2207,16 @@
      39
     ]
    },
+   "ends": [
+    [
+     -120.91618,
+     35.44868
+    ],
+    [
+     -120.91865,
+     35.44808
+    ]
+   ],
    "normal_deg": 161,
    "normal_spread_deg": [
     142,
@@ -1881,6 +2281,16 @@
      77
     ]
    },
+   "ends": [
+    [
+     -120.91865,
+     35.44808
+    ],
+    [
+     -120.91925,
+     35.44725
+    ]
+   ],
    "normal_deg": 113,
    "normal_spread_deg": [
     75,
@@ -1949,6 +2359,16 @@
      38
     ]
    },
+   "ends": [
+    [
+     -120.91925,
+     35.44725
+    ],
+    [
+     -120.92084,
+     35.44784
+    ]
+   ],
    "normal_deg": 212,
    "normal_spread_deg": [
     168,
@@ -2017,6 +2437,16 @@
      67
     ]
    },
+   "ends": [
+    [
+     -120.92084,
+     35.44784
+    ],
+    [
+     -120.92176,
+     35.44788
+    ]
+   ],
    "normal_deg": 189,
    "normal_spread_deg": [
     126,
@@ -2078,6 +2508,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 277,
    "vertices": 49,
+   "ends": [
+    [
+     -120.95102,
+     35.44836
+    ],
+    [
+     -120.94864,
+     35.44747
+    ]
+   ],
    "normal_deg": 196,
    "normal_spread_deg": [
     169,
@@ -2139,6 +2579,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 57,
    "vertices": 15,
+   "ends": [
+    [
+     -120.92504,
+     35.44756
+    ],
+    [
+     -120.92536,
+     35.44738
+    ]
+   ],
    "normal_deg": 143,
    "normal_spread_deg": [
     135,
@@ -2196,6 +2646,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 494,
    "vertices": 44,
+   "ends": [
+    [
+     -121.33631,
+     35.78584
+    ],
+    [
+     -121.33243,
+     35.78296
+    ]
+   ],
    "normal_deg": 224,
    "normal_spread_deg": [
     197,
@@ -2240,6 +2700,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 184,
    "vertices": 20,
+   "ends": [
+    [
+     -121.33243,
+     35.78296
+    ],
+    [
+     -121.33227,
+     35.78161
+    ]
+   ],
    "normal_deg": 264,
    "normal_spread_deg": [
     226,
@@ -2288,6 +2758,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 170,
    "vertices": 22,
+   "ends": [
+    [
+     -121.3249,
+     35.76365
+    ],
+    [
+     -121.3248,
+     35.7622
+    ]
+   ],
    "normal_deg": 262,
    "normal_spread_deg": [
     249,
@@ -2332,6 +2812,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 75,
    "vertices": 10,
+   "ends": [
+    [
+     -121.3248,
+     35.7622
+    ],
+    [
+     -121.32493,
+     35.76169
+    ]
+   ],
    "normal_deg": 280,
    "normal_spread_deg": [
     258,
@@ -2376,6 +2866,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 299,
    "vertices": 57,
+   "ends": [
+    [
+     -121.32856,
+     35.75991
+    ],
+    [
+     -121.32856,
+     35.75991
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -2421,6 +2921,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 308,
    "vertices": 46,
+   "ends": [
+    [
+     -121.32599,
+     35.75986
+    ],
+    [
+     -121.3269,
+     35.75937
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -2466,6 +2976,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 162,
    "vertices": 20,
+   "ends": [
+    [
+     -121.3269,
+     35.75937
+    ],
+    [
+     -121.32586,
+     35.75832
+    ]
+   ],
    "normal_deg": 226,
    "normal_spread_deg": [
     216,
@@ -2510,6 +3030,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 283,
    "vertices": 31,
+   "ends": [
+    [
+     -121.325,
+     35.7697
+    ],
+    [
+     -121.32486,
+     35.7672
+    ]
+   ],
    "normal_deg": 267,
    "normal_spread_deg": [
     261,
@@ -2554,6 +3084,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 282,
    "vertices": 29,
+   "ends": [
+    [
+     -121.32486,
+     35.7672
+    ],
+    [
+     -121.32474,
+     35.76468
+    ]
+   ],
    "normal_deg": 268,
    "normal_spread_deg": [
     260,
@@ -2598,6 +3138,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 63,
    "vertices": 9,
+   "ends": [
+    [
+     -121.32474,
+     35.76468
+    ],
+    [
+     -121.32491,
+     35.76415
+    ]
+   ],
    "normal_deg": 287,
    "normal_spread_deg": [
     285,
@@ -2642,6 +3192,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 32,
    "vertices": 6,
+   "ends": [
+    [
+     -121.32491,
+     35.76415
+    ],
+    [
+     -121.32489,
+     35.76386
+    ]
+   ],
    "normal_deg": 266,
    "normal_spread_deg": [
     266,
@@ -2686,6 +3246,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 23,
    "vertices": 4,
+   "ends": [
+    [
+     -121.32489,
+     35.76386
+    ],
+    [
+     -121.3249,
+     35.76365
+    ]
+   ],
    "normal_deg": 274,
    "normal_spread_deg": [
     274,
@@ -2730,6 +3300,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 237,
    "vertices": 28,
+   "ends": [
+    [
+     -121.32493,
+     35.76169
+    ],
+    [
+     -121.32599,
+     35.75986
+    ]
+   ],
    "normal_deg": 295,
    "normal_spread_deg": [
     272,
@@ -2774,6 +3354,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 327,
    "vertices": 47,
+   "ends": [
+    [
+     -121.31427,
+     35.72385
+    ],
+    [
+     -121.31317,
+     35.72133
+    ]
+   ],
    "normal_deg": 254,
    "normal_spread_deg": [
     228,
@@ -2818,6 +3408,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 319,
    "vertices": 32,
+   "ends": [
+    [
+     -121.31317,
+     35.72133
+    ],
+    [
+     -121.3132,
+     35.71857
+    ]
+   ],
    "normal_deg": 275,
    "normal_spread_deg": [
     239,
@@ -2862,6 +3462,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 5,
    "vertices": 2,
+   "ends": [
+    [
+     -121.31606,
+     35.71376
+    ],
+    [
+     -121.31611,
+     35.71374
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -2907,6 +3517,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 124,
    "vertices": 14,
+   "ends": [
+    [
+     -121.31534,
+     35.71344
+    ],
+    [
+     -121.31416,
+     35.71323
+    ]
+   ],
    "normal_deg": 194,
    "normal_spread_deg": [
     167,
@@ -2958,6 +3578,16 @@
      17
     ]
    },
+   "ends": [
+    [
+     -121.3132,
+     35.71857
+    ],
+    [
+     -121.31299,
+     35.71725
+    ]
+   ],
    "normal_deg": 261,
    "normal_spread_deg": [
     249,
@@ -3009,6 +3639,16 @@
      34
     ]
    },
+   "ends": [
+    [
+     -121.31299,
+     35.71725
+    ],
+    [
+     -121.31385,
+     35.71597
+    ]
+   ],
    "normal_deg": 300,
    "normal_spread_deg": [
     291,
@@ -3053,6 +3693,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 322,
    "vertices": 30,
+   "ends": [
+    [
+     -121.31385,
+     35.71597
+    ],
+    [
+     -121.31606,
+     35.71376
+    ]
+   ],
    "normal_deg": 309,
    "normal_spread_deg": [
     295,
@@ -3104,6 +3754,16 @@
      28
     ]
    },
+   "ends": [
+    [
+     -121.28953,
+     35.68933
+    ],
+    [
+     -121.28967,
+     35.68688
+    ]
+   ],
    "normal_deg": 275,
    "normal_spread_deg": [
     255,
@@ -3155,6 +3815,16 @@
      62
     ]
    },
+   "ends": [
+    [
+     -121.28967,
+     35.68688
+    ],
+    [
+     -121.28862,
+     35.68537
+    ]
+   ],
    "normal_deg": 241,
    "normal_spread_deg": [
     205,
@@ -3203,6 +3873,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 35,
    "vertices": 6,
+   "ends": [
+    [
+     -121.28757,
+     35.68237
+    ],
+    [
+     -121.28761,
+     35.68205
+    ]
+   ],
    "normal_deg": 275,
    "normal_spread_deg": [
     275,
@@ -3247,6 +3927,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 23,
    "vertices": 4,
+   "ends": [
+    [
+     -121.29012,
+     35.69061
+    ],
+    [
+     -121.29005,
+     35.69042
+    ]
+   ],
    "normal_deg": 252,
    "normal_spread_deg": [
     252,
@@ -3291,6 +3981,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 132,
    "vertices": 14,
+   "ends": [
+    [
+     -121.29005,
+     35.69042
+    ],
+    [
+     -121.28953,
+     35.68933
+    ]
+   ],
    "normal_deg": 248,
    "normal_spread_deg": [
     240,
@@ -3335,6 +4035,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 202,
    "vertices": 24,
+   "ends": [
+    [
+     -121.28862,
+     35.68537
+    ],
+    [
+     -121.28758,
+     35.68392
+    ]
+   ],
    "normal_deg": 243,
    "normal_spread_deg": [
     208,
@@ -3379,6 +4089,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 176,
    "vertices": 16,
+   "ends": [
+    [
+     -121.28758,
+     35.68392
+    ],
+    [
+     -121.28757,
+     35.68237
+    ]
+   ],
    "normal_deg": 273,
    "normal_spread_deg": [
     255,
@@ -3423,6 +4143,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 147,
    "vertices": 19,
+   "ends": [
+    [
+     -121.28723,
+     35.68133
+    ],
+    [
+     -121.28703,
+     35.68011
+    ]
+   ],
    "normal_deg": 258,
    "normal_spread_deg": [
     248,
@@ -3467,6 +4197,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 503,
    "vertices": 61,
+   "ends": [
+    [
+     -121.28483,
+     35.6701
+    ],
+    [
+     -121.28544,
+     35.66586
+    ]
+   ],
    "normal_deg": 274,
    "normal_spread_deg": [
     251,
@@ -3511,6 +4251,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 52,
    "vertices": 10,
+   "ends": [
+    [
+     -121.2817,
+     35.66688
+    ],
+    [
+     -121.28204,
+     35.66652
+    ]
+   ],
    "normal_deg": 125,
    "normal_spread_deg": [
     125,
@@ -3562,6 +4312,16 @@
      29
     ]
    },
+   "ends": [
+    [
+     -121.28256,
+     35.66617
+    ],
+    [
+     -121.28299,
+     35.6648
+    ]
+   ],
    "normal_deg": 107,
    "normal_spread_deg": [
     61,
@@ -3617,6 +4377,16 @@
      59
     ]
    },
+   "ends": [
+    [
+     -121.28299,
+     35.6648
+    ],
+    [
+     -121.28465,
+     35.66404
+    ]
+   ],
    "normal_deg": 143,
    "normal_spread_deg": [
     110,
@@ -3665,6 +4435,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 218,
    "vertices": 34,
+   "ends": [
+    [
+     -121.28544,
+     35.66586
+    ],
+    [
+     -121.28621,
+     35.66481
+    ]
+   ],
    "normal_deg": 308,
    "normal_spread_deg": [
     219,
@@ -3713,6 +4493,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 210,
    "vertices": 35,
+   "ends": [
+    [
+     -121.28888,
+     35.66507
+    ],
+    [
+     -121.28888,
+     35.66507
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -3758,6 +4548,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 51,
    "vertices": 6,
+   "ends": [
+    [
+     -121.28621,
+     35.66481
+    ],
+    [
+     -121.28576,
+     35.66455
+    ]
+   ],
    "normal_deg": 214,
    "normal_spread_deg": [
     214,
@@ -3802,6 +4602,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 90,
    "vertices": 16,
+   "ends": [
+    [
+     -121.28576,
+     35.66455
+    ],
+    [
+     -121.2849,
+     35.66418
+    ]
+   ],
    "normal_deg": 207,
    "normal_spread_deg": [
     204,
@@ -3846,6 +4656,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 28,
    "vertices": 5,
+   "ends": [
+    [
+     -121.2849,
+     35.66418
+    ],
+    [
+     -121.28465,
+     35.66404
+    ]
+   ],
    "normal_deg": 214,
    "normal_spread_deg": [
     214,
@@ -3890,6 +4710,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 370,
    "vertices": 37,
+   "ends": [
+    [
+     -121.22252,
+     35.65202
+    ],
+    [
+     -121.22625,
+     35.65186
+    ]
+   ],
    "normal_deg": 179,
    "normal_spread_deg": [
     148,
@@ -3934,6 +4764,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 149,
    "vertices": 21,
+   "ends": [
+    [
+     -121.21972,
+     35.65123
+    ],
+    [
+     -121.21843,
+     35.65066
+    ]
+   ],
    "normal_deg": 212,
    "normal_spread_deg": [
     182,
@@ -3978,6 +4818,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 289,
    "vertices": 20,
+   "ends": [
+    [
+     -121.22252,
+     35.65202
+    ],
+    [
+     -121.21972,
+     35.65123
+    ]
+   ],
    "normal_deg": 199,
    "normal_spread_deg": [
     165,
@@ -4022,6 +4872,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 368,
    "vertices": 27,
+   "ends": [
+    [
+     -121.21843,
+     35.65066
+    ],
+    [
+     -121.21498,
+     35.64912
+    ]
+   ],
    "normal_deg": 209,
    "normal_spread_deg": [
     190,
@@ -4066,6 +4926,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 165,
    "vertices": 9,
+   "ends": [
+    [
+     -121.14846,
+     35.61623
+    ],
+    [
+     -121.1499,
+     35.61572
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -4125,6 +4995,16 @@
      12
     ]
    },
+   "ends": [
+    [
+     -121.14805,
+     35.61574
+    ],
+    [
+     -121.14936,
+     35.61542
+    ]
+   ],
    "normal_deg": 175,
    "normal_spread_deg": [
     134,
@@ -4187,6 +5067,16 @@
      22
     ]
    },
+   "ends": [
+    [
+     -121.14936,
+     35.61542
+    ],
+    [
+     -121.148,
+     35.61396
+    ]
+   ],
    "normal_deg": 232,
    "normal_spread_deg": [
     216,
@@ -4238,6 +5128,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 370,
    "vertices": 14,
+   "ends": [
+    [
+     -121.148,
+     35.61396
+    ],
+    [
+     -121.14618,
+     35.61098
+    ]
+   ],
    "normal_deg": 242,
    "normal_spread_deg": [
     236,
@@ -4289,6 +5189,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 383,
    "vertices": 19,
+   "ends": [
+    [
+     -121.14618,
+     35.61098
+    ],
+    [
+     -121.14434,
+     35.6079
+    ]
+   ],
    "normal_deg": 242,
    "normal_spread_deg": [
     232,
@@ -4340,6 +5250,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 368,
    "vertices": 19,
+   "ends": [
+    [
+     -121.12985,
+     35.5976
+    ],
+    [
+     -121.12727,
+     35.59505
+    ]
+   ],
    "normal_deg": 230,
    "normal_spread_deg": [
     221,
@@ -4419,6 +5339,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 395,
    "vertices": 21,
+   "ends": [
+    [
+     -121.12727,
+     35.59505
+    ],
+    [
+     -121.12521,
+     35.59192
+    ]
+   ],
    "normal_deg": 242,
    "normal_spread_deg": [
     236,
@@ -4498,6 +5428,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 405,
    "vertices": 24,
+   "ends": [
+    [
+     -121.12521,
+     35.59192
+    ],
+    [
+     -121.12392,
+     35.58852
+    ]
+   ],
    "normal_deg": 255,
    "normal_spread_deg": [
     229,
@@ -4577,6 +5517,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 409,
    "vertices": 22,
+   "ends": [
+    [
+     -121.12392,
+     35.58852
+    ],
+    [
+     -121.12267,
+     35.58505
+    ]
+   ],
    "normal_deg": 255,
    "normal_spread_deg": [
     236,
@@ -4656,6 +5606,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 294,
    "vertices": 19,
+   "ends": [
+    [
+     -121.12257,
+     35.58425
+    ],
+    [
+     -121.12159,
+     35.58179
+    ]
+   ],
    "normal_deg": 254,
    "normal_spread_deg": [
     226,
@@ -4742,6 +5702,16 @@
      13
     ]
    },
+   "ends": [
+    [
+     -121.11974,
+     35.58127
+    ],
+    [
+     -121.11851,
+     35.58032
+    ]
+   ],
    "normal_deg": 225,
    "normal_spread_deg": [
     192,
@@ -4828,6 +5798,16 @@
      24
     ]
    },
+   "ends": [
+    [
+     -121.11851,
+     35.58032
+    ],
+    [
+     -121.11795,
+     35.57895
+    ]
+   ],
    "normal_deg": 251,
    "normal_spread_deg": [
     243,
@@ -4907,6 +5887,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 525,
    "vertices": 41,
+   "ends": [
+    [
+     -121.11555,
+     35.57708
+    ],
+    [
+     -121.11307,
+     35.57299
+    ]
+   ],
    "normal_deg": 245,
    "normal_spread_deg": [
     215,
@@ -4986,6 +5976,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 341,
    "vertices": 23,
+   "ends": [
+    [
+     -121.11251,
+     35.5715
+    ],
+    [
+     -121.11136,
+     35.56861
+    ]
+   ],
    "normal_deg": 251,
    "normal_spread_deg": [
     237,
@@ -5065,6 +6065,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 58,
    "vertices": 5,
+   "ends": [
+    [
+     -121.10908,
+     35.56431
+    ],
+    [
+     -121.10901,
+     35.56382
+    ]
+   ],
    "normal_deg": 266,
    "normal_spread_deg": [
     262,
@@ -5144,6 +6154,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 92,
    "vertices": 7,
+   "ends": [
+    [
+     -121.12267,
+     35.58505
+    ],
+    [
+     -121.12257,
+     35.58425
+    ]
+   ],
    "normal_deg": 267,
    "normal_spread_deg": [
     261,
@@ -5195,6 +6215,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 250,
    "vertices": 32,
+   "ends": [
+    [
+     -121.12159,
+     35.58179
+    ],
+    [
+     -121.11974,
+     35.58127
+    ]
+   ],
    "normal_deg": 198,
    "normal_spread_deg": [
     159,
@@ -5257,6 +6287,16 @@
      13
     ]
    },
+   "ends": [
+    [
+     -121.11795,
+     35.57895
+    ],
+    [
+     -121.11713,
+     35.57817
+    ]
+   ],
    "normal_deg": 234,
    "normal_spread_deg": [
     174,
@@ -5319,6 +6359,16 @@
      35
     ]
    },
+   "ends": [
+    [
+     -121.11713,
+     35.57817
+    ],
+    [
+     -121.11555,
+     35.57708
+    ]
+   ],
    "normal_deg": 229,
    "normal_spread_deg": [
     197,
@@ -5370,6 +6420,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 113,
    "vertices": 10,
+   "ends": [
+    [
+     -121.11307,
+     35.57299
+    ],
+    [
+     -121.11307,
+     35.57207
+    ]
+   ],
    "normal_deg": 275,
    "normal_spread_deg": [
     257,
@@ -5421,6 +6481,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 111,
    "vertices": 11,
+   "ends": [
+    [
+     -121.10901,
+     35.56382
+    ],
+    [
+     -121.1083,
+     35.56316
+    ]
+   ],
    "normal_deg": 223,
    "normal_spread_deg": [
     208,
@@ -5461,6 +6531,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 31,
    "vertices": 4,
+   "ends": [
+    [
+     -121.1083,
+     35.56316
+    ],
+    [
+     -121.10829,
+     35.56288
+    ]
+   ],
    "normal_deg": 268,
    "normal_spread_deg": [
     268,
@@ -5508,6 +6588,16 @@
      18
     ]
    },
+   "ends": [
+    [
+     -121.10829,
+     35.56288
+    ],
+    [
+     -121.10776,
+     35.56189
+    ]
+   ],
    "normal_deg": 241,
    "normal_spread_deg": [
     223,
@@ -5559,6 +6649,16 @@
      33
     ]
    },
+   "ends": [
+    [
+     -121.10776,
+     35.56189
+    ],
+    [
+     -121.10712,
+     35.56092
+    ]
+   ],
    "normal_deg": 241,
    "normal_spread_deg": [
     220,
@@ -5606,6 +6706,16 @@
      58
     ]
    },
+   "ends": [
+    [
+     -121.10712,
+     35.56092
+    ],
+    [
+     -121.10557,
+     35.5594
+    ]
+   ],
    "normal_deg": 225,
    "normal_spread_deg": [
     205,
@@ -5646,6 +6756,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 21,
    "vertices": 4,
+   "ends": [
+    [
+     -121.10557,
+     35.5594
+    ],
+    [
+     -121.10538,
+     35.55931
+    ]
+   ],
    "normal_deg": 207,
    "normal_spread_deg": [
     207,
@@ -5693,6 +6813,16 @@
      26
     ]
    },
+   "ends": [
+    [
+     -121.10244,
+     35.55061
+    ],
+    [
+     -121.10105,
+     35.54861
+    ]
+   ],
    "normal_deg": 243,
    "normal_spread_deg": [
     213,
@@ -5754,6 +6884,16 @@
      48
     ]
    },
+   "ends": [
+    [
+     -121.10105,
+     35.54861
+    ],
+    [
+     -121.09879,
+     35.54847
+    ]
+   ],
    "normal_deg": 183,
    "normal_spread_deg": [
     170,
@@ -5808,6 +6948,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 301,
    "vertices": 23,
+   "ends": [
+    [
+     -121.09879,
+     35.54847
+    ],
+    [
+     -121.09737,
+     35.54626
+    ]
+   ],
    "normal_deg": 240,
    "normal_spread_deg": [
     209,
@@ -5862,6 +7012,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 131,
    "vertices": 9,
+   "ends": [
+    [
+     -121.09737,
+     35.54626
+    ],
+    [
+     -121.09693,
+     35.54516
+    ]
+   ],
    "normal_deg": 254,
    "normal_spread_deg": [
     239,
@@ -5923,6 +7083,16 @@
      10
     ]
    },
+   "ends": [
+    [
+     -121.09693,
+     35.54516
+    ],
+    [
+     -121.09521,
+     35.54433
+    ]
+   ],
    "normal_deg": 209,
    "normal_spread_deg": [
     203,
@@ -5984,6 +7154,16 @@
      36
     ]
    },
+   "ends": [
+    [
+     -121.09521,
+     35.54433
+    ],
+    [
+     -121.09326,
+     35.54158
+    ]
+   ],
    "normal_deg": 244,
    "normal_spread_deg": [
     212,
@@ -6038,6 +7218,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 61,
    "vertices": 7,
+   "ends": [
+    [
+     -121.09326,
+     35.54158
+    ],
+    [
+     -121.0928,
+     35.54119
+    ]
+   ],
    "normal_deg": 226,
    "normal_spread_deg": [
     224,
@@ -6092,6 +7282,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 56,
    "vertices": 6,
+   "ends": [
+    [
+     -121.0928,
+     35.54119
+    ],
+    [
+     -121.0926,
+     35.54071
+    ]
+   ],
    "normal_deg": 253,
    "normal_spread_deg": [
     250,
@@ -6146,6 +7346,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 110,
    "vertices": 10,
+   "ends": [
+    [
+     -121.0926,
+     35.54071
+    ],
+    [
+     -121.09201,
+     35.54012
+    ]
+   ],
    "normal_deg": 226,
    "normal_spread_deg": [
     190,
@@ -6204,6 +7414,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 126,
    "vertices": 10,
+   "ends": [
+    [
+     -121.09201,
+     35.54012
+    ],
+    [
+     -121.09134,
+     35.53928
+    ]
+   ],
    "normal_deg": 238,
    "normal_spread_deg": [
     206,
@@ -6258,6 +7478,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 312,
    "vertices": 26,
+   "ends": [
+    [
+     -121.09134,
+     35.53928
+    ],
+    [
+     -121.08872,
+     35.53775
+    ]
+   ],
    "normal_deg": 212,
    "normal_spread_deg": [
     186,
@@ -6312,6 +7542,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 84,
    "vertices": 12,
+   "ends": [
+    [
+     -120.89084,
+     35.43636
+    ],
+    [
+     -120.89008,
+     35.43595
+    ]
+   ],
    "normal_deg": 212,
    "normal_spread_deg": [
     208,
@@ -6352,6 +7592,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 371,
    "vertices": 24,
+   "ends": [
+    [
+     -120.89008,
+     35.43595
+    ],
+    [
+     -120.88751,
+     35.4334
+    ]
+   ],
    "normal_deg": 231,
    "normal_spread_deg": [
     214,
@@ -6392,6 +7642,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 375,
    "vertices": 20,
+   "ends": [
+    [
+     -120.88751,
+     35.4334
+    ],
+    [
+     -120.88529,
+     35.43055
+    ]
+   ],
    "normal_deg": 237,
    "normal_spread_deg": [
     233,
@@ -6432,6 +7692,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 392,
    "vertices": 17,
+   "ends": [
+    [
+     -120.87803,
+     35.41954
+    ],
+    [
+     -120.87627,
+     35.41631
+    ]
+   ],
    "normal_deg": 245,
    "normal_spread_deg": [
     241,
@@ -6472,6 +7742,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 401,
    "vertices": 21,
+   "ends": [
+    [
+     -120.87627,
+     35.41631
+    ],
+    [
+     -120.87422,
+     35.41311
+    ]
+   ],
    "normal_deg": 242,
    "normal_spread_deg": [
     234,
@@ -6512,6 +7792,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 392,
    "vertices": 20,
+   "ends": [
+    [
+     -120.87422,
+     35.41311
+    ],
+    [
+     -120.87289,
+     35.40977
+    ]
+   ],
    "normal_deg": 253,
    "normal_spread_deg": [
     242,
@@ -6552,6 +7842,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 312,
    "vertices": 18,
+   "ends": [
+    [
+     -120.87242,
+     35.40871
+    ],
+    [
+     -120.87144,
+     35.40617
+    ]
+   ],
    "normal_deg": 256,
    "normal_spread_deg": [
     218,
@@ -6599,6 +7899,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 317,
    "vertices": 16,
+   "ends": [
+    [
+     -120.87144,
+     35.40617
+    ],
+    [
+     -120.86955,
+     35.40377
+    ]
+   ],
    "normal_deg": 237,
    "normal_spread_deg": [
     234,
@@ -6653,6 +7963,16 @@
      16
     ]
    },
+   "ends": [
+    [
+     -120.86425,
+     35.37483
+    ],
+    [
+     -120.86457,
+     35.37267
+    ]
+   ],
    "normal_deg": 278,
    "normal_spread_deg": [
     263,
@@ -6714,6 +8034,16 @@
      31
     ]
    },
+   "ends": [
+    [
+     -120.86457,
+     35.37267
+    ],
+    [
+     -120.86563,
+     35.37141
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -6769,6 +8099,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 161,
    "vertices": 15,
+   "ends": [
+    [
+     -120.86059,
+     35.37214
+    ],
+    [
+     -120.85902,
+     35.37158
+    ]
+   ],
    "normal_deg": 204,
    "normal_spread_deg": [
     188,
@@ -6823,6 +8163,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 104,
    "vertices": 13,
+   "ends": [
+    [
+     -120.86834,
+     35.36732
+    ],
+    [
+     -120.8693,
+     35.36689
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -6878,6 +8228,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 202,
    "vertices": 17,
+   "ends": [
+    [
+     -120.86301,
+     35.36703
+    ],
+    [
+     -120.86224,
+     35.36534
+    ]
+   ],
    "normal_deg": 250,
    "normal_spread_deg": [
     239,
@@ -6939,6 +8299,16 @@
      11
     ]
    },
+   "ends": [
+    [
+     -120.83952,
+     35.33237
+    ],
+    [
+     -120.84144,
+     35.33268
+    ]
+   ],
    "normal_deg": 11,
    "normal_spread_deg": [
     3,
@@ -6986,6 +8356,16 @@
      32
     ]
    },
+   "ends": [
+    [
+     -120.84144,
+     35.33268
+    ],
+    [
+     -120.84344,
+     35.33162
+    ]
+   ],
    "normal_deg": 325,
    "normal_spread_deg": [
     317,
@@ -7026,6 +8406,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 399,
    "vertices": 17,
+   "ends": [
+    [
+     -120.87483,
+     35.30592
+    ],
+    [
+     -120.87639,
+     35.30259
+    ]
+   ],
    "normal_deg": 293,
    "normal_spread_deg": [
     280,
@@ -7066,6 +8456,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 384,
    "vertices": 17,
+   "ends": [
+    [
+     -120.87639,
+     35.30259
+    ],
+    [
+     -120.87755,
+     35.29928
+    ]
+   ],
    "normal_deg": 285,
    "normal_spread_deg": [
     275,
@@ -7106,6 +8506,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 378,
    "vertices": 13,
+   "ends": [
+    [
+     -120.87755,
+     35.29928
+    ],
+    [
+     -120.87894,
+     35.29606
+    ]
+   ],
    "normal_deg": 289,
    "normal_spread_deg": [
     286,
@@ -7146,6 +8556,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 93,
    "vertices": 17,
+   "ends": [
+    [
+     -120.8882,
+     35.28074
+    ],
+    [
+     -120.8884,
+     35.2802
+    ]
+   ],
    "normal_deg": 303,
    "normal_spread_deg": [
     288,
@@ -7186,6 +8606,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 69,
    "vertices": 16,
+   "ends": [
+    [
+     -120.8884,
+     35.2802
+    ],
+    [
+     -120.88878,
+     35.27992
+    ]
+   ],
    "normal_deg": 322,
    "normal_spread_deg": [
     295,
@@ -7233,6 +8663,16 @@
      17
     ]
    },
+   "ends": [
+    [
+     -120.88878,
+     35.27992
+    ],
+    [
+     -120.88955,
+     35.2789
+    ]
+   ],
    "normal_deg": 289,
    "normal_spread_deg": [
     258,
@@ -7284,6 +8724,16 @@
      40
     ]
    },
+   "ends": [
+    [
+     -120.88955,
+     35.2789
+    ],
+    [
+     -120.88952,
+     35.27786
+    ]
+   ],
    "normal_deg": 253,
    "normal_spread_deg": [
     232,
@@ -7335,6 +8785,16 @@
      28
     ]
    },
+   "ends": [
+    [
+     -120.88952,
+     35.27786
+    ],
+    [
+     -120.88967,
+     35.27642
+    ]
+   ],
    "normal_deg": 271,
    "normal_spread_deg": [
     264,
@@ -7382,6 +8842,16 @@
      40
     ]
    },
+   "ends": [
+    [
+     -120.88967,
+     35.27642
+    ],
+    [
+     -120.88867,
+     35.27542
+    ]
+   ],
    "normal_deg": 225,
    "normal_spread_deg": [
     213,
@@ -7422,6 +8892,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 139,
    "vertices": 16,
+   "ends": [
+    [
+     -120.88935,
+     35.27352
+    ],
+    [
+     -120.8903,
+     35.27333
+    ]
+   ],
    "normal_deg": 3,
    "normal_spread_deg": [
     285,
@@ -7477,6 +8957,16 @@
      39
     ]
    },
+   "ends": [
+    [
+     -120.89479,
+     35.27341
+    ],
+    [
+     -120.89351,
+     35.27418
+    ]
+   ],
    "normal_deg": 328,
    "normal_spread_deg": [
     240,
@@ -7528,6 +9018,16 @@
      63
     ]
    },
+   "ends": [
+    [
+     -120.89351,
+     35.27418
+    ],
+    [
+     -120.89076,
+     35.27309
+    ]
+   ],
    "normal_deg": 24,
    "normal_spread_deg": [
     7,
@@ -7568,6 +9068,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 255,
    "vertices": 19,
+   "ends": [
+    [
+     -120.88867,
+     35.27542
+    ],
+    [
+     -120.88935,
+     35.27352
+    ]
+   ],
    "normal_deg": 282,
    "normal_spread_deg": [
     247,
@@ -7612,6 +9122,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 98,
    "vertices": 11,
+   "ends": [
+    [
+     -120.8903,
+     35.27333
+    ],
+    [
+     -120.89076,
+     35.27309
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -7653,6 +9173,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 237,
    "vertices": 15,
+   "ends": [
+    [
+     -120.89695,
+     35.25807
+    ],
+    [
+     -120.89783,
+     35.25612
+    ]
+   ],
    "normal_deg": 289,
    "normal_spread_deg": [
     273,
@@ -7700,6 +9230,16 @@
      37
     ]
    },
+   "ends": [
+    [
+     -120.89367,
+     35.26413
+    ],
+    [
+     -120.89398,
+     35.26266
+    ]
+   ],
    "normal_deg": 275,
    "normal_spread_deg": [
     253,
@@ -7747,6 +9287,16 @@
      56
     ]
    },
+   "ends": [
+    [
+     -120.89398,
+     35.26266
+    ],
+    [
+     -120.89455,
+     35.26237
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -7795,6 +9345,16 @@
      23
     ]
    },
+   "ends": [
+    [
+     -120.89455,
+     35.26237
+    ],
+    [
+     -120.89548,
+     35.26152
+    ]
+   ],
    "normal_deg": 298,
    "normal_spread_deg": [
     242,
@@ -7846,6 +9406,16 @@
      36
     ]
    },
+   "ends": [
+    [
+     -120.89548,
+     35.26152
+    ],
+    [
+     -120.89489,
+     35.26028
+    ]
+   ],
    "normal_deg": 244,
    "normal_spread_deg": [
     237,
@@ -7893,6 +9463,16 @@
      14
     ]
    },
+   "ends": [
+    [
+     -120.89557,
+     35.25899
+    ],
+    [
+     -120.8972,
+     35.25895
+    ]
+   ],
    "normal_deg": 2,
    "normal_spread_deg": [
     349,
@@ -7940,6 +9520,16 @@
      33
     ]
    },
+   "ends": [
+    [
+     -120.8972,
+     35.25895
+    ],
+    [
+     -120.89695,
+     35.25807
+    ]
+   ],
    "normal_deg": 252,
    "normal_spread_deg": [
     211,
@@ -7984,6 +9574,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 545,
    "vertices": 75,
+   "ends": [
+    [
+     -120.89783,
+     35.25612
+    ],
+    [
+     -120.89765,
+     35.25471
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -8025,6 +9625,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 155,
    "vertices": 16,
+   "ends": [
+    [
+     -120.89489,
+     35.26028
+    ],
+    [
+     -120.89525,
+     35.25913
+    ]
+   ],
    "normal_deg": 279,
    "normal_spread_deg": [
     246,
@@ -8069,6 +9679,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 33,
    "vertices": 3,
+   "ends": [
+    [
+     -120.89525,
+     35.25913
+    ],
+    [
+     -120.89557,
+     35.25899
+    ]
+   ],
    "normal_deg": 331,
    "normal_spread_deg": [
     331,
@@ -8109,6 +9729,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 73,
    "vertices": 10,
+   "ends": [
+    [
+     -120.89765,
+     35.25471
+    ],
+    [
+     -120.89706,
+     35.2543
+    ]
+   ],
    "normal_deg": 222,
    "normal_spread_deg": [
     216,
@@ -8149,6 +9779,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 191,
    "vertices": 20,
+   "ends": [
+    [
+     -120.73941,
+     35.18027
+    ],
+    [
+     -120.73815,
+     35.17902
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -8197,6 +9837,16 @@
      20
     ]
    },
+   "ends": [
+    [
+     -120.73794,
+     35.18024
+    ],
+    [
+     -120.73725,
+     35.17893
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -8245,6 +9895,16 @@
      40
     ]
    },
+   "ends": [
+    [
+     -120.73725,
+     35.17893
+    ],
+    [
+     -120.73438,
+     35.17848
+    ]
+   ],
    "normal_deg": 190,
    "normal_spread_deg": [
     186,
@@ -8285,6 +9945,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 4,
    "vertices": 2,
+   "ends": [
+    [
+     -120.73438,
+     35.17848
+    ],
+    [
+     -120.73434,
+     35.17847
+    ]
+   ],
    "normal_deg": 188,
    "normal_spread_deg": [
     188,
@@ -8325,6 +9995,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 11,
    "vertices": 2,
+   "ends": [
+    [
+     -120.73434,
+     35.17847
+    ],
+    [
+     -120.73422,
+     35.17846
+    ]
+   ],
    "normal_deg": 188,
    "normal_spread_deg": [
     188,
@@ -8365,6 +10045,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 141,
    "vertices": 9,
+   "ends": [
+    [
+     -120.73422,
+     35.17846
+    ],
+    [
+     -120.73271,
+     35.17823
+    ]
+   ],
    "normal_deg": 190,
    "normal_spread_deg": [
     188,
@@ -8405,6 +10095,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 168,
    "vertices": 9,
+   "ends": [
+    [
+     -120.73271,
+     35.17823
+    ],
+    [
+     -120.73092,
+     35.17786
+    ]
+   ],
    "normal_deg": 194,
    "normal_spread_deg": [
     192,
@@ -8445,6 +10145,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 130,
    "vertices": 15,
+   "ends": [
+    [
+     -120.73092,
+     35.17786
+    ],
+    [
+     -120.72974,
+     35.17736
+    ]
+   ],
    "normal_deg": 207,
    "normal_spread_deg": [
     194,
@@ -8485,6 +10195,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 433,
    "vertices": 26,
+   "ends": [
+    [
+     -120.74375,
+     35.17836
+    ],
+    [
+     -120.74844,
+     35.17785
+    ]
+   ],
    "normal_deg": 172,
    "normal_spread_deg": [
     167,
@@ -8539,6 +10259,16 @@
      14
     ]
    },
+   "ends": [
+    [
+     -120.74844,
+     35.17785
+    ],
+    [
+     -120.75075,
+     35.17731
+    ]
+   ],
    "normal_deg": 164,
    "normal_spread_deg": [
     148,
@@ -8593,6 +10323,16 @@
      42
     ]
    },
+   "ends": [
+    [
+     -120.75075,
+     35.17731
+    ],
+    [
+     -120.75227,
+     35.17602
+    ]
+   ],
    "normal_deg": 132,
    "normal_spread_deg": [
     111,
@@ -8640,6 +10380,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 103,
    "vertices": 14,
+   "ends": [
+    [
+     -120.75227,
+     35.17602
+    ],
+    [
+     -120.75318,
+     35.17552
+    ]
+   ],
    "normal_deg": 145,
    "normal_spread_deg": [
     142,
@@ -8687,6 +10437,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 255,
    "vertices": 28,
+   "ends": [
+    [
+     -120.75318,
+     35.17552
+    ],
+    [
+     -120.75553,
+     35.17438
+    ]
+   ],
    "normal_deg": 147,
    "normal_spread_deg": [
     136,
@@ -8734,6 +10494,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 74,
    "vertices": 8,
+   "ends": [
+    [
+     -120.75553,
+     35.17438
+    ],
+    [
+     -120.7557,
+     35.17374
+    ]
+   ],
    "normal_deg": 100,
    "normal_spread_deg": [
     96,
@@ -8781,6 +10551,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 42,
    "vertices": 5,
+   "ends": [
+    [
+     -120.71515,
+     35.17598
+    ],
+    [
+     -120.71469,
+     35.17596
+    ]
+   ],
    "normal_deg": 182,
    "normal_spread_deg": [
     182,
@@ -8821,6 +10601,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 8,
    "vertices": 3,
+   "ends": [
+    [
+     -120.72609,
+     35.17552
+    ],
+    [
+     -120.72605,
+     35.17546
+    ]
+   ],
    "normal_deg": 240,
    "normal_spread_deg": [
     240,
@@ -8861,6 +10651,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 28,
    "vertices": 5,
+   "ends": [
+    [
+     -120.72605,
+     35.17546
+    ],
+    [
+     -120.72612,
+     35.17524
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -8902,6 +10702,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 98,
    "vertices": 17,
+   "ends": [
+    [
+     -120.72312,
+     35.17534
+    ],
+    [
+     -120.72245,
+     35.17531
+    ]
+   ],
    "normal_deg": 182,
    "normal_spread_deg": [
     149,
@@ -8946,6 +10756,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 108,
    "vertices": 13,
+   "ends": [
+    [
+     -120.72312,
+     35.17534
+    ],
+    [
+     -120.72412,
+     35.17495
+    ]
+   ],
    "normal_deg": 155,
    "normal_spread_deg": [
     135,
@@ -8986,6 +10806,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 73,
    "vertices": 14,
+   "ends": [
+    [
+     -120.72245,
+     35.17531
+    ],
+    [
+     -120.72215,
+     35.1752
+    ]
+   ],
    "normal_deg": 173,
    "normal_spread_deg": [
     171,
@@ -9030,6 +10860,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 86,
    "vertices": 12,
+   "ends": [
+    [
+     -120.72215,
+     35.1752
+    ],
+    [
+     -120.72146,
+     35.17516
+    ]
+   ],
    "normal_deg": 177,
    "normal_spread_deg": [
     156,
@@ -9070,6 +10910,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 275,
    "vertices": 53,
+   "ends": [
+    [
+     -120.71667,
+     35.17517
+    ],
+    [
+     -120.71727,
+     35.17398
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -9111,6 +10961,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 71,
    "vertices": 14,
+   "ends": [
+    [
+     -120.72146,
+     35.17516
+    ],
+    [
+     -120.72089,
+     35.17498
+    ]
+   ],
    "normal_deg": 202,
    "normal_spread_deg": [
     183,
@@ -9151,6 +11011,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 211,
    "vertices": 28,
+   "ends": [
+    [
+     -120.72089,
+     35.17498
+    ],
+    [
+     -120.71898,
+     35.17463
+    ]
+   ],
    "normal_deg": 193,
    "normal_spread_deg": [
     151,
@@ -9195,6 +11065,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 68,
    "vertices": 11,
+   "ends": [
+    [
+     -120.72412,
+     35.17495
+    ],
+    [
+     -120.72472,
+     35.17462
+    ]
+   ],
    "normal_deg": 148,
    "normal_spread_deg": [
     140,
@@ -9235,6 +11115,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 99,
    "vertices": 15,
+   "ends": [
+    [
+     -120.7261,
+     35.17483
+    ],
+    [
+     -120.72531,
+     35.17437
+    ]
+   ],
    "normal_deg": 220,
    "normal_spread_deg": [
     213,
@@ -9275,6 +11165,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 243,
    "vertices": 45,
+   "ends": [
+    [
+     -120.71898,
+     35.17463
+    ],
+    [
+     -120.71727,
+     35.17398
+    ]
+   ],
    "normal_deg": 199,
    "normal_spread_deg": [
     166,
@@ -9319,6 +11219,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 87,
    "vertices": 12,
+   "ends": [
+    [
+     -120.72472,
+     35.17462
+    ],
+    [
+     -120.72531,
+     35.17437
+    ]
+   ],
    "normal_deg": 145,
    "normal_spread_deg": [
     117,
@@ -9363,6 +11273,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 212,
    "vertices": 31,
+   "ends": [
+    [
+     -120.71515,
+     35.17598
+    ],
+    [
+     -120.71667,
+     35.17517
+    ]
+   ],
    "normal_deg": 155,
    "normal_spread_deg": [
     73,
@@ -9407,6 +11327,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 260,
    "vertices": 18,
+   "ends": [
+    [
+     -120.71469,
+     35.17596
+    ],
+    [
+     -120.71197,
+     35.17531
+    ]
+   ],
    "normal_deg": 196,
    "normal_spread_deg": [
     188,
@@ -9447,6 +11377,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 173,
    "vertices": 13,
+   "ends": [
+    [
+     -120.69694,
+     35.16911
+    ],
+    [
+     -120.69547,
+     35.16816
+    ]
+   ],
    "normal_deg": 216,
    "normal_spread_deg": [
     209,
@@ -9536,6 +11476,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 110,
    "vertices": 11,
+   "ends": [
+    [
+     -120.69547,
+     35.16816
+    ],
+    [
+     -120.69457,
+     35.16752
+    ]
+   ],
    "normal_deg": 220,
    "normal_spread_deg": [
     217,
@@ -9625,6 +11575,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 80,
    "vertices": 10,
+   "ends": [
+    [
+     -120.69242,
+     35.16522
+    ],
+    [
+     -120.69174,
+     35.16503
+    ]
+   ],
    "normal_deg": 189,
    "normal_spread_deg": [
     181,
@@ -9714,6 +11674,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 106,
    "vertices": 15,
+   "ends": [
+    [
+     -120.69069,
+     35.16444
+    ],
+    [
+     -120.69,
+     35.16388
+    ]
+   ],
    "normal_deg": 231,
    "normal_spread_deg": [
     208,
@@ -9803,6 +11773,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 139,
    "vertices": 27,
+   "ends": [
+    [
+     -120.68918,
+     35.16258
+    ],
+    [
+     -120.68871,
+     35.1621
+    ]
+   ],
    "normal_deg": 205,
    "normal_spread_deg": [
     119,
@@ -9903,6 +11883,16 @@
      35
     ]
    },
+   "ends": [
+    [
+     -120.68713,
+     35.15997
+    ],
+    [
+     -120.68574,
+     35.15933
+    ]
+   ],
    "normal_deg": 211,
    "normal_spread_deg": [
     152,
@@ -10003,6 +11993,16 @@
      61
     ]
    },
+   "ends": [
+    [
+     -120.68574,
+     35.15933
+    ],
+    [
+     -120.68419,
+     35.159
+    ]
+   ],
    "normal_deg": 192,
    "normal_spread_deg": [
     181,
@@ -10099,6 +12099,16 @@
      84
     ]
    },
+   "ends": [
+    [
+     -120.68419,
+     35.159
+    ],
+    [
+     -120.68366,
+     35.15822
+    ]
+   ],
    "normal_deg": 238,
    "normal_spread_deg": [
     206,
@@ -10192,6 +12202,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 304,
    "vertices": 44,
+   "ends": [
+    [
+     -120.68105,
+     35.15852
+    ],
+    [
+     -120.68366,
+     35.15822
+    ]
+   ],
    "normal_deg": 164,
    "normal_spread_deg": [
     131,
@@ -10285,6 +12305,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 113,
    "vertices": 12,
+   "ends": [
+    [
+     -120.68105,
+     35.15852
+    ],
+    [
+     -120.68018,
+     35.15811
+    ]
+   ],
    "normal_deg": 212,
    "normal_spread_deg": [
     171,
@@ -10378,6 +12408,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 57,
    "vertices": 7,
+   "ends": [
+    [
+     -120.68,
+     35.15773
+    ],
+    [
+     -120.67944,
+     35.15754
+    ]
+   ],
    "normal_deg": 201,
    "normal_spread_deg": [
     198,
@@ -10467,6 +12507,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 368,
    "vertices": 32,
+   "ends": [
+    [
+     -120.67944,
+     35.15754
+    ],
+    [
+     -120.67726,
+     35.15499
+    ]
+   ],
    "normal_deg": 237,
    "normal_spread_deg": [
     215,
@@ -10556,6 +12606,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 71,
    "vertices": 9,
+   "ends": [
+    [
+     -120.67726,
+     35.15499
+    ],
+    [
+     -120.67682,
+     35.15466
+    ]
+   ],
    "normal_deg": 220,
    "normal_spread_deg": [
     202,
@@ -10645,6 +12705,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 75,
    "vertices": 8,
+   "ends": [
+    [
+     -120.67682,
+     35.15466
+    ],
+    [
+     -120.6761,
+     35.1544
+    ]
+   ],
    "normal_deg": 204,
    "normal_spread_deg": [
     195,
@@ -10734,6 +12804,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 63,
    "vertices": 7,
+   "ends": [
+    [
+     -120.6761,
+     35.1544
+    ],
+    [
+     -120.67547,
+     35.15422
+    ]
+   ],
    "normal_deg": 198,
    "normal_spread_deg": [
     194,
@@ -10823,6 +12903,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 138,
    "vertices": 20,
+   "ends": [
+    [
+     -120.67547,
+     35.15422
+    ],
+    [
+     -120.67499,
+     35.15333
+    ]
+   ],
    "normal_deg": 245,
    "normal_spread_deg": [
     215,
@@ -10916,6 +13006,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 260,
    "vertices": 37,
+   "ends": [
+    [
+     -120.67499,
+     35.15333
+    ],
+    [
+     -120.673,
+     35.1527
+    ]
+   ],
    "normal_deg": 199,
    "normal_spread_deg": [
     115,
@@ -11009,6 +13109,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 168,
    "vertices": 33,
+   "ends": [
+    [
+     -120.66347,
+     35.15328
+    ],
+    [
+     -120.66499,
+     35.15309
+    ]
+   ],
    "normal_deg": 179,
    "normal_spread_deg": [
     142,
@@ -11102,6 +13212,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 210,
    "vertices": 26,
+   "ends": [
+    [
+     -120.66347,
+     35.15328
+    ],
+    [
+     -120.6616,
+     35.15283
+    ]
+   ],
    "normal_deg": 198,
    "normal_spread_deg": [
     153,
@@ -11202,6 +13322,16 @@
      29
     ]
    },
+   "ends": [
+    [
+     -120.66499,
+     35.15309
+    ],
+    [
+     -120.66614,
+     35.15298
+    ]
+   ],
    "normal_deg": 173,
    "normal_spread_deg": [
     121,
@@ -11302,6 +13432,16 @@
      54
     ]
    },
+   "ends": [
+    [
+     -120.66614,
+     35.15298
+    ],
+    [
+     -120.66747,
+     35.15243
+    ]
+   ],
    "normal_deg": 150,
    "normal_spread_deg": [
     135,
@@ -11391,6 +13531,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 193,
    "vertices": 18,
+   "ends": [
+    [
+     -120.67095,
+     35.15303
+    ],
+    [
+     -120.673,
+     35.1527
+    ]
+   ],
    "normal_deg": 169,
    "normal_spread_deg": [
     166,
@@ -11487,6 +13637,16 @@
      26
     ]
    },
+   "ends": [
+    [
+     -120.6616,
+     35.15283
+    ],
+    [
+     -120.66104,
+     35.15197
+    ]
+   ],
    "normal_deg": 246,
    "normal_spread_deg": [
     222,
@@ -11587,6 +13747,16 @@
      49
     ]
    },
+   "ends": [
+    [
+     -120.66104,
+     35.15197
+    ],
+    [
+     -120.65944,
+     35.15154
+    ]
+   ],
    "normal_deg": 204,
    "normal_spread_deg": [
     175,
@@ -11680,6 +13850,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 190,
    "vertices": 30,
+   "ends": [
+    [
+     -120.67015,
+     35.15255
+    ],
+    [
+     -120.66886,
+     35.15202
+    ]
+   ],
    "normal_deg": 200,
    "normal_spread_deg": [
     141,
@@ -11773,6 +13953,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 108,
    "vertices": 19,
+   "ends": [
+    [
+     -120.66781,
+     35.15232
+    ],
+    [
+     -120.66886,
+     35.15202
+    ]
+   ],
    "normal_deg": 161,
    "normal_spread_deg": [
     152,
@@ -11869,6 +14059,16 @@
      22
     ]
    },
+   "ends": [
+    [
+     -120.66879,
+     35.15167
+    ],
+    [
+     -120.66789,
+     35.15175
+    ]
+   ],
    "normal_deg": 171,
    "normal_spread_deg": [
     114,
@@ -11969,6 +14169,16 @@
      52
     ]
    },
+   "ends": [
+    [
+     -120.66789,
+     35.15175
+    ],
+    [
+     -120.66879,
+     35.15167
+    ]
+   ],
    "normal_deg": 154,
    "normal_spread_deg": [
     64,
@@ -12062,6 +14272,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 142,
    "vertices": 13,
+   "ends": [
+    [
+     -120.65944,
+     35.15154
+    ],
+    [
+     -120.65813,
+     35.15092
+    ]
+   ],
    "normal_deg": 209,
    "normal_spread_deg": [
     201,
@@ -12151,6 +14371,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 81,
    "vertices": 11,
+   "ends": [
+    [
+     -120.65813,
+     35.15092
+    ],
+    [
+     -120.65746,
+     35.15062
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -12241,6 +14471,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 242,
    "vertices": 27,
+   "ends": [
+    [
+     -120.65746,
+     35.15062
+    ],
+    [
+     -120.65521,
+     35.14991
+    ]
+   ],
    "normal_deg": 206,
    "normal_spread_deg": [
     162,
@@ -12334,6 +14574,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 81,
    "vertices": 10,
+   "ends": [
+    [
+     -120.65521,
+     35.14991
+    ],
+    [
+     -120.65454,
+     35.14946
+    ]
+   ],
    "normal_deg": 220,
    "normal_spread_deg": [
     215,
@@ -12423,6 +14673,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 125,
    "vertices": 22,
+   "ends": [
+    [
+     -120.65408,
+     35.14873
+    ],
+    [
+     -120.65363,
+     35.14857
+    ]
+   ],
    "normal_deg": null,
    "normal_spread_deg": null,
    "fan": null,
@@ -12513,6 +14773,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 36,
    "vertices": 9,
+   "ends": [
+    [
+     -120.65336,
+     35.14848
+    ],
+    [
+     -120.65332,
+     35.14826
+    ]
+   ],
    "normal_deg": 271,
    "normal_spread_deg": [
     260,
@@ -12602,6 +14872,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 325,
    "vertices": 19,
+   "ends": [
+    [
+     -120.69457,
+     35.16752
+    ],
+    [
+     -120.69242,
+     35.16522
+    ]
+   ],
    "normal_deg": 231,
    "normal_spread_deg": [
     226,
@@ -12663,6 +14943,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 117,
    "vertices": 12,
+   "ends": [
+    [
+     -120.69174,
+     35.16503
+    ],
+    [
+     -120.69069,
+     35.16444
+    ]
+   ],
    "normal_deg": 215,
    "normal_spread_deg": [
     206,
@@ -12724,6 +15014,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 170,
    "vertices": 18,
+   "ends": [
+    [
+     -120.69,
+     35.16388
+    ],
+    [
+     -120.68918,
+     35.16258
+    ]
+   ],
    "normal_deg": 242,
    "normal_spread_deg": [
     234,
@@ -12785,6 +15085,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 107,
    "vertices": 8,
+   "ends": [
+    [
+     -120.68871,
+     35.1621
+    ],
+    [
+     -120.68786,
+     35.16146
+    ]
+   ],
    "normal_deg": 221,
    "normal_spread_deg": [
     216,
@@ -12846,6 +15156,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 125,
    "vertices": 12,
+   "ends": [
+    [
+     -120.68786,
+     35.16146
+    ],
+    [
+     -120.68713,
+     35.16051
+    ]
+   ],
    "normal_deg": 238,
    "normal_spread_deg": [
     233,
@@ -12907,6 +15227,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 71,
    "vertices": 12,
+   "ends": [
+    [
+     -120.68713,
+     35.16051
+    ],
+    [
+     -120.68713,
+     35.15997
+    ]
+   ],
    "normal_deg": 274,
    "normal_spread_deg": [
     261,
@@ -12968,6 +15298,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 110,
    "vertices": 15,
+   "ends": [
+    [
+     -120.67095,
+     35.15303
+    ],
+    [
+     -120.67015,
+     35.15255
+    ]
+   ],
    "normal_deg": 216,
    "normal_spread_deg": [
     190,
@@ -13008,6 +15348,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 119,
    "vertices": 23,
+   "ends": [
+    [
+     -120.65332,
+     35.14826
+    ],
+    [
+     -120.65218,
+     35.14815
+    ]
+   ],
    "normal_deg": 188,
    "normal_spread_deg": [
     179,
@@ -13066,6 +15416,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 461,
    "vertices": 25,
+   "ends": [
+    [
+     -120.63028,
+     35.0888
+    ],
+    [
+     -120.63005,
+     35.08466
+    ]
+   ],
    "normal_deg": 267,
    "normal_spread_deg": [
     255,
@@ -13110,6 +15470,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 404,
    "vertices": 23,
+   "ends": [
+    [
+     -120.63112,
+     35.05242
+    ],
+    [
+     -120.63143,
+     35.0488
+    ]
+   ],
    "normal_deg": 272,
    "normal_spread_deg": [
     264,
@@ -13154,6 +15524,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 403,
    "vertices": 28,
+   "ends": [
+    [
+     -120.63143,
+     35.0488
+    ],
+    [
+     -120.63192,
+     35.04525
+    ]
+   ],
    "normal_deg": 277,
    "normal_spread_deg": [
     263,
@@ -13198,6 +15578,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 387,
    "vertices": 26,
+   "ends": [
+    [
+     -120.63192,
+     35.04525
+    ],
+    [
+     -120.63274,
+     35.04185
+    ]
+   ],
    "normal_deg": 282,
    "normal_spread_deg": [
     272,
@@ -13242,6 +15632,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 442,
    "vertices": 25,
+   "ends": [
+    [
+     -120.63333,
+     35.03538
+    ],
+    [
+     -120.63404,
+     35.03148
+    ]
+   ],
    "normal_deg": 277,
    "normal_spread_deg": [
     262,
@@ -13286,6 +15686,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 368,
    "vertices": 20,
+   "ends": [
+    [
+     -120.63404,
+     35.03148
+    ],
+    [
+     -120.63457,
+     35.02819
+    ]
+   ],
    "normal_deg": 278,
    "normal_spread_deg": [
     273,
@@ -13330,6 +15740,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 386,
    "vertices": 24,
+   "ends": [
+    [
+     -120.63457,
+     35.02819
+    ],
+    [
+     -120.63508,
+     35.0248
+    ]
+   ],
    "normal_deg": 281,
    "normal_spread_deg": [
     262,
@@ -13374,6 +15794,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 382,
    "vertices": 18,
+   "ends": [
+    [
+     -120.6367,
+     35.01731
+    ],
+    [
+     -120.63752,
+     35.01393
+    ]
+   ],
    "normal_deg": 281,
    "normal_spread_deg": [
     277,
@@ -13418,6 +15848,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 407,
    "vertices": 21,
+   "ends": [
+    [
+     -120.63752,
+     35.01393
+    ],
+    [
+     -120.63834,
+     35.01031
+    ]
+   ],
    "normal_deg": 280,
    "normal_spread_deg": [
     278,
@@ -13462,6 +15902,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 381,
    "vertices": 18,
+   "ends": [
+    [
+     -120.63834,
+     35.01031
+    ],
+    [
+     -120.63913,
+     35.00693
+    ]
+   ],
    "normal_deg": 280,
    "normal_spread_deg": [
     278,
@@ -13506,6 +15956,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 396,
    "vertices": 15,
+   "ends": [
+    [
+     -120.65262,
+     34.96484
+    ],
+    [
+     -120.65371,
+     34.96142
+    ]
+   ],
    "normal_deg": 285,
    "normal_spread_deg": [
     272,
@@ -13550,6 +16010,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 391,
    "vertices": 16,
+   "ends": [
+    [
+     -120.65371,
+     34.96142
+    ],
+    [
+     -120.65471,
+     34.95808
+    ]
+   ],
    "normal_deg": 284,
    "normal_spread_deg": [
     261,
@@ -13594,6 +16064,16 @@
    "substrate_source": "NOAA ESI 2006",
    "length_m": 394,
    "vertices": 20,
+   "ends": [
+    [
+     -120.65471,
+     34.95808
+    ],
+    [
+     -120.65587,
+     34.95472
+    ]
+   ],
    "normal_deg": 285,
    "normal_spread_deg": [
     272,
