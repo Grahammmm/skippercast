@@ -22,22 +22,10 @@
   {
    "id": "CAZ340",
    "name": "San Luis Obispo County Beaches",
-   "fetched_at": "2026-12-09T21:06:59Z",
-   "window_from": "2026-12-02T21:30:00Z",
-   "response_sha256": "ef81337b75f736c87ca03317eb30c8348b3813460b4dd53a8e36eaec992d5193",
+   "fetched_at": "2026-12-10T10:19:52Z",
+   "window_from": "2026-12-03T18:29:00Z",
+   "response_sha256": "c895753c664d63cde545922ad1583800fd49a2641f05ea3eb437eed033ca43e3",
    "messages": [
-    {
-     "id": "urn:oid:2.49.0.1.840.0.66175c22a547f30ccd9d6f0773045122346dfdd6.001.1",
-     "sent": "2026-12-02T21:30:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0028",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "EXT",
-     "begin": null,
-     "end": "2026-12-03T11:00:00Z",
-     "vtec": "/O.EXT.KLOX.SU.Y.0028.000000T0000Z-261203T1100Z/"
-    },
     {
      "id": "urn:oid:2.49.0.1.840.0.b6515d02f53ff47e3bccef5ce540b56672b965fb.001.1",
      "sent": "2026-12-03T18:29:00Z",
@@ -301,6 +289,18 @@
      "begin": null,
      "end": "2026-12-13T05:00:00Z",
      "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261213T0500Z/"
+    },
+    {
+     "id": "urn:oid:2.49.0.1.840.0.9ab368da0bd128e8f1701495907d654feb158d80.001.1",
+     "sent": "2026-12-10T02:32:00Z",
+     "event": "High Surf Advisory",
+     "key": "KLOX.SU.Y.0029",
+     "phenomenon": "SU",
+     "significance": "Y",
+     "action": "CON",
+     "begin": null,
+     "end": "2026-12-13T05:00:00Z",
+     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261213T0500Z/"
     }
    ],
    "ignored": {}
@@ -308,22 +308,10 @@
   {
    "id": "CAZ346",
    "name": "Santa Barbara County Central Coast Beaches",
-   "fetched_at": "2026-12-09T21:06:59Z",
-   "window_from": "2026-12-02T21:30:00Z",
-   "response_sha256": "c8e932fcbe66a0315ff5b93b5b7813f9acc5e215069606f26aa611294b8dd332",
+   "fetched_at": "2026-12-10T10:19:52Z",
+   "window_from": "2026-12-03T18:29:00Z",
+   "response_sha256": "2d52a0cc88e41afba66bc447185c8bbed412f6f2a0668fee5166cf139eda9641",
    "messages": [
-    {
-     "id": "urn:oid:2.49.0.1.840.0.66175c22a547f30ccd9d6f0773045122346dfdd6.001.1",
-     "sent": "2026-12-02T21:30:00Z",
-     "event": "High Surf Advisory",
-     "key": "KLOX.SU.Y.0028",
-     "phenomenon": "SU",
-     "significance": "Y",
-     "action": "EXT",
-     "begin": null,
-     "end": "2026-12-03T11:00:00Z",
-     "vtec": "/O.EXT.KLOX.SU.Y.0028.000000T0000Z-261203T1100Z/"
-    },
     {
      "id": "urn:oid:2.49.0.1.840.0.b6515d02f53ff47e3bccef5ce540b56672b965fb.001.1",
      "sent": "2026-12-03T18:29:00Z",
@@ -579,6 +567,18 @@
     {
      "id": "urn:oid:2.49.0.1.840.0.46429ad683ede970ca09dc5b36decf145805e735.002.1",
      "sent": "2026-12-09T20:45:00Z",
+     "event": "High Surf Advisory",
+     "key": "KLOX.SU.Y.0029",
+     "phenomenon": "SU",
+     "significance": "Y",
+     "action": "CON",
+     "begin": null,
+     "end": "2026-12-13T05:00:00Z",
+     "vtec": "/O.CON.KLOX.SU.Y.0029.000000T0000Z-261213T0500Z/"
+    },
+    {
+     "id": "urn:oid:2.49.0.1.840.0.9ab368da0bd128e8f1701495907d654feb158d80.001.1",
+     "sent": "2026-12-10T02:32:00Z",
      "event": "High Surf Advisory",
      "key": "KLOX.SU.Y.0029",
      "phenomenon": "SU",
