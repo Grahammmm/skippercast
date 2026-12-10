@@ -92,5 +92,5 @@ def test_every_daily_region_reads_it_through_the_polite_session(monkeypatch, reg
     kind, max_age, url, factory = SEEN['ssh-anomaly']
     assert (kind, max_age, url) == ('ssh-anomaly', 96, 'https://coastwatch.noaa.gov/erddap/info/noaacwBLENDEDsshDaily/index.html')
     assert factory(NOW).session is erddap_polite.default_session()
-    batch = set(collect.ERDDAP_BATCH)  # the rest of the ERDDAP batch reads through it too (test_collect_erddap_batch)
+    batch = set(collect.ERDDAP_BATCH) | {'gliders'}  # the rest of the ERDDAP batch and the gliders read through it too
     assert all(f is None for k, (_k, _m, _u, f) in SEEN.items() if k != 'ssh-anomaly' and k not in batch)  # other jobs keep their client

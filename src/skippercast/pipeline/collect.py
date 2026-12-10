@@ -141,6 +141,35 @@ ERDDAP_BATCH = {
                     {"dataset": "noaacwN20VIIRSchlanomdifDaily", "variables": ["chlor_a_diff"], "stride": 2,
                      "base_url": SSH_ANOMALY["base_url"]}),
 }
+# IOOS Glider DAC (registry D0018): gliders.ioos.us's robots.txt disallows ERDDAP queries; read under the same yes
+# through erddap_polite. Per
+# region: the DAC's dataset index (one URL for the whole coast, read once per run), then for at most eight deployments
+# whose track overlaps the region and that surfaced in the last GLIDER_MAX_AGE hours, their last 12 h of rows (one URL
+# per deployment, read once per run), keeping each glider's newest profile inside the region. About 10 gliders were
+# active off California on 2026-12-10 (Spray, Slocum), most regions north of Point Arena had none. Own kind.
+GLIDER_MAX_AGE = 24  # hours; 0 turns the job off
+
+
+def glider_loader(bounds, now):
+    def load(client):
+        found = parsers.glider_deployments(client.get(parsers.glider_index_url(now, GLIDER_MAX_AGE)), bounds, now,
+                                           GLIDER_MAX_AGE)
+        profiles, skipped = [], []
+        for dataset, newest in found:
+            try:
+                profile = parsers.glider_profile(client.get(parsers.glider_rows_url(dataset, newest)), dataset,
+                                                 bounds, now)
+            except Exception as error:  # one glider's failed read leaves the others
+                skipped.append({"dataset": dataset, "reason": f"{type(error).__name__}: {str(error)[:160]}"})
+                continue
+            if profile:
+                profiles.append(profile)
+            else:
+                skipped.append({"dataset": dataset, "reason": "no profile with readings inside the region"})
+        return parsers.gliders(profiles, skipped)
+    return load
+
+
 BOUNDS = {"latitude": [34.95, 35.7], "longitude": [-121.95, -120.7]}
 DATASETS = {
     "sst": ("jplMURSST41", ["analysed_sst", "analysis_error", "mask"], 5, 72),
@@ -297,6 +326,8 @@ def source(ident, name, kind, url, max_age, loader, now, previous=None, client_f
                 fresh.update(status="stale", issue="Source time is outside this product's freshness window")
         if data.get("total_cells") and data.get("valid_cells") == 0:
             fresh.update(status="missing", issue="No usable cells in this regional grid; no gap filling applied")
+        if kind == "glider" and not data.get("gliders"):
+            fresh.update(status="missing", issue="No recent glider profile inside this region")
         if kind in ("page-watch", "pdf-watch"):
             new_hash = data["content_sha256"]
             old_hash = (previous or {}).get("data", {}).get("content_sha256") if (previous or {}).get("data") else None
@@ -620,6 +651,11 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     for ident, (title, max_age, grid) in ERDDAP_BATCH.items():
         jobs.append((ident, title, ident, f"{grid['base_url']}/info/{grid['dataset']}/index.html", max_age,
                      grid_loader(ident, bounds, grid), client_factory(erddap_polite.default_session())))
+    # IOOS Glider DAC profiles in the region (Fish Brain intake, D0018), through the polite ERDDAP session.
+    if GLIDER_MAX_AGE:
+        jobs.append(("gliders", "IOOS Glider DAC newest glider profiles (gliders.ioos.us ERDDAP)", "glider",
+                     parsers.GLIDER_TABLEDAP + "allDatasets.html", GLIDER_MAX_AGE, glider_loader(bounds, now),
+                     client_factory(erddap_polite.default_session())))
     def run(job):
         from .failover import station_chain, ordered_source
         if len(job) > 6:  # a job with its own client factory (the polite ERDDAP session)

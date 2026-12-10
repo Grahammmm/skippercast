@@ -1043,3 +1043,147 @@ def watch_content(body):
     links = sorted({html.unescape(value) for _, value in re.findall(r'''\bhref\s*=\s*(["'])(.*?)\1''', cleaned, re.I | re.S)
                     if value and not value.startswith(('#', 'javascript:', 'mailto:', 'tel:'))})
     return plain(cleaned) + '\nDOCUMENT LINKS\n' + '\n'.join(links)
+
+
+# IOOS Glider DAC (registry D0018, gliders.ioos.us ERDDAP, read under the owner's 2026-12-10 yes): which deployments
+# to read and each glider's newest profile inside a region. Deployments disagree on unit spellings, so each variable
+# accepts the spellings seen on the DAC (checked 2026-12-10); any other unit fails that glider's read.
+GLIDER_TABLEDAP = "https://gliders.ioos.us/erddap/tabledap/"
+GLIDER_INDEX_BOX = {"latitude": [30.0, 43.0], "longitude": [-127.0, -116.0]}  # the California coast, every region
+GLIDER_COLUMNS = ["profile_id", "time", "latitude", "longitude", "depth", "temperature", "salinity",
+                  "qartod_temperature_primary_flag", "qartod_salinity_primary_flag"]
+GLIDER_VARIABLES = {  # ERDDAP variable -> (accepted units, output field, readable range, QARTOD flag column)
+    "temperature": ({"degree_C", "degrees_C", "Celsius", "degree_Celsius"}, "temperature_c", (-2, 40),
+                    "qartod_temperature_primary_flag"),
+    "salinity": ({"1", "1e-3", "PSU", "psu"}, "salinity_psu", (0, 42), "qartod_salinity_primary_flag"),
+}
+GLIDER_QC_KEPT = {1: "pass", 2: "not evaluated"}  # 3 suspect, 4 fail, 9 missing and a missing flag are left out
+GLIDER_DEPTHS = (10, 25, 50, 100, 200)  # metres; the nearest kept reading within GLIDER_DEPTH_TOLERANCE
+GLIDER_DEPTH_TOLERANCE = 5.0
+GLIDER_SURFACE_MAX = 10.0  # the shallowest kept reading counts as the surface reading only above this depth
+GLIDER_MIN_READINGS = 3  # a profile with fewer kept temperature readings (a cut-off dive) is passed over
+GLIDER_MAX_PER_REGION = 8  # each deployment URL is read once per run, shared by every region
+GLIDER_WINDOW_HOURS = 12  # each deployment's rows read back from its newest profile
+
+
+def _utc_stamp(at):
+    return at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _floor_hour(now):
+    return now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+
+def _inside(lat, lon, bounds):
+    (south, north), (west, east) = bounds["latitude"], bounds["longitude"]
+    return south <= lat <= north and west <= lon <= east
+
+
+def glider_index_url(now, max_age_hours):
+    """The DAC's dataset index, deployments off California with a profile in the last `max_age_hours` (the time
+    floored to the hour, so every region of a run asks the same URL and the polite session's memo answers repeats)."""
+    since = _floor_hour(now) - timedelta(hours=max_age_hours)
+    (south, north), (west, east) = GLIDER_INDEX_BOX["latitude"], GLIDER_INDEX_BOX["longitude"]
+    return (f"{GLIDER_TABLEDAP}allDatasets.csv?datasetID,minLatitude,maxLatitude,minLongitude,maxLongitude,maxTime"
+            f"&maxTime%3E={since.strftime('%Y-%m-%dT%H:%M:%SZ')}&maxLatitude%3E={south}&minLatitude%3C={north}"
+            f"&maxLongitude%3E={west}&minLongitude%3C={east}")
+
+
+def glider_deployments(text, bounds, now, max_age_hours):
+    """Deployments whose track box overlaps `bounds` and whose newest profile is inside `max_age_hours` (not in the
+    future), newest first, at most GLIDER_MAX_PER_REGION: [(dataset id, newest profile time)]."""
+    names = ["datasetID", "minLatitude", "maxLatitude", "minLongitude", "maxLongitude", "maxTime"]
+    lines = list(csv.reader((text or "").splitlines()))
+    if len(lines) < 2 or lines[0] != names:
+        raise ValueError("IOOS glider DAC dataset index columns changed")
+    (south, north), (west, east) = bounds["latitude"], bounds["longitude"]
+    found = []
+    for row in lines[2:]:
+        if len(row) != len(names) or row[0] == "allDatasets":
+            continue
+        box = [numeric(value) for value in row[1:5]]
+        if None in box or not row[5]:
+            continue
+        lat0, lat1, lon0, lon1 = box
+        newest = datetime.fromisoformat(iso_time(row[5]).replace("Z", "+00:00"))
+        age = (now - newest).total_seconds() / 3600
+        if lat1 >= south and lat0 <= north and lon1 >= west and lon0 <= east and -1 <= age <= max_age_hours:
+            found.append((row[0], newest))
+    found.sort(key=lambda item: item[1], reverse=True)
+    return found[:GLIDER_MAX_PER_REGION]
+
+
+def glider_rows_url(dataset, newest):
+    """One deployment's rows from GLIDER_WINDOW_HOURS before its newest profile (the same URL for every region)."""
+    since = newest.astimezone(timezone.utc) - timedelta(hours=GLIDER_WINDOW_HOURS)
+    return (f"{GLIDER_TABLEDAP}{dataset}.csv?{','.join(GLIDER_COLUMNS)}"
+            f"&time%3E={since.strftime('%Y-%m-%dT%H:%M:%SZ')}")
+
+
+def glider_profile(text, dataset, bounds, now):
+    """A glider's newest profile inside `bounds` (registry D0018), or None when it had none there in the rows.
+
+    The header must be exactly GLIDER_COLUMNS and the units row must name metres and an accepted unit per variable,
+    else the read fails. A reading is kept when its value is a number inside its range and its QARTOD primary flag is
+    in GLIDER_QC_KEPT; flagged, NaN and out-of-range readings are left out (never 0). Profiles dated after `now` are
+    left out. The newest profile with at least GLIDER_MIN_READINGS kept temperatures is used: its surface reading
+    (shallowest kept, above GLIDER_SURFACE_MAX m) and the nearest kept reading to each of GLIDER_DEPTHS.
+    """
+    lines = list(csv.reader((text or "").splitlines()))
+    if len(lines) < 2 or lines[0] != GLIDER_COLUMNS:
+        raise ValueError(f"IOOS glider columns changed: {dataset}")
+    units = dict(zip(GLIDER_COLUMNS, lines[1]))
+    if units["depth"] != "m" or any(units[name] not in spec[0] for name, spec in GLIDER_VARIABLES.items()):
+        raise ValueError(f"IOOS glider units changed: {dataset}")
+    profiles = {}
+    for row in lines[2:]:
+        if len(row) != len(GLIDER_COLUMNS):
+            continue
+        cells = dict(zip(GLIDER_COLUMNS, row))
+        lat, lon, depth = numeric(cells["latitude"]), numeric(cells["longitude"]), numeric(cells["depth"])
+        if None in (lat, lon, depth) or not cells["time"] or not _inside(lat, lon, bounds):
+            continue
+        at = datetime.fromisoformat(iso_time(cells["time"]).replace("Z", "+00:00"))
+        if at > now:
+            continue
+        profile = profiles.setdefault((at, cells["profile_id"]), {"lat": lat, "lon": lon, "readings": []})
+        kept = {}
+        for name, (_, field, (low, high), flag_column) in GLIDER_VARIABLES.items():
+            value, flag = numeric(cells[name]), numeric(cells[flag_column])
+            if value is not None and low <= value <= high and flag is not None and int(flag) in GLIDER_QC_KEPT:
+                kept[field] = (value, GLIDER_QC_KEPT[int(flag)])
+        if kept:
+            profile["readings"].append((depth, kept))
+    for (at, profile_id), profile in sorted(profiles.items(), key=lambda item: item[0][0], reverse=True):
+        temps = sorted((d, k) for d, k in profile["readings"] if "temperature_c" in k)
+        if len(temps) < GLIDER_MIN_READINGS:
+            continue
+        levels = []
+        for target in GLIDER_DEPTHS:
+            level = {"depth_m": target}
+            for _, field, _, _ in GLIDER_VARIABLES.values():
+                near = [(abs(d - target), d, k[field]) for d, k in profile["readings"] if field in k
+                        and abs(d - target) <= GLIDER_DEPTH_TOLERANCE]
+                _, measured, (value, qc) = min(near) if near else (None, None, (None, None))
+                level.update({field: value, f"{field}_qc": qc, f"{field}_depth_m": measured})
+            levels.append(level)
+        surface = temps[0] if temps[0][0] <= GLIDER_SURFACE_MAX else None
+        return {"dataset": dataset, "profile_id": profile_id, "profile_time": _utc_stamp(at),
+                "latitude": round(profile["lat"], 4), "longitude": round(profile["lon"], 4),
+                "surface_temperature_c": surface[1]["temperature_c"][0] if surface else None,
+                "surface_depth_m": round(surface[0], 2) if surface else None,
+                "max_depth_m": round(max(d for d, _ in profile["readings"]), 1),
+                "kept_temperature_readings": len(temps), "levels": levels}
+    return None
+
+
+def gliders(profiles, skipped):
+    """The region's glider read: newest first; sample_at is the newest profile; no profile leaves it out (the job
+    marks the read missing)."""
+    profiles = sorted(profiles, key=lambda p: p["profile_time"], reverse=True)
+    return {"gliders": profiles, "skipped": skipped, "sample_at": profiles[0]["profile_time"] if profiles else None,
+            "units": {"temperature_c": "degree_C", "salinity_psu": "practical salinity (PSU)", "depth_m": "m"},
+            "license": "IOOS Glider DAC: per deployment licence (NOAA public domain or CC BY 4.0); credit the operator "
+                       "and the IOOS Glider DAC",
+            "note": "IOOS Glider DAC: each active glider's newest profile inside the region (QARTOD pass or not "
+                    "evaluated); depth in metres below the surface. A point profile, not a forecast."}
