@@ -16,8 +16,13 @@
 // wind sea) at all, cannot be recommended. A train the forecast does not give is not bounded by the hour's total seas: in
 // the published feed a given train has run 2 ft (24%) above its hour's total, and the wind sea is not bounded by the wind
 // either (e5 r3 probes). A train under the mark with no direction is named as an unknown. Not a navigation clearance.
+// Wave 2 e6: an hour frozen with the same model run's station bulletin (every wave system over 0.05 m at GFS-Wave point
+// 46215, ~11 km west of the harbor, with direction) is checked system by system against the same marks, each scaled up by
+// the harbor point's total seas over the bulletin's when that is higher. When its row is complete (no system over 0.15 m
+// left out), a train the harbor point leaves out or gives without direction no longer fails the hour; a go that leaned on
+// it names the bulletin and where to ask.
 // Early, unproven.
-import type {DayHour, Unknown} from './fish-brain-spot.ts';
+import type {DayHour, Unknown, WavePart} from './fish-brain-spot.ts';
 
 /** A launch's reviewed open-harbor exposure: the open sector [from, to] in degrees true (clockwise), the storm marks, the
  *  sources' words and where the angler asks about conditions in the harbor. */
@@ -54,21 +59,44 @@ export function harborExposure(x: HarborExposure, hours: DayHour[], at: number, 
   const wave = hours.flatMap(h => h.parts.filter(p => open(p.from) && p.ft >= x.storm_wave_ft).map(p => ({h, p})))[0];
   if (wave) return {status: 'hazard', unknown: null, why: [
     `the ${wave.p.kind} from ${Math.round(wave.p.from)}° reaches ${r1(wave.p.ft)} ft${wave.p.s ? ` (${Math.round(wave.p.s)} s)` : ''} by ${clock(wave.h)}, at or above ${x.storm_wave_ft} ft from the harbor's open side during your trip`, STORM]};
+  // Wave 2 e6: the same run's station bulletin lists every wave system for the hour, with its direction. Any of them from
+  // the open side at the mark is a skip too.
+  const listed = hours.flatMap(h => { const b = bulletin(h); return b ? b.parts.map(p => ({h, p, b})) : []; });
+  const sys = listed.find(({p}) => open(p.from) && p.ft >= x.storm_wave_ft);
+  if (sys) return {status: 'hazard', unknown: null, why: [
+    `the wave system from ${Math.round(sys.p.from)}° reaches ${r1(sys.p.ft)} ft${sys.p.s ? ` (${Math.round(sys.p.s)} s)` : ''} by ${clock(sys.h)} in ${sys.b.at}${sys.b.scale > 1 ? ', scaled up to the total seas at the harbor\'s forecast point' : ''}, at or above ${x.storm_wave_ft} ft from the harbor's open side during your trip`, STORM]};
+  // An hour whose bulletin row is complete has every train with a direction, so the gaps below do not apply to it.
+  const covered = (h: DayHour) => bulletin(h)?.complete === true;
   // A wave train the forecast gives without a direction may come from the open side: at the mark it cannot be ruled out.
-  const aimless = hours.flatMap(h => (h.undirected ?? []).map(p => ({h, p})));
+  const aimless = hours.filter(h => !covered(h)).flatMap(h => (h.undirected ?? []).map(p => ({h, p})));
   const blindHigh = aimless.find(({p}) => p.ft >= x.storm_wave_ft);
   if (blindHigh) return {status: 'missing', unknown: null, why: [
     `the forecast gives the ${blindHigh.p.kind} at ${r1(blindHigh.p.ft)} ft at ${clock(blindHigh.h)} but not its direction, so a wave train of ${x.storm_wave_ft} ft or more from ${launchName}'s open side could not be ruled out`]};
   // A wave train the forecast does not give at all is never read as no wave, and nothing in the hour bounds it.
-  const gap = hours.map(h => ({h, kinds: WAVE_KINDS.filter(k => !h.parts.some(p => p.kind === k) && !(h.undirected ?? []).some(p => p.kind === k))}))
-    .find(g => g.kinds.length);
+  const missingKinds = (h: DayHour) => WAVE_KINDS.filter(k => !h.parts.some(p => p.kind === k) && !(h.undirected ?? []).some(p => p.kind === k));
+  const gap = hours.filter(h => !covered(h)).map(h => ({h, kinds: missingKinds(h)})).find(g => g.kinds.length);
   if (gap) return {status: 'missing', unknown: null, why: [
     `the forecast gives no ${gap.kinds.join(' or ')} at ${clock(gap.h)}, so a wave train of ${x.storm_wave_ft} ft or more from ${launchName}'s open side could not be ruled out`]};
-  const top = hours.flatMap(h => h.parts.filter(p => open(p.from) && p.ft >= MATERIAL_FT).map(p => ({h, p}))).sort((a, b) => b.p.ft - a.p.ft)[0];
+  const top = [...hours.flatMap(h => h.parts.map(p => ({h, p}))), ...listed].filter(({p}) => open(p.from) && p.ft >= MATERIAL_FT)
+    .sort((a, b) => b.p.ft - a.p.ft)[0];
   const hid = aimless.filter(({p}) => p.ft >= MATERIAL_FT).sort((a, b) => b.p.ft - a.p.ft)[0];
+  // The hours the bulletin answered for the harbor's forecast point: named, since its point is not the harbor.
+  const leaned = hours.filter(h => covered(h) && (missingKinds(h).length || (h.undirected ?? []).length)), lean = leaned[0];
   const said = [
     ...(top ? [`the ${top.p.kind} from ${Math.round(top.p.from)}° reaches ${r1(top.p.ft)} ft${top.p.s ? ` (${Math.round(top.p.s)} s)` : ''} by ${clock(top.h)} on ${launchName}'s open side`] : []),
-    ...(hid ? [`the forecast gives the ${hid.p.kind} at ${r1(hid.p.ft)} ft at ${clock(hid.h)} but not its direction, so it may come from ${launchName}'s open side`] : [])];
+    ...(hid ? [`the forecast gives the ${hid.p.kind} at ${r1(hid.p.ft)} ft at ${clock(hid.h)} but not its direction, so it may come from ${launchName}'s open side`] : []),
+    ...(lean?.systems ? [`the forecast at ${launchName} leaves out a wave train's height or direction at ${clock(lean)}${leaned.length > 1 ? ` and ${leaned.length - 1} more hour${leaned.length > 2 ? 's' : ''}` : ''}, so its wave systems were read from ${lean.systems.at}, offshore of the harbor, and none from the open side reaches ${x.storm_wave_ft} ft`] : [])];
   return {status: 'pass', why: [], unknown: said.length ? {id: 'harbor_exposure',
     why: `${said.join('; ')}: no source publishes a safe height, so ask ${x.how_to_check} before leaving`} : null};
+}
+
+/** An hour's bulletin systems (wave 2 e6) as wave parts, scaled up by the forecast point's total seas over the bulletin's
+ *  when that is higher (its point is not the harbor's forecast point), and whether they are the hour's complete list: no
+ *  system over 0.15 m left out of the table, and a total on both sides. */
+function bulletin(h: DayHour): {complete: boolean; at: string; scale: number; parts: WavePart[]} | null {
+  const b = h.systems;
+  if (!b) return null;
+  const sound = h.wave_ft !== null && b.total_ft > 0 && b.fields.length > 0 && b.fields.every(f => Number.isFinite(f.ft) && Number.isFinite(f.from));
+  const scale = sound ? Math.max(1, h.wave_ft! / b.total_ft) : 1;
+  return {complete: sound && b.unlisted === 0, at: b.at, scale, parts: b.fields.map(f => ({kind: 'wave system', ft: f.ft * scale, s: f.s, from: f.from}))};
 }

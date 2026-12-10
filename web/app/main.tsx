@@ -45,8 +45,8 @@ followStoredLimits();
 loadReach();
 loadSpear();
 loadLaunch();
-// The shell shows "No port chosen" until the address changes.
-if (!region.peek() && !coast.peek()) void savedHomeURL(location.href).then(next => location.replace(next));
+// The shell shows "No port chosen" until the address changes. The /next preview (AGE-2481) asks for the spot itself.
+if (!region.peek() && !coast.peek() && location.pathname !== '/next') void savedHomeURL(location.href).then(next => location.replace(next));
 // SCB-11: a page that opens on a region holds the Chart's own downloads (MapLibre, the basemap, the protected areas, the marks)
 // until the first verdict is on screen: the region's answer settled, or the saved brief shown; at most MAP_WAIT_MAX_MS after the
 // page started. On a slow link they would otherwise share it with the files the verdict needs (web/map-ready.ts).
@@ -65,7 +65,9 @@ async function start(): Promise<void> {
   bindShellTitle(document);   // SC2052-05: the tab title in the page language, from here on
   effect(() => beginVerdictRegion(region.value));
   const host = document.getElementById('app');
-  if (host) { host.replaceChildren(); render(<App />, host); }
+  // AGE-2481: the /next preview loads its own lazy chunk on that path only (awaited there only), so App and the live pages are unchanged.
+  const AppShell = location.pathname === '/next' ? (await import('./Next.tsx')).Next : App;
+  if (host) { host.replaceChildren(); render(<AppShell />, host); }
   // A /map page that opens on the Chart loads its library and starts its workers as soon as the verdict gate allows it.
   // This is best-effort; the Chart shares the same lazy module and still reports its own failures.
   if (host && location.pathname === '/map' && region.peek() && shownPresentation.peek() === 'chart') {
