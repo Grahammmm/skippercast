@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "region": "santa-barbara-channel",
+  "note": "Approximate closure across an opening in the official NOAA CUSP shoreline: the Edison Canal bank pair ends open inland 39.6 m apart; the closure joins NOAA shoreline at both ends.",
+  "closures": [
+    {
+      "id": "edison-canal-north-end",
+      "name": "Edison Canal (Oxnard Shores)",
+      "line": [[-119.23886, 34.20009], [-119.23843, 34.20009]]
+    }
+  ]
+}
