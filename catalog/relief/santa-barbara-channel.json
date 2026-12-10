@@ -1,0 +1,171 @@
+{
+  "bounds": [
+    -120.85,
+    34.0,
+    -118.95,
+    34.45
+  ],
+  "bytes": 259210596,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-8657",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-8658",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0000000000000013,
+        "source_id": "usgs-coned-ca-8658",
+        "support_class": 2
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "ad3113c39d0a545d2f27add426d8fb38f57484e24d92a9d36765ca6bd8d2f0dd",
+  "envelope_sha256": "3d9ca15be6a14c88a1c0d1a31107b55836e809feab5165ff2326c1e455d9a815",
+  "generation": "6c36116548c3a73cefad22255a34aa666d74869b15f69a6dbebada09776234d0",
+  "maxzoom": 15,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 14
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 36
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 109
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 382
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8657",
+          "resolution_m": 1.0,
+          "tiles": 10
+        },
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 106
+        },
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0000000000000013,
+          "tiles": 66
+        }
+      ],
+      "tiles": 1382
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8657",
+          "resolution_m": 1.0,
+          "tiles": 26
+        },
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 391
+        },
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0000000000000013,
+          "tiles": 215
+        }
+      ],
+      "tiles": 5353
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 4
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 6
+    }
+  },
+  "previous": null,
+  "private": false,
+  "region": "santa-barbara-channel",
+  "release_sha256": "0f5af21ebacffe5a1ba95a1ced5278b35cc0280e10512992dfb63d4df965c5f3",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "0caee34a051adf0161a0415a5c9e4946de4f0ec2c2832b9cd5a53ba986c3d822",
+  "sources": [
+    {
+      "attribution": "USGS CoNED Applications Project, central California TBDEM; NOAA Office for Coastal Management, Digital Coast 8657",
+      "estimated": true,
+      "id": "usgs-coned-ca-8657",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, central California TBDEM; NOAA Office for Coastal Management, Digital Coast 8657",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/55319"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/55319",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    },
+    {
+      "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+      "estimated": true,
+      "id": "usgs-coned-ca-8658",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/55359"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/55359",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  }
+}
