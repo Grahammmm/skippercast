@@ -17,11 +17,12 @@ import {build} from 'esbuild';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
-const DAY = read('../catalog/advisor/fish-brain-day.json');
-const WEEK = read('../catalog/advisor/fish-brain-week.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
+const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
 const HABITAT = read('../catalog/advisor/fish-brain-habitat.json');
 const {evaluateSpot, insideWindow, placeHabitat, SEARCH_CAP} = await import('../server/advisor/fish-brain-spot.ts');
 const wk = await import('../server/advisor/fish-brain-week.ts');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 const RULES = ['rockfish', 'lingcod', 'surfperch'].map(species => ({species, checked: '2026-11-30'}));
 const ENTRANCE = {'port-san-luis-launch': {source: 'test entrance review', reviewed_at: DAY.issued_at, applies: false}};

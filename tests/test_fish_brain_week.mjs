@@ -16,11 +16,12 @@ import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
-const WEEK = read('../catalog/advisor/fish-brain-week.json');
+const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
 const wk = await import('../server/advisor/fish-brain-week.ts');
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
 const {addDays, pacificDate, WEEK_DAYS} = await import('../scripts/advisor/freeze-fish-brain-week.mjs');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 const OPEN = ['rockfish', 'lingcod', 'surfperch'].map(species => ({species, checked: '2026-11-30'}));
 /** Test-only: a reviewed-not-applicable entrance record for the skiff's launch (the live card has none and fails closed). */

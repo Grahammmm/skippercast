@@ -12,15 +12,16 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
-const ALERTS = read('../catalog/advisor/fish-brain-beach-alerts.json');
-const SURF = read('../catalog/advisor/fish-brain-surf.json');
+const ALERTS = read('./fixtures/fish-brain-replay-1210/fish-brain-beach-alerts.json');
+const SURF = read('./fixtures/fish-brain-replay-1210/fish-brain-surf.json');
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
-const DAY = read('../catalog/advisor/fish-brain-day.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
 const {vtec, messagesOf, PHENOMENA, VERSION, ZONES} = await import('../scripts/advisor/freeze-fish-brain-beach-alerts.mjs');
 const {inForce, beachAlertsAt, WINDOW_LEAD_H} = await import('../server/advisor/fish-brain-beach-alerts.ts');
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
 const {localSurfAt} = await import('../server/advisor/fish-brain-surf.ts');
 const card = await import('../server/advisor/fish-brain-spot-card.ts');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 const OPEN = [{species: 'surfperch', checked: '2026-11-30'}];
 const day = {...DAY, as_of: '2026-12-09T01:00:00Z'};             // the 22:35Z surf issue (covering the frozen day) is in force

@@ -1,0 +1,254 @@
+{
+ "schema_version": 1,
+ "version": "fb-tides-v1",
+ "label": "early, unproven",
+ "station": {
+  "id": "9412110",
+  "name": "Port San Luis",
+  "note": "Reference water level; not a Morro Bay bar-current prediction."
+ },
+ "datum": "MLLW",
+ "units": "ft",
+ "source": {
+  "name": "NOAA CO-OPS tide predictions (high and low)",
+  "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&interval=hilo&datum=MLLW&station=9412110&time_zone=gmt&units=english&format=json",
+  "licence": "US Government work, public domain"
+ },
+ "method": "High and low tide predictions for the region's reference station (scripts/advisor/freeze-fish-brain-tides.mjs), as NOAA computes them from the station's harmonic constants. The bar estimate reads only whether an hour is on the ebb (high to low) or flood, and mid-ebb; heights are kept for the record. Station water level, not a current at the Morro Bay entrance.",
+ "fetched_at": "2026-12-09T22:19:35Z",
+ "response_sha256": "d9d936eb11d7aa5a6805c9824ed40e02598e85ef3c366df8ff356a824c07ea58",
+ "from": "2026-12-07T05:32:00Z",
+ "to": "2026-12-18T19:59:00Z",
+ "events": [
+  {
+   "at": "2026-12-07T05:32:00Z",
+   "type": "H",
+   "ft": 3.647
+  },
+  {
+   "at": "2026-12-07T09:39:00Z",
+   "type": "L",
+   "ft": 2.72
+  },
+  {
+   "at": "2026-12-07T15:59:00Z",
+   "type": "H",
+   "ft": 6.022
+  },
+  {
+   "at": "2026-12-07T23:31:00Z",
+   "type": "L",
+   "ft": -0.586
+  },
+  {
+   "at": "2026-12-08T06:19:00Z",
+   "type": "H",
+   "ft": 3.669
+  },
+  {
+   "at": "2026-12-08T10:12:00Z",
+   "type": "L",
+   "ft": 2.906
+  },
+  {
+   "at": "2026-12-08T16:29:00Z",
+   "type": "H",
+   "ft": 5.983
+  },
+  {
+   "at": "2026-12-09T00:06:00Z",
+   "type": "L",
+   "ft": -0.64
+  },
+  {
+   "at": "2026-12-09T07:02:00Z",
+   "type": "H",
+   "ft": 3.668
+  },
+  {
+   "at": "2026-12-09T10:44:00Z",
+   "type": "L",
+   "ft": 3.015
+  },
+  {
+   "at": "2026-12-09T17:00:00Z",
+   "type": "H",
+   "ft": 5.892
+  },
+  {
+   "at": "2026-12-10T00:42:00Z",
+   "type": "L",
+   "ft": -0.618
+  },
+  {
+   "at": "2026-12-10T07:43:00Z",
+   "type": "H",
+   "ft": 3.649
+  },
+  {
+   "at": "2026-12-10T11:18:00Z",
+   "type": "L",
+   "ft": 3.074
+  },
+  {
+   "at": "2026-12-10T17:33:00Z",
+   "type": "H",
+   "ft": 5.751
+  },
+  {
+   "at": "2026-12-11T01:19:00Z",
+   "type": "L",
+   "ft": -0.538
+  },
+  {
+   "at": "2026-12-11T08:24:00Z",
+   "type": "H",
+   "ft": 3.627
+  },
+  {
+   "at": "2026-12-11T11:55:00Z",
+   "type": "L",
+   "ft": 3.114
+  },
+  {
+   "at": "2026-12-11T18:07:00Z",
+   "type": "H",
+   "ft": 5.554
+  },
+  {
+   "at": "2026-12-12T01:56:00Z",
+   "type": "L",
+   "ft": -0.408
+  },
+  {
+   "at": "2026-12-12T09:06:00Z",
+   "type": "H",
+   "ft": 3.625
+  },
+  {
+   "at": "2026-12-12T12:39:00Z",
+   "type": "L",
+   "ft": 3.155
+  },
+  {
+   "at": "2026-12-12T18:44:00Z",
+   "type": "H",
+   "ft": 5.29
+  },
+  {
+   "at": "2026-12-13T02:32:00Z",
+   "type": "L",
+   "ft": -0.228
+  },
+  {
+   "at": "2026-12-13T09:50:00Z",
+   "type": "H",
+   "ft": 3.668
+  },
+  {
+   "at": "2026-12-13T13:31:00Z",
+   "type": "L",
+   "ft": 3.196
+  },
+  {
+   "at": "2026-12-13T19:22:00Z",
+   "type": "H",
+   "ft": 4.95
+  },
+  {
+   "at": "2026-12-14T03:09:00Z",
+   "type": "L",
+   "ft": 0.007
+  },
+  {
+   "at": "2026-12-14T10:35:00Z",
+   "type": "H",
+   "ft": 3.781
+  },
+  {
+   "at": "2026-12-14T14:34:00Z",
+   "type": "L",
+   "ft": 3.209
+  },
+  {
+   "at": "2026-12-14T20:05:00Z",
+   "type": "H",
+   "ft": 4.526
+  },
+  {
+   "at": "2026-12-15T03:47:00Z",
+   "type": "L",
+   "ft": 0.298
+  },
+  {
+   "at": "2026-12-15T11:15:00Z",
+   "type": "H",
+   "ft": 3.975
+  },
+  {
+   "at": "2026-12-15T15:59:00Z",
+   "type": "L",
+   "ft": 3.112
+  },
+  {
+   "at": "2026-12-15T20:59:00Z",
+   "type": "H",
+   "ft": 4.031
+  },
+  {
+   "at": "2026-12-16T04:27:00Z",
+   "type": "L",
+   "ft": 0.642
+  },
+  {
+   "at": "2026-12-16T11:49:00Z",
+   "type": "H",
+   "ft": 4.249
+  },
+  {
+   "at": "2026-12-16T17:39:00Z",
+   "type": "L",
+   "ft": 2.761
+  },
+  {
+   "at": "2026-12-16T22:17:00Z",
+   "type": "H",
+   "ft": 3.525
+  },
+  {
+   "at": "2026-12-17T05:07:00Z",
+   "type": "L",
+   "ft": 1.026
+  },
+  {
+   "at": "2026-12-17T12:20:00Z",
+   "type": "H",
+   "ft": 4.6
+  },
+  {
+   "at": "2026-12-17T18:58:00Z",
+   "type": "L",
+   "ft": 2.148
+  },
+  {
+   "at": "2026-12-17T23:56:00Z",
+   "type": "H",
+   "ft": 3.165
+  },
+  {
+   "at": "2026-12-18T05:49:00Z",
+   "type": "L",
+   "ft": 1.428
+  },
+  {
+   "at": "2026-12-18T12:51:00Z",
+   "type": "H",
+   "ft": 5.018
+  },
+  {
+   "at": "2026-12-18T19:59:00Z",
+   "type": "L",
+   "ft": 1.382
+  }
+ ]
+}
