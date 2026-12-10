@@ -48,6 +48,9 @@ class _Handler(BaseHTTPRequestHandler):
             status, body = 503, b"busy"
         elif self.path.startswith("/erddap/busy"):
             status, body = 503, b"busy"
+        elif self.path.startswith("/erddap/held-open"):  # a reply held open mid-body until the test lets it finish
+            self._held_open_reply(started)
+            return
         else:
             if self.path.startswith("/erddap/slow"):
                 time.sleep(0.03)
@@ -59,6 +62,19 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _held_open_reply(self, started):
+        body = b'{"ok": "held-open"}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body[:5])
+        self.server.open_started.set()
+        self.server.open_gate.wait(5)
+        # Stamped before the last bytes go out, so the client cannot have finished its read before this time.
+        self.server.open_released = time.monotonic()
+        self.server.spans.append((self.path, started, self.server.open_released))
+        self.wfile.write(body[5:])
 
     def _redirect(self, location):
         self.send_response(302)
@@ -101,6 +117,9 @@ class PoliteSessionTests(unittest.TestCase):
         self.server.robots_started = threading.Event()
         self.server.busy_gate = threading.Event()
         self.server.busy_started = threading.Event()
+        self.server.open_gate = threading.Event()
+        self.server.open_started = threading.Event()
+        self.server.open_released = None
         self.server.robots_status = {}
         self.server.robots_moved = {}
         self.now = [100.0]
@@ -184,6 +203,25 @@ class PoliteSessionTests(unittest.TestCase):
         for (start, end), (next_start, _end) in zip(spans, spans[1:]):
             self.assertGreater(next_start, end)  # one connection at a time
             self.assertGreaterEqual(next_start - start, REAL_INTERVAL)
+
+    def test_next_request_waits_until_the_previous_response_has_been_read(self):
+        # The first reply is held open mid-body. A second request to the host must not connect while it is open, and
+        # must start at least the interval after the last bytes were released (the span tests above stop at the reply).
+        net = self.real_clock_session()
+        first, first_result = self.run_threads([lambda: net.get("https://coastwatch.noaa.gov/erddap/held-open.json")])
+        try:
+            self.assertTrue(self.server.open_started.wait(5))
+            second, second_result = self.run_threads([lambda: net.get("https://coastwatch.noaa.gov/erddap/after.json")])
+            time.sleep(5 * REAL_INTERVAL)  # an overlapping client would have connected long before this
+            self.assertEqual([p for _h, p, _ua in self.server.hits], ["/erddap/held-open.json"])
+        finally:
+            self.server.open_gate.set()
+        for t in first + second:
+            t.join(30)
+        self.assertEqual(first_result[0].body, b'{"ok": "held-open"}')
+        self.assertIsInstance(second_result[0], http.Response)
+        after_start = next(start for path, start, _end in self.server.spans if path == "/erddap/after.json")
+        self.assertGreaterEqual(after_start - self.server.open_released, REAL_INTERVAL)
 
     def test_other_host_still_honours_robots(self):
         with self.assertRaises(Skipped) as caught:
