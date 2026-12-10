@@ -20,7 +20,7 @@ import {beachAlertsAt, type FrozenBeachAlerts} from './fish-brain-beach-alerts.t
 import {barInputs, type FrozenTides} from './fish-brain-bar.ts';
 import type {HarborExposure} from './fish-brain-harbor.ts';
 import {barReportInputs, type BarReportInput, type FrozenBarReport} from './fish-brain-bar-report.ts';
-import {cardFor} from './answers/audience.ts';
+import {cardFor, type Diet} from './answers/audience.ts';
 import {monthRuns} from './score/drivers.ts';
 import {timingOf, type SpotTiming} from './fish-brain-timing.ts';
 
@@ -101,7 +101,7 @@ export function useSpotReplay(files: SpotReplayFiles): void {
 
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
-  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming}[];
+  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet}[];
   /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
   places: SpotPlace[];
 }
@@ -177,6 +177,18 @@ export function seasonOf(req: SpotRequest): SpotSeason | null {
   const months = s?.fit?.months, m = Number(req.date.slice(5, 7));
   if (!fish || !s?.value || !Array.isArray(months) || !months.length || !(m >= 1 && m <= 12)) return null;
   return {fish: fish.target, peak: monthRuns(months), month: MONTH_NAMES[m - 1]!, inside: months.includes(m), said: s.value, sources: [...(s.sources ?? [])]};
+}
+
+/** Wave 2 fw (AGE-2378): what the target's driver card says was measured in its stomachs, for a shore or pier trip, and what
+ *  was not measured (catalog/advisor/species-drivers.json `diet`). Each study names where and when it was sampled: none is a
+ *  forecast of what is there today, and it never vetoes or makes a go. Null for a launch, or a card with no diet. */
+export interface SpotDiet extends Diet {fish: string}
+export function dietOf(req: SpotRequest): SpotDiet | null {
+  if (req.mode !== 'shore' && req.mode !== 'pier') return null;
+  const fish = SHORE_FISH.find(f => f.target === req.target);
+  const d = fish ? cardFor(fish.card)?.diet : undefined;
+  if (!fish || !d || (!d.measured.length && !d.not_measured)) return null;
+  return {fish: fish.target, measured: d.measured.map(r => ({...r})), not_measured: d.not_measured ? {...d.not_measured, sources: [...d.not_measured.sources]} : null};
 }
 
 /**
@@ -267,7 +279,8 @@ function placePoint(req: SpotRequest): [number, number] | null {
  *  `mode` 'kayak'); `place` must pass isSpotPlace and `mode` isPlaceMode first. Wave 2 f: `set` (from readSpotAsk) corrects
  *  that place's stated defaults; its answer then names the fields changed, in the order CORRECTABLE lists them. Wave 2 t:
  *  each shore and pier answer carries `season` (seasonOf) when its fish's card has season months. Wave 2 h: and `timing`
- *  (fish-brain-timing.ts timingOf), the card's tide, light and bait advice applied to the answer's span; advice only. */
+ *  (fish-brain-timing.ts timingOf), the card's tide, light and bait advice applied to the answer's span; advice only. Wave 2
+ *  fw: and `diet` (dietOf), the card's measured diet studies with where and when; never a vote. */
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode,
   set?: Record<string, string | number>): Promise<SpotCard> {
   const rules = await spotRules(db, now);
@@ -278,7 +291,8 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
     const result = evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, access: ACCESS, habitat: HABITAT, cache: FISH_BRAIN_CACHE});
     const fish = SHORE_FISH.find(f => f.target === p.request.target);
     const timing = fish ? timingOf(p.request, result, cardFor(fish.card), TIDES, placePoint(p.request)) : null;
-    return timing ? {...p, result, timing} : {...p, result};
+    const diet = dietOf(p.request);
+    return {...p, result, ...(timing ? {timing} : {}), ...(diet ? {diet} : {})};
   });
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
     spots_as_of: INDEX.as_of, answers, places: [...SPOT_PLACES]};

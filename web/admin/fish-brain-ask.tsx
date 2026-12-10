@@ -31,6 +31,8 @@ export interface SpotAnswer {
   season?: {fish: string; peak: string; month: string; inside: boolean; said: string; sources: string[]};
   /** Wave 2 h (AGE-2378): the card's tide, light and bait advice applied to the answer's span (shore and pier); advice only. */
   timing?: SpotTiming;
+  /** Wave 2 fw (AGE-2378): the fish card's measured diet studies, each with where and when (shore and pier); never a vote. */
+  diet?: {fish: string; measured: DietRow[]; not_measured: {said: string; sources: string[]} | null};
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
@@ -44,6 +46,8 @@ export interface SpotTiming {
   light: Span[] | null; both: Span[] | null; tide_said: string; light_said: string; confidence: string; sources: string[];
   bait: {said: string; sources: string[]} | null;
 }
+/** server/advisor/answers/audience.ts DietRow. */
+export interface DietRow {who: string; ate: string; where: string; when: string; method: string; n: number | null; source: string}
 export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate?: string; fish?: string[]}
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
   places?: SpotPlace[]}
@@ -89,6 +93,8 @@ export const SPOT_COPY = {
   timingCard: 'Tide and light (driver card)',
   tidesRead: 'Tides read',
   baitCard: 'Bait (driver card)',
+  dietCard: 'Found eating (stomach studies, not a sign of what is there today)',
+  diet: (d: DietRow) => `${d.who}${d.n ? ` (${d.n} fish)` : ''}: ${d.ate} ${d.where}, ${d.when}; ${d.method}. (${d.source})`,
   details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
   exposure: 'Exposure at the start of your free time',
   window: 'Window',
@@ -246,6 +252,8 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
           {a.timing ? <><dt>{S.timingCard}</dt><dd>{a.timing.tide_said} {a.timing.light_said}{a.timing.sources.length ? ` (${a.timing.sources.join(', ')})` : ''}</dd>
             <dt>{S.tidesRead}</dt><dd>{a.timing.tides}</dd></> : null}
           {a.timing?.bait ? <><dt>{S.baitCard}</dt><dd>{a.timing.bait.said}{a.timing.bait.sources.length ? ` (${a.timing.bait.sources.join(', ')})` : ''}</dd></> : null}
+          {a.diet ? <><dt>{S.dietCard}</dt>{a.diet.measured.map(d => <dd key={d.source}>{S.diet(d)}</dd>)}
+            {a.diet.not_measured ? <dd>{a.diet.not_measured.said} ({a.diet.not_measured.sources.join(', ')})</dd> : null}</> : null}
         </dl>
         {unknowns.length ? <><h4>{S.unknowns}</h4><ul>{unknowns.map(u => <li key={u.id}>{sentence(u.why)}</li>)}</ul></> : null}
         {r.exposure?.length ? <><h4>{S.exposure}</h4><ul>{r.exposure.map(e => (
