@@ -259,3 +259,75 @@ test('Fish Brain FB05: the week answers the admin only, private and no-store, an
   assert.equal((await get(db, '/api/admin/fish-brain/week', {owner: ADMIN})).status, 404, 'POST only');
   assert.equal((await post(db, '/api/admin/fish-brain/week', ask, {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
+
+// Wave 2 f (AGE-2378; AGE-2433 check 4, "safe stated defaults shown in one correctable line"): a POST asks one place with the
+// angler's corrections to its stated defaults. Admin only, private and no-store; signed out it reveals nothing. Without a
+// correction it is the GET answer; a correction changes only the angler's own gates (a hard veto stands), the answer names
+// what was changed, and anything this way of fishing does not take is refused, not guessed.
+test('Fish Brain wave 2 f: one place with corrected defaults, admin only; hard vetoes stand; bad fields refused', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  const PATH = '/api/admin/fish-brain/spot';
+  for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
+    const r = await post(db, PATH, {place: 'cayucos-pier', max_gust_kt: 1}, {owner});
+    assert.ok([401, 403, 404].includes(r.status), `${who}: ${r.status}`);
+    assert.doesNotMatch(r.text, SPOT_FIELDS, who);
+    assert.match(r.cache ?? '', /no-store/, who);
+  }
+  const answer = async (data) => {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 200, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(r.cache, 'private, no-store');
+    const card = JSON.parse(r.text);
+    assert.equal(card.answers.length, 1);
+    return card.answers[0];
+  };
+  // No correction: the GET answer, with nothing changed.
+  const plain = await answer({place: 'port-san-luis-launch', mode: 'kayak'});
+  const viaGet = JSON.parse((await get(db, `${PATH}?place=port-san-luis-launch&mode=kayak`, {owner: ADMIN})).text).answers[0];
+  assert.deepEqual(plain.changed, []);
+  assert.deepEqual([plain.request, plain.result], [viaGet.request, viaGet.result]);
+  assert.match(plain.result.reasons[0], /^offshore waves reach [\d.]+ ft during the paddle, over your 4 ft limit$/);
+  // A higher sea limit moves the kayak past its own 4 ft gate; it is echoed and named, and it is still never a boat range.
+  const seas = await answer({place: 'port-san-luis-launch', mode: 'kayak', max_wave_ft: 12});
+  assert.deepEqual([seas.changed, seas.request.max_wave_ft, seas.request.max_wind_kt], [['max_wave_ft'], 12, 10]);
+  assert.doesNotMatch(seas.result.reasons.join(' '), /over your 4 ft limit/);
+  assert.ok(seas.result.trip === null && !/gal|fuel/.test(JSON.stringify(seas.result)), 'a kayak never gets a boat range');
+  // A pier's gust limit is the angler's own: a 1 kt limit turns the answer into a skip on it.
+  const pier = await answer({place: 'cayucos-pier', max_gust_kt: 1});
+  assert.deepEqual([pier.changed, pier.result.decision], [['max_gust_kt'], 'skip']);
+  assert.ok(pier.result.reasons.some(x => /over your 1 kt limit$/.test(x)), JSON.stringify(pier.result.reasons));
+  // Hard vetoes stand: the High Surf Advisory still skips Cayucos Beach whatever surf the angler accepts.
+  const beach = await answer({place: 'cayucos-beach', surf_limit_ft: 30, start: '07:00', end: '12:00'});
+  assert.deepEqual([beach.changed, beach.request.available, beach.result.decision], [['start', 'end', 'surf_limit_ft'], {start: '07:00', end: '12:00'}, 'skip']);
+  assert.match(beach.result.reasons[0], /^an NWS High Surf Advisory for this beach zone covers your free time/);
+  const breakwater = await answer({place: 'port-san-luis-breakwater', surf_limit_ft: 30});
+  assert.equal(breakwater.result.decision, 'skip');
+  assert.match(breakwater.result.reasons[0], /HIGH SURF ADVISORY/);
+  // Wave 2 e3 stands too: a later Morro Bay kayak trip whose departure crossing reads hazardous on the ebb is a skip on the
+  // bar estimate, whatever sea limit the angler gives.
+  const bar = await answer({place: 'morro-bay-public-launch', mode: 'kayak', start: '09:00', end: '13:30', max_wave_ft: 30});
+  assert.deepEqual([bar.changed, bar.result.decision], [['start', 'end', 'max_wave_ft'], 'skip']);
+  assert.ok(bar.result.reasons.some(x => /hazardous at 10:00 on your departure crossing/.test(x)), JSON.stringify(bar.result.reasons));
+  // Refused, not guessed: unknown place or mode, a field this way of fishing does not take (a plain pier reads no surf
+  // limit), a number out of range or as text, a bad time, back-by not after free-from, fuel the reserve keeps whole.
+  for (const [data, why] of [
+    [{place: 'nowhere'}, 'unknown place'], [{place: 'cayucos-beach', mode: 'kayak'}, 'unknown mode'],
+    [{place: 'cayucos-beach', max_gust_kt: 5}, 'max_gust_kt: not a field for this place'], [{place: 'cayucos-beach', colour: 'red'}, 'unknown field'],
+    [{place: 'cayucos-pier', surf_limit_ft: 3}, 'surf_limit_ft: not a field for this place'],
+    [{place: 'port-san-luis-launch', mode: 'kayak', speed_kt: 20}, 'speed_kt: not a field for this place'],
+    [{place: 'cayucos-beach', surf_limit_ft: 0}, 'surf_limit_ft: 0.5-30 ft'], [{place: 'cayucos-beach', surf_limit_ft: '3'}, 'surf_limit_ft: 0.5-30 ft'],
+    [{place: 'port-san-luis-launch', mode: 'kayak', paddle_kt: 9}, 'paddle_kt: 0.5-8 kt'], [{place: 'cayucos-beach', start: '9:00'}, 'start: HH:MM'],
+    [{place: 'cayucos-beach', start: '12:00'}, 'end: not after start'], [{place: 'port-san-luis-launch', fuel_gal: 4}, 'fuel_gal: more than the 4 gal reserve'],
+  ]) {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 400, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(JSON.parse(r.text).error, why);
+  }
+  const raw = await worker.fetch(new Request(ORIGIN + PATH, {method: 'POST', body: '{"place":"cayucos-beach","__proto__":{"surf_limit_ft":30}}',
+    headers: {'Content-Type': 'application/json', Origin: ORIGIN, 'x-test-owner': ADMIN}}), {ASSETS, DB: db, ...LIVE});
+  assert.deepEqual([raw.status, (await raw.json()).error], [400, 'unknown field'], 'a prototype key is a field it does not take');
+  assert.equal((await post(db, PATH, {place: 'cayucos-pier'}, {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
+});
