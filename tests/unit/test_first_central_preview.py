@@ -59,6 +59,29 @@ def test_matching_receipts_generate_first_pointer_and_exact_contours(packet):
     assert pair == tuple((root / path).read_bytes() for path in (producer.DETAIL, producer.OVERVIEW))
 
 
+def _served(region, contours=None):
+    style = {'baked': 'd' * 64, 'built_with': 'nearshore-v1.0.0', 'contours': contours, 'habitat': None}
+    return {'region': region, 'generation': 'e' * 64, 'release_sha256': 'f' * 64, 'envelope_sha256': 'c' * 64,
+            'sha256': '9' * 64, 'bytes': 7, 'status': 'reviewed', 'style': style}
+
+
+def test_served_terrain_only_pointer_becomes_rollback_lineage(packet):
+    # Fort Bragg (AGE-553) is served terrain-only; its first contours replace that pointer and keep it as lineage.
+    root, env, pin = packet
+    served = _served(root.name)
+    pointer, _ = producer.verified_inputs(env, root.name, pin, served)
+    assert pointer['previous'] == {key: served[key] for key in (
+        'generation', 'release_sha256', 'envelope_sha256', 'sha256', 'style')}
+    assert pointer['envelope_sha256'] == pin
+
+
+@pytest.mark.parametrize('served', [_served('crescent-city', contours='8' * 64), _served('other-coast')])
+def test_refuses_a_served_pointer_with_contours_or_of_another_region(packet, served):
+    root, env, pin = packet
+    with pytest.raises(ValueError, match='not a first contour preview'):
+        producer.verified_inputs(env, root.name, pin, served)
+
+
 @pytest.mark.parametrize('relative', [producer.DETAIL, producer.OVERVIEW])
 def test_changed_contour_refuses_before_creating_output(tmp_path, monkeypatch, packet, relative):
     root, env, pin = packet
