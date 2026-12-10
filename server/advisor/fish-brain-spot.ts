@@ -79,7 +79,9 @@ export interface PierPlace {
   forecast_km: number; centre: [number, number]; radius_m: number; unknowns: Unknown[];
 }
 export interface WavePart {kind: string; ft: number; s: number | null; from: number}
-export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust_kt: number | null; wind_from: number | null; wave_ft: number | null; parts: WavePart[]}
+/** `undirected` (wave 2 e5, only when there is one): a wave train the forecast gives a height for but no direction. */
+export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust_kt: number | null; wind_from: number | null; wave_ft: number | null; parts: WavePart[];
+  undirected?: Omit<WavePart, 'from'>[]}
 export interface FrozenDay {
   /** `as_of`: the latest of the forecast issue and the day's alert and closure checks; a replay runs as of it. */
   version: string; date: string; issued_at: string; as_of?: string; direction: string;

@@ -75,10 +75,11 @@ function feedsOf(day, at, edit) {
   const daily = {generated_at: at, sources: {...alerts, 'mpa-boundaries': {status: 'ok', data: {checked_at: at, geojson: {features: [FAR_MPA]}}}}};
   return {intelText: JSON.stringify(intel), dailyText: JSON.stringify(daily), date: day.date};
 }
-/** At avila: 9 ft total seas with a 6 ft wind sea from `from` (null: the feed gives its height but not its direction). */
-const windSea6 = from => (hourly, j, point) => {
+/** At avila: total seas of `total` ft with a wind sea of `ft` ft (null: the feed gives no height) from `from` (null: the
+ *  feed gives no direction). */
+const windSea = (ft, from, total = 9) => (hourly, j, point) => {
   if (point !== 'avila') return;
-  hourly.wave_height[j] = 9; hourly.wind_wave_height[j] = 6; hourly.wind_wave_period[j] = 5; hourly.wind_wave_direction[j] = from;
+  hourly.wave_height[j] = total; hourly.wind_wave_height[j] = ft; hourly.wind_wave_period[j] = ft === null ? null : 5; hourly.wind_wave_direction[j] = from;
 };
 
 test('the record quotes its sources, has its own review time, and the card passes only what the evaluator reads', () => {
@@ -106,10 +107,11 @@ test('control: on the pinned day after the review, the skiff and the kayak go; a
     assert.equal(r.decision, 'go', `${req.mode}: ${r.reasons.join(' | ')}`);
     assert.ok(!r.unknowns.some(u => u.id === 'harbor_exposure'), req.mode);
     assert.match(r.data.harbor_exposure, /^open-harbor exposure: open from 112\.5-202\.5° true, storm marks 13 kt wind or 8 ft waves from that side \(reviewed 2026-12-10T01:55:00Z\)$/);
-    // As frozen, the day gives no wind sea at avila before 17:00 (total seas about 7 ft): that train is not read as no wave.
+    // As frozen, the day gives no wind sea at avila before 17:00 (total seas about 7 ft): that train is not read as no wave,
+    // and nothing in the hour bounds it, so the trip cannot be recommended.
     const asFrozen = run(req);
-    assert.equal(asFrozen.decision, 'go', `${req.mode}: ${asFrozen.reasons.join(' | ')}`);
-    assert.match(asFrozen.unknowns.find(u => u.id === 'harbor_exposure')?.why ?? '', /^the forecast gives no height or direction for the wind sea at \d\d:00, so a wave train up to the total seas of 7(\.\d)? ft from Port San Luis Boat Launch Facility's open side cannot be ruled out: no source publishes a safe height, so ask the Harbor Patrol on VHF 12 or the harbormaster on VHF-FM 16 before leaving$/, req.mode);
+    assert.equal(asFrozen.decision, 'cannot-recommend', `${req.mode}: ${asFrozen.reasons.join(' | ')}`);
+    assert.match(asFrozen.reasons[0], /^the forecast gives no wind sea at \d\d:00, so a wave train of 8 ft or more from Port San Luis Boat Launch Facility's open side could not be ruled out$/, req.mode);
   }
 });
 
@@ -164,52 +166,83 @@ test('fails closed: an hour with no wind direction, or a review after the replay
   assert.equal(harborExposure({...card.HARBOR[PSL], source: ''}, DAY.points.avila.hours, Date.parse(after), 'x').status, 'missing');
 });
 
-test('the pinned replay: no south weather at Port San Luis on 12-10, so wiring the record changes no decision or reason', () => {
+test('the pinned replay: no south weather at Port San Luis on 12-10, but its wind sea is not given, so a Port San Luis go cannot be recommended', () => {
   for (const req of [SKIFF, {...SKIFF, max_gust_kt: 10, max_wave_ft: 8}, KAYAK, {...KAYAK, available: {start: '07:00', end: '12:00'}, max_wind_kt: 10, max_wave_ft: 4},
     {...SKIFF, launch: MB}, {...KAYAK, launch: MB}]) {
     for (const as_of of [after, undefined]) {
+      const tag = `${req.mode} ${req.launch} ${as_of}`;
+      // The same day with every train given: wiring the record changes no decision, reason, window or unknown.
+      const fa = run(req, FULL, {as_of}), fb = run(req, FULL, {as_of, harbor: undefined});
+      assert.deepEqual([fa.decision, fa.reasons, fa.window, fa.unknowns], [fb.decision, fb.reasons, fb.window, fb.unknowns], `full ${tag}`);
+      // As frozen: Morro Bay is unchanged; a Port San Luis go becomes cannot-recommend (the wind sea is not given), and
+      // every other Port San Luis answer keeps its decision.
       const a = run(req, DAY, {as_of}), b = run(req, DAY, {as_of, harbor: undefined});
-      // Only a Port San Luis go gains one unknown: the wind sea this day does not give (see the control test).
-      const rest = r => r.unknowns.filter(u => u.id !== 'harbor_exposure');
-      assert.deepEqual([a.decision, a.reasons, a.window, rest(a)], [b.decision, b.reasons, b.window, rest(b)], `${req.mode} ${req.launch} ${as_of}`);
-      assert.equal(a.unknowns.length - rest(a).length, a.decision === 'go' && req.launch === PSL ? 1 : 0, `${req.mode} ${req.launch} ${as_of}`);
+      if (req.launch === MB) { assert.deepEqual(a, b, tag); continue; }
+      assert.equal(a.decision, b.decision === 'go' ? 'cannot-recommend' : b.decision, tag);
+      if (b.decision === 'go') assert.match(a.reasons[0], /^the forecast gives no wind sea at \d\d:00, so a wave train of 8 ft or more from/, tag);
     }
   }
 });
 
-test('fails closed on a wave train the forecast does not give: at total seas of the mark it cannot be recommended', () => {
+test('fails closed on a wave train the forecast does not give, whatever the total seas', () => {
   const noWindSea = ft => h => ({...h, wave_ft: ft, parts: h.parts.filter(p => p.kind !== 'wind sea')});
-  const blind = run(SKIFF, dayWith(noWindSea(8.5), ['08:00']));
-  assert.equal(blind.decision, 'cannot-recommend', blind.reasons.join(' | '));
-  assert.equal(blind.reasons[0], 'the forecast gives no height or direction for the wind sea at 08:00, with total seas of 8.5 ft, so a wave train of 8 ft or more from Port San Luis Boat Launch Facility\'s open side could not be ruled out');
-  assert.equal(run(KAYAK, dayWith(noWindSea(8.5), ['09:00'])).decision, 'cannot-recommend', 'kayak');
-  assert.equal(run(SKIFF, dayWith(noWindSea(8), ['08:00'])).decision, 'cannot-recommend', 'the mark is inclusive');
-  assert.equal(run(SKIFF, dayWith(noWindSea(7.9), ['08:00'])).decision, 'go', 'under the mark');
-  // The same seas with every train given, none from the open side: a go.
-  assert.equal(run(SKIFF, dayWith(h => ({...h, wave_ft: 8.5}), ['08:00'])).decision, 'go');
-  // Under the mark: a go that names it; under a foot of total seas: nothing to name.
-  const named = run(SKIFF, dayWith(noWindSea(3), ['08:00']));
-  assert.equal(named.decision, 'go', named.reasons.join(' | '));
-  assert.match(named.unknowns.find(u => u.id === 'harbor_exposure').why, /^the forecast gives no height or direction for the wind sea at 08:00, so a wave train up to the total seas of 3 ft from/);
-  const calm = h => ({...h, wave_ft: 0.8, parts: [{kind: 'swell', ft: 0.8, s: 12, from: 290}]});
-  assert.ok(!run(SKIFF, dayWith(calm)).unknowns.some(u => u.id === 'harbor_exposure'));
+  const WHY = 'the forecast gives no wind sea at 08:00, so a wave train of 8 ft or more from Port San Luis Boat Launch Facility\'s open side could not be ruled out';
+  // Total seas under the mark do not bound a train the forecast does not give (one has run 2 ft above its hour's total).
+  for (const total of [8.5, 7.9, 3, 0.8]) {
+    const r = run(SKIFF, dayWith(noWindSea(total), ['08:00']));
+    assert.equal(r.decision, 'cannot-recommend', `${total} ft: ${r.reasons.join(' | ')}`);
+    assert.equal(r.reasons[0], WHY, `${total} ft`);
+  }
+  assert.equal(run(KAYAK, dayWith(noWindSea(3), ['09:00'])).decision, 'cannot-recommend', 'kayak');
+  // The same seas with every train given, none from the open side: a go that names nothing.
+  const given = run(SKIFF, dayWith(h => ({...h, wave_ft: 8.5}), ['08:00']));
+  assert.equal(given.decision, 'go', given.reasons.join(' | '));
+  assert.ok(!given.unknowns.some(u => u.id === 'harbor_exposure'));
   // An empty parts list is three trains not given, never no wave.
-  assert.equal(run(SKIFF, dayWith(h => ({...h, wave_ft: 9, parts: []}), ['08:00'])).decision, 'cannot-recommend');
-  // No total height either: missing, whatever the marks.
+  for (const wave_ft of [9, 2]) {
+    const r = run(SKIFF, dayWith(h => ({...h, wave_ft, parts: []}), ['08:00']));
+    assert.equal(r.decision, 'cannot-recommend', String(wave_ft));
+    assert.match(r.reasons[0], /^the forecast gives no swell or secondary swell or wind sea at 08:00, so a wave train of 8 ft or more from/);
+  }
+  // No total height either (the evaluator's own wave check stops such a trip first): missing.
   const hour = {...FULL.points.avila.hours[4], wave_ft: null, parts: []};
-  assert.match(harborExposure(card.HARBOR[PSL], [hour], Date.parse(after), 'x').why[0], /^the forecast gives no total wave height and no swell or secondary swell or wind sea at/);
+  assert.match(harborExposure(card.HARBOR[PSL], [hour], Date.parse(after), 'x').why[0], /^the forecast gives no swell or secondary swell or wind sea at/);
 });
 
-test('the real path: a wind sea whose direction the feed leaves out is frozen as not given, and the skiff cannot be recommended', () => {
-  // Each feed's avila hours carry 9 ft total seas with a 6 ft wind sea; only its direction differs.
-  const blind = freezeDay(feedsOf(DAY, after, windSea6(null))), full = freezeDay(feedsOf(DAY, after, windSea6(300)));
-  for (const h of blind.points.avila.hours) assert.deepEqual(h.parts.map(p => p.kind), ['swell', 'secondary swell'], h.t);
-  for (const h of full.points.avila.hours) assert.deepEqual(h.parts.map(p => p.kind), ['swell', 'secondary swell', 'wind sea'], h.t);
-  const no = run(SKIFF, blind), yes = run(SKIFF, full);
-  assert.equal(no.decision, 'cannot-recommend', no.reasons.join(' | '));
-  assert.match(no.reasons[0], /^the forecast gives no height or direction for the wind sea at \d\d:00, with total seas of 9 ft, so a wave train of 8 ft or more from Port San Luis Boat Launch Facility's open side could not be ruled out$/);
-  assert.equal(yes.decision, 'go', yes.reasons.join(' | '));
-  assert.ok(!yes.unknowns.some(u => u.id === 'harbor_exposure'));
+test('a wave train the forecast gives without a direction: at the mark it cannot be recommended, under it a go names it', () => {
+  const aimless = ft => h => ({...h, wave_ft: 7.9, parts: h.parts.filter(p => p.kind !== 'wind sea'), undirected: [{kind: 'wind sea', ft, s: 5}]});
+  // The train at the mark with total seas under it: its own height decides, not the total.
+  const blind = run(SKIFF, dayWith(aimless(8), ['08:00']));
+  assert.equal(blind.decision, 'cannot-recommend', blind.reasons.join(' | '));
+  assert.equal(blind.reasons[0], 'the forecast gives the wind sea at 8 ft at 08:00 but not its direction, so a wave train of 8 ft or more from Port San Luis Boat Launch Facility\'s open side could not be ruled out');
+  assert.equal(run(KAYAK, dayWith(aimless(9), ['09:00'])).decision, 'cannot-recommend', 'kayak');
+  const named = run(SKIFF, dayWith(aimless(7.9), ['08:00']));
+  assert.equal(named.decision, 'go', named.reasons.join(' | '));
+  assert.equal(named.unknowns.find(u => u.id === 'harbor_exposure').why,
+    'the forecast gives the wind sea at 7.9 ft at 08:00 but not its direction, so it may come from Port San Luis Boat Launch Facility\'s open side: no source publishes a safe height, so ask the Harbor Patrol on VHF 12 or the harbormaster on VHF-FM 16 before leaving');
+  assert.ok(!run(SKIFF, dayWith(aimless(0.9), ['08:00'])).unknowns.some(u => u.id === 'harbor_exposure'), 'under a foot');
+});
+
+test('the real path: the freeze keeps a height without a direction, and a train with no height is not given', () => {
+  // Each feed's avila hours carry total seas of 7.9 ft with a wind sea that differs only as stated.
+  const freeze = (ft, from) => freezeDay(feedsOf(DAY, after, windSea(ft, from, 7.9)));
+  const blind = freeze(8, null), none = freeze(null, null), south = freeze(8, 180), west = freeze(8, 300);
+  for (const h of blind.points.avila.hours) {
+    assert.deepEqual(h.parts.map(p => p.kind), ['swell', 'secondary swell'], h.t);
+    assert.deepEqual(h.undirected, [{kind: 'wind sea', ft: 8, s: 5}], h.t);
+  }
+  for (const h of none.points.avila.hours) assert.deepEqual([h.parts.map(p => p.kind), h.undirected], [['swell', 'secondary swell'], undefined], h.t);
+  // A complete hour is frozen as before: no undirected key.
+  for (const h of [...west.points.avila.hours, ...west.points.north.hours]) assert.ok(!Object.hasOwn(h, 'undirected'), h.t);
+  const r = d => run(SKIFF, d);
+  assert.equal(r(blind).decision, 'cannot-recommend', r(blind).reasons.join(' | '));
+  assert.match(r(blind).reasons[0], /^the forecast gives the wind sea at 8 ft at \d\d:00 but not its direction, so a wave train of 8 ft or more from Port San Luis Boat Launch Facility's open side could not be ruled out$/);
+  assert.equal(r(none).decision, 'cannot-recommend', r(none).reasons.join(' | '));
+  assert.match(r(none).reasons[0], /^the forecast gives no wind sea at \d\d:00, so a wave train of 8 ft or more from/);
+  assert.equal(r(south).decision, 'skip', r(south).reasons.join(' | '));
+  assert.match(r(south).reasons[0], /^the wind sea from 180° reaches 8 ft \(5 s\) by \d\d:00, at or above 8 ft from the harbor's open side during your trip$/);
+  assert.equal(r(west).decision, 'go', r(west).reasons.join(' | '));
+  assert.ok(!r(west).unknowns.some(u => u.id === 'harbor_exposure'));
 });
 
 test('the served cards pass the input: a Port San Luis ask carries the record', async () => {

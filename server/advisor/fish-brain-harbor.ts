@@ -11,10 +11,12 @@
 // of the trip (the angler launches into and returns through the harbor), either mark is a skip, whatever the angler's own
 // gust and wave limits. It only ever adds a skip or an unknown: below the marks, a material wave train from the open
 // sector is named as an unknown with where to ask, since no source publishes a safe height. Fails closed: a record reviewed
-// after the replay time, a trip hour with no wind speed or direction, or a trip hour whose forecast does not give one of
-// its wave trains (swell, secondary swell, wind sea) while its total seas reach the wave mark, cannot be recommended; such
-// an hour under the mark, with total seas of a foot or more, is named as an unknown (the missing train may come from the
-// open side, up to the total). Not a navigation clearance. Early, unproven.
+// after the replay time, a trip hour with no wind speed or direction, a wave train the forecast gives at the wave mark or
+// more but with no direction, or a trip hour whose forecast does not give one of its wave trains (swell, secondary swell,
+// wind sea) at all, cannot be recommended. A train the forecast does not give is not bounded by the hour's total seas: in
+// the published feed a given train has run 2 ft (24%) above its hour's total, and the wind sea is not bounded by the wind
+// either (e5 r3 probes). A train under the mark with no direction is named as an unknown. Not a navigation clearance.
+// Early, unproven.
 import type {DayHour, Unknown} from './fish-brain-spot.ts';
 
 /** A launch's reviewed open-harbor exposure: the open sector [from, to] in degrees true (clockwise), the storm marks, the
@@ -26,8 +28,8 @@ export interface HarborReading {status: 'pass' | 'hazard' | 'missing'; why: stri
 
 /** A wave train under this height is not named (the evaluator's MATERIAL_FT). */
 const MATERIAL_FT = 1;
-/** The wave trains the day freeze keeps for every hour (scripts/advisor/freeze-fish-brain-day.mjs). An hour's parts list
- *  without one of them is a train the forecast did not give. */
+/** The wave trains the day freeze keeps for every hour (scripts/advisor/freeze-fish-brain-day.mjs). An hour without one of
+ *  them, in its parts or its undirected trains, is a train the forecast did not give. */
 export const WAVE_KINDS = ['swell', 'secondary swell', 'wind sea'] as const;
 const r1 = (x: number) => Math.round(x * 10) / 10;
 /** True when a direction (degrees true, FROM) lies in the clockwise sector [a, b]. */
@@ -52,20 +54,21 @@ export function harborExposure(x: HarborExposure, hours: DayHour[], at: number, 
   const wave = hours.flatMap(h => h.parts.filter(p => open(p.from) && p.ft >= x.storm_wave_ft).map(p => ({h, p})))[0];
   if (wave) return {status: 'hazard', unknown: null, why: [
     `the ${wave.p.kind} from ${Math.round(wave.p.from)}° reaches ${r1(wave.p.ft)} ft${wave.p.s ? ` (${Math.round(wave.p.s)} s)` : ''} by ${clock(wave.h)}, at or above ${x.storm_wave_ft} ft from the harbor's open side during your trip`, STORM]};
-  // A wave train the forecast does not give (the day freeze drops one whose height or direction is missing) may come from
-  // the open side, up to the hour's total wave height. It is never read as no wave.
-  const gaps = hours.map(h => ({h, kinds: WAVE_KINDS.filter(k => !h.parts.some(p => p.kind === k))})).filter(g => g.kinds.length);
-  const noTotal = gaps.find(g => g.h.wave_ft === null);
-  if (noTotal) return {status: 'missing', unknown: null, why: [
-    `the forecast gives no total wave height and no ${noTotal.kinds.join(' or ')} at ${clock(noTotal.h)}, so ${launchName}'s exposure to south and southeast waves could not be checked`]};
-  const blind = gaps.find(g => g.h.wave_ft! >= x.storm_wave_ft);
-  if (blind) return {status: 'missing', unknown: null, why: [
-    `the forecast gives no height or direction for the ${blind.kinds.join(' or ')} at ${clock(blind.h)}, with total seas of ${r1(blind.h.wave_ft!)} ft, so a wave train of ${x.storm_wave_ft} ft or more from ${launchName}'s open side could not be ruled out`]};
+  // A wave train the forecast gives without a direction may come from the open side: at the mark it cannot be ruled out.
+  const aimless = hours.flatMap(h => (h.undirected ?? []).map(p => ({h, p})));
+  const blindHigh = aimless.find(({p}) => p.ft >= x.storm_wave_ft);
+  if (blindHigh) return {status: 'missing', unknown: null, why: [
+    `the forecast gives the ${blindHigh.p.kind} at ${r1(blindHigh.p.ft)} ft at ${clock(blindHigh.h)} but not its direction, so a wave train of ${x.storm_wave_ft} ft or more from ${launchName}'s open side could not be ruled out`]};
+  // A wave train the forecast does not give at all is never read as no wave, and nothing in the hour bounds it.
+  const gap = hours.map(h => ({h, kinds: WAVE_KINDS.filter(k => !h.parts.some(p => p.kind === k) && !(h.undirected ?? []).some(p => p.kind === k))}))
+    .find(g => g.kinds.length);
+  if (gap) return {status: 'missing', unknown: null, why: [
+    `the forecast gives no ${gap.kinds.join(' or ')} at ${clock(gap.h)}, so a wave train of ${x.storm_wave_ft} ft or more from ${launchName}'s open side could not be ruled out`]};
   const top = hours.flatMap(h => h.parts.filter(p => open(p.from) && p.ft >= MATERIAL_FT).map(p => ({h, p}))).sort((a, b) => b.p.ft - a.p.ft)[0];
-  const hid = gaps.filter(g => g.h.wave_ft! >= MATERIAL_FT).sort((a, b) => b.h.wave_ft! - a.h.wave_ft!)[0];
+  const hid = aimless.filter(({p}) => p.ft >= MATERIAL_FT).sort((a, b) => b.p.ft - a.p.ft)[0];
   const said = [
     ...(top ? [`the ${top.p.kind} from ${Math.round(top.p.from)}° reaches ${r1(top.p.ft)} ft${top.p.s ? ` (${Math.round(top.p.s)} s)` : ''} by ${clock(top.h)} on ${launchName}'s open side`] : []),
-    ...(hid ? [`the forecast gives no height or direction for the ${hid.kinds.join(' or ')} at ${clock(hid.h)}, so a wave train up to the total seas of ${r1(hid.h.wave_ft!)} ft from ${launchName}'s open side cannot be ruled out`] : [])];
+    ...(hid ? [`the forecast gives the ${hid.p.kind} at ${r1(hid.p.ft)} ft at ${clock(hid.h)} but not its direction, so it may come from ${launchName}'s open side`] : [])];
   return {status: 'pass', why: [], unknown: said.length ? {id: 'harbor_exposure',
     why: `${said.join('; ')}: no source publishes a safe height, so ask ${x.how_to_check} before leaving`} : null};
 }
