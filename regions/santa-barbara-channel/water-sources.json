@@ -1,6 +1,6 @@
 {
   "region": "santa-barbara-channel",
-  "note": "HOLDS S1: use official NOAA shoreline and mark disagreements approximate. Dated NOAA CUSP rows without SOURCE_ID close the shore at Ventura, Channel Islands Harbor, Port Hueneme and Point Mugu and connect the mapped West, Middle and East Anacapa shore segments (USGS and USDA-FSA). Report those rows as approximate. The NOAA coast leaves the east edge at 34.04718 N; south of 34.048 N the edge is open water.",
+  "note": "HOLDS S1: use official NOAA shoreline and mark disagreements approximate. Dated NOAA CUSP rows without SOURCE_ID close the shore at Ventura, Channel Islands Harbor, Port Hueneme and Point Mugu and connect the mapped West, Middle and East Anacapa shore segments (USGS and USDA-FSA). Report those rows as approximate. The NOAA coast leaves the east edge at 34.04718 N; south of 34.048 N the edge is open water. The Edison Canal bank lines end open inland at 34.2001 N; water-closures.json closes them (approximate) so Channel Islands Harbor stays ocean.",
   "admit_blank_citation_source_ids": [
     "CA1301JA",
     "DM10343",

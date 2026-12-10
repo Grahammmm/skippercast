@@ -660,7 +660,7 @@ def test_island_frame_open_ends_tolerate_bridged_gaps():
 
 
 def test_santa_barbara_water_sources_parse():
-    """The reviewed Santa Barbara admission parses and only adds its listed rows and the open-east latitude."""
+    """The reviewed Santa Barbara admission adds only its listed rows, the open-east latitude and the Edison Canal end."""
     data = (repo_root() / 'regions/santa-barbara-channel/water-sources.json').read_bytes()
     admit, substitutes, extra = water._read_sources(data, 'santa-barbara-channel')
     assert len(admit) == 10 and substitutes == []
@@ -668,6 +668,9 @@ def test_santa_barbara_water_sources_parse():
     rows = {index for cell, index in extra['admit_rows'] if cell == 'N30W120'}
     assert len(rows) == len(extra['admit_rows']) == 90
     assert {330, 370, 484, 836, 839, 840, 841, 842, 843, 1305, 1306, 1307, 1314, 1315, 1316} <= rows
+    closures = json.loads((repo_root() / 'regions/santa-barbara-channel/water-closures.json').read_bytes())
+    assert closures['region'] == 'santa-barbara-channel'
+    assert [row['id'] for row in closures['closures']] == ['edison-canal-north-end']
 
 
 def test_santa_monica_palos_verdes_water_sources_parse():
