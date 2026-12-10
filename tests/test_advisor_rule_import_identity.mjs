@@ -4,6 +4,7 @@
 // synthetic regulation files, the in-memory D1 from _advisor_d1.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const importer = await import('../scripts/advisor/import-rules.mjs');
@@ -64,4 +65,76 @@ test('refusal_precedes_sql_generation', {skip: sqliteUnavailable ?? false}, () =
   assert.throws(() => { const out = importer.rulesSql(importer.importRows(NOW, bad)); generated = true; sql.exec(out); }, {message: DUP});
   assert.equal(generated, false);
   assert.ok(JSON.stringify(sql.prepare('SELECT * FROM advisor_rules').all()) === before, 'stored rows unchanged');
+});
+
+test('dataset seed is a separate origin, safe to rerun at a different time', {skip: sqliteUnavailable ?? false}, t => {
+  const {sql} = advisorDatabase();
+  t.after(() => sql.close());
+  const all = () => sql.prepare('SELECT * FROM advisor_rules ORDER BY id').all();
+  sql.exec(importer.rulesSql(importer.importRows(NOW)));
+  const published = all();
+  const run = () => assert.fail('must not apply remotely');
+  const seed = now => importer.main(['--ca-rules-2026'], {now, log: text => sql.exec(text), run});
+  assert.throws(() => importer.main(['--ca-rules-2026', '--apply'], {run}), /only prints seed SQL/);
+  assert.equal(seed(NOW), 0);
+  const first = all();
+  const added = first.filter(r => r.import_origin === importer.DATASET_ORIGIN);
+  assert.equal(added.length, importer.datasetRows(NOW).length);
+  assert.ok(added.length > 0 && added.every(r => r.status === 'review' && r.reviewed_at.startsWith('2026-12-06')));
+  assert.deepEqual(first.filter(r => r.import_origin !== importer.DATASET_ORIGIN), published);
+  const version = () => sql.prepare("SELECT * FROM job_state WHERE key='advisor.pages.version'").get();
+  const before = version();
+  assert.equal(seed(NOW + 86400000), 0);
+  assert.deepEqual(all(), first);
+  assert.deepEqual(version(), before);
+  // Even a colliding ID with different content must not overwrite the other origin.
+  sql.exec(importer.rulesSql([{...added[0], id: published[0].id}], {origin: importer.DATASET_ORIGIN}));
+  assert.deepEqual(all(), first);
+});
+
+const preview = ['--ca-rules-2026', '--expect-database=skippercast'];
+
+test('preview dry run only reports target and count; a wrong target cannot apply', () => {
+  const lines = [];
+  const options = {now: NOW, log: line => lines.push(line), run: () => assert.fail('unexpected D1 write')};
+  assert.equal(importer.main(preview, options), 0);
+  assert.deepEqual(lines, [`database=skippercast rows=${importer.datasetRows(NOW).length}`]);
+  for (const flags of [
+    ['--ca-rules-2026', '--expect-database=other'], ['--expect-database=skippercast'],
+    [...preview, '--complete=california-central'],
+  ]) assert.throws(() => importer.main([...flags, '--apply'], options), /did not match the expected target/);
+});
+
+test('preview apply submits only the dated review batch to the pinned remote database', {skip: sqliteUnavailable ?? false}, t => {
+  const {sql} = advisorDatabase();
+  t.after(() => sql.close());
+  const lines = [];
+  const run = (cmd, args, options) => {
+    assert.equal(cmd, 'npx');
+    assert.deepEqual(args.slice(0, 7), ['--yes', 'wrangler@4.142.0', 'd1', 'execute', 'skippercast', '--remote', '--file']);
+    assert.equal(args[8], '--config');
+    assert.deepEqual(JSON.parse(readFileSync(args[9], 'utf8')), {});
+    assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe']);
+    sql.exec(readFileSync(args[7], 'utf8'));
+    return {status: 0, stdout: 'opaque provider response', stderr: 'opaque diagnostic'};
+  };
+  for (const now of [NOW, NOW + 86400000]) {
+    assert.equal(importer.main([...preview, '--apply'], {run, now, log: line => lines.push(line)}), 0);
+  }
+  const count = importer.datasetRows(NOW).length;
+  const rows = sql.prepare('SELECT status, import_origin, COUNT(*) AS n FROM advisor_rules GROUP BY status, import_origin').all();
+  assert.deepEqual(rows.map(row => [row.status, row.import_origin, row.n]), [['review', importer.DATASET_ORIGIN, count]]);
+  assert.deepEqual(lines, Array(2).fill(`Imported rules batch rows: ${count}`));
+});
+
+test('preview apply stops on provider failure without printing raw diagnostics', () => {
+  for (const [stdout, message] of [
+    [JSON.stringify({error: {status: 403, text: 'opaque response'}}), /^NEEDS G: .*Account > D1 > Edit/],
+    ['opaque response', /^Private-preview D1 rules import failed;/],
+  ]) {
+    const run = () => ({status: 1, stdout, stderr: 'opaque diagnostic'});
+    const log = () => assert.fail('false import receipt');
+    assert.throws(() => importer.main([...preview, '--apply'], {run, log}), error =>
+      message.test(error.message) && !error.message.includes('opaque'));
+  }
 });

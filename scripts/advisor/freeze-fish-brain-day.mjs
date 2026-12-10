@@ -10,8 +10,8 @@
 // each wave partition (swell, secondary swell, wind sea: ft, s, direction FROM). Both model runs and the feed's issue time
 // are kept, so the evaluator can say how old the forecast was when it was issued. Alerts: the daily feed's NWS active-alert
 // audit for the region's coastal and offshore zones, as checked. Closures: every index place screened against the daily
-// feed's CDFW DS582 protected-area polygons (a shore place by every vertex of its public beach line, a sea cell by its
-// centre and radius): `inside` (wholly in one), `touches` (part in or within 200 m) or clear. The two input files are bound
+// feed's CDFW DS582 protected-area polygons (a shore place by every vertex of its public beach line, a sea cell or a pier
+// by its centre and radius): `inside` (wholly in one), `touches` (part in or within 200 m) or clear. The two input files are bound
 // by sha256. Public inputs only: no profile, request or private place.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -77,7 +77,10 @@ export function freezeDay({intelText, dailyText, date, root = ROOT}) {
   const intel = JSON.parse(intelText), daily = JSON.parse(dailyText);
   const region = JSON.parse(readFileSync(new URL(`regions/${intel.region_id}/region.json`, root), 'utf8'));
   const index = JSON.parse(readFileSync(new URL('catalog/advisor/fish-brain-spots.json', root), 'utf8'));
-  const habitat = JSON.parse(readFileSync(new URL(`catalog/shore-habitat/${intel.region_id}.geojson`, root), 'utf8'));
+  const reviewed = JSON.parse(readFileSync(new URL(`catalog/shore-habitat/${intel.region_id}.geojson`, root), 'utf8'));
+  // Wave 2 (AGE-2378): the public shore places the index adds are screened too (catalog/advisor/fish-brain-shore-public.geojson).
+  const pub = JSON.parse(readFileSync(new URL('catalog/advisor/fish-brain-shore-public.geojson', root), 'utf8'));
+  const habitat = {...reviewed, features: [...reviewed.features, ...(pub.regionId === intel.region_id ? pub.features : [])]};
   const f = intel.forecast, names = f.requested_points.map(p => p[0]);
   const wind = f.models[WIND_MODEL], wave = f.models[WAVE_MODEL];
   if (!wind || !wave) throw new Error('the intelligence feed has no GFS wind or GFS-Wave model');
@@ -133,7 +136,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT}) {
     },
     direction: 'from', units: {height: 'ft', period: 's', speed: 'kn', direction: 'deg true'},
     points, alerts,
-    closures: {source: 'CDFW DS582', checked_at: closuresChecked, places: closureScreen(features, habitat, index.sea)},
+    closures: {source: 'CDFW DS582', checked_at: closuresChecked, places: closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])])},
   };
 }
 

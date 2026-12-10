@@ -16,6 +16,7 @@ from tests.integration.test_deploy_source import guard
 
 WORKFLOW = (ROOT / '.github/workflows/deploy-cloudflare.yml').read_text()
 SOURCE, DEPLOY = WORKFLOW.split('\n  deploy:', 1)
+RULES_JOB = DEPLOY.split('\n  import_rules:', 1)[1].split('\n  stage_relief:', 1)[0]
 SCRIPT = textwrap.dedent(SOURCE.split("          python3 - <<'PY'\n", 1)[1].split('\n          PY', 1)[0])
 DEPLOY_JOB, AFTER = DEPLOY.split('\n  report:', 1)
 REPORT, ROLLBACK = AFTER.split('\n  rollback:', 1)
@@ -30,6 +31,38 @@ def commit(sha, *parents):
 
 
 HISTORY = [commit(E, D), commit(D, C, T), commit(T, C), commit(C, B), commit(B, A), commit(A)]
+
+
+class RulesImportJobTests(unittest.TestCase):
+    def test_apply_follows_a_successful_unheld_deploy_and_a_verified_dry_run(self):
+        gate, steps = RULES_JOB.split('    steps:', 1)
+        for required in ("needs: [source, deploy]", "github.ref == 'refs/heads/main'", 'github.ref_protected',
+                         "needs.deploy.result == 'success'", "needs.deploy.outputs.held == 'false'",
+                         "needs.deploy.outputs.deployed == 'true'"):
+            self.assertIn(required, gate)
+        self.assertIn('ref: ${{ needs.source.outputs.sha }}', steps)
+        dry, apply = steps.split('      - name: Apply the review-only dated rules batch', 1)
+        self.assertNotIn('secrets.CLOUDFLARE_API_TOKEN', dry)
+        self.assertIn("if: steps.rules.outputs.changed == 'true'", apply)
+        self.assertIn('--expect-database=skippercast --apply', apply)
+
+    def test_dry_run_rejects_wrong_target_empty_batch_and_extra_output(self):
+        dry = RULES_JOB.split('      - name: Dry-run and verify the private-preview database', 1)[1]
+        body = dry.split('        run: |\n', 1)[1].split('      - name: Apply', 1)[0]
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / 'dry-run.bash'
+            script.write_text('node() { printf "%s\\n" "$SYNTHETIC_PLAN"; }\n' + textwrap.dedent(body))
+            for receipt, accepted in [('database=skippercast rows=3', True), ('database=other rows=3', False),
+                                      ('database=skippercast rows=0', False),
+                                      ('database=skippercast rows=3\nextra diagnostic', False)]:
+                with self.subTest(receipt=receipt):
+                    result = subprocess.run(['bash', '-eo', 'pipefail', script], text=True, capture_output=True,
+                                            env={'GITHUB_RUN_ATTEMPT': '1', 'SYNTHETIC_PLAN': receipt}, check=False)
+                    self.assertEqual(result.returncode == 0, accepted)
+                    if accepted:
+                        self.assertEqual(result.stdout, 'Dry-run rules batch rows: 3\n')
+                    else:
+                        self.assertNotIn(receipt, result.stdout + result.stderr)
 
 
 def run(sha, run_id, status='completed', conclusion: str | None = 'success', **extra):

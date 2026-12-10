@@ -49,6 +49,42 @@ APPLY = ['--pr', '42', '--head', 'a' * 40, '--region', 'test-region', '--preview
          '--out', '.', '--apply']
 
 
+@pytest.mark.parametrize('change', [None, 'stamp only', 'feature', 'other provenance', 'local stamped', 'missing local'])
+def test_r8_body_states_the_checked_contour_stamp(tmp_path, monkeypatch, change):
+    # A first Central preview stamps review_expires/review_days into the staged pair (AGE-1668 R8 RETURN).
+    args = SimpleNamespace(pr=42, head='a' * 40, region='test-region', preview_run=321, out=tmp_path)
+    local = {'type': 'FeatureCollection', 'provenance': {'region_id': 'test-region'},
+             'features': [{'id': 'f1', 'properties': {'depth_ft': 60}}]}
+    staged = json.loads(json.dumps(local))
+    if change != 'stamp only':
+        staged['provenance'].update(review_expires='2027-03-09', review_days=90)
+    if change == 'feature':
+        staged['features'][0]['properties']['depth_ft'] = 61
+    elif change == 'other provenance':
+        staged['provenance']['region_id'] = 'elsewhere'
+    elif change == 'local stamped':
+        local['provenance']['review_days'] = 90
+    folder = tmp_path / 'test-region' / 'layers' / 'contours'
+    folder.mkdir(parents=True)
+    names = ('contours.geojson', 'contours-overview.geojson')
+    for name in names[:1 if change == 'missing local' else 2]:
+        (folder / name).write_text(json.dumps(local))
+    staged_raw = json.dumps(staged, sort_keys=True).encode()
+    monkeypatch.setattr(op, 'blob', lambda head, path: staged_raw)
+    pointer = {'style': {'contours': 'c' * 64}, 'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
+    assert op.contour_lines(args, {'style': {'contours': None}}) == op.contour_lines(args, {}) == ''
+    if change in (None, 'stamp only'):
+        note = op.contour_lines(args, pointer)
+        body = op.review_request(args, b'{}', pointer, 'https://stage.fixture', note)[1]
+        assert note in body and body.index(note) < body.index('Verify the chain')
+        stamp = ' plus only provenance.review_expires="2027-03-09" and provenance.review_days=90'
+        assert note.count(stamp) == (2 if change is None else 0)
+        assert note.count(hashlib.sha256(staged_raw).hexdigest()) == 2 and 'compare by content' in note
+    else:
+        with pytest.raises(op.Refusal, match='missing' if change == 'missing local' else 'beyond the expiry stamp'):
+            op.contour_lines(args, pointer)
+
+
 @pytest.mark.parametrize('legacy', [False, True])
 def test_two_preview_runs_read_their_own_pointer_without_using_production(monkeypatch, legacy):
     fixtures = [SimpleNamespace(region=region, head=digit * 40, preview_run=i, pr=i, out='fixture')

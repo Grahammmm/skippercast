@@ -530,7 +530,7 @@ _BULK_FIELDS_ORDER = ('DAT_SET_CR', 'SOURCE_ID', 'SRC_CITA', 'SRC_DATE', 'HOR_AC
 
 @pytest.mark.parametrize('case', ['open east and admitted row', 'no open east', 'no admitted row',
                                   'admitted row already gated', 'open east outside frame', 'admitted row absent',
-                                  'cited collection year', 'uncited collection year'])
+                                  'cited collection year', 'uncited collection year', 'null open east'])
 def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
     """A coast that leaves the east edge needs a pinned open-east latitude; a named NOAA row lacking a source ID
     closes a gap only when water-sources.json admits it. Both are listed approximate; the inland edge stays checked."""
@@ -554,6 +554,8 @@ def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
         doc['open_east_below_lat'] = 38.05
     elif case == 'admitted row absent':
         doc['admit_noaa_rows'][0]['rows'] = [1, 7]
+    elif case == 'null open east':
+        doc['open_east_below_lat'] = None
     sources = held.config.parent / water.SOURCES
     sources.write_text(json.dumps(doc))
     code = cli.main(['water', '--out', str(held.out), '--region', _REGION, '--region-config', str(held.config),
@@ -562,7 +564,8 @@ def test_bulk_cusp_open_east_and_admitted_rows(held, monkeypatch, case):
     reasons = {'no open east': 'still reaches the east frame', 'no admitted row': 'still reaches the east frame',
                'admitted row already gated': 'which the gate already admits',
                'open east outside frame': 'strictly inside the frame', 'admitted row absent': "('N35W125', 7)",
-               'uncited collection year': 'lacks a source date'}
+               'uncited collection year': 'lacks a source date',
+               'null open east': 'open_east_below_lat must be a finite latitude'}
     if case in reasons:
         assert code == 4 and receipt['status'] == 'held' and reasons[case] in receipt['held_reason']
         _no_output(held.region)
@@ -683,3 +686,155 @@ def test_san_pedro_orange_county_water_sources_parse():
     assert len(admit) == 21 and 'GC11920' in admit and substitutes == []
     assert extra['open_east_below_lat'] is None
     assert sorted(index for _, index in extra['admit_rows']) == [777, 778, 779, 786, 1372, 1374]
+
+
+def test_bodega_point_reyes_water_sources_parse():
+    """The reviewed Bodega admission adds only the 26 Bodega Harbor rim rows; the harbour entrance is not closed."""
+    data = (repo_root() / 'regions/bodega-point-reyes/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'bodega-point-reyes')
+    assert admit == set() and substitutes == [] and extra['open_east_below_lat'] is None
+    assert sorted(extra['admit_rows']) == [('N35W125', index) for index in range(5645, 5671)]
+    closures = json.loads((repo_root() / 'regions/bodega-point-reyes/water-closures.json').read_bytes())
+    assert 'bodega-harbor-entrance' not in {row['id'] for row in closures['closures']}
+
+
+def test_san_diego_water_sources_parse():
+    """The reviewed San Diego admission adds the 34 bay-rim/Coronado rows (not 1357/1358) and closes three bay gaps."""
+    data = (repo_root() / 'regions/san-diego/water-sources.json').read_bytes()
+    admit, substitutes, extra = water._read_sources(data, 'san-diego')
+    assert 'GC10871' in admit and [row['id'] for row in substitutes] == ['ca1101a-gc10871-mhw']
+    rows = {index for cell, index in extra['admit_rows'] if cell == 'N30W120'}
+    assert len(extra['admit_rows']) == len(rows) == 34 and {14, 794, 1297, 1299} <= rows
+    assert not rows & {1357, 1358} and not rows & {795, 797, 805}  # HOR_ACC 18 m rows; CA1101A replaces the others.
+    closures = json.loads((repo_root() / 'regions/san-diego/water-closures.json').read_bytes())
+    assert closures['region'] == 'san-diego'
+    assert {row['id'] for row in closures['closures']} == {'sweetwater-river-channel', 'ballast-point-gap', 'la-playa-gap'}
+
+
+_SOUTH_WEST, _SOUTH_EAST = '12/682/1580', '12/683/1580'  # Needed only by a frame grown 1 km.
+_HARBOUR = Point(-119.975, 38.035)  # Meets the ocean only round a breakwater end north of the frame (38.04).
+
+
+def _harbour_tiles():
+    # The breakwater crosses the 682/683 tile seam at -119.9707; both halves meet within close_m.
+    return {_WEST: [_line(_WEST, '18', (-119.9707, 38.03), (-119.985, 38.03), (-119.985, 38.045))],
+            _EAST: [_coast(), _ISLAND, _line(_EAST, '18', (-119.962, 38.03), (-119.9707, 38.03))],
+            _SOUTH_WEST: None, _SOUTH_EAST: [_line(_SOUTH_EAST, '18', (-119.962, 37.998), (-119.962, 37.97))],
+            _DECOY: [_off_frame_coast('2')]}
+
+
+def _write_pad(inputs, pad=1, region=_REGION, **extra):
+    path = inputs.config.parent / water.FRAME_PAD
+    path.write_text(json.dumps({'region': region, 'connect_pad_km': pad, 'reason': 'synthetic frame-cut harbour',
+                                **extra}))
+    return path
+
+
+def test_C5_frame_pad_keeps_a_frame_cut_harbour(held, tmp_path):
+    """C5: A pinned water-frame.json pad keeps a harbour cut off by the frame edge; output stays in the frame."""
+    held.write(_harbour_tiles())
+    assert _run(held) == 0
+    plain = shape(json.loads(_output_paths(held.region)[0].read_bytes())['features'][0]['geometry'])
+    assert not plain.contains(_HARBOUR) and plain.contains(Point(-119.99, 38.02))
+
+    path = _write_pad(held)
+    padded_out = tmp_path / 'padded-out'
+    assert _run(held, padded_out) == 0
+    region = padded_out / _REGION
+    receipt = _receipt(region)
+    assert {'path': str(path), 'role': 'water-frame', 'sha256': _sha(path)} in receipt['inputs']
+    geojson, report_path = _output_paths(region)
+    ocean = shape(json.loads(geojson.read_bytes())['features'][0]['geometry'])
+    assert ocean.contains(_HARBOUR) and ocean.contains(Point(-119.99, 38.02))
+    assert not ocean.contains(Point(-119.955, 38.02)) and not ocean.contains(Point(-119.967, 38.02))
+    assert water.box(*_FRAME).covers(ocean) and ocean.contains(plain.buffer(-1e-5))
+    report = json.loads(report_path.read_bytes())
+    assert report['frame_wgs84'] == _BOUNDS
+    assert report['inputs']['water_frame'] == {'sha256': _sha(path), 'approximate_connect_pad_km': 1}
+    assert report['report']['approximate_connect_pad_km'] == 1
+    w, s, e, n = report['report']['connect_frame_wgs84']
+    assert w < _FRAME[0] and s < _FRAME[1] and e > _FRAME[2] and n > _FRAME[3]
+    assert report['report']['unlisted_beyond_bound'] == []
+
+
+def test_C5_frame_pad_passes_an_open_east_latitude(held, tmp_path):
+    """C5: open_east_below_lat in water-frame.json reaches ocean_polygon and is listed approximate.
+
+    Here the grown east edge south of 38.01 is land, so the ocean equals the pad-only run.
+    """
+    held.write(_harbour_tiles())
+    _write_pad(held)
+    assert _run(held) == 0
+    pad_only = json.loads(_output_paths(held.region)[0].read_bytes())
+    path = _write_pad(held, open_east_below_lat=38.01)
+    out = tmp_path / 'open-east-out'
+    assert _run(held, out) == 0
+    geojson, report_path = _output_paths(out / _REGION)
+    assert json.loads(geojson.read_bytes()) == pad_only
+    report = json.loads(report_path.read_bytes())
+    assert report['inputs']['water_frame'] == {'sha256': _sha(path), 'approximate_connect_pad_km': 1,
+                                               'approximate_open_east_below_lat': 38.01}
+    assert report['report']['approximate_open_east_below_lat'] == 38.01
+
+
+def test_C5_frame_pad_needs_listed_tiles(held, capsys):
+    """C5: Tiles the grown frame needs are held like frame tiles when the manifest lists none."""
+    path = _write_pad(held)
+    assert _run(held) == 4
+    reason = (f"shoreline manifest lists no served or unavailable row for frame tiles "
+              f"['{_SOUTH_WEST}', '{_SOUTH_EAST}']")
+    receipt = _receipt(held.region)
+    assert capsys.readouterr() == (f'[water] HELD generation {receipt["generation"][:12]}: {reason}\n', '')
+    assert receipt['inputs'] == [*_inputs(held), {'path': str(path), 'role': 'water-frame', 'sha256': _sha(path)}]
+    _no_output(held.region)
+
+
+@pytest.mark.parametrize('pad,region,reason', [
+    pytest.param(0, _REGION, 'connect_pad_km must be a number in (0, 10]', id='C5: hold a zero pad'),
+    pytest.param(25, _REGION, 'connect_pad_km must be a number in (0, 10]', id='C5: hold an oversized pad'),
+    pytest.param(1, 'other-region', "lists region 'other-region'", id='C5: hold another region pad'),
+])
+def test_C5_frame_pad_refusals(held, capsys, pad, region, reason):
+    held.write(_harbour_tiles())
+    _write_pad(held, pad, region)
+    assert _run(held) == 4
+    assert _receipt(held.region)['held_reason'] == f'unreadable {water.FRAME_PAD}: {reason}'
+    _no_output(held.region)
+
+
+@pytest.mark.parametrize('lat', [pytest.param('38.01', id='C5: hold a text latitude'),
+                                 pytest.param(True, id='C5: hold a boolean latitude'),
+                                 pytest.param(None, id='C5: hold a null latitude')])
+def test_C5_frame_pad_holds_a_bad_open_east_latitude(held, lat):
+    held.write(_harbour_tiles())
+    _write_pad(held, open_east_below_lat=lat)
+    assert _run(held) == 4
+    assert _receipt(held.region)['held_reason'] == (
+        f'unreadable {water.FRAME_PAD}: open_east_below_lat must be a finite latitude')
+    _no_output(held.region)
+
+
+def test_C5_frame_pad_is_tile_path_only(held, monkeypatch):
+    monkeypatch.setattr(water, '_BULK_ARCHIVES', {})
+    _write_pad(held)
+    assert cli.main(['water', '--out', str(held.out), '--region', _REGION, '--region-config', str(held.config),
+                     '--shoreline-bulk', str(held.dir)]) == 4
+    assert _receipt(held.region)['held_reason'] == f'{water.FRAME_PAD} applies only to --shoreline-manifest'
+
+
+def test_monterey_water_frame_parses():
+    """The reviewed Monterey pad is 2 km: 1 km stops short of Point Pinos (36.637) above the 36.625 frame edge."""
+    doc = json.loads((repo_root() / 'regions/monterey-point-sur' / water.FRAME_PAD).read_bytes())
+    assert doc['region'] == 'monterey-point-sur' and water._check_pad(doc['connect_pad_km']) == 2
+    frame = water._frame_bounds(json.loads((repo_root() / 'regions/monterey-point-sur/region.json').read_bytes())['bounds'])
+    assert frame[3] == 36.625 and water._pad_frame(frame, 2)[3] > 36.637 > water._pad_frame(frame, 1)[3]
+
+
+def test_point_arguello_water_frame_parses():
+    """The reviewed Point Arguello pad reaches south of Point Conception (34.449); the east edge opens below 34.47."""
+    doc = json.loads((repo_root() / 'regions/point-arguello-conception' / water.FRAME_PAD).read_bytes())
+    assert doc['region'] == 'point-arguello-conception' and water._check_pad(doc['connect_pad_km']) == 1
+    frame = water._frame_bounds(json.loads((repo_root() / 'regions/point-arguello-conception/region.json')
+                                           .read_bytes())['bounds'])
+    assert frame[1] == 34.45 and water._pad_frame(frame, 1)[1] < 34.449
+    assert frame[1] < doc['open_east_below_lat'] < frame[3]

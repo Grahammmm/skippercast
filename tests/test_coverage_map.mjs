@@ -72,7 +72,7 @@ async function loadPage(mock, name, fetcher, {lang = 'en', heading, list = listH
 
 test('published regions are sorted, mapped within the viewBox, and linked exactly', () => {
   const model = coverageModel(index);
-  assert.equal(model.rows.length, 16);
+  assert.equal(model.rows.length, 22);
   assert.equal(model.rows.filter(r => r.status === 'active').length, 1);
   assert.equal(model.skipped, 0);
   for (let i = 1; i < model.rows.length; i++) assert.ok(model.rows[i - 1].bounds[3] >= model.rows[i].bounds[3]);
@@ -80,7 +80,7 @@ test('published regions are sorted, mapped within the viewBox, and linked exactl
   const view = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
   assert.ok(view);
   const boxes = [...svg.matchAll(/<rect class="cov-(active|preview)" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)];
-  assert.equal(boxes.length, 16);
+  assert.equal(boxes.length, 22);
   for (const [, , sx, sy, sw, sh] of boxes) {
     const [x, y, w, h] = [sx, sy, sw, sh].map(Number);
     assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= +view[1] + 1e-9 && y + h <= +view[2] + 1e-9);

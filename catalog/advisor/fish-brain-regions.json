@@ -82,7 +82,7 @@
     {
       "id": "channel-islands-north",
       "name": "Northern Channel Islands",
-      "status": "draft",
+      "status": "preview",
       "timezone": "America/Los_Angeles",
       "jurisdiction_id": "california-southern",
       "marine_zones": [
@@ -95,16 +95,13 @@
         "name": "Northern Channel Islands"
       },
       "feed": {
-        "region_id": "southern-california",
-        "name": "Southern California",
+        "region_id": "channel-islands-north",
+        "name": "Northern Channel Islands",
         "jurisdiction_id": "california-southern",
-        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
-        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/channel-islands-north/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/channel-islands-north/intelligence.json"
       },
-      "broader": {
-        "id": "southern-california",
-        "name": "Southern California"
-      },
+      "broader": null,
       "relief_pointer": false
     },
     {
@@ -235,7 +232,7 @@
     {
       "id": "outer-islands-borderland",
       "name": "Outer islands and Borderland",
-      "status": "draft",
+      "status": "preview",
       "timezone": "America/Los_Angeles",
       "jurisdiction_id": "california-southern",
       "marine_zones": [
@@ -247,16 +244,13 @@
         "name": "Santa Catalina Island"
       },
       "feed": {
-        "region_id": "southern-california",
-        "name": "Southern California",
+        "region_id": "outer-islands-borderland",
+        "name": "Outer islands and Borderland",
         "jurisdiction_id": "california-southern",
-        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
-        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/outer-islands-borderland/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/outer-islands-borderland/intelligence.json"
       },
-      "broader": {
-        "id": "southern-california",
-        "name": "Southern California"
-      },
+      "broader": null,
       "relief_pointer": false
     },
     {
@@ -335,7 +329,7 @@
     {
       "id": "san-diego",
       "name": "San Diego",
-      "status": "draft",
+      "status": "preview",
       "timezone": "America/Los_Angeles",
       "jurisdiction_id": "california-southern",
       "marine_zones": [
@@ -347,22 +341,19 @@
         "name": "La Jolla / Point Loma"
       },
       "feed": {
-        "region_id": "southern-california",
-        "name": "Southern California",
+        "region_id": "san-diego",
+        "name": "San Diego",
         "jurisdiction_id": "california-southern",
-        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
-        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/san-diego/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/san-diego/intelligence.json"
       },
-      "broader": {
-        "id": "southern-california",
-        "name": "Southern California"
-      },
+      "broader": null,
       "relief_pointer": false
     },
     {
       "id": "san-pedro-orange-county",
       "name": "San Pedro Bay–Orange County",
-      "status": "draft",
+      "status": "preview",
       "timezone": "America/Los_Angeles",
       "jurisdiction_id": "california-southern",
       "marine_zones": [
@@ -374,22 +365,19 @@
         "name": "Newport / Huntington"
       },
       "feed": {
-        "region_id": "southern-california",
-        "name": "Southern California",
+        "region_id": "san-pedro-orange-county",
+        "name": "San Pedro Bay–Orange County",
         "jurisdiction_id": "california-southern",
-        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
-        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/san-pedro-orange-county/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/san-pedro-orange-county/intelligence.json"
       },
-      "broader": {
-        "id": "southern-california",
-        "name": "Southern California"
-      },
-      "relief_pointer": false
+      "broader": null,
+      "relief_pointer": true
     },
     {
       "id": "santa-barbara-channel",
       "name": "Santa Barbara Channel",
-      "status": "draft",
+      "status": "preview",
       "timezone": "America/Los_Angeles",
       "jurisdiction_id": "california-southern",
       "marine_zones": [
@@ -401,16 +389,13 @@
         "name": "Santa Barbara / Goleta"
       },
       "feed": {
-        "region_id": "southern-california",
-        "name": "Southern California",
+        "region_id": "santa-barbara-channel",
+        "name": "Santa Barbara Channel",
         "jurisdiction_id": "california-southern",
-        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
-        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/santa-barbara-channel/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/santa-barbara-channel/intelligence.json"
       },
-      "broader": {
-        "id": "southern-california",
-        "name": "Southern California"
-      },
+      "broader": null,
       "relief_pointer": false
     },
     {
@@ -441,7 +426,7 @@
     {
       "id": "santa-monica-palos-verdes",
       "name": "Santa Monica Bay–Palos Verdes",
-      "status": "draft",
+      "status": "preview",
       "timezone": "America/Los_Angeles",
       "jurisdiction_id": "california-southern",
       "marine_zones": [
@@ -453,17 +438,14 @@
         "name": "Santa Monica / Malibu"
       },
       "feed": {
-        "region_id": "southern-california",
-        "name": "Southern California",
+        "region_id": "santa-monica-palos-verdes",
+        "name": "Santa Monica Bay–Palos Verdes",
         "jurisdiction_id": "california-southern",
-        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/southern-california/latest.json",
-        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/southern-california/intelligence.json"
+        "daily_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/data/regions/santa-monica-palos-verdes/latest.json",
+        "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/santa-monica-palos-verdes/intelligence.json"
       },
-      "broader": {
-        "id": "southern-california",
-        "name": "Southern California"
-      },
-      "relief_pointer": false
+      "broader": null,
+      "relief_pointer": true
     },
     {
       "id": "shelter-cove-north-mendocino",

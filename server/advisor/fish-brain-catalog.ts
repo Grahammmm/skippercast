@@ -14,7 +14,7 @@
 // No other choice ever gets the pilot boat call (charter, kayak, shore, pier, spear, another region). Early, unproven:
 // drivers and profiles, not a score, catch odds or legal or navigational clearance. Pure: no I/O, no clock.
 import launchPoints from '../../catalog/launch-points.json' with {type: 'json'};
-import {audiencePlaybook, bestBetGrounds, homePorts, publicGrounds, speciesDrivers} from './data/catalog.ts';
+import {audiencePlaybook, bestBetGrounds, fishBrainSpots, homePorts, publicGrounds, speciesDrivers} from './data/catalog.ts';
 import {REEF_SPECIES} from './score/legal.ts';
 
 export const FISH_BRAIN_CATALOG_VERSION = 'fb03-catalog-v2';
@@ -101,22 +101,29 @@ export interface CatalogPlaces {entrances: CatalogPlace[]; launches: CatalogPlac
 
 const LAUNCHES = (launchPoints as {launch_points: {id: string; region: string; name: string; kind: string}[]}).launch_points;
 const PORTS = (homePorts as {ports: {id: string; region: string; name: string}[]}).ports;
+const SPOTS = fishBrainSpots as unknown as {region_id: string; shore: {habitat_id: string; area: string; substrate: string}[]};
+const SHORE_KIND: Record<string, string> = {sand: 'sandy beach', gravel: 'sand and gravel beach', rocky: 'rocky shore'};
+/** Wave 2 (AGE-2378): the public shore places of the spot index (one per place, index order) for its region. */
+const ENTRANCES: CatalogPlace[] = [...new Map(SPOTS.shore.map(s => [s.habitat_id,
+  {id: s.habitat_id, name: s.area, kind: SHORE_KIND[s.substrate] ?? 'shore'}])).values()];
 const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 /**
  * The public places the session-only trip controls (fish-brain-trip.ts) offer for a region: launches (the DBW facility list),
  * charter ports (catalog/home-ports.json) and named public grounds as destinations (public-grounds.json, the only place names
- * the advisor may say). No reviewed list of public foot entrances exists yet (FB04 indexes them): entrances is empty and missing.
+ * the advisor may say). Foot entrances are the spot index's public shore places (wave 2, AGE-2378) where it has a region;
+ * elsewhere entrances is empty and missing.
  */
 export function placesFor(regionId: string): CatalogPlaces {
   const grounds = own((publicGrounds as {regions: Record<string, {name: string; kind: string}[]>}).regions, regionId) ?? [];
   const places: CatalogPlaces = {
-    entrances: [],
+    entrances: regionId === SPOTS.region_id ? ENTRANCES.map(e => ({...e})) : [],
     launches: LAUNCHES.filter(l => l.region === regionId).map(l => ({id: l.id, name: l.name, kind: l.kind})),
     ports: PORTS.filter(p => p.region === regionId).map(p => ({id: p.id, name: p.name, kind: 'port'})),
     destinations: grounds.map(g => ({id: slug(g.name), name: g.name, kind: g.kind})),
-    missing: [{id: 'entrances', why: 'no reviewed list of public foot entrances for this area yet: shore, pier and spear trips cannot be placed'}],
+    missing: [],
   };
+  if (!places.entrances.length) places.missing.push({id: 'entrances', why: 'no reviewed list of public foot entrances for this area yet: shore, pier and spear trips cannot be placed'});
   if (!places.launches.length) places.missing.push({id: 'launches', why: 'no reviewed public launch for this area: no boat or kayak trip can start'});
   if (!places.ports.length) places.missing.push({id: 'ports', why: 'no reviewed charter port for this area'});
   if (!places.destinations.length) places.missing.push({id: 'destinations', why: 'no named public ground for this area: destination is open'});

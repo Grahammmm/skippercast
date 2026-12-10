@@ -46,20 +46,20 @@ test('map port dialog shares the picker; selection is local until Open and Escap
   const dialog = page.getByRole('dialog', {name: 'Change port'});
   await dialog.getByText(browse, {exact: true}).click();
   await dialog.getByRole('combobox', {name: 'California region', exact: true}).selectOption('san-diego');
-  await expect(dialog.getByRole('button', {name: 'Open region map'})).toBeDisabled();
+  await expect(dialog.getByRole('button', {name: 'Open preview map'})).toBeEnabled();
   await expect(page).toHaveURL(/region=morro-bay/);
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
   await expect(trigger).toBeFocused();
 });
 
-test('Spanish picker labels, gaps and draft action are translated', async ({page, v2}) => {
+test('Spanish picker labels, gaps and preview action are translated', async ({page, v2}) => {
   await v2.open('landing', {lang: 'es'});
   await page.getByText('Ver regiones de California y su cobertura', {exact: true}).click();
   const picker = page.getByRole('region', {name: 'Región de California'});
   await picker.getByLabel('Región de California', {exact: true}).selectOption('santa-cruz-monterey-bay');
   await expect(picker.locator('[data-coverage-layer=habitat]')).toContainText('Retenido para revisión');
   await picker.getByLabel('Región de California', {exact: true}).selectOption('san-diego');
-  await expect(picker).toContainText('Borrador · aún no disponible');
-  await expect(picker.getByRole('button', {name: 'Abrir mapa regional'})).toBeDisabled();
+  await expect(picker.locator('[data-coverage-region=san-diego]')).toContainText('Vista previa · cobertura incompleta');
+  await expect(picker.getByRole('button', {name: 'Abrir vista previa del mapa'})).toBeEnabled();
 });

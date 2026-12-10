@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "santa-barbara-channel",
   "name": "Santa Barbara Channel",
-  "status": "draft",
+  "status": "preview",
   "timezone": "America/Los_Angeles",
   "jurisdiction": "California \u00b7 Southern Groundfish Management Area",
   "bounds": [

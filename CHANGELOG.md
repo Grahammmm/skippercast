@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): one place can now be asked with the angler's own free time and limits instead of the stated defaults (surf limit ashore, gust limit on a pier, speed, range, fuel and sea limits by boat, paddle speed, range, wind and sea limits by kayak). The answer names what was changed. NWS alerts, beach hazards, closures, the rules table, the kayak small-craft rule and bar or entrance checks still apply whatever the limits.
+
+- Fish Brain (admin preview): a boat or kayak trip from Morro Bay is now skip when the offshore bar estimate (forecast seas plus Port San Luis tide predictions, the same estimate the Boat brief uses) reads hazardous at the departure or return crossing, for example long-period swell on the ebb. The estimate never clears the bar: every other Morro Bay answer still asks you to check the Coast Guard bar status before crossing. Early and unproven; not a bar report.
+
+- Fish Brain (admin preview): beach and pier answers now check the NWS beach-zone hazard alerts (High Surf, Beach Hazards, Rip Current, Coastal Flood) issued for the trip time. A beach answer is skip during any of them, whatever your surf limit. A pier is skip only during a High Surf Warning; a jetty or breakwater during high surf, beach hazards or coastal flood. With no current check, a beach or pier answer cannot be a go. Early and unproven; not a safety clearance.
+
+- Fish Brain species cards (admin preview): surfperch and striped bass now have peak beach months from the CDFG beach-fishing guides, plus the guides' tide and time-of-day advice (also for halibut) marked as a rough guide that never feeds a score. No veto or safety gate changed.
+
+- Six Southern California areas (Santa Barbara Channel, Northern Channel Islands, Santa Monica Bay-Palos Verdes, San Pedro Bay-Orange County, outer islands and Borderland, San Diego) open as browse previews. Their fishing rules use all 34 official Southern sources, rechecked 2026-12-09; 15 of them changed since the September review and are approved at their current text, with a full recheck due when the 2027 rules start on January 1. Marine protected areas are screened from the official CDFW layer.
+
 - Chart depth shading keeps the park tint on dry land without drawing it over water, where straight park boundaries could look like steps in the seabed.
 
 - The fleet AIS health check flags message silence after two hours. Listener heartbeat and processor alerts still use three hours.

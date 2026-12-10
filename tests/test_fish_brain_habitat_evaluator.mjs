@@ -17,11 +17,12 @@ import {build} from 'esbuild';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
-const DAY = read('../catalog/advisor/fish-brain-day.json');
-const WEEK = read('../catalog/advisor/fish-brain-week.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
+const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
 const HABITAT = read('../catalog/advisor/fish-brain-habitat.json');
 const {evaluateSpot, insideWindow, placeHabitat, SEARCH_CAP} = await import('../server/advisor/fish-brain-spot.ts');
 const wk = await import('../server/advisor/fish-brain-week.ts');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 const RULES = ['rockfish', 'lingcod', 'surfperch'].map(species => ({species, checked: '2026-11-30'}));
 const ENTRANCE = {'port-san-luis-launch': {source: 'test entrance review', reviewed_at: DAY.issued_at, applies: false}};
@@ -120,7 +121,7 @@ test('FB06: a record that claims coverage without its source, wording or a revie
   }
   // A cell truly inside the Point Buchon footprint (a test copy of the index with the near cell moved there) may carry
   // the class, but only under the window it lies in.
-  const [near] = [...INDEX.sea].sort((a, b) => a.corridor_nmi - b.corridor_nmi);
+  const [near] = INDEX.sea.filter(c => c.launch === SKIFF.launch).sort((a, b) => a.corridor_nmi - b.corridor_nmi);
   const buchon = HABITAT.sources.windows.find(w => w.id === 'point-buchon').footprint;
   const moved = {...INDEX, sea: INDEX.sea.map(c => c.id === near.id ? {...c, centre: buchon.centre} : c)};
   const inside = evaluateSpot(SKIFF, inputs({index: moved, habitat: fake('point-buchon', [near.id])}));
@@ -174,7 +175,7 @@ test('FB06: habitat never vetoes and never clears a hazard or a missing check', 
 });
 
 test('FB06: at equal status a boat cell with a measured layer ranks first; with both measured, the nearer one', () => {
-  const [near, far] = [...INDEX.sea].sort((a, b) => a.corridor_nmi - b.corridor_nmi);
+  const [near, far] = INDEX.sea.filter(c => c.launch === SKIFF.launch).sort((a, b) => a.corridor_nmi - b.corridor_nmi);
   const BIG = {...SKIFF, fuel_gal: 16};   // enough fuel for either sector
   assert.equal(evaluateSpot(BIG, inputs({habitat: HABITAT})).where.sector, near.sector);
   const r = evaluateSpot(BIG, inputs({habitat: editHabitat([near.id], notMeasured)}));

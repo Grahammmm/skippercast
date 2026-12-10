@@ -17,10 +17,11 @@ import {fishBrainSpots, fishBrainWeek as weekCatalog} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
 import {speciesLegal} from './score/legal.ts';
 import {doorRegions} from './fish-brain-door.ts';
-import {HABITAT, SPOT_PRESETS} from './fish-brain-spot-card.ts';
+import {BAR_INPUT, beachAlertsFor, ENTRANCE, HABITAT, LAUNCH_HOURS, SPOT_PRESETS, SURF, useSpotReplay, type SpotReplayFiles} from './fish-brain-spot-card.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
+import {localSurfAt} from './fish-brain-surf.ts';
 import {ClientError} from '../errors.ts';
-import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type ShoreRequest, type SpotDecision, type SpotIndex,
+import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type KayakRequest, type ShoreRequest, type SpotDecision, type SpotIndex,
   type SpotInputs, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 
 export const WEEK_RECIPE = 'fb05-week-v1';
@@ -28,7 +29,7 @@ export interface FrozenWeek extends Omit<FrozenDay, 'date' | 'points' | 'version
   version: string; region_id: string; today: string; horizon_days: number; timezone: string;
   dates: {date: string; points: FrozenDay['points'] | null; why?: string}[];
 }
-export type WeekTrip = Omit<ShoreRequest, 'date'> | Omit<BoatRequest, 'date'>;
+export type WeekTrip = Omit<ShoreRequest, 'date'> | Omit<BoatRequest, 'date'> | Omit<KayakRequest, 'date'>;
 /** Session-only corrections the angler confirmed ("too far"): a boat's round-trip ceiling, beaches left out. */
 export interface TooFar {below_nmi?: number | null; places?: string[]}
 export type DayState = 'not-free' | 'no-forecast' | 'no-trip' | 'call' | 'no-place';
@@ -42,8 +43,8 @@ export interface WeekResult {
   too_far: {question: string; apply: TooFar} | null; corrections: string[];
   data: SpotResult['data'] | null;
 }
-export interface WeekInputs {week: FrozenWeek; index: SpotIndex; rules: SpotRules; local_surf?: SpotInputs['local_surf']; entrance?: SpotInputs['entrance'];
-  habitat?: SpotInputs['habitat']; search_cap?: number; cache?: SpotInputs['cache']}
+export interface WeekInputs {week: FrozenWeek; index: SpotIndex; rules: SpotRules; local_surf?: SpotInputs['local_surf']; beach_alerts?: SpotInputs['beach_alerts']; entrance?: SpotInputs['entrance']; bar?: SpotInputs['bar'];
+  launch_hours?: SpotInputs['launch_hours']; habitat?: SpotInputs['habitat']; search_cap?: number; cache?: SpotInputs['cache']}
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
 const minutes = (hhmm: string): number | null => { const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm); return m ? +m[1]! * 60 + +m[2]! : null; };
@@ -114,7 +115,7 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
     if (start >= e0) return day('no-trip', `your free time on this date had passed by the replay time (${hhmm(now.min)} Pacific)`);
     if (!points) return day('no-forecast', `no forecast yet: ${why ?? 'the issued forecast has no hours for this date'}`);
     const result = evaluate({...req, date, available: {start: hhmm(start), end: req.available.end}} as SpotRequest,
-      {index, day: dayOf(week, date)!, rules: inp.rules, local_surf: inp.local_surf, entrance: inp.entrance, habitat: inp.habitat, search_cap: left, cache: inp.cache});
+      {index, day: dayOf(week, date)!, rules: inp.rules, local_surf: inp.local_surf, beach_alerts: inp.beach_alerts, entrance: inp.entrance, bar: inp.bar, launch_hours: inp.launch_hours, habitat: inp.habitat, search_cap: left, cache: inp.cache});
     left = Math.max(0, left - (result.search?.checked ?? 0));
     if (result.decision === 'no-call') return day('no-forecast', `no forecast yet for your free time: ${result.reasons[0] ?? 'not covered'}`, result);
     // FB04 ranks a hazard at one sector above another sector's missing hours: say when part of the free time is unknown.
@@ -152,7 +153,7 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
   const farthest = best?.result.trip?.round_trip_nmi ?? (reach?.length ? reach[reach.length - 1]! : null);
   const offer = req.mode === 'boat'
     ? farthest !== null ? {question: `Too far? Limit this trip to under ${farthest} nmi round trip for this visit?`, apply: {below_nmi: farthest}} : null
-    : !leftOut ? {question: `Too far? Leave ${areaOf(index, req.place)} out for this visit?`, apply: {places: [req.place]}} : null;
+    : req.mode === 'shore' && !leftOut ? {question: `Too far? Leave ${areaOf(index, req.place)} out for this visit?`, apply: {places: [req.place]}} : null;
   const data = (best?.result ?? out.find(d => d.result)?.result)?.data ?? null;
   return {label: SPOT_LABEL, recipe: WEEK_RECIPE, spot_recipe: SPOT_RECIPE, region_id: week.region_id, today: week.today, issued_at: week.issued_at,
     as_of: week.as_of ?? week.issued_at, covered, only_today: covered.length === 1 && covered[0] === week.today, headline, reasons: reasons.slice(0, 3),
@@ -160,7 +161,9 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
 }
 
 // ---- the admin route's request and card ----
-const WEEK = weekCatalog as unknown as FrozenWeek;
+let WEEK = weekCatalog as unknown as FrozenWeek;
+/** Wave 2 g (AGE-2378): serve (or, in a test, pin) one dated replay for the week and the spot card together. */
+export function useReplay(files: SpotReplayFiles & {week: FrozenWeek}): void { useSpotReplay(files); WEEK = files.week; }
 const INDEX = fishBrainSpots as unknown as SpotIndex;
 const DATE = /^\d{4}-\d{2}-\d{2}$/, PLACE = /^[a-z0-9-]{1,64}$/;
 export interface WeekAsk {region: string; preset: string; days: string[] | null; start: string | null; end: string | null; too_far: TooFar}
@@ -214,5 +217,5 @@ export async function fishBrainWeekCard(db: D1Database | null | undefined, now: 
       reach: null, too_far: null, corrections: [], data: null};
   }
   const rules = await weekRules(db, week.region_id, trip.species, week.dates.map(d => d.date), now);
-  return {...head, ...weekWindow(trip, ask.days, {week, index, rules, habitat: HABITAT, cache: FISH_BRAIN_CACHE}, ask.too_far)};
+  return {...head, ...weekWindow(trip, ask.days, {week, index, rules, local_surf: localSurfAt(SURF, index, week.as_of ?? week.issued_at), beach_alerts: beachAlertsFor(week.as_of ?? week.issued_at), entrance: ENTRANCE, bar: BAR_INPUT, launch_hours: LAUNCH_HOURS, habitat: HABITAT, cache: FISH_BRAIN_CACHE}, ask.too_far)};
 }

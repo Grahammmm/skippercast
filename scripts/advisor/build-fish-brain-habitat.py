@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = 'catalog/advisor/fish-brain-habitat.json'
 SPOTS = 'catalog/advisor/fish-brain-spots.json'
 SHORE_HABITAT = 'catalog/shore-habitat/morro-bay.geojson'
+PUBLIC_SHORE = 'catalog/advisor/fish-brain-shore-public.geojson'
 VERSION = 'fb06-habitat-v1'
 REGION = 'morro-bay'
 
@@ -366,7 +367,9 @@ def build(tile_dir, metadata_xml=None):
     spots_text = (ROOT / SPOTS).read_text()
     spots = json.loads(spots_text)
     habitat_text = (ROOT / SHORE_HABITAT).read_text()
-    geometry = shore_geometry(json.loads(habitat_text))
+    public_text = (ROOT / PUBLIC_SHORE).read_text()
+    # Wave 2 (AGE-2378): the public shore places sit beside the reviewed beaches in the spots index, in that order.
+    geometry = shore_geometry({'features': json.loads(habitat_text)['features'] + json.loads(public_text)['features']})
     mosaic = Mosaic(tile_dir)
     places = {}
     for s in spots['shore']:
@@ -420,7 +423,8 @@ def build(tile_dir, metadata_xml=None):
                                                                            'gentle_below': round(GRADE_GENTLE, 4)}},
         'built_from': {'spots': {'path': SPOTS, 'version': spots['version'],
                                  'sha256': hashlib.sha256(spots_text.encode()).hexdigest()},
-                       'shore_habitat': {'path': SHORE_HABITAT, 'sha256': hashlib.sha256(habitat_text.encode()).hexdigest()}},
+                       'shore_habitat': {'path': SHORE_HABITAT, 'sha256': hashlib.sha256(habitat_text.encode()).hexdigest()},
+                       'shore_public': {'path': PUBLIC_SHORE, 'sha256': hashlib.sha256(public_text.encode()).hexdigest()}},
         'sources': {'coned': coned, 'D0134': D0134, 'D0123': D0123,
                     # Each window's footprint (public headland reference point, square half-side in the build CRS), so the
                     # evaluator can check a place against it rather than trust a record's window id.

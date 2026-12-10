@@ -212,13 +212,16 @@ test('rules coverage pins scope and never counts unrelated gear or stale rows as
   const good = run([q, {...q, id: 'B', port: 'san-diego', tool_plan: [step('rockfish', 'southern-california')]},
     {...q, id: 'C', tool_plan: [step('license')]}, {...q, id: 'D', coverage_note: 'Needs a boundary check.'},
     {...q, id: 'E', tool_plan: [step('white-shark')], dated_rule_ids: ['white-shark-shore-gear-2026'],
-      citation: {...citation, source_any: ['California Fish and Game Commission']}}]);
+      citation: {...citation, source_any: ['California Fish and Game Commission']}},
+    {...q, id: 'F', as_of: '2026-12-07T18:00:00Z', citation: {source_any: ['CDFW'], date_any: ['2026-12-06']}},
+    {...q, id: 'G', citation: {source_any: ['CDFW'], date_any: ['2026-12-06']}},
+    {...q, id: 'H', as_of: '2026-12-06T18:00:00Z', citation: {source_any: ['CDFW'], date_any: ['2026-12-06']}}]);
   assert.equal(good.status, 0, good.stderr);
   assert.doesNotMatch(good.stdout, /Synthetic private question/);
   assert.equal(statSync(out).mode & 0o777, 0o600);
   const {rows, model_answers} = JSON.parse(readFileSync(out, 'utf8'));
   assert.equal(model_answers, 0);
-  assert.deepEqual(rows.map(r => r.status), ['gap', 'gap', 'gap', 'gap', 'source-date candidate']);
+  assert.deepEqual(rows.map(r => r.status), ['gap', 'gap', 'gap', 'gap', 'source-date candidate', 'source-date candidate', 'gap', 'source-date candidate']);
   assert.equal(rows[0].probes[0].trip_day, '2026-12-06');
   // The lingcod table row is stamped with the replay date (as_of 2026-12-05, which date_any accepts): that alone is no candidate.
   assert.deepEqual(rows[0].probes[0].matches, []);
@@ -229,6 +232,10 @@ test('rules coverage pins scope and never counts unrelated gear or stale rows as
   assert.deepEqual(rows[2].probes[0].matches, []);
   assert.match(rows[3].reasons.join(';'), /boundary check/);
   assert.equal(rows[4].probes[0].matches[0].dated_rule_id, 'white-shark-shore-gear-2026');
+  assert.ok(rows[5].probes[0].matches.some(r => r.import_origin === 'ca-rules-2026' && r.checked === '2026-12-06' && r.review_required));
+  assert.deepEqual(rows[6].probes[0].matches, [], 'a source checked after the replay cannot backfill its evidence');
+  assert.ok(rows[7].probes[0].replay_stamped > 0);
+  assert.ok(rows[7].probes[0].matches.every(r => r.import_origin === 'ca-rules-2026'), 'same-day replay rows cannot masquerade as dataset rows');
   const previous = readFileSync(out, 'utf8');
   for (const [cases, extra, error] of [
     [[{...q, port: 'southern-california'}], [], /unknown home port/],

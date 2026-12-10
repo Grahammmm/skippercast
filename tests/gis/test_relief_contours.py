@@ -746,6 +746,19 @@ def test_region_stage_preserves_siblings_and_refuses_ineligible_mosaic_cells(tmp
     receipt = json.loads(first)
     assert receipt['status'] == 'ok' and receipt['attempt'] == 1 and receipts.check(r, 'contours').done
     if kit:
+        # Two admitted grids: one spawned process each gives the single-process trace exactly (AGE-2499).
+        ctx = receipts.StageContext(region=r, scope=None, upstream={
+            'select': receipts.check(r, 'select').receipt, 'mosaic.public': receipts.check(r, 'mosaic', 'public').receipt})
+        contours.plan(ctx)
+        traced = {}
+        # Room for two workers whatever the runner's MemAvailable (CI runners have < 16 GiB free).
+        monkeypatch.setattr(contours, '_mem_available', lambda: 64 * 2**30)
+        for workers in ('1', '2'):
+            monkeypatch.setenv(contours.CONTOUR_WORKERS_ENV, workers)
+            assert contours._contour_workers(2) == int(workers)
+            traced[workers] = receipts.canonical(contours.trace_v3(ctx.contour_job, ctx.contour_view))
+        assert traced['1'] == traced['2'] and b'"kind":"contour"' in traced['1']
+        monkeypatch.delenv(contours.CONTOUR_WORKERS_ENV)
         # Non-contour tokens and style IDs must not invalidate the real StageRun.
         from scripts.style.gen_style import group_digests
         from tests.unit.test_relief_package import inputs as package_inputs, run_package
@@ -851,6 +864,24 @@ def test_region_stage_preserves_siblings_and_refuses_ineligible_mosaic_cells(tmp
         assert native_lines and all(max(xs(f)) <= cut + 2 for f in native_lines)
         # The interpolated east keeps its coarse (overview-grade) lines instead of losing them.
         assert any(f['properties']['minzoom'] < 14 and max(xs(f)) > cut + 10 for f in mine)
+
+
+@pytest.mark.parametrize('env, memory, expected', [
+    ('', 64 * 2**30, 6), ('3', 64 * 2**30, 3), ('9', 64 * 2**30, 5), ('9', 12 * 2**30, 1), ('9', None, 1)])
+def test_contour_workers_stay_within_grids_and_memory(monkeypatch, env, memory, expected):
+    # Protects (AGE-2499): the per-grid pool never runs more processes than grids or than half of MemAvailable
+    # holds at 4 GiB each, and an unreadable MemAvailable falls back to the single-process trace.
+    pytest.importorskip('rasterio')
+    from skippercast.relief import contours
+
+    monkeypatch.setenv(contours.CONTOUR_WORKERS_ENV, env)
+    monkeypatch.setattr(contours.os, 'cpu_count', lambda: 24)
+    monkeypatch.setattr(contours, '_mem_available', lambda: memory)
+    assert contours._contour_workers(5 if env == '9' else 40) == expected
+    for bad in ('0', '-2', 'many'):
+        monkeypatch.setenv(contours.CONTOUR_WORKERS_ENV, bad)
+        with pytest.raises(ValueError, match='whole number'):
+            contours._contour_workers(5)
 
 
 @pytest.mark.parametrize('license_id', ['unknown', 'Unlicensed', ' unresolved ', 'metadata-review-needed'])

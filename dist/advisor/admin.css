@@ -147,6 +147,30 @@ a.admin-button { display: inline-flex; align-items: center; text-decoration: non
 .admin-slot.is-other { border-left-color: var(--line); }
 .admin-slot-time { font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
 .admin-slot-post { display: block; }
+
+/* AGE-2433: the Fish Brain ask and its answers (web/admin/fish-brain-ask.tsx), phone first */
+.fb-ask { margin: var(--space-4) 0; }
+.fb-ask-q { margin: var(--space-3) 0 var(--space-2); font-weight: var(--weight-semibold); color: var(--text); font-size: var(--text-15); }
+.fb-ask-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.fb-ask-modes .admin-button { padding: 0 var(--space-2); }
+.fb-ask-where { display: flex; flex-direction: column; }
+.fb-ask-where select { width: 100%; }
+.fb-ask-none { margin: var(--space-3) 0; padding: var(--space-2) var(--space-3); border-left: 4px solid var(--amber); background: var(--panel); }
+.fb-answer { margin: var(--space-3) 0; padding: var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.fb-answer-place { margin: 0; color: var(--muted); font-size: var(--text-13); }
+.admin-view .fb-answer-headline { margin: var(--space-1) 0 var(--space-2); font-size: var(--text-22); color: var(--text); }
+.admin-view .fb-answer-headline.is-go { color: var(--mint); }
+.admin-view .fb-answer-headline.is-rough { color: var(--coral); }
+.admin-view .fb-answer-headline.is-caution { color: var(--amber); }
+.fb-answer-window { font-variant-numeric: tabular-nums; }
+.fb-answer-where { margin: 0 0 var(--space-2); font-weight: var(--weight-semibold); }
+.fb-answer-reasons { margin: 0; padding-left: 1.2em; display: grid; gap: var(--space-1); }
+.fb-answer-assumed { margin: var(--space-3) 0 0; font-size: var(--text-13); }
+.fb-answer-recheck { margin: var(--space-2) 0 0; font-size: var(--text-13); color: var(--muted); }
+.fb-answer-details { margin-top: var(--space-3); border-top: 1px solid var(--line); }
+.fb-answer-details > summary, .fb-more > summary { cursor: pointer; min-height: var(--touch-min); display: flex; align-items: center; font-weight: var(--weight-semibold); color: var(--mint); }
+.fb-answer-details ul { padding-left: 1.2em; overflow-wrap: anywhere; }
+.fb-more { margin: var(--space-5) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--line); }
 @media (max-width: 900px) {
   .admin-week { grid-template-columns: 1fr; }
 }
