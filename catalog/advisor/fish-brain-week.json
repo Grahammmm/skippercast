@@ -632,6 +632,138 @@
      "how": "touches"
     }
    ]
+  },
+  "ends": {
+   "arroyo-de-la-cruz-beach-rocky-shore-1": [
+    [
+     -121.31427,
+     35.72385
+    ],
+    [
+     -121.31317,
+     35.72133
+    ]
+   ],
+   "arroyo-de-la-cruz-beach-rocky-shore-2": [
+    [
+     -121.31317,
+     35.72133
+    ],
+    [
+     -121.3132,
+     35.71857
+    ]
+   ],
+   "arroyo-de-la-cruz-beach-sandy-beach-1.1": [
+    [
+     -121.3132,
+     35.71857
+    ],
+    [
+     -121.31299,
+     35.71725
+    ]
+   ],
+   "arroyo-de-la-cruz-beach-sandy-beach-1.2": [
+    [
+     -121.31299,
+     35.71725
+    ],
+    [
+     -121.31385,
+     35.71597
+    ]
+   ],
+   "coleman-city-park-to-morro-rock-1.1": [
+    [
+     -120.86425,
+     35.37483
+    ],
+    [
+     -120.86457,
+     35.37267
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-1.1": [
+    [
+     -120.89367,
+     35.26413
+    ],
+    [
+     -120.89398,
+     35.26266
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-1.2": [
+    [
+     -120.89398,
+     35.26266
+    ],
+    [
+     -120.89455,
+     35.26237
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-2.1": [
+    [
+     -120.89455,
+     35.26237
+    ],
+    [
+     -120.89548,
+     35.26152
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-2.2": [
+    [
+     -120.89548,
+     35.26152
+    ],
+    [
+     -120.89489,
+     35.26028
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-3.1": [
+    [
+     -120.89557,
+     35.25899
+    ],
+    [
+     -120.8972,
+     35.25895
+    ]
+   ],
+   "coon-creek-beach-rocky-shore-3.2": [
+    [
+     -120.8972,
+     35.25895
+    ],
+    [
+     -120.89695,
+     35.25807
+    ]
+   ],
+   "coon-creek-beach-sandy-beach-1": [
+    [
+     -120.89489,
+     35.26028
+    ],
+    [
+     -120.89525,
+     35.25913
+    ]
+   ],
+   "coon-creek-beach-sandy-beach-2": [
+    [
+     -120.89525,
+     35.25913
+    ],
+    [
+     -120.89557,
+     35.25899
+    ]
+   ]
   }
  },
  "method": "Today plus the next 6 Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it. Wave systems at avila: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), as in freezeDay.",

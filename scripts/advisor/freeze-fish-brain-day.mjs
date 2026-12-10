@@ -12,8 +12,8 @@
 // audit for the region's coastal and offshore zones, as checked. Closures: every index place screened against the daily
 // feed's CDFW DS582 protected-area polygons (a shore place by every vertex of its public beach line, a sea cell or a pier
 // by its centre and radius): `inside` (wholly in one), `touches` (part in or within 200 m) or clear. Wave 2 (m): a shore
-// place that only touches one also gets each of its stretches screened on its own (closures.stretches), so the evaluator
-// can answer for the part at least 200 m outside. The two input files are bound
+// place that only touches one also gets each of its stretches screened on its own segments (closures.stretches), and each
+// clear stretch its two ends (closures.ends), so the evaluator can answer for that stretch. The two input files are bound
 // by sha256. Public inputs only: no profile, request or private place.
 //
 // Wave 2 e6 (AGE-2378): optionally (`--systems <gfswave.46215.bull>`) the GFS-Wave station bulletin of the same model run
@@ -63,34 +63,52 @@ const polygons = g => (g.type === 'Polygon' ? [g.coordinates] : g.type === 'Mult
 const inside = (q, g) => polygons(g).some(([outer, ...holes]) => inRing(q, outer) && !holes.some(h => inRing(q, h)));
 const edgeMetres = (q, g) => Math.min(...polygons(g).flat().flatMap(r => r.slice(1).map((p, i) => segMetres(q, r[i], p))));
 
-/** One set of shore points against every protected area: `inside` (all in one), `touches` (any in or within NEAR_M). */
-const pointsScreen = (mpas, pts) => mpas.flatMap(m => {
-  const flags = pts.map(q => inside(q, m.geometry) ? 'in' : edgeMetres(q, m.geometry) <= NEAR_M ? 'near' : 'out');
-  return flags.every(x => x === 'in') ? [{name: m.properties.NAME, how: 'inside'}] : flags.some(x => x !== 'out') ? [{name: m.properties.NAME, how: 'touches'}] : [];
-});
-
-/** Wave 2 (m): a line with a point at least every STEP_M along it, so a boundary crossing between two far vertices is
- *  sampled within STEP_M / 2 of it (well inside NEAR_M). */
-const STEP_M = 20;
-export function densify(points) {
-  const out = [points[0]];
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1], points[i]], k = Math.ceil(segMetres(a, b, b) / STEP_M);
-    for (let j = 1; j < k; j++) out.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]);
-    out.push(b);
-  }
-  return out;
+/** Wave 2 (m): metres between segments pq and ab (all [lon, lat]) in local metres about p; 0 when they meet (or lie on
+ *  one line, which is counted as meeting). The scale (111 320 m x cos(lat) per degree of longitude, 110 540 m per degree
+ *  of latitude) is a little under the WGS84 lengths on this coast, so a distance is never overstated. */
+export function segSegMetres(p, q, a, b) {
+  const kx = 111_320 * Math.cos(rad(p[1])), ky = 110_540;
+  const xy = r => [(r[0] - p[0]) * kx, (r[1] - p[1]) * ky];
+  const [P, Q, A, B] = [[0, 0], xy(q), xy(a), xy(b)];
+  const side = (o, u, v) => (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0]);
+  if (side(P, Q, A) * side(P, Q, B) <= 0 && side(A, B, P) * side(A, B, Q) <= 0) return 0;
+  const toSeg = (r, u, v) => {
+    const dx = v[0] - u[0], dy = v[1] - u[1], l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((r[0] - u[0]) * dx + (r[1] - u[1]) * dy) / l2)) : 0;
+    return Math.hypot(u[0] + t * dx - r[0], u[1] + t * dy - r[1]);
+  };
+  return Math.min(toSeg(P, A, B), toSeg(Q, A, B), toSeg(A, P, Q), toSeg(B, P, Q));
 }
+
+/** Wave 2 (m): one shore line (or several, never joined) against every protected area by its segments, not by sampled
+ *  points, so a boundary that passes between two vertices is never missed: `inside` (every vertex in one and no segment
+ *  meeting its edge), `touches` (a vertex in one, or a segment within NEAR_M of its edge) or nothing. */
+export function lineScreen(mpas, lines) {
+  const pts = lines.flat(), segs = lines.flatMap(l => (l.length > 1 ? l.slice(1).map((q, i) => [l[i], q]) : [[l[0], l[0]]]));
+  return mpas.flatMap(m => {
+    let near = Infinity;
+    edges: for (const r of polygons(m.geometry).flat()) for (let i = 1; i < r.length; i++) for (const [p, q] of segs) {
+      near = Math.min(near, segSegMetres(p, q, r[i - 1], r[i]));
+      if (near === 0) break edges;
+    }
+    const ins = pts.map(q => inside(q, m.geometry));
+    return ins.every(Boolean) && near > 0 ? [{name: m.properties.NAME, how: 'inside'}]
+      : ins.some(Boolean) || near <= NEAR_M ? [{name: m.properties.NAME, how: 'touches'}] : [];
+  });
+}
+
+const r5 = ([lon, lat]) => [Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5];
 
 /**
  * Wave 2 (m, AGE-2378): for each shore place the place screen says only touches a protected area (part in or within
- * NEAR_M, none wholly inside), every one of its index stretches (or pieces) screened on its own vertices, densified: an
- * empty list is a stretch at least NEAR_M outside every area on the published geometry. The stretch's points come from
- * the spots builder's own cut (stretchLines; a piece is its piece_of.vertices slice); a stretch the cut does not give
- * back with its vertex count is an error, never a clear stretch.
+ * NEAR_M, none wholly inside), every one of its index stretches (or pieces) screened on its own segments (lineScreen):
+ * `stretches[id]` empty is a stretch at least NEAR_M outside every area on the published geometry, and `ends[id]` gives
+ * that clear stretch's two ends (lon, lat, 5 decimals) so an answer can name it. The stretch's points come from the
+ * spots builder's own cut (stretchLines; a piece is its piece_of.vertices slice); a stretch the cut does not give back
+ * with its vertex count is an error, never a clear stretch.
  */
 export function stretchScreen(mpas, habitat, shore, places) {
-  const out = {};
+  const stretches = {}, ends = {};
   for (const f of habitat.features) {
     const hits = places[f.properties.id];
     if (!hits?.length || hits.some(h => h.how === 'inside')) continue;
@@ -99,18 +117,19 @@ export function stretchScreen(mpas, habitat, shore, places) {
       const line = lines.get(s.piece_of?.id ?? s.id);
       const pts = !line ? null : s.piece_of ? line.slice(s.piece_of.vertices[0], s.piece_of.vertices[1] + 1) : line;
       if (!pts || pts.length !== s.vertices) throw new Error(`stretch ${s.id} is not the spots builder's cut of ${f.properties.id}`);
-      out[s.id] = pointsScreen(mpas, densify(pts));
+      stretches[s.id] = lineScreen(mpas, [pts]);
+      if (!stretches[s.id].length) ends[s.id] = [r5(pts[0]), r5(pts[pts.length - 1])];
     }
   }
-  return out;
+  return {stretches, ends};
 }
 
-/** Closure screen for each place: [{name, how: 'inside' | 'touches'}], empty when clear. */
+/** Closure screen for each place: [{name, how: 'inside' | 'touches'}], empty when clear. Wave 2 (m): a shore place by
+ *  the segments of its public beach line (lineScreen), not by its vertices alone. */
 export function closureScreen(mpas, habitat, sea) {
   const out = {};
   for (const f of habitat.features) {
-    const pts = (f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates).flat();
-    out[f.properties.id] = pointsScreen(mpas, pts);
+    out[f.properties.id] = lineScreen(mpas, f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates);
   }
   for (const c of sea) {
     out[c.id] = mpas.flatMap(m => {
@@ -269,7 +288,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     },
     direction: 'from', units: {height: 'ft', period: 's', speed: 'kn', direction: 'deg true'},
     points, alerts,
-    closures: {source: 'CDFW DS582', checked_at: closuresChecked, places, stretches: stretchScreen(features, habitat, index.shore, places)},
+    closures: {source: 'CDFW DS582', checked_at: closuresChecked, places, ...stretchScreen(features, habitat, index.shore, places)},
   };
 }
 

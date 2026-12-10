@@ -54,7 +54,8 @@
 // never clears the bar either; the answer always says what the report on file read and when.
 //
 // Wave 2 m (AGE-2378): a shore place that only touches a protected area is answered for its stretches the frozen day
-// screened at least 200 m outside every area (closures.stretches); a go then says so and names the boundary as an unknown.
+// screened at least 200 m outside every area (closures.stretches, ends in closures.ends); a go then names that one stretch
+// by its ends, says it is the only part assessed, and names the boundary as an unknown.
 // A day without that screen, or a place with no such measured stretch, stays cannot-recommend as before.
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
@@ -98,7 +99,9 @@ export interface FrozenDay {
   closures: {source: string; checked_at: string | null; places: Record<string, {name: string; how: 'inside' | 'touches'}[]>;
     /** Wave 2 (m): for a shore place that only touches an area, each of its stretches screened on its own (empty: at least
      *  200 m outside every area). Absent in a day frozen before it: the whole place then stays unanswered. */
-    stretches?: Record<string, {name: string; how: 'inside' | 'touches'}[]>};
+    stretches?: Record<string, {name: string; how: 'inside' | 'touches'}[]>;
+    /** Wave 2 (m): each clear stretch's two ends ([lon, lat]), so a go names the one stretch it assessed. */
+    ends?: Record<string, [[number, number], [number, number]]>};
 }
 /** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
 export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
@@ -397,9 +400,10 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   if (alerts.active) return out('skip', [alerts.active]);
   if (beach.active) return out('skip', [beach.active]);
   // Wave 2 (m): a place that only touches an area is answered for its stretches the day screened at least 200 m outside
-  // every area; without that screen, or with none of its measured stretches clear, the whole place stays unanswered.
-  const screened = closures.length ? inp.day.closures.stretches : undefined;
-  const outside = screened ? stretches.filter(s => Array.isArray(screened[s.id]) && screened[s.id]!.length === 0) : [];
+  // every area and gave ends for; without that screen, or with none of its measured stretches clear, the whole place
+  // stays unanswered. A go then names the one stretch it assessed by its ends, never the rest of the beach.
+  const screened = closures.length ? inp.day.closures.stretches : undefined, ends = inp.day.closures.ends;
+  const outside = screened ? stretches.filter(s => Array.isArray(screened[s.id]) && screened[s.id]!.length === 0 && endsOf(ends?.[s.id])) : [];
   const areas = closures.map(c => c.name).join(', ');
   const pre = [closures.length && !outside.length ? `part of this beach touches ${areas}: only a checked portion could be fished` : null,
     alerts.unchecked ?? null, beach.unchecked ?? null, rules.missing ?? null].filter((x): x is string => !!x);
@@ -443,11 +447,21 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
     return out(decision, best.status === 'hazard' ? [...best.why, ...pre, why] : [...pre, ...best.why, why], placed);
   }
   const end = best.s + req.fish_min;
-  const part = outside.length ? `, only the part at least 200 m outside ${areas}` : '';
+  const part = outside.length ? endsOf(ends?.[best.stretch.id]) : null;
+  const only = part ? `the ${best.stretch.length_m} m stretch from ${part[0]} to ${part[1]}` : null;
   return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`],
-    outside.length ? {...placed, unknowns: [...placed.unknowns, {id: 'mpa_boundary', why: `this answer is for the part of this beach at least 200 m outside ${areas} on the published CDFW map, not a legal finding; where the boundary meets the beach is not marked here: check it on the CDFW map before fishing`}]} : placed),
-    instruction: `Fish the public ${area}${part} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific.`, window: {start: hhmm(best.s), end: hhmm(end)},
-    where: {area}, evidence: goEvidence(inp, ph)};
+    only ? {...placed, unknowns: [...placed.unknowns, {id: 'mpa_boundary', why: `this answer is for ${only} only, at least 200 m outside ${areas} on the published CDFW map, not a legal finding; the rest of this beach was not assessed for it, and where the boundary meets the beach is not marked here: check it on the CDFW map before fishing`}]} : placed),
+    instruction: `Fish the public ${area}${only ? `, only ${only} (at least 200 m outside ${areas}),` : ''} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific.`, window: {start: hhmm(best.s), end: hhmm(end)},
+    where: only ? {area, sector: only} : {area}, evidence: goEvidence(inp, ph)};
+}
+
+/** Wave 2 (m): a clear stretch's two ends as words ("35.45012° N, 120.90012° W"), or null when not two finite [lon, lat]. */
+function endsOf(e: unknown): [string, string] | null {
+  const ok = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'number' && Number.isFinite(x))
+    && Math.abs(p[0] as number) <= 180 && Math.abs(p[1] as number) <= 90;
+  if (!Array.isArray(e) || e.length !== 2 || !ok(e[0]) || !ok(e[1])) return null;
+  const words = ([lon, lat]: [number, number]) => `${Math.abs(lat).toFixed(5)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(5)}° ${lon < 0 ? 'W' : 'E'}`;
+  return [words(e[0]), words(e[1])];
 }
 
 const zoneMetres = (c: [number, number]) => Math.hypot((c[0] - ZONE.lon) * 111_320 * Math.cos(rad(ZONE.lat)), (c[1] - ZONE.lat) * 110_540);
