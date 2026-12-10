@@ -65,12 +65,9 @@ async function start(): Promise<void> {
   bindShellTitle(document);   // SC2052-05: the tab title in the page language, from here on
   effect(() => beginVerdictRegion(region.value));
   const host = document.getElementById('app');
-  if (host) {
-    host.replaceChildren();
-    // AGE-2481: the /next preview loads its own lazy chunk on that path only, so App and the live pages are unchanged.
-    if (location.pathname === '/next') void import('./Next.tsx').then(module => render(<module.Next />, host));
-    else render(<App />, host);
-  }
+  // AGE-2481: the /next preview loads its own lazy chunk on that path only (awaited there only), so App and the live pages are unchanged.
+  const AppShell = location.pathname === '/next' ? (await import('./Next.tsx')).Next : App;
+  if (host) { host.replaceChildren(); render(<AppShell />, host); }
   // A /map page that opens on the Chart loads its library and starts its workers as soon as the verdict gate allows it.
   // This is best-effort; the Chart shares the same lazy module and still reports its own failures.
   if (host && location.pathname === '/map' && region.peek() && shownPresentation.peek() === 'chart') {
