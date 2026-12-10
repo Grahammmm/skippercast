@@ -11,6 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -231,6 +232,26 @@ test('wave 2 e3: a Morro Bay boat answer names its bar estimate in Details, neve
   assert.doesNotMatch(firstScreen(one), /Bar estimate/);
   const psl = (await fishBrainSpotCard(null, Date.parse('2026-12-09T22:00:00Z'), 'port-san-luis-launch')).answers[0];
   assert.doesNotMatch(m.render(m.h(m.AnswerCard, {answer: psl, day: card.frozen_day})), /Bar estimate/, 'no regulated bar at Port San Luis');
+});
+
+test('wave 2 e4: the served Morro Bay card says in Details what the Coast Guard bar report on file read, and whether it was used', async () => {
+  const m = await loadUi();
+  const spotCard = await import('../server/advisor/fish-brain-spot-card.ts');
+  const cat = name => JSON.parse(readFileSync(new URL(`../catalog/advisor/fish-brain-${name}.json`, import.meta.url), 'utf8'));
+  const served = {day: cat('day'), surf: cat('surf'), beach_alerts: cat('beach-alerts'), tides: cat('tides'), bar_report: cat('bar-report')};
+  const r = served.bar_report.reports['morro-bay-public-launch'];
+  const later = Date.parse(r.observed_at) > Date.parse(served.day.as_of ?? served.day.issued_at);
+  spotCard.useSpotReplay(served);   // the catalog files the site serves, as they are committed
+  try {
+    for (const how of ['kayak', 'boat']) {
+      const card = await spotCard.fishBrainSpotCard(null, Date.parse('2026-12-09T22:00:00Z'), 'morro-bay-public-launch', how);
+      const one = m.render(m.h(m.AnswerCard, {answer: card.answers[0], day: card.frozen_day}));
+      const details = text(one.split('<details')[1]);
+      assert.ok(details.includes(`read ${r.status}${r.restrictions ? ` (${r.restrictions})` : ''} at ${r.observed_local.slice(11, 16)} on ${r.observed_local.slice(0, 10)} Pacific`), `${how}: ${details}`);
+      if (later) assert.match(details, /later than this replay, so it is not used: check the bar status before crossing/, how);
+      assert.doesNotMatch(firstScreen(one), /Coast Guard bar report/, `${how}: Details only`);
+    }
+  } finally { await (await import('./_fish_brain_replay.mjs')).pinReplay(); }
 });
 
 test('AGE-2433 check 4: the assumed defaults are correctable for the chosen way only, marked yours, and sent in a POST body', async () => {

@@ -112,7 +112,7 @@ test('a report never clears the bar: these leave the decision and reasons as wit
     // Observed at 11:00, after the trip is back (10:30 at the latest), in a replay at 11:30: it stops no crossing.
     [report({observed_local: '2026-12-10T11:00:00', observed_at: '2026-12-10T19:00:00Z'}), {asOf: '2026-12-10T19:30:00Z', checked: '2026-12-10T19:15:00Z'}, /read Restricted .* at 11:00 on 2026-12-10 Pacific, on your trip date/],
     // Observed after the replay time (09:00, replay at 05:30), before these trips are back: not used.
-    [report({observed_local: '2026-12-10T09:00:00', observed_at: '2026-12-10T17:00:00Z'}), {}, /^the Coast Guard bar report on file for Morro Bay \(09:00 on 2026-12-10 Pacific\) is later than this replay, so it is not used/],
+    [report({observed_local: '2026-12-10T09:00:00', observed_at: '2026-12-10T17:00:00Z'}), {}, /^the Coast Guard bar report on file for Morro Bay read Restricted \(Recreational:26 FT \/ Uninspected Passenger Vessels:26 FT\) at 09:00 on 2026-12-10 Pacific, later than this replay, so it is not used/],
   ];
   for (const [rep, at, want] of cases) for (const req of [SKIFF, KAYAK]) {
     const with_ = run(req, rep, at), without = run(req, undefined, at);

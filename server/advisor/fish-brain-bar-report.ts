@@ -38,7 +38,7 @@ const said = (r: BarReport) => `${r.status}${r.restrictions ? ` (${r.restriction
 /** The line the answer always carries for a launch with a report on file (what it read, when, and whether it was used). */
 export function reportLine(inp: BarReportInput, date: string, at: number): string {
   const r = inp.report;
-  if (!(Date.parse(r.observed_at) <= at)) return `the Coast Guard bar report on file for ${r.bar} (${when(r)} Pacific) is later than this replay, so it is not used: check the bar status before crossing`;
+  if (!(Date.parse(r.observed_at) <= at)) return `the Coast Guard bar report on file for ${r.bar} read ${said(r)} at ${when(r)} Pacific, later than this replay, so it is not used: check the bar status before crossing`;
   const day = r.observed_local.slice(0, 10) === date ? 'on your trip date' : 'not from your trip date';
   const tail = kindOf(r.status) === 'open' ? 'no restrictions at one time never clears the bar for later: check again before crossing' : 'check the current bar status before crossing';
   return `the last Coast Guard bar report for ${r.bar} read ${said(r)} at ${when(r)} Pacific, ${day}; ${tail}`;
