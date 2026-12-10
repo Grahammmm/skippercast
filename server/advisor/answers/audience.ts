@@ -1,4 +1,4 @@
-// Fishing Friend brain v1, check 2 (spec 012 FR-001/FR-002, AgentOrange AGE-937): reads the reviewed
+// Fishing Friend brain v1, check 2 (spec 012 FR-001/FR-002, ops tracker AGE-937): reads the reviewed
 // catalog/advisor/audience-playbook.json (how to answer each way of fishing in each region group) and
 // catalog/advisor/species-drivers.json (what drives each first-set species, each driver with its source and
 // confidence). Pure lookups for get_approach; no condition, rule or catch value comes from here: conditions

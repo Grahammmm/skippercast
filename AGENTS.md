@@ -210,14 +210,14 @@ task already settles.
 **Merging.** When a PR is ready for the owner to merge, give the direct PR link
 and say what to click (Squash and merge once the checks are green).
 
-## Default SkipperCast workspace on AgentOrange
+## Default SkipperCast workspace on the ops host
 
 This section applies when the session has the Tailscale/SSH connection to
 AgentOrange. A cloud session without it uses the checkout the session provides
 (see "Autonomous sessions") and says so in its first report.
 
-- For future SkipperCast development, documents, datasets and generated outputs, work on AgentOrange through the existing Tailscale/SSH connection (`ssh agentorange`). Confirm remote access before making changes.
+- For future SkipperCast development, documents, datasets and generated outputs, work on the ops host through the existing Tailscale/SSH connection (`ssh` to the ops host; the alias is in your own SSH config). Confirm remote access before making changes.
 - The authoritative repository checkout is `$HOME/skippercast-data/2026-10-07-pge-south/repo`. The seafloor data cache is `$HOME/skippercast-data/2026-10-07-pge-south/repo/var/seafloor/cache`. Keep cache and other private or bulky working data under ignored `var/`; do not commit them. Put reviewed documents, source code and intended generated release outputs in their established repository directories.
 - Preserve work from other sessions: check `git status` before edits and use a separate task branch or worktree. Do not reset, clean, overwrite or commit another session's uncommitted work. Follow the branch, review and test rules above.
-- Leave the Mac originals in place. Remote access does not authorize deleting or overwriting them. If AgentOrange is unreachable, record the connection problem and do not silently switch future SkipperCast work to a Mac clone.
+- Leave the Mac originals in place. Remote access does not authorize deleting or overwriting them. If the ops host is unreachable, record the connection problem and do not silently switch future SkipperCast work to a Mac clone.
 - These paths describe the current working copy and cache, not evidence that a dataset is fit for publication. Continue the normal provenance, rights, scientific and legal checks for each source.

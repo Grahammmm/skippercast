@@ -27,7 +27,7 @@ Never substitute another model/route to make the command succeed.
 
 # Inputs
 
-Use the card's AgentOrange SC_REPO, shared-venv SC_PY, exact code commit, COAST_ROOT
+Use the card's ops-host SC_REPO, shared-venv SC_PY, exact code commit, COAST_ROOT
 and operator ROOTS bindings. Confirm `git rev-parse HEAD` and `"$SC_PY" --version`.
 C is the campaign root, P=C/plans/plan-id, R=P/review/rNN/aNN, CTX=R/context.json.
 All CLI file paths are absolute. Run from SC_REPO. QUEUE_ROOT_ID and any additional
@@ -149,7 +149,7 @@ in the review handoff; no inference of readiness from these counts alone.
 No source/network/model calls, Store/board DB writes, cap/policy/allowlist changes,
 installed-skill/profile edits, hidden route substitution, output rewriting, deletion,
 email, publication, live runs or release authorization. Preserve all previous round
-bytes and AgentOrange canonical service/data boundaries.
+bytes and ops-host canonical service/data boundaries.
 
 ## Verify lifecycle (merged from coast-verify)
 
@@ -171,7 +171,7 @@ families; profile names prove nothing. No held-route substitution.
 
 Exactly coast-sign-off's card-pinned roots, immutable rNN/aNN context, independently
 posted context/packet/report hashes, actual reviewer provenance and decisions.
-Confirm AgentOrange SC_REPO/SC_PY and expected code head. No latest-file lookup.
+Confirm ops-host SC_REPO/SC_PY and expected code head. No latest-file lookup.
 
 ### Exact commands
 

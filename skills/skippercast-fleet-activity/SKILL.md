@@ -29,7 +29,7 @@ skill runs `report` only.
 Nothing schedules this skill yet: an agent session runs it on request. These
 parts of #469 are **not built**, and the skill names them as gaps:
 
-- the host check and profile from #468 (`scripts/agentorange/check_host.sh`,
+- the host check and profile from #468 (`scripts/<ops-host>/check_host.sh`,
   `docs/operations/agentorange.md`);
 - the status script `scripts/check_activity.py`;
 - the schedule of the long-term raw archive: the raw store keeps
@@ -45,7 +45,7 @@ parts of #469 are **not built**, and the skill names them as gaps:
   file);
 - the activity-side identity checks (a watched boat that never leaves port,
   moves like a cargo or pleasure vessel, or contradicts its class);
-- Hermes scheduling of the skill, and Telegram alerts (the AgentOrange side
+- Hermes scheduling of the skill, and Telegram alerts (the ops-host side
   belongs to Codex's trial and coordinator work);
 - a workflow that runs `watch-check` or `report` against the live registry:
   both need the fleet-job identity, which exists only inside a fleet workflow
@@ -189,8 +189,8 @@ One short message, counts only, no names, ids or label times:
 
 ## Install
 
-On AgentOrange, symlink this folder from the repository checkout the
-`AGENTS.md` AgentOrange section names. For Claude Code:
+On the ops host, symlink this folder from the repository checkout the
+`AGENTS.md` ops-host section names. For Claude Code:
 `ln -s "$PWD/skills/skippercast-fleet-activity" ~/.claude/skills/` from the
 checkout root. Where Hermes and Codex load skills is not recorded in this
 repository yet: that is part of #468's foundation step.

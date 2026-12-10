@@ -217,7 +217,7 @@ def sync_directory(path):
 def publish_staging(stage, out):
     if out.exists():
         raise ValueError("preview_output_collision")
-    # AgentOrange/Linux renameat2 makes no-replacement atomic: even an empty
+    # Linux renameat2 makes no-replacement atomic: even an empty
     # concurrently created unknown directory must remain untouched.
     libc = ctypes.CDLL(None, use_errno=True)
     rename = getattr(libc, "renameat2", None)

@@ -2,7 +2,7 @@
 
 This is the sanitized cross-repository index for Fable audit follow-through. It covers [SkipperCast](https://github.com/Grahammmm/skippercast), [DeFlock Campaign Tool](https://github.com/Grahammmm/DeFlock-Campaign-Tool), and [Poly Reunion](https://github.com/Grahammmm/poly-reunion). Use the [machine-readable index](status-index.json) for all 230 stable IDs; 132 are a subset. The verified baseline is **50/230 released**, including **24/132** in that subset. These are original-scope audit release counts, not production-readiness percentages.
 
-Start with [current assignments and path reservations](OWNERSHIP.md), then the coordinator-confirmed issue packet. A title in the index is not an assignment. Public code and concise engineering evidence belong on GitHub; private documents, source data, operational logs and working data stay in the existing approved AgentOrange locations. Never upload private evidence, credentials, record fingerprints, internal host paths or restricted originals as a handoff shortcut.
+Start with [current assignments and path reservations](OWNERSHIP.md), then the coordinator-confirmed issue packet. A title in the index is not an assignment. Public code and concise engineering evidence belong on GitHub; private documents, source data, operational logs and working data stay in the existing approved ops-host locations. Never upload private evidence, credentials, record fingerprints, internal host paths or restricted originals as a handoff shortcut.
 
 ## Current work and first Claude batch
 

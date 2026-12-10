@@ -1,6 +1,6 @@
 # Reports folder: readers and freshness
 
-Historical audit: the reports cited below are now private reports (kept on AgentOrange). The counts and paths refer to the audited commit, not the current checkout.
+Historical audit: the reports cited below are now private reports (kept on the ops host). The counts and paths refer to the audited commit, not the current checkout.
 
 | Area | Tracked files | What the audit found |
 | --- | ---: | --- |

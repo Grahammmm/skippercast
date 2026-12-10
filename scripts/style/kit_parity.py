@@ -4,7 +4,7 @@
     kit_parity.py --kit <kit style-guide dir> --out-root <OUT>/_style --kit-python <kit venv python>
                   [--files-manifest kit-v1.0.0.FILES.sha256] [--kit-zip <kit zip>] [--version V]
 
-Runs on AgentOrange only; nothing from the kit is committed or published.
+Runs on the ops host only; nothing from the kit is committed or published.
 
 A. ``bash reference/selftest.sh <kit python>`` must print ``SELFTEST OK`` (the private reference
    reproduces the kit goldens in this venv).

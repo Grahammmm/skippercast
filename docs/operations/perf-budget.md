@@ -233,4 +233,4 @@ after the first view, another region or another engine draws the full image at o
 (`web/map/seafloor.ts`) asks at most `TILE_PARALLEL` (2) tile ranges at once, the latest view's and the centre's first,
 so its large z12 tiles (one 609 KB tile in Morro Bay's opening view) share the link with the basemap tiles rather than
 holding it. Its coarser zooms are not lighter (the published archive keeps full detail at z8-z11: 2.11 MB at z11 against
-2.16 MB at z12), so the first view still reads z12. Timings: R4-SC-09 private report (kept on AgentOrange).
+2.16 MB at z12), so the first view still reads z12. Timings: R4-SC-09 private report (kept on the ops host).

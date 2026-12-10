@@ -56,7 +56,7 @@ are short (about 1–3 minutes each) and the deploy holds the Cloudflare token, 
 would rather not hand to a long-lived box. `fleet-health.yml` (under a minute, hourly) stays
 hosted too, so it can raise the `fleet-ais-stale` issue while the data runner is down.
 
-The AgentOrange jobs live in private `Grahammmm/skippercast-ops`: `fleet-ais`,
+The ops-host jobs live in private `Grahammmm/skippercast-ops`: `fleet-ais`,
 `fleet-osint`, `fleet-registry`, `fleet-ais-listener`, and `fleet-ping`. They use the
 private self-hosted `skippercast-ops` runners, not GitHub-hosted minutes. The fleet
 jobs run from private `main` with `ENABLE_FLEET=true`; the operator's `fleet-ping`
