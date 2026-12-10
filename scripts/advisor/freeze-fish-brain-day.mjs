@@ -95,13 +95,17 @@ export function freezeDay({intelText, dailyText, date, root = ROOT}) {
       const t = localTime(s.time[j]);
       if (t.date !== date || t.hour < FIRST_HOUR || t.hour > LAST_HOUR) continue;
       const k = w.time.indexOf(s.time[j]);
-      const part = (kind, h, p, d) => (num(s[h]?.[j]) === null || num(s[d]?.[j]) === null ? null : {kind, ft: num(s[h][j]), s: num(s[p]?.[j]), from: num(s[d][j])});
+      const part = (kind, h, p, d) => (num(s[h]?.[j]) === null ? null : {kind, ft: num(s[h][j]), s: num(s[p]?.[j]), from: num(s[d]?.[j])});
+      const given = [part('swell', 'swell_wave_height', 'swell_wave_period', 'swell_wave_direction'),
+        part('secondary swell', 'secondary_swell_wave_height', 'secondary_swell_wave_period', 'secondary_swell_wave_direction'),
+        part('wind sea', 'wind_wave_height', 'wind_wave_period', 'wind_wave_direction')].filter(Boolean);
+      // Wave 2 e5 (AGE-2378): a train with a height but no direction keeps its height in `undirected` (only when there is
+      // one, so a complete hour is frozen as before); a train with no height is not given at all.
+      const undirected = given.filter(p => p.from === null).map(({kind, ft, s: period}) => ({kind, ft, s: period}));
       hours.push({t: t.iso, epoch: s.time[j],
         wind_kt: k < 0 ? null : num(w.wind_speed_10m[k]), gust_kt: k < 0 ? null : num(w.wind_gusts_10m[k]), wind_from: k < 0 ? null : num(w.wind_direction_10m[k]),
         wave_ft: num(s.wave_height[j]),
-        parts: [part('swell', 'swell_wave_height', 'swell_wave_period', 'swell_wave_direction'),
-          part('secondary swell', 'secondary_swell_wave_height', 'secondary_swell_wave_period', 'secondary_swell_wave_direction'),
-          part('wind sea', 'wind_wave_height', 'wind_wave_period', 'wind_wave_direction')].filter(Boolean)});
+        parts: given.filter(p => p.from !== null), ...(undirected.length ? {undirected} : {})});
     }
     if (!hours.length) throw new Error(`no ${date} hours at ${name}`);
     const [, lat, lon] = f.requested_points[i];
