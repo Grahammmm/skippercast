@@ -8,13 +8,14 @@
 //   node scripts/advisor/freeze-fish-brain-surf.mjs --zone <CAZ340.json> --zone <CAZ346.json> <SRF product.json>...
 //   node scripts/advisor/freeze-fish-brain-beach-alerts.mjs --fetched <ISO time> <alerts_CAZ340.json> <alerts_CAZ346.json>
 //   node scripts/advisor/freeze-fish-brain-tides.mjs --fetched <ISO time> <predictions.json>   (when the day passes its end)
+//   node scripts/advisor/freeze-fish-brain-bar-report.mjs --fetched <ISO time> <AllBars.xml>   (wave 2 e4; the latest report)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const served = n => read(`../catalog/advisor/fish-brain-${n}.json`);
-const DAY = served('day'), WEEK = served('week'), SURF = served('surf'), ALERTS = served('beach-alerts'), TIDES = served('tides');
+const DAY = served('day'), WEEK = served('week'), SURF = served('surf'), ALERTS = served('beach-alerts'), TIDES = served('tides'), BAR_REPORT = served('bar-report');
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
 const card = await import('../server/advisor/fish-brain-spot-card.ts');
 const at = s => Date.parse(s);
@@ -23,7 +24,7 @@ const asOf = DAY.as_of ?? DAY.issued_at;
 const pacificDay = date => [at(`${date}T00:00:00-08:00`) - 3600e3, at(`${date}T23:59:59-08:00`)];
 
 test('the served replay files are one region, one label and one place index', () => {
-  for (const [name, f] of Object.entries({DAY, WEEK, SURF, ALERTS, TIDES})) assert.equal(f.label, 'early, unproven', name);
+  for (const [name, f] of Object.entries({DAY, WEEK, SURF, ALERTS, TIDES, BAR_REPORT})) assert.equal(f.label, 'early, unproven', name);
   assert.deepEqual([DAY.region_id, WEEK.region_id, DAY.timezone, WEEK.timezone], ['morro-bay', 'morro-bay', 'America/Los_Angeles', 'America/Los_Angeles']);
   assert.equal(WEEK.day_version, DAY.version);
   assert.deepEqual([DAY.sources.spots.version, SURF.spots], [INDEX.version, INDEX.version], 'surf zones and the day were frozen for the served index');
