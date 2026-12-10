@@ -343,7 +343,9 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
   // D0090 NOAA HRRR 3 km wind (daily job "hrrr-wind", one statewide NOMADS read): valid = the model cycle, 48 h limit (its
   // last 3-hourly step). Per region forecast point: the step in effect now (at or before now, at most 3 h back) and the
   // highest wind and gust of the next 12 h; a point with no such step or no wind value is listed in stale_points. Wind
-  // turned to true north by the pipeline; a missing value stays null, never calm.
+  // turned to true north by the pipeline; a missing value stays null, never calm. Each point says which 3 km cell it read:
+  // cell 'sea' or 'land' (HRRR land cover; the pipeline takes the nearest sea cell within 10 km when the nearest cell is
+  // land) and cell_km, its distance; points still on a land cell (wind over land, not sea) are listed in land_points.
   {match: /^hrrr-wind$/, kind: {feed: 'D0090', batch: 3, name: () => 'NOAA HRRR 3 km wind forecast (10 m wind and gust)',
     geometry: (_k, d) => `${rows(d.points).length} forecast points (region), nearest 3 km cell`, variables: ['wind_kn', 'gust_kn', 'wind_from_deg'],
     units: () => ({wind_kn: 'kn', gust_kn: 'kn', wind_from_deg: 'degrees from, true'}), max_age_hours: 48, licence: NOAA,
@@ -356,12 +358,14 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
         const top = (k: string) => { const xs = ahead.map(x => num(x.h[k])).filter((v): v is number => v !== null); return xs.length ? Math.max(...xs) : null; };
         const ok = at && num(at.h.wind_kn) !== null;
         return {p, row: ok ? {name: typeof p.name === 'string' ? p.name : null, time: new Date(at!.t!).toISOString(), wind_kn: num(at!.h.wind_kn),
-          gust_kn: num(at!.h.gust_kn), wind_from_deg: num(at!.h.wind_from_deg), next_12h_max_wind_kn: top('wind_kn'), next_12h_max_gust_kn: top('gust_kn')} : null};
+          gust_kn: num(at!.h.gust_kn), wind_from_deg: num(at!.h.wind_from_deg), next_12h_max_wind_kn: top('wind_kn'), next_12h_max_gust_kn: top('gust_kn'),
+          cell: p.cell === 'sea' || p.cell === 'land' ? p.cell : null, cell_km: num(p.distance_km)} : null};
       });
       const kept = points.filter(x => x.row);
-      if (!kept.length) return {valid, values: null, why: 'no forecast step covers now at any point (3-hourly steps, at most 3 h back)'};
+      if (!kept.length) return {valid, values: null, why: 'no forecast step covers now at any point (steps at most 3 h back)'};
       return {valid, values: {points_with_data: kept.length, points: kept.map(x => x.row),
-        stale_points: points.filter(x => !x.row).map(x => String(x.p.name)), forecast_end: typeof d.valid_through === 'string' ? d.valid_through : null}};
+        stale_points: points.filter(x => !x.row).map(x => String(x.p.name)), land_points: kept.filter(x => x.row!.cell === 'land').map(x => String(x.row!.name)),
+        forecast_end: typeof d.valid_through === 'string' ? d.valid_through : null}};
     }}},
 ];
 
