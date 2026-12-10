@@ -41,7 +41,7 @@ PINS = {
     # 2026-12-08: 6 Channel Islands North CoNED 8658 product-grid spacings; recipe inputs unchanged.
     # 2026-12-08: 10 San Pedro Bay-Orange County CoNED 8658 product-grid spacings; recipe inputs unchanged.
     # 2026-12-10: 2 Fort Bragg-Point Arena CoNED 9181 product-grid spacings; recipe inputs unchanged.
-    'catalog/sources.json': '3768972757497b123c69791f932cfb2ffe78ae754ee2ec6dfef028f3bca19fbd',
+    'catalog/sources.json': '685711aec62f6a7369031921b8e9ad6ca5a7397c16a3989f91465fb2113f1da9',
     'catalog/coastal-sectors.json': 'bb876ebb25357c91e02d4984b2f353e88be86560a9fb87b15ac0573b416f2378',
     'research/scripts/build_coast_prefetch_plan.py': 'dfcee06d7f92f5030fdbcfd1bfadfadf2245b99b61949e366304f9d88f880c92',
     'src/skippercast/coastal/prefetch.py': '90c4c360c254d66e00c168d3c9117a79caf3667f3c2d552342188dec1217f185',
