@@ -174,6 +174,13 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
   {match: /^sardine-habitat$/, kind: {feed: 'D0177', batch: 4, name: () => 'NOAA Pacific sardine potential habitat (MODIS), daily',
     geometry: () => 'grid 0.05 degree (region box)', variables: ['potential_habitat_probability'], max_age_hours: 96, licence: CW_PFEG,
     read: d => gridSummary(d, 'potential_habitat_probability', 'probability', 3)}},
+  // D0044 VIIRS chlorophyll-a anomaly (daily job "chl-anomaly", near-real-time copy): signed mg m^-3 against the
+  // 61-day composite, about 3 days behind upstream, so 120 h from the grid's day; a negative cell is a real value,
+  // cloud stays out (an all-cloud day is unknown).
+  {match: /^chl-anomaly$/, kind: {feed: 'D0044', batch: 4, name: () => 'NOAA-20 VIIRS chlorophyll-a anomaly (daily minus 61-day composite), near real time, 2 km',
+    geometry: () => 'grid 0.04 degree (region box)', variables: ['chlor_a_diff'], max_age_hours: 120,
+    licence: 'NOAA CoastWatch public data: "These data may be redistributed and used without restriction"; attribute NOAA CoastWatch',
+    read: d => gridSummary(d, 'chlor_a_diff', 'chl_anomaly', 3)}},
   ...MODELS.map(m => ({match: new RegExp(`^model-${m.model}$`), kind: {feed: m.feed, batch: 2, name: () => m.name,
     geometry: (_k: string, d: Record<string, unknown>) => `${rows(d.points).length} forecast points (region)`, variables: m.variables,
     max_age_hours: 36, licence: m.licence, units: modelUnits, read: (d: Record<string, unknown>, now: number) => modelNow(d, m.variables, now)} as Kind})),
@@ -427,6 +434,7 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'goes-sst', feed: 'D0006', batch: 4, name: 'NOAA GOES-West hourly SST and thermal fronts', match: /^goes-sst$/, why: 'no GOES-West SST read in this region\'s daily feed'},
   {id: 'mur-fronts', feed: 'D0009', batch: 4, name: 'MUR SST frontal edges and gradient', match: /^mur-fronts$/, why: 'no MUR fronts read in this region\'s daily feed'},
   {id: 'sardine-habitat', feed: 'D0177', batch: 4, name: 'NOAA Pacific sardine potential habitat', match: /^sardine-habitat$/, why: 'no sardine habitat read in this region\'s daily feed'},
+  {id: 'chl-anomaly', feed: 'D0044', batch: 4, name: 'NOAA-20 VIIRS chlorophyll-a anomaly', match: /^chl-anomaly$/, why: 'no VIIRS chlorophyll anomaly read in this region\'s daily feed'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];
