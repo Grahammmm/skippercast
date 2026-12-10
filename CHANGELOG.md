@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a boat or kayak answer from Morro Bay now says what the Coast Guard's last bar report read and when (NWS Local Bar Observations). A report from the trip date stops every crossing after it when the bar is closed, or restricted for a kayak; a boat under a length restriction cannot be recommended, since its length is not asked. A report never clears the bar. Early and unproven.
+
 - Fish Brain (admin preview): a beach's facing is now measured along 50 m stretches of shoreline instead of between single map points, so small zigzags in the map no longer leave a beach with "no measured facing". Eight more public places (Ragged Point, San Carpoforo and Arroyo de la Cruz rocky shores, both Oak Knoll Creek beaches, the Montaña de Oro rocky shore, Margo Dodd City Park and the sandy beach from the Pismo Lighthouse Suites blufftop path to Wilmar Avenue) now get a normal answer. A truly curved shore still says its facing is unknown.
 
 - Fish Brain (admin preview): when NWS wraps a beach surf-height line in its Surf Zone Forecast mid-sentence, the line is now read whole (its highest height) instead of dropping that forecast period.
