@@ -38,6 +38,15 @@ BASELINE = '''<main id="sources-content">
 '''.encode('utf-8')
 
 
+def test_central_trial_datum_qualification_is_not_a_live_claim():
+    """Keep empirical trial datums approximate without calling interpolated cells measured."""
+    page = (ROOT / 'dist/sources.html').read_text(encoding='utf-8')
+    text = ' '.join(page.split())
+    assert 'Monterey 2014 tile 149 and Morro Bay 2015 tile 10SFE9002' in text
+    assert 'approximately tied to GEOID18 using comparisons with points from the same survey, not independent controls' in text
+    assert 'not evidence that every grid cell is a measured bottom return, or that either trial is live' in text
+
+
 @pytest.fixture
 def fixture_root(tmp_path):
     return make_root(tmp_path, [row(BOUND_SOURCE, SOURCE_NAME)],
