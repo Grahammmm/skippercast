@@ -90,3 +90,13 @@ test('wave 2 h: no timing for a launch or a card without tide and light advice; 
   assert.deepEqual([late.rising, late.both, late.light.length], [null, null, 2]);
   assert.equal(timingOf(shore('11:00', '11:00'), SKIP, PERCH, TIDES, CAYUCOS), null, 'an empty span');
 });
+
+test('wave 2 t2: a card whose tide driver found no tide effect (rockfish) gets no timing, not the beach-guide reading', () => {
+  const said = (value, confidence = 'low') => ({value, sources: ['https://example.org/guide'], confidence});
+  const none = {drivers: {tide_current: {...said('no tide effect found'), fit: {effect: 'none'}}, light: said('dawn')}};
+  assert.equal(timingOf(shore('06:00', '17:00'), SKIP, none, TIDES, CAYUCOS), null);
+  assert.ok(timingOf(shore('06:00', '17:00'), SKIP, {drivers: {tide_current: {...said('flood'), fit: {}}, light: said('dawn')}}, TIDES, CAYUCOS), 'another fit is still read');
+  const rock = cardFor('rockfish');
+  assert.equal(rock.drivers.tide_current.fit.effect, 'none', 'the rockfish card says so');
+  assert.equal(timingOf(shore('06:00', '17:00', 'nearshore rockfish'), SKIP, rock, TIDES, CAYUCOS), null);
+});

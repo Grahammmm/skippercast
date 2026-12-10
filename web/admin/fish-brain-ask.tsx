@@ -43,7 +43,7 @@ export interface SpotTiming {
   light: Span[] | null; both: Span[] | null; tide_said: string; light_said: string; confidence: string; sources: string[];
   bait: {said: string; sources: string[]} | null;
 }
-export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate?: string}
+export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate?: string; fish?: string[]}
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
   places?: SpotPlace[]}
 
@@ -152,8 +152,9 @@ export const CORRECTABLE: Record<string, string[]> = {
   boat: ['start', 'end', 'speed_kt', 'range_nmi', 'fuel_gal', 'max_gust_kt', 'max_wave_ft'],
   kayak: ['start', 'end', 'paddle_kt', 'range_nmi', 'max_wind_kt', 'max_wave_ft'],
 };
-/** Wave 2 t: the fish a beach or pier answer can be asked for (the server's SHORE_FISH targets, first the default). */
-export const SHORE_FISH = ['surfperch', 'striped bass'];
+/** Wave 2 t: the fish a beach or pier answer can be asked for (the server's SHORE_FISH targets, first the default). Wave
+ *  2 t2: a place offers its own `fish` (rockfish only from rock, a jetty or a breakwater); this list is the fallback. */
+export const SHORE_FISH = ['surfperch', 'striped bass', 'nearshore rockfish'];
 /** The values the angler set, by the request's own field names; kept in memory only. */
 export type Limits = Record<string, string | number>;
 export interface CorrectField {id: string; label: string; kind: 'time' | 'number' | 'choice'; value: string; options?: string[]}
@@ -171,7 +172,7 @@ export function correctionFields(how: string, r: SpotAsked | undefined, place?: 
   const unused = unusedFor(how, place);
   return (CORRECTABLE[how] ?? []).filter(id => !unused.includes(id)).flatMap((id): CorrectField[] => {
     const v = id === 'start' || id === 'end' ? r.available[id] : r[id as keyof SpotAsked];
-    if (id === 'target') return typeof v === 'string' ? [{id, label: S.fields[id] ?? id, kind: 'choice' as const, value: v, options: [...SHORE_FISH]}] : [];
+    if (id === 'target') return typeof v === 'string' ? [{id, label: S.fields[id] ?? id, kind: 'choice' as const, value: v, options: [...(place?.fish ?? SHORE_FISH)]}] : [];
     return typeof v === 'number' || typeof v === 'string'
       ? [{id, label: S.fields[id] ?? id, kind: id === 'start' || id === 'end' ? 'time' as const : 'number' as const, value: String(v)}] : [];
   });
