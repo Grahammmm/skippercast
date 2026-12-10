@@ -40,7 +40,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'hab-sampling', 'hrrr-wind', 'ifcb-imaging', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'ssh-anomaly', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['acspo-sst', 'astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'goes-sst', 'hab-sampling', 'hrrr-wind', 'ifcb-imaging', 'model-gfs_global', 'model-ncep_gfswave016', 'mur-fronts', 'mur-sst', 'nearshore-model', 'ocean-model', 'river-gauges', 'sardine-habitat', 'ssh-anomaly', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -392,6 +392,44 @@ test('Fish Brain intake: CoastWatch sea level anomaly (daily job "ssh-anomaly", 
   const none = byId(intake.intakeLayers(feed(), NOW))['ssh-anomaly'];
   assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0307', 4, 'unknown', null]);
   assert.match(none.why, /no CoastWatch sea level anomaly/);
+});
+
+test('Fish Brain intake: the CoastWatch ERDDAP batch (MUR SST, ACSPO, GOES-West, MUR fronts, sardine habitat) are dated grid layers; cloud and old grids are unknown, never zero', () => {
+  // Cells as parsers.erddap_grid writes them (values from the live Morro Bay read of 2026-12-10); a cell the pipeline
+  // nulled (land, cloud or quality below 5) stays out of every summary and of the front share.
+  const grid = (t, cells) => ({sample_at: t, kind: 'x', units: {time: 'UTC', analysed_sst: 'degree_C', sea_surface_temperature: 'degree_C', potential_habitat_probability: '1',
+    sst_front_position: null, edges: null, magnitude_gradient: null}, samples: cells.map((c, i) => ({time: t, latitude: 35 + i / 25, longitude: -121, ...c}))});
+  const layer = (id, d, max, at = NOW, opts = {}) => { const f = feed(); f.sources[id] = src(id, d, {max, ...opts})[1]; return byId(intake.intakeLayers(f, at))[id]; };
+  const mur = layer('mur-sst', grid('2026-12-07T09:00:00Z', [{analysed_sst: 18.464, mask: 1}, {analysed_sst: 18.514, mask: 1}, {analysed_sst: null, mask: 2}]), 72);
+  assert.deepEqual([mur.feed, mur.batch, mur.state, mur.age_hours, mur.max_age_hours], ['D0001', 4, 'current', 35, 72]);
+  assert.deepEqual(mur.values, {cells_with_data: 2, cells: 3, mean_sst: 18.49, min_sst: 18.46, max_sst: 18.51});
+  const goesCells = [{sea_surface_temperature: 18.36, sst_front_position: 0, quality_level: 5}, {sea_surface_temperature: 19.2, sst_front_position: 1, quality_level: 5},
+    {sea_surface_temperature: 18.51, sst_front_position: null, quality_level: 5}, {sea_surface_temperature: null, sst_front_position: null, quality_level: 0}];
+  const goes = layer('goes-sst', grid('2026-12-08T13:00:00Z', goesCells), 12);
+  assert.deepEqual([goes.feed, goes.state, goes.age_hours], ['D0006', 'current', 7]);
+  assert.deepEqual(goes.values, {cells_with_data: 3, cells: 4, mean_sst: 18.69, min_sst: 18.36, max_sst: 19.2, front_cells: 1, front_share: 0.5});
+  assert.deepEqual(goes.variables, [{name: 'sea_surface_temperature', units: 'degree_C'}, {name: 'sst_front_position', units: '-'}]);
+  // An hourly grid past its 12 h, ACSPO's grid 5 days old (as upstream on 2026-12-10), or all cloud: unknown, withheld.
+  assert.deepEqual([layer('goes-sst', grid('2026-12-08T07:00:00Z', goesCells), 12).state], ['unknown']);
+  const acspo = layer('acspo-sst', grid('2026-12-05T12:00:00Z', goesCells), 72);
+  assert.deepEqual([acspo.feed, acspo.state, acspo.values], ['D0005', 'unknown', null]);
+  assert.match(acspo.why, /older than 72 h/);
+  const cloud = layer('acspo-sst', grid('2026-12-08T12:00:00Z', [goesCells[3], goesCells[3]]), 72);
+  assert.deepEqual([cloud.state, cloud.values], ['unknown', null]);
+  // No front flag anywhere: the share is unknown (listed), not 0.
+  const noFlags = layer('goes-sst', grid('2026-12-08T13:00:00Z', [goesCells[2]]), 12);
+  assert.deepEqual([noFlags.state, noFlags.values.front_cells, noFlags.values.front_share, noFlags.unknown], ['current', null, null, ['front_cells', 'front_share']]);
+  const fronts = layer('mur-fronts', grid('2026-12-06T00:00:00Z', [{magnitude_gradient: 0.3031, edges: 1}, {magnitude_gradient: 0.27806, edges: 0}, {magnitude_gradient: null, edges: null}]), 120);
+  assert.deepEqual([fronts.feed, fronts.state, fronts.values], ['D0009', 'current',
+    {cells_with_data: 2, cells: 3, mean_gradient: 0.2906, min_gradient: 0.2781, max_gradient: 0.3031, front_cells: 1, front_share: 0.5}]);
+  const sardine = layer('sardine-habitat', grid('2026-12-06T12:00:00Z', [{potential_habitat_probability: 0.12482}, {potential_habitat_probability: 0}, {potential_habitat_probability: null}]), 96);
+  assert.deepEqual([sardine.feed, sardine.state, sardine.values], ['D0177', 'current',
+    {cells_with_data: 2, cells: 3, mean_probability: 0.062, min_probability: 0, max_probability: 0.125}]);  // a real 0 stays 0
+  for (const l of [mur, goes, fronts, sardine]) assert.ok(!/latitude|longitude/.test(JSON.stringify(l)), `${l.id}: no coordinate`);
+  // Absent from the daily feed: one unknown placeholder each, with its registry id.
+  const L = byId(intake.intakeLayers(feed(), NOW));
+  assert.deepEqual(['mur-sst', 'acspo-sst', 'goes-sst', 'mur-fronts', 'sardine-habitat'].map(id => [L[id].feed, L[id].batch, L[id].state, L[id].values]),
+    [['D0001', 4, 'unknown', null], ['D0005', 4, 'unknown', null], ['D0006', 4, 'unknown', null], ['D0009', 4, 'unknown', null], ['D0177', 4, 'unknown', null]]);
 });
 
 test('Fish Brain intake: CalHABMAP sampling (daily job "hab-sampling" shape) keeps sites sampled in the last 21 days; older ones are withheld', () => {

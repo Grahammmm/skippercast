@@ -58,6 +58,16 @@ function gridSummary(d: Record<string, unknown>, variable: string, prefix: strin
     [`min_${prefix}`]: r(Math.min(...cells)), [`max_${prefix}`]: r(Math.max(...cells))}};
 }
 
+/** Adds the front share to a grid summary: of the cells where `variable` (0/1) has data, how many are front cells (1). */
+function withFronts(summary: {valid: number | null; values: Record<string, unknown> | null}, d: Record<string, unknown>, variable: string) {
+  if (!summary.values) return summary;
+  const flags = rows(d.samples).map(r => num(r[variable])).filter((v): v is number => v !== null);
+  const fronts = flags.filter(v => v === 1).length;
+  return {...summary, values: {...summary.values, front_cells: flags.length ? fronts : null,
+    front_share: flags.length ? Math.round(fronts / flags.length * 1000) / 1000 : null}};
+}
+const CW_PFEG = 'NOAA CoastWatch ERDDAP public data, may be used and redistributed for free (US Government); attribute NOAA CoastWatch and the data producer';
+
 const WAVE_VARS = ['wave_height', 'wave_period', 'wave_direction', 'swell_wave_height', 'swell_wave_period', 'swell_wave_direction'] as const;
 const WIND_VARS = ['wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m'] as const;
 const ECMWF = 'ECMWF open data (CC BY 4.0); attribute ECMWF';
@@ -147,6 +157,23 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
     geometry: () => 'grid 0.25 degree (region box)', variables: ['sla'], max_age_hours: 96,
     licence: 'NOAA CoastWatch public data (US Government work; Sentinel data courtesy of Copernicus, generated using AVISO+ products); attribute NOAA CoastWatch',
     read: d => gridSummary(d, 'sla', 'sla_m', 3)}},
+  // The rest of the CoastWatch ERDDAP batch (daily jobs from collect.ERDDAP_BATCH, same yes, same grid shape): valid =
+  // the grid's time; ACSPO and GOES cells hold SST and fronts only at quality level 5 (the pipeline nulls the rest),
+  // so cloud is missing, never cold or front-free. Fronts: the share of cells with data that are front cells.
+  {match: /^mur-sst$/, kind: {feed: 'D0001', batch: 4, name: () => 'NASA JPL MUR SST analysis, daily 0.01 degree', geometry: () => 'grid 0.04 degree (region box)',
+    variables: ['analysed_sst'], max_age_hours: 72, licence: CW_PFEG, read: d => gridSummary(d, 'analysed_sst', 'sst', 2)}},
+  {match: /^acspo-sst$/, kind: {feed: 'D0005', batch: 4, name: () => 'NOAA ACSPO L3S-LEO SST and thermal fronts, daily 0.02 degree',
+    geometry: () => 'grid 0.04 degree (region box)', variables: ['sea_surface_temperature', 'sst_front_position'], max_age_hours: 72, licence: CW_PFEG,
+    read: d => withFronts(gridSummary(d, 'sea_surface_temperature', 'sst', 2), d, 'sst_front_position')}},
+  {match: /^goes-sst$/, kind: {feed: 'D0006', batch: 4, name: () => 'NOAA GOES-West hourly SST and thermal fronts, 0.02 degree',
+    geometry: () => 'grid 0.04 degree (region box)', variables: ['sea_surface_temperature', 'sst_front_position'], max_age_hours: 12, licence: CW_PFEG,
+    read: d => withFronts(gridSummary(d, 'sea_surface_temperature', 'sst', 2), d, 'sst_front_position')}},
+  {match: /^mur-fronts$/, kind: {feed: 'D0009', batch: 4, name: () => 'MUR SST frontal edges and gradient magnitude, US West Coast daily',
+    geometry: () => 'grid 0.04 degree (region box)', variables: ['magnitude_gradient', 'edges'], max_age_hours: 120, licence: CW_PFEG,
+    read: d => withFronts(gridSummary(d, 'magnitude_gradient', 'gradient', 4), d, 'edges')}},
+  {match: /^sardine-habitat$/, kind: {feed: 'D0177', batch: 4, name: () => 'NOAA Pacific sardine potential habitat (MODIS), daily',
+    geometry: () => 'grid 0.05 degree (region box)', variables: ['potential_habitat_probability'], max_age_hours: 96, licence: CW_PFEG,
+    read: d => gridSummary(d, 'potential_habitat_probability', 'probability', 3)}},
   ...MODELS.map(m => ({match: new RegExp(`^model-${m.model}$`), kind: {feed: m.feed, batch: 2, name: () => m.name,
     geometry: (_k: string, d: Record<string, unknown>) => `${rows(d.points).length} forecast points (region)`, variables: m.variables,
     max_age_hours: 36, licence: m.licence, units: modelUnits, read: (d: Record<string, unknown>, now: number) => modelNow(d, m.variables, now)} as Kind})),
@@ -395,6 +422,11 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'hab-sampling', feed: 'D0063', batch: 3, name: 'CalHABMAP pier and bay HAB sampling', match: /^hab-sampling$/, why: 'no CalHABMAP sampling read in this region\'s daily feed (no site sampling now in its bounds)'},
   {id: 'hrrr-wind', feed: 'D0090', batch: 3, name: 'NOAA HRRR 3 km wind forecast', match: /^hrrr-wind$/, why: 'no HRRR wind read in this region\'s daily feed'},
   {id: 'ssh-anomaly', feed: 'D0307', batch: 4, name: 'NOAA CoastWatch sea level anomaly', match: /^ssh-anomaly$/, why: 'no CoastWatch sea level anomaly read in this region\'s daily feed'},
+  {id: 'mur-sst', feed: 'D0001', batch: 4, name: 'NASA JPL MUR SST analysis', match: /^mur-sst$/, why: 'no MUR SST read in this region\'s daily feed'},
+  {id: 'acspo-sst', feed: 'D0005', batch: 4, name: 'NOAA ACSPO L3S-LEO SST and thermal fronts', match: /^acspo-sst$/, why: 'no ACSPO SST read in this region\'s daily feed'},
+  {id: 'goes-sst', feed: 'D0006', batch: 4, name: 'NOAA GOES-West hourly SST and thermal fronts', match: /^goes-sst$/, why: 'no GOES-West SST read in this region\'s daily feed'},
+  {id: 'mur-fronts', feed: 'D0009', batch: 4, name: 'MUR SST frontal edges and gradient', match: /^mur-fronts$/, why: 'no MUR fronts read in this region\'s daily feed'},
+  {id: 'sardine-habitat', feed: 'D0177', batch: 4, name: 'NOAA Pacific sardine potential habitat', match: /^sardine-habitat$/, why: 'no sardine habitat read in this region\'s daily feed'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];

@@ -16,7 +16,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
-import {fishBrainSpotCard} from '../server/advisor/fish-brain-spot-card.ts';
+import {fishBrainSpotCard, SHORE_FISH} from '../server/advisor/fish-brain-spot-card.ts';
 await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 let ui;
@@ -24,7 +24,7 @@ async function loadUi() {
   if (ui) return ui;
   const out = join(await mkdtemp(join(tmpdir(), 'fb-ask-')), 'ask.mjs');
   await build({stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
-    export {AskView, AnswerCard, answerView, askSession, assumedLine, correctionFields, dayName, getSpotTrial, readCorrection, SPOT_COPY, waysFor} from './web/admin/fish-brain-ask.tsx';
+    export {AskView, AnswerCard, answerView, askSession, assumedLine, correctionFields, CorrectForm, dayName, getSpotTrial, readCorrection, SHORE_FISH, SPOT_COPY, waysFor} from './web/admin/fish-brain-ask.tsx';
     export {SPOT_COPY as REEXPORTED} from './web/admin/fish-brain.tsx';
     export {render} from 'preact-render-to-string';
     export {h} from 'preact';`},
@@ -259,11 +259,11 @@ test('AGE-2433 check 4: the assumed defaults are correctable for the chosen way 
   const trial = await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'));
   const req = id => trial.answers.find(a => a.id === id).request;
   const ids = (how, r) => m.correctionFields(how, r).map(f => f.id);
-  assert.deepEqual(ids('shore', req('cayucos-beach')), ['start', 'end', 'surf_limit_ft']);
+  assert.deepEqual(ids('shore', req('cayucos-beach')), ['target', 'start', 'end', 'surf_limit_ft']);
   assert.deepEqual(ids('boat', req('psl-skiff')), ['start', 'end', 'speed_kt', 'range_nmi', 'fuel_gal', 'max_gust_kt', 'max_wave_ft']);
   assert.deepEqual(ids('kayak', req('psl-kayak')), ['start', 'end', 'paddle_kt', 'range_nmi', 'max_wind_kt', 'max_wave_ft']);
   const pier = {mode: 'pier', available: {start: '07:00', end: '10:00'}, fish_min: 60, target: 'perch', max_gust_kt: 20, speed_kt: 12};
-  assert.deepEqual(ids('pier', pier), ['start', 'end', 'max_gust_kt'], 'a pier with no surf limit gets no surf box, and never a skiff\'s');
+  assert.deepEqual(ids('pier', pier), ['target', 'start', 'end', 'max_gust_kt'], 'a pier with no surf limit gets no surf box, and never a skiff\'s');
   assert.deepEqual(ids('shore', undefined), []);
   // A plain pier never reads its surf limit (the server refuses it there), a jetty or breakwater does: real places.
   const place = id => trial.places.find(p => p.id === id);
@@ -375,4 +375,39 @@ test('AGE-2433 check 4 session: a correction asks again for this place and way; 
   assert.deepEqual([pending.at(-1).how, pending.at(-1).limits], ['boat', {}]);
   s.reset();
   assert.deepEqual([snap.limits, snap.place, snap.how], [{}, '', '']);
+});
+
+test('wave 2 t: a beach or pier answer can be asked for another fish; it says the season, marked as a guess', async () => {
+  const m = await loadUi();
+  assert.deepEqual(m.SHORE_FISH, SHORE_FISH.map(f => f.target), 'the UI offers exactly the server\'s fish, default first');
+  const plain = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-beach')).answers[0];
+  const [fish] = m.correctionFields('shore', plain.request);
+  assert.deepEqual(fish, {id: 'target', label: 'Fish', kind: 'choice', value: 'surfperch', options: ['surfperch', 'striped bass']});
+  assert.deepEqual(m.correctionFields('boat', {mode: 'boat', available: {start: '06:00', end: '10:00'}, fish_min: 90, target: 'nearshore rockfish', speed_kt: 12})
+    .map(f => f.id), ['start', 'end', 'speed_kt'], 'a launch never offers the fish');
+  const fields = m.correctionFields('shore', plain.request);
+  assert.deepEqual(m.readCorrection(fields, {target: 'striped bass'}, {}), {limits: {target: 'striped bass'}});
+  assert.deepEqual(m.readCorrection(fields, {target: 'surfperch'}, {}), {limits: {}}, 'the default again is no change');
+  assert.deepEqual(m.readCorrection(fields, {}, {target: 'surfperch'}), {limits: {target: 'surfperch'}}, 'a set fish stays set');
+  assert.match(m.readCorrection(fields, {target: 'halibut'}, {}).error, /^Fish: choose surfperch or striped bass\.$/);
+
+  // The default answer already names its fish's season; the corrected one names the new fish, marked yours.
+  assert.deepEqual(plain.season && [plain.season.fish, plain.season.peak, plain.season.month, plain.season.inside], ['surfperch', 'Oct-May', 'December', true]);
+  const bass = {...plain, title: 'Cayucos Beach, striped bass from shore', changed: ['target'], request: {...plain.request, target: 'striped bass'},
+    season: {fish: 'striped bass', peak: 'Apr-Sep', month: 'December', inside: false, said: 'Peak beach months in Central California are April to September.', sources: ['https://example.org/guide']}};
+  const html = m.render(m.h(m.AnswerCard, {answer: bass, day: '2026-12-10', correctable: true}));
+  assert.match(firstScreen(html), /Season: December is outside the peak months for striped bass \(Apr-Sep\)\. Only a seasonal guess: it does not change the answer\./);
+  assert.match(firstScreen(html), /striped bass \(yours\)/);
+  assert.match(text(html), /Season \(driver card\) Peak beach months in Central California are April to September\. \(https:\/\/example\.org\/guide\)/);
+  assert.doesNotMatch(text(m.render(m.h(m.AnswerCard, {answer: {...bass, season: undefined}, day: '2026-12-10'}))), /Season/, 'no card months: no season line');
+
+  // The fish is a select in the correction box, and is sent in the POST body like any other correction.
+  const form = m.render(m.h(m.CorrectForm, {fields, limits: {target: 'striped bass'}, refused: '', correct: noop}));
+  assert.match(form, /<select name="target"><option selected value="surfperch">surfperch<\/option><option value="striped bass">striped bass<\/option><\/select>/);
+  assert.match(text(form), /Fish \(yours\)/);
+  const calls = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { calls.push([String(url), init.method ?? 'GET', init.body ?? null]); return new Response(JSON.stringify(cardOf([])), {status: 200}); };
+  try { await m.getSpotTrial('cayucos-pier', 'pier', {target: 'striped bass'}); } finally { globalThis.fetch = real; }
+  assert.deepEqual(calls, [['/api/admin/fish-brain/spot', 'POST', '{"place":"cayucos-pier","target":"striped bass"}']]);
 });
