@@ -564,6 +564,7 @@ function v3Fixture() {
 function metreFixture() {
   const file = v3Fixture();
   Object.assign(file.provenance, {set: 'm-v1', units: 'm', shelf_limit_m: 90});
+  delete file.provenance.shelf_limit_ft;
   file.features = [1, 5, 10, 15, 90].map((depth, i) => {
     const f = clone(file.features[0]);
     delete f.properties.depth_ft; delete f.properties.maxzoom;
@@ -585,6 +586,9 @@ test('metre contract fails closed and renders zoom-filtered unlabelled lighter l
     const bad = clone(file); change(bad.features[0].properties); assert.equal(assess(bad).status, 'failed');
   }
   const held = clone(file); held.provenance.publication_held = true; assert.equal(assess(held).status, 'failed');
+  const mixed = clone(file); mixed.provenance.shelf_limit_ft = 300; assert.equal(assess(mixed).status, 'failed');
+  const heldFeature = clone(file); heldFeature.features[0].properties.publication_held = false;
+  assert.equal(assess(heldFeature).status, 'failed');
   const overlay = contoursOverlay(sentinel, assess(file).data);
   assert.ok(!overlay.layers.some(l => l.id === DEPTH_LABEL || l.id === 'depth-contours-label-fallback'));
   assert.deepEqual(overlay.layers.find(l => l.id === DEPTH_LINE).paint['line-opacity'], ['interpolate', ['linear'], ['zoom'], 10, 0.1875, 14, 0.26249999999999996]);
