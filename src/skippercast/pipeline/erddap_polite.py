@@ -15,7 +15,10 @@ For every host this session touches, shared by every thread and region of the pr
 - 429 and 5xx retried by the shared HTTP layer (``Retry-After`` honoured up to its cap, else backoff with jitter); a
   read that still ends in 429 or 503 leaves the host that answered it (the redirect target, if any) alone for the rest
   of the process. That is checked inside the gate right before each connection, so a request that was already waiting,
-  or a redirect onto that host, is refused too (``Skipped`` reason ``backoff`` / ``backoff-redirect``);
+  or a redirect onto that host, is refused too (``Skipped`` reason ``backoff`` / ``backoff-redirect``). robots.txt
+  reads count too: a lookup whose last hop ends in 429/503 cools the host that answered it, and a lookup never
+  connects to a cooled host or to a host another thread's request is holding after a 429/503 (it fails closed for
+  that request, reason ``backoff``, and is not cached);
 - successful plain GETs kept for the process (every region reads the same dataset metadata once), on top of the
   shared conditional-GET cache (``SKIPPERCAST_HTTP_CACHE``).
 
@@ -110,7 +113,28 @@ class PoliteSession(FleetSession):
         if robots_exempt(url):
             return True
         with self._robots_lock:
-            return super()._robots_allows(url, host)
+            self._tls.robots_backoff = False
+            allowed = super()._robots_allows(url, host)
+            if self._tls.robots_backoff:  # refused for a 429/503 hold or cooling: fail closed now, ask again later
+                self._robots.pop(host, None)
+            return allowed
+
+    def _robots_reason(self, host: str) -> str:
+        if host in self.cooled or getattr(self._tls, "robots_backoff", False):
+            return "backoff"
+        return super()._robots_reason(host)
+
+    def _fetch_robots(self, host: str) -> Any:
+        """``FleetSession`` reads robots.txt with ``raise_for_status=False``: a lookup whose last hop still answers
+        429/503 after the HTTP layer's retries cools the host that answered it (the redirect target, if any)."""
+        self._tls.robots_hop = None
+        try:
+            return super()._fetch_robots(host)
+        finally:
+            last = self._tls.robots_hop
+            if last is not None and last[1] in BACKOFF_STATUSES:
+                with self._lock:
+                    self.cooled.add(last[0])
 
     def _before_hop(self, url: str) -> None:
         """Robots for a redirect target (fail closed); budget, back-off and interval are enforced in ``_gate``."""
@@ -119,6 +143,8 @@ class PoliteSession(FleetSession):
             raise _HopRefused(self._robots_reason(host), f"robots.txt disallows {url}")
 
     def _refuse(self, url: str, reason: str, detail: str) -> Exception:
+        if self._internal_robots and reason == "backoff":
+            self._tls.robots_backoff = True
         if getattr(self._tls, "hops", 0) == 0 and not self._internal_robots:
             return self._skip(getattr(self._tls, "url", url), reason, detail)  # the request's first connection
         return _HopRefused(reason, detail)  # a redirect hop (reported as <reason>-redirect) or a robots.txt read
@@ -130,12 +156,12 @@ class PoliteSession(FleetSession):
             gate = self._gates.setdefault(host, threading.Lock())
         while True:
             gate.acquire()
-            if self._internal_robots:  # a robots.txt read may run under _robots_lock: never wait on a hold there
-                return gate
             with self._cond:
                 if self._held.get(host, me) == me:
                     return gate
             gate.release()  # the holder's retry needs the gate
+            if self._internal_robots:  # a robots.txt read may run under _robots_lock: never wait there, refuse
+                raise self._refuse(f"https://{host}/robots.txt", "backoff", f"{host} answered 429/503 just now")
             with self._cond:
                 self._cond.wait_for(lambda: self._held.get(host, me) == me)
 
@@ -164,6 +190,8 @@ class PoliteSession(FleetSession):
             self._tls.host = host
 
             def answered(status: int) -> None:
+                if self._internal_robots:
+                    self._tls.robots_hop = (host, status)  # the last one is the lookup's final answer
                 if status in BACKOFF_STATUSES:
                     with self._cond:
                         self._held[host] = threading.get_ident()
