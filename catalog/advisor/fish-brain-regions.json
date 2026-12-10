@@ -102,7 +102,7 @@
         "intelligence_feed": "https://raw.githubusercontent.com/Grahammmm/skippercast/conditions/regions/channel-islands-north/intelligence.json"
       },
       "broader": null,
-      "relief_pointer": false
+      "relief_pointer": true
     },
     {
       "id": "crescent-city",
