@@ -5,12 +5,14 @@
  "label": "early, unproven",
  "as_of": "2026-12-09T14:47:25.050Z",
  "access_checked_at": "2026-12-09T14:47:25.050Z",
- "method": "Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; normal_spread_deg is the range of its 50 m chord normals, and a stretch whose range exceeds 60° keeps the aspect unknown; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.",
+ "method": "Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; normal_spread_deg is the range of its 50 m chord normals, and a stretch whose range exceeds 60° is cut where its pieces bend least into pieces of at least 150 m (id <stretch>.k, piece_of names the stretch and vertex span), each measured again; a piece still over 60° keeps the aspect unknown; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.",
  "constants": {
   "stretch_m": 400,
   "chord_m": 50,
   "chord_step_m": 10,
   "max_spread_deg": 60,
+  "min_piece_m": 150,
+  "tie_deg": 1,
   "fan_step_deg": 10,
   "ray_m": 20000,
   "land_run": 2,
@@ -1799,19 +1801,26 @@
    ]
   },
   {
-   "id": "estero-bluffs-11",
+   "id": "estero-bluffs-11.1",
    "habitat_id": "estero-bluffs",
    "area": "Estero Bluffs",
    "area_id": "central",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 402,
-   "vertices": 78,
-   "normal_deg": 158,
+   "length_m": 245,
+   "vertices": 40,
+   "piece_of": {
+    "id": "estero-bluffs-11",
+    "vertices": [
+     0,
+     39
+    ]
+   },
+   "normal_deg": 161,
    "normal_spread_deg": [
-    75,
-    179
+    142,
+    178
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
    "access": [
@@ -1846,8 +1855,72 @@
    ],
    "unknowns": [
     {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-11.2",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 157,
+   "vertices": 39,
+   "piece_of": {
+    "id": "estero-bluffs-11",
+    "vertices": [
+     39,
+     77
+    ]
+   },
+   "normal_deg": 113,
+   "normal_spread_deg": [
+    75,
+    146
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxoooooooomxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
      "id": "aspect",
-     "why": "50 m chord normals span 105° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 72° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -1860,19 +1933,94 @@
    ]
   },
   {
-   "id": "estero-bluffs-12",
+   "id": "estero-bluffs-12.1",
    "habitat_id": "estero-bluffs",
    "area": "Estero Bluffs",
    "area_id": "central",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 398,
-   "vertices": 68,
-   "normal_deg": 191,
+   "length_m": 226,
+   "vertices": 39,
+   "piece_of": {
+    "id": "estero-bluffs-12",
+    "vertices": [
+     0,
+     38
+    ]
+   },
+   "normal_deg": 212,
    "normal_spread_deg": [
-    116,
+    168,
     277
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-792",
+     "name": "Estero Bluffs State Park (West)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-793",
+     "name": "Estero Bluffs State Park",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-794",
+     "name": "Estero Bluffs State Park (San Geronimo Rd.)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    },
+    {
+     "id": "ccc-795",
+     "name": "Estero Bluffs State Park (East)",
+     "public": true,
+     "checked_at": null,
+     "note": "Estero Bluffs State Park, California State Parks; the Cayucos Land Conservancy holds a conservation easement. Use signed public approaches, keep off the bluff edges and recheck access on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "50 m chord normals span 109° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    }
+   ]
+  },
+  {
+   "id": "estero-bluffs-12.2",
+   "habitat_id": "estero-bluffs",
+   "area": "Estero Bluffs",
+   "area_id": "central",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shores and exposed wave-cut platforms in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 172,
+   "vertices": 30,
+   "piece_of": {
+    "id": "estero-bluffs-12",
+    "vertices": [
+     38,
+     67
+    ]
+   },
+   "normal_deg": 189,
+   "normal_spread_deg": [
+    126,
+    251
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
    "access": [
@@ -1908,7 +2056,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 161° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 125° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -2794,19 +2942,26 @@
    ]
   },
   {
-   "id": "arroyo-de-la-cruz-beach-sandy-beach-1",
+   "id": "arroyo-de-la-cruz-beach-sandy-beach-1.1",
    "habitat_id": "arroyo-de-la-cruz-beach-sandy-beach",
    "area": "Arroyo De La Cruz Beach · sandy beach",
    "area_id": "north",
    "substrate": "sand",
    "shore_class": "NOAA ESI 3A · fine to medium-grained sand beach",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 320,
-   "vertices": 35,
-   "normal_deg": 283,
+   "length_m": 155,
+   "vertices": 18,
+   "piece_of": {
+    "id": "arroyo-de-la-cruz-beach-sandy-beach-1",
+    "vertices": [
+     0,
+     17
+    ]
+   },
+   "normal_deg": 261,
    "normal_spread_deg": [
     249,
-    310
+    284
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxmooooooooooooxxx",
    "access": [
@@ -2820,9 +2975,56 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "50 m chord normals span 61° on this stretch: too curved for one facing"
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    },
+    {
+     "id": "forecast_point",
+     "why": "the nearest forecast point (Point Estero) is 39.7 km away: conditions here may differ"
+    }
+   ]
+  },
+  {
+   "id": "arroyo-de-la-cruz-beach-sandy-beach-1.2",
+   "habitat_id": "arroyo-de-la-cruz-beach-sandy-beach",
+   "area": "Arroyo De La Cruz Beach · sandy beach",
+   "area_id": "north",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sand beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 165,
+   "vertices": 18,
+   "piece_of": {
+    "id": "arroyo-de-la-cruz-beach-sandy-beach-1",
+    "vertices": [
+     17,
+     34
+    ]
+   },
+   "normal_deg": 300,
+   "normal_spread_deg": [
+    291,
+    311
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxxooooooooooooxxx",
+   "access": [
+    {
+     "id": "ccc-760",
+     "name": "Arroyo De La Cruz Beach",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -2886,19 +3088,77 @@
    ]
   },
   {
-   "id": "old-piedras-blancas-motel-rocky-shore-1",
+   "id": "old-piedras-blancas-motel-rocky-shore-1.1",
    "habitat_id": "old-piedras-blancas-motel-rocky-shore",
    "area": "Old Piedras Blancas Motel · rocky shore",
    "area_id": "north",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 511,
-   "vertices": 63,
-   "normal_deg": 267,
+   "length_m": 280,
+   "vertices": 29,
+   "piece_of": {
+    "id": "old-piedras-blancas-motel-rocky-shore-1",
+    "vertices": [
+     0,
+     28
+    ]
+   },
+   "normal_deg": 275,
+   "normal_spread_deg": [
+    255,
+    285
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxmoooooooooooooomxxx",
+   "access": [
+    {
+     "id": "ccc-761",
+     "name": "Old Piedras Blancas Motel",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    },
+    {
+     "id": "forecast_point",
+     "why": "the nearest forecast point (Point Estero) is 35.8 km away: conditions here may differ"
+    }
+   ]
+  },
+  {
+   "id": "old-piedras-blancas-motel-rocky-shore-1.2",
+   "habitat_id": "old-piedras-blancas-motel-rocky-shore",
+   "area": "Old Piedras Blancas Motel · rocky shore",
+   "area_id": "north",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 232,
+   "vertices": 35,
+   "piece_of": {
+    "id": "old-piedras-blancas-motel-rocky-shore-1",
+    "vertices": [
+     28,
+     62
+    ]
+   },
+   "normal_deg": 241,
    "normal_spread_deg": [
     205,
-    285
+    275
    ],
    "fan": "xxxxxxxxxxxxxxxxxxoooooooooooooomxxx",
    "access": [
@@ -2913,7 +3173,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 79° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 69° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -3286,21 +3546,28 @@
    ]
   },
   {
-   "id": "point-piedras-blancas-3",
+   "id": "point-piedras-blancas-3.1",
    "habitat_id": "point-piedras-blancas",
    "area": "Point Piedras Blancas",
    "area_id": "north",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 403,
-   "vertices": 60,
-   "normal_deg": 127,
+   "length_m": 188,
+   "vertices": 30,
+   "piece_of": {
+    "id": "point-piedras-blancas-3",
+    "vertices": [
+     0,
+     29
+    ]
+   },
+   "normal_deg": 107,
    "normal_spread_deg": [
     61,
-    206
+    124
    ],
-   "fan": "xxxxxxxxxxxxxooooooooooommmmxxxxxxxx",
+   "fan": "xxxxxxxxxxxxxooooooooooommxxxxxxxxxx",
    "access": [
     {
      "id": "ccc-762",
@@ -3313,7 +3580,62 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 145° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 62° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    },
+    {
+     "id": "forecast_point",
+     "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
+    }
+   ]
+  },
+  {
+   "id": "point-piedras-blancas-3.2",
+   "habitat_id": "point-piedras-blancas",
+   "area": "Point Piedras Blancas",
+   "area_id": "north",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 215,
+   "vertices": 31,
+   "piece_of": {
+    "id": "point-piedras-blancas-3",
+    "vertices": [
+     29,
+     59
+    ]
+   },
+   "normal_deg": 143,
+   "normal_spread_deg": [
+    110,
+    206
+   ],
+   "fan": "xxxxxxxxxxxxxoooooooooooooomxxmxxxxx",
+   "access": [
+    {
+     "id": "ccc-762",
+     "name": "Point Piedras Blancas",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "50 m chord normals span 96° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -3787,21 +4109,28 @@
    ]
   },
   {
-   "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-2",
+   "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-2.1",
    "habitat_id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres",
    "area": "Stairway to Beach (San Simeon Acres) to Path to Beach (San Simeon Acres)",
    "area_id": "north",
    "substrate": "sand",
    "shore_class": "NOAA ESI 4 · coarse-grained sand beach",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 376,
-   "vertices": 23,
-   "normal_deg": 244,
+   "length_m": 169,
+   "vertices": 13,
+   "piece_of": {
+    "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-2",
+    "vertices": [
+     0,
+     12
+    ]
+   },
+   "normal_deg": 175,
    "normal_spread_deg": [
-    163,
-    333
+    134,
+    222
    ],
-   "fan": "xxxxxxxxxxxxxxxmooooooooouooooxxxxxx",
+   "fan": "xxxxxxxxxxxxxxxxooooooooooooooxxxxxx",
    "access": [
     {
      "id": "ccc-775",
@@ -3821,8 +4150,66 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 170° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 88° on this stretch: too curved for one facing"
     },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    },
+    {
+     "id": "forecast_point",
+     "why": "the nearest forecast point (Point Estero) is 21.4 km away: conditions here may differ"
+    }
+   ]
+  },
+  {
+   "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-2.2",
+   "habitat_id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres",
+   "area": "Stairway to Beach (San Simeon Acres) to Path to Beach (San Simeon Acres)",
+   "area_id": "north",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 4 · coarse-grained sand beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 207,
+   "vertices": 11,
+   "piece_of": {
+    "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-2",
+    "vertices": [
+     12,
+     22
+    ]
+   },
+   "normal_deg": 232,
+   "normal_spread_deg": [
+    216,
+    245
+   ],
+   "fan": "xxxxxxxxxxxxxxxoooooooooouooooxxxxxx",
+   "access": [
+    {
+     "id": "ccc-775",
+     "name": "Stairway to Beach (San Simeon Acres)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-776",
+     "name": "Path to Beach (San Simeon Acres)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -4339,19 +4726,26 @@
    ]
   },
   {
-   "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-6",
+   "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-6.1",
    "habitat_id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach",
    "area": "San Simeon Creek Access to Shamel County Park · sandy beach",
    "area_id": "north",
    "substrate": "sand",
    "shore_class": "NOAA ESI 4 · coarse-grained sand beach",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 329,
-   "vertices": 25,
-   "normal_deg": 239,
+   "length_m": 166,
+   "vertices": 14,
+   "piece_of": {
+    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-6",
+    "vertices": [
+     0,
+     13
+    ]
+   },
+   "normal_deg": 225,
    "normal_spread_deg": [
     192,
-    266
+    241
    ],
    "fan": "xxxxxxxxxxxxxxxxoooooooooooooooxxxxx",
    "access": [
@@ -4400,9 +4794,91 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "50 m chord normals span 74° on this stretch: too curved for one facing"
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    },
+    {
+     "id": "forecast_point",
+     "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
+    }
+   ]
+  },
+  {
+   "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-6.2",
+   "habitat_id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach",
+   "area": "San Simeon Creek Access to Shamel County Park · sandy beach",
+   "area_id": "north",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 4 · coarse-grained sand beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 163,
+   "vertices": 12,
+   "piece_of": {
+    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-6",
+    "vertices": [
+     13,
+     24
+    ]
+   },
+   "normal_deg": 251,
+   "normal_spread_deg": [
+    243,
+    266
+   ],
+   "fan": "xxxxxxxxxxxxxxxxoooooooooooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-777",
+     "name": "San Simeon Creek Access",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-778",
+     "name": "Hearst San Simeon State Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-780",
+     "name": "Leffingwell Landing",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-781",
+     "name": "Moonstone Boardwalk",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-782",
+     "name": "Santa Rosa Creek Access",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-783",
+     "name": "Shamel County Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -4765,21 +5241,28 @@
    ]
   },
   {
-   "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-3",
+   "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-3.1",
    "habitat_id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore",
    "area": "Leffingwell Landing to Moonstone Boardwalk · rocky shore",
    "area_id": "north",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 373,
-   "vertices": 36,
-   "normal_deg": 222,
+   "length_m": 154,
+   "vertices": 14,
+   "piece_of": {
+    "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-3",
+    "vertices": [
+     0,
+     13
+    ]
+   },
+   "normal_deg": 234,
    "normal_spread_deg": [
-    159,
+    174,
     257
    ],
-   "fan": "xxxxxxxxxxxxxxxxoouuoooooooooooxxxxx",
+   "fan": "xxxxxxxxxxxxxxxxoouooooooooooooxxxxx",
    "access": [
     {
      "id": "ccc-780",
@@ -4799,8 +5282,66 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 98° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 83° on this stretch: too curved for one facing"
     },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    },
+    {
+     "id": "forecast_point",
+     "why": "the nearest forecast point (Point Estero) is 16.8 km away: conditions here may differ"
+    }
+   ]
+  },
+  {
+   "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-3.2",
+   "habitat_id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore",
+   "area": "Leffingwell Landing to Moonstone Boardwalk · rocky shore",
+   "area_id": "north",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 219,
+   "vertices": 23,
+   "piece_of": {
+    "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-3",
+    "vertices": [
+     13,
+     35
+    ]
+   },
+   "normal_deg": 229,
+   "normal_spread_deg": [
+    197,
+    250
+   ],
+   "fan": "xxxxxxxxxxxxxxxxoouuoooooooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-780",
+     "name": "Leffingwell Landing",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-781",
+     "name": "Moonstone Boardwalk",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -4951,21 +5492,28 @@
    ]
   },
   {
-   "id": "shamel-county-park-rocky-shore-3",
+   "id": "shamel-county-park-rocky-shore-3.1",
    "habitat_id": "shamel-county-park-rocky-shore",
    "area": "Shamel County Park · rocky shore",
    "area_id": "north",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 554,
-   "vertices": 59,
-   "normal_deg": 237,
+   "length_m": 155,
+   "vertices": 19,
+   "piece_of": {
+    "id": "shamel-county-park-rocky-shore-3",
+    "vertices": [
+     0,
+     18
+    ]
+   },
+   "normal_deg": 241,
    "normal_spread_deg": [
-    204,
-    291
+    223,
+    295
    ],
-   "fan": "xxxxxxxxxxxxxxxxmoouuuuuoooooooxxxxx",
+   "fan": "xxxxxxxxxxxxxxxxooouuuuuoooooooxxxxx",
    "access": [
     {
      "id": "ccc-783",
@@ -4978,8 +5526,102 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 87° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 73° on this stretch: too curved for one facing"
     },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "shamel-county-park-rocky-shore-3.2",
+   "habitat_id": "shamel-county-park-rocky-shore",
+   "area": "Shamel County Park · rocky shore",
+   "area_id": "north",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 153,
+   "vertices": 16,
+   "piece_of": {
+    "id": "shamel-county-park-rocky-shore-3",
+    "vertices": [
+     18,
+     33
+    ]
+   },
+   "normal_deg": 241,
+   "normal_spread_deg": [
+    220,
+    269
+   ],
+   "fan": "xxxxxxxxxxxxxxxxooouuuuuoooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-783",
+     "name": "Shamel County Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "shamel-county-park-rocky-shore-3.3",
+   "habitat_id": "shamel-county-park-rocky-shore",
+   "area": "Shamel County Park · rocky shore",
+   "area_id": "north",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 246,
+   "vertices": 26,
+   "piece_of": {
+    "id": "shamel-county-park-rocky-shore-3",
+    "vertices": [
+     33,
+     58
+    ]
+   },
+   "normal_deg": 225,
+   "normal_spread_deg": [
+    205,
+    249
+   ],
+   "fan": "xxxxxxxxxxxxxxxxmoouuuuuoooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-783",
+     "name": "Shamel County Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -5035,21 +5677,28 @@
    ]
   },
   {
-   "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-1",
+   "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-1.1",
    "habitat_id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park",
    "area": "Sherwood Drive Access Point (Wedgewood St) to Lampton Cliffs County Park",
    "area_id": "north",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 500,
-   "vertices": 49,
-   "normal_deg": 218,
+   "length_m": 280,
+   "vertices": 27,
+   "piece_of": {
+    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-1",
+    "vertices": [
+     0,
+     26
+    ]
+   },
+   "normal_deg": 243,
    "normal_spread_deg": [
-    170,
+    213,
     269
    ],
-   "fan": "xxxxxxxxxxxxxxmooooouuuuuuooooooxxxx",
+   "fan": "xxxxxxxxxxxxxxooooouuuuuuoooooooxxxx",
    "access": [
     {
      "id": "ccc-789",
@@ -5075,9 +5724,66 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "50 m chord normals span 99° on this stretch: too curved for one facing"
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-1.2",
+   "habitat_id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park",
+   "area": "Sherwood Drive Access Point (Wedgewood St) to Lampton Cliffs County Park",
+   "area_id": "north",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 219,
+   "vertices": 23,
+   "piece_of": {
+    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-1",
+    "vertices": [
+     26,
+     48
+    ]
+   },
+   "normal_deg": 183,
+   "normal_spread_deg": [
+    170,
+    194
+   ],
+   "fan": "xxxxxxxxxxxxxxmmoooouuuuuuooooomxxxx",
+   "access": [
+    {
+     "id": "ccc-789",
+     "name": "Sherwood Drive Access Point (Wedgewood St)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-790",
+     "name": "Sherwood Drive Access Point (Harvey St)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-791",
+     "name": "Lampton Cliffs County Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -5201,18 +5907,86 @@
    ]
   },
   {
-   "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-4",
+   "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-4.1",
    "habitat_id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park",
    "area": "Sherwood Drive Access Point (Wedgewood St) to Lampton Cliffs County Park",
    "area_id": "north",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 553,
-   "vertices": 37,
-   "normal_deg": 235,
+   "length_m": 181,
+   "vertices": 11,
+   "piece_of": {
+    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-4",
+    "vertices": [
+     0,
+     10
+    ]
+   },
+   "normal_deg": 209,
    "normal_spread_deg": [
     203,
+    218
+   ],
+   "fan": "xxxxxxxxxxxxxxmooooouuuuuuooooooxxxx",
+   "access": [
+    {
+     "id": "ccc-789",
+     "name": "Sherwood Drive Access Point (Wedgewood St)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-790",
+     "name": "Sherwood Drive Access Point (Harvey St)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-791",
+     "name": "Lampton Cliffs County Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-4.2",
+   "habitat_id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park",
+   "area": "Sherwood Drive Access Point (Wedgewood St) to Lampton Cliffs County Park",
+   "area_id": "north",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 371,
+   "vertices": 27,
+   "piece_of": {
+    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-4",
+    "vertices": [
+     10,
+     36
+    ]
+   },
+   "normal_deg": 244,
+   "normal_spread_deg": [
+    212,
     268
    ],
    "fan": "xxxxxxxxxxxxxxoooooouuuuuuooooooxxxx",
@@ -5240,10 +6014,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "50 m chord normals span 65° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -5867,21 +6637,86 @@
    ]
   },
   {
-   "id": "coleman-city-park-to-morro-rock-1",
+   "id": "coleman-city-park-to-morro-rock-1.1",
    "habitat_id": "coleman-city-park-to-morro-rock",
    "area": "Coleman City Park to Morro Rock",
    "area_id": "central",
    "substrate": "sand",
    "shore_class": "NOAA ESI 3A, 4 · fine to medium-grained sand beach and coarse-grained sand beach",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 437,
-   "vertices": 32,
-   "normal_deg": 285,
+   "length_m": 243,
+   "vertices": 17,
+   "piece_of": {
+    "id": "coleman-city-park-to-morro-rock-1",
+    "vertices": [
+     0,
+     16
+    ]
+   },
+   "normal_deg": 278,
    "normal_spread_deg": [
     263,
-    354
+    285
    ],
-   "fan": "xxxxxxxxxxxxxxxxxxxxxxxmmmmmoooxxxxx",
+   "fan": "xxxxxxxxxxxxxxxxxxxxxxxmmooooooxxxxx",
+   "access": [
+    {
+     "id": "ccc-806",
+     "name": "Coleman City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-808",
+     "name": "Morro Strand State Beach - Morro Rock",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-807",
+     "name": "Morro Rock",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "coleman-city-park-to-morro-rock-1.2",
+   "habitat_id": "coleman-city-park-to-morro-rock",
+   "area": "Coleman City Park to Morro Rock",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A, 4 · fine to medium-grained sand beach and coarse-grained sand beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 194,
+   "vertices": 16,
+   "piece_of": {
+    "id": "coleman-city-park-to-morro-rock-1",
+    "vertices": [
+     16,
+     31
+    ]
+   },
+   "normal_deg": null,
+   "normal_spread_deg": null,
+   "fan": null,
    "access": [
     {
      "id": "ccc-806",
@@ -5908,7 +6743,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 91° on this stretch: too curved for one facing"
+     "why": "land-water screen does not separate land and sea across this stretch (land/unknown:edge/water vs water/water/water)"
     },
     {
      "id": "local_surf",
@@ -6088,18 +6923,25 @@
    ]
   },
   {
-   "id": "baywood-park-beach-1",
+   "id": "baywood-park-beach-1.1",
    "habitat_id": "baywood-park-beach",
    "area": "Baywood Park Beach",
    "area_id": "central",
    "substrate": "sand",
    "shore_class": "NOAA ESI 4 · coarse-grained sand beach",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 400,
-   "vertices": 33,
-   "normal_deg": 345,
+   "length_m": 179,
+   "vertices": 12,
+   "piece_of": {
+    "id": "baywood-park-beach-1",
+    "vertices": [
+     0,
+     11
+    ]
+   },
+   "normal_deg": 11,
    "normal_spread_deg": [
-    317,
+    3,
     19
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -6114,9 +6956,52 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "50 m chord normals span 62° on this stretch: too curved for one facing"
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "baywood-park-beach-1.2",
+   "habitat_id": "baywood-park-beach",
+   "area": "Baywood Park Beach",
+   "area_id": "central",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 4 · coarse-grained sand beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 221,
+   "vertices": 22,
+   "piece_of": {
+    "id": "baywood-park-beach-1",
+    "vertices": [
+     11,
+     32
+    ]
+   },
+   "normal_deg": 325,
+   "normal_spread_deg": [
+    317,
+    344
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-831",
+     "name": "Baywood Park Beach",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -6332,21 +7217,28 @@
    ]
   },
   {
-   "id": "montana-de-oro-state-park-rocky-shore-3",
+   "id": "montana-de-oro-state-park-rocky-shore-3.1",
    "habitat_id": "montana-de-oro-state-park-rocky-shore",
    "area": "Montaña de Oro State Park · rocky shore",
    "area_id": "south",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 327,
-   "vertices": 41,
-   "normal_deg": 275,
+   "length_m": 171,
+   "vertices": 18,
+   "piece_of": {
+    "id": "montana-de-oro-state-park-rocky-shore-3",
+    "vertices": [
+     0,
+     17
+    ]
+   },
+   "normal_deg": 289,
    "normal_spread_deg": [
-    232,
+    258,
     348
    ],
-   "fan": "xxxxxxxxxxxxxxxxxxxxxxmouuuuuuuoooox",
+   "fan": "xxxxxxxxxxxxxxxxxxxxxmoouuuuuuuoooox",
    "access": [
     {
      "id": "ccc-839",
@@ -6359,7 +7251,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 116° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 90° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6376,18 +7268,76 @@
    ]
   },
   {
-   "id": "montana-de-oro-state-park-rocky-shore-4",
+   "id": "montana-de-oro-state-park-rocky-shore-3.2",
    "habitat_id": "montana-de-oro-state-park-rocky-shore",
    "area": "Montaña de Oro State Park · rocky shore",
    "area_id": "south",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 328,
-   "vertices": 41,
-   "normal_deg": 252,
+   "length_m": 157,
+   "vertices": 24,
+   "piece_of": {
+    "id": "montana-de-oro-state-park-rocky-shore-3",
+    "vertices": [
+     17,
+     40
+    ]
+   },
+   "normal_deg": 253,
    "normal_spread_deg": [
-    212,
+    232,
+    294
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxxxmouuuuuuuoooox",
+   "access": [
+    {
+     "id": "ccc-839",
+     "name": "Montaña de Oro State Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "50 m chord normals span 61° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "montana-de-oro-state-park-rocky-shore-4.1",
+   "habitat_id": "montana-de-oro-state-park-rocky-shore",
+   "area": "Montaña de Oro State Park · rocky shore",
+   "area_id": "south",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 177,
+   "vertices": 29,
+   "piece_of": {
+    "id": "montana-de-oro-state-park-rocky-shore-4",
+    "vertices": [
+     0,
+     28
+    ]
+   },
+   "normal_deg": 271,
+   "normal_spread_deg": [
+    264,
     294
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxxxxmuuuuuuuoooox",
@@ -6402,9 +7352,52 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "50 m chord normals span 82° on this stretch: too curved for one facing"
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "montana-de-oro-state-park-rocky-shore-4.2",
+   "habitat_id": "montana-de-oro-state-park-rocky-shore",
+   "area": "Montaña de Oro State Park · rocky shore",
+   "area_id": "south",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 151,
+   "vertices": 13,
+   "piece_of": {
+    "id": "montana-de-oro-state-park-rocky-shore-4",
+    "vertices": [
+     28,
+     40
+    ]
+   },
+   "normal_deg": 225,
+   "normal_spread_deg": [
+    213,
+    244
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxxxxxxxuuuuuoooox",
+   "access": [
+    {
+     "id": "ccc-839",
+     "name": "Montaña de Oro State Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -6468,21 +7461,28 @@
    ]
   },
   {
-   "id": "montana-de-oro-state-park-rocky-shore-6",
+   "id": "montana-de-oro-state-park-rocky-shore-6.1",
    "habitat_id": "montana-de-oro-state-park-rocky-shore",
    "area": "Montaña de Oro State Park · rocky shore",
    "area_id": "south",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 556,
-   "vertices": 64,
-   "normal_deg": 9,
+   "length_m": 270,
+   "vertices": 40,
+   "piece_of": {
+    "id": "montana-de-oro-state-park-rocky-shore-6",
+    "vertices": [
+     0,
+     39
+    ]
+   },
+   "normal_deg": 328,
    "normal_spread_deg": [
-    279,
-    95
+    240,
+    6
    ],
-   "fan": "xxxxxxxxxxxxxxxxxxxxxxxmuuuuuuuoooox",
+   "fan": "xxxxxxxxxxxxxxxxxxxxmoouuuuuuuuuooox",
    "access": [
     {
      "id": "ccc-839",
@@ -6495,8 +7495,55 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 176° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 126° on this stretch: too curved for one facing"
     },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "montana-de-oro-state-park-rocky-shore-6.2",
+   "habitat_id": "montana-de-oro-state-park-rocky-shore",
+   "area": "Montaña de Oro State Park · rocky shore",
+   "area_id": "south",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 2A · exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 286,
+   "vertices": 25,
+   "piece_of": {
+    "id": "montana-de-oro-state-park-rocky-shore-6",
+    "vertices": [
+     39,
+     63
+    ]
+   },
+   "normal_deg": 24,
+   "normal_spread_deg": [
+    7,
+    35
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxxxxxuuuuuuuoooox",
+   "access": [
+    {
+     "id": "ccc-839",
+     "name": "Montaña de Oro State Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -6637,19 +7684,121 @@
    ]
   },
   {
-   "id": "coon-creek-beach-rocky-shore-1",
+   "id": "coon-creek-beach-rocky-shore-1.1",
    "habitat_id": "coon-creek-beach-rocky-shore",
    "area": "Coon Creek Beach · rocky shore",
    "area_id": "south",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 370,
-   "vertices": 57,
-   "normal_deg": 291,
+   "length_m": 208,
+   "vertices": 38,
+   "piece_of": {
+    "id": "coon-creek-beach-rocky-shore-1",
+    "vertices": [
+     0,
+     37
+    ]
+   },
+   "normal_deg": 275,
    "normal_spread_deg": [
-    201,
-    13
+    253,
+    297
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxxxmoouuuuuuuuuoooo",
+   "access": [
+    {
+     "id": "ccc-841",
+     "name": "Coon Creek Beach",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "coon-creek-beach-rocky-shore-1.2",
+   "habitat_id": "coon-creek-beach-rocky-shore",
+   "area": "Coon Creek Beach · rocky shore",
+   "area_id": "south",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 162,
+   "vertices": 20,
+   "piece_of": {
+    "id": "coon-creek-beach-rocky-shore-1",
+    "vertices": [
+     37,
+     56
+    ]
+   },
+   "normal_deg": null,
+   "normal_spread_deg": null,
+   "fan": null,
+   "access": [
+    {
+     "id": "ccc-841",
+     "name": "Coon Creek Beach",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "land-water screen does not separate land and sea across this stretch (unknown:edge/unknown:edge/water vs unknown:edge/unknown:edge/land)"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "coon-creek-beach-rocky-shore-2.1",
+   "habitat_id": "coon-creek-beach-rocky-shore",
+   "area": "Coon Creek Beach · rocky shore",
+   "area_id": "south",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 209,
+   "vertices": 24,
+   "piece_of": {
+    "id": "coon-creek-beach-rocky-shore-2",
+    "vertices": [
+     0,
+     23
+    ]
+   },
+   "normal_deg": 298,
+   "normal_spread_deg": [
+    242,
+    358
    ],
    "fan": "xxxxxxxxxxxxxxxxxxxxmoouuuuuuuuuoooo",
    "access": [
@@ -6664,7 +7813,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 172° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 116° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6681,21 +7830,28 @@
    ]
   },
   {
-   "id": "coon-creek-beach-rocky-shore-2",
+   "id": "coon-creek-beach-rocky-shore-2.2",
    "habitat_id": "coon-creek-beach-rocky-shore",
    "area": "Coon Creek Beach · rocky shore",
    "area_id": "south",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 362,
-   "vertices": 37,
-   "normal_deg": 283,
+   "length_m": 153,
+   "vertices": 14,
+   "piece_of": {
+    "id": "coon-creek-beach-rocky-shore-2",
+    "vertices": [
+     23,
+     36
+    ]
+   },
+   "normal_deg": 244,
    "normal_spread_deg": [
     237,
-    358
+    260
    ],
-   "fan": "mxxxxxxxxxxxxxxxxxxxxmouuuuuuuuuoooo",
+   "fan": "mxxxxxxxxxxxxxxxxxxxxmmuuuuuuuuuoooo",
    "access": [
     {
      "id": "ccc-841",
@@ -6706,10 +7862,6 @@
     }
    ],
    "unknowns": [
-    {
-     "id": "aspect",
-     "why": "50 m chord normals span 121° on this stretch: too curved for one facing"
-    },
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -6725,21 +7877,75 @@
    ]
   },
   {
-   "id": "coon-creek-beach-rocky-shore-3",
+   "id": "coon-creek-beach-rocky-shore-3.1",
    "habitat_id": "coon-creek-beach-rocky-shore",
    "area": "Coon Creek Beach · rocky shore",
    "area_id": "south",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 308,
-   "vertices": 34,
-   "normal_deg": 339,
+   "length_m": 154,
+   "vertices": 15,
+   "piece_of": {
+    "id": "coon-creek-beach-rocky-shore-3",
+    "vertices": [
+     0,
+     14
+    ]
+   },
+   "normal_deg": 2,
    "normal_spread_deg": [
-    251,
-    66
+    349,
+    14
    ],
-   "fan": "mxxxxxxxxxxxxxxxxxxxmmmuuuuuuuuuoooo",
+   "fan": "mxxxxxxxxxxxxxxxxxxxmmmuuuuuuuuuoomm",
+   "access": [
+    {
+     "id": "ccc-841",
+     "name": "Coon Creek Beach",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "coon-creek-beach-rocky-shore-3.2",
+   "habitat_id": "coon-creek-beach-rocky-shore",
+   "area": "Coon Creek Beach · rocky shore",
+   "area_id": "south",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 154,
+   "vertices": 20,
+   "piece_of": {
+    "id": "coon-creek-beach-rocky-shore-3",
+    "vertices": [
+     14,
+     33
+    ]
+   },
+   "normal_deg": 252,
+   "normal_spread_deg": [
+    211,
+    285
+   ],
+   "fan": "oxxxxxxxxxxxxxxxxxmmmmouuuuuuuuuoooo",
    "access": [
     {
      "id": "ccc-841",
@@ -6752,7 +7958,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 175° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 73° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -6975,21 +8181,25 @@
    ]
   },
   {
-   "id": "avila-beach-and-pier-2",
+   "id": "avila-beach-and-pier-2.1",
    "habitat_id": "avila-beach-and-pier",
    "area": "Avila Beach and Pier",
    "area_id": "avila",
    "substrate": "sand",
    "shore_class": "NOAA ESI 3A · fine to medium-grained sand beach",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 457,
-   "vertices": 41,
-   "normal_deg": 204,
-   "normal_spread_deg": [
-    186,
-    287
-   ],
-   "fan": "xxxxxxxxxxxxxxxooooooomxxxxxxxxxxxxx",
+   "length_m": 190,
+   "vertices": 21,
+   "piece_of": {
+    "id": "avila-beach-and-pier-2",
+    "vertices": [
+     0,
+     20
+    ]
+   },
+   "normal_deg": null,
+   "normal_spread_deg": null,
+   "fan": null,
    "access": [
     {
      "id": "ccc-849",
@@ -7002,8 +8212,55 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 101° on this stretch: too curved for one facing"
+     "why": "land-water screen does not separate land and sea across this stretch (land/land/land vs land/land/land)"
     },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "avila-beach-and-pier-2.2",
+   "habitat_id": "avila-beach-and-pier",
+   "area": "Avila Beach and Pier",
+   "area_id": "avila",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sand beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 267,
+   "vertices": 21,
+   "piece_of": {
+    "id": "avila-beach-and-pier-2",
+    "vertices": [
+     20,
+     40
+    ]
+   },
+   "normal_deg": 190,
+   "normal_spread_deg": [
+    186,
+    196
+   ],
+   "fan": "xxxxxxxxxxxxxxxooooooooxxxxxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-849",
+     "name": "Avila Beach and Pier",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -7266,21 +8523,28 @@
    ]
   },
   {
-   "id": "olde-port-beach-to-port-san-luis-2",
+   "id": "olde-port-beach-to-port-san-luis-2.1",
    "habitat_id": "olde-port-beach-to-port-san-luis",
    "area": "Olde Port Beach to Port San Luis",
    "area_id": "avila",
    "substrate": "sand",
    "shore_class": "NOAA ESI 3A · fine to medium-grained sand beach",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 437,
-   "vertices": 43,
-   "normal_deg": 146,
+   "length_m": 222,
+   "vertices": 15,
+   "piece_of": {
+    "id": "olde-port-beach-to-port-san-luis-2",
+    "vertices": [
+     0,
+     14
+    ]
+   },
+   "normal_deg": 164,
    "normal_spread_deg": [
-    111,
+    148,
     176
    ],
-   "fan": "xxxxxxxxxxxxxxmooomomxxxxxxxxxxxxxxx",
+   "fan": "xxxxxxxxxxxxxxmooooomxxxxxxxxxxxxxxx",
    "access": [
     {
      "id": "ccc-846",
@@ -7299,9 +8563,59 @@
    ],
    "unknowns": [
     {
-     "id": "aspect",
-     "why": "50 m chord normals span 65° on this stretch: too curved for one facing"
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
     },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "olde-port-beach-to-port-san-luis-2.2",
+   "habitat_id": "olde-port-beach-to-port-san-luis",
+   "area": "Olde Port Beach to Port San Luis",
+   "area_id": "avila",
+   "substrate": "sand",
+   "shore_class": "NOAA ESI 3A · fine to medium-grained sand beach",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 215,
+   "vertices": 29,
+   "piece_of": {
+    "id": "olde-port-beach-to-port-san-luis-2",
+    "vertices": [
+     14,
+     42
+    ]
+   },
+   "normal_deg": 132,
+   "normal_spread_deg": [
+    111,
+    140
+   ],
+   "fan": "xxxxxxxxxxxxxxmooommxxxxxxxxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-846",
+     "name": "Olde Port Beach",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-845",
+     "name": "Port San Luis",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -8573,21 +9887,28 @@
    ]
   },
   {
-   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-6",
+   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-6.1",
    "habitat_id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore",
    "area": "Ebb Tide Park and Beach Stairway to Blufftop Path at Pismo Lighthouse Suites · rocky shore",
    "area_id": "avila",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 538,
-   "vertices": 85,
-   "normal_deg": 205,
+   "length_m": 223,
+   "vertices": 36,
+   "piece_of": {
+    "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-6",
+    "vertices": [
+     0,
+     35
+    ]
+   },
+   "normal_deg": 211,
    "normal_spread_deg": [
-    116,
+    152,
     273
    ],
-   "fan": "xxxxxxxxxxxxxxxxxmooooooooooxxxxxxxx",
+   "fan": "xxxxxxxxxxxxxxxxxoooooooooooxxxxxxxx",
    "access": [
     {
      "id": "ccc-1617",
@@ -8649,7 +9970,203 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 157° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 120° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-6.2",
+   "habitat_id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore",
+   "area": "Ebb Tide Park and Beach Stairway to Blufftop Path at Pismo Lighthouse Suites · rocky shore",
+   "area_id": "avila",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 163,
+   "vertices": 27,
+   "piece_of": {
+    "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-6",
+    "vertices": [
+     35,
+     61
+    ]
+   },
+   "normal_deg": 192,
+   "normal_spread_deg": [
+    181,
+    206
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxmooooooooomxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-1617",
+     "name": "Ebb Tide Park and Beach Stairway",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-854",
+     "name": "Stairway at Cliffs Resort",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-855",
+     "name": "Spyglass City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-856",
+     "name": "Blufftop Path (Seacliff Drive)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-859",
+     "name": "Ocean Eldwayen City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-860",
+     "name": "Margo Dodd City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-862",
+     "name": "Stairway at Shelter Cove Lodge",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-864",
+     "name": "Blufftop Path at Pismo Lighthouse Suites",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-6.3",
+   "habitat_id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore",
+   "area": "Ebb Tide Park and Beach Stairway to Blufftop Path at Pismo Lighthouse Suites · rocky shore",
+   "area_id": "avila",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 152,
+   "vertices": 24,
+   "piece_of": {
+    "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-6",
+    "vertices": [
+     61,
+     84
+    ]
+   },
+   "normal_deg": 238,
+   "normal_spread_deg": [
+    206,
+    305
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxoooooooooooxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-1617",
+     "name": "Ebb Tide Park and Beach Stairway",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-854",
+     "name": "Stairway at Cliffs Resort",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-855",
+     "name": "Spyglass City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-856",
+     "name": "Blufftop Path (Seacliff Drive)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-859",
+     "name": "Ocean Eldwayen City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-860",
+     "name": "Margo Dodd City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-862",
+     "name": "Stairway at Shelter Cove Lodge",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-864",
+     "name": "Blufftop Path at Pismo Lighthouse Suites",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "50 m chord normals span 98° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -9669,16 +11186,23 @@
    ]
   },
   {
-   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-18",
+   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-18.1",
    "habitat_id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore",
    "area": "Ebb Tide Park and Beach Stairway to Blufftop Path at Pismo Lighthouse Suites · rocky shore",
    "area_id": "avila",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 312,
-   "vertices": 55,
-   "normal_deg": 159,
+   "length_m": 154,
+   "vertices": 30,
+   "piece_of": {
+    "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-18",
+    "vertices": [
+     0,
+     29
+    ]
+   },
+   "normal_deg": 173,
    "normal_spread_deg": [
     121,
     202
@@ -9747,6 +11271,102 @@
      "id": "aspect",
      "why": "50 m chord normals span 82° on this stretch: too curved for one facing"
     },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-18.2",
+   "habitat_id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore",
+   "area": "Ebb Tide Park and Beach Stairway to Blufftop Path at Pismo Lighthouse Suites · rocky shore",
+   "area_id": "avila",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 158,
+   "vertices": 26,
+   "piece_of": {
+    "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-18",
+    "vertices": [
+     29,
+     54
+    ]
+   },
+   "normal_deg": 150,
+   "normal_spread_deg": [
+    135,
+    164
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxoooooooooxxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-1617",
+     "name": "Ebb Tide Park and Beach Stairway",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-854",
+     "name": "Stairway at Cliffs Resort",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-855",
+     "name": "Spyglass City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-856",
+     "name": "Blufftop Path (Seacliff Drive)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-859",
+     "name": "Ocean Eldwayen City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-860",
+     "name": "Margo Dodd City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-862",
+     "name": "Stairway at Shelter Cove Lodge",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-864",
+     "name": "Blufftop Path at Pismo Lighthouse Suites",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
     {
      "id": "local_surf",
      "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
@@ -9851,21 +11471,28 @@
    ]
   },
   {
-   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-20",
+   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-20.1",
    "habitat_id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore",
    "area": "Ebb Tide Park and Beach Stairway to Blufftop Path at Pismo Lighthouse Suites · rocky shore",
    "area_id": "avila",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 336,
-   "vertices": 50,
-   "normal_deg": 212,
+   "length_m": 156,
+   "vertices": 27,
+   "piece_of": {
+    "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-20",
+    "vertices": [
+     0,
+     26
+    ]
+   },
+   "normal_deg": 246,
    "normal_spread_deg": [
-    175,
+    222,
     302
    ],
-   "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
+   "fan": "xxxxxxxxxxxxxxxxxxoooooooomxxxxxxxxx",
    "access": [
     {
      "id": "ccc-1617",
@@ -9927,7 +11554,107 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 127° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 79° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-20.2",
+   "habitat_id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore",
+   "area": "Ebb Tide Park and Beach Stairway to Blufftop Path at Pismo Lighthouse Suites · rocky shore",
+   "area_id": "avila",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 181,
+   "vertices": 24,
+   "piece_of": {
+    "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-20",
+    "vertices": [
+     26,
+     49
+    ]
+   },
+   "normal_deg": 204,
+   "normal_spread_deg": [
+    175,
+    241
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxooooooooooxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-1617",
+     "name": "Ebb Tide Park and Beach Stairway",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-854",
+     "name": "Stairway at Cliffs Resort",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-855",
+     "name": "Spyglass City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-856",
+     "name": "Blufftop Path (Seacliff Drive)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-859",
+     "name": "Ocean Eldwayen City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-860",
+     "name": "Margo Dodd City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-862",
+     "name": "Stairway at Shelter Cove Lodge",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-864",
+     "name": "Blufftop Path at Pismo Lighthouse Suites",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "50 m chord normals span 66° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
@@ -10126,19 +11853,126 @@
    ]
   },
   {
-   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-23",
+   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-23.1",
    "habitat_id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore",
    "area": "Ebb Tide Park and Beach Stairway to Blufftop Path at Pismo Lighthouse Suites · rocky shore",
    "area_id": "avila",
    "substrate": "rocky",
    "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
    "substrate_source": "NOAA ESI 2006",
-   "length_m": 335,
-   "vertices": 53,
-   "normal_deg": 140,
+   "length_m": 151,
+   "vertices": 23,
+   "piece_of": {
+    "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-23",
+    "vertices": [
+     0,
+     22
+    ]
+   },
+   "normal_deg": 171,
    "normal_spread_deg": [
-    53,
-    222
+    114,
+    242
+   ],
+   "fan": "xxxxxxxxxxxxxxxxxxoooooooommxxxxxxxx",
+   "access": [
+    {
+     "id": "ccc-1617",
+     "name": "Ebb Tide Park and Beach Stairway",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-854",
+     "name": "Stairway at Cliffs Resort",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-855",
+     "name": "Spyglass City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-856",
+     "name": "Blufftop Path (Seacliff Drive)",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-859",
+     "name": "Ocean Eldwayen City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-860",
+     "name": "Margo Dodd City Park",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-862",
+     "name": "Stairway at Shelter Cove Lodge",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    },
+    {
+     "id": "ccc-864",
+     "name": "Blufftop Path at Pismo Lighthouse Suites",
+     "public": true,
+     "checked_at": "2026-12-09T14:47:25.050Z",
+     "note": "Public approach listed in the California Coastal Commission access inventory; not reviewed by hand for this place. Recheck access, posted closures, private property and wave run-up on arrival."
+    }
+   ],
+   "unknowns": [
+    {
+     "id": "aspect",
+     "why": "50 m chord normals span 128° on this stretch: too curved for one facing"
+    },
+    {
+     "id": "local_surf",
+     "why": "no reviewed local surf forecast for this beach: offshore wave height is not surf"
+    },
+    {
+     "id": "slope",
+     "why": "no measured beach profile joined to this stretch"
+    },
+    {
+     "id": "access",
+     "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
+    }
+   ]
+  },
+  {
+   "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-23.2",
+   "habitat_id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore",
+   "area": "Ebb Tide Park and Beach Stairway to Blufftop Path at Pismo Lighthouse Suites · rocky shore",
+   "area_id": "avila",
+   "substrate": "rocky",
+   "shore_class": "NOAA ESI 1A, 2A · exposed rocky shore and exposed wave-cut platform in bedrock",
+   "substrate_source": "NOAA ESI 2006",
+   "length_m": 184,
+   "vertices": 31,
+   "piece_of": {
+    "id": "ebb-tide-park-and-beach-stairway-to-blufftop-path-at-pismo-lighthouse-suites-rocky-shore-23",
+    "vertices": [
+     22,
+     52
+    ]
+   },
+   "normal_deg": 154,
+   "normal_spread_deg": [
+    64,
+    235
    ],
    "fan": "xxxxxxxxxxxxxxxxxxooooooooomxxxxxxxx",
    "access": [
@@ -10202,7 +12036,7 @@
    "unknowns": [
     {
      "id": "aspect",
-     "why": "50 m chord normals span 168° on this stretch: too curved for one facing"
+     "why": "50 m chord normals span 171° on this stretch: too curved for one facing"
     },
     {
      "id": "local_surf",
