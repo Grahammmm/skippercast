@@ -11,15 +11,16 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
-const TIDES = read('../catalog/advisor/fish-brain-tides.json');
+const TIDES = read('./fixtures/fish-brain-replay-1210/fish-brain-tides.json');
 const LAUNCHES = read('../catalog/advisor/fish-brain-launches.json');
 const INDEX = read('../catalog/advisor/fish-brain-spots.json');
-const DAY = read('../catalog/advisor/fish-brain-day.json');
-const WEEK = read('../catalog/advisor/fish-brain-week.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
+const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
 const {eventsOf, freezeTides, STATION, VERSION} = await import('../scripts/advisor/freeze-fish-brain-tides.mjs');
 const {barInputs, crossing, forecastHour, BAR_LAUNCHES} = await import('../server/advisor/fish-brain-bar.ts');
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
 const card = await import('../server/advisor/fish-brain-spot-card.ts');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 const OPEN_REEF = [{species: 'rockfish', checked: '2026-11-30'}, {species: 'lingcod', checked: '2026-11-30'}];
 const BAR = barInputs(TIDES);

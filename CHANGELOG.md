@@ -4,6 +4,8 @@
 
 - Fish Brain (admin preview): when NWS wraps a beach surf-height line in its Surf Zone Forecast mid-sentence, the line is now read whole (its highest height) instead of dropping that forecast period.
 
+- Fish Brain (admin preview): one place can now be asked with the angler's own free time and limits instead of the stated defaults (surf limit ashore, gust limit on a pier, speed, range, fuel and sea limits by boat, paddle speed, range, wind and sea limits by kayak). The answer names what was changed. NWS alerts, beach hazards, closures, the rules table, the kayak small-craft rule and bar or entrance checks still apply whatever the limits.
+
 - Fish Brain (admin preview): a boat or kayak trip from Morro Bay is now skip when the offshore bar estimate (forecast seas plus Port San Luis tide predictions, the same estimate the Boat brief uses) reads hazardous at the departure or return crossing, for example long-period swell on the ebb. The estimate never clears the bar: every other Morro Bay answer still asks you to check the Coast Guard bar status before crossing. Early and unproven; not a bar report.
 
 - Fish Brain (admin preview): beach and pier answers now check the NWS beach-zone hazard alerts (High Surf, Beach Hazards, Rip Current, Coastal Flood) issued for the trip time. A beach answer is skip during any of them, whatever your surf limit. A pier is skip only during a High Surf Warning; a jetty or breakwater during high surf, beach hazards or coastal flood. With no current check, a beach or pier answer cannot be a go. Early and unproven; not a safety clearance.
