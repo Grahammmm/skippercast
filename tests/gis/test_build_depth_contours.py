@@ -489,6 +489,34 @@ def test_without_provenance_the_output_matches_the_frozen_pre_change_bytes(tmp_p
         assert json.dumps(explicit) == json.dumps(got[key])
 
 
+def test_metre_cli_ramp_reveals_crowded_levels_on_zoom(tmp_path, monkeypatch):
+    """The native metre CLI neither rounds levels to feet nor draws neighbours <3 px apart."""
+    from shapely import transform
+    from shapely.geometry import LineString
+    from pyproj import Transformer
+    from skippercast import style
+    from skippercast.relief import render_config
+
+    coned = 'usgs-coned-ca-8657'
+    grid = _tif(tmp_path / 'ramp.tif', _slope((40, 600), shallow=-0.2, deep=-96), X0, Y0, cell=1)
+    monkeypatch.setattr(render_config, 'resolve_style', lambda _region: ('nearshore-v1.0.0', style.load()))
+    args = ({coned: grid}, _sources(coned, native=1), '--set', 'm-v1', '--output', str(tmp_path / 'contours.json'))
+    doc = _run_builder(monkeypatch, *args)
+    assert _run_builder(monkeypatch, *args) == doc
+    assert doc['provenance']['set'] == 'm-v1' and doc['provenance']['units'] == 'm'
+    projected = Transformer.from_crs('EPSG:4326', 'EPSG:3857', always_xy=True)
+    lines = [(f['properties'], transform(LineString(line), projected.transform, interleaved=False))
+             for f in doc['features'] for line in f['geometry']['coordinates']]
+    assert {p['depth_m'] for p, _ in lines} == set(range(1, 11)) | set(range(15, 91, 5))
+    assert all(p['tier'] == 'metre' and 'depth_ft' not in p for p, _ in lines)
+    for z in (14, 15, 16, 17, 18):
+        visible = [geom for p, geom in lines if p['minzoom'] <= z]
+        assert 0 < len(visible) <= len(lines)
+        assert all(a.distance(b) >= 3 * 40_075_016.686 / (256 << z)
+                   for i, a in enumerate(visible) for b in visible[i + 1:])
+    assert any(14 < p['minzoom'] <= 18 for p, _ in lines)
+
+
 @pytest.mark.parametrize('cell', [2, 5, 10])
 def test_v2_emits_the_feet_set_at_each_zoom_and_caps_the_shelf(tmp_path, monkeypatch, cell):
     # Same reach at all three native spacings. Deep enough to emit >300 ft if the cap is missing.

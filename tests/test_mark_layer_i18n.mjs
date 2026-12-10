@@ -109,6 +109,10 @@ function contourCards() {
   cards['contour 60 filled'] = contourMark({kind: 'contour', source_id: 'usgs-test', depth_ft: 60, provenance: 'filled'}, [SRC], OMITTED.one);
   cards['contour 90 verified'] = contourMark({kind: 'contour', source_id: 'usgs-test', depth_ft: 90, provenance: 'verified'}, [SRC]);
   cards['contour 150 unstated survey date'] = contourMark({kind: 'contour', source_id: 'usgs-test', depth_ft: 150}, [{...SRC, survey_date: 'unstated'}]);
+  // Metre set (m-v1): an index line every 5 m and a 1 m minor line, each picked at a zoom where it draws.
+  cards['contour 10 m index'] = contourMark({kind: 'contour', source_id: 'usgs-test', depth_m: 10, index: true, minzoom: 12}, [SRC], OMITTED.one, 14, undefined, true);
+  cards['contour 7 m minor'] = contourMark({kind: 'contour', source_id: 'usgs-test', depth_m: 7, index: false, minzoom: 15}, [SRC], [], 16, undefined, true);
+  cards['edge metre'] = contourMark({kind: 'survey-edge', source_id: 'usgs-test', index: false, minzoom: 8}, [SRC], [], 14, undefined, true);
   for (const reason of ['hole', 'ring-range', 'datum-suspect', 'nodata']) cards[`unresolved ${reason}`] = contourMark({kind: 'unresolved-area', source_id: 'usgs-test', reason}, [SRC], OMITTED.many);
   cards['unresolved conflict'] = contourMark({kind: 'unresolved-area', source_id: 'usgs-test', reason: 'conflict', shoal_hint_ft: 42}, [SRC]);
   return cards;
@@ -314,6 +318,14 @@ test('contour_all_uncertainty_and_omissions: every unresolved reason, provenance
   const edge = es('edge none');
   assert.deepEqual([edge.name, edge.kind], ['Borde del levantamiento', 'Donde termina la cuadrícula revisada del levantamiento']);
   assert.equal(edge.reading, 'No continúa ninguna cuadrícula revisada más allá de esta línea, por lo que no se dibujan curvas después de ella; eso significa datos faltantes, no agua plana.');
+  // m-v1 continues with estimated lines past the measured edge: its card never says nothing is drawn beyond.
+  const edgeM = es('edge metre'), edgeMEn = resolveMarkCopy(cards['edge metre'], 'en');
+  assert.deepEqual([edgeM.name, edgeM.kind], ['Borde del levantamiento', 'Donde termina la cobertura medida del levantamiento']);
+  assert.equal(edgeM.reading, 'La cobertura medida del levantamiento termina en esta línea. Las curvas que siguen más allá se estiman con otros datos de elevación y son menos fiables; un área vacía significa datos faltantes, no agua plana.');
+  assert.equal(edgeMEn.kind, 'Where measured survey coverage ends');
+  assert.equal(edgeMEn.reading, 'Measured survey coverage ends at this line. Any depth lines beyond it are estimated from other elevation data and are less certain; a blank area means missing data, not flat water.');
+  assert.equal(cards['edge metre'].reading, edgeMEn.reading, 'plain text matches the English catalogue');
+  for (const text of [edgeM.reading, edgeMEn.reading]) assert.doesNotMatch(text, /no se dibujan|no contours are drawn/);
   const c150 = es('contour 150 none'), c30 = es('contour 30 measured, bare source');
   assert.deepEqual([c150.name, c150.kind, c30.kind], ['Curva de profundidad de 150 ft', 'Curva índice · cada 150 ft', 'Curva de profundidad · cada 30 ft']);
   assert.equal(c30.reading, '30 ft bajo el datum unverified source datum del levantamiento, trazados a partir de bloques promediados de 16 m de su cuadrícula; no es un sondeo ni una profundidad de carta.');

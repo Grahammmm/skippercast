@@ -177,7 +177,7 @@ test('static_hosts_catalogue_and_budget: English is a no-op; Spanish writes only
     assert.ok(spanish[id]?.trim(), `${id}: its es exists in the deferred Spanish table`);
   }
   for (const [id, entry] of Object.entries(slice)) assert.deepEqual([entry.en, spanish[id]], [m.STRINGS[id].en, m.STRINGS[id].es], `${id}: generated first-paint copy matches the shared catalogue`);
-  assert.equal(JSON.parse(await readFile(join(ROOT, 'scripts/startup-budget.json'), 'utf8')).precache.install_raw_max, 812000, 'the install ceiling is the AGE-2378 wave 2 h raise (admin Timing and Bait lines, after the AGE-2433 check 4 correction boxes; the landing page adds nothing to it)');
+  assert.equal(JSON.parse(await readFile(join(ROOT, 'scripts/startup-budget.json'), 'utf8')).precache.install_raw_max, 815000, 'the install ceiling is the AGE-2752 metre contour raise (metre survey-edge cards and legend words, after the AGE-2378 wave 2 h raise; the landing page adds nothing to it)');
   for (const file of ['Landing.tsx', 'PortInput.tsx', 'Readout.tsx', 'readings.ts']) {
     const root = await mkdtemp(join(tmpdir(), 'landing-lint-')), {mkdir, writeFile} = await import('node:fs/promises');
     await mkdir(join(root, 'catalog/app'), {recursive: true}); await mkdir(join(root, 'web/landing'), {recursive: true});
