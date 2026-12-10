@@ -26,7 +26,12 @@ class _Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "").split(":")[0]
         started = time.monotonic()
         self.server.hits.append((host, self.path, self.headers.get("User-Agent")))
-        if self.path == "/robots.txt":
+        if self.path == "/robots.txt" and host in self.server.robots_moved:  # as a host moving its robots.txt
+            self._redirect(self.server.robots_moved[host])
+            return
+        if self.path == "/robots.txt" and host in self.server.robots_status:
+            status, body = self.server.robots_status[host], b"busy"
+        elif self.path == "/robots.txt":
             if self.server.robots_gate is not None:  # hold a robots.txt read open while another thread runs
                 self.server.robots_started.set()
                 self.server.robots_gate.wait(5)
@@ -63,6 +68,18 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
 
+class _NamedConnection(HTTPConnection):
+    """A connection to the local server that sends the asked host's name, so the handler can tell hosts apart."""
+
+    def __init__(self, name, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.name = name
+
+    def putrequest(self, method, url, skip_host=False, skip_accept_encoding=False):
+        super().putrequest(method, url, skip_host=True, skip_accept_encoding=skip_accept_encoding)
+        self.putheader("Host", self.name)
+
+
 class PoliteSessionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -82,11 +99,13 @@ class PoliteSessionTests(unittest.TestCase):
         self.server.robots_started = threading.Event()
         self.server.busy_gate = threading.Event()
         self.server.busy_started = threading.Event()
+        self.server.robots_status = {}
+        self.server.robots_moved = {}
         self.now = [100.0]
         self.slept = []
 
         def factory(host, port, addresses, context=None, timeout=None):
-            return HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=timeout)
+            return _NamedConnection(host, "127.0.0.1", self.server.server_address[1], timeout=timeout)
 
         def resolver(host, port, type=None):
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
@@ -248,8 +267,73 @@ class PoliteSessionTests(unittest.TestCase):
             t.join(30)
         self.assertEqual((type(one[0]), one[0].reason), (Skipped, "robots"))
         self.assertEqual((type(two[0]), two[0].reason), (Skipped, "robots-redirect"))
-        # The test server cannot tell hosts apart: data.example.org was asked only for its robots.txt, once.
+        # data.example.org was asked only for its robots.txt, once.
         self.assertEqual([p for _h, p, _ua in self.server.hits], ["/robots.txt", "/erddap/elsewhere.json"])
+
+    def fake_clock_session(self):
+        def sleep(seconds):
+            self.now[0] += seconds
+
+        return PoliteSession({"data.example.org"}, sleep=sleep, clock=lambda: self.now[0], attempts=2,
+                             backoff_base=1.0, rand=lambda: 1.0, **self.connection)
+
+    def host_paths(self):
+        return [(h, p) for h, p, _ua in self.server.hits]
+
+    def test_final_robots_429_or_503_cools_the_host_for_exempt_reads_too(self):
+        for status in (503, 429):
+            with self.subTest(status=status):
+                self.server.hits.clear()
+                self.server.robots_status = {"coastwatch.noaa.gov": status}
+                net = self.fake_clock_session()
+                with self.assertRaises(Skipped) as caught:  # robots.txt answers 429/503, retried once, still 429/503
+                    net.get("https://coastwatch.noaa.gov/thredds/x.nc")
+                self.assertEqual(caught.exception.reason, "backoff")
+                self.assertEqual(net.cooled, {"coastwatch.noaa.gov"})
+                self.assertEqual(self.host_paths(), [("coastwatch.noaa.gov", "/robots.txt")] * 2)
+                with self.assertRaises(Skipped) as caught:  # the exempt ERDDAP path no longer contacts the host
+                    net.get("https://coastwatch.noaa.gov/erddap/griddap/x.json")
+                self.assertEqual(caught.exception.reason, "backoff")
+                self.assertEqual(len(self.server.hits), 2)
+                net.get("https://erddap.cencoos.org/erddap/a.json")  # other hosts unaffected
+
+    def test_robots_503_after_a_redirect_cools_the_host_that_answered(self):
+        self.server.robots_moved = {"coastwatch.pfeg.noaa.gov": "https://coastwatch.noaa.gov/robots.txt"}
+        self.server.robots_status = {"coastwatch.noaa.gov": 503}
+        with self.assertRaises(Skipped):
+            self.net.get("https://coastwatch.pfeg.noaa.gov/thredds/x.nc")
+        self.assertEqual(self.net.cooled, {"coastwatch.noaa.gov"})
+        hits = len(self.server.hits)
+        with self.assertRaises(Skipped) as caught:
+            self.net.get("https://coastwatch.noaa.gov/erddap/griddap/x.json")
+        self.assertEqual(caught.exception.reason, "backoff")
+        self.assertEqual(len(self.server.hits), hits)
+        self.net.get("https://coastwatch.pfeg.noaa.gov/erddap/griddap/x.json")  # the asking host keeps working
+
+    def test_robots_redirect_onto_a_cooled_host_is_not_followed_or_cached(self):
+        self.net.cooled.add("coastwatch.noaa.gov")
+        self.server.robots_moved = {"coastwatch.pfeg.noaa.gov": "https://coastwatch.noaa.gov/robots.txt"}
+        with self.assertRaises(Skipped) as caught:
+            self.net.get("https://coastwatch.pfeg.noaa.gov/thredds/x.nc")
+        self.assertEqual(caught.exception.reason, "backoff")
+        self.assertEqual(self.host_paths(), [("coastwatch.pfeg.noaa.gov", "/robots.txt")])
+        self.assertNotIn("coastwatch.pfeg.noaa.gov", self.net._robots)  # fail closed now, asked again next time
+
+    def test_robots_lookup_during_another_threads_503_hold_does_not_connect(self):
+        # A's exempt read is in flight and gets 503; B's non-exempt read on the same host needs robots.txt. Between
+        # A's 503 and its retry (and after, once the host is cooled) B's lookup must not connect: it fails closed.
+        net = self.real_clock_session()
+        first, a = self.run_threads([lambda: net.get("https://coastwatch.noaa.gov/erddap/held-busy.json")])
+        self.assertTrue(self.server.busy_started.wait(5))
+        second, b = self.run_threads([lambda: net.get("https://coastwatch.noaa.gov/thredds/x.nc")])
+        time.sleep(0.1)  # B's robots lookup now waits for the host
+        self.server.busy_gate.set()
+        for t in first + second:
+            t.join(30)
+        self.assertIsInstance(a[0], http.HTTPStatusError)
+        self.assertEqual((type(b[0]), b[0].reason), (Skipped, "backoff"))
+        self.assertEqual([p for _h, p, _ua in self.server.hits], ["/erddap/held-busy.json", "/erddap/held-busy.json"])
+        self.assertNotIn("coastwatch.noaa.gov", net._robots)
 
     def test_robots_request_state_is_per_thread(self):
         self.net._checked, self.net._internal_robots = "https://data.example.org/x", True
