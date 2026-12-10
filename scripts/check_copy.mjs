@@ -311,6 +311,7 @@ export const NOT_COVERED = {
   'web/app/CoastMarkup.tsx': 'renders the coast package\'s chart markup, whose labels are drawn in packages/coast; deferred, not translated here',
   'web/app/EnglishDetail.tsx': 'wraps official English text in lang="en"; the one prefix it adds already comes from the catalogue',
   'web/app/main.tsx': 'bootstrap that mounts the app and wires state; no visible text',
+  'web/app/Next.tsx': 'AGE-2481 unlisted /next preview of the three-screen phone app (noindex); English until G signs off each screen, then its words move to the catalogue',
   'web/app/views/FleetAdmin.tsx': 'admin-only fleet activity panel; admin views are outside the Spanish scope (#1512)',
 };
 
