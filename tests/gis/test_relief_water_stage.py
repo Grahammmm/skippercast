@@ -684,12 +684,17 @@ def test_santa_monica_palos_verdes_water_sources_parse():
 
 
 def test_san_pedro_orange_county_water_sources_parse():
-    """The reviewed San Pedro-Orange County admission adds 21 NGS projects and six rows; the east edge stays closed."""
+    """The reviewed San Pedro-Orange County admission adds 21 NGS projects, the harbour rim rows and three channel ends."""
     data = (repo_root() / 'regions/san-pedro-orange-county/water-sources.json').read_bytes()
     admit, substitutes, extra = water._read_sources(data, 'san-pedro-orange-county')
     assert len(admit) == 21 and 'GC11920' in admit and substitutes == []
     assert extra['open_east_below_lat'] is None
-    assert sorted(index for _, index in extra['admit_rows']) == [777, 778, 779, 786, 1372, 1374]
+    assert sorted(extra['admit_rows']) == [('N30W120', index) for index in (
+        *range(1, 14), 192, 693, 777, 778, 779, 786, 863, 864, 865, *range(1292, 1297), 1372, 1374)]
+    closures = json.loads((repo_root() / 'regions/san-pedro-orange-county/water-closures.json').read_bytes())
+    assert closures['region'] == 'san-pedro-orange-county'
+    assert [row['id'] for row in closures['closures']] == [
+        'los-cerritos-channel', 'san-gabriel-river', 'huntington-harbour-edinger']
 
 
 def test_bodega_point_reyes_water_sources_parse():
