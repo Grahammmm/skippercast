@@ -13,6 +13,7 @@ import hashlib
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -31,6 +32,8 @@ _CHUNK = re.compile(r'([89]|1[0-7])/(0|[1-9][0-9]{0,3})_(0|[1-9][0-9]{0,3})\.jso
 _ASSET = re.compile(r'[0-9a-f]{64}\.(?:pmtiles|json|geojson\.br)')
 _API = 'https://api.github.com'
 _REPO_API = f'{_API}/repos/{REPOSITORY}'
+_TRANSIENT = frozenset({429, 500, 502, 503, 504})
+_RETRY_WAITS = (5, 15, 45)  # seconds before each retry of a transient asset download
 
 
 class StageError(ValueError):
@@ -263,17 +266,31 @@ class GitHubRelease:
         return assets
 
     def download(self, asset):
+        # A deploy reads every asset of every served region, so one GitHub 5xx/429 used
+        # to hold the whole deploy. Retry only those, a few times; refuse anything else.
+        for wait in (*_RETRY_WAITS, None):
+            try:
+                return self._download_once(asset)
+            except HTTPError as error:
+                with error:
+                    if error.code not in _TRANSIENT or wait is None:
+                        raise StageError(f'GitHub asset download refused (HTTP {error.code})') from None
+            time.sleep(wait)
+
+    def _download_once(self, asset):
         try:
             response = _open(self._request(f'{_REPO_API}/releases/assets/{asset.id}', 'application/octet-stream'))
         except HTTPError as error:
+            if error.code != 302:
+                raise
             with error:
                 location = urlsplit(error.headers.get('Location', ''))
-                if (error.code != 302 or location.scheme != 'https' or location.netloc not in
+                if (location.scheme != 'https' or location.netloc not in
                         {'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}
                         or location.fragment or not location.path.startswith('/')):
                     raise StageError('GitHub asset download refused') from None
-                # One trusted media hop, fresh request, never forward github.token.
-                response = _open(Request(location.geturl()))
+            # One trusted media hop, fresh request, never forward github.token.
+            response = _open(Request(location.geturl()))
         if response.status != 200 or response.headers.get('Content-Range') is not None:
             response.close()
             raise StageError('GitHub asset did not return a full GET')
