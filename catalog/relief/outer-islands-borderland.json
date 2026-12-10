@@ -1,0 +1,133 @@
+{
+  "bounds": [
+    -119.7,
+    32.75,
+    -118.25,
+    33.6
+  ],
+  "bytes": 504213075,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-8658",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0000000000000013,
+        "source_id": "usgs-coned-ca-8658",
+        "support_class": 2
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "180c7c11ffa687c4eb2aaf17fbaf2358ac1552e4614bc0ca384db355461a7a1b",
+  "envelope_sha256": "454d48c7c8c07c9b0d1cf958fda631534db39e50d4dd350444199e13456aca46",
+  "generation": "30a79eb910ed428f2cb39e9cef2a394efb5d2af70c9ec05979fdd508e1825f8f",
+  "maxzoom": 15,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 20
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 63
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 221
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 812
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 73
+        },
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0000000000000013,
+          "tiles": 38
+        }
+      ],
+      "tiles": 3174
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 230
+        },
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0000000000000013,
+          "tiles": 138
+        }
+      ],
+      "tiles": 12231
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 4
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 6
+    }
+  },
+  "previous": null,
+  "private": false,
+  "region": "outer-islands-borderland",
+  "release_sha256": "76c0faae04de88e4a4ba9c8991e9e8ff2b0dcab2c306c02f8fcc7b9b2c0fd91d",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "4d41e2ceb79f212948f746ada1b649521543afd70fcdf8a27100dd1b6a4f2e61",
+  "sources": [
+    {
+      "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+      "estimated": true,
+      "id": "usgs-coned-ca-8658",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/55359"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/55359",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  }
+}
