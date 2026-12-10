@@ -984,7 +984,7 @@ def hrrr_wind(files, cycle, points):
             "units": {"wind_kn": "kn", "gust_kn": "kn", "wind_from_deg": "degrees from, true"}, "points": out,
             "license": "NOAA public data (US Government work, no copyright in the US); attribute NOAA NCEP",
             "note": "HRRR model forecast at the nearest 3 km cell to each forecast point, or the nearest sea cell when that "
-                    "one is land (3-hourly steps); wind turned "
+                    "one is land (hourly steps to 18 h, then 3-hourly); wind turned "
                     "from the model grid to true north. A forecast, not an observation."}
 
 

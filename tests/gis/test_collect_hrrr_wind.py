@@ -195,3 +195,10 @@ def test_every_region_forecast_point_lies_inside_the_statewide_box(monkeypatch):
     for region_id in ('morro-bay', 'southern-california', 'crescent-city', 'trinidad-klamath'):
         for p in collect.settings(region_id)['region']['forecast_points']:
             assert box['bottomlat'] < p['latitude'] < box['toplat'] and box['leftlon'] < p['longitude'] < box['rightlon'], (region_id, p)
+
+
+def test_steps_are_hourly_through_the_fishing_day_then_three_hourly_to_48_h():
+    """Hourly to 18 h (sea-breeze onset and wind shifts fall between 3-hourly steps), 3-hourly after; 29 reads a day."""
+    steps = collect.HRRR_STEPS
+    assert steps[:19] == tuple(range(19)) and steps[18:] == tuple(range(18, 49, 3))
+    assert len(steps) == len(set(steps)) == 29 and list(steps) == sorted(steps) and steps[-1] == 48
