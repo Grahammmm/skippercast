@@ -364,6 +364,13 @@ export function contourMark(properties: Record<string, unknown> | null | undefin
         reading: [reason === 'conflict' ? cp(cid('reading.conflict'), {depth: String(hint)}) : cp(cid(REASON_ID.get(reason)!)), ...moreCopy]},
     };
   }
+  // m-v1 can continue past the measured edge with estimated fallback lines, so its edge never says nothing is drawn beyond.
+  if (p.kind === 'survey-edge' && metre) return {
+    id: `depth-contours:${s.source_id}:edge`, name: 'Survey edge', kind: 'Where measured survey coverage ends',
+    reading: `Measured survey coverage ends at this line. Any depth lines beyond it are estimated from other elevation data and are less certain; a blank area means missing data, not flat water.${more}`,
+    source, basis, ...(terms ? {terms} : {}), ...copyTerms,
+    copy: {name: [cp(cid('edge'))], kind: [cp(cid('metre.edgeKind'))], ...common, reading: [cp(cid('metre.edgeReading')), ...moreCopy]},
+  };
   if (p.kind === 'survey-edge') return {
     id: `depth-contours:${s.source_id}:edge`, name: 'Survey edge', kind: 'Where the reviewed survey grid stops',
     reading: `No reviewed grid continues past this line, so no contours are drawn beyond it; that is missing data, not flat water.${more}`,

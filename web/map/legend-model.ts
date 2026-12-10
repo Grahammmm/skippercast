@@ -197,7 +197,8 @@ const V3 = {
 /** An absent `set` is a v1 file. Any other unknown value throws rather than show copy that may be wrong. */
 export function contourCopy(set: ContourSet | undefined): ContourCopy {
   if (set !== undefined && set !== 'v1' && set !== 'ft-v2' && set !== 'ft-v3' && set !== 'm-v1') throw new RangeError(`Unknown contour set: ${String(set)}`);
-  const ids = set === 'm-v1' ? {...V3, basis: 'layer.depth-contours.metre.basis', legend: ['layer.depth-contours.metre.legend0', V2.legend[1]], plannerText: 'layer.depth-contours.metre.planner'} : set === 'ft-v3' ? V3 : set === 'ft-v2' ? V2 : V1;
+  // m-v1 may continue with estimated lines past the measured edge, so its edge key says so (never the feet "no grid beyond").
+  const ids = set === 'm-v1' ? {...V3, basis: 'layer.depth-contours.metre.basis', legend: ['layer.depth-contours.metre.legend0', 'layer.depth-contours.metre.legend1'], plannerText: 'layer.depth-contours.metre.planner'} : set === 'ft-v3' ? V3 : set === 'ft-v2' ? V2 : V1;
   return {set: set ?? 'v1', label: ids.label, summary: ids.summary, basis: ids.basis,
     legend: [ids.legend[0], ids.legend[1]], plannerLabel: ids.plannerLabel, plannerText: ids.plannerText,
     notForNavigation: NOT_FOR_NAVIGATION_ID};
