@@ -1,0 +1,306 @@
+{
+  "bounds": [
+    -123.3,
+    37.18333333333333,
+    -122.28,
+    37.95
+  ],
+  "bytes": 65643230,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-8657",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-9181",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 2.0,
+        "source_id": "usgs-drakes-bay-bathymetry",
+        "support_class": 3
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 2.0,
+        "source_id": "usgs-offshore-bolinas-bathymetry",
+        "support_class": 3
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 2.0,
+        "source_id": "usgs-offshore-half-moon-bay-bathymetry",
+        "support_class": 3
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 2.0,
+        "source_id": "usgs-offshore-pacifica-bathymetry",
+        "support_class": 3
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "96ac20bea76ae09c234f5cc737518f0d5446142d5446313155e4ff12657550db",
+  "envelope_sha256": "1bc68f0b2ac003b17a2e0c12064b6068205e45f08122b105db0becd76f8e9af9",
+  "generation": "cb323e97215a9e898faed6b4df130b2d4ccfda0bc18410dc75ce7328ba72785a",
+  "maxzoom": 15,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 5
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 13
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 33
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 90
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8657",
+          "resolution_m": 1.0,
+          "tiles": 101
+        },
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 12
+        },
+        {
+          "id": "usgs-drakes-bay-bathymetry",
+          "resolution_m": 2.0,
+          "tiles": 26
+        },
+        {
+          "id": "usgs-offshore-bolinas-bathymetry",
+          "resolution_m": 2.0,
+          "tiles": 57
+        },
+        {
+          "id": "usgs-offshore-half-moon-bay-bathymetry",
+          "resolution_m": 2.0,
+          "tiles": 57
+        },
+        {
+          "id": "usgs-offshore-pacifica-bathymetry",
+          "resolution_m": 2.0,
+          "tiles": 49
+        }
+      ],
+      "tiles": 285
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8657",
+          "resolution_m": 1.0,
+          "tiles": 334
+        },
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 36
+        },
+        {
+          "id": "usgs-drakes-bay-bathymetry",
+          "resolution_m": 2.0,
+          "tiles": 72
+        },
+        {
+          "id": "usgs-offshore-bolinas-bathymetry",
+          "resolution_m": 2.0,
+          "tiles": 175
+        },
+        {
+          "id": "usgs-offshore-half-moon-bay-bathymetry",
+          "resolution_m": 2.0,
+          "tiles": 178
+        },
+        {
+          "id": "usgs-offshore-pacifica-bathymetry",
+          "resolution_m": 2.0,
+          "tiles": 150
+        }
+      ],
+      "tiles": 948
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 2
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 3
+    }
+  },
+  "previous": null,
+  "private": false,
+  "region": "point-reyes-pigeon",
+  "release_sha256": "39791a741bd4bb3115f550ae595191a9c8eefd8c45fe01cb372a7197baa40d58",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "7b1dcc9698ed6b8f4864442a79079930361129de10f7727e8ba5e550a1f8b170",
+  "sources": [
+    {
+      "attribution": "USGS CoNED Applications Project, central California TBDEM; NOAA Office for Coastal Management, Digital Coast 8657",
+      "estimated": true,
+      "id": "usgs-coned-ca-8657",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, central California TBDEM; NOAA Office for Coastal Management, Digital Coast 8657",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/55319"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/55319",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    },
+    {
+      "attribution": "USGS CoNED Applications Project, northern California TBDEM; NOAA Office for Coastal Management, Digital Coast 9181",
+      "estimated": true,
+      "id": "usgs-coned-ca-9181",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, northern California TBDEM; NOAA Office for Coastal Management, Digital Coast 9181",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/62987"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/62987",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    },
+    {
+      "attribution": "U.S. Geological Survey; California State University Monterey Bay, Seafloor Mapping Lab",
+      "estimated": true,
+      "id": "usgs-drakes-bay-bathymetry",
+      "label": "estimated",
+      "provider": "U.S. Geological Survey; CSUMB Seafloor Mapping Lab",
+      "rights": {
+        "attribution": "U.S. Geological Survey; California State University Monterey Bay, Seafloor Mapping Lab",
+        "attribution_required": true,
+        "commercial_use": "permission-required",
+        "license": "public-domain",
+        "public_display": "allowed",
+        "terms_url": "https://pubs.usgs.gov/ds/781/DrakesBay/metadata/Bathymetry_DrakesBay_metadata.xml"
+      },
+      "rights_class": "public",
+      "source_url": "https://pubs.usgs.gov/ds/781/DrakesBay/metadata/Bathymetry_DrakesBay_metadata.xml",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    },
+    {
+      "attribution": "U.S. Geological Survey; California State University Monterey Bay, Seafloor Mapping Lab",
+      "estimated": true,
+      "id": "usgs-offshore-bolinas-bathymetry",
+      "label": "estimated",
+      "provider": "U.S. Geological Survey; CSUMB Seafloor Mapping Lab",
+      "rights": {
+        "attribution": "U.S. Geological Survey; California State University Monterey Bay, Seafloor Mapping Lab",
+        "attribution_required": true,
+        "commercial_use": "permission-required",
+        "license": "public-domain",
+        "public_display": "allowed",
+        "terms_url": "https://pubs.usgs.gov/ds/781/OffshoreBolinas/metadata/Bathymetry_OffshoreBolinas_metadata.xml"
+      },
+      "rights_class": "public",
+      "source_url": "https://pubs.usgs.gov/ds/781/OffshoreBolinas/metadata/Bathymetry_OffshoreBolinas_metadata.xml",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    },
+    {
+      "attribution": "U.S. Geological Survey; California State University Monterey Bay, Seafloor Mapping Lab",
+      "estimated": true,
+      "id": "usgs-offshore-half-moon-bay-bathymetry",
+      "label": "estimated",
+      "provider": "U.S. Geological Survey; CSUMB Seafloor Mapping Lab",
+      "rights": {
+        "attribution": "U.S. Geological Survey; California State University Monterey Bay, Seafloor Mapping Lab",
+        "attribution_required": true,
+        "commercial_use": "permission-required",
+        "license": "public-domain",
+        "public_display": "allowed",
+        "terms_url": "https://pubs.usgs.gov/ds/781/OffshoreHalfMoonBay/metadata/Bathymetry_OffshoreHalfMoonBay_metadata.xml"
+      },
+      "rights_class": "public",
+      "source_url": "https://pubs.usgs.gov/ds/781/OffshoreHalfMoonBay/metadata/Bathymetry_OffshoreHalfMoonBay_metadata.xml",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    },
+    {
+      "attribution": "U.S. Geological Survey; California State University Monterey Bay, Seafloor Mapping Lab",
+      "estimated": true,
+      "id": "usgs-offshore-pacifica-bathymetry",
+      "label": "estimated",
+      "provider": "U.S. Geological Survey; CSUMB Seafloor Mapping Lab",
+      "rights": {
+        "attribution": "U.S. Geological Survey; California State University Monterey Bay, Seafloor Mapping Lab",
+        "attribution_required": true,
+        "commercial_use": "permission-required",
+        "license": "public-domain",
+        "public_display": "allowed",
+        "terms_url": "https://pubs.usgs.gov/ds/781/OffshorePacifica/metadata/Bathymetry_OffshorePacifica_metadata.txt"
+      },
+      "rights_class": "public",
+      "source_url": "https://pubs.usgs.gov/ds/781/OffshorePacifica/metadata/Bathymetry_OffshorePacifica_metadata.txt",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  }
+}
