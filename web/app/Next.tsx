@@ -10,6 +10,7 @@ import {Button} from '../ui/Button.tsx';
 import {loadPorts, locatePort, matchPorts, portURL, savePort, savedPortId, type Port} from '../ports.ts';
 import {region, setParams} from '../state.ts';
 import {horizonDays} from '../hour.ts';
+import {useHourNow} from '../clock.ts';
 import {useDayVerdicts} from './day-verdicts.ts';
 import {refreshBriefNow, verdictPresentation} from '../brief/Brief.tsx';
 import {zone} from './region-info.ts';
@@ -191,8 +192,9 @@ function Home({now, port, how, onWhere, onHow}: {now: Date; port: Port; how: How
   );
 }
 
-/** The /next preview shell. `now` is the app's hour clock. */
-export function Next({now}: {now: Date}) {
+/** The /next preview shell (main.tsx renders it on that path only). It reads the shared hour clock; tests pass `now`. */
+export function Next({now: fixedNow}: {now?: Date} = {}) {
+  const now = useHourNow(fixedNow);
   const [ports, setPorts] = useState<readonly Port[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState<Port | null>(null);
