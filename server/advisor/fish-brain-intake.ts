@@ -213,6 +213,13 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
     geometry: () => 'grid 0.04 degree (region box)', variables: ['chlor_a_diff'], max_age_hours: 120,
     licence: 'NOAA CoastWatch public data: "These data may be redistributed and used without restriction"; attribute NOAA CoastWatch',
     read: d => gridSummary(d, 'chlor_a_diff', 'chl_anomaly', 3)}},
+  // D0018 IOOS Glider DAC (daily job "gliders", gliders.ioos.us ERDDAP under the same yes): each active glider's newest
+  // profile inside the region (QARTOD pass or not evaluated). Here a glider whose profile is older than the limit or in
+  // the future is withheld (listed in stale_gliders); valid = the newest kept profile. Values never carry a position.
+  {match: /^gliders$/, kind: {feed: 'D0018', batch: 4, name: () => 'IOOS Glider DAC newest glider profiles (temperature and salinity by depth)',
+    geometry: (_k, d) => `${rows(d.gliders).length} glider profile(s) inside the region`, variables: ['temperature_c', 'salinity_psu'], max_age_hours: 24,
+    licence: 'IOOS Glider DAC: per deployment (NOAA public domain or CC BY 4.0); credit the operator and the IOOS Glider DAC',
+    read: (d, now) => gliderNow(d, 24, now)}},
   ...MODELS.map(m => ({match: new RegExp(`^model-${m.model}$`), kind: {feed: m.feed, batch: 2, name: () => m.name,
     geometry: (_k: string, d: Record<string, unknown>) => `${rows(d.points).length} forecast points (region)`, variables: m.variables,
     max_age_hours: 36, licence: m.licence, units: modelUnits, read: (d: Record<string, unknown>, now: number) => modelNow(d, m.variables, now)} as Kind})),
@@ -469,9 +476,25 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'mooring-del-mar', feed: 'D0026', batch: 4, name: 'Del Mar mooring temperature and salinity profile', match: /^mooring-del-mar$/, why: 'no Del Mar mooring read in this region\'s daily feed (the mooring lies in southern-california and san-diego only)'},
   {id: 'mooring-bml', feed: 'D0147', batch: 4, name: 'Bodega Marine Laboratory seawater intake water quality', match: /^mooring-bml$/, why: 'no Bodega Marine Laboratory intake read in this region\'s daily feed (it lies in bodega-point-reyes only)'},
   {id: 'chl-anomaly', feed: 'D0044', batch: 4, name: 'NOAA-20 VIIRS chlorophyll-a anomaly', match: /^chl-anomaly$/, why: 'no VIIRS chlorophyll anomaly read in this region\'s daily feed'},
+  {id: 'gliders', feed: 'D0018', batch: 4, name: 'IOOS Glider DAC newest glider profiles', match: /^gliders$/, why: 'no IOOS glider read in this region\'s daily feed'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
 ];
+
+/** Glider profiles inside `max` hours before now, newest first, without positions; the rest are listed as stale. */
+function gliderNow(d: Record<string, unknown>, max: number, now: number) {
+  const stale: string[] = [];
+  const kept = rows(d.gliders).flatMap(g => {
+    const t = time(g.profile_time);
+    if (t === null || t > now || now - t > max * HOUR) { stale.push(String(g.dataset ?? '?')); return []; }
+    return [{t, g: {dataset: String(g.dataset ?? '?'), profile_time: new Date(t).toISOString(), age_hours: hours(now - t),
+      surface_temperature_c: num(g.surface_temperature_c), surface_depth_m: num(g.surface_depth_m), max_depth_m: num(g.max_depth_m),
+      levels: rows(g.levels).map(l => ({depth_m: num(l.depth_m), temperature_c: num(l.temperature_c), salinity_psu: num(l.salinity_psu)}))}}];
+  }).sort((a, b) => b.t - a.t);
+  const dated = rows(d.gliders).map(g => time(g.profile_time)).filter((t): t is number => t !== null);
+  if (!kept.length) return {valid: dated.length ? Math.max(...dated) : null, values: null, why: `no glider profile from the last ${max} h`};
+  return {valid: kept[0]!.t, values: {gliders_with_data: kept.length, gliders: kept.map(k => k.g), stale_gliders: stale}};
+}
 
 const unknownLayer = (e: {id: string; feed: string; batch: number; name: string}, why: string, licence = NOAA, max = 0): IntakeLayer => ({id: e.id, feed: e.feed,
   name: e.name, batch: e.batch, geometry: 'none', variables: [], issued_at: null, valid_at: null, age_hours: null, lag_hours: null, max_age_hours: max, licence,
