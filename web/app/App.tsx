@@ -5,6 +5,8 @@
 // state until FE-30 brings the readings. FirstRun (FE-08) asks for the
 // profile once, over the map, never blocking it.
 import {batch, effect, signal} from '@preact/signals';
+import type {VNode} from 'preact';
+import {useEffect, useState} from 'preact/hooks';
 import {CommandBar} from './CommandBar.tsx';
 import {Desktop} from './Desktop.tsx';
 import {FirstRun} from './FirstRun.tsx';
@@ -29,6 +31,8 @@ export {createRegionReader, REGION_MISSING, REGION_READ_TIMEOUT_MS, type RegionI
 /** The mobile layout's media query (§ 6: under 1,024 px); main.tsx keeps `narrow` in step with it. */
 export const NARROW_QUERY = '(max-width: 1023px)';
 export const narrow = signal(false);
+/** AGE-2481: the three-screen preview's path (server/routes/assets.ts serves it with this shell, noindex). */
+export const NEXT_PATH = '/next';
 
 export {regionInfo, DEFAULT_ZONE, currentRegionInfo, zone};
 
@@ -136,9 +140,17 @@ export async function loadRegion(id: string, fetchFn: typeof fetch = sharedFetch
   }
 }
 
+/** AGE-2481: the /next preview shell, loaded only on that path so the live app's bytes are unchanged. */
+function NextPreview({now}: {now: Date}) {
+  const [Shell, setShell] = useState<null | ((props: {now: Date}) => VNode)>(null);
+  useEffect(() => { void import('./Next.tsx').then(module => setShell(() => module.Next)); }, []);
+  return Shell ? <Shell now={now} /> : <main aria-busy="true" />;
+}
+
 /** The shell; the dock, the window, the day chips and the map stage read one ticking hour clock (web/clock.ts); `now` fixes that clock instead (tests pass a date), `clock` swaps it. The trip dialogs keep their place across layouts. */
 export function App({now: fixedNow, clock}: {now?: Date; clock?: HourClock} = {}) {
   const now = useHourNow(fixedNow, clock);
+  if (typeof location !== 'undefined' && location.pathname === NEXT_PATH) return <NextPreview now={now} />;
   return (
     <>
       {narrow.value ? <Mobile now={now} clock={clock} firstRun={<FirstRun />} /> : (

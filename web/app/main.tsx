@@ -45,8 +45,8 @@ followStoredLimits();
 loadReach();
 loadSpear();
 loadLaunch();
-// The shell shows "No port chosen" until the address changes.
-if (!region.peek() && !coast.peek()) void savedHomeURL(location.href).then(next => location.replace(next));
+// The shell shows "No port chosen" until the address changes. The /next preview (AGE-2481) asks for the spot itself.
+if (!region.peek() && !coast.peek() && location.pathname !== '/next') void savedHomeURL(location.href).then(next => location.replace(next));
 // SCB-11: a page that opens on a region holds the Chart's own downloads (MapLibre, the basemap, the protected areas, the marks)
 // until the first verdict is on screen: the region's answer settled, or the saved brief shown; at most MAP_WAIT_MAX_MS after the
 // page started. On a slow link they would otherwise share it with the files the verdict needs (web/map-ready.ts).
