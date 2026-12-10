@@ -45,11 +45,13 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from .base import AisMessage, AisPosition, AisStatic, Bbox, NotConfigured, Unsupported, valid_mmsi
 
 __all__ = ["SOURCE_ID", "URL", "MESSAGE_TYPES", "POSITION_TYPES", "STATIC_TYPES", "MAX_MMSI_FILTER",
-           "FUTURE_SLACK_MS", "LATE_MS", "SUBSCRIBE_MMSI_MIN", "AisstreamError", "MalformedMessage",
-           "AisstreamSource", "subscription_message", "normalise", "parse_time_utc"]
+           "FUTURE_SLACK_MS", "LATE_MS", "SUBSCRIBE_MMSI_MIN", "AISSTREAM_PAUSE_AT", "AisstreamError",
+           "MalformedMessage", "AisstreamSource", "subscription_message", "normalise", "parse_time_utc"]
 
 SOURCE_ID = "aisstream"
 URL = "wss://stream.aisstream.io/v0/stream"
+# aisstream.io shuts down on this date (UTC); the listener pauses and the processor keeps history from then on.
+AISSTREAM_PAUSE_AT = datetime(2026, 12, 31, tzinfo=timezone.utc).timestamp()
 POSITION_TYPES = ("PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport")
 STATIC_TYPES = ("ShipStaticData", "StaticDataReport")
 # Every type this module normalises; the region's ais.message_types must be a subset.

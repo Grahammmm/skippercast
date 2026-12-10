@@ -259,7 +259,8 @@ class PauseTest(unittest.TestCase):
     def test_hanging_stream_is_closed_at_deadline_without_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             connector = Connector(['hang'])
-            listener = make_listener(tmp, connector, clock=time.time, settings=Settings(idle_seconds=10))
+            # asyncio waits in real time here, so the cutoff is set on the monotonic clock (no wall clock read).
+            listener = make_listener(tmp, connector, clock=time.monotonic, settings=Settings(idle_seconds=10))
             async def scenario():
                 task = asyncio.create_task(listener.read_forever())
                 await asyncio.sleep(0.6)
@@ -269,7 +270,7 @@ class PauseTest(unittest.TestCase):
                 self.assertEqual(listener.counters.reconnects, 0)
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
-            with mock.patch.object(listener_module, 'AISSTREAM_PAUSE_AT', time.time() + 0.25):
+            with mock.patch.object(listener_module, 'AISSTREAM_PAUSE_AT', time.monotonic() + 0.25):
                 asyncio.run(scenario())
 
     def test_cutoff_pauses_without_connect_and_resume_switch_reopens(self):

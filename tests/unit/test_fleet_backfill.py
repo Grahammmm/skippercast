@@ -28,7 +28,7 @@ from skippercast.fleet.ais.__main__ import COMMANDS
 from skippercast.fleet.ais.sources import get_source
 from skippercast.fleet.ais.sources.base import AisPosition, AisStatic, Unsupported
 from skippercast.fleet.ais import aggregate
-from skippercast.fleet.ais.events import Event
+from skippercast.fleet.ais.events import Event, iso_utc
 from skippercast.fleet.ais.sources.marinecadastre import (CorruptDay, DayNotPublished, MalformedFile,
                                                           MarineCadastreSource, day_url, parse_rows)
 from skippercast.fleet.ais.store import RetentionLimits
@@ -423,7 +423,10 @@ class RetentionTests(BackfillTestCase):
     def test_the_scheduled_processor_run_applies_it(self):
         now = T0 + 200 * 86_400_000
         self.run_backfill()
-        counts = process.run(REGION, FakeWorker(), root=self.root, now_ms=now + 91 * 86_400_000, hook_table={})
+        later = now + 91 * 86_400_000   # past the aisstream cutoff: a live, resumed heartbeat keeps retention on
+        (self.root / "heartbeat.json").write_text(json.dumps(
+            {"written_at": iso_utc(later), "paused": False, "resume_live": True}))
+        counts = process.run(REGION, FakeWorker(), root=self.root, now_ms=later, hook_table={})
         self.assertEqual(counts["backfill_retention"], {"deleted": 2, "emptied": 0})
         self.assertEqual(self.store.days(), [])
 

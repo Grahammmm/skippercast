@@ -670,7 +670,7 @@ def live_positions_paused(root: Path, now_ms: int, source: str) -> bool:
     """Preserve raw history while paused, including if the listener has stopped."""
     if source != "aisstream":
         return False
-    from .listener import AISSTREAM_PAUSE_AT
+    from .sources.aisstream import AISSTREAM_PAUSE_AT  # not from the listener module (HookTests)
     automatic_pause = now_ms >= AISSTREAM_PAUSE_AT * 1000 or (root / "aisstream-paused.json").exists()
     try:
         beat = json.loads((root / "heartbeat.json").read_text(encoding="utf-8"))

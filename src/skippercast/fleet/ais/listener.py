@@ -89,7 +89,7 @@ import time
 from typing import Awaitable, Callable, Iterable, Sequence
 
 from ..config import point_in_polygon
-from .sources.aisstream import FUTURE_SLACK_MS, MAX_MMSI_FILTER
+from .sources.aisstream import AISSTREAM_PAUSE_AT, FUTURE_SLACK_MS, MAX_MMSI_FILTER
 from .sources.base import AisMessage, AisPosition, AisSource, AisStatic, Bbox, NotConfigured, bbox_contains
 from .store import AisStore, RetentionLimits, day_of
 from .watch import RELOAD_SECONDS, WatchFile, atomic_write_json
@@ -112,7 +112,6 @@ HEARTBEAT_SECONDS = 60.0
 RETENTION_SECONDS = 3_600.0
 HEARTBEAT_VERSION = 1
 TABLES = ("positions", "discovery", "statics")
-AISSTREAM_PAUSE_AT = datetime(2026, 12, 31, tzinfo=timezone.utc).timestamp()
 AISSTREAM_STOP_SECONDS = 2 * 3600
 
 log = logging.getLogger("skippercast.fleet.ais.listener")
