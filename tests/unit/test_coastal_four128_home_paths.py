@@ -2,7 +2,7 @@
 
 scripts/check_repository.py refuses literal private home paths. The defaults must
 still resolve to exactly the paths the 2026-10-11 attempt and attempt 6 used on
-AgentOrange, and the existing environment overrides must still win.
+the ops host, and the existing environment overrides must still win.
 """
 import ast
 import importlib.util
@@ -18,7 +18,7 @@ SCRIPTS = ROOT / "research" / "scripts"
 NAMES = ("coastal_four128_prepare", "coastal_four128_runtime", "coastal_four128_artifact_review")
 OVERRIDES = ("SKIPPERCAST_FOUR128_MISSION_ROOT", "SKIPPERCAST_FOUR128_CODE_ROOT",
              "SKIPPERCAST_FOUR128_PYTHON", "SKIPPERCAST_FOUR128_RUN_TAG")
-# AgentOrange's HOME, assembled so this file holds no literal home path either.
+# The ops host's HOME, assembled so this file holds no literal home path either.
 HOME = str(Path("/", "home", "user"))
 PROJECT = HOME + "/skippercast-data/2026-10-07-pge-south"
 

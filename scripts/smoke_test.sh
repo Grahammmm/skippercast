@@ -3,6 +3,8 @@
 # Pass "" as the build id to skip the build match. The build id defaults to the one stamped on dist/client's pages (the build just deployed); the
 # test waits up to two minutes for that build to be served, then checks pages (/, /map, /coast),
 # feeds, the service worker and that forged identity headers are refused.
+# Rollout supplies SMOKE_COMMIT for exact revision and deploy.json verification,
+# and SMOKE_VERSION to send every smoke request to the candidate during the split.
 set -euo pipefail
 SITE=${1:?usage: smoke_test.sh <site-url> [build-id]}
 SITE=${SITE%/}
@@ -16,17 +18,31 @@ else
   BUILD=$2
 fi
 fail() { echo "::error::Smoke test: $*"; exit 1; }
-get() { curl -fsS --max-time 20 "$@"; }
+override=()
+if [ -n "${SMOKE_VERSION:-}" ]; then
+  override=(-H "Cloudflare-Workers-Version-Overrides: skippercast=\"$SMOKE_VERSION\"")
+fi
+get() { curl -fsS --max-time 20 "${override[@]}" "$@"; }
 has() { case "$1" in *"$2"*) return 0;; *) return 1;; esac; }
+revision_ok() {
+  [ -z "${SMOKE_COMMIT:-}" ] || jq -e --arg sha "$SMOKE_COMMIT" '.revision == $sha' <<<"$health" >/dev/null
+}
 
 for attempt in $(seq 1 12); do
   health=$(get "$SITE/api/health" || true)
   served=$(printf '%s' "$health" | python3 -c "import json,sys;print(json.load(sys.stdin).get('build',''))" 2>/dev/null || true)
-  if [ -z "$BUILD" ] || [ "$served" = "$BUILD" ]; then break; fi
+  if { [ -z "$BUILD" ] || [ "$served" = "$BUILD" ]; } && revision_ok; then break; fi
   echo "Waiting for build $BUILD (serving '${served:-none}')…"; sleep 10
 done
 has "$health" '"service":"SkipperCast"' || fail "/api/health did not identify SkipperCast: $health"
 [ -z "$BUILD" ] || [ "$served" = "$BUILD" ] || fail "site serves build '$served', expected '$BUILD'"
+revision_ok || fail 'site did not serve the expected Worker revision'
+if [ -n "${SMOKE_COMMIT:-}" ]; then
+  rollout="${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+  get "$SITE/deploy.json?smoke=$rollout-${SMOKE_VERSION:-promoted}" |
+    jq -e --arg sha "$SMOKE_COMMIT" --arg rollout "$rollout" '.commit == $sha and .rollout == $rollout' >/dev/null ||
+    fail 'deploy.json did not confirm the expected commit and rollout attempt'
+fi
 echo "health ok (build ${served:-unknown})"
 
 # Read whole bodies before matching: with pipefail, "curl | grep -q" fails when
@@ -47,7 +63,7 @@ coast=$(get -L "$SITE/coast") || fail "/coast not served"
 has "$coast" '<title>' || fail "/coast has no <title>"
 echo "coast page ok"
 
-sw=$(curl -fsS -D - -o /dev/null --max-time 20 "$SITE/sw.js") || fail "/sw.js not served"
+sw=$(get -D - -o /dev/null "$SITE/sw.js") || fail "/sw.js not served"
 # Either the Worker's no-cache or Cloudflare static assets'
 # default "max-age=0, must-revalidate": both force revalidation on every check.
 grep -qiE '^cache-control:.*(no-cache|max-age=0)' <<<"$sw" || fail "/sw.js must be revalidated on every request (no-cache or max-age=0)"

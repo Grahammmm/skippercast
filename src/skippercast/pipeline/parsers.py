@@ -9,6 +9,8 @@ import math
 import re
 from urllib.parse import urljoin
 
+from skippercast.util.units import KT_PER_MS
+
 SPECIES = ("lingcod", "rockfish", "halibut", "salmon", "albacore", "bluefin", "dungeness")
 GROUND_IDS = {"pecho rock": "CHARTER-PECHO", "diablo": "CHARTER-DIABLO", "morro bay": "CHARTER-MORRO"}
 
@@ -868,6 +870,104 @@ def ifcb_sites(reads, now):
             "credit": IFCB_CREDIT,
             "note": "Imaging FlowCytobot: imaged particles (mostly phytoplankton) per mL of sea water at a pier or "
                     "mooring. Total concentration, not species counts and not a shellfish-safety or health advisory."}
+
+
+# NOAA HRRR fields the hrrr-wind job reads (NOMADS filter_hrrr_2d subset): GRIB2 shortName -> (typeOfLevel, level).
+HRRR_FIELDS = {"10u": ("heightAboveGround", 10), "10v": ("heightAboveGround", 10), "gust": ("surface", 0)}
+HRRR_NEAREST_KM = 3.0  # HRRR cells are 3 km: a point farther than this from the nearest cell is outside the grid read
+
+
+def _lambert_cone(latin1, latin2):
+    """Cone constant n of a Lambert conformal grid (sin of the latitude when tangent)."""
+    p1, p2 = math.radians(latin1), math.radians(latin2)
+    if abs(p1 - p2) < 1e-9:
+        return math.sin(p1)
+    return math.log(math.cos(p1) / math.cos(p2)) / math.log(math.tan(math.pi / 4 + p2 / 2) / math.tan(math.pi / 4 + p1 / 2))
+
+
+def hrrr_wind(files, cycle, points):
+    """NOAA HRRR 3 km 10 m wind and surface gust (registry D0090) at the region's forecast points.
+
+    `files` maps a forecast step (hours) to the GRIB2 bytes NOMADS returned for it; `cycle` is the model run (UTC) and
+    `points` the region's (name, latitude, longitude). Every message must be one of `HRRR_FIELDS` at that cycle and step,
+    on one Lambert grid in m/s, each exactly once per step, else the job fails (an error page or changed product is never
+    misread). Each point takes the nearest cell (over 3 km away: the point is outside the grid read, the job fails).
+    HRRR u and v are relative to the grid; they are turned to true north (the cell's longitude minus the grid's
+    orientation longitude, times the cone constant) before the direction the wind comes from is taken. A missing value
+    stays None, never calm. `sample_at` is the cycle; `valid_through` its last step.
+    """
+    import eccodes
+    import numpy as np
+    from ..forecast.ensemble import split_messages
+
+    if not files:
+        raise ValueError("No HRRR forecast step read")
+    out = [{"name": n, "latitude": la, "longitude": lo, "hours": []} for n, la, lo in points]
+    grid, picks, angles = None, [], []
+    for step in sorted(files):
+        fields = {}
+        for message in split_messages(files[step]):
+            handle = eccodes.codes_new_from_message(message)
+            try:
+                def get(key):
+                    return eccodes.codes_get(handle, key)
+                name = get("shortName")
+                if HRRR_FIELDS.get(name) != (get("typeOfLevel"), get("level")) or name in fields:
+                    raise ValueError(f"HRRR step {step}: unexpected or repeated field {name}")
+                if get("gridType") != "lambert" or get("units") != "m s**-1" or get("stepType") != "instant":
+                    raise ValueError(f"HRRR step {step}: {name} is not an instant Lambert field in m/s")
+                if (get("dataDate"), get("dataTime"), get("endStep")) != (int(f"{cycle:%Y%m%d}"), cycle.hour * 100, step):
+                    raise ValueError(f"HRRR step {step}: {name} is not from the requested cycle and step")
+                key = tuple(get(k) for k in ("Ni", "Nj", "LoVInDegrees", "Latin1InDegrees", "Latin2InDegrees",
+                                             "latitudeOfFirstGridPointInDegrees", "longitudeOfFirstGridPointInDegrees"))
+                if grid is None:
+                    grid = key
+                    lats = np.asarray(eccodes.codes_get_array(handle, "latitudes"), dtype=float)
+                    lons = (np.asarray(eccodes.codes_get_array(handle, "longitudes"), dtype=float) + 180) % 360 - 180
+                    picks, cells = [], []
+                    for p in out:
+                        km = np.hypot((lats - p["latitude"]) * 111.2,
+                                      (lons - p["longitude"]) * 111.2 * math.cos(math.radians(p["latitude"])))
+                        i = int(np.argmin(km))
+                        if km[i] > HRRR_NEAREST_KM:
+                            raise ValueError(f"{p['name']} lies outside the HRRR grid read")
+                        picks.append(i)
+                        p.update(grid_latitude=round(float(lats[i]), 4), grid_longitude=round(float(lons[i]), 4),
+                                 distance_km=round(float(km[i]), 2))
+                        cells.append(float(lons[i]))
+                    cone, lov = _lambert_cone(key[3], key[4]), key[2]
+                    angles = [math.radians(cone * ((lon - lov + 180) % 360 - 180)) for lon in cells]
+                elif key != grid:
+                    raise ValueError(f"HRRR step {step}: the grid changed")
+                values = eccodes.codes_get_values(handle)
+                missing = get("missingValue") if get("bitmapPresent") else None
+                fields[name] = ([None if not math.isfinite(v) or v == missing else float(v) for v in (values[i] for i in picks)],
+                                get("uvRelativeToGrid"))
+            finally:
+                eccodes.codes_release(handle)
+        if set(fields) != set(HRRR_FIELDS):
+            raise ValueError(f"HRRR step {step} lacks {', '.join(sorted(set(HRRR_FIELDS) - set(fields)))}")
+        if fields["10u"][1] != fields["10v"][1]:
+            raise ValueError(f"HRRR step {step}: u and v differ in their reference")
+        valid = (cycle + timedelta(hours=step)).isoformat().replace("+00:00", "Z")
+        for i, p in enumerate(out):
+            u, v, gust = fields["10u"][0][i], fields["10v"][0][i], fields["gust"][0][i]
+            row = {"time": valid, "wind_kn": None, "wind_from_deg": None,
+                   "gust_kn": None if gust is None else round(gust * KT_PER_MS, 1)}
+            if u is not None and v is not None:
+                if fields["10u"][1]:
+                    c, s = math.cos(angles[i]), math.sin(angles[i])
+                    u, v = c * u + s * v, -s * u + c * v
+                row.update(wind_kn=round(math.hypot(u, v) * KT_PER_MS, 1),
+                           wind_from_deg=round(math.degrees(math.atan2(-u, -v))) % 360)
+            p["hours"].append(row)
+    iso = lambda t: t.isoformat().replace("+00:00", "Z")
+    return {"model": "hrrr", "product": "NOAA HRRR CONUS 3 km (wrfsfc): 10 m wind and surface gust", "cycle": iso(cycle),
+            "sample_at": iso(cycle), "valid_through": iso(cycle + timedelta(hours=max(files))), "steps": sorted(files),
+            "units": {"wind_kn": "kn", "gust_kn": "kn", "wind_from_deg": "degrees from, true"}, "points": out,
+            "license": "NOAA public data (US Government work, no copyright in the US); attribute NOAA NCEP",
+            "note": "HRRR model forecast at the nearest 3 km cell to each forecast point (3-hourly steps); wind turned "
+                    "from the model grid to true north. A forecast, not an observation."}
 
 
 def page_watch(body, keywords):

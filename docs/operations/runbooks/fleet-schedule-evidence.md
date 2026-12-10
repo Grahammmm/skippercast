@@ -4,7 +4,7 @@ This private CA collector captures current facts from the `landing-pages` bindin
 
 ## Install the recurring collector
 
-From the isolated, reviewed task worktree on AgentOrange:
+From the isolated, reviewed task worktree on the ops host:
 
 ```bash
 scripts/fleet/install_schedule_evidence.sh CA

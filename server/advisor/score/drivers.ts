@@ -1,4 +1,4 @@
-// Fishing Friend brain v1, check 3 slice 1 (spec 012 FR-003 and US2, AgentOrange AGE-937): the first rules-based
+// Fishing Friend brain v1, check 3 slice 1 (spec 012 FR-003 and US2, ops tracker AGE-937): the first rules-based
 // "is it worth going?" read for one species on one day. It joins the driver card's typed fit values
 // (catalog/advisor/species-drivers.json) to live SkipperCast data, and names every driver it used:
 //  - season: a trip month inside the card's season months helps; a month outside them hurts;
@@ -12,7 +12,7 @@
 // A season or temperature the card has no value for is listed in missing (get_approach's drivers.missing says what
 // is missing); a card range with no current reading gets no_reading with what to say.
 // No weights and no number: the call is one word (good-timing, poor-timing, mixed, no-call). No model has yet
-// beaten the seasonal baseline on held-out reports (AgentOrange Fish Brain M1 walk-forward, 2026-12-04: no call,
+// beaten the seasonal baseline on held-out reports (ops-host Fish Brain M1 walk-forward, 2026-12-04: no call,
 // no labelled days), so every read says it is only a seasonal guess (spec 012 US2). Pure: no I/O, no clock.
 import type {Card} from '../answers/audience.ts';
 import type {Effect} from './explain.ts';

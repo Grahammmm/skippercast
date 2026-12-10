@@ -80,7 +80,7 @@ export const BEST_BETS_RULE = `BEST BETS
 - Then "is it legal?" from get_best_bets' legal, for each fish on the day you name: a day in closed is closed for that fish, so say so and never suggest fishing for it that day; a day in double_check: say "double-check" and give the rules link from get_rules; any other day of dates is open by the reviewed rules table, with its checked date. Seasons, bag and size limits only from get_rules. If legal_unavailable, say you could not check the rules and to check the current CDFW rules before going.`;
 
 /**
- * The HOW THEY FISH rule (spec 012 check 2, AgentOrange AGE-937), added only when get_approach is offered (the
+ * The HOW THEY FISH rule (spec 012 check 2, ops tracker AGE-937), added only when get_approach is offered (the
  * private preview), so the cached prompt without the tool stays byte for byte today's.
  */
 export const APPROACH_RULE = `HOW THEY FISH

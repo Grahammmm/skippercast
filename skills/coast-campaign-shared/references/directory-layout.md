@@ -40,7 +40,7 @@ Queue policies/Store paths are fixed, not arbitrary CLI options. Application art
 
 ### 1.3 Environment for every skill
 
-The card supplies SC_REPO (a pinned task worktree on AgentOrange), SC_PY (the existing repo shared venv), COAST_ROOT, ARCHIVE_ROOT, RAW_MANIFESTS and the exact expected code commit. Confirm git rev-parse HEAD and SC_PY before use. Do not hard-code a worktree-local .venv or install one. This design's executed baseline uses $HOME/repos/skippercast/.venv/bin/python. No cloud/Mac clone substitution. Execute from SC_REPO with PYTHONPATH=src. All CLI file arguments are ABSOLUTE; --root does not resolve catalog_bridge --plan/--catalog/--out. Helpers use script files, never python -c/heredocs. Shell variables below are card-bound absolute paths:
+The card supplies SC_REPO (a pinned task worktree on the ops host), SC_PY (the existing repo shared venv), COAST_ROOT, ARCHIVE_ROOT, RAW_MANIFESTS and the exact expected code commit. Confirm git rev-parse HEAD and SC_PY before use. Do not hard-code a worktree-local .venv or install one. This design's executed baseline uses $HOME/repos/skippercast/.venv/bin/python. No cloud/Mac clone substitution. Execute from SC_REPO with PYTHONPATH=src. All CLI file arguments are ABSOLUTE; --root does not resolve catalog_bridge --plan/--catalog/--out. Helpers use script files, never python -c/heredocs. Shell variables below are card-bound absolute paths:
 
 C campaign queue root; P=C/plans/<plan-id>; D=C/discovery/<disc-id>; R=P/review/rNN/aNN;
 RUN=P/runs/run-NN.json; CTX=R/context.json; CFG=SC_REPO/skills/coast-campaign-shared/config;

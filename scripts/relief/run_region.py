@@ -69,6 +69,13 @@ Before every stage (and so before the first) the run is refused, exit 3, while a
   first stage a real run raises its soft limit to 4096 when the hard limit allows; every stage
   inherits it. A hard limit under 4096, or a limit that cannot be read or raised, refuses the run.
 
+A run that holds the region lock can also be stopped by its own stop file, so a lane can end a
+superseded build without stopping its unit. The run prints the path when it starts and records
+it as ``stop_file`` in its run log: ``<slot dir>/stop-<region>-<run log stem>``. When that entry
+exists (or cannot be checked) before a stage, the run ends there with outcome ``stopped``, exit 6,
+reason "stopped by stop file before <stage>", and releases its lock and slot. A stage already
+running finishes first. A later run has a new name, so the file never needs removing.
+
 Before the first stage, the run is refused with exit 5 when this region already has a run
 (an exclusive lock on ``OUT/<region>/.run_region.lock``, released by the kernel if the
 process dies) or when the box already has three runs (the host's limit of three heavy map
@@ -109,7 +116,8 @@ Exit codes: 0 chain complete (or dry run), 2 usage error or stage not available,
 or input check refused, 4 held right after select because selected originals lack the reviewed
 grid spacing their ft-v3 contours need (``original_spacing.py`` names them and pins them), 5 region
 already running or three runs already on the box (3 when
-that cannot be established), anything else is the code of the stage that failed.
+that cannot be established), 6 stopped by this run's own stop file, anything else is the code of
+the stage that failed.
 """
 import argparse
 from dataclasses import dataclass, field
@@ -161,6 +169,7 @@ EXIT_USAGE = 2  # also: region.py reports an unknown stage with 2
 EXIT_REFUSED = 3
 EXIT_HELD = 4  # select chose originals whose ft-v3 contours would be withheld (original_spacing.py)
 EXIT_RUNNING = 5
+EXIT_STOPPED = 6  # this run's own stop file: distinct from 3/5, which waiters retry
 
 
 def cpu_some_avg60(proc_root):
@@ -601,6 +610,18 @@ def check_guards(cfg, out, norm, inputs=(), *, basemap=None):
     return checks
 
 
+def stop_requested(path):
+    """Why this run's own stop file stops it, or None. Like the mode stop files, an entry that
+    cannot be checked counts as present."""
+    try:
+        Path(path).lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return f'cannot check {path}: {exc}'
+    return f'{path} present'
+
+
 def _limit(value):
     return 'unlimited' if value == resource.RLIM_INFINITY else str(value)
 
@@ -851,8 +872,11 @@ class RunLog:
         self.cfg = cfg
         started = cfg.clock()
         self.path = out / region / RUNS_DIR / f'{started.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}-p{cfg.pid}.json'
+        # This run only: a later run of the region gets a new name, so a stop file never needs removing.
+        self.stop_path = Path(cfg.slot_dir) / f'stop-{region}-{self.path.stem}'
         self.doc = {'schema': RUN_LOG_SCHEMA, 'region': region, 'through': through, 'started': _iso(started),
-                    'ended': None, 'outcome': 'running', 'exit': None, 'reason': None, 'steps': []}
+                    'ended': None, 'outcome': 'running', 'exit': None, 'reason': None,
+                    'stop_file': str(self.stop_path), 'steps': []}
         self.broken = False
         self.dir_fd = None
         try:
@@ -1130,6 +1154,7 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
         say(f'run_region: refused: region {region} already has a run (lock {lock_path(out, region)})')
         return EXIT_RUNNING
     log = RunLog(cfg, out, region, through)
+    say(f'run_region: to stop this run before its next stage, create {log.stop_path}')
 
     def end(outcome, code, reason):
         # The table comes first, so the run's last line stays the reason it stopped.
@@ -1140,6 +1165,8 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
 
     try:
         for stage, attest in steps_through(through, extra):
+            if stopped := stop_requested(log.stop_path):
+                return end('stopped', EXIT_STOPPED, f'stopped by stop file before {stage}: {stopped}')
             problems = refusal(cfg, out, norm, inputs, basemap)
             if problems:
                 return end('refused', EXIT_REFUSED, f'refused before {stage}: ' + '; '.join(problems))

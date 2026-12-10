@@ -24,8 +24,8 @@ The brief’s `34761911d5c44a903873867426f316c7f1e5911c` and the audit base have
 | `skippercast-build-coastal-map` | 4 | 2 | 2 | — |
 | `skippercast-discover-coastal-sources` | 15 | 29 | 29 | — |
 | `skippercast-discover-data` | 2 | 6 | 6 | — |
-| `skippercast-fleet-activity` | 2 | 12 | 9 | `docs/operations/agentorange.md` (`skills/skippercast-fleet-activity/SKILL.md:33`); `scripts/agentorange/check_host.sh` (`skills/skippercast-fleet-activity/SKILL.md:32`); `scripts/check_activity.py` (`skills/skippercast-fleet-activity/SKILL.md:34`) |
-| `skippercast-fleet-registry` | 2 | 15 | 12 | `docs/operations/agentorange.md` (`skills/skippercast-fleet-registry/SKILL.md:36`); `scripts/agentorange/check_host.sh` (`skills/skippercast-fleet-registry/SKILL.md:35`); `scripts/check_registry.py` (`skills/skippercast-fleet-registry/SKILL.md:37`) |
+| `skippercast-fleet-activity` | 2 | 12 | 9 | `docs/operations/<ops-host>.md` (`skills/skippercast-fleet-activity/SKILL.md:33`); `scripts/<ops-host>/check_host.sh` (`skills/skippercast-fleet-activity/SKILL.md:32`); `scripts/check_activity.py` (`skills/skippercast-fleet-activity/SKILL.md:34`) |
+| `skippercast-fleet-registry` | 2 | 15 | 12 | `docs/operations/<ops-host>.md` (`skills/skippercast-fleet-registry/SKILL.md:36`); `scripts/<ops-host>/check_host.sh` (`skills/skippercast-fleet-registry/SKILL.md:35`); `scripts/check_registry.py` (`skills/skippercast-fleet-registry/SKILL.md:37`) |
 | `skippercast-fleet-schedule-evidence` | 2 | 7 | 7 | — |
 | `skippercast-ingest-data` | 1 | 7 | 7 | — |
 | `skippercast-map-coast` | 17 | 40 | 40 | — |
