@@ -22,8 +22,9 @@ TARGET = 'shots/{generation}'
 def add_arguments(parser):
     parser.add_argument('--basemap', type=Path, required=True, help='local basemap PMTiles for the chart context')
     parser.add_argument('--node', type=Path, help='absolute path to Node >= 22 (default: node on PATH)')
-    parser.add_argument('--lon', type=float, help='fixed camera longitude (default: release centre)')
-    parser.add_argument('--lat', type=float, help='fixed camera latitude (default: release centre)')
+    parser.add_argument('--lon', type=float, help='fixed camera longitude (default: region harbor inside the release, '
+                                                  'else release centre)')
+    parser.add_argument('--lat', type=float, help='fixed camera latitude (default: as --lon)')
 
 
 def release_path(ctx):
@@ -36,10 +37,24 @@ def release_path(ctx):
 
 
 def camera(ctx):
+    """The fixed camera: --lon/--lat, else the region's reference harbor inside the release, else []
+    (qa_shots.mjs then uses the release centre). The centre is open sea in many regions, where the
+    z13/z15 shots show no Chart content and QA refuses the pack."""
     lon, lat = ctx.args.lon, ctx.args.lat
     if (lon is None) != (lat is None):
         raise receipts.ReceiptError('--lon and --lat go together')
-    return [] if lon is None else [lon, lat]
+    if lon is not None:
+        return [lon, lat]
+    try:
+        config = package.decode_document((repo_root() / 'regions' / ctx.region.id / 'region.json').read_bytes())
+    except FileNotFoundError:
+        return []
+    harbor = config.get('harbor') or {}
+    point = [harbor.get('longitude'), harbor.get('latitude')]
+    if not all(type(v) in (int, float) for v in point):
+        return []
+    w, s, e, n = package.decode_document(release_path(ctx).read_bytes())['bounds']
+    return point if w <= point[0] <= e and s <= point[1] <= n else []
 
 
 def node_executable(ctx):

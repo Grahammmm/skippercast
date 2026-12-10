@@ -38,8 +38,9 @@ capture. The runner checks ``region.py status --json`` after package and shots: 
 the exact package release hash and the shots stage's own generation, while the envelope
 uses the package generation. No caller-supplied manifest, evidence path for shots, or
 release identity can replace these handoffs.
-``--shots-camera LON LAT`` selects a fixed WGS84 camera for capture instead of the release
-centre. The shots stage still checks it against release bounds and records it in its receipt.
+``--shots-camera LON LAT`` selects a fixed WGS84 camera for capture instead of the default (the
+region.json harbor when it lies inside the release bounds, else the release centre). The shots stage
+still checks it against release bounds and records it in its receipt.
 After a successful envelope stage, the runner prints that region's read-only R8 packet.
 A NOT READY packet exits 1 without changing the written envelope.
 
@@ -1272,7 +1273,8 @@ def parse(argv):
     parser.add_argument('--basemap', help='local basemap PMTiles (required for shots, qa and envelope)')
     parser.add_argument('--node', help='local Node >= 22 executable for shots (default: node on PATH)')
     parser.add_argument('--shots-camera', nargs=2, type=float, metavar=('LON', 'LAT'),
-                        help='fixed WGS84 camera for shots, inside release bounds (default: release centre)')
+                        help='fixed WGS84 camera for shots, inside release bounds '
+                             '(default: region.json harbor inside the release, else release centre)')
     parser.add_argument('--qa-support', help='qa option: mosaic support_class TIFF')
     parser.add_argument('--qa-fine-proof', nargs=2, action='append', metavar=('ZOOM', 'PATH'),
                         help='qa option: fine-support raster for zoom 16 or 17 (z16/z17 also accepted; qa receives 16/17); repeat per zoom')
