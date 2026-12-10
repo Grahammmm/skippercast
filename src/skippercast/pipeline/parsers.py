@@ -788,6 +788,98 @@ def hab_sites(texts, now=None):
                     "total, dDA dissolved) and harmful-algae cell counts. Not a shellfish-safety or health advisory."}
 
 
+# CeNCOOS ERDDAP moorings (registry D0026 Del Mar, D0147 Bodega Marine Laboratory intake): short name -> (ERDDAP
+# variable, the unit its CSV units row must state, output field, readable range). A value outside its range is left out
+# (None), never clipped or read as 0.
+MOORING_VARIABLES = {
+    "temperature": ("sea_water_temperature", "degree_Celsius", "temperature_c", (-2, 40)),
+    "salinity": ("sea_water_practical_salinity", "1e-3", "salinity_psu", (0, 42)),
+    "chlorophyll": ("mass_concentration_of_chlorophyll_in_sea_water", "microg.L-1", "chlorophyll_ug_l", (0, 500)),
+}
+# IOOS QARTOD aggregate flags kept: 1 pass, 2 not evaluated (Del Mar's profiles are not evaluated). 3 suspect, 4 fail and
+# 9 missing are left out.
+MOORING_QC_KEPT = {1: "pass", 2: "not evaluated"}
+CENCOOS_LICENSE = ("CeNCOOS: may be used and redistributed for free, not intended for legal use; reference CeNCOOS and "
+                   "NOAA")
+
+
+def mooring_columns(variables):
+    """The tabledap columns and their units rows for a mooring read: time, z, then each variable and its QC flag."""
+    names, units = ["time", "z"], ["UTC", "m"]
+    for name in variables:
+        column, unit = MOORING_VARIABLES[name][:2]
+        names += [column, column + "_qc_agg"]
+        units += [unit, ""]
+    return names, units
+
+
+def mooring_url(dataset_url, variables, now, window_hours):
+    """One tabledap CSV read of the mooring's last `window_hours`, the start floored to the hour (the same URL for every
+    region read in that hour, so the polite session's per-run memo answers repeats)."""
+    start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=window_hours)
+    return (f"{dataset_url}.csv?{','.join(mooring_columns(variables)[0])}"
+            f"&time%3E={start.strftime('%Y-%m-%dT%H:%M:%SZ')}")
+
+
+def mooring(text, dataset, variables, now):
+    """A CeNCOOS ERDDAP mooring (registry D0026, D0147): per depth, each variable's newest kept reading in the window.
+
+    The header and units rows must be exactly the requested columns and units, else the job fails (a changed contract
+    is never misread). A reading is kept when its value is a number inside its range and its QARTOD aggregate flag is
+    in `MOORING_QC_KEPT` (the flag is kept with it); NaN, flagged and out-of-range readings are None, never 0. A row
+    dated after `now` is left out (counted). Depth is metres below the surface (the source's z is up). `sample_at` is the
+    newest kept reading; no kept reading in the window fails the read.
+    """
+    names, units = mooring_columns(variables)
+    lines = list(csv.reader((text or "").splitlines()))
+    if len(lines) < 2 or lines[0] != names or lines[1] != units:
+        raise ValueError(f"CeNCOOS mooring columns or units changed: {dataset}")
+    newest, future = {}, 0
+    for row in lines[2:]:
+        if not row:
+            continue
+        if len(row) != len(names):
+            raise ValueError(f"CeNCOOS mooring row has {len(row)} columns, expected {len(names)}: {dataset}")
+        cells = dict(zip(names, row))
+        at = datetime.fromisoformat(iso_time(cells["time"]).replace("Z", "+00:00"))
+        z = numeric(cells["z"])
+        if z is None:
+            continue
+        if at > now:
+            future += 1
+            continue
+        depth = round(-z, 2) + 0.0  # z is up; +0.0 turns -0.0 into 0.0
+        for name in variables:
+            column, _, field, (low, high) = MOORING_VARIABLES[name]
+            value, flag = numeric(cells[column]), numeric(cells[column + "_qc_agg"])
+            if value is None or not low <= value <= high or flag is None or int(flag) not in MOORING_QC_KEPT:
+                continue
+            key = (depth, field)
+            if key not in newest or at > newest[key][0]:
+                newest[key] = (at, value, MOORING_QC_KEPT[int(flag)])
+    if not newest:
+        raise ValueError(f"No CeNCOOS mooring reading passed its checks in the window: {dataset}")
+    fields = [MOORING_VARIABLES[name][2] for name in variables]
+    depths = []
+    for depth in sorted({d for d, _ in newest}):
+        entry = {"depth_m": depth}
+        for field in fields:
+            at, value, qc = newest.get((depth, field), (None, None, None))
+            entry.update({field: value, f"{field}_time": stamp_utc(at) if at else None, f"{field}_qc": qc})
+        depths.append(entry)
+    return {"dataset": dataset, "sample_at": stamp_utc(max(at for at, _, _ in newest.values())), "depths": depths,
+            "future_rows_left_out": future,
+            "units": {MOORING_VARIABLES[name][2]: MOORING_VARIABLES[name][1] for name in variables},
+            "license": CENCOOS_LICENSE,
+            "note": "CeNCOOS ERDDAP mooring: each variable's newest reading per depth (QARTOD pass or not evaluated); "
+                    "depth in metres below the surface. A point reading, not a forecast."}
+
+
+def stamp_utc(at):
+    """An aware datetime as an ISO UTC stamp ending in Z."""
+    return at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 # California IFCB network dashboard (ifcb.caloos.org): how far back the ifcb-imaging job reads each site's bins.
 IFCB_WINDOW_DAYS = 14
 # Source credit published with every ifcb-imaging read (owner approved public use with source credit, 2026-12-09).

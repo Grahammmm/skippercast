@@ -68,6 +68,28 @@ function withFronts(summary: {valid: number | null; values: Record<string, unkno
 }
 const CW_PFEG = 'NOAA CoastWatch ERDDAP public data, may be used and redistributed for free (US Government); attribute NOAA CoastWatch and the data producer';
 
+/** A mooring's readings per depth with only those inside `max` hours before now; the rest are null and listed. */
+function mooringNow(d: Record<string, unknown>, fields: readonly string[], max: number, now: number) {
+  const stale: string[] = [];
+  let valid: number | null = null;
+  const depths = rows(d.depths).filter(r => num(r.depth_m) !== null).map(r => {
+    const out: Record<string, unknown> = {depth_m: num(r.depth_m)};
+    for (const f of fields) {
+      const t = time(r[`${f}_time`]), v = num(r[f]);
+      const kept = v !== null && t !== null && t <= now && now - t <= max * HOUR;
+      if (v !== null && !kept) stale.push(`${f}@${num(r.depth_m)}m`);
+      out[f] = kept ? v : null;
+      out[`${f}_qc`] = kept && typeof r[`${f}_qc`] === 'string' ? r[`${f}_qc`] : null;
+      out[`${f}_age_hours`] = kept ? hours(now - t!) : null;
+      if (kept && (valid === null || t! > valid)) valid = t;
+    }
+    return out;
+  }).filter(r => fields.some(f => r[f] !== null));
+  const dated = rows(d.depths).flatMap(r => fields.map(f => time(r[`${f}_time`]))).filter((t): t is number => t !== null);
+  if (!depths.length) return {valid: dated.length ? Math.max(...dated) : null, values: null, why: `no mooring reading from the last ${max} h`};
+  return {valid, values: {depths_with_data: depths.length, depths, stale_readings: stale}};
+}
+
 const WAVE_VARS = ['wave_height', 'wave_period', 'wave_direction', 'swell_wave_height', 'swell_wave_period', 'swell_wave_direction'] as const;
 const WIND_VARS = ['wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m'] as const;
 const ECMWF = 'ECMWF open data (CC BY 4.0); attribute ECMWF';
@@ -174,6 +196,16 @@ const KINDS: {match: RegExp; kind: Kind}[] = [
   {match: /^sardine-habitat$/, kind: {feed: 'D0177', batch: 4, name: () => 'NOAA Pacific sardine potential habitat (MODIS), daily',
     geometry: () => 'grid 0.05 degree (region box)', variables: ['potential_habitat_probability'], max_age_hours: 96, licence: CW_PFEG,
     read: d => gridSummary(d, 'potential_habitat_probability', 'probability', 3)}},
+  // D0026 Del Mar mooring and D0147 Bodega Marine Laboratory seawater intake (daily jobs "mooring-del-mar" and
+  // "mooring-bml", CeNCOOS ERDDAP under the same yes): the pipeline keeps each variable's newest reading per depth that
+  // passed QARTOD or was not evaluated (the flag kept). Here a reading older than the limit or in the future is withheld
+  // (null, listed in stale_readings); valid = the newest kept reading. Depth in metres below the surface.
+  ...([['del-mar', 'D0026', 'Del Mar mooring temperature and salinity profile (daily, about 2-3 days late)', ['temperature_c', 'salinity_psu'], 120],
+    ['bml', 'D0147', 'Bodega Marine Laboratory seawater intake water quality (10 min)', ['temperature_c', 'salinity_psu', 'chlorophyll_ug_l'], 12]] as const)
+    .map(([id, feed, name, variables, max]) => ({match: new RegExp(`^mooring-${id}$`), kind: {feed, batch: 4, name: () => name,
+      geometry: (_k: string, d: Record<string, unknown>) => `mooring ${String(d.dataset ?? id)} (${rows(d.depths).length} depths)`, variables,
+      max_age_hours: max, licence: 'CeNCOOS: may be used and redistributed for free, not intended for legal use; reference CeNCOOS and NOAA',
+      read: (d: Record<string, unknown>, now: number) => mooringNow(d, variables, max, now)} as Kind})),
   // D0044 VIIRS chlorophyll-a anomaly (daily job "chl-anomaly", near-real-time copy): signed mg m^-3 against the
   // 61-day composite, about 3 days behind upstream, so 120 h from the grid's day; a negative cell is a real value,
   // cloud stays out (an all-cloud day is unknown).
@@ -434,6 +466,8 @@ const EXPECTED: {id: string; feed: string; batch: number; name: string; match: R
   {id: 'goes-sst', feed: 'D0006', batch: 4, name: 'NOAA GOES-West hourly SST and thermal fronts', match: /^goes-sst$/, why: 'no GOES-West SST read in this region\'s daily feed'},
   {id: 'mur-fronts', feed: 'D0009', batch: 4, name: 'MUR SST frontal edges and gradient', match: /^mur-fronts$/, why: 'no MUR fronts read in this region\'s daily feed'},
   {id: 'sardine-habitat', feed: 'D0177', batch: 4, name: 'NOAA Pacific sardine potential habitat', match: /^sardine-habitat$/, why: 'no sardine habitat read in this region\'s daily feed'},
+  {id: 'mooring-del-mar', feed: 'D0026', batch: 4, name: 'Del Mar mooring temperature and salinity profile', match: /^mooring-del-mar$/, why: 'no Del Mar mooring read in this region\'s daily feed (the mooring lies in southern-california and san-diego only)'},
+  {id: 'mooring-bml', feed: 'D0147', batch: 4, name: 'Bodega Marine Laboratory seawater intake water quality', match: /^mooring-bml$/, why: 'no Bodega Marine Laboratory intake read in this region\'s daily feed (it lies in bodega-point-reyes only)'},
   {id: 'chl-anomaly', feed: 'D0044', batch: 4, name: 'NOAA-20 VIIRS chlorophyll-a anomaly', match: /^chl-anomaly$/, why: 'no VIIRS chlorophyll anomaly read in this region\'s daily feed'},
   {id: 'nearshore-model', feed: 'D0077', batch: 2, name: 'CDIP MOP nearshore wave model', match: /^nearshore-model$/, own: true, why: 'no readable published CDIP MOP nearshore feed for this region (MOP sites are reviewed for Morro Bay only)'},
   {id: 'ocean-model', feed: 'D0036', batch: 2, name: 'NOAA WCOFS surface forecast', match: /^ocean-model$/, own: true, why: 'no readable published WCOFS surface forecast for this region (habitat-dynamics.json)'},
