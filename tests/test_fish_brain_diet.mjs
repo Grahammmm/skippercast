@@ -30,6 +30,9 @@ test('wave 2 fw: diet rows are sourced, dated and placed; outside the nine drive
       for (const k of ['who', 'ate', 'where', 'when', 'method']) assert.ok(typeof r[k] === 'string' && r[k].length > 3, `${c.id}.${k}`);
       assert.ok(r.n === null || (Number.isInteger(r.n) && r.n > 0), `${c.id}.n`);
       assert.match(r.source, /^https:\/\//, c.id);
+      // Review r1 (#4255): `when` is when the fish were sampled (a year), never a publication date.
+      assert.match(r.when, /\b(19|20)\d\d\b/, `${c.id}.when names the sampling years`);
+      assert.doesNotMatch(r.when, /publish/i, `${c.id}.when is not a publication date`);
       assert.match(r.checked_at, /^\d{4}-\d{2}-\d{2}$/, c.id);
     }
     if (c.diet.not_measured) for (const s of c.diet.not_measured.sources) assert.match(s, /^https:\/\//, c.id);
@@ -92,7 +95,7 @@ test('wave 2 fw: the admin card shows each study with its place and years, in De
   const shown = text(m.render(m.h(m.AnswerCard, {answer: bass, day: '2026-12-10'})));
   assert.match(shown, /Found eating .* No measured diet from the California surf or coast was found; .* \(https:\/\/filelib\.wildlife\.ca\.gov\//);
   const perch = (await fishBrainSpotCard(null, NOW, 'cayucos-beach')).answers[0];
-  assert.match(text(m.render(m.h(m.AnswerCard, {answer: perch, day: '2026-12-10'}))), /Barred surfperch, young and adult: Sand crabs .* Santa Rosa Island beaches \(Channel Islands\), not the Central Coast, published 2024; stomach contents and stable isotopes\./);
+  assert.match(text(m.render(m.h(m.AnswerCard, {answer: perch, day: '2026-12-10'}))), /Barred surfperch, young and adult: Sand crabs .* Santa Rosa Island beaches \(Channel Islands\), not the Central Coast, beaches sampled once each, 8-14 September 2018 \(the paper gives no separate dates for the fish\); stomach contents and stable isotopes\./);
   const launch = (await fishBrainSpotCard(null, NOW, 'port-san-luis-launch')).answers[0];
   assert.doesNotMatch(text(m.render(m.h(m.AnswerCard, {answer: launch, day: '2026-12-10'}))), /Found eating/);
 });
