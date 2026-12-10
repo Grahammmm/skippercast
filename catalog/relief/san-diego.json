@@ -1,0 +1,151 @@
+{
+  "bounds": [
+    -117.6,
+    32.5343,
+    -117.05,
+    33.4
+  ],
+  "bytes": 101692266,
+  "detail_summary": {
+    "depth_bands": [
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 4.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 16.0,
+        "source_id": "noaa-bluetopo",
+        "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-8658",
+        "support_class": 2
+      }
+    ],
+    "mask": "transparent-nodata"
+  },
+  "digest_root_sha256": "29984e5ab3bf4f835cab569e71b481469bf90e8ff88b8008f423aa6688b5d92e",
+  "envelope_sha256": "ec3a5cb8e50780e3c721a808120baba70a13c3dc8e9819a280ad5180965953df",
+  "generation": "f04e9cd9de072b93f0a8ddf98747bee66190f571a84dc0c6cab34fdb36c8d114",
+  "maxzoom": 15,
+  "minzoom": 8,
+  "native_support_by_zoom": {
+    "10": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 8
+    },
+    "11": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 25
+    },
+    "12": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 70
+    },
+    "13": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 223
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 94
+        }
+      ],
+      "tiles": 746
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-8658",
+          "resolution_m": 1.0,
+          "tiles": 321
+        }
+      ],
+      "tiles": 2793
+    },
+    "8": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 2
+    },
+    "9": {
+      "limit_m": 91.44,
+      "sources": [],
+      "tiles": 6
+    }
+  },
+  "previous": null,
+  "private": false,
+  "region": "san-diego",
+  "release_sha256": "cab3288327e7e5252051ca26f1edb56247cf84cb8ad7b53202676e5be5e54889",
+  "schema": "sc-relief-pointer/1",
+  "sha256": "8bc52ba1025b88e458ecc395e91b224cc42dee45d23b18679ce90470253bab15",
+  "sources": [
+    {
+      "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+      "estimated": true,
+      "id": "noaa-bluetopo",
+      "label": "estimated",
+      "provider": "NOAA National Ocean Service, Office of Coast Survey",
+      "rights": {
+        "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
+        "attribution_required": false,
+        "commercial_use": "unknown",
+        "license": "U.S. public domain/CC0-1.0 product; check each contributor RAT for source restrictions",
+        "public_display": "allowed",
+        "terms_url": "https://nauticalcharts.noaa.gov/data/bluetopo_faq.html"
+      },
+      "rights_class": "public",
+      "source_url": "https://nauticalcharts.noaa.gov/data/bluetopo_specs.html",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "NAVD88"
+    },
+    {
+      "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+      "estimated": true,
+      "id": "usgs-coned-ca-8658",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/55359"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/55359",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    }
+  ],
+  "status": "reviewed",
+  "style": {
+    "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+    "built_with": "nearshore-v1.0.0",
+    "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+    "habitat": null
+  }
+}
