@@ -141,6 +141,9 @@ export interface EntranceCheck {source: string; reviewed_at: string; applies: bo
 /** Wave 2 (b) boat (AGE-2378): a launch's published operating hours (local HH:MM), its source, the operator's own words, and
  *  the review time: a replay before it treats the hours as unknown. */
 export interface LaunchHours {start: string; end: string; source: string; reviewed_at: string; note?: string}
+/** Wave 2 b4 (AGE-2378): a reviewed record that a launch's owner publishes no hours: which pages were read, who to ask, and
+ *  the review time. It keeps the hours unknown with that line; it never bounds or clears a trip. */
+export interface LaunchHoursUnpublished {published: false; checked: string; how_to_check: string; reviewed_at: string}
 /** Wave 2 e2 (AGE-2378): the NWS coastal hazard events (high surf, beach hazards, rip current, coastal flood) in force for
  *  one place's beach zone as of `checked_at` (fish-brain-beach-alerts.ts). `begin`/`end` null: already in effect / no end. */
 export interface BeachAlertCheck {source: string; checked_at: string;
@@ -172,8 +175,9 @@ export interface HabitatIndex {version: string; sources?: {windows?: HabitatWind
 export interface PlaceHabitat {place: string; version: string; records: {layer: string; source_id: string; data_age: string | null; footprint: 'covered' | 'not-measured'; text: string}[]}
 export interface SpotInputs {
   index: SpotIndex; day: FrozenDay; rules: SpotRules; local_surf?: Record<string, LocalSurf>; entrance?: Record<string, EntranceCheck>; as_of?: string;
-  /** Wave 2 (b): reviewed launch hours by launch id (catalog/advisor/fish-brain-launches.json); absent: hours stay unknown. */
-  launch_hours?: Record<string, LaunchHours>;
+  /** Wave 2 (b): reviewed launch hours by launch id (catalog/advisor/fish-brain-launches.json); absent: hours stay unknown.
+   *  Wave 2 b4: or a not-published record, which keeps them unknown and names who to ask. */
+  launch_hours?: Record<string, LaunchHours | LaunchHoursUnpublished>;
   /** Wave 2 e2: beach hazard checks by place id. Absent: the gate is not wired (unit tests, the timing harness); every
    *  served card passes it, and then a shore place or pier without a current check cannot reach go. */
   beach_alerts?: Record<string, BeachAlertCheck>;
@@ -648,13 +652,16 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
       : 'the offshore bar estimate shows no bar flag on this trip\'s crossings, which never means the bar is safe';
   const entranceOk = !!entrance && entranceGate(entrance, req, at, null, null, fits).status === 'pass';
   // A boat launch's published hours are its hoist and ramp hours: they do not bind a hand-launched kayak, whose put-in stays an unknown.
-  const lh = kayak ? null : inp.launch_hours?.[req.launch] ?? null;
+  const rec = kayak ? null : inp.launch_hours?.[req.launch] ?? null;
+  const unpub = rec && 'published' in rec ? rec : null, lh = rec && !('published' in rec) ? rec : null;
   const lh0 = minutes(lh?.start ?? ''), lh1 = minutes(lh?.end ?? '');
-  const hoursLater = !!lh && !checkedBy(lh.reviewed_at, at);
+  const hoursLater = !!rec && !checkedBy(rec.reviewed_at, at);
   const hoursKnown = !!lh && !hoursLater && typeof lh.source === 'string' && !!lh.source.trim() && lh0 !== null && lh1 !== null && lh0 < lh1;
+  const unpubOk = !!unpub && unpub.published === false && [unpub.checked, unpub.how_to_check].every(x => typeof x === 'string' && !!x.trim());
   const hoursUnknown: Unknown[] = kayak ? KAYAK_UNKNOWNS : [hoursKnown
     ? {id: 'launch_weather', why: `the launch runs ${lh!.start}-${lh!.end}${lh!.note ? ` "${lh!.note}"` : ''}: no published weather criteria, check with the operator before leaving`}
     : {id: 'launch_hours', why: hoursLater ? 'the launch-hours review is dated after the replay time: check launch and recovery hours with the harbor'
+      : unpubOk ? `no launch or recovery hours are published for this launch (${unpub!.checked}): check them with ${unpub!.how_to_check}`
       : 'launch and recovery hours are not in the index: check them with the harbor'}];
   const unknowns = uniqBy([...cells.flatMap(c => c.unknowns).filter(u => !(entranceOk && u.id === 'entrance')), ...hoursUnknown,
     ...(report ? [{id: 'bar_report', why: reportLine(report, req.date, at)}] : []), RECHECK]);
