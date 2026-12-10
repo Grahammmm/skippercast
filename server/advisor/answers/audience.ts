@@ -19,9 +19,10 @@ interface Mode {
 /**
  * A driver's typed values for a rules-based score (species-drivers.json method): months 1-12, water temperature in F,
  * use: false = not a driver. basis says what a temperature range is: catch = tied to fishing success; range = only
- * where the fish is found or does well, never a reason fishing is better or worse.
+ * where the fish is found or does well, never a reason fishing is better or worse. effect: 'none' = the source found no
+ * effect of this driver (a tide card that says the tide does not matter).
  */
-export interface Fit {months?: number[]; f?: [number, number]; basis?: 'catch' | 'range'; use?: boolean}
+export interface Fit {months?: number[]; f?: [number, number]; basis?: 'catch' | 'range'; use?: boolean; effect?: 'none'}
 interface Driver {value: string | null; missing?: string; fit?: Fit; sources?: string[]; confidence?: 'high' | 'medium' | 'low'; via?: string; topics?: string[]}
 export interface Card {id: string; name: string; advisor_key: string | null; regulations_ref: string; region_groups: string[]; drivers: Record<string, Driver>}
 

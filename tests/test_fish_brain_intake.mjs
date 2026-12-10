@@ -40,7 +40,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['acspo-sst', 'astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'goes-sst', 'hab-sampling', 'hrrr-wind', 'ifcb-imaging', 'model-gfs_global', 'model-ncep_gfswave016', 'mur-fronts', 'mur-sst', 'nearshore-model', 'ocean-model', 'river-gauges', 'sardine-habitat', 'ssh-anomaly', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['acspo-sst', 'astronomy', 'buoy-46215', 'buoy-46215-swell', 'chl-anomaly', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'goes-sst', 'hab-sampling', 'hrrr-wind', 'ifcb-imaging', 'model-gfs_global', 'model-ncep_gfswave016', 'mur-fronts', 'mur-sst', 'nearshore-model', 'ocean-model', 'river-gauges', 'sardine-habitat', 'ssh-anomaly', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -426,10 +426,21 @@ test('Fish Brain intake: the CoastWatch ERDDAP batch (MUR SST, ACSPO, GOES-West,
   assert.deepEqual([sardine.feed, sardine.state, sardine.values], ['D0177', 'current',
     {cells_with_data: 2, cells: 3, mean_probability: 0.062, min_probability: 0, max_probability: 0.125}]);  // a real 0 stays 0
   for (const l of [mur, goes, fronts, sardine]) assert.ok(!/latitude|longitude/.test(JSON.stringify(l)), `${l.id}: no coordinate`);
+  // D0044 chlorophyll anomaly: signed mg m^-3 (below the 61-day composite is negative, a real 0 stays 0), 120 h window
+  // (the near-real-time copy runs about 3 days behind); past it, or a day all cloud, unknown.
+  const chlCells = [{chlor_a_diff: -0.412}, {chlor_a_diff: 0}, {chlor_a_diff: 1.25}, {chlor_a_diff: null}];
+  const chl = layer('chl-anomaly', grid('2026-12-06T12:00:00Z', chlCells), 120);
+  assert.deepEqual([chl.feed, chl.batch, chl.state, chl.max_age_hours, chl.values], ['D0044', 4, 'current', 120,
+    {cells_with_data: 3, cells: 4, mean_chl_anomaly: 0.279, min_chl_anomaly: -0.412, max_chl_anomaly: 1.25}]);
+  const oldChl = layer('chl-anomaly', grid('2026-12-02T12:00:00Z', chlCells), 120);
+  assert.deepEqual([oldChl.state, oldChl.values], ['unknown', null]);
+  assert.match(oldChl.why, /older than 120 h/);
+  const cloudChl = layer('chl-anomaly', grid('2026-12-06T12:00:00Z', [chlCells[3], chlCells[3]]), 120);
+  assert.deepEqual([cloudChl.state, cloudChl.values], ['unknown', null]);
   // Absent from the daily feed: one unknown placeholder each, with its registry id.
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(['mur-sst', 'acspo-sst', 'goes-sst', 'mur-fronts', 'sardine-habitat'].map(id => [L[id].feed, L[id].batch, L[id].state, L[id].values]),
-    [['D0001', 4, 'unknown', null], ['D0005', 4, 'unknown', null], ['D0006', 4, 'unknown', null], ['D0009', 4, 'unknown', null], ['D0177', 4, 'unknown', null]]);
+  assert.deepEqual(['mur-sst', 'acspo-sst', 'goes-sst', 'mur-fronts', 'sardine-habitat', 'chl-anomaly'].map(id => [L[id].feed, L[id].batch, L[id].state, L[id].values]),
+    [['D0001', 4, 'unknown', null], ['D0005', 4, 'unknown', null], ['D0006', 4, 'unknown', null], ['D0009', 4, 'unknown', null], ['D0177', 4, 'unknown', null], ['D0044', 4, 'unknown', null]]);
 });
 
 test('Fish Brain intake: CalHABMAP sampling (daily job "hab-sampling" shape) keeps sites sampled in the last 21 days; older ones are withheld', () => {
