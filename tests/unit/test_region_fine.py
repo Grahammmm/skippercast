@@ -1,0 +1,181 @@
+"""Prepared fine submission: no real queue or raster work is used."""
+import hashlib
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from scripts.relief import region_fine as fine
+
+
+def pin(path, data):
+    path.write_bytes(data)
+    return {'path': str(path), 'sha256': hashlib.sha256(data).hexdigest()}
+
+
+@pytest.fixture
+def prepared(tmp_path, monkeypatch):
+    monkeypatch.setattr(fine, 'QUEUE_PYTHON', Path(sys.executable))
+    monkeypatch.setattr(fine.rr.Config, 'basemap_roots', (tmp_path,))
+    # Config's dataclass default is bound at definition; substitute a factory for this test.
+    config = fine.Config
+    monkeypatch.setattr(fine, 'Config', lambda: config(basemap_roots=(tmp_path,)))
+    out = tmp_path / 'out'
+    out.mkdir()
+    source = pin(tmp_path / 'source.tif', b'source')
+    norm = tmp_path / 'norm'
+    twin = norm / source['sha256'] / ('a' * 64)
+    twin.mkdir(parents=True)
+    (twin / 'grid.tif').write_bytes(b'grid')
+    (twin / 'sidecar.json').write_bytes(b'{}')
+    census = {'summary': {'region': 'morro-bay'}, 'files': [
+        {'family': 'coned_central', 'path': source['path'], 'sha256': source['sha256']}]}
+    files = {n: pin(tmp_path / n, n.encode()) for n in ('provenance', 'coarse', 'water', 'basemap')}
+    files['census'] = pin(tmp_path / 'census', json.dumps(census).encode())
+    doc = {'schema': 'sc-run-inputs/1', 'region': 'morro-bay', 'inputs': files,
+           'norm': str(norm), 'coarse_source': 'fixture', 'coarse_date': None}
+    record = tmp_path / 'inputs.json'
+    record.write_text(json.dumps(doc))
+    return out, record, source, twin, doc
+
+
+def test_missing_queue_interpreter_refuses(tmp_path, monkeypatch):
+    monkeypatch.setattr(fine, 'QUEUE_PYTHON', tmp_path / 'missing-python')
+    with pytest.raises(ValueError, match='queue interpreter missing'):
+        fine.job_for('morro-bay', '/out', None)
+
+
+def test_dry_run_prints_exact_job_and_order_without_writes(prepared, capsys):
+    out, record, _, _, _ = prepared
+    before = sorted(str(p) for p in out.rglob('*'))
+    assert fine.main(['morro-bay', '--out', str(out), '--inputs', str(record), '--dry-run']) == 0
+    text = capsys.readouterr().out
+    jobs, remainder = json.JSONDecoder().raw_decode(text)
+    _, args = fine.validate('morro-bay', str(out), str(record))
+    assert jobs == [fine.job_for('morro-bay', str(out), args, stage)
+                    for stage in ('tiles', 'contours', 'package', 'envelope')]
+    assert 'census-bind -> select -> mosaic -> tiles -> zone' in text[remainder:]
+    assert 'contours -> nearshore_vectors -> package -> status:package -> shots -> status:shots -> qa -> envelope' in text
+    assert 'native queue jobs' in text and 'no handoff or release' in text
+    assert sorted(str(p) for p in out.rglob('*')) == before
+
+
+@pytest.mark.parametrize('broken', ['source', 'pin', 'record-region', 'census-region', 'changed-record'])
+def test_invalid_prepared_inputs_refuse(prepared, broken):
+    out, record, source, twin, doc = prepared
+    digest = hashlib.sha256(record.read_bytes()).hexdigest()
+    if broken == 'source':
+        __import__('pathlib').Path(source['path']).unlink()
+
+    elif broken == 'pin':
+        doc['inputs']['water']['sha256'] = '0' * 64
+        record.write_text(json.dumps(doc))
+    elif broken == 'record-region':
+        doc['region'] = 'other'
+        record.write_text(json.dumps(doc))
+    elif broken == 'census-region':
+        doc['inputs']['census'] = pin(record.parent / 'census', b'{"summary":{"region":"other"},"files":[]}')
+        record.write_text(json.dumps(doc))
+    elif broken == 'changed-record':
+        record.write_text(record.read_text() + ' ')
+    with pytest.raises((ValueError, SystemExit)):
+        fine.validate('morro-bay', str(out), str(record), digest if broken == 'changed-record' else None)
+
+
+def test_raw_census_source_without_sha_or_normalized_twin(prepared):
+    out, record, source, twin, doc = prepared
+    census = {'summary': {'region': 'morro-bay'}, 'files': [
+        {'family': 'coned_central', 'path': source['path']}]}
+    doc['inputs']['census'] = pin(record.parent / 'census', json.dumps(census).encode())
+    record.write_text(json.dumps(doc))
+    (twin / 'grid.tif').unlink()
+    fine.validate('morro-bay', str(out), str(record))
+
+
+def test_duplicate_concurrent_submissions_and_resume_after_completion(tmp_path, prepared):
+    queue = tmp_path / 'queue'
+    for name in ('todo', 'running', 'done', 'failed'):
+        (queue / name).mkdir(parents=True)
+    out, record, _, _, _ = prepared
+    _, args = fine.validate('morro-bay', str(out), str(record))
+    jobs = [fine.job_for('morro-bay', str(out), args, p) for p in fine.PHASES]
+    def attempt():
+        return fine.advance(jobs, 'morro-bay', queue).split()[0]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(lambda _: attempt(), range(2))) == ['QUEUED', 'WAIT']
+    path = queue / 'todo/age2585-fine-morro-bay-tiles.json'
+    assert json.loads(path.read_text()) == jobs[0]
+    running = queue / 'running/age2585-fine-morro-bay-tiles.20261209T000000.json'
+    path.rename(running)
+    assert attempt() == 'WAIT'
+    receipt = json.loads(running.read_text())
+    receipt['rc'] = 0
+    running.write_text(json.dumps(receipt))
+    running.rename(queue / 'done' / running.name)
+    assert fine.advance(jobs, 'morro-bay', queue) == 'QUEUED contours'
+
+
+def test_other_lanes_region_job_is_not_disturbed(tmp_path):
+    queue = tmp_path / 'queue'
+    for name in ('todo', 'running'):
+        (queue / name).mkdir(parents=True)
+    other = queue / 'todo/age2115-a-morro-bay-contours-r3.json'
+    text = json.dumps({'owner': 'AGE-2115', 'cwd': '/',
+                       'argv': ['/usr/bin/python3', 'scripts/relief/run_region.py', 'morro-bay',
+                                '--through', 'contours']})
+    other.write_text(text)
+    with pytest.raises(ValueError, match='region job already pending'):
+        fine.advance([], 'morro-bay', queue)
+    assert other.read_text() == text
+    assert sorted(path.name for path in (queue / 'todo').iterdir()) == [other.name]
+
+
+def test_execute_option_is_not_available(prepared):
+    out, record, _, _, _ = prepared
+    with pytest.raises(SystemExit):
+        fine.main(['--execute', 'morro-bay', '--out', str(out), '--inputs', str(record)])
+
+
+def test_native_jobs_invoke_only_fixed_runner(prepared):
+    out, record, _, _, _ = prepared
+    _, args = fine.validate('morro-bay', str(out), str(record))
+    for phase in fine.PHASES:
+        job = fine.job_for('morro-bay', str(out), args, phase)
+        assert job['argv'][:5] == [str(fine.QUEUE_PYTHON), 'scripts/relief/run_region.py',
+                                   'morro-bay', '--out', str(out)]
+        assert job['argv'][5:7] == ['--through', phase]
+        assert job['cwd'] == str(fine.ROOT)
+
+
+def test_qa_support_reaches_native_envelope_qa(prepared):
+    out, record, _, _, doc = prepared
+    support = pin(record.parent / 'support.tif', b'support')
+    doc['inputs']['qa_support'] = support
+    record.write_text(json.dumps(doc))
+    _, args = fine.validate('morro-bay', str(out), str(record))
+    envelope = fine.job_for('morro-bay', str(out), args, 'envelope')
+    assert envelope['argv'][-2:] == ['--qa-support', support['path']]
+    _, runner_args = fine.rr.parse(envelope['argv'][2:])
+    assert fine.stage_extras(runner_args, out)['qa'] == fine.stage_extras(args, out)['qa']
+    assert ['--support', support['path']] == fine.stage_extras(runner_args, out)['qa'][-2:]
+
+
+def test_changed_pinned_input_refuses_before_advancing(prepared, tmp_path, monkeypatch):
+    out, record, _, _, doc = prepared
+    queue = tmp_path / 'queue'
+    for name in ('todo', 'running', 'done', 'failed'):
+        (queue / name).mkdir(parents=True)
+    monkeypatch.setattr(fine, 'QUEUE', queue)
+    Path(doc['inputs']['water']['path']).write_bytes(b'changed')
+    assert fine.main(['morro-bay', '--out', str(out), '--inputs', str(record)]) == 3
+    assert not list((queue / 'todo').iterdir())
+
+
+def test_terrain_only_package_refuses(prepared, monkeypatch, capsys):
+    out, record, _, _, _ = prepared
+    monkeypatch.setattr(fine.rr, 'terrain_only', lambda region: True)
+    monkeypatch.setattr(fine, 'advance', lambda *args: pytest.fail('unexpected enqueue'))
+    assert fine.main(['morro-bay', '--out', str(out), '--inputs', str(record)]) == 3
+    assert 'terrain-only package does not bind the contour output' in capsys.readouterr().err

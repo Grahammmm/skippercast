@@ -28,12 +28,21 @@ export interface SpotAnswer {
   id: string; title: string; request?: SpotAsked; changed?: string[];
   /** Wave 2 t (AGE-2378): what the fish's driver card says of the trip month (shore and pier); never a veto. */
   season?: {fish: string; peak: string; month: string; inside: boolean; said: string; sources: string[]};
+  /** Wave 2 h (AGE-2378): the card's tide, light and bait advice applied to the answer's span (shore and pier); advice only. */
+  timing?: SpotTiming;
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
     data?: {local_surf: string | null; beach_alerts?: string | null; bar?: string | null; forecast_issued?: string; alerts_checked?: string | null; closures_checked?: string | null; rules_checked?: string | null}};
 }
 export type PlaceKind = 'shore' | 'launch' | 'pier';
+type Span = {start: string; end: string};
+/** server/advisor/fish-brain-timing.ts SpotTiming, as far as the card reads it. */
+export interface SpotTiming {
+  fish: string; span: Span & {of: string}; rising: Span[] | null; tides: string; sunrise: string | null; sunset: string | null;
+  light: Span[] | null; both: Span[] | null; tide_said: string; light_said: string; confidence: string; sources: string[];
+  bait: {said: string; sources: string[]} | null;
+}
 export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate?: string}
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
   places?: SpotPlace[]}
@@ -67,6 +76,18 @@ export const SPOT_COPY = {
     max_wind_kt: 'Wind limit (kt)', max_wave_ft: 'Wave limit (ft)'} as Record<string, string>,
   season: (s: NonNullable<SpotAnswer['season']>) => `Season: ${s.month} is ${s.inside ? 'inside' : 'outside'} the peak months for ${s.fish} (${s.peak}). Only a seasonal guess: it does not change the answer.`,
   seasonCard: 'Season (driver card)',
+  timing: (t: SpotTiming) => {
+    const span = t.span.of === 'go window' ? 'your go window' : 'your free time';
+    const list = (xs: Span[]) => xs.map(x => `${x.start}-${x.end}`).join(' and ');
+    const tide = t.rising === null ? `no tide predictions for ${span}` : t.rising.length ? `rising tide ${list(t.rising)}` : 'no rising tide';
+    const light = t.light === null ? 'sun not timed here' : `sunrise ${t.sunrise}, sunset ${t.sunset}${t.light.length ? ` (first or last hour of light: ${list(t.light)})` : ''}`;
+    const both = t.both?.length ? `; both at once ${list(t.both)}` : '';
+    return `Timing in ${span} ${t.span.start}-${t.span.end} (beach-guide advice, ${t.confidence} confidence): ${tide}; ${light}${both}. Advice only: it does not change the answer.`;
+  },
+  bait: (t: SpotTiming) => (t.bait ? `Bait (driver card, what ${t.fish} eat): ${t.bait.said}` : ''),
+  timingCard: 'Tide and light (driver card)',
+  tidesRead: 'Tides read',
+  baitCard: 'Bait (driver card)',
   details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
   exposure: 'Exposure at the start of your free time',
   window: 'Window',
@@ -201,6 +222,8 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
       {r.decision === 'go' && r.where ? <p class="fb-answer-where">{r.where.area}{r.where.sector ? `, ${r.where.sector}` : ''}</p> : null}
       <ul class="fb-answer-reasons">{v.reasons.map(t => <li key={t}>{t}</li>)}</ul>
       {a.season ? <p class="fb-answer-season">{S.season(a.season)}</p> : null}
+      {a.timing ? <p class="fb-answer-season">{S.timing(a.timing)}</p> : null}
+      {a.timing?.bait ? <p class="fb-answer-season">{S.bait(a.timing)}</p> : null}
       {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{correctable ? S.assumedFix : S.assumedWhy}</span></p> : null}
       <p class="fb-answer-recheck">{S.recheck}</p>
       <details class="fb-answer-details">
@@ -214,6 +237,9 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
           {mode === 'shore' || mode === 'pier' ? <><dt>{S.beach}</dt><dd>{r.data?.beach_alerts ?? S.noBeach}</dd></> : null}
           {r.data?.bar ? <><dt>{S.bar}</dt><dd>{r.data.bar}</dd></> : null}
           {a.season ? <><dt>{S.seasonCard}</dt><dd>{a.season.said}{a.season.sources.length ? ` (${a.season.sources.join(', ')})` : ''}</dd></> : null}
+          {a.timing ? <><dt>{S.timingCard}</dt><dd>{a.timing.tide_said} {a.timing.light_said}{a.timing.sources.length ? ` (${a.timing.sources.join(', ')})` : ''}</dd>
+            <dt>{S.tidesRead}</dt><dd>{a.timing.tides}</dd></> : null}
+          {a.timing?.bait ? <><dt>{S.baitCard}</dt><dd>{a.timing.bait.said}{a.timing.bait.sources.length ? ` (${a.timing.bait.sources.join(', ')})` : ''}</dd></> : null}
         </dl>
         {unknowns.length ? <><h4>{S.unknowns}</h4><ul>{unknowns.map(u => <li key={u.id}>{sentence(u.why)}</li>)}</ul></> : null}
         {r.exposure?.length ? <><h4>{S.exposure}</h4><ul>{r.exposure.map(e => (
