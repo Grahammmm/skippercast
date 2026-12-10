@@ -52,6 +52,10 @@
 // Wave 2 e4 (AGE-2378): the Coast Guard's last bar report for that launch (fish-brain-bar-report.ts), when observed by the
 // replay time on the trip date, stops each crossing at or after it that it closes or restricts for the trip's vessel. It
 // never clears the bar either; the answer always says what the report on file read and when.
+//
+// Wave 2 m (AGE-2378): a shore place that only touches a protected area is answered for its stretches the frozen day
+// screened at least 200 m outside every area (closures.stretches); a go then says so and names the boundary as an unknown.
+// A day without that screen, or a place with no such measured stretch, stays cannot-recommend as before.
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
 import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
@@ -91,7 +95,10 @@ export interface FrozenDay {
   models: {wind: {id: string; run: string}; waves: {id: string; run: string}};
   points: Record<string, {hours: DayHour[]}>;
   alerts: Record<string, {role: string; checked_at: string | null; status: string; alerts: {event: string; onset: string | null; ends: string | null}[]}>;
-  closures: {source: string; checked_at: string | null; places: Record<string, {name: string; how: 'inside' | 'touches'}[]>};
+  closures: {source: string; checked_at: string | null; places: Record<string, {name: string; how: 'inside' | 'touches'}[]>;
+    /** Wave 2 (m): for a shore place that only touches an area, each of its stretches screened on its own (empty: at least
+     *  200 m outside every area). Absent in a day frozen before it: the whole place then stays unanswered. */
+    stretches?: Record<string, {name: string; how: 'inside' | 'touches'}[]>};
 }
 /** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
 export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
@@ -389,14 +396,19 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   if (!stretches.length) return out('cannot-recommend', ['no stretch of this beach has one measured facing']);
   if (alerts.active) return out('skip', [alerts.active]);
   if (beach.active) return out('skip', [beach.active]);
-  const pre = [closures.length ? `part of this beach touches ${closures.map(c => c.name).join(', ')}: only a checked portion could be fished` : null,
+  // Wave 2 (m): a place that only touches an area is answered for its stretches the day screened at least 200 m outside
+  // every area; without that screen, or with none of its measured stretches clear, the whole place stays unanswered.
+  const screened = closures.length ? inp.day.closures.stretches : undefined;
+  const outside = screened ? stretches.filter(s => Array.isArray(screened[s.id]) && screened[s.id]!.length === 0) : [];
+  const areas = closures.map(c => c.name).join(', ');
+  const pre = [closures.length && !outside.length ? `part of this beach touches ${areas}: only a checked portion could be fished` : null,
     alerts.unchecked ?? null, beach.unchecked ?? null, rules.missing ?? null].filter((x): x is string => !!x);
   // Each stretch x start: exposure veto (open, head-on, above the surf limit offshore), then the local surf check.
   type Cand = {status: Status; why: string[]; s: number; stretch: ShoreStretch; score: number};
   const cands: Cand[] = [];
   const cap = capOf(inp);
   let capped = false;
-  search: for (const st of stretches) for (let s = s0; s + req.fish_min <= e0; s += STEP_MIN) {
+  search: for (const st of outside.length ? outside : stretches) for (let s = s0; s + req.fish_min <= e0; s += STEP_MIN) {
     if (cands.length >= cap) { capped = true; break search; }
     const hours = hoursIn(inp.day, point, s, s + req.fish_min);
     if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s, stretch: st, score: Infinity}); continue; }
@@ -431,8 +443,10 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
     return out(decision, best.status === 'hazard' ? [...best.why, ...pre, why] : [...pre, ...best.why, why], placed);
   }
   const end = best.s + req.fish_min;
-  return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`], placed),
-    instruction: `Fish the public ${area} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific.`, window: {start: hhmm(best.s), end: hhmm(end)},
+  const part = outside.length ? `, only the part at least 200 m outside ${areas}` : '';
+  return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`],
+    outside.length ? {...placed, unknowns: [...placed.unknowns, {id: 'mpa_boundary', why: `this answer is for the part of this beach at least 200 m outside ${areas} on the published CDFW map, not a legal finding; where the boundary meets the beach is not marked here: check it on the CDFW map before fishing`}]} : placed),
+    instruction: `Fish the public ${area}${part} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific.`, window: {start: hhmm(best.s), end: hhmm(end)},
     where: {area}, evidence: goEvidence(inp, ph)};
 }
 

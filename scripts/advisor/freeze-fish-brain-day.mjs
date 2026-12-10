@@ -11,7 +11,9 @@
 // are kept, so the evaluator can say how old the forecast was when it was issued. Alerts: the daily feed's NWS active-alert
 // audit for the region's coastal and offshore zones, as checked. Closures: every index place screened against the daily
 // feed's CDFW DS582 protected-area polygons (a shore place by every vertex of its public beach line, a sea cell or a pier
-// by its centre and radius): `inside` (wholly in one), `touches` (part in or within 200 m) or clear. The two input files are bound
+// by its centre and radius): `inside` (wholly in one), `touches` (part in or within 200 m) or clear. Wave 2 (m): a shore
+// place that only touches one also gets each of its stretches screened on its own (closures.stretches), so the evaluator
+// can answer for the part at least 200 m outside. The two input files are bound
 // by sha256. Public inputs only: no profile, request or private place.
 //
 // Wave 2 e6 (AGE-2378): optionally (`--systems <gfswave.46215.bull>`) the GFS-Wave station bulletin of the same model run
@@ -23,6 +25,7 @@
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {stretchLines} from './build-fish-brain-spots.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 export const OUT = 'catalog/advisor/fish-brain-day.json';
@@ -60,15 +63,54 @@ const polygons = g => (g.type === 'Polygon' ? [g.coordinates] : g.type === 'Mult
 const inside = (q, g) => polygons(g).some(([outer, ...holes]) => inRing(q, outer) && !holes.some(h => inRing(q, h)));
 const edgeMetres = (q, g) => Math.min(...polygons(g).flat().flatMap(r => r.slice(1).map((p, i) => segMetres(q, r[i], p))));
 
+/** One set of shore points against every protected area: `inside` (all in one), `touches` (any in or within NEAR_M). */
+const pointsScreen = (mpas, pts) => mpas.flatMap(m => {
+  const flags = pts.map(q => inside(q, m.geometry) ? 'in' : edgeMetres(q, m.geometry) <= NEAR_M ? 'near' : 'out');
+  return flags.every(x => x === 'in') ? [{name: m.properties.NAME, how: 'inside'}] : flags.some(x => x !== 'out') ? [{name: m.properties.NAME, how: 'touches'}] : [];
+});
+
+/** Wave 2 (m): a line with a point at least every STEP_M along it, so a boundary crossing between two far vertices is
+ *  sampled within STEP_M / 2 of it (well inside NEAR_M). */
+const STEP_M = 20;
+export function densify(points) {
+  const out = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]], k = Math.ceil(segMetres(a, b, b) / STEP_M);
+    for (let j = 1; j < k; j++) out.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]);
+    out.push(b);
+  }
+  return out;
+}
+
+/**
+ * Wave 2 (m, AGE-2378): for each shore place the place screen says only touches a protected area (part in or within
+ * NEAR_M, none wholly inside), every one of its index stretches (or pieces) screened on its own vertices, densified: an
+ * empty list is a stretch at least NEAR_M outside every area on the published geometry. The stretch's points come from
+ * the spots builder's own cut (stretchLines; a piece is its piece_of.vertices slice); a stretch the cut does not give
+ * back with its vertex count is an error, never a clear stretch.
+ */
+export function stretchScreen(mpas, habitat, shore, places) {
+  const out = {};
+  for (const f of habitat.features) {
+    const hits = places[f.properties.id];
+    if (!hits?.length || hits.some(h => h.how === 'inside')) continue;
+    const lines = new Map(stretchLines(f).map(s => [s.sid, s.points]));
+    for (const s of shore.filter(x => x.habitat_id === f.properties.id)) {
+      const line = lines.get(s.piece_of?.id ?? s.id);
+      const pts = !line ? null : s.piece_of ? line.slice(s.piece_of.vertices[0], s.piece_of.vertices[1] + 1) : line;
+      if (!pts || pts.length !== s.vertices) throw new Error(`stretch ${s.id} is not the spots builder's cut of ${f.properties.id}`);
+      out[s.id] = pointsScreen(mpas, densify(pts));
+    }
+  }
+  return out;
+}
+
 /** Closure screen for each place: [{name, how: 'inside' | 'touches'}], empty when clear. */
 export function closureScreen(mpas, habitat, sea) {
   const out = {};
   for (const f of habitat.features) {
     const pts = (f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates).flat();
-    out[f.properties.id] = mpas.flatMap(m => {
-      const flags = pts.map(q => inside(q, m.geometry) ? 'in' : edgeMetres(q, m.geometry) <= NEAR_M ? 'near' : 'out');
-      return flags.every(x => x === 'in') ? [{name: m.properties.NAME, how: 'inside'}] : flags.some(x => x !== 'out') ? [{name: m.properties.NAME, how: 'touches'}] : [];
-    });
+    out[f.properties.id] = pointsScreen(mpas, pts);
   }
   for (const c of sea) {
     out[c.id] = mpas.flatMap(m => {
@@ -206,6 +248,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       station: b.station, latitude: b.latitude, longitude: b.longitude, run: b.run, for_point: SYSTEMS_POINT.point, sha256: sha(systemsText)};
   }
   const closuresChecked = mpa.data.checked_at ?? mpa.checked_at ?? null;
+  const places = closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])]);
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
   const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
     .filter(Boolean).map(t => Date.parse(t) / 1000)));
@@ -226,7 +269,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     },
     direction: 'from', units: {height: 'ft', period: 's', speed: 'kn', direction: 'deg true'},
     points, alerts,
-    closures: {source: 'CDFW DS582', checked_at: closuresChecked, places: closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])])},
+    closures: {source: 'CDFW DS582', checked_at: closuresChecked, places, stretches: stretchScreen(features, habitat, index.shore, places)},
   };
 }
 
