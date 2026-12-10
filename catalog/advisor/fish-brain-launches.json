@@ -51,7 +51,19 @@
      {"text": "Swells from North Pacific winter storms sometimes break across the entire entrance.", "source": "U.S. Coast Pilot 7, chapter 6, para (75)", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf"}
     ]
    },
-   "hours": null
+   "hours": null,
+   "hours_unpublished": {
+    "reviewed_at": "2026-12-10T22:10:00Z",
+    "checked": "read 2026-12-10: the City of Morro Bay's Harbor and Boating Facilities page, harbor brochure and Harbor Rules and Regulations give the ramp no hours",
+    "how_to_check": "the Harbor Department office, (805) 772-6254, open 8:30 am to 5 pm daily, or the Harbor Patrol on VHF 12, 6 am to 7 pm",
+    "reading": "Wave 2 b4 (RESEARCH-TO-WORK-1210 rank 8): no City source posts launch or recovery hours for the public ramp. The Tidelands Park side-tie dock's 10 pm-4 am ban is a dock rule, not ramp hours, and the 72-hour parking limit is not an opening time, so neither is read as hours. The hours stay unknown and the answer names who to ask; this record never bounds or clears a trip. Harbor-office hours are not launch hours.",
+    "basis": [
+     {"text": "The Launch Ramp is located at the southern end of the Embarcadero. There is no fee for boat launching however, there IS a fee for parking as of March 1, 2026.", "source": "City of Morro Bay, City Harbor/Boating Facilities, Launch Ramp (no hours given)", "url": "https://morrobayca.gov/171/City-Harbor-Boating-Facilities"},
+     {"text": "Public Launch Ramp: NE of #18 No fee for launching. There is a fee for parking ... 72 hour parking limit enforced. No camping allowed.", "source": "City of Morro Bay Harbor Department, Harbor Brochure 2024-25 (PDF sha256 c829a93b...; no ramp hours given)", "url": "https://morrobayca.gov/DocumentCenter/View/13940/Harbor-Brochure-24-25"},
+     {"text": "The Harbor Patrol monitors VHF Channel 16 and operates on VHF Channel 12 from 6am-7pm. The office phone number is (805)772-6254. ... The Harbor office is open 8:30 am to 5 pm daily.", "source": "City of Morro Bay Harbor Department, Harbor Brochure 2024-25", "url": "https://morrobayca.gov/DocumentCenter/View/13940/Harbor-Brochure-24-25"},
+     {"text": "The Launch Ramp boarding floats are for temporary tie-up while launching and retrieving a vessel only. ... No vehicle shall park or use any parking space in the boat Launch Ramp in excess of 72 hours.", "source": "City of Morro Bay Harbor Department Rules and Regulations (Resolution No. 17-24), section 15 (PDF sha256 4b11d5a9...; no ramp hours given)", "url": "https://morrobayca.gov/174/Rules-Regulations-PDF"}
+    ]
+   }
   }
  }
 }
