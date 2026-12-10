@@ -108,7 +108,26 @@ export interface SpotCard {
 
 /** One public place in the index: a shore place (a beach or rocky shore by its public approaches), a launch with sea cells,
  *  or (wave 2 b) a CDFW-listed public pier, jetty or breakwater. */
-export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' | 'pier'; substrate?: string}
+export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' | 'pier'; substrate?: string;
+  /** Wave 2 t2: the fish a beach or pier can be asked for (fishAt), the first being its default. */
+  fish?: string[]}
+
+/**
+ * Wave 2 t (AGE-2378, WAVE2-PLAN.md slice t): the fish a shore or pier trip may name, the first being the default. Each
+ * has its rules-table key (the rules gate reads its rows, so a fish without a confirmed open row never reads go) and its
+ * driver card (catalog/advisor/species-drivers.json), whose peak months the answer names. California halibut waits for a
+ * Central rules row. Wave 2 t2: `on` limits a fish to the places of those substrates (absent: every beach and pier);
+ * nearshore rockfish (with lingcod, as the launch trips ask) is fished from rock, so only a rocky shore, a jetty or a
+ * breakwater offers it.
+ */
+export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string; on?: readonly string[]}[] = Object.freeze([
+  {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
+  {target: 'striped bass', species: ['striped-bass'], card: 'striped-bass'},
+  {target: 'nearshore rockfish', species: ['rockfish', 'lingcod'], card: 'rockfish', on: ['rocky', 'jetty', 'breakwater']},
+]);
+/** Wave 2 t2: the SHORE_FISH targets a beach or pier of this substrate offers, in SHORE_FISH order. */
+export const fishAt = (substrate: string | undefined): string[] =>
+  SHORE_FISH.filter(f => !f.on || (substrate !== undefined && f.on.includes(substrate))).map(f => f.target);
 
 /**
  * Wave 2 (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md slices a and b): the indexed public places, in index order. A
@@ -118,9 +137,9 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
 const PSL_SKIFF = SPOT_PRESETS.find(p => p.id === 'psl-skiff')!.request;
 const PSL_KAYAK = SPOT_PRESETS.find(p => p.id === 'psl-kayak')!.request;
 export const SPOT_PLACES: readonly SpotPlace[] = Object.freeze([
-  ...[...new Map(INDEX.shore.map(s => [s.habitat_id, {id: s.habitat_id, name: s.area, kind: 'shore' as const, substrate: s.substrate}])).values()],
+  ...[...new Map(INDEX.shore.map(s => [s.habitat_id, {id: s.habitat_id, name: s.area, kind: 'shore' as const, substrate: s.substrate, fish: fishAt(s.substrate)}])).values()],
   ...[...new Map(INDEX.sea.map(c => [c.launch, {id: c.launch, name: c.launch_name, kind: 'launch' as const}])).values()],
-  ...(INDEX.pier ?? []).map(p => ({id: p.id, name: p.name, kind: 'pier' as const, substrate: p.kind})),
+  ...(INDEX.pier ?? []).map(p => ({id: p.id, name: p.name, kind: 'pier' as const, substrate: p.kind, fish: fishAt(p.kind)})),
 ]);
 export const isSpotPlace = (id: string): boolean => SPOT_PLACES.some(p => p.id === id);
 /** Wave 2 (b): how a launch is asked about; a shore place has only its shore trip. */
@@ -130,11 +149,11 @@ export type LaunchMode = typeof LAUNCH_MODES[number];
 export const isPlaceMode = (id: string, mode: string | undefined): boolean => mode === undefined
   || (SPOT_PLACES.find(p => p.id === id)?.kind === 'launch' && (LAUNCH_MODES as readonly string[]).includes(mode));
 /** The request for one indexed place (a launch by skiff, or by kayak when asked), or null for anything else. Wave 2 t: a
- *  shore place or pier is asked for `target` (one of SHORE_FISH; anything else, or none, is the default surfperch). */
+ *  shore place or pier is asked for `target` (one of the place's fish; anything else, or none, is the default surfperch). */
 export function placeRequest(id: string, mode?: LaunchMode, target?: string): {id: string; title: string; request: SpotRequest} | null {
   const p = SPOT_PLACES.find(x => x.id === id);
   if (!p) return null;
-  const fish = SHORE_FISH.find(f => f.target === target) ?? SHORE_FISH[0]!;
+  const fish = SHORE_FISH.find(f => f.target === target && p.fish?.includes(f.target)) ?? SHORE_FISH[0]!;
   const ask = {...shore(id), target: fish.target, species: [...fish.species]} as Extract<SpotRequest, {mode: 'shore'}>;
   if (p.kind === 'pier') {
     const {mode: _m, surf_limit_ft, ...trip} = ask;
@@ -145,16 +164,6 @@ export function placeRequest(id: string, mode?: LaunchMode, target?: string): {i
     : {id, title: `${p.name}, skiff for nearshore rockfish`, request: {...PSL_SKIFF, launch: id} as SpotRequest};
 }
 
-/**
- * Wave 2 t (AGE-2378, WAVE2-PLAN.md slice t): the fish a shore or pier trip may name, the first being the default. Each
- * has its rules-table key (the rules gate reads its rows, so a fish without a confirmed open row never reads go) and its
- * driver card (catalog/advisor/species-drivers.json), whose peak months the answer names. California halibut waits for a
- * Central rules row.
- */
-export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string}[] = Object.freeze([
-  {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
-  {target: 'striped bass', species: ['striped-bass'], card: 'striped-bass'},
-]);
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** Wave 2 t: what the target's driver card says of the trip's month, for a shore or pier trip: the card's peak months
@@ -202,7 +211,7 @@ export function correctableFor(id: string, mode?: LaunchMode): readonly string[]
 export interface SpotAsk {place: string; mode?: LaunchMode; set: Record<string, string | number>}
 
 /** Reads the POST body {place, mode?, <field>?...}. An unknown place or mode, a field this way of fishing does not take, a
- *  value out of range, a fish not in SHORE_FISH, "back by" not after "free from", or fuel that the reserve keeps whole
+ *  value out of range, a fish the place does not offer (its `fish`), "back by" not after "free from", or fuel that the reserve keeps whole
  *  is a 400 with a fixed reason. */
 export function readSpotAsk(body: Record<string, unknown>): SpotAsk {
   const bad = (why: string): never => { throw new ClientError(why); };
@@ -210,12 +219,13 @@ export function readSpotAsk(body: Record<string, unknown>): SpotAsk {
   const mode = body.mode == null ? undefined
     : typeof body.mode === 'string' && isPlaceMode(place, body.mode) ? body.mode as LaunchMode : bad('unknown mode');
   const fields = correctableFor(place, mode), set: Record<string, string | number> = {};
+  const fish = SPOT_PLACES.find(p => p.id === place)!.fish ?? [];
   for (const [k, v] of Object.entries(body)) {
     if (k === 'place' || k === 'mode' || v == null || v === '') continue;
     const known = k === 'start' || k === 'end' || k === 'target' || Object.hasOwn(BOUNDS, k);
     if (!fields.includes(k)) bad(known ? `${k}: not a field for this place` : 'unknown field');
     if (k === 'start' || k === 'end') set[k] = typeof v === 'string' && HHMM.test(v) ? v : bad(`${k}: HH:MM`);
-    else if (k === 'target') set[k] = typeof v === 'string' && SHORE_FISH.some(f => f.target === v) ? v : bad(`target: ${SHORE_FISH.map(f => f.target).join(' or ')}`);
+    else if (k === 'target') set[k] = typeof v === 'string' && fish.includes(v) ? v : bad(`target: ${fish.join(' or ')}`);
     else {
       const [lo, hi, unit] = BOUNDS[k]!;
       set[k] = typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : bad(`${k}: ${lo}-${hi} ${unit}`);

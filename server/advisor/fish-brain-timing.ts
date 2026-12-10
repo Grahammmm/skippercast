@@ -80,13 +80,14 @@ export function sunTimes(date: string, at: [number, number]): {rise: number; set
 /**
  * The timing lines for one beach or pier answer, from its fish's driver card (`card`: SHORE_FISH names it; cardFor reads
  * it), the frozen tide predictions and the place's point (`at`: a shore stretch's end or the pier's centre; null when
- * none). Null for a launch trip, or a card without both tide and light advice.
+ * none). Null for a launch trip, or a card without both tide and light advice. Wave 2 t2: also null for a card whose tide
+ * driver found no tide effect (`fit.effect` 'none', as the rockfish card): it has no tide advice to apply.
  */
 export function timingOf(req: SpotRequest, result: Pick<SpotResult, 'decision' | 'window'>, card: Pick<Card, 'drivers'> | null, tides: FrozenTides, at: [number, number] | null): SpotTiming | null {
   if (req.mode !== 'shore' && req.mode !== 'pier') return null;
   const d = card?.drivers;
   const tide = d?.tide_current, light = d?.light, bait = d?.bait;
-  if (!tide?.value || !light?.value) return null;
+  if (!tide?.value || !light?.value || tide.fit?.effect === 'none') return null;
   const go = result.decision === 'go' && result.window;
   const span = go ? result.window! : req.available;
   const s = minOf(span.start), e = minOf(span.end);
