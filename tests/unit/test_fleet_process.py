@@ -174,6 +174,31 @@ class RunTests(ProcessTestCase):
         self.assertNotIn('retention', counts)
         self.assertNotIn('backfill_retention', counts)
 
+    def test_a_run_crossing_the_cutoff_decides_the_pause_at_retention(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        old = cutoff - 100 * DAY     # past every raw table's retention (static_days 90)
+        for crosses in (False, True):
+            with self.subTest(crosses=crosses):
+                self.store.write(positions=track(old))
+                clock = [(cutoff - 2_000) / 1000]
+                aggregate = process.push_aggregates
+
+                def slow_aggregates(*args, **kwargs):
+                    counts = aggregate(*args, **kwargs)
+                    if crosses:
+                        clock[0] = (cutoff + 2_000) / 1000
+                    return counts
+
+                with patch.object(process, 'push_aggregates', slow_aggregates):
+                    counts = process.run(REGION, FakeWorker(vessels=[]), root=self.root, hook_table={},
+                                         clock=lambda: clock[0])
+                if crosses:
+                    self.assertEqual(len(self.store.days()), 1, 'retention after the cutoff kept raw history')
+                    self.assertNotIn('retention', counts)
+                else:
+                    self.assertEqual(self.store.days(), [], 'before the cutoff retention runs')
+                    self.assertEqual(counts['retention']['deleted'], 1)
+
     def test_resume_heartbeat_and_stale_cutoff(self):
         now = 1_798_675_200_000
         self.root.mkdir(parents=True, exist_ok=True)

@@ -45,8 +45,9 @@ a day's positions go ``raw_days`` after its ingest and its statics
 day's positions keeps only the ingest clock and marks the day incomplete, so
 a later backfill downloads it again without maintenance extending static retention.
 The scheduled processor run applies it (``process.run``) and so does every
-backfill before it ingests. Derived trips, events and aggregates stay, as they
-do for the live source.
+backfill before it ingests, except while live tracking is paused
+(``process.live_positions_paused``): then both keep the stored days. Derived
+trips, events and aggregates stay, as they do for the live source.
 """
 from __future__ import annotations
 
@@ -253,8 +254,10 @@ def backfill(region, worker, *, first: date, last: date, root: Path | None = Non
     window = window_ms(first, last, region.timezone)
     bbox = bbox_of(region.ais)
     now = _now_ms(now_ms)
+    # Live tracking paused (process.live_positions_paused): keep the stored days, as the processor does.
+    kept = process.live_positions_paused(root, now, "aisstream")
     counts: dict = {"source": SOURCE_ID, "rights": RIGHTS, "window": [first.isoformat(), last.isoformat()],
-                    "mmsis": len(wanted), "retention": retention(root, region, now)}
+                    "mmsis": len(wanted), "retention": {"paused": True} if kept else retention(root, region, now)}
     days, missing, failed = [], [], []
     for day in utc_days(*window):
         try:

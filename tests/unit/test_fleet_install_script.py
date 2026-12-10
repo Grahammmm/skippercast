@@ -170,13 +170,14 @@ class InstallScriptRunTests(unittest.TestCase):
         self.git('commit', '-q', '-m', message)
         return self.git('rev-parse', 'HEAD')
 
-    def run_script(self, *args, key=KEY, trace=False, **env):
+    def run_script(self, *args, key=KEY, trace=False, script=None, **env):
         environ = {'PATH': f'{self.bin}{os.pathsep}{os.environ.get("PATH", "")}', 'HOME': str(self.home),
                    'STUB_LOG': str(self.log), 'XDG_RUNTIME_DIR': str(self.tmp), 'PYTHON': sys.executable,
                    'HEARTBEAT_TIMEOUT': '2', 'HEARTBEAT_POLL': '0.2', 'LANG': 'C.UTF-8', **env}
         if key is not None:
             environ['AISSTREAM_API_KEY'] = key
-        command = [BASH, *(['-x'] if trace else []), str(self.repo / 'scripts/fleet/install_listener.sh'), *args]
+        script = script or self.repo / 'scripts/fleet/install_listener.sh'
+        command = [BASH, *(['-x'] if trace else []), str(script), *args]
         result = subprocess.run(command, env=environ, capture_output=True, text=True, timeout=120)
         output = result.stdout + result.stderr
         self.assertTrue(KEY not in output and STORED_KEY not in output, 'the aisstream key reached the output')
@@ -293,6 +294,62 @@ class InstallScriptRunTests(unittest.TestCase):
         result = self.run_script('--region', 'CA', '--rollback', missing, key=None)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('is not kept', result.stderr)
+
+    def test_rollback_through_app_current_to_a_revision_without_the_heartbeat_helper(self):
+        # The runbook rolls back with app/current/scripts/fleet/install_listener.sh. Activation
+        # repoints app/current at the older revision, which predates check_listener_heartbeat.py.
+        helper = self.repo / 'scripts/fleet/check_listener_heartbeat.py'
+        launcher = self.tmp / 'launcher'
+        launcher.mkdir()
+        for path in (self.repo / 'scripts/fleet/install_listener.sh', helper):
+            shutil.copy2(path, launcher / path.name)
+        helper.unlink()
+        old = self.commit('before the helper')
+        result = self.run_script('--region', 'CA', script=launcher / 'install_listener.sh', SKIPPERCAST_SOURCE=str(self.repo))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.app / old / 'scripts/fleet/check_listener_heartbeat.py').exists())
+        shutil.copy2(launcher / helper.name, helper)
+        new = self.commit('with the helper')
+        self.assertEqual(self.run_script('--region', 'CA').returncode, 0)
+        self.assertEqual(os.readlink(self.app / 'current'), new)
+
+        result = self.run_script('--region', 'CA', '--rollback', key=None,
+                                 script=self.app / 'current/scripts/fleet/install_listener.sh')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(os.readlink(self.app / 'current'), old)
+        self.assertEqual(self.env_values()['SKIPPERCAST_GIT_SHA'], old)
+        self.assertIn(f'is running {old}', result.stdout)
+
+    def test_resume_switch_lives_in_the_env_file_across_installs_until_cleared(self):
+        from skippercast.fleet.ais.listener import build_listener
+        var = self.tmp / 'var'
+
+        def resumed():
+            return build_listener('CA', var=var, environ=self.env_values()).resume_live
+
+        self.assertEqual(self.run_script('--region', 'CA').returncode, 0)
+        self.assertNotIn('SKIPPERCAST_AIS_RESUME', self.env_values(), 'paused unless switched on')
+        self.assertFalse(resumed())
+        result = self.run_script('--region', 'CA', SKIPPERCAST_AIS_RESUME='1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.env_values()['SKIPPERCAST_AIS_RESUME'], '1')
+        self.assertTrue(resumed(), 'the unit reads fleet-ais.env, so the listener resumes')
+        self.shas.append(self.commit('second'))
+        self.assertEqual(self.run_script('--region', 'CA').returncode, 0)
+        self.assertTrue(resumed(), 'a redeploy without the switch keeps it')
+        self.assertEqual(self.run_script('--region', 'CA', '--rollback', key=None, SKIPPERCAST_AIS_RESUME='0').returncode, 0)
+        self.assertTrue(resumed(), 'a rollback keeps it')
+        self.assertEqual(self.env_values()['SKIPPERCAST_GIT_SHA'], self.shas[0])
+        self.assertEqual(self.run_script('--region', 'CA', SKIPPERCAST_AIS_RESUME='0').returncode, 0)
+        self.assertNotIn('SKIPPERCAST_AIS_RESUME', self.env_values())
+        self.assertFalse(resumed(), 'clearing it returns to the automatic pause')
+        self.assertEqual(stat.S_IMODE(self.env_file.stat().st_mode), 0o600)
+
+        before = self.env_file.read_text(encoding='utf-8')
+        result = self.run_script('--region', 'CA', SKIPPERCAST_AIS_RESUME='yes')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('SKIPPERCAST_AIS_RESUME must be 1', result.stderr)
+        self.assertEqual(self.env_file.read_text(encoding='utf-8'), before)
 
     def test_keeps_only_recent_revisions(self):
         for age, name in enumerate(('second', 'third', 'fourth')):

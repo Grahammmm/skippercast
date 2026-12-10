@@ -430,6 +430,31 @@ class RetentionTests(BackfillTestCase):
         self.assertEqual(counts["backfill_retention"], {"deleted": 2, "emptied": 0})
         self.assertEqual(self.store.days(), [])
 
+    def test_a_backfill_keeps_stored_days_while_live_tracking_is_paused(self):
+        ingested = T0 + 60 * 86_400_000          # 2026-08-19, before the aisstream cutoff
+        later = ingested + 91 * 86_400_000       # 2026-11-18: both days past static_days
+        nothing = FakeSession({day_url(date(2026, 7, 1)): (404, b""), day_url(date(2026, 7, 2)): (404, b"")})
+
+        def backfill(now_ms, fake, first=date(2026, 7, 1)):
+            source = MarineCadastreSource(session=fake, workdir=self.store.root / "staging")
+            return bf.backfill(REGION, FakeWorker(), first=first, last=first, root=self.root, source=source,
+                               now_ms=now_ms)
+
+        backfill(ingested, session(), DAY)
+        self.assertEqual(len(self.store.days()), 2)
+        (self.root / "aisstream-paused.json").write_text("{}")   # an early feed stop latched the pause
+        counts = backfill(later, nothing)
+        self.assertEqual(counts["retention"], {"paused": True})
+        self.assertEqual(len(self.store.days()), 2, "a paused backfill keeps the stored days")
+        counts = backfill(later + 50 * 86_400_000, nothing)       # past the cutoff, no marker needed
+        self.assertEqual(counts["retention"], {"paused": True})
+        self.assertEqual(len(self.store.days()), 2)
+
+        (self.root / "aisstream-paused.json").unlink()
+        counts = backfill(later, nothing)
+        self.assertEqual(counts["retention"], {"deleted": 2, "emptied": 0}, "active: ordinary retention runs")
+        self.assertEqual(self.store.days(), [])
+
 
 def event(trip, source, start_min, end_min, vessel="v1"):
     return Event(id=f"{trip}-e", trip_id=trip, segment_id=f"{trip}-s", vessel_id=vessel, region="CA",

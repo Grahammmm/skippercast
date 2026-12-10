@@ -686,12 +686,19 @@ def live_positions_paused(root: Path, now_ms: int, source: str) -> bool:
 def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None = None, source: str = "aisstream",
         window: tuple[int, int] | None = None, mmsis: Iterable[int] | None = None,
         hook_table: Mapping[str, Callable] | None = None, allow_prune: bool = False,
-        expected_targets: Mapping[int, VesselRef] | None = None) -> dict:
-    """One processor run (module docstring); ``window`` re-runs only that departure window."""
+        expected_targets: Mapping[int, VesselRef] | None = None,
+        clock: Callable[[], float] | None = None) -> dict:
+    """One processor run (module docstring); ``window`` re-runs only that departure window.
+
+    ``clock`` (seconds) is read again just before retention to decide the live-feed pause, so a
+    run that starts before the aisstream cutoff and reaches retention after it keeps history; a
+    fixed ``now_ms`` without a ``clock`` holds that time throughout."""
     if source not in STORES:
         raise ValueError(f"no raw store for source {source!r} yet")
+    if clock is None:
+        clock = time.time if now_ms is None else (lambda: now_ms / 1000)
     root = Path(root) if root is not None else ais_root(region.id)
-    now = round(time.time() * 1000) if now_ms is None else now_ms
+    now = round(clock() * 1000) if now_ms is None else now_ms
     state = State(root / "state.sqlite")
     ctx = Context(region, worker, STORES[source](root), state, root, now, source,
                   datetime.fromtimestamp(now / 1000, timezone.utc).strftime("ais-%Y%m%dT%H%M%SZ"))
@@ -718,7 +725,7 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
             raise ValueError("historical target selection changed; retry with the current approved identities")
         counts["trips"], seasons = push_trips(ctx, targets, window)
         counts["aggregates"] = push_aggregates(ctx, seasons, allow_prune)
-        if window is None and not live_positions_paused(root, now, source):
+        if window is None and not live_positions_paused(root, max(now, round(clock() * 1000)), source):
             try:
                 result = ctx.store.apply_retention(retention_limits(region), today=datetime.fromtimestamp(
                     now / 1000, timezone.utc).date())

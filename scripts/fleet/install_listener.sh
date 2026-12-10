@@ -13,7 +13,9 @@
 #      fleet.json loads with that interpreter;
 #   2. repoints app/current at it (app/previous keeps the revision it replaced);
 #   3. writes ~/.config/skippercast/fleet-ais.env with mode 0600 (AISSTREAM_API_KEY,
-#      SKIPPERCAST_FLEET_VAR, SKIPPERCAST_GIT_SHA);
+#      SKIPPERCAST_FLEET_VAR, SKIPPERCAST_GIT_SHA, and SKIPPERCAST_AIS_RESUME=1 while live
+#      tracking is resumed: SKIPPERCAST_AIS_RESUME=1 or 0 in the caller's environment sets
+#      or clears it, unset keeps the file's value);
 #   4. installs the user unit skippercast-fleet-ais@.service, enables and restarts
 #      skippercast-fleet-ais@<REGION>;
 #   5. fails unless this revision's heartbeat shows messages or an intentional pause
@@ -21,8 +23,9 @@
 #   6. keeps the newest KEEP_REVISIONS revisions (3), always including current and previous.
 #
 # --rollback repoints app/current at a kept revision (default: app/previous), rewrites only
-# SKIPPERCAST_GIT_SHA in the env file, reinstalls that revision's unit, restarts and runs the
-# same heartbeat check. Runbook: docs/operations/runbooks/fleet-ais-down.md.
+# SKIPPERCAST_GIT_SHA in the env file (the key and the resume switch stay), reinstalls that
+# revision's unit, restarts and runs the same heartbeat check. Runbook:
+# docs/operations/runbooks/fleet-ais-down.md.
 #
 # The aisstream key is never traced or printed. Python uses AISSTREAM_API_KEY when non-empty,
 # otherwise it reuses the key in the existing env file. Rollback always uses the file.
@@ -44,13 +47,16 @@ while [ $# -gt 0 ]; do
     --rollback)
       MODE=rollback; shift
       if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then ROLLBACK_SHA=$1; shift; fi ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
   esac
 done
 
 [[ "$REGION" =~ ^[A-Z]{2}$ ]] || die "--region must be a two-letter fleet region id such as CA"
 [ -z "$ROLLBACK_SHA" ] || [[ "$ROLLBACK_SHA" =~ ^[0-9a-f]{40}$ ]] || die "--rollback takes a full 40-character commit sha"
+# The revision this script came from, resolved now: run as app/current/scripts/fleet/..., the
+# path would follow app/current to the activated revision, which may predate its helpers.
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd -P)
 
 PYTHON=${PYTHON:-python3}
 HEARTBEAT_TIMEOUT=${HEARTBEAT_TIMEOUT:-90}
@@ -114,12 +120,30 @@ if not key:
 key = key.strip()
 if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{8,512}", key):
     sys.exit("install_listener: AISSTREAM_API_KEY has unexpected characters (value not shown)")
+# Live tracking resume switch: 1 resumes, 0 keeps the automatic pause; unset (and every
+# rollback) keeps what the env file holds, so a redeploy never flips it.
+resume = "" if mode == "rollback" else os.environ.get("SKIPPERCAST_AIS_RESUME", "").strip()
+if resume not in ("", "0", "1"):
+    sys.exit("install_listener: SKIPPERCAST_AIS_RESUME must be 1 (resume live tracking) or 0 (keep the pause)")
+if not resume:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                name, sep, value = line.partition("=")
+                if sep and name.strip() == "SKIPPERCAST_AIS_RESUME":
+                    resume = value.strip()
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeError):
+        sys.exit("install_listener: cannot read fleet-ais.env (contents not shown)")
 if not write_args:
     sys.exit(0)
 sha, fleet_var = write_args
 if not re.fullmatch(r"/[^\s\"'\\$`#]*", fleet_var):
     sys.exit("install_listener: SKIPPERCAST_FLEET_VAR must be an absolute path without spaces or quotes")
 body = f"AISSTREAM_API_KEY={key}\nSKIPPERCAST_FLEET_VAR={fleet_var}\nSKIPPERCAST_GIT_SHA={sha}\n"
+if resume == "1":
+    body += "SKIPPERCAST_AIS_RESUME=1\n"
 tmp = f"{path}.tmp-{os.getpid()}"
 fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 try:
@@ -233,7 +257,7 @@ activate() {
 
 # heartbeat_ok <sha> <since epoch>: this revision is receiving or intentionally paused.
 heartbeat_ok() {
-  "$PYTHON" "$(dirname "$0")/check_listener_heartbeat.py" "$HEARTBEAT" "$1" "$2" "${3:-}"
+  "$PYTHON" "$SCRIPT_DIR/check_listener_heartbeat.py" "$HEARTBEAT" "$1" "$2" "${3:-}"
 }
 
 wait_for_heartbeat() {
@@ -276,7 +300,7 @@ fi
 mkdir -p "$APP"
 
 if [ "$MODE" = install ]; then
-  SOURCE=${SKIPPERCAST_SOURCE:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
+  SOURCE=${SKIPPERCAST_SOURCE:-$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)}
   SHA=$(git -C "$SOURCE" rev-parse HEAD)
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "cannot read the checkout's commit"
   # The build (git, pip, the revision's own code) runs without the key in its environment:
