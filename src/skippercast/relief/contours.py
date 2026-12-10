@@ -644,6 +644,13 @@ def _coverage_cell(line):
             math.floor((min(xs) + max(xs)) / (2 * _CELL_DEGREES)))
 
 
+def _line_length(line):
+    """A lon/lat line's length in degrees of latitude, longitude scaled at each segment's latitude: a ranking
+    key, not a survey distance."""
+    return sum(math.hypot((x2 - x1) * math.cos(math.radians((y1 + y2) / 2)), y2 - y1)
+               for (x1, y1, *_), (x2, y2, *_) in zip(line, line[1:]))
+
+
 def _compact_arena(full, overview, budgets, sizes, view):
     """Fit whole original lines, spreading the overview across latitude/longitude cells.
 
@@ -652,12 +659,18 @@ def _compact_arena(full, overview, budgets, sizes, view):
     """
     visible = {id(feature) for feature in overview['features']}
     pier = view['pier_view']['contours_tier']
-    protected, bands = {}, defaultdict(list)
+    protected, bands, edges = {}, defaultdict(list), []
     overflow = next(_budget_error(name, size, cap) for name, size, cap in zip(_PAIR_NAMES, sizes, budgets)
                     if size > cap)
     for i, feature in enumerate(full['features']):
         p, geometry = feature['properties'], feature['geometry']
-        if p.get('kind') == 'survey-edge' and geometry['type'] in ('LineString', 'MultiLineString'):
+        if p.get('kind') == 'survey-edge' and geometry['type'] == 'MultiLineString':
+            # The edge draws from the first tier's zoom, so it is in the overview too. San Diego's 58 BlueTopo
+            # tiles made one 325,903-byte edge, over the 300 KB overview cap on its own (AGE-757), so its parts
+            # are fitted after the overview cells and one line per depth group, longest first; an edge that fits
+            # there stays whole.
+            edges.append(i)
+        elif p.get('kind') == 'survey-edge' and geometry['type'] == 'LineString':
             protected[i] = feature
         elif p.get('kind') != 'contour' or geometry['type'] not in ('LineString', 'MultiLineString'):
             raise receipts.ReceiptError(f'{overflow}; cannot compact protected feature {feature.get("id")}')
@@ -672,8 +685,10 @@ def _compact_arena(full, overview, budgets, sizes, view):
     pair = (floor, dc.overview_contours(floor))
     used = [_json_bytes(item) + 1 for item in pair]
     counts = [len(item['features']) for item in pair]
-    if any(size > cap for size, cap in zip(used, budgets)):
-        raise receipts.ReceiptError(f'{overflow}; protected features exceed budget')
+    for name, size, cap in zip(_PAIR_NAMES, used, budgets):
+        if size > cap:
+            raise receipts.ReceiptError(f'{overflow}; protected features exceed budget '
+                                        f'({name} needs {size} bytes for them)')
     selected = defaultdict(set)
     covered = {_line_group(feature) for feature in protected.values()
                if feature['properties'].get('kind') == 'contour'}
@@ -702,7 +717,8 @@ def _compact_arena(full, overview, budgets, sizes, view):
             used[k] += additions[k]
             counts[k] += int(new)
         selected[i].add(j)
-        covered.add(_line_group(full['features'][i]))
+        if full['features'][i]['properties'].get('kind') == 'contour':
+            covered.add(_line_group(full['features'][i]))
         return True
 
     # First reserve the least expensive visible part in every latitude/longitude cell.
@@ -723,6 +739,13 @@ def _compact_arena(full, overview, budgets, sizes, view):
             for i, j in sorted(parts, key=lambda part: (cost(*part)[0], part)):
                 if add(i, j):
                     break
+
+    # Then the survey edges, longest parts first (the producer already drops parts under EDGE_MIN_LENGTH_M);
+    # a part that no longer fits is left out and counted in the retention metrics.
+    for i, j in sorted(((i, j) for i in edges for j in range(len(full['features'][i]['geometry']['coordinates']))),
+                       key=lambda part: (-_line_length(full['features'][part[0]]['geometry']['coordinates'][part[1]]),
+                                         part)):
+        add(i, j)
 
     # Spend remaining capacity round-robin across bands, not feature order.
     queues = [iter(sorted(parts, key=lambda part: (cost(*part)[0], part)))
@@ -751,14 +774,21 @@ def _compact_arena(full, overview, budgets, sizes, view):
     return result
 
 
+def _edge_lines(document):
+    return sum(len(feature['geometry']['coordinates']) for feature in document['features']
+               if feature['properties'].get('kind') == 'survey-edge' and feature['geometry']['type'] == 'MultiLineString')
+
+
 def _retention_metrics(before, after):
     original, retained = _line_counts(before), _line_counts(after)
     fields = ('source_id', 'tier', 'depth_ft', 'minzoom', 'maxzoom')
+    dropped_edges = _edge_lines(before) - _edge_lines(after)
     return {'original_lines': sum(original.values()), 'retained_lines': sum(retained.values()),
             'original_groups': len({key[:3] for key in original}),
             'retained_groups': len({key[:3] for key in retained}),
             'dropped_lines_by_group': [dict(zip(fields, key), dropped=count - retained[key])
-                                       for key, count in original.items() if count != retained[key]]}
+                                       for key, count in original.items() if count != retained[key]],
+            **({'dropped_survey_edge_lines': dropped_edges} if dropped_edges else {})}
 
 
 def _stamp_bytes(collection):

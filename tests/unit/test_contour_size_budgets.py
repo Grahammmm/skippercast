@@ -299,6 +299,34 @@ def test_unserved_regions_keep_east_and_west_coast_sections(morro_pair, region_i
     assert west in lines and east in lines
 
 
+def test_arena_fits_an_oversized_survey_edge_longest_parts_first(morro_pair, monkeypatch):
+    # San Diego (AGE-757): 58 BlueTopo tiles made one 325,903-byte survey edge. It draws from the first tier's
+    # zoom, so it is in the overview too, and kept whole it alone overflowed the 300 KB overview cap
+    # ("protected features exceed budget"). Overview cells and depth groups come first, then its longest parts.
+    ctx, original, _ = morro_pair
+    ctx.contour_job[1]['id'] = original['provenance']['region_id'] = 'san-diego'
+    feature = original['features'][0]
+    north, south = [[0.1, 0.8], [0.2, 0.8]], [[0.1, 0.2], [0.2, 0.2]]
+    feature['geometry']['coordinates'] = [north, south]
+    short = [[0.5 + i / 100_000, 0.5] for i in range(60)]  # the most bytes, the shortest part
+    long = [[0.3 + i / 100, 0.6] for i in range(30)]
+    medium = [[0.3 + i / 100, 0.4] for i in range(10)]
+    edge = {'type': 'Feature', 'id': 'a-edge', 'geometry': {'type': 'MultiLineString', 'coordinates': [short, long, medium]},
+            'properties': {k: feature['properties'][k] for k in ('survey_date', 'vertical_datum', 'source_id')}
+            | {'kind': 'survey-edge', 'minzoom': feature['properties']['minzoom'], 'index': False}}
+    original['features'] = [feature, edge]
+    original['provenance']['features'] = 2
+    desired = contours._with_features(original, [feature, {**edge, 'geometry': {**edge['geometry'],
+                                                                                'coordinates': [long, medium]}}])
+    stamp = contours._stamp_bytes(original)
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (len(_encoded(desired)) + stamp,
+                                                       len(_encoded(dc.overview_contours(desired))) + stamp))
+    full, overview, _, metrics = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
+    assert full == desired
+    assert overview == dc.overview_contours(desired)
+    assert metrics['full']['dropped_survey_edge_lines'] == 1
+
+
 def test_served_regions_keep_the_reviewed_fitter():
     # Served releases must reproduce byte for byte; only regions not yet served use the coverage fitter.
     assert contours.COVERAGE_FIT_REGIONS.isdisjoint({
