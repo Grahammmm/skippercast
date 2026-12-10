@@ -179,7 +179,7 @@ dbTest('offer_text_link: a code action with only hashes and the encrypted number
 const {reportEvidence: serverEvidence, validFeed: serverValidFeed, CONFIDENCE_WORDS} = await import('../server/advisor/answers/confidence.ts');
 const comfort = await import('../server/advisor/answers/comfort.ts');
 const conditions = await import('../server/advisor/answers/conditions.ts');
-const {resolvePort, resolveSpecies, findPort, landingNames} = await import('../server/advisor/answers/resolve.ts');
+const {resolvePort, resolveSpecies, rulesSpecies, findPort, landingNames} = await import('../server/advisor/answers/resolve.ts');
 const advice = await import('../server/advisor/answers/advice.ts');
 const {AD2_LINE} = await import('../server/advisor/tools/get_strategy.ts');
 const {MAX_REPORT_AGE_DAYS} = await import('../server/advisor/tools/get_port_report.ts');
@@ -296,7 +296,7 @@ test('singleDay (slice 8): one named day only; a weekend (even on its Sunday) or
   assert.equal(s('Sunday', sun), '2026-10-04', 'Sunday named on a Sunday is one day');
 });
 
-test('ports and species: names, aliases and local words in English and Spanish', () => {
+test('ports and species: names, aliases and local words in English and Spanish', async () => {
   const ports = [['MB', 'morro-bay'], ['out of Morro', 'morro-bay'], ['Morro Bay', 'morro-bay'], ['Cayucos', 'morro-bay'], ['Avila', 'port-san-luis'],
     ['Port San Luis', 'port-san-luis'], ['PSL', 'port-san-luis'], ['avila beach', 'port-san-luis'], ['Half Moon Bay', 'pillar-point'], ['santa cruz', 'santa-cruz'],
     ['desde Morro Bay mañana', 'morro-bay'], ['port-san-luis', 'port-san-luis'], ['Monterey', 'monterey'], ['the moon', null]];
@@ -313,6 +313,20 @@ test('ports and species: names, aliases and local words in English and Spanish',
   const synonyms = read('../catalog/advisor/species-synonyms.json').species;
   const known = new Set([...read('../catalog/species.json').species.map(s => s.id), ...read('../catalog/advisor/species-extra.json').species.filter(e => !e.same_as_parent).map(e => e.key)]);
   for (const key of Object.keys(synonyms)) assert.ok(known.has(key), `${key} is a catalog or species-extra key`);
+  // Rules-only fish: get_rules turns their names into the rules-table key; nothing else sees them as a species.
+  const {ALL_SPECIES_KEYS} = await import('../server/advisor/vision/species.ts');
+  const rulesOnly = read('../catalog/advisor/species-synonyms.json').rules_only;
+  for (const [key, names] of Object.entries(rulesOnly)) {
+    assert.ok(!known.has(key) && !ALL_SPECIES_KEYS.has(key), `${key} has no species page or photo target`);
+    for (const name of [key, ...names.en, ...names.es]) {
+      assert.equal(rulesSpecies(name)?.key, key, name);
+      assert.equal(resolveSpecies(name), null, `${name} must not also name a catalog species`);
+    }
+  }
+  for (const [text, key] of [['striped bass', 'striped-bass'], ['Striped-Bass', 'striped-bass'], ['sanddabs', 'sanddab'], ['sculpin', 'scorpionfish'],
+    ['California scorpionfish', 'scorpionfish'], ['surf perch', 'surfperch'], ['abulón', 'abalone'], ['lings', 'lingcod'], ['reds', 'vermilion'],
+    ['Pacific staghorn sculpin', null], ['perch and lings', 'lingcod'], ['unicorn', null]])
+    assert.equal(rulesSpecies(text)?.key ?? null, key, text);
   const aliases = read('../catalog/advisor/port-aliases.json').ports, seen = new Map();
   assert.deepEqual(Object.keys(aliases).sort(), read('../catalog/home-ports.json').ports.map(p => p.id).sort(), 'every home port has an entry');
   for (const [id, a] of Object.entries(aliases)) for (const alias of a.aliases) { assert.ok(!seen.has(alias.toLowerCase()), `${alias} is shared`); seen.set(alias.toLowerCase(), id); }

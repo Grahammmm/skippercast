@@ -6,7 +6,7 @@
 // that is not an error or `unavailable`): the model then says to check CDFW.
 import {TOOL_RESULT_MAX, type AdvisorTool} from './tool.ts';
 import {lookupRules, type Rule} from '../answers/rules.ts';
-import {contactRegion, resolveSpecies} from '../answers/resolve.ts';
+import {contactRegion, rulesSpecies} from '../answers/resolve.ts';
 import {regionConfig} from '../data/regions.ts';
 import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
 import {datedRules} from '../answers/dated-rules.ts';
@@ -58,7 +58,7 @@ export const getRules: AdvisorTool = {
   intent: 'rules',
   async run(input, ctx) {
     const asked = String(input.species_key ?? '');
-    const matched = resolveSpecies(asked)?.key ?? null;
+    const matched = rulesSpecies(asked)?.key ?? null;
     const species = matched ?? asked.trim().toLowerCase();
     // An unmatched description is echoed at most ASKED_MAX characters, never whole (it could push the result past the engine limit).
     const named = {species_key: matched ?? species.slice(0, ASKED_MAX)};

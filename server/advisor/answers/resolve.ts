@@ -68,6 +68,22 @@ export function resolveSpecies(text: string | null | undefined): {key: string} |
   return found ? {key: found} : null;
 }
 
+type Names = Record<string, {en: string[]; es: string[]}>;
+/** species-synonyms.json rules_only: rules-table keys with no species page, photo target or link (sanddab, striped-bass). */
+export const RULES_ONLY_KEYS: ReadonlySet<string> = new Set(Object.keys((synonyms as {rules_only?: Names}).rules_only ?? {}));
+const RULES_ONLY: Map<string, string> = new Map(Object.entries((synonyms as {rules_only?: Names}).rules_only ?? {})
+  .flatMap(([id, s]) => [id, ...s.en, ...s.es].map(w => [fold(w), id] as const)));
+
+/**
+ * The rules-table key for get_rules: a rules-only fish when the whole text is its key or name ("striped bass",
+ * "sanddabs", "sculpin"), else resolveSpecies. Whole text only, so "staghorn sculpin" stays unmatched (no rule) rather
+ * than borrowing the scorpionfish rule. A rules-only name never names a catalog species (test_advisor_tools.mjs).
+ */
+export function rulesSpecies(text: string | null | undefined): {key: string} | null {
+  const only = RULES_ONLY.get(fold(text));
+  return only ? {key: only} : resolveSpecies(text);
+}
+
 /**
  * TA-I2: a species key only when the whole text is a species word ("lings",
  * "vermilion rockfish", "colorados"), never a word inside a longer phrase, so a

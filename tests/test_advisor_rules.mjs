@@ -80,6 +80,30 @@ dbTest('get_rules does not mix Northern and Central/Southern vermilion limits', 
   }
 });
 
+dbTest('get_rules finds the rules-only fish by ordinary name and by key in the imported dataset', async t => {
+  const now = Date.parse('2026-12-10T18:00:00Z');
+  const {db, sql} = advisorDatabase();
+  t.after(() => sql.close());
+  // The actual catalog rows (catalog/advisor/ca-rules-2026.json), as the deploy import seeds them.
+  sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
+  const tool = TOOL_BY_NAME.get('get_rules');
+  for (const [species_key, key, region] of [['striped bass', 'striped-bass', 'morro-bay'], ['striped-bass', 'striped-bass', 'morro-bay'],
+    ['Stripers', 'striped-bass', 'crescent-city'], ['sanddabs', 'sanddab', 'morro-bay'], ['sanddab', 'sanddab', 'southern-california'],
+    ['sculpin', 'scorpionfish', 'southern-california'], ['California scorpionfish', 'scorpionfish', 'southern-california'],
+    ['scorpionfish', 'scorpionfish', 'morro-bay'], ['surf perch', 'surfperch', 'morro-bay'], ['surfperch', 'surfperch', 'southern-california'],
+    ['abalone', 'abalone', 'crescent-city']]) {
+    const {result} = await tool.run({region, species_key}, {db, now, contact: {home_port: region}, settings: {}});
+    assert.equal(result.species_key, key, species_key);
+    assert.ok(JSON.stringify(result).length <= TOOL_RESULT_MAX);
+    assert.ok(result.rules.length > 0 && result.rules.every(r => r.species_key === key && r.stale && r.checked === '2026-12-09'), `${species_key} in ${region}`);
+    assert.match(result.note, /^Quote only these rows/);
+    assert.equal(result.link, '{{link:rules}}', 'no species page link for a rules-only fish');
+  }
+  // A different sculpin keeps no row rather than borrowing the scorpionfish rule.
+  const {result} = await tool.run({region: 'morro-bay', species_key: 'Pacific staghorn sculpin'}, {db, now, contact: {home_port: 'morro-bay'}, settings: {}});
+  assert.deepEqual(result.rules, []);
+});
+
 test('the importer reads every regulations file: one per jurisdiction, each species in each file becomes a row', () => {
   const files = regulationFiles();
   assert.equal(files.length, 5, 'central, mendocino, northern, san-francisco, southern');

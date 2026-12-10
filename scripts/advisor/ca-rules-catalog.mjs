@@ -38,9 +38,10 @@ const AREA_SCOPE = new Map([
   // Both bays lie inside the San Francisco GMA, so only the other four GMAs are wholly outside them.
   ['All areas other than San Francisco Bay and San Pablo Bay', ['northern', 'mendocino', 'central', 'southern']],
 ]);
-// Rules-table keys for fish with no catalog or species-extra entry. get_rules looks rows up by the asked key, so
-// these answer a sanddab or surfperch question without adding a species page, photo ID target or link.
-const RULES_ONLY_KEYS = new Set(['sanddab', 'scorpionfish', 'surfperch', 'striped-bass', 'abalone']);
+// Rules-table keys for fish with no catalog or species-extra entry (species-synonyms.json rules_only, which get_rules also
+// reads to turn "striped bass" or "sanddabs" into these keys), so no species page, photo ID target or link is added.
+const SYNONYMS = new URL('../../catalog/advisor/species-synonyms.json', import.meta.url);
+const RULES_ONLY_KEYS = new Set(Object.keys(JSON.parse(readFileSync(SYNONYMS, 'utf8')).rules_only));
 const OUTPUT = fileURLToPath(new URL('../../catalog/advisor/ca-rules-2026.json', import.meta.url));
 const FIELDS = ['species_label', 'size_min_in', 'size_max_in', 'bag_limit', 'bag_notes', 'depth_limit_ft', 'gear_notes'];
 const seasonDate = value => value == null || isDate(value) || (/^\d{2}-\d{2}$/.test(value) && isDate(`2024-${value}`));
