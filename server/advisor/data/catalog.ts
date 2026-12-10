@@ -30,10 +30,11 @@ import fishBrainBeachAlerts from '../../../catalog/advisor/fish-brain-beach-aler
 import fishBrainTides from '../../../catalog/advisor/fish-brain-tides.json' with {type: 'json'};
 import fishBrainBarReport from '../../../catalog/advisor/fish-brain-bar-report.json' with {type: 'json'};
 import fishBrainMpaTake from '../../../catalog/advisor/fish-brain-mpa-take.json' with {type: 'json'};
+import fishBrainAccess from '../../../catalog/advisor/fish-brain-access.json' with {type: 'json'};
 
 export {
   homePorts, speciesCatalog, targets, primaryStrategies, searchMethods, bestBetGrounds, speciesExtra,
   lookalikes, audiencePlaybook, speciesDrivers, portAliases, speciesSynonyms, mpaNotice, publicGrounds,
   datedRules, protectedSpecies, speciesKb, fishBrainRegions, fishBrainSpots, fishBrainDay, fishBrainWeek, fishBrainHabitat, fishBrainSurf,
-  fishBrainLaunches, fishBrainBeachAlerts, fishBrainTides, fishBrainBarReport, fishBrainMpaTake,
+  fishBrainLaunches, fishBrainBeachAlerts, fishBrainTides, fishBrainBarReport, fishBrainMpaTake, fishBrainAccess,
 };

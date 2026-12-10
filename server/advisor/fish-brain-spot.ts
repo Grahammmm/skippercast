@@ -67,6 +67,11 @@
 // Wave 2 n (AGE-2378): a go on a beach with more than one stretch names the stretch it assessed by its two ends (the
 // index's `ends`), in the instruction, where.sector and a `stretch` unknown; it never sends the angler to the whole beach,
 // whose other stretches may face the waves differently. A one-stretch beach, or an index without ends, reads as before.
+//
+// Wave 2 acc (AGE-2378): what a place's owner posts about using it (catalog/advisor/fish-brain-access.json, quoted from the
+// owner's page): a fishing ban on the listed approach, a closure, every listed approach closed or a seasonal closure in
+// force stops a shore or pier answer (cannot-recommend); posted hours keep the search inside them. Records only restrict,
+// so they apply whatever the replay time; one the evaluator cannot read stops the answer. Each is named with its source.
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
 import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
@@ -119,6 +124,10 @@ export interface FrozenDay {
  *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */
 export interface MpaTake {name: string; section: string; take: 'all' | 'finfish'; north_of_lat: number | null; words: string; quote: string; source: string; reviewed_at: string}
 export interface MpaTakeFile {version: string; finfish: string[]; areas: Record<string, MpaTake>}
+/** Wave 2 acc (AGE-2378): one thing a place's owner posts, quoted from `source` (a key of the file's sources). */
+export interface AccessRule {kind: 'no_fishing' | 'closed' | 'approach_closed' | 'seasonal_closed' | 'hours' | 'note'; source: string; quote: string; words: string;
+  access?: string[]; from?: string; to?: string; open?: string; close?: string}
+export interface AccessFile {version: string; read_at: string; sources: Record<string, {title: string; url: string}>; places: Record<string, {rules: AccessRule[]}>}
 /** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
 export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
 /** A separate, reviewed local surf check for one shore place: its source, issue time and hourly upper bound (ft).
@@ -180,6 +189,8 @@ export interface SpotInputs {
   /** Wave 2 m2: reviewed take records for protected areas (catalog/advisor/fish-brain-mpa-take.json). Absent: any area a
    *  place lies in or touches blocks it as before. */
   mpa_take?: MpaTakeFile;
+  /** Wave 2 acc: what each place's owner posts (catalog/advisor/fish-brain-access.json). Absent: no owner record is read. */
+  access?: AccessFile;
   /** Absent: FB04 behaviour (no habitat lines, a go keeps evidence 'limited'). */
   habitat?: HabitatIndex;
   /** Place-windows one answer may check (default SEARCH_CAP); past it the answer is "search incomplete". */
@@ -299,6 +310,41 @@ function rulesGate(rules: SpotRules, species: readonly string[], date: string): 
   return {open, checked};
 }
 
+const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const ACCESS_KINDS = ['no_fishing', 'closed', 'approach_closed', 'seasonal_closed', 'hours', 'note'];
+/**
+ * Wave 2 acc (AGE-2378): the owner records of one place for the trip date. `stop`: a reason that stops the answer (a
+ * fishing ban on the listed approach, a closure, every listed approach closed, a seasonal closure in force, or a record
+ * that cannot be read); `open`: the posted hours as local minutes [open, close) (the latest open and earliest close);
+ * `lines`: what the answer names. `listed`: the place's listed public approaches (ids); a pier has none.
+ */
+export function accessGate(file: AccessFile | undefined, place: string, date: string, listed: string[]): {stop?: string; open: [number, number] | null; lines: Unknown[]} {
+  const rec = file?.places && Object.hasOwn(file.places, place) ? file.places[place] : undefined;
+  if (!file || rec === undefined) return {open: null, lines: []};
+  const src = (r: AccessRule) => file.sources && Object.hasOwn(file.sources, r.source) ? file.sources[r.source] : undefined;
+  const okRule = (r: AccessRule) => !!r && ACCESS_KINDS.includes(r.kind) && typeof r.words === 'string' && r.words.trim() !== '' && typeof r.quote === 'string' && r.quote.trim() !== ''
+    && typeof src(r)?.title === 'string' && typeof src(r)?.url === 'string' && src(r)!.url.startsWith('https://')
+    && (r.kind !== 'hours' || (minutes(r.open ?? '') !== null && minutes(r.close ?? '') !== null && minutes(r.close!)! > minutes(r.open!)!))
+    && (r.kind !== 'seasonal_closed' || (MONTH_DAY.test(r.from ?? '') && MONTH_DAY.test(r.to ?? '')))
+    && (r.kind !== 'approach_closed' || (Array.isArray(r.access) && r.access.length > 0 && r.access.every(a => typeof a === 'string')));
+  const day = /^\d{4}-(\d{2}-\d{2})$/.exec(date)?.[1];
+  if (!Array.isArray(rec?.rules) || !rec.rules.length || !rec.rules.every(okRule) || typeof file.read_at !== 'string' || !Number.isFinite(Date.parse(file.read_at)) || !day)
+    return {stop: 'the owner record for this place cannot be read', open: null, lines: []};
+  const said = (r: AccessRule) => `${r.words} (${src(r)!.title}, read ${file.read_at.slice(0, 10)})`;
+  const inForce = (r: AccessRule) => r.from! <= r.to! ? day >= r.from! && day <= r.to! : day >= r.from! || day <= r.to!;
+  const stop = rec.rules.find(r => r.kind === 'no_fishing' || r.kind === 'closed' || (r.kind === 'seasonal_closed' && inForce(r))
+    || (r.kind === 'approach_closed' && listed.length > 0 && listed.every(id => r.access!.includes(id))));
+  if (stop) return {stop: `${stop.kind === 'approach_closed' ? 'every listed public approach here is closed: ' : ''}${said(stop)}`, open: null, lines: []};
+  const hours = rec.rules.filter(r => r.kind === 'hours');
+  const open: [number, number] | null = hours.length ? [Math.max(...hours.map(r => minutes(r.open!)!)), Math.min(...hours.map(r => minutes(r.close!)!))] : null;
+  const lines = rec.rules.map(r => r.kind === 'hours' ? `posted hours: ${said(r)}; this answer stays inside them`
+    : r.kind === 'seasonal_closed' ? `${said(r)}; not in force on ${date}` : r.kind === 'approach_closed' ? `${said(r)}; use another listed approach` : said(r));
+  return {open, lines: [{id: 'owner_posted', why: `${lines.join('; ')}; recheck with the owner before going`}]};
+}
+/** Wave 2 acc: why a trip gets no answer inside the posted hours. */
+const outsideHours = (req: SpotRequest, open: [number, number]) =>
+  `your free time ${req.available.start}-${req.available.end} leaves less than your ${req.fish_min} min of fishing inside the posted hours here, ${hhmm(open[0])}-${hhmm(open[1])}`;
+
 /** One wave train against one stretch: direct incidence over the spread of normals and the shelter fan toward it. */
 function partExposure(s: ShoreStretch, p: WavePart): PartExposure {
   const normals = [s.normal_deg!, ...(s.normal_spread_deg ?? [])];
@@ -395,8 +441,10 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const alerts = alertGate(inp.day, 'coastal', at, from, to);
   // Wave 2 e2: every kept coastal hazard (high surf, beach hazards, rip current, coastal flood) closes the waterline.
   const beach = beachGate(inp, req.place, at, from, to, () => true);
+  // Wave 2 acc: the owner's posted record for the place (its listed approaches are its stretches' access points).
+  const acc = accessGate(inp.access, req.place, req.date, [...new Set(all.flatMap(s => s.access.map(a => a.id)))]);
   const unknowns = uniqBy([...stretches.flatMap(s => s.unknowns).filter(u => !(surfValid && u.id === 'local_surf')),
-    ...(all.length > stretches.length ? [{id: 'aspect', why: `${all.length - stretches.length} of ${all.length} stretches here have no single measured facing and are left out`}] : []), RECHECK]);
+    ...(all.length > stretches.length ? [{id: 'aspect', why: `${all.length - stretches.length} of ${all.length} stretches here have no single measured facing and are left out`}] : []), ...acc.lines, RECHECK]);
   const area = all[0]?.area ?? req.place;
   const cache = inp.cache, rev = cache ? revisionOf(inp, cache.clock(), SPOT_RECIPE) : null;
   const expo = (st: ShoreStretch, h: DayHour) => cache && rev ? cache.exposure(rev, `${st.id}@${point}`, h.t, () => stretchExposure(st, h)) : stretchExposure(st, h);
@@ -418,6 +466,9 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const take = takeSplit(inp, at, req.species, closures, null), blocking = take.blocking;
   if (blocking.some(c => c.how === 'inside')) return out('do-not-target', ['this beach lies inside a marine protected area']);
   if (rules.closed) return out('do-not-target', [rules.closed]);
+  if (acc.stop) return out('cannot-recommend', [acc.stop]);
+  const [s1, e1] = acc.open ? [Math.max(s0, acc.open[0]), Math.min(e0, acc.open[1])] : [s0, e0];
+  if (e1 - s1 < req.fish_min) return out('skip', [outsideHours(req, acc.open!)]);
   if (!stretches.length) return out('cannot-recommend', ['no stretch of this beach has one measured facing']);
   if (alerts.active) return out('skip', [alerts.active]);
   if (beach.active) return out('skip', [beach.active]);
@@ -434,7 +485,7 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const cands: Cand[] = [];
   const cap = capOf(inp);
   let capped = false;
-  search: for (const st of outside.length ? outside : stretches) for (let s = s0; s + req.fish_min <= e0; s += STEP_MIN) {
+  search: for (const st of outside.length ? outside : stretches) for (let s = s1; s + req.fish_min <= e1; s += STEP_MIN) {
     if (cands.length >= cap) { capped = true; break search; }
     const hours = hoursIn(inp.day, point, s, s + req.fish_min);
     if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s, stretch: st, score: Infinity}); continue; }
@@ -752,7 +803,8 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   // flood event does (waves wash over them). A rip current alone does not close a structure.
   const beach = beachGate(inp, req.place, at, s0 === null ? null : epochAt(inp.day, point, s0), e0 === null ? null : epochAt(inp.day, point, e0),
     a => pier?.kind === 'pier' ? a.phenomenon === 'SU' && a.significance === 'W' : ['SU', 'BH', 'CF'].includes(a.phenomenon));
-  const unknowns = uniqBy([...(pier?.unknowns ?? []), ...(surfValid ? [] : [{id: 'local_surf', why: 'no NWS surf zone forecast in force for this structure at the replay time'}]), RECHECK]);
+  const acc = accessGate(inp.access, req.place, req.date, []);
+  const unknowns = uniqBy([...(pier?.unknowns ?? []), ...(surfValid ? [] : [{id: 'local_surf', why: 'no NWS surf zone forecast in force for this structure at the replay time'}]), ...acc.lines, RECHECK]);
   const area = pier?.name ?? req.place;
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} ${req.target} from ${area} on ${req.date}: ${reasons[0]}.`,
@@ -771,6 +823,9 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
     ? pier.centre[1] - pier.radius_m / 110_540 : null), blocking = take.blocking;
   if (blocking.some(c => c.how === 'inside')) return out('do-not-target', [`this ${structure} lies inside a marine protected area`]);
   if (rules.closed) return out('do-not-target', [rules.closed]);
+  if (acc.stop) return out('cannot-recommend', [acc.stop]);
+  const [s1, e1] = acc.open ? [Math.max(s0, acc.open[0]), Math.min(e0, acc.open[1])] : [s0, e0];
+  if (e1 - s1 < req.fish_min) return out('skip', [outsideHours(req, acc.open!)]);
   if (pier.listed_closed) return out('skip', [`CDFW lists ${pier.name} as closed`]);
   if (alerts.active) return out('skip', [alerts.active]);
   const warning = surfValid ? surfHeadline(surf, /HIGH SURF WARNING/i) : null;
@@ -784,7 +839,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const cands: Cand[] = [];
   const cap = capOf(inp);
   let capped = false;
-  for (let s = s0; s + req.fish_min <= e0; s += STEP_MIN) {
+  for (let s = s1; s + req.fish_min <= e1; s += STEP_MIN) {
     if (cands.length >= cap) { capped = true; break; }
     const hours = hoursIn(inp.day, point, s, s + req.fish_min);
     if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s}); continue; }

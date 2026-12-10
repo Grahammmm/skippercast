@@ -1,0 +1,170 @@
+// Wave 2 acc (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md slice acc): what a place's owner posts about using it.
+// Contracts: (1) the committed file quotes each owner's page, names only places in the served index and sources with an
+// https address, and the card serves it; (2) a fishing ban on the listed approach, an owner closure, every listed approach
+// closed or a seasonal closure in force stops a shore or pier answer (cannot-recommend), named with its source, whatever
+// the replay time; (3) posted hours keep the search inside them (a go's window lies inside; too little time inside is a
+// skip); (4) other records are named only; (5) a record the evaluator cannot read stops the answer; a place with no
+// record reads as before; (6) the week passes the file to every evaluator call. Offline.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+
+const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
+const FILE = read('../catalog/advisor/fish-brain-access.json');
+const INDEX = read('../catalog/advisor/fish-brain-spots.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
+const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
+const {evaluateSpot, accessGate} = await import('../server/advisor/fish-brain-spot.ts');
+const card = await import('../server/advisor/fish-brain-spot-card.ts');
+const wk = await import('../server/advisor/fish-brain-week.ts');
+
+const RULES = [{species: 'surfperch', checked: '2026-11-30'}];
+const pointOf = id => INDEX.shore.find(s => s.habitat_id === id)?.area_id ?? INDEX.pier.find(p => p.id === id)?.forecast_point;
+const calm = id => ({[id]: {source: 'test local surf check', issued_at: DAY.issued_at, hours: DAY.points[pointOf(id)].hours.map(h => ({t: h.t, max_ft: 2})), headlines: []}});
+const shoreReq = (place, over = {}) => ({mode: 'shore', place, date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3, ...over});
+const pierReq = (place, over = {}) => ({mode: 'pier', place, date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], max_gust_kt: 40, surf_limit_ft: 3, ...over});
+/** `access` null: no owner file wired. */
+const ask = (req, access = FILE, over = {}) => evaluateSpot(req, {index: INDEX, day: DAY, rules: RULES, local_surf: calm(req.place), access, ...over});
+const withPlace = (place, rules, sources = FILE.sources) => ({...FILE, sources, places: {[place]: {rules}}});
+const READ = `read ${FILE.read_at.slice(0, 10)}`;
+
+// Places the pinned 12-10 replay answers go on the merits with a 2 ft local surf input and no owner record.
+const COON = 'coon-creek-beach-sand-and-gravel-beach', MDO = 'montana-de-oro-state-park-rocky-shore', REFUGE = 'guadalupe-nipomo-dunes-national-wildlife-refuge';
+
+test('the committed file quotes each owner, names only served places, and the card serves it', () => {
+  assert.equal(FILE.version, 'fb-access-v1');
+  assert.ok(Number.isFinite(Date.parse(FILE.read_at)));
+  const places = new Set([...INDEX.shore.map(s => s.habitat_id), ...INDEX.pier.map(p => p.id)]);
+  for (const [id, rec] of Object.entries(FILE.places)) {
+    assert.ok(places.has(id), `${id} is a place in the served index`);
+    assert.ok(rec.rules.length > 0);
+    for (const r of rec.rules) {
+      assert.ok(Object.hasOwn(FILE.sources, r.source), `${id}: ${r.source} is a listed source`);
+      assert.match(FILE.sources[r.source].url, /^https:\/\//);
+      assert.ok(r.quote.trim() && r.words.trim());
+    }
+    assert.equal(accessGate(FILE, id, DAY.date, ['x']).stop === 'the owner record for this place cannot be read', false, `${id} is readable`);
+  }
+  assert.deepEqual(FILE.places[COON].rules.map(r => [r.kind, r.quote]), [['no_fishing', 'No fishing']]);
+  assert.match(FILE.sources['PGE-PB-RULES'].url, /Point-Buchon-Rules-and-Regulations\.pdf$/);
+  assert.deepEqual(FILE.places['cayucos-pier'].rules.map(r => r.kind), ['closed']);
+  assert.match(FILE.places['cayucos-pier'].rules[0].quote, /^Cayucos Pier and Cayucos Landing Parking Lot will close 11\/24\/2026 at 5:30PM/);
+  assert.deepEqual(FILE.places[MDO].rules.map(r => [r.kind, r.open, r.close, r.quote]), [['hours', '06:00', '22:00', 'Park is open 6am-10pm']]);
+  const refuge = FILE.places[REFUGE].rules.find(r => r.kind === 'seasonal_closed');
+  assert.deepEqual([refuge.from, refuge.to], ['03-01', '09-30']);
+  assert.match(refuge.quote, /^The Refuge beach is closed annually from March - September/);
+  // Every closed approach id is one of the place's listed approaches.
+  const sherwood = 'sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park';
+  const listed = new Set(INDEX.shore.filter(s => s.habitat_id === sherwood).flatMap(s => s.access.map(a => a.id)));
+  assert.deepEqual([...listed].sort(), ['ccc-789', 'ccc-790', 'ccc-791']);
+  for (const a of FILE.places[sherwood].rules[0].access) assert.ok(listed.has(a));
+  assert.deepEqual(card.ACCESS, FILE, 'the card serves the committed file');
+});
+
+test('a fishing ban on the listed approach or an owner closure stops the answer, named with its source', () => {
+  const before = ask(shoreReq(COON), null);
+  assert.equal(before.decision, 'go', before.reasons.join(' | '));
+  const r = ask(shoreReq(COON));
+  assert.equal(r.decision, 'cannot-recommend');
+  assert.equal(r.reasons[0], `this place's listed public approach is the Point Buchon Trail, and PG&E's trail rules say "No fishing" (and "No beach access other than at Coon Creek") (PG&E, Point Buchon Trail Rules and Regulations, ${READ})`);
+  assert.equal(r.window, null);
+  assert.match(r.instruction, /^Cannot recommend surfperch from .+ on 2026-12-10: this place's listed public approach is the Point Buchon Trail/);
+  // The pier: a go on the merits, stopped by the County's closure.
+  assert.equal(ask(pierReq('cayucos-pier'), null).decision, 'go');
+  const p = ask(pierReq('cayucos-pier'));
+  assert.equal(p.decision, 'cannot-recommend');
+  assert.equal(p.reasons[0], `SLO County Parks closed Cayucos Pier on 11/24/2026 at 5:30 PM for high tides and dangerous surf, until conditions improve (SLO County Parks, Alerts & Current Conditions, ${READ})`);
+  // A record only restricts: it applies with a replay as of any time (there is no review time to pass).
+  const early = {...DAY, as_of: '2026-12-01T00:00:00Z', issued_at: '2026-12-01T00:00:00Z', closures: {...DAY.closures, checked_at: '2026-12-01T00:00:00Z'}};
+  assert.equal(ask(pierReq('cayucos-pier'), FILE, {day: early}).reasons[0], p.reasons[0]);
+  // A protected area inside or a closed species still answers first.
+  const closed = ask(shoreReq(COON), FILE, {rules: [{species: 'surfperch', checked: '2026-11-30', closed: [DAY.date]}]});
+  assert.equal(closed.decision, 'do-not-target');
+});
+
+test('posted hours keep the search inside them; too little time inside is a skip', () => {
+  // Without the record an early trip is answered before the park opens; with it the same free time is too short inside.
+  const free = ask(shoreReq(MDO, {available: {start: '04:00', end: '07:30'}}), null);
+  assert.equal(free.decision, 'go', free.reasons.join(' | '));
+  assert.ok(free.window.start < '06:00');
+  const r = ask(shoreReq(MDO, {available: {start: '05:00', end: '08:30'}}));
+  assert.equal(r.decision, 'go', r.reasons.join(' | '));
+  assert.equal(r.window.start, '06:00', 'the search starts at the posted opening');
+  // Free time that starts before the opening: without the record the best window starts before it; with it, inside.
+  assert.equal(free.window.start, '05:00');
+  const five = withPlace(MDO, [{...FILE.places[MDO].rules[0], open: '05:30'}]);
+  const wide = ask(shoreReq(MDO, {available: {start: '04:00', end: '07:30'}}), five);
+  assert.equal(wide.decision, 'go');
+  assert.deepEqual(wide.window, {start: '05:30', end: '07:30'});
+  const u = r.unknowns.find(x => x.id === 'owner_posted');
+  assert.equal(u.why, `posted hours: Montaña de Oro State Park is open 6am-10pm (California State Parks, Montaña de Oro State Park, ${READ}); this answer stays inside them; recheck with the owner before going`);
+  const short = ask(shoreReq(MDO, {available: {start: '04:00', end: '07:30'}}));
+  assert.equal(short.decision, 'skip');
+  assert.equal(short.reasons[0], 'your free time 04:00-07:30 leaves less than your 120 min of fishing inside the posted hours here, 06:00-22:00');
+  assert.equal(ask(shoreReq(MDO, {available: {start: '20:30', end: '23:30'}})).reasons[0], 'your free time 20:30-23:30 leaves less than your 120 min of fishing inside the posted hours here, 06:00-22:00');
+  // Two hours records: the latest opening and the earliest closing hold.
+  const two = withPlace(MDO, [FILE.places[MDO].rules[0], {...FILE.places[MDO].rules[0], open: '09:00', close: '21:00'}]);
+  assert.equal(ask(shoreReq(MDO, {available: {start: '05:00', end: '11:30'}}), two).window.start, '09:00');
+  assert.equal(ask(shoreReq(MDO, {available: {start: '05:00', end: '10:30'}}), two).decision, 'skip');
+  // A pier keeps inside its hours too.
+  const ph = withPlace('cayucos-pier', [{kind: 'hours', source: 'SLOCO-ALERTS', quote: 'test', words: 'test hours', open: '09:30', close: '23:00'}]);
+  const pr = ask(pierReq('cayucos-pier'), ph);
+  assert.equal(pr.decision, 'go');
+  assert.equal(pr.window.start, '09:30');
+  assert.equal(ask(pierReq('cayucos-pier', {available: {start: '08:30', end: '11:00'}}), ph).decision, 'skip');
+});
+
+test('a seasonal closure stops the answer in season and is named out of it; a partly closed approach is named', () => {
+  const listed = [...new Set(INDEX.shore.filter(s => s.habitat_id === REFUGE).flatMap(s => s.access.map(a => a.id)))];
+  for (const d of ['2027-03-01', '2027-06-15', '2027-09-30'])
+    assert.match(accessGate(FILE, REFUGE, d, listed).stop ?? '', /^the Refuge beach is closed every year from March to September \(western snowy plover nesting\) \(U\.S\. Fish & Wildlife Service/, d);
+  for (const d of ['2027-02-28', '2027-10-01', DAY.date]) assert.equal(accessGate(FILE, REFUGE, d, listed).stop, undefined, d);
+  const r = ask(shoreReq(REFUGE));
+  assert.equal(r.decision, 'go', r.reasons.join(' | '));
+  assert.match(r.unknowns.find(x => x.id === 'owner_posted').why, /; not in force on 2026-12-10; fishing on the Refuge is only on the beach below the mean high tide line; stay on designated trails and roads \(/);
+  // A season across the new year.
+  const winter = withPlace(REFUGE, [{...FILE.places[REFUGE].rules[0], from: '11-15', to: '02-15'}]);
+  assert.ok(accessGate(winter, REFUGE, '2026-12-10', listed).stop);
+  assert.ok(accessGate(winter, REFUGE, '2027-02-15', listed).stop);
+  assert.equal(accessGate(winter, REFUGE, '2027-02-16', listed).stop, undefined);
+  assert.equal(ask(shoreReq(REFUGE), winter).decision, 'cannot-recommend');
+  // Approaches: some closed is named; every listed one closed stops it.
+  const sherwood = 'sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park';
+  const part = accessGate(FILE, sherwood, DAY.date, ['ccc-789', 'ccc-790', 'ccc-791']);
+  assert.equal(part.stop, undefined);
+  assert.match(part.lines[0].why, /closed due to storm damage \(SLO County Parks, Alerts & Current Conditions, read 2026-12-10\); use another listed approach; recheck with the owner before going$/);
+  assert.match(accessGate(FILE, sherwood, DAY.date, ['ccc-789', 'ccc-791']).stop, /^every listed public approach here is closed: SLO County Parks says/);
+  assert.equal(accessGate(FILE, sherwood, DAY.date, []).stop, undefined, 'no listed approach (a pier): named only');
+  const allShut = withPlace(REFUGE, [{kind: 'approach_closed', source: 'FWS-GND-RULES', quote: 'test', words: 'test closure', access: listed}]);
+  assert.match(ask(shoreReq(REFUGE), allShut).reasons[0], /^every listed public approach here is closed: test closure/);
+});
+
+test('a record the evaluator cannot read stops the answer; no record reads as before', () => {
+  const ok = FILE.places[MDO].rules[0];
+  const bads = [[], [{...ok, kind: 'open'}], [{...ok, source: 'NOPE'}], [{...ok, quote: ' '}], [{...ok, words: undefined}], [{...ok, open: '6:00'}],
+    [{...ok, close: '06:00'}], [{...ok, close: '24:00'}], [{kind: 'seasonal_closed', source: 'SP-592', quote: 'q', words: 'w', from: '3-01', to: '09-30'}],
+    [{kind: 'seasonal_closed', source: 'SP-592', quote: 'q', words: 'w', from: '02-30x', to: '09-30'}], [{kind: 'approach_closed', source: 'SP-592', quote: 'q', words: 'w', access: []}], [null]];
+  for (const rules of bads) {
+    const r = ask(shoreReq(MDO), withPlace(MDO, rules));
+    assert.equal(r.decision, 'cannot-recommend', JSON.stringify(rules));
+    assert.equal(r.reasons[0], 'the owner record for this place cannot be read');
+  }
+  assert.equal(ask(shoreReq(MDO), withPlace(MDO, [ok], {'SP-592': {...FILE.sources['SP-592'], url: 'http://www.parks.ca.gov/?page_id=592'}})).reasons[0], 'the owner record for this place cannot be read');
+  assert.equal(ask(shoreReq(MDO), {...FILE, read_at: 'not a time'}).reasons[0], 'the owner record for this place cannot be read');
+  assert.equal(ask(shoreReq(MDO), {...FILE, places: {...FILE.places, [MDO]: null}}).reasons[0], 'the owner record for this place cannot be read');
+  // A place with no record: identical with and without the file.
+  for (const id of ['cayucos-beach', 'estero-bluffs', 'pismo-beach']) {
+    assert.ok(!Object.hasOwn(FILE.places, id));
+    assert.deepEqual(ask(shoreReq(id)), ask(shoreReq(id), null));
+  }
+  assert.deepEqual(ask(pierReq('avila-pier')), ask(pierReq('avila-pier'), null));
+});
+
+test('the week passes the file to every evaluator call', () => {
+  const seen = [];
+  const evaluate = (req, inp) => { seen.push(inp.access); return evaluateSpot(req, inp); };
+  const SHORE_W = {mode: 'shore', place: COON, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3};
+  wk.weekWindow(SHORE_W, null, {week: WEEK, index: INDEX, rules: RULES, access: FILE}, {}, evaluate);
+  assert.ok(seen.length > 0);
+  assert.ok(seen.every(x => x === FILE));
+});
