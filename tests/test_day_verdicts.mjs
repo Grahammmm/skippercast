@@ -11,6 +11,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
+import {nextWindow} from '../web/app/next-home.ts';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const ORIGIN = 'https://s.test/map';
@@ -227,6 +228,22 @@ test('en_es_visible_and_accessible_both_surfaces: the word is the chip text on d
   assert.ok(util.isDeepStrictEqual(expected('es').slice(0, 3), ['Hoy · Cómodo', 'vie · Marginal', 'sáb · Agitado']), JSON.stringify(expected('es')));
   m.language.value = 'en';
   assert.ok(util.isDeepStrictEqual(m.withVerdicts(m.dayOptions(NOW, TZ, null), m.dayVerdicts(NOW, TZ).value, 'en').map(o => o.value), values), 'values are unchanged');
+});
+
+test('after_noon_next_window_skips_today: at 1:30 pm today is rated over the afternoon, so the /next window names a future morning', async () => {
+  const m = await load();
+  const late = new Date('2026-10-08T20:30:00Z'); // Thursday 1:30 pm Pacific
+  setup(m, {feed: daily({checkedAt: '2026-10-08T20:00:00Z'}), fc: forecast(ID, [5, 30, 30, 5, 5], late.getTime() / 1000 - 4 * 3600)});
+  const answers = m.dayVerdicts(late, TZ).value, today = answers.get('2026-10-08');
+  assert.deepEqual([today.verdict, today.rates], ['comfortable', 'afternoon'], 'the engine rates the rest of the daylight, not a morning');
+  const card = nextWindow(answers, m.horizonDays(late, TZ));
+  assert.deepEqual([card.state, card.headline, card.day], ['go', 'Sun morning', '2026-10-11'], JSON.stringify(card));
+  // The same week at 5 am: this morning is still ahead and wins.
+  setup(m, {fc: forecast(ID, [5, 30, 30, 5, 5])});
+  const early = m.dayVerdicts(NOW, TZ).value;
+  assert.equal(early.get('2026-10-08').rates, 'morning');
+  assert.equal(nextWindow(early, m.horizonDays(NOW, TZ)).headline, 'This morning');
+  assert.equal(fetches, 0);
 });
 
 test('dst_and_clock_rollover: one answer per real local day, each read at an hour on that day', async () => {

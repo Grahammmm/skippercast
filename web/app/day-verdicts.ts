@@ -8,8 +8,8 @@
 import {computed, type ReadonlySignal} from '@preact/signals';
 import {useMemo} from 'preact/hooks';
 import {chipsAdmitted, verdictPresentation} from '../brief/Brief.tsx';
-import type {DayVerdict} from '../brief/verdict.ts';
-import {dockTime, horizonDays} from '../hour.ts';
+import {WINDOW_END_HOUR, type DayVerdict} from '../brief/verdict.ts';
+import {dockTime, horizonDays, localParts} from '../hour.ts';
 import {hourParam} from '../state.ts';
 import {language, t, type Language, type StringId} from '../i18n.ts';
 
@@ -19,9 +19,14 @@ export interface DayAnswer {
   readonly verdict: DayVerdict;
   readonly held: string | null;
   readonly limit: string | null;
+  /** The part of the day the engine rated: the morning, or the rest of the daylight once the morning has passed (web/brief/verdict.ts windowHours); null without a window. */
+  readonly rates: 'morning' | 'afternoon' | null;
 }
 
-const UNKNOWN = (at: string | null): DayAnswer => ({at, verdict: 'unknown', held: null, limit: null});
+const UNKNOWN = (at: string | null): DayAnswer => ({at, verdict: 'unknown', held: null, limit: null, rates: null});
+/** A morning window starts before noon; the afternoon fallback only ever holds hours from noon on. */
+const rates = (bounds: readonly [number, number] | undefined, tz: string): DayAnswer['rates'] =>
+  bounds ? localParts(new Date(bounds[0]), tz).hour < WINDOW_END_HOUR ? 'morning' : 'afternoon' : null;
 /** SC1722-02: the answers while no live snapshot is admitted (a load under way, failed, or only a saved answer): no day carries a word. */
 export const PENDING_DAYS: ReadonlyMap<string, DayAnswer> = new Map();
 
@@ -36,7 +41,7 @@ export function dayVerdicts(now: Date, tz: string, {onEvaluate}: {onEvaluate?: (
       onEvaluate?.(d.day);
       try {
         const v = verdictPresentation(now, at, lang).verdict;
-        out.set(d.day, v ? {at, verdict: v.verdict, held: v.held, limit: v.limit} : UNKNOWN(at));
+        out.set(d.day, v ? {at, verdict: v.verdict, held: v.held, limit: v.limit, rates: rates(v.windowBounds, tz)} : UNKNOWN(at));
       } catch { out.set(d.day, UNKNOWN(at)); }
     }
     return out;

@@ -39,6 +39,7 @@ export function shellFor(path: string, search: URLSearchParams): string | undefi
   if(path === '/skill') return '/skill.html'; // SC2207-03: the forecast skill page, as /status and /coverage.
   if (path === '/' || path === '/index.html') return AREA_PARAMS.some(name => search.has(name)) ? V2_SHELLS.app : V2_SHELLS.landing;
   if (path === '/map') return V2_SHELLS.app;
+  if (path === '/next') return V2_SHELLS.app; // AGE-2481: the three-screen phone preview, unlisted and noindex (serveAsset).
   return path === V2_SHELLS.landing || path === V2_SHELLS.app ? path : undefined;
 }
 
@@ -112,6 +113,8 @@ export const serveAsset: Handler<AppEnv> = async c => {
   const response = await assets.fetch(new Request(assetUrl, request));
   const fresh = new Response(response.body, response);
   fresh.headers.set('Cache-Control', 'no-store');
+  // AGE-2481: the preview is for G's sign-off, not for search engines.
+  if (url.pathname === '/next') fresh.headers.set('X-Robots-Tag', 'noindex');
   if (page === V2_SHELLS.app && typeof HTMLRewriter !== 'undefined') {
     const isMap = url.pathname === '/map';
     // An ambiguous /map link keeps the default shell, including its preview.
