@@ -141,6 +141,22 @@ ERDDAP_BATCH = {
                     {"dataset": "noaacwN20VIIRSchlanomdifDaily", "variables": ["chlor_a_diff"], "stride": 2,
                      "base_url": SSH_ANOMALY["base_url"]}),
 }
+# CeNCOOS ERDDAP moorings (registry D0026 Del Mar, D0147 Bodega Marine Laboratory seawater intake), read under the same
+# yes (erddap.cencoos.org's robots.txt disallows ERDDAP queries) through erddap_polite: one small tabledap CSV of the
+# mooring's last window per region that holds it. Job id -> (dataset, name, variables, window hours, max age hours).
+# Del Mar posts a daily profile about 2-3 days late (newest 2026-12-08 00Z on 12-10); BML posts every 10 minutes.
+# Left out: D0019 MBARI M1 (org_mbari_m1): CeNCOOS answers 500 "Currently unknown datasetID" from its upstream
+# (erddap.sensors.axds.co) and its newest sample is 2026-12-02, checked 2026-12-10; its historic dataset ended 2024-06.
+CENCOOS_TABLEDAP = "https://erddap.cencoos.org/erddap/tabledap/"
+MOORINGS = {
+    "mooring-del-mar": ("del-mar-mooring-1", "Del Mar mooring temperature and salinity profile (CeNCOOS ERDDAP)",
+                        ("temperature", "salinity"), 7 * 24, 120),
+    "mooring-bml": ("bodega-bay-bml_wts", "Bodega Marine Laboratory seawater intake water quality (CeNCOOS ERDDAP)",
+                    ("temperature", "salinity", "chlorophyll"), 24, 12),
+}
+# The published daily regions whose bounds hold each mooring (checked 2026-12-10).
+MOORING_REGIONS = {"southern-california": ("mooring-del-mar",), "san-diego": ("mooring-del-mar",),
+                   "bodega-point-reyes": ("mooring-bml",)}
 # IOOS Glider DAC (registry D0018): gliders.ioos.us's robots.txt disallows ERDDAP queries; read under the same yes
 # through erddap_polite. Per
 # region: the DAC's dataset index (one URL for the whole coast, read once per run), then for at most eight deployments
@@ -651,6 +667,13 @@ def collect(now, previous=None, days=30, region_id="morro-bay"):
     for ident, (title, max_age, grid) in ERDDAP_BATCH.items():
         jobs.append((ident, title, ident, f"{grid['base_url']}/info/{grid['dataset']}/index.html", max_age,
                      grid_loader(ident, bounds, grid), client_factory(erddap_polite.default_session())))
+    # CeNCOOS moorings in the region (Fish Brain intake, D0026, D0147), through the polite ERDDAP session. Own kind.
+    for ident in MOORING_REGIONS.get(region_id, ()):
+        dataset, title, variables, window, max_age = MOORINGS[ident]
+        mooring_url = parsers.mooring_url(CENCOOS_TABLEDAP + dataset, variables, now, window)
+        jobs.append((ident, title, "mooring", CENCOOS_TABLEDAP + dataset + ".html", max_age,
+                     lambda c, u=mooring_url, d=dataset, v=variables: parsers.mooring(c.get(u), d, v, now),
+                     client_factory(erddap_polite.default_session())))
     # IOOS Glider DAC profiles in the region (Fish Brain intake, D0018), through the polite ERDDAP session.
     if GLIDER_MAX_AGE:
         jobs.append(("gliders", "IOOS Glider DAC newest glider profiles (gliders.ioos.us ERDDAP)", "glider",
