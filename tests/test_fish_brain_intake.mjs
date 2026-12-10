@@ -40,7 +40,7 @@ const byId = layers => Object.fromEntries(layers.map(l => [l.id, l]));
 
 test('Fish Brain intake: batch-1 sources become dated layers with feed id, units, lag and licence', () => {
   const L = byId(intake.intakeLayers(feed(), NOW));
-  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'hab-sampling', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
+  assert.deepEqual(Object.keys(L).sort(), ['astronomy', 'buoy-46215', 'buoy-46215-swell', 'chlorophyll', 'climate-pdo', 'coastal-forecast', 'currents', 'hab-sampling', 'hrrr-wind', 'model-gfs_global', 'model-ncep_gfswave016', 'nearshore-model', 'ocean-model', 'river-gauges', 'sst', 'tides', 'water-level', 'wave-buoys']);
   const b = L['buoy-46215'];
   assert.deepEqual([b.feed, b.batch, b.state, b.geometry, b.valid_at, b.age_hours, b.lag_hours, b.max_age_hours], ['D0081', 1, 'current', 'station 46215', iso(1), 1, 0.8, 6]);
   assert.deepEqual(b.variables.find(v => v.name === 'MWD'), {name: 'MWD', units: 'degT'});
@@ -364,6 +364,39 @@ test('Fish Brain intake: CalHABMAP sampling (daily job "hab-sampling" shape) kee
   const none = byId(intake.intakeLayers(feed(), NOW))['hab-sampling'];
   assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0063', 3, 'unknown', null]);
   assert.match(none.why, /no CalHABMAP sampling/);
+});
+
+test('Fish Brain intake: HRRR wind (daily job "hrrr-wind", collector fixture) gives each point\'s step now and the next 12 h top; run out or old is unknown', () => {
+  // The Morro Bay source test_collect_hrrr_wind.py makes from real NOMADS subsets of the 2026-12-09 18Z run (steps 0 and 3).
+  const data = read('./fixtures/advisor/hrrr-wind-morro.json');
+  const hrrr = (d, at, opts) => { const f = feed(); f.sources['hrrr-wind'] = src('hrrr-wind', d, {max: 48, read: '2026-12-09T20:30:00Z', ...opts})[1];
+    return byId(intake.intakeLayers(f, Date.parse(at)))['hrrr-wind']; };
+  const h = hrrr(data, '2026-12-09T20:30:00Z');
+  assert.deepEqual([h.feed, h.batch, h.state, h.valid_at, h.age_hours, h.max_age_hours, h.geometry],
+    ['D0090', 3, 'current', '2026-12-09T18:00:00.000Z', 2.5, 48, '15 forecast points (region), nearest 3 km cell']);
+  assert.deepEqual(h.variables.map(v => [v.name, v.units]), [['wind_kn', 'kn'], ['gust_kn', 'kn'], ['wind_from_deg', 'degrees from, true']]);
+  assert.match(h.licence, /NOAA/);
+  // 20:30Z: the 18Z step (2.5 h back) is in effect, never the 21Z one; the next 12 h top is the 21Z step.
+  assert.deepEqual([h.values.points_with_data, h.values.stale_points, h.values.forecast_end], [15, [], '2026-12-09T21:00:00Z']);
+  assert.deepEqual(h.values.points[0], {name: 'Point Estero', time: '2026-12-09T18:00:00.000Z', wind_kn: 19.8, gust_kn: 22.8, wind_from_deg: 69,
+    next_12h_max_wind_kn: 7.7, next_12h_max_gust_kn: 10.9});
+  assert.ok(!/latitude|longitude/.test(JSON.stringify(h)), 'no coordinate in the layer');
+  // 21:30Z: the 21Z step; nothing ahead, so the 12 h top is null (not 0).
+  const later = hrrr(data, '2026-12-09T21:30:00Z').values.points[0];
+  assert.deepEqual([later.time, later.wind_kn, later.next_12h_max_wind_kn], ['2026-12-09T21:00:00.000Z', 7.7, null]);
+  // The run's last step over 3 h back, a run over 48 h old or in the future, a failed read: unknown, values withheld.
+  const ranOut = hrrr(data, '2026-12-10T00:30:00Z');
+  assert.deepEqual([ranOut.state, ranOut.values, ranOut.why], ['unknown', null, 'no forecast step covers now at any point (3-hourly steps, at most 3 h back)']);
+  assert.equal(hrrr({...data, points: data.points.map(p => ({...p, hours: [{...p.hours[0], time: '2026-12-11T18:00:00Z'}]}))}, '2026-12-11T19:00:00Z').why, 'older than 48 h (49 h)');
+  assert.equal(hrrr(data, '2026-12-09T17:00:00Z').why, 'dated in the future');
+  assert.equal(hrrr(data, '2026-12-09T20:30:00Z', {status: 'failed'}).state, 'unknown');
+  // A point whose wind is missing at the step now is listed, never read as calm.
+  const gap = hrrr({...data, points: data.points.map((p, i) => i ? p : {...p, hours: p.hours.map((x, j) => j ? x : {...x, wind_kn: null, wind_from_deg: null})})}, '2026-12-09T20:30:00Z');
+  assert.deepEqual([gap.state, gap.values.points_with_data, gap.values.stale_points], ['current', 14, ['Point Estero']]);
+  // A feed without the job (an older daily feed): one unknown placeholder.
+  const none = byId(intake.intakeLayers(feed(), NOW))['hrrr-wind'];
+  assert.deepEqual([none.feed, none.batch, none.state, none.values], ['D0090', 3, 'unknown', null]);
+  assert.match(none.why, /no HRRR wind/);
 });
 
 test('Fish Brain intake: the published CDIP MOP nearshore feed gives each site\'s model hour now; stale or errored sites are withheld', async () => {
