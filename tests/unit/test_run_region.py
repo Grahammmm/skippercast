@@ -97,13 +97,17 @@ class Box:
         self.free = {'/': 900 * RR.GB, '/mnt/agentorange-backup': 900 * RR.GB}
         self.nofile = (65536, 65536)  # a scripted RLIMIT_NOFILE: no test changes pytest's own limit by default
         self.nofile_sets = []
+        self.node_modules = root / 'node_modules'  # a checkout that can run shots
+        for name in RR.SHOTS_PACKAGES:
+            (self.node_modules / name).mkdir(parents=True)
+            (self.node_modules / name / 'package.json').write_text('{}')
         self.cfg = RR.Config(region_py=self.stub_dir / 'region.py', stop_files=(self.local_stop, self.unitfeed_stop),
                              r8_packet_py=self.stub_dir / 'r8_packet.py',
                              proc_root=str(self.proc), prefix=(), pid=424242, slot_dir=self.slots,
                              basemap_roots=(self.root,),
                              free_bytes=lambda path: self.free[path],
                              get_open_files=lambda: self.nofile, set_open_files=self.set_nofile,
-                             is_mount=lambda path: True)
+                             is_mount=lambda path: True, node_modules=self.node_modules)
 
     def set_nofile(self, limits):
         self.nofile_sets.append(limits)
@@ -156,6 +160,27 @@ def test_explicit_shots_runtime_visible_in_dry_run_and_forwarded_only_to_shots(b
     assert [c for c in box.calls() if '--node' in c] == [
         ['shots', '--region', 'morro-bay', '--out', str(box.out), '--basemap', str(box.basemap), '--node', str(node)],
     ]
+
+
+@pytest.mark.parametrize('package', RR.SHOTS_PACKAGES)
+def test_a_checkout_without_the_shots_packages_is_refused_before_the_first_stage(box, capsys, package):
+    # A fresh producer worktree without node_modules used to fail only at shots, hours after select.
+    (box.node_modules / package / 'package.json').unlink()
+    assert box.run(through='envelope') == RR.EXIT_REFUSED
+    out = capsys.readouterr().out
+    assert 'refused before select' in out and f'shots-runtime: {box.node_modules} has no {package}' in out
+    assert box.ran() == [] and box.out_tree() == []
+
+
+def test_shots_packages_are_needed_only_when_the_chain_reaches_shots(box, capsys):
+    for package in RR.SHOTS_PACKAGES:
+        (box.node_modules / package / 'package.json').unlink()
+    assert box.run(through='package') == 0
+    assert 'shots' not in box.ran()
+    assert box.run('--dry-run', through='shots') == 0
+    out = capsys.readouterr().out
+    assert f'REFUSE shots-runtime: {box.node_modules} has no @playwright/test, esbuild' in out
+    assert 'a real run would be refused now' in out
 
 
 def test_explicit_shots_runtime_cannot_resolve_into_the_forbidden_root(box, capsys):

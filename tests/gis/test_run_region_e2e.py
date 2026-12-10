@@ -191,15 +191,21 @@ def test_guarded_tiny_release_through_envelope(tmp_path, monkeypatch, blank_char
 
     monkeypatch.setattr(mosaic, 'run_tool', run_tool)
     ci = os.environ.get('GITHUB_ACTIONS') == 'true'
+    node_modules = {}
     if ci:
         monkeypatch.setattr(shots, 'capture', lambda cmd, **kw: stub_node_capture(cmd, blank_chart=blank_chart, **kw))
+        # The stubbed capture needs no packages; the runner's preflight still looks for them.
+        for name in run_region.SHOTS_PACKAGES:
+            (root / 'node_modules' / name).mkdir(parents=True)
+            (root / 'node_modules' / name / 'package.json').write_text('{}')
+        node_modules = {'node_modules': root / 'node_modules'}
     proc = root / 'proc'
     (proc / 'pressure').mkdir(parents=True)
     (proc / 'pressure/cpu').write_text('some avg60=1.00\n')
     cfg = run_region.Config(proc_root=str(proc), slot_dir=root / 'slots',
                             stop_files=(root / 'LOCAL-STOP', root / 'UNITFEED-STOP'),
                             free_bytes=lambda _: 2**40, is_mount=lambda _: True,
-                            basemap_roots=(FIXTURES, root))
+                            basemap_roots=(FIXTURES, root), **node_modules)
     real_run = subprocess.run
     qa_command = []
     baseline_release = []
