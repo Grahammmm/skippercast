@@ -45,8 +45,11 @@ a day's positions go ``raw_days`` after its ingest and its statics
 day's positions keeps only the ingest clock and marks the day incomplete, so
 a later backfill downloads it again without maintenance extending static retention.
 The scheduled processor run applies it (``process.run``) and so does every
-backfill before it ingests. Derived trips, events and aggregates stay, as they
-do for the live source.
+backfill before it ingests, except while live tracking is paused
+(``process.live_positions_paused``): then both keep the stored days. The pause
+is asked again before each expired day a pass would delete or empty, so a
+cutoff or early stop that arrives mid-pass leaves the remaining days. Derived
+trips, events and aggregates stay, as they do for the live source.
 """
 from __future__ import annotations
 
@@ -61,7 +64,8 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
-from typing import Iterable, Mapping
+import time
+from typing import Callable, Iterable, Mapping
 from zoneinfo import ZoneInfo
 
 from ..config import FleetConfigError, load_region
@@ -182,8 +186,12 @@ def _now_ms(now_ms: int | None) -> int:
     return round(datetime.now(timezone.utc).timestamp() * 1000) if now_ms is None else now_ms
 
 
-def apply_retention(store: AisStore, limits: RetentionLimits, now_ms: int) -> dict:
-    """Expire backfill days by age since ingest (module docstring); returns what it deleted and emptied."""
+def apply_retention(store: AisStore, limits: RetentionLimits, now_ms: int,
+                    stop: Callable[[], bool] | None = None) -> dict:
+    """Expire backfill days by age since ingest (module docstring); returns what it deleted and emptied.
+
+    ``stop`` is asked before each expired day is touched; once it answers true the pass ends
+    (``"stopped": True``) and the remaining days stay. A day already started finishes."""
     today = datetime.fromtimestamp(now_ms / 1000, timezone.utc).date()
     result: dict = {"deleted": [], "emptied": {}}
     for day in store.days():
@@ -196,6 +204,9 @@ def apply_retention(store: AisStore, limits: RetentionLimits, now_ms: int) -> di
         ingested_ms = recorded_ms if type(recorded_ms) is int else round(path.stat().st_mtime * 1000)
         age = (today - datetime.fromtimestamp(ingested_ms / 1000, timezone.utc).date()).days
         expired = [t for t, limit in (("positions", limits.raw_days), ("statics", limits.static_days)) if age > limit]
+        if expired and stop is not None and stop():
+            result["stopped"] = True
+            break
         if len(expired) == 2:
             for sidecar in ("-wal", "-shm", "-journal"):
                 path.with_name(path.name + sidecar).unlink(missing_ok=True)
@@ -228,16 +239,22 @@ def apply_retention(store: AisStore, limits: RetentionLimits, now_ms: int) -> di
     return result
 
 
-def retention(root: Path, region, now_ms: int) -> dict:
+def retention(root: Path, region, now_ms: int, stop: Callable[[], bool] | None = None) -> dict:
     """``apply_retention`` on the backfill store under ``root`` with the region's ``thresholds.retention``: counts."""
-    result = apply_retention(backfill_store(root), retention_limits(region), now_ms)
-    return {"deleted": len(result["deleted"]), "emptied": len(result["emptied"])}
+    result = apply_retention(backfill_store(root), retention_limits(region), now_ms, stop)
+    counts = {"deleted": len(result["deleted"]), "emptied": len(result["emptied"])}
+    if result.get("stopped"):
+        counts["stopped"] = True
+    return counts
 
 
 def backfill(region, worker, *, first: date, last: date, root: Path | None = None, source=None,
              mmsis: Iterable[int] | None = None, force: bool = False, allow_prune: bool = False,
-             now_ms: int | None = None, batch: int = BATCH) -> dict:
-    """Ingest and process region-local days ``first`` to ``last`` (module docstring)."""
+             now_ms: int | None = None, batch: int = BATCH, clock: Callable[[], float] | None = None) -> dict:
+    """Ingest and process region-local days ``first`` to ``last`` (module docstring).
+
+    ``clock`` (seconds; default the wall clock, or ``now_ms`` held fixed when given) decides the
+    live pause before retention and again before each expired day it would delete or empty."""
     if last < first:
         raise ValueError("the backfill window ends before it starts")
     root = Path(root) if root is not None else ais_root(region.id)
@@ -252,9 +269,15 @@ def backfill(region, worker, *, first: date, last: date, root: Path | None = Non
     source = source if source is not None else MarineCadastreSource(workdir=store.root / "staging")
     window = window_ms(first, last, region.timezone)
     bbox = bbox_of(region.ais)
-    now = _now_ms(now_ms)
+    if clock is None:
+        clock = time.time if now_ms is None else (lambda: now_ms / 1000)
+    now = round(clock() * 1000) if now_ms is None else now_ms
+
+    def paused() -> bool:   # live tracking paused (process.live_positions_paused): keep the stored days
+        return process.live_positions_paused(root, max(now, round(clock() * 1000)))
     counts: dict = {"source": SOURCE_ID, "rights": RIGHTS, "window": [first.isoformat(), last.isoformat()],
-                    "mmsis": len(wanted), "retention": retention(root, region, now)}
+                    "mmsis": len(wanted),
+                    "retention": {"paused": True} if paused() else retention(root, region, now, stop=paused)}
     days, missing, failed = [], [], []
     for day in utc_days(*window):
         try:

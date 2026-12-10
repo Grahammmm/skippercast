@@ -5,6 +5,12 @@
 **Owner:** repository owner (the box, the aisstream account and the key). An agent can read the heartbeat and logs on the box when given a shell, and opens fix PRs.
 **Setup reference:** [design.md § 10](../../plans/charter-fleet/design.md#10-ais-listener), [runners](../runners.md#the-fleet-ais-listener).
 
+## Planned aisstream pause
+
+The listener continues using its existing feed until 2026-12-31 00:00 UTC, or until two hours of consecutive connection failures. It then stays running with a paused heartbeat, does not reconnect, and the processor retains the existing raw and backfill history rather than running retention during the pause. A prolonged early stop leaves `aisstream-paused.json` in the region's AIS directory so restarts stay paused. The admin AIS health view says "Live boat positions paused"; a genuinely stale heartbeat or processor remains an alert. No replacement provider is selected by this change.
+
+When a later feed is actually available and an operator has approval to resume, run the installer once with `SKIPPERCAST_AIS_RESUME=1` in its environment (for example `SKIPPERCAST_AIS_RESUME=1 bash scripts/fleet/install_listener.sh --region CA` through the approved deployment path). The installer writes the switch into `fleet-ais.env`, which the unit reads, and later installs and rollbacks keep it. To return to the automatic pause, run the installer once with `SKIPPERCAST_AIS_RESUME=0`; it removes the switch from `fleet-ais.env`. Hand edits to `fleet-ais.env` are lost on the next install. Normal configured retention resumes along with the listener; do not remove the pause marker or existing history to resume.
+
 ## Where the controls live
 
 The fleet jobs run from the private repository **`Grahammmm/skippercast-ops`** (operators only), on our own runners labelled `skippercast-ops`. Each job checks out this repository's `main` and runs its code. This public repository keeps the hosted monitor (`fleet-health.yml`) and the Worker, and has no fleet job to dispatch. Dispatch, rerun and switch the jobs in the private repository: every `gh workflow run` and `gh run list` for them takes `--repo Grahammmm/skippercast-ops`.

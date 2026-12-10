@@ -160,6 +160,7 @@ class RetentionResult:
     deleted_files: list[str] = field(default_factory=list)              # day file names, e.g. 2026-08-01.sqlite
     emptied: dict[str, list[str]] = field(default_factory=dict)         # day file name -> tables emptied
     skipped: list[str] = field(default_factory=list)                    # hard-linked files left as they are
+    stopped: bool = False                                               # ``stop`` ended the pass early
 
 
 class AisStore:
@@ -266,8 +267,12 @@ class AisStore:
         yield from rows
 
     def apply_retention(self, limits: RetentionLimits, today: date | None = None,
-                        clock: Callable[[], datetime] | None = None) -> RetentionResult:
-        """Delete or empty day files past their limits (module docstring); never touches ``validation/``."""
+                        clock: Callable[[], datetime] | None = None,
+                        stop: Callable[[], bool] | None = None) -> RetentionResult:
+        """Delete or empty day files past their limits (module docstring); never touches ``validation/``.
+
+        ``stop`` is asked before each expired day file is deleted or emptied; once it answers true
+        the pass ends (``result.stopped``) and the remaining days stay. A day already started finishes."""
         if today is None:
             today = (clock or (lambda: datetime.now(timezone.utc)))().astimezone(timezone.utc).date()
         result = RetentionResult()
@@ -286,6 +291,9 @@ class AisStore:
             expired = [t for t in TABLES if age > table_days[t]]
             if not expired:
                 continue
+            if stop is not None and stop():
+                result.stopped = True
+                break
             if len(expired) == len(TABLES):
                 for sidecar in _SIDECARS:
                     extra = entry.with_name(entry.name + sidecar)

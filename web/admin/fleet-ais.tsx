@@ -15,7 +15,7 @@ export interface AisRegionHealth {
   region: string;
   heartbeat: {written_at: string | null; pushed_at: string; age_s: number | null; connected: boolean | null; source: string | null; git_sha: string | null} | null;
   heartbeat_unreadable: boolean;
-  last_message_at: string | null; last_message_age_s: number | null; stale: boolean;
+  last_message_at: string | null; last_message_age_s: number | null; stale: boolean; paused: boolean;
   messages_per_min: number | null; watched_messages_per_min: number | null;
   last_24h: {messages: number; reconnects: number; dropped: number; hours_reported: number};
   hours_24: {hour: string; messages: number; missing: boolean}[];
@@ -73,23 +73,24 @@ export function FleetAisView({region}: {region: string}) {
   );
 }
 
-function RegionHealth({h}: {h: AisRegionHealth}) {
+export function RegionHealth({h}: {h: AisRegionHealth}) {
   const id = `fa-${h.region}`;
   return (
     <section class="admin-health" aria-labelledby={id}>
       <h2 id={id}>{h.region}</h2>
       {h.stale ? <p class="admin-banner" role="alert">{COPY.stale}</p> : null}
       {h.heartbeat_unreadable ? <p class="admin-error">{COPY.heartbeatUnreadable}</p> : null}
+      {!h.heartbeat_unreadable && (!h.heartbeat || h.heartbeat.age_s === null || h.heartbeat.age_s > STALE_S) ? <p class="admin-banner" role="alert">Listener heartbeat is stale or unavailable.</p> : null}
       <section aria-labelledby={`${id}-live`}>
-        <h3 id={`${id}-live`}>{h.stale ? COPY.stale : COPY.receiving}</h3>
+        <h3 id={`${id}-live`}>{h.paused ? 'Live boat positions paused' : h.stale ? COPY.stale : COPY.receiving}</h3>
         <dl class="admin-fields">
           <Row label={COPY.lastMessage} value={when(h.last_message_at) || COPY.never} />
-          <Row label={COPY.lastMessageAge} value={h.last_message_age_s === null ? COPY.never : duration(h.last_message_age_s)} tone={h.stale ? 'rough' : 'go'} />
+          <Row label={COPY.lastMessageAge} value={h.last_message_age_s === null ? COPY.never : duration(h.last_message_age_s)} tone={h.paused ? undefined : h.stale ? 'rough' : 'go'} />
           <Row label={COPY.messagesPerMin} value={h.messages_per_min ?? '—'} />
           <Row label={COPY.watchedPerMin} value={h.watched_messages_per_min ?? '—'} />
           <Row label={COPY.heartbeat} value={h.heartbeat ? COPY.ago(h.heartbeat.age_s) : COPY.never} />
           <Row label={COPY.connected} value={h.heartbeat?.connected === true ? COPY.yes : h.heartbeat?.connected === false ? COPY.no : '—'}
-            tone={h.heartbeat?.connected === false ? 'rough' : undefined} />
+            tone={!h.paused && h.heartbeat?.connected === false ? 'rough' : undefined} />
         </dl>
       </section>
       <section aria-labelledby={`${id}-24`}>

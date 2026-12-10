@@ -28,7 +28,7 @@ from skippercast.fleet.ais.__main__ import COMMANDS
 from skippercast.fleet.ais.sources import get_source
 from skippercast.fleet.ais.sources.base import AisPosition, AisStatic, Unsupported
 from skippercast.fleet.ais import aggregate
-from skippercast.fleet.ais.events import Event
+from skippercast.fleet.ais.events import Event, iso_utc
 from skippercast.fleet.ais.sources.marinecadastre import (CorruptDay, DayNotPublished, MalformedFile,
                                                           MarineCadastreSource, day_url, parse_rows)
 from skippercast.fleet.ais.store import RetentionLimits
@@ -423,9 +423,134 @@ class RetentionTests(BackfillTestCase):
     def test_the_scheduled_processor_run_applies_it(self):
         now = T0 + 200 * 86_400_000
         self.run_backfill()
-        counts = process.run(REGION, FakeWorker(), root=self.root, now_ms=now + 91 * 86_400_000, hook_table={})
+        later = now + 91 * 86_400_000   # past the aisstream cutoff: a live, resumed heartbeat keeps retention on
+        (self.root / "heartbeat.json").write_text(json.dumps(
+            {"written_at": iso_utc(later), "paused": False, "resume_live": True}))
+        counts = process.run(REGION, FakeWorker(), root=self.root, now_ms=later, hook_table={})
         self.assertEqual(counts["backfill_retention"], {"deleted": 2, "emptied": 0})
         self.assertEqual(self.store.days(), [])
+
+    def test_a_backfill_keeps_stored_days_while_live_tracking_is_paused(self):
+        ingested = T0 + 60 * 86_400_000          # 2026-08-19, before the aisstream cutoff
+        later = ingested + 91 * 86_400_000       # 2026-11-18: both days past static_days
+        nothing = FakeSession({day_url(date(2026, 7, 1)): (404, b""), day_url(date(2026, 7, 2)): (404, b"")})
+
+        def backfill(now_ms, fake, first=date(2026, 7, 1)):
+            source = MarineCadastreSource(session=fake, workdir=self.store.root / "staging")
+            return bf.backfill(REGION, FakeWorker(), first=first, last=first, root=self.root, source=source,
+                               now_ms=now_ms)
+
+        backfill(ingested, session(), DAY)
+        self.assertEqual(len(self.store.days()), 2)
+        (self.root / "aisstream-paused.json").write_text("{}")   # an early feed stop latched the pause
+        counts = backfill(later, nothing)
+        self.assertEqual(counts["retention"], {"paused": True})
+        self.assertEqual(len(self.store.days()), 2, "a paused backfill keeps the stored days")
+        counts = backfill(later + 50 * 86_400_000, nothing)       # past the cutoff, no marker needed
+        self.assertEqual(counts["retention"], {"paused": True})
+        self.assertEqual(len(self.store.days()), 2)
+
+        (self.root / "aisstream-paused.json").unlink()
+        counts = backfill(later, nothing)
+        self.assertEqual(counts["retention"], {"deleted": 2, "emptied": 0}, "active: ordinary retention runs")
+        self.assertEqual(self.store.days(), [])
+
+    def seed_expired_days(self):
+        """Two backfilled days ingested 2026-08-19, past static_days well before the 2026-12-31 cutoff."""
+        source = MarineCadastreSource(session=session(), workdir=self.store.root / "staging")
+        bf.backfill(REGION, FakeWorker(), first=DAY, last=DAY, root=self.root, source=source,
+                    now_ms=T0 + 60 * 86_400_000)
+        self.assertEqual(len(self.store.days()), 2)
+
+    def test_a_processor_run_rechecks_the_pause_before_backfill_retention(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        live_retention = AisStore.apply_retention
+        for crosses in (False, True):
+            with self.subTest(crosses=crosses):
+                self.seed_expired_days()
+                clock = [(cutoff - 2_000) / 1000]
+
+                def slow_live_retention(*args, **kwargs):
+                    result = live_retention(*args, **kwargs)
+                    if crosses:
+                        clock[0] = (cutoff + 2_000) / 1000   # the cutoff passes during live-store retention
+                    return result
+
+                with unittest.mock.patch.object(AisStore, "apply_retention", slow_live_retention):
+                    counts = process.run(REGION, FakeWorker(), root=self.root, hook_table={},
+                                         clock=lambda: clock[0])
+                self.assertIn("retention", counts, "live retention started before the cutoff")
+                if crosses:
+                    self.assertNotIn("backfill_retention", counts)
+                    self.assertEqual(len(self.store.days()), 2, "backfill retention after the cutoff kept history")
+                else:
+                    self.assertEqual(counts["backfill_retention"], {"deleted": 2, "emptied": 0})
+                    self.assertEqual(self.store.days(), [])
+
+    def test_a_full_marinecadastre_processor_run_keeps_history_while_paused(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        for now, paused in ((cutoff - 2_000, False), (cutoff + 2_000, True)):
+            with self.subTest(paused=paused):
+                self.seed_expired_days()
+                counts = process.run(REGION, FakeWorker(), root=self.root, now_ms=now, source="marinecadastre",
+                                     hook_table={})
+                if paused:
+                    self.assertNotIn("retention", counts)
+                    self.assertNotIn("backfill_retention", counts)
+                    self.assertEqual(len(self.store.days()), 2, "a paused marinecadastre run keeps history")
+                else:   # the run's own store is the backfill store here: its retention empties it first
+                    self.assertIn("retention", counts)
+                    self.assertIn("backfill_retention", counts)
+                    self.assertEqual(self.store.days(), [], "active: ordinary retention runs")
+
+    def test_a_processor_backfill_pass_leaves_the_next_day_once_paused_inside_it(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        for cause in (None, "cutoff", "marker"):
+            with self.subTest(cause=cause):
+                self.root = Path(self.tmp.name) / f"cause-{cause}" / "CA" / "ais"
+                self.store = bf.backfill_store(self.root)
+                self.seed_expired_days()
+                first = self.store.day_path(self.store.days()[0])
+                marker = self.root / "aisstream-paused.json"
+
+                def clock():   # pauses while the first expired day is being deleted
+                    if cause and not first.exists():
+                        if cause == "marker":
+                            marker.write_text("{}")   # the listener latched an early feed stop
+                        else:
+                            return (cutoff + 2_000) / 1000
+                    return (cutoff - 2_000) / 1000
+                counts = process.run(REGION, FakeWorker(), root=self.root, hook_table={}, clock=clock)
+                self.assertFalse(first.exists(), "a day already started finishes")
+                if cause:
+                    self.assertEqual(counts["backfill_retention"], {"deleted": 1, "emptied": 0, "stopped": True})
+                    self.assertEqual(len(self.store.days()), 1, "the next expired day stays")
+                else:
+                    self.assertEqual(counts["backfill_retention"], {"deleted": 2, "emptied": 0})
+                    self.assertEqual(self.store.days(), [])
+
+    def test_a_standalone_backfill_leaves_the_next_day_once_the_cutoff_passes_inside_retention(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        nothing = FakeSession({day_url(date(2026, 7, 1)): (404, b""), day_url(date(2026, 7, 2)): (404, b"")})
+        for crosses in (False, True):
+            with self.subTest(crosses=crosses):
+                self.root = Path(self.tmp.name) / f"crosses-{crosses}" / "CA" / "ais"
+                self.store = bf.backfill_store(self.root)
+                self.seed_expired_days()
+                first = self.store.day_path(self.store.days()[0])
+
+                def clock():   # the cutoff passes while the first expired day is being deleted
+                    return (cutoff + 2_000 if crosses and not first.exists() else cutoff - 2_000) / 1000
+                source = MarineCadastreSource(session=nothing, workdir=self.store.root / "staging")
+                counts = bf.backfill(REGION, FakeWorker(), first=date(2026, 7, 1), last=date(2026, 7, 1),
+                                     root=self.root, source=source, clock=clock)
+                self.assertFalse(first.exists(), "a day already started finishes")
+                if crosses:
+                    self.assertEqual(counts["retention"], {"deleted": 1, "emptied": 0, "stopped": True})
+                    self.assertEqual(len(self.store.days()), 1, "the next expired day stays")
+                else:
+                    self.assertEqual(counts["retention"], {"deleted": 2, "emptied": 0})
+                    self.assertEqual(self.store.days(), [])
 
 
 def event(trip, source, start_min, end_min, vessel="v1"):

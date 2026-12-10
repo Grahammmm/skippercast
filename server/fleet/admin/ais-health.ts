@@ -17,7 +17,7 @@
 // Uptime is up hours over the window's hours. Gaps are up hours whose longest silence (max_gap_s)
 // exceeds 10 minutes, over the last 7 days; down hours are listed as outages (runs of hours) instead.
 // Without ?region= every region with counters, a heartbeat or a watch list is reported.
-import {AIS_MESSAGE_STALE_S, aisLastMessageCheck} from '../activity.ts';
+import {AIS_MESSAGE_STALE_S, aisLastMessageCheck, listenerPaused} from '../activity.ts';
 
 const REGION = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?$/;
 const HOUR_MS = 3_600_000;
@@ -31,7 +31,7 @@ export interface RegionHealth {
   region: string;
   heartbeat: {written_at: string | null; pushed_at: string; age_s: number | null; connected: boolean | null; source: string | null; git_sha: string | null} | null;
   heartbeat_unreadable: boolean;
-  last_message_at: string | null; last_message_age_s: number | null; stale: boolean;
+  last_message_at: string | null; last_message_age_s: number | null; stale: boolean; paused: boolean;
   messages_per_min: number | null; watched_messages_per_min: number | null;
   last_24h: {messages: number; reconnects: number; dropped: number; hours_reported: number};
   hours_24: (HourRow & {missing: boolean})[];
@@ -90,7 +90,7 @@ async function regionHealth(db: D1Database, region: string, now: number): Promis
     catch { unreadable = true; }
   }
   const lastMessage = str(doc?.last_message_at);
-  const lastCheck = aisLastMessageCheck(lastMessage, now);
+  const lastCheck = aisLastMessageCheck(lastMessage, now), paused = listenerPaused(doc ?? {}, now);
 
   // An unparseable processor clock is unknown (null), not a run aged zero.
   const processorAge = processed ? ageS(processed.updated_at, now) : null;
@@ -112,7 +112,7 @@ async function regionHealth(db: D1Database, region: string, now: number): Promis
     heartbeat: beat && doc ? {written_at: str(doc.written_at), pushed_at: beat.updated_at, age_s: ageS(doc.written_at, now),
       connected: typeof doc.connected === 'boolean' ? doc.connected : null, source: str(doc.source), git_sha: str(doc.git_sha)} : null,
     heartbeat_unreadable: unreadable,
-    last_message_at: lastMessage, last_message_age_s: lastCheck.age_s, stale: lastCheck.stale,
+    last_message_at: lastMessage, last_message_age_s: lastCheck.age_s, stale: !paused && lastCheck.stale, paused,
     messages_per_min: num(doc?.messages_per_min), watched_messages_per_min: num(doc?.watched_messages_per_min),
     last_24h: hours24.reduce((s, r) => ({messages: s.messages + r.messages, reconnects: s.reconnects + r.reconnects, dropped: s.dropped + r.dropped,
       hours_reported: s.hours_reported + (r.missing ? 0 : 1)}), {messages: 0, reconnects: 0, dropped: 0, hours_reported: 0}),

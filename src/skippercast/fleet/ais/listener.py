@@ -89,7 +89,7 @@ import time
 from typing import Awaitable, Callable, Iterable, Sequence
 
 from ..config import point_in_polygon
-from .sources.aisstream import FUTURE_SLACK_MS, MAX_MMSI_FILTER
+from .sources.aisstream import AISSTREAM_PAUSE_AT, FUTURE_SLACK_MS, MAX_MMSI_FILTER
 from .sources.base import AisMessage, AisPosition, AisSource, AisStatic, Bbox, NotConfigured, bbox_contains
 from .store import AisStore, RetentionLimits, day_of
 from .watch import RELOAD_SECONDS, WatchFile, atomic_write_json
@@ -112,6 +112,7 @@ HEARTBEAT_SECONDS = 60.0
 RETENTION_SECONDS = 3_600.0
 HEARTBEAT_VERSION = 1
 TABLES = ("positions", "discovery", "statics")
+AISSTREAM_STOP_SECONDS = 2 * 3600
 
 log = logging.getLogger("skippercast.fleet.ais.listener")
 
@@ -256,7 +257,7 @@ class Listener:
                  clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
                  jitter: Callable[[float, float], float] = random.uniform,
-                 git_sha: str | None = None):
+                 git_sha: str | None = None, resume_live: bool = False):
         sources = tuple(sources) if sources else ((source,) if source is not None else ())
         if not sources:
             raise ValueError("a listener needs at least one source")
@@ -278,6 +279,9 @@ class Listener:
         self.sleep = sleep
         self.jitter = jitter
         self.git_sha = git_sha
+        self.resume_live = resume_live
+        self.pause_marker = self.heartbeat_path.parent / "aisstream-paused.json"
+        self.failed_since: float | None = None
         self.queue: deque[tuple[str, AisMessage]] = deque()
         self.counters = Counters()
         self.started_at = clock()
@@ -292,6 +296,12 @@ class Listener:
     @property
     def connected(self) -> bool:
         return any(state.connected for state in self.states.values())
+
+    def paused(self) -> bool:
+        """Pause the configured aisstream feed, including after a listener restart."""
+        if self.resume_live or self.source.id != "aisstream":
+            return False
+        return self.clock() >= AISSTREAM_PAUSE_AT or self.pause_marker.exists()
 
     # ----- reader -----
 
@@ -342,7 +352,10 @@ class Listener:
         step = asyncio.ensure_future(anext(stream))
         change = asyncio.ensure_future((resubscribe or self._resubscribe).wait())
         try:
-            done, _ = await asyncio.wait({step, change}, timeout=self.settings.idle_seconds,
+            timeout = self.settings.idle_seconds
+            if self.source.id == "aisstream" and not self.resume_live:
+                timeout = min(timeout, max(0, AISSTREAM_PAUSE_AT - self.clock()))
+            done, _ = await asyncio.wait({step, change}, timeout=timeout,
                                          return_when=asyncio.FIRST_COMPLETED)
         except BaseException:   # cancelled: settle the read before the stream is closed
             await self._settle(step, change)
@@ -370,6 +383,9 @@ class Listener:
         state = self.states[source.id]
         attempt = 0
         while True:
+            if self.paused():
+                await self.sleep(self.settings.heartbeat_seconds)
+                continue
             mmsis = self.subscription_mmsis()
             if mmsis is not None and not mmsis:
                 # watched-only mode with nothing to watch: wait for the list to fill
@@ -382,12 +398,18 @@ class Listener:
             first_at, delivered = None, 0
             try:
                 while True:
+                    if self.paused():
+                        break
                     record = await self._next(stream, state.resubscribe)
+                    if self.paused():
+                        break
                     if not state.connected:
                         state.connected = True
                         first_at = self.clock()
                         log.info("receiving AIS", extra={"region": self.region, "source_id": source.id})
                     delivered += 1
+                    if source is self.source:
+                        self.failed_since = None
                     if attempt and (delivered >= self.settings.stable_records
                                     or self.clock() - first_at >= self.settings.stable_seconds):
                         attempt = 0   # the connection proved stable
@@ -401,6 +423,8 @@ class Listener:
             except StopAsyncIteration:
                 reason = "stream ended"
             except asyncio.TimeoutError:
+                if self.paused():
+                    continue
                 self.counters.idle_reconnects += 1
                 reason = f"no message for {self.settings.idle_seconds:g} s"
             except asyncio.CancelledError:
@@ -413,9 +437,18 @@ class Listener:
                     await stream.aclose()
                 except Exception:
                     pass
+            if self.paused():
+                continue
             if reason is None:
                 log.info("watch list changed; resubscribing", extra={"region": self.region})
                 continue
+            if source is self.source and source.id == "aisstream" and not self.resume_live:
+                now = self.clock()
+                if self.failed_since is None:
+                    self.failed_since = now
+                if now - self.failed_since >= AISSTREAM_STOP_SECONDS:
+                    atomic_write_json(self.pause_marker, {"reason": "feed stopped", "paused_at": _iso(now)})
+                    continue
             self.counters.reconnects += 1
             state.reconnects += 1
             self.last_error = reason
@@ -424,6 +457,8 @@ class Listener:
             self.delays = (self.delays + [delay])[-20:]
             log.warning("AIS connection lost (%s); reconnecting in %.1f s", reason, delay,
                         extra={"region": self.region, "source_id": source.id})
+            if source.id == "aisstream" and not self.resume_live:
+                delay = min(delay, max(0, AISSTREAM_PAUSE_AT - self.clock()))
             await self.sleep(delay)
 
     async def _read_secondary(self, source: AisSource) -> None:
@@ -494,7 +529,8 @@ class Listener:
         now = self.clock()
         today = datetime.fromtimestamp(now, timezone.utc).date()
         try:
-            result = await asyncio.to_thread(self.store.apply_retention, self.retention, today)
+            # self.paused before each expired day: the cutoff or an early stop can arrive mid-pass
+            result = await asyncio.to_thread(self.store.apply_retention, self.retention, today, stop=self.paused)
         except Exception as error:
             self.last_error = f"retention failed: {type(error).__name__}: {str(error)[:200]}"
             log.error("AIS retention failed: %s", error, extra={"region": self.region})
@@ -506,7 +542,7 @@ class Listener:
 
     async def write_forever(self) -> None:
         while True:
-            if self.last_retention_at is None or self.clock() - self.last_retention_at >= self.settings.retention_seconds:
+            if not self.paused() and (self.last_retention_at is None or self.clock() - self.last_retention_at >= self.settings.retention_seconds):
                 await self.retain()
             try:
                 await asyncio.wait_for(self._batch_ready.wait(), self.settings.batch_seconds)
@@ -541,6 +577,7 @@ class Listener:
             "schema_version": HEARTBEAT_VERSION, "region": self.region, "source": self.source.id,
             "written_at": _iso(now), "started_at": _iso(self.started_at), "git_sha": self.git_sha,
             "interval_s": round(now - self._heartbeat_at, 3), "connected": self.connected,
+            "paused": self.paused(), "resume_live": self.resume_live,
             "last_message_at": _iso(self.last_message_at),
             "messages_per_min": round(c.interval_messages / minutes, 2),
             "watched_messages_per_min": round(c.interval_watched / minutes, 2),
@@ -638,7 +675,8 @@ def build_listener(region_id: str, var: Path | None = None, environ=None, **over
                     geofences=geofences_of(region), retention=retention_limits(region),
                     watch=WatchFile(store.root / "watch.json", region.id),
                     heartbeat_path=store.root / "heartbeat.json", mmsi_filter=region.ais.mmsi_filter,
-                    git_sha=(environ.get("SKIPPERCAST_GIT_SHA") or "").strip() or None, **overrides)
+                    git_sha=(environ.get("SKIPPERCAST_GIT_SHA") or "").strip() or None,
+                    resume_live=environ.get("SKIPPERCAST_AIS_RESUME") == "1", **overrides)
 
 
 async def _serve(listener: Listener) -> None:
@@ -662,7 +700,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     joblog.configure(job="fleet-ais-listener", region=args.region)
     try:
         listener = build_listener(args.region)
-        if hasattr(listener.source, "subscription"):
+        if not listener.paused() and hasattr(listener.source, "subscription"):
             listener.source.subscription(listener.bbox)   # fail now, not after start, without a key
     except NotConfigured as error:
         log.error("%s", error)

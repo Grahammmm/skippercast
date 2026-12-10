@@ -161,6 +161,83 @@ class DeriveTests(ProcessTestCase):
 
 
 class RunTests(ProcessTestCase):
+    def test_paused_run_preserves_raw_history_and_sends_pause(self):
+        self.store.write(positions=track())
+        now = 1_798_675_200_000  # 2026-12-31 UTC
+        (self.root / 'heartbeat.json').write_text(json.dumps({
+            'written_at': iso_utc(now), 'paused': True, 'source': 'aisstream'}))
+        worker = FakeWorker(vessels=[])
+        with patch.object(AisStore, 'apply_retention', side_effect=AssertionError('history retention ran')):
+            counts = self.run_once(worker, now)
+        self.assertTrue(self.store.days())
+        self.assertTrue(worker.posts('heartbeat')[0]['heartbeat']['paused'])
+        self.assertNotIn('retention', counts)
+        self.assertNotIn('backfill_retention', counts)
+
+    def test_a_run_crossing_the_cutoff_decides_the_pause_at_retention(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        old = cutoff - 100 * DAY     # past every raw table's retention (static_days 90)
+        for crosses in (False, True):
+            with self.subTest(crosses=crosses):
+                self.store.write(positions=track(old))
+                clock = [(cutoff - 2_000) / 1000]
+                aggregate = process.push_aggregates
+
+                def slow_aggregates(*args, **kwargs):
+                    counts = aggregate(*args, **kwargs)
+                    if crosses:
+                        clock[0] = (cutoff + 2_000) / 1000
+                    return counts
+
+                with patch.object(process, 'push_aggregates', slow_aggregates):
+                    counts = process.run(REGION, FakeWorker(vessels=[]), root=self.root, hook_table={},
+                                         clock=lambda: clock[0])
+                if crosses:
+                    self.assertEqual(len(self.store.days()), 1, 'retention after the cutoff kept raw history')
+                    self.assertNotIn('retention', counts)
+                else:
+                    self.assertEqual(self.store.days(), [], 'before the cutoff retention runs')
+                    self.assertEqual(counts['retention']['deleted'], 1)
+
+    def test_a_live_retention_pass_leaves_the_next_day_once_the_cutoff_passes_inside_it(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        old = cutoff - 100 * DAY     # past every raw table's retention (static_days 90)
+        for crosses in (False, True):
+            with self.subTest(crosses=crosses):
+                self.root = Path(self.tmp.name) / f'crosses-{crosses}' / 'ais'
+                self.store = AisStore(self.root)
+                self.store.write(positions=track(old - 3 * DAY) + track(old))
+                first, second = (self.store.day_path(day) for day in self.store.days())
+
+                def clock():   # the cutoff passes while the first expired day is deleted
+                    return (cutoff + 2_000 if crosses and not first.exists() else cutoff - 2_000) / 1000
+                counts = process.run(REGION, FakeWorker(vessels=[]), root=self.root, hook_table={}, clock=clock)
+                self.assertFalse(first.exists(), 'a day already started finishes')
+                if crosses:
+                    self.assertTrue(second.exists(), 'the next expired day stays after the cutoff')
+                    self.assertEqual(counts['retention'], {'deleted': 1, 'emptied': 0, 'stopped': True})
+                    self.assertNotIn('backfill_retention', counts)
+                else:
+                    self.assertFalse(second.exists())
+                    self.assertEqual(counts['retention'], {'deleted': 2, 'emptied': 0})
+
+    def test_resume_heartbeat_and_stale_cutoff(self):
+        now = 1_798_675_200_000
+        self.root.mkdir(parents=True, exist_ok=True)
+        beat = self.root / 'heartbeat.json'
+        beat.write_text(json.dumps({'written_at': iso_utc(now), 'paused': False, 'resume_live': True}))
+        self.assertFalse(process.live_positions_paused(self.root, now))
+        self.assertTrue(process.live_positions_paused(self.root, now + 181_000))
+
+    def test_pre_pause_heartbeat_does_not_override_pause_marker_or_deadline(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        beat = self.root / 'heartbeat.json'
+        beat.write_text(json.dumps({'written_at': iso_utc(1_798_675_199_000), 'paused': False, 'resume_live': False}))
+        self.assertTrue(process.live_positions_paused(self.root, 1_798_675_200_000))
+        beat.write_text(json.dumps({'written_at': iso_utc(T0), 'paused': False, 'resume_live': False}))
+        (self.root / 'aisstream-paused.json').write_text('{}')
+        self.assertTrue(process.live_positions_paused(self.root, T0))
+
     def test_reprocessing_a_window_twice_sends_identical_rows(self):
         self.store.write(positions=track())
         window, now = (T0 - HOUR, T0 + 12 * HOUR), T0 + 24 * HOUR
