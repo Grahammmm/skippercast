@@ -469,6 +469,48 @@ def test_noaa_ocean_the_tiles_clipped_to_is_not_land(tmp_path):
         assert ('land_leak_pct' in failures) == (place is grid)
 
 
+def test_noaa_exemption_holds_only_within_the_ocean_share_alpha(tmp_path):
+    # #4221 RETURN 1: a pixel the NOAA ocean only partly covers is exempt from MB-01 land only while
+    # its alpha is at most the producer's round(255 x ocean share); more paint (or an opaque RGB tile)
+    # covers the pixel's land part and fails land_leak_pct, while the correctly clipped edge passes.
+    import shapely
+    from skippercast.relief import tiles as relief_tiles
+
+    z, x, y = 13, 1345, 3232
+    # QA's lattice is the tile producer's lattice, so QA's ocean share is the producer's share.
+    for t in ((z, x, y), (15, 5380, 12932), (17, 21500, 51700)):
+        assert tuple(qa._Lattice.tile_grid(*t)[0]) == tuple(tiles.tile_grid(*t, pad=0)[0])
+    grid = qa._tile_grid(z, x, y)
+    bounds = transform_bounds('EPSG:3857', 'EPSG:4326', *array_bounds(256, 256, grid))
+    release = dict(bounds=bounds, minzoom=z, maxzoom=z)
+    # NOAA ocean: columns 0..127 and the west half of column 128 (2 of its 4 sample columns).
+    water = shapely.box(grid.c - 1e4, grid.f + 256 * grid.e - 1e4, grid.c + 128.5 * grid.a, grid.f + 1e4)
+    shapely.prepare(water)
+    share = relief_tiles.water_fraction(water, z, x, y, qa._Lattice)
+    assert (share[:, 127] == 1).all() and (share[:, 128] == 0.5).all() and not share[:, 129:].any()
+    clipped = np.full((256, 256, 4), 90, dtype='uint8')
+    clipped[..., 3] = np.rint(255 * share)  # 255 | 128 | 0, as tiles.shore_edge writes it
+    excess = clipped.copy()
+    excess[:, 128, 3] = 255
+    opaque = np.full((256, 256, 4), 90, dtype='uint8')
+    opaque[..., 3] = 255
+    assert tiles.encode_png(opaque)[25] == 2  # written as an RGB tile (no alpha channel)
+    elevation, contributor = tmp_path / 'elev.tif', tmp_path / 'owner.tif'
+    raster(elevation, grid, np.full((1, 256, 256), 9, dtype='float32'), -9999)  # mosaic land everywhere
+    raster(contributor, grid, np.ones((1, 256, 256), dtype='uint16'), 0)
+    for name, rgba, land_paint, over in (('clipped edge', clipped, 0, 0), ('excess alpha', excess, 256, 256),
+                                         ('opaque RGB', opaque, 128 * 256, 256)):
+        archive = tmp_path / f'{name}.pmtiles'
+        tiles.write_pmtiles(archive, {(z, x, y): tiles.encode_png(rgba)}, metadata={}, **release,
+                            center=(z, bounds[0], bounds[1]))
+        with rasterio.open(elevation) as depth, rasterio.open(contributor) as owner:
+            metrics, failures = qa._raster_metrics(archive, release, bounds, depth, owner, {}, water=water)
+        assert metrics['painted_land_pixels'] == land_paint, name
+        assert metrics['painted_without_land_evidence'] == 0, name
+        assert metrics['shore_water']['alpha_over_ocean_share_pixels'] == over, name
+        assert ('land_leak_pct' in failures) == bool(land_paint), name
+
+
 def test_qa_takes_water_only_from_the_tile_producer_pin(tmp_path):
     import json
     from types import SimpleNamespace

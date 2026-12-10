@@ -267,7 +267,7 @@ def _raster_metrics(path, release, region_bounds, elevation, contributor, fine, 
 
     sizes = defaultdict(list)
     painted = transparent = land = land_paint = outside = uncertified = unevidenced = seam_n = 0
-    noaa_over_mosaic_land = 0
+    noaa_over_mosaic_land = alpha_over_share = 0
     seam_max = 0.0
     edges = {}
     seam_counts = np.zeros((len(SEAM_DEPTH_EDGES) * (len(SEAM_STEP_EDGES) - 1), 2), dtype='int64')
@@ -351,7 +351,8 @@ def _raster_metrics(path, release, region_bounds, elevation, contributor, fine, 
                                 or channels not in (['red', 'green', 'blue'], ['red', 'green', 'blue', 'alpha'])):
                             raise ValueError('expected a 256×256 8-bit RGB or RGBA tile')
                         rgb = tile.read([1, 2, 3])
-                        opaque = tile.read(4) != 0 if tile.count == 4 else tile.dataset_mask() != 0
+                        alpha = tile.read(4) if tile.count == 4 else tile.dataset_mask()
+                        opaque = alpha != 0
                 grid = _tile_grid(z, x, y)
                 elevation_m = _on_tile(elevation, grid, 'float32', float('nan'))
                 # Nodata and cells outside the evidence grid warp to NaN, which is neither land nor
@@ -361,12 +362,18 @@ def _raster_metrics(path, release, region_bounds, elevation, contributor, fine, 
                 is_land = has_evidence & (elevation_m > 3)  # MB-01: +3 m NAVD88 mask
                 if water is not None:
                     # G's standard is the official NOAA shoreline: where the tile producer clipped to
-                    # a reviewed NOAA ocean polygon, a pixel that polygon touches is not land (its
-                    # alpha is the ocean share), and the polygon is land/water evidence of its own.
-                    wet = relief_tiles.water_fraction(water, z, x, y, _Lattice) > 0
+                    # a reviewed NOAA ocean polygon, a pixel that polygon touches is not land and the
+                    # polygon is land/water evidence of its own, but only while the tile's alpha stays
+                    # within the producer's rounded 255 x ocean share there. Paint past that share
+                    # (incl. an opaque RGB tile) covers the land part of the pixel and stays land.
+                    share = relief_tiles.water_fraction(water, z, x, y, _Lattice)
+                    wet = share > 0
+                    over = wet & (alpha > np.rint(255 * np.clip(share, 0, 1)))
                     noaa_over_mosaic_land += int(np.count_nonzero(is_land & wet))
-                    is_land &= ~wet
-                    has_evidence |= wet
+                    alpha_over_share += int(np.count_nonzero(over))
+                    clipped = wet & ~over
+                    is_land &= ~clipped
+                    has_evidence |= clipped
                 painted += int(np.count_nonzero(opaque))
                 unevidenced += int(np.count_nonzero(opaque & ~has_evidence))
                 transparent += int(np.count_nonzero(~opaque))
@@ -427,8 +434,10 @@ def _raster_metrics(path, release, region_bounds, elevation, contributor, fine, 
                    zooms_ok=([min(sizes), max(sizes)] == [release['minzoom'], release['maxzoom']]
                              == header_zooms and max(sizes) <= 17))
     if water is not None:
-        metrics['shore_water'] = dict(land_rule='MB-01 +3 m mask, except pixels the NOAA ocean polygon touches',
-                                      noaa_water_over_mosaic_land_pixels=noaa_over_mosaic_land)
+        metrics['shore_water'] = dict(land_rule='MB-01 +3 m mask, except pixels the NOAA ocean polygon touches '
+                                                'whose alpha is at most round(255 x ocean share)',
+                                      noaa_water_over_mosaic_land_pixels=noaa_over_mosaic_land,
+                                      alpha_over_ocean_share_pixels=alpha_over_share)
     failures = [name for name, failed in (
         ('land_leak_pct', land_paint), ('painted_without_land_evidence', unevidenced),
         ('painted_pixels', not painted), ('bounds_vs_region', not bounds_ok),

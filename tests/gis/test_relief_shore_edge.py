@@ -261,6 +261,8 @@ def test_shore_fill_never_paints_what_qa_reads_as_land(tmp_path, monkeypatch):
         mb01, _ = qa._raster_metrics(archive, release, bounds, elevation, elevation, {})
     assert shore['painted_pixels'] > 0
     assert (shore['painted_land_pixels'], shore['painted_without_land_evidence']) == (0, 0)
+    # The producer's alpha never exceeds round(255 x ocean share), so QA's NOAA exemption holds.
+    assert shore['shore_water']['alpha_over_ocean_share_pixels'] == 0
     # The fill now closes the NOAA water over mosaic land, which the bare +3 m mask calls land.
     assert shore['shore_water']['noaa_water_over_mosaic_land_pixels'] > 0
     assert mb01['painted_land_pixels'] > 0
