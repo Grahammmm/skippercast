@@ -455,6 +455,54 @@ class RetentionTests(BackfillTestCase):
         self.assertEqual(counts["retention"], {"deleted": 2, "emptied": 0}, "active: ordinary retention runs")
         self.assertEqual(self.store.days(), [])
 
+    def seed_expired_days(self):
+        """Two backfilled days ingested 2026-08-19, past static_days well before the 2026-12-31 cutoff."""
+        source = MarineCadastreSource(session=session(), workdir=self.store.root / "staging")
+        bf.backfill(REGION, FakeWorker(), first=DAY, last=DAY, root=self.root, source=source,
+                    now_ms=T0 + 60 * 86_400_000)
+        self.assertEqual(len(self.store.days()), 2)
+
+    def test_a_processor_run_rechecks_the_pause_before_backfill_retention(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        live_retention = AisStore.apply_retention
+        for crosses in (False, True):
+            with self.subTest(crosses=crosses):
+                self.seed_expired_days()
+                clock = [(cutoff - 2_000) / 1000]
+
+                def slow_live_retention(*args, **kwargs):
+                    result = live_retention(*args, **kwargs)
+                    if crosses:
+                        clock[0] = (cutoff + 2_000) / 1000   # the cutoff passes during live-store retention
+                    return result
+
+                with unittest.mock.patch.object(AisStore, "apply_retention", slow_live_retention):
+                    counts = process.run(REGION, FakeWorker(), root=self.root, hook_table={},
+                                         clock=lambda: clock[0])
+                self.assertIn("retention", counts, "live retention started before the cutoff")
+                if crosses:
+                    self.assertNotIn("backfill_retention", counts)
+                    self.assertEqual(len(self.store.days()), 2, "backfill retention after the cutoff kept history")
+                else:
+                    self.assertEqual(counts["backfill_retention"], {"deleted": 2, "emptied": 0})
+                    self.assertEqual(self.store.days(), [])
+
+    def test_a_full_marinecadastre_processor_run_keeps_history_while_paused(self):
+        cutoff = 1_798_675_200_000   # 2026-12-31 UTC
+        for now, paused in ((cutoff - 2_000, False), (cutoff + 2_000, True)):
+            with self.subTest(paused=paused):
+                self.seed_expired_days()
+                counts = process.run(REGION, FakeWorker(), root=self.root, now_ms=now, source="marinecadastre",
+                                     hook_table={})
+                if paused:
+                    self.assertNotIn("retention", counts)
+                    self.assertNotIn("backfill_retention", counts)
+                    self.assertEqual(len(self.store.days()), 2, "a paused marinecadastre run keeps history")
+                else:   # the run's own store is the backfill store here: its retention empties it first
+                    self.assertIn("retention", counts)
+                    self.assertIn("backfill_retention", counts)
+                    self.assertEqual(self.store.days(), [], "active: ordinary retention runs")
+
 
 def event(trip, source, start_min, end_min, vessel="v1"):
     return Event(id=f"{trip}-e", trip_id=trip, segment_id=f"{trip}-s", vessel_id=vessel, region="CA",

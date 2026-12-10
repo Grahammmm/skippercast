@@ -204,17 +204,17 @@ class RunTests(ProcessTestCase):
         self.root.mkdir(parents=True, exist_ok=True)
         beat = self.root / 'heartbeat.json'
         beat.write_text(json.dumps({'written_at': iso_utc(now), 'paused': False, 'resume_live': True}))
-        self.assertFalse(process.live_positions_paused(self.root, now, 'aisstream'))
-        self.assertTrue(process.live_positions_paused(self.root, now + 181_000, 'aisstream'))
+        self.assertFalse(process.live_positions_paused(self.root, now))
+        self.assertTrue(process.live_positions_paused(self.root, now + 181_000))
 
     def test_pre_pause_heartbeat_does_not_override_pause_marker_or_deadline(self):
         self.root.mkdir(parents=True, exist_ok=True)
         beat = self.root / 'heartbeat.json'
         beat.write_text(json.dumps({'written_at': iso_utc(1_798_675_199_000), 'paused': False, 'resume_live': False}))
-        self.assertTrue(process.live_positions_paused(self.root, 1_798_675_200_000, 'aisstream'))
+        self.assertTrue(process.live_positions_paused(self.root, 1_798_675_200_000))
         beat.write_text(json.dumps({'written_at': iso_utc(T0), 'paused': False, 'resume_live': False}))
         (self.root / 'aisstream-paused.json').write_text('{}')
-        self.assertTrue(process.live_positions_paused(self.root, T0, 'aisstream'))
+        self.assertTrue(process.live_positions_paused(self.root, T0))
 
     def test_reprocessing_a_window_twice_sends_identical_rows(self):
         self.store.write(positions=track())

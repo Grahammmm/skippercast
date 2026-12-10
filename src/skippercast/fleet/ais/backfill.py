@@ -255,7 +255,7 @@ def backfill(region, worker, *, first: date, last: date, root: Path | None = Non
     bbox = bbox_of(region.ais)
     now = _now_ms(now_ms)
     # Live tracking paused (process.live_positions_paused): keep the stored days, as the processor does.
-    kept = process.live_positions_paused(root, now, "aisstream")
+    kept = process.live_positions_paused(root, now)
     counts: dict = {"source": SOURCE_ID, "rights": RIGHTS, "window": [first.isoformat(), last.isoformat()],
                     "mmsis": len(wanted), "retention": {"paused": True} if kept else retention(root, region, now)}
     days, missing, failed = [], [], []

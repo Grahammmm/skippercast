@@ -666,10 +666,10 @@ def push_aggregates(ctx: Context, seasons: Iterable[str], allow_prune: bool = Fa
     return counts
 
 
-def live_positions_paused(root: Path, now_ms: int, source: str) -> bool:
-    """Preserve raw history while paused, including if the listener has stopped."""
-    if source != "aisstream":
-        return False
+def live_positions_paused(root: Path, now_ms: int) -> bool:
+    """Preserve raw history while paused, including if the listener has stopped.
+
+    The region's live AIS pause, whatever source a run processes: it gates every raw-history deletion."""
     from .sources.aisstream import AISSTREAM_PAUSE_AT  # not from the listener module (HookTests)
     automatic_pause = now_ms >= AISSTREAM_PAUSE_AT * 1000 or (root / "aisstream-paused.json").exists()
     try:
@@ -690,7 +690,8 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
         clock: Callable[[], float] | None = None) -> dict:
     """One processor run (module docstring); ``window`` re-runs only that departure window.
 
-    ``clock`` (seconds) is read again just before retention to decide the live-feed pause, so a
+    ``clock`` (seconds) is read again just before each retention step (live store, then backfill
+    store) to decide the region's live-feed pause, whatever ``source`` the run processes, so a
     run that starts before the aisstream cutoff and reaches retention after it keeps history; a
     fixed ``now_ms`` without a ``clock`` holds that time throughout."""
     if source not in STORES:
@@ -725,15 +726,18 @@ def run(region, worker: Worker, *, root: Path | None = None, now_ms: int | None 
             raise ValueError("historical target selection changed; retry with the current approved identities")
         counts["trips"], seasons = push_trips(ctx, targets, window)
         counts["aggregates"] = push_aggregates(ctx, seasons, allow_prune)
-        if window is None and not live_positions_paused(root, max(now, round(clock() * 1000)), source):
+        def paused() -> bool:   # read the clock again before each deletion; ages still use the run's ``now``
+            return live_positions_paused(root, max(now, round(clock() * 1000)))
+        if window is None and not paused():
             try:
                 result = ctx.store.apply_retention(retention_limits(region), today=datetime.fromtimestamp(
                     now / 1000, timezone.utc).date())
                 counts["retention"] = {"deleted": len(result.deleted_files), "emptied": len(result.emptied)}
             except FileNotFoundError:   # the listener's own retention removed a file first; the next run finishes
                 counts["retention"] = {"raced": True}
-            from .backfill import retention as backfill_retention   # lazy: backfill imports this module
-            counts["backfill_retention"] = backfill_retention(root, region, now)
+            if not paused():   # live retention can take long enough to cross the cutoff
+                from .backfill import retention as backfill_retention   # lazy: backfill imports this module
+                counts["backfill_retention"] = backfill_retention(root, region, now)
         if window is None:
             worker.post("activity", {"region": region.id, "processed": {"run_id": ctx.run_id, "counts": counts}})
         state.log_run(ctx.run_id, ctx.computed_at, iso_utc(round(time.time() * 1000)), counts)
