@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New region builds can opt into lighter metre depth contours (1 m spacing through 10 m, then 5 m). The map drops crowded lines at lower zooms. Existing region assets are unchanged.
+
 - Fish Brain (admin preview): the spot and week rules gate now reads every row the rules table holds for a target, not the first by name. Central surfperch has three rows (all surfperch, redtail, shiner), so a surfperch trip can read go only once an admin has confirmed all three; rows that disagree on a day (the January boat rockfish closure beside the shore exemption) read "check the current CDFW rules", never open. Early, unproven.
 
 - Fish Brain (admin preview): a go on a beach with more than one stretch now names the stretch it checked, by its two ends ("Fish the public Cayucos sandy shore, the 511 m stretch from 35.44863° N, 120.90635° W to 35.44594° N, 120.90189° W, on ..."), instead of sending the angler to the whole beach, whose other stretches may face the waves differently. The answer also says the other stretches were not the one chosen. A one-stretch beach reads as before.

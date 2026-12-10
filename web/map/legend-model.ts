@@ -42,7 +42,7 @@
 import type {NearshoreStyle} from './nearshore-paint.ts';
 import {NEARSHORE_LOOKS, NEARSHORE_STYLE} from './nearshore-style.gen.ts';
 
-export type ContourSet = 'v1' | 'ft-v2' | 'ft-v3';
+export type ContourSet = 'v1' | 'ft-v2' | 'ft-v3' | 'm-v1';
 export type LegendTheme = 'dark' | 'light';
 
 /** The always-present footer id (today's `legend.notForNav`). */
@@ -196,8 +196,8 @@ const V3 = {
 
 /** An absent `set` is a v1 file. Any other unknown value throws rather than show copy that may be wrong. */
 export function contourCopy(set: ContourSet | undefined): ContourCopy {
-  if (set !== undefined && set !== 'v1' && set !== 'ft-v2' && set !== 'ft-v3') throw new RangeError(`Unknown contour set: ${String(set)}`);
-  const ids = set === 'ft-v3' ? V3 : set === 'ft-v2' ? V2 : V1;
+  if (set !== undefined && set !== 'v1' && set !== 'ft-v2' && set !== 'ft-v3' && set !== 'm-v1') throw new RangeError(`Unknown contour set: ${String(set)}`);
+  const ids = set === 'm-v1' ? {...V3, basis: 'layer.depth-contours.metre.basis', legend: ['layer.depth-contours.metre.legend0', V2.legend[1]], plannerText: 'layer.depth-contours.metre.planner'} : set === 'ft-v3' ? V3 : set === 'ft-v2' ? V2 : V1;
   return {set: set ?? 'v1', label: ids.label, summary: ids.summary, basis: ids.basis,
     legend: [ids.legend[0], ids.legend[1]], plannerLabel: ids.plannerLabel, plannerText: ids.plannerText,
     notForNavigation: NOT_FOR_NAVIGATION_ID};

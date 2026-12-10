@@ -40,6 +40,7 @@ The published form groups lines by their exact properties into one
 MultiLineString per (source, depth), so a click on any line reads its own
 source, survey date and datum. Coordinates have 5 decimals (about 1 m).
 """
+from bisect import bisect_right
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -61,6 +62,24 @@ CELL_M = 16
 DECIMALS = 5
 FT_V2 = 'ft-v2'
 FT_V3 = 'ft-v3'
+M_V1 = 'm-v1'
+M_SHELF_LIMIT = 90  # Stay within the existing 300 ft shelf.
+METRE_ZOOMS = range(8, 25)
+M_LEVELS = {d: d % 5 == 0 for d in (*range(1, 11), *range(15, M_SHELF_LIMIT + 1, 5))}
+
+
+def metre_rule(p, view):
+    """m-v1 uses the kit's survey edge and one spacing-gated contour tier."""
+    zoom = p.get('minzoom')
+    if type(zoom) is not int or zoom not in METRE_ZOOMS or 'maxzoom' in p or 'depth_ft' in p:
+        return False
+    depth, cell = p.get('depth_m'), p.get('native_cell_m')
+    if p.get('kind') == 'survey-edge':
+        return ('depth_m' not in p and zoom == view['contours']['tiers'][0]['min_zoom']
+                and p.get('index') is False)
+    return (p.get('kind') == 'contour' and p.get('tier') == 'metre' and p.get('estimated') is True
+            and type(cell) in (int, float) and 0 < cell <= 16
+            and type(depth) is int and depth in M_LEVELS and p.get('index') is M_LEVELS[depth])
 
 
 def v3_levels(tier):
@@ -143,7 +162,7 @@ SURVEY_DATE = re.compile(r'([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?')
 
 def size_budgets(collection) -> tuple[int, int]:
     """Return the full and overview byte limits for the full collection's set."""
-    if collection['provenance'].get('set') in (FT_V2, FT_V3):
+    if collection['provenance'].get('set') in (FT_V2, FT_V3, M_V1):
         return V2_MAX_BYTES, V2_OVERVIEW_MAX_BYTES
     return MAX_BYTES, OVERVIEW_MAX_BYTES
 
@@ -231,6 +250,8 @@ def trace(grid, depths, squares=False):
     that traced the segment from points[k] to points[k + 1], even where that segment lies on a shared edge.
     """
     wanted = sorted(set(depths))
+    if not wanted:
+        return {}
     links, cell = {d: {} for d in wanted}, {d: {} for d in wanted}
     rows, cols = len(grid), len(grid[0]) if grid else 0
     for r in range(rows - 1):
@@ -240,7 +261,7 @@ def trace(grid, depths, squares=False):
             if None in v:
                 continue
             low, high = min(v), max(v)
-            crossing = [d for d in wanted if low < d <= high]
+            crossing = wanted[bisect_right(wanted, low):bisect_right(wanted, high)]
             if not crossing:
                 continue
             nodes = ((r, c), (r, c + 1), (r + 1, c + 1), (r + 1, c))
@@ -390,7 +411,7 @@ def _read_reviewed_pointer(root, region_id):
 
 
 def _is_modern_contour(provenance):
-    return isinstance(provenance, dict) and provenance.get('set') in (FT_V2, FT_V3)
+    return isinstance(provenance, dict) and provenance.get('set') in (FT_V2, FT_V3, M_V1)
 
 
 def _pointer_source_ids(pointer):
@@ -472,9 +493,10 @@ def _check(collection, region, sources, allowed, *, binding=_bound_bathymetry, s
         raise ValueError(f"Depth contours for {region['id']} are not its FeatureCollection")
     v2 = provenance.get('set') == FT_V2
     v3 = provenance.get('set') == FT_V3
-    if 'set' in provenance and not (v2 or v3):
+    metre = provenance.get('set') == M_V1
+    if 'set' in provenance and not (v2 or v3 or metre):
         raise ValueError(f"Depth contours for {region['id']} have an unknown contour set")
-    if v3:
+    if v3 or metre:
         view = view if view is not None else v3_view(provenance.get('contours'))
         intervals_ok = provenance.get('contours') == view.digest('contours')
     elif v2:
@@ -483,7 +505,10 @@ def _check(collection, region, sources, allowed, *, binding=_bound_bathymetry, s
         intervals_ok = provenance.get('interval_ft') == INTERVAL_FT
     if provenance.get('features') != len(collection['features']) or not intervals_ok:
         raise ValueError(f"Depth contours for {region['id']} have incomplete provenance")
-    if provenance.get('shelf_limit_ft') != (V2_SHELF_LIMIT_FT if v2 or v3 else SHELF_LIMIT_FT) or provenance.get('units') != 'ft':
+    if metre:
+        if provenance.get('units') != 'm' or provenance.get('shelf_limit_m') != M_SHELF_LIMIT or 'shelf_limit_ft' in provenance:
+            raise ValueError(f"Depth contours for {region['id']} do not state metres and the shelf limit")
+    elif provenance.get('shelf_limit_ft') != (V2_SHELF_LIMIT_FT if v2 or v3 else SHELF_LIMIT_FT) or provenance.get('units') != 'ft':
         raise ValueError(f"Depth contours for {region['id']} do not state feet and the shelf limit")
     bound = set(region.get('source_bindings', {}).get('bathymetry', [])) if selected is None else selected
     listed = {str(s.get('source_id')): s for s in provenance.get('sources', [])}
@@ -518,6 +543,8 @@ def _check(collection, region, sources, allowed, *, binding=_bound_bathymetry, s
             raise ValueError(f"Depth contour {feature.get('id')} has an unknown provenance class")
         if v2:
             _check_v2_zoom(feature, p, entry)
+        if metre and not metre_rule(p, view):
+            raise ValueError(f"Depth contour {feature.get('id')} has an invalid m-v1 tier or depth")
         if p['kind'] == ec.UNRESOLVED_KIND:
             _check_area(feature, p, geometry, region)
             continue
@@ -525,7 +552,7 @@ def _check(collection, region, sources, allowed, *, binding=_bound_bathymetry, s
             depth = p.get('depth_ft')
             if v3 and v3_rule(p, view) is None:
                 raise ValueError(f"Depth contour {feature.get('id')} has an invalid ft-v3 tier or depth")
-            if not (v2 or v3) and (not isinstance(depth, int) or isinstance(depth, bool) or depth <= 0 or depth % INTERVAL_FT
+            if not (v2 or v3 or metre) and (not isinstance(depth, int) or isinstance(depth, bool) or depth <= 0 or depth % INTERVAL_FT
                            or depth > SHELF_LIMIT_FT or p.get('index') is not (depth % INDEX_FT == 0)):
                 raise ValueError(f"Depth contour {feature.get('id')} is not a {INTERVAL_FT} ft shelf contour")
             # A filled or verified run says so in its id; a measured run (or one without provenance) never does.
@@ -593,9 +620,9 @@ def overview_contours(collection, tolerance_m=OVERVIEW_TOLERANCE_M):
     west, south, east, north = collection['provenance']['bounds']
     scale = (111_320 * math.cos(math.radians((south + north) / 2)), 110_540)
     features = []
-    v3 = collection['provenance'].get('set') == FT_V3
+    v3 = collection['provenance'].get('set') in (FT_V3, M_V1)
     for feature in collection['features']:
-        if collection['provenance'].get('set') in (FT_V2, FT_V3) and feature['properties']['minzoom'] >= OVERVIEW_MAX_ZOOM + 1:
+        if collection['provenance'].get('set') in (FT_V2, FT_V3, M_V1) and feature['properties']['minzoom'] >= OVERVIEW_MAX_ZOOM + 1:
             continue  # app zoom is one more than MapLibre zoom; these features need only the full form.
         if v3:
             # Native clipping must survive the overview projection; an unconstrained

@@ -561,6 +561,49 @@ function v3Fixture() {
       make('z15', 15, 5, false, 2), make('pier', 16, 10, true, 1)]};
 }
 
+function metreFixture() {
+  const file = v3Fixture();
+  Object.assign(file.provenance, {set: 'm-v1', units: 'm', shelf_limit_m: 90});
+  file.features = [1, 5, 10, 15, 90].map((depth, i) => {
+    const f = clone(file.features[0]);
+    delete f.properties.depth_ft; delete f.properties.maxzoom;
+    Object.assign(f.properties, {depth_m: depth, tier: 'metre', index: depth % 5 === 0, minzoom: 8 + i, native_cell_m: 16});
+    return f;
+  });
+  return file;
+}
+
+test('metre contract fails closed and renders zoom-filtered unlabelled lighter lines', async t => {
+  const file = metreFixture(), anchor = pointer('v1');
+  const assess = f => assessContours(f, 'morro-bay', TODAY, anchor);
+  assert.equal(assess(file).status, 'drawn');
+  assert.equal(assessContours(file, 'morro-bay', TODAY).status, 'failed');
+  assert.equal(assessContours(file, 'morro-bay', '2099-01-01', anchor).status, 'withheld');
+  for (const change of [p => p.depth_m = 11, p => p.depth_m = 91, p => p.depth_ft = 3,
+    p => p.index = true, p => p.minzoom = 7, p => p.minzoom = 8.5, p => p.maxzoom = 15,
+    p => p.native_cell_m = 17, p => p.tier = 'z13']) {
+    const bad = clone(file); change(bad.features[0].properties); assert.equal(assess(bad).status, 'failed');
+  }
+  const held = clone(file); held.provenance.publication_held = true; assert.equal(assess(held).status, 'failed');
+  const overlay = contoursOverlay(sentinel, assess(file).data);
+  assert.ok(!overlay.layers.some(l => l.id === DEPTH_LABEL || l.id === 'depth-contours-label-fallback'));
+  assert.deepEqual(overlay.layers.find(l => l.id === DEPTH_LINE).paint['line-opacity'], ['interpolate', ['linear'], ['zoom'], 10, 0.1875, 14, 0.26249999999999996]);
+  const {layer, visible} = setup(t, {files: {[depthContoursURL('morro-bay')]: file, [depthContoursOverviewURL('morro-bay')]: file, 'catalog/relief/morro-bay.json': anchor}});
+  camera.value = {...camera.value, zoom: 9}; await flush();
+  assert.deepEqual(visible().map(f => f.properties.depth_m), [1, 5]);
+  assert.match(layer.pick.mark(DEPTH_HIT, file.features[1].properties).reading, /5 m below/);
+  const mark = layer.pick.mark(DEPTH_HIT, file.features[1].properties);
+  for (const lang of ['en', 'es']) {
+    await prepareCatalogue(lang);
+    const resolved = resolveMarkCopy(mark, lang);
+    assert.match(resolved.name, /5 m/);
+    assert.doesNotMatch(JSON.stringify(resolved), /\bft\b/);
+  }
+  assert.equal(layer.pick.mark(DEPTH_HIT, file.features[2].properties), null);
+  camera.value = {...camera.value, zoom: 10}; await flush();
+  assert.deepEqual(visible().map(f => f.properties.depth_m), [1, 5, 10]);
+});
+
 // A baked-only roll and rollback must follow the contours digest, never the baked key or previous.style.
 test('ft-v3 validates against the current producer pointer, not the look or rollback lineage', () => {
   const file = v3Fixture(), assess = (data, p) => assessContours(data, 'morro-bay', TODAY, p).status;

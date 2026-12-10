@@ -326,6 +326,34 @@ def test_selected_v3_pier_requires_attested_native_eligibility(builder, tmp_path
     assert ('pier' in tiers) is expect_pier
 
 
+def test_metre_selected_coned_original_is_not_mistaken_for_certification(builder, tmp_path):
+    import numpy as np
+    from rasterio.transform import from_origin
+    from skippercast import style
+    from skippercast.relief import contours
+
+    _, source = builder
+    ident = 'usgs-coned-ca-8657'
+    source = {**source, contours.SPACING_MAP: {}}
+    source.pop('native_resolution_m', None)
+    grid = write_grid(tmp_path / 'coned.tif', np.tile(np.linspace(-0.2, -20, 100, dtype='float32'), (30, 1)),
+                      'EPSG:32610', from_origin(690000, 3915000, 1, 1))
+    row = {'id': 'coned-tile', 'source_id': ident, 'sha256': digest(grid), 'priority_class': 'compiled',
+           'resolution_m': 1, 'support_class_cap': 2, 'value_convention': 'elevation_positive_up',
+           'vertical_datum': 'MLLW'}
+    region = {'id': 'morro-bay', 'bounds': [-122, 34, -120, 36]}
+    view = style.load().view('contours')
+    tool = contours.producer()
+    entry = (row, grid, None, None, None)
+    legacy = contours._trace_v3_grid(tool, view, region, source, set(), entry)
+    assert legacy[2] and not legacy[3]  # Unreviewed original spacing still withholds ft-v3.
+    metre = contours._trace_v3_grid(tool, view, region, source, set(), entry, metre=True)
+    assert metre[3] and all(f['properties']['tier'] == 'metre' for f in metre[3])
+    assert metre[4] is None and metre[-1] is None  # No measured edge or coverage evidence.
+    bad = ({**row, 'resolution_m': 2}, grid, None, None, None)
+    assert not contours._trace_v3_grid(tool, view, region, source, set(), bad, metre=True)[3]
+
+
 def v3_selected_job(builder, tmp_path, *, convention='elevation_positive_up', native=None, tile_res=None,
                     sidecar_on=True, cell=1, upsample=1, distinct_original=False):
     import numpy as np
@@ -822,6 +850,14 @@ def test_region_stage_preserves_siblings_and_refuses_ineligible_mosaic_cells(tmp
                 assert gen != prior
                 release = json.loads((r.dir / 'release' / gen / 'release.json').read_bytes())
                 assert release['style']['contours'] == new_entry['digests']['contours']
+        index['default'] = base_version
+        index_path.write_bytes(receipts.canonical(index))
+        assert cli.main(args + ['--set', 'm-v1']) == 0
+        metre_receipt = receipts.check(r, 'contours').receipt
+        assert metre_receipt is not None
+        assert metre_receipt['params']['set'] == 'm-v1'
+        metre = json.loads((r.dir / 'layers/contours/contours.geojson').read_bytes())
+        assert metre['provenance']['units'] == 'm' and set(qa.contour_counts(metre, r.id)) >= {'5', '10', '15'}
         return
     assert receipt['params'].keys() == {'set', 'refused_sources'}
     assert receipt['params']['set'] == dc.FT_V2
