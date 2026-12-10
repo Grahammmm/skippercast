@@ -1,6 +1,6 @@
 {
   "region": "san-pedro-orange-county",
-  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. In this frame every NOAA CUSP row naming an NGS project leaves SRC_CITA blank (census 2026-12-07 of N30W120, cusp-bulk-20261130), so the approved-subset gate admitted no line; these project IDs are admitted as named. Six NOAA rows without a SOURCE_ID (four 2010-05-01 USDA-FSA photography, HOR_ACC 9 m; two 2020 rows without a citation, HOR_ACC 16-18 m) are the only NOAA lines closing the shore there and are listed approximate.",
+  "note": "HOLDS S1: the official NOAA shoreline; where sources disagree, mark it approximate. In this frame every NOAA CUSP row naming an NGS project leaves SRC_CITA blank (census 2026-12-07 of N30W120, cusp-bulk-20261130), so the approved-subset gate admitted no line; these project IDs are admitted as named. Six NOAA rows without a SOURCE_ID (four 2010-05-01 USDA-FSA photography, HOR_ACC 9 m; two 2020 rows without a citation, HOR_ACC 16-18 m) are the only NOAA lines closing the shore there and are listed approximate. AGE-2225 (2026-12-09): 23 more NOAA rows without a SOURCE_ID are the only lines on the harbour rims and are admitted as approximate too: 1-13 (no citation, 2016-2024, HOR_ACC 5-18 m), 192 (ESRI - USGS 2004, 8.19 m) and 693 (USDA-FSA 2010, 9 m) close Anaheim Bay, Huntington Harbour and Alamitos Bay; 863-865 (no citation, 2010, 10 m) and 1292-1296 (USDA-FSA 2012, 9 m) close Dana Point Harbor. Without them those harbours join the land face and are cut off at their entrances.",
   "admit_blank_citation_source_ids": [
     "DM10341",
     "DM10342",
@@ -28,10 +28,33 @@
     {
       "cell": "N30W120",
       "rows": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        192,
+        693,
         777,
         778,
         779,
         786,
+        863,
+        864,
+        865,
+        1292,
+        1293,
+        1294,
+        1295,
+        1296,
         1372,
         1374
       ]

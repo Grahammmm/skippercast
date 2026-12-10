@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "region": "san-pedro-orange-county",
+  "note": "Approximate closures across openings in the official NOAA CUSP shoreline: three channel bank pairs end open inland 41-84 m apart; each closure joins NOAA shoreline at both ends.",
+  "closures": [
+    {
+      "id": "los-cerritos-channel",
+      "name": "Los Cerritos Channel (near Studebaker Rd)",
+      "line": [[-118.10389, 33.77823], [-118.10342, 33.77783]]
+    },
+    {
+      "id": "san-gabriel-river",
+      "name": "San Gabriel River",
+      "line": [[-118.09816, 33.77259], [-118.09728, 33.77241]]
+    },
+    {
+      "id": "huntington-harbour-edinger",
+      "name": "Huntington Harbour channel at Edinger Ave",
+      "line": [[-118.05117, 33.73048], [-118.05115, 33.73011]]
+    }
+  ]
+}
