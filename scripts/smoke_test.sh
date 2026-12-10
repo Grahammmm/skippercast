@@ -39,9 +39,18 @@ has "$health" '"service":"SkipperCast"' || fail "/api/health did not identify Sk
 revision_ok || fail 'site did not serve the expected Worker revision'
 if [ -n "${SMOKE_COMMIT:-}" ]; then
   rollout="${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
-  get "$SITE/deploy.json?smoke=$rollout-${SMOKE_VERSION:-promoted}" |
-    jq -e --arg sha "$SMOKE_COMMIT" --arg rollout "$rollout" '.commit == $sha and .rollout == $rollout' >/dev/null ||
-    fail 'deploy.json did not confirm the expected commit and rollout attempt'
+  # A pinned request reaches the candidate at once. Right after promotion an unpinned request can still
+  # reach the previous version for a few seconds (deploy runs 48533084770, 48596120847 rolled back a good
+  # deploy that way), so it is read again, up to 12 tries.
+  tries=1; [ -n "${SMOKE_VERSION:-}" ] || tries=12
+  for attempt in $(seq 1 "$tries"); do
+    if get "$SITE/deploy.json?smoke=$rollout-${SMOKE_VERSION:-promoted}-$attempt" |
+      jq -e --arg sha "$SMOKE_COMMIT" --arg rollout "$rollout" '.commit == $sha and .rollout == $rollout' >/dev/null; then
+      break
+    fi
+    [ "$attempt" -lt "$tries" ] || fail "deploy.json did not confirm the expected commit and rollout attempt ($attempt tries)"
+    echo "Waiting for deploy.json to confirm rollout $rollout (try $attempt)…"; sleep "${SMOKE_RETRY_SLEEP:-10}"
+  done
 fi
 echo "health ok (build ${served:-unknown})"
 
