@@ -3,8 +3,9 @@
 // inputs; (2) reversing a beach line's vertex order changes no stretch, facing or fan; (3) the Estero Bay pair the first trial
 // compares has measured facings and differs in shelter: Cayucos (behind Point Estero) is blocked toward the WNW-NW where open
 // Morro Strand is not; (4) the two Port San Luis cells sit in a reviewed public area, reach it by water-only corridors, and lie
-// outside the 33 CFR 165.1155 Diablo Canyon security zone; (5) no shore record carries a coordinate (sea cells keep only an
-// internal centre for the closure screen). Offline.
+// outside the 33 CFR 165.1155 Diablo Canyon security zone; (5) no shore record carries a coordinate except its two `ends`
+// (wave 2 n: first and last vertex, so a go can name the stretch; sea cells keep only an internal centre for the closure
+// screen). Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -198,7 +199,7 @@ test('replay: reversed line order changes nothing; a southern swell changes inci
   assert.equal(go.decision, 'go');
   assert.deepEqual(go.window, {start: '08:30', end: '10:30'});
   assert.equal(go.where.area, 'Cayucos sandy shore');
-  assert.match(go.instruction, /^Fish the public Cayucos sandy shore on 2026-12-10, 08:30-10:30 Pacific\.$/);
+  assert.match(go.instruction, /^Fish the public Cayucos sandy shore, the \d+ m stretch from 35\.\d{5}° N, 120\.\d{5}° W to 35\.\d{5}° N, 120\.\d{5}° W, on 2026-12-10, 08:30-10:30 Pacific\.$/);
   assert.ok(!go.unknowns.some(u => u.id === 'local_surf'));
   assert.equal(evaluateSpot(shore('cayucos-beach'), inputs({local_surf: surfCheck(4)})).decision, 'skip');
   const removed = evaluateSpot(shore('cayucos-beach'), inputs());
@@ -358,8 +359,13 @@ test('the replay runs as of a common snapshot and rejects evidence from its futu
   assert.equal(evaluateSpot(SKIFF, inputs({as_of: '2026-12-08T19:00:00Z'})).decision, 'no-call', 'a replay before the forecast issue');
 });
 
-test('no shore record carries a coordinate', () => {
-  const text = JSON.stringify(INDEX.shore);
+test('no shore record carries a coordinate other than its two ends', () => {
+  // Wave 2 (n): `ends` (first and last vertex, so a go can name the stretch it assessed) is the only geometry allowed.
+  const text = JSON.stringify(INDEX.shore.map(({ends, ...s}) => s));
   assert.doesNotMatch(text, /-1[12]\d\.\d{3}/, 'no longitude');
   assert.doesNotMatch(text, /"coordinates"|"latitude"|"longitude"/);
+  for (const s of INDEX.shore) {
+    assert.equal(s.ends.length, 2, s.id);
+    for (const [lon, lat] of s.ends) assert.ok(lon > -121.5 && lon < -120.4 && lat > 34.9 && lat < 35.9 && Number(lon.toFixed(5)) === lon && Number(lat.toFixed(5)) === lat, `${s.id} end ${lon},${lat}`);
+  }
 });

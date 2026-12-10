@@ -281,6 +281,8 @@ export function shoreStretches(f, at) {
       out.push({id: ps.length === 1 ? sid : `${sid}.${k + 1}`, habitat_id: p.id, area: p.name, area_id: p.areaId, substrate: p.substrate, shore_class: p.shoreClass,
         substrate_source: `NOAA ESI ${p.sourceYear}`, length_m: round(ps.length === 1 ? s.length : length), vertices: q.points.length,
         ...(ps.length === 1 ? {} : {piece_of: {id: sid, vertices: [q.from, q.to]}}),
+        // Wave 2 (n): the stretch's first and last vertex ([lon, lat], 5 decimals), so a go can name the part it assessed.
+        ends: [q.points[0], q.points[q.points.length - 1]].map(([lon, lat]) => [round(lon, 5), round(lat, 5)]),
         normal_deg: a.normal, normal_spread_deg: a.normal === null ? null : a.spread, fan: fanText,
         access: (p.access ?? []).map(x => ({id: x.id, name: x.name, public: x.publicAccess === true, checked_at: x.checkedAt ?? null, note: x.note ?? null})),
         unknowns});

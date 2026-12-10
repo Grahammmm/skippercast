@@ -67,8 +67,10 @@ test('a beach that lies in or touches only Cambria SMCA is answered, and a go na
   for (const how of ['touches', 'inside']) {
     const r = shore([{name: 'Cambria SMCA', how}]);
     assert.equal(r.decision, 'go', `${how}: ${r.reasons.join(' | ')}`);
-    assert.match(r.instruction, new RegExp(`^Fish the public Cayucos sandy shore on 2026-12-10, \\d\\d:\\d\\d-\\d\\d:\\d\\d Pacific ${esc(CAMBRIA_RULE)}\\.$`));
-    assert.deepEqual(r.where, {area: 'Cayucos sandy shore'}, 'the whole beach: every part of it is in an area that allows the take, or in none');
+    assert.match(r.instruction, new RegExp(`^Fish the public Cayucos sandy shore, the \\d+ m stretch from [^,]+, [^,]+ to [^,]+, [^,]+, on 2026-12-10, \\d\\d:\\d\\d-\\d\\d:\\d\\d Pacific ${esc(CAMBRIA_RULE)}\\.$`));
+    // The take record clears the whole beach; wave 2 (n) still names the stretch the exposure check chose.
+    assert.equal(r.where.area, 'Cayucos sandy shore');
+    assert.match(r.where.sector, /^the \d+ m stretch from /);
     const u = r.unknowns.filter(x => x.id === 'mpa_take');
     assert.equal(u.length, 1);
     assert.equal(u[0].why, `this beach ${how === 'inside' ? 'lies in' : 'touches'} Cambria SMCA, where 14 CCR 632(b)(89) allows recreational take under the general sport fishing rules (CDFW's posted text, reviewed 2026-12-08); not a legal finding: check the CDFW rules and map before fishing, and keep to what that area allows`);
@@ -79,15 +81,18 @@ test('a beach that lies in or touches only Cambria SMCA is answered, and a go na
   assert.equal(clear.decision, 'go');
   assert.ok(!clear.unknowns.some(x => x.id === 'mpa_take'));
   assert.ok(!clear.instruction.includes('allows'));
-  // A day that also screened its stretches (the served days do, wave 2 m): with only allowing areas the whole beach is
-  // answered, never cut to one stretch.
+  // A day that also screened its stretches (the served days do, wave 2 m): with only allowing areas the beach is not cut to
+  // the screened clear stretch; wave 2 (n) names the stretch the exposure check chose, by the index's ends.
   const ids = INDEX.shore.filter(s => s.habitat_id === 'cayucos-beach' && s.normal_deg !== null && s.normal_spread_deg && !s.unknowns.some(u => u.id === 'aspect')).map(s => s.id);
   assert.ok(ids.length >= 2);
   const screened = Object.fromEntries(ids.map((id, i) => [id, i ? CAMBRIA : []]));
   const day = {...withHits(CAMBRIA, screened), closures: {...withHits(CAMBRIA, screened).closures, ends: {[ids[0]]: [[-120.9, 35.45], [-120.9, 35.451]]}}};
   const whole = evaluateSpot(SHORE, {index: INDEX, day, rules: [{species: 'surfperch', checked: '2026-11-30'}], local_surf: shoreSurf(2), mpa_take: TAKE});
   assert.equal(whole.decision, 'go');
-  assert.deepEqual(whole.where, {area: 'Cayucos sandy shore'});
+  assert.equal(whole.where.area, 'Cayucos sandy shore');
+  assert.deepEqual(whole.where, evaluateSpot(SHORE, {index: INDEX, day: DAY, rules: [{species: 'surfperch', checked: '2026-11-30'}], local_surf: shoreSurf(2)}).where,
+    'the same stretch as with no area at all');
+  assert.ok(!whole.where.sector.includes('35.45000° N, 120.90000° W'), 'never the screen\'s clear stretch');
   assert.ok(!whole.unknowns.some(x => x.id === 'mpa_boundary'));
   assert.ok(whole.instruction.endsWith(`Pacific ${CAMBRIA_RULE}.`));
   // Without the record the same day answers only the clear stretch (wave 2 m), with no take line.

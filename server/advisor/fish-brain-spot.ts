@@ -63,6 +63,10 @@
 // (recreational finfish, north of 35° 19.700' N: only a structure whose whole screening circle lies north of it; never a
 // beach, whose extent is not held here). A go there names the area and its rule. A record reviewed after the replay
 // time, a target it does not cover or any other area still blocks as before; boat and kayak sea cells are unchanged.
+//
+// Wave 2 n (AGE-2378): a go on a beach with more than one stretch names the stretch it assessed by its two ends (the
+// index's `ends`), in the instruction, where.sector and a `stretch` unknown; it never sends the angler to the whole beach,
+// whose other stretches may face the waves differently. A one-stretch beach, or an index without ends, reads as before.
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
 import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
@@ -78,6 +82,8 @@ export interface ShoreStretch {
   id: string; habitat_id: string; area: string; area_id: string; substrate: string; shore_class: string; length_m: number;
   normal_deg: number | null; normal_spread_deg: [number, number] | null; fan: string | null;
   access: {id: string; name: string; public: boolean; checked_at: string | null}[]; unknowns: Unknown[];
+  /** Wave 2 (n): the stretch's first and last vertex ([lon, lat]); a go names the stretch it assessed by them. */
+  ends?: [[number, number], [number, number]];
 }
 export interface SeaCell {
   id: string; launch: string; launch_name: string; area: string; sector: string; forecast_point: string; corridor_nmi: number;
@@ -465,13 +471,17 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const end = best.s + req.fish_min;
   const part = outside.length ? endsOf(ends?.[best.stretch.id]) : null;
   const only = part ? `the ${best.stretch.length_m} m stretch from ${part[0]} to ${part[1]}` : null;
+  // Wave 2 (n): a beach with more than one stretch: a go names the one it assessed (the index's ends), never the whole beach.
+  const own = !only && all.length > 1 ? endsOf(best.stretch.ends) : null;
+  const named = own ? `the ${best.stretch.length_m} m stretch from ${own[0]} to ${own[1]}` : null;
   const tw = blocking.length ? null : takeWords(take.allowed, 'beach');
   const goUnknowns = [...placed.unknowns, ...(only ? [{id: 'mpa_boundary', why: `this answer is for ${only} only, at least 200 m outside ${areas} on the published CDFW map, not a legal finding; the rest of this beach was not assessed for it, and where the boundary meets the beach is not marked here: check it on the CDFW map before fishing`}] : []),
+    ...(named ? [{id: 'stretch', why: `this answer is for ${named} only, the part of this beach that ranked best; the other ${all.length - 1} stretch${all.length > 2 ? 'es' : ''} here may face the waves differently, so fish this part`}] : []),
     ...(tw ? [tw.unknown] : [])];
   return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`],
     {...placed, unknowns: goUnknowns}),
-    instruction: `Fish the public ${area}${only ? `, only ${only} (at least 200 m outside ${areas}),` : ''} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)},
-    where: only ? {area, sector: only} : {area}, evidence: goEvidence(inp, ph)};
+    instruction: `Fish the public ${area}${only ? `, only ${only} (at least 200 m outside ${areas}),` : named ? `, ${named},` : ''} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)},
+    where: only ? {area, sector: only} : named ? {area, sector: named} : {area}, evidence: goEvidence(inp, ph)};
 }
 
 /** Wave 2 (m): a clear stretch's two ends as words ("35.45012° N, 120.90012° W"), or null when not two finite [lon, lat]. */
