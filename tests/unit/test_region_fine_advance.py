@@ -84,3 +84,24 @@ def test_out_of_order_receipt_refuses(queue):
     receipt.write_text(json.dumps({**jobs()[1], 'rc': 0}))
     with pytest.raises(ValueError, match='out-of-order'):
         fine.advance(jobs(), 'morro-bay', queue)
+
+
+def jobs_in(out, *extra):
+    return [{**job, 'argv': job['argv'][:3] + ['--out', out] + job['argv'][3:] + list(extra)} for job in jobs()]
+
+
+def test_fresh_out_restarts_the_chain_past_another_outs_receipts(queue):
+    old = jobs_in('/old', '--old-flag')
+    (queue / 'done/age2585-fine-morro-bay-tiles.20261210T090000.json').write_text(json.dumps({**old[0], 'rc': 0}))
+    (queue / 'failed/age2585-fine-morro-bay-tiles.20261210T130000.json').write_text(json.dumps({**old[0], 'rc': -15}))
+    (queue / 'done/age2585-fine-morro-bay-contours.20261210T110000.json').write_text(json.dumps({**old[1], 'rc': 0}))
+    assert fine.advance(jobs_in('/new'), 'morro-bay', queue) == 'QUEUED tiles'
+    finish(queue, 'tiles')
+    assert fine.advance(jobs_in('/new'), 'morro-bay', queue) == 'QUEUED contours'
+
+
+def test_same_out_with_other_argv_still_refuses(queue):
+    (queue / 'done/age2585-fine-morro-bay-tiles.20261210T120000.json').write_text(
+        json.dumps({**jobs_in('/new', '--old-flag')[0], 'rc': 0}))
+    with pytest.raises(ValueError, match='does not match'):
+        fine.advance(jobs_in('/new'), 'morro-bay', queue)

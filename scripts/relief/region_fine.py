@@ -174,6 +174,13 @@ def job_for(region, out, args, phase='tiles'):
     return job
 
 
+def out_of(argv):
+    """The --out value of a queue job's argv, or None when it names none."""
+    if isinstance(argv, list) and '--out' in argv[:-1]:
+        return argv[argv.index('--out') + 1]
+    return None
+
+
 def advance(jobs, region, queue=None):
     queue = QUEUE if queue is None else queue
     todo, running = queue / 'todo', queue / 'running'
@@ -209,6 +216,11 @@ def advance(jobs, region, queue=None):
                     match = re.fullmatch(re.escape(stem) + r'(\d{8}T\d{6})(?:-(\d+))?\.json', path.name)
                     if not match:
                         raise ValueError(f'unrecognized {phase} receipt: {path.name}')
+                    # A receipt naming another --out belongs to another output root's chain (a fresh OUT
+                    # restarts the region); it is kept but never read as this chain's result.
+                    other = out_of(json.loads(path.read_text()).get('argv'))
+                    if other is not None and out_of(job['argv']) not in (None, other):
+                        continue
                     results.append(((match[1], int(match[2] or 0)), directory.name, path))
             if results:
                 _, state, path = max(results)
