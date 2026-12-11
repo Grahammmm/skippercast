@@ -141,10 +141,16 @@ def built_zone_tiers(region, out):
 
 def default_survey(region, out):
     """The served survey layers, except a gap companion once this OUT's zone detail has no tier-none area next to
-    surveyed area: survey_gap refuses that detail ("ship no gap companion"), and release may drop the served gap."""
+    surveyed area: survey_gap refuses that detail ("ship no gap companion"), and release may drop the served gap.
+    An all no-survey zone refuses: survey_gap ships no companion for it and release keeps a served gap while any
+    no-survey area is left (prepare_first_central_preview.no_survey_left), so no --survey value could release."""
     survey = served_survey(region)
     if survey == 'detail-and-gap' and (tiers := built_zone_tiers(region, out)) is not None:
-        if 'none' not in tiers or tiers == {'none'}:
+        if tiers == {'none'}:
+            raise ValueError(f'{region}: this OUT\'s zone detail is all no-survey area, so survey_gap ships no '
+                             'companion and a replacement cannot drop the served gap; this fine build cannot '
+                             'release as it is')
+        if 'none' not in tiers:
             return 'detail'
     return survey
 
