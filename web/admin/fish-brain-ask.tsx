@@ -158,8 +158,9 @@ export const CORRECTABLE: Record<string, string[]> = {
   kayak: ['start', 'end', 'paddle_kt', 'range_nmi', 'max_wind_kt', 'max_wave_ft'],
 };
 /** Wave 2 t: the fish a beach or pier answer can be asked for (the server's SHORE_FISH targets, first the default). Wave
- *  2 t2: a place offers its own `fish` (rockfish only from rock, a jetty or a breakwater); this list is the fallback. */
-export const SHORE_FISH = ['surfperch', 'striped bass', 'nearshore rockfish'];
+ *  2 t2: a place offers its own `fish` (rockfish and cabezon only from rock, a jetty or a breakwater); this list is the
+ *  fallback. */
+export const SHORE_FISH = ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon'];
 /** The values the angler set, by the request's own field names; kept in memory only. */
 export type Limits = Record<string, string | number>;
 export interface CorrectField {id: string; label: string; kind: 'time' | 'number' | 'choice'; value: string; options?: string[]}
