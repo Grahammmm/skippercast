@@ -224,6 +224,23 @@ test('wave 2 sh: a head-on train whose shelter is mixed or not measured is vetoe
   }
 });
 
+test('wave 2 sh review: open, mixed and unknown shelter call a train direct at the same shown incidence', () => {
+  // Every Morro Strand stretch faces 270° and every train comes from 330.2°: cos 60.2° = 0.497, shown as 0.5. The mixed or
+  // unknown veto compares the shown value with DIRECT (0.5); an open fan must not call the same train oblique.
+  const area = INDEX.shore.find(s => s.habitat_id === 'morro-strand').area_id;
+  const day = edit(area, h => ({...h, parts: h.parts.map(p => ({...p, from: 330.2}))}));
+  const strandSurf = {'morro-strand': surfCheck(2)['cayucos-beach']};
+  const fanned = c => ({...INDEX, shore: INDEX.shore.map(s => (s.habitat_id === 'morro-strand' ? {...s, normal_deg: 270, normal_spread_deg: [270, 270], fan: c.repeat(36)} : s))});
+  for (const c of ['o', 'm', 'u']) {
+    const r = evaluateSpot(shore('morro-strand'), inputs({index: fanned(c), day, local_surf: strandSurf}));
+    const parts = r.exposure.flatMap(e => e.parts);
+    assert.ok(parts.length && parts.every(p => p.incidence === 0.5), JSON.stringify(parts.map(p => p.incidence)));
+    if (c === 'o') assert.ok(parts.every(p => p.exposure === 'direct'), JSON.stringify(parts.map(p => p.exposure)));
+    assert.equal(r.decision, 'skip', `fan ${c}: ${r.reasons[0]}`);
+    assert.match(r.reasons[0], /head-on to .* from 330° offshore/);
+  }
+});
+
 test('Port San Luis skiff: the nearer sector by fuel; less fuel, a missed return or a mandatory farther sector change the answer', () => {
   const go = evaluateSpot(SKIFF, inputs());
   assert.equal(go.decision, 'go');
