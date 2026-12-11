@@ -5,15 +5,15 @@
 // Worker starts (TEXT_ADVISOR_ENABLED=true for these runs only).
 import {test, expect, checkA11y} from './fixtures.ts';
 
-test('the port page shows the reports, the boats and the seasons, with the chat closed', async ({page, pageErrors}, info) => {
+test('the port page shows aggregate species and seasons without trip details, with the chat closed', async ({page, pageErrors}, info) => {
   expect((await page.goto('/ports/morro-bay'))?.status()).toBe(200);
   await expect(page.locator('h1')).toHaveText('Morro Bay fishing conditions');
   await expect(page).toHaveTitle('Morro Bay fishing conditions · SkipperCast');
   const reports = page.getByRole('region', {name: 'Skipper reports, last 14 days'});
-  await expect(reports.getByRole('link', {name: 'Rita G'})).toHaveAttribute('href', '/boats/e2e-rita-g');
-  await expect(reports).toContainText('45 vermilion, 12 lingcod (2 released)');
-  await expect(reports).toContainText('Another boat');
-  await expect(reports).not.toContainText('Sea Wolf');
+  await expect(reports).toContainText('Skippers reported Rockfish and Lingcod on recent trips out of Morro Bay');
+  await expect(reports).not.toContainText(/45 vermilion|12 lingcod|2 released|Another boat/i);
+  await expect(page.locator('main')).not.toContainText(/Rita G|Sea Wolf/);
+  await expect(page.locator('a[href="/boats/e2e-rita-g"]')).toHaveCount(0);
   const seasons = page.getByRole('region', {name: 'Species and seasons'});
   await expect(seasons.getByRole('listitem').filter({hasText: 'Lingcod'})).toContainText('Open today');
   await expect(seasons.getByRole('listitem').filter({hasText: 'Rockfish'})).toContainText('Under review');

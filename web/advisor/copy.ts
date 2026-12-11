@@ -482,12 +482,12 @@ export interface PageCopy {
   portTitle: (port: string) => string; portDescription: (port: string) => string; portRegion: (region: string) => string;
   portCtaMessage: (port: string) => string; openPortMap: (port: string) => string;
   todayHeading: string;
-  reportsHeading: string; reportsNone: string; reportsUnverifiedNote: string;
+  reportsHeading: string; reportsNone: string; recentCatch: (species: string, port: string) => string;
   conditionsHeading: string; conditionsNone: string; seas: string; wind: string; ride: string;
   seasValue: (range: string, period: number | null) => string; windValue: (range: string, from: string | null) => string;
   comfort: Record<string, string>; rideValue: (word: string) => string;
   advisoriesHeading: string;
-  boatsHeading: (port: string) => string; boatsNone: string;
+
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
   speciesTitle: (name: string) => string; speciesDescription: (name: string) => string; speciesNames: (en: string, es: string) => string;
   idHeading: string; lookalikesHeading: string; idNone: string;
@@ -554,8 +554,8 @@ const PAGES_EN: PageCopy = {
   portCtaMessage: port => `What's biting out of ${port}?`,
   todayHeading: "Today's report",
   reportsHeading: 'Skipper reports, last 14 days',
-  reportsNone: 'No skipper reports in the last 14 days.',
-  reportsUnverifiedNote: 'Another boat: a boat the SkipperCast team has yet to verify.',
+  reportsNone: 'No recent verified catches to share. We don’t know what’s biting here.',
+  recentCatch: (species, port) => `Skippers reported ${species} on recent trips out of ${port}. That’s a report, not a prediction.`,
   conditionsHeading: "Today's fishing window",
   conditionsNone: 'No forecast for today yet.',
   seas: 'Seas',
@@ -566,8 +566,7 @@ const PAGES_EN: PageCopy = {
   comfort: {comfortable: 'Comfortable', bumpy: 'Bumpy', rough: 'Rough'},
   rideValue: word => `${word} for a mid-size center console`,
   advisoriesHeading: 'Advisories',
-  boatsHeading: port => `Boats out of ${port}`,
-  boatsNone: 'No verified boats here yet.',
+
   seasonsHeading: 'Species and seasons',
   seasonsNote: 'From the SkipperCast rules table, checked against CDFW. Open a species for its rules and source.',
   ruleState: {open: 'Open today', closed: 'Closed today', review: 'Under review', unknown: 'Check the rules'},
@@ -690,8 +689,8 @@ const PAGES_ES: PageCopy = {
   portCtaMessage: port => `¿Qué está picando en ${port}?`,
   todayHeading: 'El reporte de hoy',
   reportsHeading: 'Reportes de capitanes, últimos 14 días',
-  reportsNone: 'Sin reportes de capitanes en los últimos 14 días.',
-  reportsUnverifiedNote: 'Otro barco: un barco que el equipo de SkipperCast aún no verifica.',
+  reportsNone: 'No hay capturas recientes verificadas para compartir. No sabemos qué está picando aquí.',
+  recentCatch: (species, port) => `Capitanes reportaron ${species} en salidas recientes desde ${port}. Es un reporte, no un pronóstico.`,
   conditionsHeading: 'La ventana de pesca de hoy',
   conditionsNone: 'Aún no hay pronóstico para hoy.',
   seas: 'Mar',
@@ -702,8 +701,7 @@ const PAGES_ES: PageCopy = {
   comfort: {comfortable: 'Cómodo', bumpy: 'Movido', rough: 'Duro'},
   rideValue: word => `${word} para una lancha mediana de consola central`,
   advisoriesHeading: 'Avisos',
-  boatsHeading: port => `Barcos de ${port}`,
-  boatsNone: 'Aún no hay barcos verificados aquí.',
+
   seasonsHeading: 'Especies y temporadas',
   seasonsNote: 'De la tabla de reglas de SkipperCast, revisada contra CDFW. Abre una especie para ver sus reglas y la fuente.',
   ruleState: {open: 'Abierta hoy', closed: 'Cerrada hoy', review: 'En revisión', unknown: 'Revisa las reglas'},

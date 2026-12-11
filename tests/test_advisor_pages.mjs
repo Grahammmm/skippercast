@@ -1,6 +1,6 @@
 // Text Advisor public pages (TA-W1; docs/plans/text-advisor/08-website.md § Public
-// pages, 05 § The boat page): the escaping template (a boat named <script> renders
-// inert), verified and unverified boats on the port and boat pages, the rules card
+// pages, 05 § The boat page): the escaping template, aggregate port catches,
+// verified and unverified boats on boat pages, the rules card
 // (a stale row says "under review"), 404s for unknown ids, the edge-cache key with
 // the language and the pages version (a bump is a miss), Spanish by ?lang=es and
 // Accept-Language, no percentage and no "hotspot" on any page, the sitemap and
@@ -20,7 +20,7 @@ globalThis.ADVISOR_ASSETS = {'advisor/tokens.css': '/assets/tokens.fedcba9876.cs
 const {default: worker} = await import('../server/index.ts');
 const {pagesDeps, pageCacheKey} = await import('../server/routes/advisor.ts');
 const {html, raw, escapeHtml, jsonLd, pageLanguage} = await import('../server/advisor/pages/render.ts');
-const {withoutSelfLink, portSpeciesKeys} = await import('../server/advisor/pages/port.ts');
+const {portSpeciesKeys} = await import('../server/advisor/pages/port.ts');
 const {SPECIES_PAGE_KEYS, speciesPageKey, pageSafe} = await import('../server/advisor/pages/species.ts');
 const {bumpPagesVersion} = await import('../server/advisor/intake/reports.ts');
 const {PAGES_COPY} = await import('../web/advisor/copy.ts');
@@ -76,7 +76,7 @@ function seed() {
   boat('b-gray', 'gray-example', 'Gray Example', 'pending');
   boat('b-gone', 'gone-boat', 'Gone Boat', 'rejected');
   const report = (id, boatId, date, counts, verified, version = 1, port = 'morro-bay') => sql.prepare(`INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, boatId, 'morro-bay', port, date, 'full-day', 22, JSON.stringify(counts), 'count-text', 'published', verified, version, at, at, at);
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, boatId, 'morro-bay', port, date, 'full-day', 22, JSON.stringify(counts), 'text', 'published', verified, version, at, at, at);
   report('r1', 'b-sea', '2026-09-27', [{label: 'vermilion', species_key: 'rockfish', kept: 45, released: null}, {label: 'lingcod', species_key: 'lingcod', kept: 12, released: 2}], 1, 2);
   report('r2', 'b-evil', '2026-09-26', [{label: 'lingcod', species_key: 'lingcod', kept: 3, released: null}], 1);
   report('r3', 'b-gray', '2026-09-25', [{label: 'lings', species_key: 'lingcod', kept: 7, released: null}], 0);
@@ -120,12 +120,6 @@ test('the page language: ?lang wins, then the first Accept-Language range; Engli
   assert.equal(pageLanguage(u(''), 'es;q=0'), 'en');
 });
 
-test('the daily answer loses its link back to the port page', () => {
-  const url = 'https://skippercast.com/ports/morro-bay?s=txt';
-  assert.equal(withoutSelfLink(`Morro Bay, Mon Sep 28: quiet. Full picture: ${url}`, url), 'Morro Bay, Mon Sep 28: quiet.');
-  assert.equal(withoutSelfLink(`Quiet day. ${url}`, url), 'Quiet day.');
-  assert.equal(withoutSelfLink('No link here.', url), 'No link here.');
-});
 
 test('every page string exists in English and Spanish, and the copy never says hotspot or a percentage', () => {
   assert.deepEqual(Object.keys(PAGES_COPY.es).sort(), Object.keys(PAGES_COPY.en).sort());
@@ -140,9 +134,12 @@ test('every page string exists in English and Spanish, and the copy never says h
 
 // ---- the pages through the Worker --------------------------------------------------------
 
-dbTest('the port page: today, reports (verified linked, the <script> boat inert, unverified as another boat), conditions, boats, seasons', async () => {
+dbTest('the port page renders conditions and seasons, but reports only species from verified first-party catches', async () => {
   noCache();
-  const {db} = seed();
+  const {db, sql} = seed();
+  sql.prepare(`UPDATE advisor_reports SET source='external-fixture', counts_json='[{"label":"EXTERNAL","species_key":"bonito","kept":30}]' WHERE id='r2'`).run();
+  sql.prepare(`UPDATE advisor_reports SET counts_json='[{"label":"COPY THIS","species_key":"albacore","kept":7}]' WHERE id='r3'`).run();
+  sql.prepare(`UPDATE advisor_reports SET counts_json='[{"label":"OLD","species_key":"yellowtail","kept":99}]' WHERE id='r-old'`).run();
   const response = await get('/ports/morro-bay', {...ON, DB: db});
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Content-Type'), 'text/html; charset=utf-8');
@@ -158,22 +155,15 @@ dbTest('the port page: today, reports (verified linked, the <script> boat inert,
   assert.match(page, /<body class="adv-page" data-advisor-page="port" data-region="morro-bay">/);
   assert.match(page, /"@type":"Organization"/);
   assert.match(page, /"@type":"BreadcrumbList"/);
-  // Escaping: the boat's name is text, never markup.
-  assert.ok(!page.includes(EVIL) && !page.includes('<script>alert'), 'no raw <script> from data');
-  assert.ok(page.includes('&lt;script&gt;alert(&quot;boat&quot;)&lt;/script&gt;'), 'the name is escaped');
-  assert.match(page, /<a href="\/boats\/sea-example">Sea Example<\/a>/);
-  assert.match(page, /<a href="\/boats\/script-boat">&lt;script&gt;/);
-  assert.ok(!text.includes('Gray Example'), 'an unverified boat is not named on the port page');
-  assert.match(text, /Another boat/);
-  assert.match(text, /45 vermilion, 12 lingcod \(2 released\)/);
-  assert.match(text, /Sun, Sep 27 edited/, 'version > 1 is marked edited');
-  assert.ok(!text.includes('99 lingcod'), 'reports older than 14 days are left out');
-  // Today's answer, the window conditions and the boats list.
-  assert.match(text, /Today's report Morro Bay, Mon Sep 28:/);
+  const report = page.match(/<section[^>]*aria-labelledby="reports-title">([\s\S]*?)<\/section>/)?.[1];
+  assert.match(report, /Skippers reported Rockfish and Lingcod on recent trips out of Morro Bay/i);
+  assert.doesNotMatch(report, /albacore|bonito|yellowtail|COPY THIS|EXTERNAL|vermilion|45|99|Sep 27/i);
+  assert.doesNotMatch(page, /Sea Example|Gray Example|Gull.s Landing|\/boats\/sea-example|script-boat|<script>alert|m-ok\.jpg/);
+  assert.match(text, /Today's report SMALL CRAFT ADVISORY posted for today\. Conditions:/);
   assert.ok(!page.includes('ports/morro-bay?s=txt'), 'no link back to itself');
   assert.match(text, /Seas 7 ft at 17 s/);
   assert.match(text, /Ride Rough for a mid-size center console/);
-  assert.match(text, /Boats out of Morro Bay <script>alert\("boat"\)<\/script> Gull's Landing Sea Example Gull's Landing Species/, 'verified boats only, by name');
+
   // Seasons from the rules table: lingcod open, rockfish in review, halibut past due.
   assert.match(page, /href="\/species\/lingcod#rules">Lingcod<\/a> <span class="adv-state adv-state-open">Open today/);
   assert.match(page, /href="\/species\/rockfish#rules">Rockfish<\/a> <span class="adv-state adv-state-review">Under review/);
@@ -183,7 +173,7 @@ dbTest('the port page: today, reports (verified linked, the <script> boat inert,
   assert.match(page, /href="sms:\+18055550123\?&amp;body=What&#39;s%20biting%20out%20of%20Morro%20Bay%3F%20%5Bvia%20web%5D" data-advisor-cta/);
   assert.match(page, /<img class="adv-cta-qr" src="\/qr\/text.svg"/);
   assert.match(text, /Planning aid · not a navigation chart\. Rules change\. Verify with CDFW and NOAA before you fish\./);
-  assert.match(page, /<meta property="og:image" content="https:\/\/skippercast.com\/media\/m-ok.jpg">/, 'the port\'s latest approved photo');
+  assert.match(page, /<meta property="og:image" content="https:\/\/skippercast.com\/skippercast-parker-preview\.jpg">/, 'the public site image');
   assert.deepEqual(portSpeciesKeys('morro-bay'), ['lingcod', 'rockfish', 'halibut', 'salmon', 'dungeness', 'albacore', 'bluefin']);
 });
 
@@ -296,7 +286,7 @@ dbTest('Spanish by ?lang=es or Accept-Language, with its own cache entry', async
     assert.match(page, /<html lang="es"/);
     assert.match(page, /<link rel="canonical" href="https:\/\/skippercast.com\/ports\/morro-bay\?lang=es">/);
     assert.match(text, /Condiciones de pesca en Morro Bay/);
-    assert.match(text, /Otro barco/);
+    assert.match(text, /Capitanes reportaron Rocotes y Lingcod/);
     assert.match(text, /Ayuda para planear · no es una carta náutica\./);
     assert.match(page, /body=%C2%BFQu%C3%A9%20est%C3%A1%20picando%20en%20Morro%20Bay%3F%20%5Bvia%20web%5D/);
     const byHeader = await get('/ports/morro-bay', {...ON, DB: db}, {'Accept-Language': 'es-MX,es;q=0.9'});

@@ -6,7 +6,7 @@ INSERT INTO advisor_boats(id,slug,name,landing,port,region,instagram,booking_url
 INSERT INTO advisor_boats(id,slug,name,landing,port,region,status,created_at,updated_at)
   VALUES('e2e-wolf','e2e-sea-wolf','Sea Wolf',NULL,'morro-bay','morro-bay','pending',datetime('now'),datetime('now'));
 INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at)
-  VALUES('e2e-r1','e2e-boat','morro-bay','morro-bay',date('now','-1 day'),'full-day',22,'[{"label":"vermilion","species_key":"rockfish","kept":45,"released":null},{"label":"lingcod","species_key":"lingcod","kept":12,"released":2}]','count-text','published',1,2,datetime('now'),datetime('now'),datetime('now'));
+  VALUES('e2e-r1','e2e-boat','morro-bay','morro-bay',date('now','-1 day'),'full-day',22,'[{"label":"vermilion","species_key":"rockfish","kept":45,"released":null},{"label":"lingcod","species_key":"lingcod","kept":12,"released":2}]','text','published',1,2,datetime('now'),datetime('now'),datetime('now'));
 INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,counts_json,source,status,verified,version,published_at,created_at,updated_at)
   VALUES('e2e-r2','e2e-wolf','morro-bay','morro-bay',date('now','-1 day'),'half-day',8,'[{"label":"lings","species_key":"lingcod","kept":4,"released":null}]','count-text','published',0,1,datetime('now'),datetime('now'),datetime('now'));
 INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,size_min_in,bag_limit,season_open,season_close,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)

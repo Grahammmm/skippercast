@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
+
 - Fish Brain (admin preview): a rocky shore, a jetty or a breakwater can now be asked for kelp greenling (under "Change what was assumed", Fish). Its new driver card is typed from CDFW's Marine Species Portal kelp greenling page (read 2026-12-11): depth, habitat (rocky coasts, jetties, kelp beds), what they eat and the September-December spawn; season, water temperature, tide and light stay unknown, and no measured California stomach study was found, which the answer says. The rules gate reads kelp greenling's own rows, so a closed or unconfirmed row is never a go. The FB03 catalog moves to fb03-catalog-v4 (12 targets, 1,512 choices). Early, unproven.
 
 - Fish Brain (admin preview): a Harford Pier answer now names the Port San Luis Harbor District's rule that overhead casting is prohibited on District piers (District Code 18.090, read 2026-12-11). The rule changes how you fish there, not whether or when, so the answer is otherwise unchanged. Early, unproven.
