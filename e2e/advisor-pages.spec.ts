@@ -21,6 +21,10 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.getByRole('button', {name: 'Text SkipperCast'})).toBeVisible();   // the chat island, closed
   await checkA11y(page, 'advisor-port', info.project.name);
   expect(pageErrors).toEqual([]);
+  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', '/map?region=morro-bay&port=morro-bay');
+  await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
+  await page.reload();
+  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', /port=morro-bay&profile=shore$/);
   await page.getByRole('link', {name: 'Open the Morro Bay map'}).click();
   await expect(page).toHaveURL(/\/map\?region=morro-bay&port=morro-bay/);
 });

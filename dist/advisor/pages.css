@@ -78,7 +78,6 @@ body.adv-page {
   padding: var(--space-4);
   min-width: 0;
 }
-.adv-today p { font-size: var(--text-18); line-height: var(--leading-heading); }
 
 .adv-list { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
 .adv-inline { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
@@ -129,12 +128,6 @@ body.adv-page {
 .adv-facts div { display: grid; gap: 0 var(--space-3); }
 .adv-facts dt { color: var(--muted); font-size: var(--text-13); }
 .adv-facts dd { margin: 0; }
-.adv-advisories { margin: 0 0 var(--space-3); padding: var(--space-3); border-left: 4px solid var(--coral); border-radius: var(--radius-sm); background: var(--panel-2); }
-.adv-advisories h3 { margin-top: 0; }
-.adv-advisories ul { margin: 0; padding-left: var(--space-5); font-weight: var(--weight-semibold); }
-
-.adv-seasons { margin: 0 0 var(--space-3); padding: 0; list-style: none; display: grid; gap: var(--space-2); }
-.adv-seasons li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 
 .adv-rule { padding: var(--space-3) 0; border-top: 1px solid var(--line); }
 .adv-rule.is-stale { border-left: 4px solid var(--amber); padding-left: var(--space-3); }

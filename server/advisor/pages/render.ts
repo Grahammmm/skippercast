@@ -136,6 +136,7 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
   const other: PageLanguage = page.language === 'es' ? 'en' : 'es';
   const image = absolute(base, page.image || PREVIEW_IMAGE);
   const tokens = assetPath('advisor/tokens.css'), css = assetPath('advisor/pages.css'), js = assetPath('advisor/chat.js'), advisor = page.advisor !== false;
+  const portCss = page.kind === 'port' && assetPath('advisor/port.css'), portJs = page.kind === 'port' && assetPath('advisor/port.js');
   const crumbs: Crumb[] = [{name: copy.home, path: '/'}, ...page.crumbs];
   const ld: Record<string, unknown>[] = [
     {'@context': 'https://schema.org', '@type': 'Organization', name: 'SkipperCast', url: `${base}/`, logo: `${base}/app-icon-512.png`},
@@ -174,6 +175,7 @@ ${page.kind === 'missing' ? '' : html`<link rel="alternate" hreflang="${page.lan
 <link rel="icon" href="/app-icon.svg" type="image/svg+xml">
 ${tokens ? html`<link rel="stylesheet" href="${tokens}">
 ` : ''}${css ? html`<link rel="stylesheet" href="${css}">` : ''}
+${portCss ? html`<link rel="stylesheet" href="${portCss}">` : ''}
 <script type="application/ld+json">${jsonLd(ld)}</script>
 </head>
 <body class="adv-page" data-advisor-page="${page.kind}" data-region="${page.region ?? ''}">
@@ -195,6 +197,7 @@ ${advisor ? cta(copy, settings, page.ctaMessage) : ''}
 </footer>
 ${advisor ? raw('<div id="advisor-chat" class="chat-host"></div>') : ''}
 ${advisor && js ? html`<script type="module" src="${js}"></script>` : ''}
+${portJs ? html`<script type="module" src="${portJs}"></script>` : ''}
 </body>
 </html>
 `;

@@ -122,7 +122,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 <p>${catches.length ? copy.recentCatch(new Intl.ListFormat(language).format(catches), name) : copy.reportsNone}</p>
 </section>
 ${conditionsSection(inputs, language)}
-${map ? html`<section class="adv-card"><a href="${map}">${copy.openPortMap(name)}</a></section>` : ''}
+${map ? html`<section class="adv-card"><a href="${map}" data-port-map>${copy.openPortMap(name)}</a></section>` : ''}
 
 <section class="adv-card" aria-labelledby="seasons-title">
 <h2 id="seasons-title">${copy.seasonsHeading}</h2>
