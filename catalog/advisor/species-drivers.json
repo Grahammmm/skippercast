@@ -160,6 +160,7 @@
     {
       "id": "cabezon", "name": "Cabezon", "advisor_key": "cabezon", "regulations_ref": "cabezon",
       "region_groups": ["North", "Central", "South"],
+      "diet": {"measured": [{"who": "Cabezon, young and adult", "ate": "Crustaceans, above all crabs (Cancer crabs most of all), were about half the diet by weight at every size; in the adults the rest was fish (about a quarter by weight) and molluscs (about a sixth: abalone, limpets and chitons). Young fish from tide pools ate shrimps, then crabs and small tide-pool fish, and no molluscs.", "where": "Central California coast: adults mostly from Monterey fish markets (set-line catch, a few from Santa Cruz or anglers), young fish from tide pools; the author says it applies only to Central California", "when": "market fish each month July 1950 - July 1951 (none September-October 1950)", "method": "stomach contents (weight, and the number of stomachs with each food group)", "n": 138, "source": "https://escholarship.org/uc/item/7dg0j76m", "checked_at": "2026-12-10"}], "not_measured": null},
       "drivers": {
         "season": {"value": null, "missing": "No source we reviewed gives when cabezon bite best by month; the legal season from get_rules is what limits trips."},
         "depth": {"value": "Nearshore, from the intertidal and shallow tide pools down to about 758 ft.", "fit": {"ft": [0, 758]}, "sources": ["https://marinespecies.wildlife.ca.gov/cabezon/"], "source_kind": "agency", "checked_at": "2026-12-10", "confidence": "high"},
