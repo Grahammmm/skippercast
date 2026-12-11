@@ -102,6 +102,16 @@ test('a fishing ban on the listed approach or an owner closure stops the answer,
   // A record only restricts: it applies with a replay as of any time (there is no review time to pass).
   const early = {...DAY, as_of: '2026-12-01T00:00:00Z', issued_at: '2026-12-01T00:00:00Z', closures: {...DAY.closures, checked_at: '2026-12-01T00:00:00Z'}};
   assert.equal(ask(pierReq('cayucos-pier'), FILE, {day: early}).reasons[0], p.reasons[0]);
+  // B2: State Parks' current restriction closes San Simeon Pier for high surf (Hearst San Simeon page, last checked
+  // 12/10/2026 10:37 PM). Same shape as Cayucos: a closure until the owner reopens it, so the morning re-read drops it.
+  const ss = FILE.places['san-simeon-pier'].rules;
+  assert.deepEqual(ss.map(r => [r.kind, r.source]), [['closed', 'SP-590']]);
+  assert.equal(ss[0].quote, 'San Simeon Pier and the lower parking lot of Hearst Beach will be closed due to high surf. All effected closures will be reevaluated throughout the day.');
+  const sb = ask(pierReq('san-simeon-pier'), null), sp = ask(pierReq('san-simeon-pier'));
+  assert.notEqual(sb.decision, 'cannot-recommend', sb.reasons.join(' | '));
+  assert.equal(sp.decision, 'cannot-recommend');
+  assert.equal(sp.reasons[0], `State Parks has closed San Simeon Pier for high surf (a current restriction on the Hearst San Simeon page, last checked 12/10/2026 10:37 PM), reevaluated through the day (California State Parks, Hearst San Simeon State Park, ${READ})`);
+  assert.equal(sp.window, null);
   // A protected area inside or a closed species still answers first.
   const closed = ask(shoreReq(COON), FILE, {rules: [{species: 'surfperch', checked: '2026-11-30', closed: [DAY.date]}]});
   assert.equal(closed.decision, 'do-not-target');
