@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): an NWS Small Craft Advisory over the coastal waters no longer skips a pier answer. It is a warning for small boats, so a pier now goes by its own checks (your gust limit and the NWS high-surf rules for piers), and a go names the advisory and when it ends. Jetties, breakwaters, beaches, kayaks and boats still skip under it, and every other marine alert (a Gale Warning, for example) still skips a pier.
+
 - Fish Brain (admin preview): answers for nearshore rockfish, cabezon and kelp greenling from a rocky shore, jetty or breakwater, and the skiff and kayak answers from a launch, now say what the fish eat (the driver card's bait words); a launch answer also gives the card's depth words (for example gopher rockfish mostly 30-120 ft) and, under Details, the measured stomach studies (gopher rockfish caught from boats at Piedras Blancas and Point Buchon). Beach answers already carried their bait with the tide and light advice. Advice only: no answer changes its call. Early, unproven.
 
 - Port pages open the map with the fishing style you chose on this device. The port layout loads only when you visit a port.
