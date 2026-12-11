@@ -106,7 +106,9 @@ export interface WavePart {kind: string; ft: number; s: number | null; from: num
  *  `systems` (wave 2 e6, only when frozen with the same run's station bulletin): every wave system the bulletin lists for
  *  the hour at its point (`at`), with the bulletin's total and its count of systems over 0.15 m left out (`unlisted`). */
 export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust_kt: number | null; wind_from: number | null; wave_ft: number | null; parts: WavePart[];
-  undirected?: Omit<WavePart, 'from'>[]; systems?: WaveSystems}
+  undirected?: Omit<WavePart, 'from'>[]; systems?: WaveSystems;
+  /** Wave 2 rn: the wind model run's rain in mm over the hour before `t`, when the day was frozen with it. */
+  rain_mm?: number | null}
 export interface WaveSystems {at: string; total_ft: number; unlisted: number; fields: {ft: number; s: number | null; from: number}[]}
 export interface FrozenDay {
   /** `as_of`: the latest of the forecast issue and the day's alert and closure checks; a replay runs as of it. */
@@ -238,6 +240,9 @@ export interface SpotResult {
   /** FB06: the bounded search over place-windows (`cap`: what this answer was allowed; a week passes its remaining
    *  budget); null when a gate answered before any search. */
   search: {checked: number; cap: number; complete: boolean} | null;
+  /** Wave 2 rn (shore and pier go only): the wind model's rain over the whole hours around the window, when the day was
+   *  frozen with it; a fact for the angler, never a veto. */
+  rain?: string;
 }
 
 const MATERIAL_FT = 1, DIRECT = 0.5, STEP_MIN = 30, ALERT_MAX_H = 36, LONG_PERIOD_S = 14;
@@ -272,6 +277,37 @@ function hoursIn(day: FrozenDay, point: string, s: number, e: number): DayHour[]
 function epochAt(day: FrozenDay, point: string, m: number): number | null {
   const h = day.points[point]?.hours[0];
   return h ? h.epoch - hourMin(h) * 60 + m * 60 : null;
+}
+
+const okMm = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+/** Wave 2 rn (AGE-2378): whether every hour of the day at the point carries a rain total (the day was frozen with rain). */
+const rainKept = (day: FrozenDay, point: string) => {
+  const hours = day.points[point]?.hours ?? [];
+  return hours.length > 0 && hours.every(h => okMm(h.rain_mm));
+};
+const RAIN_GAP: Unknown = {id: 'rain', why: 'the frozen forecast has no rain total for every hour around your window'};
+const mmWords = (x: number) => (x >= 0.05 ? `${r1(x)} mm` : 'a trace');
+/**
+ * Wave 2 rn (AGE-2378): the wind model's rain over the whole hours around a local window [s, e) at a forecast point. Each
+ * hour's rain_mm is the total over the hour before its time, so the hours read are those ending after s and starting
+ * before e. Null when any of them is missing or has no finite, non-negative total. A model forecast, never a veto.
+ */
+export function rainOver(day: FrozenDay, point: string, s: number, e: number): string | null {
+  const hours = day.points[point]?.hours ?? [];
+  const from = Math.floor(s / 60) * 60, to = Math.ceil(e / 60) * 60;
+  const got: {end: number; mm: number}[] = [];
+  for (let end = from + 60; end <= to; end += 60) {
+    const mm = hours.find(y => hourMin(y) === end)?.rain_mm;
+    if (!okMm(mm)) return null;
+    got.push({end, mm});
+  }
+  if (!got.length) return null;
+  const at = `at the ${point} forecast point ${hhmm(from)}-${hhmm(to)}, the whole hours around your window`;
+  const run = `${day.models?.wind?.run ? `GFS run ${day.models.wind.run.slice(0, 13).replace('T', ' ')}Z` : 'GFS'}; a model forecast, not a radar reading`;
+  const total = got.reduce((a, b) => a + b.mm, 0);
+  if (total === 0) return `no rain in the forecast ${at} (${run})`;
+  const top = got.reduce((a, b) => (b.mm > a.mm ? b : a));
+  return `${mmWords(total)} of rain in the forecast ${at}; the wettest hour ends ${hhmm(top.end)} (${mmWords(top.mm)}) (${run})`;
 }
 
 /** Status of the zone's alert check and any alert active over [s, e). */
@@ -574,11 +610,12 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const own = !only && all.length > 1 ? endsOf(best.stretch.ends) : null;
   const named = own ? `the ${best.stretch.length_m} m stretch from ${own[0]} to ${own[1]}` : null;
   const tw = blocking.length ? null : takeWords(take.allowed, 'beach');
+  const rain = rainOver(inp.day, point, best.s, end);
   const goUnknowns = [...placed.unknowns, ...(only ? [{id: 'mpa_boundary', why: `this answer is for ${only} only, at least 200 m outside ${areas} on the published CDFW map, not a legal finding; the rest of this beach was not assessed for it, and where the boundary meets the beach is not marked here: check it on the CDFW map before fishing`}] : []),
     ...(named ? [{id: 'stretch', why: `this answer is for ${named} only, the part of this beach that ranked best; the other ${all.length - 1} stretch${all.length > 2 ? 'es' : ''} here may face the waves differently, so fish this part`}] : []),
-    ...(tw ? [tw.unknown] : [])];
+    ...(tw ? [tw.unknown] : []), ...(!rain && rainKept(inp.day, point) ? [RAIN_GAP] : [])];
   return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`],
-    {...placed, unknowns: goUnknowns}),
+    {...placed, unknowns: goUnknowns, ...(rain ? {rain} : {})}),
     instruction: `Fish the public ${area}${only ? `, only ${only} (at least 200 m outside ${areas}),` : named ? `, ${named},` : ''} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)},
     where: only ? {area, sector: only} : named ? {area, sector: named} : {area}, evidence: goEvidence(inp, ph)};
 }
@@ -872,7 +909,9 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const beach = beachGate(inp, req.place, at, s0 === null ? null : epochAt(inp.day, point, s0), e0 === null ? null : epochAt(inp.day, point, e0),
     a => pier?.kind === 'pier' ? a.phenomenon === 'SU' && a.significance === 'W' : ['SU', 'BH', 'CF'].includes(a.phenomenon));
   const acc = accessGate(inp.access, req.place, req.date, [], sunOn(inp.day, point, pier?.centre));
-  const unknowns = uniqBy([...(pier?.unknowns ?? []), ...(surfValid ? [] : [{id: 'local_surf', why: 'no NWS surf zone forecast in force for this structure at the replay time'}]), ...acc.lines, RECHECK]);
+  // Wave 2 rn: a day frozen with rain answers the pier's static rain unknown (a go then names the rain around its window).
+  const rainOn = rainKept(inp.day, point);
+  const unknowns = uniqBy([...(pier?.unknowns ?? []).filter(u => !(rainOn && u.id === 'rain')), ...(surfValid ? [] : [{id: 'local_surf', why: 'no NWS surf zone forecast in force for this structure at the replay time'}]), ...acc.lines, RECHECK]);
   const area = pier?.name ?? req.place;
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} ${req.target} from ${area} on ${req.date}: ${reasons[0]}.`,
@@ -937,9 +976,11 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const end = best.s + req.fish_min;
   const advisory = surfHeadline(surf, /HIGH SURF ADVISORY|BEACH HAZARDS/i);
   const tw = takeWords(take.allowed, structure);
+  const rain = rainOver(inp.day, point, best.s, end);
+  const goUnknowns = [...unknowns, ...(tw ? [tw.unknown] : []), ...(!rain && rainOn ? [RAIN_GAP] : [])];
   return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${pier.forecast_point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit`,
     advisory ? `no NWS High Surf Warning for this zone; it carries "${advisory}"` : 'no NWS high-surf headline for this zone in the surf forecast in force',
-    pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search, ...(tw ? {unknowns: [...unknowns, tw.unknown]} : {})}),
+    pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search, unknowns: goUnknowns, ...(rain ? {rain} : {})}),
     instruction: `Fish from ${pier.name} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)}, where: {area: pier.name}, evidence: 'insufficient'};
 }
 

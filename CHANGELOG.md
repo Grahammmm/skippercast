@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a beach or pier "Go" now says whether the forecast has rain around your window: the GFS model's rain at the place's forecast point over the whole hours around it (for example "no rain in the forecast at the avila forecast point 08:00-11:00", or how many mm and which hour is wettest). It is a model forecast, not a radar reading, and it never changes the answer. Piers no longer list "rain is not in the frozen forecast" as unchecked when the day was frozen with rain; the served day and week were re-frozen from the same published inputs to carry it.
+
 - Fish Brain (admin preview): the Guadalupe-Nipomo Dunes National Wildlife Refuge answer follows the Refuge's current Rules and Policies page (moved to fws.gov/locations/...; the old link returned 404). The page says fishing can be conducted from the beach and that from March 1 to September 30 anglers walk in the intertidal zone below the wrack/kelp line, so the answer no longer reads "Cannot recommend" for March to September; it names that rule and the trails-and-roads rule all year, with the date they were read (12-11). Today's answers keep their decisions. Early, unproven.
 
 - Fish Brain (admin preview): a beach's shelter toward each sea direction is now measured past the edge of the mapped shoreline tiles. Open sea beyond them reads open instead of "not measured", and a headland beyond them still counts (Avila and Port San Luis toward the south-southeast; the Nipomo dunes toward Point San Luis). Unmeasured cells fall from 454 to 24 of 8,280. A WNW swell at the four Nipomo dune beaches now reads "direct" instead of "shelter that way not measured". Served answers keep their decisions. Early, unproven.

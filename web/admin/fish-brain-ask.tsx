@@ -36,6 +36,8 @@ export interface SpotAnswer {
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
+    /** Wave 2 rn (AGE-2378): the model's rain around a shore or pier go's window; never a veto. */
+    rain?: string;
     data?: {local_surf: string | null; beach_alerts?: string | null; bar?: string | null; forecast_issued?: string; alerts_checked?: string | null; closures_checked?: string | null; rules_checked?: string | null}};
 }
 export type PlaceKind = 'shore' | 'launch' | 'pier';
@@ -94,6 +96,7 @@ export const SPOT_COPY = {
   tidesRead: 'Tides read',
   baitCard: 'Bait (driver card)',
   dietCard: 'Found eating (stomach studies, not a sign of what is there today)',
+  rain: (said: string) => `Rain: ${said}. It does not change the answer.`,
   diet: (d: DietRow) => `${d.who}${d.n ? ` (${d.n} fish)` : ''}: ${d.ate} ${d.where}, ${d.when}; ${d.method}. (${d.source})`,
   details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
   exposure: 'Exposure at the start of your free time',
@@ -237,6 +240,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
       {a.season ? <p class="fb-answer-season">{S.season(a.season)}</p> : null}
       {a.timing ? <p class="fb-answer-season">{S.timing(a.timing)}</p> : null}
       {a.timing?.bait ? <p class="fb-answer-season">{S.bait(a.timing)}</p> : null}
+      {r.rain ? <p class="fb-answer-season">{S.rain(r.rain)}</p> : null}
       {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{correctable ? S.assumedFix : S.assumedWhy}</span></p> : null}
       <p class="fb-answer-recheck">{S.recheck}</p>
       <details class="fb-answer-details">
