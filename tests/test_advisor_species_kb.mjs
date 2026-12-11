@@ -233,6 +233,12 @@ test('get_species carries the KB life history with its sources; nulls stay null;
   assert.equal(olive.species_key, 'rockfish', 'the resolver folds olive rockfish into the group');
   assert.equal(olive.life_history.about, 'olive-rockfish', 'but its life history is the member\'s own');
   assert.deepEqual(olive.life_history.primary_depth.value, kbFor('olive-rockfish').facts.primary_depth.value);
+  const yellowtailRockfish = await species('yellowtail rockfish');
+  assert.equal(yellowtailRockfish.species_key, 'rockfish');
+  assert.equal(yellowtailRockfish.life_history.about, 'yellowtail-rockfish');
+  assert.deepEqual(yellowtailRockfish.life_history.juvenile_habitat.value, ['midwater']);
+  assert.equal(yellowtailRockfish.life_history.juvenile_habitat.source, kbFor('yellowtail-rockfish').facts.juvenile_habitat.source_url);
+  assert.deepEqual(hal.life_history.juvenile_habitat.value, ['estuaries', 'shallow open coast soft bottom']);
   for (const r of [ling, hal, verm]) {
     for (const [name, f] of Object.entries(r.life_history)) if (f && name !== 'note' && name !== 'about') assert.match(f.source, /^https:\/\//, `${r.species_key}.${name}`);
   }
