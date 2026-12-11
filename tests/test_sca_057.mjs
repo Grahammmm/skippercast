@@ -7,7 +7,8 @@ const port = 'morro-bay', date = '2026-09-28';
 const now = Date.parse(`${date}T17:00:00Z`);
 const base = 'https://example.invalid', link = `${base}/ports/${port}?s=txt`;
 const zone = region.marine_zones.coastal;
-const regionFixture = {...region, daily_feed: `${base}/latest.json`, intelligence_feed: `${base}/intelligence.json`};
+const regionFixture = {...region, daily_feed: `${base}/latest.json`,
+  conditions_feed: `${base}/conditions.json`, intelligence_feed: `${base}/intelligence.json`};
 Object.assign(globalThis, {REGIONS: {[port]: regionFixture}, DEPLOYMENT: {allowed_origins: []}, ADVISOR_ASSETS: {}});
 const {dailyFlow, currentInputsHash} = await import('../server/advisor/answers/reports.ts');
 const {portPage} = await import('../server/advisor/pages/port.ts');
@@ -34,7 +35,7 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
     t.mock.method(globalThis, 'fetch', rejectModel);
     const env = {DB: db, ADVISOR_PUBLIC_BASE: base, ANTHROPIC_API_KEY: 'synthetic-not-a-key'};
     const inputs = (alerts, down) => ({clock: () => now, fetcher: rejectModel, feeds: async url => {
-      if (url === down) throw Error('Synthetic outage');
+      if (url === down || url === regionFixture.conditions_feed) throw Error('Synthetic outage');
       if (url === regionFixture.daily_feed) return daily(alerts);
       if (url === regionFixture.intelligence_feed) return forecast;
       return rejectModel(url);
