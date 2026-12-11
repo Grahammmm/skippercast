@@ -17,6 +17,7 @@ const WEEK = read('./fixtures/fish-brain-replay-1210/fish-brain-week.json');
 const {evaluateSpot, accessGate} = await import('../server/advisor/fish-brain-spot.ts');
 const card = await import('../server/advisor/fish-brain-spot-card.ts');
 const wk = await import('../server/advisor/fish-brain-week.ts');
+const {sunTimes} = await import('../server/advisor/fish-brain-timing.ts');
 
 const RULES = [{species: 'surfperch', checked: '2026-11-30'}];
 const pointOf = id => INDEX.shore.find(s => s.habitat_id === id)?.area_id ?? INDEX.pier.find(p => p.id === id)?.forecast_point;
@@ -43,7 +44,7 @@ test('the committed file quotes each owner, names only served places, and the ca
       assert.match(FILE.sources[r.source].url, /^https:\/\//);
       assert.ok(r.quote.trim() && r.words.trim());
     }
-    assert.equal(accessGate(FILE, id, DAY.date, ['x']).stop === 'the owner record for this place cannot be read', false, `${id} is readable`);
+    assert.equal(accessGate(FILE, id, DAY.date, ['x'], () => ({rise: 423, set: 1012})).stop === 'the owner record for this place cannot be read', false, `${id} is readable`);
   }
   assert.deepEqual(FILE.places[COON].rules.map(r => [r.kind, r.quote]), [['no_fishing', 'No fishing']]);
   assert.match(FILE.sources['PGE-PB-RULES'].url, /Point-Buchon-Rules-and-Regulations\.pdf$/);
@@ -138,6 +139,40 @@ test('posted hours keep the search inside them; too little time inside is a skip
   assert.equal(ask(pierReq('cayucos-pier', {available: {start: '08:30', end: '11:00'}}), ph).decision, 'skip');
 });
 
+test('hours posted against sunset close at that place\'s sunset on the trip date (Estero Bluffs: 6am to sunset)', () => {
+  const EB = 'estero-bluffs';
+  assert.deepEqual(FILE.places[EB].rules.map(r => [r.kind, r.open, r.close, r.quote]), [['hours', '06:00', 'sunset', 'Park day use open 6am-Sunset']]);
+  assert.equal(FILE.sources['SP-22263'].url, 'https://www.parks.ca.gov/?page_id=22263');
+  // The close is the same sunset the Timing line uses (fish-brain-timing.ts sunTimes, a separate computation).
+  const set = sunTimes(DAY.date, INDEX.shore.find(s => s.habitat_id === EB && s.ends).ends[0]).set;
+  const close = `${String(Math.floor(set / 60)).padStart(2, '0')}:${String(set % 60).padStart(2, '0')}`;
+  assert.equal(close, '16:52');
+  // Without the record an afternoon trip fishes past sunset; with it the same free time is too short before sunset.
+  const late = shoreReq(EB, {available: {start: '15:30', end: '18:30'}});
+  const before = ask(late, null);
+  assert.equal(before.decision, 'go', before.reasons.join(' | '));
+  assert.ok(before.window.end > close);
+  const r = ask(late);
+  assert.equal(r.decision, 'skip');
+  assert.equal(r.reasons[0], `your free time 15:30-18:30 leaves less than your 120 min of fishing inside the posted hours here, 06:00-${close}`);
+  assert.equal(r.unknowns.find(x => x.id === 'owner_posted').why,
+    `posted hours: Estero Bluffs State Park day use is open 6am to sunset (California State Parks, Estero Bluffs State Park, ${READ}); on ${DAY.date} that is 06:00-${close}; this answer stays inside them; recheck with the owner before going`);
+  // A morning trip still goes, from the 6am opening.
+  const early = ask(shoreReq(EB, {available: {start: '05:00', end: '08:30'}}));
+  assert.equal(early.decision, 'go', early.reasons.join(' | '));
+  assert.equal(early.window.start, '06:00');
+  // An offset and a sunrise bound read; a pier keeps inside them too.
+  const sun = (open, close) => [{kind: 'hours', source: 'SP-22263', quote: 'test', words: 'test hours', open, close}];
+  assert.deepEqual(accessGate(withPlace(EB, sun('sunrise-30', 'sunset+60')), EB, DAY.date, [], () => ({rise: 423, set: 1012})).open, [393, 1072]);
+  const pr = ask(pierReq('cayucos-pier', {available: {start: '14:00', end: '18:00'}}), withPlace('cayucos-pier', sun('06:00', 'sunset')));
+  assert.equal(pr.decision, 'go', pr.reasons.join(' | '));
+  assert.ok(pr.window.end <= '17:00', JSON.stringify(pr.window));
+  // Fails closed: no sun times for the place, an unknown word or offset, or a bound past midnight cannot be read.
+  assert.equal(accessGate(FILE, EB, DAY.date, []).stop, 'the owner record for this place cannot be read');
+  for (const [open, close] of [['06:00', 'dusk'], ['06:00', 'sunset+'], ['06:00', 'sunset+1000'], ['sunset', '16:00'], ['06:00', 'Sunset']])
+    assert.equal(ask(shoreReq(EB), withPlace(EB, sun(open, close))).reasons[0], 'the owner record for this place cannot be read', `${open}-${close}`);
+});
+
 test('a seasonal closure stops the answer in season and is named out of it; a partly closed approach is named', () => {
   const listed = [...new Set(INDEX.shore.filter(s => s.habitat_id === REFUGE).flatMap(s => s.access.map(a => a.id)))];
   for (const d of ['2027-03-01', '2027-06-15', '2027-09-30'])
@@ -198,7 +233,7 @@ test('a record the evaluator cannot read stops the answer; no record reads as be
   assert.equal(ask(shoreReq(MDO), {...FILE, read_at: 'not a time'}).reasons[0], 'the owner record for this place cannot be read');
   assert.equal(ask(shoreReq(MDO), {...FILE, places: {...FILE.places, [MDO]: null}}).reasons[0], 'the owner record for this place cannot be read');
   // A place with no record: identical with and without the file.
-  for (const id of ['cayucos-beach', 'estero-bluffs', 'pismo-beach']) {
+  for (const id of ['cayucos-beach', 'hearst-memorial-beach', 'pismo-beach']) {
     assert.ok(!Object.hasOwn(FILE.places, id));
     assert.deepEqual(ask(shoreReq(id)), ask(shoreReq(id), null));
   }
