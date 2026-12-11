@@ -2,8 +2,6 @@ import type {CloudImage,CurrentField,CurrentFrame} from './ocean-types.ts';
 
 // Sources are fixed publisher endpoints, never URLs supplied by query parameters.
 export const mapSourceHosts = ['https://imagery.nationalmap.gov','https://nowcoast.noaa.gov'] as const;
-export const shorelineAttribution = 'NOAA National Geodetic Survey · CUSP shoreline';
-export const shorelineSource = {type:'geojson' as const,data:'/data/slo-shoreline.geojson',attribution:shorelineAttribution};
 
 /** The NAIP image formats: `jpgpng` is JPEG where a tile is fully opaque and PNG where it holds transparency (open water); `png32` is PNG throughout. Never JPEG alone: water must stay transparent. */
 export type NaipFormat='jpgpng'|'png32';
@@ -55,12 +53,4 @@ export function selectCurrentFrame(field:CurrentField,selectedAt:string|Date,now
  if(selected<first||selected>last)return null;
  const nearest=field.frames.reduce((a,b)=>Math.abs(Date.parse(a.validAt)-selected)<=Math.abs(Date.parse(b.validAt)-selected)?a:b);
  return Math.abs(Date.parse(nearest.validAt)-selected)<=90*60000&&nearest.cells.length?nearest:null;
-}
-
-/** Sample points at returned wet cells: leave missing cells blank. Animation may illustrate direction only. */
-export function currentFeatures(frame:CurrentFrame) {
- return {type:'FeatureCollection' as const,features:frame.cells.map(c=>({type:'Feature' as const,
-  geometry:{type:'Point' as const,coordinates:[c.lon,c.lat]},
-  properties:{speedKnots:c.speedKnots,towardDeg:c.towardDeg,uMs:c.uMs,vMs:c.vMs,validAt:frame.validAt,
-   ...(c.hdop!==undefined?{hdop:c.hdop,radarCount:c.radarCount}:{}),surfaceOnly:true}}))};
 }

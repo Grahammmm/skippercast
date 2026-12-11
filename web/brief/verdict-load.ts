@@ -90,4 +90,3 @@ export function createVerdictLoad(publish: (epoch: VerdictEpoch | null) => void,
   function reset(): void { clear(); ++serial; current = null; sealed = null; publish(null); }
   return {start, request, settle, reset, peek: (): VerdictEpoch | null => current, published: (): VerdictEpoch | null => sealed};
 }
-export type VerdictLoad = ReturnType<typeof createVerdictLoad>;

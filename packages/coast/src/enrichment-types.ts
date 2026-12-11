@@ -24,4 +24,3 @@ export type BeachWaterQuality = {
 export type Enrichment = {nearshore:NearshoreSite[];waterQuality:BeachWaterQuality[];sources:SourceStatus[]};
 export type NearshoreBinding={id:string;name:string;areaId:string;lat:number;lon:number};
 export type WaterQualityBinding={id:string;serviceUrl:string;pageUrl:string};
-export type EnrichmentBindings={nearshore:NearshoreBinding[];waterQuality?:WaterQualityBinding};

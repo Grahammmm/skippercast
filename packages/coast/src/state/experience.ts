@@ -5,7 +5,6 @@ import {freshNearshore,nearshoreAt} from '../presentation.ts';
 export type View='coast'|'conditions'|'history';
 export type ThemeLayer='opportunity'|'temperature'|'currents'|'waves'|'clouds';
 export type AppState={report:Report;county:County;mode:Mode;areaId:string;species:string;date:string;at:string;view:View;layer:ThemeLayer;base:'ocean'|'imagery';maxDepth:number;playing:boolean;motion:boolean;now:Date;selectedSite:string|null};
-export const methodLabel:Record<Mode,string>={boat:'Boat',shore:'Shore',spear:'Spear'};
 export function defaultSpecies(mode:Mode):SpeciesId{return mode==='shore'?'surfperch':mode==='spear'?'cabezon-shallow-reef':'lingcod';}
 export function selectedArea(s:AppState):Area{return s.county.areas.find(a=>a.id===s.areaId)??s.county.areas[0];}
 export function daily(s:AppState):DailyBrief{return buildDaily(s.report,s.county,selectedArea(s),s.mode,s.date,s.now);}
