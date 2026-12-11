@@ -324,6 +324,7 @@ test('ports and species: names, aliases and local words in English and Spanish',
     }
   }
   for (const [text, key] of [['striped bass', 'striped-bass'], ['Striped-Bass', 'striped-bass'], ['sanddabs', 'sanddab'], ['sculpin', 'scorpionfish'],
+    ['yellowtail-rockfish', 'rockfish'], ['yellowtail rockfish limit?', 'rockfish'], ['California yellowtail', 'yellowtail'], ['yellowtail', 'yellowtail'],
     ['California scorpionfish', 'scorpionfish'], ['surf perch', 'surfperch'], ['abulón', 'abalone'], ['lings', 'lingcod'], ['reds', 'vermilion'],
     ['Pacific staghorn sculpin', null], ['perch and lings', 'lingcod'], ['unicorn', null]])
     assert.equal(rulesSpecies(text)?.key ?? null, key, text);

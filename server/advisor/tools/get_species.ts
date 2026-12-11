@@ -32,7 +32,7 @@ function cuesFor(key: string): Cues | null {
   return synonym ? CUES[synonym]! : null;
 }
 
-const KB_FIELDS = ['primary_depth', 'common_depth', 'adult_habitat', 'seasonal_movement', 'spawning', 'prey', 'season', 'tactics', 'temperature'] as const;
+const KB_FIELDS = ['primary_depth', 'common_depth', 'adult_habitat', 'juvenile_habitat', 'seasonal_movement', 'spawning', 'prey', 'season', 'tactics', 'temperature'] as const;
 export const LIFE_HISTORY_NOTE = 'Life history from CDFW, not where fish are today; null means no reviewed source says, so do not fill it in.';
 const FIT = TOOL_RESULT_MAX - 100;
 
