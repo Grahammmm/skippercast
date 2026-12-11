@@ -61,6 +61,7 @@ export const INDEX_FT = 150;
 // lines replace the corresponding coarse runs; other coarse runs stay visible.
 const FT_V2 = 'ft-v2';
 const FT_V3 = 'ft-v3';
+const M_V1 = 'm-v1';
 type TierRule = {name: string; min_zoom: number; minor_ft: number; max_cell_m: number;
   index_ft?: readonly number[]; index_every_ft?: number};
 type TierSet = {pier: string; tiers: readonly TierRule[]};
@@ -100,7 +101,7 @@ export interface ContourSource {
   readonly survey_date: string; readonly vertical_datum: string;
 }
 export interface ContourCollection {readonly type: 'FeatureCollection'; readonly features: readonly Json[];
-  readonly set?: typeof FT_V2 | typeof FT_V3; readonly tierSet?: TierSet}
+  readonly set?: typeof FT_V2 | typeof FT_V3 | typeof M_V1; readonly tierSet?: TierSet}
 /** A bound survey the file does not draw, with its catalog review_status (provenance `sources_omitted`). */
 export interface OmittedSource {readonly source_id: string; readonly review_status: string}
 /** drawn: checked and current; none: the region publishes none; withheld: past its age limit; failed: did not load or failed its check. */
@@ -160,21 +161,24 @@ const area = (g: Json | null): boolean => {
 };
 
 /**
- * Check a published contour file for `id` at `today` (YYYY-MM-DD, UTC): its region, feet, the interval contract, a
+ * Check a published contour file for `id` at `today` (YYYY-MM-DD, UTC): its region, units, the interval contract, a
  * listed source with survey date and datum on every line, line geometry, and `review_expires`. Past that date
  * the contours are withheld; any other gap fails the whole file (nothing partial draws).
  */
 export function assessContours(data: unknown, id: string, today: string, pointer?: unknown): ContourAssessment {
   const failed = FAILED;
   const d = obj(data), p = obj(d?.provenance), list = d?.features;
-  if (d?.type !== 'FeatureCollection' || !p || p.region_id !== id || p.units !== 'ft' || !Array.isArray(list)) return failed;
+  if (d?.type !== 'FeatureCollection' || !p || p.region_id !== id || !Array.isArray(list)) return failed;
   const v2 = p.set === FT_V2;
   const v3 = p.set === FT_V3;
+  const metre = p.set === M_V1;
+  if (p.units !== (metre ? 'm' : 'ft')) return failed;
+  if (metre && ('shelf_limit_ft' in p || 'publication_held' in p || 'publication_held' in d)) return failed;
   const anchor = obj(pointer);
   const digest = anchor?.region === id && anchor.private === false && anchor.status === 'reviewed' && reliefLook(anchor) !== null
     ? obj(anchor.style)?.contours : null;
-  const tierSet = v3 && typeof digest === 'string' && Object.hasOwn(tiersByDigest, digest) ? tiersByDigest[digest] : undefined;
-  if (v3 ? !tierSet || p.contours !== digest || p.shelf_limit_ft !== V2_LIMIT || p.publication_held === true
+  const tierSet = (v3 || metre) && typeof digest === 'string' && Object.hasOwn(tiersByDigest, digest) ? tiersByDigest[digest] : undefined;
+  if (v3 || metre ? !tierSet || p.contours !== digest || (metre ? p.shelf_limit_m !== 90 : p.shelf_limit_ft !== V2_LIMIT) || p.publication_held === true
     : v2 ? p.shelf_limit_ft !== V2_LIMIT || p.publication_held === true || p.interval_ft !== undefined
     || !sameNumbers(p.index_depths_ft, V2_INDEX) || !v2IntervalsMatch(p.intervals)
     : p.set !== undefined || p.interval_ft !== INTERVAL_FT) return failed;
@@ -192,11 +196,12 @@ export function assessContours(data: unknown, id: string, today: string, pointer
   if (!omitted || omitted.some(o => !o.source_id || !o.review_status)) return failed;
   const byId = new Map(sources.map(s => [s.source_id, s]));
   const valid = list.every(f => {
-    const props = obj(obj(f)?.properties), s = byId.get(text(props?.source_id));
+    const feature = obj(f), props = obj(feature?.properties), s = byId.get(text(props?.source_id));
     // The kind is matched exactly, as the layer filters match it: a padded kind would pass here and draw nowhere.
     if (!props || !s || !KINDS.includes(props.kind as string) || props.survey_date !== s.survey_date || props.vertical_datum !== s.vertical_datum) return false;
+    if (metre && feature && ('publication_held' in feature || 'publication_held' in props)) return false;
     const depth = props.depth_ft;
-    if (tierSet ? !validV3Feature(props, tierSet)
+    if (metre && tierSet ? !validMetreFeature(props, tierSet) : tierSet ? !validV3Feature(props, tierSet)
       : v2 ? !validV2Feature(props, nativeCells.get(s.source_id))
       : props.kind === 'contour' && !(Number.isInteger(depth) && (depth as number) > 0 && (depth as number) % INTERVAL_FT === 0)) return false;
     if (props.provenance !== undefined && !PROVENANCE.includes(props.provenance as string)) return false;
@@ -210,12 +215,12 @@ export function assessContours(data: unknown, id: string, today: string, pointer
   if (!valid) return failed;
   if (today > expires) return {status: 'withheld', data: null, sources, expires, omitted};
   return {status: 'drawn', data: {type: 'FeatureCollection', features: list as Json[],
-    ...tierSet ? {set: FT_V3, tierSet} : v2 ? {set: FT_V2} : {}}, sources, expires, omitted};
+    ...metre ? {set: M_V1} : tierSet ? {set: FT_V3, tierSet} : v2 ? {set: FT_V2} : {}}, sources, expires, omitted};
 }
 
-/** Fetch the pointer only for v3; the live v2 path has no dependency on relief. */
+/** Only kit contour sets require the reviewed relief pointer. */
 export async function assessContourResponse(data: unknown, id: string, today: string, fetchFn: typeof fetch, page: string): Promise<ContourAssessment> {
-  if (obj(obj(data)?.provenance)?.set !== FT_V3) return assessContours(data, id, today);
+  if (![FT_V3, M_V1].includes(obj(obj(data)?.provenance)?.set as string)) return assessContours(data, id, today);
   const response = await fetchFn(new URL(`catalog/relief/${encodeURIComponent(id)}.json`, page).href,
     {signal: AbortSignal.timeout(20000), cache: 'no-cache'});
   return assessContours(data, id, today, response.ok ? await response.json() : undefined);
@@ -252,6 +257,17 @@ function validV3Feature(p: Json, set: TierSet): boolean {
   return p.index === index && (index || depth % tier.minor_ft === 0) && p.maxzoom === next?.min_zoom;
 }
 
+function validMetreFeature(p: Json, set: TierSet): boolean {
+  if (p.kind !== 'contour') return p.kind === 'survey-edge' && p.minzoom === set.tiers[0]?.min_zoom
+    && p.index === false && p.maxzoom === undefined && p.depth_m === undefined && p.depth_ft === undefined;
+  const depth = p.depth_m, cell = p.native_cell_m;
+  return typeof depth === 'number' && Number.isInteger(depth) && depth > 0 && depth <= 90
+    && (depth <= 10 || depth % 5 === 0) && p.depth_ft === undefined && p.index === (depth % 5 === 0)
+    && p.tier === 'metre' && typeof cell === 'number' && cell > 0 && cell <= 16
+    && typeof p.minzoom === 'number' && Number.isInteger(p.minzoom) && p.minzoom >= 8 && p.minzoom <= 24
+    && p.maxzoom === undefined && p.estimated === true;
+}
+
 const visibleAt = (p: Json, zoom: number): boolean =>
   zoom >= (p.minzoom as number) && (p.maxzoom === undefined || zoom < (p.maxzoom as number));
 function contoursAt(data: ContourCollection, zoom: number, inPierWindow?: (feature: Json) => boolean): ContourCollection {
@@ -270,19 +286,19 @@ export function contoursOverlay(p: Palette, data: ContourCollection, style: Near
   return {
     sources: {[DEPTH_CONTOURS_SOURCE]: {type: 'geojson', data, attribution: layerEntry(REGISTRY_ID).attribution} as MapLibre.SourceSpecification,
       ...data.set === FT_V3 ? {[LABEL_POINTS_SOURCE]: {type: 'geojson', data: NO_LABELS}} : {}},
-    layers: contourLayers(p, style, data.set === FT_V3),
-    themePaint: palette => paintEdits(contourLayers(palette, style, data.set === FT_V3)),
+    layers: contourLayers(p, style, data.set === FT_V3, data.set === M_V1),
+    themePaint: palette => paintEdits(contourLayers(palette, style, data.set === FT_V3, data.set === M_V1)),
   };
 }
 
-function contourLayers(p: Palette, style: NearshoreStyle, fallback: boolean): MapLibre.LayerSpecification[] {
+function contourLayers(p: Palette, style: NearshoreStyle, fallback: boolean, metre: boolean): MapLibre.LayerSpecification[] {
   const contour = ['==', ['get', 'kind'], 'contour'], index = ['==', ['get', 'index'], true];
   const unresolved = ['==', ['get', 'kind'], 'unresolved-area'];
   const c = style.contours, type = style.typography;
   const labelLayout = {'text-field': ['concat', ['to-string', ['get', 'depth_ft']], ' ft'], 'text-font': [LABEL_FONT],
     'text-size': kitZoom(type.contour_label.size_px)};
   const labelPaint = {'text-color': sknColor(p, type.ink), 'text-halo-color': sknColor(p, type.halo), 'text-halo-width': type.contour_label.halo_px};
-  const wk = mapControl(p.mapContourWidth, 'map-contour-width', 'positive');  // 1 = the kit's widths as drawn
+  const wk = mapControl(p.mapContourWidth, 'map-contour-width', 'positive') * (metre ? 0.75 : 1);
   // A zoom curve must stay the outermost expression, so the verified factor multiplies each stop.
   const width = (pairs: readonly (readonly [number, number])[]) => {
     const w = kitZoom(pairs), heavier = (v: unknown) => ['*', v, ['case', ['==', ['get', 'provenance'], 'verified'], 1.25 * wk, wk]];
@@ -291,7 +307,7 @@ function contourLayers(p: Palette, style: NearshoreStyle, fallback: boolean): Ma
   const dash = ['case', ['==', ['get', 'provenance'], 'filled'], ['literal', [4, 3]], ['literal', [1, 0]]];
   const line = (id: string, filter: unknown[], color: string, tier: typeof c.minor | typeof c.index) => ({id, type: 'line', source: DEPTH_CONTOURS_SOURCE,
     filter: ['all', contour, filter], layout: {'line-join': 'round', 'line-cap': 'round'},
-    paint: {'line-color': color, 'line-width': width(tier.width_px), 'line-dasharray': dash, 'line-opacity': kitZoom(tier.opacity)}});
+    paint: {'line-color': color, 'line-width': width(tier.width_px), 'line-dasharray': dash, 'line-opacity': kitZoom(metre ? tier.opacity.map(([z, v]) => [z, v * 0.75] as const) : tier.opacity)}});
   return [
     {id: DEPTH_UNRESOLVED_FILL, type: 'fill', source: DEPTH_CONTOURS_SOURCE, filter: unresolved, paint: {'fill-color': p.mapLabel, 'fill-opacity': 0.18}},
     {id: DEPTH_UNRESOLVED_LINE, type: 'line', source: DEPTH_CONTOURS_SOURCE, filter: unresolved, layout: {'line-join': 'round'},
@@ -304,8 +320,8 @@ function contourLayers(p: Palette, style: NearshoreStyle, fallback: boolean): Ma
     // Native text retains priority; fallback symbols do not bypass ordinary map collisions.
     ...fallback ? [{id: DEPTH_LABEL_FALLBACK, type: 'symbol', source: LABEL_POINTS_SOURCE, layout: labelLayout, paint: labelPaint}] : [],
     // Labels on index lines only (kit `contours.tiers[].label`); DM Sans Medium stays the map font (kit conflict C13).
-    {id: DEPTH_LABEL, type: 'symbol', source: DEPTH_CONTOURS_SOURCE, filter: ['all', contour, index],
-      layout: {...labelLayout, 'symbol-placement': 'line', 'symbol-spacing': c.label.symbol_spacing_px, 'text-max-angle': 30}, paint: labelPaint},
+    ...metre ? [] : [{id: DEPTH_LABEL, type: 'symbol', source: DEPTH_CONTOURS_SOURCE, filter: ['all', contour, index],
+      layout: {...labelLayout, 'symbol-placement': 'line', 'symbol-spacing': c.label.symbol_spacing_px, 'text-max-angle': 30}, paint: labelPaint}],
   ] as MapLibre.LayerSpecification[];
 }
 
@@ -322,7 +338,7 @@ const UNRESOLVED_READING = new Map([
   ['nodata', 'No data.']]);
 
 /** The card for a clicked line: depth, interval, survey date and datum, then the anonymous omission summary. */
-export function contourMark(properties: Record<string, unknown> | null | undefined, sources: readonly ContourSource[], omitted: readonly OmittedSource[] = [], v2Zoom?: number, tierSet?: TierSet): ChartMark | null {
+export function contourMark(properties: Record<string, unknown> | null | undefined, sources: readonly ContourSource[], omitted: readonly OmittedSource[] = [], v2Zoom?: number, tierSet?: TierSet, metre = false): ChartMark | null {
   const p = properties ?? {}, s = sources.find(x => x.source_id === p.source_id);
   if (!s || !KINDS.includes(p.kind as string)) return null;
   const v2 = v2Zoom !== undefined;
@@ -348,12 +364,28 @@ export function contourMark(properties: Record<string, unknown> | null | undefin
         reading: [reason === 'conflict' ? cp(cid('reading.conflict'), {depth: String(hint)}) : cp(cid(REASON_ID.get(reason)!)), ...moreCopy]},
     };
   }
+  // m-v1 can continue past the measured edge with estimated fallback lines, so its edge never says nothing is drawn beyond.
+  if (p.kind === 'survey-edge' && metre) return {
+    id: `depth-contours:${s.source_id}:edge`, name: 'Survey edge', kind: 'Where measured survey coverage ends',
+    reading: `Measured survey coverage ends at this line. Any depth lines beyond it are estimated from other elevation data and are less certain; a blank area means missing data, not flat water.${more}`,
+    source, basis, ...(terms ? {terms} : {}), ...copyTerms,
+    copy: {name: [cp(cid('edge'))], kind: [cp(cid('metre.edgeKind'))], ...common, reading: [cp(cid('metre.edgeReading')), ...moreCopy]},
+  };
   if (p.kind === 'survey-edge') return {
     id: `depth-contours:${s.source_id}:edge`, name: 'Survey edge', kind: 'Where the reviewed survey grid stops',
     reading: `No reviewed grid continues past this line, so no contours are drawn beyond it; that is missing data, not flat water.${more}`,
     source, basis, ...(terms ? {terms} : {}), ...copyTerms,
     copy: {name: [cp(cid('edge'))], kind: [cp(cid('edgeKind'))], ...common, reading: [cp(cid('edgeReading')), ...moreCopy]},
   };
+  if (metre) {
+    const depth = p.depth_m;
+    if (typeof depth !== 'number' || !Number.isInteger(depth) || depth <= 0) return null;
+    return {id: `depth-contours:${s.source_id}:${depth}m`, name: `${depth} m depth contour`, kind: p.index ? 'Index contour' : 'Depth contour',
+      reading: `Estimated: ${depth} m below the survey's ${s.vertical_datum}; not a sounding or chart depth.${more}`,
+      source, basis, ...(terms ? {terms} : {}), ...copyTerms,
+      copy: {name: [cp(cid('metre.name'), {depth})], kind: [cp(cid(p.index ? 'metre.index' : 'metre.minor'))], ...common,
+        reading: [cp(cid('metre.reading'), {depth, datum: s.vertical_datum}), ...moreCopy]}};
+  }
   const depth = Number(p.depth_ft);
   if (!Number.isInteger(depth) || depth <= 0) return null;
   const index = tierSet ? p.index === true : !v2 && depth % INDEX_FT === 0;
@@ -425,6 +457,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
     const zoom = camera.value?.zoom ?? 0;
     const result = loaded.value?.result;
     const rules = result && result !== 'none' ? result.data?.tierSet : undefined;
+    if (result && result !== 'none' && result.data?.set === M_V1) return Math.floor(zoom);
     if (rules) return Math.max(0, ...rules.tiers.filter(t => t.min_zoom <= zoom).map(t => t.min_zoom));
     return V2_ZOOMS.find(z => z <= zoom) ?? 0;
   });
@@ -504,7 +537,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
     pick: {layers: [DEPTH_HIT, DEPTH_UNRESOLVED_FILL] as const, ordered: true, mark: (_layer: string, properties: Record<string, unknown> | null): ChartMark | null => {
       const l = loaded.peek();
       return l && l.region === region.peek() && l.result !== 'none' && l.result.status === 'drawn'
-        ? contourMark(properties, l.result.sources, l.result.omitted, l.result.data?.set ? tier.peek() : undefined, l.result.data?.tierSet) : null;
+        ? contourMark(properties, l.result.sources, l.result.omitted, l.result.data?.set ? tier.peek() : undefined, l.result.data?.tierSet, l.result.data?.set === M_V1) : null;
     }},
   };
 }

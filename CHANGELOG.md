@@ -4,6 +4,8 @@
 
 - Fish Brain (admin preview): Point Piedras Blancas now reads "Cannot recommend" first because its only listed public approach, the Coastal Commission's "Point Piedras Blancas" at the tip of the point, is on the Piedras Blancas Light Station grounds, where BLM says "Access to Piedras Blancas by guided tours only" (read 2026-12-10). Before, the served day read skip on the Small Craft Advisory, and a calm day read cannot-recommend because the place touches Piedras Blancas SMR. No other answer changes. Early, unproven.
 
+- New region builds can opt into lighter metre depth contours (1 m spacing through 10 m, then 5 m). The map drops crowded lines at lower zooms. Existing region assets are unchanged.
+
 - Fish Brain (admin preview): a Morro Bay boat answer now says that the City of Morro Bay publishes no launch or recovery hours for its public ramp (read 2026-12-10 on the City's Harbor and Boating Facilities page, harbor brochure and Harbor Rules and Regulations) and who to ask: the Harbor Department office, (805) 772-6254, or the Harbor Patrol on VHF 12. The hours stay unknown; nothing about them bounds or clears a trip, and the Morro Bay bar still fails closed. It shows once the replay day is dated after the 2026-12-10 review.
 
 - Fish Brain (admin preview): under one place's answer, "Which day this week?" now asks the next seven days for that same place, way and fish, with any changes made under "Change what was assumed" (free time, limits, fish). It runs the same spot check once per date the frozen forecast covers and shows the week's headline and one line per date: Go with its window, or the date's first reason. Before this, the week answered only the four trial trips. The Season and Timing lines stay on the day's answer. Early, unproven.

@@ -26,12 +26,14 @@ described in src/skippercast/platform/depth_contours.py.
 --set v2 opts into zoom-tagged feet contours (300 ft shelf); v1 is the
 unchanged default. --set v3 uses the region's kit tiers on native measured
 support and requires --output or --held-output outside the work tree.
+--set m-v1 uses native metre contours and the same explicit output rule.
 """
 import argparse
 from contextlib import ExitStack, contextmanager
 import hashlib
 import importlib.util
 import json
+import math
 from pathlib import Path
 import re
 import sys
@@ -68,6 +70,7 @@ STRIP_BLOCKS = 64
 EDGE_TOLERANCE_M = 12
 EDGE_MIN_LENGTH_M = 200
 CONTOUR_TOLERANCE_M = 3
+METRE_BLOCK_PIXELS = 4_000_000  # Dense native levels can accumulate more GEOS linework per block.
 # ft-v3 tiers that stop at a zoom are drawn simplified to half a screen pixel at that stop zoom (app zoom, the
 # 256-pixel tile convention; one more than MapLibre's), at the region's highest latitude, so the byte budget is
 # not spent on detail no screen shows. The native tier keeps CONTOUR_TOLERANCE_M.
@@ -437,6 +440,7 @@ def geometry_points(geometry):
 
 UNKNOWN_SUPPORT = 2
 MEASURED_SUPPORT = 3  # support raster class for a measured (not interpolated/unknown) native cell
+CONED_NATIVE = frozenset({'usgs-coned-ca-8657', 'usgs-coned-ca-8658', 'usgs-coned-ca-9181'})
 
 
 def v2_native(grid, offset, mine, provenance, support=None):
@@ -669,7 +673,7 @@ def _v3_deep_side_simplify(original, coords, runs, tolerance, unknown, depth, le
 
 
 def _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, *, support, provenance, positive_down,
-                    core, lonlat, tolerances, overview_bounds):
+                    core, lonlat, tolerances, overview_bounds, metre=False, coned=False):
     """Trace a bounded read, returning projected lines owned by its core."""
     from scipy.ndimage import gaussian_filter, minimum_filter
     from shapely.geometry import box
@@ -686,12 +690,12 @@ def _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, *, support, 
     if support is not None:
         classes = support.read(1, window=window, masked=True).filled(0)
         measured = water & (classes == MEASURED_SUPPORT)
-        unknown = water & (classes == UNKNOWN_SUPPORT)
-        if unknown.any():
+        unknown = water & (classes == UNKNOWN_SUPPORT) if not metre or coned else None
+        if unknown is not None and unknown.any():
             usable = measured | unknown
         else:
             usable, unknown = measured, None
-    depth = -values * dc.FEET_PER_M
+    depth = -values if metre else -values * dc.FEET_PER_M
     footprints = {}
     clip = None
     if core is not None:
@@ -772,7 +776,7 @@ def v3_lattice(grid):
 
 
 def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=False, provenance=None,
-            positive_down=False, block_max_pixels=None):
+            positive_down=False, block_max_pixels=None, metre=False):
     """Trace on one native lattice, with no mosaic/resampling fallback."""
     from shapely import transform as transform_geometry
     from shapely.geometry import MultiLineString, box
@@ -784,18 +788,25 @@ def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=
     tiers = list(dc.v3_tiers(view, cell, certified=certified and support is not None))
     if not tiers:
         return
+    coned = metre and common['source_id'] in CONED_NATIVE and native_cell == cell == 1
+    if metre:
+        # Use the finest eligible non-pier smoothing scale. The spacing pass,
+        # not a feet tier or a certification claim, chooses display zooms.
+        tier = next(t for t, _ in reversed(tiers) if t['name'] != view['pier_view']['contours_tier'])
+        tiers = [({**tier, 'name': 'metre', 'min_zoom': dc.METRE_ZOOMS.start}, None)]
     clip = from_bounds(*transform_bounds('EPSG:4326', crs, *region['bounds'], densify_pts=21), transform=grid.transform)
     x, y = max(0, int(np.floor(clip.col_off))), max(0, int(np.floor(clip.row_off)))
     w = min(grid.width, int(np.ceil(clip.col_off + clip.width))) - x
     h = min(grid.height, int(np.ceil(clip.row_off + clip.height))) - y
     if w < 2 or h < 2:
         return
-    cap = preflight.MAX_PIXELS if block_max_pixels is None else min(preflight.MAX_PIXELS, block_max_pixels)
+    default_cap = min(METRE_BLOCK_PIXELS, preflight.MAX_PIXELS) if metre else preflight.MAX_PIXELS
+    cap = default_cap if block_max_pixels is None else min(default_cap, block_max_pixels)
     refusal = f'ft-v3 native window exceeds {cap} pixels; use a smaller region window'
     levels_by_tier = []
     for tier, _ in tiers:
         sigma = tier['sigma_m'] / cell
-        levels_by_tier.append((sigma, round(4 * sigma), dc.v3_levels(tier)))
+        levels_by_tier.append((sigma, round(4 * sigma), dc.M_LEVELS if metre else dc.v3_levels(tier)))
     tolerances = [v3_line_tolerances(stop, cell, region['bounds']) for _, stop in tiers]
     halo = max(radius for _, radius, _ in levels_by_tier) + 2
     whole = Window(x, y, w, h)
@@ -834,7 +845,7 @@ def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=
             raise ValueError(refusal)
         return _v3_block_lines(grid, window, levels_by_tier, pier_index, cell, support=support, provenance=provenance,
                                positive_down=positive_down, core=core, lonlat=lonlat, tolerances=tolerances,
-                               overview_bounds=overview_bounds)
+                               overview_bounds=overview_bounds, metre=metre, coned=coned)
 
     if blocked:
         runs = {}
@@ -854,14 +865,16 @@ def v3_grid(grid, region, view, common, native_cell, *, support=None, certified=
         for safe in lines:
             ll = transform_geometry(safe, lonlat.transform, interleaved=False)
             for piece in line_parts(ll.intersection(clip_ll)):
-                points = dedupe([list(pt) for pt in piece.coords])
+                points = (dedupe([[min(max(round(a, 7), lo), hi) for a, lo, hi in zip(pt, region['bounds'][:2], region['bounds'][2:])]
+                                  for pt in piece.coords]) if metre else dedupe([list(pt) for pt in piece.coords]))
                 if len(points) >= 2:
                     coords.append(points)
         if coords:
-            yield {'type': 'Feature', 'id': f"{common['source_id']}-{level}ft-{tier['name']}",
+            unit = 'm' if metre else 'ft'
+            yield {'type': 'Feature', 'id': f"{common['source_id']}-{level}{unit}-{tier['name']}",
                    'geometry': {'type': 'MultiLineString', 'coordinates': coords},
                    'properties': {**common, 'kind': 'contour', 'estimated': True, 'native_cell_m': cell,
-                                  'depth_ft': level, 'tier': tier['name'], 'index': levels_by_tier[i][2][level],
+                                  f'depth_{unit}': level, 'tier': tier['name'], 'index': levels_by_tier[i][2][level],
                                   'minzoom': tier['min_zoom'], **({'maxzoom': stop} if stop is not None else {})}}
 
 
@@ -879,7 +892,7 @@ def v3_edge_block(cell):
 
 
 def v3_measured_support(grid, region, view, native_cell, *, support=None, certified=False, provenance=None,
-                        positive_down=False, block_max_pixels=None):
+                        positive_down=False, block_max_pixels=None, exact=False):
     """The grid's demonstrably measured water near the region, as (crs, polygon in that crs), or None.
 
     Only a grid v3_grid would trace counts (the same native-resolution and tier gates). A cell is measured when it is
@@ -902,7 +915,7 @@ def v3_measured_support(grid, region, view, native_cell, *, support=None, certif
     if support is not None and (support.count != 1 or support.dtypes[0] != 'uint8' or support.shape != grid.shape
                                 or support.crs != grid.crs or support.transform != grid.transform):
         raise ValueError('support raster must be single-band uint8 aligned with the native grid')
-    n = v3_edge_block(cell)
+    n = 1 if exact else v3_edge_block(cell)
     margin = 2 * n + int(np.ceil(2 * EDGE_TOLERANCE_M / cell))
     clip = from_bounds(*transform_bounds('EPSG:4326', crs, *region['bounds'], densify_pts=21), transform=grid.transform)
     x, y = max(0, int(np.floor(clip.col_off)) - margin), max(0, int(np.floor(clip.row_off)) - margin)
@@ -1017,7 +1030,54 @@ def v3_survey_edges(region, view, footprints):
     return features
 
 
-def v3_collection(region, view, features, sources, omitted):
+def metre_spacing(features, footprints=()):
+    """Assign the first integer app zoom at which each whole line can stay 3 px apart.
+
+    Exact distances in Web Mercator match screen spacing on the unpitched map.
+    Keep existing lines as the camera zooms in; among new lines prefer index,
+    then longer lines. Same-depth parts can meet across native tile edges.
+    """
+    from shapely import STRtree, transform
+    from shapely.geometry import box
+
+    ll = Transformer.from_crs('EPSG:4326', 'EPSG:3857', always_xy=True)
+    inverse = Transformer.from_crs('EPSG:3857', 'EPSG:4326', always_xy=True)
+    measured = unary_union([transform(area, Transformer.from_crs(crs, 'EPSG:3857', always_xy=True).transform,
+                                      interleaved=False) for crs, area in footprints])
+    rows = []
+    for i, f in enumerate(features):
+        p = f['properties']
+        for line in f['geometry']['coordinates']:
+            geom = transform(LineString(line), ll.transform, interleaved=False)
+            if p['source_id'] in CONED_NATIVE and not measured.is_empty and measured.intersects(geom):
+                rows.extend((i, list(transform(part, inverse.transform, interleaved=False).coords), part)
+                            for part in line_parts(geom.difference(measured)))
+            else:
+                rows.append((i, line, geom))
+    order = sorted(range(len(rows)), key=lambda j: (not features[rows[j][0]]['properties']['index'],
+                                                    -rows[j][2].length, j))
+    tree = STRtree([geom for _, _, geom in rows])
+    depths = [features[i]['properties']['depth_m'] for i, _, _ in rows]
+    visible, groups = set(), {}
+    for z in dc.METRE_ZOOMS:
+        distance = 3 * EARTH_CIRCUMFERENCE_M / (256 << z)
+        for j in order:
+            if j in visible:
+                continue
+            i, line, geom = rows[j]
+            x, y, X, Y = geom.bounds
+            neighbours = tree.query(box(x - distance, y - distance, X + distance, Y + distance))
+            if any(k in visible and depths[k] != depths[j] and geom.distance(rows[k][2]) < distance for k in neighbours):
+                continue
+            visible.add(j)
+            groups.setdefault((i, z), []).append(line)
+    return [{**features[i], 'id': f"{features[i]['id']}-z{z}",
+             'properties': {**features[i]['properties'], 'minzoom': z},
+             'geometry': {'type': 'MultiLineString', 'coordinates': lines}}
+            for (i, z), lines in sorted(groups.items())]
+
+
+def v3_collection(region, view, features, sources, omitted, *, metre=False):
     provenance = {'region_id': region['id'], 'bounds': region['bounds'], 'units': 'ft', 'set': dc.FT_V3,
                   'contours': view.digest('contours'), 'shelf_limit_ft': dc.V2_SHELF_LIMIT_FT,
                   'features': len(features), 'sources': sources, 'sources_omitted': omitted,
@@ -1027,18 +1087,25 @@ def v3_collection(region, view, features, sources, omitted):
                   'limitations': 'Estimated display contours. Not for navigation. No datum conversion.'}
     if any(f['properties'].get('kind') == 'survey-edge' for f in features):
         provenance['edge'] = {'tolerance_m': EDGE_TOLERANCE_M, 'min_length_m': EDGE_MIN_LENGTH_M, 'note': V3_EDGE_NOTE}
+    if metre:
+        provenance.update(units='m', set=dc.M_V1, shelf_limit_m=dc.M_SHELF_LIMIT,
+                          method=('Marching squares on native water cells. Native 1 m CoNED is an estimated, '
+                                  'non-certified fallback outside measured coverage. No resampling. '
+                                  'Distinct depths kept at least 3 pixels apart at each integer app zoom.'),
+                          line_tolerance={'native_m': CONTOUR_TOLERANCE_M})
+        del provenance['shelf_limit_ft']
     return {'type': 'FeatureCollection', 'schema_version': dc.SCHEMA_VERSION, 'features': features,
             'provenance': provenance}
 
 
-def v3_cli(region, sources, order, opened, identity, hashes, supports, provs, held):
+def v3_cli(region, sources, order, opened, identity, hashes, supports, provs, held, *, metre=False):
     from skippercast.relief.render_config import resolve_style
 
     _, style = resolve_style(region['id'])
     if style is None:
-        raise SystemExit('--set v3 needs a kit render style')
+        raise SystemExit(f'--set {dc.M_V1 if metre else "v3"} needs a kit render style')
     view = style.view('contours')
-    features, listed, footprints = [], [], []
+    features, listed, footprints, measured_areas = [], [], [], []
     with ExitStack() as stack:
         for ident, grid in zip(order, opened):
             source, known = sources[ident], identity[ident]
@@ -1049,7 +1116,12 @@ def v3_cli(region, sources, order, opened, identity, hashes, supports, provs, he
             # A pinned support raster alone cannot certify pier contours; the receipt-backed
             # relief contour stage supplies certification from its attested selection.
             lines = list(v3_grid(grid, region, view, common, known['native_cell_m'], support=measured,
-                                 certified=False, provenance=ec_grid))
+                                 certified=False, provenance=ec_grid, metre=metre))
+            if metre and ident not in CONED_NATIVE:
+                exact = v3_measured_support(grid, region, view, known['native_cell_m'], support=measured,
+                                            provenance=ec_grid, exact=True)
+                if exact is not None:
+                    measured_areas.append(exact)
             if lines:
                 listed.append({**common, 'name': known['name'], 'url': source['documentation_url'],
                                'attribution': source['rights']['attribution'], 'sha256': hashes[ident],
@@ -1058,8 +1130,11 @@ def v3_cli(region, sources, order, opened, identity, hashes, supports, provs, he
                 area = v3_measured_support(grid, region, view, known['native_cell_m'], support=measured,
                                            certified=False, provenance=ec_grid)
                 footprints.append((common, [area] if area is not None else []))
+    if metre:
+        features = metre_spacing(features, measured_areas)
     features.extend(v3_survey_edges(region, view, footprints))
-    doc = v3_collection(region, view, features, listed, dc.omitted_sources(region, sources, (s['source_id'] for s in listed)))
+    doc = v3_collection(region, view, features, listed, dc.omitted_sources(region, sources, (s['source_id'] for s in listed)),
+                        metre=metre)
     if held:
         doc['provenance'].update(publication_held=True, held_sources=dc.held_sources(doc, sources))
         dc.check_held_contours(doc, region, sources, view=view)
@@ -1122,7 +1197,7 @@ def v1_contour_runs(own, x0, y0, transformer, square):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--region', required=True)
-    p.add_argument('--set', choices=('v1', 'v2', 'v3'), default='v1', help='Feet contour set (default: v1).')
+    p.add_argument('--set', choices=('v1', 'v2', 'v3', dc.M_V1), default='v1', help='Contour set (default: feet v1).')
     p.add_argument('--clip', nargs=4, type=float, metavar=('W', 'S', 'E', 'N'), help='Bound a held ft-v3 run to a smaller lon/lat window.')
     p.add_argument('--grid', action='append', required=True, metavar='SOURCE_ID=PATH')
     p.add_argument('--normalized-sidecar', action='append', default=[], metavar='SOURCE_ID=PATH',
@@ -1155,8 +1230,8 @@ def main():
     if args.clip is not None:
         w, s, e, n = region['bounds']
         a, b, c, d = args.clip
-        if args.set != 'v3' or not held or not (w <= a < c <= e and s <= b < d <= n):
-            p.error('--clip requires --set v3, --held-output and a window inside the region')
+        if args.set not in ('v3', dc.M_V1) or not held or not (w <= a < c <= e and s <= b < d <= n):
+            p.error('--clip requires --set v3 or m-v1, --held-output and a window inside the region')
         region = {**region, 'bounds': args.clip}
     _, sources = load_catalogs()
     bound = region['source_bindings']['bathymetry']
@@ -1234,15 +1309,15 @@ def main():
     with ExitStack() as stack:
         opened = [stack.enter_context(open_geotiff(grids[ident], normalized=True) if ident in sidecars
                                       else open_grid(ident, grids[ident], surveys.get(ident))) for ident in order]
-        if args.set == 'v3':
+        if args.set in ('v3', dc.M_V1):
             if not (held or output):
-                p.error('--set v3 requires an explicit output outside the work tree')
+                p.error(f'--set {args.set} requires an explicit output outside the work tree')
             for ident, grid in zip(order, opened):
                 if adapters[ident] == 'bag':
                     identity[ident]['native_cell_m'] = grid.res[0]
                 elif ident in sidecars and ident not in supports:
                     p.error(f'{ident}: ft-v3 normalized input needs --normalized-support')
-            doc = v3_cli(region, sources, order, opened, identity, hashes, supports, provs, held)
+            doc = v3_cli(region, sources, order, opened, identity, hashes, supports, provs, held, metre=args.set == dc.M_V1)
             print(atomic_json(held or output, doc))
             return
         crs = horizontal(opened)

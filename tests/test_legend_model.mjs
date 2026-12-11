@@ -114,6 +114,13 @@ test('ft-v2 returns the v2 ids and none of the v1 basis, legend or planner ids',
   assert.throws(() => contourCopy('ft-v4'), RangeError, 'an unknown set never shows possibly-wrong copy');
 });
 
+// Bug (#4238 RETURN): m-v1 reused the feet edge key "no reviewed grid beyond" although estimated lines continue past it.
+test('m-v1 legend keys its own survey edge, never the feet no-grid-beyond id', () => {
+  const m = contourCopy('m-v1');
+  assert.deepEqual(m.legend, ['layer.depth-contours.metre.legend0', 'layer.depth-contours.metre.legend1']);
+  for (const set of ['v1', 'ft-v2', 'ft-v3']) assert.notEqual(m.legend[1], contourCopy(set).legend[1]);
+});
+
 // Contract: NOT FOR NAVIGATION is always present. Bug: the v2 branch builds a fresh object and drops it.
 test('the not-for-navigation id is on every copy', () => {
   assert.equal(NOT_FOR_NAVIGATION_ID, 'legend.notForNav');

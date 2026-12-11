@@ -28,6 +28,7 @@ import warnings
 
 from skippercast.paths import repo_root
 from skippercast.platform.depth_contours import FT_V2, FT_V3, V2_MINZOOM, V2_NATIVE_ZOOM, v3_rule, v3_view
+from skippercast.platform import depth_contours as dc
 from skippercast.relief import package, receipts, stage_regions
 from skippercast.relief import tiles as relief_tiles
 from skippercast.seafloor.rough_first import read_tiles
@@ -78,6 +79,26 @@ def contour_counts(doc, region, *, required_path=None):
     provenance = doc.get('provenance', {})
     metric = 'contour_count_by_interval_ft'
     contour_set = provenance.get('set')
+    # A hold marker anywhere means the artifact cannot be public evidence.
+    dc._require_not_held(doc, {'id': region})
+    if contour_set == dc.M_V1:
+        metric = 'contour_count_by_depth_m'
+        features = doc.get('features')
+        if (doc.get('type') != 'FeatureCollection' or provenance.get('region_id') != region
+                or provenance.get('units') != 'm' or provenance.get('shelf_limit_m') != dc.M_SHELF_LIMIT
+                or 'shelf_limit_ft' in provenance or not isinstance(features, list)):
+            raise ValueError(f'{metric}: expected public regional m-v1 contours')
+        view = v3_view(provenance.get('contours'))
+        counts = Counter()
+        for feature in features:
+            props = feature.get('properties') or {}
+            if not dc.metre_rule(props, view):
+                raise ValueError(f'{metric}: invalid m-v1 contour or edge')
+            if props.get('kind') == 'contour':
+                counts[str(props['depth_m'])] += 1
+        if required_path and not counts:
+            raise ValueError(f'{required_path}: no depth contours')
+        return dict(counts)
     if (doc.get('type') != 'FeatureCollection' or provenance.get('region_id') != region
             or contour_set not in (FT_V2, FT_V3) or provenance.get('units') != 'ft'
             or provenance.get('publication_held') or not isinstance(doc.get('features'), list)):
@@ -716,11 +737,20 @@ def main(argv=None):
         else:
             import rasterio
 
-            metrics['contour_count_by_interval_ft'] = contour_counts(
-                _json(package.artifact_path(region.dir, CONTOURS)), region.id,
+            contour_doc = _json(package.artifact_path(region.dir, CONTOURS))
+            counts = contour_counts(
+                contour_doc, region.id,
                 required_path=CONTOURS if require_pair else None)
+            key = ('contour_count_by_depth_m' if contour_doc['provenance'].get('set') == dc.M_V1
+                   else 'contour_count_by_interval_ft')
+            metrics[key] = counts
             if require_pair:
-                contour_counts(_json(package.artifact_path(region.dir, OVERVIEW)), region.id, required_path=OVERVIEW)
+                overview_doc = _json(package.artifact_path(region.dir, OVERVIEW))
+                if (dc.M_V1 in (overview_doc.get('provenance', {}).get('set'), contour_doc['provenance'].get('set'))
+                        and (overview_doc.get('provenance', {}).get('set') != contour_doc['provenance'].get('set')
+                             or overview_doc.get('provenance', {}).get('contours') != contour_doc['provenance'].get('contours'))):
+                    raise ValueError('contours overview does not match full contour set and style')
+                contour_counts(overview_doc, region.id, required_path=OVERVIEW)
             paths = {row['path'] for row in layers}
             if DETAIL not in paths:
                 raise ValueError('measured_label_uncertified_cells: release has no detail layer')

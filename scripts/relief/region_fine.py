@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 AGENT_WORK = Path.home() / 'agent-work'
 QUEUE = AGENT_WORK / 'local-queue'
 QUEUE_PYTHON = AGENT_WORK / 'tools/venv-pr816/bin/python'
+DEFAULT_NODE = Path.home() / '.local/bin/node'
 PHASES = ('tiles', 'contours', 'package', 'envelope')
 
 
@@ -168,7 +169,7 @@ def main(argv=None):
     p.add_argument('region')
     p.add_argument('--out', required=True)
     p.add_argument('--inputs', required=True)
-    p.add_argument('--node')
+    p.add_argument('--node', default=str(DEFAULT_NODE), help='Node executable for envelope shots')
     p.add_argument('--shots-camera', nargs=2, metavar=('LON', 'LAT'))
     p.add_argument('--dry-run', action='store_true')
     a = p.parse_args(argv)

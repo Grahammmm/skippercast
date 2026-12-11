@@ -160,7 +160,9 @@ export async function loadContourFile(id: string, today: string, fetchFn: typeof
     if (response.status === 404) return {collection: null};
     if (!response.ok) return refused(NOTES.failed, response.status === 429 || (response.status >= 500 && response.status < 600));
     const json: unknown = await response.json(), status = (await assessContourResponse(json, id, today, fetchFn, page())).status;
-    return status === 'drawn' ? {collection: json} : refused(NOTES[status]);
+    if (status !== 'drawn') return refused(NOTES[status]);
+    if ((json as {provenance?: {set?: unknown}})?.provenance?.set === 'm-v1') return refused('Metre contour tracks are not supported.');
+    return {collection: json};
   } catch { return refused(NOTES.failed, true); }
 }
 /** Shown under Best available while the port list is unavailable (SC1737-05). */

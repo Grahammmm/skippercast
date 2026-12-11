@@ -416,6 +416,11 @@ test('ft-v3 planner export uses only the finest ordinary index tracks', async ()
   assert.deepEqual(result.contours.map(track => track.name), ['10 ft contour · native']);
 });
 
+test('metre contour tracks are explicitly refused by export', () => {
+  const collection = feetV2Fixture(); collection.provenance.set = 'm-v1'; collection.provenance.units = 'm';
+  assert.throws(() => buildExport(contourRequest({contours: {collection}})), /metre contour tracks are not supported/i);
+});
+
 test('ft-v2 exports native and complementary coarse fallback for one index depth', () => {
   const collection = feetV2Fixture();
   const fallback = structuredClone(collection.features[0]);
