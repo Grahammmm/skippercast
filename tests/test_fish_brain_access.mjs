@@ -107,15 +107,15 @@ test('a fishing ban on the listed approach or an owner closure stops the answer,
   // A record only restricts: it applies with a replay as of any time (there is no review time to pass).
   const early = {...DAY, as_of: '2026-12-01T00:00:00Z', issued_at: '2026-12-01T00:00:00Z', closures: {...DAY.closures, checked_at: '2026-12-01T00:00:00Z'}};
   assert.equal(ask(pierReq('cayucos-pier'), FILE, {day: early}).reasons[0], p.reasons[0]);
-  // B2: State Parks' current restriction closes San Simeon Pier for high surf (Hearst San Simeon page, last checked
-  // 12/10/2026 10:37 PM). Same shape as Cayucos: a closure until the owner reopens it, so the morning re-read drops it.
+  // B2: State Parks' current restriction closes San Simeon Pier for high surf (Hearst San Simeon page, re-read 12-11:
+  // last checked 12/11/2026 8:21 AM). Same shape as Cayucos: a closure until the owner reopens it, so the morning re-read drops it.
   const ss = FILE.places['san-simeon-pier'].rules;
-  assert.deepEqual(ss.map(r => [r.kind, r.source]), [['closed', 'SP-590']]);
+  assert.deepEqual(ss.map(r => [r.kind, r.source]), [['closed', 'SP-590'], ['hours', 'SP-589']]);
   assert.equal(ss[0].quote, 'San Simeon Pier and the lower parking lot of Hearst Beach will be closed due to high surf. All effected closures will be reevaluated throughout the day.');
   const sb = ask(pierReq('san-simeon-pier'), null), sp = ask(pierReq('san-simeon-pier'));
   assert.notEqual(sb.decision, 'cannot-recommend', sb.reasons.join(' | '));
   assert.equal(sp.decision, 'cannot-recommend');
-  assert.equal(sp.reasons[0], `State Parks has closed San Simeon Pier for high surf (a current restriction on the Hearst San Simeon page, last checked 12/10/2026 10:37 PM), reevaluated through the day (California State Parks, Hearst San Simeon State Park, ${READ})`);
+  assert.equal(sp.reasons[0], 'State Parks has closed San Simeon Pier for high surf (a current restriction on the Hearst San Simeon page, last checked 12/11/2026 8:21 AM), reevaluated through the day (California State Parks, Hearst San Simeon State Park, read 2026-12-11)');
   assert.equal(sp.window, null);
   // A protected area inside or a closed species still answers first.
   const closed = ask(shoreReq(COON), FILE, {rules: [{species: 'surfperch', checked: '2026-11-30', closed: [DAY.date]}]});
@@ -309,13 +309,69 @@ test('Arroyo Laguna (Oak Knoll Creek Beach): the winter limit to water sports st
     assert.deepEqual(recs.map(r => [r.kind, r.source, r.from, r.to]), [['seasonal_closed', 'SP-590', '12-15', '04-30']]);
     assert.equal(recs[0].quote, 'The Arroyo Laguna Beach (9 miles north of the campgrounds) has a seasonal closure limiting access to ocean/water sports only from December 15th through April 30th.');
     for (const d of ['2026-12-15', '2027-01-01', '2027-04-30'])
-      assert.match(accessGate(FILE, id, d, listed).stop ?? '', /^State Parks limits access at Arroyo Laguna Beach to ocean\/water sports only from December 15 through April 30, .+ \(California State Parks, Hearst San Simeon State Park, read 2026-12-10\)$/, `${id} ${d}`);
+      assert.match(accessGate(FILE, id, d, listed).stop ?? '', /^State Parks limits access at Arroyo Laguna Beach to ocean\/water sports only from December 15 through April 30, .+ \(California State Parks, Hearst San Simeon State Park, read 2026-12-11\)$/, `${id} ${d}`);
     for (const d of ['2026-12-14', '2027-05-01', DAY.date]) assert.equal(accessGate(FILE, id, d, listed).stop, undefined, `${id} ${d}`);
     // Before the season the answer is the same as with no record, plus the named season.
     const r = ask(shoreReq(id)), before = ask(shoreReq(id), null);
     assert.equal(r.decision, before.decision, r.reasons.join(' | '));
     assert.deepEqual(r.window, before.window);
     assert.match(r.unknowns.find(x => x.id === 'owner_posted').why, /through April 30, .+; not in force on 2026-12-10; recheck with the owner before going$/);
+  }
+});
+
+// Slice hm (B2, after al and ss): State Parks' William Randolph Hearst Memorial Beach page (read 12-11) gives "Operating
+// Hours Dawn to Dusk"; the page names pier fishing as part of that beach's day use, so it holds on the beach and the
+// San Simeon Pier. Dawn comes before sunrise and dusk after sunset, so sunrise to sunset is the narrower reading. The
+// Hearst San Simeon page's current restriction (last checked 12/11/2026 8:21 AM) also says certain Moonstone Beach access
+// points are temporarily closed without naming them: a note on the two places whose listed approaches are along it.
+test('Hearst Memorial Beach and San Simeon Pier keep inside dawn to dusk (as sunrise to sunset); Moonstone closures are named', () => {
+  const HM = 'hearst-memorial-beach', PIER = 'san-simeon-pier';
+  const MOON = ['leffingwell-landing-to-moonstone-boardwalk-rocky-shore', 'san-simeon-creek-access-to-shamel-county-park-sandy-beach'];
+  assert.equal(FILE.sources['SP-589'].url, 'https://www.parks.ca.gov/?page_id=589');
+  for (const id of [HM, PIER]) {
+    const h = FILE.places[id].rules.filter(r => r.kind === 'hours');
+    assert.deepEqual(h.map(r => [r.source, r.open, r.close, r.quote]), [['SP-589', 'sunrise', 'sunset', 'Operating Hours Dawn to Dusk']], id);
+  }
+  assert.deepEqual([...new Set(INDEX.shore.filter(s => s.habitat_id === HM).flatMap(s => s.access.map(a => a.id)))], ['ccc-770']);
+  const {rise, set} = sunTimes(DAY.date, INDEX.shore.find(s => s.habitat_id === HM && s.ends).ends[0]);
+  const hm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  // Without the record an afternoon trip fishes past sunset; with it the same free time is too short before sunset.
+  const late = shoreReq(HM, {available: {start: '15:30', end: '18:30'}});
+  const before = ask(late, null);
+  assert.equal(before.decision, 'go', before.reasons.join(' | '));
+  assert.ok(before.window.end > hm(set), JSON.stringify(before.window));
+  const r = ask(late);
+  assert.equal(r.decision, 'skip');
+  assert.equal(r.reasons[0], `your free time 15:30-18:30 leaves less than your 120 min of fishing inside the posted hours here, ${hm(rise)}-${hm(set)}`);
+  assert.equal(r.unknowns.find(x => x.id === 'owner_posted').why,
+    `posted hours: State Parks gives William Randolph Hearst Memorial Beach operating hours of dawn to dusk; this answer uses sunrise to sunset, the narrower reading (California State Parks, William Randolph Hearst Memorial Beach, read 2026-12-11); on ${DAY.date} that is ${hm(rise)}-${hm(set)}; this answer stays inside them; recheck with the owner before going`);
+  // A dawn trip starts at sunrise.
+  const am = ask(shoreReq(HM, {available: {start: '05:00', end: '09:30'}}));
+  assert.equal(am.decision, 'go', am.reasons.join(' | '));
+  assert.equal(am.window.start, hm(rise));
+  // The pier: closed today (high surf) first; with the closure lifted, its hours hold: an afternoon trip that goes
+  // without them is too short before sunset with them.
+  const pierHours = withPlace(PIER, FILE.places[PIER].rules.filter(x => x.kind === 'hours'));
+  const pierLate = pierReq(PIER, {available: {start: '15:30', end: '18:30'}});
+  const pb = ask(pierLate, null);
+  assert.equal(pb.decision, 'go', pb.reasons.join(' | '));
+  const pr = ask(pierLate, pierHours);
+  assert.equal(pr.decision, 'skip', pr.reasons.join(' | '));
+  assert.match(pr.reasons[0], /^your free time 15:30-18:30 leaves less than your 120 min of fishing inside the posted hours here, 07:\d\d-16:\d\d$/);
+  const pm = ask(pierReq(PIER, {available: {start: '13:00', end: '18:00'}}), pierHours);
+  assert.equal(pm.decision, 'go', pm.reasons.join(' | '));
+  assert.ok(pm.window.end <= pr.reasons[0].slice(-5), JSON.stringify(pm.window));
+  // Moonstone Beach: named only, the answer is otherwise the one with no record.
+  for (const id of MOON) {
+    const listed = new Set(INDEX.shore.filter(s => s.habitat_id === id).flatMap(s => s.access.map(a => a.id)));
+    assert.ok(listed.has('ccc-780') && listed.has('ccc-781'), `${id}: Leffingwell Landing and Moonstone Boardwalk are listed approaches`);
+    assert.deepEqual(FILE.places[id].rules.map(x => [x.kind, x.source, x.quote]), [['note', 'SP-590', 'Certain coastal access points along Moonstone Beach have been temporarily closed due to current conditions.']]);
+    const req = id === MOON[0] ? shoreReq(id, {target: 'nearshore rockfish', species: ['rockfish']}) : shoreReq(id);
+    const over = id === MOON[0] ? {rules: [{species: 'rockfish', checked: '2026-11-30'}]} : {};
+    const a = ask(req, FILE, over), b = ask(req, null, over);
+    assert.equal(a.decision, b.decision, id);
+    assert.deepEqual(a.window, b.window, id);
+    assert.match(a.unknowns.find(x => x.id === 'owner_posted').why, /^State Parks says certain coastal access points along Moonstone Beach are temporarily closed .+; it does not say which, so check the signs at your approach \(California State Parks, Hearst San Simeon State Park, read 2026-12-11\)/, id);
   }
 });
 
@@ -335,7 +391,7 @@ test('a record the evaluator cannot read stops the answer; no record reads as be
   assert.equal(ask(shoreReq(MDO), {...FILE, read_at: 'not a time'}).reasons[0], 'the owner record for this place cannot be read');
   assert.equal(ask(shoreReq(MDO), {...FILE, places: {...FILE.places, [MDO]: null}}).reasons[0], 'the owner record for this place cannot be read');
   // A place with no record: identical with and without the file.
-  for (const id of ['cayucos-beach', 'hearst-memorial-beach', 'pismo-beach']) {
+  for (const id of ['cayucos-beach', 'pismo-beach', 'oceano-beach']) {
     assert.ok(!Object.hasOwn(FILE.places, id));
     assert.deepEqual(ask(shoreReq(id)), ask(shoreReq(id), null));
   }
