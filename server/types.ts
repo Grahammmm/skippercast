@@ -4,11 +4,13 @@
 
 export interface ForecastPoint {id: string; name?: string; latitude: number; longitude: number; offshore?: boolean; context?: string}
 export interface MarineZones {coastal: string; offshore: string; [key: string]: string}
+export interface RegionStations {tide?: string; tide_name?: string; nearshore_buoy?: string; nearshore_buoy_name?: string}
 export interface Region {
   id: string; name?: string; status?: string; timezone: string; species: string[];
   forecast_points: ForecastPoint[]; marine_zones: MarineZones;
-  contexts?: Record<string, {marine_zones?: MarineZones} | undefined>;
-  intelligence_feed: string; daily_feed: string; habitat_feed?: string;
+  stations?: RegionStations;
+  contexts?: Record<string, {marine_zones?: MarineZones; stations?: RegionStations} | undefined>;
+  intelligence_feed: string; daily_feed: string; habitat_feed?: string; conditions_feed?: string;
   /** The jurisdictions/<id>.json whose rules apply (advisor_rules.jurisdiction). */
   jurisdiction_id?: string; landing_names?: string[];
   harbor: {information_url: string};

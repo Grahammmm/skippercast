@@ -38,6 +38,58 @@ test('each fact keeps its own station and clock, with no fallback to another loc
   assert.equal(area.low, null);
 });
 
+test('use the public conditions feed for a missing local buoy, never the region default or a different station', async () => {
+  const region = REGIONS['southern-california'], other = 'morro-bay';
+  const obs = {kind: 'observation', status: 'ok', station: '46222', data: {
+    station: '46222', units: {WTMP: 'degC'}, observations: [{time: iso(NOW - 3600000), WTMP: 15}, {time: iso(NOW), WTMP: 17}]}};
+  const {deps} = planningWeather(NOW), daily = await deps.feeds('daily');
+  daily.region_id = region.id;
+  daily.sources['buoy-46258'] = {...obs, station: '46258', data: {...obs.data, station: '46258'}};
+  daily.sources.tides.data.station = '9410170';
+  const live = {schema_version: 1, region_id: region.id, generated_at: iso(NOW), sources: {'buoy-46222': obs}};
+  let reads = 0, result = live;
+  const view = () => portWeather(region, 'dana-point', '2026-09-28', NOW, {feeds: async url => {
+    if (url === region.daily_feed) return daily;
+    if (url === region.conditions_feed) { reads++; if (!result) throw Error('offline'); return result; }
+    return null;
+  }});
+  const {water, low, feels} = await view();
+  assert.equal(water?.id, '46222');
+  assert.equal(water.value, 63);
+  assert.equal(water.at, NOW);
+  assert.equal(low, null, 'San Diego tides do not travel with a Southern California buoy');
+  assert.equal(feels, 'unknown', 'one local temperature cannot fill the model gap');
+  assert.equal(reads, 1);
+  for (const failed of [null, {...live, region_id: other}, {...live, schema_version: 2},
+    {...live, generated_at: iso(NOW - 4 * 3600000)}, {...live, generated_at: iso(NOW + 3600000)}]) {
+    result = failed;
+    assert.equal((await view()).water, null);
+  }
+  result = live;
+  obs.station = '46258';
+  assert.equal((await view()).water, null);
+  obs.station = '46222';
+  obs.data.units.WTMP = 'degF';
+  assert.equal((await view()).water, null);
+  obs.data.units.WTMP = 'degC';
+  obs.data.observations = [{time: iso(NOW - 4 * 3600000), WTMP: 18}];
+  assert.equal((await view()).water, null);
+  daily.sources['buoy-46222'] = {...obs, data: {...obs.data, observations: [{time: iso(NOW), WTMP: 18}]}};
+  reads = 0;
+  assert.equal((await view()).water.value, 64);
+  assert.equal(reads, 0, 'a usable daily reading needs no extra request');
+});
+
+test('the legacy live buoy alias must still identify the port’s station', async () => {
+  const {sources, deps} = planningWeather(NOW), region = REGIONS['morro-bay'];
+  const live = {schema_version: 1, region_id: region.id, generated_at: iso(NOW), sources: {diablo: sources['buoy-46215']}};
+  delete sources['buoy-46215'];
+  const see = () => current({feeds: async url => url === region.conditions_feed ? live : deps.feeds(url)});
+  assert.equal((await see()).water?.id, '46215');
+  live.sources.diablo.data.station = '46028';
+  assert.equal((await see()).water, null);
+});
+
 test('neither a missing hour nor a missing primary measurement can yield a good ride', async () => {
   for (const [field, value] of [['wind_speed_10m', -1], ['wind_gusts_10m', 1], ['precipitation', null],
     ['temperature_2m', null], ['weather_code', null], ['swell_wave_height', -1], ['swell_wave_period', 0], ['wave_period', null]]) {
