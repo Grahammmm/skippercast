@@ -191,8 +191,10 @@ test('the importer prints SQL by default and runs wrangler with --file only on -
   assert.equal(importer.main([], {log: l => lines.push(l), run: () => { throw Error('no'); }, now: T0}), 0);
   assert.match(lines.join('\n'), /^INSERT INTO advisor_rules\(/);
   assert.equal(importer.main(['--apply'], {log: () => {}, run: (cmd, args) => { calls.push([cmd, args]); return {status: 0}; }, now: T0}), 0);
-  assert.equal(calls[0][0], 'npx');
-  assert.deepEqual(calls[0][1].slice(0, 7), ['--yes', 'wrangler', 'd1', 'execute', 'skippercast', '--remote', '--file']);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][0], /\/scripts\/deploy-tools\/node_modules\/\.bin\/wrangler$/);
+  assert.deepEqual(calls[0][1].slice(0, 5), ['d1', 'execute', 'skippercast', '--remote', '--file']);
+  assert.ok(calls[0][1][5]);
   assert.throws(() => importer.main(['--force']), /unknown option/);
 });
 
