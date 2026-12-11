@@ -4,7 +4,9 @@
 // areas is answered on the merits, and a go names the area and its rule; (3) everything else blocks as before: no record,
 // a record reviewed after the replay time, a malformed record, a target the record does not cover, a beach against a
 // lat-conditioned record, a structure whose screening circle reaches south of the line, or any other area touched;
-// (4) a hazard is never cleared by a record; (5) the card and the week pass the records to the evaluator. Offline.
+// (4) a hazard is never cleared by a record; (5) the card and the week pass the records to the evaluator; (6, run 99) every
+// fish a beach or pier offers is in the file's finfish list (14 CCR 1.46 quoted), so an allowing finfish area never blocks
+// it. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -30,6 +32,14 @@ test('the record file quotes 14 CCR 632(b) for each area the served day screens,
   assert.equal(FILE.version, 'fb-mpa-take-v1');
   assert.deepEqual(Object.keys(FILE.areas).sort(), ['Cambria SMCA', 'Morro Bay SMRMA']);
   assert.ok(FILE.finfish.includes('surfperch'));
+  // Run 99: every fish a beach or pier offers is a finfish key, or the SMRMA blocked it although its rule allows it
+  // (striped bass, cabezon and kelp greenling were added as targets after the list). A non-fish target (crab) must not
+  // be added here.
+  assert.equal(FILE.finfish_defined.section, '14 CCR 1.46');
+  assert.match(FILE.finfish_defined.quote, /^Finfish are defined as any species of bony fish or cartilaginous fish \(sharks, skates and rays\)\. Finfish do not include amphibians, invertebrates, plants or algae\.$/);
+  assert.ok(Number.isFinite(Date.parse(FILE.finfish_defined.reviewed_at)));
+  for (const f of card.SHORE_FISH) for (const s of f.species) assert.ok(FILE.finfish.includes(s), `${f.target}: ${s} is a finfish key`);
+  assert.ok(!FILE.finfish.includes('crab'));
   const served = read('../catalog/advisor/fish-brain-day.json');
   const names = new Set(Object.values(served.closures.places).flat().map(h => h.name));
   for (const [name, r] of Object.entries(FILE.areas)) {
@@ -162,6 +172,15 @@ test('a Morro Bay pier north of the line is answered for finfish, and a go names
     assert.match(r.unknowns.find(x => x.id === 'mpa_take')?.why ?? '', /^this pier touches Morro Bay SMRMA, where 14 CCR 632\(b\)\(91\) allows recreational take of finfish only, and only north of 35° 19\.700' N \(CDFW's posted text, reviewed 2026-12-08\); not a legal finding/);
     assert.ok(r.unknowns.some(x => x.id === 'owner_status'), 'the pier unknowns stay');
   }
+  // Run 99: striped bass is finfish too (14 CCR 1.46), so a T-pier striped bass trip passes the same way.
+  const bassRules = {rules: [{species: 'striped-bass', checked: '2026-11-30'}]};
+  for (const id of ['morro-bay-north-t-pier', 'morro-bay-south-t-pier', 'anchor-memorial-park-pier']) {
+    const b = pier(id, bassRules, {target: 'striped bass', species: ['striped-bass']});
+    assert.equal(b.decision, 'go', `${id} striped bass: ${b.reasons.join(' | ')}`);
+    assert.ok(b.instruction.endsWith(`Pacific ${MB_RULE}.`));
+    const old = pier(id, {...bassRules, mpa_take: {...TAKE, finfish: ['surfperch', 'rockfish', 'lingcod']}}, {target: 'striped bass', species: ['striped-bass']});
+    assert.equal(old.reasons[0], 'this pier touches Morro Bay SMRMA: check where fishing is allowed', 'the old list blocked it');
+  }
   // Not finfish, or reviewed after the replay time: blocked as before.
   const crab = pier('morro-bay-north-t-pier', {}, {target: 'crab', species: ['crab']});
   assert.equal(crab.decision, 'cannot-recommend');
@@ -197,6 +216,19 @@ test('a pier whose screening circle reaches south of the line, or has no usable 
   // A jetty touching the SMRMA still meets its own hazards first (the jetties are skipped on a high-surf headline).
   const jetty = pier('morro-bay-north-jetty', {local_surf: {'morro-bay-north-jetty': {...calm('morro-bay-north-jetty')['morro-bay-north-jetty'], headlines: ['HIGH SURF ADVISORY THROUGH 9 PM']}}});
   assert.equal(jetty.decision, 'skip');
+  // Run 99: on a calm day the jetty's rock fish pass the SMRMA too (cabezon, kelp greenling; rockfish + lingcod as before).
+  for (const [target, species] of [['cabezon', ['cabezon']], ['kelp greenling', ['kelp-greenling']], ['nearshore rockfish', ['rockfish', 'lingcod']]]) {
+    const rules = {rules: species.map(s => ({species: s, checked: '2026-11-30'}))};
+    const j = pier('morro-bay-north-jetty', rules, {target, species});
+    assert.equal(j.decision, 'go', `${target}: ${j.reasons.join(' | ')}`);
+    assert.ok(j.instruction.endsWith(`Pacific ${MB_RULE}.`), j.instruction);
+    assert.equal(pier('morro-bay-north-jetty', {...rules, mpa_take: undefined}, {target, species}).reasons[0], 'this jetty or breakwater touches Morro Bay SMRMA: check where fishing is allowed');
+    // The record never clears a closed fish or the jetty's high-surf skip for these fish either.
+    const shut = pier('morro-bay-north-jetty', {rules: species.map(s => ({species: s, checked: '2026-11-30', closed: [DAY.date]}))}, {target, species});
+    assert.equal(shut.decision, 'do-not-target', `${target}: ${shut.reasons.join(' | ')}`);
+    const surfUp = {'morro-bay-north-jetty': {...calm('morro-bay-north-jetty')['morro-bay-north-jetty'], headlines: ['HIGH SURF ADVISORY THROUGH 9 PM']}};
+    assert.equal(pier('morro-bay-north-jetty', {...rules, local_surf: surfUp}, {target, species}).decision, 'skip');
+  }
 });
 
 test('the week passes the records to every evaluator call', () => {
