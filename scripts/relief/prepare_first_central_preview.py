@@ -18,7 +18,7 @@ from scripts import build_sources_register as sources  # noqa: E402
 from scripts.relief import morro_stage_controller as controller  # noqa: E402
 from scripts.relief.central_region_packet_compare import _link, _read_stage  # noqa: E402
 from skippercast.platform import build as platform  # noqa: E402
-from skippercast.relief import envelope, package, qa as relief_qa, receipts, stage_regions  # noqa: E402
+from skippercast.relief import envelope, package, qa as relief_qa, receipts, stage_regions, survey_delivery  # noqa: E402
 
 ORIGIN = 'https://github.com/Grahammmm/skippercast.git'
 DETAIL = 'layers/contours/contours.geojson'
@@ -101,10 +101,24 @@ def verified_inputs(review, region, pin, served=None, replace=False):
                    bytes=archive['bytes'], sha256=archive['sha256'], **envelope.survey_pointer_member(release))
     package.validate_schema(pointer, package.pointer_schema())
     # A replacement must not silently drop the served survey key (a fine build run without --survey).
-    # survey_gap may go: a fine detail with no tier-none area ships no gap companion.
+    # survey_gap may go only when the fine detail has no tier-none area left (no_survey_left).
     if replace and 'survey_detail' in (served or {}) and 'survey_detail' not in pointer:
         raise ValueError('the served pointer has survey_detail and the candidate has none; rebuild with --survey')
+    if replace and 'survey_gap' in (served or {}) and 'survey_gap' not in pointer:
+        no_survey_left(root, pointer['survey_detail'])
     return pointer, pair
+
+
+def no_survey_left(root, pins):
+    """A replacement may drop the served gap companion only when its detail has no tier-none area left: the Chart
+    draws the no-survey hatch with Layers closed from that companion alone (package.check_survey allows a detail
+    without one)."""
+    raw = package.artifact_path(root, survey_delivery.DECODED_PATH).read_bytes()
+    if (receipts.sha256_bytes(raw), len(raw)) != (pins['decoded']['sha256'], pins['decoded']['bytes']):
+        raise ValueError('survey detail bytes differ from the release pins')
+    if any((feature.get('properties') or {}).get('tier') == 'none' for feature in json.loads(raw)['features']):
+        raise ValueError('the served pointer has survey_gap and the candidate detail still has no-survey areas; '
+                         'rebuild with --survey detail-and-gap')
 
 
 def rebuild_fish_brain(tree):
