@@ -78,8 +78,24 @@ def test_served_terrain_only_pointer_becomes_rollback_lineage(packet):
 @pytest.mark.parametrize('served', [_served('crescent-city', contours='8' * 64), _served('other-coast')])
 def test_refuses_a_served_pointer_with_contours_or_of_another_region(packet, served):
     root, env, pin = packet
-    with pytest.raises(ValueError, match='not a first contour preview'):
+    with pytest.raises(ValueError, match='not a first contour preview|another region'):
         producer.verified_inputs(env, root.name, pin, served)
+
+
+def test_replace_keeps_a_served_contour_pointer_as_lineage(packet):
+    # A fine rebuild of a served contour region (Shelter Cove, AGE-828) replaces pointer and contours.
+    root, env, pin = packet
+    served = _served(root.name, contours='8' * 64)
+    pointer, _ = producer.verified_inputs(env, root.name, pin, served, replace=True)
+    assert pointer['previous'] == {key: served[key] for key in (
+        'generation', 'release_sha256', 'envelope_sha256', 'sha256', 'style')}
+
+
+@pytest.mark.parametrize('served', [None, _served('crescent-city'), _served('other-coast', contours='8' * 64)])
+def test_replace_refuses_without_served_contours_of_this_region(packet, served):
+    root, env, pin = packet
+    with pytest.raises(ValueError, match='--replace needs a served pointer with contours|another region'):
+        producer.verified_inputs(env, root.name, pin, served, replace=True)
 
 
 @pytest.mark.parametrize('relative', [producer.DETAIL, producer.OVERVIEW])
