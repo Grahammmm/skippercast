@@ -1,0 +1,168 @@
+{
+  "reviewed_at": "2026-12-11",
+  "method": "Public planning references only. Names and links checked against the operator or agency. No live opening, permission to fish, navigation or parking availability is implied. A missing entry is unknown. Rentals and historic put-ins do not establish personal kayak access.",
+  "shore_directory": "https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing#freefishing",
+  "protected_directory": "https://wildlife.ca.gov/Conservation/Marine/MPAs/",
+  "protected_credit": "California Department of Fish and Wildlife. Regional examples from the MPA directory and the ds582 map layers. Check exact boundaries and all local rules.",
+  "ground_basis": "Rounded nautical miles for the nearer and farther sectors from just outside the breakwater in catalog/advisor/fish-brain-spots.json (2026-12-09), matched by area and forecast point to public-grounds.json and best-bet-grounds.json. No positions or route guidance.",
+  "ports": {
+    "crescent-city": {
+      "launch": {"name": "Crescent City Harbor", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/5"},
+      "shore": {"name": "Crescent City Harbor", "kind": "pier", "url": "https://www.ccharbor.com/fishing"},
+      "kayak": {"name": "Whaler’s Island", "kind": "historic", "url": "https://www.ccharbor.com/files/ec88774cc/CC%2BHarbor%2BArea%2BLUP_Updated%2B5.28.20_clean.pdf#page=25"},
+      "entrance": {"caution": "rocks", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=18"},
+      "protected": {"name": "Castle Rock", "page": "Castle-Rock"},
+      "beach": {"name": "South Beach", "url": "https://visitdelnortecounty.com/see/beaches/"}
+    },
+    "humboldt-bay": {
+      "launch": {"name": "Eureka Public Marina", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/27"},
+      "parking": {"kind": "trailer"},
+      "shore": {"name": "Humboldt Bay South Jetty", "kind": "jetty"},
+      "kayak": {"name": "Woodley Island Marina", "kind": "launch", "url": "https://humboldtbay.org/recreation"},
+      "entrance": {"caution": "bar", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=13"},
+      "protected": {"name": "South Humboldt Bay", "page": "South-Humboldt-Bay"},
+      "beach": {"name": "Samoa Dunes", "url": "https://www.blm.gov/visit/samoa-dunes"}
+    },
+    "shelter-cove": {
+      "launch": {"name": "Shelter Cove", "kind": "tractor", "url": "https://humboldtbay.org/shelter-cove-boat-launch"},
+      "shore": null,
+      "kayak": null,
+      "entrance": {"caution": "south", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=9"},
+      "protected": {"name": "Big Flat", "page": "Big-Flat"},
+      "beach": {"name": "Black Sands Beach", "url": "https://www.blm.gov/visit/black-sands-beach", "notice": "waves", "warning": "https://www.blm.gov/sites/default/files/docs/2022-10/Lost_Coast_CA_GuideToTideSafety.pdf#page=2"}
+    },
+    "noyo-harbor": {
+      "launch": {"name": "Noyo River", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/1066"},
+      "parking": {"kind": "trailer", "url": "https://noyoharbordistrict.org/wp-content/uploads/2025/07/Noyo-Harbor-District-Policies.pdf#page=7"},
+      "shore": {"name": "Noyo River Jetty", "kind": "jetty"},
+      "kayak": {"name": "Kayak Noyo", "kind": "rental", "url": "https://kayaknoyo.com/"},
+      "entrance": {"caution": "bar", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=7"},
+      "protected": {"name": "MacKerricher", "page": "MacKerricher"},
+      "beach": {"name": "Caspar Headlands State Beach", "url": "https://www.parks.ca.gov/?page_id=445"}
+    },
+    "bodega-bay": {
+      "launch": {"name": "Westside Regional Park", "kind": "ramp", "url": "https://parks.sonomacounty.gov/play/boating-and-paddling/boat-launches"},
+      "shore": {"name": "Bodega Bay South Jetty", "kind": "jetty"},
+      "kayak": {"name": "Westside Regional Park", "kind": "launch", "url": "https://parks.sonomacounty.gov/play/boating-and-paddling/boat-launches"},
+      "entrance": {"caution": "breakers", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=3"},
+      "protected": {"name": "Bodega Head", "page": "Bodega-Head"},
+      "beach": {"name": "Portuguese Beach", "url": "https://www.parks.ca.gov/?page_id=451", "notice": "waves"}
+    },
+    "pillar-point": {
+      "launch": {"name": "Pillar Point Harbor", "kind": "ramp", "url": "https://www.smharbor.com/pillar-point-harbor"},
+      "parking": {"kind": "launch-fee", "url": "https://www.smharbor.com/files/05f9be7f2/2026.27%2BPPH%2BRates%2Band%2BFees.pdf#page=4"},
+      "shore": {"name": "Pillar Point Harbor Fishing Pier", "kind": "pier"},
+      "kayak": {"name": "Half Moon Bay Kayak", "kind": "rental", "url": "https://www.smharbor.com/businesses-at-pillar-point-harbor"},
+      "entrance": {"caution": "reef", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=15"},
+      "protected": {"name": "Montara & Pillar Point", "page": "Montara-Pillar-Point"},
+      "beach": {"name": "Half Moon Bay State Beach", "url": "https://www.parks.ca.gov/?page_id=531", "notice": "work"}
+    },
+    "santa-cruz": {
+      "launch": {"name": "Santa Cruz Harbor", "kind": "ramp", "url": "https://www.santacruzharbor.org/boater-services"},
+      "parking": {"kind": "permit"},
+      "shore": {"name": "Santa Cruz Wharf", "kind": "pier"},
+      "kayak": {"name": "F-Dock", "kind": "launch", "url": "https://www.santacruzharbor.org/human-power-watercrafts"},
+      "entrance": {"caution": "winter-shallows", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=14"},
+      "protected": {"name": "Natural Bridges", "page": "Natural-Bridges"},
+      "beach": {"name": "Twin Lakes State Beach", "url": "https://www.parks.ca.gov/?page_id=547"}
+    },
+    "monterey": {
+      "launch": {"name": "Monterey Harbor", "kind": "ramp", "url": "https://monterey.gov/your_city_hall/departments/public_works/harbor_and_marina/launch_ramp_and_public_hoist.php"},
+      "shore": {"name": "Monterey Municipal Wharf 2", "kind": "pier"},
+      "kayak": {"name": "Monterey Bay Kayaks", "kind": "rental", "url": "https://www.montereybaykayaks.com/monterey-bay.html"},
+      "entrance": {"caution": "winter-current", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=12"},
+      "protected": {"name": "Edward F. Ricketts", "page": "Edward-F-Ricketts-Lovers-Point-Julia-Platt"},
+      "beach": {"name": "Monterey State Beach", "url": "https://www.parks.ca.gov/?page_id=576"}
+    },
+    "morro-bay": {
+      "launch": {"name": "Embarcadero", "kind": "ramp", "url": "https://morrobayca.gov/171/City-Harbor-Boating-Facilities"},
+      "parking": {"kind": "free-launch"},
+      "shore": {"name": "Morro Bay North T-Pier", "kind": "pier"},
+      "kayak": {"name": "Bayshore Bluffs Park", "kind": "launch", "url": "https://www.morrobayca.gov/372/Bayshore-Bluffs-Park"},
+      "entrance": {"caution": "bar", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=5"},
+      "protected": {"name": "Morro Bay", "page": "Morro-Bay"},
+      "ground": {"name": "Morro Bay coast", "miles": [1,5]},
+      "beach": {"name": "Morro Strand State Beach", "url": "https://www.parks.ca.gov/?page_id=593", "notice": "lots"}
+    },
+    "port-san-luis": {
+      "launch": {"name": "Port San Luis Sport Launch", "kind": "hoist", "url": "https://www.portsanluisboatyard.com/rates"},
+      "parking": {"kind": "beach", "url": "https://www.portsanluis.com/2202/Boating-and-Watersports"},
+      "shore": {"name": "Harford Pier, Port San Luis", "kind": "pier"},
+      "kayak": {"name": "Olde Port Beach", "kind": "launch", "url": "https://www.portsanluis.com/2202/Boating-and-Watersports"},
+      "entrance": {"caution": "south", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=4"},
+      "protected": {"name": "Point Buchon", "page": "Point-Buchon"},
+      "ground": {"name": "Diablo coast", "miles": [3,6]},
+      "beach": {"name": "Pismo State Beach", "url": "https://parks.ca.gov/?page_id=30470"}
+    },
+    "santa-barbara": {
+      "launch": {"name": "Santa Barbara Harbor", "kind": "ramp", "url": "https://www.parks.ca.gov/BoatingFacilities/f/119"},
+      "parking": {"kind": "diamond", "url": "https://santabarbaraca.gov/things-do/waterfront/waterfront-parking/attendant-parking-system"},
+      "shore": {"name": "Santa Barbara Breakwater", "kind": "jetty"},
+      "kayak": {"name": "Santa Barbara Harbor", "kind": "launch", "url": "https://santabarbaraca.gov/things-do/waterfront/visitor-activities"},
+      "entrance": {"caution": "shallows", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C04_WEB.pdf#page=33"},
+      "protected": {"name": "Goleta Slough", "page": "Goleta-Slough"},
+      "beach": {"name": "Carpinteria State Beach", "url": "https://www.parks.ca.gov/?page_id=599"}
+    },
+    "ventura": {
+      "launch": {"name": "Ventura Harbor", "kind": "ramp", "url": "https://venturaharbor.com/launch-ramp/"},
+      "parking": {"kind": "paid"},
+      "shore": {"name": "Ventura Pier", "kind": "pier", "closed": true, "url": "https://www.parks.ca.gov/?page_id=600"},
+      "kayak": {"name": "Ventura Harbor", "kind": "launch", "url": "https://venturaharbor.com/launch-ramp/"},
+      "entrance": {"caution": "winter-breakers", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C04_WEB.pdf#page=32"},
+      "protected": {"name": "Anacapa Island", "page": "Anacapa-Island"},
+      "beach": {"name": "San Buenaventura State Beach", "url": "https://www.parks.ca.gov/?page_id=600"}
+    },
+    "marina-del-rey": {
+      "launch": {"name": "Fiji Way", "kind": "ramp", "url": "https://beaches.lacounty.gov/marina-del-rey-launch-ramp/"},
+      "parking": {"kind": "included"},
+      "shore": {"name": "Marina Del Rey South Jetty", "kind": "jetty"},
+      "kayak": {"name": "Marina Mother’s Beach", "kind": "launch", "url": "https://beaches.lacounty.gov/marina-del-rey-faq/"},
+      "entrance": {"caution": "shallows", "url": "https://beaches.lacounty.gov/marina-del-rey-navigation-and-regulations/"},
+      "protected": {"name": "Point Vicente", "page": "Point-Vicente-Abalone-Cove"},
+      "beach": {"name": "Dockweiler State Beach", "url": "https://beaches.lacounty.gov/dockweiler-beach/"}
+    },
+    "long-beach": {
+      "launch": {"name": "South Shore", "kind": "ramp", "url": "https://longbeach.gov/park/marine/marinas/launch-ramps/"},
+      "shore": {"name": "Belmont Pier, Long Beach", "kind": "pier"},
+      "kayak": {"name": "Bay Shore", "kind": "launch", "url": "https://www.longbeach.gov/park/marine/beaches-and-amenities/bay-shore/"},
+      "entrance": {"caution": "traffic", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C04_WEB.pdf#page=19"},
+      "protected": {"name": "Abalone Cove", "page": "Point-Vicente-Abalone-Cove"},
+      "beach": {"name": "Junipero Cherry Beach", "url": "https://www.longbeach.gov/park/marine/beaches-and-amenities/junipero-cherry-beach"}
+    },
+    "newport-beach": {
+      "launch": {"name": "Newport Dunes", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/997"},
+      "shore": {"name": "Balboa Pier, Newport", "kind": "pier"},
+      "kayak": {"name": "Bayside Beach", "kind": "launch", "url": "https://www.ocparks.com/sites/ocparks/files/2022-12/CommunityFlyer_OutriggerCanoeing_OCP_2022.pdf#page=1"},
+      "entrance": {"caution": "traffic", "url": "https://www.newportbeachca.gov/government/departments/harbor/visiting-vessels?NavID=20286"},
+      "protected": {"name": "Upper Newport Bay", "page": "Upper-Newport-Bay"},
+      "beach": {"name": "Corona del Mar State Beach", "url": "https://www.parks.ca.gov/?page_id=27900", "notice": "mpa"}
+    },
+    "dana-point": {
+      "launch": {"name": "Embarcadero Marina", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/1005"},
+      "parking": {"kind": "trailer"},
+      "shore": {"name": "Dana Point Harbor Pier", "kind": "pier"},
+      "kayak": {"name": "Baby Beach", "kind": "launch", "url": "https://parks.oc.gov/beaches/dana-point-harbor/amenities"},
+      "entrance": {"caution": "rock", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C04_WEB.pdf#page=12"},
+      "protected": {"name": "Dana Point", "page": "Dana-Point"},
+      "beach": {"name": "Doheny State Beach", "url": "https://www.parks.ca.gov/?page_id=645"}
+    },
+    "oceanside": {
+      "launch": {"name": "Oceanside Harbor", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/1092"},
+      "parking": {"kind": "trailer"},
+      "shore": {"name": "Oceanside Harbor Pier", "kind": "pier"},
+      "kayak": {"name": "Oceanside Harbor", "kind": "rental", "url": "https://www.ci.oceanside.ca.us/government/public-works/harbor"},
+      "entrance": {"caution": "surf", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C04_WEB.pdf#page=11"},
+      "protected": {"name": "Batiquitos Lagoon", "page": "Batiquitos-Lagoon"},
+      "beach": {"name": "Carlsbad State Beach", "url": "https://www.parks.ca.gov/?page_id=653", "notice": "erosion"}
+    },
+    "san-diego": {
+      "launch": {"name": "Shelter Island", "kind": "ramp", "url": "https://www.portofsandiego.org/coming-and-going/boating-san-diego-bay/boat-launching-ramps"},
+      "parking": {"kind": "trailer-only"},
+      "shore": {"name": "Shelter Island Pier", "kind": "pier"},
+      "kayak": {"name": "Historic Decatur Road", "kind": "launch", "url": "https://www.portofsandiego.org/coming-and-going/boating-san-diego-bay/boat-launching-ramps"},
+      "entrance": {"caution": "current", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C04_WEB.pdf#page=5"},
+      "protected": {"name": "Famosa Slough", "page": "Famosa-Slough"},
+      "beach": {"name": "Silver Strand State Beach", "url": "https://www.parks.ca.gov/?page_id=654", "notice": "water"}
+    }
+  }
+}
