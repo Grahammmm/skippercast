@@ -350,7 +350,8 @@ class GradualRolloutTests(unittest.TestCase):
         # listing. A failed pinned smoke must never reach promotion.
         rollback = DEPLOY_JOB.split('      - name: Roll back after a failed smoke test\n', 1)[1]
         rollback = textwrap.dedent(rollback.split('        run: |\n', 1)[1].split('\n  import_rules:', 1)[0])
-        for scenario in ('compatible', 'different_build', 'bad_canary', 'bad_promoted', 'late_version', 'missing_version'):
+        for scenario in ('compatible', 'different_build', 'bad_canary', 'bad_promoted', 'late_version', 'missing_version',
+                         'late_deploy', 'list_lag', 'deploy_missing'):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
                 folder = Path(tmp)
                 (folder / 'scripts').mkdir()
@@ -370,12 +371,22 @@ class GradualRolloutTests(unittest.TestCase):
                     'wrangler': '''\
                         printf '%s\\n' "$*" >> calls
                         case "$1 $2" in
-                          'deployments list') exec cat traffic.json;;
+                          'deployments list')
+                            # list_lag: the first two reads after the smoke write still show the old allocation.
+                            if [ -s lag ]; then n=$(cat lag); echo $((n - 1)) > lag; [ "$n" -le 0 ] || exec cat before.json; fi
+                            exec cat traffic.json;;
                           'versions view')
                             # Cloudflare may not list a just-uploaded version yet (code 100146).
                             echo . >> views
                             [ "$3" = "$VERSION" ] && [ "$(wc -l < views)" -gt "$VIEW_FAILS" ]; exit;;
-                          'versions deploy') set -- "$3" "$4";;
+                          'versions deploy')
+                            # ...and can still miss it on deploy after the view read it back.
+                            echo . >> deploys
+                            if [ "$(wc -l < deploys)" -le "$DEPLOY_FAILS" ]; then
+                              echo 'The requested Worker version could not be found [code: 100146]' >&2; exit 1
+                            fi
+                            [ "$SCENARIO" != list_lag ] || [ -e lag ] || { cp traffic.json before.json; echo 2 > lag; }
+                            set -- "$3" "$4";;
                           'triggers deploy') exit 0;;
                           'rollback '*) set -- "$2@100";;
                           *) exit 99;;
@@ -394,7 +405,8 @@ class GradualRolloutTests(unittest.TestCase):
                        'BUILD': 'abcdef0123', 'PRODUCTION_SHA': B, 'DEPLOY_SHA': D, 'GITHUB_RUN_ID': '123',
                        'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_OUTPUT': str(output), 'GITHUB_STEP_SUMMARY': 'summary',
                        'SCENARIO': scenario, 'PREVIOUS': '1' * 36, 'VERSION': '2' * 36,
-                       'VIEW_FAILS': {'late_version': '2', 'missing_version': '99'}.get(scenario, '0')}
+                       'VIEW_FAILS': {'late_version': '2', 'missing_version': '99'}.get(scenario, '0'),
+                       'DEPLOY_FAILS': {'late_deploy': '2', 'deploy_missing': '99'}.get(scenario, '0')}
                 old, new = env['PREVIOUS'], env['VERSION']
                 (folder / 'traffic.json').write_text(json.dumps([{'created_on': '2026-11-01T00:00:00Z',
                     'versions': [{'version_id': old, 'percentage': 100}]}]))
@@ -411,8 +423,19 @@ class GradualRolloutTests(unittest.TestCase):
                     self.assertNotIn('versions deploy', calls)
                     self.assertFalse(output.exists())
                     continue
+                if scenario == 'deploy_missing':
+                    # 100146 on every smoke write: 12 tries while traffic stays old, then fail before any smoke.
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('Could not route the smoke allocation', result.stderr)
+                    self.assertEqual(calls.count(f'versions deploy {old}@90 {new}@10'), 12)
+                    self.assertEqual(calls.count('wait 10'), 11)
+                    self.assertNotIn('wait 30', calls)
+                    self.assertNotIn('\nsmoke ', '\n' + calls)
+                    self.assertEqual(output.read_text(), 'rollout_started=true\n')
+                    continue
                 self.assertLess(calls.rindex(f'versions view {new}'), calls.index('versions deploy'))
-                self.assertEqual(calls.count('wait 10'), 2 if scenario == 'late_version' else 0)
+                self.assertEqual(calls.count('wait 10'),
+                                 2 if scenario in ('late_version', 'late_deploy', 'list_lag') else 0)
                 baseline, share = (100, 0) if scenario == 'different_build' else (90, 10)
                 self.assertIn(f'versions deploy {old}@{baseline} {new}@{share}', calls)
                 self.assertIn(f'wait 30\nsmoke {new} {D}', calls)

@@ -13,6 +13,29 @@ traffic_is() {
     jq -e --argjson expected "$1" 'max_by(.created_on).versions |
       map([.version_id, .percentage]) | sort == ($expected | sort)' >/dev/null
 }
+# Cloudflare's read-after-write can lag past the view wait below: `versions deploy`
+# still answered 100146 18 s after `versions view` read the id back, and a successful
+# deploy was not yet in `deployments list` 2 s later (deploy run 48827611850, three
+# attempts). Retry the write only on 100146 while traffic is unchanged; poll a readback.
+deploy_versions() {  # <traffic before> <versions deploy arguments...>
+  local before=$1 tries=0 out
+  shift
+  until out=$($WRANGLER versions deploy "$@" --config "$CONFIG" --yes 2>&1); do
+    printf '%s\n' "$out" >&2
+    tries=$((tries + 1))
+    [[ "$out" == *'[code: 100146]'* ]] && [ "$tries" -lt 12 ] && traffic_is "$before" || return 1
+    sleep 10
+  done
+  printf '%s\n' "$out"
+}
+settles() {  # <expected traffic>
+  local tries=0
+  until traffic_is "$1"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 6 ] || return 1
+    sleep 10
+  done
+}
 old_only=$(jq -cn --arg old "$PREVIOUS" '[[$old, 100]]')
 new_only=$(jq -cn --arg new "$VERSION" '[[$new, 100]]')
 traffic_is "$old_only" || fail 'Production traffic changed since the source recheck; not routing the candidate.'
@@ -41,16 +64,17 @@ message="$DEPLOY_SHA run $GITHUB_RUN_ID"
 
 # Set before the write: Wrangler can fail while syncing settings after routing.
 echo 'rollout_started=true' >> "$GITHUB_OUTPUT"
-$WRANGLER versions deploy "$PREVIOUS@$baseline" "$VERSION@$share" --config "$CONFIG" --yes --message "$message smoke"
-traffic_is "$split" || fail 'Could not confirm the smoke allocation.'
+deploy_versions "$old_only" "$PREVIOUS@$baseline" "$VERSION@$share" --message "$message smoke" ||
+  fail 'Could not route the smoke allocation.'
+settles "$split" || fail 'Could not confirm the smoke allocation.'
 echo "Smoke allocation: $PREVIOUS@$baseline%, $VERSION@$share%."
 sleep 30
 SMOKE_VERSION="$VERSION" SMOKE_COMMIT="$DEPLOY_SHA" bash scripts/smoke_test.sh "$SITE" "$BUILD"
 traffic_is "$split" || fail 'Traffic changed during smoke; refusing promotion.'
-$WRANGLER versions deploy "$VERSION@100" --config "$CONFIG" --yes --message "$message promote"
+deploy_versions "$split" "$VERSION@100" --message "$message promote" || fail 'Could not promote the candidate.'
 # Versions commands do not apply domains, cron or queue consumers as `deploy` did.
 $WRANGLER triggers deploy --config "$CONFIG"
-traffic_is "$new_only" || fail 'Could not confirm the promoted version at 100%.'
+settles "$new_only" || fail 'Could not confirm the promoted version at 100%.'
 SMOKE_COMMIT="$DEPLOY_SHA" bash scripts/smoke_test.sh "$SITE" "$BUILD"
 {
   echo '### Worker rollout readback'
