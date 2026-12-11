@@ -25,6 +25,9 @@
 //
 // Wave 2 rn (AGE-2378): when the intelligence feed publishes GFS `precipitation` (mm over the preceding hour), each hour
 // keeps it as `rain_mm`, so pier and shore answers can say whether the model has rain around the window.
+//
+// Wave 2 tl (AGE-2378): when the feed publishes GFS `weather_code` (WMO), each hour keeps it as `wx_code`, so a kayak or
+// boat trip can skip an hour the model marks as a thunderstorm.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -238,9 +241,11 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       // Wave 2 rn (AGE-2378): the same GFS run's rain (mm over the hour before t), kept only when the feed publishes it,
       // so a feed without it freezes exactly as before.
       const rain = Array.isArray(w.precipitation) ? {rain_mm: k < 0 ? null : num(w.precipitation[k])} : {};
+      // Wave 2 tl (AGE-2378): the same GFS run's WMO weather code for the hour, kept only when the feed publishes it.
+      const wx = Array.isArray(w.weather_code) ? {wx_code: k < 0 ? null : num(w.weather_code[k])} : {};
       hours.push({t: t.iso, epoch: s.time[j],
         wind_kt: k < 0 ? null : num(w.wind_speed_10m[k]), gust_kt: k < 0 ? null : num(w.wind_gusts_10m[k]), wind_from: k < 0 ? null : num(w.wind_direction_10m[k]),
-        ...rain, wave_ft: num(s.wave_height[j]),
+        ...rain, ...wx, wave_ft: num(s.wave_height[j]),
         parts: given.filter(p => p.from !== null), ...(undirected.length ? {undirected} : {})});
     }
     if (!hours.length) throw new Error(`no ${date} hours at ${name}`);
@@ -274,6 +279,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   }
   const closuresChecked = mpa.data.checked_at ?? mpa.checked_at ?? null;
   const rainKept = Object.values(points).some(p => p.hours.some(h => Object.hasOwn(h, 'rain_mm')));
+  const wxKept = Object.values(points).some(p => p.hours.some(h => Object.hasOwn(h, 'wx_code')));
   const places = closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])]);
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
   const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
@@ -283,7 +289,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     issued_at: intel.generated_at, as_of: asOf,
     method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.'
       + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems.` : '')
-      + (rainKept ? ' Rain: rain_mm is the same GFS run\'s precipitation in mm over the hour before each hour\'s time, a model forecast, not a radar or gauge reading.' : ''),
+      + (rainKept ? ' Rain: rain_mm is the same GFS run\'s precipitation in mm over the hour before each hour\'s time, a model forecast, not a radar or gauge reading.' : '')
+      + (wxKept ? ' Weather code: wx_code is the same GFS run\'s WMO weather code for each hour as Open-Meteo publishes it (derived from the model\'s cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast.' : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},

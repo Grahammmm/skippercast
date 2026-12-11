@@ -56,7 +56,8 @@ SOURCE_PINS = {
     # 2026-12-08: rebind after 10 San Pedro Bay-Orange County CoNED product-grid spacings (catalog pin only).
     # 2026-12-10: rebind after 2 Fort Bragg-Point Arena CoNED product-grid spacings (catalog pin only).
     # 2026-12-10: rebind after 78 Shelter Cove-North Mendocino CoNED product-grid spacings (catalog pin only).
-    'tests/unit/test_coast_recipe.py': '2926fb0285517b080b1ddb807017e2aece583e8376bf64bd696563f2e71f3f5e',
+    # 2026-12-11: rebind after 99 Point Arena-Bodega + 73 Bodega-Point Reyes CoNED spacings (catalog pin only).
+    'tests/unit/test_coast_recipe.py': '1902dc86d141266249fe61392c698738a1bc55d173c4073e858daa24855416c1',
 }
 # Exactly the metadata files the existing validator reads for one recipe.
 READ_SET = {SCHEMA, 'catalog/sources.json', 'catalog/coastal-sectors.json',

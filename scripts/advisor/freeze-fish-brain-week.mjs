@@ -54,7 +54,9 @@ export function freezeWeek({intelText, dailyText, root = ROOT, systemsText = nul
     method: `Today plus the next ${WEEK_DAYS - 1} Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it.`
       + (rest.sources.systems ? ` Wave systems at avila: the same GFS-Wave run's station bulletin at point ${rest.sources.systems.station} (sources.systems), as in freezeDay.` : '')
       + (dates.some(d => d.points && Object.values(d.points).some(p => p.hours.some(h => Object.hasOwn(h, 'rain_mm'))))
-        ? ' Rain: rain_mm is the GFS run\'s precipitation in mm over the hour before each hour\'s time, as in freezeDay.' : ''),
+        ? ' Rain: rain_mm is the GFS run\'s precipitation in mm over the hour before each hour\'s time, as in freezeDay.' : '')
+      + (dates.some(d => d.points && Object.values(d.points).some(p => p.hours.some(h => Object.hasOwn(h, 'wx_code'))))
+        ? ' Weather code: wx_code is the GFS run\'s WMO weather code for each hour, as in freezeDay.' : ''),
     dates,
   };
 }
