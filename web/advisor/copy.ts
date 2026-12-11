@@ -476,8 +476,8 @@ export interface PageCopy {
   openMap: string; terms: string; privacy: string; disclaimer: string; forecastNote: string;
   ctaHeading: string; ctaBody: string; ctaButton: string; ctaChat: string; ctaDefaultMessage: string; saveContact: string; qrAlt: string;
   notFoundTitle: string; notFoundBody: string;
-  date: string; boat: string; trip: string; anglers: string; catch: string; reports: string;
-  anotherBoat: string; edited: string; released: (n: number) => string; releasedOnly: (n: number, label: string) => string;
+  date: string; trip: string; anglers: string; catch: string;
+  edited: string; released: (n: number) => string; releasedOnly: (n: number, label: string) => string;
   trips: Record<string, string>;
   portTitle: (port: string) => string; portDescription: (port: string) => string; portRegion: (region: string) => string;
   portCtaMessage: (port: string) => string; openPortMap: (port: string) => string;
@@ -498,7 +498,7 @@ export interface PageCopy {
   inches: (n: number) => string; feetMax: (n: number) => string; seasonRange: (open: string, close: string) => string;
   noTake: string; noSeasonDates: string; bagValue: (n: number) => string;
   catchesHeading: string; catchesNone: string; catchesNote: string;
-  strategyHeading: string; strategyNone: string; strategyLanguageNote: string; rig: string; baitOrLure: string; where: string; when: string; howTo: string;
+  strategyHeading: string; strategyNone: string; strategyLanguageNote: string; rig: string; baitOrLure: string; where: string; when: string;
   releaseTitle: (name: string) => string; releaseReminder: string; releaseSource: string;
   methodReviews: (gear: string, search: string) => string;
   sourcesHeading: string;
@@ -538,12 +538,9 @@ const PAGES_EN: PageCopy = {
   notFoundTitle: 'Page not found',
   notFoundBody: 'We have no page at this address. The map has every port and species.',
   date: 'Date',
-  boat: 'Boat',
   trip: 'Trip',
   anglers: 'Anglers',
   catch: 'Catch',
-  reports: 'Reports',
-  anotherBoat: 'Another boat',
   edited: 'edited',
   released: n => `${n} released`,
   releasedOnly: (n, label) => `${n} ${label} released`,
@@ -613,7 +610,6 @@ const PAGES_EN: PageCopy = {
   baitOrLure: 'Bait or lure',
   where: 'Where',
   when: 'When',
-  howTo: 'How',
   sourcesHeading: 'Sources',
   boatTitle: boat => `${boat}: fish reports`,
   boatDescription: (boat, port) => `Fish counts and photos from ${boat} out of ${port}, as the boat reports them to SkipperCast.`,
@@ -675,12 +671,9 @@ const PAGES_ES: PageCopy = {
   notFoundTitle: 'Página no encontrada',
   notFoundBody: 'No hay ninguna página en esta dirección. El mapa tiene todos los puertos y especies.',
   date: 'Fecha',
-  boat: 'Barco',
   trip: 'Viaje',
   anglers: 'Pescadores',
   catch: 'Captura',
-  reports: 'Reportes',
-  anotherBoat: 'Otro barco',
   edited: 'editado',
   released: n => `${n} liberados`,
   releasedOnly: (n, label) => `${n} ${label} liberados`,
@@ -750,7 +743,6 @@ const PAGES_ES: PageCopy = {
   baitOrLure: 'Carnada o señuelo',
   where: 'Dónde',
   when: 'Cuándo',
-  howTo: 'Cómo',
   sourcesHeading: 'Fuentes',
   boatTitle: boat => `${boat}: reportes de pesca`,
   boatDescription: (boat, port) => `Conteos y fotos de ${boat}, de ${port}, tal como el barco los reporta a SkipperCast.`,

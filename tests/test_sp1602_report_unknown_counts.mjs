@@ -38,13 +38,18 @@ test('A5: advisor report-table consumer escapes measured text and omits unmeasur
   const table = reportsTable([
     {id: 'unknown', report_date: '2026-01-02', trip_type: null, anglers: null, counts_json: JSON.stringify([line('<lingcod>', null, null)]), verified: 0, version: 1},
     {id: 'measured', report_date: '2026-01-01', trip_type: null, anglers: null, counts_json: JSON.stringify([line('<lingcod>', 0, 0)]), verified: 0, version: 1},
-  ], 'en', {boats: false, label: 'Reports'}).value;
+  ], 'en').value;
+  assert.ok(table.includes('aria-label="' + copy.boatReportsHeading + '"'));
   assert.equal((table.match(/<td>0 &lt;lingcod&gt;<\/td>/g) ?? []).length, 1);
   assert.match(table, /<td><\/td><\/tr>/);
   assert.doesNotMatch(table, /<td>0 <lingcod><\/td>/);
-  const privateBoat = reportsTable([
-    {id: 'private-boat', report_date: '2026-01-03', trip_type: null, anglers: null, counts_json: '[]', verified: 0, version: 1, boat_name: 'DO NOT DISCLOSE', boat_slug: 'private', boat_status: 'unverified'},
-  ], 'en', {boats: true, label: 'Reports'}).value;
-  assert.ok(privateBoat.includes(copy.anotherBoat));
-  assert.ok(!privateBoat.includes('DO NOT DISCLOSE'));
+  // An old joined row must never bring a vessel column or link back.
+  for (const verified of [0, 1]) {
+    const privateBoat = reportsTable([
+      {report_date: '2026-01-03', trip_type: null, anglers: null, counts_json: '[]', version: 1,
+        boat_name: 'DO NOT DISCLOSE', boat_slug: 'private', verified, boat_status: verified ? 'verified' : 'unverified'},
+    ], 'en').value;
+    assert.doesNotMatch(privateBoat, /DO NOT DISCLOSE|\/boats\/private|Another boat/);
+    assert.equal((privateBoat.match(/<th /g) ?? []).length, 4);
+  }
 });
