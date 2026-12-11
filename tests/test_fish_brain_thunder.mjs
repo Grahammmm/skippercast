@@ -1,7 +1,8 @@
 // Fish Brain wave 2 th (AGE-2378): the NWS surf zone forecast's "Thunderstorm Potential" line as a beach and pier gate.
 // Contracts: (1) each period's line is read from the issue's verbatim text (a wrapped line joined), and every committed
 // issue gives one for every period; (2) the served local surf check carries each covered hour's line, a threat winning
-// where two periods meet and a period without a line leaving the hour missing otherwise; (3) a beach or pier go names
+// where two periods meet and a period without a line leaving the hour missing otherwise (a period dropped for its surf
+// height still counts its line; a period name the parser cannot place leaves no hour clear); (3) a beach or pier go names
 // "none expected" for its window; any other words for an hour of the window skip it, quoting NWS, even when another
 // hour has no line; an hour without a line cannot reach go; (4) a hand-made check without lines (not
 // wired) answers exactly as before. Offline.
@@ -119,4 +120,36 @@ test('wave 2 th: where a period without a line meets one, the hour stays missing
     assert.equal(sk.decision, 'skip', `flip ${flip}: ${sk.reasons.join(' | ')}`);
     assert.match(sk.reasons[0], /^the NWS surf zone forecast gives "Slight chance of thunderstorms" for 10:00: NWS says no place outside is safe/);
   }
+});
+
+test('wave 2 th: a period the parser drops for its surf height still counts its thunderstorm line; an unread period name leaves no hour clear', async () => {
+  const {parseSegment} = await import('../scripts/advisor/freeze-fish-brain-surf.mjs');
+  const issued = '2026-12-08T22:35:00Z'; // in force at day.as_of; WEDNESDAY THROUGH THURSDAY covers the whole 12-10 window
+  const block = (name, surf, storm) => [`.${name}...`, ...(surf ? [`Surf Height...................${surf}`] : []),
+    ...(storm ? [`Thunderstorm Potential........${storm}.`] : []), ''];
+  const mk = second => {
+    const text = ['CAZ340-100000-', 'X-', '', ...block('WEDNESDAY THROUGH THURSDAY', '1 to 2 feet.', 'None expected'), ...second].join('\n');
+    return {version: 'test', places: {'cayucos-beach': 'CAZ340', 'cayucos-pier': 'CAZ340'}, issues: [{id: 'x', office: 'KLOX', issued_at: issued,
+      expires: null, zones: ['CAZ340'], product_sha256: '', text, ...parseSegment(text, issued)}]};
+  };
+  const ask = surf => [shore(surf), evaluateSpot(pierReq, {index: INDEX, day, rules: OPEN, local_surf: localSurfAt(surf, INDEX, day.as_of)})];
+  // The control: the readable period alone goes at the beach and the pier.
+  for (const a of ask(mk([]))) assert.equal(a.decision, 'go', a.reasons.join(' | '));
+  for (const surf of ['', 'Flat.']) { // THURSDAY dropped: no surf height, or one the parser cannot read
+    for (const a of ask(mk(block('THURSDAY', surf, null)))) {
+      assert.equal(a.decision, 'cannot-recommend', `${surf || 'none'} + no line: ${a.reasons.join(' | ')}`);
+      assert.match(a.reasons.join(' | '), /no thunderstorm line for 0[89]:00: lightning cannot be ruled out/);
+    }
+    for (const a of ask(mk(block('THURSDAY', surf, STORM)))) {
+      assert.equal(a.decision, 'skip', `${surf || 'none'} + storm: ${a.reasons.join(' | ')}`);
+      assert.match(a.reasons[0], /^the NWS surf zone forecast gives "Slight chance of thunderstorms" for 0[89]:00: NWS says no place outside is safe/);
+    }
+    const quiet = mk(block('THURSDAY', surf, 'None expected'));
+    assert.deepEqual(quiet.issues[0].unread.map(p => p.name), ['THURSDAY'], 'the parser keeps the dropped period\'s hours');
+    for (const a of ask(quiet)) assert.equal(a.decision, 'go', `${surf || 'none'} + None expected: ${a.reasons.join(' | ')}`);
+  }
+  // A period name the parser cannot place covers unknown hours: nothing reads "None expected", so nothing goes.
+  const blind = mk(block('LATE WEEK', '1 to 2 feet.', 'None expected'));
+  assert.deepEqual(blind.issues[0].dropped, ['LATE WEEK: period name not read']);
+  for (const a of ask(blind)) assert.equal(a.decision, 'cannot-recommend', `blind: ${a.reasons.join(' | ')}`);
 });

@@ -107,16 +107,18 @@ export function surfLine(text) {
   return {facing, facing_deg: deg, text: t, max_ft: Math.max(...nums)};
 }
 
-/** The periods of one SRF segment's text: {name, start, end, hours, lines} plus what could not be read. */
+/** The periods of one SRF segment's text: {name, start, end, hours, lines} plus what could not be read. A period whose name
+ *  reads but whose surf height does not is also kept in `unread` ({name, hours}): its other lines (wave 2 th: the
+ *  thunderstorm line) still cover those hours. */
 export function parseSegment(text, issuedAt) {
-  const periods = [], dropped = [];
+  const periods = [], dropped = [], unread = [];
   const blocks = text.split(/\n(?=\.[A-Z][A-Z ]*\.\.\.\s*\n)/).slice(1);
   for (const block of blocks) {
     const name = /^\.([A-Z][A-Z ]*?)\.\.\./.exec(block)[1].trim();
     const span = periodSpan(name, issuedAt);
     if (!span) { dropped.push(`${name}: period name not read`); continue; }
     const rows = block.split('\n'), at = rows.findIndex(r => /^Surf Height\.{2,}/.test(r));
-    if (at < 0) { dropped.push(`${name}: no surf height`); continue; }
+    if (at < 0) { dropped.push(`${name}: no surf height`); unread.push({name, hours: hoursOf(span, issuedAt)}); continue; }
     const raw = [rows[at].replace(/^Surf Height\.+/, '')];
     // A wrapped row continues the line above it unless it starts a new facing ("Southwest Facing Beaches - ..."): NWS wraps
     // "12 to 16 feet with local sets\n    to 18 feet today, decreasing to 10 to 15 feet Thursday." mid-sentence.
@@ -124,10 +126,10 @@ export function parseSegment(text, issuedAt) {
       if (/^\s*[A-Za-z ]+? Facing Beaches\s*-/i.test(rows[i])) raw.push(rows[i]); else raw[raw.length - 1] += ` ${rows[i].trim()}`;
     }
     const lines = raw.map(surfLine);
-    if (lines.some(l => l === null)) { dropped.push(`${name}: surf height not read`); continue; }
+    if (lines.some(l => l === null)) { dropped.push(`${name}: surf height not read`); unread.push({name, hours: hoursOf(span, issuedAt)}); continue; }
     periods.push({name, start: span.start, end: span.end, hours: hoursOf(span, issuedAt), lines});
   }
-  return {periods, dropped};
+  return {periods, dropped, unread};
 }
 
 /** The kept zones' segment of one saved api.weather.gov SRF product record, parsed; null when it has none. */
@@ -138,10 +140,10 @@ export function issueOf(product) {
     const m = /^([A-Z]{2}Z[\d>-]+-)\s*$/m.exec(seg), u = m ? ugc(m[1]) : null;
     if (!u || !u.zones.some(z => ZONES.includes(z))) continue;
     const body = seg.slice(m.index).replace(/\n&&[\s\S]*$/, '').trim();
-    const {periods, dropped} = parseSegment(body, product.issuanceTime);
+    const {periods, dropped, unread} = parseSegment(body, product.issuanceTime);
     return {id: product.id, office: product.issuingOffice, issued_at: new Date(product.issuanceTime).toISOString().replace('.000Z', 'Z'),
       expires: u.expiry ? expiryAt(u.expiry, product.issuanceTime) : null, zones: u.zones.filter(z => ZONES.includes(z)),
-      product_sha256: sha(product.productText), text: body, periods, dropped};
+      product_sha256: sha(product.productText), text: body, periods, dropped, ...(unread.length ? {unread} : {})};
   }
   return null;
 }
