@@ -16,9 +16,8 @@ import {refreshBriefNow, verdictPresentation} from '../brief/Brief.tsx';
 import {zone} from './region-info.ts';
 import {HOW, nextWindow, profileFor, suggestedPrompts, type How} from './next-home.ts';
 
-/** How the person fishes, kept on this phone. Pier is its own word here; the app reads it with the shore profile. */
-export const HOW_KEY = 'skippercast-next-how-v1';
-const isHow = (value: unknown): value is How => HOW.some(h => h.id === value);
+import {HOW_KEY, isHow} from './fishing-mode.ts';
+export {HOW_KEY} from './fishing-mode.ts';
 
 function stored(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }

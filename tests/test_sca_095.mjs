@@ -37,6 +37,12 @@ test('the advisor release omits the six raw inputs without losing their consumer
     catch (error) { if (error.code !== 'ENOENT') throw error; return new Response(null, {status: 404}); }
   }};
   const advisorAssets = advisorAssetPaths(manifest);
+  const portOnly = [advisorAssets['advisor/port.js'], advisorAssets['advisor/port.css']];
+  const install = JSON.parse(await readFile(join(out, 'precache.json'), 'utf8')).assets;
+  for (const file of portOnly) {
+    assert.match(file, HASHED);
+    assert.ok(!install.includes(file), 'the port planner is requested only on a port visit');
+  }
   const region = {id: 'morro-bay', name: 'Morro Bay', timezone: 'America/Los_Angeles', species: [], assets: {}};
   Object.assign(globalThis, {REGIONS: {'morro-bay': region}, DEPLOYMENT: {allowed_origins: []}, SHELLS: shells, BUILD_ID: buildId, ADVISOR_ASSETS: advisorAssets});
   t.mock.method(globalThis, 'fetch', () => assert.fail('this test must not use the network'));
@@ -61,6 +67,7 @@ test('the advisor release omits the six raw inputs without losing their consumer
     for (const path of routes) documents.push([path, (await getBytes(path)).toString()]);
     for (const [path, html] of documents) {
       const refs = resources(html, path);
+      for (const file of portOnly) assert.equal(refs.includes(file), path.startsWith('/ports/'), path);
       for (const ext of ['.js', '.css']) assert.ok(refs.some(ref => HASHED.test(ref) && extname(ref) === ext), `${path} needs a hashed ${ext}`);
       for (const ref of refs) {
         assert.ok(HASHED.test(ref) || ref === STABLE[0], `${path} links non-built resource ${ref}`);

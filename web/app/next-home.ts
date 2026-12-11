@@ -4,19 +4,8 @@
 // (web/app/day-verdicts.ts). Nothing is graded here; an hour-level window comes in a later step.
 import type {DayAnswer} from './day-verdicts.ts';
 import type {DayVerdict} from '../brief/verdict.ts';
-import type {Profile} from '../profile.ts';
-
-/** The four ways a person fishes on the How card. Pier has no reading of its own yet: it uses the shore one. */
-export const HOW = [
-  {id: 'shore', word: 'Shore', line: 'Beach or rocks, on foot'},
-  {id: 'pier', word: 'Pier', line: 'Pier or jetty'},
-  {id: 'kayak', word: 'Kayak', line: 'Paddle or pedal'},
-  {id: 'boat', word: 'Boat', line: 'Any powered boat'},
-] as const;
-export type How = typeof HOW[number]['id'];
-
-/** The app profile a How choice reads with. */
-export const profileFor = (how: How): Profile => how === 'pier' ? 'shore' : how;
+import type {How} from './fishing-mode.ts';
+export {HOW, profileFor, type How} from './fishing-mode.ts';
 
 /** The verdict words the answer card uses (G 12-09 sketches): today's Comfortable reads Go and Rough reads Skip. */
 export const VERDICT: Readonly<Record<DayVerdict, string>> = Object.freeze({comfortable: 'Go', marginal: 'Marginal', rough: 'Skip', unknown: "Can't tell"});

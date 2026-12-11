@@ -40,6 +40,8 @@ export const V2_PAGES = ['app.html', 'landing.html'];
 export const LANDING_PAGE = 'landing.html';
 /** SCB-11: /map's early script (vite.config.mjs EARLY_SCRIPTS), an entry of its own that the page loads with its entry. */
 export const APP_EARLY = '../web/app/early.ts';
+/** Server-rendered port forecasts need a live request. Their private dependencies load on a visit. */
+export const PORT_ENTRY = '../web/advisor/port.ts';
 const APP = ['app.html', APP_EARLY];
 export const SHELLS = ['/'];
 const OFFLINE_SKIP = new Set(['../web/map/terrain.js']);
@@ -87,9 +89,14 @@ export function appWarm(manifest) {
   return [...reachable(manifest, appStartup(manifest), new Set(), false)].filter(f => !landing.has(f)).sort();
 }
 
-/** The install list's hashed files: every script and style a non-v2 page can load, plus the landing's first paint. */
+/** The static pages' installable scripts and styles, plus the landing's first paint. */
 export function installAssets(manifest, files) {
   const only = v2Only(manifest);
+  if (manifest[PORT_ENTRY]) {
+    // Preserve every dependency shared with an existing page, even a lazy one.
+    const other = reachable(manifest, Object.keys(manifest).filter(k => k !== PORT_ENTRY && manifest[k].isEntry));
+    for (const file of reachable(manifest, [PORT_ENTRY])) if (!other.has(file)) only.add(file);
+  }
   const shared = files.filter(n => FINGERPRINTED.test(n)).map(n => `/assets/${n}`).filter(n => !only.has(n));
   return [...new Set([...shared, ...landingShell(manifest)])].sort();
 }

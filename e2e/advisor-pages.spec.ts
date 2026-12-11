@@ -21,8 +21,36 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.getByRole('button', {name: 'Text SkipperCast'})).toBeVisible();   // the chat island, closed
   await checkA11y(page, 'advisor-port', info.project.name);
   expect(pageErrors).toEqual([]);
+  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', '/map?region=morro-bay&port=morro-bay');
+  await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
+  await page.reload();
+  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', /port=morro-bay&profile=shore$/);
   await page.getByRole('link', {name: 'Open the Morro Bay map'}).click();
   await expect(page).toHaveURL(/\/map\?region=morro-bay&port=morro-bay/);
+});
+
+test('the map keeps a newer profile after a pier choice on this device', async ({page}) => {
+  const profile = (name: string) => page.locator('[aria-label="Profile"] button', {hasText: name});
+  const storedProfile = () => page.evaluate(() => localStorage.getItem('skippercast-profile-v1'));
+  await page.goto('/ports/morro-bay');
+  await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
+  await page.reload();
+  const link = page.locator('[data-port-map]');
+  await expect(link).toHaveAttribute('href', /profile=shore$/);
+  await link.click();
+  await expect(profile('Shore')).toHaveAttribute('aria-pressed', 'true');
+  expect(await storedProfile()).toBe('shore');
+  for (const name of ['Boat', 'Spear']) {
+    await profile(name).click();
+    await expect(profile(name)).toHaveAttribute('aria-pressed', 'true');
+    expect(await storedProfile()).toBe(name.toLowerCase());
+    await page.goto('/ports/morro-bay');
+    await expect(link).toHaveAttribute('href', '/map?region=morro-bay&port=morro-bay');
+    await link.click();
+    await expect(profile(name)).toHaveAttribute('aria-pressed', 'true');
+    expect(await storedProfile()).toBe(name.toLowerCase());
+    expect(await page.evaluate(() => localStorage.getItem('skippercast-next-how-v1'))).toBe('pier');
+  }
 });
 
 test('the species page shows the cues, the rules card and recent catches', async ({page, pageErrors}, info) => {

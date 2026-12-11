@@ -16,6 +16,7 @@ import {existsSync, readdirSync} from 'node:fs';
 import {basename, resolve} from 'node:path';
 import {build as esbuild} from 'esbuild';
 import {defineConfig} from 'vite';
+import {PORT_ENTRY} from './scripts/precache.mjs';
 
 /** Every page (NAME.html) directly in `root` is an entry. */
 export const pages = root => readdirSync(root).filter(name => name.endsWith('.html')).sort();
@@ -220,7 +221,8 @@ export function clientConfig({root = resolve(import.meta.dirname, 'dist'), outDi
       sourcemap: false,
       reportCompressedSize: false,
       rolldownOptions: {
-        input: {...Object.fromEntries(pages(root).map(name => [name.replace(/\.html$/, ''), resolve(root, name)])), ...earlyInputs(root)},
+        input: {...Object.fromEntries(pages(root).map(name => [name.replace(/\.html$/, ''), resolve(root, name)])), ...earlyInputs(root),
+          ...(existsSync(resolve(root, PORT_ENTRY)) ? {port: resolve(root, PORT_ENTRY)} : {})},
         output,
       },
     },

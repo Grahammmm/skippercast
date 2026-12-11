@@ -28,7 +28,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'vite';
 import {clientConfig, pages} from '../vite.config.mjs';
 import {validateSchema} from './json-schema-lite.mjs';
-import {writePrecache} from './precache.mjs';
+import {PORT_ENTRY, writePrecache} from './precache.mjs';
 import {generate as generateStrings} from './build_landing_strings.mjs';
 import {GLYPH_VERSION} from '../web/map/style.ts';
 import {WITHHELD_CATCH_ASSETS} from '../server/catch-boundary.ts';
@@ -192,7 +192,10 @@ export function advisorAssetPaths(manifest) {
   const sheets = Array.isArray(entry?.css) ? entry.css : [];
   const tokens = sheets.filter(f => TOKENS_CHUNK.test(f)), own = sheets.filter(f => !TOKENS_CHUNK.test(f));
   if (!entry?.isEntry || own.length !== 1 || tokens.length > 1 || typeof js !== 'string') throw Error(`Vite manifest has no ${ADVISOR_PAGE} entry with one stylesheet (plus the tokens) and a script`);
-  return {...(tokens.length ? {'advisor/tokens.css': `/${tokens[0]}`} : {}), 'advisor/pages.css': `/${own[0]}`, 'advisor/chat.js': `/${js}`};
+  const port = manifest[PORT_ENTRY];
+  if (port && (!port.isEntry || !port.file || port.css?.length !== 1)) throw Error('Port planner needs one stylesheet and one entry');
+  return {...(tokens.length ? {'advisor/tokens.css': `/${tokens[0]}`} : {}), 'advisor/pages.css': `/${own[0]}`, 'advisor/chat.js': `/${js}`,
+    ...(port ? {'advisor/port.css': `/${port.css[0]}`, 'advisor/port.js': `/${port.file}`} : {})};
 }
 // TA-W1 end.
 
