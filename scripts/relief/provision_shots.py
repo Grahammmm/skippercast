@@ -49,8 +49,13 @@ def provision(root, donor):
     try:
         shutil.copytree(source, staging, symlinks=True, copy_function=os.link)
         os.rename(staging, target)
-    except OSError:
+    except OSError as exc:  # shutil.Error (per-file link failures, e.g. EXDEV) is an OSError subclass
         shutil.rmtree(staging, ignore_errors=True)
+        if isinstance(exc, shutil.Error):
+            failed = exc.args[0] if exc.args and isinstance(exc.args[0], list) else []
+            first = f' (first: {failed[0][0]}: {failed[0][2]})' if failed else ''
+            raise ValueError(f'{len(failed)} file(s) could not be hard-linked{first}; the donor must be on the '
+                             'same filesystem; nothing was written') from exc
         raise
     if problem := rr.shots_runtime_problem(rr.Config(node_modules=target)):
         raise ValueError(problem)

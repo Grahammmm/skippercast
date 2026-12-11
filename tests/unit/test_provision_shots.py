@@ -4,9 +4,13 @@ AGE-2585 d49451fd: the hand-typed provisioning command for a new producer was re
 so the fine lane could not use the new producer. The script is that step as one plain command; these tests pin
 that it links only an exact-lock donor and never leaves a half tree or replaces an existing one.
 """
+import errno
 import os
+import shlex
+import subprocess
 
 from scripts.relief import provision_shots as P
+from scripts.relief import run_region as rr
 
 
 def checkout(path, lock='lock: 1\n', packages=('@playwright/test', 'esbuild')):
@@ -47,3 +51,31 @@ def test_partial_target_or_unusable_donor_refuses(tmp_path, capsys):
     empty_donor, fresh = checkout(tmp_path / 'empty', packages=('esbuild',)), checkout(tmp_path / 'fresh', packages=())
     assert P.main(['--donor', str(empty_donor), '--root', str(fresh)]) == 3
     assert 'donor cannot serve' in capsys.readouterr().err and not (fresh / 'node_modules').exists()
+
+
+def test_the_printed_recovery_command_runs_as_displayed(tmp_path):
+    """#4319 RETURN 1: the refusal named a non-executable script; run the exact displayed argv."""
+    donor, fresh = checkout(tmp_path / 'donor'), checkout(tmp_path / 'fresh', packages=())
+    problem = rr.shots_runtime_problem(rr.Config(node_modules=fresh / 'node_modules'))
+    shown = problem.split("link a matching-lock donor's with '", 1)[1].split("'", 1)[0]
+    argv = [str(donor) if part == '<checkout>' else part for part in shlex.split(shown)]
+    done = subprocess.run([*argv, '--root', str(fresh)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert 'provisioned' in done.stdout and (fresh / 'node_modules/esbuild/package.json').is_file()
+
+
+def test_a_file_that_cannot_be_linked_refuses_and_leaves_no_staging(tmp_path, capsys, monkeypatch):
+    """#4319 RETURN 2: copytree gathers per-file link errors (EXDEV) into shutil.Error; refuse cleanly."""
+    donor, fresh = checkout(tmp_path / 'donor'), checkout(tmp_path / 'fresh', packages=())
+    real_link = os.link
+
+    def link(src, dst, *a, **k):
+        if 'esbuild' in str(src):
+            raise OSError(errno.EXDEV, 'Invalid cross-device link', src)
+        return real_link(src, dst, *a, **k)
+
+    monkeypatch.setattr(P.os, 'link', link)
+    assert P.main(['--donor', str(donor), '--root', str(fresh)]) == 3
+    err = capsys.readouterr().err
+    assert 'provision_shots: refused: 1 file(s) could not be hard-linked' in err and 'Traceback' not in err
+    assert not (fresh / 'node_modules').exists() and not list(fresh.glob('.node_modules.provision-*'))
