@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import shutil
 
 import pytest
 
@@ -430,3 +431,115 @@ def test_render_with_water_underlays_native_gaps_without_changing_support(tmp_pa
         (builder.TILE, builder.TILE), dtype=bool))
     plain, shore = render('far', flats)
     assert plain[0] == shore[0]
+
+
+def _ocean_from_x(tmp_path, x0):
+    """A reviewed-style WGS84 ocean GeoJSON covering EPSG:3310 x >= x0 m, read as the stage reads it."""
+    from pyproj import Transformer
+
+    to_wgs = Transformer.from_crs('EPSG:3310', 'EPSG:4326', always_xy=True)
+    ring = [list(to_wgs.transform(px, py)) for px, py in ((x0, -500), (2000, -500), (2000, 1000), (x0, 1000), (x0, -500))]
+    path = tmp_path / 'water.geojson'
+    path.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {}, 'geometry': {'type': 'Polygon', 'coordinates': [ring]}}]}))
+    return tiles.read_water(path)
+
+
+def test_water_flats_recolours_only_painted_flats_noaa_calls_ocean(tmp_path):
+    np = pytest.importorskip('numpy')
+    rio = pytest.importorskip('rasterio')
+    pytest.importorskip('shapely')
+
+    rgba = np.zeros((4, 10, 10), dtype='uint8')
+    rgba[:3] = 200
+    rgba[3] = 255
+    rgba[3, 0] = 0                                            # an unpainted row stays unpainted
+    src = tmp_path / 'overview.tif'
+    with rio.open(src, 'w', driver='GTiff', width=10, height=10, count=4, dtype='uint8', crs='EPSG:3310',
+                  transform=rio.transform.from_origin(0, 100, 10, 10)) as ds:
+        ds.write(rgba)
+    flats = np.zeros((10, 10), dtype=bool)
+    flats[:, :8] = True                                       # mosaic >= 0 m at x < 80 m
+    water = _ocean_from_x(tmp_path, 45)                       # NOAA ocean from x = 45 m (cell 4 touched)
+
+    changed = tiles.water_flats(src, tmp_path / 'out.tif', flats, water, (1, 2, 3), rows=3)
+
+    with rio.open(tmp_path / 'out.tif') as ds:
+        out = ds.read()
+    hit = np.zeros((10, 10), dtype=bool)
+    hit[1:, 4:8] = True                                       # painted, flats, touched by the ocean
+    assert changed == hit.sum()
+    np.testing.assert_array_equal(np.moveaxis(out[:3], 0, -1)[hit], np.tile([1, 2, 3], (hit.sum(), 1)))
+    np.testing.assert_array_equal(out[:, ~hit], rgba[:, ~hit])
+    with pytest.raises(ValueError, match='overview grid'):
+        tiles.water_flats(src, tmp_path / 'bad.tif', flats[:5], water, (1, 2, 3))
+
+
+def test_render_with_water_paints_flats_inside_noaa_ocean_as_shallow_water(tmp_path, monkeypatch):
+    # PRP run 149: CoNED hydro-flattens the harbour to +0.5 m, the engine paints it as land, and the
+    # z14-15 underlay showed that land paint across a basin NOAA calls water. With --water, flats the
+    # ocean polygon touches get the engine's flat 0 ft water colour at every zoom; support and coverage
+    # stay as they were and no land paint is left inside NOAA ocean.
+    np = pytest.importorskip('numpy')
+    rio = pytest.importorskip('rasterio')
+    pytest.importorskip('scipy')
+    from rasterio.warp import transform_bounds
+
+    from skippercast import style
+    from skippercast.relief.nearshore import Nearshore, to_bytes
+    from skippercast.seafloor.rough_first import read_tiles
+    from tests.gis.test_relief_render_tiles import _grid
+    from tests.gis.test_relief_stage_adapters import pmtiles_metadata
+
+    monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, '1')
+    baked = style.load().view('baked')
+    mosaic = np.full((30, 30), -10, dtype='float32')
+    mosaic[:, :15] = 0.5                                      # x < 150 m: hydro-flattened +0.5 m
+    bg = _grid(rio, tmp_path / 'mosaic.tif', mosaic, (0, 300), 10)
+    native_values = np.full((420, 420), -1, dtype='float32')
+    native_values[:, :210] = 0.5                              # the native mask drops it too
+    native = _grid(rio, tmp_path / 'native.tif', native_values, (-60, 360), 1)
+    row = dict(id='synthetic', resolution_m=1, path=str(native), max_zoom=15)
+    bounds = transform_bounds('EPSG:3310', 'EPSG:4326', 5, 5, 295, 295, densify_pts=21)
+    water = _ocean_from_x(tmp_path, 100)                      # NOAA: the basin x = 100..150 m is ocean
+    builder = tiles._builder()
+    flat = Nearshore(np.full((16, 16), 0.5), 10.0, (0, 0, 160, 160), baked)
+    land_rgb = tuple(to_bytes(flat.base('overview'))[8, 8])
+    water_rgb = tuple(tiles.flat_water_rgb(baked, 10.0))
+    assert land_rgb != water_rgb
+
+    def copy_only(src, dst, flats, water, colour):
+        shutil.copyfile(src, dst)
+        return 0
+
+    runs = {}
+    for name, shore in (('plain', None), ('before', water), ('shore', water)):
+        out = tmp_path / name
+        out.mkdir()
+        with monkeypatch.context() as patch:
+            if name == 'before':                              # --water as it was: the underlay shows land paint
+                patch.setattr(tiles, 'water_flats', copy_only)
+            tiles._render(bg, tmp_path / 'native.json', [row], bounds, out, 'synthetic', baked, water=shore)
+        runs[name] = (read_tiles((out / 'relief.pmtiles').read_bytes()), pmtiles_metadata(out / 'relief.pmtiles'),
+                      (out / 'coverage.json').read_bytes())
+    plain, before, shore = runs['plain'], runs['before'], runs['shore']
+    assert shore[2] == plain[2], 'coverage must not change'
+    assert shore[1]['shore_edge']['flats'] == tiles.SHORE_FLATS and shore[1]['shore_edge']['flats_cells'] > 0
+    for z, entry in shore[1]['native_support_by_zoom'].items():
+        assert entry['sources'] == plain[1]['native_support_by_zoom'][z]['sources'], z
+
+    def colours(archive):
+        land = wet = 0
+        for (z, x, y), blob in archive.items():
+            rgba = _alpha_rgb(np, blob)
+            # Pixels wholly inside NOAA ocean (shore pixels may sample a land cell beside the polygon).
+            ocean = (tiles.water_fraction(water, z, x, y, builder) == 1) & (rgba[..., 3] != 0)
+            land += np.count_nonzero(ocean & (rgba[..., :3] == land_rgb).all(axis=-1))
+            wet += np.count_nonzero(ocean & (rgba[..., :3] == water_rgb).all(axis=-1))
+        return land, wet
+
+    before_land, _ = colours(before[0])
+    land, wet = colours(shore[0])
+    assert before_land > 500, 'control: the underlay shows land paint across the flats inside NOAA ocean'
+    assert land == 0 and wet > 500, (land, wet)
+    assert before[0].keys() == shore[0].keys()
