@@ -129,7 +129,10 @@ export interface FrozenDay {
 /** Wave 2 m2 (AGE-2378): what 14 CCR 632(b) allows in one protected area, as reviewed, by the area's DS582 short name.
  *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */
 export interface MpaTake {name: string; section: string; take: 'all' | 'finfish'; north_of_lat: number | null; words: string; quote: string; source: string; reviewed_at: string}
-export interface MpaTakeFile {version: string; finfish: string[]; areas: Record<string, MpaTake>}
+export interface MpaTakeFile {version: string; finfish: string[]; areas: Record<string, MpaTake>;
+  /** Wave 2 mf (run 99): more finfish keys, classified under the quoted 14 CCR 1.46 definition at `reviewed_at`; they
+   *  count only for a replay at or after that time. */
+  finfish_defined?: {section: string; quote: string; source: string; reviewed_at: string; species: string[]}}
 /** Wave 2 acc (AGE-2378): one thing a place's owner posts, quoted from `source` (a key of the file's sources). An `hours`
  *  `open` or `close` is HH:MM Pacific, or (wave 2 sun) `sunrise` or `sunset` with an optional offset in minutes (`sunset+60`).
  *  `days` (wave 2 ph, hours only): the weekdays (`sun`..`sat`) the hours are posted for; absent: every day. */
@@ -672,12 +675,16 @@ type AreaHit = {name: string; how: 'inside' | 'touches'};
 /**
  * Wave 2 m2 (AGE-2378): split the areas a place lies in or touches into those whose reviewed record allows this trip's
  * take there (`allowed`) and the rest (`blocking`). A record allows only when it is well formed, reviewed by the replay
- * time, covers every target species (finfish: each is in the file's finfish list) and, if it holds only north of a
+ * time, covers every target species (finfish: each is in the file's finfish list, or in finfish_defined.species when that
+ * definition was reviewed by the replay time) and, if it holds only north of a
  * latitude, the place's southmost point (`south`; null when not known, as ashore) lies north of it. A marine reserve
  * never has a record, so it always blocks.
  */
 function takeSplit(inp: SpotInputs, at: number, species: readonly string[], hits: AreaHit[], south: number | null): {blocking: AreaHit[]; allowed: (AreaHit & {rec: MpaTake})[]} {
-  const file = inp.mpa_take, finfish = Array.isArray(file?.finfish) ? file!.finfish : [];
+  const file = inp.mpa_take, def = file?.finfish_defined;
+  const finfish = [...(Array.isArray(file?.finfish) ? file!.finfish : []),
+    ...(def && typeof def.section === 'string' && typeof def.quote === 'string' && def.quote.trim() !== '' && checkedBy(def.reviewed_at, at)
+      && Array.isArray(def.species) ? def.species : [])];
   const allowed: (AreaHit & {rec: MpaTake})[] = [], blocking: AreaHit[] = [];
   for (const h of hits) {
     const rec = file?.areas && Object.hasOwn(file.areas, h.name) ? file.areas[h.name] : undefined;
