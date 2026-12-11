@@ -8,10 +8,13 @@
 // period covers leaves that hour out, and the evaluator then says the check does not cover the free time. A zone forecast,
 // not a measurement at the beach; not a safety clearance. Early, unproven.
 import type {LocalSurf, ShoreStretch, SpotIndex} from './fish-brain-spot.ts';
+import {NO_THUNDER} from './fish-brain-spot.ts';
 
 export interface SurfLine {facing: string | null; facing_deg: number | null; text: string; max_ft: number}
 export interface SurfPeriod {name: string; start: string; end: string; hours: string[]; lines: SurfLine[]}
-export interface SurfIssue {id: string; office: string; issued_at: string; expires: string | null; zones: string[]; product_sha256: string; text: string; periods: SurfPeriod[]; dropped: string[]}
+export interface SurfIssue {id: string; office: string; issued_at: string; expires: string | null; zones: string[]; product_sha256: string; text: string; periods: SurfPeriod[]; dropped: string[];
+  /** Wave 2 th: periods whose name reads but whose surf height does not (absent when none). */
+  unread?: {name: string; hours: string[]}[]}
 export interface FrozenSurf {version: string; places: Record<string, string>; unzoned?: Record<string, string>; issues: SurfIssue[]}
 
 const SECTOR = 45;
@@ -55,8 +58,27 @@ export function headlinesOf(text: string): string[] {
   return out;
 }
 
+/** Wave 2 th (AGE-2378): each period's "Thunderstorm Potential" line as NWS wrote it, by period name, read from the
+ *  issue's verbatim text (a wrapped line is joined; the trailing period dropped). A period with no such line is absent. */
+export function thunderOf(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const block of text.split(/\n(?=\.[A-Z][A-Z ]*\.\.\.\s*\n)/).slice(1)) {
+    const name = /^\.([A-Z][A-Z ]*?)\.\.\./.exec(block)?.[1]?.trim(), rows = block.split('\n');
+    const at = rows.findIndex(r => /^Thunderstorm Potential\.{2,}/.test(r));
+    if (!name || at < 0) continue;
+    let v = rows[at]!.replace(/^Thunderstorm Potential\.+/, '');
+    for (let i = at + 1; i < rows.length && /^\s{4,}\S/.test(rows[i]!) && !/\.{3,}/.test(rows[i]!); i++) v += ` ${rows[i]!.trim()}`;
+    v = v.trim().replace(/\.$/, '');
+    if (v) out.set(name, v);
+  }
+  return out;
+}
+
 /** FB04's local surf checks as of a replay time, keyed by place id; a place with no issue in force is absent. A shore
- *  place needs a measured facing; a pier, jetty or breakwater (wave 2 b) takes the highest line, its facing unmeasured. */
+ *  place needs a measured facing; a pier, jetty or breakwater (wave 2 b) takes the highest line, its facing unmeasured.
+ *  Wave 2 th: `thunder` holds each covered hour's thunderstorm line (a threat outranks "None expected" when periods meet;
+ *  an hour a period covers without a line is left out, so it reads missing, unless another period names a threat; a period
+ *  the freeze kept only as `unread` counts the same way, and a period whose name could not be read leaves no hour clear). */
 export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): Record<string, LocalSurf> {
   const at = Date.parse(asOf), out: Record<string, LocalSurf> = {};
   if (!Number.isFinite(at)) return out;
@@ -64,7 +86,15 @@ export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): R
   for (const [place, zone] of Object.entries(surf.places)) {
     const issue = issueAt(surf, zone, at), stretches = measured(index, place);
     if (!issue || (!stretches.length && !piers.has(place))) continue;
-    const facings = new Set<string>(), hours = new Map<string, number>();
+    const facings = new Set<string>(), hours = new Map<string, number>(), thunder: Record<string, string> = {}, gaps = new Set<string>(), storms = thunderOf(issue.text);
+    /** One period's thunderstorm line over its hours: no line is a gap; a threat outranks "None expected". */
+    const mark = (name: string, ts: readonly string[]) => {
+      const storm = storms.get(name);
+      for (const t of ts) {
+        if (!storm) gaps.add(t);
+        else if (!thunder[t] || NO_THUNDER.test(thunder[t]!)) thunder[t] = storm;
+      }
+    };
     let widest = false;
     for (const p of issue.periods) {
       const {lines, by_facing} = linesFor(p, stretches);
@@ -72,12 +102,19 @@ export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): R
       if (!lines.length || !Number.isFinite(top)) continue;
       if (by_facing) for (const l of lines) facings.add(l.facing!.toLowerCase()); else widest = true;
       for (const t of p.hours) hours.set(t, Math.max(hours.get(t) ?? 0, top));
+      mark(p.name, p.hours);
     }
     if (!hours.size) continue;
+    // A period whose surf height the freeze could not read still covers its hours with its thunderstorm line (or a gap).
+    for (const p of issue.unread ?? []) mark(p.name, p.hours);
+    // An hour a period covers without a line stays missing, unless another period names a threat for it. A period whose
+    // name could not be read covers unknown hours: then no hour reads "None expected" (fails closed).
+    const blind = (issue.dropped ?? []).some(d => d.endsWith(': period name not read'));
+    for (const t of Object.keys(thunder)) if (NO_THUNDER.test(thunder[t]!) && (blind || gaps.has(t))) delete thunder[t];
     const what = [facings.size ? `the ${[...facings].join(' and ')}-facing beach line${facings.size > 1 ? 's' : ''} (by measured facing)` : null,
       widest ? (stretches.length ? 'the highest line where facing does not narrow it' : 'the highest line (facing not measured here)') : null].filter(Boolean).join('; ');
     out[place] = {source: `NWS Surf Zone Forecast ${issue.office} ${zone}, ${what}`,
-      issued_at: issue.issued_at, hours: [...hours].map(([t, max_ft]) => ({t, max_ft})), headlines: headlinesOf(issue.text)};
+      issued_at: issue.issued_at, hours: [...hours].map(([t, max_ft]) => ({t, max_ft})), headlines: headlinesOf(issue.text), thunder};
   }
   return out;
 }

@@ -30,9 +30,10 @@ test('the committed surf file re-parses from its verbatim segments and zones eve
   for (const i of SURF.issues) {
     assert.match(i.text, /^CAZ340-346-\d{6}-\nSan Luis Obispo County Beaches-/, i.id);
     assert.match(i.product_sha256, /^[0-9a-f]{64}$/);
-    const {periods, dropped} = parseSegment(i.text, i.issued_at);
+    const {periods, dropped, unread} = parseSegment(i.text, i.issued_at);
     assert.deepEqual(periods, i.periods, `${i.id} periods are the parser's output`);
     assert.deepEqual(dropped, i.dropped);
+    assert.deepEqual(unread, i.unread ?? []);
     assert.ok(i.zones.every(z => ZONES.includes(z)));
   }
   const places = new Set([...INDEX.shore.map(s => s.habitat_id), ...(INDEX.pier ?? []).map(p => p.id)]);
@@ -57,9 +58,10 @@ test('UGC lines, period names and surf lines parse as NWS writes them; the unrea
   assert.equal(surfLine('3 to 6 feet.').facing, null);
   assert.equal(surfLine('Moderate.'), null);
   const seg = 'CAZ340-346-100000-\nX-\n\n.TODAY...\nSurf Height...................Flat.\nRemarks.......................West swell.\n\n.SOMEDAY...\nSurf Height...................2 to 3 feet.\n\n.THURSDAY...\nSurf Height...................2 to 3 feet.\n';
-  const {periods, dropped} = parseSegment(seg, '2026-12-09T09:42:00Z');
+  const {periods, dropped, unread} = parseSegment(seg, '2026-12-09T09:42:00Z');
   assert.deepEqual(periods.map(p => p.name), ['THURSDAY']);
   assert.deepEqual(dropped, ['TODAY: surf height not read', 'SOMEDAY: period name not read']);
+  assert.deepEqual(unread.map(p => [p.name, p.hours.length]), [['TODAY', 12]], 'a named period without a read height keeps its hours');
   assert.equal(periods[0].hours.length, 12);
   assert.equal(periods[0].hours[0], '2026-12-10T06:00:00-08:00', 'hour keys match the frozen day');
 });

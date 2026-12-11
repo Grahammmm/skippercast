@@ -22,7 +22,11 @@ def prepared(tmp_path, monkeypatch):
     monkeypatch.setattr(fine.rr.Config, 'basemap_roots', (tmp_path,))
     # Config's dataclass default is bound at definition; substitute a factory for this test.
     config = fine.Config
-    monkeypatch.setattr(fine, 'Config', lambda: config(basemap_roots=(tmp_path,)))
+    node_modules = tmp_path / 'node_modules'
+    for name in fine.rr.SHOTS_PACKAGES:
+        (node_modules / name).mkdir(parents=True)
+        (node_modules / name / 'package.json').write_text('{}')
+    monkeypatch.setattr(fine, 'Config', lambda: config(basemap_roots=(tmp_path,), node_modules=node_modules))
     monkeypatch.setattr(fine, 'SERVED_OUT', tmp_path / 'served')
     monkeypatch.setattr(fine, 'POINTERS', tmp_path / 'pointers')
     out = tmp_path / 'out'
@@ -445,3 +449,18 @@ def test_zone_detail_changed_since_its_receipt_refuses(prepared, tmp_path, capsy
     built_zone(prepared[0], ('estimated',), edit=True)
     code, err = dry_jobs(prepared, capsys)
     assert code == 3 and 'changed since its receipt' in err
+
+
+def test_checkout_without_shots_packages_refuses_before_queueing(prepared, tmp_path, monkeypatch, capsys):
+    """Crescent City fine (AGE-2585 e70a9ce2): a fresh producer worktree without node_modules ran tiles, contours
+    and package, then the envelope job failed at shots. Submission now refuses before any phase is queued."""
+    out, record, _, _, _ = prepared
+    (tmp_path / 'node_modules' / 'esbuild' / 'package.json').unlink()
+    queue = tmp_path / 'queue'
+    for name in ('todo', 'running', 'done', 'failed'):
+        (queue / name).mkdir(parents=True)
+    monkeypatch.setattr(fine, 'QUEUE', queue)
+    code, err = dry_jobs(prepared, capsys)
+    assert code == 3 and 'shots-runtime' in err and 'esbuild' in err
+    assert fine.main(['morro-bay', '--out', str(out), '--inputs', str(record)]) == 3
+    assert 'shots-runtime' in capsys.readouterr().err and not any(p.is_file() for p in queue.rglob('*'))

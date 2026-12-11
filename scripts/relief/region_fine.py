@@ -345,6 +345,10 @@ def main(argv=None):
         args.exclude_source = excludes_for(a.region, a.exclude_source, a.keep_source, a.served_out)
         args.survey = a.survey or default_survey(a.region, out)
         jobs = [job_for(a.region, out, args, phase) for phase in PHASES]
+        # The envelope phase runs shots in this checkout. A fresh worktree has no node_modules, so refuse now
+        # rather than after tiles, contours and package (AGE-2585 e70a9ce2, Crescent City envelope rc 3).
+        if problem := rr.shots_runtime_problem(Config()):
+            raise ValueError(problem)
         if a.dry_run:
             print(json.dumps(jobs, indent=1, sort_keys=True))
             print('runner stages: ' + ' -> '.join(stage if not attest else f'status:{attest}'

@@ -7,7 +7,8 @@
   "SP-592": {"title": "California State Parks, Montaña de Oro State Park", "url": "https://www.parks.ca.gov/?page_id=592"},
   "SP-593": {"title": "California State Parks, Morro Strand State Beach", "url": "https://www.parks.ca.gov/?page_id=593"},
   "SP-22263": {"title": "California State Parks, Estero Bluffs State Park", "url": "https://www.parks.ca.gov/?page_id=22263"},
-  "SP-590": {"title": "California State Parks, Hearst San Simeon State Park", "url": "https://www.parks.ca.gov/?page_id=590"},
+  "SP-590": {"title": "California State Parks, Hearst San Simeon State Park", "url": "https://www.parks.ca.gov/?page_id=590", "read_at": "2026-12-11T16:31:00Z"},
+  "SP-589": {"title": "California State Parks, William Randolph Hearst Memorial Beach", "url": "https://www.parks.ca.gov/?page_id=589", "read_at": "2026-12-11T16:31:00Z"},
   "SLOCO-ALERTS": {"title": "SLO County Parks, Alerts & Current Conditions", "url": "https://slocountyparks.com/alerts-current-conditions/"},
   "FWS-GND-RULES": {"title": "U.S. Fish & Wildlife Service, Guadalupe-Nipomo Dunes National Wildlife Refuge, Rules & Policies", "url": "https://www.fws.gov/locations/guadalupe-nipomo-dunes-national-wildlife-refuge/rules-and-policies", "read_at": "2026-12-11T11:40:00Z"},
   "BLM-PBLS": {"title": "U.S. Bureau of Land Management, Piedras Blancas Light Station", "url": "https://www.blm.gov/visit/piedras-blancas"},
@@ -67,7 +68,17 @@
    {"kind": "closed", "source": "SLOCO-ALERTS", "quote": "Cayucos Pier and Cayucos Landing Parking Lot will close 11/24/2026 at 5:30PM due to forecasted high tides and dangerous surf conditions. Both areas will remain closed until conditions improve.", "words": "SLO County Parks closed Cayucos Pier on 11/24/2026 at 5:30 PM for high tides and dangerous surf, until conditions improve"}
   ]},
   "san-simeon-pier": {"rules": [
-   {"kind": "closed", "source": "SP-590", "quote": "San Simeon Pier and the lower parking lot of Hearst Beach will be closed due to high surf. All effected closures will be reevaluated throughout the day.", "words": "State Parks has closed San Simeon Pier for high surf (a current restriction on the Hearst San Simeon page, last checked 12/10/2026 10:37 PM), reevaluated through the day"}
+   {"kind": "closed", "source": "SP-590", "quote": "San Simeon Pier and the lower parking lot of Hearst Beach will be closed due to high surf. All effected closures will be reevaluated throughout the day.", "words": "State Parks has closed San Simeon Pier for high surf (a current restriction on the Hearst San Simeon page, last checked 12/11/2026 8:21 AM), reevaluated through the day"},
+   {"kind": "hours", "source": "SP-589", "quote": "Operating Hours Dawn to Dusk", "open": "sunrise", "close": "sunset", "words": "State Parks gives William Randolph Hearst Memorial Beach, whose day use includes the San Simeon Pier's pier fishing, operating hours of dawn to dusk; this answer uses sunrise to sunset, the narrower reading"}
+  ]},
+  "hearst-memorial-beach": {"rules": [
+   {"kind": "hours", "source": "SP-589", "quote": "Operating Hours Dawn to Dusk", "open": "sunrise", "close": "sunset", "words": "State Parks gives William Randolph Hearst Memorial Beach operating hours of dawn to dusk; this answer uses sunrise to sunset, the narrower reading"}
+  ]},
+  "leffingwell-landing-to-moonstone-boardwalk-rocky-shore": {"rules": [
+   {"kind": "note", "source": "SP-590", "quote": "Certain coastal access points along Moonstone Beach have been temporarily closed due to current conditions.", "words": "State Parks says certain coastal access points along Moonstone Beach are temporarily closed due to current conditions (a current restriction on the Hearst San Simeon page, last checked 12/11/2026 8:21 AM); it does not say which, so check the signs at your approach"}
+  ]},
+  "san-simeon-creek-access-to-shamel-county-park-sandy-beach": {"rules": [
+   {"kind": "note", "source": "SP-590", "quote": "Certain coastal access points along Moonstone Beach have been temporarily closed due to current conditions.", "words": "State Parks says certain coastal access points along Moonstone Beach are temporarily closed due to current conditions (a current restriction on the Hearst San Simeon page, last checked 12/11/2026 8:21 AM); it does not say which, so check the signs at your approach"}
   ]},
   "point-piedras-blancas": {"rules": [
    {"kind": "approach_closed", "source": "BLM-PBLS", "quote": "Access to Piedras Blancas by guided tours only.", "access": ["ccc-762"], "words": "this place's only listed approach, the Coastal Commission's \"Point Piedras Blancas\" at the tip of the point, is on the Light Station grounds, and BLM says access to Piedras Blancas is by guided tours only"}
