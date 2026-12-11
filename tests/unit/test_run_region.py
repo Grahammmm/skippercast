@@ -98,6 +98,8 @@ class Box:
         self.nofile = (65536, 65536)  # a scripted RLIMIT_NOFILE: no test changes pytest's own limit by default
         self.nofile_sets = []
         self.node_modules = root / 'node_modules'  # a checkout that can run shots
+        self.sleeps = []  # a scripted clock for the mid-run pressure wait: no test really sleeps
+        self.on_sleep = None
         for name in RR.SHOTS_PACKAGES:
             (self.node_modules / name).mkdir(parents=True)
             (self.node_modules / name / 'package.json').write_text('{}')
@@ -107,7 +109,12 @@ class Box:
                              basemap_roots=(self.root,),
                              free_bytes=lambda path: self.free[path],
                              get_open_files=lambda: self.nofile, set_open_files=self.set_nofile,
-                             is_mount=lambda path: True, node_modules=self.node_modules)
+                             is_mount=lambda path: True, node_modules=self.node_modules, sleep=self.sleep)
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        if self.on_sleep:
+            self.on_sleep(len(self.sleeps))
 
     def set_nofile(self, limits):
         self.nofile_sets.append(limits)
@@ -1092,6 +1099,75 @@ def test_guards_are_rechecked_before_every_stage(box, capsys, monkeypatch, trip)
     assert box.run() == 3
     assert box.ran() == ['select']
     assert 'refused before mosaic' in capsys.readouterr().out
+
+
+def trip_pressure_before_mosaic(box, monkeypatch):
+    calls = {'n': 0}
+    real_check = RR.check_guards
+
+    def check(cfg, out, norm, inputs=(), **kwargs):
+        calls['n'] += 1
+        if calls['n'] == 3:  # checks: start, before select, before mosaic
+            refuse_pressure(box)
+        return real_check(cfg, out, norm, inputs, **kwargs)
+
+    monkeypatch.setattr(RR, 'check_guards', check)
+
+
+def test_pressure_alone_after_a_stage_waits_and_the_run_continues(box, capsys, monkeypatch):
+    # Contract: after the first stage, a readable CPU pressure that is the only refusal holds the
+    # next stage until it clears; the run is not ended. Bug caught (AGE-3193, Crescent City and
+    # Trinidad-Klamath fine envelopes 12-11): the sibling map jobs' own pressure ended runs that had
+    # finished tiles or mosaic, rc 3, and they sat in the failed queue until a lane re-queued them.
+    trip_pressure_before_mosaic(box, monkeypatch)
+    box.on_sleep = lambda n: n == 2 and box.pressure_cpu.write_text('some avg10=1.00 avg60=1.00 avg300=1.00 total=1\n')
+    assert box.run(through='tiles') == 0
+    assert box.ran() == ['select', 'mosaic', 'tiles']
+    assert box.sleeps == [60.0, 60.0]
+    out = capsys.readouterr().out
+    assert 'waiting before mosaic: cpu-pressure: some avg60 25%' in out
+    assert 'cpu pressure cleared after 120 s; continuing with mosaic' in out
+
+
+def test_pressure_wait_is_bounded(box, capsys, monkeypatch):
+    # Contract: the wait ends after pressure_wait_s and the run is refused as before (exit 3).
+    trip_pressure_before_mosaic(box, monkeypatch)
+    box.cfg.pressure_wait_s = 300.0
+    assert box.run() == 3
+    assert box.ran() == ['select'] and box.sleeps == [60.0] * 5
+    assert 'refused before mosaic (after waiting 300 s): cpu-pressure' in capsys.readouterr().out
+
+
+def test_own_stop_file_ends_a_pressure_wait(box, monkeypatch):
+    # Contract: a lane can still stop a waiting run with its own stop file (exit 6, not 3).
+    trip_pressure_before_mosaic(box, monkeypatch)
+
+    def stop(n):
+        log = json.loads(next((box.out / 'morro-bay' / 'runs').glob('*.json')).read_text())
+        Path(log['stop_file']).write_text('superseded')
+
+    box.on_sleep = stop
+    assert box.run() == 6
+    assert box.ran() == ['select'] and box.sleeps == [60.0]
+
+
+@pytest.mark.parametrize('second', [refuse_root_disk, refuse_pressure_unreadable], ids=['with-root-disk', 'unreadable'])
+def test_pressure_with_another_refusal_or_unreadable_does_not_wait(box, capsys, monkeypatch, second):
+    # Contract: only a readable pressure alone is waited out; any other refusal ends the run at once.
+    calls = {'n': 0}
+    real_check = RR.check_guards
+
+    def check(cfg, out, norm, inputs=(), **kwargs):
+        calls['n'] += 1
+        if calls['n'] == 3:
+            refuse_pressure(box)
+            second(box)
+        return real_check(cfg, out, norm, inputs, **kwargs)
+
+    monkeypatch.setattr(RR, 'check_guards', check)
+    assert box.run() == 3
+    assert box.ran() == ['select'] and box.sleeps == []
+    assert 'refused before mosaic: ' in capsys.readouterr().out
 
 
 def test_stop_file_created_by_a_stage_stops_the_next_one(box):

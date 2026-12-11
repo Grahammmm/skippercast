@@ -70,6 +70,12 @@ Before every stage (and so before the first) the run is refused, exit 3, while a
   first stage a real run raises its soft limit to 4096 when the hard limit allows; every stage
   inherits it. A hard limit under 4096, or a limit that cannot be read or raised, refuses the run.
 
+After the first stage of a run, CPU pressure alone does not end the run: when a readable pressure
+of 25% or more is the only refusal, the run waits (no stage starts) and re-checks every 60 s for
+up to 3 hours, then refuses as above. The other map jobs on the box make that pressure, so ending
+the run put a finished-through-package chain in the failed queue until someone re-queued it. Its
+own stop file still ends a waiting run (exit 6).
+
 A run that holds the region lock can also be stopped by its own stop file, so a lane can end a
 superseded build without stopping its unit. The run prints the path when it starts and records
 it as ``stop_file`` in its run log: ``<slot dir>/stop-<region>-<run log stem>``. When that entry
@@ -260,6 +266,9 @@ class Config:
     region_py: Path = Path(__file__).resolve().with_name('region.py')
     stop_files: tuple = tuple(Path.home() / 'agent-work' / 'modes' / name for name in STOP_FILE_NAMES)
     cpu_pressure_max: float = 25.0
+    pressure_wait_s: float = 3 * 3600.0  # after the first stage: wait this long for pressure alone to clear
+    pressure_poll_s: float = 60.0
+    sleep: object = field(default=time.sleep)
     root_path: str = '/'
     root_floor: int = 250 * GB
     backup_path: str = '/mnt/agentorange-backup'
@@ -1139,6 +1148,11 @@ def refusal(cfg, out, norm, inputs, basemap):
     return [f'{name}: {detail}' for name, ok, detail in check_guards(cfg, out, norm, inputs, basemap=basemap) if not ok]
 
 
+def pressure_only(problems):
+    """True when a readable CPU pressure is the only refusal (an unreadable one is not waited out)."""
+    return bool(problems) and all(problem.startswith('cpu-pressure: some avg60 ') for problem in problems)
+
+
 def run_cap_refusal(cfg):
     try:
         others = other_runs(cfg)
@@ -1219,12 +1233,25 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
         return code
 
     try:
-        for stage, attest in steps_through(through, extra):
+        for index, (stage, attest) in enumerate(steps_through(through, extra)):
             if stopped := stop_requested(log.stop_path):
                 return end('stopped', EXIT_STOPPED, f'stopped by stop file before {stage}: {stopped}')
             problems = refusal(cfg, out, norm, inputs, basemap)
+            waited = 0.0
+            while index and pressure_only(problems) and waited < cfg.pressure_wait_s:
+                if not waited:
+                    say(f'run_region: waiting before {stage}: {problems[0]} (re-check every '
+                        f'{cfg.pressure_poll_s:g} s, up to {cfg.pressure_wait_s:g} s)')
+                cfg.sleep(cfg.pressure_poll_s)
+                waited += cfg.pressure_poll_s
+                if stopped := stop_requested(log.stop_path):
+                    return end('stopped', EXIT_STOPPED, f'stopped by stop file before {stage}: {stopped}')
+                problems = refusal(cfg, out, norm, inputs, basemap)
             if problems:
-                return end('refused', EXIT_REFUSED, f'refused before {stage}: ' + '; '.join(problems))
+                after = f' (after waiting {waited:g} s)' if waited else ''
+                return end('refused', EXIT_REFUSED, f'refused before {stage}{after}: ' + '; '.join(problems))
+            if waited:
+                say(f'run_region: cpu pressure cleared after {waited:g} s; continuing with {stage}')
             if cap := run_cap_refusal(cfg):
                 code, detail = cap
                 return end('refused', code, f'refused before {stage}: {detail}')
