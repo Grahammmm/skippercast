@@ -5,7 +5,7 @@
     -122.28,
     37.95
   ],
-  "bytes": 65643230,
+  "bytes": 66538773,
   "detail_summary": {
     "depth_bands": [
       {
@@ -53,9 +53,9 @@
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "96ac20bea76ae09c234f5cc737518f0d5446142d5446313155e4ff12657550db",
-  "envelope_sha256": "1bc68f0b2ac003b17a2e0c12064b6068205e45f08122b105db0becd76f8e9af9",
-  "generation": "cb323e97215a9e898faed6b4df130b2d4ccfda0bc18410dc75ce7328ba72785a",
+  "digest_root_sha256": "67470b54c9a0be69b4c3764c2be19020f7d771de3f10df053eae3a3e908f0560",
+  "envelope_sha256": "092caad5304cb72e78bc2d541d8b29fbca73d3afbbea4a884d64773f61e0e8f2",
+  "generation": "1e9fd98f3b8aa4fe9454feaebfbe3bb96b5a6b8a4b4bb36b61f55ca75583c0ff",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -149,7 +149,7 @@
           "tiles": 150
         }
       ],
-      "tiles": 948
+      "tiles": 951
     },
     "8": {
       "limit_m": 91.44,
@@ -162,12 +162,23 @@
       "tiles": 3
     }
   },
-  "previous": null,
+  "previous": {
+    "envelope_sha256": "1bc68f0b2ac003b17a2e0c12064b6068205e45f08122b105db0becd76f8e9af9",
+    "generation": "cb323e97215a9e898faed6b4df130b2d4ccfda0bc18410dc75ce7328ba72785a",
+    "release_sha256": "39791a741bd4bb3115f550ae595191a9c8eefd8c45fe01cb372a7197baa40d58",
+    "sha256": "7b1dcc9698ed6b8f4864442a79079930361129de10f7727e8ba5e550a1f8b170",
+    "style": {
+      "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+      "built_with": "nearshore-v1.0.0",
+      "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+      "habitat": null
+    }
+  },
   "private": false,
   "region": "point-reyes-pigeon",
-  "release_sha256": "39791a741bd4bb3115f550ae595191a9c8eefd8c45fe01cb372a7197baa40d58",
+  "release_sha256": "1b99dcf2f10cec1f4a2345b215900cd79a3be7d933f1f6c758592b1eed9ebda5",
   "schema": "sc-relief-pointer/1",
-  "sha256": "7b1dcc9698ed6b8f4864442a79079930361129de10f7727e8ba5e550a1f8b170",
+  "sha256": "a2cb56635f4fb19add4d2dd9997cff10220ae495c3e10c4cad96bf971920c941",
   "sources": [
     {
       "attribution": "USGS CoNED Applications Project, central California TBDEM; NOAA Office for Coastal Management, Digital Coast 8657",
