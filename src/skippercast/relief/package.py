@@ -46,10 +46,11 @@ def style_from_receipts(upstream_docs):
     if params.get('engine') != 'nearshore':
         return None
     contours = upstream_docs.get('contours', {}).get('params', {})
-    if contours.get('set') == 'ft-v3' and not is_sha256(contours.get('contours')):
-        raise ReleaseError('invalid ft-v3 contours receipt digest')
+    styled = contours.get('set') in ('ft-v3', 'm-v1')
+    if styled and not is_sha256(contours.get('contours')):
+        raise ReleaseError(f"invalid {contours['set']} contours receipt digest")
     value = dict(baked=params.get('baked'), habitat=None,
-                 contours=contours['contours'] if contours.get('set') == 'ft-v3' else None,
+                 contours=contours['contours'] if styled else None,
                  built_with=tiles.get('metrics', {}).get('style', {}).get('built_with'))
     validate_style(value)
     return value

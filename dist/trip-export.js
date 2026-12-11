@@ -63,6 +63,7 @@ function contourTracks(c,region,bounds,now) {
   const bad=r=>Error(`Depth contours cannot be exported: ${r}. Turn off depth contour tracks or reload the region.`);
   const p=c?.provenance,fs=c?.features,str=v=>typeof v==='string'&&v.trim()!=='',expires=p?.review_expires;
   if(c?.type!=='FeatureCollection'||!Array.isArray(fs))throw bad('not a published contour file');
+  if(p?.set==='m-v1')throw bad('metre contour tracks are not supported');
   const v2=p?.set==='ft-v2',v3=p?.set==='ft-v3',index=p?.index_depths_ft;
   const rules=v3&&typeof p.contours==='string'&&Object.hasOwn(CONTOUR_TIERS,p.contours)?CONTOUR_TIERS[p.contours]:null;
   if(!p||p.region_id!==region.id||p.units!=='ft'||(v3 ? !rules||p.shelf_limit_ft!==300 : v2

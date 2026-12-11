@@ -99,6 +99,10 @@ def _metadata_refusal(source):
     return None
 
 
+def add_arguments(parser):
+    parser.add_argument('--set', choices=('v3', dc.M_V1), help='Opt into native metre contours instead of the legacy set.')
+
+
 def plan(ctx):
     root = repo_root()
     if (ctx.region.dir / TARGET).resolve().is_relative_to(root.resolve()):
@@ -182,11 +186,15 @@ def plan(ctx):
     version, tokens = render_config.resolve_style(ctx.region.id)
     params = {'set': dc.FT_V2, 'refused_sources': refused}
     ctx.contour_view = tokens.view('contours') if tokens is not None else None
+    ctx.contour_metre = getattr(ctx.args, 'set', None) == dc.M_V1
+    if ctx.contour_metre and ctx.contour_view is None:
+        raise receipts.ReceiptError('m-v1 requires a kit render style')
     if ctx.contour_view is not None:
         digest = ctx.contour_view.digest('contours')
         entry = read(render_config.repo_root() / 'style/index.json')['versions'][version]
         ctx.contour_style = {'built_with': version, 'sha256': entry['sha256'], 'contours': digest}
-        params.update(set=dc.FT_V3, contours=digest, fit_whole_line=ctx.region.id in WHOLE_LINE_BUDGET_REGIONS)
+        params.update(set=dc.M_V1 if ctx.contour_metre else dc.FT_V3, contours=digest,
+                      fit_whole_line=ctx.contour_metre or ctx.region.id in WHOLE_LINE_BUDGET_REGIONS)
     return receipts.Plan(inputs, params)
 
 
@@ -403,11 +411,11 @@ def _contour_worker_init(script, style_root, version, digest):
 
 
 def _trace_v3_worker(item):
-    region, source, native_ids, entry = item
-    return _trace_v3_grid(_WORKER['tool'], _WORKER['view'], region, source, native_ids, entry)
+    region, source, native_ids, entry, metre = item
+    return _trace_v3_grid(_WORKER['tool'], _WORKER['view'], region, source, native_ids, entry, metre=metre)
 
 
-def _trace_v3_grid(tool, view, region, source, native_ids, entry):
+def _trace_v3_grid(tool, view, region, source, native_ids, entry, *, metre=False):
     """One selected grid's ft-v3 lines and measured outline; independent of every other grid."""
     row, path, sidecar, side_pin, support = entry
     ident = row['source_id']
@@ -434,23 +442,37 @@ def _trace_v3_grid(tool, view, region, source, native_ids, entry):
         # The selection/sidecar checks above bind the original identity. A normalized
         # tile's resolution describes its output pixels, not the original sampling.
         native = reviewed_spacing(source, original)
+        if (metre and native is None and ident in tool.CONED_NATIVE and sidecar is None
+                and row.get('resolution_m') == 1 and row.get('priority_class') == 'compiled'
+                and original not in source.get(SPACING_MAP, {})):
+            # The selector admitted the hash-bound original product, not a normalized twin.
+            # Check its lattice again; this qualifies the estimate, never measured support.
+            _, cell = tool.v3_lattice(grid)
+            if cell == 1:
+                native = cell
         lines = list(tool.v3_grid(grid, region, view, common, native, support=measured, certified=certified,
-                                  positive_down=convention == 'depth_positive_down'))
+                                  positive_down=convention == 'depth_positive_down', metre=metre))
         # Every traceable tile of a survey adds its measured water to the survey's outline, even one that crosses
         # no contour level; a tile whose contours are withheld adds nothing.
         area = tool.v3_measured_support(grid, region, view, native, support=measured, certified=certified,
                                         positive_down=convention == 'depth_positive_down')
         cell = tool.v3_lattice(grid)[1] if lines else None  # the traced cell; float noise is not a coarser grid
+        if metre:
+            exact = (tool.v3_measured_support(grid, region, view, native, support=measured, certified=certified,
+                                             positive_down=convention == 'depth_positive_down', exact=True)
+                     if measured is not None and ident not in tool.CONED_NATIVE else None)
+            return common, original, native is None, lines, area, cell, exact
     return common, original, native is None, lines, area, cell
 
 
-def _trace_v3_grids(job, view):
+def _trace_v3_grids(job, view, *, metre=False):
     """Every grid's result in selection order: the same values for any worker count."""
     tool, region, sources, entries, native_ids, _, _ = job
-    items = [(region, sources[entry[0]['source_id']], native_ids, entry) for entry in entries]
+    items = [(region, sources[entry[0]['source_id']], native_ids, entry, metre) for entry in entries]
     workers = _contour_workers(len(items))
     if workers == 1:
-        return [_trace_v3_grid(tool, view, *item) for item in items]
+        return [_trace_v3_grid(tool, view, region, source, native_ids, entry, metre=metre)
+                for region, source, native_ids, entry, metre in items]
     with ProcessPoolExecutor(workers, mp_context=get_context('spawn'), initializer=_contour_worker_init,
                              initargs=(tool.__file__, render_config.repo_root() / 'style',
                                        view.version, view.digest('contours'))) as pool:
@@ -462,19 +484,21 @@ def _trace_v3_grids(job, view):
             raise
 
 
-def trace_v3(job, view):
+def trace_v3(job, view, *, metre=False):
     tool, region, sources, entries, _, _, _ = job
     listed, features, footprints = {}, [], {}
-    results = _trace_v3_grids(job, view)
-    for i, ((row, *_), (common, original, withheld, lines, area, cell)) in enumerate(zip(entries, results, strict=True)):
+    measured_areas = []
+    results = _trace_v3_grids(job, view, metre=True) if metre else _trace_v3_grids(job, view)
+    for i, ((row, *_), (common, original, withheld, lines, area, cell, *exact)) in enumerate(zip(entries, results, strict=True)):
         ident = row['source_id']
         source = sources[ident]
         if withheld:
             logging.getLogger(__name__).warning(
-                '%s/%s: missing or invalid reviewed original native resolution; withholding ft-v3 contours',
-                ident, row['id'])
+                '%s/%s: missing or invalid reviewed original native resolution; withholding %s contours',
+                ident, row['id'], dc.M_V1 if metre else dc.FT_V3)
         if area is not None:
             footprints.setdefault(ident, []).append((common['vertical_datum'], area))
+        measured_areas.extend(a for a in exact if a is not None)
         if not lines:
             continue
         entry = listed.setdefault(ident, {**common, 'name': source['name'], 'url': source['documentation_url'],
@@ -497,8 +521,10 @@ def trace_v3(job, view):
     edges = [({key: listed[ident][key] for key in ('source_id', 'survey_date', 'vertical_datum')},
               [area for datum, area in areas if datum == listed[ident]['vertical_datum']])
              for ident, areas in footprints.items() if ident in listed]
+    if metre:
+        features = tool.metre_spacing(features, measured_areas)
     features.extend(tool.v3_survey_edges(region, view, edges))
-    return tool.v3_collection(region, view, features, list(listed.values()), omitted)
+    return tool.v3_collection(region, view, features, list(listed.values()), omitted, metre=metre)
 
 
 def _json_bytes(value):
@@ -510,7 +536,7 @@ def _line_group(feature):
     p = feature['properties']
     # Keep distinct zoom ranges even if contributors to one tier turn off at
     # different zooms (e.g. only some have an eligible finer tier).
-    return p['source_id'], p['tier'], p['depth_ft'], p['minzoom'], p.get('maxzoom')
+    return p['source_id'], p['tier'], p.get('depth_ft', p.get('depth_m')), p['minzoom'], p.get('maxzoom')
 
 
 def _line_counts(document):
@@ -781,7 +807,8 @@ def _edge_lines(document):
 
 def _retention_metrics(before, after):
     original, retained = _line_counts(before), _line_counts(after)
-    fields = ('source_id', 'tier', 'depth_ft', 'minzoom', 'maxzoom')
+    depth = 'depth_m' if before['provenance'].get('set') == dc.M_V1 else 'depth_ft'
+    fields = ('source_id', 'tier', depth, 'minzoom', 'maxzoom')
     dropped_edges = _edge_lines(before) - _edge_lines(after)
     return {'original_lines': sum(original.values()), 'retained_lines': sum(retained.values()),
             'original_groups': len({key[:3] for key in original}),
@@ -803,18 +830,19 @@ def _selected_pair(collection, region, view):
     """The serializer boundary shared by the stage and the read-only replay."""
     overview = dc.overview_contours(collection)
     budgets = dc.size_budgets(collection)
-    if region.get('id') in COVERAGE_FIT_REGIONS:
+    metre = collection['provenance'].get('set') == dc.M_V1
+    if metre or region.get('id') in COVERAGE_FIT_REGIONS:
         # Fit below each cap by the later review stamp, so the stamped pair still fits (Point Arena's
         # overview fitted to 299,987 bytes was refused at 300,035). Served regions keep their reviewed bytes.
         budgets = tuple(cap - _stamp_bytes(collection) for cap in budgets)
     metrics = {}
-    if (view is not None and region.get('id') in WHOLE_LINE_BUDGET_REGIONS
-            and collection['provenance'].get('set') == dc.FT_V3):
+    if view is not None and (metre or (region.get('id') in WHOLE_LINE_BUDGET_REGIONS
+                                       and collection['provenance'].get('set') == dc.FT_V3)):
         original = (collection, overview)
         sizes = tuple(_json_bytes(document) + 1 for document in original)
         compacted = any(size > cap for size, cap in zip(sizes, budgets))
         if compacted:
-            if region.get('id') in COVERAGE_FIT_REGIONS:
+            if metre or region.get('id') in COVERAGE_FIT_REGIONS:
                 collection = _compact_arena(collection, overview, budgets, sizes, view)
             else:
                 collection = _compact_morro(collection, overview, budgets, sizes, view,
@@ -834,7 +862,8 @@ def build(ctx, out):
         if ctx.contour_view is None:
             collection, metrics = trace(ctx.contour_job)
         else:
-            collection = trace_v3(ctx.contour_job, ctx.contour_view)
+            collection = (trace_v3(ctx.contour_job, ctx.contour_view, metre=True)
+                          if getattr(ctx, 'contour_metre', False) else trace_v3(ctx.contour_job, ctx.contour_view))
             metrics = {'style': ctx.contour_style}
     except SystemExit as exc:
         raise receipts.ReceiptError(str(exc)) from None
