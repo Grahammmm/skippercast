@@ -22,7 +22,7 @@ const PIER = SPOT_PLACES.find(p => p.kind === 'pier' && p.substrate === 'pier');
 
 test('wave 2 fw: diet rows are sourced, dated and placed; outside the nine drivers', () => {
   const withDiet = CARDS.filter(c => c.diet);
-  assert.deepEqual(withDiet.map(c => c.id).sort(), ['cabezon', 'rockfish', 'striped-bass', 'surfperch']);
+  assert.deepEqual(withDiet.map(c => c.id).sort(), ['cabezon', 'kelp-greenling', 'rockfish', 'striped-bass', 'surfperch']);
   for (const c of withDiet) {
     assert.equal('diet' in c.drivers, false, c.id);
     assert.ok(c.diet.measured.length || c.diet.not_measured, `${c.id}: a study or what is not measured`);
@@ -52,11 +52,16 @@ test('wave 2 fw: diet rows are sourced, dated and placed; outside the nine drive
   assert.match(cab.where, /applies only to Central California/);
   assert.match(cab.when, /July 1950 - July 1951/);
   assert.match(cab.ate, /fish \(about a quarter by weight\) and molluscs \(about a sixth/);   // 26% and 17% in the paper
+  // Wave 2 kg: no measured California stomach study of kelp greenling was found; the CDFW lists carry no amounts.
+  const kg = CARDS.find(c => c.id === 'kelp-greenling').diet;
+  assert.deepEqual(kg.measured, []);
+  assert.match(kg.not_measured.said, /without amounts/);
+  assert.ok(kg.not_measured.sources.includes('https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34409&inline'));
 });
 
 test('wave 2 fw: beach and pier answers carry their fish card diet; launches none; nothing else moves', async () => {
   for (const [place, target, card] of [['cayucos-beach', undefined, 'surfperch'], ['cayucos-beach', 'striped bass', 'striped-bass'],
-    [ROCK.id, 'nearshore rockfish', 'rockfish'], [ROCK.id, 'cabezon', 'cabezon'], [PIER.id, undefined, 'surfperch']]) {
+    [ROCK.id, 'nearshore rockfish', 'rockfish'], [ROCK.id, 'cabezon', 'cabezon'], [ROCK.id, 'kelp greenling', 'kelp-greenling'], [PIER.id, undefined, 'surfperch']]) {
     const a = (await fishBrainSpotCard(null, NOW, place, undefined, target ? {target} : undefined)).answers[0];
     const want = cardFor(card).diet;
     assert.deepEqual(a.diet, {fish: target ?? 'surfperch', measured: want.measured, not_measured: want.not_measured}, `${place} ${target}`);

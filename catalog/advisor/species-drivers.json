@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "reviewed_at": "2026-12-10",
+  "reviewed_at": "2026-12-11",
   "method": "Fishing Friend brain v1 species driver cards (spec 012, FR-002). One card per first-set species; each card has the same nine drivers: season, depth, habitat, water_temp, tide_current, light, bait, spawning and rules. A known driver is {value, fit?, sources, source_kind, checked_at, confidence}; an unknown one is {value: null, missing}, and the Friend says what is missing instead of guessing. Values are short plain-words summaries of public sources only: CDFW Marine Species Portal pages and Life History table, CDFW fishing pages, the CDFG beach-fishing guides (hosted by California Sea Grant), NOAA and peer-reviewed papers. They were drafted from the Fish Brain v3 research pack (2026-11-30; quotes re-located on each page 2026-11-28) and spot-checked on the CDFW pages on 2026-12-05 (checked_at says which); the surfperch and striped bass season, tide and light drivers and the halibut tide and light drivers were added from the beach guides and the CDFW striped bass page on 2026-12-09. Internal-only research (party-boat counts, RecFIN-derived peaks, catch-weighted temperatures) is never copied here. confidence: high = stated for California on an agency page; medium = a California study or agency page about a related behaviour; low = lab, old, out-of-area or aggregator values. `fit` holds the typed values a rules-based score may use (months 1-12, depth in ft, water temperature in F, habitat tags, best light). A water temperature range always has a basis: catch = a source ties the range to fishing success; range = where the fish is found or does well (occurrence, tagging or lab), which never says fishing is better or worse. Rules are never copied: the rules driver names the topics and get_rules gives the facts. region_groups is where the card's sourced range says the fish is fished (North, Central, South as in audience-playbook.json). diet (on some cards, wave 2 fw, 2026-12-10) is outside the nine drivers: measured stomach studies re-read in the source, each naming who, where, when, method and sample size, and what is not measured; it is not a forecast of what is there today and never a vote. No odds, scores, spots or catch predictions.",
   "confidence_words": {"high": "well established", "medium": "fairly sure", "low": "a rough guide"},
   "species": [
@@ -171,6 +171,22 @@
         "bait": {"value": "Eat most anything that fits in the mouth: crabs, small lobsters, abalone, squid, octopus, small fish (rockfish too) and fish eggs.", "sources": ["https://marinespecies.wildlife.ca.gov/cabezon/"], "source_kind": "agency", "checked_at": "2026-12-10", "confidence": "high"},
         "spawning": {"value": "In California they spawn October-March, most in January; males guard the egg masses laid in rock crevices and under rocks. Cabezon eggs are poisonous to people.", "fit": {"months": [10, 11, 12, 1, 2, 3]}, "sources": ["https://marinespecies.wildlife.ca.gov/cabezon/"], "source_kind": "agency", "checked_at": "2026-12-10", "confidence": "high"},
         "rules": {"via": "get_rules", "topics": ["season by management area", "shore and boat differences", "bag limit shared with rockfish and greenlings"]}
+      }
+    },
+    {
+      "id": "kelp-greenling", "name": "Kelp greenling", "advisor_key": "kelp-greenling", "regulations_ref": "kelp-greenling",
+      "region_groups": ["North", "Central"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of kelp greenling from California was found. CDFW lists what they eat (crabs, shrimp, amphipods, worms, sea squirts, snails, chitons, small fish, fish eggs and algae) without amounts.", "sources": ["https://marinespecies.wildlife.ca.gov/kelp-greenling/", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34409&inline"], "checked_at": "2026-12-11"}},
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives when kelp greenling bite best by month; the legal season from get_rules is what limits trips."},
+        "depth": {"value": "Relatively shallow water, from the intertidal down to about 489 ft, more common shallower than 328 ft.", "fit": {"ft": [0, 489]}, "sources": ["https://marinespecies.wildlife.ca.gov/kelp-greenling/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
+        "habitat": {"value": "Relatively shallow water along rocky coasts, around jetties and in kelp beds; a popular target for rocky shore anglers and divers in central and northern California.", "fit": {"tags": ["rock", "kelp"]}, "sources": ["https://marinespecies.wildlife.ca.gov/kelp-greenling/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "CDFW gives no temperature range for kelp greenling."},
+        "tide_current": {"value": null, "missing": "No California source we reviewed links kelp greenling catches to the tide."},
+        "light": {"value": null, "missing": "No California source we reviewed says whether kelp greenling bite better by day or by night."},
+        "bait": {"value": "Eat a variety of prey: crabs, shrimp, snails, chitons, abalones, octopus, fish, fish eggs and algae.", "sources": ["https://marinespecies.wildlife.ca.gov/kelp-greenling/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
+        "spawning": {"value": "In California they spawn September-December; females lay pale blue egg masses on rocks and the males guard them, as lingcod do.", "fit": {"months": [9, 10, 11, 12]}, "sources": ["https://marinespecies.wildlife.ca.gov/kelp-greenling/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["season by management area", "shore and boat differences", "bag limit shared with rockfish and cabezon"]}
       }
     }
   ]
