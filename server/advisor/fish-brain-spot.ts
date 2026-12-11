@@ -130,7 +130,8 @@ export interface MpaTakeFile {version: string; finfish: string[]; areas: Record<
  *  `days` (wave 2 ph, hours only): the weekdays (`sun`..`sat`) the hours are posted for; absent: every day. */
 export interface AccessRule {kind: 'no_fishing' | 'closed' | 'approach_closed' | 'seasonal_closed' | 'hours' | 'note'; source: string; quote: string; words: string;
   access?: string[]; from?: string; to?: string; open?: string; close?: string; days?: string[]}
-export interface AccessFile {version: string; read_at: string; sources: Record<string, {title: string; url: string}>; places: Record<string, {rules: AccessRule[]}>}
+/** A source's own `read_at` (a page re-read or moved after the file's read date) replaces the file's in the answer. */
+export interface AccessFile {version: string; read_at: string; sources: Record<string, {title: string; url: string; read_at?: string}>; places: Record<string, {rules: AccessRule[]}>}
 /** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
 export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
 /** A separate, reviewed local surf check for one shore place: its source, issue time and hourly upper bound (ft).
@@ -351,6 +352,7 @@ export function accessGate(file: AccessFile | undefined, place: string, date: st
   const src = (r: AccessRule) => file.sources && Object.hasOwn(file.sources, r.source) ? file.sources[r.source] : undefined;
   const okRule = (r: AccessRule) => !!r && ACCESS_KINDS.includes(r.kind) && typeof r.words === 'string' && r.words.trim() !== '' && typeof r.quote === 'string' && r.quote.trim() !== ''
     && typeof src(r)?.title === 'string' && typeof src(r)?.url === 'string' && src(r)!.url.startsWith('https://')
+    && (src(r)!.read_at === undefined || (typeof src(r)!.read_at === 'string' && Number.isFinite(Date.parse(src(r)!.read_at!))))
     && (r.kind !== 'hours' || (hoursBound(r.open, sun) !== null && hoursBound(r.close, sun) !== null && hoursBound(r.close, sun)! > hoursBound(r.open, sun)!))
     && (r.kind !== 'seasonal_closed' || (monthDay(r.from) && monthDay(r.to)))
     && (r.kind !== 'approach_closed' || (Array.isArray(r.access) && r.access.length > 0 && r.access.every(a => typeof a === 'string')))
@@ -361,7 +363,7 @@ export function accessGate(file: AccessFile | undefined, place: string, date: st
     return {stop: 'the owner record for this place cannot be read', open: null, lines: []};
   // Wave 2 ph: hours posted for some weekdays only hold on those days.
   const onDay = (r: AccessRule) => !r.days || r.days.includes(WEEKDAYS[wd] ?? '');
-  const said = (r: AccessRule) => `${r.words} (${src(r)!.title}, read ${file.read_at.slice(0, 10)})`;
+  const said = (r: AccessRule) => `${r.words} (${src(r)!.title}, read ${(src(r)!.read_at ?? file.read_at).slice(0, 10)})`;
   const inForce = (r: AccessRule) => r.from! <= r.to! ? day >= r.from! && day <= r.to! : day >= r.from! || day <= r.to!;
   const stop = rec.rules.find(r => r.kind === 'no_fishing' || r.kind === 'closed' || (r.kind === 'seasonal_closed' && inForce(r)));
   if (stop) return {stop: said(stop), open: null, lines: []};
