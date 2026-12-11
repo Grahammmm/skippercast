@@ -33,8 +33,8 @@
     "mask": "transparent-nodata"
   },
   "digest_root_sha256": "a5b7f9a091cb009535160114558104ec1066fdb67871c7c7c47e9bfee1279880",
-  "envelope_sha256": "8d140b468a2c54d5c99b6c1c074c74fdb49f6f7ee2435341dcf869e5e2d76e0c",
-  "generation": "e0c4df189a3adb3e02d2cfa5528f02ca8e57cf08b800a202c8e20444abd2df4e",
+  "envelope_sha256": "a19f853fbf22ac49807247c6bc937ec5e7a724954019b48b6e5f8a79ee88d44a",
+  "generation": "1bf439338969e2953b7f5a94b67a9a60a85af81b96fa0669ce7db30e0ce4d2f3",
   "maxzoom": 13,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -80,20 +80,20 @@
     }
   },
   "previous": {
-    "envelope_sha256": "b82c9d638d41abb7eec1ac203fc0a61fe02b54fc6748095eae9216f680b93fc6",
-    "generation": "ae65c08b236e4172e99b65a4a137a15600128f450d74275ecdc8891b4ba0168d",
-    "release_sha256": "1d939de5e4a4317ffe96bf21ab817a05e28fd517a6a080e8b7f63f234d93f941",
-    "sha256": "1ba4f54dcbdacaf60c55db563c982292cbd29ce1a9179da369c39f56f77f813f",
+    "envelope_sha256": "8d140b468a2c54d5c99b6c1c074c74fdb49f6f7ee2435341dcf869e5e2d76e0c",
+    "generation": "e0c4df189a3adb3e02d2cfa5528f02ca8e57cf08b800a202c8e20444abd2df4e",
+    "release_sha256": "91ff37ff9735d995905d30f7e76074275c19bcc64bab1bb1a75a4f35aa025178",
+    "sha256": "ff6312571156550e4cf367258c0c6db5b261979665f607ab76d3ef053b7e924a",
     "style": {
       "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
       "built_with": "nearshore-v1.0.0",
-      "contours": null,
+      "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
       "habitat": null
     }
   },
   "private": false,
   "region": "fort-bragg-point-arena",
-  "release_sha256": "91ff37ff9735d995905d30f7e76074275c19bcc64bab1bb1a75a4f35aa025178",
+  "release_sha256": "2d95c790226414ec59107c1b1d1b078ebedb5126a7357d7d834a03a45d9f4f60",
   "schema": "sc-relief-pointer/1",
   "sha256": "ff6312571156550e4cf367258c0c6db5b261979665f607ab76d3ef053b7e924a",
   "sources": [
@@ -146,5 +146,15 @@
     "built_with": "nearshore-v1.0.0",
     "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
     "habitat": null
+  },
+  "survey_detail": {
+    "decoded": {
+      "bytes": 2593061,
+      "sha256": "510eff1012f288afcf0f9b99ca07b44e59f105fb3569f16c420076a051150558"
+    },
+    "wire": {
+      "bytes": 374806,
+      "sha256": "e419fa28f66943fa1fb272449c666fe3b789137c0fbad51d9e0b8aecf2c7036a"
+    }
   }
 }
