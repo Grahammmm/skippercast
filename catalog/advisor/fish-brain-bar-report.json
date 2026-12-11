@@ -10,16 +10,16 @@
   "licence": "US Government work, public domain"
  },
  "method": "The latest Coast Guard report for each regulated bar a Fish Brain launch crosses, as NWS Portland publishes it (scripts/advisor/freeze-fish-brain-bar-report.mjs). Report times are Pacific local time. An observation at its time, not a forecast: the spot evaluator lets a same-day closed or restricted report stop a crossing after it, and never lets a report clear the bar.",
- "fetched_at": "2026-12-10T10:19:52Z",
- "response_sha256": "d24dc878799aa2447efa5113f947a504dd7ca8689c10ab3730a4fff13e33dcf6",
+ "fetched_at": "2026-12-11T08:09:00Z",
+ "response_sha256": "370686241c308f76627010d86f51289f25fe7944613a9c33024eac8a486099b2",
  "reports": {
   "morro-bay-public-launch": {
    "bar": "Morro Bay",
-   "observed_local": "2026-12-09T16:38:25",
-   "observed_at": "2026-12-10T00:38:25Z",
+   "observed_local": "2026-12-10T16:36:12",
+   "observed_at": "2026-12-11T00:36:12Z",
    "status": "Restricted",
-   "restrictions": "Recreational:26 FT / Uninspected Passenger Vessels:26 FT",
-   "conditions": "LULL 2-4 FOOT ROLLING SWELLS. SERIES 6-8 FOOT ROLLING SWELLS. WINDS 5-10 KTS OUT OF THE NORTHEAST. VISABILITY UNLIMITED."
+   "restrictions": "Recreational:21FT / Uninspected Passenger Vessels:21FT",
+   "conditions": "A/A LULL 2-4 LONG OCEAN SWELL. A/A SERIES 6-8 LONG OCEAN SWELL.WINDS 5 KTS OUT OF THE NORTH. VISABILITY UNLIMTED."
   }
  }
 }
