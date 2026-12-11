@@ -293,3 +293,39 @@ def test_unreadable_served_receipt_refuses(prepared, tmp_path, capsys):
     (stages / 'select.json').write_text('{')
     code, err = dry_jobs(prepared, capsys)
     assert code == 3 and 'cannot read the stage receipt' in err
+
+
+def survey_argv(job):
+    argv = job['argv']
+    return argv[argv.index('--survey') + 1] if '--survey' in argv else None
+
+
+@pytest.mark.parametrize('keys, served', [(('survey_detail', 'survey_gap'), 'detail-and-gap'),
+                                          (('survey_detail',), 'detail'), ((), None)])
+def test_served_survey_layers_reach_package_and_envelope_only(prepared, tmp_path, capsys, keys, served):
+    """Shelter Cove fine r1: a rebuild without --survey gave pointer_diff "survey_detail -> null", which
+    would drop the served survey layer (as #4258 did for Fort Bragg). tiles/contours jobs stay unchanged."""
+    served_build(tmp_path, 'morro-bay', None, None)
+    pointer = tmp_path / 'pointers' / 'morro-bay.json'
+    pointer.write_text(json.dumps({'generation': 'e' * 64, **{key: {'wire': {}} for key in keys}}))
+    code, jobs = dry_jobs(prepared, capsys)
+    assert code == 0
+    assert [survey_argv(job) for job in jobs] == [None, None, served, served]
+    out, record, _, _, _ = prepared
+    _, args = fine.validate('morro-bay', str(out), str(record))
+    args.node = str(fine.DEFAULT_NODE)
+    assert jobs[:2] == [fine.job_for('morro-bay', str(out), args, phase) for phase in ('tiles', 'contours')]
+    for job in jobs[2:]:
+        _, runner_args = fine.rr.parse(job['argv'][2:])
+        assert runner_args.survey == (served or 'none')
+
+
+def test_named_survey_overrides_the_served_one(prepared, tmp_path, capsys):
+    """A fine detail with no unsurveyed area ships no gap companion: --survey detail is a deliberate choice."""
+    served_build(tmp_path, 'morro-bay', None, None)
+    (tmp_path / 'pointers' / 'morro-bay.json').write_text(
+        json.dumps({'generation': 'e' * 64, 'survey_detail': {'wire': {}}, 'survey_gap': {'wire': {}}}))
+    code, jobs = dry_jobs(prepared, capsys, '--survey', 'detail')
+    assert code == 0 and [survey_argv(job) for job in jobs] == [None, None, 'detail', 'detail']
+    code, jobs = dry_jobs(prepared, capsys)
+    assert code == 0 and survey_argv(jobs[-1]) == 'detail-and-gap'
