@@ -20,9 +20,13 @@ For every host this session touches, shared by every thread and region of the pr
   connects to a cooled host or to a host another thread's request is holding after a 429/503 (it fails closed for
   that request, reason ``backoff``, and is not cached);
 - a read that fails after one of its connections took at least ``SLOW_FAILURE`` seconds (a timeout, or errors
-  answered slowly) cools that host the same way, so a host that stops answering costs one slow read per run, not
-  one per region (on 2026-12-10 every coastwatch.noaa.gov read from CI failed after about 30 s, about 2 minutes per
-  region, and the daily run hit its 25-minute limit before publishing); a fast failure (a 404 for one dataset) does not;
+  answered slowly) cools the host of that slow connection the same way (on a redirect, the slow host, not a target
+  that then fails fast), so a host that stops answering costs one slow read per run, not one per region (on
+  2026-12-10 every coastwatch.noaa.gov read from CI failed after about 30 s, about 2 minutes per region, and the daily
+  run hit its 25-minute limit before publishing); a fast failure (a 404 for one dataset) does not. A slow connection
+  holds its host for the asking request until it ends, as a 429/503 does, so the request's own retries are the only
+  further reads of that host meanwhile. A request that holds a host is refused (``backoff``) rather than wait for
+  another request's hold;
 - successful plain GETs kept for the process (every region reads the same dataset metadata once), on top of the
   shared conditional-GET cache (``SKIPPERCAST_HTTP_CACHE``).
 
@@ -166,9 +170,12 @@ class PoliteSession(FleetSession):
             with self._cond:
                 if self._held.get(host, me) == me:
                     return gate
+                holding = me in self._held.values()
             gate.release()  # the holder's retry needs the gate
             if self._internal_robots:  # a robots.txt read may run under _robots_lock: never wait there, refuse
                 raise self._refuse(f"https://{host}/robots.txt", "backoff", f"{host} answered 429/503 just now")
+            if holding:  # a request holding one host never waits for another's hold (two would wait on each other)
+                raise self._refuse(f"https://{host}/", "backoff", f"{host} is held by another request's retry")
             with self._cond:
                 self._cond.wait_for(lambda: self._held.get(host, me) == me)
 
@@ -209,8 +216,12 @@ class PoliteSession(FleetSession):
             finally:
                 ended = self.clock()
                 self._next[host] = ended + self.interval
-                if not self._internal_robots:  # the slowest connection of this request (see SLOW_FAILURE)
-                    self._tls.slowest = max(getattr(self._tls, "slowest", 0.0), ended - started)
+                if not self._internal_robots and ended - started >= self.slow_failure:
+                    # A slow connection (see SLOW_FAILURE): this host, not the hop that fails, is cooled if the
+                    # request fails, and it is held for this request until then (its retries go on, others wait).
+                    self._tls.slow_hosts.add(host)
+                    with self._cond:
+                        self._held[host] = threading.get_ident()
         finally:
             gate.release()
 
@@ -232,14 +243,16 @@ class PoliteSession(FleetSession):
                 remembered = self._memo.get(url)
             if remembered is not None:
                 return remembered
-        self._tls.url, self._tls.hops, self._tls.host, self._tls.slowest = url, 0, host, 0.0
+        self._tls.url, self._tls.hops, self._tls.host, self._tls.slow_hosts = url, 0, host, set()
         try:
             response = super()._request(method, url, **options)
         except http.SourceError as error:
-            busy = isinstance(error, http.HTTPStatusError) and error.status in BACKOFF_STATUSES
-            if busy or self._tls.slowest >= self.slow_failure:  # the host of the last hop: the one that answered
+            cool = set(self._tls.slow_hosts)  # every host whose connection was slow in this request
+            if isinstance(error, http.HTTPStatusError) and error.status in BACKOFF_STATUSES:
+                cool.add(self._tls.host)  # the host of the last hop: the one that answered 429/503
+            if cool:
                 with self._lock:
-                    self.cooled.add(self._tls.host)
+                    self.cooled |= cool
             raise
         finally:
             self._release_holds()  # after cooling, so threads that waited on the hold see it
