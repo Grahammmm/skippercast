@@ -1036,12 +1036,11 @@ def planned_links(region, out, extra):
     return links
 
 
-def show_rebuild_plan(cfg, out, region, extra, *, kit):
+def show_rebuild_plan(cfg, out, region, extra):
     if __package__:
         from . import rebuild_plan as report
     else:
         import rebuild_plan as report
-    from skippercast.platform.depth_contours import FT_V2, FT_V3
 
     stages = out / region / 'stages'
     if under(out, cfg.forbidden_root) or under(stages, cfg.forbidden_root):
@@ -1053,11 +1052,8 @@ def show_rebuild_plan(cfg, out, region, extra, *, kit):
             say('rebuild plan unavailable: receipt is under the forbidden root')
             return
         survey = tuple(stage for stage in SURVEY_STAGES if stage not in extra.get(SKIP, ()))
-        contour_set = extra.get('contours', (None,))[-1]
-        params = {'contours': {'set': contour_set or (FT_V3 if kit else FT_V2)},
-                  'nearshore_vectors.public': {'set': contour_set}}
         rows = report._region_plan(out, region, report._stage_digests(), survey=survey,
-                                   upstream=planned_links(region, out, extra), params=params)
+                                   upstream=planned_links(region, out, extra), contour_metre='contours' in extra)
     except (OSError, ValueError, TypeError, LookupError, AttributeError, ImportError) as exc:
         say(f'rebuild plan unavailable: {exc}')
         return
@@ -1078,7 +1074,6 @@ def dry_run(cfg, region, out, norm, through, extra, inputs, missing, basemap, *,
         version, style = resolve_style(region)
         say(f"tiles style: {version}; B={style.digest('baked') if style is not None else '(legacy)'}")
     except (OSError, ValueError) as exc:
-        style = None
         say(f'  REFUSE tiles style: {exc}')
         if 'tiles' in chain_through(through):
             missing = [*missing, ('tiles', ('valid render recipe',))]
@@ -1112,7 +1107,7 @@ def dry_run(cfg, region, out, norm, through, extra, inputs, missing, basemap, *,
     if through == 'envelope':
         say('r8 packet: after envelope')
     if show_plan:
-        show_rebuild_plan(cfg, out, region, extra, kit=style is not None)
+        show_rebuild_plan(cfg, out, region, extra)
     say('guards (re-checked before every stage):')
     refused = bool(missing or zone_problem)
     for stage, flags in missing:
