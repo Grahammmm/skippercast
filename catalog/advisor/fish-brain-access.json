@@ -14,7 +14,8 @@
   "PBMC-12.20": {"title": "City of Pismo Beach Municipal Code 12.20.210, Pier Zone - Hours of closure", "url": "https://codelibrary.amlegal.com/codes/pismobeach/latest/pismo_ca/0-0-0-4242"},
   "SP-30597": {"title": "California State Parks, Oso Flaco Lake", "url": "https://www.parks.ca.gov/?page_id=30597"},
   "SP-30184": {"title": "California State Parks, Oceano Dunes District", "url": "https://www.parks.ca.gov/?page_id=30184"},
-  "SBC-RGD": {"title": "Santa Barbara County Parks, Rancho Guadalupe Dunes", "url": "https://www.countyofsb.org/cd-parks-rancho-guadalupe-dunes"}
+  "SBC-RGD": {"title": "Santa Barbara County Parks, Rancho Guadalupe Dunes", "url": "https://www.countyofsb.org/cd-parks-rancho-guadalupe-dunes"},
+  "PSLHD-CH18": {"title": "Port San Luis Harbor District Code of Ordinances, Chapter 18, Health and Safety Regulations (September 2024)", "url": "https://portsanluis.com/DocumentCenter/View/36/Chapter-18-Health-and-Safety-Regulations", "read_at": "2026-12-11T17:03:00Z"}
  },
  "places": {
   "coon-creek-beach-rocky-shore": {"rules": [
@@ -74,6 +75,9 @@
   ]},
   "pismo-beach-pier": {"rules": [
    {"kind": "hours", "source": "PBMC-12.20", "quote": "it is unlawful for any person between the hours of eleven p.m. one day and four a.m. the next day to be upon or within the pier zone", "open": "04:00", "close": "23:00", "words": "Pismo Beach's code closes the pier zone, the whole pier included, from 11 p.m. to 4 a.m., unless you first get a free one-day fishing permit from the police department (12.20.230)"}
+  ]},
+  "harford-pier-port-san-luis": {"rules": [
+   {"kind": "note", "source": "PSLHD-CH18", "quote": "Overhead casting on District piers is prohibited.", "words": "the Port San Luis Harbor District, which runs Harford Pier, prohibits overhead casting on its piers (District Code 18.090)"}
   ]},
   "oso-flaco-lake": {"rules": [
    {"kind": "hours", "source": "SP-30597", "quote": "Open daily sunrise to sunset.", "open": "sunrise", "close": "sunset", "words": "Oso Flaco Lake is open daily sunrise to sunset"},
