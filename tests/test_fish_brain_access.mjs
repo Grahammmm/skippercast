@@ -269,6 +269,30 @@ test('a seasonal closure stops the answer in season and is named out of it; a pa
   assert.match(e2e.reasons[0], /^every listed public approach here is closed: A shut \(.+\); B shut \(.+\); C shut \(/);
 });
 
+// B2 (G 12-10 research-to-work rank 5): State Parks' Hearst San Simeon page limits Arroyo Laguna Beach to ocean/water
+// sports from Dec 15 to Apr 30. Arroyo Laguna is the creek at the Coastal Commission's Oak Knoll Creek Beach (CCC 767):
+// the Water Quality Portal's CEDEN station "Arroyo Laguna mouth" (35.6519 N, 121.2200 W) is 80 m from both of its places,
+// and the next indexed place is 2.5 km away. Fishing from shore is not read as a water sport, so the season stops it.
+test('Arroyo Laguna (Oak Knoll Creek Beach): the winter limit to water sports stops a shore answer from December 15', () => {
+  const places = ['oak-knoll-creek-beach-rocky-shore', 'oak-knoll-creek-beach-sandy-beach'];
+  assert.equal(FILE.sources['SP-590'].url, 'https://www.parks.ca.gov/?page_id=590');
+  for (const id of places) {
+    const listed = [...new Set(INDEX.shore.filter(s => s.habitat_id === id).flatMap(s => s.access.map(a => a.id)))];
+    assert.deepEqual(listed, ['ccc-767'], id);
+    const recs = FILE.places[id].rules;
+    assert.deepEqual(recs.map(r => [r.kind, r.source, r.from, r.to]), [['seasonal_closed', 'SP-590', '12-15', '04-30']]);
+    assert.equal(recs[0].quote, 'The Arroyo Laguna Beach (9 miles north of the campgrounds) has a seasonal closure limiting access to ocean/water sports only from December 15th through April 30th.');
+    for (const d of ['2026-12-15', '2027-01-01', '2027-04-30'])
+      assert.match(accessGate(FILE, id, d, listed).stop ?? '', /^State Parks limits access at Arroyo Laguna Beach to ocean\/water sports only from December 15 through April 30, .+ \(California State Parks, Hearst San Simeon State Park, read 2026-12-10\)$/, `${id} ${d}`);
+    for (const d of ['2026-12-14', '2027-05-01', DAY.date]) assert.equal(accessGate(FILE, id, d, listed).stop, undefined, `${id} ${d}`);
+    // Before the season the answer is the same as with no record, plus the named season.
+    const r = ask(shoreReq(id)), before = ask(shoreReq(id), null);
+    assert.equal(r.decision, before.decision, r.reasons.join(' | '));
+    assert.deepEqual(r.window, before.window);
+    assert.match(r.unknowns.find(x => x.id === 'owner_posted').why, /through April 30, .+; not in force on 2026-12-10; recheck with the owner before going$/);
+  }
+});
+
 test('a record the evaluator cannot read stops the answer; no record reads as before', () => {
   const ok = FILE.places[MDO].rules[0];
   const bads = [[], [{...ok, kind: 'open'}], [{...ok, source: 'NOPE'}], [{...ok, quote: ' '}], [{...ok, words: undefined}], [{...ok, open: '6:00'}],
