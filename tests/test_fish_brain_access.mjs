@@ -62,6 +62,30 @@ test('the committed file quotes each owner, names only served places, and the ca
   assert.deepEqual(card.ACCESS, FILE, 'the card serves the committed file');
 });
 
+// B2 (G 12-10 research-to-work rank 5): the next verified restriction. Point Piedras Blancas's only listed approach
+// (CCC 762, "Ocean views from rocky outcropping", fee, no parking) is at the tip of the point, about 180 m west of the
+// lighthouse, inside BLM's Light Station Outstanding Natural Area, and BLM says the Light Station is reached by guided tours only.
+test('Point Piedras Blancas: its only listed approach is tour-only BLM ground, so the answer says so first', () => {
+  const PB = 'point-piedras-blancas';
+  const listed = new Set(INDEX.shore.filter(s => s.habitat_id === PB).flatMap(s => s.access.map(a => a.id)));
+  assert.deepEqual([...listed], ['ccc-762']);
+  const recs = FILE.places[PB].rules;
+  assert.deepEqual(recs.map(r => [r.kind, r.source, r.access]), [['approach_closed', 'BLM-PBLS', ['ccc-762']]]);
+  assert.equal(recs[0].quote, 'Access to Piedras Blancas by guided tours only.');
+  assert.equal(FILE.sources['BLM-PBLS'].url, 'https://www.blm.gov/visit/piedras-blancas');
+  const rock = {rules: [{species: 'rockfish', checked: '2026-11-30'}]};
+  // Without the record a calm day already fails closed on the reserve's edge, and the answer reads as if part of the
+  // shore could be fished; with it the first reason is that the only approach is tour-only.
+  const before = ask(shoreReq(PB, {target: 'nearshore rockfish', species: ['rockfish']}), null, rock);
+  assert.equal(before.decision, 'cannot-recommend');
+  assert.match(before.reasons[0], /^part of this beach touches Piedras Blancas SMR: only a checked portion could be fished/);
+  const r = ask(shoreReq(PB, {target: 'nearshore rockfish', species: ['rockfish']}), FILE, rock);
+  assert.equal(r.decision, 'cannot-recommend');
+  assert.match(r.reasons[0], /^every listed public approach here is closed: .*BLM says access to Piedras Blancas is by guided tours only/);
+  assert.ok(r.reasons[0].includes(`(U.S. Bureau of Land Management, Piedras Blancas Light Station, ${READ})`), r.reasons[0]);
+  assert.equal(r.window, null);
+});
+
 test('a fishing ban on the listed approach or an owner closure stops the answer, named with its source', () => {
   const before = ask(shoreReq(COON), null);
   assert.equal(before.decision, 'go', before.reasons.join(' | '));

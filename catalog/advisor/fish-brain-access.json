@@ -8,7 +8,8 @@
   "SP-593": {"title": "California State Parks, Morro Strand State Beach", "url": "https://www.parks.ca.gov/?page_id=593"},
   "SP-22263": {"title": "California State Parks, Estero Bluffs State Park", "url": "https://www.parks.ca.gov/?page_id=22263"},
   "SLOCO-ALERTS": {"title": "SLO County Parks, Alerts & Current Conditions", "url": "https://slocountyparks.com/alerts-current-conditions/"},
-  "FWS-GND-RULES": {"title": "U.S. Fish & Wildlife Service, Guadalupe-Nipomo Dunes National Wildlife Refuge, Rules & Policies", "url": "https://www.fws.gov/refuge/guadalupe-nipomo-dunes/visit-us/rules-policies"}
+  "FWS-GND-RULES": {"title": "U.S. Fish & Wildlife Service, Guadalupe-Nipomo Dunes National Wildlife Refuge, Rules & Policies", "url": "https://www.fws.gov/refuge/guadalupe-nipomo-dunes/visit-us/rules-policies"},
+  "BLM-PBLS": {"title": "U.S. Bureau of Land Management, Piedras Blancas Light Station", "url": "https://www.blm.gov/visit/piedras-blancas"}
  },
  "places": {
   "coon-creek-beach-rocky-shore": {"rules": [
@@ -53,6 +54,9 @@
   ]},
   "cayucos-pier": {"rules": [
    {"kind": "closed", "source": "SLOCO-ALERTS", "quote": "Cayucos Pier and Cayucos Landing Parking Lot will close 11/24/2026 at 5:30PM due to forecasted high tides and dangerous surf conditions. Both areas will remain closed until conditions improve.", "words": "SLO County Parks closed Cayucos Pier on 11/24/2026 at 5:30 PM for high tides and dangerous surf, until conditions improve"}
+  ]},
+  "point-piedras-blancas": {"rules": [
+   {"kind": "approach_closed", "source": "BLM-PBLS", "quote": "Access to Piedras Blancas by guided tours only.", "access": ["ccc-762"], "words": "this place's only listed approach, the Coastal Commission's \"Point Piedras Blancas\" at the tip of the point, is on the Light Station grounds, and BLM says access to Piedras Blancas is by guided tours only"}
   ]}
  }
 }
