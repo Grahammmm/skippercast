@@ -32,12 +32,16 @@ test('the species page shows the cues, the rules card and recent catches', async
   const rules = page.locator('#rules');
   await expect(rules).toContainText('Minimum size');
   await expect(rules.getByRole('link', {name: 'CDFW Ocean Sport Fishing Regulations'})).toHaveAttribute('href', 'https://wildlife.ca.gov/Fishing/Ocean/Regulations');
-  await expect(page.getByRole('region', {name: 'Recent catches, last 14 days'})).toContainText('Morro Bay');
+  const recent = page.getByRole('region', {name: 'Recent catches, last 14 days'});
+  await expect(recent.getByRole('link', {name: 'Morro Bay'})).toHaveAttribute('href', '/ports/morro-bay');
+  await expect(recent.getByRole('table')).toHaveCount(0);
+  await expect(recent).not.toContainText(/Rita G|Sea Wolf|Kept|Released|Boats/);
   await checkA11y(page, 'advisor-species', info.project.name);
 
   await page.goto('/species/rockfish?lang=es');
   await expect(page.locator('html')).toHaveAttribute('lang', 'es');
   await expect(page.locator('#rules')).toContainText('En revisión');
+  await expect(page.getByRole('link', {name: 'Morro Bay'})).toHaveAttribute('href', '/ports/morro-bay?lang=es');
   await checkA11y(page, 'advisor-species-es', info.project.name);
   expect(pageErrors).toEqual([]);
 });

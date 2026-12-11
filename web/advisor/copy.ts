@@ -476,7 +476,7 @@ export interface PageCopy {
   openMap: string; terms: string; privacy: string; disclaimer: string; forecastNote: string;
   ctaHeading: string; ctaBody: string; ctaButton: string; ctaChat: string; ctaDefaultMessage: string; saveContact: string; qrAlt: string;
   notFoundTitle: string; notFoundBody: string;
-  date: string; boat: string; trip: string; anglers: string; catch: string; port: string; kept: string; releasedHeader: string; reports: string;
+  date: string; boat: string; trip: string; anglers: string; catch: string; reports: string;
   anotherBoat: string; edited: string; released: (n: number) => string; releasedOnly: (n: number, label: string) => string;
   trips: Record<string, string>;
   portTitle: (port: string) => string; portDescription: (port: string) => string; portRegion: (region: string) => string;
@@ -538,9 +538,6 @@ const PAGES_EN: PageCopy = {
   trip: 'Trip',
   anglers: 'Anglers',
   catch: 'Catch',
-  port: 'Port',
-  kept: 'Kept',
-  releasedHeader: 'Released',
   reports: 'Reports',
   anotherBoat: 'Another boat',
   edited: 'edited',
@@ -598,8 +595,8 @@ const PAGES_EN: PageCopy = {
   noSeasonDates: 'No season dates on file',
   bagValue: n => (n === 0 ? 'None: release every fish' : `${n} per angler`),
   catchesHeading: 'Recent catches, last 14 days',
-  catchesNone: 'No reported catches in the last 14 days.',
-  catchesNote: 'Counts from verified boats that report to SkipperCast.',
+  catchesNone: 'No recent verified skipper reports for this species.',
+  catchesNote: 'From verified skipper reports. Open a port for local conditions and seasons.',
   strategyHeading: 'How it is fished',
   strategyNone: 'No method notes for this species yet.',
   strategyLanguageNote: '',
@@ -673,9 +670,6 @@ const PAGES_ES: PageCopy = {
   trip: 'Viaje',
   anglers: 'Pescadores',
   catch: 'Captura',
-  port: 'Puerto',
-  kept: 'Guardados',
-  releasedHeader: 'Liberados',
   reports: 'Reportes',
   anotherBoat: 'Otro barco',
   edited: 'editado',
@@ -733,8 +727,8 @@ const PAGES_ES: PageCopy = {
   noSeasonDates: 'Sin fechas de temporada registradas',
   bagValue: n => (n === 0 ? 'Ninguno: libera cada pez' : `${n} por pescador`),
   catchesHeading: 'Capturas recientes, últimos 14 días',
-  catchesNone: 'Sin capturas reportadas en los últimos 14 días.',
-  catchesNote: 'Conteos de barcos verificados que reportan a SkipperCast.',
+  catchesNone: 'No hay reportes recientes de capitanes verificados para esta especie.',
+  catchesNote: 'Según reportes de capitanes verificados. Abre un puerto para ver las condiciones y temporadas locales.',
   strategyHeading: 'Cómo se pesca',
   strategyNone: 'Aún no hay notas de pesca para esta especie.',
   strategyLanguageNote: 'Las notas de pesca están en inglés.',

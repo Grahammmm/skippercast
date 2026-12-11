@@ -1,85 +1,50 @@
-// SCA-577 / F02-10: null must not be summed into a measured zero or hidden in a partial total.
-// `node --test tests/test_f02_10_audit.mjs` runs the controls.
-// `node tests/test_f02_10_audit.mjs --baseline` also reports the unchanged renderer's gaps.
+// SCA-577 / F02-10. Missing counts can never be presented as zero or a
+// partial total. Exercise the real SELECT and the complete bilingual response.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-// Synthetic compile-time binding; do not load runtime configuration.
-globalThis.REGIONS = {};
+import {advisorDatabase} from './_advisor_d1.mjs';
+
+globalThis.REGIONS = {'morro-bay': {id: 'morro-bay'}};
 globalThis.DEPLOYMENT = {allowed_origins: []};
 const {speciesPage} = await import('../server/advisor/pages/species.ts');
 
-const languages = {
-  en: {missing: 'Not reported', partial: 'partial'},
-  es: {missing: 'No reportado', partial: 'parcial'},
-};
-// Reverse the columns in the second group so neither can borrow the other's completeness.
-const cases = [
-  {name: 'missing kept', counts: [[null, 0]], want: ['missing', 0]},
-  {name: 'missing released', counts: [[0, null]], want: [0, 'missing']},
-  {name: 'partial kept', counts: [[2, 0], [null, 0]], want: ['partial:2', 0]},
-  {name: 'partial released with a known zero', counts: [[0, 0], [0, null]], want: [0, 'partial:0']},
-];
-const columns = ['kept', 'released'];
-
-function expected({want}, lang) {
-  const {missing, partial} = languages[lang];
-  return want.map(w => w === 'missing' ? missing : typeof w === 'number' ? String(w) : `${w.split(':')[1]} (${partial})`);
-}
-
-function gaps(input, lang, cells) {
-  const {missing, partial} = languages[lang];
-  return input.want.flatMap((want, i) => {
-    const cell = cells[i];
-    const ok = want === 'missing' ? cell.toLowerCase() === missing.toLowerCase()
-      : typeof want === 'number' ? cell === String(want)
-      : cell.match(/\d+(?:[.,]\d+)?/g)?.join() === want.split(':')[1] && new RegExp(`\\b${partial}\\b`, 'i').test(cell);
-    return ok ? [] : [`${lang} ${input.name}: ${columns[i]} expected ${expected(input, lang)[i]}, got ${cell}`];
-  });
-}
-
-// Exercise real aggregation + HTML over a SELECT-only D1 double. Each synthetic
-// report has one species line; there are no account, contact or location records.
-async function cellsFor(input, lang) {
-  const results = input.counts.map(([kept, released], i) => ({
-    boat_id: `fixture-${i}`, port: 'fixture-port', report_date: '2026-11-01',
-    counts_json: JSON.stringify([{label: 'lingcod', species_key: 'lingcod', kept, released}]),
-  }));
-  const DB = {prepare(query) {
-    assert.match(query, /^SELECT\b/i);
-    assert.match(query, /FROM advisor_(?:rules|reports)\b/);
-    return {bind: () => ({all: async () => ({results: query.includes('FROM advisor_reports') ? results : []})})};
-  }};
-  const page = await speciesPage({DB}, 'lingcod', lang,
-    {publicBase: 'https://example.test', number: null, regionDefault: 'fixture-region'},
-    {clock: () => Date.parse('2026-11-01T19:00:00Z')});
-  const body = page.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1];
-  assert.ok(body, 'the synthetic catch table rendered');
-  const rows = [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)];
-  assert.equal(rows.length, 1, 'both reports belong to the same catch day');
-  const cells = [...rows[0][1].matchAll(/<td>([\s\S]*?)<\/td>/g)];
-  assert.equal(cells.length, 5);
-  return cells.slice(2, 4).map(m => m[1].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
-}
-
-test('F02-10: the bilingual catch-cell oracle accepts complete/missing/partial and rejects a bare subtotal', async () => {
-  for (const lang of Object.keys(languages)) {
-    assert.deepEqual(await cellsFor({counts: [[0, 0]]}, lang), ['0', '0']);
-    for (const input of cases) {
-      const valid = expected(input, lang);
-      assert.deepEqual(gaps(input, lang, valid), []);
-      const i = input.want.findIndex(w => typeof w !== 'number');
-      const flattened = valid.with(i, input.want[i].split(':')[1] ?? '0');
-      assert.deepEqual(gaps(input, lang, flattened), [`${lang} ${input.name}: ${columns[i]} expected ${valid[i]}, got ${flattened[i]}`]);
+for (const language of ['en', 'es']) {
+  test(`F02-10: ${language} missing and partial catches never disclose a total`, async t => {
+    const {sql, db} = advisorDatabase();
+    try {
+      sql.exec(`INSERT INTO advisor_boats(id,slug,name,landing,port,region,status,created_at,updated_at)
+        VALUES ('fixture','fixture','Private Example','Landing','morro-bay','morro-bay','verified','2026-11-01','2026-11-01')`);
+      const add = sql.prepare(`INSERT INTO advisor_reports(id,boat_id,region,port,report_date,trip_type,anglers,
+        counts_json,source,status,verified,version,published_at,created_at,updated_at)
+        VALUES (?,'fixture','morro-bay','morro-bay',?,'full-day',171,?,'text','published',1,1,?,?,?)`);
+      async function render(counts) {
+        sql.exec('DELETE FROM advisor_reports');
+        for (const [i, [kept, released]] of counts.entries()) {
+          const date = `2026-10-${29 + i}`;
+          add.run(`report-${i}`, date, JSON.stringify([{label: 'lingcod', species_key: 'lingcod', kept, released}]), date, date, date);
+        }
+        const page = await speciesPage({DB: db}, 'lingcod', language,
+          {publicBase: 'https://example.test', number: null, regionDefault: 'morro-bay'},
+          {clock: () => Date.parse('2026-11-01T19:00:00Z')});
+        const section = page.match(/<section [^>]*aria-labelledby="catches-title">([\s\S]*?)<\/section>/)?.[1];
+        assert.ok(section);
+        assert.doesNotMatch(section, /<table|Private Example|2026-10-|171|892|364/);
+        return section;
+      }
+      const none = await render([]);
+      assert.doesNotMatch(none, /\/ports\//);
+      for (const counts of [[[null, null]], [[null, 0]], [[0, null]], [[0, 0]], [[0, 0], [0, null]]]) {
+        assert.equal(await render(counts), none);
+      }
+      const one = await render([[892, 364]]);
+      assert.deepEqual([...one.matchAll(/href="([^"]+)"/g)].map(m => m[1]),
+        ['/ports/morro-bay' + (language === 'es' ? '?lang=es' : '')]);
+      for (const counts of [[[2, 0], [null, 0]], [[0, 2], [0, null]], [[null, 1]], [[1, null]], [[2, 3], [1, 1]]]) {
+        assert.equal(await render(counts), one);
+      }
+      if (process.argv.includes('--baseline')) t.diagnostic('NO GAP');
+    } finally {
+      sql.close();
     }
-  }
-});
-
-if (process.argv.includes('--baseline')) {
-  test('F02-10 read-only baseline receipt (differences are diagnostic)', async t => {
-    const differences = [];
-    for (const lang of Object.keys(languages)) {
-      for (const input of cases) differences.push(...gaps(input, lang, await cellsFor(input, lang)));
-    }
-    t.diagnostic(differences.length ? differences.join('\n') : 'NO GAP');
   });
 }
