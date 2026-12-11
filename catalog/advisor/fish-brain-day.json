@@ -7,7 +7,7 @@
  "timezone": "America/Los_Angeles",
  "issued_at": "2026-12-11T06:42:59Z",
  "as_of": "2026-12-11T07:23:17Z",
- "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems.",
+ "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems. Rain: rain_mm is the same GFS run's precipitation in mm over the hour before each hour's time, a model forecast, not a radar or gauge reading.",
  "sources": {
   "intelligence": {
    "path": "feeds/regions/morro-bay/intelligence.json",
@@ -61,6 +61,7 @@
      "wind_kt": 6.9,
      "gust_kt": 8.2,
      "wind_from": 51,
+     "rain_mm": 0,
      "wave_ft": 8.01,
      "parts": [
       {
@@ -83,6 +84,7 @@
      "wind_kt": 7.1,
      "gust_kt": 8.3,
      "wind_from": 38,
+     "rain_mm": 0,
      "wave_ft": 8.04,
      "parts": [
       {
@@ -105,6 +107,7 @@
      "wind_kt": 6.8,
      "gust_kt": 7.9,
      "wind_from": 37,
+     "rain_mm": 0,
      "wave_ft": 8.07,
      "parts": [
       {
@@ -127,6 +130,7 @@
      "wind_kt": 7.1,
      "gust_kt": 8.2,
      "wind_from": 39,
+     "rain_mm": 0,
      "wave_ft": 8.1,
      "parts": [
       {
@@ -149,6 +153,7 @@
      "wind_kt": 6.9,
      "gust_kt": 8.3,
      "wind_from": 43,
+     "rain_mm": 0,
      "wave_ft": 8.07,
      "parts": [
       {
@@ -171,6 +176,7 @@
      "wind_kt": 6.3,
      "gust_kt": 8.4,
      "wind_from": 48,
+     "rain_mm": 0,
      "wave_ft": 8.03,
      "parts": [
       {
@@ -193,6 +199,7 @@
      "wind_kt": 4.8,
      "gust_kt": 7.7,
      "wind_from": 45,
+     "rain_mm": 0,
      "wave_ft": 7.97,
      "parts": [
       {
@@ -215,6 +222,7 @@
      "wind_kt": 4.6,
      "gust_kt": 8.7,
      "wind_from": 35,
+     "rain_mm": 0,
      "wave_ft": 7.9,
      "parts": [
       {
@@ -237,6 +245,7 @@
      "wind_kt": 3.7,
      "gust_kt": 10,
      "wind_from": 5,
+     "rain_mm": 0,
      "wave_ft": 7.82,
      "parts": [
       {
@@ -259,6 +268,7 @@
      "wind_kt": 4.4,
      "gust_kt": 10.8,
      "wind_from": 342,
+     "rain_mm": 0,
      "wave_ft": 7.73,
      "parts": [
       {
@@ -281,6 +291,7 @@
      "wind_kt": 4.4,
      "gust_kt": 10.3,
      "wind_from": 334,
+     "rain_mm": 0,
      "wave_ft": 7.66,
      "parts": [
       {
@@ -303,6 +314,7 @@
      "wind_kt": 7,
      "gust_kt": 10,
      "wind_from": 305,
+     "rain_mm": 0,
      "wave_ft": 7.64,
      "parts": [
       {
@@ -325,6 +337,7 @@
      "wind_kt": 7,
      "gust_kt": 9.3,
      "wind_from": 311,
+     "rain_mm": 0,
      "wave_ft": 7.62,
      "parts": [
       {
@@ -347,6 +360,7 @@
      "wind_kt": 4.2,
      "gust_kt": 7.7,
      "wind_from": 353,
+     "rain_mm": 0,
      "wave_ft": 7.62,
      "parts": [
       {
@@ -375,6 +389,7 @@
      "wind_kt": 11.6,
      "gust_kt": 11.6,
      "wind_from": 41,
+     "rain_mm": 0,
      "wave_ft": 7.81,
      "parts": [
       {
@@ -397,6 +412,7 @@
      "wind_kt": 11.7,
      "gust_kt": 11.7,
      "wind_from": 33,
+     "rain_mm": 0,
      "wave_ft": 7.84,
      "parts": [
       {
@@ -419,6 +435,7 @@
      "wind_kt": 11.5,
      "gust_kt": 11.5,
      "wind_from": 34,
+     "rain_mm": 0,
      "wave_ft": 7.87,
      "parts": [
       {
@@ -441,6 +458,7 @@
      "wind_kt": 11.4,
      "gust_kt": 11.4,
      "wind_from": 38,
+     "rain_mm": 0,
      "wave_ft": 7.91,
      "parts": [
       {
@@ -463,6 +481,7 @@
      "wind_kt": 11.3,
      "gust_kt": 11.3,
      "wind_from": 38,
+     "rain_mm": 0,
      "wave_ft": 7.87,
      "parts": [
       {
@@ -485,6 +504,7 @@
      "wind_kt": 11.7,
      "gust_kt": 11.7,
      "wind_from": 39,
+     "rain_mm": 0,
      "wave_ft": 7.84,
      "parts": [
       {
@@ -507,6 +527,7 @@
      "wind_kt": 10.8,
      "gust_kt": 11.1,
      "wind_from": 35,
+     "rain_mm": 0,
      "wave_ft": 7.78,
      "parts": [
       {
@@ -529,6 +550,7 @@
      "wind_kt": 12.4,
      "gust_kt": 12.4,
      "wind_from": 28,
+     "rain_mm": 0,
      "wave_ft": 7.71,
      "parts": [
       {
@@ -551,6 +573,7 @@
      "wind_kt": 11.6,
      "gust_kt": 12.8,
      "wind_from": 23,
+     "rain_mm": 0,
      "wave_ft": 7.64,
      "parts": [
       {
@@ -573,6 +596,7 @@
      "wind_kt": 12.4,
      "gust_kt": 14,
      "wind_from": 21,
+     "rain_mm": 0,
      "wave_ft": 7.55,
      "parts": [
       {
@@ -595,6 +619,7 @@
      "wind_kt": 12.5,
      "gust_kt": 13.9,
      "wind_from": 20,
+     "rain_mm": 0,
      "wave_ft": 7.48,
      "parts": [
       {
@@ -617,6 +642,7 @@
      "wind_kt": 10.5,
      "gust_kt": 13.1,
      "wind_from": 7,
+     "rain_mm": 0,
      "wave_ft": 7.45,
      "parts": [
       {
@@ -639,6 +665,7 @@
      "wind_kt": 9,
      "gust_kt": 12.6,
      "wind_from": 358,
+     "rain_mm": 0,
      "wave_ft": 7.41,
      "parts": [
       {
@@ -661,6 +688,7 @@
      "wind_kt": 9.7,
      "gust_kt": 11.4,
      "wind_from": 22,
+     "rain_mm": 0,
      "wave_ft": 7.41,
      "parts": [
       {
@@ -689,6 +717,7 @@
      "wind_kt": 11.9,
      "gust_kt": 13.1,
      "wind_from": 32,
+     "rain_mm": 0,
      "wave_ft": 8.48,
      "parts": [
       {
@@ -711,6 +740,7 @@
      "wind_kt": 11.9,
      "gust_kt": 12.5,
      "wind_from": 25,
+     "rain_mm": 0,
      "wave_ft": 8.53,
      "parts": [
       {
@@ -733,6 +763,7 @@
      "wind_kt": 12.4,
      "gust_kt": 12.7,
      "wind_from": 24,
+     "rain_mm": 0,
      "wave_ft": 8.58,
      "parts": [
       {
@@ -755,6 +786,7 @@
      "wind_kt": 12.3,
      "gust_kt": 12.8,
      "wind_from": 29,
+     "rain_mm": 0,
      "wave_ft": 8.61,
      "parts": [
       {
@@ -777,6 +809,7 @@
      "wind_kt": 11.6,
      "gust_kt": 12.3,
      "wind_from": 30,
+     "rain_mm": 0,
      "wave_ft": 8.6,
      "parts": [
       {
@@ -799,6 +832,7 @@
      "wind_kt": 11.9,
      "gust_kt": 12.7,
      "wind_from": 31,
+     "rain_mm": 0,
      "wave_ft": 8.55,
      "parts": [
       {
@@ -821,6 +855,7 @@
      "wind_kt": 11.6,
      "gust_kt": 12.3,
      "wind_from": 25,
+     "rain_mm": 0,
      "wave_ft": 8.5,
      "parts": [
       {
@@ -843,6 +878,7 @@
      "wind_kt": 13.2,
      "gust_kt": 13.2,
      "wind_from": 18,
+     "rain_mm": 0,
      "wave_ft": 8.43,
      "parts": [
       {
@@ -865,6 +901,7 @@
      "wind_kt": 13.2,
      "gust_kt": 13.9,
      "wind_from": 11,
+     "rain_mm": 0,
      "wave_ft": 8.36,
      "parts": [
       {
@@ -887,6 +924,7 @@
      "wind_kt": 14.9,
      "gust_kt": 15.2,
      "wind_from": 14,
+     "rain_mm": 0,
      "wave_ft": 8.3,
      "parts": [
       {
@@ -909,6 +947,7 @@
      "wind_kt": 14.9,
      "gust_kt": 15.4,
      "wind_from": 17,
+     "rain_mm": 0,
      "wave_ft": 8.22,
      "parts": [
       {
@@ -937,6 +976,7 @@
      "wind_kt": 12.6,
      "gust_kt": 14.5,
      "wind_from": 12,
+     "rain_mm": 0,
      "wave_ft": 8.17,
      "parts": [
       {
@@ -965,6 +1005,7 @@
      "wind_kt": 11.1,
      "gust_kt": 14.2,
      "wind_from": 9,
+     "rain_mm": 0,
      "wave_ft": 8.14,
      "parts": [
       {
@@ -993,6 +1034,7 @@
      "wind_kt": 11.1,
      "gust_kt": 13.2,
      "wind_from": 12,
+     "rain_mm": 0,
      "wave_ft": 8.14,
      "parts": [
       {
@@ -1021,6 +1063,7 @@
      "wind_kt": 10.5,
      "gust_kt": 15.5,
      "wind_from": 13,
+     "rain_mm": 0,
      "wave_ft": 8.12,
      "parts": [
       {
@@ -1071,6 +1114,7 @@
      "wind_kt": 9.2,
      "gust_kt": 13.4,
      "wind_from": 8,
+     "rain_mm": 0,
      "wave_ft": 8.15,
      "parts": [
       {
@@ -1116,6 +1160,7 @@
      "wind_kt": 9.9,
      "gust_kt": 13.4,
      "wind_from": 3,
+     "rain_mm": 0,
      "wave_ft": 8.2,
      "parts": [
       {
@@ -1166,6 +1211,7 @@
      "wind_kt": 10.3,
      "gust_kt": 14,
      "wind_from": 7,
+     "rain_mm": 0,
      "wave_ft": 8.23,
      "parts": [
       {
@@ -1216,6 +1262,7 @@
      "wind_kt": 9.8,
      "gust_kt": 13.6,
      "wind_from": 8,
+     "rain_mm": 0,
      "wave_ft": 8.23,
      "parts": [
       {
@@ -1256,6 +1303,7 @@
      "wind_kt": 9.9,
      "gust_kt": 13.1,
      "wind_from": 10,
+     "rain_mm": 0,
      "wave_ft": 8.2,
      "parts": [
       {
@@ -1296,6 +1344,7 @@
      "wind_kt": 9.9,
      "gust_kt": 12.7,
      "wind_from": 4,
+     "rain_mm": 0,
      "wave_ft": 8.15,
      "parts": [
       {
@@ -1341,6 +1390,7 @@
      "wind_kt": 10.9,
      "gust_kt": 13.3,
      "wind_from": 357,
+     "rain_mm": 0,
      "wave_ft": 8.1,
      "parts": [
       {
@@ -1386,6 +1436,7 @@
      "wind_kt": 12.3,
      "gust_kt": 14.2,
      "wind_from": 353,
+     "rain_mm": 0,
      "wave_ft": 8.04,
      "parts": [
       {
@@ -1425,6 +1476,7 @@
      "wind_kt": 14.9,
      "gust_kt": 16.7,
      "wind_from": 359,
+     "rain_mm": 0,
      "wave_ft": 8,
      "parts": [
       {
@@ -1470,6 +1522,7 @@
      "wind_kt": 15.8,
      "gust_kt": 17.7,
      "wind_from": 15,
+     "rain_mm": 0,
      "wave_ft": 7.97,
      "parts": [
       {
@@ -1520,6 +1573,7 @@
      "wind_kt": 15.7,
      "gust_kt": 17.5,
      "wind_from": 23,
+     "rain_mm": 0,
      "wave_ft": 7.91,
      "parts": [
       {
@@ -1565,6 +1619,7 @@
      "wind_kt": 18.2,
      "gust_kt": 19,
      "wind_from": 33,
+     "rain_mm": 0,
      "wave_ft": 7.91,
      "parts": [
       {
@@ -1615,6 +1670,7 @@
      "wind_kt": 14.5,
      "gust_kt": 17.4,
      "wind_from": 30,
+     "rain_mm": 0,
      "wave_ft": 7.87,
      "parts": [
       {

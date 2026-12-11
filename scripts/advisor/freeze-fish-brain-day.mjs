@@ -22,6 +22,9 @@
 // count of systems over 0.15 m the table left out. The bulletin's direction is where the waves travel TOWARD (checked
 // against the same run's GRIB swell at avila and the 46215 buoy), so it is turned round here. Without it the day is
 // frozen exactly as before.
+//
+// Wave 2 rn (AGE-2378): when the intelligence feed publishes GFS `precipitation` (mm over the preceding hour), each hour
+// keeps it as `rain_mm`, so pier and shore answers can say whether the model has rain around the window.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -232,9 +235,12 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       // Wave 2 e5 (AGE-2378): a train with a height but no direction keeps its height in `undirected` (only when there is
       // one, so a complete hour is frozen as before); a train with no height is not given at all.
       const undirected = given.filter(p => p.from === null).map(({kind, ft, s: period}) => ({kind, ft, s: period}));
+      // Wave 2 rn (AGE-2378): the same GFS run's rain (mm over the hour before t), kept only when the feed publishes it,
+      // so a feed without it freezes exactly as before.
+      const rain = Array.isArray(w.precipitation) ? {rain_mm: k < 0 ? null : num(w.precipitation[k])} : {};
       hours.push({t: t.iso, epoch: s.time[j],
         wind_kt: k < 0 ? null : num(w.wind_speed_10m[k]), gust_kt: k < 0 ? null : num(w.wind_gusts_10m[k]), wind_from: k < 0 ? null : num(w.wind_direction_10m[k]),
-        wave_ft: num(s.wave_height[j]),
+        ...rain, wave_ft: num(s.wave_height[j]),
         parts: given.filter(p => p.from !== null), ...(undirected.length ? {undirected} : {})});
     }
     if (!hours.length) throw new Error(`no ${date} hours at ${name}`);
@@ -267,6 +273,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       station: b.station, latitude: b.latitude, longitude: b.longitude, run: b.run, for_point: SYSTEMS_POINT.point, sha256: sha(systemsText)};
   }
   const closuresChecked = mpa.data.checked_at ?? mpa.checked_at ?? null;
+  const rainKept = Object.values(points).some(p => p.hours.some(h => Object.hasOwn(h, 'rain_mm')));
   const places = closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])]);
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
   const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
@@ -275,7 +282,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     schema_version: 1, version: VERSION, region_id: intel.region_id, label: 'early, unproven', date, timezone: TZ,
     issued_at: intel.generated_at, as_of: asOf,
     method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.'
-      + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems.` : ''),
+      + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems.` : '')
+      + (rainKept ? ' Rain: rain_mm is the same GFS run\'s precipitation in mm over the hour before each hour\'s time, a model forecast, not a radar or gauge reading.' : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
