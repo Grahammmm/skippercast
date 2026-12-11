@@ -66,6 +66,9 @@
   "cayucos-pier": {"rules": [
    {"kind": "closed", "source": "SLOCO-ALERTS", "quote": "Cayucos Pier and Cayucos Landing Parking Lot will close 11/24/2026 at 5:30PM due to forecasted high tides and dangerous surf conditions. Both areas will remain closed until conditions improve.", "words": "SLO County Parks closed Cayucos Pier on 11/24/2026 at 5:30 PM for high tides and dangerous surf, until conditions improve"}
   ]},
+  "san-simeon-pier": {"rules": [
+   {"kind": "closed", "source": "SP-590", "quote": "San Simeon Pier and the lower parking lot of Hearst Beach will be closed due to high surf. All effected closures will be reevaluated throughout the day.", "words": "State Parks has closed San Simeon Pier for high surf (a current restriction on the Hearst San Simeon page, last checked 12/10/2026 10:37 PM), reevaluated through the day"}
+  ]},
   "point-piedras-blancas": {"rules": [
    {"kind": "approach_closed", "source": "BLM-PBLS", "quote": "Access to Piedras Blancas by guided tours only.", "access": ["ccc-762"], "words": "this place's only listed approach, the Coastal Commission's \"Point Piedras Blancas\" at the tip of the point, is on the Light Station grounds, and BLM says access to Piedras Blancas is by guided tours only"}
   ]},
