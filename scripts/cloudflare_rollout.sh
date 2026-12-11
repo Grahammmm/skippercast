@@ -9,7 +9,7 @@ fail() { echo "::error::Worker rollout: $*" >&2; exit 1; }
 
 # Confirm exact allocations, not just the presence of one expected version.
 traffic_is() {
-  $WRANGLER deployments list --json --config "$CONFIG" |
+  "$WRANGLER" deployments list --json --config "$CONFIG" |
     jq -e --argjson expected "$1" 'max_by(.created_on).versions |
       map([.version_id, .percentage]) | sort == ($expected | sort)' >/dev/null
 }
@@ -20,7 +20,7 @@ traffic_is() {
 deploy_versions() {  # <traffic before> <versions deploy arguments...>
   local before=$1 tries=0 out
   shift
-  until out=$($WRANGLER versions deploy "$@" --config "$CONFIG" --yes 2>&1); do
+  until out=$("$WRANGLER" versions deploy "$@" --config "$CONFIG" --yes 2>&1); do
     printf '%s\n' "$out" >&2
     tries=$((tries + 1))
     [[ "$out" == *'[code: 100146]'* ]] && [ "$tries" -lt 12 ] && traffic_is "$before" || return 1
@@ -44,7 +44,7 @@ traffic_is "$old_only" || fail 'Production traffic changed since the source rech
 # seconds; `versions deploy` then fails "could not be found [code: 100146]" (deploy
 # runs 48552440090, 48580677983). Wait until it reads back, before any traffic change.
 views=0
-until $WRANGLER versions view "$VERSION" --config "$CONFIG" >/dev/null 2>&1; do
+until "$WRANGLER" versions view "$VERSION" --config "$CONFIG" >/dev/null 2>&1; do
   views=$((views + 1))
   [ "$views" -lt 12 ] || fail "Uploaded version $VERSION is still not readable after $views tries; traffic not changed."
   sleep 10
@@ -73,7 +73,7 @@ SMOKE_VERSION="$VERSION" SMOKE_COMMIT="$DEPLOY_SHA" bash scripts/smoke_test.sh "
 traffic_is "$split" || fail 'Traffic changed during smoke; refusing promotion.'
 deploy_versions "$split" "$VERSION@100" --message "$message promote" || fail 'Could not promote the candidate.'
 # Versions commands do not apply domains, cron or queue consumers as `deploy` did.
-$WRANGLER triggers deploy --config "$CONFIG"
+"$WRANGLER" triggers deploy --config "$CONFIG"
 settles "$new_only" || fail 'Could not confirm the promoted version at 100%.'
 SMOKE_COMMIT="$DEPLOY_SHA" bash scripts/smoke_test.sh "$SITE" "$BUILD"
 {

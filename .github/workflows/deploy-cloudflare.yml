@@ -44,9 +44,6 @@ concurrency:
   group: deploy-cloudflare
   cancel-in-progress: false
 
-env:
-  WRANGLER: npx --yes wrangler@4.142.0
-
 jobs:
   source:
     if: >-
@@ -208,8 +205,6 @@ jobs:
       production_state: ${{ steps.production.outputs.state }}
       deployed: ${{ steps.smoke.outputs.deployed }}
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # The commit the source job selected; the deploy script names it in the Worker version's message.
       DEPLOY_SHA: ${{ needs.source.outputs.sha }}
     steps:
@@ -235,6 +230,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/check_deploy_source.py
+            scripts/deploy-tools/
             scripts/worker_versions.mjs
             scripts/wrangler_config.mjs
           sparse-checkout-cone-mode: false
@@ -264,8 +260,12 @@ jobs:
         run: |
           pnpm build
           node scripts/check_client.mjs
+      - name: Install locked Wrangler
+        run: bash "$CONTROLLER/scripts/deploy-tools/install.sh"
       - name: Require a smoke-test address before deploying
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SITE: ${{ vars.CLOUDFLARE_SITE_URL }}
         run: |
           # A deploy nobody smoke-tests can go green while the site is broken, so it fails here,
@@ -276,6 +276,9 @@ jobs:
           fi
       - name: Read the commit production serves
         id: production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           # Read-only Wrangler listings, before any production write. The recheck below holds a
           # deploy when production's commit is unknown, is this commit or is newer. Only missing
@@ -292,8 +295,8 @@ jobs:
           live=""
           why="the Worker deployment or version listing could not be read"
           if node scripts/wrangler_config.mjs 00000000-0000-0000-0000-000000000000 skippercast-feeds wrangler.production.jsonc &&
-             $WRANGLER deployments list --json --config wrangler.production.jsonc > var/deployments.json &&
-             $WRANGLER versions list --json --config wrangler.production.jsonc > var/versions.json; then
+             "$WRANGLER" deployments list --json --config wrangler.production.jsonc > var/deployments.json &&
+             "$WRANGLER" versions list --json --config wrangler.production.jsonc > var/versions.json; then
             if sha=$(node "$CONTROLLER/scripts/worker_versions.mjs" live-commit var/deployments.json var/versions.json 2> var/live-commit.err); then
               live=$(node "$CONTROLLER/scripts/worker_versions.mjs" live var/deployments.json)
               state=known
@@ -320,6 +323,8 @@ jobs:
         id: deploy
         if: steps.recheck.outputs.hold == 'false'
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PRODUCTION_VERSION: ${{ steps.production.outputs.version }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # Text Advisor phone-number key, uploaded as the Worker secret ADVISOR_PHONE_KEY. Named
@@ -337,7 +342,7 @@ jobs:
           TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
           WATCHDOG_GITHUB_TOKEN: ${{ secrets.WATCHDOG_GITHUB_TOKEN }}
           # TA-W4: the admin funnel's Analytics Engine SQL reads (the ops report's token; Account Analytics: Read).
-          # Uploaded with CLOUDFLARE_ACCOUNT_ID (the job's env) only when set.
+          # Uploaded with CLOUDFLARE_ACCOUNT_ID (this step's env) only when set.
           CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
           # TA-S0: Meta Graph API (Instagram and the Facebook Page); values from scripts/advisor/meta-token.mjs
           # (docs/plans/text-advisor/09-social.md § Setup). Uploaded as Worker secrets only when set.
@@ -412,6 +417,8 @@ jobs:
         id: smoke
         if: steps.deploy.outputs.deployed == 'true' || steps.deploy.outputs.version != ''
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SITE: ${{ vars.CLOUDFLARE_SITE_URL }}
           PREVIOUS: ${{ steps.deploy.outputs.previous_version }}
           VERSION: ${{ steps.deploy.outputs.version }}
@@ -443,6 +450,8 @@ jobs:
       - name: Roll back after a failed smoke test
         if: (failure() || cancelled()) && (steps.deploy.outputs.deployed == 'true' || steps.smoke.outputs.rollout_started == 'true')
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIOUS: ${{ steps.deploy.outputs.previous_version }}
           FAILED_BUILD: ${{ steps.deploy.outputs.build }}
           SITE: ${{ vars.CLOUDFLARE_SITE_URL }}
@@ -456,14 +465,14 @@ jobs:
             exit 1
           fi
           node scripts/wrangler_config.mjs 00000000-0000-0000-0000-000000000000 skippercast-feeds wrangler.rollback.jsonc
-          if ! $WRANGLER rollback "$PREVIOUS" --config wrangler.rollback.jsonc --yes --message "Smoke test or deploy failed for ${DEPLOY_SHA} (run ${GITHUB_RUN_ID})"; then
+          if ! "$WRANGLER" rollback "$PREVIOUS" --config wrangler.rollback.jsonc --yes --message "Smoke test or deploy failed for ${DEPLOY_SHA} (run ${GITHUB_RUN_ID})"; then
             echo "::error::Deployment of ${DEPLOY_SHA} ${reason} and the rollback to Worker version ${PREVIOUS} FAILED; roll back by hand (docs/operations/runbooks/rollback-release.md)."
             exit 1
           fi
           # Confirm by the version Cloudflare reports live, not by the build id: a commit that
           # changed no client files has the same build id as the version it replaced.
           mkdir -p var
-          if ! $WRANGLER deployments list --json --config wrangler.rollback.jsonc > var/deployments.json; then
+          if ! "$WRANGLER" deployments list --json --config wrangler.rollback.jsonc > var/deployments.json; then
             echo "::error::Deployment of ${DEPLOY_SHA} ${reason}; rollback reported success by Wrangler but the live version could not be confirmed. Check by hand; see docs/operations/runbooks/rollback-release.md."
             exit 1
           fi
@@ -526,6 +535,17 @@ jobs:
         if: steps.rules.outputs.changed == 'true'
         with:
           node-version: "22"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.rules.outputs.changed == 'true'
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .tools-controller
+          persist-credentials: false
+          sparse-checkout: scripts/deploy-tools/
+          sparse-checkout-cone-mode: false
+      - name: Install locked Wrangler
+        if: steps.rules.outputs.changed == 'true'
+        run: bash .tools-controller/scripts/deploy-tools/install.sh
       - name: Dry-run and verify the private-preview database
         if: steps.rules.outputs.changed == 'true'
         shell: bash
@@ -713,31 +733,32 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.action == 'rollback'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+      - name: Install locked Wrangler
+        run: bash scripts/deploy-tools/install.sh
       - name: Roll back to a Worker version from a different commit
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VERSION: ${{ inputs.version }}
         run: |
           # Not a bare `wrangler rollback`: after a normal deploy it lands on the live commit's
           # own code version, because the secrets upload made the newest deployment (#568).
           mkdir -p var
           node scripts/wrangler_config.mjs 00000000-0000-0000-0000-000000000000 skippercast-feeds wrangler.rollback.jsonc
-          $WRANGLER deployments list --json --config wrangler.rollback.jsonc > var/deployments.json
-          $WRANGLER versions list --json --config wrangler.rollback.jsonc > var/versions.json
+          "$WRANGLER" deployments list --json --config wrangler.rollback.jsonc > var/deployments.json
+          "$WRANGLER" versions list --json --config wrangler.rollback.jsonc > var/versions.json
           echo "Live Worker version: $(node scripts/worker_versions.mjs live var/deployments.json || echo unknown)"
           target=$VERSION
           if [ -z "$target" ]; then target=$(node scripts/worker_versions.mjs rollback-target var/deployments.json var/versions.json); fi
           commit=$(node scripts/worker_versions.mjs commit var/versions.json "$target" 2>/dev/null || echo "unknown")
           echo "Rolling back to Worker version $target (commit $commit)"
-          $WRANGLER rollback "$target" --config wrangler.rollback.jsonc --yes --message "Manual rollback by ${GITHUB_ACTOR} (run ${GITHUB_RUN_ID})"
-          if ! $WRANGLER deployments list --json --config wrangler.rollback.jsonc > var/deployments.json; then
+          "$WRANGLER" rollback "$target" --config wrangler.rollback.jsonc --yes --message "Manual rollback by ${GITHUB_ACTOR} (run ${GITHUB_RUN_ID})"
+          if ! "$WRANGLER" deployments list --json --config wrangler.rollback.jsonc > var/deployments.json; then
             echo "::error::Rollback to ${target} reported success by Wrangler but the live version could not be confirmed."
             exit 1
           fi

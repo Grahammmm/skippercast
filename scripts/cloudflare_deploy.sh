@@ -5,7 +5,7 @@
 # The gradual workflow routes and smoke-tests that version and rolls back on failure.
 # Requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; run after `pnpm build`.
 set -euo pipefail
-WRANGLER="npx --yes wrangler@4.142.0"
+export WRANGLER="${WRANGLER:-$PWD/scripts/deploy-tools/node_modules/.bin/wrangler}"
 DB_NAME=skippercast
 BUCKET=${R2_BUCKET:-skippercast-feeds}
 BACKUP_BUCKET=${R2_BACKUP_BUCKET:-skippercast-backups}   # private; never bound to the Worker
@@ -14,6 +14,11 @@ CONFIG=wrangler.deploy.jsonc   # generated; gitignored
 if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
   echo "Cloudflare is not configured (CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID); nothing to deploy."
   exit 0
+fi
+
+if [ ! -x "$WRANGLER" ]; then
+  echo "Install the locked CLI in scripts/deploy-tools before deployment." >&2
+  exit 1
 fi
 
 # Web Push cannot work without the VAPID pair. GitHub secrets win when set; otherwise the
@@ -36,17 +41,17 @@ if [ -z "${VAPID_PUBLIC_KEY:-}" ] || [ -z "${VAPID_PRIVATE_KEY:-}" ]; then
   # Only a missing object may generate a new pair: any other failure (auth, outage,
   # rate limit) stops the deploy, because overwriting the stored pair would silently
   # invalidate every push subscription.
-  if get_out=$($WRANGLER r2 object get "$BACKUP_BUCKET/secrets/vapid.json" --file var/vapid.json --remote 2>&1) && [ -s var/vapid.json ]; then
+  if get_out=$("$WRANGLER" r2 object get "$BACKUP_BUCKET/secrets/vapid.json" --file var/vapid.json --remote 2>&1) && [ -s var/vapid.json ]; then
     echo "Web Push keys read from r2://$BACKUP_BUCKET/secrets/vapid.json."
   else
     if [ -s var/vapid.json ] || ! echo "$get_out" | grep -qiE "does not exist|not found|no such (key|bucket)|10007"; then
       echo "$get_out"; echo "::error::Could not read r2://$BACKUP_BUCKET/secrets/vapid.json (not a missing object); refusing to generate a new pair over it"; exit 1
     fi
-    if ! out=$($WRANGLER r2 bucket create "$BACKUP_BUCKET" 2>&1); then
+    if ! out=$("$WRANGLER" r2 bucket create "$BACKUP_BUCKET" 2>&1); then
       echo "$out" | grep -qi "already exist" || { echo "$out"; echo "::error::Could not create R2 bucket $BACKUP_BUCKET"; exit 1; }
     fi
     node --input-type=module -e "const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']);const b=u=>Buffer.from(u).toString('base64url');console.log(JSON.stringify({VAPID_PUBLIC_KEY:b(await crypto.subtle.exportKey('raw',k.publicKey)),VAPID_PRIVATE_KEY:(await crypto.subtle.exportKey('jwk',k.privateKey)).d}))" > var/vapid.json
-    $WRANGLER r2 object put "$BACKUP_BUCKET/secrets/vapid.json" --file var/vapid.json --remote >/dev/null
+    "$WRANGLER" r2 object put "$BACKUP_BUCKET/secrets/vapid.json" --file var/vapid.json --remote >/dev/null
     echo "Web Push keys generated and saved to r2://$BACKUP_BUCKET/secrets/vapid.json."
   fi
   VAPID_PUBLIC_KEY=$(node -p "JSON.parse(require('fs').readFileSync('var/vapid.json','utf8')).VAPID_PUBLIC_KEY")
@@ -59,7 +64,7 @@ if [ -z "${VAPID_PUBLIC_KEY:-}" ] || [ -z "${VAPID_PRIVATE_KEY:-}" ]; then
 fi
 case "${#VAPID_PUBLIC_KEY}:${#VAPID_PRIVATE_KEY}" in 87:43) ;; *) echo "VAPID keys have the wrong length (expected 87 and 43 base64url characters)" >&2; exit 1;; esac
 
-db_id() { $WRANGLER d1 list --json 2>/dev/null | python3 -c "
+db_id() { "$WRANGLER" d1 list --json 2>/dev/null | python3 -c "
 import json,sys
 rows=json.load(sys.stdin)
 print(next((r.get('uuid') or r.get('database_id') for r in rows if r.get('name')=='$DB_NAME'),''))"; }
@@ -67,13 +72,13 @@ print(next((r.get('uuid') or r.get('database_id') for r in rows if r.get('name')
 id=$(db_id)
 if [ -z "$id" ]; then
   echo "Creating D1 database $DB_NAME"
-  $WRANGLER d1 create "$DB_NAME" >/dev/null
+  "$WRANGLER" d1 create "$DB_NAME" >/dev/null
   id=$(db_id)
 fi
 [ -n "$id" ] || { echo "::error::Could not find or create D1 database $DB_NAME"; exit 1; }
 
 # Creating an existing bucket fails with "already exists", which is fine.
-if ! out=$($WRANGLER r2 bucket create "$BUCKET" 2>&1); then
+if ! out=$("$WRANGLER" r2 bucket create "$BUCKET" 2>&1); then
   echo "$out" | grep -qi "already exist" || { echo "$out"; echo "::error::Could not create R2 bucket $BUCKET"; exit 1; }
 else
   echo "Created R2 bucket $BUCKET"
@@ -88,8 +93,8 @@ fi
 # Created before the deploy that binds them; `queues info` makes this idempotent.
 if [ "${ENABLE_QUEUES:-}" = "true" ]; then
   for queue in skippercast-trip-checks-dlq skippercast-trip-checks; do
-    if $WRANGLER queues info "$queue" >/dev/null 2>&1; then continue; fi
-    if ! out=$($WRANGLER queues create "$queue" 2>&1); then
+    if "$WRANGLER" queues info "$queue" >/dev/null 2>&1; then continue; fi
+    if ! out=$("$WRANGLER" queues create "$queue" 2>&1); then
       echo "$out" | grep -qiE "already (exist|taken)" || { echo "$out"; echo "::error::Could not create queue $queue (Queues needs the Workers plan to allow it; see docs/cloudflare.md)"; exit 1; }
     else
       echo "Created queue $queue"
@@ -101,14 +106,14 @@ fi
 # The private media bucket and the queue pair exist before the deploy that binds
 # them; both steps are idempotent like the ones above.
 if [ "${ENABLE_ADVISOR:-}" = "true" ]; then
-  if ! out=$($WRANGLER r2 bucket create skippercast-advisor-media 2>&1); then
+  if ! out=$("$WRANGLER" r2 bucket create skippercast-advisor-media 2>&1); then
     echo "$out" | grep -qi "already exist" || { echo "$out"; echo "::error::Could not create R2 bucket skippercast-advisor-media"; exit 1; }
   else
     echo "Created R2 bucket skippercast-advisor-media"
   fi
   for queue in skippercast-advisor-dlq skippercast-advisor; do
-    if $WRANGLER queues info "$queue" >/dev/null 2>&1; then continue; fi
-    if ! out=$($WRANGLER queues create "$queue" 2>&1); then
+    if "$WRANGLER" queues info "$queue" >/dev/null 2>&1; then continue; fi
+    if ! out=$("$WRANGLER" queues create "$queue" 2>&1); then
       echo "$out" | grep -qiE "already (exist|taken)" || { echo "$out"; echo "::error::Could not create queue $queue (Queues needs the Workers plan to allow it; see docs/cloudflare.md)"; exit 1; }
     else
       echo "Created queue $queue"
@@ -129,21 +134,21 @@ node scripts/wrangler_config.mjs "$id" "$BUCKET" "$CONFIG" "${CUSTOM_DOMAINS:-}"
 # full export also goes to the private backup bucket. Never to a workflow
 # artifact: the repository is public and the export holds users' trips and push
 # endpoints.
-bookmark=$($WRANGLER d1 time-travel info "$DB_NAME" --json --config "$CONFIG" 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('bookmark',''))" || true)
+bookmark=$("$WRANGLER" d1 time-travel info "$DB_NAME" --json --config "$CONFIG" 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin).get('bookmark',''))" || true)
 echo "D1 restore bookmark before migrations: ${bookmark:-unavailable}"
-if ! out=$($WRANGLER r2 bucket create "$BACKUP_BUCKET" 2>&1); then
+if ! out=$("$WRANGLER" r2 bucket create "$BACKUP_BUCKET" 2>&1); then
   echo "$out" | grep -qi "already exist" || { echo "$out"; echo "::error::Could not create R2 bucket $BACKUP_BUCKET"; exit 1; }
 fi
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 backup="var/d1-$stamp.sql"
 # Wrangler can print a signed export URL on either stream. Never forward or
 # persist its diagnostics in Actions; log only the failed stage.
-if ! $WRANGLER d1 export "$DB_NAME" --remote --output "$backup" --config "$CONFIG" >/dev/null 2>&1; then
+if ! "$WRANGLER" d1 export "$DB_NAME" --remote --output "$backup" --config "$CONFIG" >/dev/null 2>&1; then
   rm -f "$backup"
   echo '::error::D1 backup export failed; migrations not started' >&2
   exit 1
 fi
-if ! $WRANGLER r2 object put "$BACKUP_BUCKET/d1/$stamp-${DEPLOY_SHA:-${GITHUB_SHA:-local}}.sql" --file "$backup" --remote --config "$CONFIG" >/dev/null 2>&1; then
+if ! "$WRANGLER" r2 object put "$BACKUP_BUCKET/d1/$stamp-${DEPLOY_SHA:-${GITHUB_SHA:-local}}.sql" --file "$backup" --remote --config "$CONFIG" >/dev/null 2>&1; then
   rm -f "$backup"
   echo '::error::D1 backup upload failed; migrations not started' >&2
   exit 1
@@ -151,7 +156,7 @@ fi
 rm -f "$backup"
 echo 'D1 backup saved to the private backup bucket.'
 
-$WRANGLER d1 migrations apply "$DB_NAME" --remote --config "$CONFIG"
+"$WRANGLER" d1 migrations apply "$DB_NAME" --remote --config "$CONFIG"
 
 echo "Live Worker version before this deploy: ${previous_version:-none}"
 if [ -n "${GITHUB_OUTPUT:-}" ] && [ -n "$previous_version" ]; then echo "previous_version=$previous_version" >> "$GITHUB_OUTPUT"; fi
@@ -209,7 +214,7 @@ if secrets.get('CF_ANALYTICS_TOKEN') and os.environ.get('CLOUDFLARE_ACCOUNT_ID')
 print(json.dumps(secrets))
 PY
 upload_output=$(mktemp)
-WRANGLER_OUTPUT_FILE_PATH="$upload_output" $WRANGLER versions upload --config "$CONFIG" \
+WRANGLER_OUTPUT_FILE_PATH="$upload_output" "$WRANGLER" versions upload --config "$CONFIG" \
   --secrets-file var/cloudflare-secrets.json --message "${DEPLOY_SHA:-${GITHUB_SHA:-local}} run ${GITHUB_RUN_ID:-local}"
 version=$(jq -ers '[.[] | select(.type == "version-upload" and .version == 1 and .worker_name == "skippercast")] |
   select(length == 1) | .[0].version_id | strings | select(test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))' "$upload_output")

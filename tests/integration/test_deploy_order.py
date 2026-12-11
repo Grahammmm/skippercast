@@ -33,6 +33,62 @@ def commit(sha, *parents):
 HISTORY = [commit(E, D), commit(D, C, T), commit(T, C), commit(C, B), commit(B, A), commit(A)]
 
 
+class DeployToolTests(unittest.TestCase):
+    def test_wrangler_is_locked_and_installed_before_provider_credentials(self):
+        tools = ROOT / 'scripts/deploy-tools'
+        dependencies = json.loads((tools / 'package.json').read_text())['dependencies']
+        packages = json.loads((tools / 'package-lock.json').read_text())['packages']
+        self.assertEqual(dependencies, packages.pop('')['dependencies'])
+        self.assertEqual(dependencies, {'wrangler': packages['node_modules/wrangler']['version']})
+        for name, package in packages.items():
+            with self.subTest(package=name):
+                self.assertTrue(package['resolved'].startswith('https://registry.npmjs.org/'))
+                self.assertRegex(package['integrity'], r'^sha512-[A-Za-z0-9+/]{86}==$')
+        install = 'scripts/deploy-tools/install.sh'
+        for job in (DEPLOY_JOB.split('\n  import_rules:')[0], RULES_JOB, ROLLBACK):
+            self.assertEqual(job.count(install), 1)
+            self.assertLess(job.index(install), job.index('secrets.CLOUDFLARE_'))
+        for job in (DEPLOY_JOB.split('\n  import_rules:')[0], RULES_JOB):
+            self.assertIn('ref: ${{ github.workflow_sha }}', job[:job.index(install)])
+            self.assertIn('scripts/deploy-tools/', job[:job.index(install)])
+        for script in ('cloudflare_deploy.sh', 'cloudflare_rollout.sh', 'r2_lifecycle.py',
+                       'advisor/import-rules.mjs'):
+            self.assertNotIn('npx', (ROOT / 'scripts' / script).read_text())
+        self.assertNotIn('npx', WORKFLOW)
+
+    def test_installer_hands_older_checkouts_the_locked_cli_offline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools = root / 'controller tools'
+            candidate = root / 'checked commit'
+            candidate.mkdir()
+            (tools / 'node_modules/.bin').mkdir(parents=True)
+            (tools / 'node_modules/wrangler').mkdir()
+            cli = tools / 'node_modules/.bin/wrangler'
+            cli.write_text('#!/bin/sh\nexit 0\n')
+            cli.chmod(0o700)
+            script = tools / 'install.sh'
+            script.write_text((ROOT / 'scripts/deploy-tools/install.sh').read_text())
+            npm = root / 'npm'
+            npm.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > args\nexit "$NPM_STATUS"\n')
+            npm.chmod(0o700)
+            env = {'PATH': f'{root}:/usr/bin:/bin', 'GITHUB_WORKSPACE': str(candidate),
+                   'GITHUB_ENV': str(root / 'env'), 'RUNNER_TEMP': str(root), 'NPM_STATUS': '1'}
+            self.assertNotEqual(subprocess.run(['bash', script], env=env, cwd=root).returncode, 0)
+            self.assertFalse((root / 'env').exists())
+            env['NPM_STATUS'] = '0'
+            subprocess.run(['bash', script], env=env, cwd=root, check=True)
+            self.assertEqual((root / 'args').read_text().splitlines(),
+                             ['ci', '--prefix', str(tools), '--ignore-scripts', '--no-audit', '--no-fund'])
+            output = dict(line.split('=', 1) for line in (root / 'env').read_text().splitlines())
+            self.assertEqual(output['WRANGLER'], str(cli))
+            self.assertEqual(output['npm_config_offline'], 'true')
+            self.assertEqual(list(Path(output['npm_config_cache']).iterdir()), [])
+            self.assertEqual(Path(output['TMPDIR']).parent, tools)
+            self.assertEqual((candidate / 'node_modules/.bin/wrangler').resolve(), cli)
+            self.assertEqual((candidate / 'node_modules/wrangler').resolve(), tools / 'node_modules/wrangler')
+
+
 class RulesImportJobTests(unittest.TestCase):
     def test_apply_follows_a_successful_unheld_deploy_and_a_verified_dry_run(self):
         gate, steps = RULES_JOB.split('    steps:', 1)
@@ -279,7 +335,7 @@ class SourceSelectionTests(unittest.TestCase):
         self.assertIn("if: steps.recheck.outputs.hold == 'false'", deploy[write:write + 200])
         # Reading production only lists; every Wrangler write happens in the deploy step or a rollback.
         read_step = deploy[production:final]
-        commands = sorted(line.split('$WRANGLER ', 1)[1].split()[0:2] for line in read_step.splitlines() if '$WRANGLER ' in line)
+        commands = sorted(line.split('"$WRANGLER" ', 1)[1].split()[0:2] for line in read_step.splitlines() if '"$WRANGLER" ' in line)
         self.assertEqual(commands, [['deployments', 'list'], ['versions', 'list']])
         self.assertIn('node "$CONTROLLER/scripts/worker_versions.mjs" live-commit', read_step)
         self.assertNotIn('exit 1', read_step, 'an unreadable production is a hold, decided by the recheck')
@@ -298,7 +354,7 @@ class BackupOutputTests(unittest.TestCase):
         # Run the production backup block, substituting a local Wrangler fixture.
         source = (ROOT / 'scripts/cloudflare_deploy.sh').read_text()
         start = source.index('stamp=$(date -u ')
-        end = source.index('$WRANGLER d1 migrations apply', start)
+        end = source.index('"$WRANGLER" d1 migrations apply', start)
         stub = textwrap.dedent('''\
             set -euo pipefail
             WRANGLER=fake_wrangler

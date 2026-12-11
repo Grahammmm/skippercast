@@ -215,7 +215,8 @@ export function rulesSql(rows, {state = 'seed', jurisdiction, origin = IMPORT_OR
   return sql.join('\n') + '\n';
 }
 
-export const wranglerArgs = file => ['--yes', 'wrangler', 'd1', 'execute', DATABASE, '--remote', '--file', file];
+const WRANGLER = process.env.WRANGLER || join(ROOT, 'scripts/deploy-tools/node_modules/.bin/wrangler');
+export const wranglerArgs = file => ['d1', 'execute', DATABASE, '--remote', '--file', file];
 
 class PreviewImportError extends Error {}
 
@@ -223,7 +224,7 @@ function applyPreview(run, dir, file) {
   // Do not let the checked-in Worker config's placeholder UUID override the database name.
   const config = join(dir, 'wrangler.json');
   writeFileSync(config, '{}');
-  const result = run('npx', ['--yes', 'wrangler@4.142.0', 'd1', 'execute', DATABASE, '--remote', '--file', file,
+  const result = run(WRANGLER, [...wranglerArgs(file),
     '--config', config, '--json'], {cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
   if (result.status === 0) return;
   // Wrangler can include a signed upload URL and SQL in its diagnostics. Never forward either stream.
@@ -264,7 +265,7 @@ export function main(argv, {run = spawnSync, log = console.log, now = Date.now()
       log(`Imported rules batch rows: ${rows.length}`);
       return 0;
     }
-    const result = run('npx', wranglerArgs(file), {stdio: 'inherit'});
+    const result = run(WRANGLER, wranglerArgs(file), {stdio: 'inherit'});
     return result.status ?? 1;
   } finally { rmSync(dir, {recursive: true, force: true}); }
 }
