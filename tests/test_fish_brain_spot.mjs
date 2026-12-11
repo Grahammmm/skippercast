@@ -209,6 +209,21 @@ test('replay: reversed line order changes nothing; a southern swell changes inci
   assert.equal(evaluateSpot(shore('morro-strand'), inputs({local_surf: {'morro-strand': surfCheck(2)['cayucos-beach']}})).decision, 'skip');
 });
 
+test('wave 2 sh: a head-on train whose shelter is mixed or not measured is vetoed like an open one, and says so', () => {
+  const strandSurf = {'morro-strand': surfCheck(2)['cayucos-beach']};
+  const fanned = c => ({...INDEX, shore: INDEX.shore.map(s => (s.habitat_id === 'morro-strand' ? {...s, fan: c.repeat(36)} : s))});
+  for (const [c, words] of [['u', 'shelter that way not measured'], ['m', 'open from part of this stretch and intercepted from the rest']]) {
+    const r = evaluateSpot(shore('morro-strand'), inputs({index: fanned(c), local_surf: strandSurf}));
+    assert.equal(r.decision, 'skip', `fan ${c}: a local surf check never rescues a head-on beach whose shelter is ${words}`);
+    assert.match(r.reasons[0], new RegExp(`^head-on to .* swell from 29\\d° offshore \\(${words}\\), above your 3 ft surf limit \\(offshore height, not surf\\)$`));
+    assertNoPlace(r);
+    // Under the limit the same stretch can still be a go, worded with its incidence and shelter reading.
+    const calm = evaluateSpot(shore('morro-strand', {surf_limit_ft: 20}), inputs({index: fanned(c), local_surf: strandSurf}));
+    assert.equal(calm.decision, 'go', c);
+    assert.match(calm.reasons[0], new RegExp(`swell from 29\\d° is direct \\(incidence (0\\.\\d+|1); ${words}\\)$`));
+  }
+});
+
 test('Port San Luis skiff: the nearer sector by fuel; less fuel, a missed return or a mandatory farther sector change the answer', () => {
   const go = evaluateSpot(SKIFF, inputs());
   assert.equal(go.decision, 'go');

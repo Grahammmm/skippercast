@@ -22,14 +22,17 @@ const {sunTimes} = await import('../server/advisor/fish-brain-timing.ts');
 const RULES = [{species: 'surfperch', checked: '2026-11-30'}];
 const pointOf = id => INDEX.shore.find(s => s.habitat_id === id)?.area_id ?? INDEX.pier.find(p => p.id === id)?.forecast_point;
 const calm = id => ({[id]: {source: 'test local surf check', issued_at: DAY.issued_at, hours: DAY.points[pointOf(id)].hours.map(h => ({t: h.t, max_ft: 2})), headlines: []}});
-const shoreReq = (place, over = {}) => ({mode: 'shore', place, date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], surf_limit_ft: 3, ...over});
+const shoreReq = (place, over = {}) => ({mode: 'shore', place, date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], surf_limit_ft: SURF_LIMIT_FT, ...over});
 const pierReq = (place, over = {}) => ({mode: 'pier', place, date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], max_gust_kt: 40, surf_limit_ft: 3, ...over});
 /** `access` null: no owner file wired. */
 const ask = (req, access = FILE, over = {}) => evaluateSpot(req, {index: INDEX, day: DAY, rules: RULES, local_surf: calm(req.place), access, ...over});
 const withPlace = (place, rules, sources = FILE.sources) => ({...FILE, sources, places: {[place]: {rules}}});
 const READ = `read ${FILE.read_at.slice(0, 10)}`;
 
-// Places the pinned 12-10 replay answers go on the merits with a 2 ft local surf input and no owner record.
+// Places the pinned 12-10 replay answers go on the merits with a 2 ft local surf input and no owner record. The angler's
+// surf limit here is 8 ft: that day's 7.6 ft 16 s swell is head-on to Coon Creek and the dune beaches, whose shelter that
+// way is not measured, so at 3 ft they skip on exposure first (wave 2 sh), before any owner record is read.
+const SURF_LIMIT_FT = 8;
 const COON = 'coon-creek-beach-sand-and-gravel-beach', MDO = 'montana-de-oro-state-park-rocky-shore', REFUGE = 'guadalupe-nipomo-dunes-national-wildlife-refuge';
 
 test('the committed file quotes each owner, names only served places, and the card serves it', () => {
