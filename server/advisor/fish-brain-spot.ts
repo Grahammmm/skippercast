@@ -13,7 +13,8 @@
 //  - skip: an active alert over the trip, a personal limit (range, fuel, free time, wind, sea), a reviewed entrance
 //    restriction, a hazardous offshore bar estimate on a crossing (wave 2 e3), or a material wave train
 //    that is open and head-on to the beach and higher offshore than the angler's surf limit (a conservative veto only:
-//    offshore waves never clear a beach);
+//    offshore waves never clear a beach; a head-on train whose shelter fan is mixed or unknown counts as open, since
+//    neither earns a lee advantage);
 //  - cannot-recommend: a required check is missing, old, from after the replay time, ambiguous or only partly clear
 //    (alerts, rules, closure screen, measured facing, local surf, a boat launch's bar or harbor-entrance assessment);
 //  - no-call: the frozen day does not cover the trip (another date, or hours it does not hold).
@@ -398,6 +399,10 @@ function stretchExposure(s: ShoreStretch, h: DayHour): StretchExposure {
 /** The material train most directly on this stretch, for reasons. */
 const worst = (e: StretchExposure) => e.parts.filter(p => p.ft >= MATERIAL_FT).sort((a, b) => b.incidence * b.ft - a.incidence * a.ft)[0] ?? null;
 const partWords = (p: PartExposure) => `${r1(p.ft)} ft${p.period_s ? ` at ${Math.round(p.period_s)} s` : ''} ${p.kind} from ${Math.round(p.from_deg)}°`;
+/** Wave 2 (sh): a mixed or unknown shelter fan earns no lee advantage (DESIGN-BRAIN), so a head-on train there is vetoed
+ *  as an open one is. These words say which shelter reading it had. */
+const SHELTER_WORDS: Record<string, string> = {mixed: 'open from part of this stretch and intercepted from the rest', unknown: 'shelter that way not measured'};
+const headOn = (p: PartExposure) => p.exposure === 'direct' || (p.exposure in SHELTER_WORDS && p.incidence >= DIRECT);
 
 type Status = 'pass' | 'missing' | 'hazard' | 'coverage';
 const RANK: Record<Status, number> = {pass: 0, missing: 1, hazard: 2, coverage: 3};
@@ -526,9 +531,12 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
     const hours = hoursIn(inp.day, point, s, s + req.fish_min);
     if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s, stretch: st, score: Infinity}); continue; }
     const ex = hours.map(h => expo(st, h));
-    const direct = ex.flatMap(e => e.parts).filter(p => p.ft >= MATERIAL_FT && p.exposure === 'direct' && p.ft > req.surf_limit_ft)[0];
+    const direct = ex.flatMap(e => e.parts).filter(p => p.ft >= MATERIAL_FT && headOn(p) && p.ft > req.surf_limit_ft)[0];
     const score = Math.max(0, ...ex.flatMap(e => e.parts).filter(p => p.ft >= MATERIAL_FT && p.exposure !== 'less direct').map(p => p.incidence * p.ft));
-    if (direct) { cands.push({status: 'hazard', why: [`open and head-on to ${partWords(direct)} offshore, above your ${req.surf_limit_ft} ft surf limit (offshore height, not surf)`], s, stretch: st, score}); continue; }
+    if (direct) {
+      const lead = direct.exposure === 'direct' ? 'open and head-on to' : 'head-on to', shelter = SHELTER_WORDS[direct.exposure];
+      cands.push({status: 'hazard', why: [`${lead} ${partWords(direct)} offshore${shelter ? ` (${shelter})` : ''}, above your ${req.surf_limit_ft} ft surf limit (offshore height, not surf)`], s, stretch: st, score}); continue;
+    }
     if (!surf) { cands.push({status: 'missing', why: ['no reviewed local surf check for this beach: offshore waves cannot clear it'], s, stretch: st, score}); continue; }
     // A pass needs a valid check (named source, issued by the replay time) with a finite bound for every hour of the window:
     // a missing, malformed or partial hour is missing coverage, never a pass.
@@ -550,7 +558,7 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const ph = habitatOf.get(best.stretch.id) ?? null, placed = {habitat: ph, search, unknowns: withHabitat(unknowns, ph)};
   const ex = exposure?.find(e => e.id === best.stretch.id) ?? null, w = ex ? worst(ex) : null;
   const facing = `faces ${best.stretch.normal_deg}° (measured ${best.stretch.normal_spread_deg![0]}-${best.stretch.normal_spread_deg![1]}°)`;
-  const why = w ? `${facing}; ${partWords(w)} is ${w.exposure === 'less direct' ? `less direct here (${w.fan === 'blocked' ? 'the coast intercepts it' : 'it arrives from behind the beach'}${w.period_s && w.period_s >= LONG_PERIOD_S ? `; ${Math.round(w.period_s)} s swell can still wrap a point` : ''})` : `${w.exposure} (incidence ${w.incidence})`}` : facing;
+  const why = w ? `${facing}; ${partWords(w)} is ${w.exposure === 'less direct' ? `less direct here (${w.fan === 'blocked' ? 'the coast intercepts it' : 'it arrives from behind the beach'}${w.period_s && w.period_s >= LONG_PERIOD_S ? `; ${Math.round(w.period_s)} s swell can still wrap a point` : ''})` : w.exposure in SHELTER_WORDS ? `${w.incidence >= DIRECT ? 'direct' : 'oblique'} (incidence ${w.incidence}; ${SHELTER_WORDS[w.exposure]})` : `${w.exposure} (incidence ${w.incidence})`}` : facing;
   if (best.status !== 'pass' || pre.length) {
     const decision = best.status === 'pass' ? 'cannot-recommend' : DECISION[best.status];
     return out(decision, best.status === 'hazard' ? [...best.why, ...pre, why] : [...pre, ...best.why, why], placed);

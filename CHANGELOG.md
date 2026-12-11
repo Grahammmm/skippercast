@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a beach no longer escapes the head-on wave check because its shelter is unmeasured. Where the shelter toward a swell is mixed along the stretch or not measured, a head-on swell above your surf limit now reads "Skip", as it does on an open beach; before, a local surf check under the limit could make it a "Go". Example: with a 6 ft swell from the west-northwest and a 1-2 ft local surf check, Oceano Dunes, Oso Flaco Lake, Guadalupe-Nipomo Dunes and Rancho Guadalupe Dunes read "Go"; they now read "Skip". The reason says which shelter reading it had ("shelter that way not measured"), instead of "is unknown". Early, unproven.
+
 - Fish Brain (admin preview): San Simeon Pier reads "Cannot recommend" while California State Parks keeps it closed. The Hearst San Simeon page's current restriction (last checked 12/10/2026 10:37 PM) says "San Simeon Pier and the lower parking lot of Hearst Beach will be closed due to high surf", reevaluated through the day. The answer names the closure and its source; it is dropped when the owner's page no longer shows it. Early, unproven.
 
 - Fish Brain (admin preview): Oak Knoll Creek Beach (its sandy beach and its rocky shore) reads "Cannot recommend" from December 15 through April 30. California State Parks' Hearst San Simeon page says Arroyo Laguna Beach "has a seasonal closure limiting access to ocean/water sports only" on those dates (read 2026-12-10), and the answer does not count fishing from shore as a water sport. Arroyo Laguna is the creek at this beach: the State Water Board's "Arroyo Laguna mouth" station is 80 m away. "Which day this week?" shows it on December 15 and 16; before the season the answer only names it. Early, unproven.
