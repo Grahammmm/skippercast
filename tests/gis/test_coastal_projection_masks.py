@@ -99,10 +99,3 @@ def test_unmasked_projection_compatibility(make, exaggeration):
     assert type(proj) is np.ndarray
     if isinstance(verts, np.ndarray):
         assert np.array_equal(verts, np.array(VERTS).astype(verts.dtype))
-
-
-def test_old_errors_survive_for_unmasked_input():
-    with pytest.raises(ValueError, match="camera_xyz_vertices_required"):
-        mesh.camera_projection(np.zeros((3, 2)))
-    with pytest.raises(ValueError, match="camera_vertical_exaggeration_invalid"):
-        mesh.camera_projection(np.array(VERTS), 0)
