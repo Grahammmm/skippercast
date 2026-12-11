@@ -20,7 +20,7 @@ import {beachAlertsAt, type FrozenBeachAlerts} from './fish-brain-beach-alerts.t
 import {barInputs, type FrozenTides} from './fish-brain-bar.ts';
 import type {HarborExposure} from './fish-brain-harbor.ts';
 import {barReportInputs, type BarReportInput, type FrozenBarReport} from './fish-brain-bar-report.ts';
-import {cardFor, type Diet} from './answers/audience.ts';
+import {cardFor, type Card, type Diet} from './answers/audience.ts';
 import {monthRuns} from './score/drivers.ts';
 import {timingOf, type SpotTiming} from './fish-brain-timing.ts';
 
@@ -104,7 +104,7 @@ export function useSpotReplay(files: SpotReplayFiles): void {
 
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
-  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet}[];
+  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet; how?: SpotHow}[];
   /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
   places: SpotPlace[];
 }
@@ -186,16 +186,32 @@ export function seasonOf(req: SpotRequest): SpotSeason | null {
   return {fish: fish.target, peak: monthRuns(months), month: MONTH_NAMES[m - 1]!, inside: months.includes(m), said: s.value, sources: [...(s.sources ?? [])]};
 }
 
-/** Wave 2 fw (AGE-2378): what the target's driver card says was measured in its stomachs, for a shore or pier trip, and what
- *  was not measured (catalog/advisor/species-drivers.json `diet`). Each study names where and when it was sampled: none is a
- *  forecast of what is there today, and it never vetoes or makes a go. Null for a launch, or a card with no diet. */
+/** Wave 2 fw (AGE-2378): what the target's driver card says was measured in its stomachs, and what was not measured
+ *  (catalog/advisor/species-drivers.json `diet`). Each study names where and when it was sampled: none is a forecast of
+ *  what is there today, and it never vetoes or makes a go. Null for a card with no diet. Wave 2 bt: a launch trip's too
+ *  (its nearshore rockfish card; the gopher rockfish study's fish were caught from boats at Point Buchon). */
 export interface SpotDiet extends Diet {fish: string}
 export function dietOf(req: SpotRequest): SpotDiet | null {
-  if (req.mode !== 'shore' && req.mode !== 'pier') return null;
   const fish = SHORE_FISH.find(f => f.target === req.target);
   const d = fish ? cardFor(fish.card)?.diet : undefined;
   if (!fish || !d || (!d.measured.length && !d.not_measured)) return null;
   return {fish: fish.target, measured: d.measured.map(r => ({...r})), not_measured: d.not_measured ? {...d.not_measured, sources: [...d.not_measured.sources]} : null};
+}
+
+/** Wave 2 bt (AGE-2378): the "with what" of an answer that has no timing to carry it (a card with no tide advice: nearshore
+ *  rockfish, cabezon and kelp greenling from rock, and the launch trips): the target's driver card bait words and, from a
+ *  launch, its depth words, each with the card's confidence and sources. A beach or pier answer with timing already
+ *  carries its bait there, so it gets none. Advice only: it never vetoes, never makes a go and never moves the window. */
+export interface CardSaid {said: string; confidence: string; sources: string[]}
+export interface SpotHow {fish: string; bait: CardSaid | null; depth: CardSaid | null}
+export function howOf(req: SpotRequest, timing: SpotTiming | null): SpotHow | null {
+  if (timing) return null;
+  const fish = SHORE_FISH.find(f => f.target === req.target);
+  const d = fish ? cardFor(fish.card)?.drivers : undefined;
+  const said = (x: Card['drivers'][string] | undefined): CardSaid | null =>
+    x?.value ? {said: x.value, confidence: String(x.confidence ?? 'low'), sources: [...(x.sources ?? [])]} : null;
+  const bait = said(d?.bait), depth = req.mode === 'boat' || req.mode === 'kayak' ? said(d?.depth) : null;
+  return fish && (bait || depth) ? {fish: fish.target, bait, depth} : null;
 }
 
 /**
@@ -287,7 +303,8 @@ function placePoint(req: SpotRequest): [number, number] | null {
  *  that place's stated defaults; its answer then names the fields changed, in the order CORRECTABLE lists them. Wave 2 t:
  *  each shore and pier answer carries `season` (seasonOf) when its fish's card has season months. Wave 2 h: and `timing`
  *  (fish-brain-timing.ts timingOf), the card's tide, light and bait advice applied to the answer's span; advice only. Wave 2
- *  fw: and `diet` (dietOf), the card's measured diet studies with where and when; never a vote. */
+ *  fw: and `diet` (dietOf), the card's measured diet studies with where and when; never a vote. Wave 2 bt: an answer with
+ *  no timing carries `how` (howOf), its card's bait and (launch) depth words; a launch carries its card's diet too. */
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode,
   set?: Record<string, string | number>): Promise<SpotCard> {
   const rules = await spotRules(db, now);
@@ -299,7 +316,8 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
     const fish = SHORE_FISH.find(f => f.target === p.request.target);
     const timing = fish ? timingOf(p.request, result, cardFor(fish.card), TIDES, placePoint(p.request)) : null;
     const diet = dietOf(p.request);
-    return {...p, result, ...(timing ? {timing} : {}), ...(diet ? {diet} : {})};
+    const how = howOf(p.request, timing);
+    return {...p, result, ...(timing ? {timing} : {}), ...(diet ? {diet} : {}), ...(how ? {how} : {})};
   });
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
     spots_as_of: INDEX.as_of, answers, places: [...SPOT_PLACES]};

@@ -1,9 +1,9 @@
 // Wave 2 fw (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md slice fw): what the fish was found eating. Contracts:
 // (1) a driver card's `diet` sits outside the nine drivers (the Fishing Friend's driver list never reads it); every
 // measured row names who, what, where, when, method and a public https source re-read on a date, and a card without a
-// measured row says what was not measured; (2) a beach or pier answer carries its fish card's diet, a launch answer none,
-// and the diet changes nothing else in the answer; (3) the admin card shows each study with its place and years in
-// Details, never on the first screen.
+// measured row says what was not measured; (2) a beach or pier answer carries its fish card diet (wave 2 bt: a launch answer
+// its nearshore rockfish card's), and the diet changes nothing else in the answer; (3) the admin card shows each study with
+// its place and years in Details, never on the first screen.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mkdtemp, readFile} from 'node:fs/promises';
@@ -59,7 +59,7 @@ test('wave 2 fw: diet rows are sourced, dated and placed; outside the nine drive
   assert.ok(kg.not_measured.sources.includes('https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34409&inline'));
 });
 
-test('wave 2 fw: beach and pier answers carry their fish card diet; launches none; nothing else moves', async () => {
+test('wave 2 fw: beach, pier and (bt) launch answers carry their fish card diet; nothing else moves', async () => {
   for (const [place, target, card] of [['cayucos-beach', undefined, 'surfperch'], ['cayucos-beach', 'striped bass', 'striped-bass'],
     [ROCK.id, 'nearshore rockfish', 'rockfish'], [ROCK.id, 'cabezon', 'cabezon'], [ROCK.id, 'kelp greenling', 'kelp-greenling'], [PIER.id, undefined, 'surfperch']]) {
     const a = (await fishBrainSpotCard(null, NOW, place, undefined, target ? {target} : undefined)).answers[0];
@@ -68,14 +68,14 @@ test('wave 2 fw: beach and pier answers carry their fish card diet; launches non
     assert.deepEqual(dietOf(a.request), a.diet);
     assert.notEqual(a.diet.measured, want.measured, 'a copy: the answer never shares the catalog arrays');
   }
+  // Wave 2 bt: a launch trip asks for nearshore rockfish, so it carries the rockfish card's studies (boat-caught gophers).
+  const rock = cardFor('rockfish').diet;
   for (const mode of [undefined, 'kayak']) {
     const a = (await fishBrainSpotCard(null, NOW, 'port-san-luis-launch', mode)).answers[0];
-    assert.equal('diet' in a, false, `launch ${mode}`);
+    assert.deepEqual(a.diet, {fish: 'nearshore rockfish', measured: rock.measured, not_measured: rock.not_measured}, `launch ${mode}`);
   }
-  // Trial trips: shore and pier answers carry a diet, the launch trips none (census_fw: nothing else moves).
-  for (const a of (await fishBrainSpotCard(null, NOW)).answers) {
-    assert.equal(a.diet === undefined, !(a.request.mode === 'shore' || a.request.mode === 'pier'), a.id);
-  }
+  // Trial trips: every answer carries a diet (census_bt: nothing else moves).
+  for (const a of (await fishBrainSpotCard(null, NOW)).answers) assert.ok(a.diet, a.id);
   assert.equal(dietOf({mode: 'shore', target: 'no such fish'}), null);
   assert.ok(SHORE_FISH.every(f => cardFor(f.card)?.diet), 'every shore fish card has a diet or says what is not measured');
 });
@@ -113,5 +113,7 @@ test('wave 2 fw: the admin card shows each study with its place and years, in De
   assert.match(perchShown, /Barred surfperch \(479 fish\): Almost entirely sand crabs; .* Six Southern California beaches, Carpinteria to San Diego; not the Central Coast, fish seined year-round during the 1953-1956 beach-seine study .*\(https:\/\/escholarship\.org\/content\/qt9fh0623k\/qt9fh0623k\.pdf\)/);
   assert.match(text(m.render(m.h(m.AnswerCard, {answer: perch, day: '2026-12-10'}))), /Barred surfperch, young and adult: Sand crabs .* Santa Rosa Island beaches \(Channel Islands\), not the Central Coast, beaches sampled once each, 8-14 September 2018 \(the paper gives no separate dates for the fish\); stomach contents and stable isotopes\./);
   const launch = (await fishBrainSpotCard(null, NOW, 'port-san-luis-launch')).answers[0];
-  assert.doesNotMatch(text(m.render(m.h(m.AnswerCard, {answer: launch, day: '2026-12-10'}))), /Found eating/);
+  const launchHtml = m.render(m.h(m.AnswerCard, {answer: launch, day: '2026-12-10'}));
+  assert.match(text(launchHtml.slice(launchHtml.indexOf('<details'))), /Found eating .* Gopher rockfish \(710 fish\): .* caught by hook and line from boats/);
+  assert.doesNotMatch(text(launchHtml.slice(0, launchHtml.indexOf('<details'))), /Found eating/, 'not on the first screen');
 });
