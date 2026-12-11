@@ -200,7 +200,10 @@ def out_of(argv):
     return None
 
 
-def advance(jobs, region, queue=None):
+def advance(jobs, region, queue=None, prior_cwds=()):
+    """Queue the next phase. A finished phase's receipt may name one of ``prior_cwds`` (earlier producer
+    checkouts of the same chain) instead of this checkout; its argv, owner and rc must still match exactly.
+    Stage receipts bind each stage's code digest, not the commit, so the runner reuses unchanged stages."""
     queue = QUEUE if queue is None else queue
     todo, running = queue / 'todo', queue / 'running'
     # Lock the existing directory, shared by all submissions from this driver. No queue job is modified.
@@ -247,7 +250,8 @@ def advance(jobs, region, queue=None):
                 if state == 'failed':
                     raise ValueError(f'{phase} failed: {path.name}')
                 if (result.get('rc') != 0 or type(result.get('rc')) is not int
-                        or result.get('argv') != job['argv'] or result.get('cwd') != job['cwd']
+                        or result.get('argv') != job['argv']
+                        or result.get('cwd') not in (job['cwd'], *prior_cwds)
                         or result.get('owner') != job['owner']):
                     raise ValueError(f'{phase} receipt does not match requested job: {path.name}')
                 completed.append(True)
@@ -289,10 +293,15 @@ def main(argv=None):
                    help='survey layers for package/envelope (default: the ones the served pointer carries, so a '
                    'rebuild never drops them silently; name another value on purpose, e.g. detail when the fine '
                    'detail has no unsurveyed area for a gap companion)')
+    p.add_argument('--prior-cwd', action='append', default=[], metavar='DIR',
+                   help='an earlier producer checkout whose finished phase receipts this chain resumes from '
+                        '(argv, owner and rc must still match); new jobs use this checkout')
     p.add_argument('--dry-run', action='store_true')
     a = p.parse_args(argv)
     out, record = (os.path.abspath(os.path.expanduser(v)) for v in (a.out, a.inputs))
     try:
+        if not all(os.path.isabs(d) for d in a.prior_cwd):
+            raise ValueError('--prior-cwd must be an absolute path')
         _, args = validate(a.region, out, record)
         args.node, args.shots_camera = a.node, a.shots_camera
         args.exclude_source = excludes_for(a.region, a.exclude_source, a.keep_source, a.served_out)
@@ -307,7 +316,7 @@ def main(argv=None):
         else:
             if rr.terrain_only(a.region):
                 raise ValueError('terrain-only package does not bind the contour output')
-            print(advance(jobs, a.region))
+            print(advance(jobs, a.region, prior_cwds=tuple(a.prior_cwd)))
         return 0
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         print(f'region_fine: refused: {exc}', file=sys.stderr)
