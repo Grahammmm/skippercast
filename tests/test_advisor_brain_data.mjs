@@ -113,8 +113,8 @@ test('playbook: every SkipperCast region is in exactly one region group', () => 
   assert.deepEqual([...grouped].sort(), [...regions].sort());
 });
 
-test('driver cards: the 10 first-set species, each with the nine drivers, sourced or saying what is missing', () => {
-  assert.deepEqual(CARDS.species.map(c => c.id), FIRST_SET);
+test('driver cards: the 10 first-set species and cabezon (wave 2 B5), each with the nine drivers, sourced or saying what is missing', () => {
+  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon']);
   for (const card of CARDS.species) {
     assert.deepEqual(Object.keys(card.drivers), DRIVERS, card.id);
     assert.ok(card.region_groups.length && card.region_groups.every(g => GROUPS.includes(g)), card.id);
@@ -166,6 +166,18 @@ test('driver cards match the CDFW pages read 2026-12-05', () => {
   assert.deepEqual(d('lobster', 'depth').fit.ft, [0, 210]);                     // "intertidal to 64 m (210 ft)"
   assert.equal(d('lobster', 'light').fit.best, 'night');                        // "nocturnal foraging"
   assert.ok(!CARD.get('dungeness').region_groups.includes('South'));            // "rarely found south of Point Conception"
+});
+
+// Wave 2 B5 (AGE-2378): the cabezon card, typed from the CDFW Marine Species Portal cabezon page read 2026-12-10.
+test('the cabezon card matches the CDFW page read 2026-12-10, and says what no source gave', () => {
+  const d = name => CARD.get('cabezon').drivers[name];
+  assert.deepEqual(d('spawning').fit.months, [10, 11, 12, 1, 2, 3]);           // "spawning occurs October to March and peaks in January"
+  assert.match(d('spawning').value, /poisonous/);                             // "Cabezon eggs are poisonous to humans."
+  assert.deepEqual(d('depth').fit.ft, [0, 758]);                              // "from the intertidal to 231 meters (758 feet)"
+  assert.match(d('habitat').value, /jetties/);                                // "often found near kelp beds, jetties, isolated rocky reefs"
+  assert.match(d('bait').value, /crabs, small lobsters/);                     // "crabs, small lobsters, mollusks (abalone, squid, octopi)"
+  for (const name of ['season', 'water_temp', 'tide_current', 'light']) assert.equal(d(name).value, null, name);
+  assert.deepEqual(new Set(['depth', 'habitat', 'bait', 'spawning'].flatMap(n => d(n).sources)), new Set(['https://marinespecies.wildlife.ca.gov/cabezon/']));
 });
 
 // Typed from the CDFG beach guides (caseagrant.ucsd.edu C.CAsurfbro.pdf, S.CAsurfbro.pdf) and the CDFW striped bass
