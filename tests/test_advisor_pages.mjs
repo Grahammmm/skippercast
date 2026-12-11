@@ -138,6 +138,8 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   const {sources, air, wave, deps} = planningWeather(NOW);
   const page = async () => portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
   const scores = async () => [...(await page()).matchAll(/<dd>(\d+|–)<small>\/10<\/small>/g)].map(m => m[1]);
+  const facts = async () => visible((await page()).split('class="adv-port-facts">')[1].split('</dl>')[0]);
+  assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
   assert.deepEqual(await scores(), ['10', '10']);
   assert.match(visible(await page()), /Should I go\? Go/);
   air.hourly.weather_code[1] = 97;
@@ -156,9 +158,11 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   assert.doesNotMatch(await page(), /Skippers reported Rockfish/);
   air.hourly_units.temperature_2m = '°C';
   assert.deepEqual(await scores(), ['–', '–']);
+  assert.match(await facts(), /Air – Buoy water 59 °F/, 'a mismatched air unit cannot relabel the forecast');
   air.hourly_units.temperature_2m = '°F';
   wave.hourly.swell_wave_period[1] = null;
   assert.deepEqual(await scores(), ['–', '–']);
+  assert.match(await facts(), /Wind 4 kt Swell –/, 'the two-hour summary requires the second sample');
   wave.hourly.swell_wave_period[1] = 10;
   air.hourly.wind_gusts_10m[0] = null;
   assert.deepEqual(await scores(), ['–', '–'], 'no precise score from a partial hour');
