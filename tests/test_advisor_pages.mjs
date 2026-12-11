@@ -243,6 +243,25 @@ dbTest('the boat page: verified badge, 30 days of reports, approved photos credi
   }
 });
 
+dbTest('species showing zero take, a future rules review or only excluded catch sources pass no false availability signal', async () => {
+  noCache();
+  const {db, sql} = seed();
+  try {
+    sql.exec(`UPDATE advisor_rules SET reviewed_at='2027-02-14', bag_limit=0 WHERE species_key='lingcod';
+      UPDATE advisor_reports SET source='external' WHERE report_date>='2026-09-26'`);
+    const read = async () => (await get('/species/lingcod', {PUBLIC_PAGES_ENABLED: 'true', DB: db})).text();
+    const page = await read();
+    assert.match(visible(page), /Lingcod Under review/);
+    assert.match(visible(page), /Season No take/);
+    assert.doesNotMatch(page, /Reviewed Feb 14|Apr 1 to Dec 31|href="\/ports\//);
+    assert.match(visible(page), /No recent verified skipper reports/);
+    sql.exec(`UPDATE advisor_reports SET source='count-board', counts_json='[{"species_key":"lingcod","label":"RAW PRIVATE LABEL","released":2}]' WHERE id='r1'`);
+    const released = await read();
+    assert.match(released, /href="\/ports\/morro-bay"/);
+    assert.doesNotMatch(released, /RAW PRIVATE LABEL|b-sea|r1\.jpg/);
+  } finally { sql.close(); }
+});
+
 dbTest('the species page: names, cues and look-alikes, the rules card at #rules with source and reviewed date, stale rows under review, recent catches, method notes', async () => {
   noCache();
   const {db} = seed();
@@ -254,17 +273,19 @@ dbTest('the species page: names, cues and look-alikes, the rules card at #rules 
   assert.match(text, /Lingcod Minimum size 22 in Daily bag 2 per angler Season Apr 1 to Dec 31 Source CDFW Ocean Sport Fishing Regulations Reviewed Jun 1, 2026/);
   assert.match(ling, /<a href="https:\/\/wildlife.ca.gov\/Fishing\/Ocean\/Regulations" rel="noopener">/);
   assert.ok(!ling.includes('Under review'), 'an active, current rule is not under review');
-  // Recent catches by date and port, verified boats only: Sea Example 12 + the <script> boat 3; Gray Example (unverified) and the old report are left out.
-  assert.match(text, /Sun, Sep 27 Morro Bay 12 2 1/);
-  assert.match(text, /Sat, Sep 26 Morro Bay 3 0 1/);
-  assert.ok(!/Fri, Sep 25/.test(text), 'unverified boats do not count');
+  const sightings = ling.match(/<section class="adv-card" aria-labelledby="catches-title">([\s\S]*?)<\/section>/)[1];
+  assert.equal(sightings.match(/href="\/ports\/morro-bay"/g)?.length, 1, 'one port across two reporting days');
+  assert.doesNotMatch(sightings, /<table|Kept|Released|Boats|Sep 2[567]|Sea Example|Gull|12|45|vermilion/);
+  assert.match(sightings, /verified skipper reports/i);
+  const es = await (await get('/species/lingcod?lang=es', {...ON, DB: db})).text();
+  assert.match(es, /href="\/ports\/morro-bay\?lang=es">Morro Bay/);
   assert.match(text, /How it is fished/);
 
   const rock = visible(await (await get('/species/rockfish', {...ON, DB: db})).text());
   assert.match(rock, /Rockfish \(RCG complex\) Under review This rule is due for review\. Check the source before you keep a fish\./);
   const vermilion = visible(await (await get('/species/vermilion', {...ON, DB: db})).text());
   assert.match(vermilion, /Group rule: Rockfish \(RCG complex\) Under review/, 'a sub-species shows its group\'s row');
-  assert.match(vermilion, /Sun, Sep 27 Morro Bay 45 0 1/, 'a line labelled vermilion counts for the vermilion page');
+  assert.match(vermilion, /Recent catches, last 14 days Morro Bay/, 'an exact vermilion label under rockfish links the port');
   const halibut = visible(await (await get('/species/halibut', {...ON, DB: db})).text());
   assert.match(halibut, /California halibut Under review/, 'past its review_due date is stale');
 

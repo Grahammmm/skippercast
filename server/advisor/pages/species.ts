@@ -4,7 +4,7 @@
 // (lookalikes.json), the rules card from advisor_rules at #rules with source and
 // reviewed date (a stale row says "under review"; a species without its own row
 // shows its parent group's, as get_rules does), recent catches of the species
-// from verified boats by date and port, and the method summary get_strategy
+// as links to verified reporting ports, and the method summary get_strategy
 // gives. Nothing here states a rule that is not in the rules table.
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
@@ -15,9 +15,9 @@ import {strategyFor} from '../answers/advice.ts';
 import {ruleKeys, isStale} from '../answers/rules.ts';
 import type {RuleRow} from '../answers/rules.ts';
 import {jurisdictionFor, regionConfig} from '../data/regions.ts';
-import {addDays, localDate, PACIFIC} from '../answers/time.ts';
-import {portName} from '../links.ts';
-import {html, layout, copyFor, shortDate, longDate, countLines} from './render.ts';
+import {addDays, localDate, realDate, PACIFIC} from '../answers/time.ts';
+import {PORT_IDS, portName, portRegion} from '../links.ts';
+import {html, layout, copyFor, longDate} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import type {PageDeps} from './data.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
@@ -64,8 +64,8 @@ function seasonDate(value: string, language: PageLanguage): string {
   return new Intl.DateTimeFormat(language === 'es' ? 'es-MX' : 'en-US', {month: 'short', day: 'numeric', ...(iso ? {year: 'numeric'} : {}), timeZone: 'UTC'}).format(d);
 }
 function seasonText(row: RuleRow, copy: PageCopy, language: PageLanguage): string {
-  if (row.season_open && row.season_close) return copy.seasonRange(seasonDate(row.season_open, language), seasonDate(row.season_close, language));
   if (row.bag_limit === 0) return copy.noTake;
+  if (row.season_open && row.season_close) return copy.seasonRange(seasonDate(row.season_open, language), seasonDate(row.season_close, language));
   return copy.noSeasonDates;
 }
 const jurisdictionName = (id: string): string => { const coast = COASTS.find(c => `california-${c.id}` === id); return coast?.name ?? id; };
@@ -91,7 +91,8 @@ function rulesCard(rules: {row: RuleRow; group: boolean}[], copy: PageCopy, lang
 <h2 id="rules-title">${copy.rulesHeading}</h2>
 ${rules.length ? [...groups].map(([jurisdiction, list]) => html`<h3>${copy.regionRule(jurisdictionName(jurisdiction))}</h3>
 ${list.map(({row, group}) => {
-    const stale = isStale(row, today);
+    const reviewed = realDate(row.reviewed_at) && row.reviewed_at <= today;
+    const stale = !reviewed || !realDate(row.review_due) || isStale(row, today);
     const facts: [string, Html | string][] = [];
     if (row.size_min_in !== null) facts.push([copy.minSize, copy.inches(row.size_min_in)]);
     if (row.size_max_in !== null) facts.push([copy.maxSize, copy.inches(row.size_max_in)]);
@@ -101,7 +102,7 @@ ${list.map(({row, group}) => {
     if (row.area_notes) facts.push([copy.area, row.area_notes]);
     if (row.gear_notes) facts.push([copy.gear, row.gear_notes]);
     facts.push([copy.source, html`<a href="${row.source_url}" rel="noopener">${row.source_name}</a>`]);
-    facts.push([copy.reviewed, longDate(row.reviewed_at, language)]);
+    if (reviewed) facts.push([copy.reviewed, longDate(row.reviewed_at, language)]);
     const regionName = row.region !== '*' ? ((regionConfig(row.region) as {name?: string} | null)?.name ?? row.region) : null;
     return html`<article class="adv-rule${stale ? ' is-stale' : ''}">
 <h4>${group ? copy.groupRule(row.species_label) : row.species_label}${regionName ? html` <span class="adv-muted">${regionName}</span>` : ''}${stale ? html` <span class="adv-state adv-state-review">${copy.underReview}</span>` : ''}</h4>
@@ -114,24 +115,28 @@ ${stale ? html`<p class="adv-warn">${copy.underReviewNote}</p>` : ''}
 
 // ---- recent catches ----------------------------------------------------------------------
 
-export interface CatchDay {date: string; port: string; kept: number; released: number; boats: number}
-
-/** Lines of published reports from verified boats in the window that are this species: its key, or a label that names it (vermilion under rockfish). */
-export async function recentCatches(db: D1Database, key: string, from: string, to: string): Promise<CatchDay[]> {
-  const rows = (await db.prepare(`SELECT r.boat_id,r.port,r.report_date,r.counts_json FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id
-      WHERE r.status='published' AND r.verified=1 AND b.status='verified' AND r.report_date>=? AND r.report_date<=? ORDER BY r.report_date DESC, r.port LIMIT 500`)
-    .bind(from, to).all<{boat_id: string; port: string; report_date: string; counts_json: string}>()).results;
-  const days = new Map<string, CatchDay & {ids: Set<string>}>();
-  for (const r of rows) {
-    const lines = countLines(r.counts_json).filter(c => c.species_key === key || exactSpecies(c.label)?.key === key);
-    if (!lines.length) continue;
-    const id = `${r.report_date}|${r.port}`;
-    const day = days.get(id) ?? {date: r.report_date, port: r.port, kept: 0, released: 0, boats: 0, ids: new Set<string>()};
-    for (const c of lines) { day.kept += c.kept ?? 0; day.released += c.released ?? 0; }
-    day.ids.add(r.boat_id); day.boats = day.ids.size;
-    days.set(id, day);
-  }
-  return [...days.values()].map(({ids: _ids, ...d}) => d).sort((a, b) => b.date.localeCompare(a.date) || a.port.localeCompare(b.port));
+/** One link per built port across the entire window. Collapse repeated catch
+ * lines inside D1, without a statewide row limit that hides quieter ports.
+ * Neither totals, trip dates nor boat identities leave the query. An exact
+ * label can still name a member of a broader group, e.g. vermilion. */
+export async function recentCatches(db: D1Database, key: string, from: string, to: string): Promise<string[]> {
+  const ports = [...PORT_IDS].filter(id => regionConfig(portRegion(id)));
+  if (!ports.length) return [];
+  const {results} = await db.prepare(`SELECT DISTINCT r.port, json_extract(line.value,'$.species_key') AS species_key,
+        substr(json_extract(line.value,'$.label'),1,40) AS label
+      FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id
+      JOIN json_each(CASE WHEN json_valid(r.counts_json) THEN
+        CASE WHEN json_type(r.counts_json)='array' THEN r.counts_json END END) line
+      WHERE r.port IN (SELECT value FROM json_each(?)) AND r.report_date BETWEEN ? AND ?
+        AND date(r.report_date,'+0 days')=r.report_date
+        AND r.status='published' AND r.verified=1 AND b.status='verified' AND r.source IN ('text','count-board')
+        AND line.key BETWEEN 0 AND 11 AND CASE WHEN line.type='object' THEN
+          json_type(line.value,'$.label')='text' AND
+          ((json_type(line.value,'$.kept')='integer' AND json_extract(line.value,'$.kept')>0)
+           OR (json_type(line.value,'$.released')='integer' AND json_extract(line.value,'$.released')>0)) END`)
+    .bind(JSON.stringify(ports), from, to).all<{port: string; species_key: unknown; label: string}>();
+  const found = new Set(results.filter(r => r.species_key === key || exactSpecies(r.label)?.key === key).map(r => r.port));
+  return ports.filter(id => found.has(id));
 }
 
 // ---- the page ----------------------------------------------------------------------------
@@ -174,11 +179,9 @@ ${others.length ? html`<h3>${copy.lookalikesHeading}</h3><ul class="adv-inline">
 ${rulesCard(rules, copy, language, today)}
 <section class="adv-card" aria-labelledby="catches-title">
 <h2 id="catches-title">${copy.catchesHeading}</h2>
-${catches.length ? html`<div class="adv-table-wrap" tabindex="0" role="group" aria-label="${copy.catchesHeading}"><table class="adv-table">
-<thead><tr><th scope="col">${copy.date}</th><th scope="col">${copy.port}</th><th scope="col">${copy.kept}</th><th scope="col">${copy.releasedHeader}</th><th scope="col">${copy.boats}</th></tr></thead>
-<tbody>${catches.map(c => html`<tr><td>${shortDate(c.date, language)}</td><td><a href="/ports/${c.port}${lang}">${portName(c.port) ?? c.port}</a></td><td>${c.kept}</td><td>${c.released}</td><td>${c.boats}</td></tr>`)}</tbody>
-</table></div>
+${catches.length ? html`<ul class="adv-inline">${catches.map(port => html`<li><a href="/ports/${port}${lang}">${portName(port)}</a></li>`)}</ul>
 <p class="adv-note">${copy.catchesNote}</p>` : html`<p>${copy.catchesNone}</p>`}
+<p class="adv-note"><time datetime="${today}">${longDate(today, language)}</time></p>
 </section>
 <section class="adv-card" aria-labelledby="strategy-title">
 <h2 id="strategy-title">${copy.strategyHeading}</h2>
