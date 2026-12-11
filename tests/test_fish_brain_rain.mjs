@@ -109,3 +109,36 @@ test('wave 2 rn: a beach go names the rain around its window; a day without rain
   const from = Math.floor(h(s) / 60) * 60, to = Math.ceil(h(e) / 60) * 60, hh = m => `${String(m / 60).padStart(2, '0')}:00`;
   assert.equal(dry.rain, `no rain in the forecast at the ${pointOf(COON)} forecast point ${hh(from)}-${hh(to)}, the whole hours around your window (${RUN})`);
 });
+
+// Review RETURN at 97fd35e8: a day frozen with a rain series can still lack a total (freezeDay keeps a missing value as
+// null). Inside the window that is a gap the go names; outside it the window's line stands; neither moves a decision.
+test('wave 2 rn: a missing or invalid total inside the window is a named gap; one outside it is not', () => {
+  const GAP = [{id: 'rain', why: 'the frozen forecast has no rain total for every hour around your window'}];
+  const pierBefore = ask(pierReq('cayucos-pier'), DAY);
+  assert.deepEqual(pierBefore.window, {start: '09:00', end: '11:00'});
+  for (const [what, bad] of [['null', null], ['negative', -1]]) {
+    for (const at of ['10:00', '11:00']) {
+      const r = ask(pierReq('cayucos-pier'), rainy(t => (t === at ? bad : 0)));
+      assert.deepEqual([r.decision, r.window, r.reasons], [pierBefore.decision, pierBefore.window, pierBefore.reasons], `pier ${what} ${at}`);
+      assert.equal(r.rain, undefined, `pier ${what} ${at}`);
+      assert.deepEqual(r.unknowns.filter(u => u.id === 'rain'), GAP, `pier ${what} ${at}: the gap, not the static "not in the frozen forecast" line`);
+    }
+  }
+  const pierOut = ask(pierReq('cayucos-pier'), rainy(t => (t === '15:00' ? null : 0)));
+  assert.match(pierOut.rain, /^no rain in the forecast at the .* forecast point 09:00-11:00/);
+  assert.ok(!pierOut.unknowns.some(u => u.id === 'rain'), 'a gap outside the window: no rain unknown');
+  const shoreBefore = ask(shoreReq(COON), DAY);
+  const h = x => +x.slice(0, 2) * 60 + +x.slice(3), hh = m => `${String(m / 60).padStart(2, '0')}:00`;
+  const inside = hh(Math.floor(h(shoreBefore.window.start) / 60) * 60 + 60);
+  assert.ok(h(inside) > h(shoreBefore.window.start) - 60 && h(inside) - 60 < h(shoreBefore.window.end), `${inside} ends an hour of the window`);
+  for (const bad of [null, -1]) {
+    const r = ask(shoreReq(COON), rainy(t => (t === inside ? bad : 0)));
+    assert.deepEqual([r.decision, r.window, r.reasons], [shoreBefore.decision, shoreBefore.window, shoreBefore.reasons]);
+    assert.equal(r.rain, undefined);
+    assert.deepEqual(r.unknowns.filter(u => u.id === 'rain'), GAP, `beach ${bad} ${inside}`);
+  }
+  const shoreOut = ask(shoreReq(COON), rainy(t => (t === '17:00' ? null : 0)));
+  assert.ok(h(shoreBefore.window.end) <= 16 * 60, 'the 17:00 total is outside the window');
+  assert.match(shoreOut.rain, /^no rain in the forecast /);
+  assert.ok(!shoreOut.unknowns.some(u => u.id === 'rain'));
+});

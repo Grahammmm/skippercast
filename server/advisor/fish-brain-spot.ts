@@ -280,11 +280,9 @@ function epochAt(day: FrozenDay, point: string, m: number): number | null {
 }
 
 const okMm = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
-/** Wave 2 rn (AGE-2378): whether every hour of the day at the point carries a rain total (the day was frozen with rain). */
-const rainKept = (day: FrozenDay, point: string) => {
-  const hours = day.points[point]?.hours ?? [];
-  return hours.length > 0 && hours.every(h => okMm(h.rain_mm));
-};
+/** Wave 2 rn (AGE-2378): whether the day was frozen with a rain series at the point: its hours carry rain_mm, even where a
+ *  total is missing (null). A day frozen without one carries no rain_mm at all. */
+const rainKept = (day: FrozenDay, point: string) => (day.points[point]?.hours ?? []).some(h => Object.hasOwn(h, 'rain_mm'));
 const RAIN_GAP: Unknown = {id: 'rain', why: 'the frozen forecast has no rain total for every hour around your window'};
 const mmWords = (x: number) => (x >= 0.05 ? `${r1(x)} mm` : 'a trace');
 /**
