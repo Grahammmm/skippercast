@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts.relief import region_fine as fine
+from scripts.relief import prepare_first_central_preview as first_preview, region_fine as fine
+from skippercast.relief import survey_delivery
 
 
 def pin(path, data):
@@ -374,6 +375,80 @@ def test_named_survey_overrides_the_served_one(prepared, tmp_path, capsys):
     assert code == 0 and [survey_argv(job) for job in jobs] == [None, None, 'detail', 'detail']
     code, jobs = dry_jobs(prepared, capsys)
     assert code == 0 and survey_argv(jobs[-1]) == 'detail-and-gap'
+
+
+def survey_detail(tiers):
+    """A canonical survey detail with one feature per tier (a no-survey feature names no source)."""
+    return survey_delivery._canonical({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'geometry': None,
+         'properties': {'tier': tier, 'sources': [] if tier == 'none' else ['src']}} for tier in tiers]})
+
+
+def built_zone(out, tiers, edit=False):
+    """A receipted zone detail in OUT with one feature per tier."""
+    detail = survey_detail(tiers)
+    zone = out / 'morro-bay' / 'layers/public/zone/detail.geojson'
+    zone.parent.mkdir(parents=True)
+    zone.write_bytes(detail + (b' ' if edit else b''))
+    stages = out / 'morro-bay' / 'stages'
+    stages.mkdir()
+    (stages / 'zone.public.json').write_text(json.dumps({'outputs': [
+        {'path': 'layers/public/zone/detail.geojson', 'sha256': hashlib.sha256(detail).hexdigest(),
+         'bytes': len(detail)}]}))
+
+
+@pytest.mark.parametrize('tiers, survey', [(('estimated', 'none'), 'detail-and-gap'), (('estimated',), 'detail'),
+                                           (None, 'detail-and-gap')])
+def test_served_gap_is_kept_only_while_the_built_zone_has_unsurveyed_area(prepared, tmp_path, capsys, tiers, survey):
+    """Humboldt fine package (AGE-2585 ef92bf20): the served pointer has a gap companion, but the fine zone detail
+    has no tier-none area, so survey_gap refused at package. The default follows the built zone once it exists."""
+    served_build(tmp_path, 'morro-bay', None, None)
+    (tmp_path / 'pointers' / 'morro-bay.json').write_text(
+        json.dumps({'generation': 'e' * 64, 'survey_detail': {'wire': {}}, 'survey_gap': {'wire': {}}}))
+    if tiers is not None:
+        built_zone(prepared[0], tiers)
+    code, jobs = dry_jobs(prepared, capsys)
+    assert code == 0 and [survey_argv(job) for job in jobs] == [None, None, survey, survey]
+
+
+@pytest.mark.parametrize('tiers', [('estimated', 'none'), ('estimated',), ('none',)])
+def test_default_survey_matches_the_release_contract(prepared, tmp_path, capsys, tiers):
+    """#4293 RETURN: the default must only queue what release accepts. Dropping the served gap must pass
+    no_survey_left; keeping it must let survey_gap build a companion; otherwise submission refuses up front."""
+    served_build(tmp_path, 'morro-bay', None, None)
+    (tmp_path / 'pointers' / 'morro-bay.json').write_text(
+        json.dumps({'generation': 'e' * 64, 'survey_detail': {'wire': {}}, 'survey_gap': {'wire': {}}}))
+    built_zone(prepared[0], tiers)
+    detail = survey_detail(tiers)
+    release = tmp_path / 'release'
+    (release / survey_delivery.DECODED_PATH).parent.mkdir(parents=True)
+    (release / survey_delivery.DECODED_PATH).write_bytes(detail)
+    pins = {'decoded': {'sha256': hashlib.sha256(detail).hexdigest(), 'bytes': len(detail)}}
+
+    def accepted(check, *args):
+        try:
+            check(*args)
+        except ValueError:
+            return False
+        return True
+
+    can_drop = accepted(first_preview.no_survey_left, release, pins)
+    can_keep = accepted(survey_delivery.gap_document, detail)
+    code, jobs = dry_jobs(prepared, capsys)
+    if code == 0:
+        assert (survey_argv(jobs[-1]) == 'detail' and can_drop) or (
+            survey_argv(jobs[-1]) == 'detail-and-gap' and can_keep)
+    else:
+        assert code == 3 and 'all no-survey area' in jobs and not (can_drop or can_keep)
+
+
+def test_zone_detail_changed_since_its_receipt_refuses(prepared, tmp_path, capsys):
+    served_build(tmp_path, 'morro-bay', None, None)
+    (tmp_path / 'pointers' / 'morro-bay.json').write_text(
+        json.dumps({'generation': 'e' * 64, 'survey_detail': {'wire': {}}, 'survey_gap': {'wire': {}}}))
+    built_zone(prepared[0], ('estimated',), edit=True)
+    code, err = dry_jobs(prepared, capsys)
+    assert code == 3 and 'changed since its receipt' in err
 
 
 def test_checkout_without_shots_packages_refuses_before_queueing(prepared, tmp_path, monkeypatch, capsys):
