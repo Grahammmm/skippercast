@@ -10,7 +10,8 @@
 // then fit, then one winner: shorter travel, then earlier start, then stable id. Result: one window, 2-3 reasons, data age
 // and unknowns, labelled early, unproven. Vetoes:
 //  - do-not-target: the rules table has every target species closed, or the place lies inside a protected area;
-//  - skip: an active alert over the trip, a personal limit (range, fuel, free time, wind, sea), a reviewed entrance
+//  - skip: an active alert over the trip (on a pier, a Small Craft Advisory is named instead: wave 2 sca), a personal
+//    limit (range, fuel, free time, wind, sea), a reviewed entrance
 //    restriction, a hazardous offshore bar estimate on a crossing (wave 2 e3), a thunderstorm in the wind model's weather
 //    code over a kayak or boat trip (wave 2 tl), or a material wave train
 //    that is open and head-on to the beach and higher offshore than the angler's surf limit (a conservative veto only:
@@ -346,18 +347,27 @@ export function thunderCode(day: FrozenDay, point: string, hours: readonly DayHo
   return {status: 'pass', why: `no thunderstorm in the ${run} weather code through your return`};
 }
 
-/** Status of the zone's alert check and any alert active over [s, e). */
-function alertGate(day: FrozenDay, role: string, asOf: number, from: number | null, to: number | null): {unchecked?: string; active?: string} {
+/** Wave 2 sca (AGE-2378): the marine alerts NWS issues for small boats only, by exact event name. On a pier (not a jetty or
+ *  breakwater) one is named, not a skip: the pier's own gates (gust limit, NWS high-surf rules) decide. Any other marine
+ *  alert, or an unknown name, still skips. */
+const BOATING_ONLY = new Set(['Small Craft Advisory']);
+
+/** Status of the zone's alert check and any alert active over [s, e). With `boatingOnly`, an alert in BOATING_ONLY is
+ *  returned as `boating` (a line to name) instead of `active` (a skip). */
+function alertGate(day: FrozenDay, role: string, asOf: number, from: number | null, to: number | null, boatingOnly = false): {unchecked?: string; active?: string; boating?: string} {
   const zone = Object.entries(day.alerts).find(([, z]) => z.role === role);
   const checked = zone?.[1].checked_at ? Date.parse(zone[1].checked_at) : NaN;
   if (!zone || zone[1].status !== 'ok' || !checkedBy(zone[1].checked_at, asOf) || asOf - checked > ALERT_MAX_H * 3600_000)
     return {unchecked: 'the NWS marine alert check for this coast is missing, old or dated after the replay time'};
   if (from === null || to === null) return {};
-  const hit = zone[1].alerts.find(a => {
+  const over = zone[1].alerts.filter(a => {
     const on = a.onset ? Date.parse(a.onset) / 1000 : -Infinity, end = a.ends ? Date.parse(a.ends) / 1000 : Infinity;
     return on < to && end > from;
   });
-  return hit ? {active: `an NWS ${hit.event} covers this coast during your free time`} : {};
+  const hit = over.find(a => !(boatingOnly && BOATING_ONLY.has(a.event)));
+  if (hit) return {active: `an NWS ${hit.event} covers this coast during your free time`};
+  const b = over[0];
+  return b ? {boating: `the NWS ${b.event} over the coastal waters (${zone[0]})${b.ends ? ` until ${PACIFIC_TIME.format(new Date(b.ends))} Pacific` : ''} is a warning for small boats, not for a pier`} : {};
 }
 
 const PACIFIC_TIME = new Intl.DateTimeFormat('en-US', {timeZone: PACIFIC, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
@@ -935,7 +945,8 @@ const LICENCE = 'no fishing licence is needed on a public pier (14 CCR 1.88); ev
 
 /**
  * Wave 2 (b) (AGE-2378): the answer for one CDFW-listed public pier, jetty or breakwater. Gates: closures (as ashore),
- * rules, CDFW's "closed" listing, NWS marine alerts, the surf zone forecast in force (a High Surf Warning skips any
+ * rules, CDFW's "closed" listing, NWS marine alerts (wave 2 sca: on a pier a Small Craft Advisory, an alert for small
+ * boats, is named on the go instead of skipping), the surf zone forecast in force (a High Surf Warning skips any
  * structure: NWS says powerful waves may damage piers and jetties; on a jetty or breakwater any high-surf headline or a
  * zone surf line above the angler's surf limit skips, since waves wash over them), then the angler's gust limit at the
  * nearest forecast point, then (wave 2 th) the surf zone forecast's thunderstorm line. A pier never inherits a boat or beach call. A go names the structure, the window, the gusts
@@ -949,7 +960,8 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const rules = rulesGate(inp.rules, req.species, req.date);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
   const point = pier?.forecast_point ?? '';
-  const alerts = alertGate(inp.day, 'coastal', at, s0 === null ? null : epochAt(inp.day, point, s0), e0 === null ? null : epochAt(inp.day, point, e0));
+  // Wave 2 sca: on a pier a Small Craft Advisory is named on a go, not a skip; a jetty or breakwater still skips on it.
+  const alerts = alertGate(inp.day, 'coastal', at, s0 === null ? null : epochAt(inp.day, point, s0), e0 === null ? null : epochAt(inp.day, point, e0), pier?.kind === 'pier');
   const structure = pier?.kind === 'pier' ? 'pier' : 'jetty or breakwater';
   // Wave 2 e2: a High Surf Warning closes any structure; on a jetty or breakwater any high surf, beach hazards or coastal
   // flood event does (waves wash over them). A rip current alone does not close a structure.
@@ -1029,7 +1041,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const rain = rainOver(inp.day, point, best.s, end);
   const thunder = thunderGate(surf, hoursIn(inp.day, point, best.s, end) ?? []);
   const goUnknowns = [...unknowns, ...(tw ? [tw.unknown] : []), ...(!rain && rainOn ? [RAIN_GAP] : [])];
-  return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${pier.forecast_point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit`,
+  return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${pier.forecast_point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit${alerts.boating ? `; ${alerts.boating}` : ''}`,
     `${advisory ? `no NWS High Surf Warning for this zone; it carries "${advisory}"` : 'no NWS high-surf headline for this zone in the surf forecast in force'}${thunder.status === 'pass' ? `; ${thunder.why}` : ''}`,
     pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search, unknowns: goUnknowns, ...(rain ? {rain} : {})}),
     instruction: `Fish from ${pier.name} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)}, where: {area: pier.name}, evidence: 'insufficient'};

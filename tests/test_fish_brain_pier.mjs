@@ -2,7 +2,7 @@
 // scripts/advisor/import-fish-brain-piers.mjs -> catalog/advisor/fish-brain-piers.json -> the spot index's `pier` list) and
 // the pier mode of the spot evaluator (server/advisor/fish-brain-spot.ts evaluatePier). Contracts: (1) records keep CDFW's
 // facts only (closed listing, kind, licence codes) and the index copies them; (2) a pier answer is gated by closures,
-// rules, the closed listing, marine alerts, the surf zone forecast in force (a High Surf Warning skips any structure;
+// rules, the closed listing, marine alerts (wave 2 sca: a Small Craft Advisory is named on a pier, not a skip), the surf zone forecast in force (a High Surf Warning skips any structure;
 // on a jetty or breakwater any high-surf headline or a surf line over the limit skips) and the gust limit, and fails closed
 // without a surf forecast; (3) a go names the structure, the window and the licence rule, and never a boat range or a
 // beach exposure. Offline.
@@ -119,6 +119,43 @@ test('wrapped NWS headlines are read end to end: the issue text through localSur
   const named = answer('cayucos-pier', '...HIGH SURF ADVISORY THROUGH\n3 PM THURSDAY...');
   assert.equal(named.decision, 'go', 'an advisory alone does not close a pier');
   assert.ok(named.reasons.some(x => /carries "HIGH SURF ADVISORY THROUGH 3 PM THURSDAY"/.test(x)), 'but it is named');
+});
+
+// Wave 2 sca: a marine alert NWS issues for small boats only (Small Craft Advisory, exact name) is named on a pier go, not a
+// skip; it still skips a jetty or breakwater, and every other marine alert (or an unknown name) still skips a pier.
+// Believable bug: the pier's own gust and high-surf gates never run on a Small Craft Advisory day, or a Gale Warning slips through.
+test('a Small Craft Advisory is named on a pier, not a skip; a jetty, breakwater or any other marine alert still skips', () => {
+  const withAlert = (event, onset = '2026-12-09T19:20:00-08:00', ends = '2026-12-10T21:00:00-08:00') =>
+    ({...day, alerts: {...day.alerts, PZZ645: {...day.alerts.PZZ645, alerts: [{event, onset, ends}]}}});
+  const sca = run('cayucos-pier', {}, {day: withAlert('Small Craft Advisory')});
+  assert.equal(sca.decision, 'go', sca.reasons.join(' | '));
+  assert.match(sca.reasons[0], /under your 40 kt limit; the NWS Small Craft Advisory over the coastal waters \(PZZ645\) until Thu, Dec 10, 9:00 PM Pacific is a warning for small boats, not for a pier$/);
+  for (const place of ['port-san-luis-breakwater', 'morro-bay-north-jetty']) {
+    const jetty = run(place, {}, {day: withAlert('Small Craft Advisory'), local_surf: calm(place)});
+    assert.equal(jetty.decision, 'skip', place);
+    assert.match(jetty.reasons[0], /an NWS Small Craft Advisory covers this coast during your free time/);
+  }
+  for (const event of ['Gale Warning', 'Hazardous Seas Warning', 'Special Marine Warning', 'Small Craft Advisory for Hazardous Seas']) {
+    const x = run('cayucos-pier', {}, {day: withAlert(event)});
+    assert.equal(x.decision, 'skip', event);
+    assert.equal(x.reasons[0], `an NWS ${event} covers this coast during your free time`);
+  }
+  const both = {...day, alerts: {...day.alerts, PZZ645: {...day.alerts.PZZ645, alerts: [
+    {event: 'Small Craft Advisory', onset: null, ends: null}, {event: 'Gale Warning', onset: null, ends: null}]}}};
+  assert.equal(run('cayucos-pier', {}, {day: both}).decision, 'skip', 'a gale beside the advisory still skips');
+  const reversed = {...both, alerts: {...both.alerts, PZZ645: {...both.alerts.PZZ645, alerts: [...both.alerts.PZZ645.alerts].reverse()}}};
+  assert.match(run('cayucos-pier', {}, {day: reversed}).reasons[0], /an NWS Gale Warning covers this coast/, 'in either order');
+  // The advisory never stands in for a missing check or a pier hazard: those still decide.
+  const noSurf = run('cayucos-pier', {}, {day: withAlert('Small Craft Advisory'), local_surf: {}});
+  assert.equal(noSurf.decision, 'cannot-recommend');
+  const warned = run('cayucos-pier', {}, {day: withAlert('Small Craft Advisory'), local_surf: calm('cayucos-pier', {headlines: ['HIGH SURF WARNING THROUGH 3 PM THURSDAY']})});
+  assert.equal(warned.decision, 'skip');
+  assert.match(warned.reasons[0], /HIGH SURF WARNING.*may damage piers and jetties/);
+  assert.match(run('cayucos-pier', {}, {day: withAlert('Small Craft Advisory', null, null)}).reasons[0], /\(PZZ645\) is a warning for small boats/);
+  const after = run('cayucos-pier', {}, {day: withAlert('Small Craft Advisory', '2026-12-10T18:00:00-08:00')});
+  assert.equal(after.decision, 'go');
+  assert.ok(!after.reasons.some(r => /Small Craft/.test(r)), 'an advisory outside the free time is not named');
+  assert.equal(run('cayucos-pier', {max_gust_kt: 1}, {day: withAlert('Small Craft Advisory')}).decision, 'skip', 'the gust limit still decides');
 });
 
 test('the frozen day as of its own clock: no pier reaches go without a surf forecast covering the day', () => {
