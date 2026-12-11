@@ -126,7 +126,9 @@ def test_contour_pair_unchanged_from_main_needs_no_local_match(tmp_path, monkeyp
     pointer = {'style': {'contours': 'c' * 64}, 'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
     if case == 'unchanged':
         note = op.contour_lines(args, pointer)
-        assert note.startswith(f'Contours (release_region.py checked): unchanged from main {main}: ')
+        assert note.startswith('Contours (release_region.py checked against hosted main when filed and again '
+                               'before publication): unchanged from main: ')
+        assert main not in note  # a main move that keeps the pair keeps the same R8 body
         for name, raw in served.items():
             assert f'regions/test-region/{name} (SHA-256 {hashlib.sha256(raw).hexdigest()})' in note
         assert 'local layers/contours is QA evidence, not shipped' in note
@@ -136,6 +138,70 @@ def test_contour_pair_unchanged_from_main_needs_no_local_match(tmp_path, monkeyp
         # Anything but a byte-identical pair keeps the local layers/contours check (none here).
         with pytest.raises(op.Refusal, match='local layers/contours/contours.geojson is missing'):
             op.contour_lines(args, pointer)
+
+
+@pytest.mark.parametrize('case', ['fetched', 'not fetched', 'unavailable', 'not a commit'])
+def test_main_for_the_contour_exception_is_hosted_main_and_fails_closed(monkeypatch, case):
+    # #4272 RETURN 1: never trust the local origin/main tracking ref; resolve GitHub's main and
+    # require that exact commit locally (a stale clone refuses instead of comparing an old pair).
+    hosted = 'd' * 40
+    seen = []
+
+    def gh(*argv):
+        assert argv == ('api', f'{op.API}/git/ref/heads/main')
+        if case == 'unavailable':
+            raise op.Refusal('gh api failed (exit 1); reconcile before retry')
+        return {'object': {'type': 'commit', 'sha': 'main' if case == 'not a commit' else hosted}}
+
+    def command(*argv):
+        seen.append(argv)
+        if case == 'not fetched':
+            raise op.Refusal('git cat-file failed (exit 128); reconcile before retry')
+        return b''
+
+    monkeypatch.setattr(op, 'gh', gh)
+    monkeypatch.setattr(op, 'command', command)
+    if case == 'fetched':
+        assert op.main_commit() == hosted
+        assert seen == [('git', 'cat-file', '-e', f'{hosted}^{{commit}}')]
+        return
+    match = {'not fetched': f'hosted main {hosted} is not in this clone; git fetch origin',
+             'unavailable': 'gh api failed', 'not a commit': 'hosted main does not resolve'}[case]
+    with pytest.raises(op.Refusal, match=match):
+        op.main_commit()
+    args = SimpleNamespace(head='a' * 40, region='test-region', out='unused')
+    with pytest.raises(op.Refusal, match=match):  # no silent fallback past an unverifiable main
+        op.contour_lines(args, {'style': {'contours': 'c' * 64}})
+    assert not any('origin/main' in part for argv in seen for part in argv)
+
+
+@pytest.mark.parametrize('local', ['missing', 'matches candidate'])
+def test_advancing_main_never_bypasses_the_local_contour_match(tmp_path, monkeypatch, local):
+    # #4272 RETURN 1: the pair matched main M1 when R8 was filed; hosted main then advanced to M2
+    # with a new pair. The candidate's old pair must go back through the local-match check.
+    args = SimpleNamespace(pr=42, head='a' * 40, region='test-region', preview_run=321, out=tmp_path)
+    old = {name: json.dumps({'name': name, 'provenance': {}}).encode() for name, _ in op.CONTOUR_FILES}
+    new = dict(old, **{'depth-contours.geojson': json.dumps({'name': 'newer', 'provenance': {}}).encode()})
+    hosted = ['1' * 40]
+    pairs = {args.head: old, '1' * 40: old, '2' * 40: new}
+    monkeypatch.setattr(op, 'gh', lambda *_: {'object': {'sha': hosted[0]}})
+    monkeypatch.setattr(op, 'command', lambda *_: b'')
+    monkeypatch.setattr(op, 'blob', lambda commit, path: pairs[commit][path.rsplit('/', 1)[1]])
+    pointer = {'style': {'contours': 'c' * 64}}
+    filed = op.contour_lines(args, pointer)
+    assert 'unchanged from main' in filed
+    hosted[0] = '2' * 40
+    if local == 'missing':
+        with pytest.raises(op.Refusal, match='local layers/contours/contours.geojson is missing'):
+            op.contour_lines(args, pointer)
+        return
+    folder = tmp_path / 'test-region' / 'layers' / 'contours'
+    folder.mkdir(parents=True)
+    for staged_name, local_name in op.CONTOUR_FILES:
+        (folder / local_name).write_bytes(old[staged_name])
+    later = op.contour_lines(args, pointer)
+    assert 'unchanged from main' not in later and '= layers/contours/contours.geojson' in later
+    assert later != filed  # run()'s pre-publication recheck refuses on this difference
 
 
 @pytest.mark.parametrize('legacy', [False, True])
@@ -323,7 +389,7 @@ def test_canonical_pin_requires_matching_named_board(tmp_path, monkeypatch, home
 
 
 @pytest.mark.parametrize('refusal', [None, 'missing draft', 'changed envelope', 'preview asset',
-                                    'uploaded asset', 'scope changed', 'draft changed'])
+                                    'uploaded asset', 'scope changed', 'draft changed', 'contours changed'])
 def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkeypatch, capsys, refusal):
     args = SimpleNamespace(pr=42, head='a' * 40, region=reviewed.pointer['region'], preview_run=321,
                            out=reviewed.release.parents[3], apply=True)
@@ -360,6 +426,11 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
     monkeypatch.setattr(op, 'release_view', lambda name: readback if name == preview_tag else final or None)
     monkeypatch.setattr(op, 'check_tag', lambda *_: None)
     monkeypatch.setattr(op, 'gh', lambda *_: {'object': {'type': 'commit', 'sha': args.head}})
+    # The R8 body's contour line ('' here), then a different line when rechecked before publication
+    # (e.g. hosted main advanced and changed its pair after R8 was filed).
+    contour_reads = ['', 'Contours: moved\n']
+    if refusal == 'contours changed':
+        monkeypatch.setattr(op, 'contour_lines', lambda *_: contour_reads.pop(0) if contour_reads else 'x')
 
     def command(*argv):
         if argv[:4] == ('hermes', 'kanban', '--board', 'skippercast'):
@@ -401,6 +472,10 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
         with pytest.raises(op.Refusal, match='exact draft preview release|local release does not match|draft inventory differs'):
             op.run(args)
         assert not filed and not writes
+    elif refusal == 'contours changed':
+        with pytest.raises(op.Refusal, match='contour check changed since R8 was filed'):
+            op.run(args)
+        assert filed and not writes and labels == {op.TRANSPORT_HOLD}
     elif refusal:
         with pytest.raises(op.Refusal):
             op.run(args)
