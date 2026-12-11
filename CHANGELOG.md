@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): beach and pier answers now read the NWS surf zone forecast's "Thunderstorm Potential" line for every hour of your window. Any words other than "None expected" (for example "Slight chance of thunderstorms") make it "Skip", quoting NWS: no place outside is safe when thunderstorms are in the area. A period with no such line cannot reach "Go". A "Go" now adds "NWS thunderstorm potential: none expected". Every surf zone forecast on file says "None expected", so today's answers keep their decisions. Early, unproven.
+
 - Fish Brain (admin preview): kayak and boat answers now read the GFS model's weather code for every hour of your trip. An hour the model marks as a thunderstorm (WMO codes 95, 96, 99) means "Skip", naming the hour, since NWS says no place outside is safe when thunderstorms are in the area; an hour with no code cannot be a "Go". A "Go" adds "no thunderstorm in the GFS run ... weather code through your return". It is a model reading, not an NWS forecast.
 
 - Fish Brain (admin preview): a beach or pier "Go" now says whether the forecast has rain around your window: the GFS model's rain at the place's forecast point over the whole hours around it (for example "no rain in the forecast at the avila forecast point 08:00-11:00", or how many mm and which hour is wettest). It is a model forecast, not a radar reading, and it never changes the answer. Piers no longer list "rain is not in the frozen forecast" as unchecked when the day was frozen with rain; the served day and week were re-frozen from the same published inputs to carry it.

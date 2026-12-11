@@ -140,8 +140,24 @@ export interface AccessFile {version: string; read_at: string; sources: Record<s
 /** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
 export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
 /** A separate, reviewed local surf check for one shore place: its source, issue time and hourly upper bound (ft).
- *  `headlines`: the issue's hazard headlines as NWS wrote them (wave 2 b: the pier gate reads high surf from them). */
-export interface LocalSurf {source: string; issued_at: string; hours: {t: string; max_ft: number}[]; headlines?: string[]}
+ *  `headlines`: the issue's hazard headlines as NWS wrote them (wave 2 b: the pier gate reads high surf from them).
+ *  `thunder` (wave 2 th): each covered hour's "Thunderstorm Potential" line as NWS wrote it. Absent: not wired (hand-made
+ *  checks); every served check carries it, and then an hour without a line cannot reach go. */
+export interface LocalSurf {source: string; issued_at: string; hours: {t: string; max_ft: number}[]; headlines?: string[]; thunder?: Record<string, string>}
+/** Wave 2 th: the one thunderstorm reading that clears a window, NWS's "None expected". Any other words are a threat. */
+export const NO_THUNDER = /^none expected$/i;
+/** Wave 2 th: the surf zone forecast's thunderstorm lines over a window's hours (fails closed: an hour without a line is
+ *  missing, any words but "None expected" a hazard). 'off': the check carries no thunderstorm lines (not wired). */
+export function thunderGate(surf: LocalSurf | null, hours: readonly {t: string}[]): {status: 'off' | 'pass' | 'missing' | 'hazard'; why: string} {
+  const lines = surf?.thunder;
+  if (!lines || typeof lines !== 'object') return {status: 'off', why: ''};
+  // A known threat outranks a gap: the window skips quoting NWS rather than asking for missing data.
+  const storm = hours.find(h => typeof lines[h.t] === 'string' && !NO_THUNDER.test(lines[h.t]!.trim()));
+  if (storm) return {status: 'hazard', why: `the NWS surf zone forecast gives "${lines[storm.t]!.trim()}" for ${storm.t.slice(11, 16)}: NWS says no place outside is safe when thunderstorms are in the area`};
+  const gap = hours.find(h => typeof lines[h.t] !== 'string');
+  if (gap) return {status: 'missing', why: `the NWS surf zone forecast in force gives no thunderstorm line for ${gap.t.slice(11, 16)}: lightning cannot be ruled out`};
+  return {status: 'pass', why: 'NWS thunderstorm potential: none expected'};
+}
 /** A reviewed bar or harbor-entrance record for one launch: either reviewed not applicable (`applies: false`, standing),
  *  or a current assessment for one date: `clear` over local hours [start, end], or `restricted`. */
 export interface EntranceCheck {source: string; reviewed_at: string; applies: boolean; date?: string; status?: 'clear' | 'restricted'; hours?: {start: string; end: string};
@@ -606,8 +622,10 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
       cands.push({status: 'missing', why: [valid ? 'the local surf check does not cover your whole free time' : 'the local surf check is unnamed, malformed or issued after the replay time'], s, stretch: st, score}); continue;
     }
     const over = bounds.find(x => x!.max_ft > req.surf_limit_ft);
-    cands.push(over ? {status: 'hazard', why: [`the local surf check reaches ${over.max_ft} ft, above your ${req.surf_limit_ft} ft limit`], s, stretch: st, score}
-      : {status: 'pass', why: [], s, stretch: st, score});
+    if (over) { cands.push({status: 'hazard', why: [`the local surf check reaches ${over.max_ft} ft, above your ${req.surf_limit_ft} ft limit`], s, stretch: st, score}); continue; }
+    // Wave 2 th: the same issue's thunderstorm line for every hour of the window.
+    const th = thunderGate(surf, hours);
+    cands.push(th.status === 'hazard' || th.status === 'missing' ? {status: th.status, why: [th.why], s, stretch: st, score} : {status: 'pass', why: [], s, stretch: st, score});
   }
   const search = {checked: cands.length, cap, complete: !capped};
   if (capped) return out('cannot-recommend', [SEARCH_INCOMPLETE(cands.length)], {search});
@@ -634,7 +652,8 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const goUnknowns = [...placed.unknowns, ...(only ? [{id: 'mpa_boundary', why: `this answer is for ${only} only, at least 200 m outside ${areas} on the published CDFW map, not a legal finding; the rest of this beach was not assessed for it, and where the boundary meets the beach is not marked here: check it on the CDFW map before fishing`}] : []),
     ...(named ? [{id: 'stretch', why: `this answer is for ${named} only, the part of this beach that ranked best; the other ${all.length - 1} stretch${all.length > 2 ? 'es' : ''} here may face the waves differently, so fish this part`}] : []),
     ...(tw ? [tw.unknown] : []), ...(!rain && rainKept(inp.day, point) ? [RAIN_GAP] : [])];
-  return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`],
+  const thunder = thunderGate(surf, hoursIn(inp.day, point, best.s, end) ?? []);
+  return {...out('go', [why, `the local surf check stays at or under your ${req.surf_limit_ft} ft limit ${hhmm(best.s)}-${hhmm(end)}${thunder.status === 'pass' ? `; ${thunder.why}` : ''}`, `${best.stretch.substrate} shore, public access: ${best.stretch.access.filter(a => a.public).map(a => a.name).join(', ')}`],
     {...placed, unknowns: goUnknowns, ...(rain ? {rain} : {})}),
     instruction: `Fish the public ${area}${only ? `, only ${only} (at least 200 m outside ${areas}),` : named ? `, ${named},` : ''} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)},
     where: only ? {area, sector: only} : named ? {area, sector: named} : {area}, evidence: goEvidence(inp, ph)};
@@ -919,7 +938,7 @@ const LICENCE = 'no fishing licence is needed on a public pier (14 CCR 1.88); ev
  * rules, CDFW's "closed" listing, NWS marine alerts, the surf zone forecast in force (a High Surf Warning skips any
  * structure: NWS says powerful waves may damage piers and jetties; on a jetty or breakwater any high-surf headline or a
  * zone surf line above the angler's surf limit skips, since waves wash over them), then the angler's gust limit at the
- * nearest forecast point. A pier never inherits a boat or beach call. A go names the structure, the window, the gusts
+ * nearest forecast point, then (wave 2 th) the surf zone forecast's thunderstorm line. A pier never inherits a boat or beach call. A go names the structure, the window, the gusts
  * and the licence rule; the owner's current status stays an unknown.
  */
 export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
@@ -991,6 +1010,9 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
     if (pier.kind !== 'pier' && top > req.surf_limit_ft) {
       cands.push({status: 'hazard', why: [`the zone surf forecast reaches ${top} ft, above your ${req.surf_limit_ft} ft limit on a ${pier.kind}`], s}); continue;
     }
+    // Wave 2 th: the same issue's thunderstorm line for every hour of the window.
+    const th = thunderGate(surf, hours);
+    if (th.status === 'hazard' || th.status === 'missing') { cands.push({status: th.status, why: [th.why], s}); continue; }
     cands.push({status: 'pass', why: [], s, gust, surf: top});
   }
   const search = {checked: cands.length, cap, complete: !capped};
@@ -1005,9 +1027,10 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const advisory = surfHeadline(surf, /HIGH SURF ADVISORY|BEACH HAZARDS/i);
   const tw = takeWords(take.allowed, structure);
   const rain = rainOver(inp.day, point, best.s, end);
+  const thunder = thunderGate(surf, hoursIn(inp.day, point, best.s, end) ?? []);
   const goUnknowns = [...unknowns, ...(tw ? [tw.unknown] : []), ...(!rain && rainOn ? [RAIN_GAP] : [])];
   return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${pier.forecast_point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit`,
-    advisory ? `no NWS High Surf Warning for this zone; it carries "${advisory}"` : 'no NWS high-surf headline for this zone in the surf forecast in force',
+    `${advisory ? `no NWS High Surf Warning for this zone; it carries "${advisory}"` : 'no NWS high-surf headline for this zone in the surf forecast in force'}${thunder.status === 'pass' ? `; ${thunder.why}` : ''}`,
     pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search, unknowns: goUnknowns, ...(rain ? {rain} : {})}),
     instruction: `Fish from ${pier.name} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)}, where: {area: pier.name}, evidence: 'insufficient'};
 }
