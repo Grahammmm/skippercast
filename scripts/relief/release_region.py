@@ -172,10 +172,44 @@ CONTOUR_FILES = (('depth-contours.geojson', 'contours.geojson'),
                  ('depth-contours-overview.geojson', 'contours-overview.geojson'))
 
 
+def main_commit():
+    """Hosted main, not the local origin/main ref (which can be stale); its commit must be in this clone."""
+    main = gh('api', f'{API}/git/ref/heads/main')['object']['sha']
+    require(isinstance(main, str) and SHA.fullmatch(main), 'hosted main does not resolve to a commit')
+    try:
+        command('git', 'cat-file', '-e', f'{main}^{{commit}}')
+    except Refusal:
+        raise Refusal(f'hosted main {main} is not in this clone; git fetch origin, then retry') from None
+    return main
+
+
+def unchanged_contours(args):
+    """R8 line when the candidate's dist contour pair is byte-identical to hosted main's, else ''."""
+    main = main_commit()
+    lines = []
+    for staged_name, _ in CONTOUR_FILES:
+        path = f'dist/regions/{args.region}/{staged_name}'
+        try:
+            staged_raw, main_raw = blob(args.head, path), blob(main, path)
+        except Refusal:
+            return ''
+        if staged_raw != main_raw:
+            return ''
+        lines.append(f'regions/{args.region}/{staged_name} (SHA-256 {hashlib.sha256(staged_raw).hexdigest()})')
+    # No main SHA here: the body (and so the R8 card) stays the same while main moves without touching the
+    # pair, and run() re-derives this line against hosted main again right before publication.
+    return ('Contours (release_region.py checked against hosted main when filed and again before publication): '
+            'unchanged from main: ' + '; '.join(lines)
+            + '. This PR does not change the served contours; local layers/contours is QA evidence, not shipped.\n')
+
+
 def contour_lines(args, pointer):
-    """Staged contour pair = local layers/contours except the preview's expiry stamp; say so for R8."""
+    """Staged contour pair = main's (unchanged) or local layers/contours except the preview's expiry stamp."""
     if (pointer.get('style') or {}).get('contours') is None:
         return ''
+    unchanged = unchanged_contours(args)
+    if unchanged:
+        return unchanged
     lines = []
     for staged_name, local_name in CONTOUR_FILES:
         staged_raw = blob(args.head, f'dist/regions/{args.region}/{staged_name}')
@@ -375,7 +409,8 @@ def run(args):
         return
     origin = preview(args, pointer_bytes, pointer)
     release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
-    title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contour_lines(args, pointer))
+    contours = contour_lines(args, pointer)
+    title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contours)
     if not args.apply:
         if args.review_packet:
             print(json.dumps({'schema': 'sc-preview-review/1', 'region': args.region, 'pr': args.pr,
@@ -414,6 +449,8 @@ def run(args):
         scope()
         code_gate(args)
         recheck_preview()
+        # Hosted main (or the local pair) may have moved since R8 was filed: the same check must still hold.
+        require(contour_lines(args, pointer) == contours, 'contour check changed since R8 was filed; rerun')
         require(review() == run_id, 'R8 changed during preparation')
         require(draft_inventory(tag) == reference_inventory, 'draft inventory changed during preparation')
         scope()
