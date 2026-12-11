@@ -173,7 +173,7 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   wave.hourly.wind_wave_height[1] = 0.3;
   sources['alerts-PZZ670'].checked_at = iso(NOW - 48 * 3600000);
   assert.deepEqual(await scores(), ['–', '–']);
-  assert.match(visible(await page()), /Should I go\? Maybe/);
+  assert.match(visible(await page()), /Should I go\? Can’t tell yet/);
   sql.close();
 });
 
@@ -197,6 +197,41 @@ dbTest('open labels require valid current reviews and a real season range', asyn
 
 
 // ---- the pages through the Worker --------------------------------------------------------
+
+dbTest('missing and mixed forecasts get different answers, with warnings first in both languages', async t => {
+  const {db, sql} = seed();
+  t.after(() => sql.close());
+  const {air, sources, deps} = planningWeather(NOW);
+  air.hourly.wind_speed_10m[2] = 14;
+  air.hourly.wind_gusts_10m[2] = 17;
+  for (const language of ['en', 'es']) {
+    const lead = async feeds => (await portPage({DB: db}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, {...deps, feeds}))
+      .split('id="today-title"')[1].split('</section>')[0];
+    const empty = await lead(async () => null);
+    assert.match(empty, language === 'en' ? /No forecast available/ : /Sin pronóstico disponible/);
+    assert.doesNotMatch(empty, /Maybe|Tal vez/);
+    assert.ok(empty.includes('https://marine.weather.gov/MapClick.php?zoneid=PZZ645'));
+    assert.match(await lead(deps.feeds), language === 'en' ? />Maybe</ : />Tal vez</);
+    sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning', onset: iso(NOW), ends: iso(NOW + 3600000)}];
+    const warning = await lead(url => url.endsWith('intelligence.json') ? null : deps.feeds(url));
+    assert.match(warning, language === 'en' ? />Skip</ : />Mejor no</);
+    sources['alerts-PZZ670'].data.alerts = [];
+  }
+});
+
+dbTest('a fourth reported fish can be the first one with a current open season', async t => {
+  const {db, sql} = seed(), {deps} = planningWeather(NOW);
+  t.after(() => sql.close());
+  sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r1'").run(
+    JSON.stringify(['rockfish', 'salmon', 'halibut'].map(key => ({species_key: key, label: key, kept: 1}))));
+  for (const language of ['en', 'es']) {
+    const page = await portPage({DB: db}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps);
+    const caught = page.split('class="adv-port-catches">')[1].split('</div>')[0];
+    assert.doesNotMatch(caught, /Lingcod/);
+    assert.match(page, /<dt>(?:Fishing|Pesca)<\/dt><dd>10<small>\/10<\/small>/);
+    assert.match(page, language === 'en' ? /Lingcod would be worth checking first/ : /Primero averiguaría por Lingcod/);
+  }
+});
 
 dbTest('the port page renders conditions and seasons, but reports only species from verified first-party catches', async () => {
   noCache();

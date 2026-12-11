@@ -70,7 +70,7 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
         assert.ok(page.includes('<li>' + zone + ' · Gale Warning</li>'));
       } else {
         assert.doesNotMatch(page, /Gale Warning/);
-        if (mode !== 'current') assert.equal(lead, language === 'en' ? 'Maybe' : 'Tal vez');
+        assert.equal(lead, language === 'en' ? 'No forecast available' : 'Sin pronóstico disponible');
       }
       assert.ok(!page.includes(cached[language]), 'the public port must not replay cached SMS text');
     }

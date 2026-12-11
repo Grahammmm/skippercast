@@ -88,12 +88,11 @@ async function recentSpecies(db: D1Database, port: string, date: string, languag
     const page = Object.hasOwn(PAGES, c.species_key) ? PAGES[c.species_key] : undefined;
     if (page && !species.has(c.species_key) && realDate(report.report_date) && [c.kept, c.released].some(n => n !== null && Number.isInteger(n) && n > 0))
       species.set(c.species_key, {key: c.species_key, name: page.names[language], age: daysBetween(report.report_date, date)});
-    if (species.size === 3) return [...species.values()];
   }
   return [...species.values()];
 }
 
-const verdictForRide = (ride: Ride) => ride === 'nice' ? 'go' : ride === 'rough' ? 'skip' : 'maybe';
+const verdictForRide = (ride: Ride) => ride === 'nice' ? 'go' : ride === 'rough' ? 'skip' : ride === 'bumpy' ? 'maybe' : 'unknown';
 const rangeLabel = (range: [number, number] | undefined | null) =>
   range && range[0] >= 0 ? range[0] === range[1] ? String(range[0]) : range.join('–') : null;
 
@@ -130,6 +129,8 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const airLabel = airF === null ? '' : ` · ${clock.format(airAt)}${localDate(airAt, timeZone) === date ? '' : ' ' + dayLabel(addDays(date, 1))}`;
   const window = next ? `${hour.format(next.from)}–${hour.format(next.to + 1)}` : null;
   const choppier = next?.ride === 'nice' ? weather.remaining.find(b => b.ride === 'rough' || b.ride === 'bumpy') : null;
+  const missing = verdict === 'unknown' && !blocks.some(b => b.day) && weather.modelState !== 'held';
+  const forecastUrl = weather.forecastZone ? `https://marine.weather.gov/MapClick.php?zoneid=${encodeURIComponent(weather.forecastZone)}` : 'https://www.weather.gov/marine/';
   const lead = warnings.length ? copy.portAdvisory : weather.thunder ? copy.portThunder : !next ? copy.afterHours
     : weather.modelState === 'held' && feels !== 'rough' ? copy.forecastHeld
     : choppier ? copy.bumpierBy(hour.format(choppier.from)) : copy.portFeel[feels];
@@ -139,7 +140,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const anySeason = states.some(state => state !== 'unknown');
   const list = new Intl.ListFormat(language);
   // Recency applies only to a report from this port and an open season for this species.
-  const eligible = catches.filter(c => states[keys.indexOf(c.key)] === 'open' && c.age >= 0 && c.age < PORT_REPORT_DAYS);
+  const eligible = catches.filter(c => states[keys.indexOf(c.key)] === 'open' && c.age >= 0 && c.age < PORT_REPORT_DAYS).slice(0, 3);
   const candidate = eligible[0];
   const fishing = !candidate || comfort === null || verdict === 'skip' ? null :
     Math.floor(comfort / 2) + (candidate.age < 3 ? 5 : candidate.age < 7 ? 3 : 1);
@@ -153,7 +154,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 </header>
 <section class="adv-card adv-today adv-verdict-${verdict}" aria-labelledby="today-title">
 <h2 id="today-title">${copy.todayHeading}</h2>
-<p><strong class="adv-port-verdict">${copy.portVerdict[verdict]}</strong> ${lead}</p>
+<p><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${missing ? html`<a href="${forecastUrl}">${copy.checkForecast}</a>` : lead}</p>
 </section>
 <dl class="adv-port-ratings">${[fishing, comfort].map((n, i) => html`<div class="${n === null ? 'no-rating' : n < 4 ? 'low-rating' : n < 7 ? 'mid-rating' : 'high-rating'}"><dt>${copy.ratings[i]}</dt><dd>${n ?? '–'}<small>/10</small></dd></div>`)}</dl>
 <dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}</dd></div>`)}</dl>
@@ -164,7 +165,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 <ul class="adv-port-hours">${blocks.map(b => html`<li class="adv-port-${b.ride}"><span>${hour.format(b.from)}</span><strong>${copy.portRide[b.ride]}</strong></li>`)}</ul>
 </section>
 <dl class="adv-card adv-port-lines">
-<div class="adv-port-catches"><dt>${copy.caughtHeading}</dt><dd>${catches.length ? copy.recentCatch(list.format(catches.map(c => c.name)), name) : copy.reportsNone}</dd></div>
+<div class="adv-port-catches"><dt>${copy.caughtHeading}</dt><dd>${catches.length ? copy.recentCatch(list.format(catches.slice(0, 3).map(c => c.name)), name) : copy.reportsNone}</dd></div>
 <div><dt>${copy.feelHeading}</dt><dd>${copy.portFeel[feels]} ${wind && swell && period && period > 0 && window ? copy.rideDetail(window, wind, swell, period) : ''}</dd></div>
 <div><dt>${copy.bitingHeading}</dt><dd>${candidate && candidate.age < 7 ? copy.biteHint(list.format(eligible.filter(c => c.age < 7).map(c => c.name))) : copy.bitingUnknown}</dd></div>
 </dl>

@@ -484,6 +484,7 @@ export interface PageCopy {
   todayHeading: string;
   waterToday: string; caughtHeading: string; feelHeading: string; bitingHeading: string; bitingUnknown: string;
   askFriend: string; askFriendOff: string; howWeKnow: string; marineForecast: string; portAdvisory: string;
+  noForecast: string; checkForecast: string;
   modelAge: (hours: number) => string;
   ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string;
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
@@ -496,7 +497,7 @@ export interface PageCopy {
   portPlanHeading: string; portPlanNote: string; portAccessLink: string;
   portRide: Record<'nice' | 'bumpy' | 'rough' | 'unknown', string>;
   portFeel: Record<'nice' | 'bumpy' | 'rough' | 'unknown', string>;
-  portVerdict: Record<'go' | 'maybe' | 'skip', string>;
+  portVerdict: Record<'go' | 'maybe' | 'skip' | 'unknown', string>;
   reportsHeading: string; reportsNone: string; recentCatch: (species: string, port: string) => string;
 
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
@@ -572,6 +573,8 @@ const PAGES_EN: PageCopy = {
   askFriendOff: 'Ask Fishing Friend · not open yet',
   howWeKnow: 'How we know',
   marineForecast: 'NWS marine forecast and alerts',
+  noForecast: 'No forecast available',
+  checkForecast: 'Check the National Weather Service marine forecast.',
   modelAge: hours => `The older wind or wave forecast was ${hours} h old at the time shown above.`,
   rideBasis: hours => `Wind, swell and comfort · ${hours} · midsize boat`,
   limitedRide: 'The comfort estimate is limited. We’re missing a wind chop reading or a fresh second forecast. The highest we’ll show is 6.',
@@ -600,7 +603,7 @@ const PAGES_EN: PageCopy = {
   portAdvisory: 'There’s a marine advisory for this area today.',
   portRide: {nice: 'Nice', bumpy: 'Bumpy', rough: 'Rough', unknown: 'Unknown'},
   portFeel: {nice: 'Wind and waves look manageable for a midsize boat.', bumpy: 'Wind and waves could make for a bumpy ride.', rough: 'Expect a rough ride in a midsize boat.', unknown: 'We can’t confirm a comfortable window. Check conditions before leaving.'},
-  portVerdict: {go: 'Go', maybe: 'Maybe', skip: 'Skip'},
+  portVerdict: {go: 'Go', maybe: 'Maybe', skip: 'Skip', unknown: 'Can’t tell yet'},
   reportsHeading: 'Skipper reports, last 14 days',
   reportsNone: 'No recent verified catches to share.',
   recentCatch: (species, port) => `Skippers reported ${species} on recent trips out of ${port}.`,
@@ -734,6 +737,8 @@ const PAGES_ES: PageCopy = {
   askFriendOff: 'Fishing Friend · aún no está disponible',
   howWeKnow: 'Cómo lo sabemos',
   marineForecast: 'Pronóstico y avisos marinos del NWS',
+  noForecast: 'Sin pronóstico disponible',
+  checkForecast: 'Consulta el pronóstico del Servicio Meteorológico Nacional para esta zona.',
   modelAge: hours => `El pronóstico más antiguo de viento u oleaje tenía ${hours} h a la hora indicada arriba.`,
   rideBasis: hours => `Viento, oleaje y comodidad · ${hours} · lancha mediana`,
   limitedRide: 'La comodidad es una estimación limitada. Faltan datos del oleaje local o un segundo pronóstico reciente. El máximo es 6.',
@@ -762,7 +767,7 @@ const PAGES_ES: PageCopy = {
   portAdvisory: 'Hay un aviso marino para esta zona hoy.',
   portRide: {nice: 'Cómodo', bumpy: 'Movido', rough: 'Duro', unknown: 'Sin datos'},
   portFeel: {nice: 'El viento y el oleaje parecen manejables para una lancha mediana. Revisa la rampa antes de salir.', bumpy: 'Con ese viento y oleaje, el viaje podría ser movido.', rough: 'Espera un viaje duro en una lancha mediana.', unknown: 'No podemos confirmar un horario cómodo. Revisa las condiciones antes de salir.'},
-  portVerdict: {go: 'Adelante', maybe: 'Tal vez', skip: 'Mejor no'},
+  portVerdict: {go: 'Adelante', maybe: 'Tal vez', skip: 'Mejor no', unknown: 'No está claro'},
   reportsHeading: 'Reportes de capitanes, últimos 14 días',
   reportsNone: 'No hay capturas recientes verificadas para compartir.',
   recentCatch: (species, port) => `Capitanes reportaron ${species} en salidas recientes desde ${port}.`,

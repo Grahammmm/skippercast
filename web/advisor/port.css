@@ -6,6 +6,9 @@
 .adv-verdict-skip { --signal: var(--coral); }
 .adv-verdict-maybe { --signal: var(--amber); }
 .adv-verdict-go { --signal: var(--mint); }
+.adv-verdict-unknown { --signal: var(--blue); }
+.adv-verdict-unknown .adv-port-verdict { font-size: var(--text-28); }
+.adv-page .adv-verdict-unknown a { color: inherit; }
 .adv-today h2 { font-size: var(--text-15); margin-bottom: var(--space-1); }
 .adv-today p { font-size: var(--text-18); line-height: var(--leading-heading); }
 .adv-port-verdict { display: block; font-size: var(--text-40); margin-bottom: var(--space-2); }
