@@ -89,6 +89,23 @@ test('wave 2 (i2): a stretch bent at two headlands is cut at each bend, and each
   }
 });
 
+test('wave 2 (of): a ray crosses a NOAA tile with no served shoreline as what the served side is at its edge', () => {
+  // A straight 400 m beach facing west at lon0, a vertex every 10 m. The screen serves 1 km of sea off it; past that the
+  // tiles are unserved. With land 8 km west the seas from 240-300 are blocked; with none they are open to 20 km. Before
+  // (of), both read unknown: the ray stopped at the first unserved tile under 5 km out.
+  const props = {id: 'unserved', name: 'Unserved', areaId: 'central', substrate: 'sand', shoreClass: '3A', sourceYear: 2006, access: []};
+  const kx = 111_320 * Math.cos(35.4 * Math.PI / 180), lon0 = -120.9, west = q => (lon0 - q[0]) * kx;
+  const line = {type: 'Feature', properties: props, geometry: {type: 'LineString', coordinates: Array.from({length: 41}, (_, i) => [lon0, 35.4 + i * 10 / 110_540])}};
+  const screenWith = (band, far) => q => { const w = west(q); return w <= 0 ? 'land' : w < 1000 - band ? 'water' : w < 1000 ? 'unknown:edge' : far(w); };
+  const fans = at => { const [s] = shoreStretches(line, at); assert.equal(s.normal_deg, 270); return [240, 270, 300].map(b => fanAt(s, b)).join(''); };
+  assert.equal(fans(screenWith(0, w => (w > 8000 ? 'land' : 'unknown:unserved-tile'))), 'xxx', 'land beyond the unserved tiles blocks');
+  assert.equal(fans(screenWith(0, () => 'unknown:unserved-tile')), 'ooo', 'open sea past the served tiles');
+  // A shoreline band at the tile's edge (a line within 25 m of it on the served side): the tile is not known.
+  assert.equal(fans(screenWith(30, () => 'unknown:unserved-tile')), 'uuu', 'a shoreline at the edge leaves the tile unknown');
+  // Entering an unserved tile from land (a headland crossed between two samples) is land, not water.
+  assert.equal(fans(q => { const w = west(q); return w <= 0 || (w > 1040 && w < 1060) ? 'land' : w < 1060 ? 'water' : 'unknown:unserved-tile'; }), 'xxx');
+});
+
 test('Estero Bay: Cayucos and Morro Strand have measured facings and differ in shelter toward the WNW-NW', () => {
   const pick = id => INDEX.shore.filter(s => s.habitat_id === id && s.normal_deg !== null && !s.unknowns.some(u => u.id === 'aspect'));
   const cayucos = pick('cayucos-beach'), strand = pick('morro-strand');
