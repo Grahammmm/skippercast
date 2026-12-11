@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): answers for nearshore rockfish, cabezon and kelp greenling from a rocky shore, jetty or breakwater, and the skiff and kayak answers from a launch, now say what the fish eat (the driver card's bait words); a launch answer also gives the card's depth words (for example gopher rockfish mostly 30-120 ft) and, under Details, the measured stomach studies (gopher rockfish caught from boats at Piedras Blancas and Point Buchon). Beach answers already carried their bait with the tide and light advice. Advice only: no answer changes its call. Early, unproven.
+
 - Port pages open the map with the fishing style you chose on this device. The port layout loads only when you visit a port.
 
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
