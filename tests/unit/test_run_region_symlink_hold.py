@@ -37,7 +37,7 @@ def test_symlinked_rows_are_named_by_source(tmp_path):
     held = RR.symlinked_census_rows(tmp_path, 'fort-bragg-point-arena')
     assert held.startswith('fort-bragg-point-arena: select skipped 3 census rows because their path crosses a symlink '
                            '((no source id) 1, usgs-coned-ca-9181 2; first /data/link/coned_074_019.tif)')
-    assert held.endswith('resolved to the real file (same size and SHA-256): scripts/relief/census_realpaths.py '
+    assert held.endswith(f'resolved to the real file (same size and SHA-256): {RR.CENSUS_REALPATHS_COMMAND} '
                          '--census CENSUS --to NEW, then rerun with the --census/--census-sha256 it prints')
 
 

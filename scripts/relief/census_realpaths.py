@@ -5,7 +5,7 @@ select refuses an input path that crosses a symlink (``symlink input refused``) 
 holds right after select. Census files written before seafloor-data-1 became a symlink still name
 paths through it, so every region built from one holds (Point Arena-Bodega, AGE-2585 427c75c7).
 
-    census_realpaths.py --census CENSUS --to NEW_CENSUS
+    python3 scripts/relief/census_realpaths.py --census CENSUS --to NEW_CENSUS
 
 Each row whose ``path`` crosses a symlink gets the real file's path, but only when that file has the
 row's ``size`` and its SHA-256 equals every hash the row records (``sha256``, ``sha256_receipt``; at

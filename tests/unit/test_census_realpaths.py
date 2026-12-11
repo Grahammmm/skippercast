@@ -2,10 +2,14 @@
 (AGE-828; AGE-2585 427c75c7: Point Arena-Bodega held after select on 12 CoNED rows behind seafloor-data-1)."""
 import hashlib
 import json
+import shlex
+import subprocess
 
 import pytest
 
 from scripts.relief import census_realpaths as CR
+from scripts.relief import run_region as RR
+from tests.unit.test_run_region_symlink_hold import write_selection
 
 
 def tree(tmp_path, body=b'grid-bytes'):
@@ -94,3 +98,19 @@ def test_select_accepts_every_rebound_path(tmp_path):
     to = tmp_path / 'new.json'
     assert CR.main(['--census', str(src), '--to', str(to)]) == 0
     assert select.local_path(json.loads(to.read_bytes())['files'][0]['path']).is_file()
+
+
+def test_the_command_run_region_prints_runs_as_displayed(tmp_path):
+    """#4323 RETURN: the hold named a non-executable script; run the exact displayed argv."""
+    tree(tmp_path)
+    linked = str(tmp_path / 'link' / 'data' / 'a.tif')
+    src = census(tmp_path, [row(linked, b'grid-bytes')])
+    to = tmp_path / 'new.json'
+    write_selection(tmp_path / 'out', 'r', [{'path': linked, 'source_id': 's', 'reason': RR.SYMLINK_SKIP}])
+    held = RR.symlinked_census_rows(tmp_path / 'out', 'r')
+    shown = held.split('(same size and SHA-256): ', 1)[1].split(', then rerun', 1)[0]
+    argv = [{'CENSUS': str(src), 'NEW': str(to)}.get(part, part) for part in shlex.split(shown)]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert f'--census-sha256 {hashlib.sha256(to.read_bytes()).hexdigest()}' in done.stdout
+    assert not CR.crosses_symlink(json.loads(to.read_bytes())['files'][0]['path'])
