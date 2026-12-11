@@ -48,6 +48,24 @@ class _Handler(BaseHTTPRequestHandler):
             status, body = 503, b"busy"
         elif self.path.startswith("/erddap/busy"):
             status, body = 503, b"busy"
+        elif self.path.startswith("/erddap/missing"):  # as an unknown datasetID, answered at once
+            status, body = 404, b"missing"
+        elif self.path.startswith("/erddap/stalled-missing"):  # the same 404, after 20 s on the test's fake clock
+            self.server.advance(20.0)
+            status, body = 404, b"missing"
+        elif self.path.startswith("/erddap/stalled-moved"):  # 20 s (fake clock), then on to a dataset that 404s at once
+            self.server.advance(20.0)
+            self._redirect("https://coastwatch.noaa.gov/erddap/missing" + self.path[len("/erddap/stalled-moved"):])
+            return
+        elif self.path.startswith("/erddap/slow-moved"):  # a slow answer (real clock), then on to coastwatch.noaa.gov
+            self.server.hang_started.set()
+            time.sleep(0.3)
+            self._redirect("https://coastwatch.noaa.gov/erddap/griddap" + self.path[len("/erddap/slow-moved"):])
+            return
+        elif self.path.startswith("/erddap/hang"):  # no answer within the client's timeout
+            self.server.hang_started.set()
+            time.sleep(0.5)
+            status, body = 200, b"{}"
         elif self.path.startswith("/erddap/held-open"):  # a reply held open mid-body until the test lets it finish
             self._held_open_reply(started)
             return
@@ -120,10 +138,12 @@ class PoliteSessionTests(unittest.TestCase):
         self.server.open_gate = threading.Event()
         self.server.open_started = threading.Event()
         self.server.open_released = None
+        self.server.hang_started = threading.Event()
         self.server.robots_status = {}
         self.server.robots_moved = {}
         self.now = [100.0]
         self.slept = []
+        self.server.advance = lambda seconds: self.now.__setitem__(0, self.now[0] + seconds)
 
         def factory(host, port, addresses, context=None, timeout=None):
             return _NamedConnection(host, "127.0.0.1", self.server.server_address[1], timeout=timeout)
@@ -251,6 +271,94 @@ class PoliteSessionTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "backoff")
         self.assertEqual(len(self.server.hits), 2)
         self.net.get("https://erddap.cencoos.org/erddap/a.json")  # other hosts unaffected
+
+    def test_fast_failure_leaves_the_host_open(self):
+        with self.assertRaises(http.HTTPStatusError):
+            self.net.get("https://coastwatch.noaa.gov/erddap/missing/a.json")
+        self.assertEqual(self.net.cooled, set())
+        self.net.get("https://coastwatch.noaa.gov/erddap/griddap/other.json")
+        self.assertEqual(len(self.server.hits), 2)
+
+    def test_slow_failure_leaves_the_host_alone_for_the_run(self):
+        with self.assertRaises(http.HTTPStatusError):
+            self.net.get("https://coastwatch.noaa.gov/erddap/stalled-missing/a.json")
+        self.assertEqual(self.net.cooled, {"coastwatch.noaa.gov"})
+        with self.assertRaises(Skipped) as caught:  # the next region's read costs nothing
+            self.net.get("https://coastwatch.noaa.gov/erddap/griddap/other.json")
+        self.assertEqual(caught.exception.reason, "backoff")
+        self.assertEqual(len(self.server.hits), 1)
+        self.net.get("https://coastwatch.pfeg.noaa.gov/erddap/a.json")  # other hosts unaffected
+
+    def test_timeout_leaves_the_host_alone_for_the_run(self):
+        net = self.real_clock_session(slow_failure=0.05)
+        with self.assertRaises(http.TransportError):
+            net.get("https://coastwatch.noaa.gov/erddap/hang/a.json", timeout=0.1)
+        self.assertEqual(net.cooled, {"coastwatch.noaa.gov"})
+        hits = len(self.server.hits)
+        with self.assertRaises(Skipped) as caught:
+            net.get("https://coastwatch.noaa.gov/erddap/griddap/other.json")
+        self.assertEqual(caught.exception.reason, "backoff")
+        self.assertEqual(len(self.server.hits), hits)
+
+    def test_threads_waiting_on_a_host_are_refused_once_its_slow_read_fails(self):
+        # A's read times out (a slow connection) while B and C queue for the host. A's retry is the only further
+        # connection (the host is held for A's request), A fails -> cooled; B and C never connect.
+        net = self.real_clock_session(slow_failure=0.05)
+        first, a = self.run_threads([lambda: net.get("https://coastwatch.noaa.gov/erddap/hang/a.json", timeout=0.3)])
+        self.assertTrue(self.server.hang_started.wait(5))
+        queued, rest = self.run_threads(
+            [lambda i=i: net.get(f"https://coastwatch.noaa.gov/erddap/griddap/q{i}.json") for i in range(2)])
+        for t in first + queued:
+            t.join(30)
+        self.assertIsInstance(a[0], http.TransportError)
+        self.assertEqual([type(r) for r in rest], [Skipped, Skipped])
+        self.assertEqual({r.reason for r in rest}, {"backoff"})
+        self.assertEqual([p for _h, p, _ua in self.server.hits], ["/erddap/hang/a.json", "/erddap/hang/a.json"])
+
+    def test_slow_hop_then_fast_failure_on_a_redirect_target_cools_the_slow_host(self):
+        with self.assertRaises(http.HTTPStatusError):
+            self.net.get("https://coastwatch.pfeg.noaa.gov/erddap/stalled-moved/a.json")
+        self.assertEqual(self.net.cooled, {"coastwatch.pfeg.noaa.gov"})
+        self.assertEqual(self.host_paths(), [("coastwatch.pfeg.noaa.gov", "/erddap/stalled-moved/a.json"),
+                                             ("coastwatch.noaa.gov", "/erddap/missing/a.json")])
+        self.net.get("https://coastwatch.noaa.gov/erddap/griddap/other.json")  # the fast target stays open
+        with self.assertRaises(Skipped) as caught:
+            self.net.get("https://coastwatch.pfeg.noaa.gov/erddap/griddap/x.json")
+        self.assertEqual(caught.exception.reason, "backoff")
+        self.assertEqual(len(self.server.hits), 3)
+
+    def test_a_request_holding_a_host_is_refused_rather_than_wait_for_another_hold(self):
+        # Two requests each holding one host and asking for the other's would wait on each other for ever.
+        net = self.fake_clock_session()
+        net._held["coastwatch.noaa.gov"] = -1  # another request's hold
+
+        def holding_read():
+            with net._cond:
+                net._held["coastwatch.pfeg.noaa.gov"] = threading.get_ident()
+            return net.get("https://coastwatch.noaa.gov/erddap/griddap/x.json")
+
+        threads, result = self.run_threads([holding_read])
+        threads[0].join(5)
+        self.assertFalse(threads[0].is_alive())
+        self.assertEqual((type(result[0]), result[0].reason), (Skipped, "backoff"))
+        self.assertEqual(self.server.hits, [])
+
+    def test_slow_redirect_refused_onto_a_held_host_still_cools_the_slow_host(self):
+        # A's pfeg hop is slow, then redirects to coastwatch.noaa.gov, which another request holds after a 503: the
+        # hop is refused (Skipped backoff-redirect, not a SourceError). pfeg must still be cooled, and B, queued on
+        # pfeg during A's slow hop, is refused without connecting.
+        net = self.real_clock_session(slow_failure=0.05)
+        net._held["coastwatch.noaa.gov"] = -1  # another request's 503 hold
+        first, a = self.run_threads([lambda: net.get("https://coastwatch.pfeg.noaa.gov/erddap/slow-moved/x.json")])
+        self.assertTrue(self.server.hang_started.wait(5))
+        queued, b = self.run_threads([lambda: net.get("https://coastwatch.pfeg.noaa.gov/erddap/griddap/q.json")])
+        for t in first + queued:
+            t.join(30)
+        self.assertEqual((type(a[0]), a[0].reason), (Skipped, "backoff-redirect"))
+        self.assertEqual(net.cooled, {"coastwatch.pfeg.noaa.gov"})
+        self.assertEqual((type(b[0]), b[0].reason), (Skipped, "backoff"))
+        self.assertEqual(self.host_paths(), [("coastwatch.pfeg.noaa.gov", "/erddap/slow-moved/x.json")])
+        self.assertNotIn("coastwatch.pfeg.noaa.gov", net._held)
 
     def test_503_after_a_redirect_cools_the_host_that_answered(self):
         with self.assertRaises(http.HTTPStatusError):

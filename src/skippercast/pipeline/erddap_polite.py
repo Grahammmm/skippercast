@@ -19,6 +19,15 @@ For every host this session touches, shared by every thread and region of the pr
   reads count too: a lookup whose last hop ends in 429/503 cools the host that answered it, and a lookup never
   connects to a cooled host or to a host another thread's request is holding after a 429/503 (it fails closed for
   that request, reason ``backoff``, and is not cached);
+- a read that fails after one of its connections took at least ``SLOW_FAILURE`` seconds (a timeout, or errors
+  answered slowly) cools the host of that slow connection the same way (on a redirect, the slow host, not a target
+  that then fails fast or a redirect this session refuses), so a host that stops answering costs one slow read per
+  run, not one per region (on 2026-12-10 every coastwatch.noaa.gov read from CI failed after about 30 s, about 2
+  minutes per region, and the daily run hit its 25-minute limit before publishing); a fast failure (a 404 for one
+  dataset) does not. A slow connection
+  holds its host for the asking request until it ends, as a 429/503 does, so the request's own retries are the only
+  further reads of that host meanwhile. A request that holds a host is refused (``backoff``) rather than wait for
+  another request's hold;
 - successful plain GETs kept for the process (every region reads the same dataset metadata once), on top of the
   shared conditional-GET cache (``SKIPPERCAST_HTTP_CACHE``).
 
@@ -40,6 +49,7 @@ HOSTS = frozenset({"coastwatch.noaa.gov", "coastwatch.pfeg.noaa.gov", "erddap.ce
 ERDDAP_PATH = "/erddap/"
 INTERVAL = 5.0  # seconds from the end of one request to a host to the start of the next
 BACKOFF_STATUSES = frozenset({429, 503})
+SLOW_FAILURE = 15.0  # seconds a failed read's connection took before it cools the host; the collector's timeout is 25 s
 USER_AGENT = (f"SkipperCast/{__version__} "
               "(+https://skippercast.com/about; public ocean data intake, at most 1 request per 5 s per host)")
 MEMO_MAX_BYTES = 20_000_000  # bodies kept for the process, in total
@@ -75,8 +85,10 @@ class PoliteSession(FleetSession):
     seconds apart), a process memo and a 429/503 cool-off, safe to share between threads. ``extra_hosts`` are other
     hosts it may read; they keep robots.txt."""
 
-    def __init__(self, extra_hosts=(), *, interval: float = INTERVAL, budget: int = 300, **options: Any):
+    def __init__(self, extra_hosts=(), *, interval: float = INTERVAL, budget: int = 300,
+                 slow_failure: float = SLOW_FAILURE, **options: Any):
         self._tls = threading.local()  # before FleetSession.__init__, which sets _checked / _internal_robots
+        self.slow_failure = slow_failure
         self._lock = threading.Lock()  # memo, budget counters, cooled hosts, gate table
         self._gates: dict[str, threading.Lock] = {}
         self._cond = threading.Condition(self._lock)  # 429/503 holds: host -> the thread whose request got one
@@ -159,9 +171,12 @@ class PoliteSession(FleetSession):
             with self._cond:
                 if self._held.get(host, me) == me:
                     return gate
+                holding = me in self._held.values()
             gate.release()  # the holder's retry needs the gate
             if self._internal_robots:  # a robots.txt read may run under _robots_lock: never wait there, refuse
                 raise self._refuse(f"https://{host}/robots.txt", "backoff", f"{host} answered 429/503 just now")
+            if holding:  # a request holding one host never waits for another's hold (two would wait on each other)
+                raise self._refuse(f"https://{host}/", "backoff", f"{host} is held by another request's retry")
             with self._cond:
                 self._cond.wait_for(lambda: self._held.get(host, me) == me)
 
@@ -196,10 +211,18 @@ class PoliteSession(FleetSession):
                     with self._cond:
                         self._held[host] = threading.get_ident()
 
+            started = self.clock()
             try:
                 yield answered
             finally:
-                self._next[host] = self.clock() + self.interval
+                ended = self.clock()
+                self._next[host] = ended + self.interval
+                if not self._internal_robots and ended - started >= self.slow_failure:
+                    # A slow connection (see SLOW_FAILURE): this host, not the hop that fails, is cooled if the
+                    # request fails, and it is held for this request until then (its retries go on, others wait).
+                    self._tls.slow_hosts.add(host)
+                    with self._cond:
+                        self._held[host] = threading.get_ident()
         finally:
             gate.release()
 
@@ -221,13 +244,16 @@ class PoliteSession(FleetSession):
                 remembered = self._memo.get(url)
             if remembered is not None:
                 return remembered
-        self._tls.url, self._tls.hops, self._tls.host = url, 0, host
+        self._tls.url, self._tls.hops, self._tls.host, self._tls.slow_hosts = url, 0, host, set()
         try:
             response = super()._request(method, url, **options)
-        except http.HTTPStatusError as error:
-            if error.status in BACKOFF_STATUSES:
+        except Exception as error:  # a SourceError, or a refused hop the fleet session turned into Skipped
+            cool = set(self._tls.slow_hosts)  # every host whose connection was slow in this request
+            if isinstance(error, http.HTTPStatusError) and error.status in BACKOFF_STATUSES:
+                cool.add(self._tls.host)  # the host of the last hop: the one that answered 429/503
+            if cool:
                 with self._lock:
-                    self.cooled.add(self._tls.host)  # the host of the last hop: the one that answered
+                    self.cooled |= cool
             raise
         finally:
             self._release_holds()  # after cooling, so threads that waited on the hold see it
