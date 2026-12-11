@@ -98,6 +98,14 @@ def test_replace_refuses_without_served_contours_of_this_region(packet, served):
         producer.verified_inputs(env, root.name, pin, served, replace=True)
 
 
+def test_replace_refuses_a_candidate_that_drops_the_served_survey_key(packet):
+    # Shelter Cove's first fine build ran without --survey: its pointer had no survey_detail while the served one had.
+    root, env, pin = packet
+    served = _served(root.name, contours='8' * 64) | {'survey_detail': {'wire': {}, 'decoded': {}}}
+    with pytest.raises(ValueError, match='rebuild with --survey'):
+        producer.verified_inputs(env, root.name, pin, served, replace=True)
+
+
 @pytest.mark.parametrize('relative', [producer.DETAIL, producer.OVERVIEW])
 def test_changed_contour_refuses_before_creating_output(tmp_path, monkeypatch, packet, relative):
     root, env, pin = packet

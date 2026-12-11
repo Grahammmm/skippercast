@@ -100,6 +100,10 @@ def verified_inputs(review, region, pin, served=None, replace=False):
                    envelope_sha256=pin, release_sha256=v.release_sha256,
                    bytes=archive['bytes'], sha256=archive['sha256'], **envelope.survey_pointer_member(release))
     package.validate_schema(pointer, package.pointer_schema())
+    # A replacement must not silently drop the served survey key (a fine build run without --survey).
+    # survey_gap may go: a fine detail with no tier-none area ships no gap companion.
+    if replace and 'survey_detail' in (served or {}) and 'survey_detail' not in pointer:
+        raise ValueError('the served pointer has survey_detail and the candidate has none; rebuild with --survey')
     return pointer, pair
 
 
