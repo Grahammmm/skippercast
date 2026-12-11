@@ -78,8 +78,85 @@ def test_served_terrain_only_pointer_becomes_rollback_lineage(packet):
 @pytest.mark.parametrize('served', [_served('crescent-city', contours='8' * 64), _served('other-coast')])
 def test_refuses_a_served_pointer_with_contours_or_of_another_region(packet, served):
     root, env, pin = packet
-    with pytest.raises(ValueError, match='not a first contour preview'):
+    with pytest.raises(ValueError, match='not a first contour preview|another region'):
         producer.verified_inputs(env, root.name, pin, served)
+
+
+def test_replace_keeps_a_served_contour_pointer_as_lineage(packet):
+    # A fine rebuild of a served contour region (Shelter Cove, AGE-828) replaces pointer and contours.
+    root, env, pin = packet
+    served = _served(root.name, contours='8' * 64)
+    pointer, _ = producer.verified_inputs(env, root.name, pin, served, replace=True)
+    assert pointer['previous'] == {key: served[key] for key in (
+        'generation', 'release_sha256', 'envelope_sha256', 'sha256', 'style')}
+
+
+@pytest.mark.parametrize('served', [None, _served('crescent-city'), _served('other-coast', contours='8' * 64)])
+def test_replace_refuses_without_served_contours_of_this_region(packet, served):
+    root, env, pin = packet
+    with pytest.raises(ValueError, match='--replace needs a served pointer with contours|another region'):
+        producer.verified_inputs(env, root.name, pin, served, replace=True)
+
+
+def test_replace_refuses_a_candidate_that_drops_the_served_survey_key(packet):
+    # Shelter Cove's first fine build ran without --survey: its pointer had no survey_detail while the served one had.
+    root, env, pin = packet
+    served = _served(root.name, contours='8' * 64) | {'survey_detail': {'wire': {}, 'decoded': {}}}
+    with pytest.raises(ValueError, match='rebuild with --survey'):
+        producer.verified_inputs(env, root.name, pin, served, replace=True)
+
+
+def _detail_only_candidate(root, monkeypatch, tiers):
+    """The candidate's verified detail (decoded form, pinned) with one feature per tier; no gap companion."""
+    features = [{'type': 'Feature', 'properties': {'tier': tier, 'sources': [] if tier == 'none' else ['s']},
+                 'geometry': {'type': 'Point', 'coordinates': [-124.1, 41.7]}} for tier in tiers]
+    raw = (json.dumps({'type': 'FeatureCollection', 'features': features}, sort_keys=True,
+                      separators=(',', ':')) + '\n').encode()
+    path = root / producer.survey_delivery.DECODED_PATH
+    path.parent.mkdir(parents=True)
+    path.write_bytes(raw)
+    pins = {'decoded': {'sha256': producer.receipts.sha256_bytes(raw), 'bytes': len(raw)}, 'wire': {}}
+    monkeypatch.setattr(producer.envelope, 'survey_pointer_member', lambda _: {'survey_detail': pins})
+
+
+def _served_with_gap(region):
+    return _served(region, contours='8' * 64) | {'survey_detail': {'wire': {}, 'decoded': {}},
+                                                 'survey_gap': {'wire': {}, 'decoded': {}}}
+
+
+def test_replace_refuses_dropping_the_served_gap_while_the_detail_has_no_survey_areas(packet, monkeypatch):
+    # The Chart draws the no-survey hatch with Layers closed only from the gap companion (Sol RETURN on #4281).
+    root, env, pin = packet
+    _detail_only_candidate(root, monkeypatch, ['high', 'none'])
+    with pytest.raises(ValueError, match='still has no-survey areas'):
+        producer.verified_inputs(env, root.name, pin, _served_with_gap(root.name), replace=True)
+
+
+def test_replace_may_drop_the_served_gap_when_the_detail_has_no_survey_area_left(packet, monkeypatch):
+    # Shelter Cove / Fort Bragg: the fine detail covers the whole region, so survey_gap ships no companion.
+    root, env, pin = packet
+    _detail_only_candidate(root, monkeypatch, ['high', 'low'])
+    pointer, _ = producer.verified_inputs(env, root.name, pin, _served_with_gap(root.name), replace=True)
+    assert 'survey_detail' in pointer and 'survey_gap' not in pointer
+
+
+def test_replace_refuses_a_detail_that_differs_from_its_pins(packet, monkeypatch):
+    root, env, pin = packet
+    _detail_only_candidate(root, monkeypatch, ['high'])
+    (root / producer.survey_delivery.DECODED_PATH).write_bytes(b'{}\n')
+    with pytest.raises(ValueError, match='survey detail bytes differ'):
+        producer.verified_inputs(env, root.name, pin, _served_with_gap(root.name), replace=True)
+
+
+def test_replace_may_keep_the_served_contours_but_must_change_the_pointer():
+    # Fort Bragg resumed with --survey after #4258 dropped its survey layers: same contours, new pointer.
+    paths = {'p', 'd', 'chart', 'sources'}
+    assert producer.candidate_paths_ok({'p'}, paths, 'p', replace=True)
+    assert producer.candidate_paths_ok({'p', 'd', 'chart'}, paths, 'p', replace=True)
+    assert not producer.candidate_paths_ok({'d'}, paths, 'p', replace=True)
+    assert not producer.candidate_paths_ok({'p', 'elsewhere'}, paths, 'p', replace=True)
+    assert not producer.candidate_paths_ok({'p'}, paths, 'p', replace=False)
+    assert producer.candidate_paths_ok(paths, paths, 'p', replace=False)
 
 
 @pytest.mark.parametrize('relative', [producer.DETAIL, producer.OVERVIEW])

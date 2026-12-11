@@ -18,7 +18,7 @@ from scripts import build_sources_register as sources  # noqa: E402
 from scripts.relief import morro_stage_controller as controller  # noqa: E402
 from scripts.relief.central_region_packet_compare import _link, _read_stage  # noqa: E402
 from skippercast.platform import build as platform  # noqa: E402
-from skippercast.relief import envelope, package, qa as relief_qa, receipts, stage_regions  # noqa: E402
+from skippercast.relief import envelope, package, qa as relief_qa, receipts, stage_regions, survey_delivery  # noqa: E402
 
 ORIGIN = 'https://github.com/Grahammmm/skippercast.git'
 DETAIL = 'layers/contours/contours.geojson'
@@ -46,19 +46,27 @@ def checked_output(root, stage, relative):
     return raw
 
 
-def lineage(served, region):
-    """Rollback lineage for a candidate that replaces a served terrain-only pointer (as envelope.build_pointer)."""
+def lineage(served, region, replace=False):
+    """Rollback lineage for a candidate that replaces a served pointer (as envelope.build_pointer).
+
+    Without replace the served pointer must be terrain-only (a first contour preview). With replace it must
+    already have contours: a rebuild of a served contour region (fine nearshore detail) replaces both."""
     if served is None:
+        if replace:
+            raise ValueError('--replace needs a served pointer with contours')
         return None
-    if served.get('region') != region or (served.get('style') or {}).get('contours') is not None:
-        raise ValueError('the served pointer is another region or already has contours; not a first contour preview')
+    if served.get('region') != region:
+        raise ValueError('the served pointer is another region')
+    if ((served.get('style') or {}).get('contours') is not None) != replace:
+        raise ValueError('--replace needs a served pointer with contours' if replace else
+                         'the served pointer already has contours; not a first contour preview (use --replace)')
     prior = {key: served[key] for key in ('generation', 'release_sha256', 'envelope_sha256', 'sha256')}
     if 'style' in served:
         prior['style'] = served['style']
     return prior
 
 
-def verified_inputs(review, region, pin, served=None):
+def verified_inputs(review, region, pin, served=None, replace=False):
     v = envelope.verify_artifacts(review)
     root = review.parents[2]
     if (v.envelope_sha256, v.release['region']) != (pin, region):
@@ -87,11 +95,30 @@ def verified_inputs(review, region, pin, served=None):
     archive, = (row for row in v.layers if row['path'] == package.ARCHIVE)
     # The existing wire schema requires this status literal. It is not an R8 verdict.
     pointer = {key: release[key] for key in (*package.METADATA, 'generation', 'digest_root_sha256', 'style')}
-    pointer.update(schema='sc-relief-pointer/1', status='reviewed', private=False, previous=lineage(served, region),
+    pointer.update(schema='sc-relief-pointer/1', status='reviewed', private=False,
+                   previous=lineage(served, region, replace),
                    envelope_sha256=pin, release_sha256=v.release_sha256,
                    bytes=archive['bytes'], sha256=archive['sha256'], **envelope.survey_pointer_member(release))
     package.validate_schema(pointer, package.pointer_schema())
+    # A replacement must not silently drop the served survey key (a fine build run without --survey).
+    # survey_gap may go only when the fine detail has no tier-none area left (no_survey_left).
+    if replace and 'survey_detail' in (served or {}) and 'survey_detail' not in pointer:
+        raise ValueError('the served pointer has survey_detail and the candidate has none; rebuild with --survey')
+    if replace and 'survey_gap' in (served or {}) and 'survey_gap' not in pointer:
+        no_survey_left(root, pointer['survey_detail'])
     return pointer, pair
+
+
+def no_survey_left(root, pins):
+    """A replacement may drop the served gap companion only when its detail has no tier-none area left: the Chart
+    draws the no-survey hatch with Layers closed from that companion alone (package.check_survey allows a detail
+    without one)."""
+    raw = package.artifact_path(root, survey_delivery.DECODED_PATH).read_bytes()
+    if (receipts.sha256_bytes(raw), len(raw)) != (pins['decoded']['sha256'], pins['decoded']['bytes']):
+        raise ValueError('survey detail bytes differ from the release pins')
+    if any((feature.get('properties') or {}).get('tier') == 'none' for feature in json.loads(raw)['features']):
+        raise ValueError('the served pointer has survey_gap and the candidate detail still has no-survey areas; '
+                         'rebuild with --survey detail-and-gap')
 
 
 def rebuild_fish_brain(tree):
@@ -102,7 +129,16 @@ def rebuild_fish_brain(tree):
     return {controller.FISH_BRAIN} if git(tree, 'diff', '--name-only', '--', controller.FISH_BRAIN) else set()
 
 
-def assemble(root, base, region, review, pin, out):
+def candidate_paths_ok(changed, paths, ptr, replace):
+    """A first preview changes exactly its paths. A replacement changes the pointer and may leave the rest as
+    served: region.json, the Sources page, and the contours when only the survey layers were rebuilt (Fort Bragg
+    resumed with --survey after #4258 dropped them: same contours, new pointer)."""
+    if not replace:
+        return changed == paths
+    return changed <= paths and ptr in changed
+
+
+def assemble(root, base, region, review, pin, out, replace=False):
     root = root.resolve(strict=True)
     if len(review.parents) < 3 or review.absolute() != review.resolve(strict=True):
         raise ValueError('use the canonical envelope path')
@@ -113,13 +149,13 @@ def assemble(root, base, region, review, pin, out):
     if stage_regions.read(region, root) != stage_regions.StageRegion('central', 'fit-whole-line', False):
         raise ValueError('expected a protected Central whole-line contour declaration')
     ptr, detail = controller.preview.pointer_path(region), controller.preview.contours_path(region)
-    if git(root, 'ls-tree', base, '--', detail):
-        raise ValueError('not a first relief and contour preview')
+    if bool(git(root, 'ls-tree', base, '--', detail)) != replace:
+        raise ValueError('--replace needs served contours' if replace else 'not a first relief and contour preview')
     # A region served terrain-only (Fort Bragg) gets its first contours here: the candidate replaces that pointer
-    # and records it as rollback lineage; a pointer that already has contours is refused in lineage().
+    # and records it as rollback lineage; a pointer that already has contours needs --replace (lineage()).
     served = (package.decode_document(git(root, 'show', f'{base}:{ptr}').encode())
               if git(root, 'ls-tree', base, '--', ptr) else None)
-    pointer, pair = verified_inputs(review, region, pin, served)
+    pointer, pair = verified_inputs(review, region, pin, served, replace)
     chart = [f'dist/regions/{region}/{name}' for name in controller.CONTOUR_FILES]
     paths = {ptr, detail, *chart, f'dist/regions/{region}/region.json', 'dist/sources.html'}
     with tempfile.TemporaryDirectory(dir=out.parent, prefix='.first-central-preview-') as scratch:
@@ -129,7 +165,7 @@ def assemble(root, base, region, review, pin, out):
         git(tree, 'checkout', '--quiet', '--detach', base)
         with (tree / ptr).open('w' if served else 'x', encoding='utf-8') as stream:
             stream.write(json.dumps(pointer, sort_keys=True, indent=2) + '\n')
-        with (tree / detail).open('xb') as stream:
+        with (tree / detail).open('wb' if replace else 'xb') as stream:
             stream.write(pair[0])
         platform.build(tree)
         if sources.main(['--root', str(tree)]) or sources.main(['--root', str(tree), '--check']):
@@ -141,9 +177,11 @@ def assemble(root, base, region, review, pin, out):
             if generated['features'] != package.decode_document(raw)['features']:
                 raise ValueError(f'published contours differ from pinned features: {path}')
         git(tree, 'add', '--', *sorted(paths))
-        if (set(git(tree, 'diff', '--cached', '--name-only').splitlines()) != paths
-                or git(tree, 'diff', '--name-only') or git(tree, 'ls-files', '--others', '--exclude-standard')):
+        changed = set(git(tree, 'diff', '--cached', '--name-only').splitlines())
+        if not candidate_paths_ok(changed, paths, ptr, replace) or git(tree, 'diff', '--name-only') \
+                or git(tree, 'ls-files', '--others', '--exclude-standard'):
             raise ValueError('candidate does not change exactly the first-preview paths')
+        paths = changed
         git(tree, 'diff', '--cached', '--check')
         result = Path(scratch) / 'result'
         result.mkdir(mode=0o700)
@@ -174,9 +212,12 @@ def main(argv=None):
     parser.add_argument('--envelope', type=Path, required=True)
     parser.add_argument('--envelope-sha256', required=True)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--replace', action='store_true',
+                        help='replace a served pointer AND its contours (a fine rebuild of a served contour region)')
     args = parser.parse_args(argv)
     try:
-        record = assemble(args.controller, args.base, args.region, args.envelope, args.envelope_sha256, args.out)
+        record = assemble(args.controller, args.base, args.region, args.envelope, args.envelope_sha256, args.out,
+                          args.replace)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, sources.RegisterError) as exc:
         print(f'FIRST CENTRAL PREVIEW REFUSED: {exc}', file=sys.stderr)
         return 2
