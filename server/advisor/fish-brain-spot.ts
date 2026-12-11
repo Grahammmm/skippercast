@@ -11,7 +11,8 @@
 // and unknowns, labelled early, unproven. Vetoes:
 //  - do-not-target: the rules table has every target species closed, or the place lies inside a protected area;
 //  - skip: an active alert over the trip, a personal limit (range, fuel, free time, wind, sea), a reviewed entrance
-//    restriction, a hazardous offshore bar estimate on a crossing (wave 2 e3), or a material wave train
+//    restriction, a hazardous offshore bar estimate on a crossing (wave 2 e3), a thunderstorm in the wind model's weather
+//    code over a kayak or boat trip (wave 2 tl), or a material wave train
 //    that is open and head-on to the beach and higher offshore than the angler's surf limit (a conservative veto only:
 //    offshore waves never clear a beach; a head-on train whose shelter fan is mixed or unknown counts as open, since
 //    neither earns a lee advantage);
@@ -108,7 +109,9 @@ export interface WavePart {kind: string; ft: number; s: number | null; from: num
 export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust_kt: number | null; wind_from: number | null; wave_ft: number | null; parts: WavePart[];
   undirected?: Omit<WavePart, 'from'>[]; systems?: WaveSystems;
   /** Wave 2 rn: the wind model run's rain in mm over the hour before `t`, when the day was frozen with it. */
-  rain_mm?: number | null}
+  rain_mm?: number | null;
+  /** Wave 2 tl: the wind model run's WMO weather code for the hour, when the day was frozen with it. */
+  wx_code?: number | null}
 export interface WaveSystems {at: string; total_ft: number; unlisted: number; fields: {ft: number; s: number | null; from: number}[]}
 export interface FrozenDay {
   /** `as_of`: the latest of the forecast issue and the day's alert and closure checks; a replay runs as of it. */
@@ -306,6 +309,24 @@ export function rainOver(day: FrozenDay, point: string, s: number, e: number): s
   if (total === 0) return `no rain in the forecast ${at} (${run})`;
   const top = got.reduce((a, b) => (b.mm > a.mm ? b : a));
   return `${mmWords(total)} of rain in the forecast ${at}; the wettest hour ends ${hhmm(top.end)} (${mmWords(top.mm)}) (${run})`;
+}
+
+/** Wave 2 tl (AGE-2378): the WMO weather codes for a thunderstorm (95 slight or moderate; 96 and 99 with hail). */
+export const THUNDER_WMO: ReadonlySet<number> = new Set([95, 96, 99]);
+/**
+ * Wave 2 tl (AGE-2378): the wind model's weather code over a trip's hours at its forecast point (the same hours its wind
+ * and wave limits read). Fails closed: on a day frozen with a code series, an hour without a whole-number code is
+ * missing and a thunderstorm code is a hazard (NWS: no place outside is safe when thunderstorms are in the area). 'off':
+ * the day was frozen without codes, so the answer is as before. A model reading, not an NWS forecast.
+ */
+export function thunderCode(day: FrozenDay, point: string, hours: readonly DayHour[]): {status: 'off' | 'pass' | 'missing' | 'hazard'; why: string} {
+  if (!(day.points[point]?.hours ?? []).some(h => Object.hasOwn(h, 'wx_code'))) return {status: 'off', why: ''};
+  const run = day.models?.wind?.run ? `GFS run ${day.models.wind.run.slice(0, 13).replace('T', ' ')}Z` : 'GFS';
+  const gap = hours.find(h => !Number.isInteger(h.wx_code));
+  if (gap) return {status: 'missing', why: `the frozen forecast has no weather code for ${gap.t.slice(11, 16)} of your trip at the ${point} forecast point: a thunderstorm cannot be ruled out`};
+  const storm = hours.find(h => THUNDER_WMO.has(h.wx_code!));
+  if (storm) return {status: 'hazard', why: `the ${run} weather code marks a thunderstorm at the ${point} forecast point at ${storm.t.slice(11, 16)} (WMO ${storm.wx_code}; a model reading, not an NWS forecast): NWS says no place outside is safe when thunderstorms are in the area`};
+  return {status: 'pass', why: `no thunderstorm in the ${run} weather code through your return`};
 }
 
 /** Status of the zone's alert check and any alert active over [s, e). */
@@ -771,7 +792,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
     return out('skip', ['your paddle speed, paddle range or wind and sea limits could not be read']);
   const speed = req.mode === 'kayak' ? req.paddle_kt : req.speed_kt;
   type Cand = {status: Status; why: string[]; cell: SeaCell; s: number; trip?: NonNullable<SpotResult['trip']>; fish?: [number, number]; ret?: number; gust?: number; wave?: number; period?: number | null;
-    paddle?: NonNullable<SpotResult['paddle']>; bar?: BarCrossing | null; hx?: Unknown | null};
+    paddle?: NonNullable<SpotResult['paddle']>; bar?: BarCrossing | null; hx?: Unknown | null; wx?: string};
   const cands: Cand[] = [];
   const cap = capOf(inp);
   let capped = false;
@@ -800,6 +821,10 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
       const from = epochAt(inp.day, c.forecast_point, s), to = epochAt(inp.day, c.forecast_point, s + total);
       const active = alertGate(inp.day, 'coastal', at, from, to).active;
       if (active) { cands.push({status: 'hazard', why: [active.replace('your free time', 'your trip')], cell: c, s}); continue; }
+      // Wave 2 tl: the model's thunderstorm code over the trip's hours (off on a day frozen without codes).
+      const storm = thunderCode(inp.day, c.forecast_point, hours);
+      if (storm.status === 'hazard' || storm.status === 'missing') { cands.push({status: storm.status, why: [storm.why], cell: c, s}); continue; }
+      const wx = storm.status === 'pass' ? `; ${storm.why}` : '';
       if (req.mode === 'kayak') {
         const up = epochAt(inp.day, c.forecast_point, s + half), back = epochAt(inp.day, c.forecast_point, ret);
         if (up === null || back === null || sunAltitude(up, c.centre) < SUNRISE_ALT || sunAltitude(back, c.centre) < SUNRISE_ALT) {
@@ -823,7 +848,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
         const gate = entranceGate(entrance, req, at, s, s + total, fits);
         if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s, bar: bx}); continue; }
         if (hx?.status === 'missing') { cands.push({status: 'missing', why: [...hx.why, fits], cell: c, s}); continue; }
-        cands.push({status: 'pass', why: [], cell: c, s, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null,
+        cands.push({status: 'pass', why: [], cell: c, s, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null, wx,
           paddle: {round_trip_nmi: nmi, paddle_min: 2 * leg, max_wind_kt: r1(wind), max_gust_kt: r1(gust), max_wave_ft: r1(wave)}});
         continue;
       }
@@ -844,7 +869,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
       const gate = entranceGate(entrance, req, at, s, s + total);
       if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s, bar: bx}); continue; }
       if (hx?.status === 'missing') { cands.push({status: 'missing', why: [...hx.why, fits], cell: c, s}); continue; }
-      cands.push({status: 'pass', why: [], cell: c, s, trip: {...trip, max_gust_kt: r1(gust), max_wave_ft: r1(wave)}, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null});
+      cands.push({status: 'pass', why: [], cell: c, s, trip: {...trip, max_gust_kt: r1(gust), max_wave_ft: r1(wave)}, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null, wx});
     }
   }
   const search = {checked: cands.length, cap, complete: !capped};
@@ -865,7 +890,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
     const p = best.paddle!;
     return {...out('go', [
       `a ${p.round_trip_nmi} nmi round-trip paddle at ${req.paddle_kt} kt (about ${p.paddle_min} min), inside your ${req.range_nmi} nmi paddle range`,
-      `sustained wind up to ${p.max_wind_kt} kt (gusts ${p.max_gust_kt} kt) through your return by ${hhmm(best.ret!)}, under your ${req.max_wind_kt} kt limit and below Small Craft Advisory strength`,
+      `sustained wind up to ${p.max_wind_kt} kt (gusts ${p.max_gust_kt} kt) through your return by ${hhmm(best.ret!)}, under your ${req.max_wind_kt} kt limit and below Small Craft Advisory strength${best.wx ?? ''}`,
       `offshore waves up to ${p.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${open}`],
       {habitat: ph, search, unknowns: goUnknowns}),
       instruction: `From ${best.cell.launch_name}, paddle to the public ${best.cell.area} (${best.cell.sector}) and bottom-fish on ${req.date}, ${hhmm(f0)}-${hhmm(f1)} Pacific; be back by ${hhmm(best.ret!)}.`,
@@ -873,7 +898,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
   }
   return {...out('go', [
     `uses about ${t.fuel_gal} of the ${spendable} gal you can spend (${t.round_trip_nmi} nmi round trip by water), leaving your ${req.reserve_gal} gal reserve`,
-    `gusts up to ${t.max_gust_kt} kt through your return by ${hhmm(best.ret!)}, under your ${req.max_gust_kt} kt limit`,
+    `gusts up to ${t.max_gust_kt} kt through your return by ${hhmm(best.ret!)}, under your ${req.max_gust_kt} kt limit${best.wx ?? ''}`,
     `offshore waves up to ${t.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${open}`],
     {habitat: ph, search, unknowns: goUnknowns}),
     instruction: `From ${best.cell.launch_name}, bottom-fish the public ${best.cell.area} (${best.cell.sector}) on ${req.date}, ${hhmm(f0)}-${hhmm(f1)} Pacific; return by ${hhmm(best.ret!)}.`,
