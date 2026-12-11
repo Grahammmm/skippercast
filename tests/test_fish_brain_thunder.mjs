@@ -1,8 +1,9 @@
 // Fish Brain wave 2 th (AGE-2378): the NWS surf zone forecast's "Thunderstorm Potential" line as a beach and pier gate.
 // Contracts: (1) each period's line is read from the issue's verbatim text (a wrapped line joined), and every committed
 // issue gives one for every period; (2) the served local surf check carries each covered hour's line, a threat winning
-// where two periods meet; (3) a beach or pier go names "none expected" for its window; any other words for an hour of
-// the window skip it, quoting NWS; an hour without a line cannot reach go; (4) a hand-made check without lines (not
+// where two periods meet and a period without a line leaving the hour missing otherwise; (3) a beach or pier go names
+// "none expected" for its window; any other words for an hour of the window skip it, quoting NWS, even when another
+// hour has no line; an hour without a line cannot reach go; (4) a hand-made check without lines (not
 // wired) answers exactly as before. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -50,6 +51,7 @@ test('wave 2 th: the served check carries every covered hour\'s line, and a thre
   assert.equal(thunderGate(s, [a]).status, 'pass');
   assert.deepEqual(thunderGate(s, [a, b]), {status: 'hazard', why: `the NWS surf zone forecast gives "${STORM}" for 09:00: NWS says no place outside is safe when thunderstorms are in the area`});
   assert.equal(thunderGate(s, [{t: '2026-12-10T10:00:00-08:00'}]).status, 'missing');
+  assert.equal(thunderGate(s, [{t: '2026-12-10T07:00:00-08:00'}, b]).status, 'hazard', 'a known threat outranks a missing hour');
   assert.equal(thunderGate({}, [a]).status, 'off');
   assert.equal(thunderGate(null, [a]).status, 'off');
   // Two periods meeting at 09:00: the hour takes the threat, whichever period comes first.
@@ -90,4 +92,31 @@ test('wave 2 th: a pier go names "none expected"; a thunderstorm line in the win
   const hole = pier(t => (t === '10:00' ? null : 'None expected'));
   assert.equal(hole.decision, 'cannot-recommend');
   assert.match(hole.reasons[0], /gives no thunderstorm line for 10:00: lightning cannot be ruled out/);
+});
+
+test('wave 2 th: where a period without a line meets one, the hour stays missing unless a threat is named; the window follows', () => {
+  const served = localSurfAt(SURF, INDEX, day.as_of)['cayucos-beach'].hours.map(h => h.t).sort();
+  const ten = served.find(t => t.startsWith(`${DAY.date}T10:00`));
+  const line = {facing: null, facing_deg: null, text: '2 feet', max_ft: 2};
+  const text = (wide, narrow) => ['CAZ340-100000-', 'X-', '', '.WIDE...', 'Surf Height...................2 feet.', ...(wide ? [`Thunderstorm Potential........${wide}.`] : []),
+    '', '.NARROW...', 'Surf Height...................2 feet.', ...(narrow ? [`Thunderstorm Potential........${narrow}.`] : []), ''].join('\n');
+  // WIDE covers every served hour, NARROW only 10:00; both period orders.
+  const mk = (wide, narrow, flip) => {
+    const periods = [{name: 'WIDE', start: '', end: '', hours: served, lines: [line]}, {name: 'NARROW', start: '', end: '', hours: [ten], lines: [line]}];
+    return {version: 'test', places: {'cayucos-beach': 'CAZ340'}, issues: [{id: 'x', office: 'KLOX', issued_at: '2026-12-09T00:00:00Z', expires: null,
+      zones: ['CAZ340'], product_sha256: '', dropped: [], text: text(wide, narrow), periods: flip ? periods.reverse() : periods}]};
+  };
+  for (const flip of [false, true]) {
+    const gap = mk('None expected', null, flip), th = localSurfAt(gap, INDEX, day.as_of)['cayucos-beach'].thunder;
+    assert.deepEqual(Object.keys(th).sort(), served.filter(t => t !== ten), `flip ${flip}: 10:00 is missing, the rest none expected`);
+    const ans = shore(gap);
+    assert.equal(ans.decision, 'cannot-recommend', `flip ${flip}: ${ans.reasons.join(' | ')}`);
+    assert.match(ans.reasons.join(' | '), /no thunderstorm line for 10:00: lightning cannot be ruled out/);
+    // A threat outranks the gap: WIDE has no line, NARROW names a storm at 10:00.
+    const storm = mk(null, STORM, flip), ts = localSurfAt(storm, INDEX, day.as_of)['cayucos-beach'].thunder;
+    assert.deepEqual(ts, {[ten]: STORM}, `flip ${flip}`);
+    const sk = shore(storm);
+    assert.equal(sk.decision, 'skip', `flip ${flip}: ${sk.reasons.join(' | ')}`);
+    assert.match(sk.reasons[0], /^the NWS surf zone forecast gives "Slight chance of thunderstorms" for 10:00: NWS says no place outside is safe/);
+  }
 });

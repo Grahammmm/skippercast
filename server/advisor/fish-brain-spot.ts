@@ -148,10 +148,11 @@ export const NO_THUNDER = /^none expected$/i;
 export function thunderGate(surf: LocalSurf | null, hours: readonly {t: string}[]): {status: 'off' | 'pass' | 'missing' | 'hazard'; why: string} {
   const lines = surf?.thunder;
   if (!lines || typeof lines !== 'object') return {status: 'off', why: ''};
+  // A known threat outranks a gap: the window skips quoting NWS rather than asking for missing data.
+  const storm = hours.find(h => typeof lines[h.t] === 'string' && !NO_THUNDER.test(lines[h.t]!.trim()));
+  if (storm) return {status: 'hazard', why: `the NWS surf zone forecast gives "${lines[storm.t]!.trim()}" for ${storm.t.slice(11, 16)}: NWS says no place outside is safe when thunderstorms are in the area`};
   const gap = hours.find(h => typeof lines[h.t] !== 'string');
   if (gap) return {status: 'missing', why: `the NWS surf zone forecast in force gives no thunderstorm line for ${gap.t.slice(11, 16)}: lightning cannot be ruled out`};
-  const storm = hours.find(h => !NO_THUNDER.test(lines[h.t]!.trim()));
-  if (storm) return {status: 'hazard', why: `the NWS surf zone forecast gives "${lines[storm.t]!.trim()}" for ${storm.t.slice(11, 16)}: NWS says no place outside is safe when thunderstorms are in the area`};
   return {status: 'pass', why: 'NWS thunderstorm potential: none expected'};
 }
 /** A reviewed bar or harbor-entrance record for one launch: either reviewed not applicable (`applies: false`, standing),

@@ -74,7 +74,8 @@ export function thunderOf(text: string): Map<string, string> {
 
 /** FB04's local surf checks as of a replay time, keyed by place id; a place with no issue in force is absent. A shore
  *  place needs a measured facing; a pier, jetty or breakwater (wave 2 b) takes the highest line, its facing unmeasured.
- *  Wave 2 th: `thunder` holds each covered hour's thunderstorm line (a threat outranks "None expected" when periods meet). */
+ *  Wave 2 th: `thunder` holds each covered hour's thunderstorm line (a threat outranks "None expected" when periods meet;
+ *  an hour a period covers without a line is left out, so it reads missing, unless another period names a threat). */
 export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): Record<string, LocalSurf> {
   const at = Date.parse(asOf), out: Record<string, LocalSurf> = {};
   if (!Number.isFinite(at)) return out;
@@ -82,7 +83,7 @@ export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): R
   for (const [place, zone] of Object.entries(surf.places)) {
     const issue = issueAt(surf, zone, at), stretches = measured(index, place);
     if (!issue || (!stretches.length && !piers.has(place))) continue;
-    const facings = new Set<string>(), hours = new Map<string, number>(), thunder: Record<string, string> = {}, storms = thunderOf(issue.text);
+    const facings = new Set<string>(), hours = new Map<string, number>(), thunder: Record<string, string> = {}, gaps = new Set<string>(), storms = thunderOf(issue.text);
     let widest = false;
     for (const p of issue.periods) {
       const {lines, by_facing} = linesFor(p, stretches);
@@ -92,10 +93,13 @@ export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): R
       const storm = storms.get(p.name);
       for (const t of p.hours) {
         hours.set(t, Math.max(hours.get(t) ?? 0, top));
-        if (storm && (!thunder[t] || NO_THUNDER.test(thunder[t]!))) thunder[t] = storm;
+        if (!storm) gaps.add(t);
+        else if (!thunder[t] || NO_THUNDER.test(thunder[t]!)) thunder[t] = storm;
       }
     }
     if (!hours.size) continue;
+    // An hour a period covers without a line stays missing, unless another period names a threat for it.
+    for (const t of gaps) if (thunder[t] && NO_THUNDER.test(thunder[t]!)) delete thunder[t];
     const what = [facings.size ? `the ${[...facings].join(' and ')}-facing beach line${facings.size > 1 ? 's' : ''} (by measured facing)` : null,
       widest ? (stretches.length ? 'the highest line where facing does not narrow it' : 'the highest line (facing not measured here)') : null].filter(Boolean).join('; ');
     out[place] = {source: `NWS Surf Zone Forecast ${issue.office} ${zone}, ${what}`,
