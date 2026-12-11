@@ -115,6 +115,15 @@ def rebuild_fish_brain(tree):
     return {controller.FISH_BRAIN} if git(tree, 'diff', '--name-only', '--', controller.FISH_BRAIN) else set()
 
 
+def candidate_paths_ok(changed, paths, ptr, replace):
+    """A first preview changes exactly its paths. A replacement changes the pointer and may leave the rest as
+    served: region.json, the Sources page, and the contours when only the survey layers were rebuilt (Fort Bragg
+    resumed with --survey after #4258 dropped them: same contours, new pointer)."""
+    if not replace:
+        return changed == paths
+    return changed <= paths and ptr in changed
+
+
 def assemble(root, base, region, review, pin, out, replace=False):
     root = root.resolve(strict=True)
     if len(review.parents) < 3 or review.absolute() != review.resolve(strict=True):
@@ -155,9 +164,8 @@ def assemble(root, base, region, review, pin, out, replace=False):
                 raise ValueError(f'published contours differ from pinned features: {path}')
         git(tree, 'add', '--', *sorted(paths))
         changed = set(git(tree, 'diff', '--cached', '--name-only').splitlines())
-        # A replacement may leave region.json or the Sources page as served; pointer and contours must change.
-        ok = changed <= paths and {ptr, detail} <= changed if replace else changed == paths
-        if not ok or git(tree, 'diff', '--name-only') or git(tree, 'ls-files', '--others', '--exclude-standard'):
+        if not candidate_paths_ok(changed, paths, ptr, replace) or git(tree, 'diff', '--name-only') \
+                or git(tree, 'ls-files', '--others', '--exclude-standard'):
             raise ValueError('candidate does not change exactly the first-preview paths')
         paths = changed
         git(tree, 'diff', '--cached', '--check')

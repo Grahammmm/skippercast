@@ -106,6 +106,17 @@ def test_replace_refuses_a_candidate_that_drops_the_served_survey_key(packet):
         producer.verified_inputs(env, root.name, pin, served, replace=True)
 
 
+def test_replace_may_keep_the_served_contours_but_must_change_the_pointer():
+    # Fort Bragg resumed with --survey after #4258 dropped its survey layers: same contours, new pointer.
+    paths = {'p', 'd', 'chart', 'sources'}
+    assert producer.candidate_paths_ok({'p'}, paths, 'p', replace=True)
+    assert producer.candidate_paths_ok({'p', 'd', 'chart'}, paths, 'p', replace=True)
+    assert not producer.candidate_paths_ok({'d'}, paths, 'p', replace=True)
+    assert not producer.candidate_paths_ok({'p', 'elsewhere'}, paths, 'p', replace=True)
+    assert not producer.candidate_paths_ok({'p'}, paths, 'p', replace=False)
+    assert producer.candidate_paths_ok(paths, paths, 'p', replace=False)
+
+
 @pytest.mark.parametrize('relative', [producer.DETAIL, producer.OVERVIEW])
 def test_changed_contour_refuses_before_creating_output(tmp_path, monkeypatch, packet, relative):
     root, env, pin = packet
