@@ -822,9 +822,11 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
       const from = epochAt(inp.day, c.forecast_point, s), to = epochAt(inp.day, c.forecast_point, s + total);
       const active = alertGate(inp.day, 'coastal', at, from, to).active;
       if (active) { cands.push({status: 'hazard', why: [active.replace('your free time', 'your trip')], cell: c, s}); continue; }
-      // Wave 2 tl: the model's thunderstorm code over the trip's hours (off on a day frozen without codes).
+      // Wave 2 tl: the model's thunderstorm code over the trip's hours (off on a day frozen without codes). A storm skips
+      // here; a missing code waits until every other hazard check has run, then stops the go (wxGap).
       const storm = thunderCode(inp.day, c.forecast_point, hours);
-      if (storm.status === 'hazard' || storm.status === 'missing') { cands.push({status: storm.status, why: [storm.why], cell: c, s}); continue; }
+      if (storm.status === 'hazard') { cands.push({status: 'hazard', why: [storm.why], cell: c, s}); continue; }
+      const wxGap = storm.status === 'missing' ? storm.why : null;
       const wx = storm.status === 'pass' ? `; ${storm.why}` : '';
       if (req.mode === 'kayak') {
         const up = epochAt(inp.day, c.forecast_point, s + half), back = epochAt(inp.day, c.forecast_point, ret);
@@ -849,6 +851,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
         const gate = entranceGate(entrance, req, at, s, s + total, fits);
         if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s, bar: bx}); continue; }
         if (hx?.status === 'missing') { cands.push({status: 'missing', why: [...hx.why, fits], cell: c, s}); continue; }
+        if (wxGap) { cands.push({status: 'missing', why: [wxGap], cell: c, s}); continue; }
         cands.push({status: 'pass', why: [], cell: c, s, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null, wx,
           paddle: {round_trip_nmi: nmi, paddle_min: 2 * leg, max_wind_kt: r1(wind), max_gust_kt: r1(gust), max_wave_ft: r1(wave)}});
         continue;
@@ -870,6 +873,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
       const gate = entranceGate(entrance, req, at, s, s + total);
       if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s, bar: bx}); continue; }
       if (hx?.status === 'missing') { cands.push({status: 'missing', why: [...hx.why, fits], cell: c, s}); continue; }
+      if (wxGap) { cands.push({status: 'missing', why: [wxGap], cell: c, s}); continue; }
       cands.push({status: 'pass', why: [], cell: c, s, trip: {...trip, max_gust_kt: r1(gust), max_wave_ft: r1(wave)}, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null, wx});
     }
   }

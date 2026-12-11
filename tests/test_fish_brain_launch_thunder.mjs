@@ -2,7 +2,7 @@
 // Contracts: (1) the day freeze keeps the GFS run's hourly WMO weather code as wx_code when the feed publishes it (a missing
 // value is null), and freezes exactly as before when it does not; (2) on a day frozen with codes, a kayak or boat trip whose
 // hours carry a thunderstorm code (95, 96, 99) is skipped with the hour and the code named, even when another hour has no
-// code, and otherwise an hour without a code cannot reach go (fails closed); (3) a go says the code shows no thunderstorm through the return; (4) a day frozen
+// code, and otherwise an hour without a code cannot reach go (fails closed) and never hides a wind, gust or wave hazard; (3) a go says the code shows no thunderstorm through the return; (4) a day frozen
 // without codes answers exactly as before. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -92,6 +92,26 @@ test('wave 2 tl: a trip with both a missing hour and a thunderstorm hour is skip
     const ans = run(req, mixed);
     assert.equal(ans.decision, 'skip', `${req.mode}: ${ans.reasons.join(' | ')}`);
     assert.match(ans.reasons[0], /weather code marks a thunderstorm at the avila forecast point at \d\d:00 \(WMO 95;/);
+  }
+});
+
+test('wave 2 tl: a missing weather code never hides a wind, gust or wave hazard on a kayak or boat trip', () => {
+  /** Every point's hours carry no weather code (null) plus `over` (e.g. wind far above every limit). */
+  const gapWith = over => {
+    const d = dayWith(() => null);
+    for (const p of Object.values(d.points)) p.hours = p.hours.map(h => ({...h, ...over}));
+    return d;
+  };
+  const cases = [
+    [KAYAK, {wind_kt: 30, gust_kt: 35}, /^sustained wind reaches 30 kt by \d\d:00, Small Craft Advisory strength/],
+    [KAYAK, {wave_ft: 12}, /^offshore seas reach 12 ft during the paddle, Small Craft Advisory strength/],
+    [SKIFF, {gust_kt: 45}, /^gusts reach 45 kt by \d\d:00 before you could be back, over your \d+ kt limit$/],
+    [SKIFF, {wave_ft: 20}, /^offshore waves reach 20 ft during the trip, over your [\d.]+ ft limit$/],
+  ];
+  for (const [req, over, why] of cases) {
+    const ans = run(req, gapWith(over));
+    assert.equal(ans.decision, 'skip', `${req.mode} ${JSON.stringify(over)}: ${ans.reasons.join(' | ')}`);
+    assert.match(ans.reasons[0], why);
   }
 });
 
