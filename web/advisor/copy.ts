@@ -497,6 +497,8 @@ export interface PageCopy {
   noTake: string; noSeasonDates: string; bagValue: (n: number) => string;
   catchesHeading: string; catchesNone: string; catchesNote: string;
   strategyHeading: string; strategyNone: string; strategyLanguageNote: string; rig: string; baitOrLure: string; where: string; when: string; howTo: string;
+  releaseTitle: (name: string) => string; releaseReminder: string; releaseSource: string;
+  methodReviews: (gear: string, search: string) => string;
   sourcesHeading: string;
   boatTitle: (boat: string) => string; boatDescription: (boat: string, port: string) => string;
   verified: string; unverified: string; unverifiedNote: string; landing: (landing: string, port: string) => string;
@@ -598,6 +600,10 @@ const PAGES_EN: PageCopy = {
   catchesNone: 'No recent verified skipper reports for this species.',
   catchesNote: 'From verified skipper reports. Open a port for local conditions and seasons.',
   strategyHeading: 'How it is fished',
+  releaseTitle: name => `${name} identification and release`,
+  releaseReminder: 'Don’t target or keep this fish. If you catch one by accident, release it.',
+  releaseSource: 'Check the current CDFW groundfish rules.',
+  methodReviews: (gear, search) => `SkipperCast reviewed the boat guide on ${gear} and the search tips on ${search}.`,
   strategyNone: 'No method notes for this species yet.',
   strategyLanguageNote: '',
   rig: 'Rig',
@@ -730,6 +736,10 @@ const PAGES_ES: PageCopy = {
   catchesNone: 'No hay reportes recientes de capitanes verificados para esta especie.',
   catchesNote: 'Según reportes de capitanes verificados. Abre un puerto para ver las condiciones y temporadas locales.',
   strategyHeading: 'Cómo se pesca',
+  releaseTitle: name => `${name} · Identificación y liberación`,
+  releaseReminder: 'Evita pescar esta especie. Si la capturas por accidente, suéltala.',
+  releaseSource: 'Consulta las reglas vigentes del CDFW para peces de fondo.',
+  methodReviews: (gear, search) => `SkipperCast revisó la guía de pesca en lancha el ${gear} y los consejos de búsqueda el ${search}.`,
   strategyNone: 'Aún no hay notas de pesca para esta especie.',
   strategyLanguageNote: 'Las notas de pesca están en inglés.',
   rig: 'Aparejo',

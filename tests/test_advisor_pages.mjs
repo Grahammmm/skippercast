@@ -297,6 +297,66 @@ dbTest('the species page: names, cues and look-alikes, the rules card at #rules 
   assert.equal(speciesPageKey('unicorn'), null);
 });
 
+dbTest('release reminders replace conflicting group limits, fishing methods and catch locations in both languages', async () => {
+  noCache();
+  const {db, sql} = seed();
+  const reports = ['bronzespotted', 'cowcod', 'quillback', 'yelloweye'];
+  sql.prepare("UPDATE advisor_rules SET status='active' WHERE species_key='rockfish'").run();
+  sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r1'").run(
+    JSON.stringify(reports.map(key => ({species_key: key, label: key, kept: null, released: 1}))));
+  const page = async (key, lang = 'en') => {
+    const response = await get(`/species/${key}?lang=${lang}`, {PUBLIC_PAGES_ENABLED: 'true', DB: db});
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  for (const key of reports) for (const language of ['en', 'es']) {
+    const body = await page(key, language);
+    assert.match(body, /id="id-title"/);
+    assert.match(body, /id="rules"/);
+    assert.ok(body.indexOf('id="rules"') < body.indexOf('id="about-title"'));
+    assert.equal(body.match(/id="rules"/g)?.length, 1);
+    assert.match(visible(body), language === 'es' ? /suéltala/ : /Don’t target or keep/);
+    assert.match(body, /href="https:\/\/wildlife.ca.gov\/Fishing\/Ocean\/Regulations\/Groundfish-Summary"/);
+    assert.doesNotMatch(body, /strategy-title|catches-title|href="\/ports\/|RCG complex|dropper-loop|recent catches|capturas recientes/i);
+  }
+  assert.match(await page('canary'), /strategy-title/, 'the canary sublimit is not a release flag');
+  sql.prepare("UPDATE advisor_rules SET species_key='cowcod', species_label='Cowcod', bag_limit=0 WHERE id='rule-ling'").run();
+  assert.match(visible(await page('cowcod')), /No take/);
+  sql.prepare("UPDATE advisor_rules SET bag_limit=3 WHERE id='rule-ling'").run();
+  assert.doesNotMatch(visible(await page('cowcod')), /3 per angler/);
+  sql.close();
+});
+
+dbTest('the rules card preserves annual leap days and withholds malformed ranges', async () => {
+  noCache();
+  const {sql, db} = seed();
+  const card = async (start, end) => {
+    sql.prepare("UPDATE advisor_rules SET season_open=?, season_close=? WHERE id='rule-ling'").run(start, end);
+    const response = await get('/species/lingcod', {...ON, DB: db});
+    assert.equal(response.status, 200);
+    return visible((await response.text()).split('id="rules"')[1].split('</section>')[0]);
+  };
+  assert.match(await card('02-29', '03-31'), /Feb 29 to Mar 31/);
+  assert.match(await card('11-01', '02-01'), /Nov 1 to Feb 1/);
+  assert.match(await card('2026-10-20', '2027-01-31'), /Oct 20, 2026 to Jan 31, 2027/);
+  for (const pair of [['02-30', '07-01'], ['04-01', '2026-10-31'], ['13-30', '01-31'], ['2026-10-01', '2026-04-01']]) {
+    assert.match(await card(...pair), /Under review.*No season dates on file/);
+  }
+  sql.close();
+});
+
+dbTest('static fishing tips never announce an opener or replace the dated gear and bag rules', async () => {
+  noCache();
+  const {sql, db} = seed();
+  for (const key of ['lobster', 'sheephead', 'white-seabass', 'whitefish', 'salmon', 'pacific-halibut', 'dungeness']) {
+    const body = await (await get(`/species/${key}`, {...ON, DB: db})).text();
+    const tips = visible(body.split('id="strategy-title"')[1].split('</section>')[0]);
+    assert.doesNotMatch(tips, /next scheduled opening|one-fish limit|year-round legal|reviewed 2026|one rod per angler|no more than two|trap with required|not lawful recreational/i, key);
+    assert.match(tips, /SkipperCast reviewed the boat guide/, key);
+  }
+  sql.close();
+});
+
 dbTest('Spanish by ?lang=es or Accept-Language, with its own cache entry', async () => {
   const store = fakeCache();
   try {
