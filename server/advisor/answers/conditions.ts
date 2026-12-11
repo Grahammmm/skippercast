@@ -120,10 +120,10 @@ export function singleDay(text: string | null | undefined, now: number, tz = PAC
 type Feed = any;
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 /** `end` is the model's meta.data_end_time: an hour after it reads unknown, as web/map/forecast-grid.ts sample() does (the end itself is still read). */
-function sample(data: Feed, key: string, time: number, unit: string, end: number | null = null): number | null {
+export function forecastSample(data: Feed, key: string, time: number, unit: string, end: number | null = null): number | null {
   const h = data?.hourly, i = Array.isArray(h?.time) ? h.time.indexOf(time) : -1;
   if (end !== null && time > end) return null;
-  if (data?.hourly_units?.[key] !== unit || data?.hourly_units?.time !== 'unixtime' || i < 0 || !finite(h?.[key]?.[i])) return null;
+  if (data?.hourly_units?.[key] !== unit || data?.hourly_units?.time !== 'unixtime' || i < 0 || !Array.isArray(h?.[key]) || !finite(h[key][i])) return null;
   return h[key][i];
 }
 
@@ -142,7 +142,7 @@ export interface Hour extends FeedHour {time: number}
 /** One hour at one forecast point: GFS wind and GFS-Wave partitions, with ECMWF wind and WAM seas as the second opinion. */
 export function readHour(feed: Feed, point: number, time: number): Hour {
   const m = feed?.forecast?.models ?? {};
-  const at = (id: string, key: string, unit: string) => m[id]?.error ? null : sample(m[id]?.data?.[point], key, time, unit, finite(m[id]?.meta?.data_end_time) ? m[id].meta.data_end_time : null);
+  const at = (id: string, key: string, unit: string) => m[id]?.error ? null : forecastSample(m[id]?.data?.[point], key, time, unit, finite(m[id]?.meta?.data_end_time) ? m[id].meta.data_end_time : null);
   const period = at('ncep_gfswave016', 'wave_period', 's');
   const valid = period === null || period > 0;
   return {
@@ -251,19 +251,37 @@ export const UNRATED_HOURS = /^\d+ of \d+ hours have no forecast/;
  */
 export function windowConditions(feed: Feed, region: Region, pointId: string, date: string, window: Window = WINDOW, boat: BoatFactors | null = null, advisories: readonly {event: string}[] = [], advisoriesChecked = true,
   stale: readonly string[] = []): DayConditions {
+  return windowsAt(feed, region, pointId)(date, window, boat, advisories, advisoriesChecked, stale);
+}
+
+/** Reuse a validated point's local calendar across the windows in a single request.
+ * The index belongs to this feed and time zone only. Each window still uses the
+ * same hourly samples and scoring as a one-off conditions answer. */
+export function windowsAt(feed: Feed, region: Region, pointId: string) {
+  const point = region.forecast_points.findIndex(p => p.id === pointId);
+  const error = point < 0 || feed?.region_id !== region.id ? 'regional forecast unavailable'
+    : !forecastPointsMatch(feed, region) ? 'forecast locations do not match this regional release' : null;
+  const byDate = new Map<string, {hour: number; time: number}[]>();
+  const times = feed?.forecast?.models?.gfs_global?.data?.[point]?.hourly?.time;
+  if (!error && Array.isArray(times)) for (const time of times) {
+    if (!finite(time) || !Number.isFinite(new Date(time * 1000).getTime())) continue;
+    const {date, hour} = localParts(time * 1000, region.timezone);
+    const day = byDate.get(date) ?? [];
+    day.push({time, hour});
+    byDate.set(date, day);
+  }
+  return (date: string, window: Window, boat: BoatFactors | null, advisories: readonly {event: string}[], advisoriesChecked: boolean, stale: readonly string[]) => {
+    const hours = (byDate.get(date) ?? []).filter(t => t.hour >= window.start && t.hour <= window.end).map(t => readHour(feed, point, t.time));
+    return rateWindow(region, date, window, boat, advisories, advisoriesChecked, stale, hours, error);
+  };
+}
+
+function rateWindow(region: Region, date: string, window: Window, boat: BoatFactors | null, advisories: readonly {event: string}[],
+  advisoriesChecked: boolean, stale: readonly string[], hours: Hour[], error: string | null): DayConditions {
   const base = {date, window: `${String(window.start).padStart(2, '0')}:00-${String(window.end).padStart(2, '0')}:00`, comfort_for: boat ? OWN_BOAT_PHRASE : BOAT_PHRASE};
   const empty = (reason: string): DayConditions => ({...base, available: false, reason, wind_kt: null, wind_from: null, gusts_kt: null, seas_ft: null, sea_period_s: null,
     swell_ft: null, swell_period_s: null, swell_from: null, comfort: COMFORT_WORD.unknown, models_agree: null});
-  const point = region.forecast_points.findIndex(p => p.id === pointId);
-  if (point < 0 || feed?.region_id !== region.id) return empty('regional forecast unavailable');
-  if (!forecastPointsMatch(feed, region)) return empty('forecast locations do not match this regional release');
-  const times: number[] = (feed?.forecast?.models?.gfs_global?.data?.[point]?.hourly?.time ?? []).filter((t: unknown) => {
-    if (!finite(t)) return false;
-    const p = localParts(t * 1000, region.timezone);
-    return p.date === date && p.hour >= window.start && p.hour <= window.end;
-  });
-  if (!times.length) return empty('the forecast does not cover this window yet');
-  const hours = times.map(t => readHour(feed, point, t));
+  if (error || !hours.length) return empty(error ?? 'the forecast does not cover this window yet');
   // Cached timestamps are not measurements; only readHour's validated samples count.
   if (!hours.some(h => [h.wind, h.gust, h.wind_from, h.sea, h.sea_period, h.chop, h.chop_period,
     h.swell, h.swell_period, h.swell_from, h.secondary, h.secondary_from, h.other_wind, h.other_gust, h.other_sea].some(finite))) {

@@ -15,6 +15,16 @@ export interface StationSource {
   readonly data?: unknown;
 }
 
+// Shared by map pins and the Worker. Keep the clocks independent of the map's DOM types.
+export const STATION_OBSERVATION_STALE_HOURS = 3;
+export const STATION_PREDICTION_STALE_HOURS = 36;
+export const stationClock = (v: unknown): number => typeof v === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(v) ? Date.parse(v) : NaN;
+export function readingState(at: unknown, now: number, limit: number, retained = false): 'fresh' | 'stale' | 'unavailable' {
+  const t = stationClock(at);
+  if (!Number.isFinite(t) || t > now + 5 * 60_000) return 'unavailable';
+  return retained || now - t > limit ? 'stale' : 'fresh';
+}
+
 export interface SourceStation {
   /** The station the reading came from. */
   readonly id: string;

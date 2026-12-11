@@ -2,7 +2,8 @@
 // Pure model; no acquisition, station discovery, or inferred positions.
 import type {County, Report} from '../../packages/coast/src/types.ts';
 import type {RegionalDailyFeed, RegionalSource} from '../brief/types.ts';
-import {ndbcStationURL, sourceStation, tidePredictionURL} from '../station-label.ts';
+import {ndbcStationURL, sourceStation, tidePredictionURL, stationClock, readingState, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../station-label.ts';
+export {stationClock, readingState, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS};
 import type {ChartMark} from './coastline.ts';
 import {FT_PER_M, KT_PER_MS} from '../units.ts';
 import {cp, esDecimal, esStamp, joinParts, type MarkCopyPart} from '../mark-copy.ts';
@@ -24,16 +25,7 @@ export const activeTideChoice = (regionId: string, tideChoice: TideChoice | null
   tideChoice && tideChoice.regionId === regionId && tideChoice.chosen && tideChoice.chosen !== tideChoice.defaultStation ? tideChoice.chosen : null;
 export const STATION_BASIS = 'NOAA NDBC buoy observations and CO-OPS tide predictions at station point locations (no grid), including CDIP/Scripps buoys served by NDBC. Locations remain visible; observations older than 3 hours and predictions retrieved over 36 hours ago are labelled stale, with last-good values and original times retained. Missing or invalid clocks are unavailable. CDIP MOP model sites use the bound report only: samples within 90 minutes of the selected hour, withheld after 48 hours from issue or 3 hours from retrieval. Model sites are not observing buoys. Choosing a different tide station in the Brief labels the region-default CO-OPS pin and keeps every pin on its own values; a chosen station not drawn here is named in the layer note, and the chosen reading is never shown against another pin.';
 const HOUR = 3_600_000;
-// The stale thresholds the pins apply. web/map/freshness.ts publishes these same numbers in the legend.
-export const STATION_OBSERVATION_STALE_HOURS = 3;
-export const STATION_PREDICTION_STALE_HOURS = 36;
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-export const stationClock = (v: unknown): number => typeof v === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(v) ? Date.parse(v) : NaN;
-export function readingState(at: unknown, now: number, limit: number, retained = false): 'fresh' | 'stale' | 'unavailable' {
-  const t = stationClock(at);
-  if (!finite(t) || t > now + 5 * 60_000) return 'unavailable';
-  return retained || now - t > limit ? 'stale' : 'fresh';
-}
 export function configuredStations(stations: StationConfig = {}): StationIdentity[] {
   const found = new Map<string, StationIdentity>();
   for (const role of ['tide', 'nearshore_buoy', 'offshore_buoy'] as const) {
