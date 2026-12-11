@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): beach and pier answers now read the NWS surf zone forecast's "Thunderstorm Potential" line for every hour of your window. Any words other than "None expected" (for example "Slight chance of thunderstorms") make it "Skip", quoting NWS: no place outside is safe when thunderstorms are in the area. A period with no such line cannot reach "Go". A "Go" now adds "NWS thunderstorm potential: none expected". Every surf zone forecast on file says "None expected", so today's answers keep their decisions. Early, unproven.
+
 - Fish Brain (admin preview): a beach or pier "Go" now says whether the forecast has rain around your window: the GFS model's rain at the place's forecast point over the whole hours around it (for example "no rain in the forecast at the avila forecast point 08:00-11:00", or how many mm and which hour is wettest). It is a model forecast, not a radar reading, and it never changes the answer. Piers no longer list "rain is not in the frozen forecast" as unchecked when the day was frozen with rain; the served day and week were re-frozen from the same published inputs to carry it.
 
 - Fish Brain (admin preview): the Guadalupe-Nipomo Dunes National Wildlife Refuge answer follows the Refuge's current Rules and Policies page (moved to fws.gov/locations/...; the old link returned 404). The page says fishing can be conducted from the beach and that from March 1 to September 30 anglers walk in the intertidal zone below the wrack/kelp line, so the answer no longer reads "Cannot recommend" for March to September; it names that rule and the trails-and-roads rule all year, with the date they were read (12-11). Today's answers keep their decisions. Early, unproven.
