@@ -21,9 +21,10 @@ For every host this session touches, shared by every thread and region of the pr
   that request, reason ``backoff``, and is not cached);
 - a read that fails after one of its connections took at least ``SLOW_FAILURE`` seconds (a timeout, or errors
   answered slowly) cools the host of that slow connection the same way (on a redirect, the slow host, not a target
-  that then fails fast), so a host that stops answering costs one slow read per run, not one per region (on
-  2026-12-10 every coastwatch.noaa.gov read from CI failed after about 30 s, about 2 minutes per region, and the daily
-  run hit its 25-minute limit before publishing); a fast failure (a 404 for one dataset) does not. A slow connection
+  that then fails fast or a redirect this session refuses), so a host that stops answering costs one slow read per
+  run, not one per region (on 2026-12-10 every coastwatch.noaa.gov read from CI failed after about 30 s, about 2
+  minutes per region, and the daily run hit its 25-minute limit before publishing); a fast failure (a 404 for one
+  dataset) does not. A slow connection
   holds its host for the asking request until it ends, as a 429/503 does, so the request's own retries are the only
   further reads of that host meanwhile. A request that holds a host is refused (``backoff``) rather than wait for
   another request's hold;
@@ -246,7 +247,7 @@ class PoliteSession(FleetSession):
         self._tls.url, self._tls.hops, self._tls.host, self._tls.slow_hosts = url, 0, host, set()
         try:
             response = super()._request(method, url, **options)
-        except http.SourceError as error:
+        except Exception as error:  # a SourceError, or a refused hop the fleet session turned into Skipped
             cool = set(self._tls.slow_hosts)  # every host whose connection was slow in this request
             if isinstance(error, http.HTTPStatusError) and error.status in BACKOFF_STATUSES:
                 cool.add(self._tls.host)  # the host of the last hop: the one that answered 429/503

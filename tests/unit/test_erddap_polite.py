@@ -57,6 +57,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.server.advance(20.0)
             self._redirect("https://coastwatch.noaa.gov/erddap/missing" + self.path[len("/erddap/stalled-moved"):])
             return
+        elif self.path.startswith("/erddap/slow-moved"):  # a slow answer (real clock), then on to coastwatch.noaa.gov
+            self.server.hang_started.set()
+            time.sleep(0.3)
+            self._redirect("https://coastwatch.noaa.gov/erddap/griddap" + self.path[len("/erddap/slow-moved"):])
+            return
         elif self.path.startswith("/erddap/hang"):  # no answer within the client's timeout
             self.server.hang_started.set()
             time.sleep(0.5)
@@ -337,6 +342,23 @@ class PoliteSessionTests(unittest.TestCase):
         self.assertFalse(threads[0].is_alive())
         self.assertEqual((type(result[0]), result[0].reason), (Skipped, "backoff"))
         self.assertEqual(self.server.hits, [])
+
+    def test_slow_redirect_refused_onto_a_held_host_still_cools_the_slow_host(self):
+        # A's pfeg hop is slow, then redirects to coastwatch.noaa.gov, which another request holds after a 503: the
+        # hop is refused (Skipped backoff-redirect, not a SourceError). pfeg must still be cooled, and B, queued on
+        # pfeg during A's slow hop, is refused without connecting.
+        net = self.real_clock_session(slow_failure=0.05)
+        net._held["coastwatch.noaa.gov"] = -1  # another request's 503 hold
+        first, a = self.run_threads([lambda: net.get("https://coastwatch.pfeg.noaa.gov/erddap/slow-moved/x.json")])
+        self.assertTrue(self.server.hang_started.wait(5))
+        queued, b = self.run_threads([lambda: net.get("https://coastwatch.pfeg.noaa.gov/erddap/griddap/q.json")])
+        for t in first + queued:
+            t.join(30)
+        self.assertEqual((type(a[0]), a[0].reason), (Skipped, "backoff-redirect"))
+        self.assertEqual(net.cooled, {"coastwatch.pfeg.noaa.gov"})
+        self.assertEqual((type(b[0]), b[0].reason), (Skipped, "backoff"))
+        self.assertEqual(self.host_paths(), [("coastwatch.pfeg.noaa.gov", "/erddap/slow-moved/x.json")])
+        self.assertNotIn("coastwatch.pfeg.noaa.gov", net._held)
 
     def test_503_after_a_redirect_cools_the_host_that_answered(self):
         with self.assertRaises(http.HTTPStatusError):
