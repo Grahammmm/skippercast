@@ -124,7 +124,8 @@ export interface FrozenDay {
  *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */
 export interface MpaTake {name: string; section: string; take: 'all' | 'finfish'; north_of_lat: number | null; words: string; quote: string; source: string; reviewed_at: string}
 export interface MpaTakeFile {version: string; finfish: string[]; areas: Record<string, MpaTake>}
-/** Wave 2 acc (AGE-2378): one thing a place's owner posts, quoted from `source` (a key of the file's sources). */
+/** Wave 2 acc (AGE-2378): one thing a place's owner posts, quoted from `source` (a key of the file's sources). An `hours`
+ *  `open` or `close` is HH:MM Pacific, or (wave 2 sun) `sunrise` or `sunset` with an optional offset in minutes (`sunset+60`). */
 export interface AccessRule {kind: 'no_fishing' | 'closed' | 'approach_closed' | 'seasonal_closed' | 'hours' | 'note'; source: string; quote: string; words: string;
   access?: string[]; from?: string; to?: string; open?: string; close?: string}
 export interface AccessFile {version: string; read_at: string; sources: Record<string, {title: string; url: string}>; places: Record<string, {rules: AccessRule[]}>}
@@ -319,19 +320,32 @@ const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const monthDay = (s: string | undefined) => !!s && MONTH_DAY.test(s) && Number(s.slice(3)) <= (MONTH_DAYS[Number(s.slice(0, 2)) - 1] ?? 0);
 const ACCESS_KINDS = ['no_fishing', 'closed', 'approach_closed', 'seasonal_closed', 'hours', 'note'];
+/** Wave 2 sun (AGE-2378): sunrise and sunset as local minutes of the trip date at one place. */
+export interface SunTimes {rise: number; set: number}
+const SUN_BOUND = /^(sunrise|sunset)([+-]\d{1,3})?$/;
+/** An `hours` bound as local minutes: HH:MM, or sunrise/sunset plus its offset on the trip date (null: unreadable, or no
+ *  sun times for the place). */
+function hoursBound(s: string | undefined, sun: () => SunTimes | null): number | null {
+  const m = typeof s === 'string' ? SUN_BOUND.exec(s) : null;
+  if (!m) return minutes(s ?? '');
+  const t = sun();
+  const v = t ? (m[1] === 'sunrise' ? t.rise : t.set) + Number(m[2] ?? 0) : null;
+  return v !== null && v >= 0 && v < 1440 ? v : null;
+}
 /**
  * Wave 2 acc (AGE-2378): the owner records of one place for the trip date. `stop`: a reason that stops the answer (a
  * fishing ban on the listed approach, a closure, every listed approach closed, a seasonal closure in force, or a record
  * that cannot be read); `open`: the posted hours as local minutes [open, close) (the latest open and earliest close);
- * `lines`: what the answer names. `listed`: the place's listed public approaches (ids); a pier has none.
+ * `lines`: what the answer names. `listed`: the place's listed public approaches (ids); a pier has none. `sun` (wave 2
+ * sun): the place's sunrise and sunset on the trip date, read only for hours posted against them ("6am-sunset").
  */
-export function accessGate(file: AccessFile | undefined, place: string, date: string, listed: string[]): {stop?: string; open: [number, number] | null; lines: Unknown[]} {
+export function accessGate(file: AccessFile | undefined, place: string, date: string, listed: string[], sun: () => SunTimes | null = () => null): {stop?: string; open: [number, number] | null; lines: Unknown[]} {
   const rec = file?.places && Object.hasOwn(file.places, place) ? file.places[place] : undefined;
   if (!file || rec === undefined) return {open: null, lines: []};
   const src = (r: AccessRule) => file.sources && Object.hasOwn(file.sources, r.source) ? file.sources[r.source] : undefined;
   const okRule = (r: AccessRule) => !!r && ACCESS_KINDS.includes(r.kind) && typeof r.words === 'string' && r.words.trim() !== '' && typeof r.quote === 'string' && r.quote.trim() !== ''
     && typeof src(r)?.title === 'string' && typeof src(r)?.url === 'string' && src(r)!.url.startsWith('https://')
-    && (r.kind !== 'hours' || (minutes(r.open ?? '') !== null && minutes(r.close ?? '') !== null && minutes(r.close!)! > minutes(r.open!)!))
+    && (r.kind !== 'hours' || (hoursBound(r.open, sun) !== null && hoursBound(r.close, sun) !== null && hoursBound(r.close, sun)! > hoursBound(r.open, sun)!))
     && (r.kind !== 'seasonal_closed' || (monthDay(r.from) && monthDay(r.to)))
     && (r.kind !== 'approach_closed' || (Array.isArray(r.access) && r.access.length > 0 && r.access.every(a => typeof a === 'string')));
   const day = /^\d{4}-(\d{2}-\d{2})$/.exec(date)?.[1];
@@ -346,8 +360,10 @@ export function accessGate(file: AccessFile | undefined, place: string, date: st
   if (listed.length > 0 && listed.every(id => shut.some(r => r.access!.includes(id))))
     return {stop: `every listed public approach here is closed: ${shut.map(said).join('; ')}`, open: null, lines: []};
   const hours = rec.rules.filter(r => r.kind === 'hours');
-  const open: [number, number] | null = hours.length ? [Math.max(...hours.map(r => minutes(r.open!)!)), Math.min(...hours.map(r => minutes(r.close!)!))] : null;
-  const lines = rec.rules.map(r => r.kind === 'hours' ? `posted hours: ${said(r)}; this answer stays inside them`
+  const open: [number, number] | null = hours.length ? [Math.max(...hours.map(r => hoursBound(r.open, sun)!)), Math.min(...hours.map(r => hoursBound(r.close, sun)!))] : null;
+  // Wave 2 sun: hours posted against sunrise or sunset also say what they come to on the trip date.
+  const onDate = (r: AccessRule) => [r.open, r.close].some(b => SUN_BOUND.test(b ?? '')) ? `; on ${date} that is ${hhmm(hoursBound(r.open, sun)!)}-${hhmm(hoursBound(r.close, sun)!)}` : '';
+  const lines = rec.rules.map(r => r.kind === 'hours' ? `posted hours: ${said(r)}${onDate(r)}; this answer stays inside them`
     : r.kind === 'seasonal_closed' ? `${said(r)}; not in force on ${date}` : r.kind === 'approach_closed' ? `${said(r)}; use another listed approach` : said(r));
   return {open, lines: [{id: 'owner_posted', why: `${lines.join('; ')}; recheck with the owner before going`}]};
 }
@@ -452,7 +468,7 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   // Wave 2 e2: every kept coastal hazard (high surf, beach hazards, rip current, coastal flood) closes the waterline.
   const beach = beachGate(inp, req.place, at, from, to, () => true);
   // Wave 2 acc: the owner's posted record for the place (its listed approaches are its stretches' access points).
-  const acc = accessGate(inp.access, req.place, req.date, [...new Set(all.flatMap(s => s.access.map(a => a.id)))]);
+  const acc = accessGate(inp.access, req.place, req.date, [...new Set(all.flatMap(s => s.access.map(a => a.id)))], sunOn(inp.day, point, all.find(s => s.ends)?.ends?.[0]));
   const unknowns = uniqBy([...stretches.flatMap(s => s.unknowns).filter(u => !(surfValid && u.id === 'local_surf')),
     ...(all.length > stretches.length ? [{id: 'aspect', why: `${all.length - stretches.length} of ${all.length} stretches here have no single measured facing and are left out`}] : []), ...acc.lines, RECHECK]);
   const area = all[0]?.area ?? req.place;
@@ -602,6 +618,23 @@ export function sunAltitude(t: number, [lon, lat]: [number, number]): number {
   return Math.asin(Math.sin(lat * deg) * Math.sin(dec) + Math.cos(lat * deg) * Math.cos(dec) * Math.cos(lha)) / deg;
 }
 const SUNRISE_ALT = -0.833;
+/** Wave 2 sun (AGE-2378): a lazy, once-read sunrise and sunset at [lon, lat] as local minutes of the frozen day (its hours
+ *  carry their epochs; altitude -0.833°, as the kayak daylight check). Null without the day's clock, the point or both. */
+function sunOn(day: FrozenDay, point: string, at: [number, number] | null | undefined): () => SunTimes | null {
+  let memo: SunTimes | null | undefined;
+  return () => {
+    if (memo !== undefined) return memo;
+    const t0 = epochAt(day, point, 0);
+    let rise: number | null = null, set: number | null = null;
+    if (t0 !== null && Array.isArray(at) && at.length === 2 && at.every(Number.isFinite))
+      for (let m = 1; m < 1440; m++) {
+        const was = sunAltitude(t0 + (m - 1) * 60, at) >= SUNRISE_ALT, is = sunAltitude(t0 + m * 60, at) >= SUNRISE_ALT;
+        if (!was && is && rise === null) rise = m;
+        if (was && !is) set = m;
+      }
+    return memo = rise !== null && set !== null && set > rise ? {rise, set} : null;
+  };
+}
 /** The launch's bar or harbor-entrance gate over local minutes [s, e) (null: the record alone). Fails closed: a missing,
  *  unnamed, future-dated, other-date or partial record is missing; a restriction is a hazard; only a reviewed
  *  not-applicable record or a clear assessment for the trip date covering the whole trip passes (design: "Boat reach"). */
@@ -816,7 +849,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   // flood event does (waves wash over them). A rip current alone does not close a structure.
   const beach = beachGate(inp, req.place, at, s0 === null ? null : epochAt(inp.day, point, s0), e0 === null ? null : epochAt(inp.day, point, e0),
     a => pier?.kind === 'pier' ? a.phenomenon === 'SU' && a.significance === 'W' : ['SU', 'BH', 'CF'].includes(a.phenomenon));
-  const acc = accessGate(inp.access, req.place, req.date, []);
+  const acc = accessGate(inp.access, req.place, req.date, [], sunOn(inp.day, point, pier?.centre));
   const unknowns = uniqBy([...(pier?.unknowns ?? []), ...(surfValid ? [] : [{id: 'local_surf', why: 'no NWS surf zone forecast in force for this structure at the replay time'}]), ...acc.lines, RECHECK]);
   const area = pier?.name ?? req.place;
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,

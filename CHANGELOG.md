@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a place whose owner posts hours that end at sunset now closes at that place's sunset on the trip date. Estero Bluffs is the first: California State Parks posts "Park day use open 6am-Sunset" (read 2026-12-10), so a shore answer there stays between 6:00 and sunset (16:52 on 2026-12-10), and Details says what the hours come to that day. Before this, posted hours could only end at a clock time, so Estero Bluffs had no record and an afternoon trip could be answered past sunset. Early, unproven.
+
 - New region builds can opt into lighter metre depth contours (1 m spacing through 10 m, then 5 m). The map drops crowded lines at lower zooms. Existing region assets are unchanged.
 
 - Fish Brain (admin preview): a Morro Bay boat answer now says that the City of Morro Bay publishes no launch or recovery hours for its public ramp (read 2026-12-10 on the City's Harbor and Boating Facilities page, harbor brochure and Harbor Rules and Regulations) and who to ask: the Harbor Department office, (805) 772-6254, or the Harbor Patrol on VHF 12. The hours stay unknown; nothing about them bounds or clears a trip, and the Morro Bay bar still fails closed. It shows once the replay day is dated after the 2026-12-10 review.
