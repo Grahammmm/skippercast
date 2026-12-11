@@ -12,9 +12,10 @@
 // web/land-water.ts) calls water while the other side is land; anything else leaves the aspect unknown. The spread of the
 // stretch's 50 m chord normals is kept (wave 2 i: single digitised edges are finer than any swell sees). A 36-bearing
 // fan is traced from three points just seaward of the stretch (both ends and
-// the middle) toward each bearing the sea could come from: open (water to the ray's end, or into a NOAA tile with no
-// served shoreline after at least 5 km of water: a ray over water reaches such a tile without crossing a shoreline),
-// blocked (200 m of land or shoreline within 20 km) or unknown; the three combine to open, blocked, mixed or unknown.
+// the middle) toward each bearing the sea could come from: open (water to the ray's end, or out of the region's bounds
+// after at least 5 km of water), blocked (200 m of land or shoreline within 20 km) or unknown; a NOAA tile with no served
+// shoreline is crossed as what the served side is at its edge (wave 2 of). The three combine to open, blocked, mixed or
+// unknown.
 // Lee is "less direct", never "protected": the evaluator never turns a blocked fan into calm water.
 // Sea: each launch listed below is joined to a few public sea cells inside a reviewed public area
 // (catalog/advisor/public-grounds.json) by water-only legs, every 50 m checked water on the screen; the index keeps the
@@ -37,6 +38,8 @@ const PIER_RADIUS_M = 300;
 const FAR_POINT_KM = 15;
 export const REGION = 'morro-bay';
 const STRETCH_M = 400, FAN_STEP = 10, RAY_M = 20_000, RAY_STEP = 100, OPEN_AFTER_M = 5_000, LAND_RUN = 2, SEAWARD_M = [150, 300];
+/** Wave 2 (of): how close to an unserved tile's edge a ray's entry is found (metres; the shoreline band is 25 m). */
+const EDGE_FIND_M = 1;
 /** Wave 2 (i): the facing spread is measured over chords of CHORD_M slid along the stretch every CHORD_STEP_M, not over
  *  single digitised edges. A 10 s swell is about 150 m long in deep water, so a zigzag under 50 m (a digitising step or a
  *  boulder) is not a facing the swell sees. A stretch whose 50 m chords still span more than MAX_SPREAD_DEG keeps the
@@ -150,14 +153,32 @@ export function screen(root = ROOT, region = REGION) {
   return {at, source: {path: `dist/regions/${region}/land-water.json`, shoreline_sha256: index.derived_from.sha256, lines_sha256: index.lines.sha256}};
 }
 
-/** One ray from `start` toward bearing `b`: 'o' open, 'x' blocked, 'u' unknown. */
+/** What an unserved tile is, read where the ray enters it between `from` m (a served sample) and `to` m (in the tile).
+ *  The screen is built only when no shoreline runs from a served tile into an unserved one (docs/land-water-method.md
+ *  step 9), so an unserved tile is all one thing: what the served side is at their shared edge. The edge is found to
+ *  within EDGE_FIND_M; a clean 'water' or 'land' point there is beyond the 25 m shoreline band, so no shoreline reaches
+ *  the tile at that point. Anything else (the shoreline band, outside the region) leaves the tile unknown (null). */
+function unservedFill(at, start, b, from, to) {
+  while (to - from > EDGE_FIND_M) {
+    const mid = (from + to) / 2;
+    if (at(offset(start, b, mid)) === 'unknown:unserved-tile') to = mid; else from = mid;
+  }
+  const s = from > 0 ? at(offset(start, b, from)) : 'water';
+  return s === 'water' || s === 'land' ? s : null;
+}
+
+/** One ray from `start` toward bearing `b`: 'o' open, 'x' blocked, 'u' unknown. Wave 2 (of): a ray passes through an
+ *  unserved tile as what that tile is (unservedFill), so land beyond it still blocks and open sea is no longer unknown
+ *  when the screen's served tiles end a few km out. */
 function ray(at, start, b) {
-  let land = 0;
+  let land = 0, fill;
   for (let m = RAY_STEP; m <= RAY_M; m += RAY_STEP) {
-    const s = at(offset(start, b, m));
+    let s = at(offset(start, b, m));
+    if (s === 'unknown:unserved-tile') s = (fill === undefined ? (fill = unservedFill(at, start, b, m - RAY_STEP, m)) : fill) ?? s;
+    else fill = undefined;
     if (s === 'land' || s === 'unknown:edge') { if (++land >= LAND_RUN) return 'x'; continue; }
     land = 0;
-    if (s !== 'water') return m > OPEN_AFTER_M && (s === 'unknown:outside-bounds' || s === 'unknown:unserved-tile') ? 'o' : 'u';
+    if (s !== 'water') return m > OPEN_AFTER_M && s === 'unknown:outside-bounds' ? 'o' : 'u';
   }
   return 'o';
 }
@@ -339,7 +360,7 @@ export function fishBrainSpots(root = ROOT) {
     schema_version: 1, version: VERSION, region_id: REGION, label: 'early, unproven',
     as_of: built[built.length - 1] ?? null, access_checked_at: dates[dates.length - 1] ?? null,
     method: 'Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; normal_spread_deg is the range of its 50 m chord normals, and a stretch whose range exceeds 60° is cut where its pieces bend least into pieces of at least 150 m (id <stretch>.k, piece_of names the stretch and vertex span), each measured again; a piece still over 60° keeps the aspect unknown; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.',
-    constants: {stretch_m: STRETCH_M, chord_m: CHORD_M, chord_step_m: CHORD_STEP_M, max_spread_deg: MAX_SPREAD_DEG, min_piece_m: MIN_PIECE_M, tie_deg: TIE_DEG, fan_step_deg: FAN_STEP, ray_m: RAY_M, land_run: LAND_RUN, open_after_m: OPEN_AFTER_M},
+    constants: {stretch_m: STRETCH_M, chord_m: CHORD_M, chord_step_m: CHORD_STEP_M, max_spread_deg: MAX_SPREAD_DEG, min_piece_m: MIN_PIECE_M, tie_deg: TIE_DEG, fan_step_deg: FAN_STEP, ray_m: RAY_M, land_run: LAND_RUN, open_after_m: OPEN_AFTER_M, edge_find_m: EDGE_FIND_M},
     built_from: {shore_habitat: {path: `catalog/shore-habitat/${REGION}.geojson`, sha256: sha(habitatText), source_year: habitat.sourceYear ?? null},
       shore_public: {path: PUBLIC_SHORE, sha256: sha(publicText), version: pub.version, source_year: pub.sourceYear ?? null},
       land_water: source, launch_points: {path: 'catalog/launch-points.json', sha256: sha(launchText)},

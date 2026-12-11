@@ -382,13 +382,15 @@ export function accessGate(file: AccessFile | undefined, place: string, date: st
 const outsideHours = (req: SpotRequest, open: [number, number]) =>
   `your free time ${req.available.start}-${req.available.end} leaves less than your ${req.fish_min} min of fishing inside the posted hours here, ${hhmm(open[0])}-${hhmm(open[1])}`;
 
-/** One wave train against one stretch: direct incidence over the spread of normals and the shelter fan toward it. */
+/** One wave train against one stretch: direct incidence over the spread of normals and the shelter fan toward it. The
+ *  incidence is rounded to the two decimals the answer shows before it is compared with DIRECT, so an open fan and a mixed
+ *  or unknown one (headOn) call the same train direct (the #4278 review). */
 function partExposure(s: ShoreStretch, p: WavePart): PartExposure {
   const normals = [s.normal_deg!, ...(s.normal_spread_deg ?? [])];
-  const incidence = Math.max(...normals.map(a => Math.max(0, Math.cos(rad(wrap(p.from - a))))));
+  const incidence = Math.max(...normals.map(a => Math.max(0, Math.cos(rad(wrap(p.from - a)))))), shown = Math.round(incidence * 100) / 100;
   const f = FAN[s.fan?.[Math.round(((p.from % 360) + 360) % 360 / 10) % 36] ?? 'u'] ?? 'unknown';
-  const exposure = f === 'unknown' || f === 'mixed' ? f : f === 'blocked' || incidence === 0 ? 'less direct' : incidence >= DIRECT ? 'direct' : 'oblique';
-  return {kind: p.kind, ft: p.ft, period_s: p.s, from_deg: p.from, incidence: Math.round(incidence * 100) / 100, fan: f, exposure};
+  const exposure = f === 'unknown' || f === 'mixed' ? f : f === 'blocked' || incidence === 0 ? 'less direct' : shown >= DIRECT ? 'direct' : 'oblique';
+  return {kind: p.kind, ft: p.ft, period_s: p.s, from_deg: p.from, incidence: shown, fan: f, exposure};
 }
 function stretchExposure(s: ShoreStretch, h: DayHour): StretchExposure {
   const parts = h.parts.map(p => partExposure(s, p));

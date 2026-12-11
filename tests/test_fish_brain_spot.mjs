@@ -89,6 +89,23 @@ test('wave 2 (i2): a stretch bent at two headlands is cut at each bend, and each
   }
 });
 
+test('wave 2 (of): a ray crosses a NOAA tile with no served shoreline as what the served side is at its edge', () => {
+  // A straight 400 m beach facing west at lon0, a vertex every 10 m. The screen serves 1 km of sea off it; past that the
+  // tiles are unserved. With land 8 km west the seas from 240-300 are blocked; with none they are open to 20 km. Before
+  // (of), both read unknown: the ray stopped at the first unserved tile under 5 km out.
+  const props = {id: 'unserved', name: 'Unserved', areaId: 'central', substrate: 'sand', shoreClass: '3A', sourceYear: 2006, access: []};
+  const kx = 111_320 * Math.cos(35.4 * Math.PI / 180), lon0 = -120.9, west = q => (lon0 - q[0]) * kx;
+  const line = {type: 'Feature', properties: props, geometry: {type: 'LineString', coordinates: Array.from({length: 41}, (_, i) => [lon0, 35.4 + i * 10 / 110_540])}};
+  const screenWith = (band, far) => q => { const w = west(q); return w <= 0 ? 'land' : w < 1000 - band ? 'water' : w < 1000 ? 'unknown:edge' : far(w); };
+  const fans = at => { const [s] = shoreStretches(line, at); assert.equal(s.normal_deg, 270); return [240, 270, 300].map(b => fanAt(s, b)).join(''); };
+  assert.equal(fans(screenWith(0, w => (w > 8000 ? 'land' : 'unknown:unserved-tile'))), 'xxx', 'land beyond the unserved tiles blocks');
+  assert.equal(fans(screenWith(0, () => 'unknown:unserved-tile')), 'ooo', 'open sea past the served tiles');
+  // A shoreline band at the tile's edge (a line within 25 m of it on the served side): the tile is not known.
+  assert.equal(fans(screenWith(30, () => 'unknown:unserved-tile')), 'uuu', 'a shoreline at the edge leaves the tile unknown');
+  // Entering an unserved tile from land (a headland crossed between two samples) is land, not water.
+  assert.equal(fans(q => { const w = west(q); return w <= 0 || (w > 1040 && w < 1060) ? 'land' : w < 1060 ? 'water' : 'unknown:unserved-tile'; }), 'xxx');
+});
+
 test('Estero Bay: Cayucos and Morro Strand have measured facings and differ in shelter toward the WNW-NW', () => {
   const pick = id => INDEX.shore.filter(s => s.habitat_id === id && s.normal_deg !== null && !s.unknowns.some(u => u.id === 'aspect'));
   const cayucos = pick('cayucos-beach'), strand = pick('morro-strand');
@@ -221,6 +238,23 @@ test('wave 2 sh: a head-on train whose shelter is mixed or not measured is vetoe
     const calm = evaluateSpot(shore('morro-strand', {surf_limit_ft: 20}), inputs({index: fanned(c), local_surf: strandSurf}));
     assert.equal(calm.decision, 'go', c);
     assert.match(calm.reasons[0], new RegExp(`swell from 29\\d° is direct \\(incidence (0\\.\\d+|1); ${words}\\)$`));
+  }
+});
+
+test('wave 2 sh review: open, mixed and unknown shelter call a train direct at the same shown incidence', () => {
+  // Every Morro Strand stretch faces 270° and every train comes from 330.2°: cos 60.2° = 0.497, shown as 0.5. The mixed or
+  // unknown veto compares the shown value with DIRECT (0.5); an open fan must not call the same train oblique.
+  const area = INDEX.shore.find(s => s.habitat_id === 'morro-strand').area_id;
+  const day = edit(area, h => ({...h, parts: h.parts.map(p => ({...p, from: 330.2}))}));
+  const strandSurf = {'morro-strand': surfCheck(2)['cayucos-beach']};
+  const fanned = c => ({...INDEX, shore: INDEX.shore.map(s => (s.habitat_id === 'morro-strand' ? {...s, normal_deg: 270, normal_spread_deg: [270, 270], fan: c.repeat(36)} : s))});
+  for (const c of ['o', 'm', 'u']) {
+    const r = evaluateSpot(shore('morro-strand'), inputs({index: fanned(c), day, local_surf: strandSurf}));
+    const parts = r.exposure.flatMap(e => e.parts);
+    assert.ok(parts.length && parts.every(p => p.incidence === 0.5), JSON.stringify(parts.map(p => p.incidence)));
+    if (c === 'o') assert.ok(parts.every(p => p.exposure === 'direct'), JSON.stringify(parts.map(p => p.exposure)));
+    assert.equal(r.decision, 'skip', `fan ${c}: ${r.reasons[0]}`);
+    assert.match(r.reasons[0], /head-on to .* from 330° offshore/);
   }
 });
 
