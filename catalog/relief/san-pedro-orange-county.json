@@ -5,7 +5,7 @@
     -117.5,
     33.8
   ],
-  "bytes": 47854387,
+  "bytes": 96009797,
   "detail_summary": {
     "depth_bands": [
       {
@@ -18,9 +18,9 @@
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "81c782d1b31b17e1519b24cb201948912f6498573796fcf0bb119d2dfbde29f9",
-  "envelope_sha256": "970957deea32a479593daa04f34db7315adadbf7a8e6051f6c5d172e0643c642",
-  "generation": "a5b55dc23c4a672e31a78917f529ae8f592ecd7290464335cd65ff94bea62c08",
+  "digest_root_sha256": "61aeae6c2fe380925940efd0bdc410adb525116d969b8522ea4f9eb3a1e8bbd6",
+  "envelope_sha256": "f80ac5dfdb19642b0376b77b98d570ffcea7084a1e8367a70d7a466dcb9fa232",
+  "generation": "8641e1d101755fcfbd2e725d313f76bbec98839571d26921ba437f1e287ddc5b",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -53,7 +53,7 @@
           "tiles": 100
         }
       ],
-      "tiles": 266
+      "tiles": 626
     },
     "15": {
       "limit_m": 91.44,
@@ -64,7 +64,7 @@
           "tiles": 365
         }
       ],
-      "tiles": 873
+      "tiles": 2268
     },
     "8": {
       "limit_m": 91.44,
@@ -77,12 +77,23 @@
       "tiles": 4
     }
   },
-  "previous": null,
+  "previous": {
+    "envelope_sha256": "970957deea32a479593daa04f34db7315adadbf7a8e6051f6c5d172e0643c642",
+    "generation": "a5b55dc23c4a672e31a78917f529ae8f592ecd7290464335cd65ff94bea62c08",
+    "release_sha256": "1bff59e661a68f4720c38807df44eb4b62451ae7116896b6e02f1274477092f7",
+    "sha256": "cf40e9ea7d2385b919f7f9117b30f90b010b81c8c6d5bb575e34e378ca437919",
+    "style": {
+      "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+      "built_with": "nearshore-v1.0.0",
+      "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+      "habitat": null
+    }
+  },
   "private": false,
   "region": "san-pedro-orange-county",
-  "release_sha256": "1bff59e661a68f4720c38807df44eb4b62451ae7116896b6e02f1274477092f7",
+  "release_sha256": "aea6a9de7da0aa8a030b136eaa4c562f7b363cf09fc0a61977f6aa1bbac31312",
   "schema": "sc-relief-pointer/1",
-  "sha256": "cf40e9ea7d2385b919f7f9117b30f90b010b81c8c6d5bb575e34e378ca437919",
+  "sha256": "f5d891570b7e990560db986e64afc2f0dfb8b767ae46ca0a2f4b216405ae2a11",
   "sources": [
     {
       "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
