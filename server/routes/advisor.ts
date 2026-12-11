@@ -60,7 +60,7 @@ import type {MetaPayload} from '../advisor/social/inbox.ts';
 import {GRAPHIC_NAME, GRAPHIC_PUBLIC_STATUSES, servableGraphic} from '../advisor/social/graphics.ts';
 // TA-W1: the public pages, their cache key and the sitemap.
 import {cacheKey, cached, edgeCache, store, tagged} from '../edge-cache.ts';
-import {pageLanguage, pageResponse} from '../advisor/pages/render.ts';
+import {nextPageHour, pageLanguage, pageResponse} from '../advisor/pages/render.ts';
 import {pagesVersion, notFoundPage} from '../advisor/pages/data.ts';
 import type {PageDeps} from '../advisor/pages/data.ts';
 import {portPage, portPageKey, PORT_MAX_AGE} from '../advisor/pages/port.ts';
@@ -701,12 +701,26 @@ async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Pr
   const settings = {...advisorSettings(env), enabled: advisorPublicOn(env)};
   try {
     if (!env.DB) return json({error: 'This service is temporarily unavailable.'}, 503);
-    const key = pageCacheKey(url, language, flagsVersion(env, await pagesVersion(env.DB)));
-    const cache = edgeCache(); try { const hit = await cache?.match(key); if (hit) return tagged(hit, 'hit'); } catch { /* fail open */ }
+    const version = flagsVersion(env, await pagesVersion(env.DB));
+    // A cached port window or a dated rule cannot outlive its clock hour.
+    // Include the boundary in the edge key and cap browser reuse even on a hit.
+    const clock = pagesDeps.clock ?? Date.now;
+    const boundary = /^\/(ports|species)\//.test(url.pathname) ? nextPageHour(clock()) : null;
+    const lifetime = () => boundary === null ? maxAge : Math.min(maxAge, Math.floor((boundary - clock()) / 1000));
+    const key = pageCacheKey(url, language, boundary === null ? version : `${version}:until${boundary}`);
+    const cache = edgeCache();
+    try {
+      const hit = await cache?.match(key);
+      if (hit && (boundary === null || clock() < boundary)) {
+        const out = tagged(hit, 'hit'), seconds = lifetime();
+        if (seconds < maxAge) out.headers.set('Cache-Control', seconds > 0 ? `public, max-age=${seconds}` : 'no-store');
+        return out;
+      }
+    } catch { /* fail open */ }
     if (await overLimit(env.PUBLIC_LIMITER, 'advisor-page:' + clientIP(c.req.raw))) return tooManyRequests();
     const rendered = await render(env, language, settings);
     const response = rendered === null ? pageResponse(notFoundPage(language, settings, url.pathname.startsWith('/ports/') ? '/ports' : url.pathname, settings.enabled), {status: 404, language})
-      : pageResponse(typeof rendered === 'string' ? rendered : rendered.body, {maxAge: typeof rendered === 'string' || !rendered.noStore ? maxAge : 0, language});
+      : pageResponse(typeof rendered === 'string' ? rendered : rendered.body, {maxAge: typeof rendered === 'string' || !rendered.noStore ? lifetime() : 0, language});
     if (response.status === 200 && response.headers.get('Cache-Control') !== 'no-store') await store(cache, key, response.clone(), waitUntil(c));
     return tagged(response, 'miss');
   } catch (error) {

@@ -204,6 +204,10 @@ ${advisor && js ? html`<script type="module" src="${js}"></script>` : ''}${portJ
   return doc.value;
 }
 
+/** Every covered port uses Pacific time. Local midnight, the forecast hours
+ * and the end of the boat day all fall on a whole UTC hour, including DST. */
+export const nextPageHour = (now: number): number => (Math.floor(now / 3600000) + 1) * 3600000;
+
 /** An HTML response for a page; `maxAge` seconds of public caching (0: no-store). */
 export function pageResponse(body: string, {status = 200, maxAge = 0, language}: {status?: number; maxAge?: number; language: PageLanguage}): Response {
   return new Response(body, {status, headers: {
