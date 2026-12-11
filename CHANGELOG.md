@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a place whose owner posts hours that end at sunset now closes at that place's sunset on the trip date. Estero Bluffs is the first: California State Parks posts "Park day use open 6am-Sunset" (read 2026-12-10), so a shore answer there stays between 6:00 and sunset (16:52 on 2026-12-10), and Details says what the hours come to that day. Before this, posted hours could only end at a clock time, so Estero Bluffs had no record and an afternoon trip could be answered past sunset. Early, unproven.
+
 - Fish Brain (admin preview): a rocky shore, a jetty or a breakwater can now be asked for cabezon (under "Change what was assumed", Fish). Its new driver card is typed from CDFW's Marine Species Portal cabezon page (read 2026-12-10): depth, habitat (kelp beds, jetties, rocky reefs, tide pools), bait and the October-March spawn; season, water temperature, tide and light stay unknown. The rules gate reads cabezon's own rows, so a closed or disagreeing day is never a go. California corbina was not added: CDFW gives its range as Point Conception south, outside the Morro Bay pilot.
 
 - New region builds can opt into lighter metre depth contours (1 m spacing through 10 m, then 5 m). The map drops crowded lines at lower zooms. Existing region assets are unchanged.
