@@ -172,10 +172,35 @@ CONTOUR_FILES = (('depth-contours.geojson', 'contours.geojson'),
                  ('depth-contours-overview.geojson', 'contours-overview.geojson'))
 
 
+def main_commit():
+    return command('git', 'rev-parse', '--verify', 'origin/main^{commit}').decode().strip()
+
+
+def unchanged_contours(args):
+    """R8 line when the candidate's dist contour pair is byte-identical to main's, else ''."""
+    main = main_commit()
+    require(SHA.fullmatch(main), 'origin/main does not resolve to a commit')
+    lines = []
+    for staged_name, _ in CONTOUR_FILES:
+        path = f'dist/regions/{args.region}/{staged_name}'
+        try:
+            staged_raw, main_raw = blob(args.head, path), blob(main, path)
+        except Refusal:
+            return ''
+        if staged_raw != main_raw:
+            return ''
+        lines.append(f'regions/{args.region}/{staged_name} (SHA-256 {hashlib.sha256(staged_raw).hexdigest()})')
+    return (f'Contours (release_region.py checked): unchanged from main {main}: ' + '; '.join(lines)
+            + '. This PR does not change the served contours; local layers/contours is QA evidence, not shipped.\n')
+
+
 def contour_lines(args, pointer):
-    """Staged contour pair = local layers/contours except the preview's expiry stamp; say so for R8."""
+    """Staged contour pair = main's (unchanged) or local layers/contours except the preview's expiry stamp."""
     if (pointer.get('style') or {}).get('contours') is None:
         return ''
+    unchanged = unchanged_contours(args)
+    if unchanged:
+        return unchanged
     lines = []
     for staged_name, local_name in CONTOUR_FILES:
         staged_raw = blob(args.head, f'dist/regions/{args.region}/{staged_name}')

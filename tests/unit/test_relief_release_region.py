@@ -88,7 +88,8 @@ def test_r8_body_states_the_checked_contour_stamp(tmp_path, monkeypatch, change)
     for name in names[:1 if change == 'missing local' else 2]:
         (folder / name).write_text(json.dumps(local))
     staged_raw = json.dumps(staged, sort_keys=True).encode()
-    monkeypatch.setattr(op, 'blob', lambda head, path: staged_raw)
+    monkeypatch.setattr(op, 'main_commit', lambda: 'b' * 40)
+    monkeypatch.setattr(op, 'blob', lambda commit, path: staged_raw if commit == args.head else b'{"main": 1}')
     pointer = {'style': {'contours': 'c' * 64}, 'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
     assert op.contour_lines(args, {'style': {'contours': None}}) == op.contour_lines(args, {}) == ''
     if change in (None, 'stamp only'):
@@ -100,6 +101,40 @@ def test_r8_body_states_the_checked_contour_stamp(tmp_path, monkeypatch, change)
         assert note.count(hashlib.sha256(staged_raw).hexdigest()) == 2 and 'compare by content' in note
     else:
         with pytest.raises(op.Refusal, match='missing' if change == 'missing local' else 'beyond the expiry stamp'):
+            op.contour_lines(args, pointer)
+
+
+@pytest.mark.parametrize('case', ['unchanged', 'overview changed', 'main lacks pair'])
+def test_contour_pair_unchanged_from_main_needs_no_local_match(tmp_path, monkeypatch, case):
+    # AGE-2225 run 106: a shore-only pointer PR keeps main's served pair while its build's
+    # layers/contours came from newer contour code; only a byte-identical pair skips the local match.
+    args = SimpleNamespace(pr=42, head='a' * 40, region='test-region', preview_run=321, out=tmp_path)
+    main = 'b' * 40
+    served = {name: json.dumps({'name': name, 'provenance': {'review_days': 90}}).encode()
+              for name, _ in op.CONTOUR_FILES}
+
+    def blob(commit, path):
+        name = path.rsplit('/', 1)[1]
+        if commit == main and case == 'main lacks pair':
+            raise op.Refusal('git show failed')
+        if commit == args.head and case == 'overview changed' and 'overview' in name:
+            return b'{"changed": true}'
+        return served[name]
+
+    monkeypatch.setattr(op, 'main_commit', lambda: main)
+    monkeypatch.setattr(op, 'blob', blob)
+    pointer = {'style': {'contours': 'c' * 64}, 'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
+    if case == 'unchanged':
+        note = op.contour_lines(args, pointer)
+        assert note.startswith(f'Contours (release_region.py checked): unchanged from main {main}: ')
+        for name, raw in served.items():
+            assert f'regions/test-region/{name} (SHA-256 {hashlib.sha256(raw).hexdigest()})' in note
+        assert 'local layers/contours is QA evidence, not shipped' in note
+        body = op.review_request(args, b'{}', pointer, 'https://stage.fixture', note)[1]
+        assert note in body and body.index(note) < body.index('Verify the chain')
+    else:
+        # Anything but a byte-identical pair keeps the local layers/contours check (none here).
+        with pytest.raises(op.Refusal, match='local layers/contours/contours.geojson is missing'):
             op.contour_lines(args, pointer)
 
 
