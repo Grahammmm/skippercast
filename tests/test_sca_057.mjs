@@ -57,15 +57,16 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
       if (mode === 'current') {
         assert.equal(sms.intent, 'reports.daily.cache');
         assert.equal(sms.actions[0].text, `${cached[language]} ${link}`);
-        assert.equal(lead, cached[language].split('. ')[0] + '.');
+
       } else {
-        for (const text of [sms.actions[0].text, lead]) {
-          if (mode === 'warning with forecast down') assert.match(text, warning[language]);
-          else assert.doesNotMatch(text, /gale warning/i);
-          assert.doesNotMatch(text, /comfortable|mar cómodo/i);
-        }
+        if (mode === 'warning with forecast down') assert.match(sms.actions[0].text, warning[language]);
+        else assert.doesNotMatch(sms.actions[0].text, /gale warning/i);
+        assert.doesNotMatch(sms.actions[0].text, /comfortable|mar cómodo/i);
         assert.equal(sms.intent, 'reports.daily.composed');
       }
+      if (mode === 'warning with forecast down') assert.match(lead, warning[language]);
+      else assert.doesNotMatch(lead, /gale warning/i);
+      assert.ok(!page.includes(cached[language]), 'the public port must not replay cached SMS text');
     }
     assert.deepEqual(answerRow(), before, 'preserve both languages, hash and timestamp for recovery');
     assert.deepEqual(unexpected, [], 'no public page or degraded SMS may request a model');
