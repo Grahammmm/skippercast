@@ -489,7 +489,9 @@ export interface PageCopy {
   advisoriesHeading: string;
 
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
-  speciesTitle: (name: string) => string; speciesDescription: (name: string) => string; speciesNames: (en: string, es: string) => string;
+  speciesTitle: (name: string, catches: boolean) => string;
+  speciesDescription: (name: string, rules: boolean, catches: boolean) => string;
+  speciesNames: (en: string, es: string) => string; checkRulesMap: string;
   idHeading: string; lookalikesHeading: string; idNone: string;
   rulesHeading: string; rulesNone: string; underReview: string; underReviewNote: string; groupRule: (label: string) => string; regionRule: (region: string) => string;
   minSize: string; maxSize: string; bag: string; season: string; depth: string; area: string; gear: string; source: string; reviewed: string;
@@ -569,14 +571,15 @@ const PAGES_EN: PageCopy = {
   seasonsHeading: 'Species and seasons',
   seasonsNote: 'From the SkipperCast rules table, checked against CDFW. Open a species for its rules and source.',
   ruleState: {open: 'Open today', closed: 'Closed today', review: 'Under review', unknown: 'Check the rules'},
-  speciesTitle: name => `${name}: how to tell it apart, rules and recent catches`,
-  speciesDescription: name => `${name}: field marks and look-alikes, the current rules with their source, and recent catches reported to SkipperCast.`,
+  speciesTitle: (name, catches) => `${name} identification${catches ? ' and recent catches' : ''}`,
+  speciesDescription: (name, rules, catches) => `How to recognize ${name}. ${rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.'}${catches ? ' See which ports have recent skipper reports.' : ''}`,
   speciesNames: (en, es) => `English: ${en} · Spanish: ${es}`,
   idHeading: 'How to tell it apart',
   lookalikesHeading: 'Often confused with',
   idNone: 'No field marks on file yet.',
   rulesHeading: 'Rules',
-  rulesNone: 'No rule on file for this species yet. Check CDFW before you keep one.',
+  rulesNone: 'No rule on file for this species yet.',
+  checkRulesMap: 'Check the CDFW map for your area before keeping your catch.',
   underReview: 'Under review',
   underReviewNote: 'This rule is due for review. Check the source before you keep a fish.',
   groupRule: label => `Group rule: ${label}`,
@@ -705,14 +708,15 @@ const PAGES_ES: PageCopy = {
   seasonsHeading: 'Especies y temporadas',
   seasonsNote: 'De la tabla de reglas de SkipperCast, revisada contra CDFW. Abre una especie para ver sus reglas y la fuente.',
   ruleState: {open: 'Abierta hoy', closed: 'Cerrada hoy', review: 'En revisión', unknown: 'Revisa las reglas'},
-  speciesTitle: name => `${name}: cómo distinguirlo, reglas y capturas recientes`,
-  speciesDescription: name => `${name}: señas para identificarlo y especies parecidas, las reglas vigentes con su fuente y las capturas recientes reportadas a SkipperCast.`,
+  speciesTitle: (name, catches) => `${name} · Identificación${catches ? ' y capturas recientes' : ''}`,
+  speciesDescription: (name, rules, catches) => `Cómo identificar esta especie (${name}). ${rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.'}${catches ? ' Mira qué puertos tienen reportes recientes.' : ''}`,
   speciesNames: (en, es) => `Inglés: ${en} · Español: ${es}`,
   idHeading: 'Cómo distinguirlo',
   lookalikesHeading: 'Se confunde con',
   idNone: 'Aún no hay señas registradas.',
   rulesHeading: 'Reglas',
-  rulesNone: 'Aún no hay reglas registradas para esta especie. Revisa con CDFW antes de quedarte uno.',
+  rulesNone: 'Aún no hay reglas registradas para esta especie.',
+  checkRulesMap: 'Revisa tu zona en el mapa del CDFW antes de quedarte con tu captura.',
   underReview: 'En revisión',
   underReviewNote: 'Esta regla está pendiente de revisión. Revisa la fuente antes de quedarte un pez.',
   groupRule: label => `Regla del grupo: ${label}`,

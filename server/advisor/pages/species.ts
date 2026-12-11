@@ -117,7 +117,7 @@ ${list.map(({row, group}) => {
 ${stale ? html`<p class="adv-warn">${copy.underReviewNote}</p>` : ''}
 <dl class="adv-facts">${facts.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
 </article>`;
-  })}`) : reminder ? '' : html`<p>${copy.rulesNone}</p>`}
+  })}`) : reminder ? '' : html`<p>${copy.rulesNone} <a href="https://wildlife.ca.gov/OceanSportfishMap">${copy.checkRulesMap}</a></p>`}
 </section>`;
 }
 
@@ -217,8 +217,9 @@ ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title
 <h2 id="sources-title">${copy.sourcesHeading}</h2>
 <ul class="adv-list adv-sources">${sources.map(u => html`<li><a href="${u}" rel="noopener">${u.replace(/^https:\/\//, '')}</a></li>`)}</ul>
 </section>` : ''}`;
-  return layout({language, kind: 'species', path: `/species/${key}`, title: `${release ? copy.releaseTitle(name) : copy.speciesTitle(name)} · SkipperCast`,
-    description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : copy.speciesDescription(name),
+  const hasReports = catches.length > 0;
+  return layout({language, kind: 'species', path: `/species/${key}`, title: `${release ? copy.releaseTitle(name) : copy.speciesTitle(name, hasReports)} · SkipperCast`,
+    description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : copy.speciesDescription(name, applicable.length > 0, hasReports),
     about: {type: 'Thing', name, ...(page.names[language === 'es' ? 'en' : 'es'] ? {alternateName: page.names[language === 'es' ? 'en' : 'es']} : {})},
     crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
 }

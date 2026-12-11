@@ -243,6 +243,40 @@ dbTest('the boat page: verified badge, 30 days of reports, approved photos credi
   }
 });
 
+dbTest('species previews only mention catches that readers can see, with a local rules link when rows are missing', async () => {
+  noCache();
+  const {db, sql} = seed();
+  try {
+    for (const lang of ['en', 'es']) {
+      const preview = async key => {
+        const body = await (await get(`/species/${key}?lang=${lang}`, {PUBLIC_PAGES_ENABLED: 'true', DB: db})).text();
+        const title = body.match(/<title>([^<]+)<\/title>/)[1];
+        const desc = body.match(/<meta name="description" content="([^"]+)"/)[1];
+        const ld = JSON.parse(body.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]).find(o => o['@type'] === 'WebPage');
+        assert.ok(body.includes(`<meta property="og:title" content="${title}">`));
+        assert.ok(body.includes(`<meta property="og:description" content="${desc}">`));
+        assert.equal(ld.name, title);
+        assert.equal(ld.description, desc);
+        return {body, summary: title + ' ' + desc};
+      };
+      const recent = /recent catches|capturas recientes/i;
+      const noRules = await preview('albacore');
+      assert.doesNotMatch(noRules.summary, /current rules|reglas vigentes|recent catches|capturas recientes/i);
+      assert.match(noRules.summary, /CDFW/);
+      assert.match(noRules.body, /href="https:\/\/wildlife\.ca\.gov\/OceanSportfishMap"/);
+      const report = await preview('lingcod');
+      assert.match(report.summary, recent);
+      assert.match(report.body, /href="\/ports\/morro-bay/);
+      const review = await preview('rockfish');
+      assert.match(review.summary, recent);
+      assert.doesNotMatch(review.summary, /current rules|reglas vigentes/i);
+      const rulesOnly = await preview('halibut');
+      assert.doesNotMatch(rulesOnly.summary, recent);
+      assert.match(rulesOnly.body, /Under review|En revisión/);
+    }
+  } finally { sql.close(); }
+});
+
 dbTest('species showing zero take, a future rules review or only excluded catch sources pass no false availability signal', async () => {
   noCache();
   const {db, sql} = seed();
