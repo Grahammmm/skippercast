@@ -10,6 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
+import {planningWeather} from './_port_weather.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json'), 'southern-california': read('../regions/southern-california/region.json')};
@@ -20,7 +21,7 @@ globalThis.ADVISOR_ASSETS = {'advisor/tokens.css': '/assets/tokens.fedcba9876.cs
 const {default: worker} = await import('../server/index.ts');
 const {pagesDeps, pageCacheKey} = await import('../server/routes/advisor.ts');
 const {html, raw, escapeHtml, jsonLd, pageLanguage} = await import('../server/advisor/pages/render.ts');
-const {portSpeciesKeys} = await import('../server/advisor/pages/port.ts');
+const {portPage, portSpeciesKeys, ruleState} = await import('../server/advisor/pages/port.ts');
 const {SPECIES_PAGE_KEYS, speciesPageKey, pageSafe} = await import('../server/advisor/pages/species.ts');
 const {bumpPagesVersion} = await import('../server/advisor/intake/reports.ts');
 const {PAGES_COPY} = await import('../web/advisor/copy.ts');
@@ -132,6 +133,65 @@ test('every page string exists in English and Spanish, and the copy never says h
   assert.equal(pageSafe('Troll the edge. Do not publish that cell as a hotspot. Watch the birds.'), 'Troll the edge. Watch the birds.');
 });
 
+dbTest('the two port ratings require local, current inputs and disclose their different bases', async () => {
+  const {db, sql} = seed();
+  const {sources, air, wave, deps} = planningWeather(NOW);
+  const page = async () => portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
+  const scores = async () => [...(await page()).matchAll(/<dd>(\d+|–)<small>\/10<\/small>/g)].map(m => m[1]);
+  assert.deepEqual(await scores(), ['10', '10']);
+  assert.match(visible(await page()), /Should I go\? Go/);
+  air.hourly.weather_code[1] = 97;
+  assert.deepEqual(await scores(), ['–', '1']);
+  assert.match(visible(await page()), /Skip Thunderstorms.*Take another look on Tuesday/);
+  air.hourly.weather_code[1] = 0;
+  air.hourly.precipitation[1] = 2;
+  air.hourly.temperature_2m[1] = 45;
+  assert.deepEqual(await scores(), ['9', '8'], 'the rougher of the two hours is wet and cold');
+  sql.prepare("UPDATE advisor_rules SET bag_limit=0 WHERE species_key='lingcod'").run();
+  assert.deepEqual(await scores(), ['–', '8'], 'a recent catch does not open a closed season');
+  sql.prepare("UPDATE advisor_rules SET status='active' WHERE species_key='rockfish'").run();
+  sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r1'").run(
+    JSON.stringify([{species_key: 'rockfish', label: 'ojo amarillo', released: 1}]));
+  assert.deepEqual(await scores(), ['–', '8'], 'a protected fish cannot earn a score for its group');
+  assert.doesNotMatch(await page(), /Skippers reported Rockfish/);
+  air.hourly_units.temperature_2m = '°C';
+  assert.deepEqual(await scores(), ['–', '–']);
+  air.hourly_units.temperature_2m = '°F';
+  wave.hourly.swell_wave_period[1] = null;
+  assert.deepEqual(await scores(), ['–', '–']);
+  wave.hourly.swell_wave_period[1] = 10;
+  air.hourly.wind_gusts_10m[0] = null;
+  assert.deepEqual(await scores(), ['–', '–'], 'no precise score from a partial hour');
+  air.hourly.wind_gusts_10m[0] = 6;
+  wave.hourly.wind_wave_height[1] = null;
+  assert.deepEqual(await scores(), ['–', '4'], 'the limited 6.9 ceiling still pays the wet and cold penalties');
+  assert.match(visible(await page()), /comfort estimate is limited/);
+  wave.hourly.wind_wave_height[1] = 0.3;
+  sources['alerts-PZZ670'].checked_at = iso(NOW - 48 * 3600000);
+  assert.deepEqual(await scores(), ['–', '–']);
+  assert.match(visible(await page()), /Should I go\? Maybe/);
+  sql.close();
+});
+
+dbTest('open labels require valid current reviews and a real season range', async () => {
+  const {db, sql} = seed();
+  const state = () => ruleState(db, 'morro-bay', 'lingcod', '2026-09-28', NOW);
+  try {
+    const set = sql.prepare("UPDATE advisor_rules SET reviewed_at=?, review_due=?, season_open=?, season_close=? WHERE species_key='lingcod'");
+    for (const [reviewed, due] of [['2026-09-29', '2026-12-31'], ['2026-02-30', '2026-12-31'], ['2026-09-28', '2026-12-32']]) {
+      set.run(reviewed, due, '04-01', '12-31');
+      assert.equal(await state(), 'review');
+    }
+    for (const [open, close] of [['04-31', '12-31'], ['04-01', null], ['04-01', '2026-12-31'], ['2026-11-01', '2026-03-01']]) {
+      set.run('2026-09-28', '2026-12-31', open, close);
+      assert.equal(await state(), 'unknown');
+    }
+    set.run('2026-09-28', '2026-12-31', '09-01', '03-01');
+    assert.equal(await state(), 'open', 'annual range can cross New Year');
+  } finally { sql.close(); }
+});
+
+
 // ---- the pages through the Worker --------------------------------------------------------
 
 dbTest('the port page renders conditions and seasons, but reports only species from verified first-party catches', async () => {
@@ -155,14 +215,17 @@ dbTest('the port page renders conditions and seasons, but reports only species f
   assert.match(page, /<body class="adv-page" data-advisor-page="port" data-region="morro-bay">/);
   assert.match(page, /"@type":"Organization"/);
   assert.match(page, /"@type":"BreadcrumbList"/);
-  const report = page.match(/<section[^>]*aria-labelledby="reports-title">([\s\S]*?)<\/section>/)?.[1];
+  const report = page.match(/<div class="adv-port-catches">([\s\S]*?)<\/div>/)?.[1];
   assert.match(report, /Skippers reported Rockfish and Lingcod on recent trips out of Morro Bay/i);
   assert.doesNotMatch(report, /albacore|bonito|yellowtail|COPY THIS|EXTERNAL|vermilion|45|99|Sep 27/i);
   assert.doesNotMatch(page, /Sea Example|Gray Example|Gull.s Landing|\/boats\/sea-example|script-boat|<script>alert|m-ok\.jpg/);
-  assert.match(text, /Today's report SMALL CRAFT ADVISORY posted for today\. Conditions:/);
+  assert.match(text, /Should I go\? Skip There’s a marine advisory/);
   assert.ok(!page.includes('ports/morro-bay?s=txt'), 'no link back to itself');
-  assert.match(text, /Seas 7 ft at 17 s/);
-  assert.match(text, /Ride Rough for a mid-size center console/);
+  for (const [group, size] of [['hours', 6], ['days', 4]]) {
+    const items = page.split('<ul class="adv-port-' + group + '">')[1].split('</ul>')[0];
+    assert.equal((items.match(/<li class="adv-port-(?:nice|bumpy|rough|unknown)"/g) ?? []).length, size);
+  }
+  assert.match(text, /How it’ll feel Expect a rough ride/);
 
   // Seasons from the rules table: lingcod open, rockfish in review, halibut past due.
   assert.match(page, /href="\/species\/lingcod#rules">Lingcod<\/a> <span class="adv-state adv-state-open">Open today/);

@@ -46,12 +46,12 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
     const answerRow = () => sql.prepare('SELECT * FROM advisor_daily_answers').get();
     const before = answerRow();
     const deps = mode === 'current' ? full : mode === 'alerts down' ? inputs([], regionFixture.daily_feed) :
-      inputs([mode === 'inapplicable warning' ? {...gale, onset: `${date}T23:00:00Z`, ends: `${date}T23:30:00Z`} : gale], regionFixture.intelligence_feed);
+      inputs([mode === 'inapplicable warning' ? {...gale, onset: '2026-09-29T01:00:00Z', ends: '2026-09-29T01:30:00Z'} : gale], regionFixture.intelligence_feed);
     for (const language of ['en', 'es']) {
       const sms = await dailyFlow({env, db, now, deps, language, media: [], contact: {home_port: port},
         text: language === 'en' ? "What's biting in Morro Bay" : 'Qué está picando en Morro Bay'});
       const page = await portPage(env, port, language, {publicBase: base, number: null}, deps);
-      const lead = page?.match(/<h2 id="today-title">[^<]*<\/h2>\s*<p>([^<]*)<\/p>/)?.[1];
+      const lead = page?.match(/<strong class="adv-port-verdict">([^<]*)<\/strong>/)?.[1];
       assert.ok(lead, 'public port lead is present');
       assert.equal(sms.actions[0].type, 'send_text'); // Action selected, not dispatched.
       if (mode === 'current') {
@@ -64,8 +64,13 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
         assert.doesNotMatch(sms.actions[0].text, /comfortable|mar cómodo/i);
         assert.equal(sms.intent, 'reports.daily.composed');
       }
-      if (mode === 'warning with forecast down') assert.match(lead, warning[language]);
-      else assert.doesNotMatch(lead, /gale warning/i);
+      if (mode === 'warning with forecast down') {
+        assert.equal(lead, language === 'en' ? 'Skip' : 'Mejor no');
+        assert.ok(page.includes('<li>' + zone + ' · Gale Warning</li>'));
+      } else {
+        assert.doesNotMatch(page, /Gale Warning/);
+        if (mode !== 'current') assert.equal(lead, language === 'en' ? 'Maybe' : 'Tal vez');
+      }
       assert.ok(!page.includes(cached[language]), 'the public port must not replay cached SMS text');
     }
     assert.deepEqual(answerRow(), before, 'preserve both languages, hash and timestamp for recovery');
