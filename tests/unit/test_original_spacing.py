@@ -113,3 +113,49 @@ def test_run_region_default_check_reads_the_producer_catalog(tmp_path):
     assert RR.unpinned_spacing(cfg, tmp_path, 'no-select-yet') is None
     stub = RR.Config(region_py=tmp_path / 'stub' / 'region.py')  # a checkout without the script is not checked
     assert RR.unpinned_spacing(stub, tmp_path, 'san-diego') is None
+
+
+def coned_table(out, region, cells):
+    """An unpinned direct CoNED original per cell size (m), each a real tiny GeoTIFF (no sidecar, no support)."""
+    rasterio = pytest.importorskip('rasterio')
+    import numpy as np
+    from rasterio.transform import from_origin
+    table = out / region / 'select' / 'sources.json'
+    table.parent.mkdir(parents=True)
+    rows = []
+    for i, cell in enumerate(cells):
+        path = out / f'coned-{i}.tif'
+        with rasterio.open(path, 'w', driver='GTiff', height=4, width=4, count=1, dtype='float32', crs='EPSG:32610',
+                           transform=from_origin(700000, 3900000, cell, cell)) as dst:
+            dst.write(np.zeros((4, 4), 'float32'), 1)
+        rows.append({'id': f'usgs-coned-ca-8658-{i}', 'source_id': 'usgs-coned-ca-8658', 'rights_class': 'public',
+                     'path': str(path), 'support_path': None, 'sha256': str(i + 1) * 64, 'resolution_m': 1,
+                     'priority_class': 'compiled'})
+    table.write_text(json.dumps({'schema_version': 1, 'scope': 'public', 'sources': rows}))
+
+
+def coned_catalog(tmp_path):
+    path = tmp_path / 'sources.json'
+    path.write_text(json.dumps({'sources': [{'id': 'usgs-coned-ca-8658', 'native_resolution_m_by_original_sha256': {}}]}))
+    return path
+
+
+def test_metre_set_accepts_an_unpinned_1m_coned_original_but_not_an_ineligible_one(tmp_path):
+    coned_table(tmp_path, 'morro-bay', [1, 2])  # a 1 m lattice and a 2 m lattice
+    catalog = coned_catalog(tmp_path)
+    missing, _ = OS.withheld(tmp_path, 'morro-bay', catalog)  # ft-v3: both withheld
+    assert [row['selection_id'] for row in missing] == ['usgs-coned-ca-8658-0', 'usgs-coned-ca-8658-1']
+    missing, _ = OS.withheld(tmp_path, 'morro-bay', catalog, metre=True)
+    assert [row['selection_id'] for row in missing] == ['usgs-coned-ca-8658-1']
+
+
+def test_run_region_preflight_is_set_aware(tmp_path):
+    cfg = RR.Config(region_py=ROOT / 'scripts' / 'relief' / 'region.py')
+    coned_table(tmp_path, 'morro-bay', [1])
+    # The real catalog does not pin this original: ft-v3 holds, m-v1 accepts the 1 m lattice.
+    assert RR.unpinned_spacing(cfg, tmp_path, 'morro-bay').startswith('morro-bay: 1 selected originals')
+    assert RR.unpinned_spacing(cfg, tmp_path, 'morro-bay', contour_set='m-v1') is None
+    coned_table(tmp_path / 'b', 'morro-bay', [2])
+    assert RR.unpinned_spacing(cfg, tmp_path / 'b', 'morro-bay', contour_set='m-v1').startswith('morro-bay: 1 selected')
+    assert RR.selected_set({'contours': ['--set', 'm-v1']}) == {'contour_set': 'm-v1'}
+    assert RR.selected_set({'contours': []}) == {}

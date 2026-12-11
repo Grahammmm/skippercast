@@ -200,7 +200,7 @@ def _set_open_files(limits):
     resource.setrlimit(resource.RLIMIT_NOFILE, limits)
 
 
-def unpinned_spacing(cfg, out, region):
+def unpinned_spacing(cfg, out, region, contour_set=None):
     """After select: why the run must stop because some selected originals would draw no contours, or None.
 
     ft-v3 contours silently withhold a tile whose per-original reviewed grid spacing is missing from the
@@ -214,7 +214,8 @@ def unpinned_spacing(cfg, out, region):
         spec = importlib.util.spec_from_file_location('_sc_original_spacing', script)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        result = module.withheld(out, region, Path(cfg.region_py).resolve().parents[2] / 'catalog' / 'sources.json')
+        result = module.withheld(out, region, Path(cfg.region_py).resolve().parents[2] / 'catalog' / 'sources.json',
+                                 metre=contour_set == 'm-v1')
     except (OSError, ValueError, LookupError, TypeError, ImportError) as exc:
         return f'cannot check the selected originals\' reviewed grid spacing: {exc!r}'
     if result is None or not result[0]:
@@ -222,6 +223,12 @@ def unpinned_spacing(cfg, out, region):
     first = module.summary(region, result)[0]
     return (f'{first}. Pin them first: {module.pin_command(cfg.python, script, region, out)}, '
             'then merge that data PR and rerun (select is reused)')
+
+
+def selected_set(extra):
+    """{'contour_set': name} when the run selects a contour set (--contour-set), else {} (ft-v3 default)."""
+    argv = extra.get('contours') or []
+    return {'contour_set': argv[1]} if argv[:1] == ['--set'] and len(argv) > 1 else {}
 
 
 SYMLINK_SKIP = 'symlink input refused'  # select.local_path's reason for a census path that crosses a symlink
@@ -1261,7 +1268,8 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
                 log.step(step, 0, state, seconds)
                 say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)' + (', unchanged' if state == 'unchanged' else ''))
                 if stage == 'select' and not attest and (held := symlinked_census_rows(out, region)
-                                                         or cfg.spacing_check(cfg, out, region)):
+                                                         or cfg.spacing_check(cfg, out, region,
+                                                                              **selected_set(extra))):
                     return end('stopped', EXIT_HELD, f'HELD after select: {held}')
                 continue
             log.step(step, code, step_state(code), seconds)
