@@ -1,0 +1,136 @@
+// One local 6 am to 6 pm outlook per port. Only use the port's bound forecast point,
+// marine zones and station identities. Unavailable inputs never become calm.
+import {advisoriesFrom, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
+import {COMFORT_WORD} from '../answers/comfort.ts';
+import {forecastClock} from '../answers/forecast-clock.ts';
+import {alertCheckCurrent} from '../score/best-bets.ts';
+import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
+import {addDays} from '../answers/time.ts';
+import {portForecastPoint} from '../links.ts';
+import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../../../web/station-label.ts';
+import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL} from '../../../web/score.ts';
+import type {ExternalJSON, Region} from '../../types.ts';
+import type {PageDeps} from './data.ts';
+
+const HOUR = 3600000;
+const HOURS = [6, 8, 10, 12, 14, 16] as const;
+// Open-Meteo's hourly weather code table includes 97 (heavy thunderstorm).
+const THUNDER = new Set([95, 96, 97, 99]);
+export type Ride = 'nice' | 'bumpy' | 'rough' | 'unknown';
+interface Stations {tide?: string; tide_name?: string; nearshore_buoy?: string; nearshore_buoy_name?: string}
+
+/** Don't turn the region default into a reading for another coast or a failover station. */
+function readings(feed: ExternalJSON, stations: Stations | undefined, now: number) {
+  const buoy = stations?.nearshore_buoy, tide = stations?.tide;
+  const obs = buoy && feed?.sources?.[`buoy-${buoy}`], tides = feed?.sources?.tides;
+  let water: {at: number; value: number; id: string; name: string} | null = null;
+  let low: {at: number; retrieved: number; id: string; name: string} | null = null;
+  if (buoy && obs?.status === 'ok' && obs.kind === 'observation' && obs.data?.station === buoy &&
+      sourceStation(obs, obs.data.station)?.id === buoy && obs.data.units?.WTMP === 'degC' && Array.isArray(obs.data.observations)) {
+    for (const row of obs.data.observations) {
+      if (readingState(row?.time, now, STATION_OBSERVATION_STALE_HOURS * HOUR) !== 'fresh' || !Number.isFinite(row.WTMP)) continue;
+      const at = stationClock(row.time);
+      if (!water || at > water.at) water = {at, value: Math.round(row.WTMP * 1.8 + 32), id: buoy, name: stations.nearshore_buoy_name ?? ''};
+    }
+  }
+  const retrieved = tides?.data_retrieved_at ?? tides?.checked_at;
+  if (tide && tides?.status === 'ok' && tides.kind === 'prediction' && tides.data?.station === tide &&
+      sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && Array.isArray(tides.data.predictions)
+      && readingState(retrieved, now, STATION_PREDICTION_STALE_HOURS * HOUR) === 'fresh') {
+    for (const row of tides.data.predictions) {
+      const at = stationClock(row?.time);
+      if (row?.type === 'L' && at >= now && at < now + 24 * HOUR && (!low || at < low.at)) {
+        low = {at, retrieved: stationClock(retrieved), id: tide, name: stations.tide_name ?? ''};
+      }
+    }
+  }
+  return {water, low};
+}
+
+function dailyRide(rides: Ride[]): Ride {
+  if (rides.includes('rough')) return 'rough';
+  if (!rides.length || rides.includes('unknown')) return 'unknown';
+  return rides.includes('bumpy') ? 'bumpy' : 'nice';
+}
+
+export async function portWeather(region: Region, port: string, date: string, now: number, deps: PageDeps) {
+  const read = feedReader(deps);
+  const [daily, intel] = await Promise.all([dailyFeed(region, read), intelligenceFeed(region, read)]);
+  const point = portForecastPoint(port), points = region.forecast_points ?? [];
+  const index = points.findIndex(p => p.id === point), location = points[index];
+  const area = location?.context ? region.contexts?.[location.context] : region;
+  const zones = [...new Set(Object.values(area?.marine_zones ?? {}))];
+  const checked = alertCheckCurrent(daily?.sources, zones, now);
+  const clock = forecastClock(intel, now);
+  const conditions = intel && location && clock.state !== 'unusable' ? windowsAt(intel, region, location.id) : null;
+  const model = intel?.forecast?.models?.gfs_global;
+  const airModel = location && clock.state === 'fresh' && !model?.error && forecastPointsMatch(intel, region) ? model?.data?.[index] : null;
+  const sample = (at: number, field: string, unit: string) =>
+    forecastSample(airModel, field, at / 1000, unit, Number.isFinite(model?.meta?.data_end_time) ? model.meta.data_end_time : null);
+  const hourAt = (at: number) => {
+    const h = readHour(intel, index, at / 1000);
+    const code = sample(at, 'weather_code', 'wmo code');
+    const rain = sample(at, 'precipitation', 'mm'), temp = sample(at, 'temperature_2m', '°F');
+    // Never let a negative or missing primary reading count as a calm hour.
+    const valid = h.wind !== null && h.wind >= 0 && h.gust !== null && h.gust >= h.wind &&
+      h.sea !== null && h.sea >= 0 && h.sea_period !== null && h.sea_period > 0 &&
+      h.swell !== null && h.swell >= 0 && h.swell_period !== null && h.swell_period > 0 &&
+      [h.chop, h.other_wind, h.other_sea].every(v => v === null || v >= 0);
+    const complete = valid && code !== null && Number.isInteger(code) && code >= 0 && code <= 99 &&
+      rain !== null && rain >= 0 && temp !== null;
+    return {h, complete, rain, temp, thunder: code !== null && THUNDER.has(code)};
+  };
+  const blocksOn = (on: string) => {
+    // All daytime slots follow the Pacific clock change. Resolve the first local hour once per day.
+    const [start] = windowEpochs(on, region.timezone, {start: HOURS[0], end: 17});
+    return HOURS.map(hour => {
+      const window = {start: hour, end: hour + 1}, from = start + (hour - HOURS[0]) * HOUR, to = from + 2 * HOUR - 1;
+      const advisory = advisoriesFrom(daily, zones, to >= now ? Math.max(from, now) : from, to)[0];
+      const hours = airModel ? [hourAt(from), hourAt(from + HOUR)] : [];
+      const thunder = hours.some(h => h.thunder);
+      let ride: Ride = advisory || thunder ? 'rough' : 'unknown';
+      const day = conditions ? withForecastClock(conditions(on, window, null, [], checked, clock.stale), clock) : null;
+      if (day?.available && !advisory && !thunder) {
+        if (day.comfort === COMFORT_WORD['no-go']) ride = 'rough';
+        else if (checked && hours.length === 2 && hours.every(h => h.complete)) {
+          if (day.comfort === COMFORT_WORD.go) ride = 'nice';
+          else if (day.comfort === COMFORT_WORD.marginal) ride = 'bumpy';
+        }
+      }
+      // A two-hour label must not hide a missing reading behind the other hour.
+      const wind = hours.every(({h}) => h.wind !== null && h.wind >= 0);
+      const swell = hours.every(({h}) => h.swell !== null && h.swell >= 0 && h.swell_period !== null && h.swell_period > 0);
+      return {hour, from, to, ride, thunder, hours, day: day?.available && hours.length === 2 ? {
+        wind_kt: wind ? day.wind_kt : null, swell_ft: swell ? day.swell_ft : null, swell_period_s: swell ? day.swell_period_s : null,
+      } : null};
+    });
+  };
+  const blocks = blocksOn(date), remaining = blocks.filter(b => b.to >= now);
+  // The chart stops at 6 pm. An active warning still leads outside its hours and without model data.
+  const warnings = advisoriesFrom(daily, zones, now, Math.max(now, blocks.at(-1)!.to));
+  const feels = warnings.length ? 'rough' : dailyRide(remaining.map(b => b.ride));
+  const coming = [1, 2, 3].map(offset => {
+    const on = addDays(date, offset);
+    return {date: on, ride: dailyRide(blocksOn(on).map(b => b.ride))};
+  });
+  const next = remaining[0];
+  const airAt = Math.ceil(now / HOUR) * HOUR, air = sample(airAt, 'temperature_2m', '°F');
+  // A planning index, not a probability. Rate the two hours shown in the facts,
+  // using the shared ride rubric and a small, disclosed wet/cold/hot penalty.
+  const thunder = remaining.some(b => b.thunder);
+  const score = ({h, complete, rain, temp}: ReturnType<typeof hourAt>) => {
+    if (!checked || !complete || !next?.day || next.ride === 'unknown' || rain === null || temp === null) return null;
+    const rating = rateComfort(h);
+    if (!rating) return null;
+    const long = h.swell! >= LONG_PERIOD_SWELL.height && h.swell_period! >= LONG_PERIOD_SWELL.period;
+    const cap = warnings.length || thunder ? THRESHOLDS.capHazard : long || clock.stale.length || next.ride === 'bumpy' ? THRESHOLDS.capLimited : 10;
+    return {value: Math.max(0, Math.min(cap, rating.score - Number(rain > 0) - Number(temp < 50 || temp > 80))),
+      limited: rating.limited || clock.stale.length > 0};
+  };
+  const scores = next?.hours.map(score) ?? [];
+  const comfort = scores.length && scores.every(n => n !== null) ? Math.floor(Math.min(...scores.map(n => n.value))) : null;
+  return {blocks, remaining, warnings, thunder, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s?.limited),
+    airAt, airF: air === null ? null : Math.round(air),
+    modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt: checked ? advisoryCheckTime(daily?.sources, zones) : null,
+    ...readings(daily, (area as {stations?: Stations} | undefined)?.stations, now)};
+}
