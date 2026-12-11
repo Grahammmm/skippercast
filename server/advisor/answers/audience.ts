@@ -24,7 +24,12 @@ interface Mode {
  */
 export interface Fit {months?: number[]; f?: [number, number]; basis?: 'catch' | 'range'; use?: boolean; effect?: 'none'}
 interface Driver {value: string | null; missing?: string; fit?: Fit; sources?: string[]; confidence?: 'high' | 'medium' | 'low'; via?: string; topics?: string[]}
-export interface Card {id: string; name: string; advisor_key: string | null; regulations_ref: string; region_groups: string[]; drivers: Record<string, Driver>}
+/** Wave 2 fw (AGE-2378): one measured diet study, re-read in its source (who was sampled, what they ate, where, when, how, how many). */
+export interface DietRow {who: string; ate: string; where: string; when: string; method: string; n: number | null; source: string; checked_at: string}
+/** Wave 2 fw: a card's measured diet, outside the nine drivers (the Friend's driver list never reads it); not a forecast of
+ *  prey today and never a vote. `not_measured` says what was looked for and not found. */
+export interface Diet {measured: DietRow[]; not_measured: {said: string; sources: string[]; checked_at: string} | null}
+export interface Card {id: string; name: string; advisor_key: string | null; regulations_ref: string; region_groups: string[]; drivers: Record<string, Driver>; diet?: Diet}
 
 const PLAYBOOK = playbook as unknown as {
   ask_mode: {question: string; rule: string}; region_groups: Record<string, {label: string; regions: string[]}>;
