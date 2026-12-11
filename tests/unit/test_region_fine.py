@@ -370,3 +370,40 @@ def test_named_survey_overrides_the_served_one(prepared, tmp_path, capsys):
     assert code == 0 and [survey_argv(job) for job in jobs] == [None, None, 'detail', 'detail']
     code, jobs = dry_jobs(prepared, capsys)
     assert code == 0 and survey_argv(jobs[-1]) == 'detail-and-gap'
+
+
+def built_zone(out, tiers, edit=False):
+    """A receipted zone detail in OUT with one feature per tier."""
+    detail = json.dumps({'type': 'FeatureCollection', 'features': [
+        {'type': 'Feature', 'properties': {'tier': tier}, 'geometry': None} for tier in tiers]}).encode()
+    zone = out / 'morro-bay' / 'layers/public/zone/detail.geojson'
+    zone.parent.mkdir(parents=True)
+    zone.write_bytes(detail + (b' ' if edit else b''))
+    stages = out / 'morro-bay' / 'stages'
+    stages.mkdir()
+    (stages / 'zone.public.json').write_text(json.dumps({'outputs': [
+        {'path': 'layers/public/zone/detail.geojson', 'sha256': hashlib.sha256(detail).hexdigest(),
+         'bytes': len(detail)}]}))
+
+
+@pytest.mark.parametrize('tiers, survey', [(('estimated', 'none'), 'detail-and-gap'), (('estimated',), 'detail'),
+                                           (('none',), 'detail'), (None, 'detail-and-gap')])
+def test_served_gap_is_kept_only_while_the_built_zone_has_unsurveyed_area(prepared, tmp_path, capsys, tiers, survey):
+    """Humboldt fine package (AGE-2585 ef92bf20): the served pointer has a gap companion, but the fine zone detail
+    has no tier-none area, so survey_gap refused at package. The default follows the built zone once it exists."""
+    served_build(tmp_path, 'morro-bay', None, None)
+    (tmp_path / 'pointers' / 'morro-bay.json').write_text(
+        json.dumps({'generation': 'e' * 64, 'survey_detail': {'wire': {}}, 'survey_gap': {'wire': {}}}))
+    if tiers is not None:
+        built_zone(prepared[0], tiers)
+    code, jobs = dry_jobs(prepared, capsys)
+    assert code == 0 and [survey_argv(job) for job in jobs] == [None, None, survey, survey]
+
+
+def test_zone_detail_changed_since_its_receipt_refuses(prepared, tmp_path, capsys):
+    served_build(tmp_path, 'morro-bay', None, None)
+    (tmp_path / 'pointers' / 'morro-bay.json').write_text(
+        json.dumps({'generation': 'e' * 64, 'survey_detail': {'wire': {}}, 'survey_gap': {'wire': {}}}))
+    built_zone(prepared[0], ('estimated',), edit=True)
+    code, err = dry_jobs(prepared, capsys)
+    assert code == 3 and 'changed since its receipt' in err

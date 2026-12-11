@@ -6,6 +6,7 @@ The submission lock retires nothing: local-queue has no duplicate-submission gua
 """
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -115,6 +116,37 @@ def served_survey(region):
     if not isinstance(doc, dict) or not doc.get('survey_detail'):
         return 'none'
     return 'detail-and-gap' if doc.get('survey_gap') else 'detail'
+
+
+ZONE_DETAIL = 'layers/public/zone/detail.geojson'
+
+
+def built_zone_tiers(region, out):
+    """The tiers of the zone detail OUT's zone.public receipt attests; None before zone has run there."""
+    rdir = Path(out) / region
+    try:
+        receipt = json.loads((rdir / 'stages' / 'zone.public.json').read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        raise ValueError(f'cannot read the zone receipt under {rdir}: {exc}') from exc
+    rows = [row for row in receipt.get('outputs') or () if isinstance(row, dict) and row.get('path') == ZONE_DETAIL]
+    if len(rows) != 1:
+        return None
+    data = (rdir / ZONE_DETAIL).read_bytes()
+    if len(data) != rows[0].get('bytes') or hashlib.sha256(data).hexdigest() != rows[0].get('sha256'):
+        raise ValueError(f'{rdir / ZONE_DETAIL} changed since its receipt')
+    return {(f.get('properties') or {}).get('tier') for f in json.loads(data).get('features') or ()}
+
+
+def default_survey(region, out):
+    """The served survey layers, except a gap companion once this OUT's zone detail has no tier-none area next to
+    surveyed area: survey_gap refuses that detail ("ship no gap companion"), and release may drop the served gap."""
+    survey = served_survey(region)
+    if survey == 'detail-and-gap' and (tiers := built_zone_tiers(region, out)) is not None:
+        if 'none' not in tiers or tiers == {'none'}:
+            return 'detail'
+    return survey
 
 
 def validate(region, out, record, expected=None):
@@ -291,8 +323,8 @@ def main(argv=None):
                    help=f'output root holding the served build\'s stage receipts (default {SERVED_OUT})')
     p.add_argument('--survey', choices=tuple(rr.SURVEY_SKIPS),
                    help='survey layers for package/envelope (default: the ones the served pointer carries, so a '
-                   'rebuild never drops them silently; name another value on purpose, e.g. detail when the fine '
-                   'detail has no unsurveyed area for a gap companion)')
+                   'rebuild never drops them silently, without the gap companion once this OUT\'s zone detail has '
+                   'no unsurveyed area for it; name another value on purpose)')
     p.add_argument('--prior-cwd', action='append', default=[], metavar='DIR',
                    help='an earlier producer checkout whose finished phase receipts this chain resumes from '
                         '(argv, owner and rc must still match); new jobs use this checkout')
@@ -305,7 +337,7 @@ def main(argv=None):
         _, args = validate(a.region, out, record)
         args.node, args.shots_camera = a.node, a.shots_camera
         args.exclude_source = excludes_for(a.region, a.exclude_source, a.keep_source, a.served_out)
-        args.survey = a.survey or served_survey(a.region)
+        args.survey = a.survey or default_survey(a.region, out)
         jobs = [job_for(a.region, out, args, phase) for phase in PHASES]
         if a.dry_run:
             print(json.dumps(jobs, indent=1, sort_keys=True))
