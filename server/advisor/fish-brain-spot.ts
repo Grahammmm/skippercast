@@ -125,9 +125,10 @@ export interface FrozenDay {
 export interface MpaTake {name: string; section: string; take: 'all' | 'finfish'; north_of_lat: number | null; words: string; quote: string; source: string; reviewed_at: string}
 export interface MpaTakeFile {version: string; finfish: string[]; areas: Record<string, MpaTake>}
 /** Wave 2 acc (AGE-2378): one thing a place's owner posts, quoted from `source` (a key of the file's sources). An `hours`
- *  `open` or `close` is HH:MM Pacific, or (wave 2 sun) `sunrise` or `sunset` with an optional offset in minutes (`sunset+60`). */
+ *  `open` or `close` is HH:MM Pacific, or (wave 2 sun) `sunrise` or `sunset` with an optional offset in minutes (`sunset+60`).
+ *  `days` (wave 2 ph, hours only): the weekdays (`sun`..`sat`) the hours are posted for; absent: every day. */
 export interface AccessRule {kind: 'no_fishing' | 'closed' | 'approach_closed' | 'seasonal_closed' | 'hours' | 'note'; source: string; quote: string; words: string;
-  access?: string[]; from?: string; to?: string; open?: string; close?: string}
+  access?: string[]; from?: string; to?: string; open?: string; close?: string; days?: string[]}
 export interface AccessFile {version: string; read_at: string; sources: Record<string, {title: string; url: string}>; places: Record<string, {rules: AccessRule[]}>}
 /** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
 export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
@@ -320,6 +321,9 @@ const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const monthDay = (s: string | undefined) => !!s && MONTH_DAY.test(s) && Number(s.slice(3)) <= (MONTH_DAYS[Number(s.slice(0, 2)) - 1] ?? 0);
 const ACCESS_KINDS = ['no_fishing', 'closed', 'approach_closed', 'seasonal_closed', 'hours', 'note'];
+/** Wave 2 ph: an hours record's weekdays, in Date.getUTCDay order, and their names in an answer. */
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** Wave 2 sun (AGE-2378): sunrise and sunset as local minutes of the trip date at one place. */
 export interface SunTimes {rise: number; set: number}
 const SUN_BOUND = /^(sunrise|sunset)([+-]\d{1,3})?$/;
@@ -335,7 +339,8 @@ function hoursBound(s: string | undefined, sun: () => SunTimes | null): number |
 /**
  * Wave 2 acc (AGE-2378): the owner records of one place for the trip date. `stop`: a reason that stops the answer (a
  * fishing ban on the listed approach, a closure, every listed approach closed, a seasonal closure in force, or a record
- * that cannot be read); `open`: the posted hours as local minutes [open, close) (the latest open and earliest close);
+ * that cannot be read); `open`: the posted hours as local minutes [open, close) (the latest open and earliest close of the
+ * records in force on the trip date's weekday);
  * `lines`: what the answer names. `listed`: the place's listed public approaches (ids); a pier has none. `sun` (wave 2
  * sun): the place's sunrise and sunset on the trip date, read only for hours posted against them ("6am-sunset").
  */
@@ -347,10 +352,14 @@ export function accessGate(file: AccessFile | undefined, place: string, date: st
     && typeof src(r)?.title === 'string' && typeof src(r)?.url === 'string' && src(r)!.url.startsWith('https://')
     && (r.kind !== 'hours' || (hoursBound(r.open, sun) !== null && hoursBound(r.close, sun) !== null && hoursBound(r.close, sun)! > hoursBound(r.open, sun)!))
     && (r.kind !== 'seasonal_closed' || (monthDay(r.from) && monthDay(r.to)))
-    && (r.kind !== 'approach_closed' || (Array.isArray(r.access) && r.access.length > 0 && r.access.every(a => typeof a === 'string')));
+    && (r.kind !== 'approach_closed' || (Array.isArray(r.access) && r.access.length > 0 && r.access.every(a => typeof a === 'string')))
+    && (r.days === undefined || (r.kind === 'hours' && Array.isArray(r.days) && r.days.length > 0 && r.days.every(d => WEEKDAYS.includes(d)) && new Set(r.days).size === r.days.length));
   const day = /^\d{4}-(\d{2}-\d{2})$/.exec(date)?.[1];
-  if (!Array.isArray(rec?.rules) || !rec.rules.length || !rec.rules.every(okRule) || typeof file.read_at !== 'string' || !Number.isFinite(Date.parse(file.read_at)) || !day)
+  const wd = day ? new Date(`${date}T12:00:00Z`).getUTCDay() : NaN;
+  if (!Array.isArray(rec?.rules) || !rec.rules.length || !rec.rules.every(okRule) || typeof file.read_at !== 'string' || !Number.isFinite(Date.parse(file.read_at)) || !day || !Number.isInteger(wd))
     return {stop: 'the owner record for this place cannot be read', open: null, lines: []};
+  // Wave 2 ph: hours posted for some weekdays only hold on those days.
+  const onDay = (r: AccessRule) => !r.days || r.days.includes(WEEKDAYS[wd] ?? '');
   const said = (r: AccessRule) => `${r.words} (${src(r)!.title}, read ${file.read_at.slice(0, 10)})`;
   const inForce = (r: AccessRule) => r.from! <= r.to! ? day >= r.from! && day <= r.to! : day >= r.from! || day <= r.to!;
   const stop = rec.rules.find(r => r.kind === 'no_fishing' || r.kind === 'closed' || (r.kind === 'seasonal_closed' && inForce(r)));
@@ -359,11 +368,12 @@ export function accessGate(file: AccessFile | undefined, place: string, date: st
   const shut = rec.rules.filter(r => r.kind === 'approach_closed' && listed.some(id => r.access!.includes(id)));
   if (listed.length > 0 && listed.every(id => shut.some(r => r.access!.includes(id))))
     return {stop: `every listed public approach here is closed: ${shut.map(said).join('; ')}`, open: null, lines: []};
-  const hours = rec.rules.filter(r => r.kind === 'hours');
+  const hours = rec.rules.filter(r => r.kind === 'hours' && onDay(r));
   const open: [number, number] | null = hours.length ? [Math.max(...hours.map(r => hoursBound(r.open, sun)!)), Math.min(...hours.map(r => hoursBound(r.close, sun)!))] : null;
   // Wave 2 sun: hours posted against sunrise or sunset also say what they come to on the trip date.
   const onDate = (r: AccessRule) => [r.open, r.close].some(b => SUN_BOUND.test(b ?? '')) ? `; on ${date} that is ${hhmm(hoursBound(r.open, sun)!)}-${hhmm(hoursBound(r.close, sun)!)}` : '';
-  const lines = rec.rules.map(r => r.kind === 'hours' ? `posted hours: ${said(r)}${onDate(r)}; this answer stays inside them`
+  const lines = rec.rules.map(r => r.kind === 'hours' && !onDay(r) ? `posted hours: ${said(r)}; not in force on ${date}, a ${WEEKDAY_NAMES[wd]}`
+    : r.kind === 'hours' ? `posted hours: ${said(r)}${onDate(r)}; this answer stays inside them`
     : r.kind === 'seasonal_closed' ? `${said(r)}; not in force on ${date}` : r.kind === 'approach_closed' ? `${said(r)}; use another listed approach` : said(r));
   return {open, lines: [{id: 'owner_posted', why: `${lines.join('; ')}; recheck with the owner before going`}]};
 }
