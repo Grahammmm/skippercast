@@ -173,6 +173,58 @@ test('hours posted against sunset close at that place\'s sunset on the trip date
     assert.equal(ask(shoreReq(EB), withPlace(EB, sun(open, close))).reasons[0], 'the owner record for this place cannot be read', `${open}-${close}`);
 });
 
+// Slice ph (follows B2/sun): the next owner-posted hours, each read on the owner's page. Pismo Beach's code closes the pier
+// zone 11 p.m.-4 a.m. (a free police fishing permit excepted); the two State Parks pages for Oso Flaco Lake give different
+// hours, so both hold; Rancho Guadalupe Dunes opens at noon on Mondays, so hours may name their weekdays.
+test('posted hours at Pismo Beach Pier, Oso Flaco Lake (inside both pages) and Rancho Guadalupe Dunes (noon on Mondays)', () => {
+  const PIER = 'pismo-beach-pier', OSO = 'oso-flaco-lake', RGD = 'rancho-guadalupe-dunes-county-park';
+  assert.deepEqual(FILE.places[PIER].rules.map(r => [r.kind, r.source, r.open, r.close]), [['hours', 'PBMC-12.20', '04:00', '23:00']]);
+  assert.match(FILE.places[PIER].rules[0].quote, /^it is unlawful for any person between the hours of eleven p\.m\. one day and four a\.m\. the next day to be upon or within the pier zone$/);
+  assert.equal(FILE.sources['PBMC-12.20'].url, 'https://codelibrary.amlegal.com/codes/pismobeach/latest/pismo_ca/0-0-0-4242');
+  assert.deepEqual(FILE.places[OSO].rules.map(r => [r.source, r.open, r.close, r.quote]),
+    [['SP-30597', 'sunrise', 'sunset', 'Open daily sunrise to sunset.'], ['SP-30184', '07:00', 'sunset+60', 'Day Use Hours: 7:00 AM- 1 hour after sunset']]);
+  assert.deepEqual(FILE.places[RGD].rules.map(r => [r.kind, r.open, r.close, r.days, r.quote]), [
+    ['hours', '07:00', 'sunset', ['tue', 'wed', 'thu', 'fri', 'sat', 'sun'], '7 am to Sunset Tue-Sun and on Holidays'],
+    ['hours', '12:00', 'sunset', ['mon'], 'Hour Noon to Sunset on Mondays'],
+    ['note', undefined, undefined, undefined, 'Seasonal access restrictions during the plover bird nesting season (March 1 through October 1) apply and are posted.']]);
+  // Each place's listed approach is the owner's place (a pier has none).
+  const listed = id => [...new Set(INDEX.shore.filter(s => s.habitat_id === id).flatMap(s => s.access.map(a => `${a.id} ${a.name}`)))];
+  assert.deepEqual(listed(OSO), ['ccc-882 Oso Flaco Lake']);
+  assert.deepEqual(listed(RGD), ['ccc-885 Rancho Guadalupe Dunes County Park']);
+  // The pier: 04:00-23:00, named with the permit exception.
+  assert.deepEqual(accessGate(FILE, PIER, DAY.date, []).open, [240, 1380]);
+  assert.equal(ask(pierReq(PIER), FILE).unknowns.find(x => x.id === 'owner_posted').why,
+    `posted hours: Pismo Beach's code closes the pier zone, the whole pier included, from 11 p.m. to 4 a.m., unless you first get a free one-day fishing permit from the police department (12.20.230) (City of Pismo Beach Municipal Code 12.20.210, Pier Zone - Hours of closure, ${READ}); this answer stays inside them; recheck with the owner before going`);
+  // Oso Flaco: the later opening and the earlier closing of the two pages.
+  assert.deepEqual(accessGate(FILE, OSO, DAY.date, ['x'], () => ({rise: 400, set: 1000})).open, [420, 1000]);
+  assert.deepEqual(accessGate(FILE, OSO, DAY.date, ['x'], () => ({rise: 440, set: 1000})).open, [440, 1000]);
+  const late = shoreReq(OSO, {available: {start: '15:00', end: '18:30'}});
+  const before = ask(late, null);
+  assert.equal(before.decision, 'go', before.reasons.join(' | '));
+  assert.equal(before.window.end, '17:00');
+  const r = ask(late);
+  assert.equal(r.decision, 'skip');
+  assert.equal(r.reasons[0], 'your free time 15:00-18:30 leaves less than your 120 min of fishing inside the posted hours here, 07:00-16:51');
+  assert.match(r.unknowns.find(x => x.id === 'owner_posted').why, /on 2026-12-10 that is 07:00-16:51; this answer stays inside them; posted hours: the Oceano Dunes District .+; on 2026-12-10 that is 07:00-17:51; this answer stays inside them; recheck/);
+  // Rancho Guadalupe Dunes: 7 am to sunset on the replay's Thursday; noon on a Monday; the Monday record is named as not in force.
+  const thu = ask(shoreReq(RGD, {available: {start: '15:00', end: '18:30'}}));
+  assert.equal(thu.decision, 'skip');
+  assert.equal(thu.reasons[0], 'your free time 15:00-18:30 leaves less than your 120 min of fishing inside the posted hours here, 07:00-16:52');
+  const am = ask(shoreReq(RGD, {available: {start: '05:00', end: '09:30'}}));
+  assert.equal(am.decision, 'go', am.reasons.join(' | '));
+  assert.equal(am.window.start, '07:00');
+  assert.match(am.unknowns.find(x => x.id === 'owner_posted').why, /this answer uses noon on every Monday\) \(Santa Barbara County Parks, Rancho Guadalupe Dunes, read 2026-12-10\); not in force on 2026-12-10, a Thursday; from March 1/);
+  const sun = () => ({rise: 423, set: 1013});
+  assert.deepEqual(accessGate(FILE, RGD, '2026-12-14', ['x'], sun).open, [720, 1013], 'Monday: noon');
+  assert.deepEqual(accessGate(FILE, RGD, '2026-12-13', ['x'], sun).open, [420, 1013], 'Sunday: 7 am');
+  assert.match(accessGate(FILE, RGD, '2026-12-14', ['x'], sun).lines[0].why, /Tuesday to Sunday and on holidays \(.+\); not in force on 2026-12-14, a Monday; posted hours: on Mondays .+; on 2026-12-14 that is 12:00-16:53; this answer stays inside them/);
+  // Weekdays that cannot be read stop the answer; so do weekdays on a record that is not hours.
+  const ok = FILE.places[RGD].rules[1];
+  for (const days of [[], ['Mon'], ['monday'], ['mon', 'mon'], 'mon', [1], null])
+    assert.equal(accessGate(withPlace(RGD, [{...ok, days}]), RGD, DAY.date, ['x'], sun).stop, 'the owner record for this place cannot be read', JSON.stringify(days));
+  assert.equal(accessGate(withPlace(RGD, [{...FILE.places[RGD].rules[2], days: ['mon']}]), RGD, DAY.date, ['x'], sun).stop, 'the owner record for this place cannot be read');
+});
+
 test('a seasonal closure stops the answer in season and is named out of it; a partly closed approach is named', () => {
   const listed = [...new Set(INDEX.shore.filter(s => s.habitat_id === REFUGE).flatMap(s => s.access.map(a => a.id)))];
   for (const d of ['2027-03-01', '2027-06-15', '2027-09-30'])

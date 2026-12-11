@@ -1,6 +1,6 @@
 {
  "version": "fb-access-v1",
- "method": "Fish Brain wave 2 (acc) (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md): what the owner or manager of a public shore place or pier posts about using it, read by hand from the owner's own page and quoted as posted on the read date. Read by server/advisor/fish-brain-spot.ts for the place it names. Every record only restricts, so it applies whenever it is present, whatever the replay time: `no_fishing` (the listed public approach posts a fishing ban) and `closed` (the owner says the place is closed) stop the answer; `approach_closed` names listed approaches the owner says are closed (all of a place's listed approaches closed stops it); `seasonal_closed` stops it on dates from `from` to `to` (MM-DD, each year) and is named on other dates; `hours` (open and close, HH:MM Pacific, or `sunrise` or `sunset` with an optional offset in minutes such as `sunset+60`, worked out for the place and the trip date) keep the search inside the posted hours; `note` is named only. A record the evaluator cannot read stops the answer. Not a legal finding, and a closure read on `read_at` may since have lifted or changed: the answer says to recheck with the owner. Sources were picked from the shore-access dossier (reports/goals/finish/fish-brain-research/shore-access-slo-20261209.json) and each quote was re-read on the owner's page on the read date.",
+ "method": "Fish Brain wave 2 (acc) (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md): what the owner or manager of a public shore place or pier posts about using it, read by hand from the owner's own page and quoted as posted on the read date. Read by server/advisor/fish-brain-spot.ts for the place it names. Every record only restricts, so it applies whenever it is present, whatever the replay time: `no_fishing` (the listed public approach posts a fishing ban) and `closed` (the owner says the place is closed) stop the answer; `approach_closed` names listed approaches the owner says are closed (all of a place's listed approaches closed stops it); `seasonal_closed` stops it on dates from `from` to `to` (MM-DD, each year) and is named on other dates; `hours` (open and close, HH:MM Pacific, or `sunrise` or `sunset` with an optional offset in minutes such as `sunset+60`, worked out for the place and the trip date; `days`, when present, lists the weekdays `sun`..`sat` they are posted for) keep the search inside the posted hours (the latest opening and earliest closing of the records in force that day); `note` is named only. A record the evaluator cannot read stops the answer. Not a legal finding, and a closure read on `read_at` may since have lifted or changed: the answer says to recheck with the owner. Sources were picked from the shore-access dossier (reports/goals/finish/fish-brain-research/shore-access-slo-20261209.json) and each quote was re-read on the owner's page on the read date.",
  "read_at": "2026-12-10T16:50:00Z",
  "sources": {
   "PGE-PB-RULES": {"title": "PG&E, Point Buchon Trail Rules and Regulations", "url": "https://www.pge.com/assets/pge/docs/about/in-your-community/Point-Buchon-Rules-and-Regulations.pdf"},
@@ -9,7 +9,11 @@
   "SP-22263": {"title": "California State Parks, Estero Bluffs State Park", "url": "https://www.parks.ca.gov/?page_id=22263"},
   "SLOCO-ALERTS": {"title": "SLO County Parks, Alerts & Current Conditions", "url": "https://slocountyparks.com/alerts-current-conditions/"},
   "FWS-GND-RULES": {"title": "U.S. Fish & Wildlife Service, Guadalupe-Nipomo Dunes National Wildlife Refuge, Rules & Policies", "url": "https://www.fws.gov/refuge/guadalupe-nipomo-dunes/visit-us/rules-policies"},
-  "BLM-PBLS": {"title": "U.S. Bureau of Land Management, Piedras Blancas Light Station", "url": "https://www.blm.gov/visit/piedras-blancas"}
+  "BLM-PBLS": {"title": "U.S. Bureau of Land Management, Piedras Blancas Light Station", "url": "https://www.blm.gov/visit/piedras-blancas"},
+  "PBMC-12.20": {"title": "City of Pismo Beach Municipal Code 12.20.210, Pier Zone - Hours of closure", "url": "https://codelibrary.amlegal.com/codes/pismobeach/latest/pismo_ca/0-0-0-4242"},
+  "SP-30597": {"title": "California State Parks, Oso Flaco Lake", "url": "https://www.parks.ca.gov/?page_id=30597"},
+  "SP-30184": {"title": "California State Parks, Oceano Dunes District", "url": "https://www.parks.ca.gov/?page_id=30184"},
+  "SBC-RGD": {"title": "Santa Barbara County Parks, Rancho Guadalupe Dunes", "url": "https://www.countyofsb.org/cd-parks-rancho-guadalupe-dunes"}
  },
  "places": {
   "coon-creek-beach-rocky-shore": {"rules": [
@@ -57,6 +61,18 @@
   ]},
   "point-piedras-blancas": {"rules": [
    {"kind": "approach_closed", "source": "BLM-PBLS", "quote": "Access to Piedras Blancas by guided tours only.", "access": ["ccc-762"], "words": "this place's only listed approach, the Coastal Commission's \"Point Piedras Blancas\" at the tip of the point, is on the Light Station grounds, and BLM says access to Piedras Blancas is by guided tours only"}
+  ]},
+  "pismo-beach-pier": {"rules": [
+   {"kind": "hours", "source": "PBMC-12.20", "quote": "it is unlawful for any person between the hours of eleven p.m. one day and four a.m. the next day to be upon or within the pier zone", "open": "04:00", "close": "23:00", "words": "Pismo Beach's code closes the pier zone, the whole pier included, from 11 p.m. to 4 a.m., unless you first get a free one-day fishing permit from the police department (12.20.230)"}
+  ]},
+  "oso-flaco-lake": {"rules": [
+   {"kind": "hours", "source": "SP-30597", "quote": "Open daily sunrise to sunset.", "open": "sunrise", "close": "sunset", "words": "Oso Flaco Lake is open daily sunrise to sunset"},
+   {"kind": "hours", "source": "SP-30184", "quote": "Day Use Hours: 7:00 AM- 1 hour after sunset", "open": "07:00", "close": "sunset+60", "words": "the Oceano Dunes District gives Oso Flaco Lake day use hours of 7:00 AM to 1 hour after sunset (the two State Parks pages differ, so this answer keeps inside both)"}
+  ]},
+  "rancho-guadalupe-dunes-county-park": {"rules": [
+   {"kind": "hours", "source": "SBC-RGD", "quote": "7 am to Sunset Tue-Sun and on Holidays", "open": "07:00", "close": "sunset", "days": ["tue", "wed", "thu", "fri", "sat", "sun"], "words": "Rancho Guadalupe Dunes is open 7 am to sunset Tuesday to Sunday and on holidays"},
+   {"kind": "hours", "source": "SBC-RGD", "quote": "Hour Noon to Sunset on Mondays", "open": "12:00", "close": "sunset", "days": ["mon"], "words": "on Mondays Rancho Guadalupe Dunes opens at noon (the County opens it at 7 am on holidays; this answer uses noon on every Monday)"},
+   {"kind": "note", "source": "SBC-RGD", "quote": "Seasonal access restrictions during the plover bird nesting season (March 1 through October 1) apply and are posted.", "words": "from March 1 through October 1 the County posts access restrictions for the plover nesting season; follow the posted signs"}
   ]}
  }
 }
