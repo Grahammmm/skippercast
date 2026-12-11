@@ -31,8 +31,11 @@ export interface SpotAnswer {
   season?: {fish: string; peak: string; month: string; inside: boolean; said: string; sources: string[]};
   /** Wave 2 h (AGE-2378): the card's tide, light and bait advice applied to the answer's span (shore and pier); advice only. */
   timing?: SpotTiming;
-  /** Wave 2 fw (AGE-2378): the fish card's measured diet studies, each with where and when (shore and pier); never a vote. */
+  /** Wave 2 fw (AGE-2378): the fish card's measured diet studies, each with where and when (wave 2 bt: launches too); never a vote. */
   diet?: {fish: string; measured: DietRow[]; not_measured: {said: string; sources: string[]} | null};
+  /** Wave 2 bt (AGE-2378): an answer with no timing (rockfish, cabezon, kelp greenling; launches): its card's bait and (launch)
+   *  depth words; advice only. */
+  how?: {fish: string; bait: CardSaid | null; depth: CardSaid | null};
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
@@ -50,6 +53,8 @@ export interface SpotTiming {
 }
 /** server/advisor/answers/audience.ts DietRow. */
 export interface DietRow {who: string; ate: string; where: string; when: string; method: string; n: number | null; source: string}
+/** server/advisor/fish-brain-spot-card.ts CardSaid. */
+export interface CardSaid {said: string; confidence: string; sources: string[]}
 export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate?: string; fish?: string[]}
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
   places?: SpotPlace[]}
@@ -92,6 +97,9 @@ export const SPOT_COPY = {
     return `Timing in ${span} ${t.span.start}-${t.span.end} (beach-guide advice, ${t.confidence} confidence): ${tide}; ${light}${both}. Advice only: it does not change the answer.`;
   },
   bait: (t: SpotTiming) => (t.bait ? `Bait (driver card, what ${t.fish} eat): ${t.bait.said}` : ''),
+  howBait: (fish: string, b: CardSaid) => `Bait (driver card, what ${fish} eat): ${b.said}`,
+  howDepth: (fish: string, d: CardSaid) => `Depth (driver card, ${fish}): ${d.said} Advice only: it does not change the answer.`,
+  depthCard: 'Depth (driver card)',
   timingCard: 'Tide and light (driver card)',
   tidesRead: 'Tides read',
   baitCard: 'Bait (driver card)',
@@ -240,6 +248,8 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
       {a.season ? <p class="fb-answer-season">{S.season(a.season)}</p> : null}
       {a.timing ? <p class="fb-answer-season">{S.timing(a.timing)}</p> : null}
       {a.timing?.bait ? <p class="fb-answer-season">{S.bait(a.timing)}</p> : null}
+      {a.how?.bait ? <p class="fb-answer-season">{S.howBait(a.how.fish, a.how.bait)}</p> : null}
+      {a.how?.depth ? <p class="fb-answer-season">{S.howDepth(a.how.fish, a.how.depth)}</p> : null}
       {r.rain ? <p class="fb-answer-season">{S.rain(r.rain)}</p> : null}
       {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{correctable ? S.assumedFix : S.assumedWhy}</span></p> : null}
       <p class="fb-answer-recheck">{S.recheck}</p>
@@ -257,6 +267,8 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
           {a.timing ? <><dt>{S.timingCard}</dt><dd>{a.timing.tide_said} {a.timing.light_said}{a.timing.sources.length ? ` (${a.timing.sources.join(', ')})` : ''}</dd>
             <dt>{S.tidesRead}</dt><dd>{a.timing.tides}</dd></> : null}
           {a.timing?.bait ? <><dt>{S.baitCard}</dt><dd>{a.timing.bait.said}{a.timing.bait.sources.length ? ` (${a.timing.bait.sources.join(', ')})` : ''}</dd></> : null}
+          {a.how?.bait ? <><dt>{S.baitCard}</dt><dd>{a.how.bait.said} ({a.how.bait.confidence} confidence{a.how.bait.sources.length ? `; ${a.how.bait.sources.join(', ')}` : ''})</dd></> : null}
+          {a.how?.depth ? <><dt>{S.depthCard}</dt><dd>{a.how.depth.said} ({a.how.depth.confidence} confidence{a.how.depth.sources.length ? `; ${a.how.depth.sources.join(', ')}` : ''})</dd></> : null}
           {a.diet ? <><dt>{S.dietCard}</dt>{a.diet.measured.map(d => <dd key={d.source}>{S.diet(d)}</dd>)}
             {a.diet.not_measured ? <dd>{a.diet.not_measured.said} ({a.diet.not_measured.sources.join(', ')})</dd> : null}</> : null}
         </dl>
