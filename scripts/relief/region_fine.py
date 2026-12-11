@@ -84,6 +84,9 @@ def job_for(region, out, args, phase='tiles'):
             '--basemap', args.basemap, '--provenance', args.provenance, '--norm', args.norm]
     if args.coarse_date:
         argv += ['--coarse-date', args.coarse_date]
+    # One combined build per region (AGE-2225): tiles also get the pinned NOAA water, so the fine
+    # relief ends at the official shoreline. Every phase carries it, so a resumed chain matches.
+    argv.append('--shore-edge')
     if phase == 'envelope' and args.node:
         argv += ['--node', args.node]
     if phase == 'envelope' and args.shots_camera:

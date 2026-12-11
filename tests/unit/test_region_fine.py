@@ -162,6 +162,18 @@ def test_native_jobs_invoke_only_fixed_runner(prepared):
         assert job['cwd'] == str(fine.ROOT)
 
 
+def test_every_phase_gives_tiles_the_pinned_shore_water(prepared):
+    out, record, _, _, doc = prepared
+    _, args = fine.validate('morro-bay', str(out), str(record))
+    water = doc['inputs']['water']['path']
+    for phase in fine.PHASES:
+        argv = fine.job_for('morro-bay', str(out), args, phase)['argv']
+        assert argv.count('--shore-edge') == 1
+        _, runner_args = fine.rr.parse(argv[2:])
+        assert runner_args.shore_edge and runner_args.water == water
+        assert fine.stage_extras(runner_args, out)['tiles'][-2:] == ['--water', water]
+
+
 def test_qa_support_reaches_native_envelope_qa(prepared):
     out, record, _, _, doc = prepared
     support = pin(record.parent / 'support.tif', b'support')
