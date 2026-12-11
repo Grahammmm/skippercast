@@ -1379,6 +1379,54 @@ def test_c1_dry_run_rebuild_plan(box, capsys, saved):
                             for row in stages], '')
 
 
+def test_contour_set_dry_run_invalidates_only_contours_and_later_stages(box, capsys):
+    region = 'morro-bay'
+    location = receipts.Region(box.out, region)
+    location.stages_dir.mkdir(parents=True)
+    digests = report_cli._stage_digests()
+    styles = report_cli.rebuild_plan.style_digests(region)
+    args = RR.parse([region, *ZONE_ARGS])[1]
+    links = RR.planned_links(region, box.out, RR.stage_extras(args, box.out))
+    links.update(shots={'package'}, qa={'package', 'mosaic.public', 'nearshore_vectors.public', 'contours'},
+                 envelope={'package', 'qa'})
+
+    def seed(contour_set, vector_set=None):
+        for key in PLAN_STAGES:
+            stage, _, scope = key.partition('.')
+            params = {'contours': styles['contours'], 'set': contour_set} if stage == 'contours' else {}
+            if stage == 'nearshore_vectors' and vector_set is not None:
+                params['set'] = vector_set
+            upstream = [dict(stage=ref.partition('.')[0], scope=ref.partition('.')[2] or None, generation=GEN)
+                        for ref in sorted(links.get(key, ()))]
+            location.receipt_path(stage, scope or None).write_bytes(receipts.canonical(dict(
+                schema=receipts.SCHEMA, region=region, stage=stage, scope=scope or None,
+                status='ok', attempt=1, generation=GEN, code={'stage_digest': digests[key]},
+                params=params, upstream=upstream, outputs=[],
+            )))
+
+    def preview(*flags):
+        before = {path: path.read_bytes() for path in location.stages_dir.iterdir()}
+        assert box.run('--dry-run', *flags, region=region) == 0
+        result = capsys.readouterr()
+        assert result.err == '' and not box.calls()
+        assert {path: path.read_bytes() for path in location.stages_dir.iterdir()} == before
+        rows = dict(re.findall(r'^  (\S+) (reuse|rebuild) \(.*\)$', result.out, re.M))
+        assert set(rows) == set(PLAN_STAGES)
+        return result.out, {key for key, action in rows.items() if action == 'rebuild'}
+
+    changed = {'contours', 'nearshore_vectors.public', 'package', 'shots', 'qa', 'envelope'}
+    seed('ft-v3')
+    assert preview()[1] == set()
+    text, rebuilds = preview('--contour-set', 'm-v1')
+    assert rebuilds == changed
+    assert re.search(r'\bregion\.py contours .* --set m-v1$', text, re.M)
+    assert re.search(r'nearshore_vectors .* --scope public --contour-set m-v1$', text, re.M)
+    # Dry run never writes receipts; represent a successful run before previewing the same set.
+    seed('m-v1', 'm-v1')
+    assert preview('--contour-set', 'm-v1')[1] == set()
+    assert preview()[1] == changed
+
+
 def test_c1_dry_run_without_out_keeps_plan_absent(box, capsys):
     """C1: The placeholder OUT is not a receipt directory."""
     assert RR.main(['test-bay', '--through', 'select', '--dry-run'], box.cfg) == 0

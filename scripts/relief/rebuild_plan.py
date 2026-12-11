@@ -72,7 +72,7 @@ def _input_hasher(location, memo):
     return hasher
 
 
-def _region_plan(out, region, current, memo=None, *, default=None, pin=None, survey=(), upstream=None):
+def _region_plan(out, region, current, memo=None, *, default=None, pin=None, survey=(), upstream=None, params=None):
     """``survey`` names the opt-in survey stages this run selects (run_region's ``--survey``).
 
     A survey stage is planned only when it is selected, has a receipt, or a receipt takes it
@@ -100,7 +100,8 @@ def _region_plan(out, region, current, memo=None, *, default=None, pin=None, sur
         stage = key.partition('.')[0]
         if stage in by_stage:
             digests[key] = by_stage[stage]
-    return rebuild_plan.plan(docs, {'stage_digest': digests, 'style': styles, 'upstream': upstream or {}},
+    return rebuild_plan.plan(docs, {'stage_digest': digests, 'style': styles, 'upstream': upstream or {},
+                                    'params': params or {}},
                              _input_hasher(location, memo))
 
 
