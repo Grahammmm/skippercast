@@ -174,8 +174,8 @@ ${page.kind === 'missing' ? '' : html`<link rel="alternate" hreflang="${page.lan
 <meta name="skippercast-build" content="${build()}">
 <link rel="icon" href="/app-icon.svg" type="image/svg+xml">
 ${tokens ? html`<link rel="stylesheet" href="${tokens}">
-` : ''}${css ? html`<link rel="stylesheet" href="${css}">` : ''}
-${portCss ? html`<link rel="stylesheet" href="${portCss}">` : ''}
+` : ''}${css ? html`<link rel="stylesheet" href="${css}">` : ''}${portCss ? html`
+<link rel="stylesheet" href="${portCss}">` : ''}
 <script type="application/ld+json">${jsonLd(ld)}</script>
 </head>
 <body class="adv-page" data-advisor-page="${page.kind}" data-region="${page.region ?? ''}">
@@ -196,8 +196,8 @@ ${advisor ? cta(copy, settings, page.ctaMessage) : ''}
   <p><a href="/">${copy.openMap}</a> · <a href="/terms.html">${copy.terms}</a> · <a href="/privacy.html">${copy.privacy}</a></p>
 </footer>
 ${advisor ? raw('<div id="advisor-chat" class="chat-host"></div>') : ''}
-${advisor && js ? html`<script type="module" src="${js}"></script>` : ''}
-${portJs ? html`<script type="module" src="${portJs}"></script>` : ''}
+${advisor && js ? html`<script type="module" src="${js}"></script>` : ''}${portJs ? html`
+<script type="module" src="${portJs}"></script>` : ''}
 </body>
 </html>
 `;
