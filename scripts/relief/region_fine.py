@@ -29,6 +29,78 @@ QUEUE = AGENT_WORK / 'local-queue'
 QUEUE_PYTHON = AGENT_WORK / 'tools/venv-pr816/bin/python'
 DEFAULT_NODE = Path.home() / '.local/bin/node'
 PHASES = ('tiles', 'contours', 'package', 'envelope')
+# The served pointer names the served package generation; its stage receipts (usually under
+# SERVED_OUT/<region>/stages, --served-out otherwise) lead from that package up to the select it used.
+POINTERS = ROOT / 'catalog' / 'relief'
+SERVED_OUT = Path('/mnt/agentorange-backup/seafloor-data-2/relief-out')
+
+
+def stage_record(stages, stage, generation):
+    """The receipt of one stage generation: the current record or one kept in generation_history."""
+    path = stages / f'{stage}.json'
+    try:
+        doc = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        raise ValueError(f'cannot read the stage receipt {path}: {exc}') from exc
+    history = doc.get('generation_history') if isinstance(doc, dict) else None
+    for rec in [doc, *(history if isinstance(history, list) else ())]:
+        if isinstance(rec, dict) and rec.get('generation') == generation:
+            return rec
+    return None
+
+
+def served_select(stages, generation):
+    """Walk upstream from the served package generation to the select record it was built from."""
+    todo, seen = [('package', generation)], set()
+    while todo:
+        stage, gen = todo.pop()
+        if (stage, gen) in seen or not isinstance(gen, str):
+            continue
+        seen.add((stage, gen))
+        rec = stage_record(stages, stage, gen)
+        if rec is None:
+            continue
+        if stage == 'select':
+            return rec
+        todo += [(up.get('stage'), up.get('generation')) for up in rec.get('upstream') or () if isinstance(up, dict)]
+    return None
+
+
+def served_excludes(region, served_out=None):
+    """Source ids the served build's own select excluded; [] when the region has no served pointer.
+    Refuses when the served select generation cannot be established from the receipts."""
+    pointer = POINTERS / f'{region}.json'
+    try:
+        generation = json.loads(pointer.read_text(encoding='utf-8')).get('generation')
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, AttributeError) as exc:
+        raise ValueError(f'cannot read the served pointer {pointer}: {exc}') from exc
+    if not isinstance(generation, str) or not rr.HEX64.fullmatch(generation):
+        raise ValueError(f'{pointer}: no served package generation')
+    stages = Path(served_out or SERVED_OUT) / region / 'stages'
+    rec = served_select(stages, generation)
+    if rec is None:
+        raise ValueError(f'cannot establish the served {region} select: package {generation[:12]} does not lead to '
+                         f'a select receipt under {stages}; pass --served-out with the output root that built it')
+    value = (rec.get('params') or {}).get('exclude_sources') or []
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValueError(f'{stages}/select.json: exclude_sources must be a list of source ids')
+    return sorted(set(value))
+
+
+def excludes_for(region, exclude, keep, served_out=None):
+    """The --exclude-source ids for every phase. A source the served build excluded must be named
+    either way: --exclude-source (as served) or --keep-source (a deliberate change), never dropped silently."""
+    if overlap := sorted(set(exclude) & set(keep)):
+        raise ValueError(f'both excluded and kept: {", ".join(overlap)}')
+    if unnamed := [sid for sid in served_excludes(region, served_out) if sid not in exclude and sid not in keep]:
+        flags = ' '.join(f'--exclude-source {sid}' for sid in unnamed)
+        raise ValueError(f'the served {region} build excluded {", ".join(unnamed)}; pass {flags} to match it, '
+                         'or --keep-source for each to include it on purpose')
+    return sorted(set(exclude))
 
 
 def validate(region, out, record, expected=None):
@@ -82,6 +154,8 @@ def job_for(region, out, args, phase='tiles'):
             '--through', phase, '--census', args.census, '--census-sha256', args.census_sha256,
             '--coarse', args.coarse, '--coarse-source', args.coarse_source, '--water', args.water,
             '--basemap', args.basemap, '--provenance', args.provenance, '--norm', args.norm]
+    for source_id in getattr(args, 'exclude_source', None) or ():
+        argv += ['--exclude-source', source_id]
     if args.coarse_date:
         argv += ['--coarse-date', args.coarse_date]
     if phase == 'envelope' and args.node:
@@ -171,12 +245,19 @@ def main(argv=None):
     p.add_argument('--inputs', required=True)
     p.add_argument('--node', default=str(DEFAULT_NODE), help='Node executable for envelope shots')
     p.add_argument('--shots-camera', nargs=2, metavar=('LON', 'LAT'))
+    p.add_argument('--exclude-source', action='append', default=[], metavar='REGISTRY_ID',
+                   help='exclude this source in select (every phase); name each source the served build excluded')
+    p.add_argument('--keep-source', action='append', default=[], metavar='REGISTRY_ID',
+                   help='include a source the served build excluded, on purpose')
+    p.add_argument('--served-out', metavar='OUT_ROOT',
+                   help=f'output root holding the served build\'s stage receipts (default {SERVED_OUT})')
     p.add_argument('--dry-run', action='store_true')
     a = p.parse_args(argv)
     out, record = (os.path.abspath(os.path.expanduser(v)) for v in (a.out, a.inputs))
     try:
         _, args = validate(a.region, out, record)
         args.node, args.shots_camera = a.node, a.shots_camera
+        args.exclude_source = excludes_for(a.region, a.exclude_source, a.keep_source, a.served_out)
         jobs = [job_for(a.region, out, args, phase) for phase in PHASES]
         if a.dry_run:
             print(json.dumps(jobs, indent=1, sort_keys=True))
