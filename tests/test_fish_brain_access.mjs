@@ -30,8 +30,8 @@ const withPlace = (place, rules, sources = FILE.sources) => ({...FILE, sources, 
 const READ = `read ${FILE.read_at.slice(0, 10)}`;
 
 // Places the pinned 12-10 replay answers go on the merits with a 2 ft local surf input and no owner record. The angler's
-// surf limit here is 8 ft: that day's 7.6 ft 16 s swell is head-on to Coon Creek and the dune beaches, whose shelter that
-// way is not measured, so at 3 ft they skip on exposure first (wave 2 sh), before any owner record is read.
+// surf limit here is 8 ft: that day's 7.6 ft 16 s swell is head-on to Coon Creek and the dune beaches (open or not
+// measured that way), so at 3 ft they skip on exposure first (wave 2 sh, of), before any owner record is read.
 const SURF_LIMIT_FT = 8;
 const COON = 'coon-creek-beach-sand-and-gravel-beach', MDO = 'montana-de-oro-state-park-rocky-shore', REFUGE = 'guadalupe-nipomo-dunes-national-wildlife-refuge';
 

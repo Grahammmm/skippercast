@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a beach's shelter toward each sea direction is now measured past the edge of the mapped shoreline tiles. Open sea beyond them reads open instead of "not measured", and a headland beyond them still counts (Avila and Port San Luis toward the south-southeast; the Nipomo dunes toward Point San Luis). Unmeasured cells fall from 454 to 24 of 8,280. A WNW swell at the four Nipomo dune beaches now reads "direct" instead of "shelter that way not measured". Served answers keep their decisions. Early, unproven.
+
 - Fish Brain (admin preview): a beach no longer escapes the head-on wave check because its shelter is unmeasured. Where the shelter toward a swell is mixed along the stretch or not measured, a head-on swell above your surf limit now reads "Skip", as it does on an open beach; before, a local surf check under the limit could make it a "Go". Example: with a 6 ft swell from the west-northwest and a 1-2 ft local surf check, Oceano Dunes, Oso Flaco Lake, Guadalupe-Nipomo Dunes and Rancho Guadalupe Dunes read "Go"; they now read "Skip". The reason says which shelter reading it had ("shelter that way not measured"), instead of "is unknown". Early, unproven.
 
 - Fish Brain (admin preview): San Simeon Pier reads "Cannot recommend" while California State Parks keeps it closed. The Hearst San Simeon page's current restriction (last checked 12/10/2026 10:37 PM) says "San Simeon Pier and the lower parking lot of Hearst Beach will be closed due to high surf", reevaluated through the day. The answer names the closure and its source; it is dropped when the owner's page no longer shows it. Early, unproven.
