@@ -7,7 +7,7 @@
 //   node scripts/advisor/freeze-fish-brain-week.mjs <intelligence.json> <daily.json>
 //   node scripts/advisor/freeze-fish-brain-surf.mjs --zone <CAZ340.json> --zone <CAZ346.json> <SRF product.json>...
 //   node scripts/advisor/freeze-fish-brain-beach-alerts.mjs --fetched <ISO time> <alerts_CAZ340.json> <alerts_CAZ346.json>
-//   node scripts/advisor/freeze-fish-brain-tides.mjs --fetched <ISO time> <predictions.json>   (when the day passes its end)
+//   node scripts/advisor/freeze-fish-brain-tides.mjs --fetched <ISO time> <predictions.json>   (before the week passes its end)
 //   node scripts/advisor/freeze-fish-brain-bar-report.mjs --fetched <ISO time> <AllBars.xml>   (wave 2 e4; the latest report)
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -41,6 +41,9 @@ test('each dated input covers the served day and its replay time, and none is fr
   for (const z of ALERTS.zones) assert.ok(at(z.window_from) <= at(asOf) && at(asOf) <= at(z.fetched_at), `${z.id}: the alert record spans the replay time`);
   const [from, to] = pacificDay(DAY.date);
   assert.ok(at(TIDES.from) <= from && to <= at(TIDES.to), `tide predictions ${TIDES.from}..${TIDES.to} cover ${DAY.date}`);
+  // The week's bar estimate reads the same predictions on every date (a date past them fails closed for Morro Bay).
+  const [weekFrom] = pacificDay(WEEK.dates[0].date), [, weekTo] = pacificDay(WEEK.dates.at(-1).date);
+  assert.ok(at(TIDES.from) <= weekFrom && weekTo <= at(TIDES.to), `tide predictions ${TIDES.from}..${TIDES.to} cover the week ${WEEK.dates[0].date}..${WEEK.dates.at(-1).date}`);
 });
 
 test('the served card answers every trial preset on the served day', async () => {
