@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "reviewed_at": "2026-12-09",
+  "reviewed_at": "2026-12-10",
   "method": "Fishing Friend brain v1 species driver cards (spec 012, FR-002). One card per first-set species; each card has the same nine drivers: season, depth, habitat, water_temp, tide_current, light, bait, spawning and rules. A known driver is {value, fit?, sources, source_kind, checked_at, confidence}; an unknown one is {value: null, missing}, and the Friend says what is missing instead of guessing. Values are short plain-words summaries of public sources only: CDFW Marine Species Portal pages and Life History table, CDFW fishing pages, the CDFG beach-fishing guides (hosted by California Sea Grant), NOAA and peer-reviewed papers. They were drafted from the Fish Brain v3 research pack (2026-11-30; quotes re-located on each page 2026-11-28) and spot-checked on the CDFW pages on 2026-12-05 (checked_at says which); the surfperch and striped bass season, tide and light drivers and the halibut tide and light drivers were added from the beach guides and the CDFW striped bass page on 2026-12-09. Internal-only research (party-boat counts, RecFIN-derived peaks, catch-weighted temperatures) is never copied here. confidence: high = stated for California on an agency page; medium = a California study or agency page about a related behaviour; low = lab, old, out-of-area or aggregator values. `fit` holds the typed values a rules-based score may use (months 1-12, depth in ft, water temperature in F, habitat tags, best light). A water temperature range always has a basis: catch = a source ties the range to fishing success; range = where the fish is found or does well (occurrence, tagging or lab), which never says fishing is better or worse. Rules are never copied: the rules driver names the topics and get_rules gives the facts. region_groups is where the card's sourced range says the fish is fished (North, Central, South as in audience-playbook.json). diet (on some cards, wave 2 fw, 2026-12-10) is outside the nine drivers: measured stomach studies re-read in the source, each naming who, where, when, method and sample size, and what is not measured; it is not a forecast of what is there today and never a vote. No odds, scores, spots or catch predictions.",
   "confidence_words": {"high": "well established", "medium": "fairly sure", "low": "a rough guide"},
   "species": [
@@ -155,6 +155,21 @@
         "bait": {"value": "Mussels, snails, sea urchins, other bivalves and small crustaceans; they scavenge too.", "sources": ["https://marinespecies.wildlife.ca.gov/california-spiny-lobster/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
         "spawning": {"value": "Females carry eggs from late April to August, most often June-July.", "fit": {"months": [4, 5, 6, 7, 8]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-spiny-lobster/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
         "rules": {"via": "get_rules", "topics": ["season", "report card", "hoop net and hand-only rules", "size and bag limits"]}
+      }
+    },
+    {
+      "id": "cabezon", "name": "Cabezon", "advisor_key": "cabezon", "regulations_ref": "cabezon",
+      "region_groups": ["North", "Central", "South"],
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives when cabezon bite best by month; the legal season from get_rules is what limits trips."},
+        "depth": {"value": "Nearshore, from the intertidal and shallow tide pools down to about 758 ft.", "fit": {"ft": [0, 758]}, "sources": ["https://marinespecies.wildlife.ca.gov/cabezon/"], "source_kind": "agency", "checked_at": "2026-12-10", "confidence": "high"},
+        "habitat": {"value": "Near kelp beds, jetties, isolated rocky reefs or pinnacles and in shallow tide pools; they mostly sit still in rock crevices, on reefs, in tide pools or on kelp blades.", "fit": {"tags": ["rock", "kelp"]}, "sources": ["https://marinespecies.wildlife.ca.gov/cabezon/"], "source_kind": "agency", "checked_at": "2026-12-10", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "CDFW gives no temperature range for cabezon."},
+        "tide_current": {"value": null, "missing": "No source we reviewed links cabezon catches to the tide."},
+        "light": {"value": null, "missing": "No source we reviewed says whether cabezon bite better by day or by night."},
+        "bait": {"value": "Eat most anything that fits in the mouth: crabs, small lobsters, abalone, squid, octopus, small fish (rockfish too) and fish eggs.", "sources": ["https://marinespecies.wildlife.ca.gov/cabezon/"], "source_kind": "agency", "checked_at": "2026-12-10", "confidence": "high"},
+        "spawning": {"value": "In California they spawn October-March, most in January; males guard the egg masses laid in rock crevices and under rocks. Cabezon eggs are poisonous to people.", "fit": {"months": [10, 11, 12, 1, 2, 3]}, "sources": ["https://marinespecies.wildlife.ca.gov/cabezon/"], "source_kind": "agency", "checked_at": "2026-12-10", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["season by management area", "shore and boat differences", "bag limit shared with rockfish and greenlings"]}
       }
     }
   ]
