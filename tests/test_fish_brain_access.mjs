@@ -54,9 +54,11 @@ test('the committed file quotes each owner, names only served places, and the ca
   assert.deepEqual(FILE.places['cayucos-pier'].rules.map(r => r.kind), ['closed']);
   assert.match(FILE.places['cayucos-pier'].rules[0].quote, /^Cayucos Pier and Cayucos Landing Parking Lot will close 11\/24\/2026 at 5:30PM/);
   assert.deepEqual(FILE.places[MDO].rules.map(r => [r.kind, r.open, r.close, r.quote]), [['hours', '06:00', '22:00', 'Park is open 6am-10pm']]);
-  const refuge = FILE.places[REFUGE].rules.find(r => r.kind === 'seasonal_closed');
-  assert.deepEqual([refuge.from, refuge.to], ['03-01', '09-30']);
-  assert.match(refuge.quote, /^The Refuge beach is closed annually from March - September/);
+  // The Refuge's page moved (12-11) and lets anglers walk and fish below the wrack line in its plover season: notes only.
+  assert.deepEqual(FILE.places[REFUGE].rules.map(r => r.kind), ['note', 'note']);
+  assert.match(FILE.places[REFUGE].rules[0].quote, /^Fishing can be conducted from the beach\. From March 1 to September 30, the beach area above the intertidal zone is closed/);
+  assert.equal(FILE.sources['FWS-GND-RULES'].url, 'https://www.fws.gov/locations/guadalupe-nipomo-dunes-national-wildlife-refuge/rules-and-policies');
+  for (const s of Object.values(FILE.sources)) assert.ok(s.read_at === undefined || Number.isFinite(Date.parse(s.read_at)));
   // Every closed approach id is one of the place's listed approaches.
   const sherwood = 'sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park';
   const listed = new Set(INDEX.shore.filter(s => s.habitat_id === sherwood).flatMap(s => s.access.map(a => a.id)));
@@ -240,24 +242,35 @@ test('posted hours at Pismo Beach Pier, Oso Flaco Lake (inside both pages) and R
 
 test('a seasonal closure stops the answer in season and is named out of it; a partly closed approach is named', () => {
   const listed = [...new Set(INDEX.shore.filter(s => s.habitat_id === REFUGE).flatMap(s => s.access.map(a => a.id)))];
+  // The mechanism, on a test record (the Refuge's own page lets anglers fish below the wrack line in its plover season).
+  const SEASON = {kind: 'seasonal_closed', source: 'FWS-GND-RULES', quote: 'test', from: '03-01', to: '09-30', words: 'test season'};
+  const season = withPlace(REFUGE, [SEASON]);
   for (const d of ['2027-03-01', '2027-06-15', '2027-09-30'])
-    assert.match(accessGate(FILE, REFUGE, d, listed).stop ?? '', /^the Refuge beach is closed every year from March to September \(western snowy plover nesting\) \(U\.S\. Fish & Wildlife Service/, d);
-  for (const d of ['2027-02-28', '2027-10-01', DAY.date]) assert.equal(accessGate(FILE, REFUGE, d, listed).stop, undefined, d);
+    assert.match(accessGate(season, REFUGE, d, listed).stop ?? '', /^test season \(U\.S\. Fish & Wildlife Service, .+, read 2026-12-11\)$/, d);
+  for (const d of ['2027-02-28', '2027-10-01', DAY.date]) assert.equal(accessGate(season, REFUGE, d, listed).stop, undefined, d);
+  assert.match(accessGate(season, REFUGE, DAY.date, listed).lines[0].why, /^test season \(.+\); not in force on 2026-12-10; recheck/);
+  // The Refuge's own records: fishing goes on in the plover season, below the wrack/kelp line; the source's read date is named.
+  for (const d of ['2027-03-01', '2027-06-15', '2027-09-30', DAY.date]) assert.equal(accessGate(FILE, REFUGE, d, listed).stop, undefined, d);
   const r = ask(shoreReq(REFUGE));
   assert.equal(r.decision, 'go', r.reasons.join(' | '));
-  assert.match(r.unknowns.find(x => x.id === 'owner_posted').why, /; not in force on 2026-12-10; fishing on the Refuge is only on the beach below the mean high tide line; stay on designated trails and roads \(/);
+  assert.match(r.unknowns.find(x => x.id === 'owner_posted').why, /^fishing is allowed from the Refuge beach; from March 1 to September 30 the beach above the intertidal zone is closed \(western snowy plover nesting\), so walk and fish below the wrack\/kelp line then \(U\.S\. Fish & Wildlife Service, .+, read 2026-12-11\); on Refuge land stay on designated trails and roads \(/);
+  // A source read date that cannot be read stops the answer.
+  for (const read_at of ['', 'soon', 20261211]) {
+    const bad = {...FILE, sources: {...FILE.sources, 'FWS-GND-RULES': {...FILE.sources['FWS-GND-RULES'], read_at}}};
+    assert.equal(accessGate(bad, REFUGE, DAY.date, listed).stop, 'the owner record for this place cannot be read', String(read_at));
+  }
   // A season across the new year.
-  const winter = withPlace(REFUGE, [{...FILE.places[REFUGE].rules[0], from: '11-15', to: '02-15'}]);
+  const winter = withPlace(REFUGE, [{...SEASON, from: '11-15', to: '02-15'}]);
   assert.ok(accessGate(winter, REFUGE, '2026-12-10', listed).stop);
   assert.ok(accessGate(winter, REFUGE, '2027-02-15', listed).stop);
   assert.equal(accessGate(winter, REFUGE, '2027-02-16', listed).stop, undefined);
   assert.equal(ask(shoreReq(REFUGE), winter).decision, 'cannot-recommend');
   // Real edge dates read: 02-29 (leap years), 04-30, 12-31.
-  const leap = withPlace(REFUGE, [{...FILE.places[REFUGE].rules[0], from: '02-29', to: '04-30'}]);
+  const leap = withPlace(REFUGE, [{...SEASON, from: '02-29', to: '04-30'}]);
   assert.ok(accessGate(leap, REFUGE, '2028-02-29', listed).stop);
   assert.ok(accessGate(leap, REFUGE, '2027-04-30', listed).stop);
   assert.equal(accessGate(leap, REFUGE, '2027-02-28', listed).stop, undefined);
-  assert.equal(accessGate(withPlace(REFUGE, [{...FILE.places[REFUGE].rules[0], from: '12-31', to: '12-31'}]), REFUGE, '2026-12-31', listed).stop?.startsWith('the Refuge beach'), true);
+  assert.equal(accessGate(withPlace(REFUGE, [{...SEASON, from: '12-31', to: '12-31'}]), REFUGE, '2026-12-31', listed).stop?.startsWith('test season'), true);
   // Approaches: some closed is named; every listed one closed stops it.
   const sherwood = 'sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park';
   const part = accessGate(FILE, sherwood, DAY.date, ['ccc-789', 'ccc-790', 'ccc-791']);
