@@ -24,8 +24,7 @@ on:
       - "scripts/collect_noaa_groundfish_areas.py"
       - "skills/skippercast-recent-intel/**"
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: daily-fishing-evidence
@@ -33,11 +32,16 @@ concurrency:
 
 jobs:
   refresh:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'refs/heads/main' || '' }}
       # The forecast sampler shared with the Worker runs on Node.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         id: node

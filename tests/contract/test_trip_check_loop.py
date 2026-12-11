@@ -141,6 +141,30 @@ class LiveWorkflowTests(unittest.TestCase):
         self.text = (ROOT / '.github' / 'workflows' / 'live-conditions.yml').read_text()
         self.jobs = jobs(self.text)
 
+    def test_manual_feed_jobs_are_main_only_and_check_out_the_main_controller(self):
+        # A branch chosen in Run workflow must not select the publisher scripts.
+        # Scheduled and push runs retain the event's original checkout revision.
+        import yaml
+
+        for name, job_name in (('daily-data', 'refresh'), ('forecast-tiles', 'build'),
+                               ('live-conditions', 'refresh'), ('live-conditions', 'notify')):
+            with self.subTest(workflow=name, job=job_name):
+                source = ROOT / '.github' / 'workflows' / f'{name}.yml'
+                workflow = yaml.safe_load(source.read_text())
+                job = workflow['jobs'][job_name]
+                condition = "github.ref == 'refs/heads/main'"
+                if job_name == 'notify':
+                    condition += " && (vars.ENABLE_QUEUES != 'true' || inputs.check_trips)"
+                self.assertEqual(job.get('if'), condition)
+                self.assertEqual(workflow['permissions'], {})
+                self.assertEqual(job['permissions']['contents'], 'read' if job_name == 'notify' else 'write')
+                local = [step.get('with', {}) for step in job['steps']
+                         if step.get('uses', '').startswith('actions/checkout@')
+                         and 'repository' not in step.get('with', {})]
+                self.assertEqual(len(local), 1)
+                self.assertEqual(local[0].get('ref'),
+                                 "${{ github.event_name == 'workflow_dispatch' && 'refs/heads/main' || '' }}")
+
     def test_workflow_grants_nothing_by_default(self):
         header = self.text.split('\njobs:\n', 1)[0]
         self.assertIn('\npermissions: {}\n', header)
@@ -168,7 +192,7 @@ class LiveWorkflowTests(unittest.TestCase):
         # With ENABLE_QUEUES=true the Worker's cron queues trip checks
         # (server/trip-queue.ts); the job then runs only when dispatched with check_trips.
         notify = self.jobs['notify']
-        self.assertIn("if: vars.ENABLE_QUEUES != 'true' || inputs.check_trips", notify)
+        self.assertIn("if: github.ref == 'refs/heads/main' && (vars.ENABLE_QUEUES != 'true' || inputs.check_trips)", notify)
         header = self.text.split('\njobs:\n', 1)[0]
         self.assertRegex(header, r'workflow_dispatch:\n    inputs:\n      check_trips:\n(?:        .*\n)*?        type: boolean\n        default: false')
 
