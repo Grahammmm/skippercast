@@ -322,10 +322,11 @@ export const THUNDER_WMO: ReadonlySet<number> = new Set([95, 96, 99]);
 export function thunderCode(day: FrozenDay, point: string, hours: readonly DayHour[]): {status: 'off' | 'pass' | 'missing' | 'hazard'; why: string} {
   if (!(day.points[point]?.hours ?? []).some(h => Object.hasOwn(h, 'wx_code'))) return {status: 'off', why: ''};
   const run = day.models?.wind?.run ? `GFS run ${day.models.wind.run.slice(0, 13).replace('T', ' ')}Z` : 'GFS';
+  // A known thunderstorm outranks a gap: the trip skips naming it rather than asking for missing data.
+  const storm = hours.find(h => Number.isInteger(h.wx_code) && THUNDER_WMO.has(h.wx_code!));
+  if (storm) return {status: 'hazard', why: `the ${run} weather code marks a thunderstorm at the ${point} forecast point at ${storm.t.slice(11, 16)} (WMO ${storm.wx_code}; a model reading, not an NWS forecast): NWS says no place outside is safe when thunderstorms are in the area`};
   const gap = hours.find(h => !Number.isInteger(h.wx_code));
   if (gap) return {status: 'missing', why: `the frozen forecast has no weather code for ${gap.t.slice(11, 16)} of your trip at the ${point} forecast point: a thunderstorm cannot be ruled out`};
-  const storm = hours.find(h => THUNDER_WMO.has(h.wx_code!));
-  if (storm) return {status: 'hazard', why: `the ${run} weather code marks a thunderstorm at the ${point} forecast point at ${storm.t.slice(11, 16)} (WMO ${storm.wx_code}; a model reading, not an NWS forecast): NWS says no place outside is safe when thunderstorms are in the area`};
   return {status: 'pass', why: `no thunderstorm in the ${run} weather code through your return`};
 }
 

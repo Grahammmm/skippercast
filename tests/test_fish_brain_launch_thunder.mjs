@@ -1,8 +1,8 @@
 // Fish Brain wave 2 tl (AGE-2378): thunderstorms over a kayak or boat trip, from the wind model's weather code.
 // Contracts: (1) the day freeze keeps the GFS run's hourly WMO weather code as wx_code when the feed publishes it (a missing
 // value is null), and freezes exactly as before when it does not; (2) on a day frozen with codes, a kayak or boat trip whose
-// hours carry a thunderstorm code (95, 96, 99) is skipped with the hour and the code named, and an hour without a code
-// cannot reach go (fails closed); (3) a go says the code shows no thunderstorm through the return; (4) a day frozen
+// hours carry a thunderstorm code (95, 96, 99) is skipped with the hour and the code named, even when another hour has no
+// code, and otherwise an hour without a code cannot reach go (fails closed); (3) a go says the code shows no thunderstorm through the return; (4) a day frozen
 // without codes answers exactly as before. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -81,6 +81,18 @@ test('wave 2 tl: thunderCode is off without a series, and fails closed with one'
   }
   const late = dayWith(t => (t === '16:00' ? 95 : 0));
   assert.equal(thunderCode(late, 'avila', hrs(late)).status, 'pass', 'a storm outside the trip hours does not count');
+  const both = dayWith(t => (t === '08:00' ? null : t === '10:00' ? 95 : 0));
+  assert.equal(thunderCode(both, 'avila', hrs(both)).status, 'hazard', 'a known thunderstorm outranks an earlier missing hour');
+});
+
+test('wave 2 tl: a trip with both a missing hour and a thunderstorm hour is skipped, naming the storm', () => {
+  // Odd hours storm, even hours missing: every candidate trip window holds both.
+  const mixed = dayWith(t => (Number(t.slice(0, 2)) % 2 ? 95 : null));
+  for (const req of [KAYAK, SKIFF]) {
+    const ans = run(req, mixed);
+    assert.equal(ans.decision, 'skip', `${req.mode}: ${ans.reasons.join(' | ')}`);
+    assert.match(ans.reasons[0], /weather code marks a thunderstorm at the avila forecast point at \d\d:00 \(WMO 95;/);
+  }
 });
 
 test('wave 2 tl: a kayak trip skips a thunderstorm hour; a go names the code; a day without codes is unchanged', () => {
