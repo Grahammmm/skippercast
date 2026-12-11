@@ -5,7 +5,7 @@
     -118.25,
     34.05
   ],
-  "bytes": 37841607,
+  "bytes": 89811768,
   "detail_summary": {
     "depth_bands": [
       {
@@ -46,9 +46,9 @@
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "4b50482c11009d4ce1698563c2d53084a762b19cc2c577f4bc43aab81718c867",
-  "envelope_sha256": "f539d722e2fceccf622d586092e51405bf392eff3ce1c9f59c603ba32a7de369",
-  "generation": "7b0e8829084a234066c51db7347c739c709e046ffb02c42a0d9985db03be4cfc",
+  "digest_root_sha256": "8d047ef5fdd4644e1fc39b5d596955ca740d06f5fbb689b5d3621ef1de0edea6",
+  "envelope_sha256": "113a4b19b048dfeee0e726ed9b9f4a0077bd00401b6f670aab91642fadf52d10",
+  "generation": "5e470aa6b79a780c8c641e81ea0fccf3f4908b11c4d7c3b6ca8a29240fcf94b6",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -91,7 +91,7 @@
           "tiles": 13
         }
       ],
-      "tiles": 212
+      "tiles": 660
     },
     "15": {
       "limit_m": 91.44,
@@ -112,7 +112,7 @@
           "tiles": 38
         }
       ],
-      "tiles": 702
+      "tiles": 2479
     },
     "8": {
       "limit_m": 91.44,
@@ -125,12 +125,23 @@
       "tiles": 4
     }
   },
-  "previous": null,
+  "previous": {
+    "envelope_sha256": "f539d722e2fceccf622d586092e51405bf392eff3ce1c9f59c603ba32a7de369",
+    "generation": "7b0e8829084a234066c51db7347c739c709e046ffb02c42a0d9985db03be4cfc",
+    "release_sha256": "892fae2befd712b3e3e4a17bb65a55338a2826ccc4328b29e186515d451fbd5c",
+    "sha256": "61728099713b0d2424b27f22922df03849fc6bfdd9bcb77d76435fe2424f58c5",
+    "style": {
+      "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+      "built_with": "nearshore-v1.0.0",
+      "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+      "habitat": null
+    }
+  },
   "private": false,
   "region": "santa-monica-palos-verdes",
-  "release_sha256": "892fae2befd712b3e3e4a17bb65a55338a2826ccc4328b29e186515d451fbd5c",
+  "release_sha256": "43525f64d02c3cf458bb9f47cbbf2d00ca5eb668767d5c6660a96adda76c6e2c",
   "schema": "sc-relief-pointer/1",
-  "sha256": "61728099713b0d2424b27f22922df03849fc6bfdd9bcb77d76435fe2424f58c5",
+  "sha256": "f6a1df339c319235b80c89dae3923e27f2cf9528e2a6c97b5afa8fac17967dff",
   "sources": [
     {
       "attribution": "NOAA/NOS Office of Coast Survey; NOAA NCEI",
