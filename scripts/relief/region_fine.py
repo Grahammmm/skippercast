@@ -29,6 +29,46 @@ QUEUE = AGENT_WORK / 'local-queue'
 QUEUE_PYTHON = AGENT_WORK / 'tools/venv-pr816/bin/python'
 DEFAULT_NODE = Path.home() / '.local/bin/node'
 PHASES = ('tiles', 'contours', 'package', 'envelope')
+# The served build of each region; its select receipt records the sources that build excluded.
+SERVED_OUT = Path('/mnt/agentorange-backup/seafloor-data-2/relief-out')
+
+
+def served_excludes(region):
+    """Source ids the served build's select excluded ([] when the region has no served select receipt)."""
+    path = SERVED_OUT / region / 'stages' / 'select.json'
+    try:
+        doc = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        raise ValueError(f'cannot read the served select receipt {path}: {exc}') from exc
+    found = set()
+    stack = [doc]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == 'exclude_sources':
+                    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                        raise ValueError(f'{path}: exclude_sources must be a list of source ids')
+                    found.update(value)
+                else:
+                    stack.append(value)
+        elif isinstance(node, list):
+            stack.extend(node)
+    return sorted(found)
+
+
+def excludes_for(region, exclude, keep):
+    """The --exclude-source ids for every phase. A source the served build excluded must be named
+    either way: --exclude-source (as served) or --keep-source (a deliberate change), never dropped silently."""
+    if overlap := sorted(set(exclude) & set(keep)):
+        raise ValueError(f'both excluded and kept: {", ".join(overlap)}')
+    if unnamed := [sid for sid in served_excludes(region) if sid not in exclude and sid not in keep]:
+        flags = ' '.join(f'--exclude-source {sid}' for sid in unnamed)
+        raise ValueError(f'the served {region} build excluded {", ".join(unnamed)}; pass {flags} to match it, '
+                         'or --keep-source for each to include it on purpose')
+    return sorted(set(exclude))
 
 
 def validate(region, out, record, expected=None):
@@ -82,6 +122,8 @@ def job_for(region, out, args, phase='tiles'):
             '--through', phase, '--census', args.census, '--census-sha256', args.census_sha256,
             '--coarse', args.coarse, '--coarse-source', args.coarse_source, '--water', args.water,
             '--basemap', args.basemap, '--provenance', args.provenance, '--norm', args.norm]
+    for source_id in getattr(args, 'exclude_source', None) or ():
+        argv += ['--exclude-source', source_id]
     if args.coarse_date:
         argv += ['--coarse-date', args.coarse_date]
     if phase == 'envelope' and args.node:
@@ -171,12 +213,17 @@ def main(argv=None):
     p.add_argument('--inputs', required=True)
     p.add_argument('--node', default=str(DEFAULT_NODE), help='Node executable for envelope shots')
     p.add_argument('--shots-camera', nargs=2, metavar=('LON', 'LAT'))
+    p.add_argument('--exclude-source', action='append', default=[], metavar='REGISTRY_ID',
+                   help='exclude this source in select (every phase); name each source the served build excluded')
+    p.add_argument('--keep-source', action='append', default=[], metavar='REGISTRY_ID',
+                   help='include a source the served build excluded, on purpose')
     p.add_argument('--dry-run', action='store_true')
     a = p.parse_args(argv)
     out, record = (os.path.abspath(os.path.expanduser(v)) for v in (a.out, a.inputs))
     try:
         _, args = validate(a.region, out, record)
         args.node, args.shots_camera = a.node, a.shots_camera
+        args.exclude_source = excludes_for(a.region, a.exclude_source, a.keep_source)
         jobs = [job_for(a.region, out, args, phase) for phase in PHASES]
         if a.dry_run:
             print(json.dumps(jobs, indent=1, sort_keys=True))

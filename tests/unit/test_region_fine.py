@@ -22,6 +22,7 @@ def prepared(tmp_path, monkeypatch):
     # Config's dataclass default is bound at definition; substitute a factory for this test.
     config = fine.Config
     monkeypatch.setattr(fine, 'Config', lambda: config(basemap_roots=(tmp_path,)))
+    monkeypatch.setattr(fine, 'SERVED_OUT', tmp_path / 'served')
     out = tmp_path / 'out'
     out.mkdir()
     source = pin(tmp_path / 'source.tif', b'source')
@@ -192,3 +193,48 @@ def test_terrain_only_package_refuses(prepared, monkeypatch, capsys):
     monkeypatch.setattr(fine, 'advance', lambda *args: pytest.fail('unexpected enqueue'))
     assert fine.main(['morro-bay', '--out', str(out), '--inputs', str(record)]) == 3
     assert 'terrain-only package does not bind the contour output' in capsys.readouterr().err
+
+
+def served_select(tmp_path, region, excluded):
+    stages = tmp_path / 'served' / region / 'stages'
+    stages.mkdir(parents=True)
+    (stages / 'select.json').write_text(json.dumps({'record': {'args': {'exclude_sources': excluded}}}))
+
+
+def dry_jobs(prepared, capsys, *extra):
+    out, record, _, _, _ = prepared
+    code = fine.main(['morro-bay', '--out', str(out), '--inputs', str(record), '--dry-run', *extra])
+    captured = capsys.readouterr()
+    return code, (json.JSONDecoder().raw_decode(captured.out)[0] if code == 0 else captured.err)
+
+
+def test_served_exclusion_must_be_named(prepared, tmp_path, capsys):
+    """Fort Bragg r1: a rebuild that silently dropped the served --exclude-source failed QA seams hours later."""
+    served_select(tmp_path, 'morro-bay', ['usace-ncmp-ca-8482'])
+    code, err = dry_jobs(prepared, capsys)
+    assert code == 3
+    assert 'excluded usace-ncmp-ca-8482; pass --exclude-source usace-ncmp-ca-8482' in err
+    code, jobs = dry_jobs(prepared, capsys, '--exclude-source', 'usace-ncmp-ca-8482')
+    assert code == 0
+    for job in jobs:
+        assert job['argv'].count('--exclude-source') == 1
+        assert job['argv'][job['argv'].index('--exclude-source') + 1] == 'usace-ncmp-ca-8482'
+        _, runner_args = fine.rr.parse(job['argv'][2:])
+        assert ['--exclude-source', 'usace-ncmp-ca-8482'] == fine.stage_extras(runner_args, prepared[0])['select'][-2:]
+
+
+def test_kept_served_exclusion_is_deliberate(prepared, tmp_path, capsys):
+    served_select(tmp_path, 'morro-bay', ['usgs-coned-ca-9181'])
+    code, jobs = dry_jobs(prepared, capsys, '--keep-source', 'usgs-coned-ca-9181')
+    assert code == 0 and all('--exclude-source' not in job['argv'] for job in jobs)
+    code, err = dry_jobs(prepared, capsys, '--keep-source', 'x', '--exclude-source', 'x',
+                         '--keep-source', 'usgs-coned-ca-9181')
+    assert code == 3 and 'both excluded and kept: x' in err
+
+
+def test_unreadable_served_receipt_refuses(prepared, tmp_path, capsys):
+    stages = tmp_path / 'served' / 'morro-bay' / 'stages'
+    stages.mkdir(parents=True)
+    (stages / 'select.json').write_text('{')
+    code, err = dry_jobs(prepared, capsys)
+    assert code == 3 and 'cannot read the served select receipt' in err
