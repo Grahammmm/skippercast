@@ -132,6 +132,47 @@ def test_duplicate_concurrent_submissions_and_resume_after_completion(tmp_path, 
     assert fine.advance(jobs, 'morro-bay', queue) == 'QUEUED contours'
 
 
+def test_resume_from_an_earlier_producer_checkout_only_when_named(tmp_path, prepared):
+    queue = tmp_path / 'queue'
+    for name in ('todo', 'running', 'done', 'failed'):
+        (queue / name).mkdir(parents=True)
+    out, record, _, _, _ = prepared
+    _, args = fine.validate('morro-bay', str(out), str(record))
+    jobs = [fine.job_for('morro-bay', str(out), args, p) for p in fine.PHASES]
+    old = '/checkouts/merged-old'
+    for phase, job in zip(fine.PHASES[:2], jobs):
+        receipt = dict(job, cwd=old, rc=0)
+        (queue / f'done/age2585-fine-morro-bay-{phase}.20261210T000000.json').write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match='tiles receipt does not match'):
+        fine.advance(jobs, 'morro-bay', queue)
+    with pytest.raises(ValueError, match='tiles receipt does not match'):
+        fine.advance(jobs, 'morro-bay', queue, prior_cwds=('/checkouts/other',))
+    assert fine.advance(jobs, 'morro-bay', queue, prior_cwds=(old,)) == 'QUEUED package'
+    queued = json.loads((queue / 'todo/age2585-fine-morro-bay-package.json').read_text())
+    assert queued == jobs[2] and queued['cwd'] == str(fine.ROOT)
+
+
+def test_prior_checkout_still_needs_the_exact_argv(tmp_path, prepared):
+    queue = tmp_path / 'queue'
+    for name in ('todo', 'running', 'done', 'failed'):
+        (queue / name).mkdir(parents=True)
+    out, record, _, _, _ = prepared
+    _, args = fine.validate('morro-bay', str(out), str(record))
+    jobs = [fine.job_for('morro-bay', str(out), args, p) for p in fine.PHASES]
+    receipt = dict(jobs[0], cwd='/checkouts/merged-old', rc=0, argv=jobs[0]['argv'] + ['--extra'])
+    (queue / 'done/age2585-fine-morro-bay-tiles.20261210T000000.json').write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match='tiles receipt does not match'):
+        fine.advance(jobs, 'morro-bay', queue, prior_cwds=('/checkouts/merged-old',))
+    assert not list((queue / 'todo').iterdir())
+
+
+def test_prior_cwd_must_be_absolute(prepared, capsys):
+    out, record, _, _, _ = prepared
+    assert fine.main(['morro-bay', '--out', str(out), '--inputs', str(record),
+                      '--prior-cwd', 'merged-old']) == 3
+    assert '--prior-cwd must be an absolute path' in capsys.readouterr().err
+
+
 def test_other_lanes_region_job_is_not_disturbed(tmp_path):
     queue = tmp_path / 'queue'
     for name in ('todo', 'running'):
