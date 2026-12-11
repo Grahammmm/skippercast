@@ -92,7 +92,11 @@ test('the sitemap lists the port and species pages; the pages\' JSON-LD WebPage 
   expect(sitemap.status()).toBe(200);
   const xml = await sitemap.text();
   for (const path of ['/ports/morro-bay', '/species/lingcod']) expect(xml).toContain(`<loc>https://skippercast.com${path}</loc>`);
-  // robots.txt is not asserted: the static dist/robots.txt is served before the Worker's (wrangler assets, no run_worker_first).
+  const robots = await request.get('/robots.txt');
+  expect(robots.status()).toBe(200);
+  expect((await robots.text()).split('\n')).toEqual(expect.arrayContaining([
+    'Sitemap: https://skippercast.com/sitemap.xml', 'Sitemap: https://skippercast.com/sitemap-advisor.xml',
+  ]));
   for (const path of ['/ports/morro-bay', '/species/lingcod']) {   // the port page is noindex when this run has no forecast feed
     await page.goto(path);
     const web = JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent() ?? '[]').find((n: {'@type': string}) => n['@type'] === 'WebPage');
