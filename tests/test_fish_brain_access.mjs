@@ -406,3 +406,21 @@ test('the week passes the file to every evaluator call', () => {
   assert.ok(seen.length > 0);
   assert.ok(seen.every(x => x === FILE));
 });
+
+// B2 (after hm): the Port San Luis Harbor District's own code (Chapter 18, Health and Safety, September 2024 edition, read
+// 12-11) prohibits overhead casting on District piers; the District runs Harford Pier (its facility list and site plan).
+// It limits how you fish, not whether or when, so it is named only: the answer reads as with no record, plus the line.
+// Avila Pier is a District pier too, but CDFW lists it closed and that answers first; it keeps no record.
+test('Harford Pier: the Harbor District\'s ban on overhead casting is named on the answer', () => {
+  const HP = 'harford-pier-port-san-luis';
+  assert.deepEqual(FILE.places[HP].rules.map(r => [r.kind, r.source, r.quote]), [['note', 'PSLHD-CH18', 'Overhead casting on District piers is prohibited.']]);
+  assert.equal(FILE.sources['PSLHD-CH18'].url, 'https://portsanluis.com/DocumentCenter/View/36/Chapter-18-Health-and-Safety-Regulations');
+  assert.equal(FILE.sources['PSLHD-CH18'].read_at, '2026-12-11T17:03:00Z');
+  const a = ask(pierReq(HP)), b = ask(pierReq(HP), null);
+  assert.equal(a.decision, 'go', a.reasons.join(' | '));
+  assert.deepEqual([a.decision, a.window, a.reasons], [b.decision, b.window, b.reasons]);
+  assert.equal(b.unknowns.find(x => x.id === 'owner_posted'), undefined);
+  assert.equal(a.unknowns.find(x => x.id === 'owner_posted').why,
+    'the Port San Luis Harbor District, which runs Harford Pier, prohibits overhead casting on its piers (District Code 18.090) (Port San Luis Harbor District Code of Ordinances, Chapter 18, Health and Safety Regulations (September 2024), read 2026-12-11); recheck with the owner before going');
+  assert.ok(!Object.hasOwn(FILE.places, 'avila-pier'));
+});
