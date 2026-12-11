@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a Harford Pier answer now names the Port San Luis Harbor District's rule that overhead casting is prohibited on District piers (District Code 18.090, read 2026-12-11). The rule changes how you fish there, not whether or when, so the answer is otherwise unchanged. Early, unproven.
+
 - Fish Brain (admin preview): William Randolph Hearst Memorial Beach and the San Simeon Pier now keep inside the hours State Parks gives that beach, "Dawn to Dusk", read as sunrise to sunset (the narrower reading), so an afternoon trip past sunset there is a "Skip". The two places along Moonstone Beach name State Parks' current notice that certain coastal access points there are temporarily closed (it does not say which). The San Simeon Pier high-surf closure was re-read (State Parks, last checked 12/11/2026 8:21 AM). Early, unproven.
 
 - Fish Brain (admin preview): beach and pier answers now read the NWS surf zone forecast's "Thunderstorm Potential" line for every hour of your window. Any words other than "None expected" (for example "Slight chance of thunderstorms") make it "Skip", quoting NWS: no place outside is safe when thunderstorms are in the area. A period with no such line cannot reach "Go". A "Go" now adds "NWS thunderstorm potential: none expected". Every surf zone forecast on file says "None expected", so today's answers keep their decisions. Early, unproven.
