@@ -46,7 +46,19 @@ def checked_output(root, stage, relative):
     return raw
 
 
-def verified_inputs(review, region, pin):
+def lineage(served, region):
+    """Rollback lineage for a candidate that replaces a served terrain-only pointer (as envelope.build_pointer)."""
+    if served is None:
+        return None
+    if served.get('region') != region or (served.get('style') or {}).get('contours') is not None:
+        raise ValueError('the served pointer is another region or already has contours; not a first contour preview')
+    prior = {key: served[key] for key in ('generation', 'release_sha256', 'envelope_sha256', 'sha256')}
+    if 'style' in served:
+        prior['style'] = served['style']
+    return prior
+
+
+def verified_inputs(review, region, pin, served=None):
     v = envelope.verify_artifacts(review)
     root = review.parents[2]
     if (v.envelope_sha256, v.release['region']) != (pin, region):
@@ -75,7 +87,7 @@ def verified_inputs(review, region, pin):
     archive, = (row for row in v.layers if row['path'] == package.ARCHIVE)
     # The existing wire schema requires this status literal. It is not an R8 verdict.
     pointer = {key: release[key] for key in (*package.METADATA, 'generation', 'digest_root_sha256', 'style')}
-    pointer.update(schema='sc-relief-pointer/1', status='reviewed', private=False, previous=None,
+    pointer.update(schema='sc-relief-pointer/1', status='reviewed', private=False, previous=lineage(served, region),
                    envelope_sha256=pin, release_sha256=v.release_sha256,
                    bytes=archive['bytes'], sha256=archive['sha256'], **envelope.survey_pointer_member(release))
     package.validate_schema(pointer, package.pointer_schema())
@@ -101,9 +113,13 @@ def assemble(root, base, region, review, pin, out):
     if stage_regions.read(region, root) != stage_regions.StageRegion('central', 'fit-whole-line', False):
         raise ValueError('expected a protected Central whole-line contour declaration')
     ptr, detail = controller.preview.pointer_path(region), controller.preview.contours_path(region)
-    if git(root, 'ls-tree', base, '--', ptr, detail):
+    if git(root, 'ls-tree', base, '--', detail):
         raise ValueError('not a first relief and contour preview')
-    pointer, pair = verified_inputs(review, region, pin)
+    # A region served terrain-only (Fort Bragg) gets its first contours here: the candidate replaces that pointer
+    # and records it as rollback lineage; a pointer that already has contours is refused in lineage().
+    served = (package.decode_document(git(root, 'show', f'{base}:{ptr}').encode())
+              if git(root, 'ls-tree', base, '--', ptr) else None)
+    pointer, pair = verified_inputs(review, region, pin, served)
     chart = [f'dist/regions/{region}/{name}' for name in controller.CONTOUR_FILES]
     paths = {ptr, detail, *chart, f'dist/regions/{region}/region.json', 'dist/sources.html'}
     with tempfile.TemporaryDirectory(dir=out.parent, prefix='.first-central-preview-') as scratch:
@@ -111,7 +127,7 @@ def assemble(root, base, region, review, pin, out):
         subprocess.run(['git', 'clone', '--local', '--quiet', '--no-checkout', str(root), str(tree)],
                        check=True, timeout=120)
         git(tree, 'checkout', '--quiet', '--detach', base)
-        with (tree / ptr).open('x', encoding='utf-8') as stream:
+        with (tree / ptr).open('w' if served else 'x', encoding='utf-8') as stream:
             stream.write(json.dumps(pointer, sort_keys=True, indent=2) + '\n')
         with (tree / detail).open('xb') as stream:
             stream.write(pair[0])
