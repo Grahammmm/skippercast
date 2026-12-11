@@ -113,8 +113,8 @@ test('playbook: every SkipperCast region is in exactly one region group', () => 
   assert.deepEqual([...grouped].sort(), [...regions].sort());
 });
 
-test('driver cards: the 10 first-set species and cabezon (wave 2 B5), each with the nine drivers, sourced or saying what is missing', () => {
-  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon']);
+test('driver cards: the 10 first-set species, cabezon (wave 2 B5) and kelp greenling (wave 2 kg), each with the nine drivers, sourced or saying what is missing', () => {
+  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling']);
   for (const card of CARDS.species) {
     assert.deepEqual(Object.keys(card.drivers), DRIVERS, card.id);
     assert.ok(card.region_groups.length && card.region_groups.every(g => GROUPS.includes(g)), card.id);
@@ -178,6 +178,23 @@ test('the cabezon card matches the CDFW page read 2026-12-10, and says what no s
   assert.match(d('bait').value, /crabs, small lobsters/);                     // "crabs, small lobsters, mollusks (abalone, squid, octopi)"
   for (const name of ['season', 'water_temp', 'tide_current', 'light']) assert.equal(d(name).value, null, name);
   assert.deepEqual(new Set(['depth', 'habitat', 'bait', 'spawning'].flatMap(n => d(n).sources)), new Set(['https://marinespecies.wildlife.ca.gov/cabezon/']));
+});
+
+// Wave 2 kg (AGE-2378): the kelp greenling card, typed from the CDFW Marine Species Portal kelp greenling page read 2026-12-11.
+test('the kelp greenling card matches the CDFW page read 2026-12-11, and says what no source gave', () => {
+  const card = CARD.get('kelp-greenling');
+  const d = name => card.drivers[name];
+  assert.deepEqual(card.region_groups, ['North', 'Central']);                // "rare south of Point Conception"
+  assert.deepEqual(d('spawning').fit.months, [9, 10, 11, 12]);               // "spawning occurs between September and December"
+  assert.match(d('spawning').value, /males guard/);                          // "male kelp greenling guard the egg masses"
+  assert.deepEqual(d('depth').fit.ft, [0, 489]);                             // "from the intertidal to approximately 149 meters (489 feet)"
+  assert.match(d('depth').value, /328 ft/);                                  // "more common at depths shallower than 100 meters (328 feet)"
+  assert.match(d('habitat').value, /rocky coasts, around jetties and in kelp beds/);
+  assert.deepEqual(d('habitat').fit.tags, ['rock', 'kelp']);
+  assert.match(d('bait').value, /crabs, shrimp, snails, chitons/);           // "crabs, shrimp, snails, chitons, abalones, octopi, fish, fish eggs, and algae"
+  for (const name of ['season', 'water_temp', 'tide_current', 'light']) assert.equal(d(name).value, null, name);
+  assert.deepEqual(new Set(['depth', 'habitat', 'bait', 'spawning'].flatMap(n => d(n).sources)), new Set(['https://marinespecies.wildlife.ca.gov/kelp-greenling/']));
+  assert.equal(card.advisor_key, 'kelp-greenling', 'the rules table key');
 });
 
 // Typed from the CDFG beach guides (caseagrant.ucsd.edu C.CAsurfbro.pdf, S.CAsurfbro.pdf) and the CDFW striped bass

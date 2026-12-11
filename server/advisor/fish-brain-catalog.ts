@@ -1,12 +1,13 @@
 // Fish Brain FB03 (specs 014 FB03, AGE-2152): the driver and mode catalog the Fish Brain reads, through the FB02 door.
 // It adds no new facts: it composes the two catalogs already reviewed for the Fishing Friend (spec 012):
-//  - catalog/advisor/species-drivers.json: the ten FR2 targets and (wave 2 B5) cabezon, each driver with its value, source
+//  - catalog/advisor/species-drivers.json: the ten FR2 targets, (wave 2 B5) cabezon and (wave 2 kg) kelp greenling, each
+//    driver with its value, source
 //    URLs and the date a person checked it (as_of); a driver with no value is listed in `missing` with the card's own
 //    reason. Rules are never copied
 //    into a card: the rules driver only names the topics, and the legal check reads the rules table (FB02 door `rules`);
 //  - catalog/advisor/audience-playbook.json: the six ways of fishing, each with its safety gate and the checks it needs; a
 //    check with no SkipperCast feed is missing in the playbook's own words (spear: no underwater visibility report).
-// Every region x target x mode (21 x 11 x 6 = 1,386 choices) gets one support level, the conservative fallback per area:
+// Every region x target x mode (21 x 12 x 6 = 1,512 choices) gets one support level, the conservative fallback per area:
 //  - pilot-call: the FB01 card's boat/reef call (fish-brain.ts): only a region with reviewed grounds, private boat, rockfish
 //    or lingcod (Morro Bay today);
 //  - seasonal-card: the mode lists the target for the region's group (North, Central, South): the card's drivers only, no
@@ -18,7 +19,7 @@ import launchPoints from '../../catalog/launch-points.json' with {type: 'json'};
 import {audiencePlaybook, bestBetGrounds, fishBrainSpots, homePorts, publicGrounds, speciesDrivers} from './data/catalog.ts';
 import {REEF_SPECIES} from './score/legal.ts';
 
-export const FISH_BRAIN_CATALOG_VERSION = 'fb03-catalog-v3';   // v3: wave 2 B5 adds the cabezon card (AGE-2378)
+export const FISH_BRAIN_CATALOG_VERSION = 'fb03-catalog-v4';   // v3: wave 2 B5 adds the cabezon card; v4: kg the kelp greenling card (AGE-2378)
 export type Support = 'pilot-call' | 'seasonal-card' | 'insufficient-evidence';
 
 interface RawDriver {value?: string | null; missing?: string; sources?: string[]; source_kind?: string; checked_at?: string; confidence?: string;
@@ -68,7 +69,7 @@ function mode(id: string, m: RawMode): CatalogMode {
   return {id, label: m.label, safety_gate: m.safety.gate, checks, missing, never: m.never ?? []};
 }
 
-/** The eleven targets and six modes, in catalog order. */
+/** The twelve targets and six modes, in catalog order. */
 export const CATALOG_TARGETS: readonly CatalogTarget[] = Object.freeze(CARDS.map(target));
 export const CATALOG_MODES: readonly CatalogMode[] = Object.freeze(Object.entries(PLAYBOOK.modes).map(([id, m]) => mode(id, m)));
 
@@ -134,7 +135,7 @@ export function placesFor(regionId: string): CatalogPlaces {
 export interface CatalogBlock {version: string; region_id: string; region_group: string | null; targets: CatalogTarget[]; modes: CatalogMode[];
   choices: CatalogChoice[]; counts: Record<Support, number>; places: CatalogPlaces}
 
-/** The catalog block the door serves for a region: all eleven targets, six modes, the region's 66 choices and its public places. */
+/** The catalog block the door serves for a region: all twelve targets, six modes, the region's 72 choices and its public places. */
 export function catalogFor(regionId: string): CatalogBlock {
   const choices = CATALOG_TARGETS.flatMap(t => CATALOG_MODES.map(m => catalogChoice(regionId, t.id, m.id)));
   const counts = {'pilot-call': 0, 'seasonal-card': 0, 'insufficient-evidence': 0} as Record<Support, number>;

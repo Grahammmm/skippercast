@@ -122,13 +122,15 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
  * Central rules row. Wave 2 t2: `on` limits a fish to the places of those substrates (absent: every beach and pier);
  * nearshore rockfish (with lingcod, as the launch trips ask) is fished from rock, so only a rocky shore, a jetty or a
  * breakwater offers it. Wave 2 B5: cabezon too (CDFW: near jetties, rocky reefs and in tide pools), read through its own
- * rules rows (its 2026 Central rows; a day they disagree on is a double-check, never a go).
+ * rules rows (its 2026 Central rows; a day they disagree on is a double-check, never a go). Wave 2 kg: kelp greenling
+ * likewise (CDFW: rocky coasts, jetties and kelp beds, a rocky shore anglers' fish), read through its own rules rows.
  */
 export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string; on?: readonly string[]}[] = Object.freeze([
   {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
   {target: 'striped bass', species: ['striped-bass'], card: 'striped-bass'},
   {target: 'nearshore rockfish', species: ['rockfish', 'lingcod'], card: 'rockfish', on: ['rocky', 'jetty', 'breakwater']},
   {target: 'cabezon', species: ['cabezon'], card: 'cabezon', on: ['rocky', 'jetty', 'breakwater']},
+  {target: 'kelp greenling', species: ['kelp-greenling'], card: 'kelp-greenling', on: ['rocky', 'jetty', 'breakwater']},
 ]);
 /** Wave 2 t2: the SHORE_FISH targets a beach or pier of this substrate offers, in SHORE_FISH order. */
 export const fishAt = (substrate: string | undefined): string[] =>

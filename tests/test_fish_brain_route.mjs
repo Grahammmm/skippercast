@@ -81,8 +81,8 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   assert.equal(list.cache, 'private, no-store');
   const {version, label, regions, catalog} = JSON.parse(list.text);
   assert.deepEqual([version, label, regions.length], ['fb02-door-v1', 'early, unproven', 21]);
-  // FB03 (AGE-2152): the list names the catalog's eleven targets and six modes.
-  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v3', 11, 6]);
+  // FB03 (AGE-2152): the list names the catalog's twelve targets and six modes.
+  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v4', 12, 6]);
   const sd = await get(db, '/api/admin/fish-brain/door?region=san-diego', {owner: ADMIN});
   assert.equal(sd.cache, 'private, no-store');
   const row = JSON.parse(sd.text);
@@ -94,9 +94,9 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   assert.ok(['forecast', 'marine_alerts', 'rules', 'rules_summary'].every(id => row.missing.some(m => m.id === id)), sd.text);
   // A region with its own feed reads the nearshore note that names the one reviewed MOP region; that is not a borrowed input.
   assert.doesNotMatch(sd.text.replace('(MOP sites are reviewed for Morro Bay only)', ''), /morro|avila/i);
-  // FB03: San Diego's catalog block: eleven dated target cards (wave 2 B5 cabezon), six modes, 66 choices, none with the pilot boat call.
+  // FB03: San Diego's catalog block: twelve dated target cards (wave 2 B5 cabezon, kg kelp greenling), six modes, 72 choices, none with the pilot boat call.
   assert.deepEqual([row.catalog.region_id, row.catalog.region_group, row.catalog.targets.length, row.catalog.modes.length, row.catalog.choices.length, row.catalog.counts['pilot-call']],
-    ['san-diego', 'South', 11, 6, 66, 0]);
+    ['san-diego', 'South', 12, 6, 72, 0]);
   assert.ok(row.catalog.targets.find(t => t.id === 'surfperch').drivers.find(d => d.id === 'habitat').as_of);
   assert.ok(row.catalog.modes.find(m => m.id === 'spear').missing.some(m => m.id === 'visibility'));
   const mb = JSON.parse((await get(db, '/api/admin/fish-brain/door?region=morro-bay', {owner: ADMIN})).text);
@@ -437,11 +437,11 @@ test('Fish Brain wave 2 t2: nearshore rockfish from a rocky shore, jetty or brea
   // Each place names the fish it offers: rock, a jetty or a breakwater adds rockfish; a sand beach or plain pier does not.
   const fish = Object.fromEntries(card.places.map(p => [p.id, p.fish]));
   assert.deepEqual([fish['estero-bluffs'], fish['port-san-luis-breakwater'], fish['cayucos-beach'], fish['cayucos-pier'], fish['port-san-luis-launch']],
-    [['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon'], ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon'], ['surfperch', 'striped bass'], ['surfperch', 'striped bass'], undefined]);
+    [['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling'], ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling'], ['surfperch', 'striped bass'], ['surfperch', 'striped bass'], undefined]);
   for (const [data, why] of [
     [{place: 'cayucos-beach', target: 'nearshore rockfish'}, 'target: surfperch or striped bass'],
     [{place: 'cayucos-pier', target: 'nearshore rockfish'}, 'target: surfperch or striped bass'],
-    [{place: 'estero-bluffs', target: 'rockfish'}, 'target: surfperch or striped bass or nearshore rockfish or cabezon'],
+    [{place: 'estero-bluffs', target: 'rockfish'}, 'target: surfperch or striped bass or nearshore rockfish or cabezon or kelp greenling'],
   ]) {
     const r = await post(db, PATH, data, {owner: ADMIN});
     assert.equal(r.status, 400, `${JSON.stringify(data)}: ${r.text}`);
@@ -485,4 +485,44 @@ test('Fish Brain wave 2 B5: cabezon from a rocky shore, jetty or breakwater only
   const shut = await answer({place: 'morro-bay-north-jetty', target: 'cabezon'});
   assert.notEqual(shut.result.decision, 'go');
   assert.match(JSON.stringify(shut.result), /cabezon closed on/);
+});
+
+test('Fish Brain wave 2 kg: kelp greenling from a rocky shore, jetty or breakwater only; its own rules rows; a closed row is never a go', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-10T12:00:00Z')), {origin: importer.DATASET_ORIGIN}));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  // A review date only the kelp greenling rows carry, so the answer shows that its rules gate read those rows, not rockfish's or cabezon's.
+  sql.exec("UPDATE advisor_rules SET reviewed_at='2026-12-02T00:00:00.000Z' WHERE species_key = 'kelp-greenling';");
+  const PATH = '/api/admin/fish-brain/spot';
+  const signedOut = await post(db, PATH, {place: 'estero-bluffs', target: 'kelp greenling'}, {});
+  assert.ok([401, 403, 404].includes(signedOut.status), `signed out: ${signedOut.status}`);
+  assert.doesNotMatch(signedOut.text, /greenling|estero|fish/i);
+  const answer = async (data) => {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 200, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(r.cache, 'private, no-store');
+    return JSON.parse(r.text).answers[0];
+  };
+  const kg = await answer({place: 'estero-bluffs', target: 'kelp greenling'});
+  assert.deepEqual([kg.title, kg.changed, kg.request.target, kg.request.species], ['Estero Bluffs, kelp greenling from shore', ['target'], 'kelp greenling', ['kelp-greenling']]);
+  assert.equal(kg.result.data.rules_checked, '2026-12-02', 'the kelp greenling rows');
+  assert.deepEqual([kg.season, kg.timing], [undefined, undefined], 'the kelp greenling card names no peak months and no tide or light advice');
+  assert.equal(kg.diet.fish, 'kelp greenling');
+  assert.deepEqual(kg.diet.measured, [], 'no measured California stomach study');
+  const perch = await answer({place: 'estero-bluffs', surf_limit_ft: 4});
+  assert.equal(kg.result.decision, perch.result.decision, 'hard vetoes stand for every fish');
+  const breakwater = await answer({place: 'port-san-luis-breakwater', target: 'kelp greenling'});
+  assert.deepEqual([breakwater.title, breakwater.request.species], ['Port San Luis Breakwater, kelp greenling from the breakwater', ['kelp-greenling']]);
+  for (const place of ['cayucos-beach', 'cayucos-pier']) {
+    const r = await post(db, PATH, {place, target: 'kelp greenling'}, {owner: ADMIN});
+    assert.equal(r.status, 400, place);
+    assert.equal(JSON.parse(r.text).error, 'target: surfperch or striped bass');
+  }
+  // Every kelp greenling row closed that day (a zero bag all year): the answer cannot be a go, and names the closure.
+  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'kelp-greenling';");
+  const shut = await answer({place: 'port-san-luis-breakwater', target: 'kelp greenling'});
+  assert.notEqual(shut.result.decision, 'go');
+  assert.match(JSON.stringify(shut.result), /kelp-greenling closed on|kelp greenling closed on/);
 });
