@@ -418,17 +418,20 @@ test('wave 2 t2: the Fish choice lists the place\'s own fish: rockfish only on r
   const card = await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'estero-bluffs');
   const place = id => card.places.find(p => p.id === id);
   const rocky = m.correctionFields('shore', card.answers[0].request, place('estero-bluffs'))[0];
-  assert.deepEqual(rocky.options, ['surfperch', 'striped bass', 'nearshore rockfish']);
+  assert.deepEqual(rocky.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon']);
   const jetty = m.correctionFields('pier', {...card.answers[0].request, mode: 'pier', max_gust_kt: 20}, place('morro-bay-south-jetty'))[0];
-  assert.deepEqual(jetty.options, ['surfperch', 'striped bass', 'nearshore rockfish']);
+  assert.deepEqual(jetty.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon']);
   const sand = m.correctionFields('shore', card.answers[0].request, place('morro-strand'));
   assert.match(m.readCorrection(sand, {target: 'nearshore rockfish'}, {}).error, /^Fish: choose surfperch or striped bass\.$/, 'refused here, before asking');
   assert.deepEqual(m.readCorrection([rocky], {target: 'nearshore rockfish'}, {}), {limits: {target: 'nearshore rockfish'}});
   const form = m.render(m.h(m.CorrectForm, {fields: [rocky], limits: {}, refused: '', correct: noop}));
-  assert.match(form, /<option value="nearshore rockfish">nearshore rockfish<\/option><\/select>/);
+  assert.match(form, /<option value="nearshore rockfish">nearshore rockfish<\/option><option value="cabezon">cabezon<\/option><\/select>/);
   // The server never asks a place for a fish it does not offer: the default fish, not a guess.
   assert.equal(placeRequest('morro-strand', undefined, 'nearshore rockfish').request.target, 'surfperch');
   assert.equal(placeRequest('estero-bluffs', undefined, 'nearshore rockfish').request.target, 'nearshore rockfish');
+  // Wave 2 B5: cabezon likewise only from rock, a jetty or a breakwater, asked through its own rules key.
+  assert.equal(placeRequest('morro-strand', undefined, 'cabezon').request.target, 'surfperch');
+  assert.deepEqual([placeRequest('estero-bluffs', undefined, 'cabezon').request.target, placeRequest('estero-bluffs', undefined, 'cabezon').request.species], ['cabezon', ['cabezon']]);
 });
 
 test('wave 2 h: a beach or pier answer says when inside its time the card\'s tide and light advice holds, and the bait; advice only', async () => {
