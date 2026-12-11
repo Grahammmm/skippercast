@@ -54,4 +54,3 @@ export function homeURL(input:URL,p:HomePreferences,reset=false):URL{
  if(!url.searchParams.has('profile'))url.searchParams.set('profile',p.mode);
  return url;
 }
-export function homeLabel(p:HomePreferences):string{return homeCounties.flatMap(c=>[...c.sites]).find(s=>s[0]===p.place)?.[1]??'Morro Bay Harbor';}

@@ -10,8 +10,6 @@
 //
 // Erasable syntax only: Node tests import this file by type stripping.
 
-/** The boat every threshold was tuned on (dist/boat-handling.js REFERENCE.loa_ft). */
-export const REFERENCE_LOA_FT = 23;
 /** Within 20 percent of the reference length: a presentation threshold, not a validated range. */
 export const BOAT_NOTE_RANGE_FT: Readonly<{min: number; max: number}> = Object.freeze({min: 18.4, max: 27.6});
 /** Shown for a saved boat outside BOAT_NOTE_RANGE_FT. */

@@ -1,7 +1,6 @@
 import type {Report,BriefMode,Area,Assessment,ForecastHour,Window} from './types.ts';
 import {getTimes} from 'suncalc';
 import {WINDOW_LIMITS,withinWindowLimits,type WindowLimits} from '../../../web/score.ts';
-export const MODEL_VERSION='conditions-v1';
 const age=(at:string,now:Date)=>now.getTime()-Date.parse(at);
 export function freshForecast(report:Report,area:Area,now=new Date()){
  const forecast=report.forecasts.find(x=>x.id===area.id);

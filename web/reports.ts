@@ -60,7 +60,6 @@ export interface Evidence {
 /** No trip facts, and never a count of zero: the feed marked its charter-report section not available (source stale), or
  *  `notCovered` - no publisher reports this region's landings at all (a fresh feed, so no "has not updated" wording). */
 export interface EvidenceNotAvailable {readonly notAvailable: true; readonly lastSourceDay: string | null; readonly notCovered?: true}
-export const isNotAvailable = (e: Evidence | EvidenceNotAvailable | null): e is EvidenceNotAvailable => !!e && 'notAvailable' in e;
 
 type FeedCatch = {species?: unknown; label?: unknown; count?: unknown; disposition?: unknown};
 type FeedReport = {date: string; boat: string; port?: string; ground?: string; anglers?: number | null; source_url?: string; catches?: FeedCatch[]};
