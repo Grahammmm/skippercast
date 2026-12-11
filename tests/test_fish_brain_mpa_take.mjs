@@ -201,6 +201,15 @@ test('a Morro Bay pier north of the line is answered for finfish, and a go names
     assert.equal(pier('morro-bay-north-t-pier', {...bassRules, mpa_take: m}, BASS).reasons[0], SMRMA_PIER, JSON.stringify(bad));
   }
   assert.equal(pier('morro-bay-north-t-pier', {...bassRules, mpa_take: {...TAKE, finfish_defined: undefined}}, BASS).reasons[0], SMRMA_PIER);
+  // A trip mixing an earlier-reviewed key with a new one, in both orders: blocked before the definition's review, then
+  // answered; and the earlier answer comes back when the before-review input is asked again.
+  const both = {rules: [{species: 'surfperch', checked: '2026-11-30'}, {species: 'striped-bass', checked: '2026-11-30'}]};
+  for (const species of [['surfperch', 'striped-bass'], ['striped-bass', 'surfperch']]) {
+    const ask = t => pier('morro-bay-north-t-pier', {...both, ...(t ? {mpa_take: defAt(t)} : {})}, {target: 'striped bass', species});
+    assert.equal(ask(null).reasons[0], SMRMA_PIER, species.join('+'));
+    assert.equal(ask(EARLY).decision, 'go', species.join('+'));
+    assert.equal(ask(null).reasons[0], SMRMA_PIER, `${species.join('+')} again`);
+  }
   // Not finfish, or reviewed after the replay time: blocked as before.
   const crab = pier('morro-bay-north-t-pier', {}, {target: 'crab', species: ['crab']});
   assert.equal(crab.decision, 'cannot-recommend');
@@ -263,4 +272,16 @@ test('the week passes the records to every evaluator call', () => {
   wk.weekWindow(SHORE_W, null, {week: WEEK, index: INDEX, rules: [{species: 'surfperch', checked: '2026-11-30'}], mpa_take: TAKE}, {}, evaluate);
   assert.ok(seen.length > 0);
   assert.ok(seen.every(x => x === TAKE));
+  // Run 99: through the week's own caller, a Morro Bay T-pier striped bass trip reads the definition at the week's as-of:
+  // the committed (later) review blocks every day at the SMRMA, an earlier one lets none stop there.
+  const BASS_W = {mode: 'pier', place: 'morro-bay-north-t-pier', available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'striped bass', species: ['striped-bass'], max_gust_kt: 40, surf_limit_ft: 3};
+  const firsts = take => {
+    const out = [];
+    wk.weekWindow(BASS_W, null, {week: WEEK, index: INDEX, rules: [{species: 'striped-bass', checked: '2026-11-30'}], mpa_take: take}, {}, (req, inp) => { const r = evaluateSpot(req, inp); out.push(r.reasons[0]); return r; });
+    return out;
+  };
+  assert.ok(Date.parse(WEEK.as_of ?? WEEK.issued_at) < Date.parse(FILE.finfish_defined.reviewed_at));
+  const blocked = firsts(TAKE), open = firsts(defAt(EARLY));
+  assert.ok(blocked.length > 0 && blocked.every(x => x === 'this pier touches Morro Bay SMRMA: check where fishing is allowed'), blocked.join(' | '));
+  assert.ok(open.length === blocked.length && open.every(x => x !== 'this pier touches Morro Bay SMRMA: check where fishing is allowed'), open.join(' | '));
 });
