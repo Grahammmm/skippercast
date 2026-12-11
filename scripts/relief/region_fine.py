@@ -103,6 +103,20 @@ def excludes_for(region, exclude, keep, served_out=None):
     return sorted(set(exclude))
 
 
+def served_survey(region):
+    """The --survey value matching the served pointer's survey layers; 'none' when it has none or no pointer."""
+    pointer = POINTERS / f'{region}.json'
+    try:
+        doc = json.loads(pointer.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return 'none'
+    except (OSError, ValueError) as exc:
+        raise ValueError(f'cannot read the served pointer {pointer}: {exc}') from exc
+    if not isinstance(doc, dict) or not doc.get('survey_detail'):
+        return 'none'
+    return 'detail-and-gap' if doc.get('survey_gap') else 'detail'
+
+
 def validate(region, out, record, expected=None):
     cfg = Config()
     if not REGION_ID.fullmatch(region):
@@ -161,6 +175,11 @@ def job_for(region, out, args, phase='tiles'):
     # One combined build per region (AGE-2225): tiles also get the pinned NOAA water, so the fine
     # relief ends at the official shoreline. Every phase carries it, so a resumed chain matches.
     argv.append('--shore-edge')
+    # Survey layers run from package on (survey_detail/survey_gap, then inventory). Only these two phases
+    # carry --survey, so tiles/contours jobs queued before it keep their receipts; contours does not rebuild.
+    survey = getattr(args, 'survey', 'none')
+    if phase in ('package', 'envelope') and survey != 'none':
+        argv += ['--survey', survey]
     if phase == 'envelope' and args.node:
         argv += ['--node', args.node]
     if phase == 'envelope' and args.shots_camera:
@@ -266,6 +285,10 @@ def main(argv=None):
                    help='include a source the served build excluded, on purpose')
     p.add_argument('--served-out', metavar='OUT_ROOT',
                    help=f'output root holding the served build\'s stage receipts (default {SERVED_OUT})')
+    p.add_argument('--survey', choices=tuple(rr.SURVEY_SKIPS),
+                   help='survey layers for package/envelope (default: the ones the served pointer carries, so a '
+                   'rebuild never drops them silently; name another value on purpose, e.g. detail when the fine '
+                   'detail has no unsurveyed area for a gap companion)')
     p.add_argument('--dry-run', action='store_true')
     a = p.parse_args(argv)
     out, record = (os.path.abspath(os.path.expanduser(v)) for v in (a.out, a.inputs))
@@ -273,6 +296,7 @@ def main(argv=None):
         _, args = validate(a.region, out, record)
         args.node, args.shots_camera = a.node, a.shots_camera
         args.exclude_source = excludes_for(a.region, a.exclude_source, a.keep_source, a.served_out)
+        args.survey = a.survey or served_survey(a.region)
         jobs = [job_for(a.region, out, args, phase) for phase in PHASES]
         if a.dry_run:
             print(json.dumps(jobs, indent=1, sort_keys=True))
