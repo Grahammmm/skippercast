@@ -111,12 +111,12 @@ test('preview apply submits only the dated review batch to the pinned remote dat
   t.after(() => sql.close());
   const lines = [];
   const run = (cmd, args, options) => {
-    assert.equal(cmd, 'npx');
-    assert.deepEqual(args.slice(0, 7), ['--yes', 'wrangler@4.142.0', 'd1', 'execute', 'skippercast', '--remote', '--file']);
-    assert.equal(args[8], '--config');
-    assert.deepEqual(JSON.parse(readFileSync(args[9], 'utf8')), {});
+    assert.match(cmd, /\/scripts\/deploy-tools\/node_modules\/\.bin\/wrangler$/);
+    assert.deepEqual(args.slice(0, 5), ['d1', 'execute', 'skippercast', '--remote', '--file']);
+    assert.equal(args[6], '--config');
+    assert.deepEqual(JSON.parse(readFileSync(args[7], 'utf8')), {});
     assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe']);
-    sql.exec(readFileSync(args[7], 'utf8'));
+    sql.exec(readFileSync(args[5], 'utf8'));
     return {status: 0, stdout: 'opaque provider response', stderr: 'opaque diagnostic'};
   };
   for (const now of [NOW, NOW + 86400000]) {

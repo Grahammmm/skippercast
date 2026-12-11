@@ -2,6 +2,16 @@
 
 SkipperCast runs only on a Cloudflare account the owner controls: the Worker, the static site, the private-trip database (D1), published feeds (R2) and a cron watchdog. The workers.dev address (`https://skippercast.g4651.workers.dev`) is the staging URL and always stays on. skippercast.com and www.skippercast.com attach to the same Worker as custom domains once the zone is on Cloudflare; see [Custom domain](#custom-domain). Until the Cloudflare secrets exist, deploys do nothing and feeds keep publishing to GitHub branches.
 
+## Deployment tools
+
+The deploy controller, rules importer and rollback job use the Wrangler version in
+`scripts/deploy-tools/package-lock.json`. CI installs it before the first step
+that uses Cloudflare credentials. For local setup, run
+`npm ci --prefix scripts/deploy-tools --ignore-scripts --no-audit --no-fund`
+from the project root. The deploy scripts use the resulting executable directly.
+To upgrade it, commit the exact dependency and its lockfile together. Older
+checked commits can use the controller's installed version offline.
+
 ## What is in place
 
 - **`wrangler.jsonc`**: the Worker (`dist/server/index.js`), the fingerprinted site (`dist/client`), D1 as `DB`, the R2 bucket `skippercast-feeds` as `FEEDS`, and a cron trigger every 15 minutes.

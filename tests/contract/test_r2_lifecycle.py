@@ -88,8 +88,8 @@ class LifecycleRuleTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env), mock.patch('subprocess.run', fake_run), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(r2_lifecycle.main(['--bucket', 'feeds']), 0)
-        self.assertEqual(seen['command'][:3], ['npx', '--yes', 'wrangler@4.142.0'])
-        self.assertEqual(seen['command'][3:7], ['r2', 'bucket', 'lifecycle', 'set'])
+        self.assertEqual(seen['command'][0], str(ROOT / 'scripts/deploy-tools/node_modules/.bin/wrangler'))
+        self.assertEqual(seen['command'][1:5], ['r2', 'bucket', 'lifecycle', 'set'])
         self.assertIn('feeds', seen['command'])
         self.assertIn('--force', seen['command'])
         self.assertEqual(seen['config'], self.config)

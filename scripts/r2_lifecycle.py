@@ -26,7 +26,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-WRANGLER = ['npx', '--yes', 'wrangler@4.142.0']
+WRANGLER = [os.environ.get('WRANGLER') or str(ROOT / 'scripts/deploy-tools/node_modules/.bin/wrangler')]
 DAY = 86400
 
 RUN_MANIFEST_DAYS = 7          # runs/<job>/<run_id>.json (skippercast.runs)

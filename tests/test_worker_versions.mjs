@@ -236,13 +236,13 @@ test('the CLI exits 1 with a message when there is nothing to roll back to', () 
 
 test('the deploy workflow never runs a bare wrangler rollback', () => {
   const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
-  const rollbacks = [...workflow.matchAll(/\$WRANGLER rollback\b(.*)/g)].map(m => m[1].trim());
+  const rollbacks = [...workflow.matchAll(/"\$WRANGLER" rollback\b(.*)/g)].map(m => m[1].trim());
   assert.equal(rollbacks.length, 2, 'the automatic and the manual rollback');
   for (const args of rollbacks) assert.match(args, /^"\$(PREVIOUS|target)" --config /, `rollback without a version id: ${args}`);
   assert.doesNotMatch(workflow, /wrangler(@[\d.]+)? rollback --config/);
   assert.match(workflow, /steps\.deploy\.outputs\.previous_version/);
   // Each rollback is followed by a check of the live Worker version, not of the build id.
-  const parts = workflow.split(/\$WRANGLER rollback\b/).slice(1);
+  const parts = workflow.split(/"\$WRANGLER" rollback\b/).slice(1);
   assert.equal(parts.length, 2);
   for (const part of parts) {
     assert.match(part, /deployments list --json[^\n]*> var\/deployments\.json[\s\S]*?worker_versions\.mjs live var\/deployments\.json/);

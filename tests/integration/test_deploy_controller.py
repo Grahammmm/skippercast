@@ -5,7 +5,7 @@ workflow's guard. The deploy job must then run the guard and the live-commit hel
 from the controller (the workflow's own revision), refuse any checkout that is not
 the selected commit, hold whenever production's commit cannot be traced, and still
 label the Worker version with the selected commit. This harness checks out such a
-candidate (tests/fixtures/deploy-candidate-65a0232a6), stubs `npx` (Wrangler) and the
+candidate (tests/fixtures/deploy-candidate-65a0232a6), stubs Wrangler and legacy `npx` and the
 GitHub metadata API, and executes the workflow's own step scripts in order.
 """
 import json
@@ -147,9 +147,10 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
         cls.bin = cls.temp / 'bin'
         cls.bin.mkdir()
         (cls.bin / 'npx').write_text(FAKE_NPX)
+        (cls.bin / 'wrangler').write_text(FAKE_NPX)
         (cls.temp / 'boot.py').write_text(BOOT)
         (cls.bin / 'python3').write_text('#!/bin/sh\nexec "$HARNESS_PYTHON" "$HARNESS_BOOT" "$@"\n')
-        for tool in ('npx', 'python3'):
+        for tool in ('npx', 'wrangler', 'python3'):
             (cls.bin / tool).chmod(0o755)
 
     def setUp(self):
@@ -172,7 +173,7 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
             'PATH': str(self.bin) + os.pathsep + os.environ['PATH'], 'HARNESS_PYTHON': sys.executable,
             'HARNESS_BOOT': str(self.temp / 'boot.py'), 'HARNESS_META': str(meta), 'HARNESS_GUARD_LOG': str(self.guards),
             'FAKE_LOG': str(self.log), 'FAKE_DEPLOYMENTS': str(self.run_dir / 'deployments.json'),
-            'FAKE_VERSIONS': str(self.run_dir / 'versions.json'), 'WRANGLER': 'npx --yes wrangler@4.142.0',
+            'FAKE_VERSIONS': str(self.run_dir / 'versions.json'), 'WRANGLER': str(self.bin / 'wrangler'),
             # The runner's own values: GITHUB_SHA is the newer main head the workflow file came from.
             'GITHUB_EVENT_NAME': event, 'GITHUB_REF': 'refs/heads/main', 'GITHUB_REPOSITORY': REPO, 'GITHUB_SHA': HEAD,
             'GITHUB_RUN_ID': RUN_ID, 'GITHUB_OUTPUT': str(self.output), 'GITHUB_ENV': str(self.run_dir / 'env'),
@@ -295,9 +296,9 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(self.outputs(), {'previous_version': old, 'version': 'abc12345-0000-4000-8000-000000000002'})
         calls = self.wrangler_calls()
-        self.assertIn('--yes wrangler@4.142.0 versions upload --config wrangler.deploy.jsonc '
+        self.assertIn('versions upload --config wrangler.deploy.jsonc '
                       f'--secrets-file var/cloudflare-secrets.json --message {self.sha} run {RUN_ID}', calls)
-        self.assertFalse(any('wrangler@4.142.0 deploy ' in call or 'versions deploy' in call or 'secret bulk' in call for call in calls))
+        self.assertFalse(any(call.startswith('deploy ') or 'versions deploy' in call or 'secret bulk' in call for call in calls))
         self.assertFalse((self.candidate / 'var/cloudflare-secrets.json').exists())
 
     def test_unknown_production_holds_on_every_event_without_writes(self):

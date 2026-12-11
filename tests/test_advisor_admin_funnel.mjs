@@ -168,8 +168,10 @@ test('analyticsSql: null without the token or a 32-hex account; POSTs the statem
 
 test('deploy wiring: the workflow passes CF_ANALYTICS_TOKEN from secrets, and the deploy uploads it with the account id only when the token is set', () => {
   const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /^ {10}CF_ANALYTICS_TOKEN: \$\{\{ secrets\.CF_ANALYTICS_TOKEN \}\}$/m);
-  assert.match(workflow, /^ {6}CLOUDFLARE_ACCOUNT_ID: \$\{\{ secrets\.CLOUDFLARE_ACCOUNT_ID \}\}$/m, 'the account id is already in the job env');
+  const deploy = workflow.split('      - name: Back up D1, migrate and deploy')[1].split('\n      - ')[0];
+  assert.match(deploy, /^ {10}CF_ANALYTICS_TOKEN: \$\{\{ secrets\.CF_ANALYTICS_TOKEN \}\}$/m);
+  assert.match(deploy, /^ {10}CLOUDFLARE_ACCOUNT_ID: \$\{\{ secrets\.CLOUDFLARE_ACCOUNT_ID \}\}$/m);
+  assert.doesNotMatch(workflow, /^ {6}CLOUDFLARE_ACCOUNT_ID:/m);
   const script = readFileSync(new URL('../scripts/cloudflare_deploy.sh', import.meta.url), 'utf8');
   const python = script.slice(script.indexOf("python3 - <<'PY' > var/cloudflare-secrets.json") + "python3 - <<'PY' > var/cloudflare-secrets.json".length, script.indexOf('\nPY\n')).trim();
   const dir = mkdtempSync(join(tmpdir(), 'secrets-'));

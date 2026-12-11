@@ -376,10 +376,31 @@ class TokenScopeTests(unittest.TestCase):
         workflow = yaml.safe_load(text)
         jobs = workflow['jobs']
         broad, narrow = 'CLOUDFLARE_API_TOKEN', 'R2_PUBLISH_TOKEN'
-        for name in ('deploy', 'rollback'):
+        privileged = {
+            'deploy': [
+                'Require a smoke-test address before deploying',
+                'Read the commit production serves',
+                'Back up D1, migrate and deploy',
+                'Smoke-test and promote the uploaded Worker',
+                'Roll back after a failed smoke test',
+            ],
+            'rollback': ['Roll back to a Worker version from a different commit'],
+            'import_rules': ['Apply the review-only dated rules batch'],
+        }
+        for name, allowed in privileged.items():
             job = jobs[name]
-            self.assertEqual(job['env'][broad], '${{ secrets.CLOUDFLARE_API_TOKEN }}', name)
+            self.assertNotIn(broad, repr(job.get('env', {})), name)
             self.assertNotIn(narrow, repr(job), name)
+            consumers = []
+            for step in job['steps']:
+                if step.get('name') in allowed:
+                    self.assertEqual(step['env'][broad], '${{ secrets.CLOUDFLARE_API_TOKEN }}', name)
+                    self.assertEqual(step['env']['CLOUDFLARE_ACCOUNT_ID'], '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}', name)
+                    consumers.append(step['name'])
+                else:
+                    self.assertNotIn(broad, repr(step), step.get('name', name))
+                    self.assertNotIn('secrets.CLOUDFLARE_ACCOUNT_ID', repr(step), step.get('name', name))
+            self.assertEqual(consumers, allowed, name)
 
         stage = jobs['stage_relief']
         final = stage['steps'][-1]
