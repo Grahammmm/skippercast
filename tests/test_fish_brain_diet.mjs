@@ -97,10 +97,15 @@ test('wave 2 fw: the admin card shows each study with its place and years, in De
   assert.match(text(details), /Found eating \(stomach studies, not a sign of what is there today\)/);
   assert.match(text(details), /Gopher rockfish \(710 fish\): Crabs most of all .* Piedras Blancas and Point Buchon, caught by hook and line from boats, summer and fall, 2007-2009; stomach contents\. \(https:\/\/escholarship\.org\/uc\/item\/6xc5t2zm\)/);
   assert.doesNotMatch(text(html.slice(0, html.indexOf('<details'))), /Found eating|Gopher/, 'not on the first screen');
+  // fw2: Fish Bulletin 177 (central California, mostly 1978-1985), re-read 12-10 in the full text.
+  assert.match(text(details), /Nearshore rockfish, 11 species \(392 fish\): Bottom crabs, mostly Cancer crabs, came first .*; grass rockfish ate mostly fish .*; kelp rockfish ate crustaceans most often, then young rockfish; .* Central California \(some China rockfish from Point Arena\), mostly 1978-1985 .*Fish Bulletin 177\)\. \(https:\/\/escholarship\.org\/content\/qt6xs37508\/qt6xs37508\.pdf\)/);
   const bass = (await fishBrainSpotCard(null, NOW, 'cayucos-beach', undefined, {target: 'striped bass'})).answers[0];
   const shown = text(m.render(m.h(m.AnswerCard, {answer: bass, day: '2026-12-10'})));
   assert.match(shown, /Found eating .* No measured diet from the California surf or coast was found; .* \(https:\/\/filelib\.wildlife\.ca\.gov\//);
   const perch = (await fishBrainSpotCard(null, NOW, 'cayucos-beach')).answers[0];
+  const perchShown = text(m.render(m.h(m.AnswerCard, {answer: perch, day: '2026-12-10'})));
+  // fw2: Fish Bulletin 109 (Southern California, 1953-1956), re-read 12-10 in the full text.
+  assert.match(perchShown, /Barred surfperch \(479 fish\): Almost entirely sand crabs; .* Six Southern California beaches, Carpinteria to San Diego; not the Central Coast, fish seined year-round during the 1953-1956 beach-seine study .*\(https:\/\/escholarship\.org\/content\/qt9fh0623k\/qt9fh0623k\.pdf\)/);
   assert.match(text(m.render(m.h(m.AnswerCard, {answer: perch, day: '2026-12-10'}))), /Barred surfperch, young and adult: Sand crabs .* Santa Rosa Island beaches \(Channel Islands\), not the Central Coast, beaches sampled once each, 8-14 September 2018 \(the paper gives no separate dates for the fish\); stomach contents and stable isotopes\./);
   const launch = (await fishBrainSpotCard(null, NOW, 'port-san-luis-launch')).answers[0];
   assert.doesNotMatch(text(m.render(m.h(m.AnswerCard, {answer: launch, day: '2026-12-10'}))), /Found eating/);
