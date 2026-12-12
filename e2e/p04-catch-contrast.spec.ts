@@ -178,6 +178,9 @@ const INPUTS = [...STYLES, ...FONTS, 'web/species.ts', 'web/app/App.tsx', 'web/a
 // `.app-rail-look`/`.app-rail-pick`/`.app-rail-face` (existing --text/--muted on --panel-2 tokens, as the select already
 // uses). The Look for row shows only in the phone's Layers sheet; BODY09 mounts Reports/CatchCards, which never render
 // the rail. contrast(), assertions and thresholds are untouched. Rebind only LayerRail.tsx and app.css.
+// AGE-3459: loadRegion passes optional contour pins to the chart_files signal. BODY09 mounts
+// Reports and CatchCards. The chart offer has no effect on their markup, paint or measurements.
+// Only the App.tsx digest changes. All contrast assertions and thresholds remain in place.
 const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // SC2207-01 (#1501): species.ts changes only Plan.source_links' type member from href to url.
   // The interface is erased at runtime; Reports/CatchCards markup, styles, paint and source data
@@ -203,7 +206,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // Reports/CatchCards, never App, and online results are unchanged. No CSS, token or catch markup change; contrast(), assertions
   // and thresholds are untouched. Rebind only App.tsx.
   // SC1722-20: App mounts the two skip-link anchors before the masthead on the desktop shell; BODY09 mounts Reports/CatchCards, never App. No CSS, token or catch markup change; contrast(), assertions and thresholds are untouched. Rebind only App.tsx.
-  "web/app/App.tsx": "459df5c2b0fb3b2ad8d4c2fa4c1710cc35b44eae9b200435f0f8f2ec5f63027c",
+  "web/app/App.tsx": "11b25ea002f90428248f8fd2c7d4b275a4f37214caae4323a2cf05a324204e72",
   // SC-LAUNCH-4 (#1267, cost ceiling): Masthead.tsx imports web/degraded.ts (a signal and pure helpers, no top-level
   // side effect) and adds DegradedNotice after FreshnessDot. It renders nothing unless a response carries
   // X-SC-Degraded: cost-ceiling, which no BODY09 fixture does; when shown it reuses the existing .app-limits-note
