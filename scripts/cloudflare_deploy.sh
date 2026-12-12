@@ -21,14 +21,24 @@ if [ ! -x "$WRANGLER" ]; then
   exit 1
 fi
 
+# All temporary data belongs to this invocation, including files created by child processes.
+umask 077
+stage_dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/skippercast-deploy.XXXXXXXXXX")
+push_file="$stage_dir/vapid.json"
+bundle="$stage_dir/cloudflare-secrets.json"
+backup="$stage_dir/d1.sql"
+upload_output="$stage_dir/upload.json"
+cleanup_deploy_files() {
+  rm -f -- "$push_file" "$bundle" "$backup" "$upload_output"
+  rmdir -- "$stage_dir"
+}
+trap cleanup_deploy_files EXIT
+
 # Web Push cannot work without the VAPID pair. GitHub secrets win when set; otherwise the
 # pair lives in the private backup bucket (secrets/vapid.json): the first deploy generates
 # it there and every later deploy reads it back, so pushes are always signed with the same
 # key and existing subscriptions stay valid. Rotation: docs/operations/runbooks/secrets-rotation.md.
 # The check runs before any deploy step, so a malformed key stops the job without a rollback.
-mkdir -p var
-upload_output=''
-trap 'rm -f var/vapid.json var/cloudflare-secrets.json; if [ -n "$upload_output" ]; then rm -f "$upload_output"; fi' EXIT
 
 # Use the same version ID whose commit passed the controller's production recheck.
 previous_version=${PRODUCTION_VERSION:-}
@@ -37,27 +47,26 @@ previous_version=${PRODUCTION_VERSION:-}
   exit 1
 }
 if [ -z "${VAPID_PUBLIC_KEY:-}" ] || [ -z "${VAPID_PRIVATE_KEY:-}" ]; then
-  rm -f var/vapid.json
   # Only a missing object may generate a new pair: any other failure (auth, outage,
   # rate limit) stops the deploy, because overwriting the stored pair would silently
   # invalidate every push subscription.
-  if get_out=$("$WRANGLER" r2 object get "$BACKUP_BUCKET/secrets/vapid.json" --file var/vapid.json --remote 2>&1) && [ -s var/vapid.json ]; then
+  if get_out=$("$WRANGLER" r2 object get "$BACKUP_BUCKET/secrets/vapid.json" --file "$push_file" --remote 2>&1) && [ -s "$push_file" ]; then
     echo "Web Push keys read from r2://$BACKUP_BUCKET/secrets/vapid.json."
   else
-    if [ -s var/vapid.json ] || ! echo "$get_out" | grep -qiE "does not exist|not found|no such (key|bucket)|10007"; then
+    if [ -s "$push_file" ] || ! echo "$get_out" | grep -qiE "does not exist|not found|no such (key|bucket)|10007"; then
       echo "$get_out"; echo "::error::Could not read r2://$BACKUP_BUCKET/secrets/vapid.json (not a missing object); refusing to generate a new pair over it"; exit 1
     fi
     if ! out=$("$WRANGLER" r2 bucket create "$BACKUP_BUCKET" 2>&1); then
       echo "$out" | grep -qi "already exist" || { echo "$out"; echo "::error::Could not create R2 bucket $BACKUP_BUCKET"; exit 1; }
     fi
-    node --input-type=module -e "const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']);const b=u=>Buffer.from(u).toString('base64url');console.log(JSON.stringify({VAPID_PUBLIC_KEY:b(await crypto.subtle.exportKey('raw',k.publicKey)),VAPID_PRIVATE_KEY:(await crypto.subtle.exportKey('jwk',k.privateKey)).d}))" > var/vapid.json
-    "$WRANGLER" r2 object put "$BACKUP_BUCKET/secrets/vapid.json" --file var/vapid.json --remote >/dev/null
+    node --input-type=module -e "const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']);const b=u=>Buffer.from(u).toString('base64url');console.log(JSON.stringify({VAPID_PUBLIC_KEY:b(await crypto.subtle.exportKey('raw',k.publicKey)),VAPID_PRIVATE_KEY:(await crypto.subtle.exportKey('jwk',k.privateKey)).d}))" > "$push_file"
+    "$WRANGLER" r2 object put "$BACKUP_BUCKET/secrets/vapid.json" --file "$push_file" --remote >/dev/null
     echo "Web Push keys generated and saved to r2://$BACKUP_BUCKET/secrets/vapid.json."
   fi
-  VAPID_PUBLIC_KEY=$(node -p "JSON.parse(require('fs').readFileSync('var/vapid.json','utf8')).VAPID_PUBLIC_KEY")
-  VAPID_PRIVATE_KEY=$(node -p "JSON.parse(require('fs').readFileSync('var/vapid.json','utf8')).VAPID_PRIVATE_KEY")
+  VAPID_PUBLIC_KEY=$(jq -er '.VAPID_PUBLIC_KEY | strings' "$push_file")
+  VAPID_PRIVATE_KEY=$(jq -er '.VAPID_PRIVATE_KEY | strings' "$push_file")
   export VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY
-  rm -f var/vapid.json
+  rm -f "$push_file"
   # Not GitHub secrets, so Actions would not mask them in logs on its own (the
   # runner consumes these lines; they are emitted only under Actions).
   if [ "${GITHUB_ACTIONS:-}" = true ]; then echo "::add-mask::$VAPID_PRIVATE_KEY"; echo "::add-mask::$VAPID_PUBLIC_KEY"; fi
@@ -140,7 +149,6 @@ if ! out=$("$WRANGLER" r2 bucket create "$BACKUP_BUCKET" 2>&1); then
   echo "$out" | grep -qi "already exist" || { echo "$out"; echo "::error::Could not create R2 bucket $BACKUP_BUCKET"; exit 1; }
 fi
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-backup="var/d1-$stamp.sql"
 # Wrangler can print a signed export URL on either stream. Never forward or
 # persist its diagnostics in Actions; log only the failed stage.
 if ! "$WRANGLER" d1 export "$DB_NAME" --remote --output "$backup" --config "$CONFIG" >/dev/null 2>&1; then
@@ -167,8 +175,7 @@ for page in dist/client/*.html; do
 done
 if [ -n "${GITHUB_OUTPUT:-}" ] && [ -n "$build" ]; then echo "build=$build" >> "$GITHUB_OUTPUT"; fi
 # Secrets uploaded to the Worker; optional ones only when provided to this job.
-umask 077
-python3 - <<'PY' > var/cloudflare-secrets.json
+python3 - <<'PY' > "$bundle"
 import json, os
 secrets = {name: os.environ[source] for name, source in [
     ('VAPID_PUBLIC_KEY', 'VAPID_PUBLIC_KEY'),         # Web Push (trip alerts)
@@ -217,9 +224,9 @@ if secrets.get('CF_ANALYTICS_TOKEN') and os.environ.get('CLOUDFLARE_ACCOUNT_ID')
     secrets['CLOUDFLARE_ACCOUNT_ID'] = os.environ['CLOUDFLARE_ACCOUNT_ID']
 print(json.dumps(secrets))
 PY
-upload_output=$(mktemp)
+: > "$upload_output"
 WRANGLER_OUTPUT_FILE_PATH="$upload_output" "$WRANGLER" versions upload --config "$CONFIG" \
-  --secrets-file var/cloudflare-secrets.json --message "${DEPLOY_SHA:-${GITHUB_SHA:-local}} run ${GITHUB_RUN_ID:-local}"
+  --secrets-file "$bundle" --message "${DEPLOY_SHA:-${GITHUB_SHA:-local}} run ${GITHUB_RUN_ID:-local}"
 version=$(jq -ers '[.[] | select(.type == "version-upload" and .version == 1 and .worker_name == "skippercast")] |
   select(length == 1) | .[0].version_id | strings | select(test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))' "$upload_output")
 [[ "$version" != "$previous_version" ]]
