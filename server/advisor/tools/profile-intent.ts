@@ -1,6 +1,7 @@
 // A stored brief can help answer a question. Only the sender's current
 // message can request a change to the preferences in that brief.
 import {exactMode} from '../answers/audience.ts';
+import {DISPLAY_NAME_MAX} from '../display-name.ts';
 import {exactPort, exactSpecies} from '../answers/resolve.ts';
 import {canonicalSpecies} from '../vision/species.ts';
 import type {ToolContext} from './tool.ts';
@@ -8,8 +9,17 @@ import type {ToolContext} from './tool.ts';
 type Choice = [string, string | string[]];
 
 function preference(text: string): Choice | null {
-  const name = /^(?:call me|my name is|ll[aá]mame|me llamo) ([\p{L}\p{M} .'’-]{1,60})$/iu.exec(text);
-  if (name) return ['display_name', name[1]!];
+  // One name, or a quoted full name. Never treat a second sentence as part of it.
+  const name = /^(?:call me|my name is|ll[aá]mame|me llamo) (?:"([^"]+)"|“([^”]+)”|(\S+))$/iu.exec(text);
+  if (name) {
+    const value = name[1] ?? name[2] ?? name[3]!;
+    if (Array.from(value).length > DISPLAY_NAME_MAX) return null;
+    for (const part of value.split(' ')) {
+      if (!/^\p{L}[\p{L}\p{M}]*(?:['’-]\p{L}[\p{L}\p{M}]*)*$/u.test(part)) return null;
+      if (/^(?:no|not|never|don['’]t|nunca|llames|call)$/iu.test(part)) return null;
+    }
+    return ['display_name', value];
+  }
 
   const port = /^(?:(?:my home port is|home port:?|i fish out of|mi puerto es|mi puerto base es) (.+)|(.+) mostly)$/iu.exec(text);
   if (port) {
