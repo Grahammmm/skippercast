@@ -50,6 +50,8 @@
 
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
+- Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.
+
 - At double text size on a narrow phone, the language link and long species names now wrap without making the page scroll sideways.
 
 - Your first visit skips downloads needed only by the port planner and map. Saved offline maps still include the tools they use.

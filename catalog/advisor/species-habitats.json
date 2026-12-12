@@ -587,6 +587,20 @@
         "https://marinespecies.wildlife.ca.gov/california-corbina/the-fishery/"
       ]
     },
+    "giant-sea-bass": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [15, 150], "depth_basis": "CDFW primary",
+      "value": "Reef edges, kelp beds and rocky drop-offs provide the primary habitat.",
+      "overlap": {"soft": "Smaller fish also use sand flats and the boundary between sand and rock."},
+      "season": "Fish gather in summer, with most spawning from July through September.",
+      "access": {"shore": "unknown", "boat": "unknown", "kayak": "unknown"},
+      "note": "Identification only. No fishing access is inferred from sightings or spawning activity.",
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/giant-sea-bass/",
+        "https://repository.library.noaa.gov/view/noaa/54744/noaa_54744_DS1.pdf#page=3"
+      ]
+    },
     "grass-rockfish": {
       "group": "rock", "checked_at": "2026-12-11",
       "depth_ft": [0, 150], "depth_basis": "CDFW primary",
@@ -654,6 +668,18 @@
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
         "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
         "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-fishery/"
+      ]
+    },
+    "rock-greenling": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 262], "depth_basis": "CDFW account, intertidal to 80 m",
+      "value": "Both young and adult rock greenling use shallow reefs and kelp. They also occur around jetties.",
+      "overlap": {},
+      "season": "Spawning runs from June through August. Eggs attach to rock.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/rock-greenling/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish"
       ]
     },
     "rosy-rockfish": {
@@ -738,6 +764,19 @@
         "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
         "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
         "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-fishery/"
+      ]
+    },
+    "white-croaker": {
+      "group": "soft", "checked_at": "2026-12-11",
+      "depth_ft": [0, 420], "depth_basis": "CDFW primary",
+      "value": "Adults frequent mud bottoms in nearshore waters and bays. They can also swim in midwater.",
+      "overlap": {"surf": "Larvae stay just outside the breakers before settling."},
+      "season": "Spawning runs from November through April and peaks in February and March.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/white-croaker/",
+        "https://marinespecies.wildlife.ca.gov/white-croaker/the-fishery/"
       ]
     },
     "yellowtail-rockfish": {
