@@ -4,7 +4,8 @@
 // evaluator's boundary); a feed without it freezes exactly as before; (2) marineOf shows the periods overlapping the trip's
 // free time with the issue time and the zone's headlines, and names each of the angler's own limits the forecast's
 // numbers go over; a forecast issued or retrieved after the as-of, expired by it, or not reaching the free time is a stated
-// unknown, never a reading; (3) every boat and kayak answer on a day frozen with it carries `marine`, beaches and piers
+// unknown, never a reading, and any part of the free time no period covers is named as unknown, the limits judged only
+// where it covers, the zone's headlines kept; (3) every boat and kayak answer on a day frozen with it carries `marine`, beaches and piers
 // none, and nothing else in any answer moves (the pinned 12-10 replay has none); every launch's fishing areas lie inside
 // the zone's 10 NM; (4) the admin card shows the line first and the product in Details. Offline.
 import assert from 'node:assert/strict';
@@ -112,7 +113,9 @@ test('wave 2 cw: marineOf shows the periods in the free time with the issue time
       period('SUN AFTERNOON', '2026-03-08T17:30:00Z', '2026-03-09T01:00:00Z', 'B.', [1, 1], null, [1, 1])]}};
   assert.equal(marineOf(dst, 'PZZ645', '2026-03-07T13:00:00Z', '2026-03-08', SKIFF, {}).said.includes('Sunday ('), false,
     'on the spring-forward day 06:30-10:30 is 13:30-17:30 UTC, so neither edge period overlaps');
-  assert.match(marineOf(dst, 'PZZ645', '2026-03-07T13:00:00Z', '2026-03-08', {start: '06:00', end: '07:00'}, {}).said, /for Sunday \(issued 4:00 a\.m\. Mar 7\): A$/);
+  assert.match(marineOf(dst, 'PZZ645', '2026-03-07T13:00:00Z', '2026-03-08', {start: '06:00', end: '07:00'}, {}).said,
+    /for Sunday \(issued 4:00 a\.m\. Mar 7\): A\. It does not cover 6:30 a\.m\. to 7:00 a\.m\. of your free time, so that part is unknown$/,
+    'A runs 6:00-6:30 a.m. PDT: the rest of the hour is unknown');
 });
 
 test('wave 2 cw: a forecast from the replay\'s future, expired, or not reaching the free time is an unknown, never a reading', () => {
@@ -126,9 +129,40 @@ test('wave 2 cw: a forecast from the replay\'s future, expired, or not reaching 
   assert.ok(said(CWF).over.length, 'retrieved exactly at the as-of: a reading');
   unknown(said(CWF, '2026-12-08T23:00:00Z'), 'The NWS coastal waters forecast read (issued 7:00 a.m. Dec 8) had expired by this replay\'s time');
   assert.ok(said(CWF, '2026-12-08T22:59:59Z').over.length, '1 s before it expires: a reading');
-  unknown(said(CWF, AS_OF, {start: '18:30', end: '20:00'}), 'The NWS coastal waters forecast read (issued 7:00 a.m. Dec 8) does not cover your free time');
+  unknown(said(CWF, AS_OF, {start: '18:30', end: '20:00'}), 'The NWS coastal waters forecast read (issued 7:00 a.m. Dec 8) does not cover your free time, so it is unknown');
+  unknown(said({PZZ645: {...ZONE, headlines: ['GALE WARNING IN EFFECT THROUGH THURSDAY EVENING']}}, AS_OF, {start: '18:30', end: '20:00'}),
+    'The NWS coastal waters forecast read (issued 7:00 a.m. Dec 8) does not cover your free time, so it is unknown. Gale Warning in effect through Thursday evening');
   assert.equal(said(undefined), null, 'a day frozen without the forecast: no line');
   assert.equal(marineOf(CWF, 'PZZ670', AS_OF, '2026-12-10', SKIFF, {}), null, 'another zone: no line');
+});
+
+test('wave 2 cw: a free time the periods cover only in part names the uncovered stretch and judges limits only where covered', () => {
+  const at = (cwf, avail, limits = {gust_kt: 8, seas_ft: 4}) => marineOf(cwf, 'PZZ645', AS_OF, '2026-12-10', avail, limits);
+  const thu = 'NWS coastal waters forecast for Thursday (issued 7:00 a.m. Dec 8): W wind 5 to 10 kt. Seas 3 to 5 ft. Wave Detail: W 4 ft at 13 seconds.';
+  const end = at(CWF, {start: '16:30', end: '20:00'});
+  assert.equal(end.said, `${thu} It does not cover 6:00 p.m. to 8:00 p.m. of your free time, so that part is unknown. Over your limits where it covers: wind up to 10 kt (your gust limit 8 kt); seas up to 5 ft (your limit 4 ft)`,
+    'Thursday ends at 6 p.m.: the last two hours are named as unknown');
+  assert.deepEqual(end.over, ['wind up to 10 kt (your gust limit 8 kt)', 'seas up to 5 ft (your limit 4 ft)']);
+  const thuOnly = {PZZ645: {...ZONE, headlines: ['SMALL CRAFT ADVISORY IN EFFECT THROUGH SATURDAY EVENING'], periods: [ZONE.periods[1]]}};
+  assert.equal(at(thuOnly, {start: '05:00', end: '07:00'}, {}).said,
+    `${thu} It does not cover 5:00 a.m. to 6:00 a.m. of your free time, so that part is unknown. Small Craft Advisory in effect through Saturday evening`,
+    'the first period starts at 6 a.m.: the first hour is unknown; the headline kept');
+  const morning = period('THU MORNING', '2026-12-10T14:00:00Z', '2026-12-10T18:00:00Z', 'Seas 3 ft.', [5, 5], null, [3, 3]);
+  const afternoon = period('THU AFTERNOON', '2026-12-10T20:00:00Z', '2026-12-11T02:00:00Z', 'Seas 6 ft.', [5, 5], null, [6, 6]);
+  const holed = {PZZ645: {...ZONE, periods: [afternoon, ZONE.periods[0], morning]}};
+  assert.equal(at(holed, {start: '08:00', end: '14:00'}, {seas_ft: 4}).said,
+    'NWS coastal waters forecast for Thursday morning and Thursday afternoon (issued 7:00 a.m. Dec 8): Seas 3 ft. Seas 6 ft. It does not cover 10:00 a.m. to 12:00 p.m. of your free time, so that part is unknown. Over your limits where it covers: seas up to 6 ft (your limit 4 ft)',
+    'a period missing inside the free time: only that stretch is unknown');
+  assert.match(at(holed, {start: '05:00', end: '23:00'}, {}).said, /It does not cover 10:00 a\.m\. to 12:00 p\.m\. or 6:00 p\.m\. to 11:00 p\.m\. of your free time, so that part is unknown$/,
+    'two stretches, in order');
+  assert.doesNotMatch(at(holed, {start: '07:00', end: '10:00'}, {}).said, /does not cover/, 'ending exactly at a period end: fully covered');
+  const overlapping = {PZZ645: {...ZONE, periods: [ZONE.periods[0], {...morning, start: '2026-12-10T13:00:00Z'}, ZONE.periods[1]]}};
+  assert.doesNotMatch(at(overlapping, {start: '05:00', end: '17:00'}, {}).said, /does not cover/, 'overlapping periods leave no gap');
+  const frozen = cwfOf(JSON.parse(feedsOf(DAY, feedCwf({}, {periods: feedCwf().data.periods.map((p, i) => (i === 1 ? {...p, start: 'later'} : p))})).dailyText));
+  assert.equal(frozen.PZZ645.periods.length, 1, 'the freeze leaves out the Thursday period with no valid start');
+  assert.match(at(frozen, {start: '05:00', end: '07:00'}, {seas_ft: 5}).said,
+    /^NWS coastal waters forecast for Wednesday night \(issued 7:00 a\.m\. Dec 8\): NW wind 10 to 15 kt\. Seas 5 to 6 ft\. It does not cover 6:00 a\.m\. to 7:00 a\.m\. of your free time, so that part is unknown\. Small Craft Advisory in effect through Saturday evening\. Over your limits where it covers: seas up to 6 ft \(your limit 5 ft\)$/,
+    'the freeze output with a dropped period read through marineOf: the hole is named');
 });
 
 const asks = SPOT_PLACES.flatMap(p => (p.kind === 'launch' ? [[p, undefined, undefined], [p, 'kayak', undefined]] : (p.fish ?? []).map(t => [p, undefined, t])));

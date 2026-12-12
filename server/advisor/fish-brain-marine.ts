@@ -4,7 +4,9 @@
 // that overlap its free time, the zone's headlines, and which of the angler's own limits the forecast's numbers pass.
 // Advice only: it never vetoes, never makes a go and never moves a window (the evaluator reads the GFS model and the NWS
 // alerts, not this text). A forecast issued or retrieved after the replay's as-of, or expired by then, is a stated
-// unknown, never shown as current; so is one that does not reach the trip's free time.
+// unknown, never shown as current; so is one that does not reach the trip's free time, and any part of the free time no
+// period covers (before its first period, after its last, or a period the freeze left out) is named as uncovered, the
+// limits judged only where it covers.
 import {localParts} from './answers/time.ts';
 
 /** One forecast period as the freeze keeps it: the forecaster's text and the feed's numbers read from it (null: none given). */
@@ -40,10 +42,28 @@ function wall(date: string, hm: string): number | null {
   for (const off of [8, 7]) { const e = base + off * HOUR, p = localParts(e); if (p.date === date && p.hour === h) return e; }
   return null;
 }
-/** "7:20 p.m. Dec 10" in Pacific time (the zone's offsets are whole hours, so the minute is the UTC minute). */
-function clock(epoch: number): string {
+/** "7:20 p.m." in Pacific time (the zone's offsets are whole hours, so the minute is the UTC minute). */
+function hm(epoch: number): string {
   const p = localParts(epoch), m = new Date(epoch).getUTCMinutes(), h12 = p.hour % 12 || 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${p.hour < 12 ? 'a.m.' : 'p.m.'} ${MONTHS[Number(p.date.slice(5, 7)) - 1]} ${Number(p.date.slice(8, 10))}`;
+  return `${h12}:${String(m).padStart(2, '0')} ${p.hour < 12 ? 'a.m.' : 'p.m.'}`;
+}
+/** "7:20 p.m. Dec 10" in Pacific time. */
+function clock(epoch: number): string {
+  const p = localParts(epoch);
+  return `${hm(epoch)} ${MONTHS[Number(p.date.slice(5, 7)) - 1]} ${Number(p.date.slice(8, 10))}`;
+}
+/** The stretches of [s, e) no period covers; `periods` overlap it and are sorted by start. */
+function gapsOf(periods: FrozenCwfPeriod[], s: number, e: number): [number, number][] {
+  const out: [number, number][] = [];
+  let at = s;
+  for (const p of periods) {
+    const ps = Date.parse(p.start);
+    if (ps > at) out.push([at, Math.min(ps, e)]);
+    at = Math.max(at, Date.parse(p.end));
+    if (at >= e) return out;
+  }
+  out.push([at, e]);
+  return out;
 }
 /** "FRI NIGHT" -> "Friday night"; "TONIGHT" -> "Tonight". */
 const periodName = (n: string) => cap(n.toLowerCase().replace(/\b(mon|tue|wed|thu|fri|sat|sun)\b/g, d => DAYS[d]!));
@@ -90,10 +110,15 @@ export function marineOf(cwf: FrozenCwf | undefined, zone: string, asOf: string,
   if (s === null || e === null || e <= s) return null;
   const periods = z.periods.filter(p => Date.parse(p.start) < e && Date.parse(p.end) > s)
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-  if (!periods.length) return none(`The NWS coastal waters forecast read (issued ${clock(issued)}) does not cover your free time`);
-  const over = overOf(periods, limits);
+  const heads = z.headlines.map(h => `${headline(h)}.`);
+  if (!periods.length) {
+    const said = [`The NWS coastal waters forecast read (issued ${clock(issued)}) does not cover your free time, so it is unknown.`, ...heads];
+    return {...base, said: said.join(' ').replace(/\.$/, ''), over: []};
+  }
+  const over = overOf(periods, limits), gaps = gapsOf(periods, s, e);
   const parts = [`NWS coastal waters forecast for ${periods.map(p => periodName(p.name)).join(' and ')} (issued ${clock(issued)}): ${periods.map(p => p.text.replace(/\s*\.?\s*$/, '.')).join(' ')}`,
-    ...z.headlines.map(h => `${headline(h)}.`),
-    ...(over.length ? [`Over your limits: ${over.join('; ')}.`] : [])];
+    ...(gaps.length ? [`It does not cover ${gaps.map(([a, b]) => `${hm(a)} to ${hm(b)}`).join(' or ')} of your free time, so that part is unknown.`] : []),
+    ...heads,
+    ...(over.length ? [`Over your limits${gaps.length ? ' where it covers' : ''}: ${over.join('; ')}.`] : [])];
   return {...base, said: parts.join(' ').replace(/\.$/, ''), over};
 }
