@@ -366,10 +366,33 @@ dbTest('consent revoked (05 § Consent): every draft and approved post of the bo
 
 // ---- propose_post ----------------------------------------------------------------------------------
 
+const photoRequest = (id, body = 'Post this photo') => ({id: 'in-tool', created_at: iso(T0),
+  contact_id: 'c1', direction: 'in', media_json: JSON.stringify([id]), body});
+
+dbTest('a model cannot select a different draft photo or supply its own caption', async () => {
+  const {sql, env} = setup();
+  addMedia(sql, {id: 'first'});
+  addMedia(sql, {id: 'next'});
+  const context = message => ({env, db: env.DB, message, contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(),
+    language: 'en', settings: advisorSettings(env), now: T0, deps: {}});
+  const args = {media_id: 'first', hint: 'made up'};
+  for (const change of [{body: 'Can you ID this?'}, {body: 'Do not post'}, {body: 'yes'}, {body: 'post my photos'},
+    {direction: 'out'}, {contact_id: 'other'}, {media_json: null}, {media_json: '["next"]'}, {media_json: '["first","next"]'}]) {
+    const out = await proposePost.run(args, context({...photoRequest('first'), ...change}));
+    assert.equal(out.result.drafted, false, JSON.stringify(change));
+    assert.equal(out.actions, undefined);
+  }
+  const turn = context(photoRequest('first', 'Publica esta foto con el texto "En el mar"'));
+  assert.deepEqual((await proposePost.run(args, turn)).actions, [{type: 'post_draft', mediaId: 'first', hint: 'En el mar'}]);
+  assert.equal((await proposePost.run(args, turn)).actions, undefined);
+  const next = await proposePost.run({media_id: 'next', hint: 'made up'}, context(photoRequest('next')));
+  assert.deepEqual(next.actions, [{type: 'post_draft', mediaId: 'next'}]);
+});
+
 dbTest('propose_post: partial cached moderation evidence opens a media review', async () => {
   const {sql, env} = setup();
   const ctx = {env, contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(), db: env.DB,
-    message: {id: 'in-tool', created_at: iso(T0)}, deps: {}, language: 'en', settings: advisorSettings(env), now: T0};
+    message: photoRequest('partial'), deps: {}, language: 'en', settings: advisorSettings(env), now: T0};
   addMedia(sql, {id: 'partial', state: 'private', classification: JSON.stringify({classify: {kind: 'scenery'}})});
   const out = await proposePost.run({media_id: 'partial'}, ctx);
   assert.equal(out.result.drafted, true);
@@ -379,18 +402,18 @@ dbTest('propose_post: partial cached moderation evidence opens a media review', 
 
 dbTest('propose_post: the contact\'s own boat photo; no consent says how to give it; a private photo is queued (with its has_person review), a queued one drafted, with the hint', async () => {
   const {sql, env} = setup();
-  const ctx = () => ({env, contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(), message: {id: 'in-tool', created_at: iso(T0)}, deps: {}, db: env.DB,
+  const ctx = (id, body) => ({env, contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(), message: photoRequest(id, body), deps: {}, db: env.DB,
     language: 'en', settings: advisorSettings(env), now: T0});
   assert.deepEqual(proposePost.roles, ['skipper', 'crew']);
   addMedia(sql, {id: 'mp', state: 'private', has_person: 1, classification: CLASSIFY('action', {has_person: true, person_confidence: 0.95})});
-  const out = await proposePost.run({media_id: 'mp', hint: 'first ling of the day'}, ctx());
+  const out = await proposePost.run({media_id: 'mp', hint: 'first ling of the day'}, ctx('mp', 'Post this photo with caption "first ling of the day"'));
   assert.equal(out.result.drafted, true);
   assert.deepEqual(out.actions, [{type: 'media_queue', mediaId: 'mp', hint: 'first ling of the day'}, {type: 'review_open', kind: 'media', refId: 'mp', reason: 'has_person'}]);
   addMedia(sql, {id: 'mq'});
-  assert.deepEqual((await proposePost.run({media_id: 'mq'}, ctx())).actions, [{type: 'post_draft', mediaId: 'mq'}]);
-  assert.equal((await proposePost.run({media_id: 'nope'}, ctx())).result.drafted, false);
+  assert.deepEqual((await proposePost.run({media_id: 'mq'}, ctx('mq'))).actions, [{type: 'post_draft', mediaId: 'mq'}]);
+  assert.equal((await proposePost.run({media_id: 'nope'}, ctx('nope'))).result.drafted, false);
   addMedia(sql, {id: 'mo', contact: 'a1', boat: null});
-  assert.equal((await proposePost.run({media_id: 'mo'}, ctx())).result.drafted, false, 'only the contact\'s own photo');
+  assert.equal((await proposePost.run({media_id: 'mo'}, ctx('mo'))).result.drafted, false, 'only the contact\'s own photo');
   // Through the consumer: the post_draft applier drafts with the hint as a caption fact.
   const api = captionApi();
   env.ANTHROPIC_API_KEY = 'k';
@@ -400,11 +423,11 @@ dbTest('propose_post: the contact\'s own boat photo; no consent says how to give
     {channelFor: () => ({name: 'bluebubbles', async send() { return {providerId: 'p', status: 'sent'}; }}), handler, now: () => T0, engine: {fetcher: api.fetcher}}));
   assert.equal((await postOf(sql, 'mq')).status, 'draft');
   assert.match(api.calls[0].messages[0].content, /"note":"calm seas, full rail"/);
-  assert.equal((await proposePost.run({media_id: 'mq'}, ctx())).result.already, 'draft');
+  assert.equal((await proposePost.run({media_id: 'mq'}, ctx('mq'))).result.already, 'draft');
   // No consent: the owner is told how to give it.
   sql.prepare("UPDATE advisor_boats SET consent_photos_at=NULL WHERE id='b1'").run();
   addMedia(sql, {id: 'mr', state: 'private'});
-  assert.match((await proposePost.run({media_id: 'mr'}, ctx())).result.reason, /post my photos/);
+  assert.match((await proposePost.run({media_id: 'mr'}, ctx('mr'))).result.reason, /post my photos/);
 });
 
 // ---- the admin: queue card, Posts list, Skippers count, forget me ------------------------------------

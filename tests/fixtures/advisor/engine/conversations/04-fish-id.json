@@ -209,7 +209,22 @@
           "must be released"
         ],
         "actions": [
-          "send_text"
+          "send_text",
+          "share_state"
+        ],
+        "rows": [
+          {
+            "sql": "SELECT COUNT(*) AS n FROM job_state WHERE key='advisor.share.c1'",
+            "row": {
+              "n": 0
+            }
+          },
+          {
+            "sql": "SELECT COUNT(*) AS n FROM advisor_media WHERE id IN ('m2','m3') AND publish_state='private'",
+            "row": {
+              "n": 2
+            }
+          }
         ]
       }
     },
