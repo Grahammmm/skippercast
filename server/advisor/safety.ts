@@ -7,16 +7,18 @@ export const emergency = {
 
 // Fixed, conditional advice, not a forecast or a determination of where the caller is.
 // https://www.weather.gov/safety/ripcurrent-surviving and /safety/safeboating-during
+// https://www.weather.gov/tae/ripcurrentawareness (helping from shore)
 // https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing
 export function protectiveAction(text: string, language: Language): string | null {
   const es = language === 'es';
   const distress = emergency[language];
   const swept = /\b(?:swept|pulled|dragged) (?:out|away|offshore)\b/i.test(text) && /\b(?:swim|sea|beach|shore|surf|ocean)\b/i.test(text);
-  if (swept || (/\b(?:rips?|rip currents?|corriente de resaca)\b/i.test(text)
-      && /\b(?:swim|escape|caught|under|dive|tired|swept|pulled|dragged|trapped|stuck|nadar|atrapad[oa]|salir)\b/i.test(text))) {
+  if (swept || (/\b(?:rips?|corriente de resaca)\b/i.test(text)
+      && /\b(?:swim|escape|caught|under|dive|tired|swept|pulled|dragged|trapped|stuck|drowning|rescue|nadar|atrapad[oa]|salir|ahogando|rescatar)\b/i.test(text))) {
+    // Don't assume the person asking is the swimmer.
     return es
-      ? 'Relájate y flota. No luches contra la corriente de resaca: te aleja de la costa, no te hunde. Si puedes, nada paralelo a la playa para salir y vuelve en diagonal. Si no, mira a la costa, grita y agita un brazo para pedir ayuda (NWS). No puedo enviar ayuda.'
-      : "Relax and float. Don't fight a rip: it pulls you away from shore, not under. If able, swim parallel to shore out of the current, then angle back away from it. Otherwise face shore, wave and shout for help (NWS). I can't send help.";
+      ? 'Si te atrapa la corriente de resaca, relájate y flota. No luches: te aleja de la costa, no te hunde. Si puedes, nada paralelo a la playa para salir y vuelve en diagonal. Si no, mira a la costa, grita y agita un brazo. Desde la orilla: avisa al socorrista o, si no hay, llama al 911. No entres al agua. Lanza algo que flote (NWS). No puedo enviar ayuda.'
+      : "If you're caught in a rip, relax and float. Don't fight it: it pulls you away from shore, not under. If able, swim parallel to shore until free, then angle back. Otherwise face shore, wave and shout for help. From shore: alert a lifeguard or, if none, call 911. Don't go in. Throw something that floats (NWS). I can't send help.";
   }
   if (/\b(?:storms?|thunderstorms?|lightning|tormenta|rayos)\b/i.test(text) && /\b(?:cabin|skiff|cabina|camarote|lancha)\b/i.test(text)) {
     const shelter = es

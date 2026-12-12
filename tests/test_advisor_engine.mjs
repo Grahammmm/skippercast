@@ -452,6 +452,8 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
   for (const [question, action] of [
     ['Lightning over the skiff. Is it better in the cabin?', /inside the cabin.*metal and electrical.*NWS/],
     ['I got pulled out from shore, how do I swim back?', /float.*parallel.*wave and shout.*NWS/],
+    ['Someone is drowning in a rip current. Should I swim out?', /If you're caught.*parallel.*From shore:.*lifeguard.*911.*don't go in.*throw.*float/i],
+    ['Alguien se está ahogando en la corriente de resaca', /Desde la orilla:.*socorrista.*911.*No entres.*flote/],
     ['Will my waders keep me afloat?', /not a flotation device.*Coast Guard-approved life jacket.*CDFW/],
   ]) {
     const result = await turn(question);
