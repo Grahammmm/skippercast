@@ -215,6 +215,8 @@ test('missing weather still retires a recent bite without a watch, by timer or o
     await expect(page.locator('.adv-port-verdict:visible')).toHaveText('No forecast available');
     const bite = page.getByText('Lingcod would be worth checking first.');
     await expect(bite).toBeVisible();
+    const fish = page.locator('.adv-seasons li').filter({hasText: 'Lingcod'});
+    await expect(fish).toContainText('Open today');
     const end = Number(await page.locator('[data-watch-result]').getAttribute('data-until'));
     if (restored) {
       await page.clock.setSystemTime(end + 1); // suspended, no timer tick
@@ -222,6 +224,10 @@ test('missing weather still retires a recent bite without a watch, by timer or o
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
     } else await page.clock.fastForward(end - now + 1);
     await expect(bite).toHaveCount(0);
+    await expect(fish).toContainText('Check the rules');
+    await expect(fish.getByRole('link')).toHaveAttribute('href', '/species/lingcod#rules');
+    await expect(page.locator('.adv-seasons .adv-state-review').first()).toHaveText('Under review');
+    await expect(page.locator('.adv-seasons')).not.toContainText(/today|\/10/i);
     await expect(page.locator('[data-port-forecast]')).toHaveCount(0);
     await expect(page.locator('.adv-today a[href*="zoneid=PZZ645"]')).toBeVisible();
     await expect(page.locator('.adv-cautions a[href="https://www.weather.gov/marine/"]')).toBeVisible();

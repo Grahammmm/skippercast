@@ -111,6 +111,13 @@ if (watch && checkbox && result && status) {
       // Keep it, local cautions and the mode picker when the clock runs out.
       if (choice?.closest('.adv-trip')) document.querySelector('.adv-spots-head')?.append(choice);
       for (const item of document.querySelectorAll('[data-port-forecast]')) item.remove();
+      // An old tab can cross midnight. Keep the fish links and review notices,
+      // but don't describe the previous day's season as open or closed today.
+      const rules = document.querySelector<HTMLElement>('[data-rule-recheck]');
+      if (rules) for (const badge of rules.querySelectorAll('.adv-state-open, .adv-state-closed')) {
+        badge.textContent = rules.dataset.ruleRecheck!;
+        badge.className = 'adv-state adv-state-unknown';
+      }
     };
     const left = Number(result.dataset.until) - Date.now();
     display(left > 0);

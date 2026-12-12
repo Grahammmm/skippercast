@@ -202,7 +202,7 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.deepEqual(await scores(), ['6', '8'], 'the rougher of the two hours is wet and cold');
   sql.prepare("UPDATE advisor_rules SET bag_limit=0 WHERE species_key='lingcod'").run();
   assert.deepEqual(await scores(), ['6', '8'], 'a closed season uses the mixed calendar instead of the reported fish');
-  assert.match(await fishBadge('lingcod'), /Closed.*>0\/10</);
+  assert.match(await fishBadge('lingcod'), /Closed.*<span data-port-forecast>0\/10</);
   assert.doesNotMatch(await fishBadge('lingcod'), /[1-9]\/10/);
   assert.match(visible(await page()), /Mixed fish · Central.*No report bonus/);
   sql.prepare("UPDATE advisor_rules SET status='active' WHERE species_key='rockfish'").run();

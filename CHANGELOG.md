@@ -66,6 +66,8 @@
 
 - Spot cards show the outlook for the area and the fishing style. The species links compare fish for the same time and flag estimates that rely on mixed fish or the wider region.
 
+- An expired port page now asks you to check the rules. It clears yesterday’s open and closed labels and every fish score, while keeping review notices and the links to each fish.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.
