@@ -33,6 +33,10 @@
 // Blended night SST 5 km, the FB01 door's SST input) with status ok, the day keeps it as `sst`: the analysis time, the
 // feed's check and retrieval times and every water cell within SST_NEAR_KM of an index place, so a beach, pier or launch
 // answer can say how warm the water was near it. A feed without it freezes exactly as before.
+//
+// Wave 2 cw (AGE-2378): when the daily feed carries the NWS coastal waters forecast (sources coastal-forecast-PZZ645) with
+// status ok, the day keeps it as `cwf` (cwfOf), so a launch answer can show what the forecaster wrote for its time. A feed
+// without it freezes exactly as before.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -237,6 +241,33 @@ export function sstOf(daily, index) {
     cell_deg: d.native_resolution_degrees ?? null, near_km: SST_NEAR_KM, units: 'degree_C', cells};
 }
 
+/** Wave 2 cw: the NWS coastal waters forecast zones kept: PZZ645, Point Piedras Blancas to Point Sal out to 10 NM, the
+ *  zone every launch's fishing areas lie in (tests/test_fish_brain_marine.mjs checks the index against 10 NM). */
+export const CWF_ZONES = ['PZZ645'];
+
+/**
+ * Wave 2 cw (AGE-2378): the daily feed's NWS coastal waters forecast for each CWF_ZONES zone (sources
+ * coastal-forecast-<zone>, the forecaster's text as published), or null when none is ok. Kept per zone: its name, office,
+ * issue, expiry and retrieval times, headlines and every period whose name, start, end and text are given, with the
+ * feed's parsed wind, gust and seas numbers (null when the text gives none). A zone missing or not ok is left out.
+ */
+export function cwfOf(daily) {
+  const zones = {};
+  for (const zone of CWF_ZONES) {
+    const src = daily.sources?.[`coastal-forecast-${zone}`], d = src?.data;
+    if (src?.status !== 'ok' || d?.zone !== zone || !d.issued_at || !Array.isArray(d.periods)) continue;
+    const periods = d.periods.filter(p => typeof p?.name === 'string' && typeof p.text === 'string' && p.text.trim()
+      && Number.isFinite(Date.parse(p.start)) && Number.isFinite(Date.parse(p.end)))
+      .map(p => ({name: p.name, start: p.start, end: p.end, text: p.text.trim(), wind_kt: [num(p.wind_kt_min), num(p.wind_kt_max)],
+        gust_kt: num(p.gust_kt), seas_ft: [num(p.seas_ft_min), num(p.seas_ft_max)]}));
+    if (!periods.length) continue;
+    zones[zone] = {zone, zone_name: d.zone_name ?? zone, office: d.office ?? null, url: src.url, issued_at: d.issued_at,
+      expires_at: d.expires_at ?? null, retrieved_at: src.data_retrieved_at ?? src.checked_at ?? null,
+      headlines: (d.headlines ?? []).filter(h => typeof h === 'string' && h.trim()), periods};
+  }
+  return Object.keys(zones).length ? zones : null;
+}
+
 /** The frozen day from the two published feeds (parsed) and their raw texts (and, optionally, the wave bulletin's). */
 export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText = null}) {
   const intel = JSON.parse(intelText), daily = JSON.parse(dailyText);
@@ -311,9 +342,11 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   const wxKept = Object.values(points).some(p => p.hours.some(h => Object.hasOwn(h, 'wx_code')));
   const places = closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])]);
   const sst = sstOf(daily, index);
+  const cwf = cwfOf(daily);
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
   // Wave 2 wt: the advice-only SST retrieval does not count, so it never moves the evaluator's boundary (MPA definition
-  // reviews, alert and surf checks); waterOf shows a retrieval after the as-of as an unknown instead.
+  // reviews, alert and surf checks); waterOf shows a retrieval after the as-of as an unknown instead. Wave 2 cw: nor does
+  // the advice-only coastal waters forecast's; marineOf shows one issued or retrieved after the as-of as an unknown.
   const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
     .filter(Boolean).map(t => Date.parse(t) / 1000)));
   return {
@@ -323,7 +356,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems.` : '')
       + (rainKept ? ' Rain: rain_mm is the same GFS run\'s precipitation in mm over the hour before each hour\'s time, a model forecast, not a radar or gauge reading.' : '')
       + (wxKept ? ' Weather code: wx_code is the same GFS run\'s WMO weather code for each hour as Open-Meteo publishes it (derived from the model\'s cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast.' : '')
-      + (sst ? ` Water: sst is the daily feed's satellite sea surface temperature analysis (${sst.name}) for ${sst.sample_at}, every water cell within ${SST_NEAR_KM} km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth.` : ''),
+      + (sst ? ` Water: sst is the daily feed's satellite sea surface temperature analysis (${sst.name}) for ${sst.sample_at}, every water cell within ${SST_NEAR_KM} km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth.` : '')
+      + (cwf ? ` Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for ${Object.keys(cwf).join(', ')} as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
@@ -338,6 +372,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     points, alerts,
     closures: {source: 'CDFW DS582', checked_at: closuresChecked, places, ...stretchScreen(features, habitat, index.shore, places)},
     ...(sst ? {sst} : {}),
+    ...(cwf ? {cwf} : {}),
   };
 }
 
@@ -357,4 +392,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [name, p] of Object.entries(day.points)) console.log(`  ${name}: ${p.hours.length} hours${p.hours.some(h => h.systems) ? `, ${p.hours.filter(h => h.systems).length} with wave systems` : ''}`);
   for (const [place, hits] of Object.entries(day.closures.places)) if (hits.length) console.log(`  closure ${place}: ${hits.map(h => `${h.how} ${h.name}`).join(', ')}`);
   console.log(day.sst ? `  sst: ${day.sst.cells.length} cells, analysis ${day.sst.sample_at}` : '  sst: none in the daily feed');
+  console.log(day.cwf ? `  cwf: ${Object.values(day.cwf).map(z => `${z.zone} issued ${z.issued_at}, ${z.periods.length} periods`).join('; ')}` : '  cwf: none in the daily feed');
 }
