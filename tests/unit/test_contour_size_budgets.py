@@ -191,6 +191,125 @@ def test_every_staged_region_gets_the_whole_line_fit():
     assert set(preview.REGIONS) <= contours.WHOLE_LINE_BUDGET_REGIONS
 
 
+def _metre_feature(feature, zoom):
+    props = feature['properties']
+    del props['depth_ft']
+    props.pop('maxzoom', None)
+    props.update(tier='metre', depth_m=5, index=True, minzoom=zoom)
+    return feature
+
+
+def test_metre_scale_respects_spacing_and_closed_loop_collapse(morro_pair):
+    _, original, _ = morro_pair
+    feature = _metre_feature(original['features'][0], 8)
+    # The loop's path exceeds 0.375 px at z8, but every vertex lies inside
+    # the simplifier's tolerance from the start. A long path alone won't draw.
+    loop = [[0, 0], [0, .001], [.001, .001], [.001, 0], [0, 0]]
+    feature['geometry']['coordinates'] = [loop, [[0, 0], [.01, 0]], [[0, 60], [0, 60.003]]]
+    assert contours._metre_scale(feature, 0)[0] == 11
+    assert contours._metre_scale(feature, 1)[0] == 8
+    assert contours._metre_scale(feature, 2)[0] == 8  # latitude projected into Web Mercator
+    feature['properties']['minzoom'] = 10
+    assert contours._metre_scale(feature, 1)[0] == 10
+
+
+def test_metre_repeated_later_depth_cannot_displace_one_whole_coast(morro_pair, monkeypatch):
+    ctx, original, _ = morro_pair
+    early, late = original['features'][:2]
+    _metre_feature(early, 8)
+    _metre_feature(late, 9)['properties']['source_id'] = early['properties']['source_id']
+    stub = [[0.1, 0.2], [0.10001, 0.2]]
+    coast = [[round(.101 + k * .001, 3), .21] for k in range(39)]
+    early['geometry']['coordinates'] = [stub, coast]
+    late['geometry']['coordinates'] = [[[.11111, .21], [.11112, .21]]]
+    original['features'] = [early, late]
+    original['provenance'].update(set=dc.M_V1, units='m', features=2)
+    expected = contours._with_features(original, [early])
+    stamp = contours._stamp_bytes(original)
+    caps = tuple(len(_encoded(item)) + stamp for item in (expected, dc.overview_contours(expected)))
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: caps)
+    unmodified = _encoded(original)
+    for _ in range(2):
+        full, overview, _, metrics = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
+        assert full == expected
+        assert overview == dc.overview_contours(expected)
+        assert metrics['overview']['retained_lines'] == 2
+        assert metrics['overview']['dropped_lines_by_group'][0]['minzoom'] == 9
+        assert _encoded(original) == unmodified
+
+
+@pytest.mark.parametrize('zoom', [8, 13])
+def test_metre_fit_keeps_whole_lines_visible_at_first_zoom(morro_pair, monkeypatch, zoom):
+    # Each cell contains many cheap stubs. The longer z+1 line cannot fill a hole at z.
+    ctx, original, _ = morro_pair
+    first, later = original['features'][:2]
+    original['features'] = [first, later]
+    original['provenance'].update(set=dc.M_V1, units='m', features=2)
+    for i, feature in enumerate(original['features']):
+        _metre_feature(feature, zoom + i)
+    stubs = [[[0.11, y], [0.11001, y]] for y in (0.21, 0.71)]
+    early = [[[0.101, y], [0.122, y + 0.003], [0.139, y]] for y in (0.21, 0.71)]
+    spare = [[[0.12, y], [0.12001, y]] for y in (0.22, 0.23, 0.24, 0.72, 0.73, 0.74)]
+    first['geometry']['coordinates'] = stubs + spare + early
+    later['geometry']['coordinates'] = [[[0.11001, 0.22], [0.11202, 0.22]],
+                                        [[0.1, 0.23], [0.125, 0.24], [0.149, 0.23]]]
+    floor = stubs if zoom == 8 else stubs[:1]
+    expected = contours._with_features(original, [
+        {**first, 'geometry': {**first['geometry'], 'coordinates': floor + early}},
+        {**later, 'geometry': {**later['geometry'], 'coordinates': later['geometry']['coordinates'][:1]}}])
+    stamp = contours._stamp_bytes(original)
+    caps = tuple(len(_encoded(doc)) + stamp for doc in (expected, dc.overview_contours(expected)))
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: caps)
+    full, overview, _, metrics = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
+    assert full == expected
+    assert overview == dc.overview_contours(expected)
+    assert metrics['full']['retained_groups'] == 2
+    assert tuple(len(_encoded(doc)) + stamp for doc in (full, overview)) == caps
+
+
+def test_metre_prefers_another_shallow_tile_before_a_third_line_in_the_same_tile(morro_pair, monkeypatch):
+    ctx, original, _ = morro_pair
+    feature = _metre_feature(original['features'][0], 15)
+    stub = [[.001, .012], [.00101, .012]]
+    widest = [[.0001, .0121], [.0026, .0121]]
+    duplicate = [[.0002, .0122], [.0025, .0122]]
+    across = [[.0091, .0123], [.0102, .0123]]
+    assert contours._metre_tiles(widest) == contours._metre_tiles(duplicate) == {(65536, 65531)}
+    assert contours._metre_tiles(across) == {(65539, 65531)}
+    assert len({contours._coverage_cell(line) for line in (stub, widest, duplicate, across)}) == 1
+    feature['geometry']['coordinates'] = [stub, widest, duplicate, across]
+    original['features'] = [feature]
+    original['provenance'].update(set=dc.M_V1, units='m', features=1)
+    expected = contours._with_features(original, [
+        {**feature, 'geometry': {**feature['geometry'], 'coordinates': [stub, widest, across]}}])
+    stamp = contours._stamp_bytes(original)
+    caps = tuple(len(_encoded(doc)) + stamp for doc in (expected, dc.overview_contours(expected)))
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: caps)
+    full, overview, _, metrics = contours._selected_pair(original, ctx.contour_job[1], ctx.contour_view)
+    assert full == expected and overview == dc.overview_contours(full)
+    assert metrics['full']['retained_lines'] == 3
+
+
+def test_metre_pairs_use_only_accepted_whole_lines():
+    left, right, paired = (1, 1), (1, 2), (1, 3)
+    # At left and right one line can complete both pairs. The cheaper single
+    # is a worse use of the available bytes. The third tile has a pair already.
+    footprints = {(0, 0): (3, {left}), (1, 0): (5, {right}),
+                  (2, 0): (4, {left, right}), (2, 1): (4, {left}),
+                  (3, 0): (1, {paired}), (4, 0): (2, {paired}), (5, 0): (3, {paired})}
+    selected = {0: {0}, 1: {0}, 2: set(), 3: {0}, 4: {0}, 5: set()}
+
+    def cost(i, j):
+        return ((30, 20)[j] if i == 2 else 5), True
+
+    assert contours._metre_pairs(footprints, selected, cost) == [(15, -2, 2, 0)]
+    # Without a retained line at the right the cheaper left-only part wins.
+    selected[1].clear()
+    assert contours._metre_pairs(footprints, selected, cost) == [(20, -1, 2, 1)]
+    selected[2].add(1)
+    assert not contours._metre_pairs(footprints, selected, cost)
+
+
 def test_arena_compaction_retains_separated_coast_sections(morro_pair, monkeypatch):
     # The same source/depth/tier can span separate coastal cells. A fitting
     # algorithm that keeps only one line per group loses the other cells.
