@@ -10,7 +10,7 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from skippercast.paths import repo_root
-from skippercast.relief import contributor_light, mosaic, receipts, render_config
+from skippercast.relief import contributor_light, mosaic, receipts, render_config, tile_reuse
 from skippercast.style import parity
 
 SCOPES = ('public',)
@@ -20,7 +20,8 @@ TARGET = 'layers/public/tiles'
 SCRIPT = 'scripts/build_bathy_tiles.py'
 CODE_FILES = (SCRIPT, 'skippercast.relief.mosaic', 'skippercast.relief.pmtiles_v3',
               'skippercast.relief.nearshore', 'skippercast.style', 'skippercast.style.parity',
-              'skippercast.relief.render_config', 'skippercast.relief.contributor_light', 'skippercast.relief.select')
+              'skippercast.relief.render_config', 'skippercast.relief.contributor_light', 'skippercast.relief.select',
+              'skippercast.relief.tile_reuse')
 CHUNK = 512
 # Native grids bake in parallel processes (one core each; a 1 m CoNED tile is ~1 h).
 BAKE_WORKERS = 4
@@ -54,6 +55,8 @@ def elevation(ctx):
 
 def add_arguments(parser):
     mosaic.add_region_config(parser)
+    parser.add_argument('--reuse-tiles', nargs=2, metavar=('SIBLING', 'RECEIPT_SHA256'),
+                        help='import a verified public bake with the same inputs from this fine sibling')
     parser.add_argument('--water', type=Path,
                         help='reviewed local WGS84 ocean-water GeoJSON; clips the relief at the NOAA shoreline')
     parser.add_argument('--bluetopo-lighting', action='store_true',
@@ -243,7 +246,8 @@ def plan(ctx):
         params['lighting'] = 'bluetopo-contributor-offsets-v1'
     # Use the same verified tokens in build, even if the default moves after planning.
     ctx.tiles_style = (version, tokens, sha)
-    return receipts.Plan(inputs, params)
+    planned = receipts.Plan(inputs, params)
+    return tile_reuse.bind(ctx, planned) if getattr(ctx.args, 'reuse_tiles', None) else planned
 
 
 def build(ctx, out):
@@ -265,6 +269,10 @@ def build(ctx, out):
     if (not attempt or receipts.validate_receipt(attempt, ctx.region.id, 'tiles', ctx.scope)
             or attempt['status'] != 'failed' or attempt.get('error') != receipts.INTERRUPTED):
         raise receipts.ReceiptError('missing tiles attempt binding')
+    if getattr(ctx.args, 'reuse_tiles', None):
+        if ctx.reused[0]['metrics']['clip_bounds'] != region['bounds']:
+            raise receipts.ReceiptError('tile reuse: clip bounds changed')
+        return tile_reuse.retain(ctx, out, attempt)
     cells = _render(elevation(ctx), native, rows, region['bounds'], out, ctx.region.id, tokens.view('baked'),
                     water=water, generation=attempt['generation'], lighting_sources=ctx.lighting_sources)
     return {'clip_bounds': region['bounds'], 'clip_status': 'applied', 'cell_m_by_grid': cells,
