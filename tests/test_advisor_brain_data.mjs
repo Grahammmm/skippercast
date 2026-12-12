@@ -28,7 +28,7 @@ const FIRST_SET = ['rockfish', 'lingcod', 'halibut', 'white-seabass', 'kelp-bass
 const DRIVERS = ['season', 'depth', 'habitat', 'water_temp', 'tide_current', 'light', 'bait', 'spawning', 'rules'];
 // Not species the advisor keys (no species page or fish-ID target yet): get_approach finds their cards by name
 // (answers/audience.ts cardFor, tests/test_advisor_audience.mjs); everything else must resolve to its own key.
-const NOT_YET_KEYED = new Set(['surfperch', 'striped-bass']);
+const NOT_YET_KEYED = new Set(['surfperch', 'striped-bass', 'jacksmelt']);
 const INTERNAL_HOSTS = /sportfishingreport|psmfc\.org|recfin/i;
 const NO_ODDS = /\d\s*%|\bodds\b|\bchances?\b|guarantee|hotspot|bite score/i;
 const CARD = new Map(CARDS.species.map(c => [c.id, c]));
@@ -113,8 +113,8 @@ test('playbook: every SkipperCast region is in exactly one region group', () => 
   assert.deepEqual([...grouped].sort(), [...regions].sort());
 });
 
-test('driver cards: the 10 first-set species, cabezon (wave 2 B5) and kelp greenling (wave 2 kg), each with the nine drivers, sourced or saying what is missing', () => {
-  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling']);
+test('driver cards: the 10 first-set species, cabezon (wave 2 B5), kelp greenling (wave 2 kg) and jacksmelt (wave 2 js), each with the nine drivers, sourced or saying what is missing', () => {
+  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling', 'jacksmelt']);
   for (const card of CARDS.species) {
     assert.deepEqual(Object.keys(card.drivers), DRIVERS, card.id);
     assert.ok(card.region_groups.length && card.region_groups.every(g => GROUPS.includes(g)), card.id);
@@ -195,6 +195,31 @@ test('the kelp greenling card matches the CDFW page read 2026-12-11, and says wh
   for (const name of ['season', 'water_temp', 'tide_current', 'light']) assert.equal(d(name).value, null, name);
   assert.deepEqual(new Set(['depth', 'habitat', 'bait', 'spawning'].flatMap(n => d(n).sources)), new Set(['https://marinespecies.wildlife.ca.gov/kelp-greenling/']));
   assert.equal(card.advisor_key, 'kelp-greenling', 'the rules table key');
+});
+
+// Wave 2 js (AGE-2378): the jacksmelt card, typed from CDFW's Jacksmelt Enhanced Status Report pages on the Marine Species
+// Portal (at a glance, the species, the fishery), read 2026-12-11 (Pacific).
+test('the jacksmelt card matches the CDFW Enhanced Status Report pages read 2026-12-11, and says what no source gave', () => {
+  const card = CARD.get('jacksmelt');
+  const d = name => card.drivers[name];
+  assert.deepEqual(card.region_groups, ['North', 'Central', 'South']);   // "range from Yaquina Bay, Oregon to Santa Maria Bay, Baja California"
+  assert.deepEqual([card.advisor_key, card.regulations_ref], [null, null], 'no advisor key yet: the rules table has no jacksmelt row');
+  assert.deepEqual(d('depth').fit.ft, [5, 95]);                         // "school in nearshore waters from 5 to 50 feet ... down to 95 feet"
+  assert.match(d('depth').value, /5-50 ft/);
+  assert.match(d('habitat').value, /^Shallow estuaries, bays, kelp canopy and sandy beaches\./);   // "estuaries, bays, kelp canopy, and along sandy beaches"
+  assert.match(d('habitat').value, /after barred surfperch and striped bass/);                      // 2007-2018 Santa Cruz to San Luis Obispo surveys
+  assert.match(d('bait').value, /^Sabiki jigs, small squid strips under a float, metal lures or flies/);   // "'sabiki' jigs ..., strips of squid suspended beneath floats, or metal lures"
+  assert.deepEqual(d('spawning').fit.months, [10, 11, 12, 1, 2, 3]);    // "peaks in the fall to early spring"; "October through March" (south)
+  assert.match(d('spawning').value, /January-February in northern California/);
+  assert.match(d('water_temp').value, /60 F/);                           // "when water temperatures are elevated above 15.6°C (60°F)"
+  assert.equal(d('water_temp').fit, undefined, 'an observation, not a temperature window');
+  assert.equal(d('water_temp').confidence, 'low');
+  for (const name of ['season', 'tide_current', 'light']) assert.equal(d(name).value, null, name);
+  assert.match(d('season').missing, /commercial landings by month .* not angler catch/);
+  const pages = new Set(['depth', 'habitat', 'water_temp', 'bait', 'spawning'].flatMap(n => d(n).sources));
+  assert.deepEqual([...pages].sort(), ['https://marinespecies.wildlife.ca.gov/jacksmelt/the-fishery/', 'https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/']);
+  assert.deepEqual(card.diet.measured, []);
+  assert.match(card.diet.not_measured.said, /without amounts/);
 });
 
 // Typed from the CDFG beach guides (caseagrant.ucsd.edu C.CAsurfbro.pdf, S.CAsurfbro.pdf) and the CDFW striped bass
