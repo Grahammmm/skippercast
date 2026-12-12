@@ -187,8 +187,9 @@ export const CORRECTABLE: Record<string, string[]> = {
 /** Wave 2 t: the fish a beach or pier answer can be asked for (the server's SHORE_FISH targets, first the default). Wave
  *  2 t2: a place offers its own `fish` (rockfish, cabezon and kelp greenling only from rock, a jetty or a breakwater); this
  *  list is the fallback. Wave 2 js: jacksmelt from every beach and pier. Wave 2 hb: California halibut from a sand beach
- *  or a pier. Wave 2 bn: Pacific bonito from a pier, jetty or breakwater. Wave 2 ws: white seabass from the same. */
-export const SHORE_FISH = ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'California halibut', 'Pacific bonito', 'white seabass', 'jacksmelt'];
+ *  or a pier. Wave 2 bn: Pacific bonito from a pier, jetty or breakwater. Wave 2 ws: white seabass from the same. Wave 2
+ *  wc: white croaker from the same. */
+export const SHORE_FISH = ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'California halibut', 'Pacific bonito', 'white seabass', 'white croaker', 'jacksmelt'];
 /** The values the angler set, by the request's own field names; kept in memory only. */
 export type Limits = Record<string, string | number>;
 export interface CorrectField {id: string; label: string; kind: 'time' | 'number' | 'choice'; value: string; options?: string[]}

@@ -222,6 +222,22 @@
         "spawning": {"value": "Spawning starts in January and lasts about five months, peaking off central Baja California; in southern California late in the season, in El Nino years or near warm-water discharges.", "fit": {"months": [1, 2, 3, 4, 5]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
         "rules": {"via": "get_rules", "topics": ["bag limit", "size limit", "public pier license rule", "marine protected areas"]}
       }
+    },
+    {
+      "id": "white-croaker", "name": "White croaker", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of white croaker from Central California was reviewed. CDFW summarises one gut-content study near waste discharges in outer Los Angeles Harbor (Ware 1979; it gives no sampling years): adults ate mostly bottom invertebrates: crustaceans (amphipods and copepods most) and polychaete worms, each a little under half of the food items.", "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/"], "checked_at": "2026-12-12"}},
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives peak catch months."},
+        "depth": {"value": "Most abundant from the surf zone (about 10 ft) to about 426 ft.", "fit": {"ft": [10, 426]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "habitat": {"value": "Cloudy nearshore water and bays over mud. Over half the catch is from piers and jetties, where CDFW calls them very easy to catch over sand or mud; it shifted north to the central coast after 2012.", "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/", "https://marinespecies.wildlife.ca.gov/white-croaker/the-fishery/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "water_temp": {"value": "No temperature range given; CDFW ties a long catch decline mainly to ocean warming.", "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/", "https://marinespecies.wildlife.ca.gov/white-croaker/the-fishery/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "low"},
+        "tide_current": {"value": null, "missing": "No source we reviewed links white croaker catches to the tide."},
+        "light": {"value": "Southern California tracking, not catch studies: they roam by day and sit shallower at night.", "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "low"},
+        "bait": {"value": null, "missing": "No source we reviewed names a bait for white croaker."},
+        "spawning": {"value": "All year off central California, peaking January to April.", "fit": {"months": [1, 2, 3, 4]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "public pier license rule", "marine protected areas"]}
+      }
     }
   ]
 }

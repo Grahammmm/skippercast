@@ -28,7 +28,7 @@ const FIRST_SET = ['rockfish', 'lingcod', 'halibut', 'white-seabass', 'kelp-bass
 const DRIVERS = ['season', 'depth', 'habitat', 'water_temp', 'tide_current', 'light', 'bait', 'spawning', 'rules'];
 // Not species the advisor keys (no species page or fish-ID target yet): get_approach finds their cards by name
 // (answers/audience.ts cardFor, tests/test_advisor_audience.mjs); everything else must resolve to its own key.
-const NOT_YET_KEYED = new Set(['surfperch', 'striped-bass', 'jacksmelt']);
+const NOT_YET_KEYED = new Set(['surfperch', 'striped-bass', 'jacksmelt', 'white-croaker']);
 const INTERNAL_HOSTS = /sportfishingreport|psmfc\.org|recfin/i;
 const NO_ODDS = /\d\s*%|\bodds\b|\bchances?\b|guarantee|hotspot|bite score/i;
 const CARD = new Map(CARDS.species.map(c => [c.id, c]));
@@ -113,8 +113,8 @@ test('playbook: every SkipperCast region is in exactly one region group', () => 
   assert.deepEqual([...grouped].sort(), [...regions].sort());
 });
 
-test('driver cards: the 10 first-set species, cabezon (wave 2 B5), kelp greenling (wave 2 kg), jacksmelt (wave 2 js) and Pacific bonito (wave 2 bn), each with the nine drivers, sourced or saying what is missing', () => {
-  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling', 'jacksmelt', 'bonito']);
+test('driver cards: the 10 first-set species, cabezon (wave 2 B5), kelp greenling (wave 2 kg), jacksmelt (wave 2 js), Pacific bonito (wave 2 bn) and white croaker (wave 2 wc), each with the nine drivers, sourced or saying what is missing', () => {
+  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling', 'jacksmelt', 'bonito', 'white-croaker']);
   for (const card of CARDS.species) {
     assert.deepEqual(Object.keys(card.drivers), DRIVERS, card.id);
     assert.ok(card.region_groups.length && card.region_groups.every(g => GROUPS.includes(g)), card.id);
@@ -294,4 +294,40 @@ test('the white seabass card gains a not-measured diet row from the CDFW species
   assert.equal(card.drivers.tide_current.fit.effect, 'none');
   assert.match(card.drivers.bait.value, /^Squid first/);
   assert.deepEqual([card.advisor_key, card.regulations_ref], ['white-seabass', 'white-seabass'], 'the rules table key');
+});
+
+// Wave 2 wc (AGE-2378): the white croaker card, typed from CDFW's White Croaker Enhanced Status Report (2019; the species
+// and the fishery pages), re-read 2026-12-12.
+test('the white croaker card matches the CDFW Enhanced Status Report read 2026-12-12, and says what no source gave', () => {
+  const card = CARD.get('white-croaker');
+  const d = name => card.drivers[name];
+  const [SPECIES, FISHERY] = ['https://marinespecies.wildlife.ca.gov/white-croaker/the-species/', 'https://marinespecies.wildlife.ca.gov/white-croaker/the-fishery/'];
+  // A rules-only key (species-synonyms.json rules_only), like jacksmelt: the card is found by name; SHORE_FISH carries
+  // the rules table key `white-croaker`.
+  assert.deepEqual([card.advisor_key, card.regulations_ref, card.region_groups], [null, null, ['Central', 'South']]);
+  // No peak catch months anywhere in the report: the season says so and never fits a month.
+  assert.equal(d('season').value, null);
+  assert.match(d('season').missing, /No source we reviewed gives peak catch months/);
+  // "most abundant in the surf zone (10 feet (ft) or 3 meters (m)) to about 130 m (426 ft)"
+  assert.deepEqual(d('depth').fit.ft, [10, 426]);
+  // "most fish caught from manmade/jetty structures (54.3%)"; "very easy to catch from piers or jetties in sand or muddy
+  // areas"; "shifted north to the central and bay areas" after 2012. Said in words: the public files carry no percentages.
+  assert.match(d('habitat').value, /Over half the catch is from piers and jetties, where CDFW calls them very easy to catch over sand or mud/);
+  assert.match(d('habitat').value, /shifted north to the central coast after 2012/);
+  assert.equal(d('habitat').fit, undefined);
+  // "all year off the central California coast, with peak spawning occurring from January through April"
+  assert.deepEqual(d('spawning').fit.months, [1, 2, 3, 4]);
+  assert.equal(d('water_temp').fit, undefined, 'no number: never a temperature window');
+  assert.equal(d('water_temp').confidence, 'low');
+  // Movement studies, not catch: a low-confidence line with no fit, so it never times a trip.
+  assert.equal(d('light').fit, undefined);
+  assert.equal(d('light').confidence, 'low');
+  for (const name of ['tide_current', 'bait']) assert.equal(d(name).value, null, name);
+  assert.deepEqual(new Set(['depth', 'habitat', 'water_temp', 'light', 'spawning'].flatMap(n => d(n).sources)), new Set([SPECIES, FISHERY]));
+  // "45% crustaceans (amphipods and copepods dominate) and 44% polychaetes (Ware 1979)": outer Los Angeles Harbor, no
+  // sampling years given, so it is not a measured row.
+  assert.deepEqual(card.diet.measured, []);
+  assert.match(card.diet.not_measured.said, /^No measured stomach study of white croaker from Central California was reviewed\. CDFW summarises one gut-content study near waste discharges in outer Los Angeles Harbor \(Ware 1979; it gives no sampling years\)/);
+  assert.match(card.diet.not_measured.said, /crustaceans \(amphipods and copepods most\) and polychaete worms, each a little under half/);
+  assert.equal(JSON.stringify(card).includes('%'), false);
 });
