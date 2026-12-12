@@ -79,6 +79,7 @@ import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
 import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
 import {harborExposure, type HarborExposure} from './fish-brain-harbor.ts';
 import {PACIFIC} from './answers/time.ts';
+import type {FrozenSst} from './fish-brain-water.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
 export const SPOT_RECIPE = 'fb04-spot-v1';
@@ -125,6 +126,9 @@ export interface FrozenDay {
     stretches?: Record<string, {name: string; how: 'inside' | 'touches'}[]>;
     /** Wave 2 (m): each clear stretch's two ends ([lon, lat]), so a go names the one stretch it assessed. */
     ends?: Record<string, [[number, number], [number, number]]>};
+  /** Wave 2 wt: the daily feed's satellite sea surface temperature near the index places; advice only, the evaluator
+   *  never reads it (fish-brain-water.ts). Absent in a day frozen before it. */
+  sst?: FrozenSst;
 }
 /** Wave 2 m2 (AGE-2378): what 14 CCR 632(b) allows in one protected area, as reviewed, by the area's DS582 short name.
  *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */

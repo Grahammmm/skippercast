@@ -23,6 +23,7 @@ import {barReportInputs, type BarReportInput, type FrozenBarReport} from './fish
 import {cardFor, type Card, type Diet} from './answers/audience.ts';
 import {monthRuns} from './score/drivers.ts';
 import {timingOf, type SpotTiming} from './fish-brain-timing.ts';
+import {waterOf, type SpotWater} from './fish-brain-water.ts';
 
 /**
  * Wave 2 g (AGE-2378, WAVE2-PLAN.md slice g): the served replay's frozen, dated inputs (day, surf zone forecast issues,
@@ -104,7 +105,7 @@ export function useSpotReplay(files: SpotReplayFiles): void {
 
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
-  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet; how?: SpotHow}[];
+  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet; how?: SpotHow; water?: SpotWater}[];
   /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
   places: SpotPlace[];
 }
@@ -302,13 +303,30 @@ function placePoint(req: SpotRequest): [number, number] | null {
   return req.mode === 'shore' ? INDEX.shore.find(s => s.habitat_id === req.place && s.ends)?.ends?.[0] ?? null : null;
 }
 
+/** Wave 2 wt: the points an answer's water temperature is read at (a beach's or pier's timing point; a launch's fishing
+ *  areas' centres); internal, never in an answer. */
+function waterPoints(req: SpotRequest): [number, number][] {
+  if (req.mode === 'boat' || req.mode === 'kayak') return INDEX.sea.filter(c => c.launch === req.launch).map(c => c.centre);
+  const p = placePoint(req);
+  return p ? [p] : [];
+}
+
+/** Wave 2 wt (AGE-2378): how warm the sea surface was near the place (the frozen day's satellite analysis) beside the
+ *  fish card's water temperature words; advice only. Null in a day frozen without it. */
+export function waterFor(req: SpotRequest): SpotWater | null {
+  const fish = SHORE_FISH.find(f => f.target === req.target);
+  if (!fish) return null;
+  return waterOf(DAY.sst, DAY.as_of ?? DAY.issued_at, req.date, waterPoints(req), fish.target, cardFor(fish.card)?.drivers.water_temp);
+}
+
 /** The trial's presets, or (wave 2) the one indexed place asked for by id (a launch by skiff, or by kayak with
  *  `mode` 'kayak'); `place` must pass isSpotPlace and `mode` isPlaceMode first. Wave 2 f: `set` (from readSpotAsk) corrects
  *  that place's stated defaults; its answer then names the fields changed, in the order CORRECTABLE lists them. Wave 2 t:
  *  each shore and pier answer carries `season` (seasonOf) when its fish's card has season months. Wave 2 h: and `timing`
  *  (fish-brain-timing.ts timingOf), the card's tide, light and bait advice applied to the answer's span; advice only. Wave 2
  *  fw: and `diet` (dietOf), the card's measured diet studies with where and when; never a vote. Wave 2 bt: an answer with
- *  no timing carries `how` (howOf), its card's bait and (launch) depth words; a launch carries its card's diet too. */
+ *  no timing carries `how` (howOf), its card's bait and (launch) depth words; a launch carries its card's diet too. Wave 2
+ *  wt: and `water` (waterFor), the sea surface temperature near the place beside the card's words; advice only. */
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode,
   set?: Record<string, string | number>): Promise<SpotCard> {
   const rules = await spotRules(db, now);
@@ -321,7 +339,8 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
     const timing = fish ? timingOf(p.request, result, cardFor(fish.card), TIDES, placePoint(p.request)) : null;
     const diet = dietOf(p.request);
     const how = howOf(p.request, timing);
-    return {...p, result, ...(timing ? {timing} : {}), ...(diet ? {diet} : {}), ...(how ? {how} : {})};
+    const water = waterFor(p.request);
+    return {...p, result, ...(timing ? {timing} : {}), ...(diet ? {diet} : {}), ...(how ? {how} : {}), ...(water ? {water} : {})};
   });
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
     spots_as_of: INDEX.as_of, answers, places: [...SPOT_PLACES]};

@@ -28,6 +28,11 @@
 //
 // Wave 2 tl (AGE-2378): when the feed publishes GFS `weather_code` (WMO), each hour keeps it as `wx_code`, so a kayak or
 // boat trip can skip an hour the model marks as a thunderstorm.
+//
+// Wave 2 wt (AGE-2378): when the daily feed carries its satellite sea surface temperature (sources.sst, NOAA Geo-Polar
+// Blended night SST 5 km, the FB01 door's SST input) with status ok, the day keeps it as `sst`: the analysis time, the
+// feed's check and retrieval times and every water cell within SST_NEAR_KM of an index place, so a beach, pier or launch
+// answer can say how warm the water was near it. A feed without it freezes exactly as before.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -208,6 +213,30 @@ export function parseBulletin(text) {
 const systemsOf = (row, at) => ({at, total_ft: r2(row.total_m * M_TO_FT), unlisted: row.unlisted,
   fields: row.fields.map(f => ({ft: r2(f.m * M_TO_FT), s: f.s, from: (f.toward + 180) % 360}))});
 
+/** Wave 2 wt: how far from an index place a satellite cell is kept (the 5 km grid's cells next to the shore are land). */
+export const SST_NEAR_KM = 10;
+/** Kilometres between two [lon, lat] points (the scale segMetres uses, a little short on this coast). */
+const km = (a, b) => Math.hypot((a[0] - b[0]) * 111.32 * Math.cos(rad((a[1] + b[1]) / 2)), (a[1] - b[1]) * 110.54);
+
+/**
+ * Wave 2 wt (AGE-2378): the daily feed's satellite sea surface temperature for the day, or null when the feed has none
+ * (missing, not ok, no samples, or not in degrees C). Kept: each cell of the analysis time that is water (mask 1 when the
+ * mask is given) with a reading, within SST_NEAR_KM of an index place (a shore stretch's ends, a pier's or sea cell's
+ * centre), as [lon, lat, deg C]; a cell from another time is never kept.
+ */
+export function sstOf(daily, index) {
+  const src = daily.sources?.sst, d = src?.data;
+  if (src?.status !== 'ok' || !Array.isArray(d?.samples) || d.units?.analysed_sst !== 'degree_C' || !d.sample_at) return null;
+  const places = [...index.shore.flatMap(s => s.ends ?? []), ...(index.pier ?? []).map(p => p.centre), ...index.sea.map(c => c.centre)];
+  const cells = d.samples.filter(c => c.time === d.sample_at && (c.mask === undefined || c.mask === 1)
+    && [c.longitude, c.latitude, c.analysed_sst].every(v => num(v) !== null))
+    .map(c => [Math.round(c.longitude * 1e3) / 1e3, Math.round(c.latitude * 1e3) / 1e3, r2(c.analysed_sst)])
+    .filter(c => places.some(p => km(p, c) <= SST_NEAR_KM));
+  return {id: 'sst', name: src.name, url: src.url, dataset: d.dataset ?? null, licence: d.license ?? null, sample_at: d.sample_at,
+    checked_at: src.checked_at ?? null, retrieved_at: src.data_retrieved_at ?? src.checked_at ?? null, max_age_hours: src.max_age_hours ?? null,
+    cell_deg: d.native_resolution_degrees ?? null, near_km: SST_NEAR_KM, units: 'degree_C', cells};
+}
+
 /** The frozen day from the two published feeds (parsed) and their raw texts (and, optionally, the wave bulletin's). */
 export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText = null}) {
   const intel = JSON.parse(intelText), daily = JSON.parse(dailyText);
@@ -281,8 +310,9 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   const rainKept = Object.values(points).some(p => p.hours.some(h => Object.hasOwn(h, 'rain_mm')));
   const wxKept = Object.values(points).some(p => p.hours.some(h => Object.hasOwn(h, 'wx_code')));
   const places = closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])]);
+  const sst = sstOf(daily, index);
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
-  const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
+  const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at), sst?.retrieved_at]
     .filter(Boolean).map(t => Date.parse(t) / 1000)));
   return {
     schema_version: 1, version: VERSION, region_id: intel.region_id, label: 'early, unproven', date, timezone: TZ,
@@ -290,7 +320,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.'
       + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems.` : '')
       + (rainKept ? ' Rain: rain_mm is the same GFS run\'s precipitation in mm over the hour before each hour\'s time, a model forecast, not a radar or gauge reading.' : '')
-      + (wxKept ? ' Weather code: wx_code is the same GFS run\'s WMO weather code for each hour as Open-Meteo publishes it (derived from the model\'s cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast.' : ''),
+      + (wxKept ? ' Weather code: wx_code is the same GFS run\'s WMO weather code for each hour as Open-Meteo publishes it (derived from the model\'s cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast.' : '')
+      + (sst ? ` Water: sst is the daily feed's satellite sea surface temperature analysis (${sst.name}) for ${sst.sample_at}, every water cell within ${SST_NEAR_KM} km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
@@ -304,6 +335,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     direction: 'from', units: {height: 'ft', period: 's', speed: 'kn', direction: 'deg true'},
     points, alerts,
     closures: {source: 'CDFW DS582', checked_at: closuresChecked, places, ...stretchScreen(features, habitat, index.shore, places)},
+    ...(sst ? {sst} : {}),
   };
 }
 
@@ -322,4 +354,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const r of systemsPath ? parseBulletin(readFileSync(systemsPath, 'utf8')).rejected : []) console.log(`  wave bulletin row ${r.at} left out: ${r.why}`);
   for (const [name, p] of Object.entries(day.points)) console.log(`  ${name}: ${p.hours.length} hours${p.hours.some(h => h.systems) ? `, ${p.hours.filter(h => h.systems).length} with wave systems` : ''}`);
   for (const [place, hits] of Object.entries(day.closures.places)) if (hits.length) console.log(`  closure ${place}: ${hits.map(h => `${h.how} ${h.name}`).join(', ')}`);
+  console.log(day.sst ? `  sst: ${day.sst.cells.length} cells, analysis ${day.sst.sample_at}` : '  sst: none in the daily feed');
 }

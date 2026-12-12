@@ -36,6 +36,8 @@ export interface SpotAnswer {
   /** Wave 2 bt (AGE-2378): an answer with no timing (rockfish, cabezon, kelp greenling; launches): its card's bait and (launch)
    *  depth words; advice only. */
   how?: {fish: string; bait: CardSaid | null; depth: CardSaid | null};
+  /** Wave 2 wt (AGE-2378): the sea surface temperature near the place (satellite analysis) beside the fish card's words; advice only. */
+  water?: SpotWater;
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
@@ -55,6 +57,8 @@ export interface SpotTiming {
 export interface DietRow {who: string; ate: string; where: string; when: string; method: string; n: number | null; source: string}
 /** server/advisor/fish-brain-spot-card.ts CardSaid. */
 export interface CardSaid {said: string; confidence: string; sources: string[]}
+/** server/advisor/fish-brain-water.ts SpotWater, as far as the card reads it. */
+export interface SpotWater {said: string; product: string; source: string; analysis: string; card: {said: string; sources: string[]} | null}
 export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate?: string; fish?: string[]}
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
   places?: SpotPlace[]}
@@ -105,6 +109,8 @@ export const SPOT_COPY = {
   baitCard: 'Bait (driver card)',
   dietCard: 'Found eating (stomach studies, not a sign of what is there today)',
   rain: (said: string) => `Rain: ${said}. It does not change the answer.`,
+  water: (w: SpotWater) => `Water: ${w.said}. It does not change the answer.`,
+  waterRead: 'Water (satellite; driver card)',
   diet: (d: DietRow) => `${d.who}${d.n ? ` (${d.n} fish)` : ''}: ${d.ate} ${d.where}, ${d.when}; ${d.method}. (${d.source})`,
   details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
   exposure: 'Exposure at the start of your free time',
@@ -251,6 +257,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
       {a.how?.bait ? <p class="fb-answer-season">{S.howBait(a.how.fish, a.how.bait)}</p> : null}
       {a.how?.depth ? <p class="fb-answer-season">{S.howDepth(a.how.fish, a.how.depth)}</p> : null}
       {r.rain ? <p class="fb-answer-season">{S.rain(r.rain)}</p> : null}
+      {a.water ? <p class="fb-answer-season">{S.water(a.water)}</p> : null}
       {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{correctable ? S.assumedFix : S.assumedWhy}</span></p> : null}
       <p class="fb-answer-recheck">{S.recheck}</p>
       <details class="fb-answer-details">
@@ -271,6 +278,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
           {a.how?.depth ? <><dt>{S.depthCard}</dt><dd>{a.how.depth.said} ({a.how.depth.confidence} confidence{a.how.depth.sources.length ? `; ${a.how.depth.sources.join(', ')}` : ''})</dd></> : null}
           {a.diet ? <><dt>{S.dietCard}</dt>{a.diet.measured.map(d => <dd key={d.source}>{S.diet(d)}</dd>)}
             {a.diet.not_measured ? <dd>{a.diet.not_measured.said} ({a.diet.not_measured.sources.join(', ')})</dd> : null}</> : null}
+          {a.water ? <><dt>{S.waterRead}</dt><dd>{a.water.product}, {a.water.analysis} ({a.water.source}){a.water.card ? `. ${a.water.card.said}${a.water.card.sources.length ? ` (${a.water.card.sources.join(', ')})` : ''}` : ''}</dd></> : null}
         </dl>
         {unknowns.length ? <><h4>{S.unknowns}</h4><ul>{unknowns.map(u => <li key={u.id}>{sentence(u.why)}</li>)}</ul></> : null}
         {r.exposure?.length ? <><h4>{S.exposure}</h4><ul>{r.exposure.map(e => (
