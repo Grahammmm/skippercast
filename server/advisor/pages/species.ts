@@ -140,13 +140,18 @@ ${list.map(({row, group}) => {
     const season = seasonText(row, copy, language);
     const stale = !season || !reviewed || !realDate(row.review_due) || isStale(row, today);
     const facts: [string, Html | string][] = [];
-    if (row.size_min_in !== null) facts.push([copy.minSize, copy.inches(row.size_min_in)]);
-    if (row.size_max_in !== null) facts.push([copy.maxSize, copy.inches(row.size_max_in)]);
-    if (row.bag_limit !== null || row.bag_notes) facts.push([copy.bag, [row.bag_limit !== null ? copy.bagValue(row.bag_limit) : '', row.bag_notes ?? ''].filter(Boolean).join('. ')]);
-    facts.push([copy.season, season ?? copy.noSeasonDates]);
-    if (row.depth_limit_ft !== null) facts.push([copy.depth, copy.feetMax(row.depth_limit_ft)]);
-    if (row.area_notes) facts.push([copy.area, row.area_notes]);
-    if (row.gear_notes) facts.push([copy.gear, row.gear_notes]);
+    // Keep the source and any no-take warning while a rule needs confirmation.
+    if (stale) {
+      if (row.bag_limit === 0 || !season) facts.push([copy.season, season ?? copy.noSeasonDates]);
+    } else {
+      if (row.size_min_in !== null) facts.push([copy.minSize, copy.inches(row.size_min_in)]);
+      if (row.size_max_in !== null) facts.push([copy.maxSize, copy.inches(row.size_max_in)]);
+      if (row.bag_limit !== null || row.bag_notes) facts.push([copy.bag, [row.bag_limit !== null ? copy.bagValue(row.bag_limit) : '', row.bag_notes ?? ''].filter(Boolean).join('. ')]);
+      facts.push([copy.season, season]);
+      if (row.depth_limit_ft !== null) facts.push([copy.depth, copy.feetMax(row.depth_limit_ft)]);
+      if (row.area_notes) facts.push([copy.area, row.area_notes]);
+      if (row.gear_notes) facts.push([copy.gear, row.gear_notes]);
+    }
     facts.push([copy.source, html`<a href="${row.source_url}" rel="noopener">${row.source_name}</a>`]);
     if (reviewed) facts.push([copy.reviewed, longDate(reviewed, language)]);
     const regionName = row.region !== '*' ? ((regionConfig(row.region) as {name?: string} | null)?.name ?? row.region) : null;
