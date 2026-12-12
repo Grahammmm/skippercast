@@ -6,13 +6,13 @@
 // empty state invents no number, and that the copy and token rules hold.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp, readFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import {readdirSync, readFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {lintFile} from '../scripts/check_tokens.mjs';
 import {waterState} from './helpers/land-water.mjs';
 
@@ -32,7 +32,7 @@ const TUE_2PM = '2026-10-06T21:00Z';
 let shell;
 async function load() {
   if (shell) return shell;
-  const out = join(await mkdtemp(join(tmpdir(), 'shell-')), 'shell.mjs');
+  const out = join(await testDirectory(test, 'shell-'), 'shell.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export * from './web/app/App.tsx';

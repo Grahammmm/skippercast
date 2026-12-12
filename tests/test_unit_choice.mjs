@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp, readFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 import {preparedRendererPlugins} from './helpers/esbuild-url.mjs';
+import {testDirectory} from './helpers/test-directory.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname, KEY = 'skippercast-units-v1';
 async function load(raw = null, blocked = false) {
@@ -13,7 +13,7 @@ async function load(raw = null, blocked = false) {
   globalThis.localStorage = {getItem: key => { if (blocked) throw Error('blocked'); return saved.get(key) ?? null; },
     setItem: (key, value) => { if (blocked) throw Error('blocked'); saved.set(key, value); }};
   try {
-    const out = join(await mkdtemp(join(tmpdir(), 'unit-choice-')), 'test.mjs');
+    const out = join(await testDirectory(test, 'unit-choice-'), 'test.mjs');
     await build({stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {units, setUnits} from './web/unit-choice.ts';
       export {fToC} from './web/units.ts';
