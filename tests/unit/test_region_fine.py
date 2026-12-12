@@ -525,6 +525,7 @@ def test_fresh_submission_creates_only_an_unused_mounted_root(prepared, tmp_path
         (tmp_path / name).mkdir()
     monkeypatch.setattr(fine, 'QUEUE', tmp_path)
     cfg = fine.Config()
+    cfg.host_policy = None  # built-in root floor; the host policy case is tested below
     cfg.backup_path = str(tmp_path)
     cfg.is_mount = lambda p: p == str(tmp_path) and state != 'unmounted'
     cfg.free_bytes = lambda p: (cfg.root_floor - (state == 'root-low') if p == cfg.root_path
@@ -551,6 +552,32 @@ def test_fresh_submission_creates_only_an_unused_mounted_root(prepared, tmp_path
         assert fine.main(argv) == 3
         assert not todo.exists() and (out.is_symlink() if state == 'linked' else not out.exists())
     assert failed.is_file()
+
+
+@pytest.mark.parametrize('policy_gb, created', [(225, True), (250, False)])
+def test_fresh_root_follows_the_host_policy_root_floor(prepared, tmp_path, monkeypatch, capsys, policy_gb, created):
+    # Contract: --fresh creates its root on the same host floor run_region's disk-root guard and mapgate use
+    # (tools/policy/policy.yaml host_gates.root_free_at_least_gb). Bug caught (AGE-3459 9d974da9, 12-11): the
+    # orchestrator set the floor to 225 GB, run_region followed it (#4353), but --fresh still refused at a
+    # hard-coded 250, so no fresh fine chain could start at 246 GB; and a restored 250 must hold it again.
+    for name in ('todo', 'running', 'done', 'failed'):
+        (tmp_path / name).mkdir()
+    monkeypatch.setattr(fine, 'QUEUE', tmp_path)
+    policy = tmp_path / 'policy.yaml'
+    policy.write_text(json.dumps({'version': 1, 'host_gates': {'root_free_at_least_gb': policy_gb}}))
+    cfg = fine.Config()
+    cfg.host_policy = policy
+    cfg.backup_path = str(tmp_path)
+    cfg.is_mount = lambda p: p == str(tmp_path)
+    cfg.free_bytes = lambda p: 246 * fine.rr.GB if p == cfg.root_path else cfg.backup_floor
+    monkeypatch.setattr(fine, 'Config', lambda: cfg)
+    (tmp_path / 'seafloor-data-2').mkdir()
+    out = tmp_path / 'seafloor-data-2' / 'new'
+    code = fine.main(['morro-bay', '--out', str(out), '--inputs', str(prepared[1]), '--fresh'])
+    todo = tmp_path / 'todo/age2585-fine-morro-bay-tiles.json'
+    assert (code, out.is_dir(), todo.exists()) == ((0, True, True) if created else (3, False, False))
+    if not created:
+        assert 'root floor 250 GB, host policy' in capsys.readouterr().err
 
 
 def test_checkout_without_shots_packages_refuses_before_queueing(prepared, tmp_path, monkeypatch, capsys):
