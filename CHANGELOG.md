@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a pier, jetty or breakwater answer now reads the end an NWS surf zone forecast headline gives itself ("HIGH SURF ADVISORY THROUGH 9 PM SATURDAY"). A headline that has ended by the start of your free time no longer skips a jetty or breakwater or closes a pier, and a pier go says it ended instead of saying the forecast carries it. A headline without a clock time and weekday ("THROUGH SATURDAY EVENING") still counts as in force. Early, unproven.
+
 - Fish Brain (admin preview): every boat and kayak answer now shows what the NWS forecaster wrote for its free time: the coastal waters forecast for Point Piedras Blancas to Point Sal out to 10 NM (PZZ645, from the daily feed), the periods that overlap your time with the issue time, the zone's headlines, and which of your own limits its wind, gust and seas numbers go over (on the served day: "N wind 10 to 20 kt with gusts to 25 kt. Seas 8 to 10 ft ... Small Craft Advisory in effect through Saturday evening. Over your limits: wind up to 20 kt (your limit 10 kt); seas up to 10 ft (your limit 4 ft)" for the kayak). A forecast issued or read after the replay's time, expired by then, or not reaching your time is never shown as current. Advice only: the answer still comes from the GFS model and the NWS alerts, and no call changes. Early, unproven.
 
 - Fish Brain (admin preview): every beach, pier and launch answer now says how warm the sea surface was nearby, from the satellite analysis the daily feed already reads (NOAA Geo-Polar Blended night SST, 5 km), with the analysis date and how many days before your day it was; when the fish's driver card gives a temperature range (surfperch 54-72 F), the line says whether the reading is inside it. On the served day (analysis for 9 December) the open coast reads about 66-67 F. It is the open-coast surface of a 5 km grid, not the water inside Morro Bay, in the surf or at depth, and the line says so. A reading taken after the replay's time, or older than the product's 72 h limit, is never shown as current. Advice only: no answer changes its call. Early, unproven.
@@ -18,9 +20,19 @@
 
 - The port outlook, day labels and reminder agree when there is no full boat window left before sunset. A cached page also expires at the next low tide.
 
+- A saved outlook expires when its weather evidence ages out or a recorded marine warning starts or ends. Old station readings drop out on the same schedule. Tide and air labels distinguish both copies of the clock-change hour.
+
+- Six Southern California harbors can show the next low tide from the local forecast package. Missing or stale predictions still show a dash.
+
+- A possible hazard at one of four regulated harbor entrances now shows the estimated local hour. The planner holds back the boat suggestion and links to the latest bar observations.
+
+- Each port shows a Fishing score out of ten for your fishing style, even with sparse weather. Tap the information icon to see the season, tides, light, recent reports and conditions. Comfort still describes a midsize boat.
+
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
 - Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
+
+- Know before you go links to the bay, coastal and offshore forecasts checked for that harbor. The links stay available if a reading is missing or the page expires.
 
 - Port pages now suggest a trip for your fishing style. Check local launches, shore access, protected areas and the harbor entrance, then open the map for that port.
 

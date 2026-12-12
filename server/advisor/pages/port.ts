@@ -11,7 +11,8 @@ import {getTimes} from 'suncalc';
 
 import {seasonOpen} from '../answers/reports.ts';
 import {portWeather} from './port-weather.ts';
-import {portPlan} from './port-plan.ts';
+import {marineForecastURL, portPlan} from './port-plan.ts';
+import {portRatings} from './port-ratings.ts';
 import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
 import {ndbcStationURL, tidePredictionURL} from '../../../web/station-label.ts';
 import {portHighlights} from './port-highlights.ts';
@@ -111,7 +112,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
     portSeasons(db, regionId, keys, date, now),
     portWeather(region, id, date, now, deps),
   ]);
-  const {blocks, warnings, feels, low, water, next, airF, airAt, comfort, coming, stations} = weather;
+  const {blocks, warnings, feels, low, water, next, airF, airAt, coming, stations} = weather;
   const lang = language === 'es' ? '?lang=es' : '';
   const port = ports.ports.find(p => p.id === id)!;
   const advisor = 'enabled' in settings && settings.enabled === true;
@@ -122,54 +123,64 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const weekday = new Intl.DateTimeFormat(locale, {weekday: 'short', timeZone});
   const dayLabel = (on: string) => weekday.format(new Date(`${on}T20:00:00Z`));
   const stamp = (at: number) => `${localDate(at, timeZone)} · ${time.format(at)}`;
+  const factTime = (at: number) => {
+    // A spring day can be shorter than the prediction window. In fall,
+    // two distinct instants can have the same Pacific wall-clock minute.
+    const label = clock.format(at);
+    const repeated = clock.format(at - 3600000) === label || clock.format(at + 3600000) === label;
+    const zone = repeated ? time.formatToParts(at).find(part => part.type === 'timeZoneName')?.value : null;
+    return label + (zone ? ' ' + zone : '') + (localDate(at, timeZone) === date ? '' : ' ' + weekday.format(at));
+  };
   const {sunrise, sunset} = getTimes(new Date(`${date}T20:00:00Z`), port.match[0]!, port.match[1]!);
   const wind = rangeLabel(next?.day?.wind_kt), swell = rangeLabel(next?.day?.swell_ft);
   const period = next?.day?.swell_period_s;
   const facts = [sunrise && Number.isFinite(+sunrise) ? clock.format(sunrise) : null,
-    low ? `${clock.format(low.at)}${localDate(low.at, timeZone) !== date ? ' ' + dayLabel(addDays(date, 1)) : ''}` : null,
+    low ? factTime(low.at) : null,
     airF === null ? null : `${airF} °F`, water ? `${water.value} °F` : null,
     wind ? `${wind} kt` : null, swell && period && period > 0 ? `${swell} ft @ ${period}s` : null];
-  const airLabel = airF === null ? '' : ` · ${clock.format(airAt)}${localDate(airAt, timeZone) === date ? '' : ' ' + dayLabel(addDays(date, 1))}`;
+  const airLabel = airF === null ? '' : ` · ${factTime(airAt)}`;
   const window = next ? `${hour.format(next.from)}–${hour.format(next.to + 1)}` : null;
   const rideDetail = wind && swell && period && period > 0 && window ? copy.rideDetail(window, wind, swell, period) : '';
   const title = rideDetail ? copy.portTitle(name) : copy.portGuideTitle(name);
   // Recency applies only to a report from this port and an open season for this species.
   const eligible = catches.filter(c => states[keys.indexOf(c.key)] === 'open' && c.age >= 0 && c.age < PORT_REPORT_DAYS).slice(0, 3);
-  const plan = portPlan({id, language, now, sunrise, sunset, clock, weather,
-    open: [...eligible.map(c => c.key), ...keys.filter((_, i) => states[i] === 'open')]});
+  const open = [...eligible.map(c => c.key), ...keys.filter((_, i) => states[i] === 'open')];
+  const target = eligible[0] ?? (open[0] ? {key: open[0], name: PAGES[open[0]]!.names[language]} : undefined);
+  const scores = portRatings({id, date, sunrise, sunset, weather}, language, hour, target);
+  const plan = portPlan({id, language, now, sunrise, sunset, clock, weather, open});
   const verdict = plan?.late ? 'skip' : VERDICT[feels];
   const days = [{date, verdict} as const, ...coming.map(d => ({date: d.date, verdict: VERDICT[d.ride]}))];
   const choppier = next?.ride === 'nice' ? weather.remaining.find(b => b.ride === 'rough' || b.ride === 'bumpy') : null;
   const missing = verdict === 'unknown' && !blocks.some(b => b.day) && weather.modelState !== 'held';
-  const forecastUrl = weather.forecastZone ? `https://marine.weather.gov/MapClick.php?zoneid=${encodeURIComponent(weather.forecastZone)}` : 'https://www.weather.gov/marine/';
+  const forecastUrl = marineForecastURL(weather.forecastZone);
   const hasHours = blocks.some(b => b.ride !== 'unknown');
   const highlights = portHighlights(id, language);
   const hasLaterDays = coming.some(d => d.ride !== 'unknown');
-  const replaceToday = verdict === 'go' || verdict === 'maybe';
-  const hasAdvice = replaceToday || blocks.some(b => b.day) || coming.some(d => d.ride === 'nice' || d.ride === 'bumpy');
+  const replaceToday = verdict === 'go' || verdict === 'maybe' ||
+    (verdict === 'unknown' && weather.modelState === 'held');
+  const tripCopy = PORT_PLAN_COPY[language];
+  const hazards = [weather.barAt, ...coming.map(d => d.barAt)].filter(at => at !== undefined);
   const lead = warnings.length ? copy.portAdvisory : weather.thunder ? copy.portThunder : !next ? copy.afterHours
     : plan?.late ? plan.late
+    : weather.barAt !== undefined ? tripCopy.barHazard(hour.format(weather.barAt))
     : weather.modelState === 'held' && feels !== 'rough' ? copy.forecastHeld
     : choppier ? copy.bumpierBy(hour.format(choppier.from)) : copy.portFeel[feels];
   const better = verdict === 'go' ? null : coming.find(d => d.ride === 'nice')
-    ?? (feels === 'rough' ? coming.find(d => d.ride === 'bumpy') : null);
+    ?? (feels === 'rough' ? coming.find(d => d.ride === 'bumpy' && d.barAt === undefined) : null);
   const betterName = better && new Intl.DateTimeFormat(locale, {weekday: 'long', timeZone}).format(new Date(`${better.date}T20:00:00Z`));
   const anySeason = states.some(state => state === 'open' || state === 'closed');
   const reviewOnly = !anySeason && states.includes('review');
   const list = new Intl.ListFormat(language);
   const candidate = eligible[0];
-  const fishing = !candidate || comfort === null || verdict === 'skip' ? null :
-    Math.floor(comfort / 2) + (candidate.age < 3 ? 5 : candidate.age < 7 ? 3 : 1);
   // The port selects a label. Without a view, every harbor in a region
   // opens at the same regional center. Use the directory's overview point.
   const mapUrl = `/map?${new URLSearchParams({region: regionId, port: id, view: `${port.match.join(',')},12`})}`;
-  const tripCopy = PORT_PLAN_COPY[language];
   const betterNote = betterName ? (plan?.late ? tripCopy.tryDay : copy.betterDay)(betterName)
     : hasLaterDays ? copy.noBetterDay : copy.noLaterDays;
   const good = days.find(d => d.verdict === 'go')?.date;
   const outlook = good ? tripCopy.watchNext(`${dayLabel(good)} · ${good}`) : tripCopy.watchNone;
-  // The next low and the daylight window can change between forecast hours.
-  const until = Math.min(nextPageHour(now), now + PORT_MAX_AGE * 1000, low?.at ?? Infinity,
+  // Low tide, daylight and the source clocks can change between forecast hours.
+  const until = Math.min(nextPageHour(now), now + PORT_MAX_AGE * 1000, weather.validUntil, low?.at ?? Infinity,
     plan?.windowStart ?? Infinity, sunset && +sunset > now ? +sunset : Infinity);
 
   const body = html`<header class="adv-title">
@@ -179,12 +190,12 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 <section class="adv-card adv-today adv-verdict-${verdict}" aria-labelledby="today-title">
 <h2 id="today-title">${copy.todayHeading}</h2>
 <p><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${missing ? html`<a href="${forecastUrl}">${copy.checkForecast}</a>` : lead}</p>
-${hasAdvice ? html`<p hidden data-port-expired="${replaceToday ? 'replace' : 'keep'}" role="status"><strong class="${replaceToday ? 'adv-port-verdict' : ''}">${tripCopy.expired}</strong> <a href="/ports/${id}?lang=${language}">${tripCopy.recheck}</a></p>` : ''}
+<p hidden data-port-expired="${replaceToday ? 'replace' : 'keep'}" role="status"><strong class="${replaceToday ? 'adv-port-verdict' : ''}">${replaceToday ? tripCopy.expired : tripCopy.expiredTimes}</strong> <a href="/ports/${id}?lang=${language}">${tripCopy.recheck}</a><br>${scores.month}</p>
 </section>
 <p class="adv-watch-result" hidden data-watch-result data-until="${until}" data-reload="${tripCopy.watchRefresh}">${outlook}</p>
 ${highlights?.strip}
 <div data-port-forecast class="adv-outlook-block">
-<dl class="adv-port-ratings">${[fishing, comfort].map((n, i) => html`<div class="${n === null ? 'no-rating' : n < 4 ? 'low-rating' : n < 7 ? 'mid-rating' : 'high-rating'}"><dt>${copy.ratings[i]}</dt><dd>${n ?? '–'}<small>/10</small></dd></div>`)}</dl>
+${scores.ratings}
 <dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}</dd></div>`)}</dl>
 <p class="adv-note adv-window">${window && next?.day ? copy.rideBasis(window) : copy.noWindow}</p>
 <div class="adv-card adv-trip">
@@ -203,9 +214,10 @@ ${hasHours ? html`<section class="adv-card" aria-labelledby="water-title">
 </dl>
 <details class="adv-card adv-evidence">
 <summary>${copy.howWeKnow}</summary>
+${scores.basis}
 <p>${copy.portRegion(region.name ?? regionId)}${weather.pointName ? ` · ${weather.pointName}` : ''}. ${copy.forecastNote}</p>
-${weather.modelAge !== null ? html`<p>${copy.modelAge(weather.modelAge)}</p>` : ''}
-${weather.modelState === 'held' ? html`<p>${copy.forecastHeld}</p>` : ''}
+${weather.modelAge !== null ? html`<p data-port-forecast>${copy.modelAge(weather.modelAge)}</p>` : ''}
+${weather.modelState === 'held' ? html`<p data-port-forecast>${copy.forecastHeld}</p>` : ''}
 ${weather.thunder ? html`<p>${copy.portThunder} · NOAA GFS · ${date}</p>` : ''}
 <p>${copy.portFactNote}</p>
 ${airF !== null ? html`<p>${copy.portFactNames[2]} · NOAA GFS · ${stamp(airAt)}</p>` : ''}
@@ -216,9 +228,11 @@ ${stations?.tide ? html`<p>${copy.portFactNames[1]} · <a href="${tidePrediction
 · ${low ? html`${stamp(low.at)} (${copy.reviewed} ${stamp(low.retrieved)})` : copy.readingMissing}</p>` : ''}
 <p>${copy.comfortNote}</p>
 ${weather.limited ? html`<p>${copy.limitedRide}</p>` : ''}
-<p>${copy.fishingNote}</p>
-<p><a href="https://www.weather.gov/marine/">${copy.marineForecast}</a> · ${weather.zones.join(', ')} · ${weather.checkedAt ? stamp(Date.parse(weather.checkedAt)) : copy.uncheckedAlerts}</p>
+<p><a href="https://www.weather.gov/marine/">${copy.marineForecast}</a>${weather.zones.map(zone => html` · <a href="${marineForecastURL(zone)}">${zone}</a>`)}
+· ${weather.checkedAt ? stamp(Date.parse(weather.checkedAt)) : copy.uncheckedAlerts}</p>
 ${warnings.length ? html`<ul>${warnings.map(w => html`<li>${w.zone} · ${w.event}</li>`)}</ul>` : ''}
+${hazards.length ? html`<p>${tripCopy.entrance} · ${tripCopy.barBasis} ${hazards.map(stamp).join(' · ')}</p>` : ''}
+${weather.barAt !== undefined && (warnings.length || weather.thunder || plan?.late) ? html`<p>${tripCopy.barHazard(hour.format(weather.barAt))}</p>` : ''}
 <p>${copy.reportsHeading} · ${addDays(date, 1 - PORT_REPORT_DAYS)} – ${date}</p>
 ${plan?.evidence}
 ${highlights?.evidence}

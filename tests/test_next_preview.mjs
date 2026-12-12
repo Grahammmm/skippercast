@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const {nextWindow, keepUnits, profileFor, suggestedPrompts, VERDICT, HOW, whereFor, findSpots, WHERE_SEARCH, WHERE_NO_MATCH, project, nearestPoint, mapLabel, labelPlaces, labelBox, MAP} = await import('../web/app/next-home.ts');
+const {nextWindow, keepUnits, profileFor, suggestedPrompts, VERDICT, HOW, whereFor, findSpots, WHERE_SEARCH, WHERE_NO_MATCH, project, nearestPoint, mapLabel, labelPlaces, labelBox, MAP, LABEL, labelsClash, labelOnDot, labelOnLine, coastLine} = await import('../web/app/next-home.ts');
 const {shellFor} = await import('../server/routes/assets.ts');
 
 const days = [{day: '2026-12-10', weekday: 'Thu'}, {day: '2026-12-11', weekday: 'Fri'}, {day: '2026-12-12', weekday: 'Sat'}];
@@ -104,7 +104,7 @@ test('next_map_tap: a tap on the Morro Bay dot picks Morro Bay, not Port San Lui
   assert.equal(nearestPoint(points, 20, 20), -1);
 });
 
-test('next_map_labels: short names; every label stays on the map and no two labels on one line overlap', async () => {
+test('next_map_labels: short names; inside the map, no two labels touch, no label covers a dot, sits nearer another dot or crosses the coast, save one forced case', async () => {
   assert.equal(mapLabel('Noyo Harbor · Fort Bragg'), 'Noyo Harbor');
   assert.equal(mapLabel('Ventura / Channel Islands'), 'Ventura');
   assert.equal(mapLabel('Morro Bay'), 'Morro Bay');
@@ -113,11 +113,42 @@ test('next_map_labels: short names; every label stays on the map and no two labe
   const points = ports.map(p => project(p.match)), labels = ports.map(p => mapLabel(p.name));
   const places = labelPlaces(points, labels);
   const boxes = points.map((point, i) => labelBox(point, labels[i], places[i]));
-  assert.ok(places.some(p => p.side === 'left') && places.some(p => p.dy > 0), 'the crowded south uses both moves');
-  for (const b of boxes) assert.ok(b.x >= 0 && b.x + b.w <= MAP.w, 'inside the map');
-  const clash = [];
-  boxes.forEach((a, i) => boxes.forEach((b, j) => { if (i < j && Math.abs(a.y - b.y) < 11 && a.x < b.x + b.w && b.x < a.x + a.w) clash.push([labels[i], labels[j]]); }));
+  for (const b of boxes) assert.ok(b.x >= 0 && b.x + b.w <= MAP.w && b.y - LABEL.half >= 0 && b.y + LABEL.half <= MAP.h, 'inside the map');
+  const clash = [], covers = [], nearer = [], crosses = [];
+  const coast = coastLine(points);
+  boxes.forEach((a, i) => {
+    boxes.forEach((b, j) => { if (i < j && labelsClash(a, b)) clash.push([labels[i], labels[j]]); });
+    const end = [places[i].side === 'right' ? a.x : a.x + a.w, a.y], from = d => Math.hypot(end[0] - d[0], end[1] - d[1]);
+    points.forEach((d, j) => {
+      if (j !== i && labelOnDot(a, d)) covers.push(`${labels[i]} > ${labels[j]}`);
+      if (j !== i && from(d) < from(points[i])) nearer.push(`${labels[i]} > ${labels[j]}`);
+    });
+    if (coast.slice(1).some((q, k) => labelOnLine(a, coast[k], q))) crosses.push(labels[i]);
+  });
   assert.deepEqual(clash, []);
+  // Long Beach's dot is 14 units up-left of Newport Beach's, and Newport's name only fits on the left (it would run
+  // off the map on the right), so that one cover and crossing are forced; every other label is clear.
+  assert.deepEqual(covers, ['Newport Beach > Long Beach']);
+  assert.deepEqual(crosses, ['Newport Beach']);
+  assert.deepEqual(nearer, []);
+  assert.ok(places.every(p => Math.abs(p.dy) <= 16));
+  // The same port gets the same place whatever order the ports come in (reversed, and a fixed shuffle).
+  const placeOf = list => {
+    const got = labelPlaces(list.map(q => project(q.match)), list.map(q => mapLabel(q.name)));
+    return Object.fromEntries(list.map((p, i) => [p.id, got[i]]));
+  };
+  const given = placeOf(ports);
+  for (const order of [[...ports].reverse(), ports.map((p, i) => [(i * 7) % ports.length, p]).sort((a, b) => a[0] - b[0]).map(([, p]) => p)]) {
+    assert.deepEqual(placeOf(order), given);
+  }
+});
+
+test('next_map_labels_crowd: three dots in a tight diagonal get names that neither touch nor cover a dot', () => {
+  const points = [[300, 100], [310, 110], [320, 120]], labels = ['Alpha Harbor', 'Beta Cove', 'Gamma Point'];
+  const places = labelPlaces(points, labels, 390, 200);
+  const boxes = points.map((point, i) => labelBox(point, labels[i], places[i]));
+  boxes.forEach((a, i) => boxes.forEach((b, j) => { if (i < j) assert.ok(!labelsClash(a, b), `${labels[i]} / ${labels[j]}`); }));
+  boxes.forEach((a, i) => points.forEach((d, j) => { if (i !== j) assert.ok(!labelOnDot(a, d), `${labels[i]} covers ${labels[j]}`); }));
 });
 
 test('next_prompts: three per style, the spot filled in, none about bites or catches', () => {

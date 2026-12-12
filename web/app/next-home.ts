@@ -57,26 +57,91 @@ export function nearestPoint(points: readonly (readonly [number, number])[], x: 
 /** The short name a map label shows: "Noyo Harbor · Fort Bragg" -> "Noyo Harbor", "Ventura / Channel Islands" -> "Ventura". */
 export const mapLabel = (name: string): string => name.split(/ [·/] /)[0]!;
 
+/** The coast line the map draws: the dots joined north to south. */
+export const coastLine = (points: readonly (readonly [number, number])[]): (readonly [number, number])[] =>
+  [...points].sort((a, b) => a[1] - b[1]);
+
 /**
- * Where each label goes, in the given order: right of its dot unless it would leave the map or cover a label already
- * placed, then left; where the coast crowds (Southern California) it may drop up to 12 units. Widths are estimated
- * for the 11 px label font.
+ * Where each label goes: right or left of its dot, moved up or down by up to 16 units, never off the map. The set of
+ * places is chosen together (labelPlaces): no two labels within LABEL.gapX side by side or LABEL.gapY one above the
+ * other, then as few as possible covering another port's dot, sitting nearer another dot than its own, or crossing
+ * the coast line, then the least moving. Southern California's dots sit 8-14 units apart along a diagonal coast, so
+ * there labels alternate: above the line on the right, below it on the left. One cover is forced: "Newport Beach"
+ * can only sit left of its dot, and Long Beach's dot is 14 units up that way.
+ * Boxes follow the drawn text (11 px font, SVG getBBox): at most 6.5 units a letter, 7 above and below the middle.
  */
 export type LabelPlace = {readonly side: 'right' | 'left'; readonly dy: number};
-export const labelBox = ([x, y]: readonly [number, number], label: string, {side, dy}: LabelPlace) => {
-  const w = label.length * 6;
+export type LabelRect = {readonly x: number; readonly y: number; readonly w: number};
+export const LABEL = Object.freeze({letter: 6.5, half: 7, gapX: 4, gapY: 1, dot: 7});
+export const labelBox = ([x, y]: readonly [number, number], label: string, {side, dy}: LabelPlace): LabelRect => {
+  const w = Math.ceil(label.length * LABEL.letter);
   return {x: side === 'right' ? x + 8 : x - 8 - w, y: y + dy, w};
 };
-export function labelPlaces(points: readonly (readonly [number, number])[], labels: readonly string[], width: number = MAP.w): LabelPlace[] {
-  const placed: {x: number; y: number; w: number}[] = [];
-  const clear = (b: {x: number; y: number; w: number}) => b.x >= 2 && b.x + b.w <= width - 2 &&
-    placed.every(p => b.x + b.w <= p.x || p.x + p.w <= b.x || Math.abs(b.y - p.y) >= 11);
-  const tries: LabelPlace[] = [0, 4, 8, 12].flatMap(dy => [{side: 'right', dy}, {side: 'left', dy}] as const);
-  return points.map((point, i) => {
-    const place = tries.find(t => clear(labelBox(point, labels[i]!, t))) ?? {side: 'left', dy: 0};
-    placed.push(labelBox(point, labels[i]!, place));
-    return place;
-  });
+/** True when two label boxes come closer than LABEL.gapX side by side or LABEL.gapY one above the other. */
+export const labelsClash = (a: LabelRect, b: LabelRect): boolean =>
+  a.x < b.x + b.w + LABEL.gapX && b.x < a.x + a.w + LABEL.gapX && Math.abs(a.y - b.y) < 2 * LABEL.half + LABEL.gapY;
+/** True when a label box covers a dot drawn at `at` (radius up to LABEL.dot, the picked size). */
+export const labelOnDot = (b: LabelRect, [cx, cy]: readonly [number, number]): boolean => {
+  const nx = Math.max(b.x, Math.min(cx, b.x + b.w)), ny = Math.max(b.y - LABEL.half, Math.min(cy, b.y + LABEL.half));
+  return (nx - cx) ** 2 + (ny - cy) ** 2 < LABEL.dot ** 2;
+};
+/** True when the segment p-q passes through a label box (Liang-Barsky clip). */
+export const labelOnLine = (b: LabelRect, p: readonly [number, number], q: readonly [number, number]): boolean => {
+  const dx = q[0] - p[0], dy = q[1] - p[1];
+  let lo = 0, hi = 1;
+  for (const [s, d] of [[-dx, p[0] - b.x], [dx, b.x + b.w - p[0]], [-dy, p[1] - (b.y - LABEL.half)], [dy, b.y + LABEL.half - p[1]]] as const) {
+    if (s === 0) { if (d < 0) return false; continue; }
+    const t = d / s;
+    if (s < 0) lo = Math.max(lo, t); else hi = Math.min(hi, t);
+    if (lo > hi) return false;
+  }
+  return true;
+};
+export function labelPlaces(points: readonly (readonly [number, number])[], labels: readonly string[], width: number = MAP.w, height: number = MAP.h): LabelPlace[] {
+  const coast = coastLine(points);
+  const segments = coast.slice(1).map((q, k) => [coast[k]!, q] as const);
+  const tries: LabelPlace[] = [0, -4, 4, -8, 8, -12, 12, -16, 16].flatMap(dy => [{side: 'right', dy}, {side: 'left', dy}] as const);
+  // Each label's own places on the map, cheapest first: 100 a covered dot, 50 when another dot sits as near the label's
+  // dot end (where the eye pairs a name with a dot) as its own does, 10 a crossed coast segment, then distance.
+  const options = points.map((point, i) => tries.map(place => {
+    const box = labelBox(point, labels[i]!, place);
+    const off = box.x < 2 || box.x + box.w > width - 2 || box.y - LABEL.half < 0 || box.y + LABEL.half > height;
+    const end = [place.side === 'right' ? box.x : box.x + box.w, box.y] as const;
+    const own = Math.hypot(end[0] - point[0], end[1] - point[1]);
+    const cost = (off ? 1e6 : 0) + 100 * points.filter((d, j) => j !== i && labelOnDot(box, d)).length +
+      50 * points.filter((d, j) => j !== i && Math.hypot(end[0] - d[0], end[1] - d[1]) < own + 2).length +
+      10 * segments.filter(([p, q]) => labelOnLine(box, p, q)).length + Math.abs(place.dy) / 4 + (place.side === 'left' ? 0.5 : 0);
+    return {place, box, cost};
+  }).sort((a, b) => a.cost - b.cost));
+  // The cheapest set of places in total, where two labels that clash cost 10 000 (so a clash is only ever the last
+  // resort). Labels whose places can never clash are solved apart (the north is all single labels); inside a group,
+  // depth first, cheapest place first, cut when the rest cannot beat the best found.
+  const can = (i: number, j: number) => options[i]!.some(a => options[j]!.some(b => labelsClash(a.box, b.box)));
+  const group = points.map((_, i) => i);
+  const root = (i: number): number => group[i] === i ? i : (group[i] = root(group[i]!));
+  points.forEach((_, i) => points.forEach((__, j) => { if (j > i && root(i) !== root(j) && can(i, j)) group[root(j)] = root(i); }));
+  const chosen = points.map(() => 0);
+  for (const r of new Set(points.map((_, i) => root(i)))) {
+    // North to south, so the walk meets neighbours one after another whatever order the ports came in.
+    const members = points.map((_, i) => i).filter(i => root(i) === r).sort((a, b) => points[a]![1] - points[b]![1] || points[a]![0] - points[b]![0]);
+    const rest = members.map((_, n) => members.slice(n).reduce((s, i) => s + options[i]![0]!.cost, 0));
+    let best = members.map(() => 0), bestCost = Infinity, budget = 50_000;
+    const pick: number[] = [];
+    const walk = (n: number, cost: number): void => {
+      if (n === members.length) { best = [...pick]; bestCost = cost; return; }
+      const own = options[members[n]!]!;
+      for (let k = 0; k < own.length && budget-- > 0; k++) {
+        const o = own[k]!;
+        if (cost + o.cost + (rest[n + 1] ?? 0) >= bestCost) break;
+        const clash = pick.filter((kk, m) => labelsClash(o.box, options[members[m]!]![kk]!.box)).length;
+        if (cost + o.cost + 10_000 * clash + (rest[n + 1] ?? 0) >= bestCost) continue;
+        pick.push(k); walk(n + 1, cost + o.cost + 10_000 * clash); pick.pop();
+      }
+    };
+    walk(0, 0);
+    members.forEach((i, n) => { chosen[i] = best[n]!; });
+  }
+  return chosen.map((k, i) => options[i]![k]!.place);
 }
 
 /** The verdict words the answer card uses (G 12-09 sketches): today's Comfortable reads Go and Rough reads Skip. */

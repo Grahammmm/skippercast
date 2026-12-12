@@ -3,44 +3,44 @@
  "version": "fb04-day-v1",
  "region_id": "morro-bay",
  "label": "early, unproven",
- "date": "2026-12-12",
+ "date": "2026-12-13",
  "timezone": "America/Los_Angeles",
- "issued_at": "2026-12-11T06:42:59Z",
- "as_of": "2026-12-11T07:23:17Z",
- "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems. Rain: rain_mm is the same GFS run's precipitation in mm over the hour before each hour's time, a model forecast, not a radar or gauge reading. Weather code: wx_code is the same GFS run's WMO weather code for each hour as Open-Meteo publishes it (derived from the model's cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast. Water: sst is the daily feed's satellite sea surface temperature analysis (NOAA Geo-Polar Blended night SST, 5 km) for 2026-12-09T12:00:00Z, every water cell within 10 km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth. Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for PZZ645 as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf.",
+ "issued_at": "2026-12-12T04:40:59Z",
+ "as_of": "2026-12-12T05:36:04Z",
+ "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems. Rain: rain_mm is the same GFS run's precipitation in mm over the hour before each hour's time, a model forecast, not a radar or gauge reading. Weather code: wx_code is the same GFS run's WMO weather code for each hour as Open-Meteo publishes it (derived from the model's cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast. Water: sst is the daily feed's satellite sea surface temperature analysis (NOAA Geo-Polar Blended night SST, 5 km) for 2026-12-10T12:00:00Z, every water cell within 10 km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth. Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for PZZ645 as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf.",
  "sources": {
   "intelligence": {
    "path": "feeds/regions/morro-bay/intelligence.json",
-   "generated_at": "2026-12-11T06:42:59Z",
-   "sha256": "ab4bd29c8f5afd2818a2379e90346e320e5d59bf8b083a860befe1dec85b3dfa"
+   "generated_at": "2026-12-12T04:40:59Z",
+   "sha256": "1b68ba0df56be9cbca8838cf1c8090f0b9aaaa7c66419fa62a78bac98baa93af"
   },
   "daily": {
    "path": "feeds/regions/morro-bay/daily.json",
-   "generated_at": "2026-12-11T07:18:53Z",
-   "sha256": "e05c4277b5ef8f3f3f85a1ac5baaf432ef9cf44577913014c23e5245422220d8"
+   "generated_at": "2026-12-12T05:30:47Z",
+   "sha256": "28098a3dd6da781f14a104813305cbf9e6d47c812bb3eaf1f5dd0d59fd9f8caf"
   },
   "spots": {
    "path": "catalog/advisor/fish-brain-spots.json",
    "version": "fb04-spots-v3"
   },
   "systems": {
-   "path": "noaa-gfs-bdp-pds gfs.20261211/00/wave/station/gfswave.t00z.bull_tar: gfswave.46215.bull",
+   "path": "noaa-gfs-bdp-pds gfs.20261212/00/wave/station/gfswave.t00z.bull_tar: gfswave.46215.bull",
    "station": "46215",
    "latitude": 35.2,
    "longitude": -120.86,
-   "run": "2026-12-11T00:00:00Z",
+   "run": "2026-12-12T00:00:00Z",
    "for_point": "avila",
-   "sha256": "360041512729e0fde87e930b380839b44b0627b41db9d9aa63e402f968c9d335"
+   "sha256": "d0176aa4ccdc2231e21da01549cfc5a56193351b5dae7d232ac64b9bb97215f4"
   }
  },
  "models": {
   "wind": {
    "id": "gfs_global",
-   "run": "2026-12-11T00:00:00Z"
+   "run": "2026-12-12T00:00:00Z"
   },
   "waves": {
    "id": "ncep_gfswave016",
-   "run": "2026-12-11T00:00:00Z"
+   "run": "2026-12-12T00:00:00Z"
   }
  },
  "direction": "from",
@@ -56,338 +56,422 @@
    "longitude": -121.02,
    "hours": [
     {
-     "t": "2026-12-12T04:00:00-08:00",
-     "epoch": 1797076800,
-     "wind_kt": 6.9,
-     "gust_kt": 8.2,
-     "wind_from": 51,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.01,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.33,
-       "s": 11.03,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 3.09,
-       "s": 13.68,
-       "from": 294
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T05:00:00-08:00",
-     "epoch": 1797080400,
-     "wind_kt": 7.1,
-     "gust_kt": 8.3,
+     "t": "2026-12-13T04:00:00-08:00",
+     "epoch": 1797163200,
+     "wind_kt": 8.4,
+     "gust_kt": 12.8,
      "wind_from": 38,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.04,
+     "wave_ft": 6.97,
      "parts": [
       {
        "kind": "swell",
-       "ft": 7.49,
-       "s": 11,
-       "from": 296
+       "ft": 6.78,
+       "s": 11.59,
+       "from": 297
       },
       {
        "kind": "secondary swell",
-       "ft": 2.66,
-       "s": 13.75,
-       "from": 279
+       "ft": 0.61,
+       "s": 16.4,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.44,
+       "s": 2.92,
+       "from": 40
       }
      ]
     },
     {
-     "t": "2026-12-12T06:00:00-08:00",
-     "epoch": 1797084000,
-     "wind_kt": 6.8,
-     "gust_kt": 7.9,
-     "wind_from": 37,
+     "t": "2026-12-13T05:00:00-08:00",
+     "epoch": 1797166800,
+     "wind_kt": 8.9,
+     "gust_kt": 13.6,
+     "wind_from": 47,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.07,
+     "wave_ft": 6.85,
      "parts": [
       {
        "kind": "swell",
-       "ft": 7.56,
-       "s": 11.04,
-       "from": 296
+       "ft": 6.67,
+       "s": 11.6,
+       "from": 297
       },
       {
        "kind": "secondary swell",
-       "ft": 2.61,
-       "s": 13.72,
-       "from": 279
+       "ft": 0.61,
+       "s": 16.38,
+       "from": 210
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.53,
+       "s": 2.98,
+       "from": 41
       }
      ]
     },
     {
-     "t": "2026-12-12T07:00:00-08:00",
-     "epoch": 1797087600,
-     "wind_kt": 7.1,
-     "gust_kt": 8.2,
-     "wind_from": 39,
+     "t": "2026-12-13T06:00:00-08:00",
+     "epoch": 1797170400,
+     "wind_kt": 10,
+     "gust_kt": 14.2,
+     "wind_from": 54,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.1,
+     "wave_ft": 6.72,
      "parts": [
       {
        "kind": "swell",
-       "ft": 8.06,
-       "s": 11.13,
-       "from": 296
+       "ft": 6.51,
+       "s": 11.59,
+       "from": 297
       },
       {
        "kind": "secondary swell",
-       "ft": 0.75,
-       "s": 13.03,
-       "from": 190
+       "ft": 0.6,
+       "s": 16.35,
+       "from": 209
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.67,
+       "s": 3,
+       "from": 44
       }
      ]
     },
     {
-     "t": "2026-12-12T08:00:00-08:00",
-     "epoch": 1797091200,
-     "wind_kt": 6.9,
-     "gust_kt": 8.3,
-     "wind_from": 43,
+     "t": "2026-12-13T07:00:00-08:00",
+     "epoch": 1797174000,
+     "wind_kt": 9.8,
+     "gust_kt": 14.2,
+     "wind_from": 49,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.07,
+     "wave_ft": 6.61,
      "parts": [
       {
        "kind": "swell",
-       "ft": 8.03,
-       "s": 11.22,
-       "from": 296
+       "ft": 6.34,
+       "s": 11.58,
+       "from": 297
       },
       {
        "kind": "secondary swell",
-       "ft": 0.75,
-       "s": 13.02,
-       "from": 190
+       "ft": 0.6,
+       "s": 16.29,
+       "from": 209
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.8,
+       "s": 3.05,
+       "from": 44
       }
      ]
     },
     {
-     "t": "2026-12-12T09:00:00-08:00",
-     "epoch": 1797094800,
-     "wind_kt": 6.3,
-     "gust_kt": 8.4,
+     "t": "2026-12-13T08:00:00-08:00",
+     "epoch": 1797177600,
+     "wind_kt": 9.5,
+     "gust_kt": 13.4,
      "wind_from": 48,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.03,
+     "wave_ft": 6.5,
      "parts": [
       {
        "kind": "swell",
-       "ft": 7.99,
-       "s": 11.28,
-       "from": 296
+       "ft": 6.21,
+       "s": 11.55,
+       "from": 298
       },
       {
        "kind": "secondary swell",
-       "ft": 0.72,
-       "s": 13.09,
-       "from": 190
+       "ft": 0.6,
+       "s": 16.21,
+       "from": 209
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.87,
+       "s": 3.19,
+       "from": 43
       }
      ]
     },
     {
-     "t": "2026-12-12T10:00:00-08:00",
-     "epoch": 1797098400,
-     "wind_kt": 4.8,
-     "gust_kt": 7.7,
+     "t": "2026-12-13T09:00:00-08:00",
+     "epoch": 1797181200,
+     "wind_kt": 9.4,
+     "gust_kt": 12.2,
+     "wind_from": 34,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.36,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.07,
+       "s": 11.51,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.6,
+       "s": 16.09,
+       "from": 209
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.83,
+       "s": 3.22,
+       "from": 40
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T10:00:00-08:00",
+     "epoch": 1797184800,
+     "wind_kt": 8.7,
+     "gust_kt": 10.7,
+     "wind_from": 33,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.2,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.96,
+       "s": 11.47,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.6,
+       "s": 15.72,
+       "from": 209
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.69,
+       "s": 3.21,
+       "from": 36
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T11:00:00-08:00",
+     "epoch": 1797188400,
+     "wind_kt": 7.6,
+     "gust_kt": 10.6,
      "wind_from": 45,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 7.97,
+     "wave_ft": 6.1,
      "parts": [
       {
        "kind": "swell",
-       "ft": 7.92,
+       "ft": 5.83,
+       "s": 11.44,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.6,
+       "s": 15.56,
+       "from": 209
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.69,
+       "s": 3.19,
+       "from": 36
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T12:00:00-08:00",
+     "epoch": 1797192000,
+     "wind_kt": 7,
+     "gust_kt": 9.1,
+     "wind_from": 46,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.73,
+       "s": 11.38,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.6,
+       "s": 15.49,
+       "from": 209
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.71,
+       "s": 3.21,
+       "from": 38
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T13:00:00-08:00",
+     "epoch": 1797195600,
+     "wind_kt": 7,
+     "gust_kt": 8.8,
+     "wind_from": 41,
+     "rain_mm": 0,
+     "wx_code": 3,
+     "wave_ft": 5.9,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.63,
        "s": 11.33,
-       "from": 296
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.66,
+       "s": 15.44,
+       "from": 209
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.68,
+       "s": 3.21,
+       "from": 37
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T14:00:00-08:00",
+     "epoch": 1797199200,
+     "wind_kt": 6.2,
+     "gust_kt": 8.4,
+     "wind_from": 41,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.8,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.53,
+       "s": 11.29,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.66,
+       "s": 15.41,
+       "from": 208
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.65,
+       "s": 3.21,
+       "from": 36
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T15:00:00-08:00",
+     "epoch": 1797202800,
+     "wind_kt": 4.2,
+     "gust_kt": 7.5,
+     "wind_from": 25,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.67,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.43,
+       "s": 11.27,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.68,
+       "s": 15.4,
+       "from": 208
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.49,
+       "s": 3.18,
+       "from": 34
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T16:00:00-08:00",
+     "epoch": 1797206400,
+     "wind_kt": 3.7,
+     "gust_kt": 7.8,
+     "wind_from": 13,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.57,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.33,
+       "s": 11.28,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.68,
+       "s": 15.77,
+       "from": 215
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.48,
+       "s": 3.06,
+       "from": 31
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T17:00:00-08:00",
+     "epoch": 1797210000,
+     "wind_kt": 3.2,
+     "gust_kt": 7.5,
+     "wind_from": 35,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.47,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.23,
+       "s": 11.32,
+       "from": 298
       },
       {
        "kind": "secondary swell",
        "ft": 0.72,
-       "s": 13.19,
-       "from": 190
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T11:00:00-08:00",
-     "epoch": 1797102000,
-     "wind_kt": 4.6,
-     "gust_kt": 8.7,
-     "wind_from": 35,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.9,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.86,
-       "s": 11.36,
-       "from": 296
+       "s": 19.21,
+       "from": 295
       },
       {
-       "kind": "secondary swell",
-       "ft": 0.77,
-       "s": 13.3,
-       "from": 194
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T12:00:00-08:00",
-     "epoch": 1797105600,
-     "wind_kt": 3.7,
-     "gust_kt": 10,
-     "wind_from": 5,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.82,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.77,
-       "s": 11.38,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.77,
-       "s": 13.32,
-       "from": 193
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T13:00:00-08:00",
-     "epoch": 1797109200,
-     "wind_kt": 4.4,
-     "gust_kt": 10.8,
-     "wind_from": 342,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.73,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.7,
-       "s": 11.37,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.74,
-       "s": 13.35,
-       "from": 192
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T14:00:00-08:00",
-     "epoch": 1797112800,
-     "wind_kt": 4.4,
-     "gust_kt": 10.3,
-     "wind_from": 334,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.66,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.63,
-       "s": 11.32,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.78,
-       "s": 13.34,
-       "from": 193
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T15:00:00-08:00",
-     "epoch": 1797116400,
-     "wind_kt": 7,
-     "gust_kt": 10,
-     "wind_from": 305,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.64,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.58,
-       "s": 11.27,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.78,
-       "s": 13.36,
-       "from": 193
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T16:00:00-08:00",
-     "epoch": 1797120000,
-     "wind_kt": 7,
-     "gust_kt": 9.3,
-     "wind_from": 311,
-     "rain_mm": 0,
-     "wx_code": 1,
-     "wave_ft": 7.62,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.58,
-       "s": 11.21,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.78,
-       "s": 13.38,
-       "from": 193
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T17:00:00-08:00",
-     "epoch": 1797123600,
-     "wind_kt": 4.2,
-     "gust_kt": 7.7,
-     "wind_from": 353,
-     "rain_mm": 0,
-     "wx_code": 3,
-     "wave_ft": 7.62,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.59,
-       "s": 11.16,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.81,
-       "s": 13.4,
-       "from": 195
+       "kind": "wind sea",
+       "ft": 1.31,
+       "s": 2.92,
+       "from": 33
       }
      ]
     }
@@ -398,338 +482,422 @@
    "longitude": -120.94,
    "hours": [
     {
-     "t": "2026-12-12T04:00:00-08:00",
-     "epoch": 1797076800,
-     "wind_kt": 11.6,
-     "gust_kt": 11.6,
-     "wind_from": 41,
+     "t": "2026-12-13T04:00:00-08:00",
+     "epoch": 1797163200,
+     "wind_kt": 15.7,
+     "gust_kt": 20.1,
+     "wind_from": 30,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 7.81,
+     "wave_ft": 6.82,
      "parts": [
       {
        "kind": "swell",
-       "ft": 7.15,
-       "s": 11.05,
+       "ft": 6.59,
+       "s": 11.59,
        "from": 296
       },
       {
        "kind": "secondary swell",
-       "ft": 2.99,
-       "s": 13.69,
-       "from": 294
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T05:00:00-08:00",
-     "epoch": 1797080400,
-     "wind_kt": 11.7,
-     "gust_kt": 11.7,
-     "wind_from": 33,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.84,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.19,
-       "s": 11.01,
-       "from": 295
+       "ft": 0.59,
+       "s": 16.39,
+       "from": 212
       },
       {
-       "kind": "secondary swell",
-       "ft": 3.05,
-       "s": 13.64,
-       "from": 295
+       "kind": "wind sea",
+       "ft": 1.44,
+       "s": 2.91,
+       "from": 38
       }
      ]
     },
     {
-     "t": "2026-12-12T06:00:00-08:00",
-     "epoch": 1797084000,
-     "wind_kt": 11.5,
-     "gust_kt": 11.5,
-     "wind_from": 34,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.87,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.25,
-       "s": 11.03,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 3.02,
-       "s": 13.61,
-       "from": 295
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T07:00:00-08:00",
-     "epoch": 1797087600,
-     "wind_kt": 11.4,
-     "gust_kt": 11.4,
-     "wind_from": 38,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.91,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.87,
-       "s": 11.1,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.72,
-       "s": 12.87,
-       "from": 191
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T08:00:00-08:00",
-     "epoch": 1797091200,
-     "wind_kt": 11.3,
-     "gust_kt": 11.3,
-     "wind_from": 38,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.87,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.84,
-       "s": 11.19,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.72,
-       "s": 12.92,
-       "from": 191
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T09:00:00-08:00",
-     "epoch": 1797094800,
-     "wind_kt": 11.7,
-     "gust_kt": 11.7,
-     "wind_from": 39,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.84,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.81,
-       "s": 11.25,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.69,
-       "s": 13.02,
-       "from": 190
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T10:00:00-08:00",
-     "epoch": 1797098400,
-     "wind_kt": 10.8,
-     "gust_kt": 11.1,
+     "t": "2026-12-13T05:00:00-08:00",
+     "epoch": 1797166800,
+     "wind_kt": 16.7,
+     "gust_kt": 20.5,
      "wind_from": 35,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 7.78,
+     "wave_ft": 6.73,
      "parts": [
       {
        "kind": "swell",
-       "ft": 7.74,
+       "ft": 6.5,
+       "s": 11.6,
+       "from": 297
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.59,
+       "s": 16.37,
+       "from": 212
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.54,
+       "s": 2.98,
+       "from": 39
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T06:00:00-08:00",
+     "epoch": 1797170400,
+     "wind_kt": 17,
+     "gust_kt": 19.9,
+     "wind_from": 37,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.59,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.33,
+       "s": 11.6,
+       "from": 297
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.59,
+       "s": 16.34,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.67,
+       "s": 3,
+       "from": 43
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T07:00:00-08:00",
+     "epoch": 1797174000,
+     "wind_kt": 17.7,
+     "gust_kt": 18.9,
+     "wind_from": 36,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.5,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.17,
+       "s": 11.59,
+       "from": 297
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.59,
+       "s": 16.28,
+       "from": 210
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.8,
+       "s": 3.03,
+       "from": 43
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T08:00:00-08:00",
+     "epoch": 1797177600,
+     "wind_kt": 17.1,
+     "gust_kt": 17.4,
+     "wind_from": 36,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.4,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.04,
+       "s": 11.57,
+       "from": 297
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.59,
+       "s": 16.2,
+       "from": 210
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.87,
+       "s": 3.18,
+       "from": 42
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T09:00:00-08:00",
+     "epoch": 1797181200,
+     "wind_kt": 14.9,
+     "gust_kt": 14.9,
+     "wind_from": 33,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.27,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.91,
+       "s": 11.54,
+       "from": 297
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.59,
+       "s": 16.07,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.84,
+       "s": 3.21,
+       "from": 38
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T10:00:00-08:00",
+     "epoch": 1797184800,
+     "wind_kt": 13.4,
+     "gust_kt": 13.4,
+     "wind_from": 34,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.1,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.81,
+       "s": 11.5,
+       "from": 297
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.59,
+       "s": 15.68,
+       "from": 210
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.71,
+       "s": 3.2,
+       "from": 35
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T11:00:00-08:00",
+     "epoch": 1797188400,
+     "wind_kt": 14.9,
+     "gust_kt": 14.9,
+     "wind_from": 35,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.68,
+       "s": 11.47,
+       "from": 297
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.59,
+       "s": 15.53,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.74,
+       "s": 3.19,
+       "from": 35
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T12:00:00-08:00",
+     "epoch": 1797192000,
+     "wind_kt": 13.7,
+     "gust_kt": 13.7,
+     "wind_from": 38,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.91,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.58,
+       "s": 11.42,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.59,
+       "s": 15.47,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.77,
+       "s": 3.21,
+       "from": 38
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T13:00:00-08:00",
+     "epoch": 1797195600,
+     "wind_kt": 13.2,
+     "gust_kt": 13.2,
+     "wind_from": 35,
+     "rain_mm": 0,
+     "wx_code": 2,
+     "wave_ft": 5.81,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.48,
+       "s": 11.36,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.62,
+       "s": 15.43,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.74,
+       "s": 3.21,
+       "from": 36
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T14:00:00-08:00",
+     "epoch": 1797199200,
+     "wind_kt": 12.8,
+     "gust_kt": 12.8,
+     "wind_from": 36,
+     "rain_mm": 0,
+     "wx_code": 1,
+     "wave_ft": 5.71,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.38,
+       "s": 11.32,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.62,
+       "s": 15.4,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.71,
+       "s": 3.21,
+       "from": 35
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T15:00:00-08:00",
+     "epoch": 1797202800,
+     "wind_kt": 12.1,
+     "gust_kt": 12.1,
+     "wind_from": 30,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.58,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.28,
        "s": 11.3,
-       "from": 296
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.66,
+       "s": 15.39,
+       "from": 210
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.54,
+       "s": 3.18,
+       "from": 32
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T16:00:00-08:00",
+     "epoch": 1797206400,
+     "wind_kt": 13,
+     "gust_kt": 13,
+     "wind_from": 30,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.48,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.18,
+       "s": 11.3,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.66,
+       "s": 15.38,
+       "from": 210
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.48,
+       "s": 3.06,
+       "from": 31
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T17:00:00-08:00",
+     "epoch": 1797210000,
+     "wind_kt": 12.5,
+     "gust_kt": 12.5,
+     "wind_from": 33,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.38,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.09,
+       "s": 11.35,
+       "from": 298
       },
       {
        "kind": "secondary swell",
        "ft": 0.69,
-       "s": 13.15,
-       "from": 190
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T11:00:00-08:00",
-     "epoch": 1797102000,
-     "wind_kt": 12.4,
-     "gust_kt": 12.4,
-     "wind_from": 28,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.71,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.68,
-       "s": 11.35,
-       "from": 296
+       "s": 19.23,
+       "from": 293
       },
       {
-       "kind": "secondary swell",
-       "ft": 0.75,
-       "s": 13.28,
-       "from": 195
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T12:00:00-08:00",
-     "epoch": 1797105600,
-     "wind_kt": 11.6,
-     "gust_kt": 12.8,
-     "wind_from": 23,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.64,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.58,
-       "s": 11.38,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.75,
-       "s": 13.31,
-       "from": 195
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T13:00:00-08:00",
-     "epoch": 1797109200,
-     "wind_kt": 12.4,
-     "gust_kt": 14,
-     "wind_from": 21,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.55,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.51,
-       "s": 11.38,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.72,
-       "s": 13.34,
-       "from": 193
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T14:00:00-08:00",
-     "epoch": 1797112800,
-     "wind_kt": 12.5,
-     "gust_kt": 13.9,
-     "wind_from": 20,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.48,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.45,
-       "s": 11.34,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.79,
-       "s": 13.34,
-       "from": 195
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T15:00:00-08:00",
-     "epoch": 1797116400,
-     "wind_kt": 10.5,
-     "gust_kt": 13.1,
-     "wind_from": 7,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.45,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.38,
-       "s": 11.28,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.79,
-       "s": 13.37,
-       "from": 196
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T16:00:00-08:00",
-     "epoch": 1797120000,
-     "wind_kt": 9,
-     "gust_kt": 12.6,
-     "wind_from": 358,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.41,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.38,
-       "s": 11.22,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.79,
-       "s": 13.38,
-       "from": 195
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T17:00:00-08:00",
-     "epoch": 1797123600,
-     "wind_kt": 9.7,
-     "gust_kt": 11.4,
-     "wind_from": 22,
-     "rain_mm": 0,
-     "wx_code": 3,
-     "wave_ft": 7.41,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.38,
-       "s": 11.17,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.79,
-       "s": 13.38,
-       "from": 196
+       "kind": "wind sea",
+       "ft": 1.31,
+       "s": 2.92,
+       "from": 33
       }
      ]
     }
@@ -740,356 +908,422 @@
    "longitude": -120.94,
    "hours": [
     {
-     "t": "2026-12-12T04:00:00-08:00",
-     "epoch": 1797076800,
-     "wind_kt": 11.9,
-     "gust_kt": 13.1,
-     "wind_from": 32,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.48,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.73,
-       "s": 10.79,
-       "from": 297
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 3.4,
-       "s": 13.61,
-       "from": 294
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T05:00:00-08:00",
-     "epoch": 1797080400,
-     "wind_kt": 11.9,
-     "gust_kt": 12.5,
-     "wind_from": 25,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.53,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.8,
-       "s": 10.75,
-       "from": 297
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 3.36,
-       "s": 13.61,
-       "from": 294
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T06:00:00-08:00",
-     "epoch": 1797084000,
-     "wind_kt": 12.4,
-     "gust_kt": 12.7,
+     "t": "2026-12-13T04:00:00-08:00",
+     "epoch": 1797163200,
+     "wind_kt": 18,
+     "gust_kt": 22.4,
      "wind_from": 24,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.58,
+     "wave_ft": 7.52,
      "parts": [
       {
        "kind": "swell",
-       "ft": 7.86,
-       "s": 10.79,
-       "from": 297
+       "ft": 7.24,
+       "s": 11.48,
+       "from": 298
       },
       {
        "kind": "secondary swell",
-       "ft": 3.35,
-       "s": 13.55,
-       "from": 295
+       "ft": 0.59,
+       "s": 16.39,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 2.12,
+       "s": 3.35,
+       "from": 25
       }
      ]
     },
     {
-     "t": "2026-12-12T07:00:00-08:00",
-     "epoch": 1797087600,
-     "wind_kt": 12.3,
-     "gust_kt": 12.8,
+     "t": "2026-12-13T05:00:00-08:00",
+     "epoch": 1797166800,
+     "wind_kt": 18.3,
+     "gust_kt": 22.5,
      "wind_from": 29,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.61,
+     "wave_ft": 7.41,
      "parts": [
       {
        "kind": "swell",
-       "ft": 8.45,
-       "s": 10.89,
-       "from": 296
+       "ft": 7.12,
+       "s": 11.53,
+       "from": 298
       },
       {
        "kind": "secondary swell",
-       "ft": 1.26,
-       "s": 13.61,
+       "ft": 0.58,
+       "s": 16.37,
        "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 2.19,
+       "s": 3.4,
+       "from": 27
       }
      ]
     },
     {
-     "t": "2026-12-12T08:00:00-08:00",
-     "epoch": 1797091200,
-     "wind_kt": 11.6,
-     "gust_kt": 12.3,
-     "wind_from": 30,
+     "t": "2026-12-13T06:00:00-08:00",
+     "epoch": 1797170400,
+     "wind_kt": 17.6,
+     "gust_kt": 21.2,
+     "wind_from": 32,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.6,
+     "wave_ft": 7.26,
      "parts": [
       {
        "kind": "swell",
-       "ft": 8.48,
-       "s": 11.03,
-       "from": 297
+       "ft": 6.95,
+       "s": 11.54,
+       "from": 298
       },
       {
        "kind": "secondary swell",
-       "ft": 1.07,
-       "s": 13.36,
+       "ft": 0.58,
+       "s": 16.33,
        "from": 210
+      },
+      {
+       "kind": "wind sea",
+       "ft": 2.21,
+       "s": 3.41,
+       "from": 30
       }
      ]
     },
     {
-     "t": "2026-12-12T09:00:00-08:00",
-     "epoch": 1797094800,
-     "wind_kt": 11.9,
-     "gust_kt": 12.7,
+     "t": "2026-12-13T07:00:00-08:00",
+     "epoch": 1797174000,
+     "wind_kt": 16.7,
+     "gust_kt": 19.8,
+     "wind_from": 33,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 7.1,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.78,
+       "s": 11.53,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.58,
+       "s": 16.27,
+       "from": 210
+      },
+      {
+       "kind": "wind sea",
+       "ft": 2.23,
+       "s": 3.43,
+       "from": 30
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T08:00:00-08:00",
+     "epoch": 1797177600,
+     "wind_kt": 15.2,
+     "gust_kt": 18,
+     "wind_from": 36,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.95,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.64,
+       "s": 11.5,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.56,
+       "s": 15.26,
+       "from": 204
+      },
+      {
+       "kind": "wind sea",
+       "ft": 2.15,
+       "s": 3.47,
+       "from": 31
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T09:00:00-08:00",
+     "epoch": 1797181200,
+     "wind_kt": 11.7,
+     "gust_kt": 13.7,
+     "wind_from": 40,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.75,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.59,
+       "s": 11.44,
+       "from": 300
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.56,
+       "s": 15.11,
+       "from": 205
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.84,
+       "s": 3.21,
+       "from": 38
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T10:00:00-08:00",
+     "epoch": 1797184800,
+     "wind_kt": 10.1,
+     "gust_kt": 12.1,
+     "wind_from": 34,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.58,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.38,
+       "s": 11.38,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.56,
+       "s": 14.85,
+       "from": 205
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.61,
+       "s": 3.27,
+       "from": 29
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T11:00:00-08:00",
+     "epoch": 1797188400,
+     "wind_kt": 11.7,
+     "gust_kt": 13.4,
+     "wind_from": 28,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.45,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.25,
+       "s": 11.33,
+       "from": 299
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.58,
+       "s": 15.53,
+       "from": 210
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.57,
+       "s": 3.21,
+       "from": 28
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T12:00:00-08:00",
+     "epoch": 1797192000,
+     "wind_kt": 10.2,
+     "gust_kt": 11.9,
+     "wind_from": 34,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.36,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.13,
+       "s": 11.26,
+       "from": 299
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.58,
+       "s": 15.47,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.61,
+       "s": 3.22,
+       "from": 29
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T13:00:00-08:00",
+     "epoch": 1797195600,
+     "wind_kt": 10.3,
+     "gust_kt": 11.7,
      "wind_from": 31,
      "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.55,
+     "wx_code": 1,
+     "wave_ft": 6.24,
      "parts": [
       {
        "kind": "swell",
-       "ft": 8.52,
-       "s": 11.14,
-       "from": 297
+       "ft": 6.02,
+       "s": 11.2,
+       "from": 299
       },
       {
        "kind": "secondary swell",
-       "ft": 0.72,
-       "s": 13.67,
-       "from": 195
+       "ft": 0.6,
+       "s": 15.43,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.59,
+       "s": 3.22,
+       "from": 29
       }
      ]
     },
     {
-     "t": "2026-12-12T10:00:00-08:00",
-     "epoch": 1797098400,
-     "wind_kt": 11.6,
-     "gust_kt": 12.3,
-     "wind_from": 25,
+     "t": "2026-12-13T14:00:00-08:00",
+     "epoch": 1797199200,
+     "wind_kt": 10.1,
+     "gust_kt": 11.5,
+     "wind_from": 31,
      "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.5,
+     "wx_code": 1,
+     "wave_ft": 6.15,
      "parts": [
       {
        "kind": "swell",
-       "ft": 8.47,
-       "s": 11.24,
-       "from": 297
+       "ft": 5.92,
+       "s": 11.15,
+       "from": 299
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.61,
+       "s": 15.4,
+       "from": 211
+      },
+      {
+       "kind": "wind sea",
+       "ft": 1.58,
+       "s": 3.23,
+       "from": 29
+      }
+     ]
+    },
+    {
+     "t": "2026-12-13T15:00:00-08:00",
+     "epoch": 1797202800,
+     "wind_kt": 10.2,
+     "gust_kt": 10.7,
+     "wind_from": 21,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.04,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.82,
+       "s": 11.11,
+       "from": 299
       },
       {
        "kind": "secondary swell",
        "ft": 0.64,
-       "s": 14.33,
-       "from": 198
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T11:00:00-08:00",
-     "epoch": 1797102000,
-     "wind_kt": 13.2,
-     "gust_kt": 13.2,
-     "wind_from": 18,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.43,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 8.4,
-       "s": 11.27,
-       "from": 297
+       "s": 17.38,
+       "from": 249
       },
       {
-       "kind": "secondary swell",
-       "ft": 0.72,
-       "s": 13.29,
-       "from": 195
+       "kind": "wind sea",
+       "ft": 1.47,
+       "s": 3.21,
+       "from": 26
       }
      ]
     },
     {
-     "t": "2026-12-12T12:00:00-08:00",
-     "epoch": 1797105600,
-     "wind_kt": 13.2,
-     "gust_kt": 13.9,
-     "wind_from": 11,
+     "t": "2026-12-13T16:00:00-08:00",
+     "epoch": 1797206400,
+     "wind_kt": 12.7,
+     "gust_kt": 12.7,
+     "wind_from": 20,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.36,
+     "wave_ft": 5.97,
      "parts": [
       {
        "kind": "swell",
-       "ft": 8.33,
-       "s": 11.29,
-       "from": 297
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.71,
-       "s": 13.32,
-       "from": 194
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T13:00:00-08:00",
-     "epoch": 1797109200,
-     "wind_kt": 14.9,
-     "gust_kt": 15.2,
-     "wind_from": 14,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.3,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 8.26,
-       "s": 11.29,
-       "from": 297
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.7,
-       "s": 13.34,
-       "from": 194
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T14:00:00-08:00",
-     "epoch": 1797112800,
-     "wind_kt": 14.9,
-     "gust_kt": 15.4,
-     "wind_from": 17,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.22,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 8.16,
-       "s": 11.25,
-       "from": 297
+       "ft": 5.71,
+       "s": 11.08,
+       "from": 299
       },
       {
        "kind": "secondary swell",
        "ft": 0.67,
-       "s": 13.32,
-       "from": 191
+       "s": 18.28,
+       "from": 272
       },
       {
        "kind": "wind sea",
-       "ft": 1.35,
-       "s": 2.81,
-       "from": 358
+       "ft": 1.62,
+       "s": 3.15,
+       "from": 22
       }
      ]
     },
     {
-     "t": "2026-12-12T15:00:00-08:00",
-     "epoch": 1797116400,
-     "wind_kt": 12.6,
-     "gust_kt": 14.5,
-     "wind_from": 12,
+     "t": "2026-12-13T17:00:00-08:00",
+     "epoch": 1797210000,
+     "wind_kt": 13.3,
+     "gust_kt": 13.3,
+     "wind_from": 22,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.17,
+     "wave_ft": 5.9,
      "parts": [
       {
        "kind": "swell",
-       "ft": 8.1,
-       "s": 11.19,
-       "from": 297
+       "ft": 5.6,
+       "s": 11.07,
+       "from": 299
       },
       {
        "kind": "secondary swell",
-       "ft": 0.67,
-       "s": 13.34,
-       "from": 191
+       "ft": 0.74,
+       "s": 19.29,
+       "from": 297
       },
       {
        "kind": "wind sea",
-       "ft": 1.28,
-       "s": 2.76,
-       "from": 8
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T16:00:00-08:00",
-     "epoch": 1797120000,
-     "wind_kt": 11.1,
-     "gust_kt": 14.2,
-     "wind_from": 9,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.14,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 8.08,
-       "s": 11.13,
-       "from": 297
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.66,
-       "s": 13.34,
-       "from": 191
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.35,
-       "s": 2.74,
-       "from": 16
-      }
-     ]
-    },
-    {
-     "t": "2026-12-12T17:00:00-08:00",
-     "epoch": 1797123600,
-     "wind_kt": 11.1,
-     "gust_kt": 13.2,
-     "wind_from": 12,
-     "rain_mm": 0,
-     "wx_code": 3,
-     "wave_ft": 8.14,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 8.1,
-       "s": 11.09,
-       "from": 297
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.66,
-       "s": 13.33,
-       "from": 191
+       "ft": 1.64,
+       "s": 3.15,
+       "from": 22
       }
      ]
     }
@@ -1100,668 +1334,575 @@
    "longitude": -120.82,
    "hours": [
     {
-     "t": "2026-12-12T04:00:00-08:00",
-     "epoch": 1797076800,
-     "wind_kt": 10.5,
-     "gust_kt": 15.5,
-     "wind_from": 13,
+     "t": "2026-12-13T04:00:00-08:00",
+     "epoch": 1797163200,
+     "wind_kt": 13.8,
+     "gust_kt": 18.1,
+     "wind_from": 29,
      "rain_mm": 0,
      "wx_code": 0,
-     "wave_ft": 8.12,
+     "wave_ft": 7.22,
      "parts": [
       {
        "kind": "swell",
-       "ft": 7.34,
-       "s": 10.65,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 3.33,
-       "s": 13.56,
-       "from": 291
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.38,
-       "s": 3,
-       "from": 18
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.84,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.09,
-        "s": 10.8,
-        "from": 295
-       },
-       {
-        "ft": 3.28,
-        "s": 13.5,
-        "from": 290
-       },
-       {
-        "ft": 0.62,
-        "s": 14.2,
-        "from": 195
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T05:00:00-08:00",
-     "epoch": 1797080400,
-     "wind_kt": 9.2,
-     "gust_kt": 13.4,
-     "wind_from": 8,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.15,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.53,
-       "s": 10.6,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 3.01,
-       "s": 13.7,
-       "from": 291
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.48,
-       "s": 3.24,
-       "from": 8
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.87,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.32,
-        "s": 10.7,
-        "from": 294
-       },
-       {
-        "ft": 2.85,
-        "s": 13.7,
-        "from": 290
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T06:00:00-08:00",
-     "epoch": 1797084000,
-     "wind_kt": 9.9,
-     "gust_kt": 13.4,
-     "wind_from": 3,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.2,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.47,
-       "s": 10.62,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 3.28,
-       "s": 13.49,
-       "from": 292
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.38,
-       "s": 3.02,
-       "from": 5
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.94,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.19,
-        "s": 10.7,
-        "from": 294
-       },
-       {
-        "ft": 3.28,
-        "s": 13.4,
-        "from": 292
-       },
-       {
-        "ft": 0.69,
-        "s": 14.6,
-        "from": 203
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T07:00:00-08:00",
-     "epoch": 1797087600,
-     "wind_kt": 10.3,
-     "gust_kt": 14,
-     "wind_from": 7,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.23,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.68,
-       "s": 10.7,
-       "from": 294
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 2.88,
-       "s": 13.66,
-       "from": 294
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.44,
-       "s": 2.97,
-       "from": 1
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.97,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.58,
-        "s": 10.8,
-        "from": 294
-       },
-       {
-        "ft": 2.33,
-        "s": 13.8,
-        "from": 289
-       },
-       {
-        "ft": 0.69,
-        "s": 14.7,
-        "from": 203
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T08:00:00-08:00",
-     "epoch": 1797091200,
-     "wind_kt": 9.8,
-     "gust_kt": 13.6,
-     "wind_from": 8,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.23,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.81,
-       "s": 10.84,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 2.49,
-       "s": 13.82,
-       "from": 291
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.41,
-       "s": 3,
-       "from": 1
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.97,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.97,
-        "s": 11,
-        "from": 294
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T09:00:00-08:00",
-     "epoch": 1797094800,
-     "wind_kt": 9.9,
-     "gust_kt": 13.1,
-     "wind_from": 10,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.2,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 8.18,
-       "s": 10.96,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.58,
-       "s": 14.47,
-       "from": 200
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.35,
-       "s": 2.99,
-       "from": 2
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.94,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.94,
-        "s": 11.1,
-        "from": 294
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T10:00:00-08:00",
-     "epoch": 1797098400,
-     "wind_kt": 9.9,
-     "gust_kt": 12.7,
-     "wind_from": 4,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.15,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 8.15,
-       "s": 11.11,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.39,
-       "s": 15.99,
-       "from": 206
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.21,
-       "s": 2.88,
-       "from": 5
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.87,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.84,
-        "s": 11.1,
-        "from": 294
-       },
-       {
-        "ft": 0.59,
-        "s": 13.1,
-        "from": 195
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T11:00:00-08:00",
-     "epoch": 1797102000,
-     "wind_kt": 10.9,
-     "gust_kt": 13.3,
-     "wind_from": 357,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.1,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 8.07,
-       "s": 11.15,
-       "from": 295
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.55,
-       "s": 13.37,
-       "from": 195
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.12,
-       "s": 2.8,
-       "from": 2
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.81,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.81,
-        "s": 11.2,
-        "from": 295
-       },
-       {
-        "ft": 0.59,
-        "s": 13.2,
-        "from": 195
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T12:00:00-08:00",
-     "epoch": 1797105600,
-     "wind_kt": 12.3,
-     "gust_kt": 14.2,
-     "wind_from": 353,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8.04,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 8.02,
-       "s": 11.21,
-       "from": 295
+       "ft": 7.18,
+       "s": 11.36,
+       "from": 299
       },
       {
        "kind": "secondary swell",
        "ft": 0.53,
-       "s": 13.39,
-       "from": 194
+       "s": 16.55,
+       "from": 217
       }
      ],
      "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.78,
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 6.99,
       "unlisted": 0,
       "fields": [
        {
-        "ft": 7.74,
-        "s": 11.2,
-        "from": 295
-       },
-       {
-        "ft": 0.59,
-        "s": 13.2,
-        "from": 195
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T13:00:00-08:00",
-     "epoch": 1797109200,
-     "wind_kt": 14.9,
-     "gust_kt": 16.7,
-     "wind_from": 359,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 8,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.99,
-       "s": 11.23,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.53,
-       "s": 13.41,
-       "from": 194
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.38,
-       "s": 2.85,
-       "from": 346
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.71,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.71,
-        "s": 11.3,
-        "from": 295
-       },
-       {
-        "ft": 0.56,
-        "s": 13.3,
-        "from": 194
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T14:00:00-08:00",
-     "epoch": 1797112800,
-     "wind_kt": 15.8,
-     "gust_kt": 17.7,
-     "wind_from": 15,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.97,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.86,
-       "s": 11.22,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.52,
-       "s": 13.44,
-       "from": 193
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.35,
-       "s": 2.81,
-       "from": 358
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.64,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.51,
-        "s": 11.2,
-        "from": 294
-       },
-       {
-        "ft": 1.35,
-        "s": 2.8,
-        "from": 1
-       },
-       {
-        "ft": 0.56,
-        "s": 13.3,
-        "from": 193
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T15:00:00-08:00",
-     "epoch": 1797116400,
-     "wind_kt": 15.7,
-     "gust_kt": 17.5,
-     "wind_from": 23,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.91,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.82,
-       "s": 11.17,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.51,
-       "s": 13.45,
-       "from": 193
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.28,
-       "s": 2.76,
-       "from": 8
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.61,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.58,
-        "s": 11.2,
-        "from": 296
-       },
-       {
-        "ft": 0.56,
-        "s": 13.3,
-        "from": 193
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T16:00:00-08:00",
-     "epoch": 1797120000,
-     "wind_kt": 18.2,
-     "gust_kt": 19,
-     "wind_from": 33,
-     "rain_mm": 0,
-     "wx_code": 0,
-     "wave_ft": 7.91,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.8,
-       "s": 11.11,
-       "from": 296
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.51,
-       "s": 13.29,
-       "from": 192
-      },
-      {
-       "kind": "wind sea",
-       "ft": 1.39,
-       "s": 2.77,
-       "from": 16
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.58,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.45,
-        "s": 11.1,
-        "from": 294
-       },
-       {
-        "ft": 1.31,
-        "s": 2.8,
-        "from": 15
-       },
-       {
-        "ft": 0.56,
-        "s": 13.3,
-        "from": 193
-       }
-      ]
-     }
-    },
-    {
-     "t": "2026-12-12T17:00:00-08:00",
-     "epoch": 1797123600,
-     "wind_kt": 14.5,
-     "gust_kt": 17.4,
-     "wind_from": 30,
-     "rain_mm": 0,
-     "wx_code": 3,
-     "wave_ft": 7.87,
-     "parts": [
-      {
-       "kind": "swell",
-       "ft": 7.85,
-       "s": 11.06,
-       "from": 297
-      },
-      {
-       "kind": "secondary swell",
-       "ft": 0.51,
-       "s": 13.28,
-       "from": 191
-      },
-      {
-       "kind": "wind sea",
-       "ft": 2.17,
-       "s": 3.53,
-       "from": 5
-      }
-     ],
-     "systems": {
-      "at": "the GFS-Wave run 2026-12-11T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
-      "total_ft": 7.55,
-      "unlisted": 0,
-      "fields": [
-       {
-        "ft": 7.55,
-        "s": 11.1,
-        "from": 295
+        "ft": 6.92,
+        "s": 11.5,
+        "from": 299
        },
        {
         "ft": 0.52,
-        "s": 13.3,
-        "from": 193
+        "s": 16.4,
+        "from": 214
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T05:00:00-08:00",
+     "epoch": 1797166800,
+     "wind_kt": 12.4,
+     "gust_kt": 16.8,
+     "wind_from": 32,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 7.07,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 7.04,
+       "s": 11.45,
+       "from": 299
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.5,
+       "s": 16.52,
+       "from": 215
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 6.86,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 6.79,
+        "s": 11.5,
+        "from": 299
+       },
+       {
+        "ft": 0.52,
+        "s": 16.4,
+        "from": 214
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T06:00:00-08:00",
+     "epoch": 1797170400,
+     "wind_kt": 10.5,
+     "gust_kt": 14.6,
+     "wind_from": 43,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.91,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.88,
+       "s": 11.53,
+       "from": 299
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.5,
+       "s": 16.47,
+       "from": 216
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 6.69,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 6.63,
+        "s": 11.5,
+        "from": 299
+       },
+       {
+        "ft": 0.52,
+        "s": 16.3,
+        "from": 213
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T07:00:00-08:00",
+     "epoch": 1797174000,
+     "wind_kt": 9.1,
+     "gust_kt": 13.3,
+     "wind_from": 51,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.74,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.68,
+       "s": 11.53,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.5,
+       "s": 16.4,
+       "from": 215
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 6.5,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 6.5,
+        "s": 11.5,
+        "from": 298
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T08:00:00-08:00",
+     "epoch": 1797177600,
+     "wind_kt": 8.3,
+     "gust_kt": 12.1,
+     "wind_from": 55,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.56,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.53,
+       "s": 11.52,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.44,
+       "s": 14.06,
+       "from": 201
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 6.33,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 6.2,
+        "s": 11.5,
+        "from": 296
+       },
+       {
+        "ft": 1.28,
+        "s": 3.8,
+        "from": 18
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T09:00:00-08:00",
+     "epoch": 1797181200,
+     "wind_kt": 7.7,
+     "gust_kt": 10,
+     "wind_from": 63,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.4,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.36,
+       "s": 11.46,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.44,
+       "s": 13.89,
+       "from": 201
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 6.17,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 6.14,
+        "s": 11.5,
+        "from": 298
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T10:00:00-08:00",
+     "epoch": 1797184800,
+     "wind_kt": 7.4,
+     "gust_kt": 8.9,
+     "wind_from": 31,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.25,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.24,
+       "s": 11.4,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.44,
+       "s": 13.82,
+       "from": 202
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 6.04,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 6,
+        "s": 11.5,
+        "from": 297
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T11:00:00-08:00",
+     "epoch": 1797188400,
+     "wind_kt": 6.9,
+     "gust_kt": 9.7,
+     "wind_from": 4,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.14,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 6.08,
+       "s": 11.34,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.5,
+       "s": 15.66,
+       "from": 216
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 5.91,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 5.87,
+        "s": 11.4,
+        "from": 298
+       },
+       {
+        "ft": 0.52,
+        "s": 15.5,
+        "from": 214
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T12:00:00-08:00",
+     "epoch": 1797192000,
+     "wind_kt": 2.3,
+     "gust_kt": 7.3,
+     "wind_from": 9,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 6.03,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.97,
+       "s": 11.27,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.51,
+       "s": 15.63,
+       "from": 217
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 5.81,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 5.74,
+        "s": 11.3,
+        "from": 298
+       },
+       {
+        "ft": 0.52,
+        "s": 15.5,
+        "from": 214
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T13:00:00-08:00",
+     "epoch": 1797195600,
+     "wind_kt": 2.9,
+     "gust_kt": 7.5,
+     "wind_from": 348,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.92,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.85,
+       "s": 11.2,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.53,
+       "s": 15.57,
+       "from": 218
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 5.71,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 5.64,
+        "s": 11.2,
+        "from": 298
+       },
+       {
+        "ft": 0.52,
+        "s": 15.4,
+        "from": 214
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T14:00:00-08:00",
+     "epoch": 1797199200,
+     "wind_kt": 3.2,
+     "gust_kt": 7.4,
+     "wind_from": 343,
+     "rain_mm": 0,
+     "wx_code": 2,
+     "wave_ft": 5.81,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.74,
+       "s": 11.14,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.53,
+       "s": 15.55,
+       "from": 217
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 5.61,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 5.54,
+        "s": 11.2,
+        "from": 298
+       },
+       {
+        "ft": 0.56,
+        "s": 15.4,
+        "from": 216
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T15:00:00-08:00",
+     "epoch": 1797202800,
+     "wind_kt": 4.3,
+     "gust_kt": 7,
+     "wind_from": 320,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.73,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.67,
+       "s": 11.09,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.56,
+       "s": 17.38,
+       "from": 249
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 5.54,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 5.45,
+        "s": 11.1,
+        "from": 298
+       },
+       {
+        "ft": 0.56,
+        "s": 15.4,
+        "from": 216
+       },
+       {
+        "ft": 0.56,
+        "s": 20.1,
+        "from": 295
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T16:00:00-08:00",
+     "epoch": 1797206400,
+     "wind_kt": 5.9,
+     "gust_kt": 8.6,
+     "wind_from": 339,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.65,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.57,
+       "s": 11.05,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.62,
+       "s": 19.82,
+       "from": 294
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 5.48,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 5.38,
+        "s": 11.1,
+        "from": 298
+       },
+       {
+        "ft": 0.62,
+        "s": 19.7,
+        "from": 295
+       },
+       {
+        "ft": 0.59,
+        "s": 15.4,
+        "from": 216
+       }
+      ]
+     }
+    },
+    {
+     "t": "2026-12-13T17:00:00-08:00",
+     "epoch": 1797210000,
+     "wind_kt": 8.6,
+     "gust_kt": 9.5,
+     "wind_from": 358,
+     "rain_mm": 0,
+     "wx_code": 0,
+     "wave_ft": 5.59,
+     "parts": [
+      {
+       "kind": "swell",
+       "ft": 5.49,
+       "s": 11.01,
+       "from": 298
+      },
+      {
+       "kind": "secondary swell",
+       "ft": 0.69,
+       "s": 19.38,
+       "from": 294
+      }
+     ],
+     "systems": {
+      "at": "the GFS-Wave run 2026-12-12T00:00:00Z bulletin at point 46215 (35.20N 120.86W)",
+      "total_ft": 5.41,
+      "unlisted": 0,
+      "fields": [
+       {
+        "ft": 5.31,
+        "s": 11.1,
+        "from": 299
+       },
+       {
+        "ft": 0.69,
+        "s": 19.3,
+        "from": 295
+       },
+       {
+        "ft": 0.59,
+        "s": 15.4,
+        "from": 215
        }
       ]
      }
@@ -1772,34 +1913,40 @@
  "alerts": {
   "PZZ645": {
    "role": "coastal",
-   "checked_at": "2026-12-11T07:22:44+00:00",
+   "checked_at": "2026-12-12T05:35:05+00:00",
    "status": "ok",
    "alerts": [
     {
      "event": "Small Craft Advisory",
      "severity": "Minor",
-     "onset": "2026-12-10T19:20:00-08:00",
+     "onset": "2026-12-11T19:32:00-08:00",
      "ends": "2026-12-12T21:00:00-08:00"
     }
    ]
   },
   "PZZ670": {
    "role": "offshore",
-   "checked_at": "2026-12-11T07:22:44+00:00",
+   "checked_at": "2026-12-12T05:35:05+00:00",
    "status": "ok",
    "alerts": [
     {
+     "event": "Gale Warning",
+     "severity": "Moderate",
+     "onset": "2026-12-11T19:32:00-08:00",
+     "ends": "2026-12-12T03:00:00-08:00"
+    },
+    {
      "event": "Small Craft Advisory",
      "severity": "Minor",
-     "onset": "2026-12-10T19:20:00-08:00",
-     "ends": "2026-12-13T09:00:00-08:00"
+     "onset": "2026-12-12T03:00:00-08:00",
+     "ends": "2026-12-12T15:00:00-08:00"
     }
    ]
   }
  },
  "closures": {
   "source": "CDFW DS582",
-  "checked_at": "2026-12-11T07:23:17Z",
+  "checked_at": "2026-12-12T05:36:04Z",
   "places": {
    "hearst-memorial-beach": [],
    "morro-strand": [],
@@ -2482,11 +2629,11 @@
   "id": "sst",
   "name": "NOAA Geo-Polar Blended night SST, 5 km",
   "url": "https://coastwatch.noaa.gov/cwn/products/noaa-geo-polar-blended-global-sea-surface-temperature-analysis-level-4.html",
-  "dataset": "Blended/SST5km/Night/GHRSSTOSPO/2026/20261209000000-OSPO-L4_GHRSST-SSTfnd-Geo_Polar_Blended_Night-GLOB-v02.0-fv01.0.nc",
+  "dataset": "Blended/SST5km/Night/GHRSSTOSPO/2026/20261210000000-OSPO-L4_GHRSST-SSTfnd-Geo_Polar_Blended_Night-GLOB-v02.0-fv01.0.nc",
   "licence": "free/open GHRSST; attribute NOAA CoastWatch",
-  "sample_at": "2026-12-09T12:00:00Z",
-  "checked_at": "2026-12-11T07:18:53Z",
-  "retrieved_at": "2026-12-11T07:23:17Z",
+  "sample_at": "2026-12-10T12:00:00Z",
+  "checked_at": "2026-12-12T05:30:47Z",
+  "retrieved_at": "2026-12-12T05:36:03Z",
   "max_age_hours": 72,
   "cell_deg": [
    0.05,
@@ -2498,117 +2645,117 @@
    [
     -120.725,
     34.975,
-    19.56
+    19.58
    ],
    [
     -120.675,
     34.975,
-    19.47
+    19.52
    ],
    [
     -120.725,
     35.025,
-    19.5
+    19.54
    ],
    [
     -120.675,
     35.025,
+    19.46
+   ],
+   [
+    -120.625,
+    35.025,
+    19.35
+   ],
+   [
+    -120.825,
+    35.075,
+    19.62
+   ],
+   [
+    -120.775,
+    35.075,
+    19.55
+   ],
+   [
+    -120.725,
+    35.075,
+    19.47
+   ],
+   [
+    -120.675,
+    35.075,
     19.4
    ],
    [
     -120.625,
-    35.025,
-    19.26
-   ],
-   [
-    -120.825,
     35.075,
-    19.64
-   ],
-   [
-    -120.775,
-    35.075,
-    19.53
-   ],
-   [
-    -120.725,
-    35.075,
-    19.42
-   ],
-   [
-    -120.675,
-    35.075,
-    19.33
-   ],
-   [
-    -120.625,
-    35.075,
-    19.2
+    19.31
    ],
    [
     -120.875,
     35.125,
-    19.68
+    19.61
    ],
    [
     -120.825,
     35.125,
-    19.63
-   ],
-   [
-    -120.775,
-    35.125,
-    19.49
-   ],
-   [
-    -120.725,
-    35.125,
-    19.39
-   ],
-   [
-    -120.675,
-    35.125,
-    19.29
-   ],
-   [
-    -120.925,
-    35.175,
-    19.72
-   ],
-   [
-    -120.875,
-    35.175,
-    19.67
-   ],
-   [
-    -120.825,
-    35.175,
     19.59
    ],
    [
     -120.775,
+    35.125,
+    19.5
+   ],
+   [
+    -120.725,
+    35.125,
+    19.44
+   ],
+   [
+    -120.675,
+    35.125,
+    19.36
+   ],
+   [
+    -120.925,
     35.175,
-    19.45
+    19.61
+   ],
+   [
+    -120.875,
+    35.175,
+    19.6
+   ],
+   [
+    -120.825,
+    35.175,
+    19.55
+   ],
+   [
+    -120.775,
+    35.175,
+    19.46
    ],
    [
     -120.725,
     35.175,
-    19.37
+    19.42
    ],
    [
     -120.675,
     35.175,
-    19.3
+    19.35
    ],
    [
     -120.975,
     35.225,
-    19.66
+    19.67
    ],
    [
     -120.925,
     35.225,
-    19.65
+    19.64
    ],
    [
     -120.875,
@@ -2618,207 +2765,207 @@
    [
     -120.975,
     35.275,
-    19.59
+    19.69
    ],
    [
     -120.925,
     35.275,
-    19.57
+    19.66
    ],
    [
     -120.875,
     35.275,
-    19.51
+    19.61
    ],
    [
     -120.975,
     35.325,
-    19.5
+    19.61
    ],
    [
     -120.925,
     35.325,
-    19.45
-   ],
-   [
-    -120.875,
-    35.325,
-    19.38
-   ],
-   [
-    -121.025,
-    35.375,
     19.55
    ],
    [
+    -120.875,
+    35.325,
+    19.48
+   ],
+   [
+    -121.025,
+    35.375,
+    19.69
+   ],
+   [
     -120.975,
     35.375,
-    19.45
+    19.58
    ],
    [
     -120.925,
     35.375,
-    19.39
+    19.5
    ],
    [
     -120.875,
     35.375,
-    19.31
+    19.42
    ],
    [
     -121.075,
     35.425,
-    19.51
+    19.68
    ],
    [
     -121.025,
     35.425,
+    19.63
+   ],
+   [
+    -120.975,
+    35.425,
+    19.53
+   ],
+   [
+    -120.925,
+    35.425,
+    19.44
+   ],
+   [
+    -120.875,
+    35.425,
+    19.36
+   ],
+   [
+    -121.125,
+    35.475,
+    19.63
+   ],
+   [
+    -121.075,
+    35.475,
+    19.62
+   ],
+   [
+    -121.025,
+    35.475,
+    19.58
+   ],
+   [
+    -121.175,
+    35.525,
+    19.53
+   ],
+   [
+    -121.125,
+    35.525,
+    19.54
+   ],
+   [
+    -121.075,
+    35.525,
+    19.58
+   ],
+   [
+    -121.275,
+    35.575,
     19.49
    ],
    [
-    -120.975,
-    35.425,
-    19.41
-   ],
-   [
-    -120.925,
-    35.425,
-    19.34
-   ],
-   [
-    -120.875,
-    35.425,
-    19.26
-   ],
-   [
-    -121.125,
-    35.475,
-    19.41
-   ],
-   [
-    -121.075,
-    35.475,
-    19.43
-   ],
-   [
-    -121.025,
-    35.475,
-    19.43
+    -121.225,
+    35.575,
+    19.47
    ],
    [
     -121.175,
-    35.525,
-    19.26
+    35.575,
+    19.47
    ],
    [
     -121.125,
-    35.525,
+    35.575,
+    19.47
+   ],
+   [
+    -121.375,
+    35.625,
+    19.51
+   ],
+   [
+    -121.325,
+    35.625,
+    19.48
+   ],
+   [
+    -121.275,
+    35.625,
+    19.43
+   ],
+   [
+    -121.225,
+    35.625,
+    19.41
+   ],
+   [
+    -121.175,
+    35.625,
+    19.39
+   ],
+   [
+    -121.375,
+    35.675,
+    19.45
+   ],
+   [
+    -121.325,
+    35.675,
+    19.4
+   ],
+   [
+    -121.275,
+    35.675,
+    19.36
+   ],
+   [
+    -121.425,
+    35.725,
+    19.42
+   ],
+   [
+    -121.375,
+    35.725,
+    19.38
+   ],
+   [
+    -121.325,
+    35.725,
+    19.34
+   ],
+   [
+    -121.425,
+    35.775,
+    19.36
+   ],
+   [
+    -121.375,
+    35.775,
+    19.34
+   ],
+   [
+    -121.325,
+    35.775,
     19.29
    ],
    [
-    -121.075,
-    35.525,
-    19.34
-   ],
-   [
-    -121.275,
-    35.575,
-    19.16
-   ],
-   [
-    -121.225,
-    35.575,
-    19.16
-   ],
-   [
-    -121.175,
-    35.575,
-    19.18
-   ],
-   [
-    -121.125,
-    35.575,
-    19.16
-   ],
-   [
-    -121.375,
-    35.625,
-    19.13
-   ],
-   [
-    -121.325,
-    35.625,
-    19.12
-   ],
-   [
-    -121.275,
-    35.625,
-    19.1
-   ],
-   [
-    -121.225,
-    35.625,
-    19.1
-   ],
-   [
-    -121.175,
-    35.625,
-    19.11
-   ],
-   [
-    -121.375,
-    35.675,
-    19.07
-   ],
-   [
-    -121.325,
-    35.675,
-    19.05
-   ],
-   [
-    -121.275,
-    35.675,
-    19.03
-   ],
-   [
-    -121.425,
-    35.725,
-    19.02
-   ],
-   [
-    -121.375,
-    35.725,
-    19.01
-   ],
-   [
-    -121.325,
-    35.725,
-    18.99
-   ],
-   [
-    -121.425,
-    35.775,
-    18.98
-   ],
-   [
-    -121.375,
-    35.775,
-    18.98
-   ],
-   [
-    -121.325,
-    35.775,
-    18.96
-   ],
-   [
     -121.425,
     35.825,
-    18.94
+    19.3
    ],
    [
     -121.375,
     35.825,
-    18.95
+    19.29
    ]
   ]
  },
@@ -2828,78 +2975,18 @@
    "zone_name": "Point Piedras Blancas to Point Sal westward out to 10 NM",
    "office": "KLOX",
    "url": "https://tgftp.nws.noaa.gov/data/forecasts/marine/coastal/pz/pzz645.txt",
-   "issued_at": "2026-12-11T03:20:00Z",
-   "expires_at": "2026-12-11T11:00:00Z",
-   "retrieved_at": "2026-12-11T07:23:17Z",
+   "issued_at": "2026-12-12T03:31:00Z",
+   "expires_at": "2026-12-12T17:00:00Z",
+   "retrieved_at": "2026-12-12T05:36:03Z",
    "headlines": [
     "SMALL CRAFT ADVISORY IN EFFECT THROUGH SATURDAY EVENING"
    ],
    "periods": [
     {
      "name": "TONIGHT",
-     "start": "2026-12-11T03:20:00Z",
-     "end": "2026-12-11T14:00:00Z",
-     "text": "NW wind 10 to 15 kt. Seas 9 to 11 ft. Wave Detail: NW 7 ft at 8 seconds and NW 9 ft at 15 seconds.",
-     "wind_kt": [
-      10,
-      15
-     ],
-     "gust_kt": null,
-     "seas_ft": [
-      9,
-      11
-     ]
-    },
-    {
-     "name": "FRI",
-     "start": "2026-12-11T14:00:00Z",
-     "end": "2026-12-12T02:00:00Z",
-     "text": "N wind 15 to 20 kt with gusts to 25 kt. Seas 8 to 11 ft. Wave Detail: NW 7 ft at 8 seconds and NW 10 ft at 14 seconds.",
-     "wind_kt": [
-      15,
-      20
-     ],
-     "gust_kt": 25,
-     "seas_ft": [
-      8,
-      11
-     ]
-    },
-    {
-     "name": "FRI NIGHT",
-     "start": "2026-12-12T02:00:00Z",
+     "start": "2026-12-12T03:31:00Z",
      "end": "2026-12-12T14:00:00Z",
-     "text": "N wind 10 to 20 kt with gusts to 25 kt. Seas 9 to 11 ft. Wave Detail: N 3 ft at 10 seconds, NW 10 ft at 13 seconds and S 2 ft at 15 seconds.",
-     "wind_kt": [
-      10,
-      20
-     ],
-     "gust_kt": 25,
-     "seas_ft": [
-      9,
-      11
-     ]
-    },
-    {
-     "name": "SAT",
-     "start": "2026-12-12T14:00:00Z",
-     "end": "2026-12-13T02:00:00Z",
-     "text": "N wind 10 to 20 kt with gusts to 25 kt. Seas 8 to 10 ft. Wave Detail: N 2 ft at 10 seconds and NW 10 ft at 12 seconds.",
-     "wind_kt": [
-      10,
-      20
-     ],
-     "gust_kt": 25,
-     "seas_ft": [
-      8,
-      10
-     ]
-    },
-    {
-     "name": "SAT NIGHT",
-     "start": "2026-12-13T02:00:00Z",
-     "end": "2026-12-13T14:00:00Z",
-     "text": "NE wind 10 to 20 kt. Gusts to 25 kt in the evening. Seas 7 to 10 ft. Wave Detail: N 3 ft at 9 seconds and NW 9 ft at 12 seconds.",
+     "text": "N wind 10 to 20 kt with gusts to 25 kt. Seas 7 to 10 ft. Wave Detail: N 2 ft at 8 seconds and NW 9 ft at 13 seconds.",
      "wind_kt": [
       10,
       20
@@ -2911,13 +2998,28 @@
      ]
     },
     {
-     "name": "SUN",
-     "start": "2026-12-13T14:00:00Z",
-     "end": "2026-12-14T02:00:00Z",
-     "text": "NE wind 10 to 20 kt, becoming 10 to 15 kt in the afternoon. Seas 7 to 9 ft. Wave Detail: N 2 ft at 8 seconds and NW 8 ft at 11 seconds.",
+     "name": "SAT",
+     "start": "2026-12-12T14:00:00Z",
+     "end": "2026-12-13T02:00:00Z",
+     "text": "N wind 10 to 20 kt with gusts to 25 kt. Seas 7 to 10 ft. Wave Detail: N 2 ft at 10 seconds and NW 9 ft at 12 seconds.",
      "wind_kt": [
       10,
       20
+     ],
+     "gust_kt": 25,
+     "seas_ft": [
+      7,
+      10
+     ]
+    },
+    {
+     "name": "SAT NIGHT",
+     "start": "2026-12-13T02:00:00Z",
+     "end": "2026-12-13T14:00:00Z",
+     "text": "NE wind 10 to 20 kt, becoming 15 to 25 kt after midnight. Seas 7 to 9 ft. Wave Detail: N 2 ft at 10 seconds and NW 8 ft at 12 seconds.",
+     "wind_kt": [
+      10,
+      25
      ],
      "gust_kt": null,
      "seas_ft": [
@@ -2926,55 +3028,55 @@
      ]
     },
     {
-     "name": "SUN NIGHT",
-     "start": "2026-12-14T02:00:00Z",
-     "end": "2026-12-14T14:00:00Z",
-     "text": "N wind 5 to 10 kt, becoming NE 10 to 15 kt after midnight. Seas 5 to 7 ft. Wave Detail: NW 6 ft at 11 seconds.",
+     "name": "SUN",
+     "start": "2026-12-13T14:00:00Z",
+     "end": "2026-12-14T02:00:00Z",
+     "text": "NE wind 15 to 25 kt, becoming N 10 to 15 kt in the afternoon. Seas 6 to 8 ft. Wave Detail: N 2 ft at 5 seconds and NW 8 ft at 11 seconds.",
      "wind_kt": [
-      5,
-      15
+      10,
+      25
      ],
      "gust_kt": null,
      "seas_ft": [
-      5,
-      7
+      6,
+      8
      ]
     },
     {
-     "name": "MON",
-     "start": "2026-12-14T14:00:00Z",
-     "end": "2026-12-15T02:00:00Z",
-     "text": "NE wind 10 to 20 kt, becoming N 10 to 15 kt in the afternoon. Seas 4 to 5 ft. Wave Detail: NW 5 ft at 11 seconds.",
+     "name": "SUN NIGHT",
+     "start": "2026-12-14T02:00:00Z",
+     "end": "2026-12-14T14:00:00Z",
+     "text": "N wind 10 to 15 kt, becoming NE 10 to 20 kt after midnight. Seas 5 to 6 ft. Wave Detail: NW 6 ft at 11 seconds.",
      "wind_kt": [
       10,
       20
      ],
      "gust_kt": null,
      "seas_ft": [
-      4,
-      5
+      5,
+      6
      ]
     },
     {
-     "name": "MON NIGHT",
-     "start": "2026-12-15T02:00:00Z",
-     "end": "2026-12-15T14:00:00Z",
-     "text": "N wind 10 to 15 kt. Seas 4 to 6 ft. Wave Detail: NW 5 ft at 15 seconds.",
+     "name": "MON",
+     "start": "2026-12-14T14:00:00Z",
+     "end": "2026-12-15T02:00:00Z",
+     "text": "NE wind 10 to 20 kt with gusts to 25 kt, becoming N 10 to 15 kt in the afternoon. Seas 4 to 6 ft. Wave Detail: NW 6 ft at 15 seconds.",
      "wind_kt": [
       10,
-      15
+      20
      ],
-     "gust_kt": null,
+     "gust_kt": 25,
      "seas_ft": [
       4,
       6
      ]
     },
     {
-     "name": "TUE",
-     "start": "2026-12-15T14:00:00Z",
-     "end": "2026-12-16T02:00:00Z",
-     "text": "N wind 10 to 15 kt. Seas 5 to 7 ft. Wave Detail: NW 6 ft at 14 seconds.",
+     "name": "MON NIGHT",
+     "start": "2026-12-15T02:00:00Z",
+     "end": "2026-12-15T14:00:00Z",
+     "text": "N wind 10 to 15 kt. Seas 5 to 7 ft. Wave Detail: NW 6 ft at 15 seconds.",
      "wind_kt": [
       10,
       15
@@ -2986,18 +3088,63 @@
      ]
     },
     {
-     "name": "TUE NIGHT",
-     "start": "2026-12-16T02:00:00Z",
-     "end": "2026-12-16T14:00:00Z",
-     "text": "N wind 5 to 10 kt, becoming NE 10 to 15 kt after midnight. Seas 6 to 8 ft. Wave Detail: NW 8 ft at 17 seconds.",
+     "name": "TUE",
+     "start": "2026-12-15T14:00:00Z",
+     "end": "2026-12-16T02:00:00Z",
+     "text": "N wind 10 to 15 kt. Seas 6 to 8 ft. Wave Detail: NW 7 ft at 14 seconds.",
      "wind_kt": [
-      5,
+      10,
       15
      ],
      "gust_kt": null,
      "seas_ft": [
       6,
       8
+     ]
+    },
+    {
+     "name": "TUE NIGHT",
+     "start": "2026-12-16T02:00:00Z",
+     "end": "2026-12-16T14:00:00Z",
+     "text": "N wind 10 to 15 kt, becoming NE 10 to 20 kt after midnight. Seas 6 to 8 ft. Wave Detail: NW 7 ft at 15 seconds.",
+     "wind_kt": [
+      10,
+      20
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      6,
+      8
+     ]
+    },
+    {
+     "name": "WED",
+     "start": "2026-12-16T14:00:00Z",
+     "end": "2026-12-17T02:00:00Z",
+     "text": "NE wind 10 to 15 kt in the morning, becoming light. Seas 6 to 8 ft. Wave Detail: NW 8 ft at 14 seconds.",
+     "wind_kt": [
+      10,
+      15
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      6,
+      8
+     ]
+    },
+    {
+     "name": "WED NIGHT",
+     "start": "2026-12-17T02:00:00Z",
+     "end": "2026-12-17T14:00:00Z",
+     "text": "NW wind 10 to 15 kt, becoming N 10 to 20 kt after midnight. Seas 5 to 7 ft.",
+     "wind_kt": [
+      10,
+      20
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      5,
+      7
      ]
     }
    ]

@@ -15,7 +15,7 @@ import {useHourNow} from '../clock.ts';
 import {useDayVerdicts} from './day-verdicts.ts';
 import {refreshBriefNow, verdictPresentation} from '../brief/Brief.tsx';
 import {zone} from './region-info.ts';
-import {findSpots, HOW, keepUnits, labelPlaces, MAP, mapLabel, nearestPoint, nextWindow, profileFor, project, suggestedPrompts, WHERE_NO_MATCH, WHERE_SEARCH, whereFor, type How, type WhereMode} from './next-home.ts';
+import {coastLine, findSpots, HOW, keepUnits, labelPlaces, MAP, mapLabel, nearestPoint, nextWindow, profileFor, project, suggestedPrompts, WHERE_NO_MATCH, WHERE_SEARCH, whereFor, type How, type WhereMode} from './next-home.ts';
 
 import {HOW_KEY, isHow} from './fishing-mode.ts';
 export {HOW_KEY} from './fishing-mode.ts';
@@ -33,7 +33,7 @@ function WhereMap({ports, picked, named, onPick}: {ports: readonly Port[]; picke
   const points = useMemo(() => ports.map(p => project(p.match)), [ports]);
   const labels = useMemo(() => ports.map(p => mapLabel(p.name)), [ports]);
   const places = useMemo(() => labelPlaces(points, labels), [points, labels]);
-  const coast = ports.map((p, i) => ({lat: p.match[0], at: points[i]!.join(',')})).sort((a, b) => b.lat - a.lat).map(c => c.at).join(' ');
+  const coast = coastLine(points).map(at => at.join(',')).join(' ');
   // One tap handler for the whole map: the nearest dot wins (a Morro Bay tap picked Port San Luis when each dot had its
   // own tap circle). A label, or a click with no pointer (screen reader), picks its own port.
   const tap = (e: MouseEvent) => {
