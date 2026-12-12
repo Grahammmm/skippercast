@@ -94,9 +94,9 @@ class Scene:
         self.index['default'] = version
         put(self.styles / 'index.json', self.index)
 
-    def invoke(self):
+    def invoke(self, *options):
         return cli.main(['nearshore_vectors', '--region', self.region.id, '--out', str(self.region.out_root),
-                         '--scope', 'public', '--region-config', str(self.region_config)])
+                         '--scope', 'public', '--region-config', str(self.region_config), *options])
 
     def run(self, capsys, state='OK'):
         rc = self.invoke()
@@ -109,6 +109,29 @@ class Scene:
 
     def outputs(self):
         return {p.name: p.read_bytes() for p in (self.region.dir / 'layers/public/nearshore').glob('*')}
+
+
+def test_selected_contour_set_is_receipted_without_touching_contours(tmp_path, monkeypatch, capsys):
+    scene = Scene(tmp_path, monkeypatch, 2)
+    contour = scene.region.dir / 'layers/contours/contours.geojson'
+    put(contour, {'type': 'FeatureCollection', 'features': [], 'provenance': {'set': 'm-v1'}})
+    original = contour.read_bytes()
+    legacy = scene.run(capsys)
+    assert 'set' not in legacy['params']
+    path = scene.region.receipt_path('nearshore_vectors', 'public')
+    saved = path.read_bytes()
+    assert scene.invoke() == 0
+    assert path.read_bytes() == saved
+
+    options = ['--contour-set', 'm-v1']
+    assert scene.invoke(*options) == 0
+    result = receipts.check(scene.region, 'nearshore_vectors', 'public')
+    assert result.done and result.receipt['params']['set'] == 'm-v1'
+    assert result.receipt['generation'] != legacy['generation']
+    saved = path.read_bytes()
+    assert scene.invoke(*options) == 0
+    assert path.read_bytes() == saved
+    assert contour.read_bytes() == original
 
 
 def _synthetic_package(scene, monkeypatch, capsys):

@@ -59,9 +59,13 @@ def plan(receipts: Mapping[str, Mapping | None], current: Mapping, hasher=None) 
     links instead of its receipt's, and a receipt that recorded a different set gets
     ``upstream-set``: its generation hashes that set, so the run rebuilds it. A stage
     without a receipt is ``missing`` either way.
+
+    ``current['params']`` (optional) gives selected expected receipt params by stage key.
+    A value of None also matches an omitted param.
     """
     digests = current['stage_digest']
     style = current['style']
+    expected_params = current.get('params', {})
     planned = {key: set(links) for key, links in current.get('upstream', {}).items()}
     recorded = {
         key: {receipt_io.Ref(link['stage'], link.get('scope')).key
@@ -96,6 +100,9 @@ def plan(receipts: Mapping[str, Mapping | None], current: Mapping, hasher=None) 
             if key in planned and planned[key] != recorded[key]:
                 reasons.append('upstream-set')
             params = doc.get('params', {})
+            for name, value in expected_params.get(key, {}).items():
+                if params.get(name) != value:
+                    reasons.append(f'param:{name}')
             for group in _STYLE_GROUPS:
                 if group in params and params[group] != style[group]:
                     reasons.append(f'style:{group}')

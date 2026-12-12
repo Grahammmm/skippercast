@@ -14,6 +14,7 @@ source_root = Path(__file__).resolve().parents[2] / 'src'
 if (source_root / 'skippercast' / 'relief' / 'receipts.py').is_file():
     sys.path.insert(0, str(source_root))
 
+from skippercast.platform.depth_contours import FT_V2, FT_V3, M_V1  # noqa: E402
 from skippercast.relief import rebuild_plan, receipts  # noqa: E402
 
 if __package__:
@@ -72,7 +73,8 @@ def _input_hasher(location, memo):
     return hasher
 
 
-def _region_plan(out, region, current, memo=None, *, default=None, pin=None, survey=(), upstream=None):
+def _region_plan(out, region, current, memo=None, *, default=None, pin=None, survey=(), upstream=None,
+                 contour_metre=None):
     """``survey`` names the opt-in survey stages this run selects (run_region's ``--survey``).
 
     A survey stage is planned only when it is selected, has a receipt, or a receipt takes it
@@ -92,6 +94,14 @@ def _region_plan(out, region, current, memo=None, *, default=None, pin=None, sur
         pass
     docs = rebuild_plan.load_receipts(out, region)
     styles = rebuild_plan.style_digests(region, default=default, pin=pin)
+    params = {}
+    if contour_metre is not None:
+        params['nearshore_vectors.public'] = {'set': M_V1 if contour_metre else None}
+        # Only compare a selected set or a switch back from metres. Legacy receipts
+        # without a set keep their original implicit-default plan.
+        if contour_metre or docs.get('contours', {}).get('params', {}).get('set') == M_V1:
+            legacy_set = FT_V2 if styles['contours'] is None else FT_V3
+            params['contours'] = {'set': M_V1 if contour_metre else legacy_set}
     # Compare existing scoped receipts too, even if the current runner doesn't emit that scope.
     by_stage = {key.partition('.')[0]: digest for key, digest in current.items()}
     digests = {key: digest for key, digest in current.items()
@@ -100,7 +110,8 @@ def _region_plan(out, region, current, memo=None, *, default=None, pin=None, sur
         stage = key.partition('.')[0]
         if stage in by_stage:
             digests[key] = by_stage[stage]
-    return rebuild_plan.plan(docs, {'stage_digest': digests, 'style': styles, 'upstream': upstream or {}},
+    return rebuild_plan.plan(docs, {'stage_digest': digests, 'style': styles, 'upstream': upstream or {},
+                                    'params': params},
                              _input_hasher(location, memo))
 
 

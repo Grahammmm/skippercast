@@ -206,7 +206,7 @@ def _set_open_files(limits):
     resource.setrlimit(resource.RLIMIT_NOFILE, limits)
 
 
-def unpinned_spacing(cfg, out, region):
+def unpinned_spacing(cfg, out, region, contour_set=None):
     """After select: why the run must stop because some selected originals would draw no contours, or None.
 
     ft-v3 contours silently withhold a tile whose per-original reviewed grid spacing is missing from the
@@ -220,7 +220,8 @@ def unpinned_spacing(cfg, out, region):
         spec = importlib.util.spec_from_file_location('_sc_original_spacing', script)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        result = module.withheld(out, region, Path(cfg.region_py).resolve().parents[2] / 'catalog' / 'sources.json')
+        result = module.withheld(out, region, Path(cfg.region_py).resolve().parents[2] / 'catalog' / 'sources.json',
+                                 metre=contour_set == 'm-v1')
     except (OSError, ValueError, LookupError, TypeError, ImportError) as exc:
         return f'cannot check the selected originals\' reviewed grid spacing: {exc!r}'
     if result is None or not result[0]:
@@ -228,6 +229,12 @@ def unpinned_spacing(cfg, out, region):
     first = module.summary(region, result)[0]
     return (f'{first}. Pin them first: {module.pin_command(cfg.python, script, region, out)}, '
             'then merge that data PR and rerun (select is reused)')
+
+
+def selected_set(extra):
+    """{'contour_set': name} when the run selects a contour set (--contour-set), else {} (ft-v3 default)."""
+    argv = extra.get('contours') or []
+    return {'contour_set': argv[1]} if argv[:1] == ['--set'] and len(argv) > 1 else {}
 
 
 SYMLINK_SKIP = 'symlink input refused'  # select.local_path's reason for a census path that crosses a symlink
@@ -489,6 +496,9 @@ def stage_extras(args, out):
         extra['shots'] += ['--lon', str(lon), '--lat', str(lat)]
     for stage in SCOPED_STAGES:
         extra[stage] = ['--scope', args.scope]
+    if contour_set := getattr(args, 'contour_set', None):
+        extra['contours'] = ['--set', contour_set]
+        extra['nearshore_vectors'] += ['--contour-set', contour_set]
     if args.region_config:
         for stage in ('select', *SCOPED_STAGES):
             if stage not in SURVEY_STAGES:  # they read only receipted zone/select outputs
@@ -1068,7 +1078,7 @@ def show_rebuild_plan(cfg, out, region, extra):
             return
         survey = tuple(stage for stage in SURVEY_STAGES if stage not in extra.get(SKIP, ()))
         rows = report._region_plan(out, region, report._stage_digests(), survey=survey,
-                                   upstream=planned_links(region, out, extra))
+                                   upstream=planned_links(region, out, extra), contour_metre='contours' in extra)
     except (OSError, ValueError, TypeError, LookupError, AttributeError, ImportError) as exc:
         say(f'rebuild plan unavailable: {exc}')
         return
@@ -1294,7 +1304,8 @@ def run_locked(cfg, region, out, norm, through, extra, inputs, basemap):
                 log.step(step, 0, state, seconds)
                 say(f'run_region: stage {label}: exit 0 ({seconds:.1f}s)' + (', unchanged' if state == 'unchanged' else ''))
                 if stage == 'select' and not attest and (held := symlinked_census_rows(out, region)
-                                                         or cfg.spacing_check(cfg, out, region)):
+                                                         or cfg.spacing_check(cfg, out, region,
+                                                                              **selected_set(extra))):
                     return end('stopped', EXIT_HELD, f'HELD after select: {held}')
                 continue
             log.step(step, code, step_state(code), seconds)
@@ -1338,6 +1349,8 @@ def parse(argv):
                         '(survey_detail only) or detail-and-gap (survey_detail and survey_gap)')
     parser.add_argument('--survey-seams', help='survey_detail input: reviewed sc-survey-seams/1 record of no-survey '
                         'clip seams to leave out (needs --survey detail or detail-and-gap)')
+    parser.add_argument('--contour-set', choices=('m-v1',),
+                        help='opt into metre contours (default: ft-v3 for kit styles, ft-v2 for legacy)')
     parser.add_argument('--basemap', help='local basemap PMTiles (required for shots, qa and envelope)')
     parser.add_argument('--node', help='local Node >= 22 executable for shots (default: node on PATH)')
     parser.add_argument('--shots-camera', nargs=2, type=float, metavar=('LON', 'LAT'),

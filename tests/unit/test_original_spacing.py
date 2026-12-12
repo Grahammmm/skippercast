@@ -7,6 +7,7 @@ after select, and --write pins measured spacings without disturbing the rest of 
 """
 import hashlib
 import json
+import shutil
 import subprocess
 
 import pytest
@@ -113,3 +114,93 @@ def test_run_region_default_check_reads_the_producer_catalog(tmp_path):
     assert RR.unpinned_spacing(cfg, tmp_path, 'no-select-yet') is None
     stub = RR.Config(region_py=tmp_path / 'stub' / 'region.py')  # a checkout without the script is not checked
     assert RR.unpinned_spacing(stub, tmp_path, 'san-diego') is None
+
+
+def coned_table(out, region, cells):
+    """An unpinned direct CoNED original per cell size (m), each a real tiny GeoTIFF (no sidecar, no support)."""
+    rasterio = pytest.importorskip('rasterio')
+    import numpy as np
+    from rasterio.transform import from_origin
+    table = out / region / 'select' / 'sources.json'
+    table.parent.mkdir(parents=True)
+    rows = []
+    for i, cell in enumerate(cells):
+        path = out / f'coned-{i}.tif'
+        with rasterio.open(path, 'w', driver='GTiff', height=4, width=4, count=1, dtype='float32', crs='EPSG:32610',
+                           transform=from_origin(700000, 3900000, cell, cell)) as dst:
+            dst.write(np.zeros((4, 4), 'float32'), 1)
+        rows.append({'id': f'usgs-coned-ca-8658-{i}', 'source_id': 'usgs-coned-ca-8658', 'rights_class': 'public',
+                     'path': str(path), 'support_path': None, 'sha256': str(i + 1) * 64, 'resolution_m': 1,
+                     'priority_class': 'compiled'})
+    table.write_text(json.dumps({'schema_version': 1, 'scope': 'public', 'sources': rows}))
+
+
+def coned_catalog(tmp_path):
+    path = tmp_path / 'sources.json'
+    path.write_text(json.dumps({'sources': [{'id': 'usgs-coned-ca-8658', 'native_resolution_m_by_original_sha256': {}}]}))
+    return path
+
+
+def test_metre_set_accepts_an_unpinned_1m_coned_original_but_not_an_ineligible_one(tmp_path):
+    coned_table(tmp_path, 'morro-bay', [1, 2])  # a 1 m lattice and a 2 m lattice
+    catalog = coned_catalog(tmp_path)
+    missing, _ = OS.withheld(tmp_path, 'morro-bay', catalog)  # ft-v3: both withheld
+    assert [row['selection_id'] for row in missing] == ['usgs-coned-ca-8658-0', 'usgs-coned-ca-8658-1']
+    missing, _ = OS.withheld(tmp_path, 'morro-bay', catalog, metre=True)
+    assert [row['selection_id'] for row in missing] == ['usgs-coned-ca-8658-1']
+
+
+def test_run_region_preflight_is_set_aware(tmp_path):
+    cfg = RR.Config(region_py=ROOT / 'scripts' / 'relief' / 'region.py')
+    coned_table(tmp_path, 'morro-bay', [1])
+    # The real catalog does not pin this original: ft-v3 holds, m-v1 accepts the 1 m lattice.
+    assert RR.unpinned_spacing(cfg, tmp_path, 'morro-bay').startswith('morro-bay: 1 selected originals')
+    assert RR.unpinned_spacing(cfg, tmp_path, 'morro-bay', contour_set='m-v1') is None
+    coned_table(tmp_path / 'b', 'morro-bay', [2])
+    assert RR.unpinned_spacing(cfg, tmp_path / 'b', 'morro-bay', contour_set='m-v1').startswith('morro-bay: 1 selected')
+    assert RR.selected_set({'contours': ['--set', 'm-v1']}) == {'contour_set': 'm-v1'}
+    assert RR.selected_set({'contours': []}) == {}
+
+
+def real_check_box(tmp_path, monkeypatch, cells):
+    """A driver Box whose default spacing check reads the producer's real original_spacing.py and a copy
+    of the real catalog (<stub>/original_spacing.py, <stub>/../../catalog/sources.json)."""
+    monkeypatch.delenv('SC_RELIEF_NORM', raising=False)
+    monkeypatch.delenv('SC_RELIEF_OUT', raising=False)
+    (tmp_path / 'host').mkdir()
+    box = Box(tmp_path / 'host')
+    assert box.cfg.spacing_check is RR.unpinned_spacing
+    (box.stub_dir / 'original_spacing.py').symlink_to(ROOT / 'scripts' / 'relief' / 'original_spacing.py')
+    (tmp_path / 'catalog').mkdir()
+    shutil.copyfile(ROOT / 'catalog' / 'sources.json', tmp_path / 'catalog' / 'sources.json')
+    coned_table(box.out, 'morro-bay', cells)
+    return box
+
+
+@pytest.mark.parametrize('cells, flags, held', [
+    ([1], (), 1),                           # ft-v3 default: an unpinned 1 m CoNED original stays held
+    ([1], ('--contour-set', 'm-v1'), 0),    # m-v1: the eligible 1 m lattice continues past select
+    ([2], ('--contour-set', 'm-v1'), 1),    # m-v1: an ineligible 2 m lattice is still held
+    ([2, 1], ('--contour-set', 'm-v1'), 1),  # the ineligible one before and after a valid sibling
+    ([1, 2], ('--contour-set', 'm-v1'), 1),
+])
+def test_driver_after_select_uses_the_real_spacing_check(tmp_path, monkeypatch, capsys, cells, flags, held):
+    """The guarded driver itself on real GeoTIFF originals (RETURN 2 on #4312): exit and stages per case."""
+    box = real_check_box(tmp_path, monkeypatch, cells)
+    code = box.run(*flags, through='mosaic')
+    out = capsys.readouterr().out
+    if held:
+        assert code == RR.EXIT_HELD and box.ran() == ['select']
+        assert f'HELD after select: morro-bay: {held} selected originals' in out
+    else:
+        assert code == 0 and box.ran() == ['select', 'mosaic']
+        assert 'HELD' not in out
+
+
+def test_driver_held_on_ft_v3_continues_with_m_v1_on_the_same_out(tmp_path, monkeypatch, capsys):
+    box = real_check_box(tmp_path, monkeypatch, [1])
+    assert box.run(through='mosaic') == RR.EXIT_HELD
+    assert box.run('--contour-set', 'm-v1', through='mosaic') == 0
+    assert box.ran()[-1] == 'mosaic' and box.ran().count('mosaic') == 1
+    assert box.run(through='mosaic') == RR.EXIT_HELD  # dropping the flag holds again
+    assert box.ran().count('mosaic') == 1

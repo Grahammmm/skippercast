@@ -47,10 +47,24 @@ def _local(table, value):
     return path if path.is_absolute() else table.parent / path
 
 
-def withheld(out, region, catalog_path):
+def _metre_eligible(tool, table, row, original, source):
+    """The m-v1 producer's own acceptance (contours._trace_v3_grid) of an unpinned direct 1 m CoNED original."""
+    if not (row['source_id'] in tool.CONED_NATIVE and row.get('support_path') is None
+            and row.get('resolution_m') == 1 and row.get('priority_class') == 'compiled'
+            and original not in source.get(SPACING_MAP, {})):
+        return False
+    try:
+        with tool.open_geotiff(_local(table, row['path']), normalized=True) as grid:
+            return tool.v3_lattice(grid)[1] == 1
+    except (OSError, ValueError):
+        return False
+
+
+def withheld(out, region, catalog_path, *, metre=False):
     """Selected rows whose contours would be withheld: (per-original rows, notes for other sources).
 
-    Returns None when the region has no select table yet (nothing selected, nothing to check)."""
+    Returns None when the region has no select table yet (nothing selected, nothing to check).
+    metre=True is the m-v1 set: it also accepts an unpinned direct 1 m CoNED original whose lattice is 1 m."""
     table = Path(out) / region / 'select' / 'sources.json'
     if not table.is_file():
         return None
@@ -58,6 +72,7 @@ def withheld(out, region, catalog_path):
     registry = {row['id']: row for row in json.loads(Path(catalog_path).read_text(encoding='utf-8'))['sources']}
     reviewed_spacing = _reviewed_spacing()
     missing, notes = [], {}
+    tool = None
     for row in rows:
         source = registry.get(row['source_id'])
         if source is None or row.get('rights_class') != 'public':
@@ -69,6 +84,12 @@ def withheld(out, region, catalog_path):
             original = json.loads(sidecar.read_text(encoding='utf-8'))['original_sha256']
         if reviewed_spacing(source, original) is not None:
             continue
+        if metre:
+            if tool is None:
+                from skippercast.relief.contours import producer
+                tool = producer(ROOT / 'scripts' / 'build_depth_contours.py')
+            if _metre_eligible(tool, table, row, original, source):
+                continue
         if SPACING_MAP in source and 'native_resolution_m' not in source:
             missing.append({'source_id': row['source_id'], 'selection_id': row['id'], 'original_sha256': original,
                             'grid': str(_local(table, row['path'])),
