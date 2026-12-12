@@ -1,12 +1,12 @@
 {
  "omit": [
   {
-   "evidence": "clip seam between adjacent surveyed areas, not a survey gap: 13 sliver parts, 5.69 m2 total over 4.65 km of outline; widest part 0.003 m (rectangle-equivalent short side); every vertex within 0.000 m of a surveyed area edge",
-   "geometry_sha256": "fe8100f7a81a1ff56af94fbda600f773b99a1dfc2e5a3227b54035828380410f"
+   "evidence": "clip seam at the frame's south edge, not a survey gap: 14 sliver parts, 8178 m2 total over 33.25 km of outline; widest part 0.669 m (rectangle-equivalent short side), largest inscribed circle 1.34 m; every vertex within 0.000 m of a surveyed area edge. Two parts hold all but 0.01 m2: strips on latitude 34.45, the frame's south edge (-120.577..-120.472 and -120.420..-120.350), between that line and the 10 m EPSG:3310 cells of the surveyed areas; all 399 sample points inside them fall on valid mosaic cells. They appear because the reviewed open-east water (#4164: 1 km pad, open east below 34.47) now reaches that edge",
+   "geometry_sha256": "8765d9d6f52c3c3fb4cacbe9a5a7f384e1a52808139ef41eb8c0b62d9431173d"
   }
  ],
  "region": "point-arguello-conception",
- "reviewed": "Pilot Sol checker on Grahammmm/skippercast#3853 (same seam pattern as #3852, whose RETURN 1 at 30cbce7e found its only no-survey feature to be sub-pixel slivers); this record and its measured evidence go to that checker for one verdict at the new head",
+ "reviewed": "Independent exact-head Sol review of the Grahammmm/skippercast PR that carries this record (WORK AGE-2225); its zone detail is built from #4164's open-east water with unchanged mosaic and zone code, and the measurements and replay are in that PR's body",
  "schema": "sc-survey-seams/1",
- "zone_detail_sha256": "94fc94c88bb662630d051e6e4f7ec0e992f1f4b473063fa0fa29f10f15da0808"
+ "zone_detail_sha256": "b6b99bf5f1209f9044d08e10fcbf16e4d0987cbe4473461859047410ed8fe3c5"
 }
