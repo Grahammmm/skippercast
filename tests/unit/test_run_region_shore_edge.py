@@ -36,6 +36,33 @@ def test_without_shore_edge_tiles_argv_is_unchanged(box):
     assert tiles_argv(box) == ['--scope', 'public']
 
 
+@pytest.mark.parametrize('region, contours, shore, lighting', [
+    ('trinidad-klamath', 'm-v1', True, True),
+    ('trinidad-klamath', 'm-v1', False, False),
+    ('trinidad-klamath', None, True, False),
+    ('morro-bay', 'm-v1', True, False),
+    ('crescent-city', 'm-v1', True, False),
+])
+def test_only_the_fine_trinidad_shore_overview_uses_contributor_light(box, region, contours, shore, lighting):
+    flags = ['--shore-edge'] if shore else []
+    if contours:
+        flags += ['--contour-set', contours]
+    assert box.run(*flags, region=region, through='zone') == 0
+    expected = ['--scope', 'public']
+    if shore:
+        expected += ['--water', '/in/water.geojson']
+    if lighting:
+        expected.append('--bluetopo-lighting')
+    assert tiles_argv(box) == expected
+    assert all('--bluetopo-lighting' not in call for call in box.calls() if call[0] != 'tiles')
+
+
+def test_unsupported_contour_option_cannot_start_the_overlay(box):
+    with pytest.raises(SystemExit) as exc:
+        box.run('--shore-edge', '--contour-set', 'v3', region='trinidad-klamath', through='zone')
+    assert exc.value.code == 2 and box.calls() == []
+
+
 def test_shore_edge_without_water_is_a_usage_error(box):
     no_water = ZONE_ARGS[:2] + ZONE_ARGS[4:]
     with pytest.raises(SystemExit) as exc:

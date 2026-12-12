@@ -2,7 +2,9 @@
 
 A pure function of one grid window: elevation in metres (positive up, NaN = no data) on square
 cells of a projected metric CRS, the cell size, the window bounds and a ``view('baked')`` of the
-selected style. Every style value is read through that view, so the ``baked`` group digest is
+selected style. Overview water shading may also take precomputed contributor labels and
+pairs with consistent offsets. These affect derivatives and shadows only, never elevation,
+support or the depth ramp. Every style value is read through the view, so the ``baked`` group digest is
 the complete style input of a render. No substrate input exists in this engine (public products
 only): every pile's ``basis`` is ``relief``. Style guide sections 3-5 define the order:
 
@@ -58,14 +60,34 @@ def _distance_m(mask, cell_m):
     return ndimage.distance_transform_edt(~mask) * cell_m
 
 
-def _gradient(z, step_y, step_x):
+def _crosses(a, b, links):
+    """Only an observed, directed contact may split two water lighting samples."""
+    mask = (a != 0) & (b != 0) & (a != b)
+    if mask.any():
+        keys = (a[mask].astype('uint64') << 32) | b[mask]
+        mask[mask] = np.isin(keys, links, kind='sort')
+    return mask
+
+
+def _gradient(z, step_y, step_x, lighting=None):
     """``np.gradient`` over rows then columns; an axis of one cell has no neighbours: slope 0."""
-    return tuple(np.gradient(z, step, axis=axis) if z.shape[axis] > 1 else np.zeros_like(z)
-                 for axis, step in ((0, step_y), (1, step_x)))
+    slopes = tuple(np.gradient(z, step, axis=axis) if z.shape[axis] > 1 else np.zeros_like(z)
+                   for axis, step in ((0, step_y), (1, step_x)))
+    if lighting is not None:
+        labels, links = lighting
+        for values, ids, d, step in ((z, labels, slopes[0], step_y), (z.T, labels.T, slopes[1].T, step_x)):
+            # At a confirmed boundary use the same contributor's one-sided slope.
+            # No suitable neighbour means leave the original derivative alone.
+            earlier, mid, later = ids[:-2], ids[1:-1], ids[2:]
+            back = (earlier == mid) & _crosses(mid, later, links)
+            ahead = (later == mid) & _crosses(earlier, mid, links)
+            d[1:-1][back] = (values[1:-1][back] - values[:-2][back]) / step
+            d[1:-1][ahead] = (values[2:][ahead] - values[1:-1][ahead]) / step
+    return slopes
 
 
-def _hillshade(z, cell_m, ve, lights, altitude_deg):
-    dy, dx = _gradient(z * ve, -cell_m, cell_m)
+def _hillshade(z, cell_m, ve, lights, altitude_deg, lighting=None):
+    dy, dx = _gradient(z * ve, -cell_m, cell_m, lighting)
     normal = np.stack([-dx, -dy, np.ones_like(z)], -1)
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
     out = np.zeros_like(z)
@@ -101,33 +123,44 @@ def _vrm(z, cell_m, window):
                        + mean(np.sin(slope) * np.sin(aspect)) ** 2 + mean(np.cos(slope)) ** 2)
 
 
-def _sky_view(z, cell_m, radius, ve, directions):
-    rows, cols = z.shape
-    zz = z * ve
-    padded = np.pad(zz, radius, mode="edge")
+def _relative_height(zz, pad, lighting):
+    """Do not infer a horizon or cast a shadow from a contributor offset."""
+    rows, cols = zz.shape
+    padded = np.pad(zz, pad, mode="edge")
+    if lighting is not None:
+        labels, links = lighting
+        groups = np.pad(labels, pad, mode="edge")
+
+    def height(oy, ox):
+        window = np.s_[pad + oy:pad + oy + rows, pad + ox:pad + ox + cols]
+        delta = padded[window] - zz
+        if lighting is not None:
+            delta[_crosses(labels, groups[window], links)] = -np.inf
+        return delta
+    return height
+
+
+def _sky_view(z, cell_m, radius, ve, directions, lighting=None):
+    height = _relative_height(z * ve, radius, lighting)
     out = np.zeros_like(z)
     for k in range(directions):
         theta = math.tau * k / directions
         horizon = np.full(z.shape, -np.inf)
         for r in range(1, radius + 1):
             oy, ox = int(round(-r * math.sin(theta))), int(round(r * math.cos(theta)))
-            shifted = padded[radius + oy:radius + oy + rows, radius + ox:radius + ox + cols]
-            horizon = np.maximum(horizon, np.arctan((shifted - zz) / (r * cell_m)))
+            horizon = np.maximum(horizon, np.arctan(height(oy, ox) / (r * cell_m)))
         out += (1 - np.sin(np.clip(horizon, 0, None))) / directions
     return out
 
 
-def _cast_shadow(z, cell_m, azimuth_deg, altitude_deg, ve, steps):
-    rows, cols = z.shape
-    zz = z * ve
-    pad = steps + 1
-    padded = np.pad(zz, pad, mode="edge")
+def _cast_shadow(z, cell_m, azimuth_deg, altitude_deg, ve, steps, lighting=None):
+    height = _relative_height(z * ve, steps + 1, lighting)
     shadow = np.zeros(z.shape, bool)
     rise = math.tan(math.radians(altitude_deg))
     az = math.radians(azimuth_deg)
     for r in range(1, steps + 1):
         oc, orow = int(round(math.sin(az) * r)), int(round(-math.cos(az) * r))
-        shadow |= (padded[pad + orow:pad + orow + rows, pad + oc:pad + oc + cols] - zz) > r * cell_m * rise
+        shadow |= height(orow, oc) > r * cell_m * rise
     return shadow
 
 
@@ -140,7 +173,7 @@ def to_bytes(rgb):
 class Nearshore:
     """All derived layers of one grid window, computed from a ``view('baked')`` only."""
 
-    def __init__(self, elevation, cell_m, bounds, baked, *, sky_view_join=None):
+    def __init__(self, elevation, cell_m, bounds, baked, *, sky_view_join=None, lighting=None):
         _require_view(baked, ("baked",), "the nearshore engine")
         z = np.array(elevation, dtype=np.float64)
         if z.ndim != 2 or min(z.shape) < 1:
@@ -170,10 +203,16 @@ class Nearshore:
         self.y = north - (np.arange(z.shape[0]) + 0.5) * cell_m
         self._shade = self._piles = self._land_shade = None
         self._sky_view_join = sky_view_join
+        if lighting is not None:
+            labels, _ = lighting
+            if labels.shape != z.shape or np.any((labels != 0) & ~self.water):
+                raise ValueError('lighting groups must be aligned with observed water')
+        self._lighting = lighting
 
     def _normalized_sky_view(self):
         sv = self.style["shading"]["sky_view"]
-        svf = _sky_view(self.filled, self.cell_m, _cells(sv["radius_m"], self.cell_m), sv["ve"], sv["directions"])
+        svf = _sky_view(self.filled, self.cell_m, _cells(sv["radius_m"], self.cell_m),
+                        sv["ve"], sv["directions"], self._lighting)
         return np.clip((svf - sv["norm_floor"]) / (1 - sv["norm_floor"]), 0, 1)
 
     # ------------------------------------------------------------------ step 4: shade
@@ -181,9 +220,9 @@ class Nearshore:
         if self._shade is None:
             s, z, cell = self.style["shading"], self.filled, self.cell_m
             hs = s["hillshade"]
-            hs6 = _hillshade(z, cell, self.ve, hs["lights"], hs["altitude_deg"])
+            hs6 = _hillshade(z, cell, self.ve, hs["lights"], hs["altitude_deg"], self._lighting)
             fine = hs6 - ndimage.gaussian_filter(hs6, s["hp_sigma_m"] / cell, mode="nearest")
-            dy, dx = _gradient(z, cell, cell)
+            dy, dx = _gradient(z, cell, cell, self._lighting)
             slope = np.degrees(np.arctan(np.hypot(dx, dy)))
             svf_norm = self._normalized_sky_view()
             if self._sky_view_join is not None:
@@ -192,7 +231,8 @@ class Nearshore:
                 w = weight[band]
                 svf_norm[band] = w * svf_norm[band] + (1 - w) * lower._normalized_sky_view()[band]
             cs = s["cast_shadow"]
-            shadow = _cast_shadow(z, cell, cs["azimuth_deg"], cs["altitude_deg"], cs["ve"], _cells(cs["search_m"], cell))
+            shadow = _cast_shadow(z, cell, cs["azimuth_deg"], cs["altitude_deg"], cs["ve"],
+                                  _cells(cs["search_m"], cell), self._lighting)
             shade = (s["base"] + s["gain"] * (hs6 - hs["flat_reference"])
                      + s["hp_gain"] * np.clip(fine, -s["hp_clip"], s["hp_clip"]))
             shade = shade * (1 - s["slope_gain"] * np.clip(slope / s["slope_full_deg"], 0, 1))
