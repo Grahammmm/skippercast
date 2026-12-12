@@ -791,6 +791,30 @@
         "https://marinespecies.wildlife.ca.gov/yellowtail-rockfish/",
         "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
       ]
+    },
+    "leopard-shark": {
+      "group": "soft", "checked_at": "2026-12-12",
+      "depth_ft": [0, 300], "depth_basis": "CDFW primary",
+      "value": "They stay near the bottom in shallow bays and estuaries and nearshore over sand, mostly shallower than about 60 ft.",
+      "overlap": {"rock": "They also use kelp forests near shore."},
+      "season": "Pups are born from about March through July; mating follows in summer.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/leopard-shark/false/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290"
+      ]
+    },
+    "bat-ray": {
+      "group": "soft", "checked_at": "2026-12-12",
+      "depth_ft": [0, 150], "depth_basis": "CDFW primary",
+      "value": "Shallow sandy bottom, taken mostly in bays and estuaries but also on the open coast.",
+      "overlap": {},
+      "season": "Mating occurs in summer; the young are born alive the following summer.",
+      "access": {"shore": "conditional", "boat": "conditional", "kayak": "conditional"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/bat-ray/false/"
+      ]
     }
   }
 }

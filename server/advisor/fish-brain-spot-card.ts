@@ -141,6 +141,11 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
  * Wave 2 wc: white croaker from a pier, jetty or breakwater only (CDFW: most of the catch is from man-made structures
  * and jetties, very easy to catch from piers or jetties in sand or muddy areas; the CDFG Central beach guide does not
  * list it), through its rules key `white-croaker`.
+ * Wave 2 lb: leopard shark and bat ray from a sand beach or a pier only (CDFW: leopard sharks are abundant in bays and
+ * along sandy beaches of central and southern California, a little under half of the sport catch from shore; bat rays
+ * live over shallow sandy bottom and are taken mostly in bays), through their rules keys `leopard-shark` and `bat-ray`.
+ * The table has no row for either yet (asked of AGE-915), so their answers stay double-check (never a go) until a row is
+ * confirmed.
  */
 export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string; on?: readonly string[]}[] = Object.freeze([
   {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
@@ -152,6 +157,8 @@ export const SHORE_FISH: readonly {target: string; species: readonly string[]; c
   {target: 'Pacific bonito', species: ['bonito'], card: 'bonito', on: ['pier', 'jetty', 'breakwater']},
   {target: 'white seabass', species: ['white-seabass'], card: 'white-seabass', on: ['pier', 'jetty', 'breakwater']},
   {target: 'white croaker', species: ['white-croaker'], card: 'white-croaker', on: ['pier', 'jetty', 'breakwater']},
+  {target: 'leopard shark', species: ['leopard-shark'], card: 'leopard-shark', on: ['sand', 'pier']},
+  {target: 'bat ray', species: ['bat-ray'], card: 'bat-ray', on: ['sand', 'pier']},
   {target: 'jacksmelt', species: ['jacksmelt'], card: 'jacksmelt'},
 ]);
 /** Wave 2 t2: the SHORE_FISH targets a beach or pier of this substrate offers, in SHORE_FISH order. */

@@ -383,14 +383,14 @@ test('wave 2 t: a beach or pier answer can be asked for another fish; it says th
   const plain = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-beach')).answers[0];
   const sand = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'))).places.find(p => p.id === 'cayucos-beach');
   const [fish] = m.correctionFields('shore', plain.request, sand);
-  assert.deepEqual(fish, {id: 'target', label: 'Fish', kind: 'choice', value: 'surfperch', options: ['surfperch', 'striped bass', 'California halibut', 'jacksmelt']});
+  assert.deepEqual(fish, {id: 'target', label: 'Fish', kind: 'choice', value: 'surfperch', options: ['surfperch', 'striped bass', 'California halibut', 'leopard shark', 'bat ray', 'jacksmelt']});
   assert.deepEqual(m.correctionFields('boat', {mode: 'boat', available: {start: '06:00', end: '10:00'}, fish_min: 90, target: 'nearshore rockfish', speed_kt: 12})
     .map(f => f.id), ['start', 'end', 'speed_kt'], 'a launch never offers the fish');
   const fields = m.correctionFields('shore', plain.request, sand);
   assert.deepEqual(m.readCorrection(fields, {target: 'striped bass'}, {}), {limits: {target: 'striped bass'}});
   assert.deepEqual(m.readCorrection(fields, {target: 'surfperch'}, {}), {limits: {}}, 'the default again is no change');
   assert.deepEqual(m.readCorrection(fields, {}, {target: 'surfperch'}), {limits: {target: 'surfperch'}}, 'a set fish stays set');
-  assert.match(m.readCorrection(fields, {target: 'halibut'}, {}).error, /^Fish: choose surfperch or striped bass or California halibut or jacksmelt\.$/);
+  assert.match(m.readCorrection(fields, {target: 'halibut'}, {}).error, /^Fish: choose surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt\.$/);
 
   // The default answer already names its fish's season; the corrected one names the new fish, marked yours.
   assert.deepEqual(plain.season && [plain.season.fish, plain.season.peak, plain.season.month, plain.season.inside], ['surfperch', 'Oct-May', 'December', true]);
@@ -404,7 +404,7 @@ test('wave 2 t: a beach or pier answer can be asked for another fish; it says th
 
   // The fish is a select in the correction box, and is sent in the POST body like any other correction.
   const form = m.render(m.h(m.CorrectForm, {fields, limits: {target: 'striped bass'}, refused: '', correct: noop}));
-  assert.match(form, /<select name="target"><option selected value="surfperch">surfperch<\/option><option value="striped bass">striped bass<\/option><option value="California halibut">California halibut<\/option><option value="jacksmelt">jacksmelt<\/option><\/select>/);
+  assert.match(form, /<select name="target"><option selected value="surfperch">surfperch<\/option><option value="striped bass">striped bass<\/option><option value="California halibut">California halibut<\/option><option value="leopard shark">leopard shark<\/option><option value="bat ray">bat ray<\/option><option value="jacksmelt">jacksmelt<\/option><\/select>/);
   assert.match(text(form), /Fish \(yours\)/);
   const calls = [];
   const real = globalThis.fetch;
@@ -422,7 +422,7 @@ test('wave 2 t2: the Fish choice lists the place\'s own fish: rockfish only on r
   const jetty = m.correctionFields('pier', {...card.answers[0].request, mode: 'pier', max_gust_kt: 20}, place('morro-bay-south-jetty'))[0];
   assert.deepEqual(jetty.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'Pacific bonito', 'white seabass', 'white croaker', 'jacksmelt']);
   const sand = m.correctionFields('shore', card.answers[0].request, place('morro-strand'));
-  assert.match(m.readCorrection(sand, {target: 'nearshore rockfish'}, {}).error, /^Fish: choose surfperch or striped bass or California halibut or jacksmelt\.$/, 'refused here, before asking');
+  assert.match(m.readCorrection(sand, {target: 'nearshore rockfish'}, {}).error, /^Fish: choose surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt\.$/, 'refused here, before asking');
   assert.deepEqual(m.readCorrection([rocky], {target: 'nearshore rockfish'}, {}), {limits: {target: 'nearshore rockfish'}});
   const form = m.render(m.h(m.CorrectForm, {fields: [rocky], limits: {}, refused: '', correct: noop}));
   assert.match(form, /<option value="nearshore rockfish">nearshore rockfish<\/option><option value="cabezon">cabezon<\/option><option value="kelp greenling">kelp greenling<\/option><option value="jacksmelt">jacksmelt<\/option><\/select>/);
