@@ -84,6 +84,8 @@
 
 - An official dense fog advisory or storm watch for the harbor’s waters now rules out a Go even when the local hourly forecast looks clear. The day strip, trip idea and reminder use the same alert window.
 
+- When a marine bulletin runs out before the hazard does, the port guide asks for an updated forecast and holds trip times and reminders. A warning ending at 6 am no longer carries into the entire day.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.

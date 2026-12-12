@@ -486,7 +486,8 @@ export interface PageCopy {
   waterToday: string; noHours: string; caughtHeading: string; feelHeading: string; bitingHeading: string; bitingUnknown: string;
   askFriend: string; askFriendOff: string; howWeKnow: string; marineForecast: string;
   portAdvisory: {
-    summary: (alerts: string) => string; events: Record<string, string>; other: string;
+    summary: (alerts: string) => string; earlier: (alerts: string) => string; stale: string; refresh: string;
+    expired: (time: string) => string; events: Record<string, string>; other: string;
     bay: string; coastal: string; offshore: string; area: string;
   };
   noForecast: string; checkForecast: string;
@@ -612,6 +613,9 @@ const PAGES_EN: PageCopy = {
   portPlanNote: 'Use the map to check fishing areas, access and nearby protected areas. Confirm the launch and any harbor or bar restrictions locally.',
   portAdvisory: {
     summary: alerts => `Today’s forecast includes ${alerts}.`,
+    earlier: alerts => `An earlier bulletin reported ${alerts}.`,
+    stale: 'A bulletin is out of date.', refresh: 'Check the latest marine alerts.',
+    expired: time => `Bulletin expired · ${time}`,
     bay: 'in the bay', coastal: 'along the coast', offshore: 'offshore', area: 'across the area', other: 'a marine alert',
     events: {
       'gale warning': 'a gale warning', 'small craft advisory': 'a small craft advisory',
@@ -800,6 +804,9 @@ const PAGES_ES: PageCopy = {
   portPlanNote: 'Consulta el mapa para ver zonas de pesca, accesos y áreas protegidas cercanas. Confirma el acceso a la rampa y las restricciones locales en la entrada.',
   portAdvisory: {
     summary: alerts => `El pronóstico de hoy incluye ${alerts}.`,
+    earlier: alerts => `Un boletín anterior indicó ${alerts}.`,
+    stale: 'Un boletín ya venció.', refresh: 'Revisa los avisos marítimos actuales.',
+    expired: time => `El boletín venció · ${time}`,
     bay: 'en la bahía', coastal: 'en la costa', offshore: 'mar adentro', area: 'en toda la zona', other: 'una alerta marina',
     events: {
       'gale warning': 'un aviso de vientos muy fuertes', 'small craft advisory': 'una advertencia para embarcaciones pequeñas',
