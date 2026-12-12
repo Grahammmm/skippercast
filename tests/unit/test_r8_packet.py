@@ -116,6 +116,37 @@ def test_C1_prints_current_exact_bindings_for_three_regions(build, capsys):
     assert _snapshot(out) == before  # C3: successful pre-approval review writes nothing.
 
 
+def test_metre_counts_reach_plain_and_markdown_packets(build, capsys):
+    out, make = build
+    built = make('fixture-metre', qa_fields={'metrics': {'contour_count_by_depth_m': {'8': 9, '1': 5}}})
+    capsys.readouterr()
+    before = _snapshot(out)
+    assert r8_packet.main(['--out', str(out), 'fixture-metre']) == 0
+    expected = _ABSENT.replace('contour_count_by_interval_ft: absent', 'contour_count_by_depth_m: {"1": 5, "8": 9}')
+    assert capsys.readouterr() == (_ready(built, summary=expected), '')
+    assert r8_packet.main(['--out', str(out), '--markdown', 'fixture-metre']) == 0
+    table = capsys.readouterr().out
+    assert '| contour_count_by_depth_m | {"1": 5, "8": 9} |' in table
+    assert 'contour_count_by_interval_ft' not in table
+    assert _snapshot(out) == before
+
+
+@pytest.mark.parametrize('markdown', [False, True])
+def test_mixed_contour_units_do_not_print_a_verdict(build, capsys, markdown):
+    out, make = build
+    make('fixture-mixed', qa_fields={'metrics': {
+        'contour_count_by_depth_m': {'1': 3}, 'contour_count_by_interval_ft': {'5': 2},
+    }})
+    capsys.readouterr()
+    before = _snapshot(out)
+    flag = ['--markdown'] if markdown else []
+    assert r8_packet.main([*flag, '--out', str(out), 'fixture-mixed']) == 1
+    text = capsys.readouterr().out
+    assert 'NOT READY fixture-mixed: conflicting QA contour units' in text
+    assert 'APPROVED' not in text
+    assert _snapshot(out) == before
+
+
 @pytest.mark.parametrize(('artifact', 'reason'), [
     ('envelope', 'envelope identity does not match its region and generation'),
     ('invalid-json', 'Expecting property name enclosed in double quotes: line 1 column 2 (char 1)'),
