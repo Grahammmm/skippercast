@@ -1,0 +1,757 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-11",
+  "method": "One display group per canonical species ID. Use species-extra.json for aliases. Overlap explains other habitats without adding a second layer. These records confer no eligibility for targeting, scoring or retention. Keep the existing protection, rule and access checks.",
+  "depth": "Depths are approximate feet below the surface. Zero includes the intertidal or near surface. Read depth_basis with the pair. The ranges can include young fish. Swimming depths do not specify bottom depth or an allowed fishing depth.",
+  "season": "Seasonal movement, presence or reproductive timing, independent of fishing seasons. Null means unknown.",
+  "access_basis": "Shore includes piers and jetties. Boat includes research and fishing vessels. Reports include historical surveys and the NOAA 1977 guide (ED156521). These records do not establish current access, conditions or a route. The surf mode limits the map view only.",
+  "access_values": {
+    "reported": "A source records the named species in this mode, including historical surveys.",
+    "pooled": "A survey reports the combined category only, such as sand bass or rockfish/lingcod.",
+    "conditional": "Inferred from how close suitable habitat can be to shore. Check local access separately.",
+    "distant": "The usual habitat is deep or offshore. Do not assume this mode can reach it.",
+    "unknown": "Insufficient evidence for this mode."
+  },
+  "evidence": "Each entry lists the depth reference first, followed by the other sources in order of use. A repeated link appears once. Conditional and distant are interpretations of the habitat evidence.",
+  "raster_scope": "Use only the selected layer where a regional survey and its exclusions are available. Classes follow each USGS edition’s legend after normalization. Leave mixed, coarse and unknown classes unmatched. Depth and relief do not establish bottom type.",
+  "raster_source": "https://cmgds.marine.usgs.gov/catalog/pcmsc/DataReleases/CMGDS_DR_tool/DR_P9HEZNRO/SeafloorCharacter_OffshoreMorroBay_metadata.faq.html",
+  "groups": {
+    "rock": {
+      "label": "Reef and kelp",
+      "raster": "rock",
+      "usgs_class": 3,
+      "context": "Use the rock layer for rugged bedrock and boulders. Kelp cover is unverified."
+    },
+    "soft": {
+      "label": "Sandy bottom and bays",
+      "raster": "soft",
+      "usgs_class": 1,
+      "context": "Use the soft layer for smooth fine sediment such as sand or mud. Bay habitat can extend beyond survey coverage."
+    },
+    "surf": {
+      "label": "Surf",
+      "raster": null,
+      "usgs_class": null,
+      "context": "No bottom layer. Use a reviewed sandy beach reference in Shore mode where available."
+    },
+    "open": {
+      "label": "Open water",
+      "raster": null,
+      "usgs_class": null,
+      "context": "No bottom layer. A seafloor survey cannot locate schools in open water."
+    }
+  },
+  "species": {
+    "lingcod": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 1400], "depth_basis": "CDFW primary",
+      "value": "Young adults and adults use rocky cover and kelp.",
+      "overlap": {"soft": "Juveniles settle on sand near eelgrass or kelp."},
+      "season": "Males occupy shallow rock in late fall and guard nests after winter spawning begins.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "pooled"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://www.fisheries.noaa.gov/species/lingcod",
+        "https://marinespecies.wildlife.ca.gov/lingcod/",
+        "https://files.eric.ed.gov/fulltext/ED156521.pdf#page=30",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=6",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "rockfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 1800], "depth_basis": "combined CDFW primary bands, blue through yellowtail rockfish",
+      "value": "Several common nearshore species share reef and kelp habitat in Central Coast surveys.",
+      "overlap": {"soft": "Young blue and copper rockfish can use sediment.", "open": "Juvenile yellowtail rockfish use the water column before moving over rock."},
+      "season": "Timing varies by species. Blue rockfish spawn from November to March and central coast gophers peak in February and March.",
+      "access": {"shore": "pooled", "boat": "reported", "kayak": "pooled"},
+      "note": "Use a named species’ own depth when known. No single range applies to every rockfish.",
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=6",
+        "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0118502",
+        "https://marinespecies.wildlife.ca.gov/blue-rockfish/",
+        "https://marinespecies.wildlife.ca.gov/gopher-rockfish/",
+        "https://marinespecies.wildlife.ca.gov/yellowtail-rockfish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164526&inline=#page=10",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=34",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "halibut": {
+      "group": "soft", "checked_at": "2026-12-11",
+      "depth_ft": [0, 300], "depth_basis": "CDFW primary",
+      "value": "Adults use sand or mud along the coast and in bays. Shallow bays also shelter juveniles.",
+      "overlap": {"surf": "Fish also occur along sandy beaches."},
+      "season": "Adults generally move into deeper coastal water in winter.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "reported"},
+      "note": "CDFW reports concentrations shallower than 197 ft within the broader primary range.",
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/california-halibut/",
+        "https://marinespecies.wildlife.ca.gov/california-halibut/the-species/",
+        "https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "pacific-halibut": {
+      "group": "soft", "checked_at": "2026-12-11",
+      "depth_ft": [90, 900], "depth_basis": "most catches, IPHC",
+      "value": "Shelf sand and mud fit this deep flatfish better than shallow bay habitat.",
+      "overlap": {"rock": "Some fish use depressions and rock formations that break the current."},
+      "season": "Adults feed shallower in summer and move deeper to spawn in winter, mostly well north of California.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "unknown"},
+      "note": "The observed fleet range describes fishing depth, not the limits of the species.",
+      "sources": [
+        "https://www.iphc.int/research/pacific-halibut-stock-status-biology/",
+        "https://www.fisheries.noaa.gov/national/marine-mammal-protection/wa-or-ca-pacific-halibut-longline-fishery-mmpa-list-fisheries",
+        "https://marinespecies.wildlife.ca.gov/pacific-halibut/",
+        "https://www.fisheries.noaa.gov/species/pacific-halibut"
+      ]
+    },
+    "salmon": {
+      "group": "open", "checked_at": "2026-12-11",
+      "depth_ft": [0, 1305], "depth_basis": "reported marine range",
+      "value": "Chinook feed and mature at sea before returning to rivers.",
+      "overlap": {"soft": "Some young Chinook spend time in estuaries before entering the ocean."},
+      "season": "Freshwater return dates vary by run. Central Valley fall fish enter from July to December.",
+      "access": {"shore": "pooled", "boat": "reported", "kayak": "pooled"},
+      "note": "Only the marine stage sets this group.",
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/chinook-salmon/",
+        "https://wildlife.ca.gov/Conservation/Fishes/Chinook-Salmon",
+        "https://www.fisheries.noaa.gov/species/chinook-salmon",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164526&inline=#page=10"
+      ]
+    },
+    "albacore": {
+      "group": "open", "checked_at": "2026-12-11",
+      "depth_ft": [0, 3888], "depth_basis": "juvenile North Pacific tag extremes, 0–1,185 m",
+      "value": "Migrating albacore forage offshore and dive deeper by day.",
+      "overlap": {},
+      "season": "Many northern fish return in late spring or early summer and leave in fall. Southern movements vary.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "distant"},
+      "note": "The 20 tagged fish averaged about 66 ft at night and 194 ft by day. The deepest dives were brief.",
+      "sources": [
+        "https://doi.org/10.1111/j.1365-2419.2011.00575.x",
+        "https://marinespecies.wildlife.ca.gov/albacore-tuna/",
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC10550225/",
+        "https://www.fisheries.noaa.gov/species/pacific-albacore-tuna"
+      ]
+    },
+    "bluefin": {
+      "group": "open", "checked_at": "2026-12-11",
+      "depth_ft": [0, 1800], "depth_basis": "reported range, including deep dives",
+      "value": "Pacific bluefin school in ocean water and may approach shore seasonally.",
+      "overlap": {},
+      "season": "California visits usually span May–October and vary with water temperature.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "distant"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/pacific-bluefin-tuna/",
+        "https://www.fisheries.noaa.gov/species/pacific-bluefin-tuna"
+      ]
+    },
+    "dungeness": {
+      "group": "soft", "checked_at": "2026-12-11",
+      "depth_ft": [0, 300], "depth_basis": "common, intertidal to 300 ft",
+      "value": "Sand and mud support adults. Young crabs also use estuaries.",
+      "overlap": {"open": "Larvae drift offshore before juveniles settle on the bottom."},
+      "season": "Mating takes place from February to June.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "reported"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/dungeness-crab/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
+        "https://marinespecies.wildlife.ca.gov/dungeness-crab/the-species/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164526&inline=#page=10"
+      ]
+    },
+    "sheephead": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 180], "depth_basis": "CDFW primary",
+      "value": "Both juveniles and adults use reefs and kelp.",
+      "overlap": {},
+      "season": "Movement increases in warmer water. Spawning runs from July to September.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "reported"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/california-sheephead/the-species/",
+        "https://marinespecies.wildlife.ca.gov/california-sheephead/",
+        "https://marinespecies.wildlife.ca.gov/california-sheephead/the-fishery/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=37",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "whitefish": {
+      "group": "soft", "checked_at": "2026-12-11",
+      "depth_ft": [60, 223], "depth_basis": "adult day and night habitats",
+      "value": "Daytime feeding over deeper sand sets this default.",
+      "overlap": {"rock": "At night adults move to shallower reefs and kelp."},
+      "season": "In California, spawning spans March through July.",
+      "access": {"shore": "unknown", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/ocean-whitefish/the-species/",
+        "https://marinespecies.wildlife.ca.gov/ocean-whitefish/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=34"
+      ]
+    },
+    "kelp-bass": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 75], "depth_basis": "CDFW primary",
+      "value": "Adults shelter around kelp and rocky reefs.",
+      "overlap": {"soft": "Young fish also shelter in eelgrass, including summer and fall nurseries off Catalina.", "open": "Some spawning groups form in open water."},
+      "season": "Summer spawning brings fish together around kelp and reefs.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "reported"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/kelp-bass/",
+        "https://marinespecies.wildlife.ca.gov/kelp-bass/the-species/",
+        "https://marinespecies.wildlife.ca.gov/kelp-bass/the-fishery/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=37",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "sand-bass": {
+      "group": "soft", "checked_at": "2026-12-11",
+      "depth_ft": [0, 120], "depth_basis": "CDFW primary",
+      "value": "Adults use sand or mud beside reefs and gather over sediment to spawn.",
+      "overlap": {"rock": "Adult fish also shelter on natural and artificial reefs."},
+      "season": "Spawning groups form mainly in July and August in Southern California.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "pooled"},
+      "note": "Sand near structure is more informative than an isolated sandy patch.",
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/barred-sand-bass/",
+        "https://marinespecies.wildlife.ca.gov/barred-sand-bass/the-species/",
+        "https://marinespecies.wildlife.ca.gov/barred-sand-bass/the-fishery/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "spotted-bass": {
+      "group": "soft", "checked_at": "2026-12-11",
+      "depth_ft": [0, 200], "depth_basis": "CDFW primary",
+      "value": "Sheltered bays, eelgrass and estuary bottoms provide nearshore cover.",
+      "overlap": {"rock": "Adults also use jetties and kelp beds."},
+      "season": "Fish gather near bays to spawn in summer.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "pooled"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/spotted-sand-bass/",
+        "https://marinespecies.wildlife.ca.gov/spotted-sand-bass/the-fishery/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "white-seabass": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 400], "depth_basis": "CDFW primary",
+      "value": "Adult schools gather over rock beside large kelp beds.",
+      "overlap": {"open": "Adults range over offshore banks and open sea.", "soft": "Some juveniles move into sheltered bays and eelgrass.", "surf": "Very young fish shelter beside drifting algae just outside the breakers."},
+      "season": "Spring and summer also bring surface schools offshore. Some fish move northwest in late summer.",
+      "access": {"shore": "conditional", "boat": "reported", "kayak": "reported"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/white-seabass/the-species/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=37",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "yellowtail": {
+      "group": "open", "checked_at": "2026-12-11",
+      "depth_ft": [0, 984], "depth_basis": "approximate range in CDFW’s detailed account",
+      "value": "Mobile schools use offshore pinnacles and drifting kelp mats.",
+      "overlap": {"rock": "Larger fish spend more time at inshore reefs and kelp beds."},
+      "season": "More fish move into Southern California in warm years.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "reported"},
+      "note": "CDFW’s summary reports a wider range to 1,023 ft. Shore records are rare.",
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/yellowtail/the-species/",
+        "https://marinespecies.wildlife.ca.gov/yellowtail/",
+        "https://marinespecies.wildlife.ca.gov/yellowtail/the-fishery/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=37",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "bonito": {
+      "group": "open", "checked_at": "2026-12-11",
+      "depth_ft": [0, 300], "depth_basis": "near surface to reported offshore depth",
+      "value": "Larger schools range offshore in coastal waters.",
+      "overlap": {"rock": "Younger fish spend more time near coastal kelp.", "soft": "Young fish may enter bays and harbors."},
+      "season": "Fish move north in summer and south in winter.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "reported"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/pacific-bonito/the-species/",
+        "https://marinespecies.wildlife.ca.gov/pacific-bonito/the-fishery/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=37",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "barracuda": {
+      "group": "open", "checked_at": "2026-12-11",
+      "depth_ft": [0, 125], "depth_basis": "reported coastal range",
+      "value": "Barracuda school in open coastal waters.",
+      "overlap": {"rock": "Schools also patrol reefs and kelp edges.", "soft": "Lagoons and harbors shelter juveniles."},
+      "season": "They usually visit California from April to October as waters warm.",
+      "access": {"shore": "conditional", "boat": "reported", "kayak": "reported"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/pacific-barracuda/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=37",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "yellowfin": {
+      "group": "open", "checked_at": "2026-12-11",
+      "depth_ft": [0, 328], "depth_basis": "shallow dive pattern, upper 100 m",
+      "value": "Yellowfin follow warm ocean water into Southern California.",
+      "overlap": {},
+      "season": "The California fishery is concentrated off San Diego in August and September.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "distant"},
+      "note": "The other documented pattern includes repeated dives deeper than 150 m (492 ft).",
+      "sources": [
+        "https://www.pcouncil.org/documents/hms-fmp-appendix-f-u-s-west-coast-highly-migratory-species-life-history-accounts-and-essential-fish-habitat-feis-appendix-a/#page=28",
+        "https://marinespecies.wildlife.ca.gov/yellowfin-tuna/",
+        "https://www.fisheries.noaa.gov/species/pacific-yellowfin-tuna"
+      ]
+    },
+    "dorado": {
+      "group": "open", "checked_at": "2026-12-11",
+      "depth_ft": [0, 16], "depth_basis": "most tag observations off Mexico, upper 5 m",
+      "value": "Dorado spend much of their time near the surface in warm ocean water.",
+      "overlap": {},
+      "season": "Southern California sees the largest concentrations in late summer and early fall of warm years.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "distant"},
+      "note": "The tagged fish off Baja and Oaxaca also made dives below 100 m (328 ft).",
+      "sources": [
+        "https://doi.org/10.1186/s40317-020-00217-9",
+        "https://www.pcouncil.org/documents/hms-fmp-appendix-f-u-s-west-coast-highly-migratory-species-life-history-accounts-and-essential-fish-habitat-feis-appendix-a/#page=35"
+      ]
+    },
+    "lobster": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 210], "depth_basis": "common subadult and adult range",
+      "value": "Older lobsters use hard bottom, including reefs with kelp.",
+      "overlap": {"soft": "Adults also occur in eelgrass beds."},
+      "season": "Lobsters occupy shallow reefs in summer and fall and can move deeper with winter swells.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "reported"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/california-spiny-lobster/the-species/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
+        "https://wildlife.ca.gov/conservation/marine/invertebrates/lobster",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=37",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=36"
+      ]
+    },
+    "vermilion": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 900], "depth_basis": "CDFW primary",
+      "value": "Adult vermilion live primarily on rocky reefs, including canyon habitat.",
+      "overlap": {"soft": "Juveniles also settle on sediment."},
+      "season": "The vermilion and sunset account places spawning in December–March.",
+      "access": {"shore": "unknown", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/vermilion-rockfish/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "canary": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 900], "depth_basis": "CDFW primary",
+      "value": "Adults move deeper and swim over hard bottom, sometimes well above it.",
+      "overlap": {"soft": "Juveniles use sediment and sand beside rock."},
+      "season": "Canary rockfish spawn in winter.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/canary-rockfish/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "yelloweye": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [150, 1200], "depth_basis": "CDFW primary",
+      "value": "Adults shelter around large, fractured rock pinnacles and canyon walls.",
+      "overlap": {"open": "Young fish have a pelagic stage before using shallow broken rock."},
+      "season": "CDFW reports spawning from February to September.",
+      "access": {"shore": "distant", "boat": "conditional", "kayak": "distant"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/yelloweye-rockfish/"
+      ]
+    },
+    "cowcod": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [236, 1610], "depth_basis": "usual adult depths",
+      "value": "Adults occupy deep rock near steep drops.",
+      "overlap": {"soft": "Young fish also use soft bottom."},
+      "season": "Spawning peaks from January through March.",
+      "access": {"shore": "distant", "boat": "conditional", "kayak": "distant"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/cowcod/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish"
+      ]
+    },
+    "bronzespotted": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [246, 1362], "depth_basis": "reported adults, 75–415 m",
+      "value": "Adults live around steep rock outcrops and boulders.",
+      "overlap": {},
+      "season": null,
+      "access": {"shore": "distant", "boat": "conditional", "kayak": "distant"},
+      "note": "The council profile gives no movement or reproductive timing. Leave the season unknown.",
+      "sources": [
+        "https://cd1-www.fisheries.noaa.gov/s3/fileserve?filepath=2026-02%2Fam-37-fpa-analysis-01-2026.pdf#page=119",
+        "https://www.pcouncil.org/documents/groundfish-fmp-appendix-b-part-2/#page=78"
+      ]
+    },
+    "copper": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 600], "depth_basis": "CDFW primary",
+      "value": "Adults stay close to nearshore rock and kelp.",
+      "overlap": {"soft": "Some juveniles occupy sediment before moving onto reefs."},
+      "season": "January–April spawning peaks in February.",
+      "access": {"shore": "conditional", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/copper-rockfish/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "bocaccio": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [250, 750], "depth_basis": "common adults",
+      "value": "Adult schools move into deeper water over rock or rubble.",
+      "overlap": {"soft": "Juveniles occur over sediment as well as rock."},
+      "season": "Spawning spans December–April and peaks in January and February.",
+      "access": {"shore": "reported", "boat": "conditional", "kayak": "distant"},
+      "note": "Historical pier records are for young fish. Adults normally live deeper.",
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/bocaccio-rockfish/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://files.eric.ed.gov/fulltext/ED156521.pdf#page=116"
+      ]
+    },
+    "chilipepper": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [164, 820], "depth_basis": "most survey catches, 50–250 m",
+      "value": "Schools use steep rock and boulders on the shelf and slope.",
+      "overlap": {"soft": "Adults also use sand and mud.", "open": "Small juveniles occur in the upper water column."},
+      "season": "Spawning peaks in December and January.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "distant"},
+      "sources": [
+        "https://www.pcouncil.org/documents/groundfish-fmp-appendix-b-part-2/#page=87",
+        "https://marinespecies.wildlife.ca.gov/chilipepper-rockfish/"
+      ]
+    },
+    "black": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 1200], "depth_basis": "CDFW primary",
+      "value": "Adults school above prominent reefs and sometimes rest on rock.",
+      "overlap": {"soft": "Juveniles use soft bottom."},
+      "season": "In California, spawning peaks in February.",
+      "access": {"shore": "conditional", "boat": "reported", "kayak": "conditional"},
+      "note": "CDFW describes most fish as shallower than 240 ft despite the wide range.",
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/black-rockfish/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "blue": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 300], "depth_basis": "CDFW primary",
+      "value": "Schools hold above rock, both inside and outside kelp beds.",
+      "overlap": {"soft": "Juveniles also use soft ground."},
+      "season": "Most spawning occurs from November to March.",
+      "access": {"shore": "conditional", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/blue-rockfish/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "gopher": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 180], "depth_basis": "CDFW primary",
+      "value": "Gopher rockfish occupy reefs and kelp canopies.",
+      "overlap": {},
+      "season": "Central California spawning peaks in February and March.",
+      "access": {"shore": "conditional", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/gopher-rockfish/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "quillback": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [75, 900], "depth_basis": "CDFW primary",
+      "value": "Adult fish perch on reefs or shelter in rock crevices.",
+      "overlap": {},
+      "season": "Spawning occurs in April–July, especially May and June.",
+      "access": {"shore": "unknown", "boat": "conditional", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/quillback-rockfish/"
+      ]
+    },
+    "cabezon": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 250], "depth_basis": "CDFW primary",
+      "value": "Adults rest in cracks on nearshore reefs and among kelp.",
+      "overlap": {"open": "Early stages can use open water before settling near structure."},
+      "season": "October–March spawning peaks in January. Males guard eggs under rocks.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/cabezon/",
+        "https://files.eric.ed.gov/fulltext/ED156521.pdf#page=30",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=6"
+      ]
+    },
+    "kelp-greenling": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 150], "depth_basis": "CDFW primary",
+      "value": "Rocky shores, jetties and kelp provide shallow cover.",
+      "overlap": {},
+      "season": "Males guard eggs on rock during September–December spawning.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/kelp-greenling/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=6"
+      ]
+    },
+    "abalone": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 197], "depth_basis": "California group from intertidal to 60 m",
+      "value": "California abalones live on rock and boulders, often in kelp habitat.",
+      "overlap": {},
+      "season": "Northern California red abalone moved deeper in summer and shallower in winter in one study.",
+      "access": {"shore": "conditional", "boat": "conditional", "kayak": "conditional"},
+      "note": "Group overview for identification only. Individual species occupy different depths.",
+      "sources": [
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=29484&inline=#page=1",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Invertebrates",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=29484&inline=#page=6"
+      ]
+    },
+    "barred-surfperch": {
+      "group": "surf", "mode": "Shore", "checked_at": "2026-12-11",
+      "depth_ft": [0, 240], "depth_basis": "CDFW primary",
+      "value": "Sandy surf is the main habitat, especially on the central and southern coast.",
+      "overlap": {"soft": "Fish may move near estuaries, river mouths and bays to reproduce."},
+      "season": "Mating occurs in winter. Females give birth in summer.",
+      "access": {"shore": "reported", "boat": "unknown", "kayak": "unknown"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-fishery/"
+      ]
+    },
+    "brown-rockfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 420], "depth_basis": "CDFW primary",
+      "value": "Rock and kelp provide a useful starting point even on low reefs.",
+      "overlap": {"soft": "Both juveniles and adults also occupy low-relief sediment."},
+      "season": "Spawning peaks in December and January.",
+      "access": {"shore": "conditional", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/brown-rockfish/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "china-rockfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [36, 420], "depth_basis": "CDFW primary",
+      "value": "Adults remain close to rocky reefs and kelp, sometimes on a single reef for years.",
+      "overlap": {},
+      "season": "Northern and central California spawning runs January–June.",
+      "access": {"shore": "unknown", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/china-rockfish/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "corbina": {
+      "group": "surf", "mode": "Shore", "checked_at": "2026-12-11",
+      "depth_ft": [0, 45], "depth_basis": "CDFW primary",
+      "value": "Shallow, wave-washed sand supports fish throughout life.",
+      "overlap": {"soft": "Shallow bays also provide habitat."},
+      "season": "A Southern California study found large adults in deeper water from November to April.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/california-corbina/",
+        "https://marinespecies.wildlife.ca.gov/california-corbina/the-species/",
+        "https://marinespecies.wildlife.ca.gov/california-corbina/the-fishery/"
+      ]
+    },
+    "grass-rockfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 150], "depth_basis": "CDFW primary",
+      "value": "Both stages shelter in shallow rock crevices and kelp.",
+      "overlap": {},
+      "season": "January–March spawning peaks in January.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/grass-rockfish/",
+        "https://files.eric.ed.gov/fulltext/ED156521.pdf#page=25",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "jacksmelt": {
+      "group": "surf", "mode": "Shore", "checked_at": "2026-12-11",
+      "depth_ft": [5, 50], "depth_basis": "common nearshore schooling depths",
+      "value": "Shallow schools occur along sandy beaches where shore anglers encounter them.",
+      "overlap": {"soft": "Schools also enter bays and estuaries.", "rock": "Some schools use the kelp canopy."},
+      "season": "Spawning peaks from fall into spring. Eggs attach to vegetation.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/jacksmelt/",
+        "https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing"
+      ]
+    },
+    "kelp-rockfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 150], "depth_basis": "CDFW primary",
+      "value": "Kelp beds provide cover from the canopy down to the rocks.",
+      "overlap": {},
+      "season": "Winter storms can send fish slightly deeper or into rock cavities.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/kelp-rockfish/",
+        "https://www.pcouncil.org/documents/groundfish-fmp-appendix-b-part-2/#page=112",
+        "https://files.eric.ed.gov/fulltext/ED156521.pdf#page=25",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "olive-rockfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 480], "depth_basis": "CDFW primary",
+      "value": "The kelp water column and nearby hard structures provide cover.",
+      "overlap": {"soft": "Some juveniles occupy soft bottom."},
+      "season": "Spawning peaks in January. New arrivals appear in kelp from April.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/olive-rockfish/",
+        "https://www.pcouncil.org/documents/groundfish-fmp-appendix-b-part-2/#page=118",
+        "https://files.eric.ed.gov/fulltext/ED156521.pdf#page=25",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "redtail-surfperch": {
+      "group": "surf", "mode": "Shore", "checked_at": "2026-12-11",
+      "depth_ft": [0, 60], "depth_basis": "CDFW primary",
+      "value": "Redtail use the surf along northern sandy beaches.",
+      "overlap": {"soft": "Fish may move near estuaries, river mouths and bays to reproduce."},
+      "season": "Mating occurs in winter. Females give birth in summer.",
+      "access": {"shore": "reported", "boat": "unknown", "kayak": "unknown"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-fishery/"
+      ]
+    },
+    "rosy-rockfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [50, 420], "depth_basis": "CDFW primary",
+      "value": "Adults hold close to rock on mixed reefs.",
+      "overlap": {"soft": "Juveniles also use sediment and adults can occur among rock and sand."},
+      "season": "Spawning peaks in May in Southern California and June farther north.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/rosy-rockfish/",
+        "https://www.pcouncil.org/documents/groundfish-fmp-appendix-b-part-2/#page=132",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "sanddab": {
+      "group": "soft", "checked_at": "2026-12-11",
+      "depth_ft": [120, 300], "depth_basis": "most abundant, approximate CDFW band",
+      "value": "Pacific sanddabs favor deeper sand after settlement.",
+      "overlap": {"open": "Larvae drift offshore before settling."},
+      "season": "California spawning peaks in August.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "unknown"},
+      "note": "The interval describes Pacific sanddab only within the broader sanddab category.",
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/pacific-sanddab/",
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://www.pcouncil.org/documents/groundfish-fmp-appendix-b-part-2/#page=47",
+        "https://files.eric.ed.gov/fulltext/ED156521.pdf#page=35"
+      ]
+    },
+    "scorpionfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 600], "depth_basis": "CDFW primary",
+      "value": "Both stages are most abundant on hard structures such as reefs.",
+      "overlap": {"soft": "Adults also occupy sand and mud."},
+      "season": "Adults gather to spawn in late spring and early summer. Many return to shallower water afterward.",
+      "access": {"shore": "conditional", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/california-scorpionfish/",
+        "https://www.pcouncil.org/documents/groundfish-fmp-appendix-b-part-2/#page=83",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=164527#page=34"
+      ]
+    },
+    "starry-rockfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [80, 900], "depth_basis": "CDFW primary",
+      "value": "Offshore reefs provide the hard surfaces and crevices this fish uses.",
+      "overlap": {},
+      "season": "Spawning runs February–July in the south and April–May on the central coast.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "unknown"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/starry-rockfish/",
+        "https://www.pcouncil.org/documents/groundfish-fmp-appendix-b-part-2/#page=149",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    },
+    "striped-bass": {
+      "group": "surf", "mode": "Shore", "checked_at": "2026-12-11",
+      "depth_ft": [0, 98], "depth_basis": "California coastal profile, 0–30 m",
+      "value": "The coastal selector follows migrating stripers along sandy beaches.",
+      "overlap": {"soft": "Bays and estuaries hold much of the population.", "rock": "Some fish hold over submerged reefs in San Francisco Bay."},
+      "season": "Spring spawning takes fish upriver. Some reach the ocean in summer.",
+      "access": {"shore": "reported", "boat": "reported", "kayak": "conditional"},
+      "sources": [
+        "https://www.waterboards.ca.gov/water_issues/programs/swamp/docs/coast_study/bog2012may/apx1.pdf#page=6",
+        "https://wildlife.ca.gov/Fishing/Inland/Striped-Bass",
+        "https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing",
+        "https://marinespecies.wildlife.ca.gov/striped-bass/"
+      ]
+    },
+    "surfperch": {
+      "group": "surf", "mode": "Shore", "checked_at": "2026-12-11",
+      "depth_ft": [0, 240], "depth_basis": "combined CDFW primary bands for barred and redtail",
+      "value": "Both fish use sandy beaches, so this selector follows the surf zone.",
+      "overlap": {"soft": "Fish may move near estuaries, river mouths and bays to reproduce."},
+      "season": "Mating occurs in winter. Females give birth in summer.",
+      "access": {"shore": "reported", "boat": "unknown", "kayak": "unknown"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-species/",
+        "https://marinespecies.wildlife.ca.gov/barred-surfperch-and-redtail-surfperch/the-fishery/"
+      ]
+    },
+    "yellowtail-rockfish": {
+      "group": "rock", "checked_at": "2026-12-11",
+      "depth_ft": [0, 1800], "depth_basis": "CDFW primary",
+      "value": "Adults swim in midwater above hard bottom, distinct from California yellowtail.",
+      "overlap": {"open": "Young fish stay nearer the surface before moving over deeper reefs."},
+      "season": "CDFW reports spawning from January to May.",
+      "access": {"shore": "distant", "boat": "reported", "kayak": "unknown"},
+      "sources": [
+        "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish",
+        "https://marinespecies.wildlife.ca.gov/yellowtail-rockfish/",
+        "https://www.ccfrp.org/_files/ugd/daae59_e37c3994797e4a9ab871e037669b0c23.pdf#page=42"
+      ]
+    }
+  }
+}
