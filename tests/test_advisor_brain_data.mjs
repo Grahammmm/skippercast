@@ -275,3 +275,23 @@ test('the Pacific bonito card matches the CDFW 2001 and 2008 status reports read
   assert.deepEqual(card.diet.measured, []);
   assert.match(card.diet.not_measured.said, /^No Central stomach study was reviewed\..*without amounts/);
 });
+
+// Wave 2 ws (AGE-2378): white seabass from a pier, jetty or breakwater. The card is the reviewed first-set card; it gains
+// only a diet row, from CDFW's White Seabass Enhanced Status Report (the species, 1.4.2), re-read 2026-12-12.
+test('the white seabass card gains a not-measured diet row from the CDFW species page read 2026-12-12; its drivers are unchanged', () => {
+  const card = CARD.get('white-seabass');
+  const SPECIES = 'https://marinespecies.wildlife.ca.gov/white-seabass/the-species/';
+  assert.deepEqual(card.diet.measured, []);
+  // "opportunistic feeders on a variety of pelagic fish and invertebrate species including northern anchovy, jack
+  // mackerel, Pacific mackerel, Pacific sardine, as well as market squid, other small fishes, and pelagic red crabs when available"
+  assert.match(card.diet.not_measured.said, /^No measured stomach study of white seabass from Central California was reviewed\. CDFW calls them opportunistic feeders/);
+  for (const prey of ['northern anchovy', 'jack mackerel', 'Pacific mackerel', 'Pacific sardine', 'market squid', 'pelagic red crabs']) assert.ok(card.diet.not_measured.said.includes(prey), prey);
+  assert.match(card.diet.not_measured.said, /without amounts\.$/);
+  assert.deepEqual([card.diet.not_measured.sources, card.diet.not_measured.checked_at], [[SPECIES], '2026-12-12']);
+  // The drivers the Friend and the FB03 catalog read are the 12-05 card's: spring-summer months, no tide effect (so no
+  // shore timing), squid first.
+  assert.deepEqual(card.drivers.season.fit.months, [4, 5, 6, 7, 8, 9]);
+  assert.equal(card.drivers.tide_current.fit.effect, 'none');
+  assert.match(card.drivers.bait.value, /^Squid first/);
+  assert.deepEqual([card.advisor_key, card.regulations_ref], ['white-seabass', 'white-seabass'], 'the rules table key');
+});

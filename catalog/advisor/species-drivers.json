@@ -54,6 +54,7 @@
     {
       "id": "white-seabass", "name": "White seabass", "advisor_key": "white-seabass", "regulations_ref": "white-seabass",
       "region_groups": ["Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of white seabass from Central California was reviewed. CDFW calls them opportunistic feeders on pelagic fish and invertebrates, including northern anchovy, jack mackerel, Pacific mackerel, Pacific sardine and market squid, other small fishes, and pelagic red crabs when available, without amounts.", "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/"], "checked_at": "2026-12-12"}},
       "drivers": {
         "season": {"value": "Spring and summer: as the water warms they rise toward the surface, which makes them easier to catch in spawning season; in late summer they move northwest past Point Arguello.", "fit": {"months": [4, 5, 6, 7, 8, 9]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
         "depth": {"value": "Mostly nearshore, and in spring and summer also in schools at or near the surface several miles offshore; CDFW's life-history range is 0-400 ft.", "fit": {"ft": [0, 400]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/", "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},

@@ -103,4 +103,10 @@ test('Fish Brain FB03: 1,764 choices; only Morro Bay private-boat reef fish get 
   assert.equal(cat.catalogChoice('morro-bay', 'bonito', 'pier').support, 'seasonal-card');
   for (const [r, m] of [['morro-bay', 'shore'], ['morro-bay', 'private_boat'], ['morro-bay', 'kayak'], ['crescent-city', 'pier'], ['san-diego', 'pier']])
     assert.equal(cat.catalogChoice(r, 'bonito', m).support, 'insufficient-evidence', `${r}/${m}`);
+  // Wave 2 ws: white seabass from a Central pier too (CDFW: larger juveniles are caught off piers and jetties; neither
+  // CDFG beach guide lists it), so a Central shore or kayak still gets no call; the Central boats keep their card.
+  assert.equal(cat.catalogChoice('morro-bay', 'white-seabass', 'pier').support, 'seasonal-card');
+  assert.equal(cat.catalogChoice('morro-bay', 'white-seabass', 'private_boat').support, 'seasonal-card');
+  for (const [r, m] of [['morro-bay', 'shore'], ['morro-bay', 'kayak'], ['crescent-city', 'pier'], ['san-diego', 'pier']])
+    assert.equal(cat.catalogChoice(r, 'white-seabass', m).support, 'insufficient-evidence', `${r}/${m}`);
 });

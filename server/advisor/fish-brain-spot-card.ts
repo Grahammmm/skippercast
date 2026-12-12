@@ -135,6 +135,8 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
  * (never a go) until a Central row is confirmed.
  * Wave 2 bn: Pacific bonito from a pier, jetty or breakwater only (CDFW: taken mostly from boats, with occasional
  * catches from piers and jetties; north of Point Conception usually in the fall), through its rules key `bonito`.
+ * Wave 2 ws: white seabass from a pier, jetty or breakwater only (CDFW: larger juveniles are caught off piers and
+ * jetties; neither CDFG beach guide lists it), through its rules key `white-seabass`.
  */
 export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string; on?: readonly string[]}[] = Object.freeze([
   {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
@@ -144,6 +146,7 @@ export const SHORE_FISH: readonly {target: string; species: readonly string[]; c
   {target: 'kelp greenling', species: ['kelp-greenling'], card: 'kelp-greenling', on: ['rocky', 'jetty', 'breakwater']},
   {target: 'California halibut', species: ['halibut'], card: 'halibut', on: ['sand', 'pier']},
   {target: 'Pacific bonito', species: ['bonito'], card: 'bonito', on: ['pier', 'jetty', 'breakwater']},
+  {target: 'white seabass', species: ['white-seabass'], card: 'white-seabass', on: ['pier', 'jetty', 'breakwater']},
   {target: 'jacksmelt', species: ['jacksmelt'], card: 'jacksmelt'},
 ]);
 /** Wave 2 t2: the SHORE_FISH targets a beach or pier of this substrate offers, in SHORE_FISH order. */
