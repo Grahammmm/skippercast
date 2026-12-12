@@ -11,7 +11,7 @@ import speciesPages from '../../../catalog/advisor/species-pages.json' with {typ
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
 import coasts from '../../../catalog/coasts.json' with {type: 'json'};
 import {canonicalSpecies, PROTECTED, speciesCues} from '../vision/species.ts';
-import {exactSpecies} from '../answers/resolve.ts';
+import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
 import {strategyFor} from '../answers/advice.ts';
 import {ruleKeys, isStale} from '../answers/rules.ts';
 import type {RuleRow} from '../answers/rules.ts';
@@ -25,7 +25,7 @@ import {ruleReviewDate, type PageDeps} from './data.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
 
-export const SPECIES_CATCH_DAYS = 14;
+export const SPECIES_CATCH_DAYS = PAGE_CATCH_DAYS;
 export const SPECIES_MAX_AGE = 900;       // 08: edge 15 min
 
 interface SpeciesPage {names: {en: string; es: string}; parent: string | null; description: {en: string; es: string}; sources: string[]}
@@ -165,21 +165,8 @@ ${stale ? html`<p class="adv-warn">${copy.underReviewNote}</p>` : ''}
  * label can still name a member of a broader group, e.g. vermilion. */
 export async function recentCatches(db: D1Database, key: string, from: string, to: string): Promise<string[]> {
   const ports = [...PORT_IDS].filter(id => regionConfig(portRegion(id)));
-  if (!ports.length) return [];
-  const {results} = await db.prepare(`SELECT DISTINCT r.port, json_extract(line.value,'$.species_key') AS species_key,
-        substr(json_extract(line.value,'$.label'),1,40) AS label
-      FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id
-      JOIN json_each(CASE WHEN json_valid(r.counts_json) THEN
-        CASE WHEN json_type(r.counts_json)='array' THEN r.counts_json END END) line
-      WHERE r.port IN (SELECT value FROM json_each(?)) AND r.report_date BETWEEN ? AND ?
-        AND date(r.report_date,'+0 days')=r.report_date
-        AND r.status='published' AND r.verified=1 AND b.status='verified' AND r.source IN ('text','count-board')
-        AND line.key BETWEEN 0 AND 11 AND CASE WHEN line.type='object' THEN
-          json_type(line.value,'$.label')='text' AND
-          ((json_type(line.value,'$.kept')='integer' AND json_extract(line.value,'$.kept')>0)
-           OR (json_type(line.value,'$.released')='integer' AND json_extract(line.value,'$.released')>0)) END`)
-    .bind(JSON.stringify(ports), from, to).all<{port: string; species_key: unknown; label: string}>();
-  const found = new Set(results.filter(r => r.species_key === key || exactSpecies(r.label)?.key === key).map(r => r.port));
+  const lines = await pageCatches(db, ports, from, to);
+  const found = new Set(lines.filter(c => c.key === key || c.exact === key).map(c => c.port));
   return ports.filter(id => found.has(id));
 }
 
