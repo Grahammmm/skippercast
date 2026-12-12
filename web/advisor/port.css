@@ -57,7 +57,7 @@
 .adv-port-hours strong { grid-row: 1; }
 .adv-port-hours li:first-child strong { border-radius: var(--radius-md) 0 0 var(--radius-md); }
 .adv-port-hours li:last-child strong { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
-.adv-port-days strong { border-radius: var(--radius-pill); }
+.adv-port-days strong { border-radius: var(--radius-pill); background: var(--signal); }
 .adv-port-nice strong, .adv-mini.adv-port-nice { background: var(--mint); }
 .adv-port-bumpy strong, .adv-mini.adv-port-bumpy { background: var(--amber); }
 .adv-port-rough strong, .adv-mini.adv-port-rough { background: var(--coral); }

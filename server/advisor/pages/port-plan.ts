@@ -39,8 +39,13 @@ export function portPlan({id, language, now, sunrise, sunset, clock, weather, op
   const daylight = !Number.isFinite(start + end) ? t.untimed : start < end ? t.daylight(times(start, end)) : t.dark;
   // Only a complete, future, daylight block. Beach and launch conditions
   // cannot be inferred from a forecast for a midsize boat offshore.
-  const block = weather.feels === 'nice' || weather.feels === 'bumpy' ?
-    weather.remaining.find(b => b.ride === 'nice' && b.from >= start && b.to < end) : null;
+  const rated = weather.feels === 'nice' || weather.feels === 'bumpy';
+  const available = weather.remaining.filter(b => b.from >= start && b.to < end);
+  const block = rated && available.find(b => b.ride === 'nice');
+  // A Maybe also ends when the last full daylight block starts.
+  const windowStart = block ? block.from : rated ? available.at(-1)?.from ?? null : null;
+  const late = rated && !available.length && Number.isFinite(start + end)
+    ? start < end ? t.late : t.dark : null;
   const hours = block ? t.boatTime(times(block.from, block.to + 1)) : t.noTime;
   const region = portRegion(id) as keyof typeof publicGrounds.regions;
   const place = ground && publicGrounds.regions[region]?.find(p => p.name === ground.name &&
@@ -62,7 +67,7 @@ export function portPlan({id, language, now, sunrise, sunset, clock, weather, op
 <span data-trip-for="pier" hidden>${shore && !shore.closed ? html`${shore.name}. ${daylight}` : ''} ${pierNote}</span>
 <span data-trip-for="kayak" hidden>${kayak && kayak.kind !== 'historic' ? html`${kayak.name}. ${daylight}` : ''} ${paddleNote}</span>`;
   const spots = html`<section class="adv-card adv-spots" aria-labelledby="spots-title">
-<div class="adv-spots-head"><h2 id="spots-title">${t.spots}</h2>${weather.feels === 'rough' ? mode : ''}</div>
+<div class="adv-spots-head"><h2 id="spots-title">${t.spots}</h2>${weather.feels === 'rough' || late ? mode : ''}</div>
 <p data-trip-for="all boat"><strong>${t.boat} ${ground && place ? html`· ${ground.name}` : ''}
 <span data-port-forecast class="adv-mini adv-port-${weather.feels}">${copyFor(language).portRide[weather.feels]}</span></strong>
 ${distance && place ? html`${distance[0]!.toUpperCase()}${distance.slice(1)}. ${t.habitat(new Intl.ListFormat(language).format(place.species.map(fishName)))} ${caution}` : t.noGround}</p>
@@ -88,5 +93,5 @@ ${paddleNote}</p>
 </section>`;
   const evidence = html`<p>${t.accessDate} · ${directory.reviewed_at}.</p>
 ${area ? html`<p>${t.groundGuide} · ${publicGrounds.reviewed_at}. ${t.groundNote}</p>` : ''}`;
-  return {scope: t.scope, mode, idea, spots, cautions, access, evidence, hasWindow: !!block};
+  return {scope: t.scope, mode, idea, spots, cautions, access, evidence, late, windowStart};
 }

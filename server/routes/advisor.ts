@@ -680,7 +680,7 @@ advisorPublic.post('/api/advisor/jobs/media-done', async c => {
 export const pagesDeps: PageDeps = {};
 advisorPublic.use(SITEMAP_PATH, pagesGate);
 
-type Render = (env: Env, language: PageLanguage, settings: ReturnType<typeof advisorSettings>) => Promise<string | {body: string; noStore: boolean} | null>;
+type Render = (env: Env, language: PageLanguage, settings: ReturnType<typeof advisorSettings>) => Promise<string | {body: string; expiresAt: number} | null>;
 
 /** The cache key of a page: path, the resolved language, the build and the pages version. */
 export const pageCacheKey = (url: URL, language: PageLanguage, version: string): Request =>
@@ -706,22 +706,29 @@ async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Pr
     // Include the boundary in the edge key and cap browser reuse even on a hit.
     const clock = pagesDeps.clock ?? Date.now;
     const boundary = /^\/(ports|species)\//.test(url.pathname) ? nextPageHour(clock()) : null;
-    const lifetime = () => boundary === null ? maxAge : Math.min(maxAge, Math.floor((boundary - clock()) / 1000));
+    const lifetime = (until = Infinity) => Math.min(maxAge, Math.floor((Math.min(boundary ?? Infinity, until) - clock()) / 1000));
     const key = pageCacheKey(url, language, boundary === null ? version : `${version}:until${boundary}`);
     const cache = edgeCache();
     try {
       const hit = await cache?.match(key);
-      if (hit && (boundary === null || clock() < boundary)) {
-        const out = tagged(hit, 'hit'), seconds = lifetime();
+      // Keep the original tide/daylight cutoff when serving an edge hit.
+      const expires = hit?.headers.get('Expires');
+      const until = expires ? Date.parse(expires) : Infinity;
+      if (hit && clock() < Math.min(boundary ?? Infinity, until)) {
+        const out = tagged(hit, 'hit'), seconds = lifetime(until);
         if (seconds < maxAge) out.headers.set('Cache-Control', seconds > 0 ? `public, max-age=${seconds}` : 'no-store');
         return out;
       }
     } catch { /* fail open */ }
     if (await overLimit(env.PUBLIC_LIMITER, 'advisor-page:' + clientIP(c.req.raw))) return tooManyRequests();
     const rendered = await render(env, language, settings);
+    const until = rendered && typeof rendered === 'object' ? rendered.expiresAt : undefined;
     const response = rendered === null ? pageResponse(notFoundPage(language, settings, url.pathname.startsWith('/ports/') ? '/ports' : url.pathname, settings.enabled), {status: 404, language})
-      : pageResponse(typeof rendered === 'string' ? rendered : rendered.body, {maxAge: typeof rendered === 'string' || !rendered.noStore ? lifetime() : 0, language});
-    if (response.status === 200 && response.headers.get('Cache-Control') !== 'no-store') await store(cache, key, response.clone(), waitUntil(c));
+      : pageResponse(typeof rendered === 'string' ? rendered : rendered.body, {maxAge: lifetime(until), language});
+    if (response.status === 200 && response.headers.get('Cache-Control') !== 'no-store') {
+      if (until) response.headers.set('Expires', new Date(until).toUTCString());
+      await store(cache, key, response.clone(), waitUntil(c));
+    }
     return tagged(response, 'miss');
   } catch (error) {
     advisorLog('error', 'advisor_page_failed', {reason: String((error as Error)?.message).slice(0, 200)});
@@ -732,7 +739,7 @@ async function servePage(c: Context<AppEnv>, maxAge: number, render: Render): Pr
 const portRoute = (c: Context<AppEnv>): Promise<Response> => {
   const segment = c.req.param('id') ?? '', key = portPageKey(segment);
   if (key && (key !== segment || new URL(c.req.url).pathname.endsWith('/'))) return Promise.resolve(new Response(null, {status: 301, headers: {Location: `/ports/${key}${new URL(c.req.url).search}`, 'Cache-Control': 'public, max-age=86400'}}));
-  return servePage(c, PORT_MAX_AGE, (env, language, settings) => key ? portPage(env, key, language, settings, pagesDeps).then(body => body && {body, noStore: body.includes('<meta name="robots" content="noindex">')}) : Promise.resolve(null)); // noindex only when the day has no conditions
+  return servePage(c, PORT_MAX_AGE, (env, language, settings) => key ? portPage(env, key, language, settings, pagesDeps) : Promise.resolve(null));
 };
 advisorPublic.get('/ports/:id', portRoute); advisorPublic.get('/ports/:id/', portRoute); advisorPublic.get('/ports/', c => servePage(c, PORT_MAX_AGE, () => Promise.resolve(null)));
 

@@ -51,7 +51,7 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
     for (const language of ['en', 'es']) {
       const sms = await dailyFlow({env, db, now, deps, language, media: [], contact: {home_port: port},
         text: language === 'en' ? "What's biting in Morro Bay" : 'Qué está picando en Morro Bay'});
-      const page = await portPage(env, port, language, {publicBase: base, number: null}, deps);
+      const {body: page} = await portPage(env, port, language, {publicBase: base, number: null}, deps);
       const lead = page?.match(/<strong class="adv-port-verdict">([^<]*)<\/strong>/)?.[1];
       assert.ok(lead, 'public port lead is present');
       assert.equal(sms.actions[0].type, 'send_text'); // Action selected, not dispatched.
