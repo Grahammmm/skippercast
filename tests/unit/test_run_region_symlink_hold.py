@@ -74,15 +74,3 @@ def test_run_region_continues_when_select_skipped_nothing_behind_a_symlink(tmp_p
     write_selection(box.out, 'morro-bay', [row('/data/a.tif', 'noaa-bluetopo', 'original_missing')])
     assert box.run(through='mosaic') == 0
     assert box.ran() == ['select', 'mosaic']
-
-
-def test_run_region_passes_the_selected_contour_set_to_the_spacing_check(tmp_path, monkeypatch):
-    monkeypatch.delenv('SC_RELIEF_NORM', raising=False)
-    monkeypatch.delenv('SC_RELIEF_OUT', raising=False)
-    box = Box(tmp_path)
-    seen = []
-    box.cfg.spacing_check = lambda cfg, out, region, **kw: seen.append(kw)
-    write_selection(box.out, 'morro-bay', [row('/data/a.tif', 'noaa-bluetopo', 'original_missing')])
-    assert box.run(through='mosaic') == 0
-    assert box.run('--contour-set', 'm-v1', through='mosaic') in (0, RR.EXIT_HELD)
-    assert seen[0] == {} and {'contour_set': 'm-v1'} in seen

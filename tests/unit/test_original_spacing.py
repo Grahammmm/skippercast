@@ -7,6 +7,7 @@ after select, and --write pins measured spacings without disturbing the rest of 
 """
 import hashlib
 import json
+import shutil
 import subprocess
 
 import pytest
@@ -159,3 +160,47 @@ def test_run_region_preflight_is_set_aware(tmp_path):
     assert RR.unpinned_spacing(cfg, tmp_path / 'b', 'morro-bay', contour_set='m-v1').startswith('morro-bay: 1 selected')
     assert RR.selected_set({'contours': ['--set', 'm-v1']}) == {'contour_set': 'm-v1'}
     assert RR.selected_set({'contours': []}) == {}
+
+
+def real_check_box(tmp_path, monkeypatch, cells):
+    """A driver Box whose default spacing check reads the producer's real original_spacing.py and a copy
+    of the real catalog (<stub>/original_spacing.py, <stub>/../../catalog/sources.json)."""
+    monkeypatch.delenv('SC_RELIEF_NORM', raising=False)
+    monkeypatch.delenv('SC_RELIEF_OUT', raising=False)
+    (tmp_path / 'host').mkdir()
+    box = Box(tmp_path / 'host')
+    assert box.cfg.spacing_check is RR.unpinned_spacing
+    (box.stub_dir / 'original_spacing.py').symlink_to(ROOT / 'scripts' / 'relief' / 'original_spacing.py')
+    (tmp_path / 'catalog').mkdir()
+    shutil.copyfile(ROOT / 'catalog' / 'sources.json', tmp_path / 'catalog' / 'sources.json')
+    coned_table(box.out, 'morro-bay', cells)
+    return box
+
+
+@pytest.mark.parametrize('cells, flags, held', [
+    ([1], (), 1),                           # ft-v3 default: an unpinned 1 m CoNED original stays held
+    ([1], ('--contour-set', 'm-v1'), 0),    # m-v1: the eligible 1 m lattice continues past select
+    ([2], ('--contour-set', 'm-v1'), 1),    # m-v1: an ineligible 2 m lattice is still held
+    ([2, 1], ('--contour-set', 'm-v1'), 1),  # the ineligible one before and after a valid sibling
+    ([1, 2], ('--contour-set', 'm-v1'), 1),
+])
+def test_driver_after_select_uses_the_real_spacing_check(tmp_path, monkeypatch, capsys, cells, flags, held):
+    """The guarded driver itself on real GeoTIFF originals (RETURN 2 on #4312): exit and stages per case."""
+    box = real_check_box(tmp_path, monkeypatch, cells)
+    code = box.run(*flags, through='mosaic')
+    out = capsys.readouterr().out
+    if held:
+        assert code == RR.EXIT_HELD and box.ran() == ['select']
+        assert f'HELD after select: morro-bay: {held} selected originals' in out
+    else:
+        assert code == 0 and box.ran() == ['select', 'mosaic']
+        assert 'HELD' not in out
+
+
+def test_driver_held_on_ft_v3_continues_with_m_v1_on_the_same_out(tmp_path, monkeypatch, capsys):
+    box = real_check_box(tmp_path, monkeypatch, [1])
+    assert box.run(through='mosaic') == RR.EXIT_HELD
+    assert box.run('--contour-set', 'm-v1', through='mosaic') == 0
+    assert box.ran()[-1] == 'mosaic' and box.ran().count('mosaic') == 1
+    assert box.run(through='mosaic') == RR.EXIT_HELD  # dropping the flag holds again
+    assert box.ran().count('mosaic') == 1
