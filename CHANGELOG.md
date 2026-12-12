@@ -391,6 +391,8 @@
 
 - The Text Advisor holds a Comfortable day at Bumpy when a rated hour in the window has long-period swell (2.5 ft at 15 s or longer), and names the earliest such hour, as the brief does; it used to say comfortable (#1494).
 
+- When setting up a boat through Text Advisor, include the boat name and port in your introduction. The assistant will ask for missing details. You can also text “Register my boat” to start the guided steps.
+
 - The phone's rules line starts the registry read and the daily rules read together instead of one after the other, so it can appear after one round-trip; the rule state shown is unchanged (#1480).
 
 - The boat name in the brief's “Comfort rating for …” line is shown cleaned: invisible and control characters are dropped, spaces collapsed and the name cut at 40 characters on a whole character; the stored boat is untouched (#1491).
