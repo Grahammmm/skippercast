@@ -156,6 +156,9 @@ test('wave 2 cw: a free time the periods cover only in part names the uncovered 
   assert.match(at(holed, {start: '05:00', end: '23:00'}, {}).said, /It does not cover 10:00 a\.m\. to 12:00 p\.m\. or 6:00 p\.m\. to 11:00 p\.m\. of your free time, so that part is unknown$/,
     'two stretches, in order');
   assert.doesNotMatch(at(holed, {start: '07:00', end: '10:00'}, {}).said, /does not cover/, 'ending exactly at a period end: fully covered');
+  assert.match(at(holed, {start: '07:00', end: '10:01'}, {}).said, /It does not cover 10:00 a\.m\. to 10:01 a\.m\. of your free time/, 'one minute past it: named');
+  assert.doesNotMatch(at(holed, {start: '12:00', end: '13:00'}, {}).said, /does not cover/, 'starting exactly at a period start: fully covered');
+  assert.match(at(holed, {start: '11:59', end: '13:00'}, {}).said, /It does not cover 11:59 a\.m\. to 12:00 p\.m\. of your free time/, 'one minute before it: named');
   const overlapping = {PZZ645: {...ZONE, periods: [ZONE.periods[0], {...morning, start: '2026-12-10T13:00:00Z'}, ZONE.periods[1]]}};
   assert.doesNotMatch(at(overlapping, {start: '05:00', end: '17:00'}, {}).said, /does not cover/, 'overlapping periods leave no gap');
   const frozen = cwfOf(JSON.parse(feedsOf(DAY, feedCwf({}, {periods: feedCwf().data.periods.map((p, i) => (i === 1 ? {...p, start: 'later'} : p))})).dailyText));
@@ -182,6 +185,16 @@ test('wave 2 cw: every boat and kayak answer on a day with the forecast carries 
     assert.deepEqual(after.map(({marine: _m, ...a}) => a), before, 'advice only: decisions, reasons and windows unchanged');
     const kayak = launch.find(a => a.request.mode === 'kayak');
     assert.deepEqual(kayak.marine.over, ['seas up to 5 ft (your limit 4 ft)'], 'the kayak preset\'s own 4 ft limit');
+  } finally { useReplay(replay1210()); }
+  const short = {PZZ645: {...ZONE, periods: [ZONE.periods[0], {...ZONE.periods[1], end: '2026-12-10T16:00:00Z'}]}};
+  useReplay({...replay1210(), day: {...replay1210().day, cwf: short}});
+  try {
+    const after = await all(), launch = after.filter(a => a.request.mode === 'boat' || a.request.mode === 'kayak');
+    const kayak = launch.find(a => a.request.mode === 'kayak' && a.request.available.end === '12:00');
+    assert.match(kayak.marine.said, /It does not cover 8:00 a\.m\. to 12:00 p\.m\. of your free time, so that part is unknown\. Over your limits where it covers: seas up to 5 ft/,
+      'through the spot card: the kayak preset (7 a.m.-12 p.m.) on a forecast ending at 8 a.m.');
+    assert.ok(launch.every(a => /does not cover/.test(a.marine.said)), 'every launch preset runs past 8 a.m.');
+    assert.deepEqual(after.map(({marine: _m, ...a}) => a), before, 'still advice only with a hole');
   } finally { useReplay(replay1210()); }
 });
 
