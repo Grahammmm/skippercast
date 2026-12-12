@@ -563,10 +563,9 @@ def test_fresh_root_follows_the_host_policy_root_floor(prepared, tmp_path, monke
     for name in ('todo', 'running', 'done', 'failed'):
         (tmp_path / name).mkdir()
     monkeypatch.setattr(fine, 'QUEUE', tmp_path)
-    policy = tmp_path / 'policy.yaml'
-    policy.write_text(json.dumps({'version': 1, 'host_gates': {'root_free_at_least_gb': policy_gb}}))
+    # run_region.root_floor (the shared-loader policy read) is tested in test_run_region; here: --fresh uses it.
+    monkeypatch.setattr(fine.rr, 'root_floor', lambda cfg: (policy_gb * fine.rr.GB, 'host policy'))
     cfg = fine.Config()
-    cfg.host_policy = policy
     cfg.backup_path = str(tmp_path)
     cfg.is_mount = lambda p: p == str(tmp_path)
     cfg.free_bytes = lambda p: 246 * fine.rr.GB if p == cfg.root_path else cfg.backup_floor

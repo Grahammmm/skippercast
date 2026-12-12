@@ -1003,12 +1003,63 @@ def test_each_guard_refuses_before_the_first_stage(box, capsys, trip, guard):
     assert names == [guard]
 
 
-def write_host_policy(box, text):
+STUB_LOADER = '''
+import json
+
+
+class PolicyError(ValueError):
+    pass
+
+
+def _unique(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise PolicyError(f"duplicate policy key: {key}")
+        out[key] = value
+    return out
+
+
+def load_policy(path):
+    # The shared tools/policy/policy.py checks that matter here: version, duplicate keys, required
+    # sections, positive host_gates limits (the real loader also checks lanes, routes and patterns).
+    try:
+        p = json.loads(open(path, encoding="utf-8").read(), object_pairs_hook=_unique)
+        if p["version"] != 1:
+            raise PolicyError("unsupported policy version")
+        for key in ("accounts", "lanes", "routes", "pin_reroutes", "priority", "bundle", "dispatcher",
+                    "github_budget", "host_gates"):
+            p[key]
+        for value in p["host_gates"].values():
+            if not isinstance(value, list) and (type(value) is not int or value <= 0):
+                raise PolicyError("invalid policy limit: host_gates")
+        return p
+    except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise PolicyError(f"cannot load delivery policy: {exc}") from exc
+'''
+
+
+def write_host_policy(box, text, loader=True):
+    # Next to the policy, as on the host: tools/policy/policy.yaml + tools/policy/policy.py.
     box.cfg.host_policy.write_text(text, encoding='utf-8')
+    if loader:
+        (box.cfg.host_policy.parent / 'policy.py').write_text(STUB_LOADER, encoding='utf-8')
 
 
-def host_floor(gb):
-    return json.dumps({'version': 1, 'host_gates': {'mapgate_cpu_below_percent': 25, 'root_free_at_least_gb': gb}})
+def host_policy_doc(gb, cpu=25):
+    return {'version': 1, 'accounts': {}, 'lanes': {}, 'routes': {}, 'pin_reroutes': {}, 'priority': [],
+            'bundle': {}, 'dispatcher': {}, 'github_budget': {},
+            'host_gates': {'mapgate_cpu_below_percent': cpu, 'root_free_at_least_gb': gb}}
+
+
+def host_floor(gb, **changes):
+    doc = host_policy_doc(gb)
+    for key, value in changes.items():
+        if value is None:
+            del doc[key]
+        else:
+            doc[key] = value
+    return json.dumps(doc)
 
 
 def test_root_floor_follows_the_host_policy_mapgate_admits_on(box, capsys):
@@ -1031,9 +1082,18 @@ def test_a_higher_host_policy_root_floor_also_holds(box):
     assert [n for n, ok, _ in RR.check_guards(box.cfg, box.out, None) if not ok] == ['disk-root']
 
 
-def test_a_restored_host_policy_floor_stops_a_running_build_before_its_next_stage(box, capsys, monkeypatch):
+@pytest.mark.parametrize('rewrite,why', [
+    (host_floor(250), 'host policy'),
+    (host_floor(225, version=2), 'built-in; host policy not accepted: PolicyError: cannot load delivery policy: unsupported policy version'),
+    (host_floor(225, lanes=None), "built-in; host policy not accepted: PolicyError: cannot load delivery policy: 'lanes'"),
+], ids=['restored-250', 'unsupported-version', 'missing-section'])
+def test_a_restored_or_invalid_host_policy_stops_a_running_build_before_its_next_stage(
+        box, capsys, monkeypatch, rewrite, why):
     # Contract: the policy is read at every stage boundary, so its own restore (225 -> 250) reaches a
-    # running build. Bug caught: reading the policy once at start (or caching it in Config).
+    # running build, and a rewrite the shared loader rejects (mapgate HOLDs on it) brings back the
+    # built-in 250 GB floor instead of keeping or admitting the lower one. Bugs caught: reading the policy
+    # once at start (or caching it in Config); Sol RETURN 1511c40e: a version-2 policy with root 225 that
+    # mapgate refuses still admitted a running build at 246 GB.
     write_host_policy(box, host_floor(225))
     box.free['/'] = 246 * RR.GB
     calls = {'n': 0}
@@ -1042,7 +1102,7 @@ def test_a_restored_host_policy_floor_stops_a_running_build_before_its_next_stag
     def check(cfg, out, norm, inputs=(), **kwargs):
         calls['n'] += 1
         if calls['n'] == 3:  # checks: start, before select, before mosaic
-            write_host_policy(box, host_floor(250))
+            write_host_policy(box, rewrite)
         return real_check(cfg, out, norm, inputs, **kwargs)
 
     monkeypatch.setattr(RR, 'check_guards', check)
@@ -1050,27 +1110,42 @@ def test_a_restored_host_policy_floor_stops_a_running_build_before_its_next_stag
     assert box.ran() == ['select']
     out = capsys.readouterr().out
     assert 'refused before mosaic' in out
-    assert '246 GB free on / (floor 250 GB, host policy)' in out
+    assert f'246 GB free on / (floor 250 GB, {why})' in out
 
 
-@pytest.mark.parametrize('text,why', [
-    (None, 'built-in'),
-    (host_floor(199), "built-in; host policy value 199 ignored (whole GB >= 200 only)"),
-    (host_floor('225'), "built-in; host policy value '225' ignored (whole GB >= 200 only)"),
-    (host_floor(True), 'built-in; host policy value True ignored (whole GB >= 200 only)'),
-    (host_floor(225.5), 'built-in; host policy value 225.5 ignored (whole GB >= 200 only)'),
-    ('{"host_gates": {}}', 'built-in; host policy unreadable: KeyError'),
-    ('{"host_gates": ', 'built-in; host policy unreadable: JSONDecodeError'),
-    ('[]', 'built-in; host policy unreadable: TypeError'),
-], ids=['absent', 'below-min', 'string', 'bool', 'float', 'no-key', 'broken-json', 'not-object'])
-def test_a_missing_or_unusable_host_policy_keeps_the_built_in_250_gb_floor(box, text, why):
-    # Contract: only a whole number >= 200 GB replaces the 250 GB floor; anything else keeps it and
-    # says why. Bug caught: a typo, a quoted number or a truncated rewrite dropping the root floor.
+@pytest.mark.parametrize('text,loader,why', [
+    (None, True, 'built-in'),
+    (host_floor(199), True, "built-in; host policy value 199 ignored (whole GB >= 200 only)"),
+    (host_floor('225'), True, "built-in; host policy not accepted: PolicyError: cannot load delivery policy: invalid policy limit: host_gates"),
+    (host_floor(True), True, "built-in; host policy not accepted: PolicyError: cannot load delivery policy: invalid policy limit: host_gates"),
+    (host_floor(225.5), True, "built-in; host policy not accepted: PolicyError: cannot load delivery policy: invalid policy limit: host_gates"),
+    (host_floor(225, version=2), True, 'built-in; host policy not accepted: PolicyError: cannot load delivery policy: unsupported policy version'),
+    (host_floor(225, accounts=None), True,
+     "built-in; host policy not accepted: PolicyError: cannot load delivery policy: 'accounts'"),
+    (host_floor(225)[:-1] + ', "version": 1}', True,
+     'built-in; host policy not accepted: PolicyError: cannot load delivery policy: duplicate policy key: version'),
+    (json.dumps(host_policy_doc(225, cpu=101)), True,
+     'built-in; host policy not accepted: ValueError: invalid host_gates CPU percentage'),
+    (json.dumps({**host_policy_doc(225), 'host_gates': {'root_free_at_least_gb': 225}}), True,
+     "built-in; host policy not accepted: KeyError: 'mapgate_cpu_below_percent'"),
+    (host_floor(225), False,
+     'built-in; host policy not accepted: ImportError: shared policy loader policy.py not found next to the policy'),
+    ('{"host_gates": ', True, 'built-in; host policy not accepted: PolicyError: cannot load delivery policy: '),
+    ('[]', True, 'built-in; host policy not accepted: PolicyError: cannot load delivery policy: '),
+], ids=['absent', 'below-min', 'string', 'bool', 'float', 'version-2', 'missing-section', 'duplicate-key',
+        'cpu-out-of-range', 'cpu-missing', 'no-shared-loader', 'broken-json', 'not-object'])
+def test_a_missing_or_unaccepted_host_policy_keeps_the_built_in_250_gb_floor(box, text, loader, why):
+    # Contract: only a policy the shared delivery-policy loader accepts (as mapgate loads it), with a valid
+    # CPU gate and a whole root floor >= 200 GB, replaces the 250 GB floor; anything else keeps it and says
+    # why. Bugs caught: a typo, a quoted number or a truncated rewrite dropping the root floor; Sol RETURN
+    # 1511c40e: an unsupported version, a missing section or a duplicate key that mapgate HOLDs on lowering it.
     if text is not None:
-        write_host_policy(box, text)
+        write_host_policy(box, text, loader=loader)
     box.free['/'] = 249_000_000_000
     checks = {name: (ok, detail) for name, ok, detail in RR.check_guards(box.cfg, box.out, None)}
-    assert checks['disk-root'] == (False, f'249 GB free on / (floor 250 GB, {why})')
+    ok, detail = checks['disk-root']
+    assert not ok and detail.startswith(f'249 GB free on / (floor 250 GB, {why}')
+    assert RR.root_floor(box.cfg)[0] == 250 * RR.GB
     box.cfg.host_policy = None
     assert RR.root_floor(box.cfg) == (250 * RR.GB, 'built-in')
 

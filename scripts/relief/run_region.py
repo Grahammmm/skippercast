@@ -65,8 +65,10 @@ Before every stage (and so before the first) the run is refused, exit 3, while a
   (a backup path that is not a mounted filesystem counts as under the floor, whatever the
   free space of the directory's parent filesystem is). The root floor is the host delivery policy's
   ``host_gates.root_free_at_least_gb`` in ``~/agent-work/tools/policy/policy.yaml`` (the floor mapgate
-  admits on, so a temporary policy change reaches running builds too) when it is a whole number of
-  at least 200 GB; otherwise (absent, unreadable, out of range) 250 GB;
+  admits on, so a temporary policy change reaches running builds too) when the shared loader next to
+  it (``policy.py`` ``load_policy``, as mapgate loads it) accepts the policy, its CPU gate is valid and
+  the floor is a whole number of at least 200 GB; otherwise (absent, no loader, rejected, out of range)
+  250 GB;
 * ``--out`` or the effective normalized cache (``--norm``, else ``$SC_RELIEF_NORM`` even when
   empty, i.e. the working directory, else the built-in default) is, or resolves to, a path under
   ``/mnt/privatevault``;
@@ -178,7 +180,7 @@ RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config', 'survey_seams', 'node
 RECORD_METADATA = ('coarse_source', 'coarse_date', 'norm')
 GB = 10 ** 9
 ROOT_FLOOR_MIN_GB = 200  # a host policy root floor under this is ignored (built-in floor applies)
-HOST_POLICY = Path.home() / 'agent-work' / 'tools' / 'policy' / 'policy.yaml'  # JSON text, read by mapgate too
+HOST_POLICY = Path.home() / 'agent-work' / 'tools' / 'policy' / 'policy.yaml'  # loaded by policy.py next to it, as mapgate does
 STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
 
 EXIT_USAGE = 2  # also: region.py reports an unknown stage with 2
@@ -210,16 +212,28 @@ def root_floor(cfg):
     """``(bytes, source)``: the host delivery policy's ``host_gates.root_free_at_least_gb`` (decimal GB,
     the floor mapgate admits on) when it is a whole number from ROOT_FLOOR_MIN_GB up, else ``cfg.root_floor``.
     One host floor: a temporary policy change (e.g. 250 -> 225 GB, restored by its own job) reaches running
-    and new builds alike instead of mapgate starting a run this guard then refuses."""
+    and new builds alike instead of mapgate starting a run this guard then refuses.
+    The policy is accepted only through the shared delivery-policy loader that mapgate uses (``policy.py``
+    ``load_policy`` next to the policy file: version, required sections, duplicate keys, limits) plus mapgate's
+    own host_gates checks, so a policy mapgate HOLDs on can never lower this floor; a missing loader, any
+    loader rejection or an invalid gate keeps the built-in floor (fail closed)."""
     path = cfg.host_policy
-    if path is None:
+    if path is None or not os.path.lexists(path):
         return cfg.root_floor, 'built-in'
     try:
-        value = json.loads(Path(path).read_text(encoding='utf-8'))['host_gates']['root_free_at_least_gb']
-    except FileNotFoundError:
-        return cfg.root_floor, 'built-in'
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        return cfg.root_floor, f'built-in; host policy unreadable: {type(exc).__name__}'
+        source = Path(path).resolve(strict=True).parent / 'policy.py'
+        spec = importlib.util.spec_from_file_location('_sc_host_delivery_policy', source)
+        if spec is None or spec.loader is None or not source.is_file():
+            raise ImportError('shared policy loader policy.py not found next to the policy')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        gates = module.load_policy(Path(path))['host_gates']
+        cpu, value = gates['mapgate_cpu_below_percent'], gates['root_free_at_least_gb']
+        if type(cpu) is not int or not 0 < cpu <= 100:
+            raise ValueError('invalid host_gates CPU percentage')
+    except Exception as exc:  # the loader raises its own PolicyError (a ValueError) or anything a bad file causes
+        why = ' '.join(str(exc).split())[:120]
+        return cfg.root_floor, f'built-in; host policy not accepted: {type(exc).__name__}: {why}'
     if isinstance(value, bool) or not isinstance(value, int) or value < ROOT_FLOOR_MIN_GB:
         return cfg.root_floor, f'built-in; host policy value {value!r} ignored (whole GB >= {ROOT_FLOOR_MIN_GB} only)'
     return value * GB, 'host policy'
