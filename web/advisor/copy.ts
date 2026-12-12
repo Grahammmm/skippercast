@@ -486,7 +486,7 @@ export interface PageCopy {
   askFriend: string; askFriendOff: string; howWeKnow: string; marineForecast: string; portAdvisory: string;
   noForecast: string; checkForecast: string;
   modelAge: (hours: number) => string;
-  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string;
+  ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; readingMissing: string;
   uncheckedAlerts: string; comfortNote: string; fishingNote: string; biteHint: (names: string) => string;
   rideBasis: (hours: string) => string; limitedRide: string; afterHours: string;
   bumpierBy: (time: string) => string; noWindow: string;
@@ -494,7 +494,7 @@ export interface PageCopy {
   tripIdeaHeading: string; tripSkip: (day: string | null | undefined) => string; tripUnknown: string;
   portThunder: string; forecastHeld: string; noLaterDays: string; noSeasons: string;
   nextDaysHeading: string; betterDay: (date: string) => string; noBetterDay: string;
-  portPlanHeading: string; portPlanNote: string; portAccessLink: string;
+  portPlanHeading: string; portPlanNote: string;
   portRide: Record<'nice' | 'bumpy' | 'rough' | 'unknown', string>;
   portFeel: Record<'nice' | 'bumpy' | 'rough' | 'unknown', string>;
   portVerdict: Record<'go' | 'maybe' | 'skip' | 'unknown', string>;
@@ -579,6 +579,7 @@ const PAGES_EN: PageCopy = {
   modelAge: hours => `The older wind or wave forecast was ${hours} h old at the time shown above.`,
   rideBasis: hours => `Wind, swell and comfort · ${hours} · midsize boat`,
   limitedRide: 'The comfort estimate is limited. We’re missing a wind chop reading or a fresh second forecast. The highest we’ll show is 6.',
+  readingMissing: 'No current reading here. Check the station.',
   afterHours: 'Today’s daytime forecast has ended. Check the next few days.',
   bumpierBy: time => `Expect a bumpier ride by ${time}.`,
   noWindow: 'Boat outlook only. Check the entrance, beach or pier locally.',
@@ -600,7 +601,6 @@ const PAGES_EN: PageCopy = {
   noBetterDay: 'No clearly better day in the current forecast.',
   portPlanHeading: 'Plan the trip',
   portPlanNote: 'Use the map to check fishing areas, access and nearby protected areas. Confirm the launch and any harbor or bar restrictions locally.',
-  portAccessLink: 'Regional harbor and access information',
   portAdvisory: 'There’s a marine advisory for this area today.',
   portRide: {nice: 'Nice', bumpy: 'Bumpy', rough: 'Rough', unknown: 'Unknown'},
   portFeel: {nice: 'Wind and waves look manageable for a midsize boat.', bumpy: 'Wind and waves could make for a bumpy ride.', rough: 'Expect a rough ride in a midsize boat.', unknown: 'We can’t confirm a comfortable window. Check conditions before leaving.'},
@@ -744,6 +744,7 @@ const PAGES_ES: PageCopy = {
   modelAge: hours => `El pronóstico más antiguo de viento u oleaje tenía ${hours} h a la hora indicada arriba.`,
   rideBasis: hours => `Viento, oleaje y comodidad · ${hours} · lancha mediana`,
   limitedRide: 'La comodidad es una estimación limitada. Faltan datos del oleaje local o un segundo pronóstico reciente. El máximo es 6.',
+  readingMissing: 'No hay datos actuales aquí. Consulta la estación.',
   afterHours: 'Ya terminó el pronóstico diurno de hoy. Mira los próximos días.',
   bumpierBy: time => `Se espera más movimiento para las ${time}.`,
   noWindow: 'Solo para embarcaciones. Confirma cómo están la entrada, la playa o el muelle.',
@@ -765,7 +766,6 @@ const PAGES_ES: PageCopy = {
   noBetterDay: 'El pronóstico actual no muestra un día claramente mejor.',
   portPlanHeading: 'Planea tu salida',
   portPlanNote: 'Consulta el mapa para ver zonas de pesca, accesos y áreas protegidas cercanas. Confirma el acceso a la rampa y las restricciones locales en la entrada.',
-  portAccessLink: 'Información de puertos y acceso de la región',
   portAdvisory: 'Hay un aviso marino para esta zona hoy.',
   portRide: {nice: 'Cómodo', bumpy: 'Movido', rough: 'Duro', unknown: 'Sin datos'},
   portFeel: {nice: 'El viento y el oleaje parecen manejables para una lancha mediana. Revisa la rampa antes de salir.', bumpy: 'Con ese viento y oleaje, el viaje podría ser movido.', rough: 'Espera un viaje duro en una lancha mediana.', unknown: 'No podemos confirmar un horario cómodo. Revisa las condiciones antes de salir.'},
