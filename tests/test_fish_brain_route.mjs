@@ -573,3 +573,30 @@ test('Fish Brain wave 2 js: jacksmelt from every beach and pier; its own rules k
   assert.notEqual(shut.result.decision, 'go');
   assert.match(JSON.stringify(shut.result), /jacksmelt closed on 2026-12-10/);
 });
+
+test('Fish Brain wave 2 wt: the water line reaches the admin only, through GET and POST; a day without SST has none', {skip: sqliteUnavailable || false}, async () => {
+  const {replay1210} = await import('./_fish_brain_replay.mjs');
+  const {useReplay} = await import('../server/advisor/fish-brain-week.ts');
+  const db = setup();
+  const PATH = '/api/admin/fish-brain/spot';
+  const plain = JSON.parse((await get(db, `${PATH}?place=cayucos-pier`, {owner: ADMIN})).text).answers[0];
+  assert.equal('water' in plain, false, 'the pinned day has no SST');
+  const sst = {id: 'sst', name: 'NOAA Geo-Polar Blended night SST, 5 km', url: 'https://coastwatch.noaa.gov/test', sample_at: '2026-12-07T12:00:00Z',
+    checked_at: '2026-12-08T07:00:00Z', retrieved_at: '2026-12-08T07:00:00Z', max_age_hours: 72, near_km: 10, units: 'degree_C',
+    cells: [[-120.925, 35.425, 18.1], [-120.875, 35.375, 19.31]]};
+  useReplay({...replay1210(), day: {...replay1210().day, sst}});
+  try {
+    for (const r of [await get(db, `${PATH}?place=cayucos-pier`, {}), await post(db, PATH, {place: 'cayucos-pier', target: 'striped bass'}, {})]) {
+      assert.ok([401, 403, 404].includes(r.status), `signed out: ${r.status}`);
+      assert.doesNotMatch(r.text, /water|sea surface|Geo-Polar/i);
+    }
+    const got = await get(db, `${PATH}?place=cayucos-pier`, {owner: ADMIN});
+    assert.equal(got.cache, 'private, no-store');
+    const a = JSON.parse(got.text).answers[0];
+    assert.match(a.water.said, /^about 65 F \(18\.1 C\) at the open-coast sea surface within \d km of this place \(satellite analysis for Dec 7, 3 days before your day\); inside the surfperch card's 54-72 F range$/);
+    assert.deepEqual({...a, water: undefined}, {...plain, water: undefined}, 'nothing else in the answer moves');
+    const posted = JSON.parse((await post(db, PATH, {place: 'cayucos-pier', target: 'striped bass'}, {owner: ADMIN})).text).answers[0];
+    assert.match(posted.water.said, /^about 65 F \(18\.1 C\) .*before your day\)$/, 'striped bass: the card gives no range');
+    assert.match(posted.water.card.said, /^No number for the ocean/);
+  } finally { useReplay(replay1210()); }
+});
