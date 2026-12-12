@@ -50,7 +50,8 @@ def _job(region, water, reuse=None):
                     engine_epoch=ENGINE_EPOCH, engine_digest='4' * 64, runtime=parity.engine_runtime(),
                     style=dict(built_with=version, sha256=sha, baked=tokens.digest('baked')))
 
-    return receipts.StageRun(region, 'tiles', build, ('5' if reuse else '3') * 64, scope='public',
+    digest = receipts.stage_digest(receipts.module_code_files(tiles))
+    return receipts.StageRun(region, 'tiles', build, digest, scope='public',
                              upstream=[receipts.Ref.parse(s) for s in tiles.UPSTREAM], target=tiles.TARGET, plan=plan)
 
 
@@ -91,6 +92,41 @@ def test_fresh_receipt_preserves_producer_and_only_verified_artefacts(sealed):
     (old.dir / tile_reuse.TILES[0]).write_bytes(b'drift')
     assert receipts.run_stage(job).state == 'blocked'
     assert (new.dir / tile_reuse.TILES[0]).read_bytes() == b'{}'
+
+
+@pytest.mark.parametrize('change', ['none', 'prior', 'builder', 'assembly'])
+def test_pre_adapter_recipe_requires_both_exact_digests(sealed, tmp_path, monkeypatch, change):
+    old, new, water, path = sealed
+    _parents(new)
+    # Reproduce the code identity on the two pre-adapter producers. Even a
+    # different, internally consistent generation must not authorise reuse.
+    prior = json.loads(path.read_bytes())
+    digest = ('7' * 64 if change == 'prior' else
+              'df570208e010245c64663e6097ee27750c0d7ba43b258ebbf97a14df505113e8')
+    prior['code']['stage_digest'] = digest
+    prior['generation'] = receipts.generation(prior['inputs'], prior['upstream'], digest, prior['params'])
+    path.write_text(json.dumps(prior))
+    if change in ('builder', 'assembly'):
+        original = receipts.module_code_files
+        changed = tmp_path / 'changed.py'
+        changed.write_text('# different pixel recipe, same epoch and parameters')
+        label = tiles.SCRIPT if change == 'builder' else tiles.__name__
+
+        def files(module):
+            return [(name, changed if name == label else source) for name, source in original(module)]
+
+        monkeypatch.setattr(receipts, 'module_code_files', files)
+    pin = receipts.sha256_file(path)
+    result = receipts.run_stage(_job(new, water, [old.out_root.name, pin]))
+    if change == 'none':
+        assert result.exit_code == 0, result.reason
+        doc = receipts.check(new, 'tiles', 'public').receipt
+        assert doc['params']['reused_tiles']['code'] == prior['code']
+        assert doc['outputs'] == prior['outputs']
+    else:
+        assert result.state == 'blocked' and 'tile recipe' in result.reason, result.reason
+        assert not (new.dir / tiles.TARGET).exists()
+    assert receipts.sha256_file(path) == pin
 
 
 @pytest.mark.parametrize(('change', 'why'), [

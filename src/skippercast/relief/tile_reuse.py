@@ -16,10 +16,33 @@ from skippercast.style import parity
 TILES = ('layers/public/tiles/coverage.json', 'layers/public/tiles/relief.pmtiles')
 STAGES = ('select', 'mosaic.public', 'tiles.public')
 
+# Explicit pre-adapter recipe -> installed rendering recipe. The ordinary
+# 4447de85/daff0d90 bake predates equivalent support sampling (#4401), the
+# Trinidad-only light path (#4407, excluded below) and sky batching (#4413).
+# Hash *all* tile code including tiles.py and build_bathy_tiles.py except
+# this non-rendering adapter, so the destination pin is not self-referential.
+# A further change requires a new comparison and review or a fresh bake.
+_COMPATIBLE = {
+    ('df570208e010245c64663e6097ee27750c0d7ba43b258ebbf97a14df505113e8',
+     'b7498804bdb1bf08ca47e372d2657ef850443265d62e3d3a73c27b60e870fcfe'),
+}
+
 
 def _require(condition, why):
     if not condition:
         raise receipts.ReceiptError('tile reuse: ' + why)
+
+
+def _recipe(prior):
+    from skippercast.relief import tiles
+
+    files = receipts.module_code_files(tiles)
+    current = receipts.stage_digest(files)
+    previous = prior['code']['stage_digest']
+    if previous != current:
+        rendering = receipts.stage_digest((key, path) for key, path in files if key != __name__)
+        _require((previous, rendering) in _COMPATIBLE, 'tile recipe changed without reviewed compatibility')
+    return current
 
 
 class _Source(receipts.Region):
@@ -100,7 +123,7 @@ def _bind(ctx, plan):
     _require(receipts.sha256_file(path) == pin, 'source receipt changed while checking')
     extra = [receipts.Input(path, 'prior-receipt')]
     extra.extend(receipts.Input(source.dir / p, 'prior-' + Path(p).name) for p in TILES)
-    ctx.reused = prior, extra
+    ctx.reused = prior, extra, _recipe(prior)
     identity = dict(receipt=pin, generation=prior['generation'], code=prior['code'])
     return receipts.Plan([*plan.inputs, *extra], dict(plan.params, reused_tiles=identity))
 
@@ -116,7 +139,8 @@ def bind(ctx, plan):
 
 def retain(ctx, out, attempt):
     """The normal stage lock and input hashing have run. Check the actual attempt, then copy and rehash."""
-    prior, extra = ctx.reused
+    prior, extra, digest = ctx.reused
+    _require(attempt['code']['stage_digest'] == digest, 'tile recipe changed during planning')
     fresh = attempt['inputs']
     expected = [attempt['params']['reused_tiles']['receipt'], *(o['sha256'] for o in prior['outputs'])]
     _require([row['sha256'] for row in fresh[-len(extra):]] == expected, 'retained inputs changed')
