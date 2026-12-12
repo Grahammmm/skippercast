@@ -180,6 +180,10 @@ secrets = {name: os.environ[source] for name, source in [
     # SECRET_-prefixed because scripts/wrangler_config.mjs copies ADVISOR_* environment names
     # into the Worker's plain vars and refuses secret names there.
     ('ADVISOR_PHONE_KEY', 'SECRET_ADVISOR_PHONE_KEY'),
+    # Fishing friend private preview invite: set, it keeps the web chat invite-only and every other advisor
+    # surface dark (docs/operations/runbooks/advisor-private-preview.md). Uploaded with the version, so the
+    # deployed version carries it before any switch-on deploy.
+    ('ADVISOR_WEB_INVITE', 'SECRET_ADVISOR_WEB_INVITE'),
     # Text Advisor Mac relay (BlueBubbles behind a Cloudflare Tunnel + Access service token) and
     # the secret path segment of its webhook; runbook: docs/operations/runbooks/advisor-relay-setup.md.
     ('ADVISOR_WEBHOOK_TOKEN', 'SECRET_ADVISOR_WEBHOOK_TOKEN'),

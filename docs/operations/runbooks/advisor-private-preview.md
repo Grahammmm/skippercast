@@ -32,7 +32,11 @@ private preview right now." and nothing is stored.
 ## Switch on, in this order
 
 1. **Invite first.** Make a long random code (32 or more URL-safe characters: letters, digits, `-`, `_`; the admit
-   call reads at most 256) and keep it out of chat logs, issues and commits:
+   call reads at most 256) and keep it out of chat logs, issues and commits. Store it as the repository secret
+   `ADVISOR_WEB_INVITE` (Settings → Secrets and variables → Actions); every deploy uploads it with the new Worker
+   version while it is set, so the next ordinary deploy, still dark, carries it. Confirm that deploy's version serves
+   100% before step 4. Setting it on the Worker directly also works, but the next deploy then uploads the repository
+   secret over it whenever that is set:
 
    ```bash
    npx --yes wrangler@4.142.0 secret put ADVISOR_WEB_INVITE --name skippercast
@@ -139,11 +143,13 @@ treat the preview as still on: keep both repository switches off, retain the inv
 
 After a rollback, do not delete the invite. Cloudflare refuses a secrets change unless the latest version is deployed;
 forcing it from the dashboard could deploy the switched-on version without the invite. Wait until a normal switch-off
-deploy succeeds and `/deploy.json` shows its commit. Only then delete the invite
+deploy succeeds and `/deploy.json` shows its commit. Only then delete the invite: first the repository secret
+`ADVISOR_WEB_INVITE` (otherwise the next deploy uploads it again), then the Worker's
 (`npx --yes wrangler@4.142.0 secret delete ADVISOR_WEB_INVITE --name skippercast`): deleting it while the switches
 are on opens the chat and every other advisor surface to everyone.
 
 ## Changing who is invited
 
-`wrangler secret put ADVISOR_WEB_INVITE` with a new code: every browser admitted with the old code is refused on its
+Set the repository secret `ADVISOR_WEB_INVITE` to a new code and deploy (or, with no repository secret set,
+`wrangler secret put ADVISOR_WEB_INVITE`): every browser admitted with the old code is refused on its
 next message (the admit cookie is bound to the code) and needs the new link.
