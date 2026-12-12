@@ -246,7 +246,7 @@ export async function getFleetEnabled(): Promise<boolean> {
 }
 
 // ---- CF-31: fleet reviews and vessels (server/fleet/admin/reviews.ts, vessels.ts) ----
-export const FLEET_REVIEW_KINDS = ['merge', 'mmsi', 'class', 'fact-conflict', 'change', 'vanished', 'advisor-link', 'scope'] as const;
+export const FLEET_REVIEW_KINDS = ['merge', 'mmsi', 'class', 'fact-conflict', 'change', 'vanished', 'advisor-link', 'scope', 'profile-import'] as const;
 export type FleetReviewKind = typeof FLEET_REVIEW_KINDS[number];
 export const FLEET_REVIEW_STATUSES = ['open', 'decided', 'dismissed', 'all'] as const;
 export type FleetAction = 'same-vessel' | 'new-vessel' | 'set-mmsi' | 'reject-mmsi' | 'set-class' | 'set-status' | 'confirm' | 'dismiss';

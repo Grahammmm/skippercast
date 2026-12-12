@@ -300,6 +300,52 @@ async function openList(db, query, workflow = 'fleet-registry.yml') {
   } finally { fleetJobs.verify = saved; }
 }
 
+test('profile reviews bind the vessel and file digest and keep the file out of the queue', {skip}, async () => {
+  const {sql, db} = advisorDatabase();
+  const sha = value => createHash('sha256').update(value).digest('hex');
+  const post = op => job(db, '/api/fleet/jobs/registry', {region: REGION, run_id: 'run-1', ops: [op]}, 'fleet-registry.yml');
+  try {
+    const subject = vid(1), sha256 = sha('synthetic profile'), fingerprint = `${subject}|${sha256}`;
+    const op = {op: 'review.open', kind: 'profile-import', fingerprint, subject_id: subject, candidate_json: {sha256}, opened_at: T0};
+    for (const change of [{subject_id: vid(2)}, {candidate_json: {sha256: sha('other')}}, {candidate_json: {sha256, name: 'Sample'}},
+      {candidate_json: null}, {proposal_json: {name: 'Sample'}}, {fingerprint: subject + '|short'}]) {
+      assert.equal((await post({...op, ...change})).status, 400);
+    }
+    assert.equal(row(sql, 'SELECT COUNT(*) AS n FROM fleet_reviews').n, 0);
+    assert.equal((await post(op)).status, 200);
+    const stored = sql.prepare('SELECT * FROM fleet_reviews').get();
+    assert.equal(stored.id, sha('profile-import|' + fingerprint).slice(0, 32));
+    assert.deepEqual(JSON.parse(stored.candidate_json), {sha256});
+    assert.equal(stored.proposal_json, null);
+  } finally { sql.close(); }
+});
+
+test('only fleet admins can confirm or dismiss a profile import', {skip}, async () => {
+  const {sql, db} = setup();
+  try {
+    const id = '7'.repeat(32), sha256 = '1'.repeat(64);
+    sql.prepare(`INSERT INTO fleet_reviews(id,region,kind,subject_id,candidate_json,status,opened_at,run_id)
+      VALUES(?,?,'profile-import',?,?,'open',?,?)`).run(id, REGION, vid(1), JSON.stringify({sha256}), T0, 'run-1');
+    const list = await openList(db, `?region=${REGION}`);
+    assert.equal(list.status, 200);
+    assert.ok(!list.body.reviews.some(r => r.id === id));
+    const before = snapshot(sql);
+    for (const action of ['confirm', 'dismiss']) assert.equal((await decide(db, ask(id, {action}))).status, 400);
+    assert.equal(snapshot(sql), before);
+    const env = {ASSETS, DB: db, ...ON};
+    const headers = {'x-test-owner': ADMIN, 'Content-Type': 'application/json', Origin: ORIGIN};
+    const path = ORIGIN + '/api/admin/fleet/reviews';
+    const admin = await worker.fetch(new Request(path + '?kind=profile-import', {headers}), env);
+    assert.equal(admin.status, 200);
+    const {reviews} = await admin.json();
+    assert.deepEqual(reviews.map(r => [r.id, r.actions, r.candidate]), [[id, ['confirm', 'dismiss'], {sha256}]]);
+    const saved = await worker.fetch(new Request(path + '/' + id, {method: 'POST', headers,
+      body: JSON.stringify({action: 'confirm'})}), env);
+    assert.equal(saved.status, 200);
+    assert.deepEqual(row(sql, 'SELECT status,decided_by FROM fleet_reviews WHERE id=?', id), {status: 'decided', decided_by: ADMIN});
+  } finally { sql.close(); }
+});
+
 test('a registry data job lists the open agent-decidable reviews of one region, and nothing else', {skip}, async () => {
   const {sql, db, R} = setup();
   try {

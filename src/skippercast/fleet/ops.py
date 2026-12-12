@@ -41,7 +41,7 @@ ENUMS = {
     "price_basis": ("per-person", "private"),
     "offering_status": ("active", "retired"),
     "days": ("mon", "tue", "wed", "thu", "fri", "sat", "sun"),
-    "review_kind": ("merge", "mmsi", "class", "fact-conflict", "change", "vanished", "advisor-link", "scope"),
+    "review_kind": ("merge", "mmsi", "class", "fact-conflict", "change", "vanished", "advisor-link", "scope", "profile-import"),
     "change_kind": ("new", "renamed", "sold", "moved", "vanished", "returned", "price", "schedule", "mmsi", "class"),
     "run_status": ("running", "ok", "failed", "partial"),
     "sink": ("worker", "staging"),
@@ -417,6 +417,12 @@ def validate_op(raw: Any, index: int, region: str) -> Row:
     elif kind == "departure.upsert":
         cols["id"] = derived(departure_id(cols["offering_id"], cols["date"], cols.get("departs_local") or ""))
     elif kind == "review.open":
+        if cols["kind"] == "profile-import":
+            match = re.fullmatch(r"([0-9a-f]{32})\|([0-9a-f]{64})", cols["fingerprint"])
+            if (not match or cols.get("subject_id") != match[1]
+                    or cols.get("candidate_json") != canonical_json({"sha256": match[2]})
+                    or cols.get("proposal_json") is not None or cols.get("score") is not None):
+                raise OpError("profile-import requires the matching vessel and SHA-256 only")
         cols["id"] = derived(review_id(cols["kind"], cols.pop("fingerprint")))
     elif kind == "change.record":
         cols["id"] = derived(change_id(cols["vessel_id"], cols["kind"], cols["after_json"]))

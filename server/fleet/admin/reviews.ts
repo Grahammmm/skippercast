@@ -20,7 +20,7 @@
 //   set-class     class                 admin fact + pin for vessel_class
 //   set-status    vanished, scope, change   admin fact + pin for status (mark vanished:
 //                                       inactive; mark active: active; out of scope: excluded)
-//   confirm       change, fact-conflict seen; nothing else changes (field fixes are vessel edits)
+//   confirm       acknowledge a change or fact conflict, or approve one exact profile for later import
 //   dismiss       every kind            status 'dismissed'
 //
 // vessel_id defaults to proposal_json.vessel_id, then (except advisor-link) the review's
@@ -54,6 +54,7 @@ export const ACTIONS_BY_KIND: Record<string, readonly FleetAction[]> = {
   'scope': ['set-status', 'dismiss'],
   'change': ['confirm', 'set-status', 'dismiss'],
   'fact-conflict': ['confirm', 'dismiss'],
+  'profile-import': ['confirm', 'dismiss'],
 };
 const MAX_NOTE = 2000;
 
@@ -220,7 +221,7 @@ const AGENT_KEYS = ['id', 'proposer', 'approver', 'decision'];
 /**
  * GET /api/fleet/jobs/reviews/open?region=<id>[&cursor=] (the private registry data jobs, routes/fleet.ts): the
  * region's OPEN reviews of the AGENT_REVIEW_KINDS only, in the admin list's shape and order, so a proposing agent
- * can prepare decisions for independent review. advisor-link and every other kind are never listed here. The
+ * can prepare decisions for independent review. Profile imports and advisor links stay with admins. The
  * region is required: one region's queue at a time.
  */
 export async function listAgentFleetReviews(db: D1Database, region: string | undefined, cursor: string | undefined):
