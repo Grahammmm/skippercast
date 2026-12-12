@@ -142,6 +142,9 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
   assert.deepEqual(await scores(), ['10', '10']);
   assert.match(visible(await page()), /Should I go\? Go/);
+  const slots = async chart => (await page()).split(`<ul class="adv-port-${chart}">`)[1]?.split('</ul>')[0].match(/<li /g)?.length;
+  assert.equal(await slots('hours'), 6);
+  assert.equal(await slots('days'), 4);
   air.hourly.weather_code[1] = 97;
   assert.deepEqual(await scores(), ['–', '1']);
   assert.match(visible(await page()), /Skip Thunderstorms.*Take another look on Tuesday/);
@@ -162,7 +165,10 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   air.hourly_units.temperature_2m = '°F';
   wave.hourly.swell_wave_period[1] = null;
   assert.deepEqual(await scores(), ['–', '–']);
+  assert.equal(await slots('hours'), 6, 'keep a partial timeline with the missing slot marked');
   assert.match(await facts(), /Wind 4 kt Swell –/, 'the two-hour summary requires the second sample');
+  assert.match(await page(), /<title>Morro Bay fishing guide · SkipperCast<\/title>/);
+  assert.doesNotMatch(await page(), /<meta property="og:description" content="[^"]*wind and swell/i);
   wave.hourly.swell_wave_period[1] = 10;
   air.hourly.wind_gusts_10m[0] = null;
   assert.deepEqual(await scores(), ['–', '–'], 'no precise score from a partial hour');
@@ -182,6 +188,8 @@ dbTest('when local feeds fail the sources still lead to this harbor’s stations
   try {
     for (const language of ['en', 'es']) {
       const page = await portPage({DB: db}, 'dana-point', language, {publicBase: ORIGIN, number: null}, deps);
+      assert.ok(page.includes('https://marine.weather.gov/MapClick.php?zoneid=PZZ655'));
+      assert.ok(page.includes(PAGES_COPY[language].noLaterDays));
       const facts = page.split('class="adv-port-facts">')[1].split('</dl>')[0];
       assert.equal((facts.match(/<dd>–<\/dd>/g) ?? []).length, 5, 'only sunrise is known');
       const evidence = page.split('<details class="adv-card adv-evidence">')[1].split('</details>')[0];
@@ -237,6 +245,26 @@ dbTest('both pages honor an actual review in Pacific time and reject future or m
       assert.match(await read('/species/lingcod'), /Lingcod Under review/);
     }
   } finally { pagesDeps.clock = () => NOW; sql.close(); }
+});
+
+dbTest('unconfirmed seasons share a single notice while each link keeps its own rule status', async () => {
+  noCache();
+  const {db, sql} = seed();
+  try {
+    sql.exec("UPDATE advisor_rules SET status='review' WHERE id='rule-ling'");
+    for (const lang of ['en', 'es']) {
+      const section = (await (await get(`/ports/morro-bay?lang=${lang}`, {...ON, DB: db})).text())
+        .split('id="seasons-title"')[1].split('</section>')[0];
+      const {ruleState, noSeasons} = PAGES_COPY[lang];
+      assert.doesNotMatch(section, /class="adv-state /);
+      assert.ok(section.includes(`<strong>${ruleState.review}</strong>`));
+      assert.ok(section.includes(noSeasons));
+      for (const [fish, status] of [['lingcod', ruleState.review], ['salmon', ruleState.unknown]]) {
+        const link = section.split(`href="/species/${fish}`)[1].split('</a>')[0];
+        assert.ok(link.includes(`<span class="adv-visually-hidden"> ${status}</span>`));
+      }
+    }
+  } finally { sql.close(); }
 });
 
 dbTest('open labels require valid current reviews and a real season range', async () => {
@@ -310,7 +338,8 @@ dbTest('the port page renders conditions and seasons, but reports only species f
   assert.equal(response.headers.get('Content-Language'), 'en');
   const page = await response.text(), text = visible(page);
   assert.match(page, /^<!doctype html>\n<html lang="en"/);
-  assert.match(page, /<title>Morro Bay fishing conditions · SkipperCast<\/title>/);
+  assert.match(page, /<title>Morro Bay fishing guide · SkipperCast<\/title>/);
+  assert.match(page, /<dt>Wind<\/dt><dd>–<\/dd>.*<dt>Swell<\/dt><dd>–<\/dd>/);
   assert.match(page, /<link rel="canonical" href="https:\/\/skippercast.com\/ports\/morro-bay">/);
   assert.match(page, /<link rel="stylesheet" href="\/assets\/tokens.fedcba9876.css">\n<link rel="stylesheet" href="\/assets\/chat.abcdef0123.css">/, 'the v2 tokens first (FE-55)');
   assert.match(page, /<meta name="color-scheme" content="dark">/);
@@ -620,7 +649,8 @@ dbTest('Spanish by ?lang=es or Accept-Language, with its own cache entry', async
     const page = await es.text(), text = visible(page);
     assert.match(page, /<html lang="es"/);
     assert.match(page, /<link rel="canonical" href="https:\/\/skippercast.com\/ports\/morro-bay\?lang=es">/);
-    assert.match(text, /Condiciones de pesca en Morro Bay/);
+    assert.match(text, /Guía de pesca en Morro Bay/);
+    assert.match(page, /<meta property="og:description" content="[^"]*pronóstico marino de NOAA/);
     assert.match(text, /Capitanes reportaron Rocotes y Lingcod/);
     assert.match(text, /Ayuda para planear · no es una carta náutica\./);
     assert.match(page, /body=%C2%BFQu%C3%A9%20est%C3%A1%20picando%20en%20Morro%20Bay%3F%20%5Bvia%20web%5D/);

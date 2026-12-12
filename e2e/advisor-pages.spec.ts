@@ -9,12 +9,14 @@ const morroMap = '/map?region=morro-bay&port=morro-bay&view=35.3667%2C-120.868%2
 
 test('the port page shows aggregate species and seasons without trip details, with the chat closed', async ({page, pageErrors}, info) => {
   expect((await page.goto('/ports/morro-bay'))?.status()).toBe(200);
-  await expect(page.locator('h1')).toHaveText('Morro Bay fishing conditions');
-  await expect(page).toHaveTitle('Morro Bay fishing conditions · SkipperCast');
+  await expect(page.locator('h1')).toHaveText('Morro Bay fishing guide');
+  await expect(page).toHaveTitle('Morro Bay fishing guide · SkipperCast');
+  await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', /NOAA/);
   await expect(page.getByRole('heading', {name: 'Should I go?'})).toBeVisible();
-  const water = page.getByRole('region', {name: 'Today on the water'});
-  await expect(water.getByRole('listitem')).toHaveCount(6);
-  await expect(water).toContainText('Unknown'); // this run has no Worker-side forecast input
+  // This run has no Worker-side forecast. Avoid repeating ten empty labels.
+  await expect(page.locator('.adv-port-hours, .adv-port-days')).toHaveCount(0);
+  await expect(page.locator('.adv-port-lines')).toContainText('Too little information to rate the ride by hour');
+  await expect(page.getByRole('region', {name: 'Next few days'})).toContainText('reliable outlook');
   const reports = page.locator('.adv-port-catches');
   await expect(reports).toContainText('Skippers reported Rockfish and Lingcod on recent trips out of Morro Bay');
   await expect(reports).not.toContainText(/45 vermilion|12 lingcod|2 released|Another boat/i);
@@ -38,6 +40,28 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await page.getByRole('region', {name: 'Plan the trip'}).getByRole('link', {name: 'Open the Morro Bay map'}).click();
   await expect(page).toHaveURL(/\/map\?region=morro-bay&port=morro-bay/);
   await expect(page.locator('.app-chart')).toHaveAttribute('data-view', '35.36670,-120.86800,12');
+});
+
+test('port facts, mode choices and species links reflow with double-size text', async ({page, pageErrors}) => {
+  await page.setViewportSize({width: 320, height: 780});
+  for (const lang of ['en', 'es']) {
+    await page.goto('/ports/morro-bay?lang=' + lang);
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = '200%';
+      await document.fonts.ready;
+    });
+    const choice = page.locator('[data-trip-choice] select');
+    await choice.press('Home');
+    await choice.press('ArrowDown');
+    await expect(choice).toHaveValue('boat');
+    await expect(page.locator('.adv-spots [data-trip-for]:visible')).toHaveCount(1);
+    await page.locator('.adv-evidence summary').press('Enter');
+    await expect(page.locator('.adv-evidence')).toHaveAttribute('open', '');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    expect(await page.locator('.adv-port-ratings dt, .adv-port-facts dt, .adv-seasons li')
+      .evaluateAll(nodes => nodes.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent))).toEqual([]);
+  }
+  expect(pageErrors).toEqual([]);
 });
 
 test('the map keeps a newer profile after a pier choice on this device', async ({page}) => {

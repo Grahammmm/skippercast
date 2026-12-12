@@ -1,5 +1,5 @@
 /* Only linked by the server-rendered port planner. Base typography and cards are shared. */
-.adv-page[data-advisor-page="port"] .adv-main { gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
+.adv-page[data-advisor-page="port"] .adv-main { container-type: inline-size; overflow-wrap: anywhere; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
 .adv-page[data-advisor-page="port"] .adv-crumbs { display: none; }
 .adv-page[data-advisor-page="port"] h1 { text-wrap: balance; }
 .adv-today { background: var(--signal); color: var(--bg); border: 0; }
@@ -59,14 +59,26 @@
   .adv-port-facts dd { font-size: var(--text-15); }
   .adv-port-hours li { font-size: var(--text-11); }
 }
-@media (max-width: 365px) {
+/* Let a larger text setting trigger the compact layout too. */
+@container (max-width: 22.25em) {
   .adv-port-hours { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--space-2); }
   .adv-port-hours li:nth-child(4) strong { border-radius: var(--radius-md) 0 0 var(--radius-md); }
   .adv-port-hours li:nth-child(3) strong { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
   .adv-port-days { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@container (max-width: 18em) {
+  .adv-port-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adv-port-verdict { font-size: min(var(--text-40), 18cqi); }
+}
+@container (max-width: 11em) {
+  .adv-port-hours { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adv-port-hours li:nth-child(odd) strong { border-radius: var(--radius-md) 0 0 var(--radius-md); }
+  .adv-port-hours li:nth-child(even) strong { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+}
 
-.adv-seasons { margin: 0 0 var(--space-3); padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: var(--space-2); }
+.adv-seasons { margin: 0 0 var(--space-3); padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--space-2); }
 .adv-seasons li { display: grid; place-items: center; gap: var(--space-1); position: relative; text-align: center; min-height: var(--touch-min); padding: var(--space-2); background: var(--bg); border-radius: var(--radius-md); }
+.adv-seasons .adv-state { white-space: normal; }
+
 .adv-seasons a::after { position: absolute; inset: 0; content: ""; }
 .adv-seasons li:focus-within { outline: 2px solid var(--focus); }
