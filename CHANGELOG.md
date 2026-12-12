@@ -12,6 +12,8 @@
 
 - Port pages open the map with the fishing style you chose on this device. The port layout loads only when you visit a port.
 
+- You can save a good-day reminder for one harbor in this browser. The page checks it when you return. You can turn it off at any time. An open tab also flags expired outlooks, including suggestions for later days.
+
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
 - Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
@@ -20,9 +22,13 @@
 
 - Six more harbors link to parking information. Oceanside now distinguishes the free daytime trailer lot from paid parking by the ramp.
 
+- Kayakers can check access at Perch Beach in Pillar Point Harbor and at the Shelter Cove boat launch. Both pages link to the source.
+
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
 
 - Gated species pages link to ports with recent verified skipper reports. They omit catch totals, boats and trip dates, and quieter ports stay visible on busy days. Zero bag limits take precedence over season dates.
+
+- Port and species pages skip reports published or edited after the time shown on the page. An unreadable timestamp can’t add a catch.
 
 - Port pages check local seasons in one request. Port and fish guides ignore damaged or empty reports and keep release-only catches out of group recommendations.
 

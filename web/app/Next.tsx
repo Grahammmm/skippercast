@@ -150,6 +150,17 @@ function HowCard({onPick, onSkip, onBack}: {onPick: (how: How) => void; onSkip: 
   );
 }
 
+// G pick 04 a: the number is asked only when someone wants a text. Texting needs a provider G has not picked, so the
+// button ships switched off and nothing here takes a phone number (exported for tests/test_next_textme.mjs only).
+export function TextMe() {
+  return (
+    <div class="next-text">
+      <Button variant="ghost" class="next-wide" disabled aria-describedby="next-text-line">Text me when it's good</Button>
+      <p id="next-text-line" class="next-card__quiet">Texts start soon. Then one text when a morning here turns Go, no more than that.</p>
+    </div>
+  );
+}
+
 function WindowCard({now, port, how}: {now: Date; port: Port; how: How}) {
   const tz = zone();
   const answers = useDayVerdicts(now, tz);
@@ -211,6 +222,7 @@ function Home({now, port, how, onWhere, onHow}: {now: Date; port: Port; how: How
       </header>
       <a class="next-home__map" href={mapHref}>Open the map on {port.name}</a>
       <WindowCard now={now} port={port} how={how} />
+      <TextMe />
       <ChatBox how={how} spot={port.name} />
       <nav class="next-tabs" aria-label="Screens">
         <a class="next-tabs__tab" aria-current="page" href="/next">Home</a>

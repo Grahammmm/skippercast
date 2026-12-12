@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "notes": {
+    "basis": "Starting angler preferences for planning. No measured improvement in catch prediction is assumed. Never use these limits to clear a trip.",
+    "season": "Use the selected port, then its district or region, then the midpoint. RecFIN monthly catch is affected by effort and closures. See fishing-months.json.",
+    "timing": "Multipliers for rising height, falling height and early or late daylight. Tide heights do not measure current or predict slack.",
+    "reports": "One approved qualitative aggregate for this port, species and mode. No inference from silence.",
+    "modes": "Start and full deduction in knots and feet. Boat defaults to drift. Shore and pier need local breaking surf. All caps are planning choices, not official alert criteria."
+  },
+  "sources": {
+    "season": "https://wildlife.ca.gov/Conservation/Marine/CRFS/Survey-Design",
+    "tides": "https://tidesandcurrents.noaa.gov/faq.html",
+    "daylight": "https://gml.noaa.gov/grad/solcalc/solareqns.PDF",
+    "alerts": "https://www.weather.gov/marine/"
+  },
+  "seasonMax": 7, "neutral": 3.5,
+  "tideMax": 1.5, "peakMinutes": [60, 120], "fadeMinutes": 210, "maxTurnHours": 16,
+  "lightMax": 1, "lightMinutes": 90,
+  "reportDays": 10, "reports": {"strong": 1.5, "fair": 0.5, "quiet": -1},
+  "timing": {
+    "reef": [0.24, 0.21, 0.3], "flats": [1, 0.65, 1], "beach": [1, 0.55, 1],
+    "pelagic": [0.45, 0.36, 0.8], "trap": [0.22, 0.22, 0.08], "coastal": [0.68, 0.5, 0.7]
+  },
+  "groups": {
+    "rockfish": "reef", "lingcod": "reef", "cabezon": "reef", "kelp-greenling": "reef",
+    "halibut": "flats", "surfperch": "beach", "striped-bass": "beach", "yellowtail": "pelagic",
+    "white-seabass": "coastal", "kelp-bass": "coastal", "dungeness": "trap", "lobster": "trap"
+  },
+  "aliases": {
+    "black": "rockfish", "blue": "rockfish", "vermilion": "rockfish", "gopher": "rockfish",
+    "barred-surfperch": "surfperch", "redtail-surfperch": "surfperch",
+    "sand-bass": "halibut", "spotted-bass": "halibut", "bonito": "yellowtail"
+  },
+  "modes": {
+    "Boat":    {"wind": [7, 17], "height": [2.5, 7], "surf": false},
+    "Anchor":  {"wind": [6, 15], "height": [2, 6],   "surf": false},
+    "Charter": {"wind": [9, 20], "height": [3, 8],   "surf": false},
+    "Kayak":   {"wind": [4, 10], "height": [1.5, 4], "surf": false},
+    "Shore":   {"wind": [9, 21], "height": [2, 5],   "surf": true},
+    "Pier":    {"wind": [10, 22], "height": [3, 7],  "surf": true}
+  },
+  "windPoints": 3, "gustFactor": 0.67, "seaPoints": 3, "longSwell": [2.5, 15], "longSwellPoints": 1.5,
+  "visibilityM": [1000, 3000], "visibilityPoints": [3, 1], "surfHours": 18,
+  "penaltyMax": 6, "missingPoints": 1, "unknownCap": 4, "advisoryCap": 3, "warningCap": 1
+}

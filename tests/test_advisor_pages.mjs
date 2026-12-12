@@ -159,15 +159,23 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   const page = async () => portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
   const scores = async () => [...(await page()).matchAll(/<dd>(\d+|–)<small>\/10<\/small>/g)].map(m => m[1]);
   const facts = async () => visible((await page()).split('class="adv-port-facts">')[1].split('</dl>')[0]);
+  const watch = async () => (await page()).match(/<p [^>]*hidden data-watch-result[^>]*>([^<]*)<\/p>/)?.[1];
+  assert.match(await watch(), /Mon · 2026-09-28/);
+  const expiry = async at => Number((await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null},
+    {...deps, clock: () => at})).match(/data-until="(\d+)"/)?.[1]);
+  assert.equal(await expiry(NOW), NOW + 300000);
+  assert.equal(await expiry(NOW + 3599000), NOW + 3600000);
   assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
   assert.deepEqual(await scores(), ['10', '10']);
   assert.match(visible(await page()), /Should I go\? Go/);
+  assert.match(await page(), /hidden data-port-expired[^>]*>.*href="\/ports\/morro-bay\?lang=en"/);
   const slots = async chart => (await page()).split(`<ul class="adv-port-${chart}">`)[1]?.split('</ul>')[0].match(/<li /g)?.length;
   assert.equal(await slots('hours'), 6);
   assert.equal(await slots('days'), 4);
   air.hourly.weather_code[1] = 97;
   assert.deepEqual(await scores(), ['–', '1']);
   assert.match(visible(await page()), /Skip Thunderstorms.*Take another look on Tuesday/);
+  assert.match(await watch(), /Tue · 2026-09-29/);
   air.hourly.weather_code[1] = 0;
   air.hourly.precipitation[1] = 2;
   air.hourly.temperature_2m[1] = 45;
@@ -200,6 +208,7 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   sources['alerts-PZZ670'].checked_at = iso(NOW - 48 * 3600000);
   assert.deepEqual(await scores(), ['–', '–']);
   assert.match(visible(await page()), /Should I go\? Can’t tell yet/);
+  assert.match(await watch(), /No clear Go day/);
   sql.close();
 });
 
@@ -319,12 +328,18 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
       .split('id="today-title"')[1].split('</section>')[0];
     const empty = await lead(async () => null);
     assert.match(empty, language === 'en' ? /No forecast available/ : /Sin pronóstico disponible/);
-    assert.doesNotMatch(empty, /Maybe|Tal vez/);
+    assert.doesNotMatch(empty, /Maybe|Tal vez|data-port-expired/);
     assert.ok(empty.includes('https://marine.weather.gov/MapClick.php?zoneid=PZZ645'));
-    assert.match(await lead(deps.feeds), language === 'en' ? />Maybe</ : />Tal vez</);
+    const mixed = await lead(deps.feeds);
+    assert.match(mixed, language === 'en' ? />Maybe</ : />Tal vez</);
+    assert.ok(mixed.includes('hidden data-port-expired') && mixed.includes(`href="/ports/morro-bay?lang=${language}"`));
     sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning', onset: iso(NOW), ends: iso(NOW + 3600000)}];
+    const later = await lead(deps.feeds);
+    assert.match(later, language === 'en' ? />Skip</ : />Mejor no</);
+    assert.ok(later.includes('hidden data-port-expired="keep"') && later.includes(`href="/ports/morro-bay?lang=${language}"`));
     const warning = await lead(url => url.endsWith('intelligence.json') ? null : deps.feeds(url));
     assert.match(warning, language === 'en' ? />Skip</ : />Mejor no</);
+    assert.doesNotMatch(warning, /data-port-expired/);
     sources['alerts-PZZ670'].data.alerts = [];
   }
 });
@@ -605,12 +620,13 @@ dbTest('catch summaries read the port and date window and skip damaged records',
   t.after(() => sql.close());
   const {pageCatches} = await import('../server/advisor/pages/public-catches.ts');
   const reads = t.mock.method(db, 'prepare');
-  const recent = () => pageCatches(db, ['morro-bay'], '2026-09-15', '2026-09-28');
+  const recent = () => pageCatches(db, ['morro-bay'], '2026-09-15', '2026-09-28', NOW);
   sql.exec(`UPDATE advisor_reports SET counts_json='not JSON' WHERE id='r1';
     UPDATE advisor_reports SET counts_json='[null,"text",{"label":"lingcod","species_key":"lingcod","kept":"1"}]' WHERE id='r2'`);
   assert.deepEqual(await recent(), []);
   const query = reads.mock.calls[0].arguments[0];
-  const plan = sql.prepare('EXPLAIN QUERY PLAN ' + query).all('2026-09-28', '["morro-bay"]', '2026-09-15', '2026-09-28');
+  const today = '2026-09-28';
+  const plan = sql.prepare('EXPLAIN QUERY PLAN ' + query).all(today, '["morro-bay"]', '2026-09-15', today, today, today, iso(NOW));
   assert.ok(plan.some(row => row.detail.includes('report_port_date')), 'use the existing port and date index');
 
   // Match countLines: only string labels take a place, including empty
@@ -650,6 +666,31 @@ dbTest('protected releases cannot turn into a group catch, a fishing score or a 
     assert.match(await page(), /Skippers reported Rockfish/);
     assert.match(await group(), /href="\/ports\/morro-bay"/);
   } finally { sql.close(); }
+});
+
+dbTest('the port and species pages use the publication and correction available at the page clock', async t => {
+  noCache();
+  const {sql, db} = seed();
+  t.after(() => sql.close());
+  const env = {DB: db, PUBLIC_PAGES_ENABLED: 'true'};
+  const change = sql.prepare("UPDATE advisor_reports SET published_at=?,updated_at=? WHERE id='r1'");
+  const earlier = iso(NOW - 1), later = iso(NOW + 1), at = iso(NOW);
+  for (const [published, edited, eligible] of [
+    [earlier, earlier, true], [earlier, later, false], [later, earlier, false],
+    [at, at, true], [null, earlier, false], [earlier, 'bad clock', false],
+    [earlier, '2026-02-30T00:00:00.000Z', false], ['2026-09-28', at, false],
+    [earlier, '2026-09-28', false], ['2026-09-27', '2026-09-27', true], ['2026-09-28 18:00:00', at, true],
+  ]) {
+    change.run(published, edited);
+    const port = await (await get('/ports/morro-bay', env)).text();
+    const fish = await (await get('/species/rockfish', env)).text();
+    assert.equal(port.includes('Skippers reported Rockfish'), eligible, 'port ' + edited);
+    assert.equal(fish.includes('href="/ports/morro-bay"'), eligible, 'fish ' + edited);
+    assert.match(port, /Skippers reported [^.]*Lingcod/, 'the other eligible report stays visible');
+  }
+  sql.prepare("UPDATE advisor_reports SET report_date='2026-09-27',updated_at=? WHERE id='r2'").run(later);
+  const page = await (await get('/ports/morro-bay', env)).text();
+  assert.match(page, /Skippers reported Rockfish and Lingcod/, 'a future duplicate cannot move Lingcod first');
 });
 
 dbTest('empty newer reports cannot hide older local catches', async () => {
