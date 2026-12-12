@@ -36,6 +36,12 @@ function restorePlan() {
 }
 
 restorePlan();
+// The native target inside details works without script. Open it explicitly
+// for browsers that only scroll to the currently visible summary.
+document.querySelector('a[href="#score-basis"]')?.addEventListener('click', () => {
+  const details = document.querySelector<HTMLDetailsElement>('.adv-evidence');
+  if (details) details.open = true;
+});
 if (choice && select) {
   choice.hidden = false;
   select.addEventListener('change', () => planFor(select.value, false));

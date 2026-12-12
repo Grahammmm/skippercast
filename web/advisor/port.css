@@ -31,6 +31,10 @@
 .adv-port-ratings .low-rating dd { color: var(--coral); }
 .adv-port-ratings .mid-rating dd { color: var(--amber); }
 .adv-port-ratings .high-rating dd { color: var(--mint); }
+.adv-port-ratings [hidden] { display: none; }
+.adv-main .adv-outlook { text-align: center; margin: calc(-1 * var(--space-2)) 0; }
+.adv-outlook a { display: inline-grid; place-items: center; min-width: var(--touch-min); min-height: var(--touch-min); font-size: var(--text-18); text-decoration: none; }
+#score-basis:focus-visible { outline: 2px solid var(--focus); }
 .adv-main .adv-trip { margin: 0; border-inline-start: 4px solid var(--blue); }
 .adv-main .adv-window { margin: 0; text-align: center; }
 .adv-trip strong { color: var(--blue); display: block; }
