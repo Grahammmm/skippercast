@@ -44,7 +44,8 @@ test('the record file quotes 14 CCR 632(b) for each area the served day screens,
   assert.deepEqual(FILE.finfish, ['surfperch', 'rockfish', 'lingcod'], 'the keys reviewed with the area records are unchanged');
   assert.deepEqual(DEF.species, ['striped-bass', 'cabezon', 'kelp-greenling', 'jacksmelt']);
   // Run 109 (wave 2 hb): California halibut was classified later, in its own batch, so the keys above keep their time.
-  assert.deepEqual(DEF.added.map(b => [b.reviewed_at, b.species]), [['2026-12-12T08:10:00Z', ['halibut']]]);
+  // Run 110 (wave 2 bn): Pacific bonito, its own later batch.
+  assert.deepEqual(DEF.added.map(b => [b.reviewed_at, b.species]), [['2026-12-12T08:10:00Z', ['halibut']], ['2026-12-12T09:11:00Z', ['bonito']]]);
   assert.ok(DEF.added.every(b => Date.parse(b.reviewed_at) > Date.parse(DEF.reviewed_at)), 'a batch is reviewed after the definition');
   const added = DEF.added.flatMap(b => b.species);
   for (const f of card.SHORE_FISH) for (const s of f.species) assert.ok(FILE.finfish.includes(s) || DEF.species.includes(s) || added.includes(s), `${f.target}: ${s} is a finfish key`);
@@ -259,6 +260,21 @@ test('a Morro Bay pier north of the line is answered for finfish, and a go names
     const m = {...TAKE, finfish_defined: {...FILE.finfish_defined, reviewed_at: EARLY, added: bad}};
     assert.equal(pier(tp, {...hbRow, mpa_take: m}, HB).reasons[0], SMRMA_PIER, JSON.stringify(bad));
   }
+  // Run 110 (wave 2 bn): Pacific bonito, in its own later batch: it counts only from that batch's time, and the halibut
+  // batch (or the bonito batch for halibut) never clears the other fish, whichever batch is listed first.
+  const BN = {target: 'Pacific bonito', species: ['bonito']}, bnRow = {rules: [{species: 'bonito', checked: '2026-11-30'}]};
+  const [hbBatch, bnBatch] = FILE.finfish_defined.added;
+  const batches = (...added) => ({...TAKE, finfish_defined: {...FILE.finfish_defined, reviewed_at: EARLY, added}});
+  assert.deepEqual(bnBatch.species, ['bonito']);
+  assert.equal(pier(tp, {...bnRow, mpa_take: batches({...bnBatch, reviewed_at: pday.as_of})}, BN).decision, 'go', 'bonito batch at the replay time');
+  assert.equal(pier(tp, {...bnRow, mpa_take: batches({...bnBatch, reviewed_at: after})}, BN).reasons[0], SMRMA_PIER, 'bonito batch one second after');
+  assert.equal(pier(tp, {...bnRow, mpa_take: defAt(EARLY)}, BN).reasons[0], SMRMA_PIER, 'the committed bonito batch is after the pinned replay');
+  for (const order of [[{...hbBatch, reviewed_at: EARLY}, {...bnBatch, reviewed_at: after}], [{...bnBatch, reviewed_at: after}, {...hbBatch, reviewed_at: EARLY}]]) {
+    assert.equal(pier(tp, {...bnRow, mpa_take: batches(...order)}, BN).reasons[0], SMRMA_PIER, 'the halibut batch does not clear bonito');
+    assert.equal(pier(tp, {...hbRow, mpa_take: batches(...order)}, HB).decision, 'go', 'the later bonito batch does not hold halibut back');
+  }
+  assert.equal(pier('cayucos-pier', {}, BN).decision, 'cannot-recommend', 'no bonito row: never a go');
+  assert.equal(pier('cayucos-pier', bnRow, BN).decision, 'go');
 });
 
 test('a pier whose screening circle reaches south of the line, or has no usable centre, stays blocked', () => {

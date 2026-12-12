@@ -113,8 +113,8 @@ test('playbook: every SkipperCast region is in exactly one region group', () => 
   assert.deepEqual([...grouped].sort(), [...regions].sort());
 });
 
-test('driver cards: the 10 first-set species, cabezon (wave 2 B5), kelp greenling (wave 2 kg) and jacksmelt (wave 2 js), each with the nine drivers, sourced or saying what is missing', () => {
-  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling', 'jacksmelt']);
+test('driver cards: the 10 first-set species, cabezon (wave 2 B5), kelp greenling (wave 2 kg), jacksmelt (wave 2 js) and Pacific bonito (wave 2 bn), each with the nine drivers, sourced or saying what is missing', () => {
+  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling', 'jacksmelt', 'bonito']);
   for (const card of CARDS.species) {
     assert.deepEqual(Object.keys(card.drivers), DRIVERS, card.id);
     assert.ok(card.region_groups.length && card.region_groups.every(g => GROUPS.includes(g)), card.id);
@@ -249,4 +249,29 @@ test('surfperch, striped bass and halibut season, tide and light match the beach
     }
   }
   assert.equal(d('striped-bass', 'water_temp').fit, undefined);                // no number: never a temperature window
+});
+
+// Wave 2 bn (AGE-2378): the Pacific bonito card, typed from CDFW's bonito chapters in California's Living Marine
+// Resources (2001, pp. 215-218) and the Status of the Fisheries Report 2008 (chapter 9), both re-read 2026-12-12.
+test('the Pacific bonito card matches the CDFW 2001 and 2008 status reports read 2026-12-12, and says what no source gave', () => {
+  const card = CARD.get('bonito');
+  const d = name => card.drivers[name];
+  const [LMR, SFR] = ['https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline', 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline'];
+  assert.deepEqual(card.region_groups, ['Central', 'South']);   // centred between southern California and central Baja; north in warm years
+  assert.deepEqual([card.advisor_key, card.regulations_ref], ['bonito', 'bonito'], 'the rules table key');
+  // "North of Point Conception, recreational anglers usually take bonito during the fall months."
+  assert.deepEqual(d('season').fit.months, [9, 10, 11]);
+  assert.match(d('season').value, /^North of Point Conception, anglers usually take bonito in the fall months \(read here as September to November\)/);
+  assert.equal(d('season').confidence, 'medium', 'the guide names a season, not months');
+  assert.deepEqual(d('depth').fit.ft, [0, 120]);                    // "over the continental shelf (to a depth of 120 feet; 37 meters)"
+  assert.match(d('habitat').value, /occasional catches from piers and jetties/);   // "occasional catches from the shore modes, primarily piers and jetties"
+  assert.equal(d('habitat').fit, undefined);
+  assert.match(d('bait').value, /^Live anchovies and sardines, or cast or trolled metal lures and feather jigs/);
+  assert.deepEqual(d('spawning').fit.months, [1, 2, 3, 4, 5]);      // "begins in January and lasts about five months"
+  assert.equal(d('water_temp').fit, undefined, 'no number: never a temperature window');
+  assert.equal(d('water_temp').confidence, 'low');
+  for (const name of ['tide_current', 'light']) assert.equal(d(name).value, null, name);
+  assert.deepEqual(new Set(['season', 'depth', 'habitat', 'water_temp', 'bait', 'spawning'].flatMap(n => d(n).sources)), new Set([LMR, SFR]));
+  assert.deepEqual(card.diet.measured, []);
+  assert.match(card.diet.not_measured.said, /^No Central stomach study was reviewed\..*without amounts/);
 });

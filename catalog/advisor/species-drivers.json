@@ -205,6 +205,22 @@
         "spawning": {"value": "Can spawn all year, most in fall to early spring (October-March in southern, January-February in northern California); eggs stick to plants.", "fit": {"months": [10, 11, 12, 1, 2, 3]}, "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
         "rules": {"via": "get_rules", "topics": ["bag limit", "public pier license rule", "marine protected areas"]}
       }
+    },
+    {
+      "id": "bonito", "name": "Pacific bonito", "advisor_key": "bonito", "regulations_ref": "bonito",
+      "region_groups": ["Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No Central stomach study was reviewed. CDFW says northern anchovy is common prey, market squid sometimes becomes a major part of the diet and Pacific sardine may matter too, without amounts; in the 1983 El Nino, 41 troll-caught fish held fish and euphausiids.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "checked_at": "2026-12-12"}},
+      "drivers": {
+        "season": {"value": "North of Point Conception, anglers usually take bonito in the fall months (read here as September to November); south of it, all year with the most in summer. The fish move north in summer and south in winter, and farther north in warm-water years.", "fit": {"months": [9, 10, 11]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "medium"},
+        "depth": {"value": "Over the continental shelf, to 120 ft during migrations; most abundant within 15 miles of the coast.", "fit": {"ft": [0, 120]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "habitat": {"value": "A schooling fish of open coastal water, caught near kelp beds, islands and the mainland. Taken mostly from boats, with occasional catches from piers and jetties.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "water_temp": {"value": "No temperature range given; CDFW calls it a temperate fish that follows changing sea temperatures, and its range shifts north in warm-water years.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "low"},
+        "tide_current": {"value": null, "missing": "No source we reviewed links bonito catches to the tide."},
+        "light": {"value": null, "missing": "No source we reviewed says whether bonito bite better by day or by night."},
+        "bait": {"value": "Live anchovies and sardines, or cast or trolled metal lures and feather jigs.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "spawning": {"value": "Spawning starts in January and lasts about five months, peaking off central Baja California; in southern California late in the season, in El Nino years or near warm-water discharges.", "fit": {"months": [1, 2, 3, 4, 5]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "size limit", "public pier license rule", "marine protected areas"]}
+      }
     }
   ]
 }

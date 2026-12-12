@@ -96,7 +96,7 @@
       "rules_topics": ["public pier license rule", "hoop net and crab or lobster gear rules", "marine protected areas", "bag and size limits for the target species"],
       "answer_order": ["high_surf_alert", "safety_gate", "conditions", "tide", "season_or_closure", "species_drivers", "recent_reports", "confidence", "closer"],
       "never": ["give boat-only depth advice", "call a jetty safe"],
-      "species": {"North": ["dungeness", "surfperch", "rockfish"], "Central": ["surfperch", "halibut", "rockfish", "dungeness", "striped-bass", "cabezon", "kelp-greenling", "jacksmelt"], "South": ["halibut", "surfperch", "kelp-bass", "lobster"]}
+      "species": {"North": ["dungeness", "surfperch", "rockfish"], "Central": ["surfperch", "halibut", "rockfish", "dungeness", "striped-bass", "cabezon", "kelp-greenling", "jacksmelt", "bonito"], "South": ["halibut", "surfperch", "kelp-bass", "lobster"]}
     },
     "spear": {
       "label": "spearfishing or freediving",
