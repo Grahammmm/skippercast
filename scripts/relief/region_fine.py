@@ -229,7 +229,9 @@ def job_for(region, out, args, phase='tiles'):
         argv += ['--qa-support', args.qa_support]
     argv = [str(value) for value in argv]
     job = {'owner': 'AGE-2115', 'cwd': str(ROOT), 'argv': argv}
-    if phase == 'tiles':
+    # A full metre build can take hours. Preserve the legacy trial's job shape
+    # without taking the queue's <= 60 minute preview slot for a metre build.
+    if phase == 'tiles' and not contour_set:
         job['short'] = {'est_min': 60, 'kind': 'trial'}
     return job
 

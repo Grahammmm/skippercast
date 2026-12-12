@@ -77,9 +77,11 @@ def test_metre_set_reaches_every_phase_and_is_part_of_receipt_identity(prepared,
     assert fine.main(argv) == 0
     ordinary, _ = json.JSONDecoder().raw_decode(capsys.readouterr().out)
     assert all('--contour-set' not in job['argv'] for job in ordinary)
+    assert ordinary[0]['short'] == {'est_min': 60, 'kind': 'trial'}
     assert fine.main([*argv, '--contour-set', 'm-v1']) == 0
     metre, _ = json.JSONDecoder().raw_decode(capsys.readouterr().out)
     for phase, job in zip(fine.PHASES, metre, strict=True):
+        assert 'short' not in job
         assert job['argv'].count('--contour-set') == 1
         _, args = fine.rr.parse(job['argv'][2:])
         assert args.through == phase and args.shore_edge
