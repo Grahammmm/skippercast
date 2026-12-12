@@ -15,7 +15,7 @@ import {useHourNow} from '../clock.ts';
 import {useDayVerdicts} from './day-verdicts.ts';
 import {refreshBriefNow, verdictPresentation} from '../brief/Brief.tsx';
 import {zone} from './region-info.ts';
-import {coastLine, findSpots, HOW, labelPlaces, MAP, mapLabel, nearestPoint, nextWindow, profileFor, project, suggestedPrompts, WHERE_NO_MATCH, WHERE_SEARCH, whereFor, type How, type WhereMode} from './next-home.ts';
+import {coastLine, findSpots, HOW, keepUnits, labelPlaces, MAP, mapLabel, nearestPoint, nextWindow, profileFor, project, suggestedPrompts, WHERE_NO_MATCH, WHERE_SEARCH, whereFor, type How, type WhereMode} from './next-home.ts';
 
 import {HOW_KEY, isHow} from './fishing-mode.ts';
 export {HOW_KEY} from './fishing-mode.ts';
@@ -183,7 +183,7 @@ function WindowCard({now, port, how}: {now: Date; port: Port; how: How}) {
       <span class="next-window__label">Next good window</span>
       <span class="next-window__headline">{card.headline}{card.chip ? <span class={`next-chip next-chip--${card.state}`}>{card.chip}</span> : null}</span>
       {card.note ? <span class="next-window__why">{card.note}</span> : null}
-      {card.why ? <span class="next-window__why">{card.why}</span> : null}
+      {card.why ? <span class="next-window__why">{keepUnits(card.why)}</span> : null}
       <span class="next-window__quiet">{how === 'pier' ? 'Using the shore reading for this pier. ' : ''}{`Fishing from ${style === 'boat' ? 'a boat' : style === 'kayak' ? 'a kayak' : style === 'pier' ? 'a pier' : 'shore'} at ${port.name}. Mornings, sunrise to noon.`}</span>
       {port.status === 'preview' ? <span class="next-window__quiet">Early coverage here. The forecast is live; local detail is still being checked.</span> : null}
     </a>
