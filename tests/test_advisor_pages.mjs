@@ -23,6 +23,7 @@ const {pagesDeps, pageCacheKey} = await import('../server/routes/advisor.ts');
 const {html, raw, escapeHtml, jsonLd, pageLanguage} = await import('../server/advisor/pages/render.ts');
 const {portPage, portSpeciesKeys, portSeasons} = await import('../server/advisor/pages/port.ts');
 const {SPECIES_PAGE_KEYS, speciesPageKey, pageSafe} = await import('../server/advisor/pages/species.ts');
+const {fishingSeason} = await import('../server/advisor/pages/fishing-season.ts');
 const {bumpPagesVersion, speciesKeyFor} = await import('../server/advisor/intake/reports.ts');
 const {PAGES_COPY} = await import('../web/advisor/copy.ts');
 const {advisorAssetPaths} = await import('../scripts/client-build.mjs');
@@ -667,6 +668,22 @@ dbTest('empty newer reports cannot hide older local catches', async () => {
   } finally { sql.close(); }
 });
 
+test('missing survey months use a disclosed wider area or mixed fish, never zero', () => {
+  const {districts} = read('../catalog/advisor/fishing-months.json');
+  const ids = read('../catalog/home-ports.json').ports.map(port => port.id);
+  assert.deepEqual(districts.flatMap(d => d.ports).sort(), ids.sort());
+  for (const id of ids) for (const shore of [true, false]) for (let m = 1; m <= 12; m++) {
+    const {points} = fishingSeason('2026-' + String(m).padStart(2, '0') + '-01', undefined, id, shore);
+    assert.ok(points > 0 && points <= 7);
+  }
+  const jan = '2026-01-10';
+  assert.equal(fishingSeason(jan, 'lingcod', 'morro-bay').district, 'Central');
+  assert.deepEqual(fishingSeason(jan, 'lingcod', 'noyo-harbor'), {points: 2, area: 'north', district: null, target: 'lingcod'});
+  assert.equal(fishingSeason(jan, 'lingcod', 'noyo-harbor', true).target, undefined);
+  assert.equal(fishingSeason(jan, 'dungeness').target, undefined);
+  assert.equal(fishingSeason('2026-08-10', 'lingcod', 'shelter-cove').district, 'Wine');
+});
+
 dbTest('release reminders replace conflicting group limits, fishing methods and catch locations in both languages', async () => {
   noCache();
   const {db, sql} = seed();
@@ -686,6 +703,8 @@ dbTest('release reminders replace conflicting group limits, fishing methods and 
     assert.ok(body.indexOf('id="rules"') < body.indexOf('id="about-title"'));
     assert.equal(body.match(/id="rules"/g)?.length, 1);
     assert.match(visible(body), language === 'es' ? /suéltala/ : /Don’t target or keep/);
+    assert.match(visible(body), /(?:Perspectiva de pesca|Fishing outlook) · 0\/10/);
+    assert.doesNotMatch(body, /RecFIN/);
     assert.match(body, /href="https:\/\/wildlife.ca.gov\/Fishing\/Ocean\/Regulations\/Groundfish-Summary"/);
     assert.doesNotMatch(body, /strategy-title|catches-title|href="\/ports\/|RCG complex|dropper-loop|recent catches|capturas recientes/i);
   }
@@ -792,6 +811,11 @@ dbTest('no page says a percentage or "hotspot": every species page, the ports an
     const text = visible(await response.text());
     assert.doesNotMatch(text, /%/, `${path}${q} has a percentage`);
     assert.doesNotMatch(text, /hot ?spot/i, `${path}${q} says hotspot`);
+    if (path.startsWith('/species/')) {
+      assert.match(text, q ? /Perspectiva de pesca · [0-7]\/10/ : /Fishing outlook · [0-7]\/10/);
+      if (path.endsWith('/dungeness')) assert.match(text, q ? /Usamos varias especies/ : /use a mix of fish/);
+      if (path.endsWith('/lingcod')) assert.match(text, /RecFIN CTE001/);
+    }
   }
 });
 
