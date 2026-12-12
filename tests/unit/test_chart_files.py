@@ -42,8 +42,15 @@ class ChartFilesTest(unittest.TestCase):
             self.assertEqual(build.chart_files(tmp), [])
 
     def test_source_region_with_chart_files_is_refused_before_any_write(self):
+        self._refuse_source('chart_files', [])
+
+    def test_source_region_cannot_claim_a_compiled_contour_reference(self):
+        self._refuse_source('contour_reference', {key: str(i) * 64 for i, key in enumerate((
+            'generation', 'previous_generation', 'metre', 'metre_overview', 'feet', 'feet_overview'))})
+
+    def _refuse_source(self, name, value):
         needs = load_catalogs(ROOT)
-        source = {**load_region('morro-bay', ROOT), 'chart_files': []}
+        source = {**load_region('morro-bay', ROOT), name: value}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'catalog').mkdir()
@@ -52,7 +59,7 @@ class ChartFilesTest(unittest.TestCase):
             (root / 'regions/morro-bay/region.json').write_text(json.dumps(source))
             with mock.patch.object(build, 'load_catalogs', return_value=needs), \
                     mock.patch.object(build, 'load_region', return_value=deepcopy(source)):
-                with self.assertRaisesRegex(ValueError, 'chart_files is written by the build'):
+                with self.assertRaisesRegex(ValueError, f'{name} is written by the build'):
                     build.build(root)
             self.assertFalse((root / 'dist').exists())
 

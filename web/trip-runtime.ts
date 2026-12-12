@@ -115,7 +115,7 @@ export function packFiles(id: string, page: string, hashed: readonly string[], f
   // The optional, previous chart is included only on an explicit listing. Older releases have no such URLs.
   const announced = publishedChartFiles.peek();
   const captured = files === undefined && announced?.region === id ? announced.files : files;
-  const reference = REFERENCE_FILES.every(name => captured?.includes(name))
+  const reference = ['depth-contours.geojson', 'depth-contours-overview.geojson', ...REFERENCE_FILES].every(name => captured?.includes(name))
     ? REFERENCE_FILES.map(name => `regions/${encodeURIComponent(id)}/${name}`) : [];
   return [[origin + V2_SHELL, origin + V2_SHELL, {}],
     ...[BASEMAP_MANIFEST, ...listed('shoreline.geojson', shorelineURL(id)), ...listed('shoreline-overview.geojson', shorelineOverviewURL(id)),

@@ -458,6 +458,8 @@ function watchLabelPoints(e: Engine, host: HTMLElement, visible: ContourCollecti
 
 /** Loads, checks and draws the region's contours; created with the Chart (web/app/MapStage.tsx `layers`). */
 export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), page = () => location.href, palette = () => readPalette(), now = () => Date.now(), host, diagnostics}: DepthContourOptions) {
+  // Unrelated layers (for example, Stations) must not discard the active chart or its cached read.
+  const enabled = computed(() => depthLinesOn(layers.value));
   const loaded = signal<Loaded | null>(null);
   const previous = signal<{primary: Loaded; result: ContourAssessment} | null>(null);
   const active = computed(() => {
@@ -531,7 +533,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       const l = active.value, id = region.value;
       if (!l || l.region !== id) return;
       // MB-13: with Depth lines off the legend row goes too (no key for lines that are not drawn).
-      if (!depthLinesOn(layers.value)) { contourState.value = IDLE; return; }
+      if (!enabled.value) { contourState.value = IDLE; return; }
       const r = l.result;
       contourState.value = r === 'none' ? {status: 'none', note: NOTES.none, sources: [], omitted: []}
         : {status: r.status, note: r.status === 'drawn' ? omittedNote(r.omitted) : NOTES[r.status], sources: r.sources, omitted: r.omitted,
@@ -540,7 +542,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
     effect(() => {
       const e = engine.value, l = active.value, id = region.value;
       if (!e) return;
-      const data = l && l.region === id && l.result !== 'none' && l.result.status === 'drawn' && depthLinesOn(layers.value) ? l.result.data : null;
+      const data = l && l.region === id && l.result !== 'none' && l.result.status === 'drawn' && enabled.value ? l.result.data : null;
       if (!data) { if (drawn || e !== drawnOn) e.setOverlay(REGISTRY_ID, null); drawn = false; drawnOn = e; return; }
       // No pier vector layer is delivered in this batch, so no pier window qualifies.
       const visible = data.set ? contoursAt(data, tier.value) : data;
@@ -560,7 +562,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
     effect(() => {
       const e = engine.value, primary = loaded.value, pins = primary?.reference;
       if (!e || !host || !primary || !pins || pins === 'invalid' || primary.region !== region.value ||
-          primary.result === 'none' || primary.result.data?.set !== M_V1 || !depthLinesOn(layers.value)) return;
+          primary.result === 'none' || primary.result.data?.set !== M_V1 || !enabled.value) return;
       const id = primary.region, overview = primary.path === depthContoursOverviewURL(id);
       const path = `regions/${encodeURIComponent(id)}/${REFERENCE_FILES[overview ? 1 : 0]}`;
       const expires = primary.result.expires;

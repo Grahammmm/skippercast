@@ -23,7 +23,7 @@ import {PLACE_LABELS} from '../web/map/style.ts';
 import {NEARSHORE_STYLE} from '../web/map/nearshore-style.gen.ts';
 import {readPalette} from '../web/map/palette.ts';
 import {camera} from '../web/map/stage.ts';
-import {configureStore, region, syncFromURL} from '../web/state.ts';
+import {configureStore, layers, region, syncFromURL} from '../web/state.ts';
 import {themes} from '../scripts/check_contrast.mjs';
 
 const ROOT = new URL('..', import.meta.url);
@@ -628,7 +628,7 @@ test('only an explicit, complete pair of manifest entries and byte pins enables 
   }
 });
 
-async function pairedChart(t, {transform = d => d, blocked = false, full = true, now = () => Date.parse(TODAY), top = 298} = {}) {
+async function pairedChart(t, {transform = d => d, blocked = false, full = true, now = () => Date.parse(TODAY), top = 298, edge = () => false} = {}) {
   const {ptr, id, m, ft, pins} = paired();
   globalThis.location = {href: 'https://s.test/map?region=morro-bay'};
   configureStore({v2: true, storage: null}); syncFromURL(location.href);
@@ -650,7 +650,7 @@ async function pairedChart(t, {transform = d => d, blocked = false, full = true,
     rendered(layer, area) {
       assert.ok([DEPTH_LINE, DEPTH_LINE_INDEX].includes(layer), layer);
       queries.push(area);
-      return layer === DEPTH_LINE_INDEX && (area[1][1] > 400 || area[0][1] < 282 || calls.at(-1)?.set === 'ft-v3' && !blocked) ? 1 : 0;
+      return layer === DEPTH_LINE_INDEX && (area[1][1] > 400 || area[0][1] < 282 || edge(area) || calls.at(-1)?.set === 'ft-v3' && !blocked) ? 1 : 0;
     },
     setOverlay() {}, setData(key, data) { if (key === DEPTH_CONTOURS_SOURCE) calls.push(data); },
   };
@@ -692,8 +692,9 @@ test('Bodega first use and Boat view keep the original camera across peek, Layer
   assert.ok(calls.at(-1).features.every(f => f.properties.tier === 'z15'));
   assert.match(mark(ft.features[2]), /5 ft below/);
   assert.equal(mark(m.features[1]), undefined);
-  assert.deepEqual(queries.at(-1), [[0, 298], [390, 365]]);
+  assert.deepEqual(queries.at(-1), [[.5, 298.5], [389.5, 364.5]]);
   event('idle');
+  assert.deepEqual(queries.at(-1), [[0, 298], [390, 365]]);
   detent(611);
   assert.equal(contourState.value.set, 'm-v1');
   assert.equal(calls.at(-1).set, 'm-v1');
@@ -786,10 +787,52 @@ test('a dropped reference preserves the metre chart and follows the same one-min
   assert.equal(requests.length, 5);
 });
 
+test('a bare boundary intersection must not mask a visible prior stroke at a fractional zoom', async t => {
+  // Monterey first use, 36.46437,-121.94138. z17.28 has 12 painted pixels.
+  // At z17.29 the hit ends before the first pixel centre. Boat still has ink.
+  const edge = ([[x, y], [right, bottom]]) => camera.peek().zoom < 17.29
+    || x < .125 || y < 298.125 || right > 389.875 || bottom > 364.875;
+  const {detent, event, settle, calls, requests} = await pairedChart(t, {edge});
+  const zoom = z => { event('movestart'); camera.value = {...camera.value, zoom: z}; event('idle'); };
+  zoom(17.28); detent(365);
+  assert.equal(requests.length, 2);
+  zoom(17.29);
+  assert.equal(requests.length, 3);
+  await settle(() => contourState.value.set === 'ft-v3');
+  event('idle');
+  assert.equal(calls.at(-1).set, 'ft-v3');
+  zoom(17.28);
+  assert.equal(calls.at(-1).set, 'm-v1');
+  zoom(17.30);
+  assert.equal(calls.at(-1).set, 'ft-v3');
+  assert.equal(requests.length, 4);
+});
+
 test('a fractional card edge cannot hide a blank opening under the first complete row', async t => {
   const {detent, event, queries, settle} = await pairedChart(t, {top: 281.5});
   event('idle'); detent(365);
-  assert.deepEqual(queries.at(-1), [[0, 282], [390, 365]]);
+  assert.deepEqual(queries.at(-1), [[.5, 282.5], [389.5, 364.5]]);
+  await settle(() => contourState.value.set === 'ft-v3');
+});
+
+test('Stations keeps the reference on screen without a second read. Depth off still removes it', async t => {
+  const {detent, event, requests, calls, settle} = await pairedChart(t);
+  const prior = layers.peek();
+  t.after(() => { layers.value = prior; });
+  event('idle'); detent(365);
+  await settle(() => contourState.value.set === 'ft-v3');
+  event('idle');
+  const paints = calls.length;
+  for (const extras of [['stations'], [], ['stations', 'swell']]) {
+    layers.value = [...prior, ...extras];
+    assert.equal(contourState.value.set, 'ft-v3');
+    event('idle');
+    assert.equal(requests.length, 4);
+    assert.equal(calls.length, paints);
+  }
+  layers.value = [...prior, 'lines-off'];
+  assert.equal(contourState.value.status, 'idle');
+  layers.value = prior; event('idle');
   await settle(() => contourState.value.set === 'ft-v3');
 });
 

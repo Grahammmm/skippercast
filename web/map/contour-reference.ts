@@ -83,7 +83,12 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
       if (showing) { restore(); return; }
     }
     if (!area) return;
-    const drawn = ink.some(layer => engine.rendered(layer, area) > 0);
+    // MapLibre can return an edge contact without painting even one full row.
+    // Require the new chart to reach the centres of exposed CSS pixels. Keep
+    // the existing chart's full opening, including its antialiased edges.
+    const [[x, y], [r, b]] = area;
+    const query: Rect = showing ? area : [[x + .5, y + .5], [r - .5, b - .5]];
+    const drawn = ink.some(layer => engine.rendered(layer, query) > 0);
     if (showing) {
       if (!drawn || !cache || !current(cache)) restore();
       return;
