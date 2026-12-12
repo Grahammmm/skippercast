@@ -41,9 +41,19 @@
   </head>
   <body>
     <div id="app">
-      <main>
+      <main class="map-entry">
         <h1>SkipperCast</h1>
-        <p>Loading the map shell.</p>
+        <h2>Can I read conditions without the map?</h2>
+        <p>The interactive map needs JavaScript. You can still read the San Luis Obispo County report and check which regions the map covers.</p>
+        <p>The report opens at its own reference area and hour. It does not use your map selection.</p>
+        <nav aria-label="Read without the map">
+          <a href="/report">San Luis Obispo County report</a>
+          <a href="/coverage">Region coverage</a>
+          <a href="/status">Data status</a>
+          <a href="/methodology">Forecast methods</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/about#cost">Cost and accounts</a>
+        </nav>
       </main>
     </div>
     <script type="module" src="../web/app/boot.ts"></script>
