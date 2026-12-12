@@ -26,6 +26,7 @@ import {monthRuns} from './score/drivers.ts';
 import {timingOf, type SpotTiming} from './fish-brain-timing.ts';
 import {waterOf, type SpotWater} from './fish-brain-water.ts';
 import {marineOf, type SpotMarine} from './fish-brain-marine.ts';
+import {buoyOf, buoyReadAt, type SpotBuoy} from './fish-brain-buoy.ts';
 
 /**
  * Wave 2 g (AGE-2378, WAVE2-PLAN.md slice g): the served replay's frozen, dated inputs (day, surf zone forecast issues,
@@ -107,7 +108,7 @@ export function useSpotReplay(files: SpotReplayFiles): void {
 
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
-  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet; how?: SpotHow; water?: SpotWater; marine?: SpotMarine}[];
+  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet; how?: SpotHow; water?: SpotWater; marine?: SpotMarine; buoy?: SpotBuoy}[];
   /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
   places: SpotPlace[];
 }
@@ -348,6 +349,13 @@ export function marineFor(req: SpotRequest): SpotMarine | null {
   return marineOf(DAY.cwf, LAUNCH_CWF_ZONE, DAY.as_of ?? DAY.issued_at, req.date, req.available, limits);
 }
 
+/** Wave 2 ob (AGE-2378): what the nearest measuring wave buoy recorded before the day, at the points the water line reads
+ *  (a beach's or pier's timing point; a launch's fishing areas); advice only. Null in a day frozen without buoy records. */
+export function buoyFor(req: SpotRequest): SpotBuoy | null {
+  const asOf = DAY.as_of ?? DAY.issued_at;
+  return buoyOf(DAY.buoys, asOf, req.date, waterPoints(req), buoyReadAt(DAY.buoys, asOf));
+}
+
 /** The trial's presets, or (wave 2) the one indexed place asked for by id (a launch by skiff, or by kayak with
  *  `mode` 'kayak'); `place` must pass isSpotPlace and `mode` isPlaceMode first. Wave 2 f: `set` (from readSpotAsk) corrects
  *  that place's stated defaults; its answer then names the fields changed, in the order CORRECTABLE lists them. Wave 2 t:
@@ -356,7 +364,8 @@ export function marineFor(req: SpotRequest): SpotMarine | null {
  *  fw: and `diet` (dietOf), the card's measured diet studies with where and when; never a vote. Wave 2 bt: an answer with
  *  no timing carries `how` (howOf), its card's bait and (launch) depth words; a launch carries its card's diet too. Wave 2
  *  wt: and `water` (waterFor), the sea surface temperature near the place beside the card's words; advice only. Wave 2
- *  cw: a launch answer carries `marine` (marineFor), the NWS coastal waters forecast for its free time; advice only. */
+ *  cw: a launch answer carries `marine` (marineFor), the NWS coastal waters forecast for its free time; advice only. Wave
+ *  2 ob: and every answer `buoy` (buoyFor), what the nearest measuring wave buoy recorded before the day; advice only. */
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode,
   set?: Record<string, string | number>): Promise<SpotCard> {
   const rules = await spotRules(db, now);
@@ -371,7 +380,8 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
     const how = howOf(p.request, timing);
     const water = waterFor(p.request);
     const marine = marineFor(p.request);
-    return {...p, result, ...(timing ? {timing} : {}), ...(diet ? {diet} : {}), ...(how ? {how} : {}), ...(water ? {water} : {}), ...(marine ? {marine} : {})};
+    const buoy = buoyFor(p.request);
+    return {...p, result, ...(timing ? {timing} : {}), ...(diet ? {diet} : {}), ...(how ? {how} : {}), ...(water ? {water} : {}), ...(marine ? {marine} : {}), ...(buoy ? {buoy} : {})};
   });
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
     spots_as_of: INDEX.as_of, answers, places: [...SPOT_PLACES]};
