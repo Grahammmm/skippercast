@@ -177,6 +177,39 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   sql.close();
 });
 
+dbTest('when local feeds fail the sources still lead to this harbor’s stations', async () => {
+  const {db, sql} = seed(), deps = {clock: () => NOW, feeds: async () => null};
+  try {
+    for (const language of ['en', 'es']) {
+      const page = await portPage({DB: db}, 'dana-point', language, {publicBase: ORIGIN, number: null}, deps);
+      const facts = page.split('class="adv-port-facts">')[1].split('</dl>')[0];
+      assert.equal((facts.match(/<dd>–<\/dd>/g) ?? []).length, 5, 'only sunrise is known');
+      const evidence = page.split('<details class="adv-card adv-evidence">')[1].split('</details>')[0];
+      assert.match(evidence, /station_page\.php\?station=46222/);
+      assert.match(evidence, /noaatidepredictions\.html\?id=9410660/);
+      assert.doesNotMatch(evidence, /9410170|46258|undefined/);
+      assert.match(evidence, language === 'es' ? /Consulta la estación/ : /Check the station/);
+    }
+  } finally { sql.close(); }
+});
+
+dbTest('the boat plan pairs a daylight window with an open habitat match and never leads past a warning', async () => {
+  const {db, sql} = seed();
+  const {deps, air} = planningWeather(NOW);
+  const page = () => portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
+  const idea = async () => visible((await page()).split('class="adv-card adv-trip">')[1].split('<section')[0]);
+  assert.match(await idea(), /Morro Bay coast, about 1–5 nautical miles from the harbor mouth.*Lingcod.*12:00 PM–2:00 PM.*Check the bar/);
+  assert.doesNotMatch(await idea(), /Rockfish|vermilion|Sea Example|full-day/);
+  deps.clock = () => NOW + 60000;
+  assert.match(await idea(), /2:00 PM–4:00 PM/, 'do not offer a block already underway');
+  sql.prepare("UPDATE advisor_rules SET bag_limit=0 WHERE species_key='lingcod'").run();
+  assert.doesNotMatch(await idea(), /Lingcod|Rockfish/, 'a reported catch never overrides a season restriction');
+  air.hourly.weather_code[1] = 97;
+  assert.match(await idea(), /Not today/);
+  assert.doesNotMatch(await idea(), /Morro Bay coast|Strand|hours left|T-Pier|Bluffs/);
+  sql.close();
+});
+
 dbTest('both pages honor an actual review in Pacific time and reject future or malformed reviews', async () => {
   noCache();
   const {db, sql} = seed(), env = {...ON, DB: db};
@@ -259,6 +292,8 @@ dbTest('a fourth reported fish can be the first one with a current open season',
     assert.doesNotMatch(caught, /Lingcod/);
     assert.match(page, /<dt>(?:Fishing|Pesca)<\/dt><dd>10<small>\/10<\/small>/);
     assert.match(page, language === 'en' ? /Lingcod would be worth checking first/ : /Primero averiguaría por Lingcod/);
+    const trip = page.split('class="adv-card adv-trip">')[1].split('<section')[0];
+    assert.match(trip, language === 'en' ? /Look into Lingcod here/ : /Considera pescar Lingcod aquí/);
   }
 });
 

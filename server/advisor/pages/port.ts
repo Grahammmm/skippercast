@@ -10,6 +10,7 @@ import {getTimes} from 'suncalc';
 
 import {seasonOpen} from '../answers/reports.ts';
 import {portWeather, type Ride} from './port-weather.ts';
+import {portPlan} from './port-plan.ts';
 import {ndbcStationURL, tidePredictionURL} from '../../../web/station-label.ts';
 import {targetSpecies} from '../answers/confidence.ts';
 import {resolveSpecies} from '../answers/resolve.ts';
@@ -108,7 +109,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
     Promise.all(keys.map(key => ruleState(db, regionId, key, date, now))),
     portWeather(region, id, date, now, deps),
   ]);
-  const {blocks, warnings, feels, low, water, next, airF, airAt, comfort, coming} = weather;
+  const {blocks, warnings, feels, low, water, next, airF, airAt, comfort, coming, stations} = weather;
   const lang = language === 'es' ? '?lang=es' : '';
   const port = ports.ports.find(p => p.id === id)!;
   const verdict = verdictForRide(feels), advisor = 'enabled' in settings && settings.enabled === true;
@@ -119,7 +120,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const weekday = new Intl.DateTimeFormat(locale, {weekday: 'short', timeZone});
   const dayLabel = (on: string) => weekday.format(new Date(`${on}T20:00:00Z`));
   const stamp = (at: number) => `${localDate(at, timeZone)} · ${time.format(at)}`;
-  const sunrise = getTimes(new Date(`${date}T20:00:00Z`), port.match[0]!, port.match[1]!).sunrise;
+  const {sunrise, sunset} = getTimes(new Date(`${date}T20:00:00Z`), port.match[0]!, port.match[1]!);
   const wind = rangeLabel(next?.day?.wind_kt), swell = rangeLabel(next?.day?.swell_ft);
   const period = next?.day?.swell_period_s;
   const facts = [sunrise && Number.isFinite(+sunrise) ? clock.format(sunrise) : null,
@@ -147,10 +148,12 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   // The port selects a label. Without a view, every harbor in a region
   // opens at the same regional center. Use the directory's overview point.
   const mapUrl = `/map?${new URLSearchParams({region: regionId, port: id, view: `${port.match.join(',')},12`})}`;
+  const plan = portPlan({id, language, now, sunrise, sunset, clock, weather,
+    open: [...eligible.map(c => c.key), ...keys.filter((_, i) => states[i] === 'open')]});
 
   const body = html`<header class="adv-title">
 <h1>${copy.portTitle(name)}</h1>
-<p class="adv-note"><time datetime="${date}">${date}</time> · ${time.format(now)}</p>
+<p class="adv-note"><time datetime="${date}">${date}</time> · ${time.format(now)} · ${plan?.scope}</p>
 </header>
 <section class="adv-card adv-today adv-verdict-${verdict}" aria-labelledby="today-title">
 <h2 id="today-title">${copy.todayHeading}</h2>
@@ -159,7 +162,10 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 <dl class="adv-port-ratings">${[fishing, comfort].map((n, i) => html`<div class="${n === null ? 'no-rating' : n < 4 ? 'low-rating' : n < 7 ? 'mid-rating' : 'high-rating'}"><dt>${copy.ratings[i]}</dt><dd>${n ?? '–'}<small>/10</small></dd></div>`)}</dl>
 <dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}</dd></div>`)}</dl>
 <p class="adv-note adv-window">${window && next?.day ? copy.rideBasis(window) : copy.noWindow}</p>
-<p class="adv-card adv-trip"><strong>${copy.tripIdeaHeading}</strong> ${verdict === 'skip' ? copy.tripSkip(betterName) : copy.tripUnknown}</p>
+<div class="adv-card adv-trip">
+<div><strong>${copy.tripIdeaHeading}</strong>${verdict === 'skip' ? '' : plan?.mode}</div>
+${verdict === 'skip' ? copy.tripSkip(betterName) : plan?.idea ?? copy.tripUnknown}
+</div>
 <section class="adv-card" aria-labelledby="water-title">
 <h2 id="water-title">${copy.waterToday}</h2>
 <ul class="adv-port-hours">${blocks.map(b => html`<li class="adv-port-${b.ride}"><span>${hour.format(b.from)}</span><strong>${copy.portRide[b.ride]}</strong></li>`)}</ul>
@@ -178,29 +184,34 @@ ${weather.thunder ? html`<p>${copy.portThunder} · NOAA GFS · ${date}</p>` : ''
 <p>${copy.portFactNote}</p>
 ${airF !== null ? html`<p>${copy.portFactNames[2]} · NOAA GFS · ${stamp(airAt)}</p>` : ''}
 ${window && next?.day ? html`<p>${copy.portFactNames[4]} · ${copy.portFactNames[5]} · NOAA GFS / GFS-Wave · ${date} · ${window}</p>` : ''}
-${water ? html`<p>${copy.portFactNames[3]} · <a href="${ndbcStationURL(water.id)}">NOAA ${water.id} · ${water.name}</a> · ${stamp(water.at)}</p>` : ''}
-${low ? html`<p>${copy.portFactNames[1]} · <a href="${tidePredictionURL(low.id)}">NOAA ${low.id} · ${low.name}</a> · ${stamp(low.at)} (${copy.reviewed} ${stamp(low.retrieved)})</p>` : ''}
+${stations?.nearshore_buoy ? html`<p>${copy.portFactNames[3]} · <a href="${ndbcStationURL(stations.nearshore_buoy)}">NOAA ${stations.nearshore_buoy} · ${stations.nearshore_buoy_name}</a>
+· ${water ? stamp(water.at) : copy.readingMissing}</p>` : ''}
+${stations?.tide ? html`<p>${copy.portFactNames[1]} · <a href="${tidePredictionURL(stations.tide)}">NOAA ${stations.tide} · ${stations.tide_name}</a>
+· ${low ? html`${stamp(low.at)} (${copy.reviewed} ${stamp(low.retrieved)})` : copy.readingMissing}</p>` : ''}
 <p>${copy.comfortNote}</p>
 ${weather.limited ? html`<p>${copy.limitedRide}</p>` : ''}
 <p>${copy.fishingNote}</p>
 <p><a href="https://www.weather.gov/marine/">${copy.marineForecast}</a> · ${weather.zones.join(', ')} · ${weather.checkedAt ? stamp(Date.parse(weather.checkedAt)) : copy.uncheckedAlerts}</p>
 ${warnings.length ? html`<ul>${warnings.map(w => html`<li>${w.zone} · ${w.event}</li>`)}</ul>` : ''}
 <p>${copy.reportsHeading} · ${addDays(date, 1 - PORT_REPORT_DAYS)} – ${date}</p>
+${plan?.evidence}
 </details>
 <section class="adv-card" aria-labelledby="next-days-title">
 <h2 id="next-days-title">${copy.nextDaysHeading}</h2>
 <ul class="adv-port-days">${[{date, ride: feels}, ...coming].map(d => html`<li class="adv-port-${d.ride}"><time datetime="${d.date}">${dayLabel(d.date)}</time><strong>${d.ride === 'unknown' ? copy.portRide.unknown : copy.portVerdict[verdictForRide(d.ride)]}</strong></li>`)}</ul>
 <p>${betterName ? copy.betterDay(betterName) : coming.every(d => d.ride === 'unknown') ? copy.noLaterDays : copy.noBetterDay}</p>
 </section>
+${plan?.spots}
 <section class="adv-card" aria-labelledby="seasons-title">
 <h2 id="seasons-title">${copy.seasonsHeading}</h2>
 <ul class="adv-seasons">${keys.map((key, i) => html`<li><a href="/species/${key}${lang}#rules">${PAGES[key]!.names[language]}</a> ${anySeason ? html`<span class="adv-state adv-state-${states[i]!}">${copy.ruleState[states[i]!]}</span>` : ''}</li>`)}</ul>
 <p class="adv-note">${anySeason ? copy.seasonsNote : copy.noSeasons} <a href="https://wildlife.ca.gov/OceanSportfishMap">CDFW</a></p>
 </section>
+${plan?.cautions}
+${plan?.access}
 <section class="adv-card" aria-labelledby="plan-title">
 <h2 id="plan-title">${copy.portPlanHeading}</h2>
-<p>${copy.portPlanNote}</p>
-${region.harbor?.information_url?.startsWith('https://') ? html`<p><a href="${region.harbor.information_url}">${copy.portAccessLink}</a></p>` : ''}
+${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
 <p><a class="adv-button" href="${mapUrl}" data-port-map>${copy.openPortMap(name)}</a></p>
 <p>${advisor ? html`<a class="adv-button" href="/chat.html${lang}">${copy.askFriend}</a>` : copy.askFriendOff}</p>
 </section>`;

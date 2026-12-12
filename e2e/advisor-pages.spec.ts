@@ -64,6 +64,28 @@ test('the map keeps a newer profile after a pier choice on this device', async (
   }
 });
 
+test('changing this visit’s trip idea filters spots and opens the matching map without changing onboarding', async ({page}) => {
+  await page.goto('/ports/morro-bay');
+  const mode = page.getByRole('combobox', {name: 'Plan for'});
+  const spots = page.getByRole('region', {name: 'Spots from here'});
+  await expect(mode).toHaveValue('all');
+  await expect(spots.getByRole('link', {name: 'Morro Bay North T-Pier'})).toBeVisible();
+  await mode.selectOption('kayak');
+  await expect(page.locator('.adv-trip')).toContainText('Bayshore Bluffs Park');
+  await expect(spots.getByRole('link', {name: 'Bayshore Bluffs Park'})).toBeVisible();
+  await expect(spots.getByRole('link', {name: 'Morro Bay North T-Pier'})).toHaveCount(0);
+  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', /profile=kayak$/);
+  expect(await page.evaluate(() => localStorage.getItem('skippercast-profile-v1'))).toBeNull();
+  await mode.selectOption('all');
+  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', morroMap);
+  expect(await page.evaluate(() => localStorage.getItem('skippercast-next-how-v1'))).toBeNull();
+  await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
+  await page.reload();
+  await expect(mode).toHaveValue('pier');
+  await expect(page.locator('.adv-trip [data-trip-for="pier"]')).toBeVisible();
+  await expect(page.locator('.adv-trip [data-trip-for="all boat"]')).toBeHidden();
+});
+
 test('the species page shows the cues, the rules card and recent catches', async ({page, pageErrors}, info) => {
   expect((await page.goto('/species/lingcod'))?.status()).toBe(200);
   await expect(page.locator('h1')).toHaveText('Lingcod');
