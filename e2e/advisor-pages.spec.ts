@@ -175,6 +175,32 @@ test('an open or restored tab retires all favorable weather even without a saved
   expect(pageErrors).toEqual([]);
 });
 
+test('missing weather still retires a recent bite without a watch, by timer or on restore', async ({page, pageErrors}) => {
+  const now = Date.now() - 60_000;
+  await page.clock.install({time: now - 1000});
+  await page.clock.pauseAt(now);
+  for (const restored of [false, true]) {
+    await page.clock.setSystemTime(now);
+    await page.goto('/ports/morro-bay');
+    await expect(page.locator('[data-port-watch] input')).not.toBeChecked();
+    await expect(page.locator('.adv-port-verdict:visible')).toHaveText('No forecast available');
+    const bite = page.getByText('Lingcod would be worth checking first.');
+    await expect(bite).toBeVisible();
+    const end = Number(await page.locator('[data-watch-result]').getAttribute('data-until'));
+    if (restored) {
+      await page.clock.setSystemTime(end + 1); // suspended, no timer tick
+      await expect(bite).toBeVisible();
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
+    } else await page.clock.fastForward(end - now + 1);
+    await expect(bite).toHaveCount(0);
+    await expect(page.locator('[data-port-forecast]')).toHaveCount(0);
+    await expect(page.locator('.adv-today a[href*="zoneid=PZZ645"]')).toBeVisible();
+    await expect(page.locator('.adv-cautions a[href="https://www.weather.gov/marine/"]')).toBeVisible();
+    await expect(page.locator('.adv-spots select')).toBeVisible();
+  }
+  expect(pageErrors).toEqual([]);
+});
+
 test('blocked storage leaves a usable port page without claiming the watch was saved', async ({page, pageErrors}) => {
   await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
     get() { throw new DOMException('Unavailable', 'SecurityError'); },

@@ -59,27 +59,27 @@ if (watch && checkbox && result && status) {
     window.clearTimeout(expiry);
     checkbox.checked = enabled;
     result.hidden = !enabled;
-    // Tomorrow's suggestion can expire even on a Skip day. Keep the
-    // warning or forecast link, dropping only favorable advice. No polling.
+    // Even without weather or a reminder, the tide and bite hint can expire.
     const display = (current: boolean) => {
       const text = current ? outlook : result.dataset.reload!;
       result.textContent = text;
       status.textContent = enabled ? `${message} ${text}` : message;
-      if (!current && expired?.hidden) {
+      if (current) return;
+      if (expired?.hidden) {
         if (expired.dataset.portExpired === 'replace') {
           expired.closest('section')?.classList.add('adv-verdict-unknown');
           expired.previousElementSibling?.setAttribute('hidden', '');
         }
         expired.hidden = false;
-        if (choice?.closest('.adv-trip')) document.querySelector('.adv-spots-head')?.append(choice);
-        // Retire the whole outlook even if nobody saved a reminder.
-        // Preserve source, alert and access links and the mode picker.
-        for (const item of document.querySelectorAll('[data-port-forecast]')) item.remove();
       }
+      // Missing forecasts have a link instead of a replacement notice.
+      // Keep it, local cautions and the mode picker when the clock runs out.
+      if (choice?.closest('.adv-trip')) document.querySelector('.adv-spots-head')?.append(choice);
+      for (const item of document.querySelectorAll('[data-port-forecast]')) item.remove();
     };
     const left = Number(result.dataset.until) - Date.now();
     display(left > 0);
-    if ((enabled || expired) && left > 0) expiry = window.setTimeout(() => display(false), left);
+    if (left > 0) expiry = window.setTimeout(() => display(false), left);
   };
   const sync = () => {
     try {
