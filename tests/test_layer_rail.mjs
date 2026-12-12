@@ -31,6 +31,7 @@ async function load() {
       export {CHART_ONLY, depthLinesOn, drawsIn, menuList, spotsOn, withDepthLines, withSpots} from './web/map/layers.ts';
       export {seafloorAbsent, seafloorHeldFor, seafloorState} from './web/map/seafloor.ts';
       export {publishedChartFiles} from './web/chart-files.ts';
+      export {contourState} from './web/map/depth-contours.ts';
       export {currentsState, currentsStatus} from './web/map/currents.ts';
       export {waterTempState} from './web/map/sst.ts';
       export {swellState} from './web/map/swell.ts';
@@ -508,6 +509,21 @@ test('current_source_options_bilingual', async () => {
 // region's published chart_files (no contour file -> off, not published); Seafloor type follows the seafloor gate's
 // confirmed "no publication" for this region (seafloorAbsent; the gate logic is in test_seafloor_layer.mjs), kept when a
 // preset or profile drops the layer from the list. Unknown lists and other regions fail open.
+test('Depth lines info follows metres, the retained feet chart and the return to metres', async t => {
+  const m = await load(), old = m.contourState.peek();
+  t.after(() => { m.contourState.value = old; });
+  m.state.configureStore({v2: true, storage: null});
+  m.state.syncFromURL(ORIGIN + '?region=humboldt-bay-cape-mendocino&presentation=chart');
+  for (const set of [undefined, 'm-v1', 'ft-v3', 'm-v1', 'ft-v2', undefined]) {
+    m.contourState.value = {...old, status: set ? 'drawn' : 'idle', set};
+    const html = m.render(m.h(m.LayerRail));
+    assert.equal(html.includes('Estimated depth lines in metres to 90 m'), set === 'm-v1', String(set));
+    assert.equal(html.includes('Depth lines in feet to 300 ft'), set !== 'm-v1', String(set));
+    assert.equal(html.includes('Heavier lines mark 60, 150 and 300 ft at wide zoom'), set === 'ft-v3', String(set));
+    assert.equal(html.includes('The 60, 150 and 300 ft lines are heavier'), !set || set === 'ft-v2', String(set));
+  }
+});
+
 test('a region without contour files or a seafloor publication shows Depth lines and Seafloor type off and not published', async t => {
   const m = await load(), s = m.state;
   const reset = [m.seafloorState, m.seafloorAbsent, m.publishedChartFiles].map(signal => [signal, signal.value]);

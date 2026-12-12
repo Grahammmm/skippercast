@@ -180,7 +180,8 @@ const INPUTS = [...STYLES, ...FONTS, 'web/species.ts', 'web/app/App.tsx', 'web/a
 // the rail. contrast(), assertions and thresholds are untouched. Rebind only LayerRail.tsx and app.css.
 // AGE-3459: loadRegion passes optional contour pins to the chart_files signal. BODY09 mounts
 // Reports and CatchCards. The chart offer has no effect on their markup, paint or measurements.
-// Only the App.tsx digest changes. All contrast assertions and thresholds remain in place.
+// LayerRail.tsx displays the active chart's existing basis in its info popover. BODY09 never
+// mounts this popover. Rebind only App.tsx and LayerRail.tsx with the contrast assertions intact.
 const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // SC2207-01 (#1501): species.ts changes only Plan.source_links' type member from href to url.
   // The interface is erased at runtime; Reports/CatchCards markup, styles, paint and source data
@@ -253,7 +254,7 @@ const REVIEWED_SOURCE_INPUTS: Record<string, string> = {
   // Gap 3 (terrain-only regions): LayerRail.tsx shows Depth lines / Seafloor type off with a catalogue note where the region publishes no contour file or seafloor (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
   // Gap 3 follow-up (held seafloor): LayerRail.tsx also shows Seafloor type off with a catalogue note while the region's seafloor publication is held (existing disabled state). No CSS, token or catch markup change. Rebind only the hash.
   // SC2137-04: the Currents source select localizes option text only. BODY09 mounts Reports, not the rail; no CSS, token or catch markup change.
-  "web/app/LayerRail.tsx": "f609cbae54bb4aed52dffaed8d460f8514e20f9b4f3fd24fddbcb222330c3f99",
+  "web/app/LayerRail.tsx": "0f10eebc183c0687b85a99e45d834a1f46e8a5a7b90b79258715f62877f5589e",
   // SC-MAIN-FLAKE (#1400, contours drawn signal): MapStage.tsx only passes host: chartHost.current! to
   // createDepthContours, which sets data-contours-drawn on that host only with the exact ?diagnostics=1 parameter.
   // No class, colour, token or paint change; BODY09 mounts Reports/CatchCards, never MapStage. contrast(),
