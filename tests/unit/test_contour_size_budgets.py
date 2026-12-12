@@ -1,12 +1,13 @@
 """The relief stage and platform publisher enforce the same set-aware byte limits."""
 import json
+import math
 from types import SimpleNamespace
 
 import pytest
 
 from skippercast import style
 from skippercast.platform import depth_contours as dc
-from skippercast.relief import contours, receipts
+from skippercast.relief import contour_detail, contours, receipts
 
 
 def _encoded(value):
@@ -197,6 +198,168 @@ def _metre_feature(feature, zoom):
     props.pop('maxzoom', None)
     props.update(tier='metre', depth_m=5, index=True, minzoom=zoom)
     return feature
+
+
+def test_metre_preserves_a_previous_view_when_the_whole_line_only_fits_detail(morro_pair, monkeypatch):
+    ctx, original, _ = morro_pair
+    early, previous = original['features'][:2]
+    _metre_feature(early, 8)
+    # Both lines have their midpoint in the same overview cell. Only the first fits there.
+    short = [[.101, .101], [.107, .101]]
+    local = [[round(.101 + k * .001, 3), .13] for k in range(40)]
+    early['geometry']['coordinates'] = [short, local]
+    previous['properties'].pop('maxzoom', None)
+    previous['geometry']['coordinates'] = [[[.103, .1301], [.136, .1301]]]
+    prior = contours._with_features(original, [previous])
+    full = contours._with_features(original, [early])
+    full['provenance'].update(set=dc.M_V1, units='m')
+    before = _encoded(full)
+    frozen = contours._with_features(full, [{**early, 'geometry': {**early['geometry'], 'coordinates': [short]}}])
+    stamp = contours._stamp_bytes(full)
+    max_overview = len(_encoded(dc.overview_contours(frozen))) + stamp
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (5000, max_overview))
+    args = full, ctx.contour_job[1], ctx.contour_view
+    assert contours._selected_pair(*args)[0] == frozen
+    fitted, overview, _, metrics = contours._selected_pair(*args, prior=prior)
+    assert dc.overview_contours(fitted) == overview == dc.overview_contours(frozen)
+    first, later = fitted['features']
+    assert first == frozen['features'][0] and later['id'] != first['id']
+    assert later['properties'] == {**early['properties'], 'minzoom': dc.OVERVIEW_MAX_ZOOM + 1}
+    assert later['geometry']['coordinates'] == [local]
+    assert metrics['full']['retained_lines'] == 2 and not metrics['full']['dropped_lines_by_group']
+    assert metrics['full']['deferred_lines'] == 1
+    assert _encoded(full) == before
+    for _ in range(2):
+        assert contours._selected_pair(*args, prior=prior)[:2] == (fitted, overview)
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (len(_encoded(fitted)) + stamp - 1, max_overview))
+    assert contours._selected_pair(*args, prior=prior)[0] == frozen
+
+
+def test_metre_prioritises_local_detail_without_promoting_a_spacing_exclusion(morro_pair, monkeypatch):
+    ctx, original, _ = morro_pair
+    feature, previous = original['features'][:2]
+    _metre_feature(feature, 18)
+    feature['properties'].update(depth_m=80, index=True)
+    stub = [[.11, .1], [.12, .1]]
+    long = [[.1, .1], [.3, .2], [.5, .1]]
+    local = [[.2, .4], [.25, .403], [.3, .4]]
+    feature['geometry']['coordinates'] = [stub, long, local]
+    previous['properties'].pop('maxzoom', None)
+    previous['geometry'] = {'type': 'LineString', 'coordinates': [[.24, .403], [.26, .403]]}
+    prior = contours._with_features(original, [previous])
+    full = contours._with_features(original, [feature])
+    full['provenance'].update(set=dc.M_V1, units='m')
+    wanted = contours._with_features(full, [{**feature, 'geometry': {**feature['geometry'], 'coordinates': [stub, local]}}])
+    cap = len(_encoded(wanted)) + contours._stamp_bytes(full)
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (cap, cap))
+    args = full, ctx.contour_job[1], ctx.contour_view
+    assert contours._selected_pair(*args)[0] != wanted
+    assert contours._selected_pair(*args, prior=prior)[0] == wanted
+    previous['properties']['maxzoom'] = 18
+    assert contours._selected_pair(*args, prior=prior) == contours._selected_pair(*args)
+    previous['properties'].pop('maxzoom')
+    feature['properties']['minzoom'] = 19
+    assert contours._selected_pair(*args, prior=prior) == contours._selected_pair(*args)
+
+
+def test_metre_fits_a_crossing_between_tile_centres_and_ignores_pier_lines(morro_pair, monkeypatch):
+    ctx, original, _ = morro_pair
+    feature, previous = original['features'][:2]
+    _metre_feature(feature, 18)
+    feature['properties']['depth_m'] = 25
+    # At this longitude a line is 256 CSS px from the nearest tile centre,
+    # beyond a 390 px wide window. The whole line is available during a pan.
+    boundary = 360 * 64 / 2**17
+    stub = [[.1, .1], [.1, .2]]
+    other = [[.4, .2], [.6, .4], [.8, .5]]
+    local = [[boundary, .45], [boundary, .46], [boundary, .47]]
+    feature['geometry']['coordinates'] = [stub, other, local]
+    previous['properties'].pop('maxzoom', None)
+    previous['geometry']['coordinates'] = [[[boundary, .45], [boundary, .47]]]
+    prior = contours._with_features(original, [previous])
+    full = contours._with_features(original, [feature])
+    full['provenance'].update(set=dc.M_V1, units='m')
+    wanted = contours._with_features(full, [{**feature, 'geometry': {**feature['geometry'], 'coordinates': [stub, local]}}])
+    cap = len(_encoded(wanted)) + contours._stamp_bytes(full)
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (cap, cap))
+    params = full, ctx.contour_job[1], ctx.contour_view
+    before = contours._selected_pair(*params)
+    assert before[0] != wanted
+    assert contours._selected_pair(*params, prior=prior)[0] == wanted
+    previous['properties']['tier'] = ctx.contour_view['pier_view']['contours_tier']
+    assert contours._selected_pair(*params, prior=prior) == before
+
+
+def test_metre_keeps_an_option_just_below_18_and_rewards_distinct_shallow_depths(morro_pair):
+    ctx, original, _ = morro_pair
+    latest, earlier, first, next_depth, prior = original['features']
+    line = [[.243, .401], [.248, .401]]
+    for feature, depth, level in ((latest, 80, 18), (earlier, 40, 17), (first, 8, 15), (next_depth, 9, 15)):
+        _metre_feature(feature, level)
+        feature['properties']['depth_m'] = depth
+        feature['geometry']['coordinates'] = [line]
+    prior['properties'].update(tier='z13', minzoom=13)
+    prior['properties'].pop('maxzoom', None)
+    prior['geometry']['coordinates'] = [line]
+    old = contours._with_features(original, [prior])
+    features = [latest, earlier, first, next_depth]
+    pier = ctx.contour_view['pier_view']['contours_tier']
+    # The last zoom is covered by a part that must stay hidden until then.
+    # At 17.99 the only eligible candidate remains worth keeping.
+    kept = {(0, 0)}
+    bands = {0: [(0, 0), (1, 0)]}
+    assert list(contour_detail.preferred(old, pier, features, bands, kept, lambda *_: 100, 500)) == [(1, 0)]
+    # A duplicate at a covered depth should not replace the next 1 m step,
+    # even if the duplicate takes fewer bytes.
+    for f in (first, next_depth):
+        f['geometry']['coordinates'] = [[[.243, .101], [.248, .101]]]
+    features.append(first)
+    bands[0].extend([(2, 0), (3, 0), (4, 0)])
+    kept.add((2, 0))
+    order = contour_detail.preferred(old, pier, features, bands, kept, lambda i, j: 100 if i == 4 else 200, 500)
+    assert list(order) == [(1, 0), (3, 0)]
+
+
+def test_metre_single_expensive_crossing_cannot_monopolise_a_tight_fit(morro_pair):
+    ctx, original, _ = morro_pair
+    deep, shallow, previous = original['features'][:3]
+    _metre_feature(deep, 18)
+    deep['properties']['depth_m'] = 25
+    deep['geometry']['coordinates'] = [[[.0013, .0013], [.0015, .0015]]]
+    previous['properties'].pop('maxzoom', None)
+    previous['geometry'] = deep['geometry']
+    _metre_feature(shallow, 15)
+    shallow['geometry']['coordinates'] = [[[.1013, .1013], [.1015, .1015]]]
+    old = contours._with_features(original, [previous])
+    pier = ctx.contour_view['pier_view']['contours_tier']
+
+    def first(available):
+        order = contour_detail.preferred(old, pier, [deep, shallow], {0: [(0, 0), (1, 0)]}, set(),
+                                         lambda *_: 1000, available)
+        return next(order)
+
+    assert first(2000) == (0, 0)
+    assert first(1100) == (1, 0)
+
+
+def test_metre_projected_length_clips_segments_without_a_vertex_in_the_window():
+    # Test positions in CSS pixels relative to a tile corner at the equator.
+    def point(x, y):
+        pixels = 512 * 2**17
+        return [x * 360 / pixels, math.degrees(math.atan(math.sinh(-y * math.tau / pixels)))]
+
+    origin = 2**16
+    middle = (origin, origin)
+    line = [point(-100, 256), point(800, 256)]
+    assert contour_detail._screens(line)[middle] == pytest.approx(390)
+    assert contour_detail._screens(line, tiles=True)[middle] == pytest.approx(512)
+    assert contour_detail._screens(list(reversed(line)), {middle}) == {middle: pytest.approx(390)}
+    line = [point(256, -88), point(256, -88), point(256, 788)]
+    assert contour_detail._screens(line)[middle] == pytest.approx(766)
+    assert contour_detail._screens(line, height=241)[middle] == pytest.approx(482)
+    assert contour_detail._screens(line, step=4)[origin * 4 + 2, origin * 4 + 2] == pytest.approx(766)
+    line = [point(-100, 512), point(1200, 512)]
+    assert contour_detail._screens(line, zoom=17)[origin // 2, origin // 2] == pytest.approx(390)
 
 
 def test_metre_scale_respects_spacing_and_closed_loop_collapse(morro_pair):

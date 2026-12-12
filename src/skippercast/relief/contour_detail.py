@@ -1,0 +1,214 @@
+"""Prioritise whole metre lines near previously drawn contours, using only the new trace for geometry."""
+
+from collections import defaultdict
+from heapq import heapify, heappop, heappush
+import math
+
+from skippercast.platform import depth_contours as dc
+
+
+# Chart at maximum zoom displays 512 px tiles at MapLibre z17. Sample the
+# 390 x 844 CSS-pixel portrait window at tile centres. Include the open
+# band between the phone card and sheet as the user pans across each tile.
+# This guides fitting. Real clipping, simplification and paint still need review.
+_ZOOM = 18
+_TILES = 1 << (_ZOOM - 1)
+_PHONE = 422
+_PEEK = 241
+_HALF = 118
+_STRIDE = 4  # Samples per 512 px, including a half-tile shift and the centre.
+
+
+def _point(lon, lat, *_):
+    return (_TILES * (lon + 180) / 360,
+            _TILES * (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2)
+
+
+def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZOOM):
+    """Projected length inside each screen. Long segments may cross screens with no vertex in them."""
+    lengths = defaultdict(float)
+    width, height = (256, 256) if tiles else (195, height)
+    offset = .5 if step > 1 else 0
+    scale = step * 2**(zoom - _ZOOM)
+    margin, radius = .5 - width * step / 512, height * step / 512
+    x, y = _point(*line[0])
+    x, y = x * scale + offset, y * scale + offset
+    for vertex in line[1:]:
+        x0, y0 = x, y
+        x, y = _point(*vertex)
+        x, y = x * scale + offset, y * scale + offset
+        dx, dy = x - x0, y - y0
+        length = math.hypot(dx, dy) * 512 / step
+        if not length:
+            continue
+        # Clip to each column first, then visit just the rows inside that slice.
+        for i in range(math.floor(min(x, x0) + margin), math.floor(max(x, x0) - margin) + 1):
+            lo, hi = 0., 1.
+            if dx:
+                a, b = (i + margin - x0) / dx, (i + 1 - margin - x0) / dx
+                lo, hi = max(lo, min(a, b)), min(hi, max(a, b))
+            if lo >= hi:
+                continue
+            s, t = y0 + dy * lo, y0 + dy * hi
+            first = math.ceil(min(s, t) - .5 - radius)
+            last = math.floor(max(s, t) - .5 + radius)
+            for j in range(first, last + 1):
+                if targets is not None and (i, j) not in targets:
+                    continue
+                start, stop = lo, hi
+                if dy:
+                    a, b = (j + .5 - radius - y0) / dy, (j + .5 + radius - y0) / dy
+                    start, stop = max(lo, min(a, b)), min(hi, max(a, b))
+                if start < stop:
+                    lengths[i, j] += length * (stop - start)
+    return lengths
+
+
+def _previous(prior, pier, *, height, step, zoom, level):
+    w, s, e, n = prior['provenance']['bounds']
+    left, top = _point(w, n)
+    right, bottom = _point(e, s)
+    offset = 0 if step > 1 else .5
+    scale = 2**(zoom - _ZOOM)
+    targets = set()
+    for feature in prior['features']:
+        p = feature['properties']
+        if (p['kind'] != 'contour' or p.get('tier') == pier
+                or not p['minzoom'] <= level < p.get('maxzoom', _ZOOM + 1)):
+            continue
+        for line in dc.feature_lines(feature['geometry']):
+            for i, j in _screens(line, height=height, step=step, zoom=zoom):
+                if (left * scale <= i / step + offset < right * scale
+                        and top * scale <= j / step + offset < bottom * scale):
+                    targets.add((i, j))
+    return targets
+
+
+def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=_ZOOM, level=None):
+    level = zoom if level is None else level
+    previous = _previous(prior, pier, height=height, step=step, zoom=zoom, level=level)
+    if not previous:
+        return
+    fixed, candidates = defaultdict(float), defaultdict(dict)
+    for parts in bands.values():
+        for i, j in parts:
+            feature = features[i]
+            if feature['properties']['minzoom'] > level:
+                continue
+            line = feature['geometry']['coordinates'][j]
+            lengths = _screens(line, previous, height=height, step=step, zoom=zoom)
+            if (i, j) in kept:
+                for screen, length in lengths.items():
+                    fixed[screen] += length
+            elif lengths:
+                for screen, length in lengths.items():
+                    candidates[screen][i, j] = length
+    for screen, options in candidates.items():
+        # Prefer a visible stretch over a grazing crossing. If all parts
+        # are shorter, keep the best available opportunity.
+        centre = step == 1 or all(k % step == step // 2 for k in screen)
+        floor = min(16 if centre else 8, max(options.values()))
+        if fixed[screen] < floor:
+            yield screen, [part for part, length in options.items() if length >= floor]
+
+
+def preferred(prior, pier, features, bands, kept, cost, available):
+    """Rank optional whole parts. These are priorities, never coverage requirements.
+
+    At maximum zoom, heavily favour a first line at an old phone centre.
+    If single choices alone would leave under an eighth for shallow steps
+    and panning, balance the centre benefit against those other uses. The
+    estimate includes wrappers, so it can overstate the shared cost. Only
+    the caller's exact serialized additions can spend bytes.
+    """
+    pans = defaultdict(dict)
+    sole = set()
+    centres = []
+    for height in (_PHONE, _PEEK, _HALF):
+        for screen, parts in _options(prior, pier, features, bands, kept, height=height, step=_STRIDE):
+            centre = all(k % _STRIDE == _STRIDE // 2 for k in screen)
+            if centre and height != _HALF:
+                if height == _PHONE and len(parts) == 1:
+                    sole.add(parts[0])
+                centres.append((height, screen, parts))
+                continue
+            # A smaller aperture at the centre and half-tile pans
+            # outrank denser samples, which already have more votes.
+            if centre:
+                weight = 128
+            elif height == _PHONE and all(k % 2 == 0 for k in screen):
+                weight = 32
+            else:
+                weight = 8
+            for part in parts:
+                pans[part][height, screen] = weight
+    tight = sum(cost(*part) for part in sorted(sole)) > available * 7 / 8
+    central = 2048 if tight else 131072
+    for height, screen, parts in centres:
+        for part in parts:
+            pans[part][height, screen] = central if height == _PHONE else central // 4
+    # Just before the final zoom threshold the same places still need
+    # lines eligible at 17. Approximate the limiting footprint at 18.
+    for height in (_PHONE, _PEEK):
+        for screen, parts in _options(prior, pier, features, bands, kept, height=height, level=17):
+            for part in parts:
+                pans[part][height, 17, screen] = 512
+    for zoom in (15, 16, 17):
+        for screen, parts in _options(prior, pier, features, bands, kept, height=_PEEK, zoom=zoom):
+            for part in parts:
+                pans[part][zoom, screen] = 32
+    if not pans:
+        return
+    yield from _remaining(features, bands, kept, cost, pans)
+
+
+def _steps(line, depth, zoom):
+    """Reward a first shallow line and a distinct 1–10 m step at both detail scales."""
+    # One z15 tile spans 64 z18 tiles. Give its first shallow line
+    # priority, then reward distinct depths with a visible stretch.
+    parents = defaultdict(float)
+    for (i, j), pixels in _screens(line, tiles=True).items():
+        if pixels >= 1:
+            yield (18, i, j, None), 96
+        if pixels >= 11:
+            yield (18, i, j, depth), 4
+        if zoom <= 15:
+            parents[i >> 3, j >> 3] += pixels / 8
+    for (i, j), pixels in parents.items():
+        if pixels >= 1:
+            yield (15, i, j, None), 16384
+        if pixels >= 11:
+            yield (15, i, j, depth), 128
+
+
+def _remaining(features, bands, covered, cost, pans):
+    """Lazy weighted set cover. The caller updates covered only on a successful fit."""
+    done = set()
+    queue = []
+    for parts in bands.values():
+        for i, j in parts:
+            f = features[i]
+            props = f['properties']
+            zoom, depth = props['minzoom'], props['depth_m']
+            if zoom > _ZOOM:
+                continue
+            steps = pans.get((i, j), {})
+            if depth <= 10:
+                steps.update(_steps(f['geometry']['coordinates'][j], depth, zoom))
+            if (i, j) in covered:
+                done.update(steps)
+            elif steps:
+                size = cost(i, j)
+                queue.append((size / sum(steps.values()), i, j, size, steps))
+    heapify(queue)
+    while queue:
+        price, i, j, size, steps = heappop(queue)
+        reward = sum(w for key, w in steps.items() if key not in done)
+        if not reward:
+            continue
+        if size / reward > price:
+            heappush(queue, (size / reward, i, j, size, steps))
+            continue
+        yield i, j
+        if (i, j) in covered:
+            done.update(steps)
