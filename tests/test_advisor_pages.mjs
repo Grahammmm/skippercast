@@ -554,6 +554,31 @@ dbTest('a species rule under review keeps its source but cannot suggest a date o
   }
 });
 
+dbTest('an unconfirmed rule with both dates missing explains the gap without suggesting a limit', async t => {
+  noCache();
+  const {db, sql} = seed(), env = {PUBLIC_PAGES_ENABLED: 'true', DB: db};
+  t.after(() => sql.close());
+  sql.exec(`UPDATE advisor_rules SET season_open=NULL, season_close=NULL, reviewed_at='2026-06-01',
+    size_min_in=71, gear_notes='Unverified gear' WHERE id='rule-ling'`);
+  const update = sql.prepare("UPDATE advisor_rules SET status=?, review_due=?, bag_limit=? WHERE id='rule-ling'");
+  for (const lang of ['en', 'es']) {
+    const card = async () => visible((await (await get('/species/lingcod?lang=' + lang, env)).text())
+      .split('id="rules"')[1].split('</section>')[0]);
+    const missing = lang === 'en' ? /No season dates on file/ : /Sin fechas de temporada registradas/;
+    for (const [status, due] of [['review', '2027-06-01'], ['active', '2026-09-27']]) {
+      update.run(status, due, 43);
+      const stale = await card();
+      assert.match(stale, lang === 'en' ? /Under review/ : /En revisión/);
+      assert.match(stale, missing);
+      assert.doesNotMatch(stale, /71|43|Unverified gear/);
+    }
+    update.run('review', '2027-06-01', 0);
+    const release = await card();
+    assert.match(release, lang === 'en' ? /No take/ : /Prohibido quedarse/);
+    assert.doesNotMatch(release, missing);
+  }
+});
+
 dbTest('many group rules cannot displace species-specific or later-area sources', async () => {
   noCache();
   const {db, sql} = advisorDatabase(), env = {...ON, DB: db};

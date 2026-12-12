@@ -142,7 +142,10 @@ ${list.map(({row, group}) => {
     const facts: [string, Html | string][] = [];
     // Keep the source and any no-take warning while a rule needs confirmation.
     if (stale) {
-      if (row.bag_limit === 0 || !season) facts.push([copy.season, season ?? copy.noSeasonDates]);
+      if (row.bag_limit === 0) facts.push([copy.season, copy.noTake]);
+      else if (!season || (row.season_open === null && row.season_close === null)) {
+        facts.push([copy.season, copy.noSeasonDates]);
+      }
     } else {
       if (row.size_min_in !== null) facts.push([copy.minSize, copy.inches(row.size_min_in)]);
       if (row.size_max_in !== null) facts.push([copy.maxSize, copy.inches(row.size_max_in)]);
