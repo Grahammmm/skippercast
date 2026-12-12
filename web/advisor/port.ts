@@ -2,6 +2,8 @@
 // including either one in a cache key or changing the saved fishing style.
 import './port.css';
 import {HOW_KEY, isHow, profileFor} from '../app/fishing-mode.ts';
+import {storedCruise} from '../cruise.ts';
+import {CRUISE_KEY, areaRun} from './port-run.ts';
 
 const map = document.querySelector<HTMLAnchorElement>('[data-port-map]');
 const href = map?.getAttribute('href');
@@ -10,6 +12,33 @@ const select = choice?.querySelector('select');
 const PROFILE_KEY = 'skippercast-profile-v1';
 const chart = document.querySelector<HTMLElement>('[data-chart]');
 const scrub = chart?.querySelector('input');
+const run = document.querySelector<HTMLElement>('[data-port-run]');
+const needSpeed = run?.textContent ?? '';
+const runIdea = document.querySelector<HTMLElement>('[data-run-idea]');
+const runSlow = document.querySelector<HTMLElement>('[data-run-slow]');
+
+function showRun() {
+  const line = run?.parentElement;
+  if (!run?.isConnected || !line) return;
+  run.textContent = needSpeed;
+  if (runIdea && runSlow) { runIdea.hidden = false; runSlow.hidden = true; }
+  if (line.hidden) return;
+  let speed: number | null;
+  try { speed = storedCruise(localStorage.getItem(CRUISE_KEY)); }
+  catch { run.textContent = run.dataset.blocked!; return; }
+  if (speed === null) return;
+  const [near, far] = run.dataset.portRun!.split(',').map(Number);
+  const estimate = areaRun(near!, far!, speed, Number(run.dataset.block));
+  if (!estimate) return;
+  const {from, to} = estimate;
+  const time = from === to ? String(from) : from + '–' + to;
+  const knots = new Intl.NumberFormat(document.documentElement.lang).format(speed);
+  run.textContent = run.dataset.minutes!.replace('{time}', time).replace('{speed}', knots);
+  if (estimate.tooLong) {
+    run.textContent += ' ' + run.dataset.long;
+    if (runIdea && runSlow) { runIdea.hidden = true; runSlow.hidden = false; }
+  }
+}
 
 function showHour() {
   if (!chart || !scrub) return;
@@ -44,6 +73,7 @@ function planFor(value: string | null, useMapPreference: boolean) {
     item.hidden = !item.dataset.tripFor?.split(' ').includes(mode);
   }
   showHour();
+  showRun();
   if (!map || !href) return;
   // Explicit profiles also update the preference when the map opens.
   // Only supply one for an explicit choice or a first map visit.
@@ -78,6 +108,7 @@ if (choice && select) {
 window.addEventListener('pageshow', event => { if (event.persisted) restorePlan(); });
 window.addEventListener('storage', event => {
   if (!event.key || event.key === PROFILE_KEY || event.key === HOW_KEY) restorePlan();
+  else if (event.key === CRUISE_KEY) showRun();
 });
 
 // A per-port opt-in on this device only. No polling or subscriptions.

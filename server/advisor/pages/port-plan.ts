@@ -61,6 +61,11 @@ export function portPlan({id, language, now, sunrise, sunset, clock, weather, op
   const target = open.find(key => place?.species.includes(key));
   const distance = ground && place && t.distance(ground.miles.join('–'));
   const area = ground && distance && html`${ground.name}, ${distance}.`;
+  // The browser fills in the minutes with a speed the visitor saved.
+  // No route or speed is inferred from the offshore forecast.
+  const run = block && ground && area ? html`<p class="adv-note" data-trip-for="all boat">
+<span data-port-run="${ground.miles.join(',')}" data-block="${(block.to + 1 - block.from) / 60000}"
+ data-blocked="${t.blockedSpeed}" data-long="${t.longRun}" data-minutes="${t.minutes(ground.name)}">${t.needSpeed}</span></p>` : null;
   const caution = id === 'port-san-luis' ? t.diablo : '';
   const beachNote = beach.notice && label(t.notice, beach.notice);
   const pierNote = !shore ? t.noPier : shore.closed ? t.closed :
@@ -69,7 +74,7 @@ export function portPlan({id, language, now, sunrise, sunset, clock, weather, op
     kayak.kind === 'rental' ? t.rental : id === 'santa-cruz' ? t.permit : t.kayakCheck;
   const mode = html`<label class="adv-trip-choice" data-trip-choice hidden>${t.mode}
 <select>${(['all', 'boat', 'shore', 'pier', 'kayak'] as const).map(key => html`<option value="${key}">${t[key]}</option>`)}</select></label>`;
-  const idea = html`<span data-trip-for="all boat">${t.boat} · ${block && area ? html`${area} ${target ? t.target(fishName(target)) : t.noTarget} ${caution}` : ''} ${hours} ${hazard}</span>
+  const idea = html`<span data-trip-for="all boat">${t.boat} · ${run ? html`<span data-run-idea>${area} ${target ? t.target(fishName(target)) : t.noTarget} ${hours}</span><span data-run-slow hidden>${t.moreTime}</span> ${caution}` : hours} ${hazard}</span>
 <span data-trip-for="all shore">${t.shore} · ${beach.name}. ${daylight} ${beachNote ?? t.shoreCheck}</span>
 <span data-trip-for="pier" hidden>${shore && !shore.closed ? html`${shore.name}. ${daylight}` : ''} ${pierNote}</span>
 <span data-trip-for="kayak" hidden>${kayak && kayak.kind !== 'historic' ? html`${kayak.name}. ${daylight}` : ''} ${paddleNote}</span>`;
@@ -115,6 +120,6 @@ ${forecasts.length ? html`<p>${t.forecasts}${forecasts}</p>` : ''}
 <p class="adv-note">${t.footnote}</p>
 </section>`;
   const evidence = html`<p>${t.accessDate} · ${directory.reviewed_at}.</p>
-${area ? html`<p>${t.groundGuide} · ${publicGrounds.reviewed_at}. ${t.groundNote}</p>` : ''}`;
-  return {scope: t.scope, mode, idea, spots, cautions, access, evidence, late, windowStart};
+${area ? html`<p>${t.groundGuide} · ${publicGrounds.reviewed_at}. ${t.groundNote} ${run ? t.runNote : ''}</p>` : ''}`;
+  return {scope: t.scope, mode, idea, spots, cautions, access, evidence, late, run, windowStart};
 }

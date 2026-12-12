@@ -196,6 +196,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 <p class="adv-watch-result" hidden data-watch-result data-until="${until}" data-reload="${tripCopy.watchRefresh}">${outlook}</p>
 ${highlights?.strip}
 <div data-port-forecast class="adv-outlook-block">
+${plan?.run}
 ${scores.ratings}
 <dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}</dd></div>`)}</dl>
 <p class="adv-note adv-window">${window && next?.day ? copy.rideBasis(window) : copy.noWindow}</p>

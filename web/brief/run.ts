@@ -27,10 +27,10 @@ import {placeVerdicts} from '../place-verdict-cache.ts';
 import type {RoutedPick} from '../ranking.ts';
 import type {RouteFailure, RoutePoint} from '../route.ts';
 import type {Brief} from './types.ts';
+import {ROUND_MIN, runMinutes} from '../cruise.ts';
+export {ROUND_MIN, runMinutes} from '../cruise.ts';
 
 const MINUTE = 60_000;
-/** Times round to this many minutes: the run up, the turn-back time down, so fishing time is never overstated. */
-export const ROUND_MIN = 5;
 
 /** The chosen place the run goes to: `nm` is the water route's length ('water'), or the straight line with `why` no route was computed ('straight'). */
 export interface RunPlace {readonly name: string; readonly nm: number; readonly basis: 'water' | 'straight'; readonly why?: RouteFailure}
@@ -47,16 +47,9 @@ export type RunState =
     /** In by: the window's end. */
     readonly back: string; readonly fishMin: number};
 
-const up = (min: number) => Math.ceil(min / ROUND_MIN) * ROUND_MIN;
 const floorTo = (ms: number) => Math.floor(ms / (ROUND_MIN * MINUTE)) * ROUND_MIN * MINUTE;
 const ceilTo = (ms: number) => Math.ceil(ms / (ROUND_MIN * MINUTE)) * ROUND_MIN * MINUTE;
 const iso = (ms: number) => new Date(ms).toISOString();
-
-/** Minutes for a one-way run of `nm` at `speedKn`, rounded up to ROUND_MIN; null when either is unusable. */
-export function runMinutes(nm: number, speedKn: number): number | null {
-  if (!Number.isFinite(nm) || nm < 0 || !Number.isFinite(speedKn) || speedKn <= 0) return null;
-  return Math.max(ROUND_MIN, up(nm / speedKn * 60));
-}
 
 /** Round-trip fuel on a water route at the supplied cruise settings; an estimate, not a fuel plan. */
 export function fuelEstimate(
