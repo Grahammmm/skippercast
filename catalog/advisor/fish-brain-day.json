@@ -8,7 +8,7 @@
  "issued_at": "2026-12-12T04:40:59Z",
  "as_of": "2026-12-12T05:36:04Z",
  "wind_as_of": "2026-12-12T05:36:14Z",
- "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems. Rain: rain_mm is the same GFS run's precipitation in mm over the hour before each hour's time, a model forecast, not a radar or gauge reading. Weather code: wx_code is the same GFS run's WMO weather code for each hour as Open-Meteo publishes it (derived from the model's cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast. Water: sst is the daily feed's satellite sea surface temperature analysis (NOAA Geo-Polar Blended night SST, 5 km) for 2026-12-10T12:00:00Z, every water cell within 10 km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth. Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for PZZ645 as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf. HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run 2026-12-12T00:00:00Z, last step 2026-12-14T00:00:00Z) at the same coordinates' sea cell for north, central, south, avila: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval (data_retrieved_at, retrieved_at) does not move as_of, and the limits read it only when it was retrieved by the time they are evaluated as of: as_of, or wind_as_of (the retrieval, later than as_of) for the wind limits alone. ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run 2026-12-11T12:00:00Z) and ECMWF WAM wave height (run 2026-12-11T12:00:00Z) at the hour, at the 0.25 degree cells the feed returned for north, central, south, avila (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. Part of the intelligence feed, so it never moves as_of.",
+ "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems. Rain: rain_mm is the same GFS run's precipitation in mm over the hour before each hour's time, a model forecast, not a radar or gauge reading. Weather code: wx_code is the same GFS run's WMO weather code for each hour as Open-Meteo publishes it (derived from the model's cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast. Water: sst is the daily feed's satellite sea surface temperature analysis (NOAA Geo-Polar Blended night SST, 5 km) for 2026-12-10T12:00:00Z, every water cell within 10 km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth. Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for PZZ645 as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf. HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run 2026-12-12T00:00:00Z, last step 2026-12-14T00:00:00Z) at the same coordinates' sea cell for north, central, south, avila: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval (data_retrieved_at, retrieved_at) does not move as_of, and the limits read it only when it was retrieved by the time they are evaluated as of: as_of, or wind_as_of (the retrieval, later than as_of) for the wind limits alone. ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run 2026-12-11T12:00:00Z) and ECMWF WAM wave height (run 2026-12-11T12:00:00Z) at the hour, at the 0.25 degree cells the feed returned for north, central, south, avila (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. It never moves as_of; each point keeps the generation time of the feed its values came in (ecmwf.points[].retrieved_at: this feed's, or the --near feed's for the nearer points), and the limits read a point's values only when evaluated as of that time or later.",
  "sources": {
   "intelligence": {
    "path": "feeds/regions/morro-bay/intelligence.json",
@@ -3690,7 +3690,8 @@
     "waves": [
      35.5,
      -121
-    ]
+    ],
+    "retrieved_at": "2026-12-12T04:40:59Z"
    },
    "central": {
     "wind": [
@@ -3700,7 +3701,8 @@
     "waves": [
      35.25,
      -121
-    ]
+    ],
+    "retrieved_at": "2026-12-12T04:40:59Z"
    },
    "south": {
     "wind": [
@@ -3710,7 +3712,8 @@
     "waves": [
      35.25,
      -121
-    ]
+    ],
+    "retrieved_at": "2026-12-12T04:40:59Z"
    },
    "avila": {
     "wind": [
@@ -3720,7 +3723,8 @@
     "waves": [
      35,
      -120.75
-    ]
+    ],
+    "retrieved_at": "2026-12-12T04:40:59Z"
    }
   }
  }

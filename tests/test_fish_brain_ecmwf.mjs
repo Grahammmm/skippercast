@@ -18,6 +18,7 @@ const INDEX = read('../catalog/advisor/fish-brain-spots.json');
 const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
 const {freezeDay, ecmwfOf, ecmwfRuns, HRRR_SOURCE} = await import('../scripts/advisor/freeze-fish-brain-day.mjs');
 const {freezeWeek} = await import('../scripts/advisor/freeze-fish-brain-week.mjs');
+const {dayOf} = await import('../server/advisor/fish-brain-week.ts');
 const {evaluateSpot, ecmwfCheck, joinWords, SCA} = await import('../server/advisor/fish-brain-spot.ts');
 const {ENTRANCE, LAUNCH_HOURS, SPOT_PRESETS} = await import('../server/advisor/fish-brain-spot-card.ts');
 
@@ -29,9 +30,9 @@ const hhmm = h => h.t.slice(11, 16);
 /** The two published feeds carrying the pinned day's GFS and GFS-Wave hours; with `ec(name, hour)` ({wind, gust, wave};
  *  undefined leaves the hour out of the series) also ECMWF IFS and WAM of run `EC_RUN`, `units(name)` overriding a point's
  *  units ({wind, waves}); `near`: also a Cambria feed of the same GFS runs whose ECMWF is of run `nearRun`. */
-function feedsOf(day, {ec = null, units = () => ({}), near = false, nearRun = EC_RUN, avail = EC_AVAIL} = {}) {
+function feedsOf(day, {ec = null, units = () => ({}), near = false, nearRun = EC_RUN, avail = EC_AVAIL, nearAt = day.as_of} = {}) {
   const runs = (s, a = null) => ({last_run_initialisation_time: Date.parse(s) / 1000, ...(a ? {last_run_availability_time: Date.parse(a) / 1000} : {})});
-  const intelOf = (region, pts, er) => {
+  const intelOf = (region, pts, er, at = day.as_of) => {
     const models = {
       gfs_global: {meta: runs(day.models.wind.run), data: pts.map(([, p]) => ({hourly: {time: p.hours.map(h => h.epoch), wind_speed_10m: p.hours.map(h => h.wind_kt),
         wind_gusts_10m: p.hours.map(h => h.gust_kt), wind_direction_10m: p.hours.map(h => h.wind_from)}}))},
@@ -43,14 +44,14 @@ function feedsOf(day, {ec = null, units = () => ({}), near = false, nearRun = EC
       models.ecmwf_wam = {meta: runs(er, avail), data: pts.map(([name, p]) => { const r = rows(name, p); return {latitude: p.latitude - 0.1, longitude: p.longitude,
         hourly_units: {time: 'unixtime', wave_height: 'ft', ...units(name).waves}, hourly: {time: r.map(([t]) => t), wave_height: r.map(([, x]) => x.wave)}}; })};
     }
-    return {region_id: region, generated_at: day.as_of, forecast: {requested_points: pts.map(([name, p]) => [name, p.latitude, p.longitude]), models}};
+    return {region_id: region, generated_at: at, forecast: {requested_points: pts.map(([name, p]) => [name, p.latitude, p.longitude]), models}};
   };
   const at = day.as_of;
   const alerts = Object.fromEntries(Object.keys(day.alerts).map(z => [`alerts-${z}`, {status: 'ok', data: {issued_at: at, alerts: []}}]));
   const far = {type: 'Feature', properties: {NAME: 'Test far area'}, geometry: {type: 'Polygon', coordinates: [[[-150, 10], [-150, 10.01], [-149.99, 10.01], [-150, 10]]]}};
   const daily = {generated_at: at, sources: {...alerts, 'mpa-boundaries': {status: 'ok', data: {checked_at: at, geojson: {features: [far]}}}}};
   const out = {intelText: JSON.stringify(intelOf(day.region_id, Object.entries(day.points), EC_RUN)), dailyText: JSON.stringify(daily), date: day.date};
-  if (near) out.nearText = JSON.stringify(intelOf('cambria-san-simeon', NEAR_IDS.map(id => [id, {latitude: 35.6, longitude: -121.2, hours: day.points.north.hours}]), nearRun));
+  if (near) out.nearText = JSON.stringify(intelOf('cambria-san-simeon', NEAR_IDS.map(id => [id, {latitude: 35.6, longitude: -121.2, hours: day.points.north.hours}]), nearRun, nearAt));
   return out;
 }
 /** The pinned day with `ec(name, HH:MM)` ({wind_kt, gust_kt, wave_ft} or undefined) on each hour and the ECMWF block. */
@@ -58,7 +59,7 @@ const withEc = (ec, base = DAY, over = {}) => {
   const d = structuredClone(base);
   for (const [name, p] of Object.entries(d.points)) p.hours = p.hours.map(h => { const x = ec(name, hhmm(h)); return x ? {...h, ecmwf: x} : h; });
   d.ecmwf = {wind: {id: 'ecmwf_ifs025', run: EC_RUN, available_at: EC_AVAIL}, waves: {id: 'ecmwf_wam', run: EC_RUN, available_at: EC_AVAIL},
-    points: Object.fromEntries(Object.keys(d.points).map(n => [n, {wind: [0, 0], waves: [0, 0]}])), ...over};
+    points: Object.fromEntries(Object.keys(d.points).map(n => [n, {wind: [0, 0], waves: [0, 0], retrieved_at: DAY.issued_at}])), ...over};
   return d;
 };
 /** The pinned day with an HRRR read of `hrrr(name, HH:MM)` on each hour (as tests/test_fish_brain_hrrr.mjs). */
@@ -76,14 +77,14 @@ test('wave 2 ec: the day freeze keeps the ECMWF values on the same hours, nulls 
   const ec = (name, h) => (skip(h) ? undefined : {wind: h.wind_kt + 5, gust: nullGust(h) ? null : h.gust_kt + 8, wave: h.wave_ft + 1});
   const day = freezeDay(feedsOf(DAY, {ec})), plain = freezeDay(feedsOf(DAY));
   assert.deepEqual(day.ecmwf, {wind: {id: 'ecmwf_ifs025', run: EC_RUN, available_at: EC_AVAIL}, waves: {id: 'ecmwf_wam', run: EC_RUN, available_at: EC_AVAIL},
-    points: Object.fromEntries(Object.entries(DAY.points).map(([n, p]) => [n, {wind: [p.latitude + 0.1, p.longitude], waves: [p.latitude - 0.1, p.longitude]}]))});
+    points: Object.fromEntries(Object.entries(DAY.points).map(([n, p]) => [n, {wind: [p.latitude + 0.1, p.longitude], waves: [p.latitude - 0.1, p.longitude], retrieved_at: DAY.as_of}]))});
   for (const [name, p] of Object.entries(day.points)) for (const h of p.hours) {
     const g = DAY.points[name].hours.find(x => x.epoch === h.epoch);
     if (skip(h)) assert.ok(!Object.hasOwn(h, 'ecmwf'), `${name} ${hhmm(h)}: not in the series`);
     else assert.deepEqual(h.ecmwf, {wind_kt: g.wind_kt + 5, gust_kt: nullGust(h) ? null : g.gust_kt + 8, wave_ft: g.wave_ft + 1}, `${name} ${hhmm(h)}`);
   }
   assert.equal(day.as_of, plain.as_of);
-  assert.match(day.method, / ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0\.25 degree wind and gust \(run 2026-12-08T00:00:00Z\) and ECMWF WAM wave height \(run 2026-12-08T00:00:00Z\) at the hour, at the 0\.25 degree cells the feed returned for north, central, south, avila \(ecmwf\.points\); .* Part of the intelligence feed, so it never moves as_of\.$/);
+  assert.match(day.method, / ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0\.25 degree wind and gust \(run 2026-12-08T00:00:00Z\) and ECMWF WAM wave height \(run 2026-12-08T00:00:00Z\) at the hour, at the 0\.25 degree cells the feed returned for north, central, south, avila \(ecmwf\.points\); .* It never moves as_of; each point keeps the generation time of the feed its values came in \(ecmwf\.points\[\]\.retrieved_at: .*\), and the limits read a point's values only when evaluated as of that time or later\.$/);
   assert.ok(!Object.hasOwn(plain, 'ecmwf') && !/ECMWF/.test(plain.method));
   const strip = d => { const {ecmwf: _e, method: _m, ...rest} = d; return {...rest, sources: {...d.sources, intelligence: {...d.sources.intelligence, sha256: ''}},
     points: Object.fromEntries(Object.entries(d.points).map(([n, p]) => [n, {...p, hours: p.hours.map(({ecmwf: _x, ...h}) => h)}]))}; };
@@ -101,7 +102,7 @@ test('wave 2 ec: ecmwfOf reads a model at a point only in kn / ft with hour time
   const units = name => (name === 'central' ? {wind: {wind_gusts_10m: 'm/s'}} : name === 'south' ? {wind: {wind_speed_10m: 'km/h'}, waves: {wave_height: 'm'}} : {});
   const day = freezeDay(feedsOf(DAY, {ec: (n, h) => ({wind: 30, gust: 40, wave: 9}), units}));
   assert.deepEqual(Object.keys(day.ecmwf.points), ['north', 'central', 'avila'], 'south: neither model in its units');
-  assert.deepEqual(Object.keys(day.ecmwf.points.central), ['waves'], 'central: the wind model is not in kn');
+  assert.deepEqual(Object.keys(day.ecmwf.points.central), ['waves', 'retrieved_at'], 'central: the wind model is not in kn');
   assert.ok(day.points.central.hours.every(h => h.ecmwf.wind_kt === null && h.ecmwf.gust_kt === null && h.ecmwf.wave_ft === 9));
   assert.ok(day.points.south.hours.every(h => !Object.hasOwn(h, 'ecmwf')));
   assert.ok(day.points.north.hours.every(h => h.ecmwf.wind_kt === 30 && h.ecmwf.gust_kt === 40 && h.ecmwf.wave_ft === 9));
@@ -111,7 +112,9 @@ test('wave 2 ec: ecmwfOf reads a model at a point only in kn / ft with hour time
   delete noRun.models.ecmwf_wam.meta.last_run_initialisation_time;
   assert.deepEqual(ecmwfRuns(noRun).waves, null);
   const p = pts();
-  assert.deepEqual(Object.keys(ecmwfOf(noRun, ['north'], p).points.north), ['wind'], 'a model with no run start is not read');
+  assert.deepEqual(Object.keys(ecmwfOf(noRun, ['north'], p, DAY.as_of).points.north), ['wind', 'retrieved_at'], 'a model with no run start is not read');
+  assert.deepEqual([ecmwfOf(f, ['north'], pts(), DAY.as_of).points.north.retrieved_at, ecmwfOf(f, ['north'], pts()).points.north.retrieved_at,
+    ecmwfOf(f, ['north'], pts(), 'soon').points.north.retrieved_at], [DAY.as_of, null, null], 'the feed time is kept only when it is a time');
   assert.ok(p.north.hours.every(h => h.ecmwf.wave_ft === null));
   const bare = structuredClone(f);
   delete bare.models.ecmwf_ifs025; delete bare.models.ecmwf_wam;
@@ -128,6 +131,7 @@ test('wave 2 ec: the nearer points read ECMWF only from a Cambria feed of the sa
   const day = freezeDay(feedsOf(DAY, {ec, near: true}));
   assert.deepEqual(Object.keys(day.ecmwf.points), ['north', 'central', 'south', 'avila', ...NEAR_IDS]);
   for (const id of NEAR_IDS) assert.ok(day.points[id].hours.every(h => h.ecmwf?.gust_kt === 40), id);
+  assert.ok(Object.values(day.ecmwf.points).every(p => p.retrieved_at === DAY.as_of), 'each point keeps its feed\'s time');
   const other = freezeDay(feedsOf(DAY, {ec, near: true, nearRun: '2026-12-07T12:00:00Z'}));
   assert.deepEqual(Object.keys(other.ecmwf.points), ['north', 'central', 'south', 'avila']);
   for (const id of NEAR_IDS) assert.ok(other.points[id].hours.every(h => !Object.hasOwn(h, 'ecmwf')), `${id}: another ECMWF run`);
@@ -166,13 +170,18 @@ test('wave 2 ec: ecmwfCheck raises to the rougher model, only on a consistent gu
     [{points: {north: {wind: [0, 0], waves: [0, 0]}}}, `no ECMWF second opinion: ${IFS} was not read at this forecast point`],
     [{wind: {id: 'ecmwf_ifs025', run: EC_RUN, available_at: '2026-12-08T19:47:29Z'}}, `no ECMWF second opinion: ${IFS} came out after the replay time`],
     [{wind: {id: 'ecmwf_ifs025', run: EC_RUN, available_at: null}}, `no ECMWF second opinion: ${IFS} has no time it came out`],
-    [{wind: null}, 'no ECMWF second opinion: the feed has no ECMWF IFS']];
+    [{wind: null}, 'no ECMWF second opinion: the feed has no ECMWF IFS'],
+    [{points: {avila: {wind: [0, 0], waves: [0, 0], retrieved_at: null}}}, `no ECMWF second opinion: ${IFS} has no retrieval time at this forecast point`],
+    [{points: {avila: {wind: [0, 0], waves: [0, 0]}}}, `no ECMWF second opinion: ${IFS} has no retrieval time at this forecast point`],
+    [{points: {avila: {wind: [0, 0], waves: [0, 0], retrieved_at: '2026-12-08T19:47:29Z'}}}, `no ECMWF second opinion: ${IFS} was retrieved for this forecast point 2026-12-08 19:47:29Z, after the replay time`]];
   for (const [over, words] of cases) {
     const r = ecmwfCheck(withEc(() => ({wind_kt: 30, gust_kt: 40, wave_ft: 9}), DAY, over), 'avila', pick(hi), asOf);
     assert.deepEqual([r.hours.map(h => h.gust_kt), r.wind, r.model('gust_kt')], [gfs, words, ''], JSON.stringify(over));
   }
   assert.ok(ecmwfCheck(withEc(() => ({wind_kt: 30, gust_kt: 40, wave_ft: 9}), DAY, {wind: {id: 'ecmwf_ifs025', run: EC_RUN, available_at: DAY.as_of}}), 'avila', pick(hi), asOf)
     .hours.every(h => h.gust_kt === 40), 'available at the as-of: read');
+  assert.ok(ecmwfCheck(withEc(() => ({wind_kt: 30, gust_kt: 40, wave_ft: 9}), DAY, {points: {avila: {wind: [0, 0], waves: [0, 0], retrieved_at: DAY.as_of}}}), 'avila', pick(hi), asOf)
+    .hours.every(h => h.gust_kt === 40), 'retrieved at the as-of: read');
   assert.deepEqual([joinWords('', ''), joinWords(' (a)', ''), joinWords(' (a)', 'b'), joinWords('', 'b')], ['', ' (a)', ' (a; b)', ' (b)']);
 });
 
@@ -207,6 +216,52 @@ test('wave 2 ec: a pier trip skips an ECMWF gust over its limit, naming the roug
   for (const p of Object.values(gfsHi.points)) p.hours = p.hours.map(h => ({...h, gust_kt: 45}));
   const gh = pier(gfsHi);
   assert.deepEqual([gh.decision, gh.reasons[0]], ['skip', 'gusts reach 45 kt by 08:00, over your 40 kt limit'], gh.reasons.join(' | '));
+});
+
+// The RETURN case (PR #4416 review): a Cambria feed of the same ECMWF runs, the runs available upstream before as_of, but the
+// feed itself generated after as_of. San Simeon Pier reads the nearer san-simeon point when the day carries it.
+test('wave 2 ec: nearer-point ECMWF from a --near feed retrieved after as_of is kept but read only from its retrieval (day and week)', () => {
+  const LATE = '2026-12-08T20:30:00Z', late = Date.parse(LATE), ec = () => ({wind: 30, gust: 45, wave: 9});
+  assert.ok(Date.parse(EC_AVAIL) < Date.parse(DAY.as_of) && Date.parse(DAY.as_of) < late, 'model out before as_of; near feed after');
+  const dayLate = freezeDay(feedsOf(DAY, {ec, near: true, nearAt: LATE})), dayOn = freezeDay(feedsOf(DAY, {ec, near: true}));
+  const dayNone = freezeDay(feedsOf(DAY, {near: true}));
+  // Retained: the values and the later time are frozen; as_of (the alert, surf and closure boundary) does not move.
+  assert.deepEqual([dayLate.as_of, dayOn.as_of], [dayNone.as_of, dayNone.as_of]);
+  assert.deepEqual([dayLate.ecmwf.points['san-simeon'].retrieved_at, dayLate.ecmwf.points.north.retrieved_at, dayOn.ecmwf.points['san-simeon'].retrieved_at], [LATE, DAY.as_of, DAY.as_of]);
+  assert.ok(dayLate.points['san-simeon'].hours.every(h => h.ecmwf?.gust_kt === 45));
+  assert.match(dayLate.sources.near_intelligence.generated_at, /^2026-12-08T20:30:00Z$/);
+  // ecmwfCheck at the boundary: one second before the retrieval, not read (said so); at it, read; the region's own points
+  // (retrieved with the main feed) are read at as_of.
+  const hrs = d => d.points['san-simeon'].hours.slice(0, 3);
+  const before = ecmwfCheck(dayLate, 'san-simeon', hrs(dayLate), late - 1000), at = ecmwfCheck(dayLate, 'san-simeon', hrs(dayLate), late);
+  assert.deepEqual([before.hours, before.wind], [hrs(dayLate), `no ECMWF second opinion: ${IFS} was retrieved for this forecast point 2026-12-08 20:30:00Z, after the replay time`]);
+  assert.ok(at.hours.every(h => h.gust_kt === 45) && at.wind === `ECMWF second opinion: ${IFS} where higher`);
+  assert.ok(ecmwfCheck(dayLate, 'north', dayLate.points.north.hours.slice(0, 3), Date.parse(dayLate.as_of)).hours.every(h => h.gust_kt === 45));
+  // The pier answer: San Simeon Pier on its nearer point, a 45 kt ECMWF gust over a 40 kt limit.
+  const ss = {'san-simeon-pier': {source: 'test local surf check', issued_at: DAY.issued_at, hours: DAY.points.north.hours.map(h => ({t: h.t, max_ft: 2})), headlines: []}};
+  const ask = (day, as_of) => evaluateSpot({...pierReq, place: 'san-simeon-pier'}, {index: INDEX, day, rules: PIER_RULES, local_surf: ss, ...(as_of ? {as_of} : {})});
+  const none = ask(dayNone), on = ask(dayOn);
+  assert.equal(none.decision, 'go', none.reasons.join(' | '));
+  assert.equal(on.decision, 'skip', 'an on-time near feed crosses the limit: a real boundary');
+  assert.match(on.reasons[0], /^gusts reach 45 kt in the ECMWF IFS \(run 2026-12-08 00Z\) by /);
+  const LATE_WORDS = ` (no ECMWF second opinion: ${IFS} was retrieved for this forecast point 2026-12-08 20:30:00Z, after the replay time)`;
+  const notRead = a => [a.decision, a.window, a.reasons[0].replace(LATE_WORDS, ''), a.reasons.slice(1)];
+  // Served (no replay time: as_of) and an explicit replay one second before the retrieval: answered as without ECMWF,
+  // the late retrieval named; an explicit replay at the retrieval reads it.
+  for (const [what, a] of [['served', ask(dayLate)], ['replay before', ask(dayLate, new Date(late - 1000).toISOString())]]) {
+    assert.ok(a.reasons[0].includes(LATE_WORDS), `${what}: ${a.reasons[0]}`);
+    assert.deepEqual(notRead(a), notRead(none), what);
+  }
+  const atRet = ask(dayLate, LATE);
+  assert.equal(atRet.decision, 'skip', atRet.reasons.join(' | '));
+  assert.match(atRet.reasons[0], /^gusts reach 45 kt in the ECMWF IFS \(run 2026-12-08 00Z\) by /);
+  // The week carries each point's time; a week date is held to it the same way.
+  const weekLate = freezeWeek(feedsOf(DAY, {ec, near: true, nearAt: LATE})), weekNone = freezeWeek(feedsOf(DAY, {near: true}));
+  assert.deepEqual([weekLate.as_of, weekLate.ecmwf.points['san-simeon'].retrieved_at], [weekNone.as_of, LATE]);
+  const wd = dayOf(weekLate, DAY.date), wn = dayOf(weekNone, DAY.date);
+  const wServed = ask(wd), wBefore = ask(wd, new Date(late - 1000).toISOString()), wAt = ask(wd, LATE);
+  for (const a of [wServed, wBefore]) { assert.ok(a.reasons[0].includes(LATE_WORDS), a.reasons[0]); assert.deepEqual(notRead(a), notRead(ask(wn))); }
+  assert.equal(wAt.decision, 'skip', wAt.reasons.join(' | '));
 });
 
 const OPEN_REEF = [{species: 'rockfish', checked: '2026-11-30'}, {species: 'lingcod', checked: '2026-11-30'}];

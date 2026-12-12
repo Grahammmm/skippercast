@@ -126,9 +126,10 @@ export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust
   /** Wave 2 ec: the ECMWF IFS wind and gust and WAM wave height for the hour (FrozenDay.ecmwf), each null where absent. */
   ecmwf?: {wind_kt: number | null; gust_kt: number | null; wave_ft: number | null}}
 /** Wave 2 ec (AGE-2378): the ECMWF runs the day was frozen with (freeze-fish-brain-day.mjs ecmwfOf; each null when the
- *  feed had none) and, per forecast point read, each model's 0.25 degree grid cell [lat, lon]. */
+ *  feed had none) and, per forecast point read, each model's 0.25 degree grid cell [lat, lon] and `retrieved_at`, the
+ *  generation time of the feed its values came in (the main feed's, or the --near feed's for a nearer point). */
 export interface FrozenEcmwf {wind: {id: string; run: string; available_at: string | null} | null; waves: {id: string; run: string; available_at: string | null} | null;
-  points: Record<string, {wind?: [number, number]; waves?: [number, number]}>}
+  points: Record<string, {wind?: [number, number]; waves?: [number, number]; retrieved_at?: string | null}>}
 /** Wave 2 hr (AGE-2378): the daily feed's NOAA HRRR 3 km wind read the day was frozen with (freeze-fish-brain-day.mjs
  *  hrrrOf): its run, check and retrieval times, last step, and the forecast points read (same coordinates, a sea cell). */
 export interface FrozenHrrr {id: string; name: string | null; url: string | null; run: string; checked_at: string | null; retrieved_at: string | null;
@@ -451,8 +452,10 @@ export function windCheck(day: FrozenDay, point: string, hours: readonly DayHour
  * hour's wind and gust raised to the ECMWF IFS's where higher, only when its gust is at least its own wind (otherwise the
  * hour keeps what it had), and its wave height raised to the ECMWF WAM's. A missing NOAA value stays missing, so a gate
  * still fails closed on it. Off (hours as given, no words) on a day frozen without ECMWF. A model not read at this point,
- * or with no availability time or one after `asOf` (ms, the gates' as-of: the model came in the intelligence feed), is
- * not read, said so. `wind` and `wave` are the words each limit line adds (joinWords); `model(k)` names the ECMWF run when
+ * or with no availability time or one after `asOf` (ms, the gates' as-of), is not read, said so. Nor is a point whose
+ * values have no retrieval time or were retrieved after `asOf` (a --near feed generated after the as-of: a run available
+ * upstream earlier does not show these values were in hand), fail closed for every replay and week date. `wind` and
+ * `wave` are the words each limit line adds (joinWords); `model(k)` names the ECMWF run when
  * the raised window's highest value is above the hours given.
  */
 export function ecmwfCheck(day: FrozenDay, point: string, hours: readonly DayHour[], asOf: number): {hours: DayHour[]; wind: string; wave: string;
@@ -466,6 +469,9 @@ export function ecmwfCheck(day: FrozenDay, point: string, hours: readonly DayHou
     const label = `the ECMWF ${name} (run ${r.run.slice(0, 13).replace('T', ' ')}Z)`;
     if (!x.points?.[point]?.[role]) return {words: `no ECMWF second opinion: ${label} was not read at this forecast point`, label: null, has: () => false};
     if (!checkedBy(r.available_at, asOf)) return {words: `no ECMWF second opinion: ${label} ${r.available_at ? 'came out after the replay time' : 'has no time it came out'}`, label: null, has: () => false};
+    const got = x.points[point]!.retrieved_at;
+    if (!checkedBy(got, asOf)) return {words: `no ECMWF second opinion: ${label} ${checkedBy(got, Infinity)
+      ? `was retrieved for this forecast point ${got!.slice(0, 19).replace('T', ' ')}Z, after the replay time` : 'has no retrieval time at this forecast point'}`, label: null, has: () => false};
     const ok = (h: DayHour) => !!h.ecmwf && has(h.ecmwf), gaps = hours.filter(h => !ok(h));
     const words = !gaps.length ? `ECMWF second opinion: ${label} where higher`
       : gaps.length === hours.length ? `no ECMWF second opinion: ${label} has no usable value for your hours`

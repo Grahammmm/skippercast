@@ -343,9 +343,11 @@ export function ecmwfRuns(f) {
  * points, on each frozen hour with the same timestamp: `ecmwf` = {wind_kt, gust_kt, wave_ft}, each null where that model
  * has no value or is not read, set only when one is a number. A model is read at a point only when it gives the hour
  * times and its values in kn / ft there; `points` keeps each read point's grid cell [lat, lon] per model (the 0.25
- * degree cell nearest the point, as the feed returned it). Null when no point is read. Mutates `points`.
+ * degree cell nearest the point, as the feed returned it) and `retrieved_at`, the time the feed these values came in was
+ * generated (`retrievedAt`; null when it gives none), which the limits check against the time they are evaluated as of
+ * (ecmwfCheck). Null when no point is read. Mutates `points`.
  */
-export function ecmwfOf(f, names, points) {
+export function ecmwfOf(f, names, points, retrievedAt = null) {
   const runs = ecmwfRuns(f), read = {};
   for (const name of names) {
     const i = f.requested_points.findIndex(p => p[0] === name);
@@ -362,7 +364,8 @@ export function ecmwfOf(f, names, points) {
       const e = {wind_kt: at('wind', 'wind_speed_10m', h.epoch), gust_kt: at('wind', 'wind_gusts_10m', h.epoch), wave_ft: at('waves', 'wave_height', h.epoch)};
       if (e.wind_kt !== null || e.gust_kt !== null || e.wave_ft !== null) h.ecmwf = e;
     }
-    read[name] = Object.fromEntries(Object.entries(series).map(([role, s]) => [role, s.cell]));
+    read[name] = {...Object.fromEntries(Object.entries(series).map(([role, s]) => [role, s.cell])),
+      retrieved_at: Number.isFinite(Date.parse(retrievedAt)) ? retrievedAt : null};
   }
   return Object.keys(read).length ? {...runs, points: read} : null;
 }
@@ -467,11 +470,14 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   const cwf = cwfOf(daily);
   const hrrr = hrrrOf(daily, f, points);
   // Wave 2 ec: the same feed's ECMWF second opinion at this region's points, and at the nearer points only when the --near
-  // feed carries the same ECMWF runs (otherwise those points have none, and the answer says so).
-  let ecmwf = ecmwfOf(f, POINTS, points);
+  // feed carries the same ECMWF runs (otherwise those points have none, and the answer says so). Each point keeps the
+  // generation time of the feed its values came in: a matching run published upstream before as_of does not show these
+  // values were retrieved by then, so a --near feed generated after as_of keeps its later time and the limits read it
+  // only when evaluated as of that time or later (ecmwfCheck); it never moves as_of.
+  let ecmwf = ecmwfOf(f, POINTS, points, intel.generated_at);
   if (near && ecmwf) {
     const nf = JSON.parse(nearText).forecast, nr = ecmwfRuns(nf), mr = ecmwfRuns(f), same = r => JSON.stringify(nr[r]) === JSON.stringify(mr[r]);
-    const ne = same('wind') && same('waves') ? ecmwfOf(nf, near.points, points) : null;
+    const ne = same('wind') && same('waves') ? ecmwfOf(nf, near.points, points, near.generated_at) : null;
     if (ne) ecmwf = {...ecmwf, points: {...ecmwf.points, ...ne.points}};
   }
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
@@ -497,7 +503,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       + (cwf ? ` Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for ${Object.keys(cwf).join(', ')} as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf.` : '')
       + (near ? ` Nearer points: ${near.points.join(', ')} are the same runs' hours at the ${NEAR_REGION} feed's near-shore points (sources.near_intelligence), for the places nearer to them than to this region's points.` : '')
       + (hrrr ? ` HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run ${hrrr.run}, last step ${hrrr.last_step}) at the same coordinates' sea cell for ${Object.keys(hrrr.points).join(', ')}: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval (data_retrieved_at, retrieved_at) does not move as_of, and the limits read it only when it was retrieved by the time they are evaluated as of: as_of, or wind_as_of (the retrieval, later than as_of) for the wind limits alone.` : '')
-      + (ecmwf ? ` ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run ${ecmwf.wind?.run ?? 'none'}) and ECMWF WAM wave height (run ${ecmwf.waves?.run ?? 'none'}) at the hour, at the 0.25 degree cells the feed returned for ${Object.keys(ecmwf.points).join(', ')} (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. Part of the intelligence feed, so it never moves as_of.` : ''),
+      + (ecmwf ? ` ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run ${ecmwf.wind?.run ?? 'none'}) and ECMWF WAM wave height (run ${ecmwf.waves?.run ?? 'none'}) at the hour, at the 0.25 degree cells the feed returned for ${Object.keys(ecmwf.points).join(', ')} (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. It never moves as_of; each point keeps the generation time of the feed its values came in (ecmwf.points[].retrieved_at: this feed's, or the --near feed's for the nearer points), and the limits read a point's values only when evaluated as of that time or later.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
