@@ -1,0 +1,119 @@
+// Optional chart retained from the immediately preceding reviewed release.
+// A style digest can be shared by two generations and both depth units.
+import type {ContourPins} from '../chart-files.ts';
+import type {Engine} from './engine.ts';
+import {reliefLook, resolveRelief} from './relief-data.ts';
+
+const record = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
+const clear = (o: unknown): o is Record<string, unknown> => record(o) && !('publication_held' in o);
+
+/** Both file forms are bound to exact published bytes. Check the response after HTTP decoding. */
+export async function pinnedContours(response: Response, pins: ContourPins, overview: boolean, feet: boolean): Promise<unknown> {
+  if (!response.ok) return null;
+  const raw = await response.arrayBuffer();
+  if (!raw.byteLength || raw.byteLength > (overview ? 300000 : 3000000)) return null;
+  const sum = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)),
+    n => n.toString(16).padStart(2, '0')).join('');
+  if (sum !== (feet ? overview ? pins.feet_overview : pins.feet : overview ? pins.metre_overview : pins.metre)) return null;
+  const body: unknown = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(raw));
+  if (!clear(body) || !clear(body.provenance) || !Array.isArray(body.features) ||
+      !body.features.every(f => clear(f) && clear(f.properties) &&
+        !((feet ? 'depth_m' : 'depth_ft') in f.properties))) return null;
+  return body.provenance.set === (feet ? 'ft-v3' : 'm-v1') ? body : null;
+}
+
+/** The usual per-feature checks and age limit still apply to each form. */
+export function currentPair(id: string, ptr: unknown, pins: ContourPins, doc: unknown): boolean {
+  if (!clear(ptr) || ptr.schema !== 'sc-relief-pointer/1' || ptr.status !== 'reviewed'
+    || ptr.generation !== pins.generation || !record(ptr.previous) || ptr.previous.generation !== pins.previous_generation
+    || !record(ptr.style) || !record(ptr.previous.style) || ptr.style.contours !== ptr.previous.style.contours
+    || reliefLook(ptr) === null || reliefLook(ptr.previous) === null || !record(doc) || !record(doc.provenance)) return false;
+  const checked = resolveRelief(id, ptr);
+  if (checked.status !== 'ready') return false;
+  const sources = new Set(checked.archive.sources.map(s => s.id));
+  return [doc.provenance.sources, doc.provenance.sources_omitted].every(rows => Array.isArray(rows)
+    && rows.every(row => clear(row) && typeof row.source_id === 'string' && sources.has(row.source_id)));
+}
+
+type Rect = [[number, number], [number, number]];
+const covers = '.app-top, .app-sheet, .ui-sheet, .app-dock, .app-rail';
+
+/** Keep the real camera, including the padding set before the sheet was raised. */
+export function chartOpening(host: HTMLElement): Rect | null {
+  const rect = host.getBoundingClientRect(), doc = host.ownerDocument;
+  let t = Math.max(0, rect.top), b = Math.min(doc.documentElement.clientHeight, rect.bottom);
+  let l = Math.max(0, rect.left), r = Math.min(doc.documentElement.clientWidth, rect.right);
+  for (const el of doc.querySelectorAll(covers)) {
+    const c = el.getBoundingClientRect();
+    if (!c.width || !c.height || c.left >= rect.right || c.right <= rect.left || c.bottom <= rect.top || c.top >= rect.bottom) continue;
+    if (Math.min(c.right, rect.right) - Math.max(c.left, rect.left) >= rect.width / 2) {
+      if (el.matches('.app-top')) t = Math.max(t, c.bottom);
+      else if (el.matches('.app-sheet, .ui-sheet')) b = Math.min(b, c.top);
+    } else if (c.height >= rect.height / 2) {
+      if (c.left <= rect.left) l = Math.max(l, c.right);
+      else if (c.right >= rect.right) r = Math.min(r, c.left);
+    }
+  }
+  if (!(b > t && r > l)) return null;
+  return [[l - rect.left, t - rect.top], [r - rect.left, b - rect.top]];
+}
+
+/** Check actual index and minor line layers at idle. Never count the wide, transparent pick layer,
+ * survey edges, labels or ink under the sheet. On a camera or sheet change try metres first again.
+ * Load the previous chart only after a miss, retaining a valid result per form. Switching changes the data
+ * source and causes another idle. A miss in both forms restores metres and stops there. */
+export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
+  read: () => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
+  now: () => number, backoff: number) {
+  const {view} = engine;
+  let closed = false, moving = false, reading = false, settled = false, retry = 0;
+  let cache: T | null = null, attempted = false, showing = false, last = '';
+  function restore() {
+    if (showing) { showing = false; choose(null); }
+  }
+  function measure() {
+    if (closed || moving || !settled || view.busy()) return;
+    const area = chartOpening(host);
+    const key = JSON.stringify(area);
+    if (key !== last) {
+      last = key; attempted = false;
+      if (showing) { restore(); return; }
+    }
+    if (!area) return;
+    const drawn = ink.some(layer => engine.rendered(layer, area) > 0);
+    if (showing) {
+      if (!drawn || !cache || !current(cache)) restore();
+      return;
+    }
+    if (drawn || reading || attempted) return;
+    if (cache && current(cache)) {
+      attempted = true; showing = true; choose(cache);
+    } else if (!cache && now() >= retry) {
+      reading = true;
+      void read().then(value => {
+        reading = false; cache = value;
+        if (!value) retry = Infinity;
+        else measure();
+      }, () => { reading = false; retry = now() + backoff; });
+    }
+  }
+  function reset() {
+    settled = false; attempted = false; restore();
+  }
+  const stop = [view.on('movestart', () => { moving = true; reset(); }), view.on('resize', reset),
+    view.on('idle', () => { moving = false; settled = true; measure(); })];
+  const doc = host.ownerDocument;
+  const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+  // Transform-only detents do not resize either the sheet or the map. Include reduced motion.
+  const attributes = typeof MutationObserver === 'undefined' ? null : new MutationObserver(measure);
+  for (const element of doc.querySelectorAll(covers)) {
+    resize?.observe(element);
+    attributes?.observe(element, {attributes: true, attributeFilter: ['class', 'data-detent', 'style']});
+  }
+  doc.addEventListener('transitionend', measure);
+  return () => {
+    closed = true; for (const off of stop) off();
+    resize?.disconnect(); attributes?.disconnect(); doc.removeEventListener('transitionend', measure);
+    restore();
+  };
+}

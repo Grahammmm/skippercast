@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {signal} from '@preact/signals';
-import {publishedChartFiles} from '../web/chart-files.ts';
+import {createHash} from 'node:crypto';
+import {contourReferenceOf, publishedChartFiles, REFERENCE_FILES} from '../web/chart-files.ts';
+import {currentPair, pinnedContours} from '../web/map/contour-reference.ts';
 import {prepareCatalogue} from '../web/i18n.ts';
 import {resolveMarkCopy} from '../web/mark-copy.ts';
 import {
@@ -575,6 +577,214 @@ function metreFixture() {
   });
   return file;
 }
+
+// The two real producer formats share a style digest. The registered bytes decide which one may paint.
+const textBytes = data => JSON.stringify(data);
+const pin = data => createHash('sha256').update(textBytes(data)).digest('hex');
+const refFiles = ['depth-contours.geojson', 'depth-contours-overview.geojson', ...REFERENCE_FILES];
+function paired() {
+  const ptr = pointer('v1_1-prev-v1'), id = ptr.region, source = ptr.sources[0].id;
+  const m = metreFixture(), ft = v3Fixture();
+  for (const doc of [m, ft]) {
+    const p = doc.provenance;
+    p.sources = [fixtureSource(source, 2)];
+    for (const f of doc.features) f.properties.source_id = source;
+  }
+  const pins = {generation: ptr.generation, previous_generation: ptr.previous.generation, metre: pin(m),
+    feet: pin(ft), metre_overview: pin({...m, features: []}), feet_overview: pin({...ft, features: []})};
+  return {ptr, id, m, ft, pins};
+}
+
+test('only an explicit, complete pair of manifest entries and byte pins enables a reference', async () => {
+  const {ptr, id, m, ft, pins} = paired();
+  assert.equal(contourReferenceOf(undefined, null), undefined);
+  assert.equal(contourReferenceOf(undefined, refFiles), 'invalid');
+  assert.equal(contourReferenceOf(pins, null), 'invalid');
+  assert.equal(contourReferenceOf({...pins, extra: 'unknown'}, refFiles), 'invalid');
+  for (const key of Object.keys(pins)) assert.equal(contourReferenceOf({...pins, [key]: 'x'}, refFiles), 'invalid');
+  for (const name of refFiles) assert.equal(contourReferenceOf(pins, refFiles.filter(f => f !== name)), 'invalid');
+  assert.deepEqual(contourReferenceOf(pins, refFiles), pins);
+  assert.ok(Object.isFrozen(contourReferenceOf(pins, refFiles)));
+  for (const [data, feet] of [[m, false], [ft, true]]) {
+    const body = (d, bindings = pins, overview = false) => pinnedContours(new Response(textBytes(d)), bindings, overview, feet);
+    assert.deepEqual(await body(data), data);
+    assert.equal(await body({...data, wrong: true}), null);
+    assert.equal(await body(data, pins, true), null);
+    assert.equal(await body(feet ? m : ft, {...pins, feet: pins.metre, metre: pins.feet}), null);
+    for (const mutate of [d => {d.publication_held = false;}, d => {d.provenance.publication_held = true;},
+      d => {d.features[0].properties.publication_held = true;}, d => {d.padding = 'x'.repeat(3000000); }]) {
+      const copy = clone(data); mutate(copy);
+      assert.equal(await body(copy, {...pins, [feet ? 'feet' : 'metre']: pin(copy)}), null);
+    }
+    assert.equal(currentPair(id, ptr, pins, data), true);
+    for (const mutate of [q => {q.private = true;}, q => {q.generation = pins.previous_generation;},
+      q => {q.previous.generation = pins.generation;}, q => {q.previous.style.contours = 'e'.repeat(64);},
+      q => {q.sources[0].rights.public_display = 'denied';}, q => {q.region = 'other';}]) {
+      const copy = clone(ptr); mutate(copy);
+      assert.equal(currentPair(id, copy, pins, data), false);
+    }
+    const other = clone(data); other.provenance.sources_omitted.push({source_id: 'outside', review_status: 'approved'});
+    assert.equal(currentPair(id, ptr, pins, other), false);
+  }
+});
+
+async function pairedChart(t, {transform = d => d, blocked = false, full = true, now = () => Date.parse(TODAY)} = {}) {
+  const {ptr, id, m, ft, pins} = paired();
+  globalThis.location = {href: 'https://s.test/map?region=morro-bay'};
+  configureStore({v2: true, storage: null}); syncFromURL(location.href);
+  camera.value = {latitude: 35.35, longitude: -120.95, zoom: full ? 17.61 : 11};
+  const doc = new EventTarget(), w = 390, h = 844;
+  const box = (top, bottom) => ({top, left: 0, bottom, right: w, width: w, height: bottom - top});
+  const host = {dataset: {}, ownerDocument: doc, getBoundingClientRect: () => box(0, h)};
+  let sheet = 587;
+  doc.documentElement = {clientWidth: w, clientHeight: h};
+  doc.querySelectorAll = () => ['app-top', 'app-sheet'].map((name, i) => ({
+    matches: q => q.includes('.' + name), getBoundingClientRect: () => i ? box(sheet, h) : box(0, 298),
+  }));
+  // The real chart is padded once. Raising a translated sheet changes neither its size nor its camera.
+  const listeners = new Map(), queries = [], calls = [], requests = [], e = {
+    view: {busy: () => false, on(type, f) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(f); return () => listeners.get(type).delete(f);
+    }, project: () => ({x: 20, y: 10})},
+    rendered(layer, area) {
+      assert.ok([DEPTH_LINE, DEPTH_LINE_INDEX].includes(layer), layer);
+      queries.push(area);
+      return layer === DEPTH_LINE_INDEX && (area[1][1] > 400 || calls.at(-1)?.set === 'ft-v3' && !blocked) ? 1 : 0;
+    },
+    setOverlay() {}, setData(key, data) { if (key === DEPTH_CONTOURS_SOURCE) calls.push(data); },
+  };
+  const reference = contourReferenceOf(pins, refFiles);
+  publishedChartFiles.value = {region: id, files: refFiles, reference};
+  const fetchFn = async url => {
+    const path = new URL(url).pathname.split('/').at(-1);
+    requests.push(path);
+    if (path === id + '.json') return new Response(textBytes(ptr));
+    const ref = REFERENCE_FILES.includes(path);
+    const file = ref ? ft : m;
+    const value = path.includes('overview') ? {...file, features: []} : file;
+    const payload = await transform(value, ref);
+    return payload instanceof Response ? payload : new Response(textBytes(payload));
+  };
+  const layer = createDepthContours({engine: signal(e), fetchFn, host, page: () => location.href,
+    palette: () => sentinel, now});
+  const settle = async condition => {
+    for (let i = 0; i < 100 && !condition(); i++) await new Promise(r => setTimeout(r, 2));
+    assert.ok(condition(), JSON.stringify({state: contourState.value.status, requests}));
+  };
+  const event = type => [...listeners.get(type) ?? []].forEach(listener => listener());
+  const detent = top => { sheet = top; doc.dispatchEvent(new Event('transitionend')); };
+  t.after(() => { layer.destroy(); publishedChartFiles.value = null; camera.value = null; });
+  await settle(() => ['drawn', 'failed'].includes(contourState.value.status));
+  return {layer, m, ft, requests, calls, queries, event, detent, settle};
+}
+
+test('Bodega first use and Boat view keep the original camera across peek, Layers, peek', async t => {
+  const {layer, m, ft, requests, calls, queries, event, detent, settle} = await pairedChart(t);
+  const mark = f => layer.pick.mark(DEPTH_HIT, f.properties)?.reading;
+  assert.equal(contourState.value.set, 'm-v1');
+  event('idle');
+  assert.deepEqual(requests, ['depth-contours.geojson', 'morro-bay.json']);
+  assert.match(mark(m.features[1]), /5 m below/);
+  detent(365);
+  await settle(() => contourState.value.set === 'ft-v3');
+  assert.equal(calls.at(-1).set, 'ft-v3');
+  assert.ok(calls.at(-1).features.every(f => f.properties.tier === 'z15'));
+  assert.match(mark(ft.features[2]), /5 ft below/);
+  assert.equal(mark(m.features[1]), undefined);
+  assert.deepEqual(queries.at(-1), [[0, 298], [390, 365]]);
+  event('idle');
+  detent(611);
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.equal(calls.at(-1).set, 'm-v1');
+  event('idle'); detent(365);
+  assert.equal(contourState.value.set, 'ft-v3');
+  event('movestart');
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.equal(requests.filter(f => f === REFERENCE_FILES[0]).length, 1);
+});
+
+test('blank in both charts restores the primary and does not loop on its own idles', async t => {
+  const {detent, event, settle, calls, requests} = await pairedChart(t, {blocked: true});
+  event('idle'); detent(365);
+  await settle(() => contourState.value.set === 'ft-v3');
+  for (let i = 0; i < 6; i++) event('idle');
+  assert.deepEqual(calls.map(v => v.set), ['m-v1', 'ft-v3', 'm-v1']);
+  assert.equal(requests.length, 4);
+});
+
+test('stale reference or failed primary never substitutes a different chart', async t => {
+  const {detent, event, settle, calls, requests} = await pairedChart(t, {transform: (doc, ref) => ref ? {...doc, stale: true} : doc});
+  event('idle'); detent(365);
+  await settle(() => requests.length === 3); await flush(); event('idle');
+  assert.deepEqual(calls.map(v => v.set), ['m-v1']);
+  assert.equal(contourState.value.set, 'm-v1');
+});
+
+test('an old feet response at the primary URL fails closed even with the shared style', async t => {
+  const {calls, requests} = await pairedChart(t, {transform: () => paired().ft});
+  assert.equal(contourState.value.status, 'failed');
+  assert.deepEqual(calls, []);
+  assert.deepEqual(requests, ['depth-contours.geojson']);
+});
+
+test('the matching overview is checked independently of the detail file', async t => {
+  const {detent, event, settle, requests} = await pairedChart(t, {full: false});
+  event('idle'); detent(365);
+  await settle(() => contourState.value.set === 'ft-v3');
+  assert.deepEqual(requests, ['depth-contours-overview.geojson', 'morro-bay.json', 'depth-reference-overview.geojson', 'morro-bay.json']);
+  camera.value = {...camera.value, zoom: 18};
+  await settle(() => contourState.value.set === 'm-v1');
+  assert.deepEqual(requests.slice(4), ['depth-contours.geojson', 'morro-bay.json']);
+});
+
+test('a slow response follows the current opening instead of the one that asked', async t => {
+  let finish;
+  const slow = new Promise(resolve => { finish = resolve; });
+  const {detent, event, calls, requests, settle} = await pairedChart(t, {transform: async (doc, ref) => {
+    if (ref) await slow;
+    return doc;
+  }});
+  event('idle'); detent(365); event('idle');
+  assert.equal(requests.length, 3);
+  detent(587); finish();
+  await settle(() => requests.length === 4); await flush();
+  assert.deepEqual(calls.map(v => v.set), ['m-v1']);
+  detent(365); await settle(() => contourState.value.set === 'ft-v3');
+  assert.equal(requests.length, 4);
+});
+
+test('a late reference cannot draw after a region change, even on a return to the same ID', async t => {
+  let finish;
+  const slow = new Promise(resolve => { finish = resolve; });
+  const {detent, event, calls, requests} = await pairedChart(t, {transform: async (doc, ref) => {
+    if (ref) await slow;
+    return doc;
+  }});
+  event('idle'); detent(365);
+  assert.equal(requests.length, 3);
+  publishedChartFiles.value = {region: 'other', files: null, pending: true};
+  region.value = 'other';
+  publishedChartFiles.value = {region: 'morro-bay', files: null, pending: true};
+  region.value = 'morro-bay';
+  finish(); await new Promise(r => setTimeout(r, 25));
+  event('idle');
+  assert.ok(!calls.some(q => q.set === 'ft-v3'));
+  assert.equal(contourState.value.status, 'loading');
+});
+
+test('a dropped reference preserves the metre chart and follows the same one-minute retry policy', async t => {
+  let n = 0, clock = Date.parse(TODAY);
+  const {detent, event, requests, settle} = await pairedChart(t, {now: () => clock,
+    transform: (doc, ref) => ref && !n++ ? new Response(null, {status: 503}) : doc});
+  event('idle'); detent(365); await flush();
+  clock += 59999; event('movestart'); event('idle');
+  assert.equal(requests.length, 3);
+  assert.equal(contourState.value.set, 'm-v1');
+  clock += 1; event('movestart'); event('idle');
+  await settle(() => contourState.value.set === 'ft-v3');
+  assert.equal(requests.length, 5);
+});
 
 const reliefPath = 'catalog/relief/morro-bay.json';
 const reply = (status, data) => ({ok: status === 200, status, json: async () => clone(data)});

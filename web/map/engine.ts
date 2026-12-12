@@ -107,7 +107,7 @@ export interface Engine {
   /** Replace a GeoJSON source's data; before the style has loaded, the latest data per source waits for it. */
   setData(sourceId: string, data: SourceData): void;
   /** How many features of `layerId` are drawn in view now (labels count once placed). */
-  rendered(layerId: string): number;
+  rendered(layerId: string, within?: [[number, number], [number, number]]): number;
   /** Unique scalar values of this property from features intersecting the rendered viewport. */
   renderedValues(layerId: string, property: string): ReadonlySet<string>;
   readonly view: MapView;
@@ -461,7 +461,11 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
       if (early && !map.getSource(sourceId)) early.data.set(sourceId, data);
       else { early?.data.delete(sourceId); fill(sourceId, data); }
     },
-    rendered: layerId => map.getLayer(layerId) ? map.queryRenderedFeatures({layers: [layerId]}).length : 0,
+    rendered(layerId, within) {
+      if (!map.getLayer(layerId)) return 0;
+      const options = {layers: [layerId]};
+      return (within ? map.queryRenderedFeatures(within, options) : map.queryRenderedFeatures(options)).length;
+    },
     renderedValues(layerId, property) {
       const values = new Set<string>();
       if (map.getLayer(layerId)) for (const feature of map.queryRenderedFeatures({layers: [layerId]})) {

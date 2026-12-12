@@ -7,7 +7,7 @@ import {loadManifest} from '../dist/seafloor-data.js';
 import {BASEMAP_MANIFEST, basemapArchive} from './map/chart.ts';
 import {shorelineOverviewURL, shorelineURL} from './map/coastline.ts';
 import {effect} from '@preact/signals';
-import {chartFileListed, publishedChartFiles} from './chart-files.ts';
+import {chartFileListed, publishedChartFiles, REFERENCE_FILES} from './chart-files.ts';
 import {landWaterLinesURL, landWaterURL} from './land-water.ts';
 import {depthContoursOverviewURL, depthContoursURL} from './map/depth-contours.ts';
 import {atlasMarksURL, planIndexURL} from './startup-forms.ts';
@@ -112,11 +112,16 @@ export function rangeRecorder(url: string, put: Extras['put'], signal: AbortSign
 export function packFiles(id: string, page: string, hashed: readonly string[], files?: readonly string[] | null): [string, string, RequestInit][] {
   // `files` (undefined: the shared signal decides, as before; an array: that captured list; null: unknown, fail open) is the snapshot v2Pack waited for.
   const origin = new URL(page).origin, listed = (name: string, url: string): string[] => (files === undefined ? chartFileListed(id, name) : !Array.isArray(files) || files.includes(name)) ? [url] : [];
+  // The optional, previous chart is included only on an explicit listing. Older releases have no such URLs.
+  const announced = publishedChartFiles.peek();
+  const captured = files === undefined && announced?.region === id ? announced.files : files;
+  const reference = REFERENCE_FILES.every(name => captured?.includes(name))
+    ? REFERENCE_FILES.map(name => `regions/${encodeURIComponent(id)}/${name}`) : [];
   return [[origin + V2_SHELL, origin + V2_SHELL, {}],
     ...[BASEMAP_MANIFEST, ...listed('shoreline.geojson', shorelineURL(id)), ...listed('shoreline-overview.geojson', shorelineOverviewURL(id)),
       ...listed('land-water.json', landWaterURL(id)), ...listed('land-water-lines.json', landWaterLinesURL(id)),
       ...listed('depth-contours.geojson', depthContoursURL(id)), ...listed('depth-contours-overview.geojson', depthContoursOverviewURL(id)),
-      atlasMarksURL(id), planIndexURL(id)]
+      ...reference, atlasMarksURL(id), planIndexURL(id)]
       .map((p): [string, string, RequestInit] => [new URL(p, page).href, new URL(p, page).href, {}]),
     ...hashed.map((p): [string, string, RequestInit] => [origin + p, origin + p, {cache: 'default'}])];
 }

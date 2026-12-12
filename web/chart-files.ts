@@ -10,7 +10,24 @@ import {signal} from '@preact/signals';
 
 /** The published list for the region whose region.json last loaded; `files` is null when unknown.
  * `pending` (RF0850-2): App.tsx is loading this region's region.json, so its list is not known yet. */
-export const publishedChartFiles = signal<{readonly region: string; readonly files: readonly string[] | null; readonly pending?: boolean} | null>(null);
+export const publishedChartFiles = signal<{readonly region: string; readonly files: readonly string[] | null;
+  readonly reference?: ContourReference; readonly pending?: boolean} | null>(null);
+
+export const REFERENCE_FILES = ['depth-reference.geojson', 'depth-reference-overview.geojson'] as const;
+const PINS = ['generation', 'previous_generation', 'metre', 'metre_overview', 'feet', 'feet_overview'] as const;
+export type ContourPins = Readonly<Record<typeof PINS[number], string>>;
+export type ContourReference = ContourPins | 'invalid';
+
+/** An older region has no reference. A partial declaration must never select a chart by style alone. */
+export function contourReferenceOf(raw: unknown, files: readonly string[] | null): ContourReference | undefined {
+  if (raw === undefined && !files?.some(name => REFERENCE_FILES.some(f => name === f))) return undefined;
+  if (!files || ![...REFERENCE_FILES, 'depth-contours.geojson', 'depth-contours-overview.geojson'].every(f => files.includes(f))
+    || !raw || typeof raw !== 'object' || Object.keys(raw).length !== PINS.length) return 'invalid';
+  const pins = raw as ContourPins;
+  if (!PINS.every(key => Object.hasOwn(pins, key) && typeof pins[key] === 'string' && /^[0-9a-f]{64}$/.test(pins[key]))
+    || new Set(PINS.map(k => pins[k])).size !== PINS.length) return 'invalid';
+  return Object.freeze({...pins});
+}
 
 /** RF0850-2: true while `region`'s region.json is loading. It reads the signal, so an effect that asks
  * runs again once the list is published (or the load fails, and every file fails open). */
@@ -23,6 +40,7 @@ export function chartFilesPending(region: string): boolean {
 export const CHART_FILE_NAMES: readonly string[] = Object.freeze([
   'depth-contours-overview.geojson',
   'depth-contours.geojson',
+  ...REFERENCE_FILES,
   'land-water-lines.json',
   'land-water.json',
   'poster.svg',

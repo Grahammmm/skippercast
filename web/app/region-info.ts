@@ -7,7 +7,7 @@ import {signal} from '@preact/signals';
 import type {ReportLocalArea} from '../../packages/coast/src/state/report-binding.ts';
 import {aerialBase, type AerialBase} from '../aerial-base.ts';
 import {publicCharters} from '../../server/catch-boundary.ts';
-import {chartFilesOf} from '../chart-files.ts';
+import {chartFilesOf, contourReferenceOf, type ContourReference} from '../chart-files.ts';
 import {startupAdmission} from '../landing/region-warm.ts';
 import {tideRegion, type TideRegion} from '../tide-stations.ts';
 import {unavailableTargets} from '../species.ts';
@@ -30,6 +30,7 @@ export interface RegionInfo {
   readonly unavailableTargets?: Readonly<Record<string, string>>;
   /** The Chart side files the region publishes (region.json `chart_files`, RF0835-2); absent where it names none. */
   readonly chartFiles?: readonly string[];
+  readonly reference?: ContourReference;
   /** The region.json fields web/regs.ts reads (SC-LAUNCH-3: the brief's lead states the target's legality). */
   readonly rules?: RulesRegion;
   /** The package's own lifecycle (region.json `status`), kept only when it is a recognized value; absent otherwise (SCB2222-14). */
@@ -62,7 +63,7 @@ export function createRegionReader(fetchFn: typeof fetch, {limit = 4, timeoutMs 
   return (id: string, retry = false): Promise<RegionInfo | typeof REGION_MISSING | null> => admission.read(`${retry ? 'retry' : 'cached'}:${id}`, async signal => {
     const response = await fetchFn(`regions/${encodeURIComponent(id)}/region.json`, {signal, ...(retry ? {cache: 'reload' as const} : {})});
     if (!response.ok) { void response.body?.cancel().catch(() => {}); return response.status === 404 ? REGION_MISSING : null; }
-    const json = await response.json() as {id?: unknown; name?: string; map?: {center?: [number, number]; local_areas?: unknown}; timezone?: string; assets?: {charters?: unknown}; chart_files?: unknown; status?: unknown}
+    const json = await response.json() as {id?: unknown; name?: string; map?: {center?: [number, number]; local_areas?: unknown}; timezone?: string; assets?: {charters?: unknown}; chart_files?: unknown; contour_reference?: unknown; status?: unknown}
       & Omit<RulesRegion, 'id' | 'assets'>;
     if (!json || typeof json !== 'object' || Array.isArray(json) || json.id !== id) return null;
     const center = json.map?.center;
@@ -72,9 +73,10 @@ export function createRegionReader(fetchFn: typeof fetch, {limit = 4, timeoutMs 
     const areas = Array.isArray(json.map?.local_areas) ? json.map.local_areas as ReportLocalArea[] : [];
     const status = regionStatus(json.status);
     const aerial = aerialBase(json), tide = tideRegion(id, json), unavailable = unavailableTargets(json), chartFiles = chartFilesOf(json.chart_files);
+    const reference = contourReferenceOf(json.contour_reference, chartFiles);
     const charters = publicCharters(json.assets?.charters);
     return {id, name: json.name, center: [center[0], center[1]], timezone,
-      ...status ? {status} : {}, ...tide ? {tide} : {}, ...chartFiles ? {chartFiles} : {},
+      ...status ? {status} : {}, ...tide ? {tide} : {}, ...chartFiles ? {chartFiles} : {}, ...reference ? {reference} : {},
       localAreas: areas.filter(a => typeof a?.id === 'string' && Array.isArray(a.bounds)), ...aerial ? {aerial} : {},
       ...charters ? {charters} : {},
       ...Object.keys(unavailable).length ? {unavailableTargets: unavailable} : {},

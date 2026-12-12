@@ -121,7 +121,7 @@ export async function loadRegion(id: string, fetchFn: typeof fetch = sharedFetch
     if (retry && fetchFn === sharedFetch) recoveredRegionInfo.set(id, info);
     batch(() => {
       regionInfo.value = info;
-      publishedChartFiles.value = {region: id, files: info.chartFiles ?? null};
+      publishedChartFiles.value = {region: id, files: info.chartFiles ?? null, ...info.reference ? {reference: info.reference} : {}};
       tideSelection.configure(info.tide ?? null);
       regionLoad.value = {id, state: 'ready'};
       regionUnavailable.value = {region: id, targets: info.unavailableTargets ?? {}};
