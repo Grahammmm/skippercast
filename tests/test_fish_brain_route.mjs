@@ -553,8 +553,10 @@ test('Fish Brain wave 2 js: jacksmelt from every beach and pier; its own rules k
   assert.equal(pier.result.data.rules_checked, null, 'no jacksmelt row was read');
   const perch = await answer({place: 'cayucos-pier'});
   assert.equal(pier.result.decision, perch.result.decision, 'the pier\'s own closure comes first for every fish');
-  // No tide or light advice and no peak months on the card: the answer says how to fish (the card's bait words) instead.
-  assert.deepEqual([pier.season, pier.timing], [undefined, undefined]);
+  // No tide or light advice on the card: the answer says how to fish (the card's bait words) instead. Run 109 (js2): the
+  // Central beach guide's peak months (Apr-Aug) are named as a seasonal guess; December is outside them.
+  assert.equal(pier.timing, undefined);
+  assert.deepEqual(pier.season && [pier.season.fish, pier.season.peak, pier.season.month, pier.season.inside], ['jacksmelt', 'Apr-Aug', 'December', false]);
   assert.match(pier.how.bait.said, /^Sabiki jigs/);
   assert.deepEqual([pier.how.fish, pier.how.depth, pier.diet.fish, pier.diet.measured], ['jacksmelt', null, 'jacksmelt', []]);
   for (const place of ['cayucos-beach', 'estero-bluffs', 'port-san-luis-breakwater']) {

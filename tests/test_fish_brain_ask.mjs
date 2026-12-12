@@ -484,3 +484,19 @@ test('wave 2 h: a beach or pier answer says when inside its time the card\'s tid
     assert.deepEqual([none.timing.rising, none.timing.both, none.timing.sunrise], [null, null, '07:02']);
   } finally { await pinReplay(); }
 });
+
+test('wave 2 js2: a jacksmelt answer names the Central beach guide\'s peak months; month edges in and out; shown, never decisive', async () => {
+  const {seasonOf} = await import('../server/advisor/fish-brain-spot-card.ts');
+  const ask = date => seasonOf({mode: 'pier', place: 'cayucos-pier', date, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'jacksmelt', species: ['jacksmelt'], max_gust_kt: 20});
+  assert.deepEqual([['2027-03-31', false], ['2027-04-01', true], ['2027-08-31', true], ['2027-09-01', false]].map(([d]) => [d, ask(d).inside]),
+    [['2027-03-31', false], ['2027-04-01', true], ['2027-08-31', true], ['2027-09-01', false]]);
+  assert.deepEqual([ask('2026-12-13').peak, ask('2026-12-13').month, ask('2026-12-13').sources[0]], ['Apr-Aug', 'December', 'https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf']);
+  assert.equal(ask('2026-13-01'), null, 'no month, no season line');
+  const m = await loadUi();
+  const a = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-pier', undefined, {target: 'jacksmelt'})).answers[0];
+  const plain = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-pier')).answers[0];
+  assert.equal(a.result.decision, plain.result.decision, 'the season never moves the decision');
+  const html = m.render(m.h(m.AnswerCard, {answer: a, day: '2026-12-10', correctable: true}));
+  assert.match(firstScreen(html), /Season: December is outside the peak months for jacksmelt \(Apr-Aug\)\. Only a seasonal guess: it does not change the answer\./);
+  assert.match(text(html), /Season \(driver card\) Peak beach months in Central California are April to August \(CDFG beach guide\)\./);
+});
