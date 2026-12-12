@@ -177,7 +177,16 @@ test('static_hosts_catalogue_and_budget: English is a no-op; Spanish writes only
     assert.ok(spanish[id]?.trim(), `${id}: its es exists in the deferred Spanish table`);
   }
   for (const [id, entry] of Object.entries(slice)) assert.deepEqual([entry.en, spanish[id]], [m.STRINGS[id].en, m.STRINGS[id].es], `${id}: generated first-paint copy matches the shared catalogue`);
-  assert.equal(JSON.parse(await readFile(join(ROOT, 'scripts/startup-budget.json'), 'utf8')).precache.install_raw_max, 818000, 'the install ceiling is the AGE-2378 wave 2 cw raise (the launch answers\' coastal waters line, after the AGE-2752 metre contour raise; the landing page adds nothing to it)');
+  const startup = JSON.parse(await readFile(join(ROOT, 'scripts/startup-budget.json'), 'utf8'));
+  // #4366 set the 818000-byte baseline. A budget-drift PR records later changes
+  // alongside other budgets, so only the last install entry can move this pin.
+  const install = startup.drift_history.findLast(row => row.budget === 'precache/install_raw_max');
+  if (install) {
+    assert.ok(Number.isSafeInteger(install.max_bytes) && install.max_bytes > 0, 'the recorded install limit must be a positive byte count');
+    assert.ok(typeof install.reason === 'string' && install.reason.trim(), 'an install limit change needs a reason');
+  }
+  assert.equal(startup.precache.install_raw_max, install ? install.max_bytes : 818000,
+    'the install limit must match its latest recorded change or the original landing test baseline');
   for (const file of ['Landing.tsx', 'PortInput.tsx', 'Readout.tsx', 'readings.ts']) {
     const root = await mkdtemp(join(tmpdir(), 'landing-lint-')), {mkdir, writeFile} = await import('node:fs/promises');
     await mkdir(join(root, 'catalog/app'), {recursive: true}); await mkdir(join(root, 'web/landing'), {recursive: true});
@@ -201,7 +210,7 @@ test('static_hosts_catalogue_and_budget: English is a no-op; Spanish writes only
   for (const mod of ['web/app/rail.ts', 'web/map/layers.ts']) assert.ok(!initialInputs.includes(mod), `${mod} is not in the initial JS`);
   for (const id of ['landing.dots.aria', ...RAIL_IDS.map(r => `landing.dots.${r}`)]) assert.ok(slice[id]?.en?.trim(), `${id}: in the first-paint slice`);
   assert.ok(!initialInputs.includes('web/strings.es.generated.json') && !initialInputs.includes('catalog/app/strings.json'), 'SC1407-09: no Spanish table and no bilingual catalogue in the initial JS');
-  const budget = JSON.parse(await readFile(join(ROOT, 'scripts/startup-budget.json'), 'utf8')).bundles['landing.html'].js_gzip_max;
+  const budget = startup.bundles['landing.html'].js_gzip_max;
   const size = [...initial].reduce((sum, p) => sum + gzipSync(result.outputFiles.find(f => f.path.endsWith(`/${p.split('/').pop()}`)).contents).length, 0);
   assert.ok(size < budget, `the initial JS (${size} B gzipped) is inside the landing budget (${budget} B)`);
 });
