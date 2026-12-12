@@ -63,16 +63,20 @@ export function previewReference(text: string): string {
 // promises and text left over from a timed-out tool round, not just the old sign-off.
 export function claimedAction(reply: string): 'dispatch' | 'review' | null {
   const text = reply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
-  const responders = /\b(?:9-?1-?1|coast guard|uscg|rescuers?|responders|authorities|emergency services|lifeguards?|guardacostas|emergencias|rescate)\b/;
-  const contacted = /\b(?:called|calling|contacted|contacting|notified|alerted|summoned|reached|responding|aware|informed|pinged|radioed|knows?|llame|llamado|avisados?|avise|contactado|alertado)\b/;
+  // A certification on a life jacket isn't a recipient. Ignore just the label,
+  // not a second mention of the Coast Guard in the same reply.
+  const responders = /\b(?:9-?1-?1|(?:coast guard|uscg)(?![ -]approved\b)|rescuers?|responders|authorities|emergency services|lifeguards?|guardacostas|emergencias|rescate)\b/;
+  const contacted = /\b(?:called|calling|dialed|contacted|contacting|notified|alerted|summoned|reached|responding|aware|informed|pinged|radioed|knows?|llame|llamado|avisados?|avise|contactado|alertado)\b/;
+  const relayed = /\b(?:sent|sending|shared|sharing|forwarded|relayed|transmitted|passed|envie|enviamos|enviad[oa]|comparti|compartire|compartid[oa]|pase|pasado|(?:i|we)(?:'ll| will| can)? (?:share|relay)|voy a compartir)\b/;
   const promise = /\b(?:(?:i|we)(?:'ll| will| can|'m going to|'re going to)? (?:call|contact|alert|notify|dispatch|send|request|flag|escalate|forward|file)|voy a (?:llamar|avisar|enviar)|llamare|avisare|enviare)\b/;
+  const communication = promise.test(text) || contacted.test(text) || relayed.test(text);
   const moving = /\b(?:en route|on (?:the|its|their|our) way|coming|headed|en camino|viene)\b/;
   const aid = /\b(?:help|assistance|aid|rescue|ayuda|auxilio|sos|distress (?:signal|call))\b/;
   if (/\b(?:dispatched|dispatching|sent help|enviado ayuda|mandado ayuda)\b/.test(text)
-      || (responders.test(text) && (promise.test(text) || contacted.test(text) || moving.test(text)))
-      || (aid.test(text) && (promise.test(text) || moving.test(text) || /\b(?:sent|sending|requested|called for|enviamos|envie)\b/.test(text)))) return 'dispatch';
+      || (responders.test(text) && (communication || moving.test(text)))
+      || (aid.test(text) && (promise.test(text) || moving.test(text) || /\b(?:sent|sending|requested|called for|enviamos|envie|transmitted|relayed)\b/.test(text)))) return 'dispatch';
   const team = /\b(?:review|team|support|staff|ticket|equipo|revision|soporte)\b/;
   if (/\b(?:flagged|flagging|escalated|escalating|forwarded|notified|alerted|passed (?:this|it|that) (?:on|along|to))\b/.test(text)
-      || (team.test(text) && (promise.test(text) || contacted.test(text) || /\b(?:opened|created|sent|passed|routed|raised|filed|submitted|saved|told|queued|follow up|will review|looking into|in touch|pase|pasado|envie|notifique|notificado|escalado|derivado|guardado)\b/.test(text)))) return 'review';
+      || (team.test(text) && (communication || /\b(?:opened|created|routed|raised|filed|submitted|saved|told|queued|follow up|will review|looking into|in touch|notifique|notificado|escalado|derivado|guardado)\b/.test(text)))) return 'review';
   return null;
 }

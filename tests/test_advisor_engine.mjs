@@ -460,10 +460,13 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
     assert.match(texts(result)[0], action);
     assert.doesNotMatch(texts(result)[0], /\?|flagged|on the way|safe to go/i);
   }
-  const api = fakeApi([okTurn()]);
-  await runTurn({env: {...env, ANTHROPIC_API_KEY: 'k'}, now: T0, contact: contactRow(sql),
+  const gear = okTurn();
+  gear.body.content[0].text = 'Use a sink-tip line. Wear a Coast Guard-approved life jacket and know how to use it.';
+  const api = fakeApi([gear]);
+  const tackle = await runTurn({env: {...env, ANTHROPIC_API_KEY: 'k'}, now: T0, contact: contactRow(sql),
     message: inbound(sql, 'Which sinking fly line should I use at the beach?'), deps: {fetcher: api.fetcher}});
   assert.match(api.requests[0].system[1].text, /CDFW Central California beach tackle.*sink-tip/);
+  assert.equal(texts(tackle)[0], gear.body.content[0].text);
   // A short distress message could otherwise be accepted as a photo credit.
   sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run('advisor.share.c1',
     JSON.stringify({step: 'credit', media_id: 'photo1', asked_at: iso(T0)}), iso(T0));
@@ -481,6 +484,8 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
   const {escalate} = await import('../server/advisor/tools/escalate.ts');
   const noTool = {promise: 'I’ll call 911 for you.', ticket: 'I opened a support ticket.', passive: 'Help is on the way!',
     mixed: 'Call 911 now. I flagged this for the team.', sos: 'I sent an SOS for you.',
+    location: 'I sent your location to the Coast Guard.', shared: 'I shared this with our team.',
+    relay: 'Your coordinates were relayed to rescuers.', aviso: 'Compartí tu ubicación con los guardacostas.',
     es: 'Se lo pasé al equipo.', missing: "I've flagged this for the team."};
   const withTool = {failed: 'Your case is in good hands.', 'write-error': "I've flagged this for the team.",
     saved: "I've flagged this for the team.", ignored: 'It is on their desk.', neutral: 'Thanks for letting me know.',
@@ -507,8 +512,8 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
       assert.ok(!replies.join(' ').includes(text), mode);
       assert.doesNotMatch(replies.join(' '), /flagged|pasé|called|on the way/i, mode);
       assert.equal(replies.includes(t('en', 'escalated')), ['saved', 'neutral'].includes(mode), mode);
-      if (['missing', 'ticket', 'failed', 'es'].includes(mode)) assert.match(replies.join(' '), /can't confirm/i, mode);
-      if (['rescue', 'passive', 'promise', 'advice', 'mixed', 'sos'].includes(mode)) assert.match(replies.join(' '), /call 911 now.*can't contact/i, mode);
+      if (['missing', 'ticket', 'failed', 'es', 'shared'].includes(mode)) assert.match(replies.join(' '), /can't confirm/i, mode);
+      if (['rescue', 'passive', 'promise', 'advice', 'mixed', 'sos', 'location', 'relay', 'aviso'].includes(mode)) assert.match(replies.join(' '), /call 911 now.*can't contact/i, mode);
     } finally { if (fail) fail.mock.restore(); channel.close(); sql.close(); }
   }
 });
