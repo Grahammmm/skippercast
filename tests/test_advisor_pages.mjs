@@ -190,7 +190,7 @@ dbTest('both pages honor an actual review in Pacific time and reject future or m
     sql.prepare(`UPDATE advisor_rules SET id=?, reviewed_at='2026-09-27T00:00:00.000Z', status='review',
       import_origin='ca-rules-2026', updated_by='import-rules' WHERE id='rule-ling'`).run(id);
     assert.match(await read('/ports/morro-bay'), /Lingcod Under review/);
-    assert.match(await read('/species/lingcod'), /Lingcod Under review.*Reviewed Sep 27, 2026/);
+    assert.match(await read('/species/lingcod'), /Lingcod.*Under review.*wildlife\.ca\.gov, checked Sep 27, 2026/);
     const result = await editRule(db, id, {}, 'test', at);
     assert.equal(result.status, 'ok');
     assert.equal(result.rule.reviewed_at, iso(at));
@@ -424,6 +424,60 @@ dbTest('species showing zero take, a future rules review or only excluded catch 
     const released = await read();
     assert.match(released, /href="\/ports\/morro-bay"/);
     assert.doesNotMatch(released, /RAW PRIVATE LABEL|b-sea|r1\.jpg/);
+  } finally { sql.close(); }
+});
+
+dbTest('many group rules cannot displace species-specific or later-area sources', async () => {
+  noCache();
+  const {db, sql} = advisorDatabase(), env = {...ON, DB: db};
+  const {datasetRows, DATASET_ORIGIN, rulesSql} = await import('../scripts/advisor/import-rules.mjs');
+  const entry = (key, jurisdiction = 'california-central') => ({
+    region: '*', jurisdiction, species_key: key, species_label: key, bag_limit: 0, checked: '2026-09-25',
+    source_name: 'Synthetic reference', source_url: 'https://example.invalid/' + key + '/' + jurisdiction,
+  });
+  const input = [...Array.from({length: 81}, () => entry('rockfish')), entry('vermilion'),
+    entry('rockfish', 'california-northern'), entry('yelloweye')];
+  try {
+    sql.exec(rulesSql(datasetRows(NOW, input.map((r, id) => ({...r, id}))), {origin: DATASET_ORIGIN}));
+    for (const lang of ['en', 'es']) {
+      const card = async key => (await (await get(`/species/${key}?lang=${lang}`, env)).text()).split('id="rules"')[1].split('</section>')[0];
+      const sub = await card('vermilion'), protectedFish = await card('yelloweye');
+      assert.ok(sub.includes(entry('vermilion').source_url));
+      assert.ok(sub.includes(entry('rockfish', 'california-northern').source_url));
+      assert.ok(!sub.includes(entry('rockfish').source_url));
+      assert.ok(protectedFish.includes(entry('yelloweye').source_url));
+      assert.doesNotMatch(protectedFish, /example\.invalid\/rockfish/);
+    }
+  } finally { sql.close(); }
+});
+
+dbTest('pending California imports share dated links and keep provisional numbers and notes off the page', async () => {
+  noCache();
+  const {db, sql} = advisorDatabase(), env = {...ON, DB: db};
+  const {datasetRows, DATASET_ORIGIN, rulesSql} = await import('../scripts/advisor/import-rules.mjs');
+  const row = {region: '*', jurisdiction: 'california-central', species_key: 'lingcod', species_label: 'Draft wording',
+    size_min_in: 77, bag_limit: 58, depth_limit_ft: 191, gear_notes: 'Unconfirmed gear instructions',
+    checked: '2026-09-25', source_name: 'Synthetic reference', source_url: 'https://example.invalid/check'};
+  const input = [row, {...row, jurisdiction: 'california-northern'}, {...row, checked: '2026-09-27'}];
+  const rows = datasetRows(NOW, input.map((r, id) => ({...r, id})));
+  try {
+    sql.exec(rulesSql(rows, {origin: DATASET_ORIGIN}));
+    const card = async lang => (await (await get('/species/lingcod?lang=' + lang, env)).text()).split('id="rules"')[1].split('</section>')[0];
+    for (const lang of ['en', 'es']) {
+      const body = await card(lang);
+      assert.equal(body.split('https://example.invalid/check').length - 1, 2, 'one link for each source day');
+      assert.match(body, /Under review|En revisión/);
+      assert.match(body, /wildlife\.ca\.gov\/OceanSportfishMap/);
+      assert.ok(body.includes('Central') && body.includes('Northern') && body.includes('25') && body.includes('27'));
+      assert.ok(body.includes(lang === 'en' ? 'example.invalid, checked' : 'example.invalid, revisado el'));
+      assert.doesNotMatch(body, /Draft wording|Unconfirmed gear|77|58|191/);
+    }
+    const {editRule} = await import('../server/advisor/admin/rules.ts');
+    assert.equal((await editRule(db, rows[0].id, {species_label: 'Confirmed entry', size_min_in: 21, gear_notes: null}, 'test', NOW)).status, 'ok');
+    const mixed = await card('en');
+    assert.match(visible(mixed), /Confirmed entry Minimum size 21 in/);
+    assert.match(mixed, /Under review/);
+    assert.doesNotMatch(mixed, /Draft wording|Unconfirmed gear/);
   } finally { sql.close(); }
 });
 

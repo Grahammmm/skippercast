@@ -18,6 +18,8 @@
 
 - Gated species pages put release guidance first for yelloweye, cowcod, bronzespotted and quillback rockfish. They skip fishing tips, reported locations and group limits for those fish. The rules card now shows recurring February 29 dates correctly.
 
+- Fish guides keep all applicable areas and group pending California rules under dated sources. Provisional numbers and notes stay out of the guide.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - At double text size on a narrow phone, the language link and long species names now wrap without making the page scroll sideways.
