@@ -531,9 +531,11 @@ test('Fish Brain wave 2 js: jacksmelt from every beach and pier; its own rules k
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
   sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
-  sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-10T12:00:00Z')), {origin: importer.DATASET_ORIGIN}));
+  // Match the dated replay in advisor/eval. The first jacksmelt rows arrived on December 11.
+  const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
+  sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
-  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='jacksmelt'").get().n, 0, 'the committed table has no jacksmelt row');
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='jacksmelt'").get().n, 0, 'no jacksmelt row on December 10');
   const PATH = '/api/admin/fish-brain/spot';
   const signedOut = await post(db, PATH, {place: 'cayucos-pier', target: 'jacksmelt'}, {});
   assert.ok([401, 403, 404].includes(signedOut.status), `signed out: ${signedOut.status}`);
@@ -560,6 +562,18 @@ test('Fish Brain wave 2 js: jacksmelt from every beach and pier; its own rules k
     assert.deepEqual([a.request.target, a.request.species], ['jacksmelt', ['jacksmelt']], place);
     assert.notEqual(a.result.decision, 'go', `${place}: no jacksmelt row`);
   }
+  // Even after importing the new rows, none can authorize a trip without explicit review.
+  sql.exec('SAVEPOINT pending');
+  sql.exec(importer.rulesSql(rows.filter(r => r.species_key === 'jacksmelt'), {origin: importer.DATASET_ORIGIN}));
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='jacksmelt' AND status='review'").get().n, 5);
+  const pending = await answer({place: 'cayucos-beach', target: 'jacksmelt'});
+  assert.notEqual(pending.result.decision, 'go');
+  assert.equal(pending.result.data.rules_checked, '2026-12-11');
+  // The surf advisory takes precedence in the response. Check the gate itself, too.
+  const {spotRules} = await import('../server/advisor/fish-brain-spot-card.ts');
+  const gates = await spotRules(db, Date.parse('2026-12-10T12:00:00Z'));
+  assert.deepEqual(gates.find(r => r.species === 'jacksmelt').double_check, ['2026-12-10']);
+  sql.exec('ROLLBACK TO pending; RELEASE pending');
   // With a confirmed open row (a test row, not committed data) the rules gate passes and the answer is the surfperch one:
   // hard vetoes stand for every fish.
   sql.exec(`INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,bag_limit,bag_notes,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)

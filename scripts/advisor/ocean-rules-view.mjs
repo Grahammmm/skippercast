@@ -117,7 +117,7 @@ function refresh() {
   get('boundary').textContent=catalog.areas[q.area];
   const notice = get('notice');
   notice.className='warn';
-  if (!q.date) {
+  if (!isDay(q.date)) {
     notice.textContent='Select a valid trip date.';
     for (const id of ['rules','places']) get(id).replaceChildren();
     return;

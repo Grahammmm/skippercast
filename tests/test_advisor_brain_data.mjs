@@ -203,7 +203,7 @@ test('the jacksmelt card matches the CDFW Enhanced Status Report pages read 2026
   const card = CARD.get('jacksmelt');
   const d = name => card.drivers[name];
   assert.deepEqual(card.region_groups, ['North', 'Central', 'South']);   // "range from Yaquina Bay, Oregon to Santa Maria Bay, Baja California"
-  assert.deepEqual([card.advisor_key, card.regulations_ref], [null, null], 'no advisor key yet: the rules table has no jacksmelt row');
+  assert.deepEqual([card.advisor_key, card.regulations_ref], [null, null], 'the diet card does not link to unconfirmed rules');
   assert.deepEqual(d('depth').fit.ft, [5, 95]);                         // "school in nearshore waters from 5 to 50 feet ... down to 95 feet"
   assert.match(d('depth').value, /5-50 ft/);
   assert.match(d('habitat').value, /^Shallow estuaries, bays, kelp canopy and sandy beaches\./);   // "estuaries, bays, kelp canopy, and along sandy beaches"
