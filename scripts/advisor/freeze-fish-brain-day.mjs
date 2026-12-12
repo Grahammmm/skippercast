@@ -312,7 +312,9 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   const places = closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])]);
   const sst = sstOf(daily, index);
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
-  const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at), sst?.retrieved_at]
+  // Wave 2 wt: the advice-only SST retrieval does not count, so it never moves the evaluator's boundary (MPA definition
+  // reviews, alert and surf checks); waterOf shows a retrieval after the as-of as an unknown instead.
+  const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
     .filter(Boolean).map(t => Date.parse(t) / 1000)));
   return {
     schema_version: 1, version: VERSION, region_id: intel.region_id, label: 'early, unproven', date, timezone: TZ,

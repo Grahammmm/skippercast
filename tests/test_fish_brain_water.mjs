@@ -1,7 +1,8 @@
 // Fish Brain wave 2 wt (AGE-2378, specs/014-fish-brain-mvp/WAVE2-PLAN.md slice wt): how warm the sea surface was near the
 // place. Contracts: (1) the day freeze keeps the daily feed's satellite SST (sources.sst) only when it is ok and in degrees
-// C: water cells of the analysis time within 10 km of an index place, and its retrieval time counts toward the as-of; a
-// feed without it freezes exactly as before; (2) waterOf reads each point's nearest cell within the day's near_km and says
+// C: water cells of the analysis time within 10 km of an index place; its retrieval time never moves the as-of (the
+// evaluator's boundary), so a later retrieval is an unknown line and no call changes; a feed without it freezes exactly
+// as before; (2) waterOf reads each point's nearest cell within the day's near_km and says
 // the reading with its analysis date, beside the card's range only when the card uses one; an analysis or retrieval after
 // the as-of, one older than the product's limit at the as-of, or a point with no cell is a stated unknown, never a reading;
 // (3) every beach, pier and launch answer on a day frozen with SST carries `water`, and nothing else in the answer moves
@@ -77,7 +78,31 @@ test('wave 2 wt: the day freeze keeps the feed SST cells near the index places, 
   const strip = d => ({...d, method: '', sst: undefined, sources: {...d.sources, daily: {...d.sources.daily, sha256: ''}}});
   assert.deepEqual(strip(wet), strip(dry), 'the SST (and the input it came in) is the only difference');
   const later = new Date(Date.parse(DAY.as_of) + 3_600_000).toISOString().replace('.000Z', 'Z');
-  assert.equal(freezeDay(feedsOf(DAY, feedSst({data_retrieved_at: later}))).as_of, later, 'a later SST retrieval moves the as-of: no reading from the replay\'s future');
+  const late = freezeDay(feedsOf(DAY, feedSst({data_retrieved_at: later})));
+  assert.equal(late.as_of, dry.as_of, 'a later SST retrieval never moves the evaluator\'s as-of');
+  assert.equal(late.sst.retrieved_at, later, 'it is kept, and waterOf reads it as after the as-of');
+});
+
+test('wave 2 wt: an SST retrieved after the day\'s checks changes no call across a real alert boundary; its line is an unknown', async () => {
+  const LATE = '2026-12-12T01:00:00Z';
+  const frozen = freezeDay(feedsOf(DAY, feedSst({data_retrieved_at: LATE})));
+  assert.equal(frozen.as_of, DAY.as_of);
+  const asks = SPOT_PLACES.flatMap(p => (p.kind === 'launch' ? [[p, undefined, undefined], [p, 'kayak', undefined]] : (p.fish ?? []).map(t => [p, undefined, t])));
+  const all = async () => Promise.all(asks.map(async ([p, mode, target]) => (await fishBrainSpotCard(null, NOW, p.id, mode, target ? {target} : undefined)).answers[0]));
+  const before = await all();
+  const r = replay1210(), sst = {...SERVED.sst, ...SST_1210, retrieved_at: frozen.sst.retrieved_at};
+  try {
+    // The counterfactual (the retrieval counted toward the as-of): the alert checks age past their limit and calls change.
+    useReplay({...r, day: {...r.day, as_of: LATE, sst}});
+    const moved = await all();
+    const jetty = i => asks[i][0].id === 'morro-bay-north-jetty' && asks[i][2] === 'cabezon';
+    const j = asks.findIndex((_, i) => jetty(i));
+    assert.deepEqual([before[j].result.decision, moved[j].result.decision], ['skip', 'cannot-recommend'], 'the case crosses a real boundary');
+    useReplay({...r, day: {...r.day, as_of: frozen.as_of, sst}});
+    const after = await all();
+    assert.deepEqual(after.map(({water: _w, ...a}) => a), before, 'decisions, reasons and windows unchanged');
+    assert.deepEqual([...new Set(after.map(a => a.water?.said))], ['no satellite water temperature was read by this replay\'s time']);
+  } finally { useReplay(replay1210()); }
 });
 
 test('wave 2 wt: waterOf says the nearest reading with its date, and the card range only when the card uses one', () => {
