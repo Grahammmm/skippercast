@@ -6,7 +6,7 @@ import warnings
 import pytest
 
 from skippercast import style
-from skippercast.relief import tiles
+from skippercast.relief import receipts, tiles
 from tests._support import ROOT
 from tests.gis.test_relief_stage_adapters import pmtiles_metadata
 
@@ -276,6 +276,92 @@ def test_parallel_grid_bakes_write_the_same_archive_bytes(tmp_path, monkeypatch)
         tiles._render(mosaic, tmp_path / 'native.json', rows, bounds, out, 'synthetic', baked)
         outputs.append([(out / name).read_bytes() for name in ('relief.pmtiles', 'coverage.json')])
     assert outputs[0] == outputs[1]
+
+
+def test_interrupted_bakes_resume_only_complete_grids(tmp_path, monkeypatch, capsys):
+    # Use the real stage recovery path. A crash can leave an apparently valid
+    # TIFF without its certified sibling, or after all bakes but before packing.
+    import numpy as np
+    import rasterio as rio
+    from rasterio.warp import transform_bounds
+    from shapely.geometry import box
+
+    baked = style.load('nearshore-v1.0.0').view('baked')
+    mosaic = _grid(rio, tmp_path / 'mosaic.tif', np.full((12, 12), -17., dtype='float32'), (0, 120), 10)
+    fine = _grid(rio, tmp_path / 'fine.tif', np.full((120, 120), -12., dtype='float32'), (0, 120), 1)
+    cert = _grid(rio, tmp_path / 'support.tif', np.full((120, 120), 3, dtype='uint8'), (0, 120), 1)
+    rows = [dict(id='fine', resolution_m=1, path=str(fine), support_path=str(cert), max_zoom=17)]
+    bounds = transform_bounds('EPSG:3310', 'EPSG:4326', 10, 10, 110, 110)
+    region = receipts.Region(tmp_path, 'morro-bay')
+    target = region.dir / tiles.TARGET
+    monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, '1')
+
+    def render(out, generation=None):
+        tiles._render(mosaic, tmp_path / 'native.json', rows, bounds, out, region.id, baked,
+                      water=box(*bounds), generation=generation)
+
+    reference = tmp_path / 'reference'
+    reference.mkdir()
+    render(reference)
+    expected = {p.name: p.read_bytes() for p in reference.iterdir()}
+    assert set(expected) == {'coverage.json', 'relief.pmtiles'}
+
+    def build(out):
+        render(out, region.read(region.receipt_path('tiles', 'public'))['generation'])
+
+    run = receipts.StageRun(region, 'tiles', build, 'a' * 64, scope='public', target=tiles.TARGET)
+    bake = tiles._bake_all
+
+    def interrupt(jobs, view):
+        bake(jobs, view)
+        raise RuntimeError('interrupted before packing')
+
+    monkeypatch.setattr(tiles, '_bake_all', interrupt)
+    assert receipts.run_stage(run).state == 'failed'
+    failed = next(target.parent.glob('tiles.failed-*'))
+    scratch = next(failed.glob('.bakes-*'))
+    (scratch / '1-certified.tif').write_bytes(b'torn')
+    # A crash before the receipt writer could rename the attempt.
+    failed.rename(target.with_name('tiles.tmp-123'))
+    capsys.readouterr()
+    pending = []
+
+    def resume(jobs, view):
+        pending.extend(j['path'] for j in jobs)
+        bake(jobs, view)
+
+    monkeypatch.setattr(tiles, '_bake_all', resume)
+    result = receipts.run_stage(run)
+    assert result.state == 'ok', result
+    assert 'reused 1/2' in capsys.readouterr().out
+    assert pending == [str(fine)]
+    assert {p.name: p.read_bytes() for p in target.iterdir()} == expected
+    assert receipts.check(region, 'tiles', 'public').done
+    pending.clear()
+    run.code_digest = 'b' * 64
+    assert receipts.run_stage(run).state == 'ok'
+    assert pending == [str(mosaic), str(fine)]  # other generation cannot supply even the valid overview
+
+
+def test_disjoint_lower_grid_skips_only_an_empty_feather(tmp_path, monkeypatch):
+    import numpy as np
+    import rasterio as rio
+
+    builder = tiles._builder()
+    view = style.load().view('baked')
+    data = np.full((20, 20), -12., dtype='float32')
+    near = _grid(rio, tmp_path / 'near.tif', data, (0, 20), 1)
+    far = _grid(rio, tmp_path / 'far.tif', data, (10000, 20), 1)
+    with rio.open(near) as src, rio.open(far) as other:
+        def read(lower):
+            _, _, _, _, core, support, image = next(tiles.assemble_windows(src, lower, view, builder, native=True))
+            return support, image.base('overview')[core]
+
+        expected = read([(src, False)])
+        monkeypatch.setattr(builder, 'feather_tier', lambda *a: pytest.fail('disjoint feather'))
+        actual = read([(src, False), (other, True)])
+        for before, after in zip(expected, actual):
+            np.testing.assert_array_equal(before, after)
 
 
 @pytest.mark.parametrize('value', ['0', '-2', 'four', '1.5'])
