@@ -172,6 +172,70 @@ dbTest('a web number alone needs the immediately preceding request from this per
   assert.equal(called, 1);
 });
 
+// The executor checks field shape. Dispatch also requires the sender to have requested each change.
+function profileTurn(body, over = {}) {
+  return ctx({message: {id: 'in1', direction: 'in', contact_id: 'c1', body, ...over}});
+}
+
+test('profile dispatch ignores unrelated messages, different values and extra fields', async () => {
+  const allowed = [TOOL_BY_NAME.get('update_profile')];
+  for (const [body, args, over] of [
+    ['Where can I fish in Morro Bay?', {home_port: 'morro-bay'}],
+    ['Not Morro Bay mostly', {home_port: 'morro-bay'}],
+    ['Port San Luis mostly', {home_port: 'morro-bay'}],
+    ['Port San Luis mostly', {home_port: 'port-san-luis', language: 'en'}],
+    ['My home port is Morro Bay or Port San Luis', {home_port: 'morro-bay'}],
+    ['Do not call me Sol', {display_name: 'Sol'}],
+    ['Call me Sol', {display_name: 'Rae'}],
+    ['Call me Sol', {display_name: 'Sol'}, {direction: 'out'}],
+    ['Call me Sol', {display_name: 'Sol'}, {contact_id: 'c2'}],
+    ['I fish for lingcod and halibut', {targets: ['lingcod']}],
+    ['I fish for halibut', {targets: ['lingcod']}],
+    ['I fish from a kayak', {fishing_mode: 'pier'}],
+    ['Spanish please', {language: 'en'}],
+    ['Please translate Spanish', {language: 'es'}],
+    ['Call me Sol', {display_name: 'Sol', extra: 'unused'}],
+    ['Call me Sol, call me Rae', {display_name: 'Sol'}],
+    ['My home port is Morro Bay, my home port is Avila', {home_port: 'morro-bay'}],
+    ['Call me Sol, my home port is Morro Bay', {home_port: 'morro-bay'}],
+    ['I fish for lingcod and unicorn', {targets: ['lingcod', 'unicorn']}],
+    ['Call me Sol\nCall me Rae', {display_name: 'Sol'}],
+    [null, {display_name: 'Sol'}],
+  ]) {
+    const out = await dispatchTool('update_profile', args, profileTurn(body, over), allowed);
+    assert.equal(out.isError, true, JSON.stringify([body, args, over]));
+    assert.equal(out.actions, undefined);
+    assert.doesNotMatch(JSON.stringify(out.result), /Sol|Rae|lingcod|Morro Bay/);
+  }
+});
+
+test('profile dispatch matches the sender’s values and makes at most one update per turn', async () => {
+  const allowed = [TOOL_BY_NAME.get('update_profile')];
+  for (const [body, args, fields = args] of [
+    ['Port San Luis mostly', {home_port: 'port-san-luis'}],
+    ['Mi puerto es Morro Bay.', {home_port: 'morro-bay'}],
+    ['Call me Sol', {display_name: 'Sol'}],
+    ['Llámame José!', {display_name: 'José'}],
+    ['I fish from a kayak', {fishing_mode: 'kayak'}],
+    ['Pesco desde el muelle', {fishing_mode: 'pier'}],
+    ['Spanish please', {language: 'es'}],
+    ['My home port is Avila', {home_port: 'port-san-luis'}],
+    ['Mi puerto es Morro Bay, llámame José', {home_port: 'morro-bay', display_name: 'José'}],
+    ['Responde en inglés.', {language: 'en'}],
+    ['I fish for lingcod and California halibut', {targets: ['lingcod', 'halibut']}, {targets_json: '["lingcod","halibut"]'}],
+    ['Call me Sol, my home port is Morro Bay', {display_name: 'Sol', home_port: 'morro-bay'}],
+  ]) {
+    const turn = profileTurn(body);
+    const refused = await dispatchTool('update_profile', {display_name: 'Different'}, turn, allowed);
+    assert.equal(refused.isError, true);
+    const out = await dispatchTool('update_profile', args, turn, allowed);
+    assert.deepEqual(out.actions, [{type: 'contact_update', fields}], body);
+    assert.equal(out.isError, false);
+    const twice = await dispatchTool('update_profile', args, turn, allowed);
+    assert.ok(twice.isError && !twice.actions);
+  }
+});
+
 test('update_profile: known ports and species only; name cleaned; language en/es', async () => {
   const run = input => TOOL_BY_NAME.get('update_profile').run(input, ctx());
   assert.deepEqual(await run({home_port: 'morro-bay', targets: ['Lingcod', 'california-halibut', 'unicorn'], display_name: ' Capt.\u0007 Ray ', language: 'es'}), {

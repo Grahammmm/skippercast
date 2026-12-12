@@ -446,6 +446,25 @@ for (const file of engineFixtures) {
   });
 }
 
+dbTest('profile dispatch across model rounds saves only the name in this message, once', async () => {
+  const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'offline'}});
+  seen(sql);
+  inbound(sql, 'Call me Rae', {ago: 60, status: 'done'});
+  const use = (id, display_name) => ({type: 'tool_use', name: 'update_profile', id, input: {display_name}});
+  const reply = (content, stop_reason = 'tool_use') => ({status: 200, body: {content, stop_reason}});
+  const api = fakeApi([
+    reply([use('older', 'Rae'), use('now', 'Sol')]),
+    reply([use('again', 'Sol')]),
+    reply([{type: 'text', text: 'Thanks, Sol.'}], 'end_turn'),
+  ]);
+  const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, 'Call me Sol'), {fetcher: api.fetcher}));
+  const edits = result.actions.filter(a => a.type === 'contact_update' && a.fields?.display_name);
+  assert.deepEqual(edits, [{type: 'contact_update', fields: {display_name: 'Sol'}}]);
+  assert.equal(api.remaining(), 0);
+  const results = api.requests.slice(1).flatMap(r => r.messages.at(-1).content.filter(b => b.type === 'tool_result'));
+  assert.deepEqual(results.map(b => [b.tool_use_id, Boolean(b.is_error)]), [['older', true], ['now', false], ['again', true]]);
+});
+
 // TA-A5: a list of boats is the one reply that may run past three segments (04 LIST_INTENTS).
 dbTest('trips (TA-A5): get_trips lists the verified boats and the list reply is not cut at 480 characters', async () => {
   const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'k'}});

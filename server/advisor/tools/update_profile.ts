@@ -10,7 +10,7 @@ import {MODE_IDS} from '../answers/audience.ts';
 
 export const updateProfile: AdvisorTool = {
   name: 'update_profile',
-  description: "Save what the person told you about themselves: the name they want to be called, their home port, the species they fish for, how they fish, or the language they want. Ask for home port and targets once, naturally, after answering their first real question; never ask again once saved. home_port must be one of the port ids; targets are species keys; fishing_mode is how they fish (charter, private_boat, kayak, shore, pier or spear). If unknown_targets is returned, ask what they meant by those.",
+  description: "Save only an explicit preference in this message, such as “Call me …”, “My home port is …” or “I fish for …”. Include exactly their choices for the name they want to be called, their home port, the species they fish for, how they fish, or the language they want. After answering their first real question, ask naturally for home port and targets once. Don't ask again once saved. Use port ids for home_port, species keys for targets and the fishing_mode for how they fish (charter, private_boat, kayak, shore, pier or spear). If a value is unclear, ask what they meant.",
   input_schema: {type: 'object', additionalProperties: false, properties: {
     display_name: {type: 'string', maxLength: 60},
     home_port: {type: 'string', enum: [...PORT_IDS]},

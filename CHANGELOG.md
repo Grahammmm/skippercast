@@ -327,6 +327,8 @@
 
 - For crew changes, tell the Text Advisor “Add crew” or “Remove crew” and give one number in the same message. In web chat, give your number with your text request or in your next reply within ten minutes.
 
+- To save Text Advisor preferences, tell it directly, for example “My home port is Morro Bay” or “I fish for lingcod and halibut.” Asking about a port or species leaves your profile unchanged.
+
 - The Text Advisor now holds a Comfortable day at Bumpy, and says why, when some listed hours have no forecast or the marine alert check is incomplete, as the brief holds those days at Marginal; days that were already Bumpy, Rough or Unknown read as before, and an advisory still makes a day Rough (#1547).
 
 - Saved-trip alert updates now name long-period swell (2.5 ft or more at 15 s or longer, from the same wave model, point and hour), which used to read “within limits”: the alert carries a hazard note, says surge and entrance conditions need a separate check, and sends an update when the note appears, changes or clears; limits and status are unchanged (#1545).
