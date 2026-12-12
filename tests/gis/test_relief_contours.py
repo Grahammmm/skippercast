@@ -1,4 +1,5 @@
 """Offline checks for the contour producer's normalised-input boundary."""
+import argparse
 import hashlib
 import importlib.util
 import json
@@ -858,6 +859,31 @@ def test_region_stage_preserves_siblings_and_refuses_ineligible_mosaic_cells(tmp
         assert metre_receipt['params']['set'] == 'm-v1'
         metre = json.loads((r.dir / 'layers/contours/contours.geojson').read_bytes())
         assert metre['provenance']['units'] == 'm' and set(qa.contour_counts(metre, r.id)) >= {'5', '10', '15'}
+        # A previous release is a fitting preference, never a source of geometry.
+        # Bind its bytes even for this tiny input that needs no compaction.
+        old = root / 'catalog/depth-contours/morro-bay.geojson'
+        old.parent.mkdir()
+        old.write_bytes(receipts.canonical(v3))
+        metre_args = args + ['--set', 'm-v1']
+        assert cli.main(metre_args) == 0
+        pinned = receipts.check(r, 'contours').receipt
+        assert pinned['generation'] != metre_receipt['generation']
+        assert {'path': str(old), 'role': 'previous-contours', 'sha256': digest(old)} in pinned['inputs']
+        assert json.loads((r.dir / 'layers/contours/contours.geojson').read_bytes()) == metre
+        old.write_bytes(receipts.canonical(metre))
+        assert cli.main(metre_args) == 0
+        changed = receipts.check(r, 'contours').receipt
+        assert changed['generation'] != pinned['generation']
+        assert {'path': str(old), 'role': 'previous-contours', 'sha256': digest(old)} in changed['inputs']
+        v3['provenance']['region_id'] = 'wrong'
+        old.write_bytes(receipts.canonical(v3))
+        ctx.args = argparse.Namespace(set='m-v1')
+        with pytest.raises(receipts.ReceiptError, match='do not match'):
+            contours.plan(ctx)
+        old.rename(old.with_suffix('.saved'))
+        old.symlink_to(old.with_suffix('.saved'))
+        with pytest.raises(receipts.ReceiptError, match='local contour'):
+            contours.plan(ctx)
         return
     assert receipt['params'].keys() == {'set', 'refused_sources'}
     assert receipt['params']['set'] == dc.FT_V2
