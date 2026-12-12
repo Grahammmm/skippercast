@@ -29,17 +29,46 @@ PROD, HEAD = '1' * 40, '9' * 40  # an older production commit and a newer main h
 RUN_ID = '4242'
 LISTS = ('deployments list', 'versions list')
 
+# Check file modes from the stand-in CLI, while the temporary files still exist.
+# The staged contents are inert placeholders, never inherited from the runner.
+STAGE_PROBE = r"""
+import json, os, sys
+from pathlib import Path
+from stat import S_IMODE
+
+def record(kind, path):
+    with open(os.environ['FAKE_STAGE_LOG'], 'a') as log:
+        print(json.dumps([kind, str(path.parent), S_IMODE(path.parent.stat().st_mode),
+                          S_IMODE(path.stat().st_mode)]), file=log)
+    if os.environ.get('FAKE_STAGE_FAIL') == kind:
+        sys.exit(42)
+
+args = sys.argv[1:]
+if args[:3] == ['r2', 'object', 'get']:
+    target = Path(args[args.index('--file') + 1])
+    target.write_text(json.dumps({'VAPID_PUBLIC_KEY': 'p' * 87, 'VAPID_PRIVATE_KEY': 'k' * 43}))
+    record('push', target)
+elif args[:2] == ['d1', 'export']:
+    target = Path(args[args.index('--output') + 1])
+    target.write_text('fixture')
+    record('backup', target)
+elif args[:2] == ['versions', 'upload']:
+    record('output', Path(os.environ['WRANGLER_OUTPUT_FILE_PATH']))
+    record('bundle', Path(args[args.index('--secrets-file') + 1]))
+"""
+
 FAKE_NPX = r'''#!/bin/sh
 # Stand-in for `npx --yes wrangler@...`: logs every call, answers the listings and D1 reads.
 echo "$*" >> "$FAKE_LOG"
+if [ -n "$FAKE_STAGE_PROBE" ]; then "$HARNESS_PYTHON" "$FAKE_STAGE_PROBE" "$@" || exit 42; fi
 case "$*" in
   *"deployments list"*) [ -n "$FAKE_LIST_FAIL" ] && { echo "Authentication error [code: 10000]" >&2; exit 1; }; cat "$FAKE_DEPLOYMENTS";;
   *"versions list"*) [ -n "$FAKE_LIST_FAIL" ] && exit 1; cat "$FAKE_VERSIONS";;
   *"d1 list"*) echo '[{"name":"skippercast","uuid":"00000000-0000-4000-8000-000000000001"}]';;
   *"time-travel info"*) echo '{"bookmark":"bm-1"}';;
   *"versions upload"*)
-    test -s var/cloudflare-secrets.json || exit 1
-    if [ -n "$FAKE_SECRETS_COPY" ]; then cp var/cloudflare-secrets.json "$FAKE_SECRETS_COPY"; fi
+    test "$5" = --secrets-file && test -s "$6" || exit 1
+    if [ -n "$FAKE_SECRETS_COPY" ]; then cp "$6" "$FAKE_SECRETS_COPY"; fi
     printf '%s\n' '{"type":"version-upload","version":1,"worker_name":"skippercast","version_id":"abc12345-0000-4000-8000-000000000002"}' > "$WRANGLER_OUTPUT_FILE_PATH";;
 esac
 exit 0
@@ -169,7 +198,7 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
                                     'ci': ci or {PROD: 'success', self.sha: 'success', HEAD: 'in_progress'}}))
         (self.run_dir / 'deployments.json').write_text(json.dumps(deployments))
         (self.run_dir / 'versions.json').write_text(json.dumps(versions))
-        env = {key: value for key, value in os.environ.items() if not key.startswith(('GITHUB_', 'CLOUDFLARE_', 'FAKE_'))}
+        env = {'HOME': str(self.run_dir)}
         env.update({
             'PATH': str(self.bin) + os.pathsep + os.environ['PATH'], 'HARNESS_PYTHON': sys.executable,
             'HARNESS_BOOT': str(self.temp / 'boot.py'), 'HARNESS_META': str(meta), 'HARNESS_GUARD_LOG': str(self.guards),
@@ -290,6 +319,47 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
         self.assertTrue(any(call.endswith('--message ' + HEAD + ' run ' + RUN_ID) for call in self.wrangler_calls()))
         self.assertIn('GITHUB_SHA="$DEPLOY_SHA" bash scripts/cloudflare_deploy.sh', step('Back up D1, migrate and deploy'))
 
+    def test_missing_staging_root_stops_before_the_first_cli_call(self):
+        env = self.env()
+        env.update({'RUNNER_TEMP': str(self.run_dir / 'missing'),
+                    'PRODUCTION_VERSION': 'abc12345-0000-4000-8000-000000000001'})
+        run = subprocess.run(['bash', str(ROOT / 'scripts/cloudflare_deploy.sh')], cwd=self.candidate,
+                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertFalse(self.log.exists())
+
+    def test_each_upload_uses_one_private_directory_and_cleans_up_on_failure(self):
+        probe = self.run_dir / 'probe.py'
+        probe.write_text(STAGE_PROBE)
+        parent = self.run_dir / 'runner space'
+        parent.mkdir()
+        keep = parent / 'keep'
+        keep.touch()
+        directories = set()
+        for fail in ('push', 'backup', 'bundle', ''):
+            with self.subTest(fail=fail):
+                log = self.run_dir / f'modes-{fail}.jsonl'
+                env = self.env()
+                del env['VAPID_PUBLIC_KEY'], env['VAPID_PRIVATE_KEY']
+                env.update({'RUNNER_TEMP': str(parent), 'FAKE_STAGE_PROBE': str(probe),
+                            'FAKE_STAGE_LOG': str(log), 'FAKE_STAGE_FAIL': fail,
+                            'PRODUCTION_VERSION': 'abc12345-0000-4000-8000-000000000001'})
+                if fail == 'bundle':  # a local invocation without RUNNER_TEMP
+                    env['TMPDIR'] = env.pop('RUNNER_TEMP')
+                run = subprocess.run(['bash', str(ROOT / 'scripts/cloudflare_deploy.sh')], cwd=self.candidate,
+                                     env=env, umask=0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                self.assertEqual(run.returncode == 0, not fail)
+                rows = [json.loads(line) for line in log.read_text().splitlines()]
+                expected = ['push', 'backup', 'output', 'bundle']
+                self.assertEqual([r[0] for r in rows], expected[:expected.index(fail) + 1] if fail else expected)
+                directory = Path(rows[0][1])
+                self.assertEqual(directory.parent, parent)
+                self.assertNotIn(directory, directories)
+                directories.add(directory)
+                for kind, folder, directory_mode, mode in rows:
+                    self.assertEqual((folder, directory_mode, mode), (str(directory), 0o700, 0o600), kind)
+                self.assertEqual(list(parent.iterdir()), [keep])
+
     def test_version_upload_is_not_a_deployment_and_keeps_the_selected_label(self):
         old = 'abc12345-0000-4000-8000-000000000001'
         run = subprocess.run(['bash', str(ROOT / 'scripts/cloudflare_deploy.sh')], cwd=self.candidate,
@@ -297,8 +367,9 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(self.outputs(), {'previous_version': old, 'version': 'abc12345-0000-4000-8000-000000000002'})
         calls = self.wrangler_calls()
-        self.assertIn('versions upload --config wrangler.deploy.jsonc '
-                      f'--secrets-file var/cloudflare-secrets.json --message {self.sha} run {RUN_ID}', calls)
+        upload, = [line for line in calls if line.startswith('versions upload ')]
+        self.assertTrue(upload.startswith('versions upload --config wrangler.deploy.jsonc --secrets-file '))
+        self.assertTrue(upload.endswith(f'/cloudflare-secrets.json --message {self.sha} run {RUN_ID}'))
         self.assertFalse(any(call.startswith('deploy ') or 'versions deploy' in call or 'secret bulk' in call for call in calls))
         self.assertFalse((self.candidate / 'var/cloudflare-secrets.json').exists())
 

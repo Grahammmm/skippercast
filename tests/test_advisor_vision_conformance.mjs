@@ -130,7 +130,7 @@ test('deploy wiring: the workflow passes HERMES_VISION_URL and HERMES_VISION_TOK
   const workflow = readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml', import.meta.url), 'utf8');
   for (const n of NAMES) assert.match(workflow, new RegExp(`^ {10}${n}: \\$\\{\\{ secrets\\.${n} \\}\\}$`, 'm'), n);
   const sh = readFileSync(new URL('../scripts/cloudflare_deploy.sh', import.meta.url), 'utf8');
-  const marker = "python3 - <<'PY' > var/cloudflare-secrets.json";
+  const marker = "python3 - <<'PY' > \"$bundle\"";
   const python = sh.slice(sh.indexOf(marker) + marker.length, sh.indexOf('\nPY\n')).trim();
   const dir = mkdtempSync(join(tmpdir(), 'secrets-'));
   try {

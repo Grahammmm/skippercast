@@ -327,7 +327,7 @@ test('deploy wiring: the workflow passes the META_* secrets, and the deploy uplo
   for (const n of NAMES) assert.match(workflow, new RegExp(`^ {10}${n}: \\$\\{\\{ secrets\\.${n} \\}\\}$`, 'm'), n);
   assert.doesNotMatch(workflow, /META_IG_TOKEN/);
   const sh = readFileSync(new URL('../scripts/cloudflare_deploy.sh', import.meta.url), 'utf8');
-  const python = sh.slice(sh.indexOf("python3 - <<'PY' > var/cloudflare-secrets.json") + "python3 - <<'PY' > var/cloudflare-secrets.json".length, sh.indexOf('\nPY\n')).trim();
+  const python = sh.slice(sh.indexOf("python3 - <<'PY' > \"$bundle\"") + "python3 - <<'PY' > \"$bundle\"".length, sh.indexOf('\nPY\n')).trim();
   const dir = mkdtempSync(join(tmpdir(), 'secrets-'));
   try {
     const file = join(dir, 'secrets.py');
