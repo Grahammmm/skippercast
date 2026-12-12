@@ -219,6 +219,10 @@ dbTest('when local feeds fail the sources still lead to this harbor’s stations
     for (const language of ['en', 'es']) {
       const {body: page} = await portPage({DB: db}, 'dana-point', language, {publicBase: ORIGIN, number: null}, deps);
       assert.ok(page.includes('https://marine.weather.gov/MapClick.php?zoneid=PZZ655'));
+      const alerts = page.split('id="before-title"')[1].split('</section>')[0];
+      assert.match(alerts, /zoneid=PZZ655">(Coast|Costa)</);
+      assert.match(alerts, /zoneid=PZZ745">(Offshore|Mar adentro)</);
+      assert.doesNotMatch(alerts, /zoneid=PZZ676|zoneid=PZZ740/);
       assert.ok(page.includes(PAGES_COPY[language].noLaterDays));
       const facts = page.split('class="adv-port-facts">')[1].split('</dl>')[0];
       assert.equal((facts.match(/<dd>–<\/dd>/g) ?? []).length, 5, 'only sunrise is known');
@@ -335,6 +339,11 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
     assert.match(mixed, language === 'en' ? />Maybe</ : />Tal vez</);
     assert.ok(mixed.includes('hidden data-port-expired') && mixed.includes(`href="/ports/morro-bay?lang=${language}"`));
     sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning', onset: iso(NOW), ends: iso(NOW + 3600000)}];
+    const {body} = await portPage({DB: db}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps);
+    const alerts = body.split('id="before-title"')[1].split('</section>')[0];
+    assert.match(alerts, language === 'en' ? /zoneid=PZZ670">Offshore</ : /zoneid=PZZ670">Mar adentro</);
+    assert.match(alerts, /zoneid=PZZ645/);
+    assert.match(body, /zoneid=PZZ670">PZZ670<\/a>/);
     const later = await lead(deps.feeds);
     assert.match(later, language === 'en' ? />Skip</ : />Mejor no</);
     assert.ok(later.includes('hidden data-port-expired="keep"') && later.includes(`href="/ports/morro-bay?lang=${language}"`));

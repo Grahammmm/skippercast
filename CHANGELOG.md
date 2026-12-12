@@ -22,6 +22,8 @@
 
 - Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
 
+- Know before you go links to the bay, coastal and offshore forecasts checked for that harbor. The links stay available if a reading is missing or the page expires.
+
 - Port pages now suggest a trip for your fishing style. Check local launches, shore access, protected areas and the harbor entrance, then open the map for that port.
 
 - Six more harbors link to parking information. Oceanside now distinguishes the free daytime trailer lot from paid parking by the ramp.
