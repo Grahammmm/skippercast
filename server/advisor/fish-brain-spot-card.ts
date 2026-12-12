@@ -2,7 +2,8 @@
 // the one frozen as-issued day (catalog/advisor/fish-brain-day.json) against the public place index
 // (catalog/advisor/fish-brain-spots.json): surfperch from Cayucos Beach (behind Point Estero) and from Morro Strand (open),
 // the design's Port San Luis skiff and (wave 2 b) a kayak from the same launch. Each answer is evaluated as of the day's `as_of` (the latest of the forecast issue
-// and the day's alert and closure checks, so no check is from the replay's future); the card's `served_at` is when it was
+// and the day's alert and closure checks, so no check is from the replay's future; wave 2 hr: the wind and gust limits
+// alone as of the day's later `wind_as_of`, the HRRR retrieval, which the answer then shows); the card's `served_at` is when it was
 // read. The rules input is the rules table's answer for the trip date (answers/rules.ts lookupRules, the read
 // get_best_bets makes), read when served; a failed read is no rules (no go). Wave 2 (b): the reviewed launch records
 // (catalog/advisor/fish-brain-launches.json) give each launch its harbor-entrance input and, where published, its hours; a
