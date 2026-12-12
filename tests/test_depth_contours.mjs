@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {signal} from '@preact/signals';
+import {publishedChartFiles} from '../web/chart-files.ts';
 import {prepareCatalogue} from '../web/i18n.ts';
 import {resolveMarkCopy} from '../web/mark-copy.ts';
 import {
@@ -20,7 +21,7 @@ import {PLACE_LABELS} from '../web/map/style.ts';
 import {NEARSHORE_STYLE} from '../web/map/nearshore-style.gen.ts';
 import {readPalette} from '../web/map/palette.ts';
 import {camera} from '../web/map/stage.ts';
-import {configureStore, syncFromURL} from '../web/state.ts';
+import {configureStore, region, syncFromURL} from '../web/state.ts';
 import {themes} from '../scripts/check_contrast.mjs';
 
 const ROOT = new URL('..', import.meta.url);
@@ -187,7 +188,7 @@ test('the registry entry: always on, Chart only, every zoom; the basis says not 
   assert.equal(layerEntry('chart').gate, 'zoom ≥ 10');
 });
 
-function setup(t, {files, today = Date.parse(`${TODAY}T18:00:00Z`)} = {}) {
+function setup(t, {files, today = Date.parse(`${TODAY}T18:00:00Z`), now = () => today} = {}) {
   globalThis.location = {href: 'https://s.test/map?region=morro-bay'};
   configureStore({v2: true, storage: null});
   syncFromURL(location.href);
@@ -197,12 +198,13 @@ function setup(t, {files, today = Date.parse(`${TODAY}T18:00:00Z`)} = {}) {
     const path = new URL(url).pathname.slice(1);
     asked.push(path);
     if (!(path in files)) return {ok: false, status: 404, json: async () => ({})};
+    if (typeof files[path] === 'function') return files[path]();
     return {ok: true, status: 200, json: async () => clone(files[path])};
   };
   let latest;
   const engine = signal({setOverlay: (layer, o, before) => calls.push(['overlay', layer, o && o.layers.map(l => l.id), before ?? null]),
     setData: (id, data) => { latest = data; calls.push(['data', id, data.features.length]); }});
-  const layer = createDepthContours({engine, fetchFn, page: () => location.href, palette: () => sentinel, now: () => today});
+  const layer = createDepthContours({engine, fetchFn, page: () => location.href, palette: () => sentinel, now});
   t.after(() => { layer.destroy(); camera.value = null; });
   return {asked, calls, layer, visible: () => latest?.features ?? []};
 }
@@ -572,6 +574,71 @@ function metreFixture() {
     return f;
   });
   return file;
+}
+
+const reliefPath = 'catalog/relief/morro-bay.json';
+const reply = (status, data) => ({ok: status === 200, status, json: async () => clone(data)});
+
+test('the planner can retry a dropped pointer but still refuses verified metre tracks', async () => {
+  const {loadContourFile} = await import('../web/planner.ts');
+  const read = status => loadContourFile('morro-bay', TODAY, async url => url.endsWith('.geojson')
+    ? reply(200, metreFixture()) : reply(status, pointer('v1')), () => 'https://s.test/');
+  assert.equal((await read(503)).retry, true);
+  assert.equal((await read(404)).retry, undefined);
+  const checked = await read(200);
+  assert.equal(checked.retry, undefined);
+  assert.match(checked.refused, /metre contour tracks are not supported/i);
+});
+
+for (const [code, retry] of [[429, true], [503, true], [403, false], [404, false], [200, false]]) {
+  test(`a detail pointer with ${code === 200 ? 'a mismatched style' : code} ${retry ? 'can recover after the back-off' : 'stays refused'}`, async t => {
+    const overview = depthContoursOverviewURL('morro-bay'), full = depthContoursURL('morro-bay');
+    const anchor = pointer('v1'), wrong = clone(anchor);
+    wrong.style.contours = 'f'.repeat(64);
+    const replies = [reply(200, anchor), reply(code, wrong), reply(200, anchor)];
+    let clock = Date.parse(`${TODAY}T18:00:00Z`);
+    const {asked, calls} = setup(t, {files: {[overview]: metreFixture(), [full]: metreFixture(),
+      [reliefPath]: () => replies.shift()}, now: () => clock});
+    await flush();
+    assert.equal(contourState.value.status, 'drawn');
+    camera.value = {...camera.value, zoom: 18}; await flush();
+    assert.equal(contourState.value.status, 'failed');
+    assert.equal(calls.at(-1)[2], null, 'remove the overview while the detail is unverified');
+    clock += 59_999;
+    camera.value = {...camera.value, zoom: 10}; await flush();
+    assert.deepEqual(asked, [overview, reliefPath, full, reliefPath]);
+    clock++;
+    camera.value = {...camera.value, zoom: 11};
+    camera.value = {...camera.value, zoom: 12}; await flush();
+    assert.deepEqual(asked.slice(4), retry ? [full, reliefPath] : []);
+    assert.equal(contourState.value.status, retry ? 'drawn' : 'failed');
+    if (retry) assert.equal(contourState.value.set, 'm-v1');
+  });
+}
+
+for (const late of ['older set', 'timeout', 'pending region list']) {
+  test(`returning to the same region ignores the first visit's delayed pointer (${late})`, async t => {
+    const overview = depthContoursOverviewURL('morro-bay'), other = 'cambria-san-simeon';
+    const first = Promise.withResolvers(), anchor = pointer('v1');
+    const replies = [first.promise, reply(200, anchor)];
+    const files = {[overview]: v3Fixture(), [reliefPath]: () => replies.shift()};
+    const {asked, calls} = setup(t, {files});
+    t.after(() => { publishedChartFiles.value = null; });
+    await flush();
+    assert.deepEqual(asked, [overview, reliefPath]);
+    if (late === 'pending region list') publishedChartFiles.value = {region: other, pending: true, files: null};
+    region.value = other; await flush();
+    files[overview] = metreFixture();
+    region.value = 'morro-bay'; await flush();
+    assert.equal(contourState.value.set, 'm-v1');
+    const before = calls.length;
+    if (late === 'timeout') first.reject(new DOMException('timed out', 'TimeoutError'));
+    else first.resolve(reply(200, anchor));
+    await flush();
+    assert.equal(contourState.value.status, 'drawn');
+    assert.equal(contourState.value.set, 'm-v1');
+    assert.equal(calls.length, before, 'a stale result cannot touch the current overlay');
+  });
 }
 
 test('metre contract fails closed and renders zoom-filtered unlabelled lighter lines', async t => {
