@@ -2,13 +2,13 @@
 // marine zones and station identities. Unavailable inputs never become calm.
 import {advisoriesFrom, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
-import {forecastClock} from '../answers/forecast-clock.ts';
+import {forecastClock, forecastDeadline} from '../answers/forecast-clock.ts';
 import {ALERT_CHECK_MAX_HOURS, alertCheckCurrent} from '../score/best-bets.ts';
 import {dailyFeed, intelligenceFeed, feedReader, type FeedReader} from '../data/feeds.ts';
 import {addDays} from '../answers/time.ts';
 import {portForecastPoint} from '../links.ts';
 import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../../../web/station-label.ts';
-import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL, FORECAST_AGE} from '../../../web/score.ts';
+import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL} from '../../../web/score.ts';
 import type {ExternalJSON, Region, RegionStations} from '../../types.ts';
 import type {PageDeps} from './data.ts';
 
@@ -153,14 +153,8 @@ export async function portWeather(region: Region, port: string, date: string, no
   // when its evidence expires, even between two forecast hours.
   const checkedAt = checked ? advisoryCheckTime(daily?.sources, zones) : null;
   const observations = await readings(daily, area?.stations, region, now, read);
-  let validUntil = observations.validUntil;
+  let validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now));
   if (checkedAt) validUntil = Math.min(validUntil, Date.parse(checkedAt) + ALERT_CHECK_MAX_HOURS * HOUR);
-  for (const key of Object.keys(intel?.forecast?.models ?? {})) {
-    const issued = intel.forecast.models[key]?.meta?.last_run_initialisation_time;
-    if (!Number.isFinite(issued)) continue;
-    const held = issued * 1000 + FORECAST_AGE.holdHours * HOUR;
-    if (held >= now) validUntil = Math.min(validUntil, held);
-  }
   for (const zone of zones) {
     const alerts = daily?.sources?.[`alerts-${zone}`]?.data?.alerts;
     if (!Array.isArray(alerts)) continue;

@@ -233,6 +233,36 @@ test('a cached Go, watch or station value never survives its source cutoff', asy
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
+test('a held forecast and its local reminder expire when the oldest primary run drops', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const hour = 3600000, drop = now + 17 * 60000;
+  try {
+    for (const primary of ['gfs_global', 'ncep_gfswave016']) {
+      const {intel, deps} = planningWeather(now);
+      const models = intel.forecast.models;
+      models[primary].meta.last_run_initialisation_time = (drop - 36 * hour) / 1000;
+      // The second opinion ages out of comparison at 18 h but has no 36 h cutoff.
+      models.ecmwf_ifs025.meta.last_run_initialisation_time = (drop - 36 * hour - 5000) / 1000;
+      pagesDeps.feeds = deps.feeds;
+      for (const lang of ['en', 'es']) {
+        const read = () => get('/ports/morro-bay?lang=' + lang, env);
+        pagesDeps.clock = () => drop - 15000;
+        const held = await read();
+        assert.equal(held.headers.get('cache-control'), 'no-store');
+        const before = await held.text();
+        assert.match(before, lang === 'en' ? /forecast is getting old/ : /pronóstico ya tiene tiempo/);
+        assert.match(before, /data-port-expired="replace"/);
+        assert.ok(before.includes(`data-until="${drop}"`), primary + ' ' + lang);
+        pagesDeps.clock = () => drop + 1;
+        const after = await (await read()).text();
+        assert.match(after, lang === 'en' ? /No forecast available/ : /Sin pronóstico disponible/);
+        assert.doesNotMatch(after, /forecast is getting old|pronóstico ya tiene tiempo/);
+      }
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; sql.close(); }
+});
+
 test('station and air labels follow the actual Pacific day and distinguish both fall hours', async () => {
   const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');

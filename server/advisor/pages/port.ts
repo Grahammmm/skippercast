@@ -153,7 +153,8 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const hasHours = blocks.some(b => b.ride !== 'unknown');
   const highlights = portHighlights(id, language);
   const hasLaterDays = coming.some(d => d.ride !== 'unknown');
-  const replaceToday = verdict === 'go' || verdict === 'maybe';
+  const replaceToday = verdict === 'go' || verdict === 'maybe' ||
+    (verdict === 'unknown' && weather.modelState === 'held');
   const hasAdvice = replaceToday || blocks.some(b => b.day) || coming.some(d => d.ride === 'nice' || d.ride === 'bumpy');
   const lead = warnings.length ? copy.portAdvisory : weather.thunder ? copy.portThunder : !next ? copy.afterHours
     : plan?.late ? plan.late
@@ -212,8 +213,8 @@ ${hasHours ? html`<section class="adv-card" aria-labelledby="water-title">
 <details class="adv-card adv-evidence">
 <summary>${copy.howWeKnow}</summary>
 <p>${copy.portRegion(region.name ?? regionId)}${weather.pointName ? ` · ${weather.pointName}` : ''}. ${copy.forecastNote}</p>
-${weather.modelAge !== null ? html`<p>${copy.modelAge(weather.modelAge)}</p>` : ''}
-${weather.modelState === 'held' ? html`<p>${copy.forecastHeld}</p>` : ''}
+${weather.modelAge !== null ? html`<p data-port-forecast>${copy.modelAge(weather.modelAge)}</p>` : ''}
+${weather.modelState === 'held' ? html`<p data-port-forecast>${copy.forecastHeld}</p>` : ''}
 ${weather.thunder ? html`<p>${copy.portThunder} · NOAA GFS · ${date}</p>` : ''}
 <p>${copy.portFactNote}</p>
 ${airF !== null ? html`<p>${copy.portFactNames[2]} · NOAA GFS · ${stamp(airAt)}</p>` : ''}
