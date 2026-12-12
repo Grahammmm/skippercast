@@ -5,7 +5,7 @@
     -122.85,
     39.0
   ],
-  "bytes": 19180370,
+  "bytes": 66158609,
   "detail_summary": {
     "depth_bands": [
       {
@@ -21,35 +21,64 @@
         "resolution_m": 16.0,
         "source_id": "noaa-bluetopo",
         "support_class": 2
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-9181",
+        "support_class": 2
       }
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "91ddb0e37566a6d37ef240eb31605c8addb1e62cafbdb7addfff6f1058a4dbc9",
-  "envelope_sha256": "f0e122c48e736c26ed66a7d0a7e7463f2e0d82d8e779d0c193123097ea4ac4c4",
-  "generation": "461c813b76314428802999d9ce7eb3397e83001af30edbbe177d4d910c6356e4",
-  "maxzoom": 13,
+  "digest_root_sha256": "d2749f807e1e7d09fc89ad68a7a78acca0a63fde13dba581fd55ede5ebca0fd7",
+  "envelope_sha256": "5bf22db12b364b556cbd949228424f999b02eadff0ab159d4cc5bfa88f66ce8b",
+  "generation": "6dc2c31a08b128b067e6f3604cf857ddb816901f81897f27e233fbb91f9b9875",
+  "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
     "10": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 11
+      "tiles": 12
     },
     "11": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 33
+      "tiles": 34
     },
     "12": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 105
+      "tiles": 107
     },
     "13": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 358
+      "tiles": 365
+    },
+    "14": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 12
+        }
+      ],
+      "tiles": 294
+    },
+    "15": {
+      "limit_m": 91.44,
+      "sources": [
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 30
+        }
+      ],
+      "tiles": 1022
     },
     "8": {
       "limit_m": 91.44,
@@ -59,15 +88,26 @@
     "9": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 4
+      "tiles": 5
     }
   },
-  "previous": null,
+  "previous": {
+    "envelope_sha256": "f0e122c48e736c26ed66a7d0a7e7463f2e0d82d8e779d0c193123097ea4ac4c4",
+    "generation": "461c813b76314428802999d9ce7eb3397e83001af30edbbe177d4d910c6356e4",
+    "release_sha256": "0b61fb3735164f12c8d58136f067dfa4fb036f9a64f1c57ba831ba595fae01d2",
+    "sha256": "6282304782677c8842dc0c5ecc8712c6aab3e322a5469e9e3e1e29f9edbad99b",
+    "style": {
+      "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+      "built_with": "nearshore-v1.0.0",
+      "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+      "habitat": null
+    }
+  },
   "private": false,
   "region": "point-arena-bodega",
-  "release_sha256": "0b61fb3735164f12c8d58136f067dfa4fb036f9a64f1c57ba831ba595fae01d2",
+  "release_sha256": "f99ab114d0d27d3cbb22203169fc5288d1dec1a4844da15a0b6675eda16324fe",
   "schema": "sc-relief-pointer/1",
-  "sha256": "6282304782677c8842dc0c5ecc8712c6aab3e322a5469e9e3e1e29f9edbad99b",
+  "sha256": "b1572d4d554aff06e2534e273278c263e724b3c6f8af80bdaab172d2c704d651",
   "sources": [
     {
       "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
@@ -89,6 +129,27 @@
         "unstated"
       ],
       "vertical_datum": "NAVD88"
+    },
+    {
+      "attribution": "USGS CoNED Applications Project, northern California TBDEM; NOAA Office for Coastal Management, Digital Coast 9181",
+      "estimated": true,
+      "id": "usgs-coned-ca-9181",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, northern California TBDEM; NOAA Office for Coastal Management, Digital Coast 9181",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/62987"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/62987",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
     }
   ],
   "status": "reviewed",
