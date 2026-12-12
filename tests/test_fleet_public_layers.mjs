@@ -155,7 +155,7 @@ test('overlay styles read tokens only', () => {
   assert.match(a.sources[AIS_SOURCE].attribution, /Global Fishing Watch · CC BY-NC 4\.0/);
 });
 
-test('Accept 2: the basis sentences are v1\'s, verbatim, and the commercial AIS page is unchanged but for one SC0452-11 sentence', () => {
+test('Accept 2: the basis sentences are v1\'s, verbatim, and the historical evidence survives its new introduction', () => {
   const html = read('dist/commercial-ais.html'), chartersJs = read('dist/charter-grounds.js');
   const sentences = s => s.match(/[^.]+?(?:\.(?=\s|$))/g).map(x => x.trim());
   for (const s of sentences(layerEntry('commercial-ais').basis)) assert.ok(html.includes(s), `commercial-ais.html says: ${s}`);
@@ -167,12 +167,15 @@ test('Accept 2: the basis sentences are v1\'s, verbatim, and the commercial AIS 
     'Local sportfishing-charter identity remains unverified.']) {
     assert.ok(`${card.reading} ${card.basis}`.includes(s));
   }
-  // The commercial AIS page's content is byte for byte as before FE-21, except FE-61's back link: the v1 shell's
-  // index.html#map is gone, so it opens the app at /map. FE-61 part 2 moved only its head and wrapper onto the
-  // v2 tokens and the readable pages' sheet, so the pin covers the <main> content, which is unchanged.
+  // Keep both original hashes. Account for the /map back link and the exact new answer after the heading.
+  // Any change to the historical evidence, attribution or caveats must still break the pin.
   assert.equal((html.match(/href="\/map"/g) || []).length, 1);
   const main = html.match(/<main id="content">([\s\S]*)<\/main>/)?.[1] ?? '';
-  const linked = main.replace('<a href="/map">', '<a href="index.html#map">');
+  const heading = '<h1>Historical commercial AIS</h1>\n';
+  const introduction = heading + '<h2>Does this layer show where fish are biting?</h2>\n'
+    + '<p>No. It shows historical patterns in vessel signals. A signal cannot confirm a catch or tell you where to fish today.</p>\n';
+  assert.equal(main.split(introduction).length, 2, 'the dated evidence has one plain-language introduction');
+  const linked = main.replace(introduction, heading).replace('<a href="/map">', '<a href="index.html#map">');
   assert.deepEqual({main: createHash('sha256').update(linked).digest('hex')}, PINNED);
   // SC0452-11 reworded one caveat sentence ("AIS does not cover every boat" -> "AIS coverage omits some boats"), nothing else:
   // with that sentence put back, the <main> content is the pre-FE-21 content again.
