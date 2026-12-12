@@ -90,7 +90,7 @@ Each batch runs, with the prompt on stdin and the run directory as working direc
 | `--permission-prompts` | `none` | Nobody answers prompts; Claude is told not to retry a denial (2.1.259 or later). |
 | `--setting-sources` | `""` (empty: none) | Loads no user, project or local settings file, so no allow rule (say `Bash(*)` in the runner user's `~/.claude/settings.json`) merges into the rules above. Only admin-managed settings (`/etc/claude-code/managed-settings.json`) still apply: keep that file absent on Hermes, or free of `allow` rules. |
 | `CLAUDE_CONFIG_DIR` (environment) | `<fleet var>/osint/claude-config` | A config directory the runner creates (0700) for the sessions alone, never the runner user's `~/.claude`. The runner exits 2 if it holds `settings.json`, `settings.local.json` or `.credentials.json`: the token comes from `CLAUDE_CODE_OAUTH_TOKEN` in the environment only, never from a stored login. |
-| `--max-turns` | `200` | Shared across vessels in one batch attempt. A resume requests only the missing vessels. |
+| `--max-turns` | `200` | The first vessel may use the full allowance. Each later vessel gets the turns remaining after earlier sessions. If usage is missing or invalid, the attempt stops before starting another session. A retry or resume gets a fresh allowance for missing vessels. |
 | `--output-format` | `json` | One result object: `subtype`, `is_error`, `num_turns`, `permission_denials`, `result`. |
 | `--add-dir` | `<repo>/schemas`, `<repo>/catalog/fleet`, the cache directory | Read access to the schema, the off-limits list and the fetch cache; only the cache is writable. |
 | `--strict-mcp-config` | | No MCP servers from the box's configuration. |

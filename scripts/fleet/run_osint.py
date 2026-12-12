@@ -428,20 +428,16 @@ def _wait(proc: subprocess.Popen, text: str, timeout_s: float) -> tuple[int | No
         return proc.returncode, True
 
 
-def _vessel_sessions(doc: dict, missing: list[dict], turns: int):
-    """Split one attempt's turn allowance. Keep the original batch and stable file numbers on resume."""
+def _vessel_sessions(doc: dict, missing: list[dict]):
+    """Keep the original batch and stable file numbers on resume."""
     slots = {boat["vessel_id"]: i for i, boat in enumerate(doc["boats"], 1)}
     # A failed session with complete output still gets its clean retry, without a vessel to rewrite.
     groups = [[boat] for boat in missing] or [[]]
-    share, extra = divmod(turns, len(groups))
-    for i, group in enumerate(groups):
-        allowance = share + int(i < extra)
-        if not allowance:
-            break  # the remaining vessels stay pending until a resume
+    for group in groups:
         name = doc["batch_id"]
         if len(doc["boats"]) > 1:
             name += f"-{slots[group[0]['vessel_id']]:03d}" if group else "-recheck"
-        yield name, {**doc, "boats": group}, allowance
+        yield name, {**doc, "boats": group}
 
 
 def run_batch(path: Path, doc: dict, ctx: dict, state: State) -> str | None:
@@ -467,7 +463,11 @@ def run_batch(path: Path, doc: dict, ctx: dict, state: State) -> str | None:
     cache_dir.mkdir(parents=True, exist_ok=True)
     code, error, result = None, None, {}
     turns, denials = 0, 0
-    for name, session_doc, allowance in _vessel_sessions(doc, missing, ctx["max_turns"]):
+    for name, session_doc in _vessel_sessions(doc, missing):
+        # Sessions run sequentially. Share only turns known to be unspent.
+        if turns is None or turns >= ctx["max_turns"]:
+            break
+        allowance = ctx["max_turns"] - turns
         instant = time.monotonic()
         timeout_s = min(ctx["deadline"], end) - instant
         if live.stop.is_set():
@@ -497,7 +497,7 @@ def run_batch(path: Path, doc: dict, ctx: dict, state: State) -> str | None:
         except (OSError, ValueError):
             result = {}
         count = result.get("num_turns")
-        turns = turns + count if turns is not None and type(count) is int else None
+        turns = turns + count if type(count) is int and 0 < count <= allowance else None
         denials += len(result.get("permission_denials") or ())
         if live.stop.is_set() and (timed_out or code != 0):
             error = f"stopped by {live.reason}"
