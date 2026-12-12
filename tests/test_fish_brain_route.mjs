@@ -22,6 +22,9 @@ const ORIGIN = 'https://skippercast.com', ADMIN = 'admin-fb-1', ANGLER = 'user-f
 const ASSETS = {fetch: async () => new Response('<!doctype html><div id="admin-app"></div>', {status: 200, headers: {'Content-Type': 'text/html'}})};
 const LIVE = {FLEET_ENABLED: 'true'};   // production today: fleet on, advisor dark
 const CARD_FIELDS = /decision|early, unproven|port_name|where|reasons/;
+// Every request carries this fixed X-Request-Id (digits only), which the Worker echoes as `request_id` in an error body.
+// A random id could contain "fb04" or "fb05" (035fb058-... did) and trip the no-field checks below.
+const REQUEST_ID = {'X-Request-Id': '00000000-0000-4000-8000-000000000000'};
 
 function setup() {
   const {sql, db} = advisorDatabase();
@@ -29,7 +32,7 @@ function setup() {
   return db;
 }
 async function get(db, path, {owner, extra = LIVE} = {}) {
-  const response = await worker.fetch(new Request(ORIGIN + path, {headers: owner ? {'x-test-owner': owner} : {}}), {ASSETS, DB: db, ...extra});
+  const response = await worker.fetch(new Request(ORIGIN + path, {headers: {...REQUEST_ID, ...(owner ? {'x-test-owner': owner} : {})}}), {ASSETS, DB: db, ...extra});
   return {status: response.status, cache: response.headers.get('Cache-Control'), text: await response.text()};
 }
 
@@ -227,7 +230,7 @@ test('Fish Brain wave 2: any indexed public place by id, admin only; unknown ids
 const WEEK_FIELDS = /fb05|headline|no forecast yet|diablo|early, unproven/i;
 async function post(db, path, data, {owner, extra = LIVE} = {}) {
   const response = await worker.fetch(new Request(ORIGIN + path, {method: 'POST', body: JSON.stringify(data),
-    headers: {'Content-Type': 'application/json', Origin: ORIGIN, ...(owner ? {'x-test-owner': owner} : {})}}), {ASSETS, DB: db, ...extra});
+    headers: {...REQUEST_ID, 'Content-Type': 'application/json', Origin: ORIGIN, ...(owner ? {'x-test-owner': owner} : {})}}), {ASSETS, DB: db, ...extra});
   return {status: response.status, cache: response.headers.get('Cache-Control'), text: await response.text()};
 }
 test('Fish Brain FB05: the week answers the admin only, private and no-store, and reads its body strictly', {skip: sqliteUnavailable || false}, async () => {
@@ -337,7 +340,7 @@ test('Fish Brain wave 2 f: one place with corrected defaults, admin only; hard v
     assert.equal(JSON.parse(r.text).error, why);
   }
   const raw = await worker.fetch(new Request(ORIGIN + PATH, {method: 'POST', body: '{"place":"cayucos-beach","__proto__":{"surf_limit_ft":30}}',
-    headers: {'Content-Type': 'application/json', Origin: ORIGIN, 'x-test-owner': ADMIN}}), {ASSETS, DB: db, ...LIVE});
+    headers: {...REQUEST_ID, 'Content-Type': 'application/json', Origin: ORIGIN, 'x-test-owner': ADMIN}}), {ASSETS, DB: db, ...LIVE});
   assert.deepEqual([raw.status, (await raw.json()).error], [400, 'unknown field'], 'a prototype key is a field it does not take');
   assert.equal((await post(db, PATH, {place: 'cayucos-pier'}, {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
