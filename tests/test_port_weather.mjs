@@ -284,6 +284,35 @@ test('port marine products reach both the outlook and the right hours without ch
     ['Gale Warning', 'Dense Fog Advisory', 'Storm Watch']);
 });
 
+test('the alert clock separates bulletin expiry from the expected end of the hazard', async () => {
+  const {sources, deps} = planningWeather(NOW);
+  const zone = sources['alerts-PZZ645'], hour = 3600000;
+  const alert = {event: 'Gale Warning', expires: iso(NOW), ends: null};
+  zone.data.alerts = [alert];
+  const overdue = await current(deps);
+  assert.equal(overdue.checked, false);
+  assert.equal(overdue.comfort, null);
+  assert.ok(overdue.validUntil > NOW);
+  alert.expires = iso(NOW + 60000);
+  assert.equal((await current(deps)).coming[0].ride, 'unknown', 'a replacement is due, no end was given');
+  alert.expires = iso(NOW);
+  alert.ends = iso(NOW + hour);
+  assert.equal((await current(deps)).feels, 'rough', 'do not drop a caution still in the forecast');
+  alert.ends = iso(NOW);
+  assert.equal((await current(deps)).feels, 'nice');
+  alert.expires = iso(NOW + 30000);
+  alert.ends = iso(NOW + 18 * hour);
+  const untilSix = await current(deps);
+  assert.equal(untilSix.validUntil, NOW + 30000);
+  assert.equal(untilSix.coming[0].ride, 'nice', '6 am end excludes the new day');
+  alert.ends = iso(NOW + 18 * hour + 1);
+  assert.equal((await current(deps)).coming[0].ride, 'rough');
+  zone.data.alerts = [{event: 'Marine Weather Statement', expires: iso(NOW)}];
+  assert.equal((await current(deps)).checked, true);
+  zone.checked_at = iso(NOW - 26 * hour);
+  assert.equal((await current(deps)).checked, false);
+});
+
 test('a wrong-shaped series cannot invent a second hour and an advisory still wins', async () => {
   const {air, wave, deps, sources} = planningWeather(NOW);
   air.hourly.wind_speed_10m = {0: 0, 1: 0};

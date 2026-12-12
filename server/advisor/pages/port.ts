@@ -123,7 +123,7 @@ function advisoryLead(weather: Awaited<ReturnType<typeof portWeather>>, t: PageC
     groups.set(where, [...(groups.get(where) ?? []), name]);
   }
   const phrases = [...groups].map(([where, names]) => (list.format(names) + ' ' + where).trim());
-  return t.summary(list.format(phrases));
+  return (weather.expiredAt !== null ? t.earlier : t.summary)(list.format(phrases));
 }
 
 /** Zero expiry keeps a noindex forecast out of both edge and browser caches. */
@@ -192,8 +192,13 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
     : plan?.late ? plan.late
     : weather.barAt !== undefined ? tripCopy.barHazard(hour.format(weather.barAt))
     : weather.visibilityAt !== undefined && feels !== 'rough' ? tripCopy.visibility(hour.format(weather.visibilityAt))
+    : weather.expiredAt !== null && feels === 'unknown' ? copy.portAdvisory.stale
     : weather.modelState === 'held' && feels !== 'rough' ? copy.forecastHeld
     : choppier ? copy.bumpierBy(hour.format(choppier.from)) : copy.portFeel[feels];
+  // A coastal forecast alone cannot answer for an offshore or bay alert.
+  const reason = weather.expiredAt !== null
+    ? html`${lead} <a href="${plan ? '#before-title' : forecastUrl}">${copy.portAdvisory.refresh}</a>`
+    : missing ? html`${weather.visibilityAt !== undefined ? lead : ''} <a href="${forecastUrl}">${copy.checkForecast}</a>` : lead;
   const better = verdict === 'go' ? null : coming.find(d => d.ride === 'nice' && d.visibilityAt === undefined)
     ?? (feels === 'rough' ? coming.find(d => d.ride === 'bumpy' && d.barAt === undefined && d.visibilityAt === undefined) : null);
   const betterName = better && new Intl.DateTimeFormat(locale, {weekday: 'long', timeZone}).format(new Date(`${better.date}T20:00:00Z`));
@@ -217,7 +222,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 </header>
 <section class="adv-card adv-today adv-verdict-${verdict}" aria-labelledby="today-title">
 <h2 id="today-title">${copy.todayHeading}</h2>
-<p><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${missing ? html`${weather.visibilityAt !== undefined ? lead : ''} <a href="${forecastUrl}">${copy.checkForecast}</a>` : lead}</p>
+<p><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${reason}</p>
 <p hidden data-port-expired="${replaceToday ? 'replace' : 'keep'}" role="status"><strong class="${replaceToday ? 'adv-port-verdict' : ''}">${replaceToday ? tripCopy.expired : tripCopy.expiredTimes}</strong> <a href="/ports/${id}?lang=${language}">${tripCopy.recheck}</a><br>${scores.month}</p>
 </section>
 <p class="adv-watch-result" hidden data-watch-result data-until="${until}" data-reload="${tripCopy.watchRefresh}">${outlook}</p>
@@ -260,7 +265,8 @@ ${stations?.tide ? html`<p>${copy.portFactNames[1]} · <a href="${tidePrediction
 <p>${copy.comfortNote}</p>
 ${weather.limited ? html`<p>${copy.limitedRide}</p>` : ''}
 <p><a href="https://www.weather.gov/marine/">${copy.marineForecast}</a>${weather.zones.map(zone => html` · <a href="${marineForecastURL(zone)}">${zone}</a>`)}
-· ${weather.checkedAt ? stamp(Date.parse(weather.checkedAt)) : copy.uncheckedAlerts}</p>
+· ${weather.checkedAt ? stamp(Date.parse(weather.checkedAt)) : weather.expiredAt !== null
+    ? copy.portAdvisory.expired(stamp(weather.expiredAt)) : copy.uncheckedAlerts}</p>
 ${warnings.length ? html`<ul>${warnings.map(w => html`<li>${w.zone} · ${w.event}</li>`)}</ul>` : ''}
 ${hazards.length ? html`<p>${tripCopy.entrance} · ${tripCopy.barBasis} ${hazards.map(stamp).join(' · ')}</p>` : ''}
 ${weather.barAt !== undefined && (warnings.length || weather.thunder || plan?.late) ? html`<p>${tripCopy.barHazard(hour.format(weather.barAt))}</p>` : ''}

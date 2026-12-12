@@ -254,7 +254,7 @@ test('a marine fog advisory overrides clear models and a storm watch excludes th
   fakeCache();
   const iso = delta => new Date(at + delta).toISOString();
   sources['alerts-PZZ645'].data.alerts = [{event: 'Dense Fog Advisory', onset: iso(-60000), ends: iso(30000)}];
-  sources['alerts-PZZ670'].data.alerts = [{event: 'Storm Watch', effective: iso(20 * 3600000), expires: iso(24 * 3600000)}];
+  sources['alerts-PZZ670'].data.alerts = [{event: 'Storm Watch', effective: iso(20 * 3600000), ends: iso(24 * 3600000)}];
   try {
     pagesDeps.feeds = deps.feeds;
     for (const lang of ['en', 'es']) {
@@ -272,6 +272,40 @@ test('a marine fog advisory overrides clear models and a storm watch excludes th
       assert.match(after, /adv-port-verdict">(Go|Adelante)</);
       assert.match(after, /data-port-run/);
       assert.match(after, /data-watch-result[^>]*>[^<]*2026-09-28/);
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
+test('an expired bulletin without an event end never clears a trip or a reminder', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const {sources, deps} = planningWeather(now), at = now + 17 * 60000;
+  const zone = sources['alerts-PZZ645'], cache = fakeCache();
+  try {
+    pagesDeps.feeds = deps.feeds;
+    for (const lang of ['en', 'es']) {
+      const read = async () => (await get('/ports/morro-bay?lang=' + lang, env)).text();
+      const warning = {event: 'Gale Warning', expires: new Date(at).toISOString(), ends: null};
+      zone.data.alerts = [warning];
+      pagesDeps.clock = () => at - 15000;
+      const before = await read();
+      assert.match(before, /adv-port-verdict">(Skip|Mejor no)</);
+      assert.ok(before.includes(`data-until="${at}"`));
+      pagesDeps.clock = () => at;
+      const expired = await read();
+      assert.doesNotMatch(expired, /adv-port-verdict">(Go|Adelante)<|data-port-run|data-run-idea|data-watch-result[^>]*>[^<]*2026-/);
+      const lead = expired.split('id="today-title"')[1].split('</section>')[0];
+      assert.match(lead, lang === 'en' ? /Check the latest marine alerts/ : /Revisa los avisos marítimos actuales/);
+      assert.ok(lead.includes('href="#before-title"'));
+      const details = expired.split('id="before-title"')[1].split('</section>')[0];
+      for (const zone of ['PZZ645', 'PZZ670']) assert.ok(details.includes('zoneid=' + zone));
+      assert.match(expired, /(?:Bulletin expired|El boletín venció) · 2026-09-28 · 12:17/);
+      cache.clear();
+      zone.data.alerts = [];
+      const fresh = await read();
+      assert.match(fresh, /adv-port-verdict">(Go|Adelante)</);
+      assert.match(fresh, /data-port-run/);
+      assert.match(fresh, /data-watch-result[^>]*>[^<]*2026-09-28/);
     }
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
