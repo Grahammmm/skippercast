@@ -28,6 +28,8 @@
 
 - Fish guides keep all applicable areas and group pending California rules under dated sources. Provisional numbers and notes stay out of the guide.
 
+- Each species guide shows a monthly Fishing outlook. It explains whether enough survey records exist for that fish. Fish that must be released stay at zero with the release reminder first.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - At double text size on a narrow phone, the language link and long species names now wrap without making the page scroll sideways.
@@ -331,6 +333,8 @@
 
 - For crew changes, tell the Text Advisor “Add crew” or “Remove crew” and give one number in the same message. In web chat, give your number with your text request or in your next reply within ten minutes.
 
+- To save Text Advisor preferences, tell it directly, for example “My home port is Morro Bay” or “I fish for lingcod and halibut.” Asking about a port or species leaves your profile unchanged.
+
 - The Text Advisor now holds a Comfortable day at Bumpy, and says why, when some listed hours have no forecast or the marine alert check is incomplete, as the brief holds those days at Marginal; days that were already Bumpy, Rough or Unknown read as before, and an advisory still makes a day Rough (#1547).
 
 - Saved-trip alert updates now name long-period swell (2.5 ft or more at 15 s or longer, from the same wave model, point and hour), which used to read “within limits”: the alert carries a hazard note, says surge and entrance conditions need a separate check, and sends an update when the note appears, changes or clears; limits and status are unchanged (#1545).
@@ -388,6 +392,8 @@
 - Season strip: a month with more than one open run now lists them (“Part open: 1–15, 20–25”, or “Part open: 1–5, 10–12 and 1 more”), where it used to name only the first run and read as if the season shut on the 15th (#1488).
 
 - The Text Advisor holds a Comfortable day at Bumpy when a rated hour in the window has long-period swell (2.5 ft at 15 s or longer), and names the earliest such hour, as the brief does; it used to say comfortable (#1494).
+
+- When setting up a boat through Text Advisor, include the boat name and port in your introduction. The assistant will ask for missing details. You can also text “Register my boat” to start the guided steps.
 
 - The phone's rules line starts the registry read and the daily rules read together instead of one after the other, so it can appear after one round-trip; the rule state shown is unchanged (#1480).
 

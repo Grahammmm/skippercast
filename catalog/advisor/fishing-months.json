@@ -1,0 +1,153 @@
+{
+  "reviewed_at": "2026-12-11",
+  "report": "https://reports.psmfc.org/recfin/f?p=601:1",
+  "citation": "Pacific States Marine Fisheries Commission, RecFIN, 2026. CTE001, California recreational catch estimates by district and month, 2017–19 and 2021–24.",
+  "filters": "Agency C. Ocean within and beyond 3 miles. All trip types. Private/Rental Boats for boat and kayak, Man-Made/Jetty as a shore and pier proxy. Species names below follow the report.",
+  "method": "Within a district, mode and species, sum retained, live releases and dead releases by month and year. Compare month medians with at least three observed years each and at least eight supported months. Rank lowest to highest from 2 to 7, evenly spaced with ties averaged. A reported zero median scores 1. Null means insufficient observations. Closures and changes in effort affect the pattern.",
+  "species": {
+    "black": "Black Rockfish",
+    "blue": "Blue Rockfish",
+    "cabezon": "Cabezon",
+    "gopher": "Gopher Rockfish",
+    "kelp-greenling": "Kelp Greenling",
+    "lingcod": "Lingcod",
+    "vermilion": "Vermilion Rockfish",
+    "halibut": "California Halibut",
+    "rockfish": "Rockfish Genus",
+    "barred-surfperch": "Barred Surfperch",
+    "jacksmelt": "Jacksmelt",
+    "redtail-surfperch": "Redtail Surfperch",
+    "striped-bass": "Striped Bass",
+    "barracuda": "Pacific Barracuda",
+    "kelp-bass": "Kelp Bass",
+    "sand-bass": "Barred Sandbass",
+    "sheephead": "California Sheephead",
+    "white-seabass": "White Seabass",
+    "whitefish": "Ocean Whitefish",
+    "yellowtail": "Yellowtail",
+    "bonito": "Pacific Bonito",
+    "spotted-bass": "Spotted Sandbass"
+  },
+  "districts": [
+    {
+      "district": "Redwood",
+      "area": "north",
+      "ports": ["crescent-city", "humboldt-bay"],
+      "boat": {
+        "black": [null, null, null, null, 4.1, 5.6, 7.0, 6.3, 4.9, 2.7, 3.4, 2.0],
+        "blue": [null, null, null, null, 2.7, 3.4, 6.3, 7.0, 5.6, 4.1, 4.9, 2.0],
+        "cabezon": [null, null, null, null, 4.1, 4.9, 7.0, 6.3, 5.6, 3.4, 2.7, 2.0],
+        "gopher": [null, null, null, null, 5.6, 4.1, 7.0, 6.3, 4.9, 2.0, 2.7, 3.4],
+        "kelp-greenling": [null, null, null, null, 4.9, 5.6, 7.0, 6.3, 4.1, 2.7, 2.0, 3.4],
+        "lingcod": [null, null, null, null, 4.9, 5.6, 7.0, 6.3, 4.1, 2.7, 3.4, 2.0],
+        "vermilion": [null, null, null, null, 4.1, 5.6, 6.3, 7.0, 4.9, 2.7, 3.4, 2.0]
+      },
+      "pier": {}
+    },
+    {
+      "district": "Wine",
+      "area": "north",
+      "ports": ["shelter-cove", "noyo-harbor"],
+      "boat": {
+        "black": [null, null, null, 2.0, 4.5, 5.1, 6.4, 7.0, 5.8, 2.6, 3.9, 3.2],
+        "blue": [null, null, null, 2.0, 3.9, 3.2, 7.0, 6.4, 5.1, 4.5, 5.8, 2.6],
+        "cabezon": [null, null, 2.0, 2.6, 5.3, 4.2, 5.9, 7.0, 6.4, 3.7, 4.8, 3.1],
+        "gopher": [null, null, null, 2.0, 5.1, 4.5, 5.8, 7.0, 6.4, 3.2, 3.9, 2.6],
+        "kelp-greenling": [null, null, null, 2.0, 6.4, 3.9, 5.8, 7.0, 5.1, 4.5, 3.2, 2.6],
+        "lingcod": [null, null, null, 2.0, 5.1, 4.5, 6.4, 7.0, 3.9, 3.2, 5.8, 2.6],
+        "vermilion": [null, null, null, null, 4.9, 3.4, 6.3, 7.0, 4.1, 2.7, 5.6, 2.0]
+      },
+      "pier": {}
+    },
+    {
+      "district": "Bay Area",
+      "area": "north",
+      "ports": ["bodega-bay", "pillar-point"],
+      "boat": {
+        "black": [null, null, null, 2.0, 3.2, 4.5, 6.4, 7.0, 5.8, 3.9, 5.1, 2.6],
+        "blue": [null, null, null, 2.6, 2.0, 3.2, 5.1, 7.0, 5.8, 3.9, 6.4, 4.5],
+        "cabezon": [null, null, null, 2.0, 3.9, 2.6, 5.1, 7.0, 5.8, 4.5, 6.4, 3.2],
+        "gopher": [null, null, null, 2.0, 3.2, 4.5, 5.1, 7.0, 5.8, 3.9, 6.4, 2.6],
+        "halibut": [null, null, null, 2.6, 3.9, 5.1, 7.0, 6.4, 5.8, 4.5, 3.2, 2.0],
+        "kelp-greenling": [null, null, null, 2.6, 2.0, 3.2, 5.8, 7.0, 6.4, 5.1, 4.5, 3.9],
+        "lingcod": [2.0, null, null, 3.1, 4.2, 3.7, 5.9, 7.0, 6.4, 4.8, 5.3, 2.6],
+        "rockfish": [null, null, null, 2.0, 3.2, 4.5, 5.1, 7.0, 5.8, 3.9, 6.4, 2.6],
+        "vermilion": [null, null, null, 3.2, 2.6, 4.5, 6.4, 7.0, 5.8, 3.9, 5.1, 2.0]
+      },
+      "pier": {
+        "barred-surfperch": [5.6, 2.9, 4.7, 2.5, 3.4, 4.3, 7.0, 6.1, 6.5, 5.2, 2.0, 3.8],
+        "jacksmelt": [2.5, 2.0, 2.9, 4.7, 3.8, 5.6, 7.0, 6.5, 6.1, 5.2, 4.3, 3.4],
+        "redtail-surfperch": [null, null, 4.8, 3.1, 5.9, 4.2, 7.0, 3.7, 6.4, 5.3, 2.6, 2.0],
+        "striped-bass": [null, null, 2.0, 4.9, 2.7, 7.0, 6.3, 5.6, 3.4, 4.1, null, null]
+      }
+    },
+    {
+      "district": "Central",
+      "area": "north",
+      "ports": ["santa-cruz", "monterey", "morro-bay", "port-san-luis"],
+      "boat": {
+        "black": [2.0, null, null, 3.7, 4.2, 5.9, 7.0, 6.4, 5.3, 4.8, 3.1, 2.6],
+        "blue": [2.0, 2.5, 2.9, 3.8, 4.7, 5.6, 7.0, 6.5, 6.1, 5.2, 4.3, 3.4],
+        "cabezon": [2.9, 2.5, 2.0, 4.3, 6.5, 7.0, 6.1, 5.6, 5.2, 4.7, 3.8, 3.4],
+        "gopher": [null, 2.0, 2.5, 3.5, 4.5, 5.5, 6.5, 7.0, 6.0, 5.0, 4.0, 3.0],
+        "halibut": [2.5, 3.4, 2.0, 3.8, 5.2, 6.1, 7.0, 6.5, 5.6, 4.7, 4.3, 2.9],
+        "kelp-greenling": [null, 2.6, null, 3.1, 4.2, 3.7, 6.4, 5.3, 7.0, 5.9, 4.8, 2.0],
+        "lingcod": [2.0, 2.5, 2.9, 3.8, 5.6, 6.1, 6.5, 7.0, 5.2, 4.7, 4.3, 3.4],
+        "rockfish": [null, null, 2.0, 4.8, 3.7, 5.9, 7.0, 6.4, 4.2, 5.3, 2.6, 3.1],
+        "vermilion": [2.9, 2.0, 2.5, 3.8, 5.6, 5.2, 6.5, 7.0, 6.1, 4.7, 4.3, 3.4]
+      },
+      "pier": {
+        "barred-surfperch": [3.4, 2.5, 4.7, 2.0, 3.8, 2.9, 7.0, 4.3, 5.6, 6.5, 5.2, 6.1],
+        "jacksmelt": [2.5, 2.0, 2.9, 3.4, 3.8, 5.6, 6.5, 7.0, 5.2, 6.1, 4.7, 4.3]
+      }
+    },
+    {
+      "district": "Channel",
+      "area": "south",
+      "ports": ["santa-barbara", "ventura"],
+      "boat": {
+        "barracuda": [null, null, null, 3.4, 4.9, 5.6, 7.0, 6.3, 4.1, 2.7, 2.0, null],
+        "halibut": [3.4, 2.0, 2.9, 3.8, 5.2, 6.1, 7.0, 6.5, 5.6, 4.3, 4.7, 2.5],
+        "kelp-bass": [2.0, 3.8, 2.9, 2.5, 5.6, 6.1, 7.0, 6.5, 4.7, 4.3, 5.2, 3.4],
+        "lingcod": [2.5, 2.0, 3.4, 4.3, 6.5, 5.6, 5.2, 6.1, 2.9, 3.8, 7.0, 4.7],
+        "rockfish": [2.5, 2.0, 4.3, 2.9, 3.8, 6.1, 6.5, 7.0, 5.6, 5.2, 4.7, 3.4],
+        "sand-bass": [2.0, 5.2, 2.5, 2.9, 5.6, 6.1, 7.0, 6.5, 3.8, 3.4, 4.7, 4.3],
+        "sheephead": [2.0, 2.5, 3.4, 2.9, 3.8, 4.7, 5.6, 6.5, 4.3, 5.2, 6.1, 7.0],
+        "white-seabass": [null, 3.0, 2.0, 3.5, 6.0, 7.0, 6.5, 5.5, 4.0, 2.5, 4.5, 5.0],
+        "whitefish": [2.0, 2.5, 4.3, 2.9, 3.8, 3.4, 6.5, 7.0, 5.6, 4.7, 6.1, 5.2],
+        "yellowtail": [null, null, null, 2.0, 6.3, 7.0, 5.6, 3.4, 4.1, 4.9, 2.7, null]
+      },
+      "pier": {
+        "barred-surfperch": [5.9, 3.1, null, 4.8, 5.3, 4.2, 2.0, 6.4, null, 3.7, 2.6, 7.0],
+        "halibut": [null, 2.0, null, 2.6, 4.5, 5.1, 5.8, 7.0, 6.4, 3.2, null, 3.9],
+        "jacksmelt": [4.3, 2.0, 6.5, 5.2, 3.4, 2.9, 5.6, 2.5, 4.7, 6.1, 7.0, 3.8],
+        "kelp-bass": [null, null, null, 2.7, null, 7.0, 6.3, 4.1, 4.9, 5.6, 3.4, 2.0]
+      }
+    },
+    {
+      "district": "South",
+      "area": "south",
+      "ports": ["marina-del-rey", "long-beach", "newport-beach", "dana-point", "oceanside", "san-diego"],
+      "boat": {
+        "barracuda": [3.4, 2.5, 2.9, 4.3, 5.2, 6.5, 7.0, 6.1, 5.6, 4.7, 3.8, 2.0],
+        "bonito": [3.4, 2.5, 2.0, 2.9, 3.8, 5.6, 4.7, 6.5, 7.0, 6.1, 5.2, 4.3],
+        "halibut": [2.5, 2.0, 3.4, 4.3, 6.1, 6.5, 7.0, 5.6, 5.2, 3.8, 4.7, 2.9],
+        "kelp-bass": [3.4, 2.0, 2.9, 3.8, 5.2, 6.5, 7.0, 6.1, 5.6, 4.7, 4.3, 2.5],
+        "lingcod": [2.0, 2.5, 5.6, 6.5, 3.4, 4.7, 5.2, 3.8, 7.0, 2.9, 6.1, 4.3],
+        "rockfish": [2.0, 2.5, 5.6, 6.5, 4.7, 6.1, 7.0, 5.2, 4.3, 3.4, 2.9, 3.8],
+        "sand-bass": [5.2, 2.0, 2.9, 3.8, 4.3, 6.5, 7.0, 6.1, 4.7, 3.4, 5.6, 2.5],
+        "sheephead": [2.5, 2.0, 3.8, 2.9, 3.4, 4.3, 7.0, 5.2, 5.6, 6.1, 6.5, 4.7],
+        "spotted-bass": [3.8, 2.0, 2.9, 3.4, 4.7, 6.1, 7.0, 6.5, 5.6, 5.2, 4.3, 2.5],
+        "white-seabass": [2.0, 2.5, 3.4, 4.7, 5.2, 6.1, 7.0, 6.5, 5.6, 4.3, 3.8, 2.9],
+        "whitefish": [2.5, 2.0, 3.8, 3.4, 2.9, 5.6, 5.2, 4.3, 6.5, 6.1, 7.0, 4.7],
+        "yellowtail": [5.2, 2.5, 2.0, 2.9, 4.3, 6.1, 6.5, 7.0, 5.6, 4.7, 3.4, 3.8]
+      },
+      "pier": {
+        "barred-surfperch": [6.5, 2.9, 3.8, 5.2, 5.6, 4.3, 7.0, 3.4, 6.1, 2.0, 4.7, 2.5],
+        "halibut": [2.9, 3.4, 2.0, 3.8, 5.6, 6.1, 7.0, 6.5, 5.2, 4.7, 4.3, 2.5],
+        "jacksmelt": [7.0, 2.9, 6.5, 2.0, 4.7, 2.5, 3.4, 5.2, 4.3, 6.1, 5.6, 3.8],
+        "kelp-bass": [4.3, 2.5, 2.0, 3.4, 5.2, 6.1, 7.0, 6.5, 5.6, 4.7, 2.9, 3.8]
+      }
+    }
+  ]
+}

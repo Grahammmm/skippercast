@@ -435,15 +435,62 @@ dbTest('crew: only the boat owner can add or remove; removal keeps the row, clea
 
 // ---- register_boat tool ----------------------------------------------------------------------
 
+dbTest('register_boat: only this sender can supply the boat details for the new request', async () => {
+  const {sql, db, env} = setup();
+  const args = {name: 'Sea Example', port: 'morro-bay'};
+  const ctx = (body, changes) => toolCtx(env, db, contactRow(sql),
+    {id: 'in-registration', direction: 'in', contact_id: 'c1', body, ...changes});
+  const register = TOOL_BY_NAME.get('register_boat');
+  const run = (input, turn) => register.run(input, turn);
+  const message = 'I run the Sea Example out of Morro Bay';
+  for (const [body, patch, changes] of [
+    ['Is the Sea Example out of Morro Bay running?'],
+    ['Do not register my boat Sea Example out of Morro Bay'],
+    ['My friend says I run the Sea Example out of Morro Bay'],
+    ['I run the Sea Example out of Morro Bay, not this year'],
+    [message, {name: 'Another Example'}],
+    [message, {port: 'port-san-luis'}],
+    [message, {landing: 'Unknown'}],
+    [message, {instagram: '@boat.example'}],
+    [message, {booking_url: 'https://example.invalid/other'}],
+    [message + ', booking https://example.invalid/first', {booking_url: 'https://example.invalid/second'}],
+    [message + ', landing One, landing Two', {landing: 'Two'}],
+    [message, {}, {direction: 'out'}],
+    [message, {}, {contact_id: 'different'}],
+    [null],
+  ]) {
+    const denied = await run({...args, ...patch}, ctx(body, changes));
+    assert.equal(denied.result.started, false, String(body));
+    assert.equal(denied.actions, undefined);
+    assert.doesNotMatch(JSON.stringify(denied.result), /example|morro bay|another|https:/i);
+  }
+
+  for (const body of [message, 'Hi, I run the Sea Example out of Morro Bay. Can I send you my reports?',
+    'Soy el capitán del Sea Example en Morro Bay']) {
+    const turn = ctx(body);
+    assert.equal((await run({...args, name: 'Different'}, turn)).result.started, false);
+    const accepted = await run(args, turn);
+    assert.equal(accepted.result.started, true, body);
+    assert.deepEqual(accepted.actions.at(-1).state.draft, {lang: 'en', ...args});
+    const duplicate = await run(args, turn);
+    assert.equal(duplicate.result.started, false);
+    assert.equal(duplicate.actions, undefined);
+  }
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM advisor_boats').get().n, 0);
+});
+
 dbTest('register_boat: starts the flow with what the model heard, completes at once with every field, refuses the web and existing owners', async () => {
   const {sql, db, env} = setup();
-  const partial = await TOOL_BY_NAME.get('register_boat').run({name: 'Sea Example', port: 'morro-bay', instagram: 'not a handle'}, toolCtx(env, db, contactRow(sql)));
+  const partial = await TOOL_BY_NAME.get('register_boat').run({name: 'Sea Example', port: 'morro-bay', instagram: 'not a handle'},
+    toolCtx(env, db, contactRow(sql), {id: 'in-partial', direction: 'in', contact_id: 'c1',
+      body: 'I run the Sea Example out of Morro Bay, Instagram not a handle'}));
   assert.deepEqual([partial.result.started, partial.result.registered, partial.result.ignored], [true, false, ['instagram']]);
   assert.deepEqual(partial.actions.map(a => a.type), ['send_text', 'flow_set']);
   assert.equal(partial.actions[0].text, 'Which landing? (skip if none)', 'no intro: the model already spoke');
   assert.deepEqual(partial.actions[1].state.draft, {lang: 'en', name: 'Sea Example', port: 'morro-bay'});
   const full = await TOOL_BY_NAME.get('register_boat').run({name: 'Sea Example', port: 'morro-bay', landing: 'Gull\'s', instagram: '@seaexample', booking_url: 'https://example.com/sea'},
-    toolCtx(env, db, contactRow(sql), {id: 'in-full'}));
+    toolCtx(env, db, contactRow(sql), {id: 'in-full', direction: 'in', contact_id: 'c1',
+      body: "I run the Sea Example out of Morro Bay, landing Gull's, Instagram @seaexample, booking https://example.com/sea"}));
   assert.equal(full.result.registered, true);
   assert.deepEqual(full.actions.map(a => a.type), ['boat_create', 'review_open', 'send_text', 'send_text', 'flow_set']);
   assert.deepEqual(full.actions[1], {type: 'review_open', kind: 'skipper', refId: full.actions[0].boat.id, reason: 'new_skipper'});

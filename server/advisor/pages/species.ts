@@ -22,6 +22,8 @@ import {PORT_IDS, portName, portRegion} from '../links.ts';
 import {html, layout, copyFor, longDate} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
+import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
+import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
 
@@ -194,6 +196,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   // reminder. Only show the species' own no-take rule alongside it.
   const applicable = release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules;
   const card = rulesCard(applicable, copy, language, today, now, reminder);
+  const season = release ? null : fishingSeason(today, key), rating = FISHING_COPY[language];
   const strategy = release ? null : strategyFor(key, settings.regionDefault);
   const how = (strategy?.how ?? []).map(pageSafe).filter((s): s is string => Boolean(s)).slice(0, 3);
   // These fixed catalog fields also contain opening dates, limits or gear
@@ -214,6 +217,12 @@ ${release ? card : ''}
 <section class="adv-card" aria-labelledby="about-title">
 <h2 id="about-title" class="adv-visually-hidden">${name}</h2>
 <p>${page.description[language]}</p>
+<p><strong>${rating.monthly} · ${season ? Math.round(season.points) : 0}/10</strong> · <time datetime="${today}">${today}</time></p>
+${season ? html`<p>${rating.season}</p>
+<details><summary>ⓘ ${rating.basis}</summary>
+<p>${season.target ? rating.specific : rating.mixed} ${rating.boats} ${rating.history}</p>
+<p class="adv-note"><a href="${MONTH_SOURCE}">${rating.credit}</a> · ${MONTH_REVIEWED}</p>
+</details>` : html`<p>${rating.release}</p>`}
 </section>
 <section class="adv-card" aria-labelledby="id-title">
 <h2 id="id-title">${copy.idHeading}</h2>

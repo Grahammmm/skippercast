@@ -12,8 +12,10 @@ export interface ToolContext {
   /** A second tool round cannot queue another review for the same request. */
   photoActionTaken?: boolean;
   env: Env; contact: AdvisorContactRow; message: AdvisorMessageRow; deps: EngineDeps; db: D1Database;
+  registrationActionTaken?: boolean;  // one registration per incoming message
   language: Language; settings: AdvisorSettings; now: number;
   /** Shared across tool rounds for this single message. */
+  profileActionTaken?: boolean;
   phoneActionTaken?: boolean;
 }
 export interface ToolOutput {result: unknown; actions?: Action[]}
