@@ -461,6 +461,10 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
   // Unrelated layers (for example, Stations) must not discard the active chart or its cached read.
   const enabled = computed(() => depthLinesOn(layers.value));
   const loaded = signal<Loaded | null>(null);
+  // The validated read belongs to one primary object, including its form, visit and pins.
+  // Turning Depth off stops the observer and clears the overlay. Keep its read for an
+  // offline return, even during a fetch. watchReference checks both expiries on reuse.
+  const readings = new WeakMap<Loaded, Promise<ContourAssessment | null>>();
   const previous = signal<{primary: Loaded; result: ContourAssessment} | null>(null);
   const active = computed(() => {
     const primary = loaded.value, other = previous.value;
@@ -566,12 +570,19 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       const id = primary.region, overview = primary.path === depthContoursOverviewURL(id);
       const path = `regions/${encodeURIComponent(id)}/${REFERENCE_FILES[overview ? 1 : 0]}`;
       const expires = primary.result.expires;
-      return watchReference<ContourAssessment>(e, host, [DEPTH_LINE, DEPTH_LINE_INDEX], async () => {
+      const read = async () => {
         if (!chartFileListed(id, path.slice(path.lastIndexOf('/') + 1))) return null;
         const response = await fetchFn(new URL(path, page()).href, {signal: AbortSignal.timeout(20000)});
         if (transientRead(response.status)) throw new Error('Previous chart temporarily unavailable');
         const result = await readBound(response, id, pins, overview, true);
         return result.status === 'drawn' && result.data?.set === FT_V3 ? result : null;
+      };
+      return watchReference<ContourAssessment>(e, host, [DEPTH_LINE, DEPTH_LINE_INDEX], () => {
+        const old = readings.get(primary);
+        if (old) return old;
+        const fresh = read().catch(error => { readings.delete(primary); throw error; });
+        readings.set(primary, fresh);
+        return fresh;
       }, result => { previous.value = result ? {primary, result} : null; }, result => {
         const day = new Date(now()).toISOString().slice(0, 10);
         return !!expires && day <= expires && !!result.expires && day <= result.expires;

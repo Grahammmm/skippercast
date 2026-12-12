@@ -12,6 +12,7 @@ import {PACK_META} from '../dist/offline-core.js';
 const ORIGIN = 'https://s.test', PAGE = ORIGIN + '/map', ID = getRegion().id, OLD_PACK = `sc-pack-${ID}-1`;
 const SIDE = ['shoreline.geojson', 'shoreline-overview.geojson', 'land-water.json', 'land-water-lines.json', 'depth-contours.geojson', 'depth-contours-overview.geojson'];
 const sideUrl = name => `${ORIGIN}/regions/${encodeURIComponent(ID)}/${name}`;
+const POINTER = `${ORIGIN}/catalog/relief/${encodeURIComponent(ID)}.json`;
 const REFERENCES = ['depth-reference.geojson', 'depth-reference-overview.geojson'];
 const sideOf = url => [...SIDE, ...REFERENCES].find(n => url === sideUrl(n));
 const publish = (region, files, pending) => { publishedChartFiles.value = region === null ? null : {region, files, ...pending ? {pending: true} : {}}; };
@@ -48,6 +49,7 @@ async function start({initial, hold = false, answers = {}} = {}) {
     if (url === ORIGIN + '/regions/index.json') return Response.json({regions: [{id: ID, config: `regions/${ID}/region.json`}]});
     if (url === `${ORIGIN}/regions/${ID}/region.json`) return Response.json({id: ID});
     if (path === '/precache.json') { if (hold) await gate; return Response.json(PRE); }
+    if (url === POINTER) return answers.pointer === 404 ? new Response('no', {status: 404}) : Response.json({id: ID});
     if (sideOf(url)) { const a = answers[sideOf(url)]; if (a === 404) return new Response('no', {status: 404}); if (a === 'throw') throw new TypeError('transport'); return new Response('body of ' + sideOf(url)); }
     if (['/map', '/assets/app.js'].includes(path)) return new Response('shell ' + path);
     throw new TypeError('unplanned request ' + url);
@@ -65,7 +67,7 @@ test.afterEach(() => publish(null));
 test('both the ready and pending chart lists survive a region change during the shell read', async () => {
   const files = [...SIDE.slice(-2), ...REFERENCES];
   for (const pending of [false, true]) {
-    for (const missing of [undefined, REFERENCES[0]]) {
+    for (const missing of [undefined, REFERENCES[0], 'pointer']) {
       const offered = [...files];
       const run = await start({initial: [ID, pending ? null : offered, pending], hold: true,
         answers: missing ? {[missing]: 404} : {}});
@@ -80,7 +82,10 @@ test('both the ready and pending chart lists survive a region change during the 
       assert.equal(r.error, undefined);
       assert.ok(shellAsked);
       assert.deepEqual(run.sides(), files, 'only the original four files');
-      assert.deepEqual(r.meta.v2.missing.filter(sideOf), missing ? [sideUrl(missing)] : []);
+      assert.deepEqual(run.seen.filter(u => u.includes('/catalog/relief/')), [POINTER]);
+      assert.equal(run.stored().includes(POINTER), missing !== 'pointer');
+      assert.equal(r.meta.v2.missing.includes(POINTER), missing === 'pointer');
+      assert.deepEqual(r.meta.v2.missing.filter(sideOf), missing === REFERENCES[0] ? [sideUrl(missing)] : []);
       for (const name of files) assert.equal(run.stored().includes(sideUrl(name)), name !== missing, name);
     }
   }

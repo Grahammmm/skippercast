@@ -115,7 +115,9 @@ export function packFiles(id: string, page: string, hashed: readonly string[], f
   const announced = publishedChartFiles.peek();
   const captured = files === undefined && announced?.region === id ? announced.files : files;
   const reference = ['depth-contours.geojson', 'depth-contours-overview.geojson', ...REFERENCE_FILES].every(name => captured?.includes(name))
-    ? REFERENCE_FILES.map(name => `regions/${encodeURIComponent(id)}/${name}`) : [];
+    // Both forms consult this eligibility pointer on every cold start. Without
+    // its saved bytes the worker can return the four files but none can draw.
+    ? [`catalog/relief/${encodeURIComponent(id)}.json`, ...REFERENCE_FILES.map(name => `regions/${encodeURIComponent(id)}/${name}`)] : [];
   return [[origin + V2_SHELL, origin + V2_SHELL, {}],
     ...[BASEMAP_MANIFEST, ...listed('shoreline.geojson', shorelineURL(id)), ...listed('shoreline-overview.geojson', shorelineOverviewURL(id)),
       ...listed('land-water.json', landWaterURL(id)), ...listed('land-water-lines.json', landWaterLinesURL(id)),

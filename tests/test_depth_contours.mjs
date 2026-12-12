@@ -815,8 +815,11 @@ test('a fractional card edge cannot hide a blank opening under the first complet
   await settle(() => contourState.value.set === 'ft-v3');
 });
 
-test('Stations keeps the reference on screen without a second read. Depth off still removes it', async t => {
-  const {detent, event, requests, calls, settle} = await pairedChart(t);
+test('Stations keeps the reference on screen. Depth off removes it and on restores it offline', async t => {
+  let offline = false;
+  const {detent, event, requests, calls, settle} = await pairedChart(t, {
+    transform: d => { if (offline) throw new TypeError('offline'); return d; },
+  });
   const prior = layers.peek();
   t.after(() => { layers.value = prior; });
   event('idle'); detent(365);
@@ -832,8 +835,10 @@ test('Stations keeps the reference on screen without a second read. Depth off st
   }
   layers.value = [...prior, 'lines-off'];
   assert.equal(contourState.value.status, 'idle');
+  offline = true;
   layers.value = prior; event('idle');
   await settle(() => contourState.value.set === 'ft-v3');
+  assert.equal(requests.length, 4);
 });
 
 const reliefPath = 'catalog/relief/morro-bay.json';
