@@ -72,6 +72,8 @@
 
 - Morro Bay and Port San Luis can show the approximate time each way to the fishing area using your saved boat speed. If the round trip could take the whole window, the planner suggests looking for more time.
 
+- The port outlook now flags forecast fog or low visibility. Those days no longer get Go, a timed boat run or a good-day reminder.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.

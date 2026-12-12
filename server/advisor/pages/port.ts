@@ -98,6 +98,8 @@ async function recentSpecies(db: D1Database, port: string, date: string, languag
 }
 
 const VERDICT = {nice: 'go', bumpy: 'maybe', rough: 'skip', unknown: 'unknown'} as const;
+const dayVerdict = (ride: keyof typeof VERDICT, visibilityAt?: number) =>
+  ride === 'nice' && visibilityAt !== undefined ? 'maybe' : VERDICT[ride];
 const rangeLabel = (range: [number, number] | undefined | null) =>
   range && range[0] >= 0 ? range[0] === range[1] ? String(range[0]) : range.join('–') : null;
 
@@ -149,8 +151,8 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const target = eligible[0] ?? (open[0] ? {key: open[0], name: PAGES[open[0]]!.names[language]} : undefined);
   const scores = portRatings({id, date, sunrise, sunset, weather}, language, hour, target);
   const plan = portPlan({id, language, now, sunrise, sunset, clock, weather, open, marks: scores.marks});
-  const verdict = plan?.late ? 'skip' : VERDICT[feels];
-  const days = [{date, verdict} as const, ...coming.map(d => ({date: d.date, verdict: VERDICT[d.ride]}))];
+  const verdict = plan?.late ? 'skip' : dayVerdict(feels, weather.visibilityAt);
+  const days = [{date, verdict} as const, ...coming.map(d => ({date: d.date, verdict: dayVerdict(d.ride, d.visibilityAt)}))];
   const choppier = next?.ride === 'nice' ? weather.remaining.find(b => b.ride === 'rough' || b.ride === 'bumpy') : null;
   const missing = verdict === 'unknown' && !blocks.some(b => b.day) && weather.modelState !== 'held';
   const forecastUrl = marineForecastURL(weather.forecastZone);
@@ -161,13 +163,15 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
     (verdict === 'unknown' && weather.modelState === 'held');
   const tripCopy = PORT_PLAN_COPY[language];
   const hazards = [weather.barAt, ...coming.map(d => d.barAt)].filter(at => at !== undefined);
+  const visibility = [weather.visibilityAt, ...coming.map(d => d.visibilityAt)].filter(at => at !== undefined);
   const lead = warnings.length ? copy.portAdvisory : weather.thunder ? copy.portThunder : !next ? copy.afterHours
     : plan?.late ? plan.late
     : weather.barAt !== undefined ? tripCopy.barHazard(hour.format(weather.barAt))
+    : weather.visibilityAt !== undefined && feels !== 'rough' ? tripCopy.visibility(hour.format(weather.visibilityAt))
     : weather.modelState === 'held' && feels !== 'rough' ? copy.forecastHeld
     : choppier ? copy.bumpierBy(hour.format(choppier.from)) : copy.portFeel[feels];
-  const better = verdict === 'go' ? null : coming.find(d => d.ride === 'nice')
-    ?? (feels === 'rough' ? coming.find(d => d.ride === 'bumpy' && d.barAt === undefined) : null);
+  const better = verdict === 'go' ? null : coming.find(d => d.ride === 'nice' && d.visibilityAt === undefined)
+    ?? (feels === 'rough' ? coming.find(d => d.ride === 'bumpy' && d.barAt === undefined && d.visibilityAt === undefined) : null);
   const betterName = better && new Intl.DateTimeFormat(locale, {weekday: 'long', timeZone}).format(new Date(`${better.date}T20:00:00Z`));
   const anySeason = states.some(state => state === 'open' || state === 'closed');
   const reviewOnly = !anySeason && states.includes('review');
@@ -176,7 +180,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   // The port selects a label. Without a view, every harbor in a region
   // opens at the same regional center. Use the directory's overview point.
   const mapUrl = `/map?${new URLSearchParams({region: regionId, port: id, view: `${port.match.join(',')},12`})}`;
-  const betterNote = betterName ? (plan?.late ? tripCopy.tryDay : copy.betterDay)(betterName)
+  const betterNote = betterName ? (plan?.late || weather.visibilityAt !== undefined ? tripCopy.tryDay : copy.betterDay)(betterName)
     : hasLaterDays ? copy.noBetterDay : copy.noLaterDays;
   const good = days.find(d => d.verdict === 'go')?.date;
   const outlook = good ? tripCopy.watchNext(`${dayLabel(good)} · ${good}`) : tripCopy.watchNone;
@@ -190,7 +194,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 </header>
 <section class="adv-card adv-today adv-verdict-${verdict}" aria-labelledby="today-title">
 <h2 id="today-title">${copy.todayHeading}</h2>
-<p><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${missing ? html`<a href="${forecastUrl}">${copy.checkForecast}</a>` : lead}</p>
+<p><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${missing ? html`${weather.visibilityAt !== undefined ? lead : ''} <a href="${forecastUrl}">${copy.checkForecast}</a>` : lead}</p>
 <p hidden data-port-expired="${replaceToday ? 'replace' : 'keep'}" role="status"><strong class="${replaceToday ? 'adv-port-verdict' : ''}">${replaceToday ? tripCopy.expired : tripCopy.expiredTimes}</strong> <a href="/ports/${id}?lang=${language}">${tripCopy.recheck}</a><br>${scores.month}</p>
 </section>
 <p class="adv-watch-result" hidden data-watch-result data-until="${until}" data-reload="${tripCopy.watchRefresh}">${outlook}</p>
@@ -214,11 +218,15 @@ ${portChart(weather, scores.marks, language, hour, now)}
 <details class="adv-card adv-evidence">
 <summary>${copy.howWeKnow}</summary>
 ${scores.basis}
-${hasHours ? html`<div data-port-forecast><ul class="adv-port-hours">${blocks.map(b => html`<li class="adv-port-${b.ride}"><span>${hour.format(b.from)}</span><strong>${copy.portRide[b.ride]}</strong></li>`)}</ul></div>` : ''}
+${hasHours ? html`<div data-port-forecast><ul class="adv-port-hours">${blocks.map(b => {
+    const dim = b.visibilityAt !== undefined && b.ride === 'nice';
+    return html`<li class="adv-port-${dim ? 'bumpy' : b.ride}"><span>${hour.format(b.from)}</span><strong>${dim ? copy.portVerdict.maybe : copy.portRide[b.ride]}</strong></li>`;
+  })}</ul></div>` : ''}
 <p>${copy.portRegion(region.name ?? regionId)}${weather.pointName ? ` · ${weather.pointName}` : ''}. ${copy.forecastNote}</p>
 ${weather.modelAge !== null ? html`<p data-port-forecast>${copy.modelAge(weather.modelAge)}</p>` : ''}
 ${weather.modelState === 'held' ? html`<p data-port-forecast>${copy.forecastHeld}</p>` : ''}
 ${weather.thunder ? html`<p>${copy.portThunder} · NOAA GFS · ${date}</p>` : ''}
+${visibility.length ? html`<p>${tripCopy.visibilityBasis} · NOAA GFS · ${visibility.map(stamp).join(' · ')}</p>` : ''}
 <p>${copy.portFactNote}</p>
 ${airF !== null ? html`<p>${copy.portFactNames[2]} · NOAA GFS · ${stamp(airAt)}</p>` : ''}
 ${window && next?.day ? html`<p>${copy.portFactNames[4]} · ${copy.portFactNames[5]} · NOAA GFS / GFS-Wave · ${date} · ${window}</p>` : ''}

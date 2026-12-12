@@ -192,6 +192,61 @@ test('conditions present cache; feed failure and expired run are noindex and nev
   } finally { pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
+test('a fog forecast rules out Go, the boat run and a good-day reminder for that day', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const cache = fakeCache();
+  try {
+    for (const lang of ['en', 'es']) {
+      const read = async () => (await get('/ports/morro-bay?lang=' + lang, env)).text();
+      const notice = page => page.match(/data-watch-result[^>]*>([^<]+)/)[1];
+      const lead = page => page.match(/adv-port-verdict">([\s\S]+?)<\/p>/)[1];
+      const today = lang === 'en' ? /^Go</ : /^Adelante</;
+      const caution = lang === 'en' ? /^Maybe<.*hard to see/ : /^Tal vez<.*poca visibilidad/;
+      for (const [code, meters] of [[45, 16000], [48, 16000], [48, null], [0, 0], [0, 450], [0, 2999]]) {
+        cache.clear();
+        const {air, deps} = planningWeather(now);
+        pagesDeps.feeds = deps.feeds;
+        pagesDeps.clock = () => now + 3600000 - 15000;
+        air.hourly.weather_code[0] = code;
+        air.hourly.visibility[0] = meters;
+        air.hourly.weather_code[20] = 45; // also skip tomorrow in the reminder
+        const page = await read();
+        assert.match(lead(page), caution);
+        assert.doesNotMatch(page, /data-port-run|data-run-idea/);
+        assert.match(page, lang === 'en' ? /Low visibility<\/span>/ : /Poca visibilidad<\/span>/);
+        assert.match(page.split('class="adv-port-hours"')[1].split('</ul>')[0], lang === 'en' ? />Maybe</ : />Tal vez</);
+        assert.match(notice(page), /2026-09-30/);
+        assert.equal(notice(await read()), notice(page));
+        pagesDeps.clock = () => now + 3600000;
+        const clear = await read();
+        assert.match(lead(clear), today);
+        assert.match(clear, /data-port-run/);
+        assert.match(notice(clear), /2026-09-28/);
+      }
+      cache.clear();
+      const {air, sources, deps} = planningWeather(now);
+      pagesDeps.feeds = deps.feeds;
+      air.hourly.visibility[1] = 3000;
+      assert.match(lead(await read()), today, 'the existing low visibility band ends below 3000 m');
+      cache.clear();
+      air.hourly.weather_code[4] = 45;
+      assert.match(lead(await read()), caution);
+      cache.clear();
+      sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning'}];
+      const gale = await read();
+      assert.match(lead(gale), lang === 'en' ? /^Skip<.*marine advisory/ : /^Mejor no<.*aviso/i);
+      assert.doesNotMatch(gale, /data-port-run/);
+      cache.clear();
+      sources['alerts-PZZ670'].data.alerts = [];
+      air.hourly.wind_speed_10m.fill(null);
+      const partial = await read();
+      assert.match(lead(partial), lang === 'en' ? /hard to see/ : /poca visibilidad/);
+      assert.doesNotMatch(partial, /data-port-run/);
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
 test('a cached Go, watch or station value never survives its source cutoff', async () => {
   const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
