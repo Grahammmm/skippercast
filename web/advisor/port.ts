@@ -8,6 +8,34 @@ const href = map?.getAttribute('href');
 const choice = document.querySelector<HTMLLabelElement>('[data-trip-choice]');
 const select = choice?.querySelector('select');
 const PROFILE_KEY = 'skippercast-profile-v1';
+const chart = document.querySelector<HTMLElement>('[data-chart]');
+const scrub = chart?.querySelector('input');
+
+function showHour() {
+  if (!chart || !scrub) return;
+  const i = scrub.valueAsNumber, clock = chart.dataset.hours!.split('|');
+  const label = clock[i]!;
+  const put = (field: string, series: string) => {
+    const output = chart.querySelector<HTMLElement>(field);
+    if (!output) return;
+    const raw = chart.querySelector<HTMLElement>(series)?.dataset.points?.split(',')[i];
+    output.textContent = raw ? raw + '/10' : scrub.dataset.missing!;
+  };
+  put('[data-fish]', '[data-trip-for]:not([hidden]) [data-points]');
+  put('[data-comfort]', '.adv-comfort-line [data-points]');
+  chart.querySelector('[data-hour]')!.textContent = label;
+  const tick = chart.querySelector('.adv-cursor line')!;
+  const x = String(264 * i / (clock.length - 1));
+  tick.setAttribute('x1', x);
+  tick.setAttribute('x2', x);
+  const readings = [...chart.querySelectorAll('.adv-legend span')].map(n => n.textContent);
+  scrub.setAttribute('aria-valuetext', [label, ...readings].join(', '));
+}
+if (scrub) {
+  scrub.hidden = false;
+  chart?.querySelector('[data-scrub-help]')?.removeAttribute('hidden');
+  scrub.addEventListener('input', showHour);
+}
 
 function planFor(value: string | null, useMapPreference: boolean) {
   const mode = isHow(value) ? value : 'all';
@@ -15,6 +43,7 @@ function planFor(value: string | null, useMapPreference: boolean) {
   for (const item of document.querySelectorAll<HTMLElement>('[data-trip-for]')) {
     item.hidden = !item.dataset.tripFor?.split(' ').includes(mode);
   }
+  showHour();
   if (!map || !href) return;
   // Explicit profiles also update the preference when the map opens.
   // Only supply one for an explicit choice or a first map visit.

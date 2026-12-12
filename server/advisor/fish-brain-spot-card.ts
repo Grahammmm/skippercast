@@ -120,8 +120,8 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
 /**
  * Wave 2 t (AGE-2378, WAVE2-PLAN.md slice t): the fish a shore or pier trip may name, the first being the default. Each
  * has its rules-table key (the rules gate reads its rows, so a fish without a confirmed open row never reads go) and its
- * driver card (catalog/advisor/species-drivers.json), whose peak months the answer names. California halibut waits for a
- * Central rules row. Wave 2 t2: `on` limits a fish to the places of those substrates (absent: every beach and pier);
+ * driver card (catalog/advisor/species-drivers.json), whose peak months the answer names. Wave 2 t2: `on` limits a fish
+ * to the places of those substrates (absent: every beach and pier);
  * nearshore rockfish (with lingcod, as the launch trips ask) is fished from rock, so only a rocky shore, a jetty or a
  * breakwater offers it. Wave 2 B5: cabezon too (CDFW: near jetties, rocky reefs and in tide pools), read through its own
  * rules rows (its 2026 Central rows; a day they disagree on is a double-check, never a go). Wave 2 kg: kelp greenling
@@ -129,6 +129,10 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
  * Wave 2 js: jacksmelt from every beach and pier (CDFW: estuaries, bays, kelp canopy and sandy beaches; third in its
  * Santa Cruz-San Luis Obispo beach surveys; most Central catch from piers and jetties), through its own rules key
  * `jacksmelt`. Its answers stay double-check (never a go) until a jacksmelt row is confirmed.
+ * Wave 2 hb: California halibut from a sand beach or a pier only (its card: sand and mud bottom; CDFW: a minor
+ * shore-based hook-and-line fishery; the reviewed playbook lists it for Central shore and pier fishing), through its
+ * rules key `halibut`. The table's only halibut rows are north of Point Arena, so a Central answer stays double-check
+ * (never a go) until a Central row is confirmed.
  */
 export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string; on?: readonly string[]}[] = Object.freeze([
   {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
@@ -136,6 +140,7 @@ export const SHORE_FISH: readonly {target: string; species: readonly string[]; c
   {target: 'nearshore rockfish', species: ['rockfish', 'lingcod'], card: 'rockfish', on: ['rocky', 'jetty', 'breakwater']},
   {target: 'cabezon', species: ['cabezon'], card: 'cabezon', on: ['rocky', 'jetty', 'breakwater']},
   {target: 'kelp greenling', species: ['kelp-greenling'], card: 'kelp-greenling', on: ['rocky', 'jetty', 'breakwater']},
+  {target: 'California halibut', species: ['halibut'], card: 'halibut', on: ['sand', 'pier']},
   {target: 'jacksmelt', species: ['jacksmelt'], card: 'jacksmelt'},
 ]);
 /** Wave 2 t2: the SHORE_FISH targets a beach or pier of this substrate offers, in SHORE_FISH order. */

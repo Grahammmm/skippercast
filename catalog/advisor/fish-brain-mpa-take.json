@@ -8,6 +8,9 @@
   "source": "https://www.law.cornell.edu/regulations/california/14-CCR-1.46",
   "reviewed_at": "2026-12-12T00:40:00Z",
   "species": ["striped-bass", "cabezon", "kelp-greenling", "jacksmelt"],
+  "added": [
+   {"reviewed_at": "2026-12-12T08:10:00Z", "species": ["halibut"], "why": "Run 109 (wave 2 hb): California halibut (Paralichthys californicus, a flatfish, a bony fish) classified as finfish under the same quoted definition, re-read 2026-12-12 08:09 UTC. It counts only for a replay at or after this batch's `reviewed_at`; the keys in `species` keep counting from the definition's `reviewed_at`."}
+  ],
   "why": "Run 99: `species` are rules-table keys for bony fish (striped bass, cabezon, kelp greenling) classified as finfish under this definition at `reviewed_at`; they count as finfish only for a replay whose time is at or after it (`finfish` keeps the keys reviewed with the area records). A fish target a beach or pier offers must be in one of the two lists or a finfish area keeps blocking it (tests/test_fish_brain_mpa_take.mjs). Run 100: jacksmelt (a silverside, a bony fish) joined the list and the definition was re-read; `reviewed_at` is that re-review, so every key in `species` counts only from then."
  },
  "areas": {

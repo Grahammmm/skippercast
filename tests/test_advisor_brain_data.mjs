@@ -235,6 +235,9 @@ test('surfperch, striped bass and halibut season, tide and light match the beach
   assert.deepEqual(d('surfperch', 'season').fit.months, [10, 11, 12, 1, 2, 3, 4, 5]);
   assert.deepEqual(d('striped-bass', 'season').fit.months, [4, 5, 6, 7, 8, 9]);  // "Striped Bass April – September"
   assert.match(d('striped-bass', 'season').value, /do not feed actively in cold water/); // CDFW Seasons
+  // Run 109 (wave 2 hb, re-read 2026-12-12): "California Halibut May – August" (Central) and "June – October" (Southern);
+  // the card's CDFW summer months are exactly the months both guides share.
+  assert.deepEqual(d('halibut', 'season').fit.months, [6, 7, 8]);
   // Both guides list California halibut among the commonly caught surf species, so their when-to-go advice covers it too.
   for (const id of ['surfperch', 'striped-bass', 'halibut']) {
     assert.match(d(id, 'tide_current').value, /incoming high tide/);            // "On an incoming high tide"

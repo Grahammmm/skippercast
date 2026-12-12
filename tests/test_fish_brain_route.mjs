@@ -379,8 +379,8 @@ test('Fish Brain wave 2 t: a beach or pier asked for striped bass reads its own 
   assert.equal(launch.season, undefined, 'a launch trip has no shore fish season');
   // Refused, not guessed: a fish not offered, a fish as anything but its name, a fish for a launch.
   for (const [data, why] of [
-    [{place: 'cayucos-beach', target: 'halibut'}, 'target: surfperch or striped bass or jacksmelt'], [{place: 'cayucos-beach', target: 'Striped Bass'}, 'target: surfperch or striped bass or jacksmelt'],
-    [{place: 'cayucos-pier', target: ['striped bass']}, 'target: surfperch or striped bass or jacksmelt'],
+    [{place: 'cayucos-beach', target: 'halibut'}, 'target: surfperch or striped bass or California halibut or jacksmelt'], [{place: 'cayucos-beach', target: 'Striped Bass'}, 'target: surfperch or striped bass or California halibut or jacksmelt'],
+    [{place: 'cayucos-pier', target: ['striped bass']}, 'target: surfperch or striped bass or California halibut or jacksmelt'],
     [{place: 'port-san-luis-launch', target: 'striped bass'}, 'target: not a field for this place'],
     [{place: 'port-san-luis-launch', mode: 'kayak', target: 'surfperch'}, 'target: not a field for this place'],
   ]) {
@@ -437,10 +437,10 @@ test('Fish Brain wave 2 t2: nearshore rockfish from a rocky shore, jetty or brea
   // Each place names the fish it offers: rock, a jetty or a breakwater adds rockfish; a sand beach or plain pier does not.
   const fish = Object.fromEntries(card.places.map(p => [p.id, p.fish]));
   assert.deepEqual([fish['estero-bluffs'], fish['port-san-luis-breakwater'], fish['cayucos-beach'], fish['cayucos-pier'], fish['port-san-luis-launch']],
-    [['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt'], ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt'], ['surfperch', 'striped bass', 'jacksmelt'], ['surfperch', 'striped bass', 'jacksmelt'], undefined]);
+    [['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt'], ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'jacksmelt'], undefined]);
   for (const [data, why] of [
-    [{place: 'cayucos-beach', target: 'nearshore rockfish'}, 'target: surfperch or striped bass or jacksmelt'],
-    [{place: 'cayucos-pier', target: 'nearshore rockfish'}, 'target: surfperch or striped bass or jacksmelt'],
+    [{place: 'cayucos-beach', target: 'nearshore rockfish'}, 'target: surfperch or striped bass or California halibut or jacksmelt'],
+    [{place: 'cayucos-pier', target: 'nearshore rockfish'}, 'target: surfperch or striped bass or California halibut or jacksmelt'],
     [{place: 'estero-bluffs', target: 'rockfish'}, 'target: surfperch or striped bass or nearshore rockfish or cabezon or kelp greenling or jacksmelt'],
   ]) {
     const r = await post(db, PATH, data, {owner: ADMIN});
@@ -478,7 +478,7 @@ test('Fish Brain wave 2 B5: cabezon from a rocky shore, jetty or breakwater only
   for (const place of ['cayucos-beach', 'cayucos-pier']) {
     const r = await post(db, PATH, {place, target: 'cabezon'}, {owner: ADMIN});
     assert.equal(r.status, 400, place);
-    assert.equal(JSON.parse(r.text).error, 'target: surfperch or striped bass or jacksmelt');
+    assert.equal(JSON.parse(r.text).error, 'target: surfperch or striped bass or California halibut or jacksmelt');
   }
   // Every cabezon row closed that day (a zero bag all year): the answer cannot be a go, and names the closure.
   sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'cabezon';");
@@ -518,7 +518,7 @@ test('Fish Brain wave 2 kg: kelp greenling from a rocky shore, jetty or breakwat
   for (const place of ['cayucos-beach', 'cayucos-pier']) {
     const r = await post(db, PATH, {place, target: 'kelp greenling'}, {owner: ADMIN});
     assert.equal(r.status, 400, place);
-    assert.equal(JSON.parse(r.text).error, 'target: surfperch or striped bass or jacksmelt');
+    assert.equal(JSON.parse(r.text).error, 'target: surfperch or striped bass or California halibut or jacksmelt');
   }
   // Every kelp greenling row closed that day (a zero bag all year): the answer cannot be a go, and names the closure.
   sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'kelp-greenling';");
@@ -643,4 +643,78 @@ test('Fish Brain wave 2 cw: the coastal waters line reaches the admin only, thro
     const pier = JSON.parse((await get(db, `${PATH}?place=cayucos-pier`, {owner: ADMIN})).text).answers[0];
     assert.equal('marine' in pier, false, 'a pier has no coastal waters line');
   } finally { useReplay(replay1210()); }
+});
+
+test('Fish Brain wave 2 hb: California halibut from a sand beach or a pier only; its own rules key; a row in review or closed is never a go', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
+  sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  const central = sql.prepare("SELECT id, reviewed_at FROM advisor_rules WHERE species_key='halibut' AND jurisdiction='california-central'").all();
+  assert.ok(central.length >= 1, 'the committed table has a Central halibut row');
+  const PATH = '/api/admin/fish-brain/spot';
+  const signedOut = await post(db, PATH, {place: 'cayucos-pier', target: 'California halibut'}, {});
+  assert.ok([401, 403, 404].includes(signedOut.status), `signed out: ${signedOut.status}`);
+  assert.doesNotMatch(signedOut.text, /halibut|cayucos|anchov|fish/i);
+  const answer = async (data) => {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 200, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(r.cache, 'private, no-store');
+    return JSON.parse(r.text).answers[0];
+  };
+  // A pier and a sand beach offer it, through the rules key `halibut`; once its Central row is confirmed the gates are the
+  // surfperch ones (hard vetoes stand for every fish).
+  const pier = await answer({place: 'cayucos-pier', target: 'California halibut'});
+  assert.deepEqual([pier.title, pier.changed, pier.request.target, pier.request.species], ['Cayucos Pier, California halibut from the pier', ['target'], 'California halibut', ['halibut']]);
+  const perch = await answer({place: 'cayucos-pier'});
+  assert.equal(pier.result.decision, perch.result.decision, 'the pier\'s own closure comes first for every fish');
+  assert.match(pier.result.data.rules_checked ?? '', /^2026-12-\d\d$/, 'the Central halibut row was read');
+  // An open pier (Pismo Beach): the halibut answer reaches the same decision and reasons as surfperch, past the rules gate.
+  const [pismoHb, pismoPerch] = [await answer({place: 'pismo-beach-pier', target: 'California halibut'}), await answer({place: 'pismo-beach-pier'})];
+  assert.deepEqual([pismoHb.result.decision, pismoHb.result.reasons], [pismoPerch.result.decision, pismoPerch.result.reasons]);
+  assert.doesNotMatch(pismoHb.result.reasons.join(' | '), /rule confirmed open/, 'the confirmed Central row passes the rules gate');
+  // The week for the same place takes the same fish (the spot ask's corrections), and a place that does not offer it is refused.
+  const week = await post(db, '/api/admin/fish-brain/week', {place: 'pismo-beach-pier', target: 'California halibut'}, {owner: ADMIN});
+  assert.equal(week.status, 200, week.text);
+  assert.equal(week.cache, 'private, no-store');
+  assert.match(week.text, /California halibut/);
+  assert.equal((await post(db, '/api/admin/fish-brain/week', {place: 'estero-bluffs', target: 'California halibut'}, {owner: ADMIN})).status, 400);
+  const beach = await answer({place: 'cayucos-beach', target: 'California halibut'});
+  assert.deepEqual([beach.title, beach.request.species], ['Cayucos sandy shore, California halibut from shore', ['halibut']]);
+  // Its card: summer peak months (the shared months of both beach guides), the beach guides' tide and light advice with
+  // the CDFW bait words, and a diet that says no Central stomach study was reviewed.
+  assert.deepEqual(beach.season && [beach.season.fish, beach.season.peak, beach.season.month, beach.season.inside], ['California halibut', 'Jun-Aug', 'December', false]);
+  assert.ok(beach.timing, 'the beach guides\' tide and light advice is applied');
+  assert.match(JSON.stringify(beach.timing), /anchov/i, 'the bait rides on the timing');
+  assert.equal(beach.how, undefined, 'with timing, no separate how');
+  assert.deepEqual([beach.diet.fish, beach.diet.measured], ['California halibut', []]);
+  assert.match(beach.diet.not_measured.said, /^No measured stomach study of California halibut from Central California was reviewed\./);
+  // Not from rock, a jetty or a breakwater: refused, not guessed.
+  for (const place of ['estero-bluffs', 'morro-bay-south-jetty', 'port-san-luis-breakwater']) {
+    const r = await post(db, PATH, {place, target: 'California halibut'}, {owner: ADMIN});
+    assert.equal(r.status, 400, place);
+    assert.doesNotMatch(JSON.parse(r.text).error, /halibut/, `${place}: not offered`);
+  }
+  // The Central row back in review (as the committed import leaves it): never a go, a double-check.
+  sql.exec("UPDATE advisor_rules SET status='review' WHERE species_key='halibut' AND jurisdiction='california-central';");
+  const pending = await answer({place: 'pismo-beach-pier', target: 'California halibut'});
+  assert.notEqual(pending.result.decision, 'go');
+  const {spotRules} = await import('../server/advisor/fish-brain-spot-card.ts');
+  assert.deepEqual((await spotRules(db, Date.parse('2026-12-10T12:00:00Z'))).find(r => r.species === 'halibut').double_check, ['2026-12-10']);
+  // Only other areas' rows (north of Point Arena and the south): never read for a Central place.
+  sql.exec("DELETE FROM advisor_rules WHERE species_key='halibut' AND jurisdiction='california-central';");
+  assert.ok(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='halibut' AND status='active'").get().n === 0);
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE species_key='halibut';");
+  const other = await answer({place: 'pismo-beach-pier', target: 'California halibut'});
+  assert.notEqual(other.result.decision, 'go');
+  assert.equal(other.result.data.rules_checked, null, 'no other area\'s halibut row is borrowed');
+  assert.match(other.result.reasons.join(' | ') + JSON.stringify(other.result.unknowns), /no halibut rule confirmed open/);
+  // A closed Central row (a zero bag): never a go, and the answer names the closure.
+  sql.exec(`INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,bag_limit,bag_notes,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)
+    VALUES('test-halibut','*','california-central','halibut','California halibut',0,'TEST ROW: closed','Test','https://example.org/rules','2026-12-04T00:00:00.000Z','2026-12-31','active','test','2026-12-04T00:00:00Z');`);
+  const shut = await answer({place: 'cayucos-pier', target: 'California halibut'});
+  assert.notEqual(shut.result.decision, 'go');
+  assert.match(JSON.stringify(shut.result), /halibut closed on 2026-12-10/);
 });
