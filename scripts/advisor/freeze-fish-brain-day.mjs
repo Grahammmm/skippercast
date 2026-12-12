@@ -316,7 +316,7 @@ export function hrrrOf(daily, f, points) {
   }
   if (!Object.keys(read).length) return null;
   return {id: HRRR_SOURCE, name: src.name ?? null, url: src.url ?? null, run: iso(Date.parse(d.cycle) / 1000),
-    checked_at: src.checked_at ?? null, retrieved_at: src.data_retrieved_at ?? src.checked_at ?? null, last_step: iso(last), points: read};
+    checked_at: src.checked_at ?? null, retrieved_at: Number.isFinite(Date.parse(src.data_retrieved_at)) ? src.data_retrieved_at : null, last_step: iso(last), points: read};
 }
 
 /** One forecast point's hours of `date` (local FIRST_HOUR-LAST_HOUR) from an intelligence feed's forecast block `f`:
@@ -424,13 +424,15 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   // the advice-only coastal waters forecast's; marineOf shows one issued or retrieved after the as-of as an unknown.
   // Wave 2 np: nor does the --near feed's: its hours are the main feed's GFS and GFS-Wave runs (refused otherwise), so
   // a Cambria feed published later never moves the boundary that picks the surf issue and alerts in force. Wave 2 hr:
-  // nor does the HRRR read's: it is one model run's hours, so a later retrieval never moves the boundary of the alert,
-  // surf and closure gates; the wind limits read it only when the run started at or before the as-of (windCheck).
+  // nor does the HRRR read's, so a later retrieval never moves the boundary of the alert, surf and closure gates. A
+  // retrieval after it is kept as its own, later evaluation time for the wind limits only (wind_as_of); the limits read
+  // the HRRR only when it was retrieved by the time they are evaluated as of (windCheck), never on an undated one.
   const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
     .filter(Boolean).map(t => Date.parse(t) / 1000)));
+  const windAsOf = hrrr?.retrieved_at && Date.parse(hrrr.retrieved_at) > Date.parse(asOf) ? hrrr.retrieved_at : null;
   return {
     schema_version: 1, version: VERSION, region_id: intel.region_id, label: 'early, unproven', date, timezone: TZ,
-    issued_at: intel.generated_at, as_of: asOf,
+    issued_at: intel.generated_at, as_of: asOf, ...(windAsOf ? {wind_as_of: windAsOf} : {}),
     method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.'
       + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems.` : '')
       + (rainKept ? ' Rain: rain_mm is the same GFS run\'s precipitation in mm over the hour before each hour\'s time, a model forecast, not a radar or gauge reading.' : '')
@@ -438,7 +440,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       + (sst ? ` Water: sst is the daily feed's satellite sea surface temperature analysis (${sst.name}) for ${sst.sample_at}, every water cell within ${SST_NEAR_KM} km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth.` : '')
       + (cwf ? ` Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for ${Object.keys(cwf).join(', ')} as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf.` : '')
       + (near ? ` Nearer points: ${near.points.join(', ')} are the same runs' hours at the ${NEAR_REGION} feed's near-shore points (sources.near_intelligence), for the places nearer to them than to this region's points.` : '')
-      + (hrrr ? ` HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run ${hrrr.run}, last step ${hrrr.last_step}) at the same coordinates' sea cell for ${Object.keys(hrrr.points).join(', ')}: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval does not move as_of, and the limits read it only for a run started by as_of.` : ''),
+      + (hrrr ? ` HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run ${hrrr.run}, last step ${hrrr.last_step}) at the same coordinates' sea cell for ${Object.keys(hrrr.points).join(', ')}: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval (data_retrieved_at, retrieved_at) does not move as_of, and the limits read it only when it was retrieved by the time they are evaluated as of: as_of, or wind_as_of (the retrieval, later than as_of) for the wind limits alone.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},

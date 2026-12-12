@@ -131,6 +131,9 @@ export interface WaveSystems {at: string; total_ft: number; unlisted: number; fi
 export interface FrozenDay {
   /** `as_of`: the latest of the forecast issue and the day's alert and closure checks; a replay runs as of it. */
   version: string; date: string; issued_at: string; as_of?: string; direction: string;
+  /** Wave 2 hr: the HRRR retrieval when later than `as_of` (freezeDay): the wind limits alone are evaluated as of it, and
+   *  only when no replay time is given (windAsOfOf). Absent otherwise. */
+  wind_as_of?: string;
   models: {wind: {id: string; run: string}; waves: {id: string; run: string}};
   points: Record<string, {hours: DayHour[]}>;
   alerts: Record<string, {role: string; checked_at: string | null; status: string; alerts: {event: string; onset: string | null; ends: string | null}[]}>;
@@ -269,6 +272,9 @@ export interface SpotResult {
   where: {area: string; sector?: string; launch?: string} | null;
   fit: 'insufficient evidence'; evidence: 'limited' | 'insufficient';
   data_age_h: number | null;
+  /** Wave 2 hr: when later than `as_of`, the time the wind and gust limits were evaluated as of: the day's HRRR retrieval
+   *  (FrozenDay.wind_as_of). Every other gate stays as of `as_of`. Pier, boat and kayak answers only. */
+  wind_as_of?: string;
   data: {forecast_issued: string; wind_run: string; waves_run: string; alerts_checked: string | null; closures_checked: string | null;
     rules_checked: string | null; spots: string; day: string; local_surf: string | null; habitat: string | null; beach_alerts: string | null;
     /** Wave 2 e3: the bar estimate's source for a launch that crosses a regulated bar, when wired; else null. */
@@ -391,19 +397,33 @@ export function thunderCode(day: FrozenDay, point: string, hours: readonly DayHo
 }
 
 /**
+ * Wave 2 hr (AGE-2378): the time the wind and gust limits are evaluated as of. A given replay time (`inp.as_of`) bounds
+ * them as it bounds every gate. Otherwise the day's `as_of`, or its `wind_as_of` (the HRRR retrieval, when later): a
+ * separately shown, later evaluation time for the wind limits alone (SpotResult.wind_as_of); every other gate keeps as_of.
+ */
+export function windAsOfOf(inp: SpotInputs): string {
+  const asOf = inp.as_of ?? inp.day.as_of ?? inp.day.issued_at, w = inp.day.wind_as_of;
+  return !inp.as_of && w && Date.parse(w) > Date.parse(asOf) ? w : asOf;
+}
+
+/**
  * Wave 2 hr (AGE-2378): a trip's hours as its wind and gust limits read them: each hour's wind and gust raised to the HRRR
  * 3 km run's where that is higher (a missing GFS value stays missing, so the gate still fails closed on it), the words the
  * limit line adds, and `model(k)`, which names the HRRR run when the raised window's highest value is above GFS's. Off
  * (hours as given, no words) on a day frozen without HRRR. GFS alone, said so, at a point the run was not read for, or
- * when the run started after the replay time `asOf` (ms). Its retrieval time is not read: a run's hours are fixed, so a
- * later retrieval of a run started by the replay time is read (it never moves the day's as_of either: freezeDay).
+ * when the read has no retrieval time or was retrieved after `windAt` (ms, windAsOfOf): fail closed, so a replay never
+ * reads a model read it could not have had. A read retrieved after the gates' as-of `asOf` (ms) names its retrieval.
  */
-export function windCheck(day: FrozenDay, point: string, hours: readonly DayHour[], asOf: number): {hours: DayHour[]; words: string; model: (k: 'wind_kt' | 'gust_kt') => string} {
+export function windCheck(day: FrozenDay, point: string, hours: readonly DayHour[], asOf: number, windAt: number = asOf): {hours: DayHour[]; words: string; model: (k: 'wind_kt' | 'gust_kt') => string} {
   const x = day.hrrr, none = () => '';
   if (!x) return {hours: [...hours], words: '', model: none};
-  const run = `the 3 km HRRR (run ${x.run.slice(0, 13).replace('T', ' ')}Z)`;
-  if (!x.points?.[point]) return {hours: [...hours], words: ` (GFS alone: ${run} was not read at this forecast point)`, model: none};
-  if (!checkedBy(x.run, asOf)) return {hours: [...hours], words: ` (GFS alone: ${run} started after the replay time)`, model: none};
+  const ret = checkedBy(x.retrieved_at, Infinity) ? `${x.retrieved_at!.slice(0, 19).replace('T', ' ')}Z` : null;
+  const plain = `the 3 km HRRR (run ${x.run.slice(0, 13).replace('T', ' ')}Z)`;
+  if (!x.points?.[point]) return {hours: [...hours], words: ` (GFS alone: ${plain} was not read at this forecast point)`, model: none};
+  if (!ret) return {hours: [...hours], words: ` (GFS alone: ${plain} has no retrieval time)`, model: none};
+  if (!checkedBy(x.run, windAt)) return {hours: [...hours], words: ` (GFS alone: ${plain} started after the replay time)`, model: none};
+  if (!checkedBy(x.retrieved_at, windAt)) return {hours: [...hours], words: ` (GFS alone: ${plain} was retrieved ${ret}, after the replay time)`, model: none};
+  const run = checkedBy(x.retrieved_at, asOf) ? plain : `${plain.slice(0, -1)}, retrieved ${ret}, after the as-of)`;
   const up = (a: number | null, b: number) => (a === null ? null : Math.max(a, b));
   const out = hours.map(h => (h.hrrr ? {...h, wind_kt: up(h.wind_kt, h.hrrr.wind_kt), gust_kt: up(h.gust_kt, h.hrrr.gust_kt)} : h));
   const last = Date.parse(x.last_step) / 1000, hhmmOf = (h: DayHour) => h.t.slice(11, 16);
@@ -557,7 +577,9 @@ const DECISION: Record<Status, SpotDecision> = {pass: 'go', missing: 'cannot-rec
 function base(req: SpotRequest, inp: SpotInputs) {
   const asOf = inp.as_of ?? inp.day.as_of ?? inp.day.issued_at, at = Date.parse(asOf);
   const runs = [inp.day.models.wind.run, inp.day.models.waves.run].map(x => Date.parse(x));
-  return {asOf, at, common: {label: SPOT_LABEL, recipe: SPOT_RECIPE, mode: req.mode, date: req.date, as_of: asOf, target: req.target,
+  // Wave 2 hr: the wind limits' own evaluation time (pier, boat, kayak), shown beside as_of when it is later.
+  const windAt = windAsOfOf(inp), wind = req.mode !== 'shore' && windAt !== asOf ? {wind_as_of: windAt} : {};
+  return {asOf, at, windAt: Date.parse(windAt), common: {label: SPOT_LABEL, recipe: SPOT_RECIPE, mode: req.mode, date: req.date, as_of: asOf, ...wind, target: req.target,
     fit: 'insufficient evidence' as const, data_age_h: runs.every(Number.isFinite) ? r1((at - Math.min(...runs)) / 3600_000) : null}};
 }
 function dataOf(inp: SpotInputs, role: string, rulesChecked: string | null, surf: LocalSurf | null, beach: BeachAlertCheck | null = null, bar: BarInput | null = null,
@@ -832,7 +854,7 @@ function entranceGate(chk: EntranceCheck | null, req: {date: string}, at: number
  *  fuel, no boat range), is held to its sustained-wind and sea limits and, whatever they are, never goes at Small Craft
  *  Advisory strength. */
 export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): SpotResult {
-  const {at, common} = base(req, inp);
+  const {at, windAt, common} = base(req, inp);
   const kayak = req.mode === 'kayak';
   const rules = rulesGate(inp.rules, req.species, req.date);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
@@ -925,7 +947,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
       const wx = storm.status === 'pass' ? `; ${storm.why}` : '';
       // Wave 2 hr: the wind and gust limits read the higher of GFS and the HRRR run each hour it covers (wh); the harbor and
       // bar checks keep the GFS hours (their wind is read with its direction).
-      const wc = windCheck(inp.day, c.forecast_point, hours, at), wh = wc.hours;
+      const wc = windCheck(inp.day, c.forecast_point, hours, at, windAt), wh = wc.hours;
       if (req.mode === 'kayak') {
         const up = epochAt(inp.day, c.forecast_point, s + half), back = epochAt(inp.day, c.forecast_point, ret);
         if (up === null || back === null || sunAltitude(up, c.centre) < SUNRISE_ALT || sunAltitude(back, c.centre) < SUNRISE_ALT) {
@@ -1049,7 +1071,7 @@ const LICENCE = 'no fishing licence is needed on a public pier (14 CCR 1.88); ev
  * and the licence rule; the owner's current status stays an unknown.
  */
 export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
-  const {at, common} = base(req, inp);
+  const {at, windAt, common} = base(req, inp);
   const pier = (inp.index.pier ?? []).find(p => p.id === req.place) ?? null;
   const surf = inp.local_surf?.[req.place] ?? null;
   const surfValid = !!surf && typeof surf.source === 'string' && surf.source.trim() !== '' && checkedBy(surf.issued_at, at) && Array.isArray(surf.hours);
@@ -1108,7 +1130,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
     const raw = hoursIn(inp.day, point, s, s + req.fish_min);
     if (!raw) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s}); continue; }
     // Wave 2 hr: the gust limit reads the higher of GFS and the HRRR run each hour it covers.
-    const wc = windCheck(inp.day, point, raw, at), hours = wc.hours;
+    const wc = windCheck(inp.day, point, raw, at, windAt), hours = wc.hours;
     if (hours.some(h => h.gust_kt === null)) { cands.push({status: 'missing', why: ['the forecast has no gust value for part of your free time'], s}); continue; }
     const gust = Math.max(...hours.map(h => h.gust_kt!));
     if (gust > req.max_gust_kt) {

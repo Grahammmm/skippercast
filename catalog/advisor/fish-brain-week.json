@@ -9,6 +9,7 @@
  "region_id": "morro-bay",
  "issued_at": "2026-12-12T04:40:59Z",
  "as_of": "2026-12-12T05:36:04Z",
+ "wind_as_of": "2026-12-12T05:36:14Z",
  "sources": {
   "intelligence": {
    "path": "feeds/regions/morro-bay/intelligence.json",
@@ -1322,7 +1323,7 @@
    }
   }
  },
- "method": "Today plus the next 6 Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it. Wave systems at avila: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), as in freezeDay. Rain: rain_mm is the GFS run's precipitation in mm over the hour before each hour's time, as in freezeDay. Weather code: wx_code is the GFS run's WMO weather code for each hour, as in freezeDay. HRRR: hrrr is the daily feed's NOAA HRRR 3 km wind and gust (run 2026-12-12T00:00:00Z, last step 2026-12-14T00:00:00Z) on the hours it covers, as in freezeDay (its retrieval does not move as_of).",
+ "method": "Today plus the next 6 Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it. Wave systems at avila: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), as in freezeDay. Rain: rain_mm is the GFS run's precipitation in mm over the hour before each hour's time, as in freezeDay. Weather code: wx_code is the GFS run's WMO weather code for each hour, as in freezeDay. HRRR: hrrr is the daily feed's NOAA HRRR 3 km wind and gust (run 2026-12-12T00:00:00Z, last step 2026-12-14T00:00:00Z) on the hours it covers, as in freezeDay (its retrieval does not move as_of; one later than as_of is wind_as_of, the wind limits' own evaluation time).",
  "dates": [
   {
    "date": "2026-12-11",
