@@ -12,6 +12,8 @@
 
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
+- Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
+
 - Port pages now suggest a trip for your fishing style. Check local launches, shore access, protected areas and the harbor entrance, then open the map for that port.
 
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
