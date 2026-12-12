@@ -8,9 +8,61 @@ const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json'), 'southern-california': read('../regions/southern-california/region.json')};
 globalThis.DEPLOYMENT = {allowed_origins: []};
 const {portWeather} = await import('../server/advisor/pages/port-weather.ts');
+const {fishingOutlook, FISHING_MODES} = await import('../server/advisor/pages/fishing-score.ts');
 const NOW = Date.parse('2026-09-28T19:00:00Z');
 const iso = ms => new Date(ms).toISOString();
 const current = deps => portWeather(REGIONS['morro-bay'], 'morro-bay', '2026-09-28', NOW, deps);
+
+test('hourly guides separate tide, light, fading local evidence and exposure by mode', async () => {
+  const {air, sources, deps} = planningWeather(NOW), hour = 3600000;
+  const ctx = {id: 'morro-bay', date: '2026-09-28', sunrise: new Date(NOW - 6 * hour), sunset: new Date(NOW + 5 * hour)};
+  const readOutlook = async (mode, key = 'halibut', age) =>
+    fishingOutlook({...ctx, weather: await current(deps)}, mode, {key, age});
+  sources.tides.data.predictions = [-2, 4, 10].map((n, i) =>
+    ({type: i === 1 ? 'H' : 'L', time: iso(NOW + n * hour), height_ft: i === 1 ? 4 : 1}));
+  const {hours} = await readOutlook('boat');
+  assert.equal(hours.length, 12);
+  assert.equal(hours[8].water, 1.5, 'hour midpoint 90 minutes before high water');
+  assert.ok(hours[11].water < hours[8].water, 'smaller on the falling tide');
+  assert.deepEqual(hours.filter(h => h.light).map(h => (h.at - NOW) / hour), [-6, -5, 3, 4]);
+  assert.ok((await readOutlook('boat', 'rockfish')).hours[8].water < hours[8].water);
+  const bonus = async age => (await readOutlook('boat', 'halibut', age)).hours[6].recent;
+  assert.ok(await bonus(0) > await bonus(5) && await bonus(5) > 0);
+  assert.equal(await bonus(-1), 0);
+  assert.equal(await bonus(10), 0);
+  assert.equal((await readOutlook('boat', 'halibut', 0)).hours[5].recent, 0, 'no report into an earlier hour');
+  for (const mode of ['shore', 'pier', 'kayak']) assert.equal((await readOutlook(mode, 'halibut', 0)).recent, 0);
+  air.hourly.visibility[0] = 500;
+  assert.ok((await readOutlook('boat')).hours[6].value < hours[6].value);
+  air.hourly_units.visibility = 'mi';
+  assert.ok((await readOutlook('boat')).hours[6].partial, 'no visibility from the wrong unit');
+  air.hourly_units.visibility = 'm';
+  air.hourly.visibility[0] = 16000;
+  air.hourly.weather_code[0] = 45;
+  assert.ok((await readOutlook('boat')).hours[6].value <= 3, 'fog code survives conflicting visibility');
+  air.hourly.weather_code[0] = 0;
+  air.hourly.wind_speed_10m[0] = 9;
+  air.hourly.wind_gusts_10m[0] = 11;
+  const boat = (await readOutlook('boat')).hours[6];
+  assert.ok(boat.penalty > 0 && (await readOutlook('kayak')).hours[6].penalty > boat.penalty);
+  sources.tides.data.predictions.push({...sources.tides.data.predictions[1], height_ft: 6});
+  assert.equal((await readOutlook('boat')).hours[8].water, 0, 'conflicting tide heights');
+  sources.tides.data.predictions.pop();
+  sources.tides.data.station = '9410170';
+  assert.ok((await readOutlook('boat')).hours.every(h => h.water === 0));
+  sources.tides.data.station = '9412110';
+  sources.tides.data_retrieved_at = iso(NOW - 40 * hour);
+  assert.ok((await readOutlook('boat')).hours.every(h => h.water === 0));
+  sources['alerts-PZZ645'].data.alerts = [{event: 'Small Craft Advisory'}];
+  for (const mode of FISHING_MODES) {
+    const outlook = await readOutlook(mode, 'halibut', 0);
+    assert.ok(outlook.hours.every(h => h.value >= 0 && h.value <= 3));
+    assert.ok(outlook.value <= 3);
+  }
+  const missing = await current({clock: () => NOW, feeds: async () => null});
+  assert.ok(missing.hourly.every(h => h.comfort === null));
+  assert.ok(fishingOutlook({...ctx, weather: missing}, 'boat').hours.every(h => h.value > 0 && h.value <= 6));
+});
 
 test('each fact keeps its own station and clock, with no fallback to another location', async () => {
   const {sources, intel, deps} = planningWeather(NOW);

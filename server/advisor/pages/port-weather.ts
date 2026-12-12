@@ -2,7 +2,7 @@
 // marine zones and station identities. Unavailable inputs never become calm.
 import {advisoriesFrom, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
-import {advisorBarWindow, BAR_PORTS} from '../answers/bar.ts';
+import {advisorBarWindow, BAR_PORTS, tideEvents} from '../answers/bar.ts';
 import {forecastClock, forecastDeadline} from '../answers/forecast-clock.ts';
 import {ALERT_CHECK_MAX_HOURS, alertCheckCurrent} from '../score/best-bets.ts';
 import {dailyFeed, intelligenceFeed, feedReader, type FeedReader} from '../data/feeds.ts';
@@ -110,7 +110,8 @@ export async function portWeather(region: Region, port: string, date: string, no
       [h.chop, h.other_wind, h.other_sea].every(v => v === null || v >= 0);
     const complete = valid && code !== null && Number.isInteger(code) && code >= 0 && code <= 99 &&
       rain !== null && rain >= 0 && temp !== null;
-    return {h, complete, rain, temp, thunder: code !== null && THUNDER.has(code)};
+    return {h, complete, rain, temp, visibility: sample(at, 'visibility', 'm'),
+      fog: code === 45 || code === 48, thunder: code !== null && THUNDER.has(code)};
   };
   const observations = await readings(daily, area?.stations, region, location, now, read);
   const regulated = BAR_PORTS.has(port);
@@ -159,17 +160,36 @@ export async function portWeather(region: Region, port: string, date: string, no
   // A planning index, not a probability. Rate the two hours shown in the facts,
   // using the shared ride rubric and a small, disclosed wet/cold/hot penalty.
   const thunder = remaining.some(b => b.thunder);
-  const score = ({h, complete, rain, temp}: ReturnType<typeof hourAt>) => {
-    if (!checked || !complete || !next?.day || next.ride === 'unknown' || rain === null || temp === null) return null;
-    const rating = rateComfort(h);
-    if (!rating) return null;
-    const long = h.swell! >= LONG_PERIOD_SWELL.height && h.swell_period! >= LONG_PERIOD_SWELL.period;
-    const cap = warnings.length || thunder ? THRESHOLDS.capHazard : long || clock.stale.length || next.ride === 'bumpy' ? THRESHOLDS.capLimited : 10;
-    return {value: Math.max(0, Math.min(cap, rating.score - Number(rain > 0) - Number(temp < 50 || temp > 80))),
-      limited: rating.limited || clock.stale.length > 0};
-  };
-  const scores = next?.hours.map(score) ?? [];
-  const comfort = scores.length && scores.every(n => n !== null) ? Math.floor(Math.min(...scores.map(n => n.value))) : null;
+  // Keep conflicting turns as unknown boundaries. Dropping one could
+  // make the turns either side look like one long rising or falling tide.
+  const extrema = new Map<number, [number, 'H' | 'L', number]>();
+  for (const {at, type, heightFt} of tideEvents({sources: {tides: observations.tides}})) {
+    const when = stationClock(at) / 1000;
+    if (!Number.isFinite(when)) continue;
+    const prior = extrema.get(when);
+    const conflict = prior && (prior[1] !== type || prior[2] !== heightFt);
+    extrema.set(when, [when, type, conflict ? NaN : heightFt]);
+  }
+  const turns = [...extrema.values()].sort((a, b) => a[0] - b[0]);
+  const hourly = blocks.flatMap(block => [0, 1].map(i => {
+    const at = block.from + i * HOUR;
+    const row = block.hours[i], h = row?.h;
+    const rating = h && rateComfort(h);
+    const long = !!h && (h.swell ?? 0) >= LONG_PERIOD_SWELL.height && (h.swell_period ?? 0) >= LONG_PERIOD_SWELL.period;
+    const limited = !!rating?.limited || clock.stale.length > 0;
+    const cap = warnings.length || thunder || row?.thunder ? THRESHOLDS.capHazard :
+      long || clock.stale.length || block.ride === 'bumpy' ? THRESHOLDS.capLimited : 10;
+    const value = checked && row?.complete && block.day && block.ride !== 'unknown' &&
+      rating && row.temp !== null && row.rain !== null ? Math.floor(Math.max(0, Math.min(cap,
+        rating.score - Number(row.rain > 0) - Number(row.temp < 50 || row.temp > 80)))) : null;
+    const sample = [at / 1000, rating?.wind ?? h?.wind ?? null, rating?.gust ?? h?.gust ?? null,
+      h?.wind_from ?? null, rating?.sea ?? h?.sea ?? null, h?.sea_period ?? null,
+      h?.swell ?? null, h?.swell_period ?? null, row?.visibility ?? null] as const;
+    return {at, comfort: value, limited, sample, fog: row?.fog ?? false,
+      rough: block.ride === 'rough', thunder: row?.thunder ?? false};
+  }));
+  const scores = next ? hourly.filter(h => h.at >= next.from && h.at <= next.to) : [];
+  const comfort = scores.length === 2 && scores.every(h => h.comfort !== null) ? Math.min(...scores.map(h => h.comfort!)) : null;
   // The edge and the on-device reminder must both stop using a verdict
   // when its evidence expires, even between two forecast hours.
   const checkedAt = checked ? advisoryCheckTime(daily?.sources, zones) : null;
@@ -184,7 +204,7 @@ export async function portWeather(region: Region, port: string, date: string, no
       if (end >= now) validUntil = Math.min(validUntil, end);
     }
   }
-  return {forecastZone, blocks, remaining, warnings, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s?.limited),
+  return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
     waters,
     airAt, airF: air === null ? null : Math.round(air),
     modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,

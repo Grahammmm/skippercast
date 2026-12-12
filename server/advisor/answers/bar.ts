@@ -35,7 +35,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const OFFSET_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 
 /** The daily feed's tide highs and lows (all of them, so a bracket across midnight works); nothing when the source is not ok. */
-function tideEvents(daily: unknown): TideEvent[] {
+export function tideEvents(daily: unknown): TideEvent[] {
   const tides = isRecord(daily) && isRecord(daily.sources) ? daily.sources.tides : null;
   if (!isRecord(tides) || tides.status !== 'ok' || !isRecord(tides.data) || !Array.isArray(tides.data.predictions)) return [];
   const events: TideEvent[] = [];

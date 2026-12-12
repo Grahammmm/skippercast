@@ -24,7 +24,13 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.locator('main')).not.toContainText(/Rita G|Sea Wolf/);
   await expect(page.locator('a[href="/boats/e2e-rita-g"]')).toHaveCount(0);
   await expect(page.getByRole('link', {name: 'Ask Fishing Friend'})).toHaveAttribute('href', '/chat.html');
-  await page.getByText('How we know', {exact:true}).click();
+  const ratings = page.locator('.adv-port-ratings div:visible');
+  await expect(ratings).toHaveCount(2);
+  await expect(ratings.first()).toHaveText(/Fishing\d+\/10/);
+  await expect(ratings.last()).toHaveText(/Comfort–\/10/);
+  await page.getByRole('link', {name: 'What went into the fishing outlook?'}).click();
+  await expect(page.locator('#score-basis')).toBeVisible();
+  await expect(page.locator('#score-basis')).toContainText('RecFIN CTE001');
   await expect(page.getByRole('link', {name: 'NWS marine forecast and alerts'})).toBeVisible();
   await page.getByText('How we know', {exact:true}).click();
   const seasons = page.getByRole('region', {name: 'Species and seasons'});
@@ -37,6 +43,8 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.locator('[data-port-map]')).toHaveAttribute('href', morroMap);
   await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
   await page.reload();
+  await expect(ratings).toHaveCount(2);
+  await expect(ratings.first()).toHaveAttribute('data-trip-for', 'pier');
   await expect(page.locator('[data-port-map]')).toHaveJSProperty('href', new URL(morroMap + '&profile=shore', page.url()).href);
   await page.getByRole('region', {name: 'Plan the trip'}).getByRole('link', {name: 'Open the Morro Bay map'}).click();
   await expect(page).toHaveURL(/\/map\?region=morro-bay&port=morro-bay/);
@@ -133,8 +141,11 @@ test('a good-day watch is opt-in, reversible and local to one port and this brow
   await page.clock.runFor(1001);
   await expect(result).toContainText('Refresh to check');
   await expect(status).toContainText('Refresh to check');
-  // This fixture has no forecast. Expiry still leaves the NWS link usable.
-  await expect(page.locator('.adv-today a')).toHaveAttribute('href', /zoneid=PZZ645/);
+  // Even without weather, daylight changes the hourly score. Keep the
+  // forecast link and the dated seasonal number after the hours expire.
+  await expect(page.locator('.adv-today a[href*="zoneid=PZZ645"]')).toBeVisible();
+  await expect(page.locator('[data-port-expired] span:visible')).toHaveText(/Fishing · \d+\/10 · Seasonal reference/);
+  await expect(page.locator('[data-port-forecast]')).toHaveCount(0);
   await page.reload();
   await expect(watch).toBeChecked();
   await expect(result).toBeVisible();
@@ -167,6 +178,8 @@ test('an open or restored tab retires all favorable weather even without a saved
   for (const restored of [false, true]) {
     if (restored) await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
     await expect(page.locator('[data-port-expired] a')).toBeVisible();
+    await expect(page.locator('[data-port-expired] span:visible')).toHaveText(/Fishing · \d\/10 · Seasonal reference.*2026-09/);
+    await expect(page.locator('#score-basis')).toHaveCount(0);
     await expect(forecast).toHaveCount(0);
     await expect(page.locator('main')).not.toHaveText(/Wind and waves look manageable/, {useInnerText: true});
     await expect(page.locator('.adv-cautions a[href="https://www.weather.gov/marine/"]')).toBeVisible();
