@@ -682,7 +682,9 @@ export const SURFACE_SOURCE_SHA256 = {
   // SC2052-02: app.css changes only the mobile profile chip width rules (.app-profile .ui-chip sizing, landscape switch basis); no colour, opacity, backing or text role changed. Rebound from the final bytes.
   // R8 t_febd442e (phone status column): app.css changes only the phone .app-presentation top offset (max of the old offset and the measured top-strip height); no colour, opacity, backing or text role changed. Rebound from the final bytes.
   // AGE-2481 (phone Look for face): app.css adds only rules scoped to .app-rail-look/.app-rail-pick/.app-rail-face, using the select's existing --text and --muted on --panel-2 with the --line-strong border; no colour, opacity, backing or text role changed. Rebound from the final bytes.
-  "appCss": "4c40a363e6c9cd23c87d717cdf38b5d1c3fc942813518553f306d74ac1bde434",
+  // AGE-3645 app.css appends .map-entry rules for the initial HTML only. The app removes
+  // that entry before mounting. Existing surfaces, text roles and source lines are unchanged.
+  "appCss": "85e808b98a596a96ef70ece551026e0e592ca6dd49da413f4f84624563bbe76a",
   // SCA-479: app.css drops only the earlier of two byte-identical phone account-trigger blocks (five lines, after the skip-link rules); the cited legend lines and every contrast role are unchanged. Rebound from the final bytes.
   // SC1407-15: one decorative dashed route swatch; existing text roles/backing unchanged. Later citations shift by one.
   // UXFIX-10 only appends a scoped .app-account[data-top] block at the end of app.css (the phone top-card account button: icon size, hidden label, open-state text/panel colour, z-index);
