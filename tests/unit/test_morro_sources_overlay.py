@@ -151,6 +151,73 @@ def test_pinned_metre_pair_credits_only_the_actual_source(metric, capsys):
     assert page.read_bytes() == original
 
 
+@pytest.fixture
+def metre_commit(metric):
+    """Real git blobs, contour publication and overlay. The catalogue collector is the fixture above."""
+    from tests.unit.test_morro_stage_controller import commit, git
+    from scripts.relief import morro_stage_preview as preview
+
+    root, _, page, docs = metric
+    git(root, 'init', '-q')
+    docs['catalogue']['sources'][0]['reviewed_at'] = '2026-09-01'
+    config = {'id': 'morro-bay', 'bounds': docs['pointer']['bounds']}
+    previous = overlay.register.render(overlay.register.collect(root))[0]
+    page.write_text(overlay.register.splice(page.read_text(), previous))
+    base = commit(root, {overlay.INPUTS['catalogue']: json.dumps(docs['catalogue']),
+                         'regions/morro-bay/region.json': json.dumps(config)}, 'prior data')
+    _args(metric)
+    (root / preview.CONTOURS).parent.mkdir(parents=True)
+    (root / preview.CONTOURS).write_text(json.dumps(docs['detail']))
+    depths.publish_depth_contours(root, config, (root / overlay.INPUTS['detail']).parent,
+                                  {'relief': docs['catalogue']['sources'][0]})
+    pins = {key: sha256((root / path).read_bytes()).hexdigest() for key, path in overlay.INPUTS.items()}
+    html, _ = overlay.render(root, pins)
+    page.write_bytes(html)
+    return root, base, commit(root, {}, 'metre replacement')
+
+
+def test_scope_admits_only_the_exact_generated_morro_page(metre_commit):
+    from scripts.relief import morro_stage_controller as controller
+    from tests.unit.test_morro_stage_controller import commit
+
+    root, base, sha = metre_commit
+    assert set(controller.scope(root, base, sha)) == controller.DATA_PATHS | {'dist/sources.html'}
+    page = root / 'dist/sources.html'
+    actual = page.read_bytes()
+    page.write_bytes(actual.replace(b'Credit &amp; relief', b'Unreviewed credit'))
+    with pytest.raises(controller.HoldError, match='could not verify'):
+        controller.scope(root, base, sha)  # dirty work tree
+    forged = commit(root, {}, 'unreviewed inside the generated block')
+    with pytest.raises(controller.HoldError, match='generated Sources page'):
+        controller.scope(root, base, forged)
+    outside = commit(root, {'dist/sources.html': actual + b'outside'}, 'unreviewed outside the block')
+    with pytest.raises(controller.HoldError, match='outside the generated register block'):
+        controller.scope(root, base, outside)
+
+
+@pytest.mark.parametrize('name', ['overview', 'detail'])
+def test_scope_binds_metre_credits_to_both_published_contours(metre_commit, name):
+    from scripts.relief import morro_stage_controller as controller
+    from tests.unit.test_morro_stage_controller import commit
+
+    root, base, _ = metre_commit
+    path = overlay.INPUTS[name]
+    forged = commit(root, {path: (root / path).read_bytes() + b' '}, 'different projection')
+    with pytest.raises(controller.HoldError, match='published contours differ'):
+        controller.scope(root, base, forged)
+
+
+def test_feet_candidate_cannot_attach_a_metre_register(metre_commit):
+    from scripts.relief import morro_stage_controller as controller
+    from tests.unit.test_morro_stage_controller import commit
+
+    root, base, _ = metre_commit
+    path = overlay.INPUTS['detail']
+    forged = commit(root, {path: json.dumps(_contours(['relief']))}, 'unrelated release')
+    with pytest.raises(controller.HoldError, match='requires a metre replacement'):
+        controller.scope(root, base, forged)
+
+
 def test_metre_credits_survive_the_central_review_date_projection(metric, capsys):
     docs = metric[-1]
     pointer = docs['pointer']
