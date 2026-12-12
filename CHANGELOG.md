@@ -2,13 +2,15 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): every beach and pier can now be asked for jacksmelt (under "Change what was assumed", Fish). Its new driver card is typed from CDFW's Jacksmelt Enhanced Status Report pages (read 2026-12-11): depth, habitat (bays, kelp canopy, sandy beaches; third on CDFW's Santa Cruz-San Luis Obispo beach surveys), how anglers fish for them (sabiki jigs, squid strips under a float, metal lures, flies) and the fall-to-spring spawning peak; when they bite best, tide and light stay unknown, and the answer says so. The rules table has no jacksmelt row yet, so a jacksmelt answer is never a go until one is added and confirmed. Jacksmelt joins the finfish the Morro Bay SMRMA rule allows north of its line; that finfish list was re-read and now counts from 2026-12-12 00:40 UTC. The FB03 catalog moves to fb03-catalog-v5 (13 targets, 1,638 choices). Early, unproven.
+
 - Fish Brain (admin preview): the Morro Bay T-piers, Anchor Memorial Park Pier and the Morro Bay jetties can now answer striped bass, cabezon and kelp greenling the way they already answer surfperch and rockfish. Morro Bay SMRMA allows recreational take of finfish north of 35° 19.700' N, and all three are finfish (14 CCR 1.46), but the reviewed list of finfish predated them, so those answers stopped at "touches Morro Bay SMRMA". The three count from the definition's review time (11 Dec, 23:25 UTC), so the served day changes at the next re-freeze and earlier replays keep their answers. A test now fails if a beach or pier offers a fish neither list names. Early, unproven.
 
 - Fish Brain (admin preview): answers for nearshore rockfish, cabezon and kelp greenling from a rocky shore, jetty or breakwater, and the skiff and kayak answers from a launch, now say what the fish eat (the driver card's bait words); a launch answer also gives the card's depth words (for example gopher rockfish mostly 30-120 ft) and, under Details, the measured stomach studies (gopher rockfish caught from boats at Piedras Blancas and Point Buchon). Beach answers already carried their bait with the tide and light advice. Advice only: no answer changes its call. Early, unproven.
 
 - Port pages open the map with the fishing style you chose on this device. The port layout loads only when you visit a port.
 
-- For crew changes, tell the Text Advisor “Add crew” or “Remove crew” and give one number in the same message. In web chat, give your number with your text request or in your next reply within ten minutes.
+- Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
 
@@ -17,6 +19,8 @@
 - Gated species pages put release guidance first for yelloweye, cowcod, bronzespotted and quillback rockfish. They skip fishing tips, reported locations and group limits for those fish. The rules card now shows recurring February 29 dates correctly.
 
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
+
+- At double text size on a narrow phone, the language link and long species names now wrap without making the page scroll sideways.
 
 - Fish Brain (admin preview): a rocky shore, a jetty or a breakwater can now be asked for kelp greenling (under "Change what was assumed", Fish). Its new driver card is typed from CDFW's Marine Species Portal kelp greenling page (read 2026-12-11): depth, habitat (rocky coasts, jetties, kelp beds), what they eat and the September-December spawn; season, water temperature, tide and light stay unknown, and no measured California stomach study was found, which the answer says. The rules gate reads kelp greenling's own rows, so a closed or unconfirmed row is never a go. The FB03 catalog moves to fb03-catalog-v4 (12 targets, 1,512 choices). Early, unproven.
 
@@ -312,6 +316,8 @@
 - SC0237-04: the trip planner refuses what the Chart and the GPX check refuse. Saving a waypoint from a Chart tap and Add to trip on a habitat or survey place now decline a place that is not checked, inside a protected area or within the 70 m planning margin of one, with the same one-line reason ("Not saved: 40 m from …"), and add nothing; a place already in the plan is checked again each time it is added. A clear place is added as before, and adding it twice still adds it once.
 
 - The Kayak launch list is asked for again after its response body fails in transit; only a malformed file stays remembered as the answer (#1540).
+
+- For crew changes, tell the Text Advisor “Add crew” or “Remove crew” and give one number in the same message. In web chat, give your number with your text request or in your next reply within ten minutes.
 
 - The Text Advisor now holds a Comfortable day at Bumpy, and says why, when some listed hours have no forecast or the marine alert check is incomplete, as the brief holds those days at Marginal; days that were already Bumpy, Rough or Unknown read as before, and an advisory still makes a day Rough (#1547).
 

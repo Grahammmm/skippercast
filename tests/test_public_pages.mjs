@@ -87,9 +87,14 @@ test('search metadata, map and server HTML are localized without stronger claims
         const title = lang === 'en' ? `${name} fishing conditions` : `Condiciones de pesca en ${name}`;
         assert.ok(page.includes(`<title>${title} · SkipperCast</title>`));
         assert.ok(page.includes(`<h1>${title}</h1>`));
+        assert.ok(page.includes(lang === 'es' ? 'Sin temporadas locales confirmadas' : 'No current local seasons confirmed'));
+        assert.ok(!page.includes('adv-state-unknown'), 'missing rules get one notice instead of identical badges');
+        if (id === 'noyo-harbor') assert.match(page, /name="robots" content="noindex"/);
         assert.ok(page.includes(`<link rel="canonical" href="${origin}/ports/${id}${lang === 'es' ? '?lang=es' : ''}">`));
         assert.match(page, /hreflang="en"/); assert.match(page, /hreflang="es"/);
-        assert.ok(page.includes(`href="/map?region=${region}&amp;port=${id}"`));
+        const center = read('../catalog/home-ports.json').ports.find(p => p.id === id).match;
+        const view = encodeURIComponent(`${center.join(',')},12`);
+        assert.ok(page.includes(`href="/map?region=${region}&amp;port=${id}&amp;view=${view}"`));
         assert.ok(page.includes(lang === 'en' ? `Open the ${name} map` : `Abrir el mapa de ${name}`));
         const desc = page.match(/<meta name="description" content="([^"]*)">/)[1];
         assert.doesNotMatch(`${title} ${desc}`, /\b(?:go|confidence|best|bite|biting|hotspot|odds|chance)\b|%|guarantee/i);
@@ -127,6 +132,24 @@ test('canonical aliases redirect safely, unknowns do not echo, duplicates are re
   } finally { sql.close(); }
 });
 
+test('an active warning after the last chart block still leads, even with the forecast down', async () => {
+  const {sql, db} = advisorDatabase();
+  const late = structuredClone(daily);
+  late.sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning', onset: '2026-09-29T02:00:00Z', ends: '2026-09-29T04:00:00Z'}];
+  pagesDeps.feeds = async url => /intelligence/.test(url) ? null : late;
+  try {
+    pagesDeps.clock = () => Date.parse('2026-09-29T03:15:00Z'); // 8:15pm PDT
+    const read = async () => (await get('/ports/morro-bay', {...pub, DB: db})).text();
+    const page = await read();
+    assert.match(page, /adv-port-verdict">Skip<\/strong> There’s a marine advisory/);
+    assert.match(page, /Gale Warning/);
+    assert.match(page, /2026-09-28.*8:15 PM PDT/);
+    pagesDeps.clock = () => Date.parse('2026-09-29T04:15:00Z');
+    const expired = await read();
+    assert.doesNotMatch(expired, /Gale Warning|adv-port-verdict">(?:Go|Skip)</);
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; sql.close(); }
+});
+
 test('conditions present cache; feed failure and expired run are noindex and never cached', async () => {
   const {sql, db} = advisorDatabase();
   const cache = fakeCache();
@@ -140,7 +163,8 @@ test('conditions present cache; feed failure and expired run are noindex and nev
     for (let i = 0; i < 2; i++) {
       const empty = await get('/ports/morro-bay', env), html = await empty.text();
       assert.equal(empty.status, 200); assert.equal(empty.headers.get('cache-control'), 'no-store');
-      assert.match(html, /name="robots" content="noindex"/); assert.match(html, /No forecast for today yet/);
+      assert.match(html, /name="robots" content="noindex"/); assert.match(html, /adv-port-unknown/);
+      assert.doesNotMatch(html, /class="adv-port-verdict">Go</);
       assert.equal(empty.headers.get('x-sc-cache'), 'miss'); assert.equal(cache.size, 0);
     }
     pagesDeps.feeds = async url => /intelligence/.test(url) ? {...intel, forecast: {models: {}}} : daily;

@@ -127,6 +127,8 @@ def stage_parser(name, module):
     add_common(parser)
     if callable(getattr(module, 'add_arguments', None)):
         module.add_arguments(parser)
+    if name.replace('-', '_') == 'nearshore_vectors':
+        parser.add_argument('--contour-set', choices=('m-v1',), help='Record the selected contour set for QA.')
     return parser
 
 
@@ -157,7 +159,12 @@ def run_module(name, module, argv):
 
     def plan(upstream):
         ctx.upstream = upstream
-        return module.plan(ctx) if callable(getattr(module, 'plan', None)) else receipts.Plan()
+        planned = module.plan(ctx) if callable(getattr(module, 'plan', None)) else receipts.Plan()
+        # The vector builder does not read or write contours. Bind the choice at the
+        # adapter so no-flag receipts keep their original producer digest and params.
+        if stage == 'nearshore_vectors' and args.contour_set is not None:
+            return receipts.Plan(planned.inputs, dict(planned.params, set=args.contour_set))
+        return planned
 
     run = receipts.StageRun(region=region, stage=stage, scope=args.scope, build=lambda out: module.build(ctx, out),
                             code_digest=digest, upstream=refs, plan=plan, target=getattr(module, 'TARGET', None))
