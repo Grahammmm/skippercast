@@ -451,7 +451,7 @@ dbTest('register_boat: only this sender can supply the boat details for the new 
     [message, {name: 'Another Example'}],
     [message, {port: 'port-san-luis'}],
     [message, {landing: 'Unknown'}],
-    [message, {instagram: '@other'}],
+    [message, {instagram: '@boat.example'}],
     [message, {booking_url: 'https://example.invalid/other'}],
     [message + ', booking https://example.invalid/first', {booking_url: 'https://example.invalid/second'}],
     [message + ', landing One, landing Two', {landing: 'Two'}],
@@ -462,7 +462,7 @@ dbTest('register_boat: only this sender can supply the boat details for the new 
     const denied = await run({...args, ...patch}, ctx(body, changes));
     assert.equal(denied.result.started, false, String(body));
     assert.equal(denied.actions, undefined);
-    assert.doesNotMatch(JSON.stringify(denied.result), /Example|Morro Bay|other|https:/);
+    assert.doesNotMatch(JSON.stringify(denied.result), /example|morro bay|another|https:/i);
   }
 
   for (const body of [message, 'Hi, I run the Sea Example out of Morro Bay. Can I send you my reports?',
