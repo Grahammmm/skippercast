@@ -147,7 +147,7 @@ export interface FrozenDay {
    *  (fish-brain-marine.ts). Absent in a day frozen before it. */
   cwf?: FrozenCwf;
   /** Wave 2 hr: the HRRR 3 km wind read; pier, kayak and boat limits read the higher of it and GFS (windCheck). Absent in
-   *  a day frozen before it or from a feed without it. */
+   *  a day frozen before it or from a feed without it. Its retrieval never moves `as_of`. */
   hrrr?: FrozenHrrr;
 }
 /** Wave 2 m2 (AGE-2378): what 14 CCR 632(b) allows in one protected area, as reviewed, by the area's DS582 short name.
@@ -395,14 +395,15 @@ export function thunderCode(day: FrozenDay, point: string, hours: readonly DayHo
  * 3 km run's where that is higher (a missing GFS value stays missing, so the gate still fails closed on it), the words the
  * limit line adds, and `model(k)`, which names the HRRR run when the raised window's highest value is above GFS's. Off
  * (hours as given, no words) on a day frozen without HRRR. GFS alone, said so, at a point the run was not read for, or
- * when its retrieval is missing or after the replay time `asOf` (ms).
+ * when the run started after the replay time `asOf` (ms). Its retrieval time is not read: a run's hours are fixed, so a
+ * later retrieval of a run started by the replay time is read (it never moves the day's as_of either: freezeDay).
  */
 export function windCheck(day: FrozenDay, point: string, hours: readonly DayHour[], asOf: number): {hours: DayHour[]; words: string; model: (k: 'wind_kt' | 'gust_kt') => string} {
   const x = day.hrrr, none = () => '';
   if (!x) return {hours: [...hours], words: '', model: none};
   const run = `the 3 km HRRR (run ${x.run.slice(0, 13).replace('T', ' ')}Z)`;
   if (!x.points?.[point]) return {hours: [...hours], words: ` (GFS alone: ${run} was not read at this forecast point)`, model: none};
-  if (!checkedBy(x.retrieved_at, asOf)) return {hours: [...hours], words: ` (GFS alone: ${run} was retrieved after the replay time)`, model: none};
+  if (!checkedBy(x.run, asOf)) return {hours: [...hours], words: ` (GFS alone: ${run} started after the replay time)`, model: none};
   const up = (a: number | null, b: number) => (a === null ? null : Math.max(a, b));
   const out = hours.map(h => (h.hrrr ? {...h, wind_kt: up(h.wind_kt, h.hrrr.wind_kt), gust_kt: up(h.gust_kt, h.hrrr.gust_kt)} : h));
   const last = Date.parse(x.last_step) / 1000, hhmmOf = (h: DayHour) => h.t.slice(11, 16);

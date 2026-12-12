@@ -2,10 +2,11 @@
 // Contracts: (1) the day freeze keeps the daily feed's HRRR read on each hour the run covers at a forecast point with the
 // same coordinates and a sea cell: the step's value, or between two steps at most 3 h apart the higher of the two; nothing
 // past its last step, at a land cell, at other coordinates or from a feed without it ok (then the day freezes exactly as
-// before), and the week carries it too; (2) windCheck raises each hour's wind and gust to the HRRR's where higher, keeps a
-// missing GFS value missing, and reads GFS alone, saying so, at a point not read or when the read is dated after the
-// replay time; (3) a pier, kayak or boat trip whose HRRR wind or gust is over a limit is skipped naming the HRRR run, and a
-// go names which models its limit line read; (4) a day frozen without HRRR answers exactly as before. Offline.
+// before), and the week carries it too; its retrieval never moves the day's or week's as_of (the alert, surf and closure
+// gates' boundary), so a late retrieval changes no gate; (2) windCheck raises each hour's wind and gust to the HRRR's where
+// higher, keeps a missing GFS value missing, and reads GFS alone, saying so, at a point not read or for a run started after
+// the replay time; (3) a pier, kayak or boat trip whose HRRR wind or gust is over a limit is skipped naming the HRRR run,
+// and a go names which models its limit line read; (4) a day frozen without HRRR answers exactly as before. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -17,8 +18,10 @@ const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
 const {freezeDay, hrrrOf, HRRR_SOURCE} = await import('../scripts/advisor/freeze-fish-brain-day.mjs');
 const {freezeWeek} = await import('../scripts/advisor/freeze-fish-brain-week.mjs');
 const {evaluateSpot, windCheck} = await import('../server/advisor/fish-brain-spot.ts');
-const {ENTRANCE, LAUNCH_HOURS, SPOT_PRESETS} = await import('../server/advisor/fish-brain-spot-card.ts');
-await (await import('./_fish_brain_replay.mjs')).pinReplay();
+const {ENTRANCE, LAUNCH_HOURS, SPOT_PRESETS, SPOT_PLACES, fishBrainSpotCard} = await import('../server/advisor/fish-brain-spot-card.ts');
+const {useReplay, fishBrainWeekCard, readWeekAsk} = await import('../server/advisor/fish-brain-week.ts');
+const {replay1210, pinReplay} = await import('./_fish_brain_replay.mjs');
+await pinReplay();
 
 const RUN = '2026-12-08T12:00:00Z', LABEL = 'the 3 km HRRR (run 2026-12-08 12Z)';
 const HOUR = 3600;
@@ -71,12 +74,11 @@ test('wave 2 hr: the day freeze keeps the HRRR run on the hours it covers, the h
   assert.equal(day.date, '2026-12-10');
   assert.deepEqual(at('04:00')?.hrrr, {wind_kt: 20, gust_kt: 30});
   for (const h of north.filter(h => hhmm(h) > '04:00')) assert.ok(!Object.hasOwn(h, 'hrrr'), `${hhmm(h)}: past the last step`);
-  assert.match(day.method, / HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust \(run 2026-12-08T12:00:00Z, last step 2026-12-10T12:00:00Z\) at the same coordinates' sea cell for north, central, south, avila: .* A second model forecast, not an observation; its retrieval counts in as_of\.$/);
+  assert.match(day.method, / HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust \(run 2026-12-08T12:00:00Z, last step 2026-12-10T12:00:00Z\) at the same coordinates' sea cell for north, central, south, avila: .* A second model forecast, not an observation; its retrieval does not move as_of, and the limits read it only for a run started by as_of\.$/);
   assert.equal(day.as_of, DAY.as_of, 'a read retrieved before the other checks leaves as_of alone');
-  // The limits read it, so a retrieval after every other check is the replay time (else the read would be from its future).
+  // A retrieval after every other check is kept with its time and still leaves as_of (the gates' boundary) alone.
   const later = freezeDay(feedsOf(DAY, feedHrrr({over: {data_retrieved_at: '2026-12-08T19:50:00Z'}})));
-  assert.equal(later.as_of, '2026-12-08T19:50:00Z');
-  assert.equal(freezeDay(feedsOf(DAY, feedHrrr({status: 'error', over: {data_retrieved_at: '2026-12-08T19:50:00Z'}}))).as_of, DAY.as_of, 'a read not kept never moves it');
+  assert.deepEqual([later.as_of, later.hrrr.retrieved_at], [DAY.as_of, '2026-12-08T19:50:00Z']);
 });
 
 test('wave 2 hr: hrrrOf reads the higher of two steps between them, never across a gap over 3 h, and skips land or moved points', () => {
@@ -115,7 +117,7 @@ test('wave 2 hr: a feed without an ok HRRR read freezes exactly as before; the w
   }
   const week = freezeWeek(feedsOf(DAY, feedHrrr()));
   assert.equal(week.hrrr.run, RUN);
-  assert.match(week.method, / HRRR: hrrr is the daily feed's NOAA HRRR 3 km wind and gust \(run 2026-12-08T12:00:00Z, last step 2026-12-10T12:00:00Z\) on the hours it covers, as in freezeDay \(its retrieval counts in as_of\)\.$/);
+  assert.match(week.method, / HRRR: hrrr is the daily feed's NOAA HRRR 3 km wind and gust \(run 2026-12-08T12:00:00Z, last step 2026-12-10T12:00:00Z\) on the hours it covers, as in freezeDay \(its retrieval does not move as_of\)\.$/);
   const dated = week.dates.filter(d => d.points);
   assert.ok(dated.length >= 1);
   for (const d of dated) for (const p of Object.values(d.points)) for (const h of p.hours)
@@ -148,11 +150,68 @@ test('wave 2 hr: windCheck raises to the HRRR where higher, keeps a missing GFS 
   const notRead = withHrrr(() => ({wind_kt: 30, gust_kt: 40}), DAY, {points: {north: {name: 'n', latitude: 0, longitude: 0}}});
   const nr = windCheck(notRead, 'avila', pick(notRead), asOf);
   assert.deepEqual([nr.hours.map(h => h.gust_kt), nr.words], [pick(notRead).map(h => h.gust_kt), ` (GFS alone: ${LABEL} was not read at this forecast point)`]);
-  for (const retrieved_at of [null, '2026-12-08T19:47:29Z']) {
-    const late = withHrrr(() => ({wind_kt: 30, gust_kt: 40}), DAY, {retrieved_at});
-    const r = windCheck(late, 'avila', pick(late), asOf);
-    assert.deepEqual([r.hours.map(h => h.gust_kt), r.words], [pick(late).map(h => h.gust_kt), ` (GFS alone: ${LABEL} was retrieved after the replay time)`], String(retrieved_at));
+  // A run started after the replay time is never read; one started by it is, however late (or undated) its retrieval.
+  const after = withHrrr(() => ({wind_kt: 30, gust_kt: 40}), DAY, {run: '2026-12-08T19:47:29Z'});
+  const af = windCheck(after, 'avila', pick(after), asOf);
+  assert.deepEqual([af.hours.map(h => h.gust_kt), af.words], [pick(after).map(h => h.gust_kt), ' (GFS alone: the 3 km HRRR (run 2026-12-08 19Z) started after the replay time)']);
+  for (const over of [{run: DAY.as_of}, {retrieved_at: null}, {retrieved_at: '2026-12-12T01:00:00Z'}]) {
+    const r = windCheck(withHrrr(() => ({wind_kt: 30, gust_kt: 40}), DAY, over), 'avila', pick(hi), asOf);
+    assert.ok(r.hours.every(h => h.gust_kt === 40), JSON.stringify(over));
   }
+});
+
+test('wave 2 hr: a late HRRR retrieval moves no as_of and no gate across a real alert boundary (day and week)', async () => {
+  const LATE = '2026-12-12T01:00:00Z', NOW = Date.parse('2026-12-10T16:00:00Z');
+  // A strong HRRR over the whole day, so the read shows wherever a limit reads it.
+  const run = Date.parse(RUN) / 1000, steps = () => Array.from({length: 61}, (_, i) => [run + i * HOUR, 30, 45]);
+  const onTime = feedHrrr({steps}), late = feedHrrr({steps, over: {data_retrieved_at: LATE}});
+  const strip = d => ({...d, hrrr: {...d.hrrr, retrieved_at: null}, sources: {...d.sources, daily: {...d.sources.daily, sha256: ''}}});
+  const dayLate = freezeDay(feedsOf(DAY, late)), dayOn = freezeDay(feedsOf(DAY, onTime));
+  assert.deepEqual([dayLate.as_of, dayLate.hrrr.retrieved_at], [DAY.as_of, LATE]);
+  assert.deepEqual(strip(dayLate), strip(dayOn), 'the retrieval time (and the input it came in) is the only difference');
+  const weekLate = freezeWeek(feedsOf(DAY, late)), weekOn = freezeWeek(feedsOf(DAY, onTime)), weekNone = freezeWeek(feedsOf(DAY));
+  assert.deepEqual([weekLate.as_of, weekOn.as_of], [weekNone.as_of, weekNone.as_of], 'nor the week\'s');
+  assert.deepEqual(strip(weekLate), strip(weekOn));
+
+  // The served cards on the pinned day, with the frozen HRRR hours and block added.
+  const asks = SPOT_PLACES.flatMap(p => (p.kind === 'launch' ? [[p, undefined, undefined], [p, 'kayak', undefined]] : (p.fish ?? []).map(t => [p, undefined, t])));
+  const all = async () => Promise.all(asks.map(async ([p, mode, target]) => (await fishBrainSpotCard(null, NOW, p.id, mode, target ? {target} : undefined)).answers[0]));
+  const withRead = (d, frozen) => ({...d, hrrr: frozen.hrrr, points: Object.fromEntries(Object.entries(d.points).map(([n, p]) => [n,
+    {...p, hours: p.hours.map(h => { const x = frozen.points[n]?.hours.find(f => f.epoch === h.epoch)?.hrrr; return x ? {...h, hrrr: x} : h; })}]))});
+  const jetty = asks.findIndex(([p, , t]) => p.id === 'morro-bay-north-jetty' && t === 'cabezon');
+  const before = await all();
+  const r = replay1210();
+  try {
+    // The counterfactual (the late retrieval counted toward the as-of): the alert checks age past their limit, so the
+    // jetty's alert skip goes (to cannot-recommend without the HRRR read, to another answer with it).
+    useReplay({...r, day: {...r.day, as_of: LATE}});
+    const moved = await all();
+    assert.deepEqual([before[jetty].result.decision, moved[jetty].result.decision], ['skip', 'cannot-recommend'], 'the case crosses a real boundary');
+    useReplay({...r, day: {...withRead(r.day, dayLate), as_of: LATE}});
+    assert.notDeepEqual((await all())[jetty], before[jetty]);
+    useReplay({...r, day: withRead(r.day, dayOn)});
+    const on = await all();
+    useReplay({...r, day: withRead(r.day, dayLate)});
+    const after = await all();
+    assert.deepEqual(after, on, 'a late retrieval answers exactly as an on-time one');
+    assert.deepEqual(after[jetty], before[jetty], 'the jetty alert skip is unchanged');
+    const changed = after.filter((a, i) => JSON.stringify(a) !== JSON.stringify(before[i]));
+    assert.ok(changed.length > 0, 'the late read is still read by the limits');
+    for (const a of changed) assert.match(a.result.reasons.join(' | '), /3 km HRRR/, a.title ?? '');
+    const shore = asks.map(([p], i) => [p, i]).filter(([p]) => !['pier', 'jetty', 'breakwater', 'launch'].includes(p.kind));
+    assert.ok(shore.length > 0);
+    for (const [p, i] of shore) assert.deepEqual(after[i], before[i], `${p.id}: a shore answer is unchanged`);
+
+    // The week: the same answers from the late and the on-time week, and the jetty's 10 December call kept.
+    const ask = readWeekAsk({place: 'morro-bay-north-jetty', target: 'cabezon', days: null});
+    const card = async week => { const {served_at: _s, ...c} = await fishBrainWeekCard(null, NOW, ask, week); return c; };
+    const [cl, co] = [await card(weekLate), await card(weekOn)];
+    assert.deepEqual(cl, co);
+    assert.equal(cl.as_of, weekNone.as_of);
+    const movedWeek = await card({...weekLate, as_of: LATE});
+    const d10 = c => c.days.find(d => d.date === DAY.date);
+    assert.notDeepEqual(d10(movedWeek), d10(cl), 'the week crosses the same boundary when as_of moves');
+  } finally { useReplay(replay1210()); }
 });
 
 // Pier: the rain test's calm Cayucos Pier trip (go on the pinned day with a 40 kt gust limit).
