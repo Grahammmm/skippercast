@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const {nextWindow, profileFor, suggestedPrompts, VERDICT, HOW} = await import('../web/app/next-home.ts');
+const {nextWindow, profileFor, suggestedPrompts, VERDICT, HOW, whereFor, project, nearestPoint, mapLabel, labelPlaces, labelBox, MAP} = await import('../web/app/next-home.ts');
 const {shellFor} = await import('../server/routes/assets.ts');
 
 const days = [{day: '2026-12-10', weekday: 'Thu'}, {day: '2026-12-11', weekday: 'Fri'}, {day: '2026-12-12', weekday: 'Sat'}];
@@ -51,6 +51,36 @@ test('next_how: four choices in G\'s order; Pier reads with the shore profile', 
   assert.deepEqual(HOW.map(h => h.id), ['shore', 'pier', 'kayak', 'boat']);
   assert.equal(profileFor('pier'), 'shore');
   assert.equal(profileFor('boat'), 'boat');
+});
+
+test('next_where_by_how: a boat picks a named port; shore, pier and kayak start from location; a skipped How gets both (G 12-11 pick 01)', () => {
+  assert.deepEqual(['boat', 'shore', 'pier', 'kayak', null].map(whereFor), ['ports', 'nearby', 'nearby', 'nearby', 'both']);
+});
+
+test('next_map_tap: a tap on the Morro Bay dot picks Morro Bay, not Port San Luis 11 units away; a tap far from every dot picks none', () => {
+  const ports = [['morro-bay', [35.3667, -120.868]], ['port-san-luis', [35.1767, -120.76]], ['santa-barbara', [34.4, -119.69]]];
+  const points = ports.map(([, at]) => project(at));
+  const [mx, my] = points[0], [sx, sy] = points[1];
+  assert.equal(nearestPoint(points, mx, my), 0);
+  assert.equal(nearestPoint(points, mx + 2, my + 4), 0, 'a tap just south of Morro Bay, still nearer it');
+  assert.equal(nearestPoint(points, sx, sy), 1);
+  assert.equal(nearestPoint(points, 20, 20), -1);
+});
+
+test('next_map_labels: short names; every label stays on the map and no two labels on one line overlap', async () => {
+  assert.equal(mapLabel('Noyo Harbor · Fort Bragg'), 'Noyo Harbor');
+  assert.equal(mapLabel('Ventura / Channel Islands'), 'Ventura');
+  assert.equal(mapLabel('Morro Bay'), 'Morro Bay');
+  const {readFile} = await import('node:fs/promises');
+  const {ports} = JSON.parse(await readFile(new URL('../catalog/home-ports.json', import.meta.url), 'utf8'));
+  const points = ports.map(p => project(p.match)), labels = ports.map(p => mapLabel(p.name));
+  const places = labelPlaces(points, labels);
+  const boxes = points.map((point, i) => labelBox(point, labels[i], places[i]));
+  assert.ok(places.some(p => p.side === 'left') && places.some(p => p.dy > 0), 'the crowded south uses both moves');
+  for (const b of boxes) assert.ok(b.x >= 0 && b.x + b.w <= MAP.w, 'inside the map');
+  const clash = [];
+  boxes.forEach((a, i) => boxes.forEach((b, j) => { if (i < j && Math.abs(a.y - b.y) < 11 && a.x < b.x + b.w && b.x < a.x + a.w) clash.push([labels[i], labels[j]]); }));
+  assert.deepEqual(clash, []);
 });
 
 test('next_prompts: three per style, the spot filled in, none about bites or catches', () => {

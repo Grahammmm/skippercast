@@ -7,6 +7,57 @@ import type {DayVerdict} from '../brief/verdict.ts';
 import type {How} from './fishing-mode.ts';
 export {HOW, profileFor, type How} from './fishing-mode.ts';
 
+/**
+ * What the Where card leads with, by how they fish (G 12-11, AGE-2481 pick 01): a boat picks a named port; shore,
+ * pier and kayak start from "Use my location" (kayak goes with shore); a skipped How (null) offers both.
+ */
+export type WhereMode = 'ports' | 'nearby' | 'both';
+export const whereFor = (how: How | null): WhereMode => how === null ? 'both' : how === 'boat' ? 'ports' : 'nearby';
+
+/** The Where map: a plain California outline through the listed ports, north up. A drawing, not a chart. */
+export const MAP = {w: 390, h: 520, north: 42.2, south: 32.4, west: -125.0, east: -116.8} as const;
+export function project([lat, lon]: readonly [number, number]): [number, number] {
+  const kx = Math.cos(37.3 * Math.PI / 180);
+  const spanX = (MAP.east - MAP.west) * kx, spanY = MAP.north - MAP.south, scale = Math.min(MAP.w / spanX, MAP.h / spanY);
+  const x = (MAP.w - spanX * scale) / 2 + (lon - MAP.west) * kx * scale;
+  return [Math.round(x), Math.round((MAP.north - lat) * scale)];
+}
+
+/**
+ * The dot a tap means: the nearest one within `reach` map units, else -1. Morro Bay and Port San Luis sit 11 units
+ * apart, so with one tap circle per dot the later one won a tap on Morro Bay; the nearest dot wins instead.
+ */
+export function nearestPoint(points: readonly (readonly [number, number])[], x: number, y: number, reach = 24): number {
+  let best = -1, bestD = reach * reach;
+  points.forEach(([px, py], i) => { const d = (px - x) ** 2 + (py - y) ** 2; if (d <= bestD) { best = i; bestD = d; } });
+  return best;
+}
+
+/** The short name a map label shows: "Noyo Harbor · Fort Bragg" -> "Noyo Harbor", "Ventura / Channel Islands" -> "Ventura". */
+export const mapLabel = (name: string): string => name.split(/ [·/] /)[0]!;
+
+/**
+ * Where each label goes, in the given order: right of its dot unless it would leave the map or cover a label already
+ * placed, then left; where the coast crowds (Southern California) it may drop up to 12 units. Widths are estimated
+ * for the 11 px label font.
+ */
+export type LabelPlace = {readonly side: 'right' | 'left'; readonly dy: number};
+export const labelBox = ([x, y]: readonly [number, number], label: string, {side, dy}: LabelPlace) => {
+  const w = label.length * 6;
+  return {x: side === 'right' ? x + 8 : x - 8 - w, y: y + dy, w};
+};
+export function labelPlaces(points: readonly (readonly [number, number])[], labels: readonly string[], width: number = MAP.w): LabelPlace[] {
+  const placed: {x: number; y: number; w: number}[] = [];
+  const clear = (b: {x: number; y: number; w: number}) => b.x >= 2 && b.x + b.w <= width - 2 &&
+    placed.every(p => b.x + b.w <= p.x || p.x + p.w <= b.x || Math.abs(b.y - p.y) >= 11);
+  const tries: LabelPlace[] = [0, 4, 8, 12].flatMap(dy => [{side: 'right', dy}, {side: 'left', dy}] as const);
+  return points.map((point, i) => {
+    const place = tries.find(t => clear(labelBox(point, labels[i]!, t))) ?? {side: 'left', dy: 0};
+    placed.push(labelBox(point, labels[i]!, place));
+    return place;
+  });
+}
+
 /** The verdict words the answer card uses (G 12-09 sketches): today's Comfortable reads Go and Rough reads Skip. */
 export const VERDICT: Readonly<Record<DayVerdict, string>> = Object.freeze({comfortable: 'Go', marginal: 'Marginal', rough: 'Skip', unknown: "Can't tell"});
 
