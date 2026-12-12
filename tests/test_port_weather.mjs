@@ -86,6 +86,8 @@ test('the legacy live buoy alias must still identify the port’s station', asyn
   delete sources['buoy-46215'];
   const see = () => current({feeds: async url => url === region.conditions_feed ? live : deps.feeds(url)});
   assert.equal((await see()).water?.id, '46215');
+  live.generated_at = iso(NOW - 3 * 3600000 + 17000);
+  assert.equal((await see()).validUntil, NOW + 17000, 'the live envelope expires even if the observation is newer');
   live.sources.diablo.data.station = '46028';
   assert.equal((await see()).water, null);
 });

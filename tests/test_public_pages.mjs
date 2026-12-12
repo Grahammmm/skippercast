@@ -192,6 +192,73 @@ test('conditions present cache; feed failure and expired run are noindex and nev
   } finally { pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
+test('a cached Go, watch or station value never survives its source cutoff', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const hour = 3600000, cache = fakeCache(), read = () => get('/ports/morro-bay', env);
+  try {
+    for (const field of ['alerts', 'primary', 'second', 'water', 'tides', 'night', 'end']) {
+      cache.clear();
+      const {intel, sources, deps} = planningWeather(now);
+      const at = now + 17 * 60000 + (field === 'night' ? 7 * hour : 0);
+      const ago = n => new Date(at - n * hour).toISOString();
+      const zone = sources['alerts-PZZ670'];
+      if (field === 'alerts') zone.checked_at = ago(26);
+      if (field === 'primary') intel.forecast.models.ncep_gfswave016.meta.last_run_initialisation_time = (at - 18 * hour) / 1000;
+      if (field === 'second') intel.forecast.models.ecmwf_ifs025.meta.last_run_initialisation_time = (at - 18 * hour) / 1000;
+      if (field === 'water') sources['buoy-46215'].data.observations[0].time = ago(3);
+      if (field === 'tides') sources.tides.data_retrieved_at = ago(36);
+      if (field === 'night') zone.data.alerts.push({event: 'Gale Warning', effective: ago(0), expires: ago(-1)});
+      if (field === 'end') zone.data.alerts.push({event: 'Gale Warning', onset: ago(1), ends: ago(0)});
+      pagesDeps.feeds = deps.feeds;
+      pagesDeps.clock = () => at - 15000;
+      const first = await read(), before = await first.text();
+      assert.equal(first.headers.get('cache-control'), 'public, max-age=15', field);
+      assert.ok(before.includes(`data-until="${at}"`), field);
+      pagesDeps.clock = () => at - 3000;
+      const hit = await read();
+      assert.equal(hit.headers.get('x-sc-cache'), 'hit', field);
+      assert.equal(hit.headers.get('cache-control'), 'public, max-age=3', field);
+      pagesDeps.clock = () => at + 1000;
+      const expired = await read(), after = await expired.text();
+      assert.equal(expired.headers.get('x-sc-cache'), 'miss', field);
+      cache.clear();
+      assert.ok(after === await (await read()).text(), field);
+      if (field === 'night') assert.match(after, /adv-port-verdict">Skip</);
+      if (['alerts', 'primary', 'second'].includes(field)) {
+        assert.match(before, /adv-port-verdict">Go</);
+        assert.doesNotMatch(after, /adv-port-verdict">Go</);
+      }
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
+test('station and air labels follow the actual Pacific day and distinguish both fall hours', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  try {
+    for (const [when, low, tideLabel, airLabel = tideLabel] of [
+      // Saturday night to early Monday is less than 24 hours across the spring jump.
+      ['2026-03-08T07:42Z', '2026-03-09T07:18Z', ['Mon', 'lun'], ['Sun', 'dom']],
+      ['2026-11-01T07:43Z', '2026-11-01T08:15Z', ['PDT', 'PDT']],
+      ['2026-11-01T08:43Z', '2026-11-01T09:15Z', ['PST', 'PST']],
+    ]) {
+      const at = Date.parse(when), hour = Math.floor(at / 3600000) * 3600000;
+      const {intel, sources, deps} = planningWeather(hour);
+      for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.data_end_time = hour / 1000 + 80 * 3600;
+      sources.tides.data.predictions = [{type: 'L', time: low}];
+      pagesDeps.clock = () => at;
+      pagesDeps.feeds = deps.feeds;
+      for (const [i, lang] of ['en', 'es'].entries()) {
+        const body = await (await get(`/ports/morro-bay?lang=${lang}`, env)).text();
+        const facts = body.split('class="adv-port-facts">')[1].split('</dl>')[0].split('</div>');
+        assert.ok(facts[1].includes(tideLabel[i]), facts[1]);
+        assert.ok(facts[2].includes(airLabel[i]), facts[2]);
+      }
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; sql.close(); }
+});
+
 test('the next low tide changes between forecast hours even on a warm edge', async () => {
   const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
