@@ -1,6 +1,7 @@
 // The public coverage page reads the published index and reviewed relief pointers, never tiles.
 import {resolveRelief} from '../web/map/relief-data.ts';
 import {publicPageText, readPublicPageLanguage} from './public-page-language.js';
+import {pageReader} from './public-page-data.js';
 const t = (id, lang, vars) => publicPageText('coverage.' + id, lang, vars);
 const text = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const link = row => `/map?region=${row.id}`;
@@ -62,29 +63,28 @@ function reliefInventory(raw) {
   return unique.size === ids.length && ids.every(id => id.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) ? unique : null;
 }
 
-async function depthState(region, inventory, development) {
+async function depthState(region, inventory, development, load) {
   if (!development && !inventory) return 'status.state.unavailable';
   if (inventory && !inventory.has(region)) return 'coverage.depthNotYet';
-  try {
-    // Same deployed pointer and selection as the Chart, without opening the archive.
-    const response = await fetch(`/catalog/relief/${encodeURIComponent(region)}.json`, {redirect: 'error'});
+  // Same deployed pointer and selection as the Chart, without opening the archive.
+  const result = await load(`/catalog/relief/${encodeURIComponent(region)}.json`, {redirect: 'error'}, async response => {
     if (development && response.status === 404) return 'coverage.depthNotYet';
     if (response.ok && resolveRelief(region, await response.json()).status === 'ready') return 'coverage.depthLive';
-  } catch { /* a failed pointer read does not affect the region list */ }
-  return 'status.state.unavailable';
+  });
+  return result ?? 'status.state.unavailable';
 }
 
 async function main() {
   const lang = await readPublicPageLanguage(document, 'coverage');
-  let index = null;
-  try {
-    const response = await fetch('/regions/index.json', {cache: 'no-store'});
-    if (response.ok) index = await response.json();
-  } catch { /* render the unreadable state */ }
-  const model = coverageModel(index);
+  const load = pageReader();
+  const model = coverageModel(await load('/regions/index.json'));
   document.getElementById('coverage-map').innerHTML = renderMap(model, {lang});
   const list = document.getElementById('coverage-list');
+  // Keep only the labelled build copy if the index could not be read. A readable
+  // index, even an empty one, always replaces it. Never reuse a previous depth result.
+  const saved = model.error && list.querySelector?.('[data-saved-regions]');
   list.innerHTML = renderList(model, lang);
+  if (saved?.querySelector('li > a')) list.append(saved);
   if (!model.rows.length) return;
   const rawInventory = list.dataset?.reliefInventory;
   const inventory = reliefInventory(rawInventory);
@@ -92,7 +92,7 @@ async function main() {
   const checks = new Map();
   for (const label of list.querySelectorAll('[data-depth-region]')) {
     const region = label.dataset.depthRegion;
-    if (!checks.has(region)) checks.set(region, depthState(region, inventory, development));
+    if (!checks.has(region)) checks.set(region, depthState(region, inventory, development, load));
     checks.get(region).then(key => {
       const message = publicPageText(key, lang);
       if (key === 'coverage.depthLive') {

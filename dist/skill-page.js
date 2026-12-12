@@ -1,9 +1,10 @@
 // Public forecast skill scorecard (dist/skill.html). The publisher script
 // (scripts/publish_forecast_skill.py) writes data/forecast-skill.json: per active port and buoy, how often each
 // forecast was within a stated tolerance of what the buoy then read, over a named rolling window, with its sample
-// size. Like the status page, this only reads the published file in the visitor's browser: no timer, no second
+// size. Like the status page, this only reads the published file in the visitor's browser: no polling, no second
 // source. A figure is never shown without its sample size and window, or when the sample is below the minimum.
 import {publicPageText, readPublicPageLanguage} from './public-page-language.js';
+import {pageReader} from './public-page-data.js';
 const t = (id, lang, vars) => publicPageText('skill.' + id, lang, vars);
 export const WINDOWS = Object.freeze([7, 30]);
 export const LEADS = Object.freeze({24: t('lead.24'), 48: t('lead.48'), 72: t('lead.72')});
@@ -68,12 +69,10 @@ export function renderScorecard(card, lang = 'en', {snapshot = false} = {}) {
 const unreadable = lang => `<p>${text(t('unreadable', lang))}</p>`;
 export const UNREADABLE = unreadable('en');
 
-async function load(url) {
-  try { const response = await fetch(url, {cache: 'no-store'}); return response.ok ? await response.json() : null; } catch { return null; }
-}
-
 async function main() {
   const lang = await readPublicPageLanguage(document, 'skill');
+  document.getElementById('skill-rows').querySelector?.('[data-i18n="skill.loading"]')?.removeAttribute('hidden');
+  const load = pageReader();
   const [file, index] = await Promise.all([load('/data/forecast-skill.json'), load('/regions/index.json')]);
   const card = readScorecard(file, index, Date.now());
   document.getElementById('skill-rows').innerHTML = card ? renderScorecard(card, lang) : unreadable(lang);
