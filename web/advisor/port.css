@@ -2,6 +2,7 @@
 .adv-page[data-advisor-page="port"] .adv-main { container-type: inline-size; overflow-wrap: anywhere; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
 .adv-page[data-advisor-page="port"] .adv-crumbs { display: none; }
 .adv-page[data-advisor-page="port"] h1 { text-wrap: balance; }
+.adv-outlook-block { display: contents; }
 .adv-today { background: var(--signal); color: var(--bg); border: 0; }
 .adv-verdict-skip { --signal: var(--coral); }
 .adv-verdict-maybe { --signal: var(--amber); }

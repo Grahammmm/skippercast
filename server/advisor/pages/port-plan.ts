@@ -64,7 +64,7 @@ export function portPlan({id, language, now, sunrise, sunset, clock, weather, op
   const spots = html`<section class="adv-card adv-spots" aria-labelledby="spots-title">
 <div class="adv-spots-head"><h2 id="spots-title">${t.spots}</h2>${weather.feels === 'rough' ? mode : ''}</div>
 <p data-trip-for="all boat"><strong>${t.boat} ${ground && place ? html`· ${ground.name}` : ''}
-<span class="adv-mini adv-port-${weather.feels}">${copyFor(language).portRide[weather.feels]}</span></strong>
+<span data-port-forecast class="adv-mini adv-port-${weather.feels}">${copyFor(language).portRide[weather.feels]}</span></strong>
 ${distance && place ? html`${distance[0]!.toUpperCase()}${distance.slice(1)}. ${t.habitat(new Intl.ListFormat(language).format(place.species.map(fishName)))} ${caution}` : t.noGround}</p>
 <p data-trip-for="all shore"><strong>${t.shore} · ${link(beach)}</strong>
 ${beach.warning && beachNote ? link({name: beachNote, url: beach.warning}) : beachNote ?? t.shoreCheck}</p>

@@ -3,6 +3,7 @@
 // Worker, the chat island mounts closed on them, and axe finds nothing serious.
 // D1 holds e2e/seed/advisor-pages.sql, which e2e/serve.mjs loads before the
 // Worker starts (TEXT_ADVISOR_ENABLED=true for these runs only).
+import {execFileSync} from 'node:child_process';
 import {test, expect, checkA11y} from './fixtures.ts';
 
 const morroMap = '/map?region=morro-bay&port=morro-bay&view=35.3667%2C-120.868%2C12';
@@ -145,6 +146,32 @@ test('a good-day watch is opt-in, reversible and local to one port and this brow
   await expect(result).toBeHidden();
   expect(await preference()).toBeNull();
   expect(sent).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test('an open or restored tab retires all favorable weather even without a saved watch', async ({page, pageErrors}) => {
+  const body = execFileSync(process.execPath, ['e2e/port-outlook.mjs'], {encoding: 'utf8'});
+  await page.route('**/ports/morro-bay', route => route.fulfill({body, contentType: 'text/html'}));
+  const now = Date.parse('2026-09-28T19:17:00Z');
+  await page.clock.install({time: now - 1000});
+  await page.clock.pauseAt(now);
+  await page.goto('/ports/morro-bay');
+  await expect(page.locator('[data-port-watch] input')).not.toBeChecked();
+  await expect(page.locator('.adv-port-verdict:visible')).toHaveText('Go');
+  await expect(page.locator('.adv-port-lines')).toContainText('Wind and waves look manageable');
+  await expect(page.locator('.adv-mini')).toHaveText('Nice');
+  const forecast = page.locator('.adv-port-ratings, .adv-port-facts, .adv-trip, [aria-labelledby="water-title"], .adv-mini, [aria-labelledby="next-days-title"]').filter({visible: true});
+  await expect(forecast).toHaveCount(6);
+  const end = Number(await page.locator('[data-watch-result]').getAttribute('data-until'));
+  await page.clock.fastForward(end - now + 1);
+  for (const restored of [false, true]) {
+    if (restored) await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
+    await expect(page.locator('[data-port-expired] a')).toBeVisible();
+    await expect(forecast).toHaveCount(0);
+    await expect(page.locator('main')).not.toHaveText(/Wind and waves look manageable/, {useInnerText: true});
+    await expect(page.locator('.adv-cautions a[href="https://www.weather.gov/marine/"]')).toBeVisible();
+    await expect(page.locator('.adv-spots select')).toBeVisible();
+  }
   expect(pageErrors).toEqual([]);
 });
 

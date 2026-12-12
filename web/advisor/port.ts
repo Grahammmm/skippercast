@@ -72,8 +72,9 @@ if (watch && checkbox && result && status) {
         }
         expired.hidden = false;
         if (choice?.closest('.adv-trip')) document.querySelector('.adv-spots-head')?.append(choice);
-        document.querySelector('.adv-trip')?.setAttribute('hidden', '');
-        document.querySelector('[aria-labelledby="next-days-title"]')?.setAttribute('hidden', '');
+        // Retire the whole outlook even if nobody saved a reminder.
+        // Preserve source, alert and access links and the mode picker.
+        for (const item of document.querySelectorAll('[data-port-forecast]')) item.remove();
       }
     };
     const left = Number(result.dataset.until) - Date.now();
