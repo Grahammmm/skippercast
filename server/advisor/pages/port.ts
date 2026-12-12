@@ -11,7 +11,7 @@ import {getTimes} from 'suncalc';
 
 import {seasonOpen} from '../answers/reports.ts';
 import {portWeather} from './port-weather.ts';
-import {portPlan} from './port-plan.ts';
+import {marineForecastURL, portPlan} from './port-plan.ts';
 import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
 import {ndbcStationURL, tidePredictionURL} from '../../../web/station-label.ts';
 import {portHighlights} from './port-highlights.ts';
@@ -141,7 +141,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const days = [{date, verdict} as const, ...coming.map(d => ({date: d.date, verdict: VERDICT[d.ride]}))];
   const choppier = next?.ride === 'nice' ? weather.remaining.find(b => b.ride === 'rough' || b.ride === 'bumpy') : null;
   const missing = verdict === 'unknown' && !blocks.some(b => b.day) && weather.modelState !== 'held';
-  const forecastUrl = weather.forecastZone ? `https://marine.weather.gov/MapClick.php?zoneid=${encodeURIComponent(weather.forecastZone)}` : 'https://www.weather.gov/marine/';
+  const forecastUrl = marineForecastURL(weather.forecastZone);
   const hasHours = blocks.some(b => b.ride !== 'unknown');
   const highlights = portHighlights(id, language);
   const hasLaterDays = coming.some(d => d.ride !== 'unknown');
@@ -217,7 +217,8 @@ ${stations?.tide ? html`<p>${copy.portFactNames[1]} · <a href="${tidePrediction
 <p>${copy.comfortNote}</p>
 ${weather.limited ? html`<p>${copy.limitedRide}</p>` : ''}
 <p>${copy.fishingNote}</p>
-<p><a href="https://www.weather.gov/marine/">${copy.marineForecast}</a> · ${weather.zones.join(', ')} · ${weather.checkedAt ? stamp(Date.parse(weather.checkedAt)) : copy.uncheckedAlerts}</p>
+<p><a href="https://www.weather.gov/marine/">${copy.marineForecast}</a>${weather.zones.map(zone => html` · <a href="${marineForecastURL(zone)}">${zone}</a>`)}
+· ${weather.checkedAt ? stamp(Date.parse(weather.checkedAt)) : copy.uncheckedAlerts}</p>
 ${warnings.length ? html`<ul>${warnings.map(w => html`<li>${w.zone} · ${w.event}</li>`)}</ul>` : ''}
 <p>${copy.reportsHeading} · ${addDays(date, 1 - PORT_REPORT_DAYS)} – ${date}</p>
 ${plan?.evidence}
