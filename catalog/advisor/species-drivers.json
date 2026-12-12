@@ -270,6 +270,22 @@
         "spawning": {"value": "Mating in summer; the young are born alive the following summer, after about a year.", "sources": ["https://marinespecies.wildlife.ca.gov/bat-ray/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
         "rules": {"via": "get_rules", "topics": ["bag limit", "public pier license rule", "marine protected areas"]}
       }
+    },
+    {
+      "id": "monkeyface-prickleback", "name": "Monkeyface prickleback", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["North", "Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of monkeyface prickleback was reviewed. CDFW says what they eat without amounts: young fish up to about 3 inches eat mostly zooplankton (copepods, amphipods, isopods, mysids and worms); from about 3 inches they eat almost only seaweed, over sixty kinds recorded but mostly eight to ten red and green algae (Ulva, Porphyra, Mazzaella, Microcladia and Mastocarpus).", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34299", "https://marinespecies.wildlife.ca.gov/monkeyface-prickleback/false/"], "checked_at": "2026-12-12"}},
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives peak catch months; CDFW says they may be taken all year."},
+        "depth": {"value": "Mostly in the intertidal zone, from the high intertidal down; recorded to about 80 ft.", "fit": {"ft": [0, 80]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34299", "https://marinespecies.wildlife.ca.gov/monkeyface-prickleback/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "habitat": {"value": "Rocky intertidal with plenty of crevices, boulders and seaweed cover: high and low tide pools, jetties and breakwaters, and shallow rocky reefs and kelp beds. A resident fish with a home range of a few meters. CDFW says it is most common from San Luis Obispo County to Sonoma County and uncommon south of Point Conception; shore anglers poke-poling rocky shore take most of the catch, with divers spearing the rest.", "fit": {"tags": ["rock", "kelp"]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34299", "https://marinespecies.wildlife.ca.gov/monkeyface-prickleback/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "No source we reviewed gives a water temperature for monkeyface prickleback."},
+        "tide_current": {"value": "Tracking, not catch studies: CDFW says they are mostly active on a flooding (rising) tide. Poke-polers reach the crevices especially at low tide.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34299", "https://marinespecies.wildlife.ca.gov/monkeyface-prickleback/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "medium"},
+        "light": {"value": null, "missing": "No source we reviewed links monkeyface prickleback catches to the time of day."},
+        "bait": {"value": null, "missing": "No source we reviewed names a bait; CDFW says poke-polers put a small baited hook on a short wire in front of or into holes and crevices in the rock."},
+        "spawning": {"value": "January to May, most from February to April; eggs are laid on subtidal rock, and nests have been seen guarded.", "fit": {"months": [1, 2, 3, 4, 5]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34299", "https://marinespecies.wildlife.ca.gov/monkeyface-prickleback/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "marine protected areas"]}
+      }
     }
   ]
 }

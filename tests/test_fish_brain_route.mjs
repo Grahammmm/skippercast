@@ -85,7 +85,7 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   const {version, label, regions, catalog} = JSON.parse(list.text);
   assert.deepEqual([version, label, regions.length], ['fb02-door-v1', 'early, unproven', 21]);
   // FB03 (AGE-2152): the list names the catalog's thirteen targets and six modes.
-  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v5', 17, 6]);
+  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v5', 18, 6]);
   const sd = await get(db, '/api/admin/fish-brain/door?region=san-diego', {owner: ADMIN});
   assert.equal(sd.cache, 'private, no-store');
   const row = JSON.parse(sd.text);
@@ -97,9 +97,9 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   assert.ok(['forecast', 'marine_alerts', 'rules', 'rules_summary'].every(id => row.missing.some(m => m.id === id)), sd.text);
   // A region with its own feed reads the nearshore note that names the one reviewed MOP region; that is not a borrowed input.
   assert.doesNotMatch(sd.text.replace('(MOP sites are reviewed for Morro Bay only)', ''), /morro|avila/i);
-  // FB03: San Diego's catalog block: fourteen dated target cards (wave 2 B5 cabezon, kg kelp greenling, js jacksmelt, bn Pacific bonito, wc white croaker, lb leopard shark and bat ray), six modes, 102 choices, none with the pilot boat call.
+  // FB03: San Diego's catalog block: fourteen dated target cards (wave 2 B5 cabezon, kg kelp greenling, js jacksmelt, bn Pacific bonito, wc white croaker, lb leopard shark and bat ray, mp monkeyface prickleback), six modes, 108 choices, none with the pilot boat call.
   assert.deepEqual([row.catalog.region_id, row.catalog.region_group, row.catalog.targets.length, row.catalog.modes.length, row.catalog.choices.length, row.catalog.counts['pilot-call']],
-    ['san-diego', 'South', 17, 6, 102, 0]);
+    ['san-diego', 'South', 18, 6, 108, 0]);
   assert.ok(row.catalog.targets.find(t => t.id === 'surfperch').drivers.find(d => d.id === 'habitat').as_of);
   assert.ok(row.catalog.modes.find(m => m.id === 'spear').missing.some(m => m.id === 'visibility'));
   const mb = JSON.parse((await get(db, '/api/admin/fish-brain/door?region=morro-bay', {owner: ADMIN})).text);
@@ -440,11 +440,11 @@ test('Fish Brain wave 2 t2: nearshore rockfish from a rocky shore, jetty or brea
   // Each place names the fish it offers: rock, a jetty or a breakwater adds rockfish; a sand beach or plain pier does not.
   const fish = Object.fromEntries(card.places.map(p => [p.id, p.fish]));
   assert.deepEqual([fish['estero-bluffs'], fish['port-san-luis-breakwater'], fish['cayucos-beach'], fish['cayucos-pier'], fish['port-san-luis-launch']],
-    [['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt'], ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'Pacific bonito', 'white seabass', 'white croaker', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'leopard shark', 'bat ray', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'Pacific bonito', 'white seabass', 'white croaker', 'leopard shark', 'bat ray', 'jacksmelt'], undefined]);
+    [['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'monkeyface prickleback', 'jacksmelt'], ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'Pacific bonito', 'white seabass', 'white croaker', 'monkeyface prickleback', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'leopard shark', 'bat ray', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'Pacific bonito', 'white seabass', 'white croaker', 'leopard shark', 'bat ray', 'jacksmelt'], undefined]);
   for (const [data, why] of [
     [{place: 'cayucos-beach', target: 'nearshore rockfish'}, 'target: surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt'],
     [{place: 'cayucos-pier', target: 'nearshore rockfish'}, 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or leopard shark or bat ray or jacksmelt'],
-    [{place: 'estero-bluffs', target: 'rockfish'}, 'target: surfperch or striped bass or nearshore rockfish or cabezon or kelp greenling or jacksmelt'],
+    [{place: 'estero-bluffs', target: 'rockfish'}, 'target: surfperch or striped bass or nearshore rockfish or cabezon or kelp greenling or monkeyface prickleback or jacksmelt'],
   ]) {
     const r = await post(db, PATH, data, {owner: ADMIN});
     assert.equal(r.status, 400, `${JSON.stringify(data)}: ${r.text}`);
@@ -1005,4 +1005,77 @@ test('Fish Brain wave 2 lb: leopard shark and bat ray from a sand beach or a pie
     assert.equal(other.result.data.rules_checked, null, `no other area's ${target} row is borrowed`);
     sql.exec('ROLLBACK TO open; RELEASE open');
   }
+});
+
+test('Fish Brain wave 2 mp: monkeyface prickleback from rock, a jetty or a breakwater only; its own rules key; no row or a closed row is never a go', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  // Every committed dataset row (not only the pinned replay's): none has the key yet.
+  const rows = importer.datasetRows(Date.parse('2026-12-12T12:00:00Z'));
+  assert.equal(rows.filter(r => r.species_key === 'monkeyface-prickleback').length, 0, 'no committed row for the key');
+  sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  const PATH = '/api/admin/fish-brain/spot', target = 'monkeyface prickleback', key = 'monkeyface-prickleback';
+  const signedOut = await post(db, PATH, {place: 'estero-bluffs', target}, {});
+  assert.ok([401, 403, 404].includes(signedOut.status), `signed out: ${signedOut.status}`);
+  assert.doesNotMatch(signedOut.text, /monkeyface|prickleback|estero|seaweed|fish/i);
+  const answer = async (data) => {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 200, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(r.cache, 'private, no-store');
+    return JSON.parse(r.text).answers[0];
+  };
+  // A rocky shore (shore mode) and a breakwater (pier mode), both outside the Morro Bay SMRMA.
+  const places = [['estero-bluffs', /, monkeyface prickleback from shore$/], ['port-san-luis-breakwater', /, monkeyface prickleback from the breakwater$/]];
+  const perch = {};
+  for (const [place] of places) perch[place] = await answer({place});
+  for (const [place, title] of places) {
+    const a = await answer({place, target});
+    assert.match(a.title, title);
+    assert.deepEqual([a.changed, a.request.target, a.request.species], [['target'], target, [key]]);
+    assert.notEqual(a.result.decision, 'go', `${place}: no row`);
+    assert.equal(a.result.data.rules_checked, null, `${place}: no row was read`);
+    // Its card names no peak months, no light advice and no bait: no season, timing or bait line is made up. Its tide words
+    // (a flooding tide, tracking not catch) are not applied without light advice.
+    assert.equal(a.season ?? null, null, `${place}: no source gives peak months`);
+    assert.ok(!a.timing, `${place}: no tide and light advice to apply`);
+    assert.equal(a.how ?? null, null, `${place}: no bait is named`);
+    assert.deepEqual([a.diet.fish, a.diet.measured], [target, []]);
+    assert.match(a.diet.not_measured.said, /Ulva, Porphyra, Mazzaella, Microcladia and Mastocarpus/);
+  }
+  // The week for the same place takes the same fish; a place that does not offer it is refused.
+  const week = await post(db, '/api/admin/fish-brain/week', {place: 'port-san-luis-breakwater', target}, {owner: ADMIN});
+  assert.equal(week.status, 200, week.text);
+  assert.equal(week.cache, 'private, no-store');
+  assert.match(week.text, /monkeyface prickleback/);
+  assert.equal((await post(db, '/api/admin/fish-brain/week', {place: 'cayucos-beach', target}, {owner: ADMIN})).status, 400);
+  // Not from a sand beach, a plain pier or a launch, and never by its key, another spelling or a nickname: refused, not guessed.
+  for (const [place, t] of [['cayucos-beach', target], ['cayucos-pier', target], ['port-san-luis-launch', target],
+    ['estero-bluffs', key], ['estero-bluffs', target.toUpperCase()], ['estero-bluffs', 'monkeyface eel'], ['estero-bluffs', 'prickleback']]) {
+    const r = await post(db, PATH, {place, target: t}, {owner: ADMIN});
+    assert.equal(r.status, 400, `${place} ${t}`);
+    if (place !== 'estero-bluffs') assert.doesNotMatch(JSON.parse(r.text).error, /monkeyface/, `${place}: not offered`);
+  }
+  // With a confirmed open Central row (a test row, not committed data) the answer has the surfperch one's gates: hard
+  // vetoes stand for every fish.
+  sql.exec('SAVEPOINT open');
+  sql.exec(`INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,bag_limit,bag_notes,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)
+    VALUES('test-mp','*','california-central','${key}','${target}',10,'TEST ROW','Test','https://example.org/rules','2026-12-04T00:00:00.000Z','2026-12-31','active','test','2026-12-04T00:00:00Z');`);
+  for (const [place] of places) {
+    const open = await answer({place, target});
+    assert.equal(open.result.data.rules_checked, '2026-12-04', `${place}: its own row`);
+    assert.deepEqual([open.result.decision, open.result.reasons], [perch[place].result.decision, perch[place].result.reasons], `${place}: the surfperch gates`);
+  }
+  // A closed row (a zero bag): never a go, and the answer names the closure.
+  sql.exec("UPDATE advisor_rules SET bag_limit=0 WHERE id='test-mp';");
+  const shut = await answer({place: 'port-san-luis-breakwater', target});
+  assert.notEqual(shut.result.decision, 'go');
+  assert.match(JSON.stringify(shut.result), /monkeyface-prickleback closed on 2026-12-10/);
+  // Another area's open row is never borrowed.
+  sql.exec("UPDATE advisor_rules SET bag_limit=10, jurisdiction='california-southern' WHERE id='test-mp';");
+  const other = await answer({place: 'port-san-luis-breakwater', target});
+  assert.notEqual(other.result.decision, 'go');
+  assert.equal(other.result.data.rules_checked, null, 'no other area\'s row is borrowed');
+  sql.exec('ROLLBACK TO open; RELEASE open');
 });

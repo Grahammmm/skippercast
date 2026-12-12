@@ -28,7 +28,7 @@ const FIRST_SET = ['rockfish', 'lingcod', 'halibut', 'white-seabass', 'kelp-bass
 const DRIVERS = ['season', 'depth', 'habitat', 'water_temp', 'tide_current', 'light', 'bait', 'spawning', 'rules'];
 // Not species the advisor keys (no species page or fish-ID target yet): get_approach finds their cards by name
 // (answers/audience.ts cardFor, tests/test_advisor_audience.mjs); everything else must resolve to its own key.
-const NOT_YET_KEYED = new Set(['surfperch', 'striped-bass', 'jacksmelt', 'white-croaker', 'leopard-shark', 'bat-ray']);
+const NOT_YET_KEYED = new Set(['surfperch', 'striped-bass', 'jacksmelt', 'white-croaker', 'leopard-shark', 'bat-ray', 'monkeyface-prickleback']);
 const INTERNAL_HOSTS = /sportfishingreport|psmfc\.org|recfin/i;
 const NO_ODDS = /\d\s*%|\bodds\b|\bchances?\b|guarantee|hotspot|bite score/i;
 const CARD = new Map(CARDS.species.map(c => [c.id, c]));
@@ -113,8 +113,8 @@ test('playbook: every SkipperCast region is in exactly one region group', () => 
   assert.deepEqual([...grouped].sort(), [...regions].sort());
 });
 
-test('driver cards: the 10 first-set species, cabezon (wave 2 B5), kelp greenling (wave 2 kg), jacksmelt (wave 2 js), Pacific bonito (wave 2 bn), white croaker (wave 2 wc), leopard shark and bat ray (wave 2 lb), each with the nine drivers, sourced or saying what is missing', () => {
-  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling', 'jacksmelt', 'bonito', 'white-croaker', 'leopard-shark', 'bat-ray']);
+test('driver cards: the 10 first-set species, cabezon (wave 2 B5), kelp greenling (wave 2 kg), jacksmelt (wave 2 js), Pacific bonito (wave 2 bn), white croaker (wave 2 wc), leopard shark and bat ray (wave 2 lb), monkeyface prickleback (wave 2 mp), each with the nine drivers, sourced or saying what is missing', () => {
+  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling', 'jacksmelt', 'bonito', 'white-croaker', 'leopard-shark', 'bat-ray', 'monkeyface-prickleback']);
   for (const card of CARDS.species) {
     assert.deepEqual(Object.keys(card.drivers), DRIVERS, card.id);
     assert.ok(card.region_groups.length && card.region_groups.every(g => GROUPS.includes(g)), card.id);
@@ -374,4 +374,38 @@ test('the leopard shark and bat ray cards match the CDFW pages read 2026-12-12, 
   assert.equal(br('tide_current').value, null);
   assert.deepEqual(new Set(['depth', 'habitat', 'spawning'].flatMap(n => br(n).sources)), new Set([BR_GLANCE]));
   assert.match(CARD.get('bat-ray').diet.not_measured.said, /in bays and sloughs clams, oysters, shrimp and crabs, and on the open coast abalones and other snails\.$/);
+});
+
+// Wave 2 mp (AGE-2378): the monkeyface prickleback card, typed from CDFW's Species-at-a-Glance page and the 2001
+// California's Living Marine Resources monkeyface prickleback chapter (Lea and Reilly), both re-read 2026-12-12.
+test('the monkeyface prickleback card matches the CDFW pages read 2026-12-12, and says what no source gave', () => {
+  const GLANCE = 'https://marinespecies.wildlife.ca.gov/monkeyface-prickleback/false/', CLMR = 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34299';
+  const card = CARD.get('monkeyface-prickleback'), d = name => card.drivers[name];
+  // A rules key with no species page yet: the card is found by name; SHORE_FISH carries the key. Its range runs to Baja
+  // California ("rare south of Point Conception", said in the habitat words), so every group keeps the card.
+  assert.deepEqual([card.advisor_key, card.regulations_ref, card.region_groups], [null, null, ['North', 'Central', 'South']]);
+  // No peak catch months, light advice, water temperature or named bait in either source: each says so.
+  for (const name of ['season', 'water_temp', 'light', 'bait']) assert.equal(d(name).value, null, name);
+  assert.match(d('season').missing, /^No source we reviewed gives peak catch months; CDFW says they may be taken all year\.$/);
+  // "a small baited hook ... inserted into crevices or cracks in the rocks"; "The bait is placed in front of or in holes"
+  assert.match(d('bait').missing, /^No source we reviewed names a bait/);
+  // "from the intertidal zone to 24 meters (80 feet)"; "normally occur in the intertidal zone"
+  assert.deepEqual(d('depth').fit.ft, [0, 80]);
+  // "rocky areas with ample crevices, including high and low intertidal tide pools, jetties and breakwaters"; "most
+  // common off central California from San Luis Obispo County to Sonoma County, and is uncommon south of Point Conception"
+  assert.match(d('habitat').value, /^Rocky intertidal with plenty of crevices, boulders and seaweed cover: high and low tide pools, jetties and breakwaters/);
+  assert.match(d('habitat').value, /most common from San Luis Obispo County to Sonoma County and uncommon south of Point Conception/);
+  // "primarily active during periods of a flooding tide" (telemetry, not catch); with no light advice the timing never
+  // applies it.
+  assert.match(d('tide_current').value, /^Tracking, not catch studies: CDFW says they are mostly active on a flooding \(rising\) tide\./);
+  assert.equal(d('tide_current').fit, undefined);
+  assert.equal(d('tide_current').confidence, 'medium');
+  // "Spawning occurs from January to May, with peak spawning from February to April."
+  assert.deepEqual(d('spawning').fit.months, [1, 2, 3, 4, 5]);
+  for (const name of ['depth', 'habitat', 'tide_current', 'spawning']) assert.deepEqual(d(name).sources, [CLMR, GLANCE], name);
+  // The CLMR chapter cites a measured study of large fish (Miller and Marshall 1987) that was not read: no measured row.
+  assert.deepEqual(card.diet.measured, []);
+  assert.deepEqual(card.diet.not_measured.sources, [CLMR, GLANCE]);
+  assert.match(card.diet.not_measured.said, /from about 3 inches they eat almost only seaweed/);
+  assert.equal(JSON.stringify(card).includes('%'), false);
 });

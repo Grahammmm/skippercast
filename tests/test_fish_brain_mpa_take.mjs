@@ -46,7 +46,8 @@ test('the record file quotes 14 CCR 632(b) for each area the served day screens,
   // Run 109 (wave 2 hb): California halibut was classified later, in its own batch, so the keys above keep their time.
   // Run 110 (wave 2 bn): Pacific bonito, its own later batch. Run 111 (wave 2 ws): white seabass, its own later batch.
   // Run 113 (wave 2 wc): white croaker, its own later batch. Run 123 (wave 2 lb): leopard shark and bat ray, one later batch.
-  assert.deepEqual(DEF.added.map(b => [b.reviewed_at, b.species]), [['2026-12-12T08:10:00Z', ['halibut']], ['2026-12-12T09:11:00Z', ['bonito']], ['2026-12-12T09:56:00Z', ['white-seabass']], ['2026-12-12T12:20:00Z', ['white-croaker']], ['2026-12-12T19:15:00Z', ['leopard-shark', 'bat-ray']]]);
+  // Run 126 (wave 2 mp): monkeyface prickleback, its own later batch.
+  assert.deepEqual(DEF.added.map(b => [b.reviewed_at, b.species]), [['2026-12-12T08:10:00Z', ['halibut']], ['2026-12-12T09:11:00Z', ['bonito']], ['2026-12-12T09:56:00Z', ['white-seabass']], ['2026-12-12T12:20:00Z', ['white-croaker']], ['2026-12-12T19:15:00Z', ['leopard-shark', 'bat-ray']], ['2026-12-12T21:05:00Z', ['monkeyface-prickleback']]]);
   assert.ok(DEF.added.every(b => Date.parse(b.reviewed_at) > Date.parse(DEF.reviewed_at)), 'a batch is reviewed after the definition');
   const added = DEF.added.flatMap(b => b.species);
   for (const f of card.SHORE_FISH) for (const s of f.species) assert.ok(FILE.finfish.includes(s) || DEF.species.includes(s) || added.includes(s), `${f.target}: ${s} is a finfish key`);
@@ -331,6 +332,26 @@ test('a Morro Bay pier north of the line is answered for finfish, and a go names
   // One fish's row never clears the other.
   const LS = {target: 'leopard shark', species: ['leopard-shark']};
   assert.equal(pier('cayucos-pier', {rules: [{species: 'bat-ray', checked: '2026-11-30'}]}, LS).decision, 'cannot-recommend');
+  // Run 126 (wave 2 mp): monkeyface prickleback (a bony fish), one sixth batch: the same contract against all five earlier
+  // batches, in either listed order.
+  const MP = {target: 'monkeyface prickleback', species: ['monkeyface-prickleback']}, mpRow = {rules: [{species: 'monkeyface-prickleback', checked: '2026-11-30'}]};
+  const mpBatch = FILE.finfish_defined.added[5];
+  assert.deepEqual(mpBatch.species, ['monkeyface-prickleback']);
+  assert.ok(Date.parse(mpBatch.reviewed_at) > Date.parse(lbBatch.reviewed_at), 'reviewed after the leopard shark and bat ray batch');
+  assert.equal(pier(tp, {...mpRow, mpa_take: batches({...mpBatch, reviewed_at: pday.as_of})}, MP).decision, 'go', 'monkeyface batch at the replay time');
+  assert.equal(pier(tp, {...mpRow, mpa_take: batches({...mpBatch, reviewed_at: after})}, MP).reasons[0], SMRMA_PIER, 'monkeyface batch one second after');
+  assert.equal(pier(tp, {...mpRow, mpa_take: defAt(EARLY)}, MP).reasons[0], SMRMA_PIER, 'the committed monkeyface batch is after the pinned replay');
+  const before = [...early, {...wsBatch, reviewed_at: EARLY}, {...wcBatch, reviewed_at: EARLY}, {...lbBatch, reviewed_at: EARLY}], mp = {...mpBatch, reviewed_at: after};
+  const BR = {target: 'bat ray', species: ['bat-ray']}, brRow = {rules: [{species: 'bat-ray', checked: '2026-11-30'}]};
+  for (const order of [[...before, mp], [mp, ...before]]) {
+    assert.equal(pier(tp, {...mpRow, mpa_take: batches(...order)}, MP).reasons[0], SMRMA_PIER, 'the earlier batches do not clear monkeyface prickleback');
+    assert.equal(pier(tp, {...brRow, mpa_take: batches(...order)}, BR).decision, 'go', 'the later monkeyface batch does not hold bat ray back');
+    assert.equal(pier(tp, {...wcRow, mpa_take: batches(...order)}, WC).decision, 'go', 'nor white croaker');
+  }
+  assert.equal(pier('cayucos-pier', {}, MP).decision, 'cannot-recommend', 'no monkeyface row: never a go');
+  assert.match(pier('cayucos-pier', {}, MP).reasons.join(' | '), /no monkeyface-prickleback rule confirmed open on 2026-12-10 in the rules table/);
+  assert.equal(pier('cayucos-pier', wcRow, MP).decision, 'cannot-recommend', 'another fish\'s row never clears it');
+  assert.equal(pier('cayucos-pier', mpRow, MP).decision, 'go');
 });
 
 test('a pier whose screening circle reaches south of the line, or has no usable centre, stays blocked', () => {
