@@ -22,7 +22,7 @@ const PIER = SPOT_PLACES.find(p => p.kind === 'pier' && p.substrate === 'pier');
 
 test('wave 2 fw: diet rows are sourced, dated and placed; outside the nine drivers', () => {
   const withDiet = CARDS.filter(c => c.diet);
-  assert.deepEqual(withDiet.map(c => c.id).sort(), ['bonito', 'cabezon', 'halibut', 'jacksmelt', 'kelp-greenling', 'rockfish', 'striped-bass', 'surfperch', 'white-seabass']);
+  assert.deepEqual(withDiet.map(c => c.id).sort(), ['bonito', 'cabezon', 'halibut', 'jacksmelt', 'kelp-greenling', 'rockfish', 'striped-bass', 'surfperch', 'white-croaker', 'white-seabass']);
   for (const c of withDiet) {
     assert.equal('diet' in c.drivers, false, c.id);
     assert.ok(c.diet.measured.length || c.diet.not_measured, `${c.id}: a study or what is not measured`);
@@ -62,7 +62,7 @@ test('wave 2 fw: diet rows are sourced, dated and placed; outside the nine drive
 test('wave 2 fw: beach, pier and (bt) launch answers carry their fish card diet; nothing else moves', async () => {
   for (const [place, target, card] of [['cayucos-beach', undefined, 'surfperch'], ['cayucos-beach', 'striped bass', 'striped-bass'],
     [ROCK.id, 'nearshore rockfish', 'rockfish'], [ROCK.id, 'cabezon', 'cabezon'], [ROCK.id, 'kelp greenling', 'kelp-greenling'], [PIER.id, undefined, 'surfperch'], [PIER.id, 'jacksmelt', 'jacksmelt'], ['cayucos-beach', 'jacksmelt', 'jacksmelt'],
-    [PIER.id, 'California halibut', 'halibut'], ['cayucos-beach', 'California halibut', 'halibut'], [PIER.id, 'Pacific bonito', 'bonito'], [PIER.id, 'white seabass', 'white-seabass']]) {
+    [PIER.id, 'California halibut', 'halibut'], ['cayucos-beach', 'California halibut', 'halibut'], [PIER.id, 'Pacific bonito', 'bonito'], [PIER.id, 'white seabass', 'white-seabass'], [PIER.id, 'white croaker', 'white-croaker']]) {
     const a = (await fishBrainSpotCard(null, NOW, place, undefined, target ? {target} : undefined)).answers[0];
     const want = cardFor(card).diet;
     assert.deepEqual(a.diet, {fish: target ?? 'surfperch', measured: want.measured, not_measured: want.not_measured}, `${place} ${target}`);

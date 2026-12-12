@@ -82,7 +82,7 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   const {version, label, regions, catalog} = JSON.parse(list.text);
   assert.deepEqual([version, label, regions.length], ['fb02-door-v1', 'early, unproven', 21]);
   // FB03 (AGE-2152): the list names the catalog's thirteen targets and six modes.
-  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v5', 14, 6]);
+  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v5', 15, 6]);
   const sd = await get(db, '/api/admin/fish-brain/door?region=san-diego', {owner: ADMIN});
   assert.equal(sd.cache, 'private, no-store');
   const row = JSON.parse(sd.text);
@@ -94,9 +94,9 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   assert.ok(['forecast', 'marine_alerts', 'rules', 'rules_summary'].every(id => row.missing.some(m => m.id === id)), sd.text);
   // A region with its own feed reads the nearshore note that names the one reviewed MOP region; that is not a borrowed input.
   assert.doesNotMatch(sd.text.replace('(MOP sites are reviewed for Morro Bay only)', ''), /morro|avila/i);
-  // FB03: San Diego's catalog block: fourteen dated target cards (wave 2 B5 cabezon, kg kelp greenling, js jacksmelt, bn Pacific bonito), six modes, 84 choices, none with the pilot boat call.
+  // FB03: San Diego's catalog block: fourteen dated target cards (wave 2 B5 cabezon, kg kelp greenling, js jacksmelt, bn Pacific bonito, wc white croaker), six modes, 90 choices, none with the pilot boat call.
   assert.deepEqual([row.catalog.region_id, row.catalog.region_group, row.catalog.targets.length, row.catalog.modes.length, row.catalog.choices.length, row.catalog.counts['pilot-call']],
-    ['san-diego', 'South', 14, 6, 84, 0]);
+    ['san-diego', 'South', 15, 6, 90, 0]);
   assert.ok(row.catalog.targets.find(t => t.id === 'surfperch').drivers.find(d => d.id === 'habitat').as_of);
   assert.ok(row.catalog.modes.find(m => m.id === 'spear').missing.some(m => m.id === 'visibility'));
   const mb = JSON.parse((await get(db, '/api/admin/fish-brain/door?region=morro-bay', {owner: ADMIN})).text);
@@ -380,7 +380,7 @@ test('Fish Brain wave 2 t: a beach or pier asked for striped bass reads its own 
   // Refused, not guessed: a fish not offered, a fish as anything but its name, a fish for a launch.
   for (const [data, why] of [
     [{place: 'cayucos-beach', target: 'halibut'}, 'target: surfperch or striped bass or California halibut or jacksmelt'], [{place: 'cayucos-beach', target: 'Striped Bass'}, 'target: surfperch or striped bass or California halibut or jacksmelt'],
-    [{place: 'cayucos-pier', target: ['striped bass']}, 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or jacksmelt'],
+    [{place: 'cayucos-pier', target: ['striped bass']}, 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or jacksmelt'],
     [{place: 'port-san-luis-launch', target: 'striped bass'}, 'target: not a field for this place'],
     [{place: 'port-san-luis-launch', mode: 'kayak', target: 'surfperch'}, 'target: not a field for this place'],
   ]) {
@@ -437,10 +437,10 @@ test('Fish Brain wave 2 t2: nearshore rockfish from a rocky shore, jetty or brea
   // Each place names the fish it offers: rock, a jetty or a breakwater adds rockfish; a sand beach or plain pier does not.
   const fish = Object.fromEntries(card.places.map(p => [p.id, p.fish]));
   assert.deepEqual([fish['estero-bluffs'], fish['port-san-luis-breakwater'], fish['cayucos-beach'], fish['cayucos-pier'], fish['port-san-luis-launch']],
-    [['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt'], ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'Pacific bonito', 'white seabass', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'Pacific bonito', 'white seabass', 'jacksmelt'], undefined]);
+    [['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt'], ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'Pacific bonito', 'white seabass', 'white croaker', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'jacksmelt'], ['surfperch', 'striped bass', 'California halibut', 'Pacific bonito', 'white seabass', 'white croaker', 'jacksmelt'], undefined]);
   for (const [data, why] of [
     [{place: 'cayucos-beach', target: 'nearshore rockfish'}, 'target: surfperch or striped bass or California halibut or jacksmelt'],
-    [{place: 'cayucos-pier', target: 'nearshore rockfish'}, 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or jacksmelt'],
+    [{place: 'cayucos-pier', target: 'nearshore rockfish'}, 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or jacksmelt'],
     [{place: 'estero-bluffs', target: 'rockfish'}, 'target: surfperch or striped bass or nearshore rockfish or cabezon or kelp greenling or jacksmelt'],
   ]) {
     const r = await post(db, PATH, data, {owner: ADMIN});
@@ -478,7 +478,7 @@ test('Fish Brain wave 2 B5: cabezon from a rocky shore, jetty or breakwater only
   for (const place of ['cayucos-beach', 'cayucos-pier']) {
     const r = await post(db, PATH, {place, target: 'cabezon'}, {owner: ADMIN});
     assert.equal(r.status, 400, place);
-    assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or jacksmelt' : 'target: surfperch or striped bass or California halibut or jacksmelt');
+    assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or jacksmelt' : 'target: surfperch or striped bass or California halibut or jacksmelt');
   }
   // Every cabezon row closed that day (a zero bag all year): the answer cannot be a go, and names the closure.
   sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'cabezon';");
@@ -518,7 +518,7 @@ test('Fish Brain wave 2 kg: kelp greenling from a rocky shore, jetty or breakwat
   for (const place of ['cayucos-beach', 'cayucos-pier']) {
     const r = await post(db, PATH, {place, target: 'kelp greenling'}, {owner: ADMIN});
     assert.equal(r.status, 400, place);
-    assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or jacksmelt' : 'target: surfperch or striped bass or California halibut or jacksmelt');
+    assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or jacksmelt' : 'target: surfperch or striped bass or California halibut or jacksmelt');
   }
   // Every kelp greenling row closed that day (a zero bag all year): the answer cannot be a go, and names the closure.
   sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'kelp-greenling';");
@@ -852,4 +852,80 @@ test('Fish Brain wave 2 ws: white seabass from a pier, jetty or breakwater only;
   const shut = await answer({place: 'pismo-beach-pier', target: 'white seabass'});
   assert.notEqual(shut.result.decision, 'go');
   assert.match(JSON.stringify(shut.result), /white-seabass closed on 2026-12-10/);
+});
+
+test('Fish Brain wave 2 wc: white croaker from a pier, jetty or breakwater only; its own rules key; no row, a row in review or a closed row is never a go', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  // Match the dated replay in advisor/eval. The white croaker rows arrived on December 11, after the pinned replay.
+  const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
+  sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='white-croaker'").get().n, 0, 'no white croaker row on December 10');
+  const PATH = '/api/admin/fish-brain/spot';
+  const signedOut = await post(db, PATH, {place: 'cayucos-pier', target: 'white croaker'}, {});
+  assert.ok([401, 403, 404].includes(signedOut.status), `signed out: ${signedOut.status}`);
+  assert.doesNotMatch(signedOut.text, /croaker|cayucos|polychaete|fish/i);
+  const answer = async (data) => {
+    const r = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(r.status, 200, `${JSON.stringify(data)}: ${r.text}`);
+    assert.equal(r.cache, 'private, no-store');
+    return JSON.parse(r.text).answers[0];
+  };
+  // An open pier (Cayucos) offers it through its own rules key; with no row it is never a go.
+  const [pier, perch] = [await answer({place: 'cayucos-pier', target: 'white croaker'}), await answer({place: 'cayucos-pier'})];
+  assert.deepEqual([pier.title, pier.changed, pier.request.target, pier.request.species], ['Cayucos Pier, white croaker from the pier', ['target'], 'white croaker', ['white-croaker']]);
+  assert.notEqual(pier.result.decision, 'go');
+  assert.equal(pier.result.data.rules_checked, null, 'no white croaker row was read');
+  // Its card names no peak months, no tide effect and no bait: no season line, no timing and no bait line are made up.
+  assert.equal(pier.season ?? null, null, 'no source gives peak months');
+  assert.ok(!pier.timing, 'no tide advice');
+  assert.equal(pier.how ?? null, null, 'no bait is named');
+  assert.deepEqual([pier.diet.fish, pier.diet.measured], ['white croaker', []]);
+  assert.match(pier.diet.not_measured.said, /^No measured stomach study of white croaker from Central California was reviewed\./);
+  // A jetty and a breakwater offer it too.
+  const jetty = await answer({place: 'morro-bay-north-jetty', target: 'white croaker'});
+  assert.deepEqual([jetty.title, jetty.request.species], ['Morro Bay North Jetty, white croaker from the jetty', ['white-croaker']]);
+  const bw = await answer({place: 'port-san-luis-breakwater', target: 'white croaker'});
+  assert.deepEqual(bw.request.species, ['white-croaker']);
+  // The week for the same place takes the same fish, and a place that does not offer it is refused.
+  const week = await post(db, '/api/admin/fish-brain/week', {place: 'cayucos-pier', target: 'white croaker'}, {owner: ADMIN});
+  assert.equal(week.status, 200, week.text);
+  assert.equal(week.cache, 'private, no-store');
+  assert.match(week.text, /white croaker/);
+  assert.equal((await post(db, '/api/admin/fish-brain/week', {place: 'cayucos-beach', target: 'white croaker'}, {owner: ADMIN})).status, 400);
+  // Not from a beach or a rocky shore, and never by its key, another spelling or its local name: refused, not guessed.
+  for (const [place, target] of [['cayucos-beach', 'white croaker'], ['estero-bluffs', 'white croaker'], ['ragged-point-trail-and-overlook', 'white croaker'],
+    ['cayucos-pier', 'white-croaker'], ['cayucos-pier', 'White croaker'], ['cayucos-pier', 'kingfish']]) {
+    const r = await post(db, PATH, {place, target}, {owner: ADMIN});
+    assert.equal(r.status, 400, `${place} ${target}`);
+    if (place !== 'cayucos-pier') assert.doesNotMatch(JSON.parse(r.text).error, /croaker/, `${place}: not offered`);
+  }
+  // The committed rows imported: in review, so never a go; the Central row is the one read.
+  sql.exec('SAVEPOINT pending');
+  sql.exec(importer.rulesSql(rows.filter(r => r.species_key === 'white-croaker'), {origin: importer.DATASET_ORIGIN}));
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='white-croaker' AND jurisdiction='california-central' AND status='review'").get().n, 1);
+  const pending = await answer({place: 'cayucos-pier', target: 'white croaker'});
+  assert.notEqual(pending.result.decision, 'go');
+  assert.equal(pending.result.data.rules_checked, '2026-12-11');
+  // Other areas' rows confirmed and the Central row gone: none is borrowed.
+  sql.exec("DELETE FROM advisor_rules WHERE species_key='white-croaker' AND jurisdiction='california-central';");
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31', reviewed_at='2026-12-04T00:00:00.000Z' WHERE species_key='white-croaker';");
+  const other = await answer({place: 'cayucos-pier', target: 'white croaker'});
+  assert.notEqual(other.result.decision, 'go');
+  assert.equal(other.result.data.rules_checked, null, 'no other area\'s white croaker row is borrowed');
+  sql.exec('ROLLBACK TO pending; RELEASE pending');
+  // With a confirmed open Central row (a test row, not committed data) the answer is the surfperch one: hard vetoes stand
+  // for every fish.
+  sql.exec(`INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,bag_limit,bag_notes,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)
+    VALUES('test-wc','*','california-central','white-croaker','White croaker',10,'TEST ROW: ten','Test','https://example.org/rules','2026-12-04T00:00:00.000Z','2026-12-31','active','test','2026-12-04T00:00:00Z');`);
+  const open = await answer({place: 'cayucos-pier', target: 'white croaker'});
+  assert.equal(open.result.data.rules_checked, '2026-12-04', 'the white croaker row');
+  assert.deepEqual([open.result.decision, open.result.reasons], [perch.result.decision, perch.result.reasons], 'the same gates as surfperch once its row is confirmed');
+  // A closed row (a zero bag): never a go, and the answer names the closure.
+  sql.exec("UPDATE advisor_rules SET bag_limit=0 WHERE id='test-wc';");
+  const shut = await answer({place: 'cayucos-pier', target: 'white croaker'});
+  assert.notEqual(shut.result.decision, 'go');
+  assert.match(JSON.stringify(shut.result), /white-croaker closed on 2026-12-10/);
 });
