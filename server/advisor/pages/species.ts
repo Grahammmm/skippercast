@@ -5,16 +5,18 @@
 // reviewed date (a stale row says "under review"; a species without its own row
 // shows its parent group's, as get_rules does), recent catches of the species
 // as links to verified reporting ports, and the method summary get_strategy
-// gives. Nothing here states a rule that is not in the rules table.
+// gives. Fish flagged for release keep their ID cues and the catalog
+// reminder. Only the rules table can supply limits or seasons.
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
 import lookalikes from '../../../catalog/advisor/lookalikes.json' with {type: 'json'};
 import coasts from '../../../catalog/coasts.json' with {type: 'json'};
-import {canonicalSpecies, speciesCues} from '../vision/species.ts';
+import {canonicalSpecies, PROTECTED, speciesCues} from '../vision/species.ts';
 import {exactSpecies} from '../answers/resolve.ts';
 import {strategyFor} from '../answers/advice.ts';
 import {ruleKeys, isStale} from '../answers/rules.ts';
 import type {RuleRow} from '../answers/rules.ts';
 import {jurisdictionFor, regionConfig} from '../data/regions.ts';
+import {primaryStrategies, searchMethods} from '../data/catalog.ts';
 import {addDays, localDate, realDate, PACIFIC} from '../answers/time.ts';
 import {PORT_IDS, portName, portRegion} from '../links.ts';
 import {html, layout, copyFor, longDate} from './render.ts';
@@ -57,16 +59,20 @@ export function pageSafe(text: string | null | undefined): string | null {
 // ---- the rules card ----------------------------------------------------------------------
 
 /** "Apr 1" from MM-DD; "Apr 1, 2026" from YYYY-MM-DD. */
-function seasonDate(value: string, language: PageLanguage): string {
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value), md = /^\d{2}-\d{2}$/.test(value);
-  if (!iso && !md) return value;
-  const d = new Date(`${iso ? value : `2001-${value}`}T12:00:00Z`);
+function seasonDate(value: string, language: PageLanguage): string | null {
+  // The editor accepts a recurring Feb 29. A non-leap year silently moves it to March.
+  const iso = value.length === 10, day = iso ? value : `2024-${value}`;
+  if (!realDate(day)) return null;
+  const d = new Date(`${day}T12:00:00Z`);
   return new Intl.DateTimeFormat(language === 'es' ? 'es-MX' : 'en-US', {month: 'short', day: 'numeric', ...(iso ? {year: 'numeric'} : {}), timeZone: 'UTC'}).format(d);
 }
-function seasonText(row: RuleRow, copy: PageCopy, language: PageLanguage): string {
+function seasonText(row: RuleRow, copy: PageCopy, language: PageLanguage): string | null {
   if (row.bag_limit === 0) return copy.noTake;
-  if (row.season_open && row.season_close) return copy.seasonRange(seasonDate(row.season_open, language), seasonDate(row.season_close, language));
-  return copy.noSeasonDates;
+  const {season_open: start, season_close: end} = row;
+  if (start === null && end === null) return copy.noSeasonDates;
+  if (!start || !end || start.length !== end.length || (start.length === 10 && start > end)) return null;
+  const from = seasonDate(start, language), to = seasonDate(end, language);
+  return from && to ? copy.seasonRange(from, to) : null;
 }
 const jurisdictionName = (id: string): string => { const coast = COASTS.find(c => `california-${c.id}` === id); return coast?.name ?? id; };
 
@@ -84,20 +90,22 @@ export async function speciesRules(db: D1Database, key: string, firstJurisdictio
     .map(row => ({row, group: !species.includes(row.species_key)}));
 }
 
-function rulesCard(rules: {row: RuleRow; group: boolean}[], copy: PageCopy, language: PageLanguage, today: string): Html {
+function rulesCard(rules: {row: RuleRow; group: boolean}[], copy: PageCopy, language: PageLanguage, today: string, reminder?: Html): Html {
   const groups = new Map<string, {row: RuleRow; group: boolean}[]>();
   for (const r of rules) { const g = groups.get(r.row.jurisdiction) ?? []; g.push(r); groups.set(r.row.jurisdiction, g); }
   return html`<section class="adv-card" id="rules" aria-labelledby="rules-title">
 <h2 id="rules-title">${copy.rulesHeading}</h2>
+${reminder}
 ${rules.length ? [...groups].map(([jurisdiction, list]) => html`<h3>${copy.regionRule(jurisdictionName(jurisdiction))}</h3>
 ${list.map(({row, group}) => {
     const reviewed = realDate(row.reviewed_at) && row.reviewed_at <= today;
-    const stale = !reviewed || !realDate(row.review_due) || isStale(row, today);
+    const season = seasonText(row, copy, language);
+    const stale = !season || !reviewed || !realDate(row.review_due) || isStale(row, today);
     const facts: [string, Html | string][] = [];
     if (row.size_min_in !== null) facts.push([copy.minSize, copy.inches(row.size_min_in)]);
     if (row.size_max_in !== null) facts.push([copy.maxSize, copy.inches(row.size_max_in)]);
     if (row.bag_limit !== null || row.bag_notes) facts.push([copy.bag, [row.bag_limit !== null ? copy.bagValue(row.bag_limit) : '', row.bag_notes ?? ''].filter(Boolean).join('. ')]);
-    facts.push([copy.season, seasonText(row, copy, language)]);
+    facts.push([copy.season, season ?? copy.noSeasonDates]);
     if (row.depth_limit_ft !== null) facts.push([copy.depth, copy.feetMax(row.depth_limit_ft)]);
     if (row.area_notes) facts.push([copy.area, row.area_notes]);
     if (row.gear_notes) facts.push([copy.gear, row.gear_notes]);
@@ -109,7 +117,7 @@ ${list.map(({row, group}) => {
 ${stale ? html`<p class="adv-warn">${copy.underReviewNote}</p>` : ''}
 <dl class="adv-facts">${facts.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
 </article>`;
-  })}`) : html`<p>${copy.rulesNone}</p>`}
+  })}`) : reminder ? '' : html`<p>${copy.rulesNone} <a href="https://wildlife.ca.gov/OceanSportfishMap">${copy.checkRulesMap}</a></p>`}
 </section>`;
 }
 
@@ -151,15 +159,27 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   const name = page.names[language];
   const look = lookalikeEntry(key);
   const cues = speciesCues(key, language);
+  const release = PROTECTED.find(p => p.key === key && p.must_release);
+  const reminder = release ? html`<p class="adv-warn">${copy.releaseReminder}
+<a href="${release.source}" rel="noopener">${copy.releaseSource}</a></p>` : undefined;
   const others = [...new Set((look?.lookalikes ?? []).map(canonicalSpecies))].filter(k => k !== key && PAGES[k]);
   const [rules, catches] = await Promise.all([
     speciesRules(db, key, jurisdictionFor(settings.regionDefault)),
-    recentCatches(db, key, addDays(today, -(SPECIES_CATCH_DAYS - 1)), today),
+    release ? [] : recentCatches(db, key, addDays(today, -(SPECIES_CATCH_DAYS - 1)), today),
   ]);
-  const strategy = strategyFor(key, settings.regionDefault);
+  // A general rockfish limit or method can contradict an individual release
+  // reminder. Only show the species' own no-take rule alongside it.
+  const applicable = release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules;
+  const card = rulesCard(applicable, copy, language, today, reminder);
+  const strategy = release ? null : strategyFor(key, settings.regionDefault);
   const how = (strategy?.how ?? []).map(pageSafe).filter((s): s is string => Boolean(s)).slice(0, 3);
-  const methods: [string, string | null][] = strategy ? [[copy.rig, pageSafe(strategy.rig)], [copy.baitOrLure, pageSafe(strategy.bait_or_lure)],
-    [copy.where, pageSafe(strategy.general_area)], [copy.when, pageSafe(strategy.season_note)]] : [];
+  // These fixed catalog fields also contain opening dates, limits or gear
+  // requirements. Only the dated, jurisdiction-specific rules card can supply those.
+  const methods: [string, string | null][] = strategy ? [
+    [copy.rig, ['salmon', 'lobster', 'dungeness', 'pacific-halibut'].includes(strategy.target) ? null : pageSafe(strategy.rig)],
+    [copy.baitOrLure, pageSafe(strategy.bait_or_lure)], [copy.where, pageSafe(strategy.general_area)],
+    [copy.when, ['lobster', 'whitefish', 'white-seabass', 'sheephead'].includes(strategy.target) ? null : pageSafe(strategy.season_note)],
+  ] : [];
   const shown = methods.filter((m): m is [string, string] => Boolean(m[1]));
   const sources = [...new Set([...page.sources, ...(look?.source ? [look.source] : [])])].filter(u => /^https:\/\//.test(u));
 
@@ -167,6 +187,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
 <h1>${name}</h1>
 <p class="adv-sub">${copy.speciesNames(page.names.en, page.names.es)}</p>
 </header>
+${release ? card : ''}
 <section class="adv-card" aria-labelledby="about-title">
 <h2 id="about-title" class="adv-visually-hidden">${name}</h2>
 <p>${page.description[language]}</p>
@@ -176,8 +197,8 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
 ${cues.length ? html`<ul class="adv-list">${cues.map(c => html`<li>${c}</li>`)}</ul>` : html`<p>${copy.idNone}</p>`}
 ${others.length ? html`<h3>${copy.lookalikesHeading}</h3><ul class="adv-inline">${others.map(k => html`<li><a href="/species/${k}${lang}">${PAGES[k]!.names[language]}</a></li>`)}</ul>` : ''}
 </section>
-${rulesCard(rules, copy, language, today)}
-<section class="adv-card" aria-labelledby="catches-title">
+${release ? '' : card}
+${release ? '' : html`<section class="adv-card" aria-labelledby="catches-title">
 <h2 id="catches-title">${copy.catchesHeading}</h2>
 ${catches.length ? html`<ul class="adv-inline">${catches.map(port => html`<li><a href="/ports/${port}${lang}">${portName(port)}</a></li>`)}</ul>
 <p class="adv-note">${copy.catchesNote}</p>` : html`<p>${copy.catchesNone}</p>`}
@@ -189,13 +210,16 @@ ${how.length || shown.length ? html`${copy.strategyLanguageNote ? html`<p class=
 <div lang="en">
 ${how.length ? html`<ul class="adv-list">${how.map(s => html`<li>${s}</li>`)}</ul>` : ''}
 ${shown.length ? html`<dl class="adv-facts">${shown.map(([k, v]) => html`<div><dt lang="${language}">${k}</dt><dd>${v}</dd></div>`)}</dl>` : ''}
-</div>` : html`<p>${copy.strategyNone}</p>`}
-</section>
+</div>
+<p class="adv-note">${copy.methodReviews(longDate(primaryStrategies.reviewed_at, language), longDate(searchMethods.reviewed_at, language))}</p>` : html`<p>${copy.strategyNone}</p>`}
+</section>`}
 ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title">
 <h2 id="sources-title">${copy.sourcesHeading}</h2>
 <ul class="adv-list adv-sources">${sources.map(u => html`<li><a href="${u}" rel="noopener">${u.replace(/^https:\/\//, '')}</a></li>`)}</ul>
 </section>` : ''}`;
-  return layout({language, kind: 'species', path: `/species/${key}`, title: `${copy.speciesTitle(name)} · SkipperCast`, description: copy.speciesDescription(name),
+  const hasReports = catches.length > 0;
+  return layout({language, kind: 'species', path: `/species/${key}`, title: `${release ? copy.releaseTitle(name) : copy.speciesTitle(name, hasReports)} · SkipperCast`,
+    description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : copy.speciesDescription(name, applicable.length > 0, hasReports),
     about: {type: 'Thing', name, ...(page.names[language === 'es' ? 'en' : 'es'] ? {alternateName: page.names[language === 'es' ? 'en' : 'es']} : {})},
     crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
 }

@@ -501,7 +501,9 @@ export interface PageCopy {
   reportsHeading: string; reportsNone: string; recentCatch: (species: string, port: string) => string;
 
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
-  speciesTitle: (name: string) => string; speciesDescription: (name: string) => string; speciesNames: (en: string, es: string) => string;
+  speciesTitle: (name: string, catches: boolean) => string;
+  speciesDescription: (name: string, rules: boolean, catches: boolean) => string;
+  speciesNames: (en: string, es: string) => string; checkRulesMap: string;
   idHeading: string; lookalikesHeading: string; idNone: string;
   rulesHeading: string; rulesNone: string; underReview: string; underReviewNote: string; groupRule: (label: string) => string; regionRule: (region: string) => string;
   minSize: string; maxSize: string; bag: string; season: string; depth: string; area: string; gear: string; source: string; reviewed: string;
@@ -509,6 +511,8 @@ export interface PageCopy {
   noTake: string; noSeasonDates: string; bagValue: (n: number) => string;
   catchesHeading: string; catchesNone: string; catchesNote: string;
   strategyHeading: string; strategyNone: string; strategyLanguageNote: string; rig: string; baitOrLure: string; where: string; when: string; howTo: string;
+  releaseTitle: (name: string) => string; releaseReminder: string; releaseSource: string;
+  methodReviews: (gear: string, search: string) => string;
   sourcesHeading: string;
   boatTitle: (boat: string) => string; boatDescription: (boat: string, port: string) => string;
   verified: string; unverified: string; unverifiedNote: string; landing: (landing: string, port: string) => string;
@@ -611,14 +615,15 @@ const PAGES_EN: PageCopy = {
   seasonsHeading: 'Species and seasons',
   seasonsNote: 'Pick a fish for dates, limits, size and depth where available. Double-check the rules for your exact area.',
   ruleState: {open: 'Open today', closed: 'Closed today', review: 'Under review', unknown: 'Check the rules'},
-  speciesTitle: name => `${name}: how to tell it apart, rules and recent catches`,
-  speciesDescription: name => `${name}: field marks and look-alikes, the current rules with their source, and recent catches reported to SkipperCast.`,
+  speciesTitle: (name, catches) => `${name} identification${catches ? ' and recent catches' : ''}`,
+  speciesDescription: (name, rules, catches) => `How to recognize ${name}. ${rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.'}${catches ? ' See which ports have recent skipper reports.' : ''}`,
   speciesNames: (en, es) => `English: ${en} · Spanish: ${es}`,
   idHeading: 'How to tell it apart',
   lookalikesHeading: 'Often confused with',
   idNone: 'No field marks on file yet.',
   rulesHeading: 'Rules',
-  rulesNone: 'No rule on file for this species yet. Check CDFW before you keep one.',
+  rulesNone: 'No rule on file for this species yet.',
+  checkRulesMap: 'Check the CDFW map for your area before keeping your catch.',
   underReview: 'Under review',
   underReviewNote: 'This rule is due for review. Check the source before you keep a fish.',
   groupRule: label => `Group rule: ${label}`,
@@ -642,6 +647,10 @@ const PAGES_EN: PageCopy = {
   catchesNone: 'No recent verified skipper reports for this species.',
   catchesNote: 'From verified skipper reports. Open a port for local conditions and seasons.',
   strategyHeading: 'How it is fished',
+  releaseTitle: name => `${name} identification and release`,
+  releaseReminder: 'Don’t target or keep this fish. If you catch one by accident, release it.',
+  releaseSource: 'Check the current CDFW groundfish rules.',
+  methodReviews: (gear, search) => `SkipperCast reviewed the boat guide on ${gear} and the search tips on ${search}.`,
   strategyNone: 'No method notes for this species yet.',
   strategyLanguageNote: '',
   rig: 'Rig',
@@ -775,14 +784,15 @@ const PAGES_ES: PageCopy = {
   seasonsHeading: 'Especies y temporadas',
   seasonsNote: 'Elige una especie para consultar fechas, límites, tallas y profundidad. Confirma las reglas donde vas a pescar.',
   ruleState: {open: 'Abierta hoy', closed: 'Cerrada hoy', review: 'En revisión', unknown: 'Revisa las reglas'},
-  speciesTitle: name => `${name}: cómo distinguirlo, reglas y capturas recientes`,
-  speciesDescription: name => `${name}: señas para identificarlo y especies parecidas, las reglas vigentes con su fuente y las capturas recientes reportadas a SkipperCast.`,
+  speciesTitle: (name, catches) => `${name} · Identificación${catches ? ' y capturas recientes' : ''}`,
+  speciesDescription: (name, rules, catches) => `Cómo identificar esta especie (${name}). ${rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.'}${catches ? ' Mira qué puertos tienen reportes recientes.' : ''}`,
   speciesNames: (en, es) => `Inglés: ${en} · Español: ${es}`,
   idHeading: 'Cómo distinguirlo',
   lookalikesHeading: 'Se confunde con',
   idNone: 'Aún no hay señas registradas.',
   rulesHeading: 'Reglas',
-  rulesNone: 'Aún no hay reglas registradas para esta especie. Revisa con CDFW antes de quedarte uno.',
+  rulesNone: 'Aún no hay reglas registradas para esta especie.',
+  checkRulesMap: 'Revisa tu zona en el mapa del CDFW antes de quedarte con tu captura.',
   underReview: 'En revisión',
   underReviewNote: 'Esta regla está pendiente de revisión. Revisa la fuente antes de quedarte un pez.',
   groupRule: label => `Regla del grupo: ${label}`,
@@ -806,6 +816,10 @@ const PAGES_ES: PageCopy = {
   catchesNone: 'No hay reportes recientes de capitanes verificados para esta especie.',
   catchesNote: 'Según reportes de capitanes verificados. Abre un puerto para ver las condiciones y temporadas locales.',
   strategyHeading: 'Cómo se pesca',
+  releaseTitle: name => `${name} · Identificación y liberación`,
+  releaseReminder: 'Evita pescar esta especie. Si la capturas por accidente, suéltala.',
+  releaseSource: 'Consulta las reglas vigentes del CDFW para peces de fondo.',
+  methodReviews: (gear, search) => `SkipperCast revisó la guía de pesca en lancha el ${gear} y los consejos de búsqueda el ${search}.`,
   strategyNone: 'Aún no hay notas de pesca para esta especie.',
   strategyLanguageNote: 'Las notas de pesca están en inglés.',
   rig: 'Aparejo',

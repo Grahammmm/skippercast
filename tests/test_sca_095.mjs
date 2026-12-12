@@ -28,7 +28,7 @@ test('the advisor release omits the six raw inputs without losing their consumer
   t.after(() => rm(out, {recursive: true, force: true}));
   // Leave bulky, unrelated static trees out of this test, but run the normal copy/stamp path.
   const {manifest, shells, buildId} = await buildClient({root: DIST, out,
-    copy: name => ['advisor', 'vendor', 'downloads', 'sw.js'].includes(name)});
+    copy: name => ['advisor', 'vendor', 'downloads', 'sw.js', 'robots.txt'].includes(name)});
   const ASSETS = {async fetch(request) {
     const path = new URL(request.url).pathname;
     // The assets host serves fingerprinted HTML without its .html suffix.
@@ -60,6 +60,18 @@ test('the advisor release omits the six raw inputs without losing their consumer
     assert.equal(response.status, 200, path);
     return Buffer.from(await response.arrayBuffer());
   }
+
+  await t.test('robots reaches the Worker and serves the original bytes while the sitemap is dark', async () => {
+    const path = '/robots.txt';
+    const request = new Request(ORIGIN + path);
+    assert.equal((await ASSETS.fetch(request)).status, 404, 'no bare static file ahead of the gate');
+    const dark = await worker.fetch(request, {ASSETS, DB: db});
+    assert.equal(dark.status, 200);
+    assert.deepEqual(Buffer.from(await dark.arrayBuffer()), await readFile(join(DIST, path)));
+    const on = await worker.fetch(request, {ASSETS, DB: db, PUBLIC_PAGES_ENABLED: 'true'});
+    assert.equal(on.status, 200);
+    assert.match(await on.text(), /^Sitemap: https:\/\/skippercast\.com\/sitemap-advisor\.xml$/m);
+  });
 
   await t.test('built advisor HTML and server-rendered routes load existing hashed JS/CSS', async () => {
     const routes = ['/chat.html', '/my-data', '/u', '/ports/morro-bay', '/species/lingcod', '/boats/synthetic-boat'];

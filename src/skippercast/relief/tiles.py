@@ -41,6 +41,10 @@ SHORE_BLEND_PX = 4
 # closures, harbours cut off by the region frame). So --water only acts within SHORE_BAND_M of NOAA ocean:
 # farther pixels get no underlay and keep their alpha, exactly as without --water.
 SHORE_BAND_M = 60.0
+# The engine paints every cell >= 0 m as land, and the mosaic keeps cells up to +3 m (tidal flats,
+# hydro-flattened harbour water). With --water, overview cells inside NOAA ocean get the engine's flat
+# shallowest-water colour instead, so a basin NOAA calls water never reads as land (display only).
+SHORE_FLATS = 'shallowest-water'
 
 
 def elevation(ctx):
@@ -166,6 +170,50 @@ def underlay(rgba, bg, allowed, blend_px=SHORE_BLEND_PX):
     return out
 
 
+def flat_water_rgb(baked, cell, shade_water=True):
+    """The engine's colour for flat water at the shallowest depth (0 ft), as the overview bake paints it."""
+    import numpy as np
+    from skippercast.relief.nearshore import Nearshore, to_bytes
+
+    size = 16
+    image = Nearshore(np.full((size, size), -0.01), cell, (0, 0, size * cell, size * cell), baked)
+    rgb = image.base('overview') if shade_water else image.depth_rgb()
+    return to_bytes(rgb[size // 2, size // 2])
+
+
+def water_flats(src, dst, flats, water, colour, rows=CHUNK * 4):
+    """Copy the mosaic overview bake; painted ``flats`` cells (mosaic elevation >= 0 m, kept up to
+    LAND_LIMIT_M and painted as land) that NOAA ocean touches get ``colour``. Returns the cells recoloured."""
+    import numpy as np
+    import rasterio
+    import shapely
+    from pyproj import Transformer
+    from rasterio.features import rasterize
+    from rasterio.windows import Window
+    from rasterio.windows import bounds as window_bounds
+
+    changed = 0
+    with rasterio.open(src) as ds, rasterio.open(dst, 'w', **ds.profile) as out:
+        if flats.shape != ds.shape:
+            raise ValueError('flats mask must be on the overview grid')
+        to_grid = Transformer.from_crs('EPSG:3857', ds.crs, always_xy=True)
+        local = shapely.transform(water, to_grid.transform, interleaved=False)
+        for top in range(0, ds.height, rows):
+            window = Window(0, top, ds.width, min(rows, ds.height - top))
+            rgba = ds.read(window=window)
+            transform = ds.window_transform(window)
+            cells = flats[top:top + window.height] & (rgba[3] != 0)
+            part = shapely.clip_by_rect(local, *window_bounds(window, ds.transform)) if cells.any() else None
+            if part is not None and not part.is_empty:
+                wet = rasterize([part], out_shape=cells.shape, transform=transform, fill=0, default_value=1,
+                                dtype='uint8', all_touched=True).astype(bool)
+                cells &= wet
+                rgba[:3, cells] = np.asarray(colour, dtype='uint8')[:, None]
+                changed += int(cells.sum())
+            out.write(rgba, window=window)
+    return changed
+
+
 def plan(ctx):
     native = mosaic.selected(ctx, 'native.json')
     inputs = [receipts.Input(mosaic.region_config(ctx), 'region'), receipts.Input(elevation(ctx), 'elevation'),
@@ -182,7 +230,7 @@ def plan(ctx):
     if water is not None:
         inputs.append(receipts.Input(water, 'water'))
         params = dict(params, shore={'samples': SHORE_SAMPLES, 'fill_m': SHORE_FILL_M, 'band_m': SHORE_BAND_M,
-                                     'underlay': 'mosaic-overview', 'blend_px': SHORE_BLEND_PX})
+                                     'underlay': 'mosaic-overview', 'blend_px': SHORE_BLEND_PX, 'flats': SHORE_FLATS})
     # Use the same verified tokens in build, even if the default moves after planning.
     ctx.tiles_style = (version, tokens, sha)
     return receipts.Plan(inputs, params)
@@ -521,6 +569,14 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
             lower.append((str(source if row is None else row['path']), row is not None))
             planned.append((row, cap, paths))
         _bake_all(jobs, baked)
+        flats = 0
+        if water is not None:
+            # Display only: the overview cells NOAA calls ocean never show the land paint (SHORE_FLATS).
+            _, _, paths = planned[0]
+            recoloured = scratch / '0-overview-water.tif'
+            flats = water_flats(paths['overview'], recoloured, (bg != builder.NODATA) & (bg >= 0), water,
+                                flat_water_rgb(baked, background.res[0], jobs[0]['shade_water']))
+            paths['overview'] = recoloured
         products = [(row, cap, {v: stack.enter_context(rasterio.open(path)) for v, path in paths.items()})
                     for row, cap, paths in planned]
         overview_image = products[0][2]['overview']  # the mosaic product (row None) comes first
@@ -634,7 +690,8 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
                     native_support_by_zoom=by_zoom, detail_coverage=coverage)
     if water is not None:
         metadata['shore_edge'] = dict(shoreline='NOAA ocean polygon', samples=SHORE_SAMPLES, fill_m=SHORE_FILL_M,
-                                      band_m=SHORE_BAND_M, underlay='mosaic-overview', blend_px=SHORE_BLEND_PX)
+                                      band_m=SHORE_BAND_M, underlay='mosaic-overview', blend_px=SHORE_BLEND_PX,
+                                      flats=SHORE_FLATS, flats_cells=flats)
     write_pmtiles(out / 'relief.pmtiles', tiles.items(), metadata=metadata, bounds=bounds,
                   minzoom=minzoom, maxzoom=maxzoom, center=(10, *center))
     (out / 'coverage.json').write_bytes(receipts.canonical(dict(coverage, archive='relief.pmtiles')) + b'\n')

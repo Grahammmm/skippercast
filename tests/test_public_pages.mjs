@@ -174,6 +174,45 @@ test('conditions present cache; feed failure and expired run are noindex and nev
   } finally { pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
+test('a warm cache cannot keep yesterday’s date or extend a forecast beyond its hour', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const midnight = Date.parse('2026-09-29T07:00:00Z'); // midnight PDT
+  const {deps, intel} = planningWeather(midnight - 12 * 3600000);
+  for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.last_run_initialisation_time = midnight / 1000 - 1800;
+  pagesDeps.feeds = deps.feeds;
+  const cache = fakeCache();
+  try {
+    for (const path of ['/ports/morro-bay', '/species/lingcod?lang=es']) {
+      pagesDeps.clock = () => midnight - 15000;
+      const first = await get(path, env);
+      assert.equal(first.headers.get('cache-control'), 'public, max-age=15');
+      assert.equal((await first.text()).match(/<time datetime="([^"]+)"/)?.[1], '2026-09-28');
+      pagesDeps.clock = () => midnight - 3000;
+      const second = await get(path, env);
+      assert.equal(second.headers.get('x-sc-cache'), 'hit');
+      assert.equal(second.headers.get('cache-control'), 'public, max-age=3');
+      pagesDeps.clock = () => midnight - 50;
+      assert.equal((await get(path, env)).headers.get('cache-control'), 'no-store');
+      // A slow cache read can begin yesterday and finish today.
+      let reads = 0;
+      pagesDeps.clock = () => ++reads === 1 ? midnight - 1 : midnight;
+      const crossed = await get(path, env);
+      assert.equal(crossed.headers.get('x-sc-cache'), 'miss');
+      assert.equal(crossed.headers.get('cache-control'), 'no-store');
+      assert.equal((await crossed.text()).match(/<time datetime="([^"]+)"/)?.[1], '2026-09-29');
+      pagesDeps.clock = () => midnight;
+      const today = await get(path, env);
+      assert.equal(today.headers.get('x-sc-cache'), 'miss');
+      assert.equal((await today.text()).match(/<time datetime="([^"]+)"/)?.[1], '2026-09-29');
+    }
+    cache.clear();
+    pagesDeps.clock = () => midnight - 1;
+    assert.equal((await get('/species/lingcod', env)).headers.get('cache-control'), 'no-store');
+    assert.equal(cache.size, 0);
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
 test('missing D1 and rate limiting retain their failure responses', async () => {
   const unavailable = await get('/ports/morro-bay', pub);
   assert.equal(unavailable.status, 503); assert.equal(unavailable.headers.get('cache-control'), 'no-store');

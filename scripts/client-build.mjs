@@ -22,6 +22,7 @@
 // The build id hashes every page and every hashed asset name, so any change
 // to a module, stylesheet or page gives a new id (and a new service worker).
 import {createHash} from 'node:crypto';
+import {existsSync} from 'node:fs';
 import {cp, lstat, mkdir, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {join, relative, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -153,7 +154,7 @@ export function stampBuild(html, buildId) {
   return html.includes('</head>') ? html.replace('</head>', `<meta name="skippercast-build" content="${buildId}">\n</head>`) : html;
 }
 
-/** Rename built pages to NAME.<buildId>.html; return {buildId, shells}. */
+/** Fingerprint the Worker-served files. Only HTML gets a build meta tag. */
 export async function hashPages(out, pages) {
   const assets = (await readdir(join(out, 'assets')).catch(() => [])).sort();
   const hash = createHash('sha256');
@@ -168,7 +169,7 @@ export async function hashPages(out, pages) {
   const shells = {};
   for (const name of pages) {
     // The page names its build, so client error reports (web/telemetry.ts) can say which build failed.
-    await writeFile(join(out, name), stampBuild(html.get(name), buildId));
+    if (name.endsWith('.html')) await writeFile(join(out, name), stampBuild(html.get(name), buildId));
     await rename(join(out, name), join(out, hashName(name, buildId)));
     shells[`/${name}`] = `/${hashName(name, buildId)}`;
   }
@@ -258,6 +259,9 @@ export async function buildClient({root = 'dist', out = join(root, 'client'), co
   await copyStatic(root, out, {only: copy});
   const pointers = await copyReliefPointers(relief, out);
   const pageNames = pages(root);
+  // A static /robots.txt would win before the Worker could check the sitemap
+  // gate. Keep its exact bytes as the fallback behind the same stable URL.
+  if (existsSync(join(out, 'robots.txt'))) pageNames.push('robots.txt');
   if (pageNames.includes('coverage.html')) {
     // Put the deployment's inventory in its own fingerprinted shell. A separately
     // cached JSON index could report false absences across publishes or rollbacks.

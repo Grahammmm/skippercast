@@ -4,12 +4,12 @@ import {advisoriesFrom, advisoryCheckTime, forecastPointsMatch, forecastSample, 
 import {COMFORT_WORD} from '../answers/comfort.ts';
 import {forecastClock} from '../answers/forecast-clock.ts';
 import {alertCheckCurrent} from '../score/best-bets.ts';
-import {dailyFeed, intelligenceFeed, feedReader} from '../data/feeds.ts';
+import {dailyFeed, intelligenceFeed, feedReader, type FeedReader} from '../data/feeds.ts';
 import {addDays} from '../answers/time.ts';
 import {portForecastPoint} from '../links.ts';
 import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../../../web/station-label.ts';
 import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL} from '../../../web/score.ts';
-import type {ExternalJSON, Region} from '../../types.ts';
+import type {ExternalJSON, Region, RegionStations} from '../../types.ts';
 import type {PageDeps} from './data.ts';
 
 const HOUR = 3600000;
@@ -17,14 +17,11 @@ const HOURS = [6, 8, 10, 12, 14, 16] as const;
 // Open-Meteo's hourly weather code table includes 97 (heavy thunderstorm).
 const THUNDER = new Set([95, 96, 97, 99]);
 export type Ride = 'nice' | 'bumpy' | 'rough' | 'unknown';
-interface Stations {tide?: string; tide_name?: string; nearshore_buoy?: string; nearshore_buoy_name?: string}
 
 /** Don't turn the region default into a reading for another coast or a failover station. */
-function readings(feed: ExternalJSON, stations: Stations | undefined, now: number) {
-  const buoy = stations?.nearshore_buoy, tide = stations?.tide;
-  const obs = buoy && feed?.sources?.[`buoy-${buoy}`], tides = feed?.sources?.tides;
+function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: number) {
+  const buoy = stations?.nearshore_buoy;
   let water: {at: number; value: number; id: string; name: string} | null = null;
-  let low: {at: number; retrieved: number; id: string; name: string} | null = null;
   if (buoy && obs?.status === 'ok' && obs.kind === 'observation' && obs.data?.station === buoy &&
       sourceStation(obs, obs.data.station)?.id === buoy && obs.data.units?.WTMP === 'degC' && Array.isArray(obs.data.observations)) {
     for (const row of obs.data.observations) {
@@ -33,6 +30,22 @@ function readings(feed: ExternalJSON, stations: Stations | undefined, now: numbe
       if (!water || at > water.at) water = {at, value: Math.round(row.WTMP * 1.8 + 32), id: buoy, name: stations.nearshore_buoy_name ?? ''};
     }
   }
+  return water;
+}
+
+async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, now: number, read: FeedReader) {
+  const buoy = stations?.nearshore_buoy, tide = stations?.tide, tides = feed?.sources?.tides;
+  let water = waterAt(buoy && feed?.sources?.[`buoy-${buoy}`], stations, now);
+  // The daily collector uses the region's default buoy. The existing live
+  // feed also carries each local station. Older regions name the row "diablo".
+  if (!water && buoy && region.conditions_feed) {
+    const live = await read(region.conditions_feed).catch(() => null);
+    if (live?.region_id === region.id && live.schema_version === 1 &&
+        readingState(live.generated_at, now, STATION_OBSERVATION_STALE_HOURS * HOUR) === 'fresh') {
+      water = waterAt(live.sources?.[`buoy-${buoy}`] ?? live.sources?.diablo, stations, now);
+    }
+  }
+  let low: {at: number; retrieved: number; id: string; name: string} | null = null;
   const retrieved = tides?.data_retrieved_at ?? tides?.checked_at;
   if (tide && tides?.status === 'ok' && tides.kind === 'prediction' && tides.data?.station === tide &&
       sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && Array.isArray(tides.data.predictions)
@@ -135,5 +148,5 @@ export async function portWeather(region: Region, port: string, date: string, no
   return {forecastZone, blocks, remaining, warnings, thunder, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s?.limited),
     airAt, airF: air === null ? null : Math.round(air),
     modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt: checked ? advisoryCheckTime(daily?.sources, zones) : null,
-    ...readings(daily, (area as {stations?: Stations} | undefined)?.stations, now)};
+    ...await readings(daily, area?.stations, region, now, read)};
 }
