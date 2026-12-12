@@ -13,6 +13,7 @@
 // file does.
 import type {AdvisorContactRow, AdvisorSettings} from '../types.ts';
 import type {AdvisorTool, ToolAudience, ToolContext, ToolOutput} from './tool.ts';
+import {PHONE_TOOLS, phoneRequested} from './phone-intent.ts';
 export {NOT_BUILT, stubTool} from './tool.ts';
 export type {AdvisorTool, ToolAudience, ToolContext, ToolOutput} from './tool.ts';
 import {updateProfile} from './update_profile.ts';
@@ -84,7 +85,13 @@ export async function dispatchTool(name: string, input: unknown, ctx: ToolContex
   if (!tool) return {result: {error: 'unknown tool'}, isError: true};
   const args = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
   try {
+    const phoneTool = PHONE_TOOLS.has(name);
+    if (phoneTool && !await phoneRequested(name, args.phone, ctx)) {
+      const command = name === 'add_crew' ? 'Add crew' : name === 'remove_crew' ? 'Remove crew' : 'Text me at';
+      return {result: {error: `No action taken. Ask for "${command}" and one number together. Never repeat a number.`}, isError: true};
+    }
     const out = await tool.run(args, ctx);
+    if (phoneTool && out.actions?.length) ctx.phoneActionTaken = true;
     return {...out, isError: false};
   } catch (error) {
     return {result: {error: String((error as Error)?.message ?? error).slice(0, 120)}, isError: true};

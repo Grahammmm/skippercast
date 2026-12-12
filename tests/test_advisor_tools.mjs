@@ -105,6 +105,73 @@ test('dispatchTool: unknown or disallowed tools and throwing executors are error
   assert.deepEqual(await dispatchTool('boom', 'not an object', ctx(), boom), {result: {error: 'nope'}, isError: true});
 });
 
+test('phone tools require the requested operation and one matching number in the current message', async () => {
+  const calls = [];
+  const allowed = ['add_crew', 'remove_crew', 'offer_text_link'].map(name => ({
+    name, async run() { calls.push(name); return {result: {accepted: true}, actions: [{type: 'log'}]}; },
+  }));
+  const input = {phone: '+18055550142'};
+  const turn = body => ctx({message: {id: 'm', direction: 'in', contact_id: 'c1', channel: 'web', body}});
+  for (const [tool, text] of [
+    ['add_crew', 'What time should my crew arrive?'],
+    ['add_crew', 'Invite crew 805-555-0142 and remove crew 805-555-0143'],
+    ['remove_crew', 'Invite crew 805-555-0142'],
+    ['offer_text_link', 'Text me at 805-555-0143'],
+    ['add_crew', 'Do not invite crew 805-555-0142'],
+    ['add_crew', 'Remove crew 805-555-0142'],
+    ['remove_crew', 'Remove crew 805-555-0143'],
+    ['offer_text_link', 'Text me 805-555-0142 or 805-555-0143'],
+    ['offer_text_link', 'The booking office is 805-555-0142'],
+  ]) {
+    const denied = await dispatchTool(tool, input, turn(text), allowed);
+    assert.ok(denied.isError);
+    assert.equal(denied.actions, undefined);
+    assert.doesNotMatch(JSON.stringify(denied), /014[23]/);
+  }
+  const other = turn('Invite crew 805-555-0142');
+  other.message.contact_id = 'c2';
+  assert.ok((await dispatchTool('add_crew', input, other, allowed)).isError);
+  assert.deepEqual(calls, []);
+  for (const [tool, text] of [
+    ['add_crew', 'Invite crew (805) 555-0142'],
+    ['add_crew', 'Añade a la tripulación al 805-555-0142'],
+    ['remove_crew', 'Remove crew 805-555-0142'],
+    ['remove_crew', 'Quita de la tripulación al 805-555-0142'],
+    ['offer_text_link', 'Text me at +1 805 555 0142'],
+    ['offer_text_link', 'Mándame un mensaje al 805-555-0142'],
+  ]) {
+    const current = turn(text);
+    assert.equal((await dispatchTool(tool, input, current, allowed)).isError, false);
+    assert.equal((await dispatchTool(tool, input, current, allowed)).isError, true, 'one action per turn');
+  }
+  assert.deepEqual(calls, ['add_crew', 'add_crew', 'remove_crew', 'remove_crew', 'offer_text_link', 'offer_text_link']);
+});
+
+dbTest('a web number alone needs the immediately preceding request from this person', async () => {
+  const {sql, db} = advisorDatabase();
+  const prior = (id, who, seconds, body) => sql.prepare(
+    "INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,created_at) VALUES(?,?,'in','web',?,'done',?)"
+  ).run(id, who, body, new Date(T0 - seconds * 1000).toISOString());
+  const current = ctx({db, contact: {channel: 'web', phone_enc: null, web_session: 'web'},
+    message: {id: 'm', contact_id: 'c1', direction: 'in', channel: 'web', body: '805-555-0142', created_at: new Date(T0).toISOString()}});
+  let called = 0;
+  const request = () => dispatchTool('offer_text_link', {phone: '8055550142'}, current,
+    [{name: 'offer_text_link', async run() { called++; return {result: {accepted: true}}; }}]);
+  prior('old', 'c1', 1800, 'Text me');
+  prior('another', 'c2', 7, 'Text me');
+  assert.equal((await request()).isError, true);
+  prior('first', 'c1', 6, 'Text me');
+  prior('later', 'c1', 5, 'How are the conditions?');
+  assert.equal((await request()).isError, true);
+  assert.equal(called, 0);
+  prior('tie', 'c1', 3, 'Text me');
+  prior('also', 'c1', 3, 'Another question');
+  assert.equal((await request()).isError, true);
+  prior('latest', 'c1', 2, 'Mándame un mensaje');
+  assert.equal((await request()).isError, false);
+  assert.equal(called, 1);
+});
+
 test('update_profile: known ports and species only; name cleaned; language en/es', async () => {
   const run = input => TOOL_BY_NAME.get('update_profile').run(input, ctx());
   assert.deepEqual(await run({home_port: 'morro-bay', targets: ['Lingcod', 'california-halibut', 'unicorn'], display_name: ' Capt.\u0007 Ray ', language: 'es'}), {

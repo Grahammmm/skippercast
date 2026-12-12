@@ -108,6 +108,7 @@ calls. These files read or write them directly:
 
 `server/advisor/tools/add_crew.ts`, `server/advisor/tools/edit_report.ts`,
 `server/advisor/tools/identify_fish.ts`, `server/advisor/tools/offer_text_link.ts`,
+`server/advisor/tools/phone-intent.ts` (the contact's preceding request for a web text link),
 `server/advisor/tools/propose_post.ts`, `server/advisor/tools/read_count_board.ts`,
 `server/advisor/tools/remove_crew.ts`, `server/advisor/tools/share_angler_photo.ts`,
 `server/advisor/vision/claude.ts`, `server/advisor/vision/hermes.ts`,
@@ -145,5 +146,5 @@ SkipperCast data; an `action` tool changes the contact's own records or sends so
 | `share_angler_photo` | action | the angler's own photo |
 | `send_upload_link` | action | none |
 | `send_contact_card` | action | none |
-| `offer_text_link` | action | the web contact's own session |
+| `offer_text_link` | action | the web contact's own session and recent request for a text |
 | `escalate` | action | none |

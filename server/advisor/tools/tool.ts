@@ -11,6 +11,8 @@ export type ToolAudience = 'angler' | 'skipper' | 'crew' | 'web';
 export interface ToolContext {
   env: Env; contact: AdvisorContactRow; message: AdvisorMessageRow; deps: EngineDeps; db: D1Database;
   language: Language; settings: AdvisorSettings; now: number;
+  /** Shared across tool rounds for this single message. */
+  phoneActionTaken?: boolean;
 }
 export interface ToolOutput {result: unknown; actions?: Action[]}
 export interface AdvisorTool {
