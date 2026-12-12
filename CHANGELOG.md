@@ -74,6 +74,8 @@
 
 - The port outlook now flags forecast fog or low visibility. Those days no longer get Go, a timed boat run or a good-day reminder.
 
+- The boat verdict names the marine alert and the affected waters. If one alert applies in two places, How we know lists both zones.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.

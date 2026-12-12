@@ -156,7 +156,10 @@ export async function portWeather(region: Region, port: string, date: string, no
   const barAt = remaining.find(b => b.barAt !== undefined)?.barAt;
   const visibilityAt = remaining.find(b => b.visibilityAt !== undefined)?.visibilityAt;
   // The chart stops at 6 pm. An active warning still leads outside its hours and without model data.
-  const warnings = advisoriesFrom(daily, zones, now, Math.max(now, blocks.at(-1)!.to));
+  // The shared summary deduplicates same-event alerts across zones.
+  // Keep each affected area for the port's lead and source list.
+  const through = Math.max(now, blocks.at(-1)!.to);
+  const warnings = zones.flatMap(zone => advisoriesFrom(daily, [zone], now, through));
   const feels = warnings.length ? 'rough' : dailyRide(remaining.map(b => b.ride));
   const coming = dates.map(on => {
     const day = blocksOn(on);

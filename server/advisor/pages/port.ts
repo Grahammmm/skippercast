@@ -27,7 +27,7 @@ import {html, layout, copyFor, nextPageHour} from './render.ts';
 import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
 import type {SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
-import type {PageLanguage, RuleState} from '../../../web/advisor/copy.ts';
+import type {PageCopy, PageLanguage, RuleState} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
 
 export const PORT_REPORT_DAYS = PAGE_CATCH_DAYS;
@@ -103,6 +103,29 @@ const dayVerdict = (ride: keyof typeof VERDICT, visibilityAt?: number) =>
 const rangeLabel = (range: [number, number] | undefined | null) =>
   range && range[0] >= 0 ? range[0] === range[1] ? String(range[0]) : range.join('–') : null;
 
+function advisoryLead(weather: Awaited<ReturnType<typeof portWeather>>, t: PageCopy['portAdvisory'], list: Intl.ListFormat) {
+  const alerts = new Map<string, Set<string>>();
+  for (const {event, zone} of weather.warnings) {
+    // Never turn an unfamiliar alert or a watch into a warning.
+    const name = t.events[event.trim().toLowerCase()] ?? t.other;
+    const zones = alerts.get(name) ?? new Set<string>();
+    zones.add(zone);
+    alerts.set(name, zones);
+  }
+  // Mention shared waters once. Only use the whole area for an event
+  // present in every checked zone alongside a more local alert.
+  const groups = new Map<string, string[]>();
+  const local = [...alerts.values()].some(zones => zones.size < weather.zones.length);
+  for (const [name, zones] of alerts) {
+    const where = local && zones.size === weather.zones.length ? t.area :
+      list.format((['bay', 'coastal', 'offshore'] as const)
+        .filter(kind => zones.has(weather.waters?.[kind] ?? '')).map(kind => t[kind]));
+    groups.set(where, [...(groups.get(where) ?? []), name]);
+  }
+  const phrases = [...groups].map(([where, names]) => (list.format(names) + ' ' + where).trim());
+  return t.summary(list.format(phrases));
+}
+
 /** Zero expiry keeps a noindex forecast out of both edge and browser caches. */
 export async function portPage(env: Env, id: string, language: PageLanguage, settings: SiteSettings, deps: PageDeps = {}): Promise<{body: string; expiresAt: number} | null> {
   if (!portExists(id)) return null;
@@ -164,7 +187,8 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const tripCopy = PORT_PLAN_COPY[language];
   const hazards = [weather.barAt, ...coming.map(d => d.barAt)].filter(at => at !== undefined);
   const visibility = [weather.visibilityAt, ...coming.map(d => d.visibilityAt)].filter(at => at !== undefined);
-  const lead = warnings.length ? copy.portAdvisory : weather.thunder ? copy.portThunder : !next ? copy.afterHours
+  const list = new Intl.ListFormat(language);
+  const lead = warnings.length ? advisoryLead(weather, copy.portAdvisory, list) : weather.thunder ? copy.portThunder : !next ? copy.afterHours
     : plan?.late ? plan.late
     : weather.barAt !== undefined ? tripCopy.barHazard(hour.format(weather.barAt))
     : weather.visibilityAt !== undefined && feels !== 'rough' ? tripCopy.visibility(hour.format(weather.visibilityAt))
@@ -175,7 +199,6 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const betterName = better && new Intl.DateTimeFormat(locale, {weekday: 'long', timeZone}).format(new Date(`${better.date}T20:00:00Z`));
   const anySeason = states.some(state => state === 'open' || state === 'closed');
   const reviewOnly = !anySeason && states.includes('review');
-  const list = new Intl.ListFormat(language);
   const candidate = eligible[0];
   // The port selects a label. Without a view, every harbor in a region
   // opens at the same regional center. Use the directory's overview point.
