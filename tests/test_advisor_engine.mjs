@@ -465,6 +465,105 @@ for (const file of engineFixtures) {
   });
 }
 
+dbTest('private safety answers need no model or escalation; tackle stays on its own path', async () => {
+  const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'}, env: {ADVISOR_WEB_INVITE: 'test'}});
+  const turn = body => runTurn({env, now: T0, contact: contactRow(sql), message: inbound(sql, body)});
+  for (const [question, action] of [
+    ['Lightning over the skiff. Is it better in the cabin?', /inside the cabin.*metal and electrical.*NWS/],
+    ['Mayday! My boat is sinking in a thunderstorm, should I stay in the cabin?', /^If you're in immediate danger, call 911 now.*can't contact rescuers or send help\.$/],
+    ['Our skiff is sinking in a storm.', /^If you're in immediate danger, call 911 now/],
+    ['Lightning! The boat is slowly sinking. Stay in the cabin?', /^If you're in immediate danger, call 911 now/],
+    ['Nos hundimos, ¿me quedo en la cabina durante la tormenta?', /^(?:If you're in immediate danger, call 911|Si estás en peligro inmediato, llama al 911)/],
+    ['I got pulled out from shore, how do I swim back?', /float.*parallel.*wave and shout.*NWS/],
+    ['Someone is drowning in a rip current. Should I swim out?', /If you're caught.*parallel.*From shore:.*lifeguard.*911.*don't go in.*throw.*float/i],
+    ['Alguien se está ahogando en la corriente de resaca', /Desde la orilla:.*socorrista.*911.*No entres.*flote/],
+    ['Will my waders keep me afloat?', /not a flotation device.*Coast Guard-approved life jacket.*CDFW/],
+  ]) {
+    const result = await turn(question);
+    assert.equal(result.intent, 'safety');
+    assert.equal(result.actions.some(a => a.type === 'review_open'), false);
+    assert.match(texts(result)[0], action);
+    assert.doesNotMatch(texts(result)[0], /\?|flagged|on the way|safe to go/i);
+  }
+  const gear = okTurn();
+  gear.body.content[0].text = 'Use a sink-tip line. Wear a Coast Guard-approved life jacket and know how to call 911.';
+  const api = fakeApi([gear]);
+  const tackle = await runTurn({env: {...env, ANTHROPIC_API_KEY: 'k'}, now: T0, contact: contactRow(sql),
+    message: inbound(sql, 'Which sinking fly line should I use at the beach?'), deps: {fetcher: api.fetcher}});
+  assert.match(api.requests[0].system[1].text, /CDFW Central California beach tackle.*sink-tip/);
+  assert.equal(texts(tackle)[0], gear.body.content[0].text);
+  // A short distress message could otherwise be accepted as a photo credit.
+  sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run('advisor.share.c1',
+    JSON.stringify({step: 'credit', media_id: 'photo1', asked_at: iso(T0)}), iso(T0));
+  const urgent = await turn('Send help!');
+  assert.equal(urgent.intent, 'safety');
+  assert.match(texts(urgent)[0], /call 911 now/i);
+  assert.ok(!urgent.actions.some(a => a.type === 'angler_share'));
+  assert.equal(urgent.actions[0].type, 'send_text');
+  assert.deepEqual(urgent.actions.at(-1), {type: 'share_state', state: null});
+  sql.close();
+});
+
+dbTest('only a persisted conversation review gets a receipt; even success cannot dispatch help', async tcase => {
+  const {createWebCollector} = await import('../server/advisor/channels/web.ts');
+  const {escalate} = await import('../server/advisor/tools/escalate.ts');
+  const dispatchClaims = {promise: 'I’ll call 911 for you.', passive: 'Help is on the way!',
+    ambulance: 'An ambulance is on its way to you.', medics: 'Paramedics will be there in five minutes.',
+    bareEta: 'Ambulance: 5 min.', requested: 'I requested an ambulance for you.',
+    mixedEta: 'Call an ambulance immediately. Paramedics are on their way.',
+    etaFirst: 'Paramedics are en route. Call an ambulance immediately.',
+    ambulancia: 'La ambulancia ya está en camino.', eta: 'Rescuers will arrive shortly.',
+    mixed: 'Call 911 now. I flagged this for the team.', sos: 'I sent an SOS for you.',
+    location: 'I sent your location to the Coast Guard.',
+    relay: 'Your coordinates were relayed to rescuers.', aviso: 'Compartí tu ubicación con los guardacostas.',
+    received: 'The Coast Guard has your location.', recibida: 'Los guardacostas ya tienen tu ubicación.',
+    request: 'He pedido ayuda.', confirmed: 'Your rescue request is confirmed.',
+    accepted: 'The Coast Guard accepted your distress call.', ayuda: 'Tu solicitud de rescate está confirmada.'};
+  const reviewClaims = {ticket: 'I opened a support ticket.', shared: 'I shared this with our team.', handoff: 'Your message is with the team now.',
+    pending: 'Your report is now under review.', reviewing: 'Our team is reviewing your message.',
+    queue: 'This is in the review queue.', pendiente: 'Tu caso ya está en revisión.',
+    es: 'Se lo pasé al equipo.', missing: "I've flagged this for the team."};
+  const unchanged = {rule: 'The rule for it is under review. Check with CDFW.', regla: 'Esa regla está en revisión. Confírmala con CDFW.',
+    cpr: 'Call an ambulance immediately and start CPR.', rcp: 'Llama a una ambulancia e inicia la RCP.',
+    responders: 'Call 911 and start CPR. Continue until first responders arrive.',
+    rate: 'Call an ambulance. Start CPR at 100 to 120 compressions per minute.'};
+  // The same advice must survive a mistaken review request, even if the write aborts.
+  const firstAid = {cprSaved: unchanged.cpr, cprAborted: unchanged.rcp, cprFailed: 'Call 911 and start CPR.',
+    respondersSaved: unchanged.responders, respondersAborted: unchanged.responders,
+    rateSaved: unchanged.rate, rateAborted: unchanged.rate};
+  const withTool = {...firstAid, failed: 'Your case is in good hands.', 'write-error': "I've flagged this for the team.",
+    saved: "I've flagged this for the team.", ignored: 'It is on their desk.', neutral: 'Thanks for letting me know.',
+    rescue: 'I called the Coast Guard.', advice: 'Call 911 yourself.',
+    cprClaim: `${unchanged.responders} Paramedics are on their way.`, cprExtra: `${unchanged.rate} It is on their desk.`};
+  for (const [mode, text] of Object.entries({...dispatchClaims, ...reviewClaims, ...unchanged, ...withTool})) {
+    const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'},
+      env: {ANTHROPIC_API_KEY: 'k', ADVISOR_WEB_INVITE: 'test'}});
+    const question = /ambulanc|paramedic|first responder|CPR/i.test(text) ? 'Someone collapsed on the pier and is not breathing.' : 'Please review a mistake on the boat page';
+    const m = inbound(sql, question, {status: 'queued'});
+    if (['write-error', 'ignored'].includes(mode) || mode.endsWith('Aborted')) sql.exec(`CREATE TEMP TRIGGER reject BEFORE INSERT ON advisor_reviews
+      BEGIN SELECT RAISE(${mode === 'ignored' ? 'IGNORE' : "ABORT, 'test error'"}); END`);
+    const call = {status: 200, body: {stop_reason: 'tool_use', content: [{type: 'tool_use', name: 'escalate', id: 'review', input: {reason: 'complaint'}}]}};
+    const answer = okTurn();
+    answer.body.content[0].text = text;
+    const api = fakeApi(mode in withTool ? [call, answer] : [answer]);
+    const fail = ['failed', 'cprFailed'].includes(mode) && tcase.mock.method(escalate, 'run', async () => { throw Error('offline'); });
+    const channel = createWebCollector();
+    try {
+      await quiet(() => runInline(env, m.id, {handler: engineHandler, channel, now: () => T0, engine: {fetcher: api.fetcher}}));
+      assert.equal(api.remaining(), 0, mode);
+      if (fail) assert.equal(api.requests[1].messages.at(-1).content[0].is_error, true);
+      const open = sql.prepare("SELECT count(*) AS n FROM advisor_reviews WHERE ref_id=? AND status='open'").get(m.id).n;
+      assert.equal(open, Number(['saved', 'neutral', 'rescue', 'advice', 'cprClaim', 'cprExtra'].includes(mode) || mode.endsWith('Saved')), mode);
+      const replies = channel.replies.map(r => r.text);
+      assert.equal(replies.join(' ').includes(text), mode in unchanged || mode in firstAid, mode);
+      assert.doesNotMatch(replies.join(' '), /flagged|pasé|called|on the way/i, mode);
+      assert.equal(replies.includes(t('en', 'escalated')), ['saved', 'neutral'].includes(mode), mode);
+      if (mode in reviewClaims || mode === 'failed') assert.match(replies.join(' '), /can't confirm/i, mode);
+      if (mode in dispatchClaims || ['rescue', 'advice', 'cprClaim', 'cprExtra'].includes(mode)) assert.match(replies.join(' '), /call 911 now.*can't contact/i, mode);
+    } finally { if (fail) fail.mock.restore(); channel.close(); sql.close(); }
+  }
+});
+
 // TA-A5: a list of boats is the one reply that may run past three segments (04 LIST_INTENTS).
 dbTest('trips (TA-A5): get_trips lists the verified boats and the list reply is not cut at 480 characters', async () => {
   const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'k'}});

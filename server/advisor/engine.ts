@@ -61,6 +61,7 @@ import {ANGLER_FLOWS, readShare} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
+import {claimedAction, emergency, emergencyDuringReview, previewReference, protectiveAction} from './safety.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
 // TA-S6: Instagram comments (a keyword's private reply, a question's public reply) and the DM "continue by text" line.
@@ -374,12 +375,13 @@ export async function runTurn(input: EngineInput): Promise<EngineResult> {
   let result = await answerTurn(input);
   // Commands, upload links and early exits can bypass the angler flow. A new
   // attachment supersedes the previous offer or credit question on every turn.
-  // Keep any replacement state the current turn has already requested.
+  // Safety replies also interrupt the offer. Keep any replacement state.
   const {contact, message, env, now} = input;
   if (message.direction === 'in' && message.contact_id === contact.id && message.channel !== 'instagram_comment' &&
-      mediaIds(message.media_json).length && !result.actions.some(a => a.type === 'share_state') &&
+      (result.intent === 'safety' || mediaIds(message.media_json).length) && !result.actions.some(a => a.type === 'share_state') &&
       env.DB && await readShare(env.DB, contact.id, now)) {
-    result = {...result, actions: [{type: 'share_state', state: null}, ...result.actions]};
+    const clear: Action = {type: 'share_state', state: null};
+    result = {...result, actions: result.intent === 'safety' ? [...result.actions, clear] : [clear, ...result.actions]};
   }
   return input.message.channel === 'instagram_dm' ? textNudge(input, result) : result;
 }
@@ -496,6 +498,12 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done([...welcomeFirst(), ...languageUpdate, textAction(settings, link)], 'upload_link');
   }
 
+  // Private preview: after commands and caps, before a pending intake flow
+  // can mistake a short distress message for a name or photo credit.
+  const preview = web && webInviteOn(env);
+  const guidance = preview && protectiveAction(text, language);
+  if (guidance) return done([textAction(settings, guidance), ...languageUpdate], 'safety');
+
   // Stage 2: deterministic flows (not for a public comment, TA-S6).
   const flow: FlowContext = {env, contact, message, now, deps, signal, settings, language, text, media, db, carry: []};
   if (!comment) {
@@ -553,7 +561,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const ctx: ToolContext = {env, contact, message, deps, db, language, settings, now};
   const approach = tools.some(tool => tool.name === 'get_approach');
   const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets'), ...(toolSettings.preview ? {textLink: false} : {}), ...(approach ? {approach} : {})}), cache_control: {type: 'ephemeral'}},
-    {type: 'text', text: turnRules(contact)}];
+    {type: 'text', text: turnRules(contact) + (preview ? previewReference(text) : '')}];
   const brief = await briefs(db, contact, settings, language, isNew, now, message.created_at, approach);
   const usage: LlmUsage = {model: settings.model, turns: 0, input_tokens: 0, output_tokens: 0, web_search_requests: 0};
   let turn: ModelTurn | null = null, outcome = 'error';
@@ -573,6 +581,27 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const actions: Action[] = [...welcomeFirst(), ...languageUpdate];
   let intent = intentOf(turn, tools);
   let reply = stripMarkdown(turn.text);
+  // The model cannot issue receipts, even after a successful dispatchTool:
+  // the consumer hasn't written the review yet. Never acknowledge a fallback
+  // review (timeout, rule guard), a failed call, or an unrelated action.
+  const claim = claimedAction(reply);
+  const reviewing = claim === 'review' || turn.toolsCalled.includes('escalate');
+  const urgent = claim === 'dispatch' ? emergency[language] : reviewing && emergencyDuringReview(reply, language);
+  if (urgent) {
+    reply = urgent;
+  } else if (reviewing) {
+    const review = turn.actions.find(a => a.type === 'review_open' && a.kind === 'conversation' && a.refId === message.id);
+    const reason = review?.type === 'review_open' ? review.reason : null;
+    if (!comment && !turn.advisory && turn.outcome === 'ok' && review?.type === 'review_open'
+        && (reason === 'complaint' || reason === 'needs_human')) {
+      review.acknowledge = language;
+      return done([...actions, ...turn.actions], intent, {usage, model: settings.model});
+    }
+    // Do not trust a paraphrased receipt after a failed call, either.
+    if (reason === 'abuse') reply = t(language, 'abuse_stop');
+    else if (reason === 'prompt_injection' || reason === 'refused') reply = t(language, 'refusal');
+    else reply = language === 'es' ? 'No puedo confirmar una revisión interna.' : "I can't confirm an internal review.";
+  }
   if (turn.outcome !== 'ok') {
     // A fifth tool_use, or the 30 s budget: the last text if any, else "let me check" and a review (04).
     if (!reply) reply = t(language, 'tool_loop');
