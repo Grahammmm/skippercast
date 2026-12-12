@@ -102,6 +102,9 @@ export function dayWords(day: HorizonDayLike, today: string): string {
   return day.day === today ? 'This morning' : `${day.weekday} morning`;
 }
 
+/** Joins a number to its unit with a no-break space ("8 am", "5 ft", "15 s"), so a line never ends on the number. */
+export const keepUnits = (text: string): string => text.replace(/(\d) (?=(?:am|pm|kt|ft|s|mph|mi|nm)\b)/g, '$1\u00a0');
+
 /**
  * The Next good window card from the day answers (an empty map: no live answer yet; `failed`: the forecast read
  * failed). Only mornings count: a day whose answer rates the afternoon (today once noon has passed) is left out.
