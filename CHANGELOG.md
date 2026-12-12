@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): every boat and kayak answer now shows what the NWS forecaster wrote for its free time: the coastal waters forecast for Point Piedras Blancas to Point Sal out to 10 NM (PZZ645, from the daily feed), the periods that overlap your time with the issue time, the zone's headlines, and which of your own limits its wind, gust and seas numbers go over (on the served day: "N wind 10 to 20 kt with gusts to 25 kt. Seas 8 to 10 ft ... Small Craft Advisory in effect through Saturday evening. Over your limits: wind up to 20 kt (your limit 10 kt); seas up to 10 ft (your limit 4 ft)" for the kayak). A forecast issued or read after the replay's time, expired by then, or not reaching your time is never shown as current. Advice only: the answer still comes from the GFS model and the NWS alerts, and no call changes. Early, unproven.
+
 - Fish Brain (admin preview): every beach, pier and launch answer now says how warm the sea surface was nearby, from the satellite analysis the daily feed already reads (NOAA Geo-Polar Blended night SST, 5 km), with the analysis date and how many days before your day it was; when the fish's driver card gives a temperature range (surfperch 54-72 F), the line says whether the reading is inside it. On the served day (analysis for 9 December) the open coast reads about 66-67 F. It is the open-coast surface of a 5 km grid, not the water inside Morro Bay, in the surf or at depth, and the line says so. A reading taken after the replay's time, or older than the product's 72 h limit, is never shown as current. Advice only: no answer changes its call. Early, unproven.
 
 - Fish Brain (admin preview): every beach and pier can now be asked for jacksmelt (under "Change what was assumed", Fish). Its new driver card is typed from CDFW's Jacksmelt Enhanced Status Report pages (read 2026-12-11): depth, habitat (bays, kelp canopy, sandy beaches; third on CDFW's Santa Cruz-San Luis Obispo beach surveys), how anglers fish for them (sabiki jigs, squid strips under a float, metal lures, flies) and the fall-to-spring spawning peak; when they bite best, tide and light stay unknown, and the answer says so. The rules table has no jacksmelt row yet, so a jacksmelt answer is never a go until one is added and confirmed. Jacksmelt joins the finfish the Morro Bay SMRMA rule allows north of its line; that finfish list was re-read and now counts from 2026-12-12 00:40 UTC. The FB03 catalog moves to fb03-catalog-v5 (13 targets, 1,638 choices). Early, unproven.
@@ -38,11 +40,15 @@
 
 - Fish guides keep all applicable areas and group pending California rules under dated sources. Provisional numbers and notes stay out of the guide.
 
+- The private California fishing rules view separates state and federal limits, boat and shore seasons, and named protected areas. It links each record to its official source and withholds limits when a check is stale or a source changes. The advisor now distinguishes giant sea bass from white seabass and rock from kelp greenling.
+
 - Each species guide shows a monthly Fishing outlook. It explains whether enough survey records exist for that fish. Fish that must be released stay at zero with the release reminder first.
 
 - Port highlights show the fishing area, reporting charter fleet and an annual catch from 2025, with three linked fish guides, strong survey months and local access options.
 
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
+
+- Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.
 
 - At double text size on a narrow phone, the language link and long species names now wrap without making the page scroll sideways.
 

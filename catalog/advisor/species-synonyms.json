@@ -358,6 +358,22 @@
   },
   "rules_only_method": "Rules-table keys with no species page, photo ID target or link (catalog/advisor/ca-rules-2026.json rows from the quote-rechecked CDFW text). get_rules alone reads these, and only when the whole asked text is the key or one of these names, so 'staghorn sculpin' never becomes the scorpionfish rule. 'sculpin' is the scorpionfish because the CDFW rule names it 'California scorpionfish (sculpin)'. No name here may also name a catalog species.",
   "rules_only": {
+    "jacksmelt": {
+      "en": ["jacksmelt", "jacksmelts"],
+      "es": []
+    },
+    "giant-sea-bass": {
+      "en": ["giant sea bass", "giant seabass", "giant black sea bass", "black sea bass"],
+      "es": []
+    },
+    "white-croaker": {
+      "en": ["white croaker", "white croakers"],
+      "es": []
+    },
+    "rock-greenling": {
+      "en": ["rock greenling", "rock greenlings"],
+      "es": []
+    },
     "sanddab": {
       "en": [
         "sanddab",
