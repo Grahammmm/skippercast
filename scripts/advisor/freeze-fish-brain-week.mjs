@@ -46,7 +46,8 @@ export function freezeWeek({intelText, dailyText, root = ROOT, systemsText = nul
       dates.push({date, points: null, why: NO_FORECAST});
       continue;
     }
-    const {points, date: _date, version: dayVersion, method: _method, ...rest} = day;
+    // Wave 2 ob: the buoy records are the day card's advice line only; the week answers never read them.
+    const {points, date: _date, version: dayVersion, method: _method, buoys: _buoys, ...rest} = day;
     shared ??= {day_version: dayVersion, ...rest};
     dates.push({date, points});
   }
