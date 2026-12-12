@@ -2,8 +2,7 @@
 // English output stays byte-identical; source-produced names, kinds and basis lines are never translated here.
 // Synthetic marks only; no network.
 import assert from 'node:assert/strict';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
@@ -15,7 +14,7 @@ const ROOT = new URL('..', import.meta.url).pathname;
 let ui;
 async function components() {
   if (ui) return ui;
-  const out = join(await mkdtemp(join(tmpdir(), 'mark-card-i18n-')), 'card.mjs');
+  const out = join(await testDirectory(test, 'mark-card-i18n-'), 'card.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {MarkCard, SaveSpotAction, placeholderMark, readingCard} from './web/app/MarkCard.tsx';

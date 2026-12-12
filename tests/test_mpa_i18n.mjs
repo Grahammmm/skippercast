@@ -3,8 +3,7 @@
 // stay decided by the English values. Offline: committed dist/ region files, no fetch, esbuild bundle rendered to strings.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
@@ -19,7 +18,7 @@ const plain = html => html.replace(/<[^>]*>/g, '').replace(/\s/g, ' ');
 let bundle;
 async function load() {
   if (bundle) return bundle;
-  const out = join(await mkdtemp(join(tmpdir(), 'mpa-i18n-')), 'bundle.mjs');
+  const out = join(await testDirectory(test, 'mpa-i18n-'), 'bundle.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {MpaRow} from './web/app/Legend.tsx';
