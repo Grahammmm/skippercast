@@ -337,14 +337,16 @@ export interface Advisory {event: string; headline: string | null; zone: string;
  * NWS alerts the daily feed recorded for the region's marine zones
  * (sources['alerts-<zone>'].data.alerts), keeping the boating ones that overlap
  * [from, to] (epoch ms). Small craft, gale and hazardous seas come first.
+ * A caller can add exact lower-case event names without changing the default.
  */
-export function advisoriesFrom(daily: Feed, zones: readonly string[], from: number, to: number): Advisory[] {
+export function advisoriesFrom(daily: Feed, zones: readonly string[], from: number, to: number,
+  additional?: ReadonlySet<string>): Advisory[] {
   const out: Advisory[] = [];
   for (const zone of zones) {
     const alerts = daily?.sources?.[`alerts-${zone}`]?.data?.alerts;
     if (!Array.isArray(alerts)) continue;
     for (const a of alerts) {
-      if (typeof a?.event !== 'string' || !ADVISORY.test(a.event)) continue;
+      if (typeof a?.event !== 'string' || (!ADVISORY.test(a.event) && !additional?.has(a.event.trim().toLowerCase()))) continue;
       const start = Date.parse(a.onset ?? a.effective ?? ''), end = Date.parse(a.ends ?? a.expires ?? '');
       if ((Number.isFinite(start) && start > to) || (Number.isFinite(end) && end < from)) continue;
       if (!out.some(o => o.event === a.event && o.onset === (a.onset ?? null))) out.push({event: a.event, headline: typeof a.headline === 'string' ? a.headline.slice(0, 200) : null, zone, onset: a.onset ?? null, ends: a.ends ?? a.expires ?? null});

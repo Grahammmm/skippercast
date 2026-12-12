@@ -247,6 +247,35 @@ test('a fog forecast rules out Go, the boat run and a good-day reminder for that
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
+test('a marine fog advisory overrides clear models and a storm watch excludes the next day', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const {sources, deps} = planningWeather(now), at = now + 17 * 60000;
+  fakeCache();
+  const iso = delta => new Date(at + delta).toISOString();
+  sources['alerts-PZZ645'].data.alerts = [{event: 'Dense Fog Advisory', onset: iso(-60000), ends: iso(30000)}];
+  sources['alerts-PZZ670'].data.alerts = [{event: 'Storm Watch', effective: iso(20 * 3600000), expires: iso(24 * 3600000)}];
+  try {
+    pagesDeps.feeds = deps.feeds;
+    for (const lang of ['en', 'es']) {
+      const read = async () => (await get('/ports/morro-bay?lang=' + lang, env)).text();
+      pagesDeps.clock = () => at;
+      const before = await read();
+      assert.match(before, /adv-port-verdict">(Skip|Mejor no)</);
+      assert.match(before, /PZZ645 · Dense Fog Advisory/);
+      assert.match(before, lang === 'en' ? /a dense fog advisory along the coast/ : /una advertencia de niebla densa en la costa/);
+      assert.doesNotMatch(before, /data-port-run|data-run-idea/);
+      assert.match(before, /data-watch-result[^>]*>[^<]*2026-09-30/);
+      assert.ok(before.includes(`data-until="${at + 30000}"`));
+      pagesDeps.clock = () => at + 30001;
+      const after = await read();
+      assert.match(after, /adv-port-verdict">(Go|Adelante)</);
+      assert.match(after, /data-port-run/);
+      assert.match(after, /data-watch-result[^>]*>[^<]*2026-09-28/);
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
 test('a cached Go, watch or station value never survives its source cutoff', async () => {
   const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
