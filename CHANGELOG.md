@@ -28,6 +28,8 @@
 
 - Fish guides keep all applicable areas and group pending California rules under dated sources. Provisional numbers and notes stay out of the guide.
 
+- The private California fishing rules view separates state and federal limits, boat and shore seasons, and named protected areas. It links each record to its official source and withholds limits when a check is stale or a source changes. The advisor now distinguishes giant sea bass from white seabass and rock from kelp greenling.
+
 - Each species guide shows a monthly Fishing outlook. It explains whether enough survey records exist for that fish. Fish that must be released stay at zero with the release reminder first.
 
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
