@@ -9,7 +9,7 @@ import math
 from multiprocessing import get_context
 import os
 
-from skippercast.relief import stage_regions
+from skippercast.relief import contour_detail, stage_regions
 from skippercast.paths import repo_root
 from skippercast.platform import depth_contours as dc
 from skippercast.platform.contracts import atomic_json, load_catalogs, load_region, owner_display_cleared
@@ -20,7 +20,8 @@ TARGET = 'layers/contours'
 SCRIPT = 'scripts/build_depth_contours.py'
 CODE_FILES = (SCRIPT, 'scripts/preflight_native_grid.py', 'skippercast.platform.depth_contours',
               'skippercast.platform.contracts', 'skippercast.relief.package', 'skippercast.style',
-              'skippercast.relief.render_config', 'skippercast.relief.stage_regions')
+              'skippercast.relief.render_config', 'skippercast.relief.stage_regions',
+              'skippercast.relief.contour_detail')
 MOSAIC = 'mosaic/public'
 
 # Morro Bay's measured 10 m lattice is 130,452,268 cells. Larger regions that
@@ -189,6 +190,19 @@ def plan(ctx):
     ctx.contour_metre = getattr(ctx.args, 'set', None) == dc.M_V1
     if ctx.contour_metre and ctx.contour_view is None:
         raise receipts.ReceiptError('m-v1 requires a kit render style')
+    ctx.contour_prior = None
+    if ctx.contour_metre:
+        prior = root / 'catalog/depth-contours' / (ctx.region.id + '.geojson')
+        if prior.is_symlink() or prior.resolve() != prior:
+            raise receipts.ReceiptError('expected a local contour catalogue file')
+        if prior.is_file():
+            inputs.append(receipts.Input(prior, 'previous-contours'))
+            previous = read(prior)
+            meta = previous['provenance']
+            if meta.get('set') in (dc.FT_V3, dc.M_V1):
+                if meta.get('region_id') != region['id'] or meta.get('bounds') != region['bounds']:
+                    raise receipts.ReceiptError('previous contours do not match this region')
+                ctx.contour_prior = previous
     if ctx.contour_view is not None:
         digest = ctx.contour_view.digest('contours')
         entry = read(render_config.repo_root() / 'style/index.json')['versions'][version]
@@ -539,13 +553,15 @@ def _line_group(feature):
     return p['source_id'], p['tier'], p.get('depth_ft', p.get('depth_m')), p['minzoom'], p.get('maxzoom')
 
 
-def _line_counts(document):
+def _line_counts(document, original_zooms=None):
     counts = Counter()
     for feature in document['features']:
         if feature['properties'].get('kind') == 'contour':
             geometry = feature['geometry']
-            counts[_line_group(feature)] += (1 if geometry['type'] == 'LineString'
-                                             else len(geometry['coordinates']))
+            key = _line_group(feature)
+            if original_zooms and feature.get('id') in original_zooms:
+                key = (*key[:3], original_zooms[feature['id']], key[4])
+            counts[key] += (1 if geometry['type'] == 'LineString' else len(geometry['coordinates']))
     return counts
 
 
@@ -803,12 +819,13 @@ def _metre_order(features, bands, selected, cost, scales, center):
     yield from ((i, j) for i, j in ranked if j not in selected[i])
 
 
-def _compact_arena(full, overview, budgets, sizes, view, center=None):
+def _compact_arena(full, overview, budgets, sizes, view, center=None, prior=None, deferred=None):
     """Fit whole original lines, spreading the overview across latitude/longitude cells.
 
     A cell's midpoint is a coverage proxy, not proof of continuous coverage.
     Fail if even one populated overview cell cannot be retained.
     """
+    features = list(full['features'])
     visible = {id(feature) for feature in overview['features']}
     pier = view['pier_view']['contours_tier']
     protected, bands, edges = {}, defaultdict(list), []
@@ -854,7 +871,7 @@ def _compact_arena(full, overview, budgets, sizes, view, center=None):
                if feature['properties'].get('kind') == 'contour'}
 
     def cost(i, j):
-        feature = full['features'][i]
+        feature = features[i]
         line = feature['geometry']['coordinates'][j]
         if selected[i]:
             return _json_bytes(line) + 1, False
@@ -863,7 +880,7 @@ def _compact_arena(full, overview, budgets, sizes, view, center=None):
 
     def additions_for(i, j):
         amount, new = cost(i, j)
-        indices = (0, 1) if id(full['features'][i]) in visible else (0,)
+        indices = (0, 1) if id(features[i]) in visible else (0,)
         additions = {k: amount + (int(counts[k] > 0) + len(str(counts[k] + 1)) - len(str(counts[k]))
                                   if new else 0) for k in indices}
         return additions, new
@@ -877,8 +894,8 @@ def _compact_arena(full, overview, budgets, sizes, view, center=None):
             used[k] += additions[k]
             counts[k] += int(new)
         selected[i].add(j)
-        if full['features'][i]['properties'].get('kind') == 'contour':
-            covered.add(group_for(full['features'][i]))
+        if features[i]['properties'].get('kind') == 'contour':
+            covered.add(group_for(features[i]))
         return True
 
     # First reserve the least expensive visible part in every latitude/longitude cell.
@@ -922,9 +939,58 @@ def _compact_arena(full, overview, budgets, sizes, view, center=None):
                                          part)):
         add(i, j)
 
+    def assemble():
+        result = protected.copy()
+        for i, parts in selected.items():
+            if parts:
+                feature = features[i]
+                geometry = feature['geometry']
+                result[i] = {**feature, 'geometry': {**geometry,
+                             'coordinates': [geometry['coordinates'][j] for j in sorted(parts)]}}
+        return _with_features(full, [result[i] for i in sorted(result)])
+
     if metre:
-        for part in _metre_order(full['features'], bands, selected, cost, scales, center):
-            add(*part)
+        optional = []
+        for i, j in _metre_order(features, bands, selected, cost, scales, center):
+            if add(i, j) and id(features[i]) not in visible:
+                optional.append((i, j))
+        if prior is not None:
+            # Freeze the entire overview, group reservations, protected data
+            # and survey edges. Only reallocate optional full-file bytes.
+            for i, j in optional:
+                selected[i].remove(j)
+            fixed = assemble()
+            used[0], counts[0] = _json_bytes(fixed) + 1, len(fixed['features'])
+            later = {}
+            kept = {(i, j) for i, parts in selected.items() for j in parts}
+
+            def destination(i):
+                if id(features[i]) in visible:
+                    # The overview could not fit this part. Start it in the
+                    # detail file, always later than the 3 px spacing floor.
+                    # Copy every vertex, source, depth and datum unchanged.
+                    if i not in later:
+                        f = features[i]
+                        later[i] = len(features)
+                        features.append({**f, 'id': f['id'] + '-detail',
+                                         'properties': {**f['properties'], 'minzoom': dc.OVERVIEW_MAX_ZOOM + 1}})
+                    i = later[i]
+                return i
+
+            def amount(i, j):
+                return additions_for(destination(i), j)[0][0]
+
+            order = contour_detail.preferred(prior, pier, features, bands, kept, amount, budgets[0] - used[0],
+                                              optional, scales=scales)
+            for i, j in order:
+                if (i, j) not in kept and add(destination(i), j):
+                    kept.add((i, j))
+            for i, j in optional:
+                if j not in selected[i]:
+                    add(i, j)
+            if deferred is not None:
+                deferred.update({features[new]['id']: features[i]['properties']['minzoom']
+                                 for i, new in later.items() if selected[new]})
     else:
         # Keep the existing foot-contour order, cheapest across bands in turn.
         queues = [iter(sorted(parts, key=lambda part: (cost(*part)[0], part)))
@@ -939,13 +1005,7 @@ def _compact_arena(full, overview, budgets, sizes, view, center=None):
                         add(i, j)
                     pending.append(queue)
             queues = pending
-    for i, parts in selected.items():
-        if parts:
-            feature = full['features'][i]
-            geometry = feature['geometry']
-            protected[i] = {**feature, 'geometry': {**geometry,
-                            'coordinates': [geometry['coordinates'][j] for j in sorted(parts)]}}
-    result = _with_features(full, [protected[i] for i in sorted(protected)])
+    result = assemble()
     for name, item, cap in zip(_PAIR_NAMES, (result, dc.overview_contours(result)), budgets):
         size = _json_bytes(item) + 1
         if size > cap:
@@ -958,12 +1018,14 @@ def _edge_lines(document):
                if feature['properties'].get('kind') == 'survey-edge' and feature['geometry']['type'] == 'MultiLineString')
 
 
-def _retention_metrics(before, after):
-    original, retained = _line_counts(before), _line_counts(after)
+def _retention_metrics(before, after, deferred=None):
+    original, retained = _line_counts(before), _line_counts(after, deferred)
     depth = 'depth_m' if before['provenance'].get('set') == dc.M_V1 else 'depth_ft'
     fields = ('source_id', 'tier', depth, 'minzoom', 'maxzoom')
     dropped_edges = _edge_lines(before) - _edge_lines(after)
     return {'original_lines': sum(original.values()), 'retained_lines': sum(retained.values()),
+            **({'deferred_lines': sum(len(f['geometry']['coordinates']) for f in after['features']
+                                      if f.get('id') in deferred)} if deferred else {}),
             'original_groups': len({key[:3] for key in original}),
             'retained_groups': len({key[:3] for key in retained}),
             'dropped_lines_by_group': [dict(zip(fields, key), dropped=count - retained[key])
@@ -979,7 +1041,7 @@ def _stamp_bytes(collection):
     return _json_bytes(stamped) - _json_bytes(provenance)
 
 
-def _selected_pair(collection, region, view):
+def _selected_pair(collection, region, view, *, prior=None):
     """The serializer boundary shared by the stage and the read-only replay."""
     overview = dc.overview_contours(collection)
     budgets = dc.size_budgets(collection)
@@ -994,17 +1056,18 @@ def _selected_pair(collection, region, view):
         original = (collection, overview)
         sizes = tuple(_json_bytes(document) + 1 for document in original)
         compacted = any(size > cap for size, cap in zip(sizes, budgets))
+        deferred = {}
         if compacted:
             if metre or region.get('id') in COVERAGE_FIT_REGIONS:
                 center = region.get('map', {}).get('center') if metre else None
-                collection = _compact_arena(collection, overview, budgets, sizes, view, center)
+                collection = _compact_arena(collection, overview, budgets, sizes, view, center, prior, deferred)
             else:
                 collection = _compact_morro(collection, overview, budgets, sizes, view,
                                             drop_groups=region.get('id') != 'morro-bay')
             overview = dc.overview_contours(collection)
         metrics['compacted'] = compacted
         for name, before, after in zip(('full', 'overview'), original, (collection, overview)):
-            metrics[name] = _retention_metrics(before, after)
+            metrics[name] = _retention_metrics(before, after, deferred if name == 'full' else None)
     return collection, overview, budgets, metrics
 
 
@@ -1021,7 +1084,8 @@ def build(ctx, out):
             metrics = {'style': ctx.contour_style}
     except SystemExit as exc:
         raise receipts.ReceiptError(str(exc)) from None
-    collection, overview, budgets, size_metrics = _selected_pair(collection, region, ctx.contour_view)
+    collection, overview, budgets, size_metrics = _selected_pair(
+        collection, region, ctx.contour_view, prior=getattr(ctx, 'contour_prior', None))
     metrics.update(size_metrics)
     selected = {row['source_id'] for row, *_ in entries}
     for filename, value, budget in zip(_PAIR_NAMES, (collection, overview), budgets):

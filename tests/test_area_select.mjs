@@ -4,8 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import util from 'node:util';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -19,7 +18,7 @@ const none = {getItem: () => null, setItem() {}};
 let shell;
 async function load() {
   if (shell) return shell;
-  const out = join(await mkdtemp(join(tmpdir(), 'area-select-')), 'area.mjs');
+  const out = join(await testDirectory(test, 'area-select-'), 'area.mjs');
   await build({stdin: {resolveDir: ROOT, loader: 'ts', contents: `
     export {AreaSelect, CommandBar} from './web/app/CommandBar.tsx';
     export {Mobile} from './web/app/Mobile.tsx';
