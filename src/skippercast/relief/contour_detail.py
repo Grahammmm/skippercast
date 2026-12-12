@@ -108,14 +108,18 @@ def _layers_choices(sheets, earlier, kept, *, fill=False):
                 fixed |= mask
         missing &= ~fixed
         while missing:
-            # Give one vote to interchangeable crossings, then consider
-            # only views the best part couldn't cover.
-            best = max((mask & missing for part, mask in choices.items() if fill or part in earlier),
-                       key=lambda m: (m.bit_count(), m))
+            # A long, costly part can contain every hit of a cheaper
+            # crossing. Group views only when their alternatives agree,
+            # so the shorter part still gets a vote for those views.
+            bit = missing & -missing
+            same = missing
             for part, mask in choices.items():
-                if mask & best == best:
-                    yield screen, best, part
-            missing &= ~best
+                if fill or part in earlier:
+                    same &= mask if mask & bit else ~mask
+            for part, mask in choices.items():
+                if mask & same == same:
+                    yield screen, same, part
+            missing &= ~same
 
 
 def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZOOM, span=1,
@@ -297,7 +301,7 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=(), *,
             central_sheets = {p: choices for p, choices in sheets.items()
                               if all(k % _STRIDE == _STRIDE // 2 for k in p)}
             for screen, mask, part in _layers_choices(central_sheets, earlier, kept, fill=True):
-                pans[part]['layers', _ZOOM, screen, mask] = 32
+                pans[part]['layers', _ZOOM, screen, mask] = 128
     tight = sum(cost(*part) for part in sorted(sole)) > available * 7 / 8
     central = 2048 if tight else 131072
     # Under pressure protect a view the initial fit already served.
@@ -332,7 +336,7 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=(), *,
                 for screen, mask, part in _layers_choices(sheets, earlier, kept):
                     pans[part]['layers', level, screen, mask] = 1024
                 for screen, mask, part in _layers_choices(sheets, earlier, kept, fill=True):
-                    pans[part]['layers', level, screen, mask] = 32
+                    pans[part]['layers', level, screen, mask] = 128
     for zoom in (15, 16, 17):
         for screen, parts in _options(prior, pier, features, bands, kept, height=_PEEK, zoom=zoom):
             for part in parts:

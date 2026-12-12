@@ -460,12 +460,70 @@ def test_metre_layers_votes_follow_uncovered_views():
     assert set(contour_detail._layers_choices(options, {a, b}, set())) == {
         (cell, 1, a), (cell, 1, c), (cell, 2, b), (cell, 2, c),
     }
+    # An expensive part spans both openings. Shorter, independent
+    # alternatives exist for the overlapping end of each opening.
+    for order in ([(a, 3), (b, 6), (c, 7)], [(c, 7), (b, 6), (a, 3)]):
+        options = {cell: dict(order)}
+        split = {(cell, 1, a), (cell, 1, c), (cell, 2, a), (cell, 2, b),
+                 (cell, 2, c), (cell, 4, b), (cell, 4, c)}
+        assert set(contour_detail._layers_choices(options, set(), set(), fill=True)) == split
+        assert set(contour_detail._layers_choices(options, {a, b, c}, set())) == split
+        assert set(contour_detail._layers_choices(options, {a}, set(), fill=True)) == {
+            (cell, 4, b), (cell, 4, c),
+        }
     # Lower-priority opportunities must not double-count the original
     # contacts or any crossing already covered by a fixed feature.
     options = {cell: {a: 1, b: 3, c: 7, frozen: 4}}
     assert set(contour_detail._layers_choices(options, {a}, {frozen}, fill=True)) == {
         (cell, 2, b), (cell, 2, c),
     }
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('camera,zoom', [(454.5, 17.56), (442.5, 17.48)])
+def test_humboldt_opening_needs_a_line_absent_from_the_original_fit(morro_pair, reverse, camera, zoom):
+    # The earlier metre pass did not keep the extra 65 m part, even
+    # though the old feet map had a crossing. One optional part fits.
+    ctx, original, _ = morro_pair
+    lon, lat = -124.49570, 40.40827
+    row = contour_detail._point(lon, lat)[1]
+
+    def across(offset):
+        y = (row + offset / 512) / 2**17
+        latitude = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
+        line = [[lon + x * 360 / (512 * 2**17), latitude] for x in (-73, 73)]
+        return line[::-1] if reverse else line
+
+    features, reference = original['features'][:4], original['features'][4]
+    for feature, depth, dy in zip(features, (50, 65, 55, 5), (-32, -168, -225, 0), strict=True):
+        _metre_feature(feature, 18 if depth == 5 else 17)
+        feature['properties']['depth_m'] = depth
+        feature['geometry']['coordinates'] = [across(dy)]
+    reference['properties'].update(tier='z13', minzoom=13, depth_ft=220)
+    reference['properties'].pop('maxzoom', None)
+    reference['geometry']['coordinates'] = [across(-165)]
+    prior = contours._with_features(original, [reference])
+    prior['provenance'].update(bounds=[-124.7, 40, -123.8, 41])
+    bands = {0: [(i, 0) for i in range(4)]}
+    if reverse:
+        bands[0].reverse()
+    fixed = {(0, 0), (2, 0)}
+    pier = ctx.contour_view['pier_view']['contours_tier']
+
+    def cost(i, j):
+        return 157 if i == 1 else 100
+
+    def visible(feature, edge):
+        point = feature['geometry']['coordinates'][0][0]
+        y = camera + (contour_detail._point(*point)[1] - row) * 512 * 2**(zoom - 18)
+        return feature['properties']['minzoom'] <= zoom and 298 <= y < edge
+
+    assert visible(reference, 365)
+    assert visible(features[0], 587) and not any(visible(features[i], 365) for i, _ in fixed)
+    order = contour_detail.preferred(prior, pier, features, bands, fixed, cost, 157, [(3, 0)])
+    chosen, part = next(order)
+    assert visible(features[chosen], 365)
+    assert (chosen, part) == (1, 0)
 
 
 def test_tiny_loop_cannot_replace_a_visible_layers_crossing(morro_pair):
