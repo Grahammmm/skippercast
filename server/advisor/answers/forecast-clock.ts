@@ -34,15 +34,15 @@ function* runs(feed: unknown) {
   }
 }
 
-/** First model-age boundary for a saved page. Secondary runs only cross the comparison cutoff. */
+/** Next model-age boundary for a page that expires at the cutoff. */
 export function forecastDeadline(feed: unknown, now: number): number {
   let until = Infinity;
   for (const {primary, issued} of runs(feed)) {
     if (!finite(issued)) continue;
     const hold = issued * 1000 + FORECAST_AGE.holdHours * HOUR;
     const drop = issued * 1000 + FORECAST_AGE.dropHours * HOUR;
-    if (hold >= now) until = Math.min(until, hold);
-    else if (primary && drop >= now) until = Math.min(until, drop);
+    if (hold > now) until = Math.min(until, hold);
+    else if (primary && drop > now) until = Math.min(until, drop);
   }
   return until;
 }
@@ -57,7 +57,9 @@ export const SECOND_STALE = `second forecast model run is over ${FORECAST_AGE.ho
  * The oldest GFS run that carries data and no error decides. A missing clock on any model with data, or any run more than
  * an hour ahead, is never fresh. A second-opinion run older than holdHours is listed in `stale` instead of holding the forecast.
  */
-export function forecastClock(feed: unknown, now: number): ForecastClock {
+export function forecastClock(feed: unknown, now: number, expire: 'at' | 'after' = 'after'): ForecastClock {
+  // A saved port page retires at its deadline. Other readers include the final instant.
+  const expired = (age: number, hours: number) => expire === 'at' ? age >= hours * HOUR : age > hours * HOUR;
   const primary: number[] = [], stale: string[] = [];
   let newest = Infinity;
   for (const {id, primary: main, issued} of runs(feed)) {
@@ -65,11 +67,11 @@ export function forecastClock(feed: unknown, now: number): ForecastClock {
     const age = now - issued * 1000;
     newest = Math.min(newest, age);
     if (main) primary.push(age);
-    else if (age > FORECAST_AGE.holdHours * HOUR) stale.push(id);
+    else if (expired(age, FORECAST_AGE.holdHours)) stale.push(id);
   }
   if (!primary.length) return {state: 'unusable', ageHours: null, stale: []};
   const oldest = Math.max(...primary);
   const ageHours = Math.floor(oldest / HOUR);
-  if (oldest > FORECAST_AGE.dropHours * HOUR || newest < -HOUR) return {state: 'unusable', ageHours, stale: []};
-  return {state: oldest > FORECAST_AGE.holdHours * HOUR ? 'held' : 'fresh', ageHours, stale};
+  if (expired(oldest, FORECAST_AGE.dropHours) || newest < -HOUR) return {state: 'unusable', ageHours, stale: []};
+  return {state: expired(oldest, FORECAST_AGE.holdHours) ? 'held' : 'fresh', ageHours, stale};
 }

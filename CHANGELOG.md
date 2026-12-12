@@ -86,6 +86,8 @@
 
 - When a marine bulletin runs out before the hazard does, the port guide asks for an updated forecast and holds trip times and reminders. A warning ending at 6 am no longer carries into the entire day.
 
+- Opening a port page exactly at low tide or the start of a boat window now shows the next one. Once the last full trip starts, the page keeps the facts and says Skip. A buoy, tide or forecast reading that just expired no longer hides the rest of the page.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.

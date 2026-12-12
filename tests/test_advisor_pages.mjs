@@ -163,7 +163,7 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.match(await watch(), /Mon · 2026-09-28/);
   const expiry = async at => Number((await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null},
     {...deps, clock: () => at})).body.match(/data-until="(\d+)"/)?.[1]);
-  assert.equal(await expiry(NOW), NOW, 'an offer to leave at noon expires when noon passes');
+  assert.equal(await expiry(NOW), NOW + 300000, 'the first paint at noon must not immediately expire');
   assert.equal(await expiry(NOW + 60000), NOW + 360000);
   assert.equal(await expiry(NOW + 3599000), NOW + 3600000);
   assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
@@ -309,7 +309,7 @@ dbTest('the boat plan pairs a daylight window with an open habitat match and nev
   const {deps, air} = planningWeather(NOW);
   const page = async () => (await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps)).body;
   const idea = async () => visible((await page()).split('class="adv-card adv-trip">')[1].split('<section')[0]);
-  assert.match(await idea(), /Morro Bay coast, about 1–5 nautical miles from the harbor mouth.*Lingcod.*12:00 PM–2:00 PM.*Check the bar/);
+  assert.match(await idea(), /Morro Bay coast, about 1–5 nautical miles from the harbor mouth.*Lingcod.*2:00 PM–4:00 PM.*Check the bar/);
   assert.doesNotMatch(await idea(), /Rockfish|vermilion|Sea Example|full-day/);
   assert.match(await page(), /data-port-run="1,5"/);
   deps.clock = () => NOW + 60000;

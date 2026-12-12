@@ -90,6 +90,29 @@ test('each fact keeps its own station and clock, with no fallback to another loc
   assert.equal(area.low, null);
 });
 
+test('a new port outlook outlives the exact station or model deadline without borrowing stale values', async () => {
+  const {forecastClock} = await import('../server/advisor/answers/forecast-clock.ts');
+  const {sources, deps, intel} = planningWeather(NOW);
+  const hour = 3600000, ago = h => NOW - h * hour;
+  sources.tides.data_retrieved_at = iso(ago(36));
+  sources['buoy-46215'].data.observations[0].time = iso(ago(3));
+  const at = instant => portWeather(REGIONS['morro-bay'], 'morro-bay', '2026-09-28', instant, deps);
+  const before = await at(NOW - 1);
+  assert.ok(before.low && before.water && before.validUntil === NOW);
+  const fresh = await at(NOW);
+  assert.deepEqual([fresh.low, fresh.water, fresh.airF, fresh.comfort], [null, null, 66, 10]);
+  assert.ok(fresh.validUntil > NOW);
+  const model = intel.forecast.models.gfs_global.meta;
+  for (const [age, old, next] of [[18, 'fresh', 'held'], [36, 'held', 'unusable']]) {
+    model.last_run_initialisation_time = ago(age) / 1000;
+    assert.equal(forecastClock(intel, NOW).state, old, 'the other readers keep their inclusive clock');
+    assert.equal((await at(NOW - 1)).validUntil, NOW);
+    const result = await at(NOW);
+    assert.equal(result.modelState, next);
+    assert.ok(result.validUntil > NOW);
+  }
+});
+
 test('use the public conditions feed for a missing local buoy, never the region default or a different station', async () => {
   const region = REGIONS['southern-california'], other = 'morro-bay';
   const obs = {kind: 'observation', status: 'ok', station: '46222', data: {
@@ -172,6 +195,8 @@ test('six nondefault port tides use only the package with the same point and ref
   const low = async () => (await sample('dana-point')).low;
   feed.generated_at = iso(NOW - 36 * 3600000 + 17000);
   assert.equal((await sample('dana-point')).validUntil, NOW + 17000, 'bound the cache by the local package too');
+  feed.generated_at = iso(NOW - 36 * 3600000);
+  assert.equal(await low(), null);
   feed.generated_at = iso(NOW);
   feeds.set(region.daily_feed, daily(region.id, '9410170'));
   calls.length = 0;
@@ -206,6 +231,9 @@ test('the legacy live buoy alias must still identify the port’s station', asyn
   assert.equal((await see()).water?.id, '46215');
   live.generated_at = iso(NOW - 3 * 3600000 + 17000);
   assert.equal((await see()).validUntil, NOW + 17000, 'the live envelope expires even if the observation is newer');
+  live.generated_at = iso(NOW - 3 * 3600000);
+  assert.equal((await see()).water, null);
+  live.generated_at = iso(NOW);
   live.sources.diablo.data.station = '46028';
   assert.equal((await see()).water, null);
 });
