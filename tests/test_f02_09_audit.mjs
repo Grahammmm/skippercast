@@ -25,7 +25,8 @@ async function replay({busy = true, speciesFirst = false} = {}) {
   try {
     sql.exec(`CREATE TABLE advisor_boats (id TEXT PRIMARY KEY, status TEXT NOT NULL);
       CREATE TABLE advisor_reports (id INTEGER PRIMARY KEY, boat_id TEXT, port TEXT,
-        report_date TEXT, counts_json TEXT, status TEXT, verified INTEGER, source TEXT NOT NULL DEFAULT 'text');`);
+        report_date TEXT, counts_json TEXT, status TEXT, verified INTEGER, source TEXT NOT NULL DEFAULT 'text',
+        published_at TEXT DEFAULT '2026-01-14 12:00:00', updated_at TEXT DEFAULT '2026-01-14 12:00:00');`);
     const boat = sql.prepare('INSERT INTO advisor_boats VALUES (?, ?)');
     const report = sql.prepare(`INSERT INTO advisor_reports
       (boat_id, port, report_date, counts_json, status, verified) VALUES (?, ?, ?, ?, ?, ?)`);
@@ -76,7 +77,7 @@ async function replay({busy = true, speciesFirst = false} = {}) {
         return {results};
       }})};
     }};
-    const catches = await recentCatches(db, key, from, to);
+    const catches = await recentCatches(db, key, from, to, Date.parse('2026-01-14T12:00:00Z'));
     return {catches, selected};
   } finally {
     sql.close();

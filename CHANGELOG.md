@@ -24,6 +24,8 @@
 
 - Gated species pages link to ports with recent verified skipper reports. They omit catch totals, boats and trip dates, and quieter ports stay visible on busy days. Zero bag limits take precedence over season dates.
 
+- Port and species pages skip reports published or edited after the time shown on the page. An unreadable timestamp can’t add a catch.
+
 - Port pages check local seasons in one request. Port and fish guides ignore damaged or empty reports and keep release-only catches out of group recommendations.
 
 - Gated species pages put release guidance first for yelloweye, cowcod, bronzespotted and quillback rockfish. They skip fishing tips, reported locations and group limits for those fish. The rules card now shows recurring February 29 dates correctly.

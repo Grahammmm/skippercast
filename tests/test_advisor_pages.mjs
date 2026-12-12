@@ -605,12 +605,13 @@ dbTest('catch summaries read the port and date window and skip damaged records',
   t.after(() => sql.close());
   const {pageCatches} = await import('../server/advisor/pages/public-catches.ts');
   const reads = t.mock.method(db, 'prepare');
-  const recent = () => pageCatches(db, ['morro-bay'], '2026-09-15', '2026-09-28');
+  const recent = () => pageCatches(db, ['morro-bay'], '2026-09-15', '2026-09-28', NOW);
   sql.exec(`UPDATE advisor_reports SET counts_json='not JSON' WHERE id='r1';
     UPDATE advisor_reports SET counts_json='[null,"text",{"label":"lingcod","species_key":"lingcod","kept":"1"}]' WHERE id='r2'`);
   assert.deepEqual(await recent(), []);
   const query = reads.mock.calls[0].arguments[0];
-  const plan = sql.prepare('EXPLAIN QUERY PLAN ' + query).all('2026-09-28', '["morro-bay"]', '2026-09-15', '2026-09-28');
+  const today = '2026-09-28';
+  const plan = sql.prepare('EXPLAIN QUERY PLAN ' + query).all(today, '["morro-bay"]', '2026-09-15', today, today, today, iso(NOW));
   assert.ok(plan.some(row => row.detail.includes('report_port_date')), 'use the existing port and date index');
 
   // Match countLines: only string labels take a place, including empty
@@ -650,6 +651,31 @@ dbTest('protected releases cannot turn into a group catch, a fishing score or a 
     assert.match(await page(), /Skippers reported Rockfish/);
     assert.match(await group(), /href="\/ports\/morro-bay"/);
   } finally { sql.close(); }
+});
+
+dbTest('the port and species pages use the publication and correction available at the page clock', async t => {
+  noCache();
+  const {sql, db} = seed();
+  t.after(() => sql.close());
+  const env = {DB: db, PUBLIC_PAGES_ENABLED: 'true'};
+  const change = sql.prepare("UPDATE advisor_reports SET published_at=?,updated_at=? WHERE id='r1'");
+  const earlier = iso(NOW - 1), later = iso(NOW + 1), at = iso(NOW);
+  for (const [published, edited, eligible] of [
+    [earlier, earlier, true], [earlier, later, false], [later, earlier, false],
+    [at, at, true], [null, earlier, false], [earlier, 'bad clock', false],
+    [earlier, '2026-02-30T00:00:00.000Z', false], ['2026-09-28', at, false],
+    [earlier, '2026-09-28', false], ['2026-09-27', '2026-09-27', true], ['2026-09-28 18:00:00', at, true],
+  ]) {
+    change.run(published, edited);
+    const port = await (await get('/ports/morro-bay', env)).text();
+    const fish = await (await get('/species/rockfish', env)).text();
+    assert.equal(port.includes('Skippers reported Rockfish'), eligible, 'port ' + edited);
+    assert.equal(fish.includes('href="/ports/morro-bay"'), eligible, 'fish ' + edited);
+    assert.match(port, /Skippers reported [^.]*Lingcod/, 'the other eligible report stays visible');
+  }
+  sql.prepare("UPDATE advisor_reports SET report_date='2026-09-27',updated_at=? WHERE id='r2'").run(later);
+  const page = await (await get('/ports/morro-bay', env)).text();
+  assert.match(page, /Skippers reported Rockfish and Lingcod/, 'a future duplicate cannot move Lingcod first');
 });
 
 dbTest('empty newer reports cannot hide older local catches', async () => {
