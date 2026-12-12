@@ -19,7 +19,7 @@
       <nav aria-label="Public information" data-i18n-aria="status.nav.public"><a href="./" data-i18n="status.nav.map">Back to the map</a><a href="/status" data-i18n="status.heading">Data status</a><a href="/methodology" data-i18n="status.nav.methods">Methods</a><a href="/about" data-i18n="status.nav.about">About</a><a href="/coverage" data-i18n="status.nav.coverage">Coverage map</a><a href="/about#cost" data-i18n="status.nav.cost">Cost and accounts</a><a href="/privacy" data-i18n="status.nav.privacy">Privacy</a></nav>
     </header>
     <main id="skill-content">
-      <h1 data-i18n="skill.heading">Forecast skill</h1>
+      <h1 id="skill-heading" data-i18n="skill.heading">Forecast skill</h1>
       <h2 data-i18n="skill.question">What counts as a forecast miss?</h2>
       <p data-i18n="skill.answer">A forecast misses when it falls outside the margin shown for that measurement. A missing buoy reading leaves a gap and does not count as a miss.</p>
       <p data-i18n="skill.intro">
@@ -32,8 +32,12 @@
         history (30 distinct forecast hours across at least 7 days and 3 model
         runs) it reads &ldquo;not enough data yet&rdquo; and shows no percentage.
       </p>
-      <div id="skill-rows"><p data-i18n="skill.loading">Loading the published scorecard…</p></div>
-      <noscript><p><a href="/data/forecast-skill.json">Open the published scorecard (JSON)</a>. The interactive table needs JavaScript. <span lang="es">Esta página consulta el registro de aciertos publicado en tu navegador y necesita JavaScript.</span></p></noscript>
+      <div class="forecast-table-wrap" role="region" tabindex="0" aria-labelledby="skill-heading">
+        <div id="skill-rows"><p data-i18n="skill.loading">Loading the published scorecard…</p></div>
+        <noscript><p class="gap">This saved copy may be out of date. Check the <a href="/data/forecast-skill.json">published scorecard (JSON)</a> for updates. <span lang="es">Esta copia puede estar desactualizada. Consulta el archivo publicado para ver las actualizaciones.</span></p>
+          <!--SKILL_RECORD-->
+        </noscript>
+      </div>
       <h2 data-i18n="skill.unscoredHeading">Not scored yet</h2>
       <p data-i18n="skill.unscored">
         Swell period and water temperature are not scored yet. Neither is checked

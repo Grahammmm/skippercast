@@ -23,6 +23,10 @@ test('stale windows disclose their actual UTC bounds and are not described as cu
   assert.match(html, /out of date/i);
   assert.match(html, /2026-09-24 11:00:00 UTC.*2026-10-01 11:00:00 UTC/);
   assert.match(html, /2026-09-01 11:00:00 UTC.*2026-10-01 11:00:00 UTC/);
+  const saved = renderScorecard(card, 'en', {snapshot: true});
+  assert.doesNotMatch(saved, /role="status"/, 'a stored document cannot assert its current age');
+  assert.match(saved, /2026-09-24 11:00:00 UTC.*2026-10-01 11:00:00 UTC/);
+  assert.match(saved, /80%<\/strong> <small>\(36 of 45 checked, last 7 days\)/);
   assert.doesNotMatch(page(file()), /out of date/i);
   assert.doesNotMatch(renderScorecard(readScorecard(file({generated_at: '2026-10-18T12:00:00Z'}), index, NOW)), /out of date/i);
   assert.match(renderScorecard(readScorecard(file({generated_at: '2026-10-18T11:59:59Z'}), index, NOW)), /out of date/i);

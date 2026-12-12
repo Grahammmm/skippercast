@@ -132,6 +132,10 @@ test('each public page has one consistent answer, address and link preview witho
     assert.deepEqual(meta(page, 'property', 'og:url'), [url]);
     assert.deepEqual(meta(page, 'property', 'og:title').map(plain), [title]);
     assert.deepEqual(meta(page, 'property', 'og:description'), [description]);
+    for (const property of ['og:type', 'og:image', 'og:image:type', 'og:image:width', 'og:image:height', 'og:image:alt'])
+      assert.deepEqual(meta(page, 'property', property), meta(read('landing.html'), 'property', property), path);
+    assert.deepEqual(meta(page, 'name', 'twitter:image'), meta(page, 'property', 'og:image'));
+    assert.deepEqual(meta(page, 'name', 'twitter:image:alt'), meta(page, 'property', 'og:image:alt'));
     assert.doesNotMatch(head(page), /alternate\.example|target=example|noindex/);
     assert.match(page, /<h2\b[^>]*>[^<]+\?<\/h2>\s*<p[ >]/, path);
     for (const dest of ['/coverage', '/methodology', '/privacy', '/about#cost']) {

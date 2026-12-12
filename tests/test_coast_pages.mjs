@@ -42,7 +42,8 @@ test('readable and information pages carry a canonical, description and share me
   assert.ok(html.includes(`<meta property="og:url" content="https://skippercast.com${path}">`),path);
   assert.ok(html.includes('<meta property="og:title" content="'),path);
   assert.ok(html.includes('<meta property="og:description" content="'),path);
-  assert.ok(html.includes('<meta name="twitter:card" content="summary">'),path);
+  assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'),path);
+  assert.ok(html.includes('<meta name="twitter:image" content="https://skippercast.com/skippercast-parker-preview.jpg">'),path);
  }
 });
 test('the readable report names the county it covers, not all of Central California (SCB-08)',async()=>{

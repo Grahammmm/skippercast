@@ -172,13 +172,25 @@ export function publicPreview(html) {
 }
 
 /** Fingerprint the Worker-served files. Only HTML gets a build meta tag. */
-export async function hashPages(out, pages) {
+export async function hashPages(out, pages, root = 'dist') {
   const assets = (await readdir(join(out, 'assets')).catch(() => [])).sort();
   const hash = createHash('sha256');
   for (const name of assets) hash.update(name).update('\0');
   const html = new Map();
   for (const name of pages) {
-    const text = publicPreview(await readFile(join(out, name), 'utf8'));
+    let text = publicPreview(await readFile(join(out, name), 'utf8'));
+    if (text.includes('<!--STATUS_COVERAGE-->')) {
+      const {renderCoverage} = await import('../dist/status-page.js');
+      text = text.replace('<!--STATUS_COVERAGE-->', () => renderCoverage());
+    }
+    if (text.includes('<!--SKILL_RECORD-->')) {
+      // Reuse the published file and display rules. A saved copy shows UTC bounds
+      // and a permanent warning instead of freezing the build machine's age check.
+      const {readScorecard, renderScorecard, UNREADABLE} = await import('../dist/skill-page.js');
+      const json = async path => JSON.parse(await readFile(join(root, path), 'utf8'));
+      const card = readScorecard(await json('data/forecast-skill.json'), await json('regions/index.json'));
+      text = text.replace('<!--SKILL_RECORD-->', () => card && !card.future ? renderScorecard(card, 'en', {snapshot: true}) : UNREADABLE);
+    }
     html.set(name, text);
     hash.update(name).update('\0').update(text).update('\0');
   }
@@ -297,7 +309,7 @@ export async function buildClient({root = 'dist', out = join(root, 'client'), co
     await writeFile(coverage, html.replace(marker, `data-relief-inventory="v1:${pointers.map(name => name.slice(0, -5)).join(',')}"`));
   }
   await versionGlyphs(out);
-  const {buildId, shells} = await hashPages(out, pageNames);
+  const {buildId, shells} = await hashPages(out, pageNames, root);
   await writeFile(join(out, '_headers'), headers + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES);
   await writeFile(join(out, '.assetsignore'), '.vite\n');
   await writePrecache(out, buildId);

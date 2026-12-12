@@ -397,6 +397,18 @@ test('the real site builds and passes the client check (static data directories 
   assert.deepEqual(paths.sort(), index.regions.map(r => r.id).sort());
   assert.match(coverage, /Preview \(not fully reviewed/);
   assert.doesNotMatch(coverage, /data-depth-region|COVERAGE_LIST|Loading the region/);
+  const status = await readFile(join(out, `status.${buildId}.html`), 'utf8');
+  const {renderCoverage} = await import('../dist/status-page.js');
+  assert.ok(status.includes(renderCoverage()), 'show the unwatched groups even when the feeds never load');
+  const skill = await readFile(join(out, `skill.${buildId}.html`), 'utf8');
+  const saved = skill.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] || '';
+  const published = JSON.parse(await readFile(join(DIST, 'data/forecast-skill.json'), 'utf8'));
+  assert.match(saved, /saved copy may be out of date/);
+  assert.ok(saved.includes(new Date(published.generated_at).toISOString()));
+  assert.match(saved, /7-day window:[\s\S]+30-day window:/);
+  assert.ok(published.ports.every(p => p.stations.every(s => saved.includes('buoy ' + s.id))));
+  assert.doesNotMatch(saved, /SKILL_RECORD|Loading the published|role="status"/);
+  if (!published.scores.some(s => s.enough)) assert.doesNotMatch(saved, /<strong>\d+%/);
   // R4-SC-08: the real glyphs ship under GLYPH_VERSION (kept a year) and unversioned (unchanged); a pack stores the versioned ones.
   const glyphs = ['0-255', '8192-8447'].map(range => `/basemap/glyphs/v/${GLYPH_VERSION}/dm-sans-medium/${range}.pbf`);
   assert.deepEqual(precache.v2.static, glyphs);
