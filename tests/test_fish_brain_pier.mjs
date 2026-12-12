@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
+import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const PIERS = read('../catalog/advisor/fish-brain-piers.json');
@@ -175,6 +176,49 @@ test('wave 2 sh: a headline\'s own stated end ("THROUGH 3 PM THURSDAY") bounds i
   const blind = evaluateSpot(pier(BW, {available: {start: '15:00', end: '17:00'}}), {index: INDEX, day: noPoint, rules: OPEN, local_surf: surf(BW)});
   assert.equal(blind.decision, 'skip');
   assert.match(blind.reasons[0], /"HIGH SURF ADVISORY THROUGH 3 PM THURSDAY": waves can wash over/);
+});
+
+// Wave 2 sh on the served day (RETURN on #4379): for every CDFW structure on the served replay, the card's own answer (the
+// importer's rules reviewed) and the same request with its fish's rules open (so the surf gates alone decide). Expected
+// values come from the served data, so this holds on every morning re-freeze.
+test('wave 2 sh on the served day: no answer quotes a surf headline that ended before the free time; high surf still blocks a go', {skip: sqliteUnavailable || false}, async () => {
+  globalThis.REGIONS ??= {'morro-bay': read('../regions/morro-bay/region.json')};
+  const {headlineEnd} = SPOT_MOD;
+  const {fishBrainSpotCard, SPOT_PLACES} = await import('../server/advisor/fish-brain-spot-card.ts');
+  const importer = await import('../scripts/advisor/import-rules.mjs');
+  const SERVED = read('../catalog/advisor/fish-brain-day.json');
+  const surfAll = localSurfAt(read('../catalog/advisor/fish-brain-surf.json'), INDEX, SERVED.as_of ?? SERVED.issued_at);
+  const {sql, db} = advisorDatabase();
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  const places = SPOT_PLACES.filter(p => p.kind === 'pier');
+  assert.deepEqual(places.map(p => p.id).sort(), INDEX.pier.map(p => p.id).sort());
+  for (const p of places) {
+    const {request: req, result: card} = (await fishBrainSpotCard(db, Date.parse('2026-12-09T16:00:00Z'), p.id)).answers[0];
+    const open = evaluateSpot(req, {index: INDEX, day: SERVED, rules: req.species.map(species => ({species, checked: SERVED.date})), local_surf: surfAll});
+    const pier = INDEX.pier.find(x => x.id === p.id), surf = surfAll[p.id];
+    const zone = SERVED.points[pier.forecast_point]?.hours[0]?.t.slice(19);   // the day's own UTC offset, e.g. -08:00
+    for (const [how, r] of [['card', card], ['rules open', open]]) {
+      const who = `${p.id} (${how})`;
+      if (!surf || !zone) { assert.notEqual(r.decision, 'go', `${who}: no surf forecast or forecast point`); continue; }
+      const at = hhmm => Date.parse(`${req.date}T${hhmm}:00${zone}`);
+      const endedBy = (h, ms) => { const end = headlineEnd(h, surf.issued_at); return end !== null && end <= ms; };
+      const heads = (surf.headlines ?? []).filter(h => /HIGH SURF|BEACH HAZARDS/i.test(h));
+      // (1) A headline whose stated end is at or before the start of the free time is never quoted as in force.
+      for (const h of heads.filter(h => endedBy(h, at(req.available.start))))
+        assert.ok(!r.reasons.some(x => x.includes(`carries "${h}"`)), `${who} quotes "${h}" (ended by ${req.available.start}): ${r.reasons.join(' | ')}`);
+      if (r.decision !== 'go') continue;
+      // (2) High surf is still assessed: a go window has no warning in force, and on a jetty or breakwater no high-surf
+      // headline in force and no zone surf line over the angler's limit.
+      const s = at(r.window.start), e = at(r.window.end);
+      const live = heads.filter(h => !endedBy(h, s));
+      assert.ok(!live.some(h => /HIGH SURF WARNING/i.test(h)), `${who} goes under a warning: ${live.join(' | ')}`);
+      if (pier.kind === 'pier') continue;
+      assert.deepEqual(live, [], `${who} goes under ${live.join(' | ')}`);
+      const hours = surf.hours.filter(x => Date.parse(x.t) >= s - 3_599_999 && Date.parse(x.t) < e);
+      assert.ok(hours.length && hours.every(x => x.max_ft <= req.surf_limit_ft), `${who} goes with surf ${JSON.stringify(hours)} over ${req.surf_limit_ft} ft`);
+    }
+  }
 });
 
 test('the frozen day as of its own clock: no pier reaches go without a surf forecast covering the day', () => {
