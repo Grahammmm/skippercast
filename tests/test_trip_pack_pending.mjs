@@ -7,7 +7,7 @@ import {v2Pack} from '../web/trip-runtime.ts';
 import {publishedChartFiles} from '../web/chart-files.ts';
 import {getRegion} from '../dist/region.js';
 import {savePack} from '../dist/offline-pack.js';
-import {paired} from './helpers/paired-contours.mjs';
+import {paired, pointer} from './helpers/paired-contours.mjs';
 import {PACK_META} from '../dist/offline-core.js';
 
 const ORIGIN = 'https://s.test', PAGE = ORIGIN + '/map', ID = getRegion().id, OLD_PACK = `sc-pack-${ID}-1`;
@@ -16,7 +16,7 @@ const sideUrl = name => `${ORIGIN}/regions/${encodeURIComponent(ID)}/${name}`;
 const POINTER = `${ORIGIN}/catalog/relief/${encodeURIComponent(ID)}.json`;
 const REFERENCES = ['depth-reference.geojson', 'depth-reference-overview.geojson'];
 const sideOf = url => [...SIDE, ...REFERENCES].find(n => url === sideUrl(n));
-const publish = (region, files, pending) => { publishedChartFiles.value = region === null ? null : {region, files, ...pending ? {pending: true} : {}}; };
+const publish = (region, files, pending, reference) => { publishedChartFiles.value = region === null ? null : {region, files, reference, ...pending ? {pending: true} : {}}; };
 const PRE = {build: 'b1', v2: {assets: ['/assets/app.js'], static: []}};
 
 class FakeCache {
@@ -34,7 +34,7 @@ class FakeCaches {
 }
 
 /** Start one real savePack + v2Pack. Returns the pending outcome, every request seen, and `release` for a held /precache.json answer. */
-async function start({initial, hold = false, answers = {}, config = {id: ID}} = {}) {
+async function start({initial, hold = false, answers = {}, config = {id: ID}, prior} = {}) {
   const saved = {caches: globalThis.caches, location: globalThis.location, document: globalThis.document, fetch: globalThis.fetch};
   const had = Object.fromEntries(Object.keys(saved).map(k => [k, k in globalThis]));
   const caches = new FakeCaches(), controller = new AbortController(), seen = [];
@@ -42,6 +42,9 @@ async function start({initial, hold = false, answers = {}, config = {id: ID}} = 
   let release, begin; const started = new Promise(r => { begin = r; });   // `started`: v2Pack has been called and is now waiting
   const gate = new Promise(r => { release = r; });
   await (await caches.open(OLD_PACK)).put(PACK_META, new Response('{"old":true}'));
+  if (prior) await (await caches.open(OLD_PACK)).put(PACK_META, Response.json({
+    schema_version: 1, region_id: ID, saved_at: '2026-10-19T00:00:00Z', v2: {chart_generation: prior.generation, chart_pair: prior},
+  }));
   publish(...initial);
   Object.assign(globalThis, {caches, location: new URL(PAGE), document: {getElementById: () => null}});
   globalThis.fetch = async input => {
@@ -103,12 +106,13 @@ test('the saved region.json controls the offer across both release and rollback 
   t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
   const old = SIDE.slice(-2), pair = [...old, ...REFERENCES];
   const {pins, answers} = publication();
-  for (const [initial, files] of [[old, pair], [pair, old], [pair, []]]) {
+  for (const [initial, files] of [[old, pair], [pair, []]]) {
     const config = {id: ID, chart_files: files, ...files === pair ? {contour_reference: pins} : {}};
-    const run = await start({initial: [ID, initial], config, answers});
+    const run = await start({initial: [ID, initial, false, initial === pair ? pins : undefined], config, answers});
     const r = await run.finish();
     assert.equal(r.error, undefined);
     assert.equal(r.meta.v2.chart_generation, files === pair ? pins.generation : undefined);
+    assert.deepEqual(r.meta.v2.chart_pair, files === pair ? pins : undefined);
     assert.deepEqual(run.sides(), files);
     assert.equal(run.stored().includes(POINTER), files === pair);
     for (const name of pair) assert.equal(run.stored().includes(sideUrl(name)), files.includes(name));
@@ -120,6 +124,38 @@ test('the saved region.json controls the offer across both release and rollback 
     assert.deepEqual(run.sides(), []);
   }
 });
+
+for (const open of ['paired', 'old', 'pending']) {
+  test(`rollback to two files requires the exact preceding chart and cold pointer: ${open} tab`, async t => {
+    t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+    const old = SIDE.slice(-2), pair = [...old, ...REFERENCES];
+    for (const fault of ['region only', 'pointer', 'missing', 'held', ...old, 'one file', 'unlisted', null]) {
+      const {pins, answers} = publication();
+      const files = fault === 'one file' ? [old[0]] : fault === 'unlisted' ? undefined : old;
+      const config = {id: ID, chart_files: files};
+      if (fault !== 'region only') {
+        for (const [i, k] of old.entries()) if (fault !== k) answers[k] = answers[REFERENCES[i]];
+        if (fault !== 'pointer') answers.pointer = pointer('v1');
+        if (fault === 'missing') answers.pointer = 404;
+        if (fault === 'held') answers.pointer.publication_held = true;
+      }
+      const initial = open === 'old' ? [ID, old] : open === 'pending' ? [ID, null, true] : [ID, pair, false, pins];
+      const run = await start({initial, config, answers, prior: open === 'old' ? pins : undefined});
+      if (open === 'pending') { await run.started; publish(ID, pair, false, pins); }
+      const r = await run.finish();
+      if (fault) {
+        assert.ok(r.error && oldKept(run), fault);
+        assert.deepEqual(run.stored(), []);
+      } else {
+        assert.equal(r.error, undefined);
+        assert.equal(r.meta.v2.chart_generation, pins.previous_generation);
+        assert.deepEqual(r.meta.v2.chart_pair, pins);
+        assert.deepEqual(run.sides(), old);
+        assert.ok(run.stored().includes(POINTER));
+      }
+    }
+  });
+}
 
 test('an ineligible paired refresh preserves the last committed offline pack', async t => {
   t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});

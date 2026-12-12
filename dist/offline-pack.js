@@ -12,7 +12,7 @@ const CONCURRENCY = 4;
 
 /** Saved packs, newest first: [{cache, meta}]. */
 export async function listPacks() {
-  if (!('caches' in self)) return [];
+  if (typeof caches === 'undefined') return [];
   const out = [];
   for (const name of (await caches.keys()).filter(n => n.startsWith(PACK_PREFIX))) {
     const hit = await (await caches.open(name)).match(PACK_META);
@@ -145,7 +145,10 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
     // The open tab can predate the release just stored. Give the Chart that exact config,
     // read from this uncommitted pack, without asking the network for a third version.
     const staged = (key = configURL) => cache.match(key);
-    const answer = more && !signal.aborted ? await more({store, put, signal, staged,
+    // A stale tab might know neither the pair nor its rollback target. Only
+    // an already committed pack of the same region may supply that evidence.
+    const previousPair = async () => (await listPacks()).find(p => p.meta.region_id === region.id)?.meta.v2?.chart_pair;
+    const answer = more && !signal.aborted ? await more({store, put, signal, staged, previousPair,
       progress: (phase, done, total) => progress({phase, done, total, bytes})}) : null;
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
     // The ocean record (web/trip.ts) is the meta's own, beside `v2`, not inside it.

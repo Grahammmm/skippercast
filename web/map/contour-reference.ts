@@ -27,7 +27,19 @@ export function currentPair(id: string, ptr: unknown, pins: ContourPins, doc: un
   if (!clear(ptr) || ptr.schema !== 'sc-relief-pointer/1' || ptr.status !== 'reviewed'
     || ptr.generation !== pins.generation || !clear(ptr.previous) || ptr.previous.generation !== pins.previous_generation
     || !record(ptr.style) || !record(ptr.previous.style) || ptr.style.contours !== ptr.previous.style.contours
-    || reliefLook(ptr) === null || reliefLook(ptr.previous) === null || !record(doc) || !record(doc.provenance)) return false;
+    || reliefLook(ptr) === null || reliefLook(ptr.previous) === null) return false;
+  return pointerSources(id, ptr, doc);
+}
+
+/** On rollback the two old files move back to the primary URLs. Their own
+ * reviewed pointer, not the new pointer with the same style, is required. */
+export function previousChart(id: string, ptr: unknown, pins: ContourPins, doc: unknown): boolean {
+  return clear(ptr) && ptr.schema === 'sc-relief-pointer/1' && ptr.status === 'reviewed'
+    && ptr.generation === pins.previous_generation && reliefLook(ptr) !== null && pointerSources(id, ptr, doc);
+}
+
+function pointerSources(id: string, ptr: unknown, doc: unknown): boolean {
+  if (!record(doc) || !record(doc.provenance)) return false;
   const checked = resolveRelief(id, ptr);
   if (checked.status !== 'ready') return false;
   const sources = new Set(checked.archive.sources.map(s => s.id));

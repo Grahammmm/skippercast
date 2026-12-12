@@ -36,15 +36,19 @@ export function chartFilesPending(region: string): boolean {
   return published?.region === region && published.pending === true;
 }
 
+export type ChartOffer = {files: readonly string[] | null; reference?: ContourReference};
+
 /**
- * Capture a ready list before the first await or wait once for `id`'s Chart publication metadata when it is pending as a save begins: resolves a frozen copy of the settled list (null: it named
+ * Capture a ready list and its pins before the first await or wait once for `id`'s Chart metadata when it is pending as a save begins: resolves a frozen copy of the settled list (null: it named
  * none, fail open). Another region or a null replacement, or an abort (its own reason), rejects, so a superseded save is abandoned, never revived.
  */
-export async function captureChartFiles(id: string, signal: AbortSignal): Promise<readonly string[] | null> {
-  const snapshot = (files: readonly string[] | null) => Array.isArray(files) ? Object.freeze([...files]) : null;
+export async function captureChartOffer(id: string, signal: AbortSignal): Promise<ChartOffer> {
+  const snapshot = ({files, reference}: ChartOffer) => ({
+    files: Array.isArray(files) ? Object.freeze([...files]) : null, reference,
+  });
   const start = publishedChartFiles.peek();
-  if (start?.region !== id) return null;
-  if (!start.pending) return snapshot(start.files);
+  if (start?.region !== id) return {files: null};
+  if (!start.pending) return snapshot(start);
   return new Promise((resolve, reject) => {
     let done = false, stop: (() => void) | undefined;
     const end = (settle: () => void): void => { if (done) return; done = true; signal.removeEventListener('abort', onAbort); stop?.(); settle(); };
@@ -54,7 +58,7 @@ export async function captureChartFiles(id: string, signal: AbortSignal): Promis
     stop = effect(() => {
       const published = publishedChartFiles.value;
       if (done || published?.region === id && published.pending === true) return;
-      end(() => published?.region === id ? resolve(snapshot(published.files)) : reject(new DOMException('The region changed while its files were pending', 'AbortError')));
+      end(() => published?.region === id ? resolve(snapshot(published)) : reject(new DOMException('The region changed while its files were pending', 'AbortError')));
     });
     if (done) stop();
   });
