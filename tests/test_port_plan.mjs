@@ -2,11 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import directory from '../catalog/advisor/port-access.json' with {type: 'json'};
+import annual from '../catalog/advisor/port-highlights.json' with {type: 'json'};
+import protectedFish from '../catalog/advisor/protected.json' with {type: 'json'};
 import {PORT_PLAN_COPY} from '../web/advisor/port-plan-copy.ts';
 
 globalThis.REGIONS = {};
 globalThis.DEPLOYMENT = {allowed_origins: []};
 const {portPlan} = await import('../server/advisor/pages/port-plan.ts');
+const {portHighlights} = await import('../server/advisor/pages/port-highlights.ts');
 
 const now = Date.parse('2026-12-11T16:00:00Z');
 const defaults = {
@@ -16,6 +19,32 @@ const defaults = {
   open: [],
 };
 const plan = (id, overrides) => portPlan({...defaults, id, ...overrides});
+
+test('highlights keep the public charter area, year and species together and separate from local access', () => {
+  assert.deepEqual(annual.areas.flatMap(a => a.ports).sort(), Object.keys(directory.ports).sort());
+  for (const area of annual.areas) for (const id of area.ports) for (const lang of ['en', 'es']) {
+    const {strip, evidence} = portHighlights(id, lang);
+    assert.ok(area.kept > 0 && area.kept % 1000 === 0 && area.boats > 0);
+    assert.ok(strip.value.includes(area.area) && strip.value.includes(annual.source));
+    assert.match(strip.value, /CDFW · 2025/);
+    assert.equal(new Set(area.guides).size, 3);
+    for (const key of area.guides) {
+      assert.ok(!protectedFish.species.some(p => p.key === key && p.must_release));
+      assert.ok(strip.value.includes('/species/' + key + (lang === 'es' ? '?lang=es' : '') + '"'));
+    }
+    assert.match(strip.value, /Strong months|Meses destacados/);
+    assert.match(evidence.value, /RecFIN CTE001/);
+    assert.doesNotMatch(strip.value, /undefined|null|NaN/);
+  }
+  const text = id => portHighlights(id, 'en').strip.value;
+  assert.match(text('morro-bay'), /Avila Beach \/ Morro Bay.*14 charter boats.*78,000 blue rockfish kept/);
+  assert.match(text('noyo-harbor'), /Fort Bragg \/ Eureka \/ Crescent City.*26 charter boats.*18,000 blue rockfish kept/);
+  assert.match(text('shelter-cove'), /Nearby area · Fort Bragg/);
+  assert.match(text('ventura'), /pier closure reported/);
+  assert.doesNotMatch(text('ventura'), /1 pier/);
+  assert.doesNotMatch(text('noyo-harbor'), /kayak launch/);
+  assert.equal(portHighlights('unknown', 'en'), null);
+});
 
 test('every port renders its own references and caution in both languages even without a forecast', () => {
   for (const [id, site] of Object.entries(directory.ports)) for (const language of ['en', 'es']) {
@@ -55,10 +84,23 @@ test('parking guidance distinguishes a pass, day lot, overnight parking and actu
   }
 });
 
+test('kayak ideas name the put-in, link the source and ask readers to check access', () => {
+  for (const [id, name] of [['shelter-cove', 'Shelter Cove Boat Launch'], ['pillar-point', 'Perch Beach']]) {
+    for (const language of ['en', 'es']) {
+      const {idea, spots} = plan(id, {language});
+      const copy = PORT_PLAN_COPY[language];
+      assert.ok(idea.value.includes(name + '. ' + copy.daylight('8:00 AM–4:00 PM')));
+      assert.ok(idea.value.includes(copy.kayakCheck));
+      assert.ok(spots.value.includes(`href="${directory.ports[id].kayak.url}">${name}</a>`));
+      assert.ok(spots.value.includes(copy.kayakCheck));
+    }
+  }
+});
+
 test('missing or restricted access is not offered as an open pier or a personal kayak launch', () => {
   assert.doesNotMatch(plan('ventura').idea.value, /Ventura Pier/);
   assert.match(plan('ventura').spots.value, /Closure reported/);
-  assert.match(plan('shelter-cove').idea.value, /No confirmed kayak launch/);
+  assert.match(plan('shelter-cove').idea.value, /No confirmed pier or jetty/);
   assert.match(plan('noyo-harbor').idea.value, /Rentals only/);
   assert.match(plan('crescent-city').idea.value, /Older access listing/);
   assert.match(plan('port-san-luis').spots.value, /No overhead casts/);

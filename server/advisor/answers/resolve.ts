@@ -61,7 +61,7 @@ export function resolvePort(text: string | null | undefined, contact: Pick<Advis
 /** A species key from a key, name or local word ("lings", "reds", "cabbies", "lenguado"), or null. */
 export function resolveSpecies(text: string | null | undefined): {key: string} | null {
   const raw = String(text ?? '').trim().toLowerCase();
-  if (!raw) return null;
+  if (!raw || find(DISTINCT_RULE_NAMES, raw)) return null;
   const direct = canonicalSpecies(raw.replace(/\s+/g, '-'));
   if (ALL_SPECIES_KEYS.has(direct)) return {key: direct};
   const found = find(SPECIES_TABLE, raw);
@@ -73,14 +73,17 @@ type Names = Record<string, {en: string[]; es: string[]}>;
 export const RULES_ONLY_KEYS: ReadonlySet<string> = new Set(Object.keys((synonyms as {rules_only?: Names}).rules_only ?? {}));
 const RULES_ONLY: Map<string, string> = new Map(Object.entries((synonyms as {rules_only?: Names}).rules_only ?? {})
   .flatMap(([id, s]) => [id, ...s.en, ...s.es].map(w => [fold(w), id] as const)));
+// A longer, distinct name must win over the "sea bass" and "greenling" aliases,
+// even inside a question. Never direct those questions to the other species' page.
+const DISTINCT_RULE_NAMES = sorted([...RULES_ONLY].filter(([, id]) => id === 'giant-sea-bass' || id === 'rock-greenling'));
 
 /**
  * The rules-table key for get_rules: a rules-only fish when the whole text is its key or name ("striped bass",
- * "sanddabs", "sculpin"), else resolveSpecies. Whole text only, so "staghorn sculpin" stays unmatched (no rule) rather
+ * "sanddabs", "sculpin"), else resolveSpecies. Only the longer overrides above match in phrases, so "staghorn sculpin" stays unmatched rather
  * than borrowing the scorpionfish rule. A rules-only name never names a catalog species (test_advisor_tools.mjs).
  */
 export function rulesSpecies(text: string | null | undefined): {key: string} | null {
-  const only = RULES_ONLY.get(fold(text));
+  const only = RULES_ONLY.get(fold(text)) ?? find(DISTINCT_RULE_NAMES, text ?? '');
   return only ? {key: only} : resolveSpecies(text);
 }
 

@@ -165,9 +165,9 @@ ${stale ? html`<p class="adv-warn">${copy.underReviewNote}</p>` : ''}
  * lines inside D1, without a statewide row limit that hides quieter ports.
  * Neither totals, trip dates nor boat identities leave the query. An exact
  * label can still name a member of a broader group, e.g. vermilion. */
-export async function recentCatches(db: D1Database, key: string, from: string, to: string): Promise<string[]> {
+export async function recentCatches(db: D1Database, key: string, from: string, to: string, now: number): Promise<string[]> {
   const ports = [...PORT_IDS].filter(id => regionConfig(portRegion(id)));
-  const lines = await pageCatches(db, ports, from, to);
+  const lines = await pageCatches(db, ports, from, to, now);
   const found = new Set(lines.filter(c => c.key === key || c.exact === key).map(c => c.port));
   return ports.filter(id => found.has(id));
 }
@@ -190,7 +190,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   const others = [...new Set((look?.lookalikes ?? []).map(canonicalSpecies))].filter(k => k !== key && PAGES[k]);
   const [rules, catches] = await Promise.all([
     speciesRules(db, key, jurisdictionFor(settings.regionDefault)),
-    release ? [] : recentCatches(db, key, addDays(today, -(SPECIES_CATCH_DAYS - 1)), today),
+    release ? [] : recentCatches(db, key, addDays(today, -(SPECIES_CATCH_DAYS - 1)), today, now),
   ]);
   // A general rockfish limit or method can contradict an individual release
   // reminder. Only show the species' own no-take rule alongside it.

@@ -105,6 +105,41 @@ test('species pages: one entry per page key, both languages, a parent catalog ke
   }
 });
 
+test('every canonical species has one sourced habitat, with separate overlap and depth evidence', () => {
+  const {groups, species: rows, access_values: accessValues} = read('../catalog/advisor/species-habitats.json');
+  // The page keys alone would drop named rockfishes, surfperches and rules-only IDs.
+  const expected = new Set([
+    ...pageKeys, ...extra.map(e => species.canonicalSpecies(e.key)),
+    ...read('../catalog/advisor/species-kb.json').species.flatMap(s => [s.id, ...s.members.map(m => m.key)]),
+    ...read('../catalog/advisor/species-drivers.json').species.map(s => s.id),
+    ...Object.keys(read('../catalog/advisor/fishing-months.json').species),
+    ...read('../catalog/advisor/ca-rules-2026.json').map(r => r.species_key),
+    'corbina', // habitat-only map card
+  ]);
+  assert.deepEqual(new Set(Object.keys(rows)), expected);
+  for (const [key, row] of Object.entries(rows)) {
+    assert.ok(typeof row.group === 'string' && Object.hasOwn(groups, row.group), key);
+    assert.ok(row.value.trim(), key);
+    assert.match(row.checked_at, /^\d{4}-\d{2}-\d{2}$/, key);
+    const [low, high] = row.depth_ft;
+    assert.ok(row.depth_ft.length === 2 && row.depth_ft.every(Number.isFinite), key);
+    assert.ok(low >= 0 && low < high && row.depth_basis.trim(), key);
+    assert.ok(row.sources.length && row.sources.every(url => new URL(url).protocol === 'https:'), key);
+    assert.ok(row.season === null ? row.note.trim() : row.season.trim(), key);
+    for (const [other, reason] of Object.entries(row.overlap)) {
+      assert.ok(other !== row.group && Object.hasOwn(groups, other) && reason.trim(), key);
+    }
+    for (const mode of ['shore', 'boat', 'kayak']) assert.ok(Object.hasOwn(accessValues, row.access[mode]), key);
+    assert.equal(row.mode, row.group === 'surf' ? 'Shore' : undefined, key);
+  }
+  // Juvenile sand habitat must not put lingcod on the halibut layer. No bottom layer for surf or open water.
+  assert.match(rows.lingcod.overlap.soft, /juvenile/i);
+  assert.deepEqual([rows.lingcod.group, rows.halibut.group, rows.surfperch.group, rows.yellowtail.group],
+    ['rock', 'soft', 'surf', 'open']);
+  assert.deepEqual(Object.fromEntries(Object.entries(groups).map(([key, g]) => [key, [g.raster, g.usgs_class]])),
+    {rock: ['rock', 3], soft: ['soft', 1], surf: [null, null], open: [null, null]});
+});
+
 test('no cue, description or note states a size, a probability or a hotspot', () => {
   const texts = [];
   for (const [k, v] of Object.entries(looks)) for (const c of [...v.cues, ...v.cues_es]) texts.push([`lookalikes ${k}`, c]);

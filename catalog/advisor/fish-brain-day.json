@@ -7,7 +7,7 @@
  "timezone": "America/Los_Angeles",
  "issued_at": "2026-12-11T06:42:59Z",
  "as_of": "2026-12-11T07:23:17Z",
- "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems. Rain: rain_mm is the same GFS run's precipitation in mm over the hour before each hour's time, a model forecast, not a radar or gauge reading. Weather code: wx_code is the same GFS run's WMO weather code for each hour as Open-Meteo publishes it (derived from the model's cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast. Water: sst is the daily feed's satellite sea surface temperature analysis (NOAA Geo-Polar Blended night SST, 5 km) for 2026-12-09T12:00:00Z, every water cell within 10 km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth.",
+ "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems. Rain: rain_mm is the same GFS run's precipitation in mm over the hour before each hour's time, a model forecast, not a radar or gauge reading. Weather code: wx_code is the same GFS run's WMO weather code for each hour as Open-Meteo publishes it (derived from the model's cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast. Water: sst is the daily feed's satellite sea surface temperature analysis (NOAA Geo-Polar Blended night SST, 5 km) for 2026-12-09T12:00:00Z, every water cell within 10 km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth. Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for PZZ645 as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf.",
  "sources": {
   "intelligence": {
    "path": "feeds/regions/morro-bay/intelligence.json",
@@ -2821,5 +2821,186 @@
     18.95
    ]
   ]
+ },
+ "cwf": {
+  "PZZ645": {
+   "zone": "PZZ645",
+   "zone_name": "Point Piedras Blancas to Point Sal westward out to 10 NM",
+   "office": "KLOX",
+   "url": "https://tgftp.nws.noaa.gov/data/forecasts/marine/coastal/pz/pzz645.txt",
+   "issued_at": "2026-12-11T03:20:00Z",
+   "expires_at": "2026-12-11T11:00:00Z",
+   "retrieved_at": "2026-12-11T07:23:17Z",
+   "headlines": [
+    "SMALL CRAFT ADVISORY IN EFFECT THROUGH SATURDAY EVENING"
+   ],
+   "periods": [
+    {
+     "name": "TONIGHT",
+     "start": "2026-12-11T03:20:00Z",
+     "end": "2026-12-11T14:00:00Z",
+     "text": "NW wind 10 to 15 kt. Seas 9 to 11 ft. Wave Detail: NW 7 ft at 8 seconds and NW 9 ft at 15 seconds.",
+     "wind_kt": [
+      10,
+      15
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      9,
+      11
+     ]
+    },
+    {
+     "name": "FRI",
+     "start": "2026-12-11T14:00:00Z",
+     "end": "2026-12-12T02:00:00Z",
+     "text": "N wind 15 to 20 kt with gusts to 25 kt. Seas 8 to 11 ft. Wave Detail: NW 7 ft at 8 seconds and NW 10 ft at 14 seconds.",
+     "wind_kt": [
+      15,
+      20
+     ],
+     "gust_kt": 25,
+     "seas_ft": [
+      8,
+      11
+     ]
+    },
+    {
+     "name": "FRI NIGHT",
+     "start": "2026-12-12T02:00:00Z",
+     "end": "2026-12-12T14:00:00Z",
+     "text": "N wind 10 to 20 kt with gusts to 25 kt. Seas 9 to 11 ft. Wave Detail: N 3 ft at 10 seconds, NW 10 ft at 13 seconds and S 2 ft at 15 seconds.",
+     "wind_kt": [
+      10,
+      20
+     ],
+     "gust_kt": 25,
+     "seas_ft": [
+      9,
+      11
+     ]
+    },
+    {
+     "name": "SAT",
+     "start": "2026-12-12T14:00:00Z",
+     "end": "2026-12-13T02:00:00Z",
+     "text": "N wind 10 to 20 kt with gusts to 25 kt. Seas 8 to 10 ft. Wave Detail: N 2 ft at 10 seconds and NW 10 ft at 12 seconds.",
+     "wind_kt": [
+      10,
+      20
+     ],
+     "gust_kt": 25,
+     "seas_ft": [
+      8,
+      10
+     ]
+    },
+    {
+     "name": "SAT NIGHT",
+     "start": "2026-12-13T02:00:00Z",
+     "end": "2026-12-13T14:00:00Z",
+     "text": "NE wind 10 to 20 kt. Gusts to 25 kt in the evening. Seas 7 to 10 ft. Wave Detail: N 3 ft at 9 seconds and NW 9 ft at 12 seconds.",
+     "wind_kt": [
+      10,
+      20
+     ],
+     "gust_kt": 25,
+     "seas_ft": [
+      7,
+      10
+     ]
+    },
+    {
+     "name": "SUN",
+     "start": "2026-12-13T14:00:00Z",
+     "end": "2026-12-14T02:00:00Z",
+     "text": "NE wind 10 to 20 kt, becoming 10 to 15 kt in the afternoon. Seas 7 to 9 ft. Wave Detail: N 2 ft at 8 seconds and NW 8 ft at 11 seconds.",
+     "wind_kt": [
+      10,
+      20
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      7,
+      9
+     ]
+    },
+    {
+     "name": "SUN NIGHT",
+     "start": "2026-12-14T02:00:00Z",
+     "end": "2026-12-14T14:00:00Z",
+     "text": "N wind 5 to 10 kt, becoming NE 10 to 15 kt after midnight. Seas 5 to 7 ft. Wave Detail: NW 6 ft at 11 seconds.",
+     "wind_kt": [
+      5,
+      15
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      5,
+      7
+     ]
+    },
+    {
+     "name": "MON",
+     "start": "2026-12-14T14:00:00Z",
+     "end": "2026-12-15T02:00:00Z",
+     "text": "NE wind 10 to 20 kt, becoming N 10 to 15 kt in the afternoon. Seas 4 to 5 ft. Wave Detail: NW 5 ft at 11 seconds.",
+     "wind_kt": [
+      10,
+      20
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      4,
+      5
+     ]
+    },
+    {
+     "name": "MON NIGHT",
+     "start": "2026-12-15T02:00:00Z",
+     "end": "2026-12-15T14:00:00Z",
+     "text": "N wind 10 to 15 kt. Seas 4 to 6 ft. Wave Detail: NW 5 ft at 15 seconds.",
+     "wind_kt": [
+      10,
+      15
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      4,
+      6
+     ]
+    },
+    {
+     "name": "TUE",
+     "start": "2026-12-15T14:00:00Z",
+     "end": "2026-12-16T02:00:00Z",
+     "text": "N wind 10 to 15 kt. Seas 5 to 7 ft. Wave Detail: NW 6 ft at 14 seconds.",
+     "wind_kt": [
+      10,
+      15
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      5,
+      7
+     ]
+    },
+    {
+     "name": "TUE NIGHT",
+     "start": "2026-12-16T02:00:00Z",
+     "end": "2026-12-16T14:00:00Z",
+     "text": "N wind 5 to 10 kt, becoming NE 10 to 15 kt after midnight. Seas 6 to 8 ft. Wave Detail: NW 8 ft at 17 seconds.",
+     "wind_kt": [
+      5,
+      15
+     ],
+     "gust_kt": null,
+     "seas_ft": [
+      6,
+      8
+     ]
+    }
+   ]
+  }
  }
 }

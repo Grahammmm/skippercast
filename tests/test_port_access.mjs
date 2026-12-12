@@ -38,7 +38,9 @@ test('access types preserve dated restrictions and unknowns', () => {
   assert.equal(p['morro-bay'].kayak.kind, 'launch');
   assert.equal(p['noyo-harbor'].kayak.kind, 'rental');
   assert.equal(p['noyo-harbor'].shore.kind, 'jetty');
-  assert.equal(p['shelter-cove'].kayak, null);
+  assert.equal(p['shelter-cove'].kayak?.kind, 'launch');
+  assert.equal(p['shelter-cove'].launch.kind, 'tractor');
+  assert.equal(p['pillar-point'].kayak.kind, 'launch');
   assert.equal(p['shelter-cove'].shore, null);
   assert.equal(p['port-san-luis'].launch.kind, 'hoist');
 });

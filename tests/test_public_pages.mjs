@@ -192,6 +192,98 @@ test('conditions present cache; feed failure and expired run are noindex and nev
   } finally { pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
+test('the next low tide changes between forecast hours even on a warm edge', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const {sources, deps} = planningWeather(now);
+  const low = now + 17 * 60000, path = '/ports/morro-bay';
+  sources.tides.data.predictions.unshift({time: new Date(low).toISOString(), type: 'L'});
+  pagesDeps.feeds = deps.feeds;
+  fakeCache();
+  try {
+    pagesDeps.clock = () => low - 15000;
+    const before = await get(path, env);
+    assert.equal(before.headers.get('expires'), new Date(low).toUTCString());
+    assert.match(await before.text(), /Next low tide<\/dt><dd>12:17 PM/);
+    pagesDeps.clock = () => low - 3000;
+    const hit = await get(path, env);
+    assert.equal(hit.headers.get('x-sc-cache'), 'hit');
+    pagesDeps.clock = () => low;
+    const atLow = await get(path, env);
+    assert.equal(atLow.headers.get('cache-control'), 'no-store');
+    assert.equal(atLow.headers.get('expires'), null);
+    pagesDeps.clock = () => low + 60000;
+    const after = await get(path, env);
+    assert.match(await after.text(), /Next low tide<\/dt><dd>2:00 PM/);
+    assert.equal(after.headers.get('x-sc-cache'), 'miss');
+    assert.equal(before.headers.get('cache-control'), 'public, max-age=15');
+    assert.equal(hit.headers.get('cache-control'), 'public, max-age=3');
+    assert.equal(after.headers.get('cache-control'), 'public, max-age=300');
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
+test('a calm winter ride can still be too late for a daylight trip', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const last = Date.parse('2026-12-11T22:00:00Z'); // 2–4 pm PST. The next block crosses sunset.
+  const {deps, intel, sources, air} = planningWeather(last);
+  for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.data_end_time = last / 1000 + 80 * 3600;
+  pagesDeps.feeds = deps.feeds;
+  fakeCache();
+  try {
+    pagesDeps.clock = () => last;
+    const start = await get('/ports/morro-bay', env);
+    assert.match(await start.text(), /adv-port-verdict">Go</);
+    assert.equal(start.headers.get('cache-control'), 'no-store');
+    pagesDeps.clock = () => last + 60000;
+    const late = await (await get('/ports/morro-bay', env)).text();
+    assert.match(late, /adv-port-verdict">Skip<\/strong> [^<]*two-hour/);
+    assert.match(late, /adv-port-days"><li [^>]+><time [^>]+>Fri<\/time><strong>Skip</);
+    assert.match(late, /Next Go day for a midsize boat · Sat · 2026-12-12/);
+    assert.match(late, /Not today. Take another look on Saturday/);
+    assert.equal((late.match(/data-trip-choice/g) ?? []).length, 1);
+    assert.doesNotMatch(late, /Morro Bay coast, about|better bet for a smoother ride/);
+    // No smooth window to display, but the final bumpy one still expires.
+    fakeCache();
+    air.hourly.wind_speed_10m.fill(14, 0, 2);
+    air.hourly.wind_gusts_10m.fill(16, 0, 2);
+    pagesDeps.clock = () => last;
+    const edge = await get('/ports/morro-bay', env);
+    assert.match(await edge.text(), /adv-port-verdict">Maybe</);
+    assert.equal(edge.headers.get('cache-control'), 'no-store');
+    pagesDeps.clock = () => last + 60000;
+    assert.match(await (await get('/ports/morro-bay', env)).text(), /adv-port-verdict">Skip</);
+    const night = Date.parse('2026-12-12T01:10:00Z'); // 5:10 pm, still before the end of the chart.
+    pagesDeps.clock = () => night;
+    for (const key of ['alerts-PZZ645', 'alerts-PZZ670']) sources[key].checked_at = new Date(night).toISOString();
+    const read = async () => (await get('/ports/morro-bay?lang=es', env)).text();
+    assert.match(await read(), /adv-port-verdict">Mejor no<\/strong> Ya no queda luz de día/);
+    sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning', onset: new Date(night).toISOString(), ends: new Date(night + 3600000).toISOString()}];
+    const alert = await (await get('/ports/morro-bay', env)).text();
+    assert.match(alert, /adv-port-verdict">Skip<\/strong> There’s a marine advisory/);
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
+test('daylight suggestions never carry over past sunset at this harbor', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {getTimes} = await import('suncalc');
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const {match} = read('../catalog/home-ports.json').ports.find(p => p.id === 'morro-bay');
+  const sunset = +getTimes(new Date(now), ...match).sunset;
+  pagesDeps.feeds = planningWeather(now).deps.feeds;
+  fakeCache();
+  try {
+    pagesDeps.clock = () => sunset - 30000;
+    const before = await get('/ports/morro-bay', env);
+    assert.match(await before.text(), /Daylight left today/);
+    assert.equal(before.headers.get('cache-control'), 'public, max-age=30');
+    pagesDeps.clock = () => sunset;
+    const after = await get('/ports/morro-bay', env);
+    assert.equal(after.headers.get('x-sc-cache'), 'miss');
+    assert.match(await after.text(), /No daylight left today/);
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
 test('a warm cache cannot keep yesterday’s date or extend a forecast beyond its hour', async () => {
   const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');

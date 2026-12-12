@@ -28,7 +28,7 @@
       "launch": {"name": "Shelter Cove", "kind": "tractor", "url": "https://humboldtbay.org/shelter-cove-boat-launch"},
       "parking": {"kind": "adjacent"},
       "shore": null,
-      "kayak": null,
+      "kayak": {"name": "Shelter Cove Boat Launch", "kind": "launch", "url": "https://sheltercovefishingpreservation.wordpress.com/about-us/31-2/"},
       "entrance": {"caution": "south", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=9"},
       "protected": {"name": "Big Flat", "page": "Big-Flat"},
       "beach": {"name": "Black Sands Beach", "url": "https://www.blm.gov/visit/black-sands-beach", "notice": "waves", "warning": "https://www.blm.gov/sites/default/files/docs/2022-10/Lost_Coast_CA_GuideToTideSafety.pdf#page=2"}
@@ -55,7 +55,7 @@
       "launch": {"name": "Pillar Point Harbor", "kind": "ramp", "url": "https://www.smharbor.com/pillar-point-harbor"},
       "parking": {"kind": "launch-fee", "url": "https://www.smharbor.com/files/05f9be7f2/2026.27%2BPPH%2BRates%2Band%2BFees.pdf#page=4"},
       "shore": {"name": "Pillar Point Harbor Fishing Pier", "kind": "pier"},
-      "kayak": {"name": "Half Moon Bay Kayak", "kind": "rental", "url": "https://www.smharbor.com/businesses-at-pillar-point-harbor"},
+      "kayak": {"name": "Perch Beach", "kind": "launch", "url": "https://dbw.parks.ca.gov/pages/28702/files/Pillar%20Point%20Harbor%20BLF%20Feasibility%20Report%20Final%20Draft%206.21.2023%20Remediated.pdf#page=5"},
       "entrance": {"caution": "reef", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=15"},
       "protected": {"name": "Montara & Pillar Point", "page": "Montara-Pillar-Point"},
       "beach": {"name": "Half Moon Bay State Beach", "url": "https://www.parks.ca.gov/?page_id=531", "notice": "work"}

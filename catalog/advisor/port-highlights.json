@@ -1,0 +1,20 @@
+{
+  "year": 2025,
+  "reviewed_at": "2026-12-11",
+  "source": "https://wildlife.ca.gov/Conservation/Marine/Data-Management-Research/MFDE",
+  "guide": "https://wildlife.ca.gov/Conservation/Marine/Data-Management-Research/MFDE/User-Guide",
+  "basis": "CDFW CPFV Portside, exported 2026-12-09. Each id is a published majorPortID. Boats is the Reporting CPFVs row. Guides are the three highest disclosed named species with an existing guide, ordered by numKept. Kept is the first species only, rounded to the nearest thousand. Ignore suppressed values, unnamed groups, and totals. Never reconstruct a hidden value.",
+  "nearby_only": ["shelter-cove"],
+  "areas": [
+    {"id": 1, "area": "San Diego / Mission Bay", "ports": ["san-diego"], "guides": ["yellowtail", "sand-bass", "whitefish"], "kept": 49000, "boats": 120},
+    {"id": 2, "area": "Oceanside / Dana Harbor", "ports": ["oceanside", "dana-point"], "guides": ["kelp-bass", "whitefish", "bonito"], "kept": 14000, "boats": 30},
+    {"id": 3, "area": "Newport Beach", "ports": ["newport-beach"], "guides": ["whitefish", "sand-bass", "kelp-bass"], "kept": 23000, "boats": 31},
+    {"id": 4, "area": "Seal Beach / Long Beach / San Pedro", "ports": ["long-beach"], "guides": ["whitefish", "sand-bass", "kelp-bass"], "kept": 60000, "boats": 63},
+    {"id": 5, "area": "Redondo / Marina del Rey / Malibu", "ports": ["marina-del-rey"], "guides": ["whitefish", "sand-bass", "kelp-bass"], "kept": 26000, "boats": 19},
+    {"id": 6, "area": "Port Hueneme / Oxnard / Ventura / Santa Barbara", "ports": ["santa-barbara", "ventura"], "guides": ["whitefish", "blue", "kelp-bass"], "kept": 75000, "boats": 31},
+    {"id": 7, "area": "Avila Beach / Morro Bay", "ports": ["morro-bay", "port-san-luis"], "guides": ["blue", "gopher", "lingcod"], "kept": 78000, "boats": 14},
+    {"id": 8, "area": "Monterey / Moss Landing / Santa Cruz", "ports": ["santa-cruz", "monterey"], "guides": ["blue", "gopher", "lingcod"], "kept": 38000, "boats": 29},
+    {"id": 9, "area": "Princeton / Bodega Bay", "ports": ["bodega-bay", "pillar-point"], "guides": ["blue", "lingcod", "gopher"], "kept": 19000, "boats": 30},
+    {"id": 11, "area": "Fort Bragg / Eureka / Crescent City", "ports": ["humboldt-bay", "noyo-harbor", "crescent-city", "shelter-cove"], "guides": ["blue", "lingcod", "canary"], "kept": 18000, "boats": 26}
+  ]
+}

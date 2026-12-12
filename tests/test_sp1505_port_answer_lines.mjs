@@ -26,7 +26,7 @@ for (const [label, fixtureRows] of [['before a newline', fixture.a4], ['after a 
       sql.prepare('INSERT INTO advisor_daily_answers(key,text_en,text_es,inputs_hash,generated_at) VALUES(?,?,?,?,?)')
         .run(`${fixture.port}:${fixture.date}`, fill(fixtureRows.en.stored), fill(fixtureRows.es.stored), 'synthetic-hash', fixture.now);
       const deps = {clock: () => NOW, feeds: async () => { throw Error('synthetic outage'); }};
-      const page = await portPage({DB: db}, fixture.port, language, {publicBase: fixture.base, number: null}, deps);
+      const {body: page} = await portPage({DB: db}, fixture.port, language, {publicBase: fixture.base, number: null}, deps);
       assert.ok(page.includes('id="today-title"'));
       assert.ok(!page.includes(fill(fixtureRows[language].shown)), 'the formerly displayed private sentence is absent');
       assert.ok(!page.includes('?s=txt'), 'the private self-link is absent too');

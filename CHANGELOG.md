@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): every boat and kayak answer now shows what the NWS forecaster wrote for its free time: the coastal waters forecast for Point Piedras Blancas to Point Sal out to 10 NM (PZZ645, from the daily feed), the periods that overlap your time with the issue time, the zone's headlines, and which of your own limits its wind, gust and seas numbers go over (on the served day: "N wind 10 to 20 kt with gusts to 25 kt. Seas 8 to 10 ft ... Small Craft Advisory in effect through Saturday evening. Over your limits: wind up to 20 kt (your limit 10 kt); seas up to 10 ft (your limit 4 ft)" for the kayak). A forecast issued or read after the replay's time, expired by then, or not reaching your time is never shown as current. Advice only: the answer still comes from the GFS model and the NWS alerts, and no call changes. Early, unproven.
+
 - Public pages explain what is free and link to coverage, methods and privacy. The region list works without JavaScript. Admin files now load only on a visit, reducing the default offline download.
 
 - Fish Brain (admin preview): every beach, pier and launch answer now says how warm the sea surface was nearby, from the satellite analysis the daily feed already reads (NOAA Geo-Polar Blended night SST, 5 km), with the analysis date and how many days before your day it was; when the fish's driver card gives a temperature range (surfperch 54-72 F), the line says whether the reading is inside it. On the served day (analysis for 9 December) the open coast reads about 66-67 F. It is the open-coast surface of a 5 km grid, not the water inside Morro Bay, in the surf or at depth, and the line says so. A reading taken after the replay's time, or older than the product's 72 h limit, is never shown as current. Advice only: no answer changes its call. Early, unproven.
@@ -14,6 +16,10 @@
 
 - Port pages open the map with the fishing style you chose on this device. The port layout loads only when you visit a port.
 
+- You can save a good-day reminder for one harbor in this browser. The page checks it when you return. You can turn it off at any time. An open tab also flags expired outlooks, including suggestions for later days.
+
+- The port outlook, day labels and reminder agree when there is no full boat window left before sunset. A cached page also expires at the next low tide.
+
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
 - Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
@@ -22,9 +28,13 @@
 
 - Six more harbors link to parking information. Oceanside now distinguishes the free daytime trailer lot from paid parking by the ramp.
 
+- Kayakers can check access at Perch Beach in Pillar Point Harbor and at the Shelter Cove boat launch. Both pages link to the source.
+
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
 
 - Gated species pages link to ports with recent verified skipper reports. They omit catch totals, boats and trip dates, and quieter ports stay visible on busy days. Zero bag limits take precedence over season dates.
+
+- Port and species pages skip reports published or edited after the time shown on the page. An unreadable timestamp can’t add a catch.
 
 - Port pages check local seasons in one request. Port and fish guides ignore damaged or empty reports and keep release-only catches out of group recommendations.
 
@@ -32,7 +42,11 @@
 
 - Fish guides keep all applicable areas and group pending California rules under dated sources. Provisional numbers and notes stay out of the guide.
 
+- The private California fishing rules view separates state and federal limits, boat and shore seasons, and named protected areas. It links each record to its official source and withholds limits when a check is stale or a source changes. The advisor now distinguishes giant sea bass from white seabass and rock from kelp greenling.
+
 - Each species guide shows a monthly Fishing outlook. It explains whether enough survey records exist for that fish. Fish that must be released stay at zero with the release reminder first.
+
+- Port highlights show the fishing area, reporting charter fleet and an annual catch from 2025, with three linked fish guides, strong survey months and local access options.
 
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 

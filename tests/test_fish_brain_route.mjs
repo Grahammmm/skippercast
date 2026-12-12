@@ -531,9 +531,11 @@ test('Fish Brain wave 2 js: jacksmelt from every beach and pier; its own rules k
   const {sql, db} = advisorDatabase();
   sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
   sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
-  sql.exec(importer.rulesSql(importer.datasetRows(Date.parse('2026-12-10T12:00:00Z')), {origin: importer.DATASET_ORIGIN}));
+  // Match the dated replay in advisor/eval. The first jacksmelt rows arrived on December 11.
+  const rows = importer.datasetRows(Date.parse('2026-12-10T12:00:00Z'));
+  sql.exec(importer.rulesSql(rows.filter(r => r.reviewed_at.slice(0, 10) <= '2026-12-10'), {origin: importer.DATASET_ORIGIN}));
   sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
-  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='jacksmelt'").get().n, 0, 'the committed table has no jacksmelt row');
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='jacksmelt'").get().n, 0, 'no jacksmelt row on December 10');
   const PATH = '/api/admin/fish-brain/spot';
   const signedOut = await post(db, PATH, {place: 'cayucos-pier', target: 'jacksmelt'}, {});
   assert.ok([401, 403, 404].includes(signedOut.status), `signed out: ${signedOut.status}`);
@@ -560,6 +562,18 @@ test('Fish Brain wave 2 js: jacksmelt from every beach and pier; its own rules k
     assert.deepEqual([a.request.target, a.request.species], ['jacksmelt', ['jacksmelt']], place);
     assert.notEqual(a.result.decision, 'go', `${place}: no jacksmelt row`);
   }
+  // Even after importing the new rows, none can authorize a trip without explicit review.
+  sql.exec('SAVEPOINT pending');
+  sql.exec(importer.rulesSql(rows.filter(r => r.species_key === 'jacksmelt'), {origin: importer.DATASET_ORIGIN}));
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key='jacksmelt' AND status='review'").get().n, 5);
+  const pending = await answer({place: 'cayucos-beach', target: 'jacksmelt'});
+  assert.notEqual(pending.result.decision, 'go');
+  assert.equal(pending.result.data.rules_checked, '2026-12-11');
+  // The surf advisory takes precedence in the response. Check the gate itself, too.
+  const {spotRules} = await import('../server/advisor/fish-brain-spot-card.ts');
+  const gates = await spotRules(db, Date.parse('2026-12-10T12:00:00Z'));
+  assert.deepEqual(gates.find(r => r.species === 'jacksmelt').double_check, ['2026-12-10']);
+  sql.exec('ROLLBACK TO pending; RELEASE pending');
   // With a confirmed open row (a test row, not committed data) the rules gate passes and the answer is the surfperch one:
   // hard vetoes stand for every fish.
   sql.exec(`INSERT INTO advisor_rules(id,region,jurisdiction,species_key,species_label,bag_limit,bag_notes,source_name,source_url,reviewed_at,review_due,status,updated_by,updated_at)
@@ -598,5 +612,33 @@ test('Fish Brain wave 2 wt: the water line reaches the admin only, through GET a
     const posted = JSON.parse((await post(db, PATH, {place: 'cayucos-pier', target: 'striped bass'}, {owner: ADMIN})).text).answers[0];
     assert.match(posted.water.said, /^about 65 F \(18\.1 C\) .*before your day\)$/, 'striped bass: the card gives no range');
     assert.match(posted.water.card.said, /^No number for the ocean/);
+  } finally { useReplay(replay1210()); }
+});
+
+test('Fish Brain wave 2 cw: the coastal waters line reaches the admin only, through GET and POST; a day without it has none', {skip: sqliteUnavailable || false}, async () => {
+  const {replay1210} = await import('./_fish_brain_replay.mjs');
+  const {useReplay} = await import('../server/advisor/fish-brain-week.ts');
+  const db = setup();
+  const PATH = '/api/admin/fish-brain/spot';
+  const plain = JSON.parse((await get(db, `${PATH}?place=port-san-luis-launch&mode=kayak`, {owner: ADMIN})).text).answers[0];
+  assert.equal('marine' in plain, false, 'the pinned day has no coastal waters forecast');
+  const cwf = {PZZ645: {zone: 'PZZ645', zone_name: 'Point Piedras Blancas to Point Sal westward out to 10 NM', office: 'KLOX', url: 'https://tgftp.nws.noaa.gov/test/pzz645.txt',
+    issued_at: '2026-12-08T15:00:00Z', expires_at: '2026-12-08T23:00:00Z', retrieved_at: '2026-12-08T19:47:28Z', headlines: [],
+    periods: [{name: 'THU', start: '2026-12-10T14:00:00Z', end: '2026-12-11T02:00:00Z', text: 'W wind 5 to 10 kt. Seas 3 to 5 ft.', wind_kt: [5, 10], gust_kt: null, seas_ft: [3, 5]}]}};
+  useReplay({...replay1210(), day: {...replay1210().day, cwf}});
+  try {
+    for (const r of [await get(db, `${PATH}?place=port-san-luis-launch&mode=kayak`, {}), await post(db, PATH, {place: 'port-san-luis-launch', mode: 'kayak', max_wave_ft: 6}, {})]) {
+      assert.ok([401, 403, 404].includes(r.status), `signed out: ${r.status}`);
+      assert.doesNotMatch(r.text, /coastal waters|PZZ645|Seas 3/i);
+    }
+    const got = await get(db, `${PATH}?place=port-san-luis-launch&mode=kayak`, {owner: ADMIN});
+    assert.equal(got.cache, 'private, no-store');
+    const a = JSON.parse(got.text).answers[0];
+    assert.equal(a.marine.said, 'NWS coastal waters forecast for Thursday (issued 7:00 a.m. Dec 8): W wind 5 to 10 kt. Seas 3 to 5 ft. Over your limits: seas up to 5 ft (your limit 4 ft)');
+    assert.deepEqual({...a, marine: undefined}, {...plain, marine: undefined}, 'nothing else in the answer moves');
+    const posted = JSON.parse((await post(db, PATH, {place: 'port-san-luis-launch', mode: 'kayak', max_wave_ft: 6}, {owner: ADMIN})).text).answers[0];
+    assert.deepEqual(posted.marine.over, [], 'the corrected 6 ft limit is what the forecast is judged against');
+    const pier = JSON.parse((await get(db, `${PATH}?place=cayucos-pier`, {owner: ADMIN})).text).answers[0];
+    assert.equal('marine' in pier, false, 'a pier has no coastal waters line');
   } finally { useReplay(replay1210()); }
 });

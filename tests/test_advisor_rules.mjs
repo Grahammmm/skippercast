@@ -45,6 +45,22 @@ function seeded(now = T0) {
 
 // ---- the importer --------------------------------------------------------------------
 
+dbTest('lookalikes never borrow a different species limit, and new rules stay in review', async t => {
+  const now = Date.parse('2026-12-12T18:00:00Z');
+  const {db, sql} = seeded(now);
+  t.after(() => sql.close());
+  sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
+  const tool = TOOL_BY_NAME.get('get_rules');
+  for (const [name, key, bag] of [['giant sea bass', 'giant-sea-bass', 0], ['can I keep a giant sea bass?', 'giant-sea-bass', 0],
+    ['white croaker', 'white-croaker', 10], ['rock greenling', 'rock-greenling', 10]]) {
+    const {result} = await tool.run({region: 'morro-bay', species_key: name}, {db, now, contact: {home_port: 'morro-bay'}, settings: {}});
+    assert.equal(result.species_key, key, name);
+    assert.equal(result.link, '{{link:rules}}');
+    assert.ok(result.rules.length && result.rules.every(r => r.stale && r.species_key === key && r.checked === '2026-12-11'), name);
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM advisor_rules WHERE species_key = ? AND bag_limit = ? AND status = ?').get(key, bag, 'review').n, 5);
+  }
+});
+
 dbTest('Morro Bay get_rules shows dated dataset rows within the tool result limit', async t => {
   const now = Date.parse('2026-12-08T18:00:00Z');
   const {db, sql} = seeded(now);
