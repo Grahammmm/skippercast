@@ -40,9 +40,9 @@ test('the record file quotes 14 CCR 632(b) for each area the served day screens,
   const DEF = FILE.finfish_defined;
   assert.equal(DEF.section, '14 CCR 1.46');
   assert.match(DEF.quote, /^Finfish are defined as any species of bony fish or cartilaginous fish \(sharks, skates and rays\)\. Finfish do not include amphibians, invertebrates, plants or algae\.$/);
-  assert.equal(DEF.reviewed_at, '2026-12-11T23:25:00Z');
+  assert.equal(DEF.reviewed_at, '2026-12-12T00:40:00Z');   // run 100: re-read with jacksmelt added
   assert.deepEqual(FILE.finfish, ['surfperch', 'rockfish', 'lingcod'], 'the keys reviewed with the area records are unchanged');
-  assert.deepEqual(DEF.species, ['striped-bass', 'cabezon', 'kelp-greenling']);
+  assert.deepEqual(DEF.species, ['striped-bass', 'cabezon', 'kelp-greenling', 'jacksmelt']);
   for (const f of card.SHORE_FISH) for (const s of f.species) assert.ok(FILE.finfish.includes(s) || DEF.species.includes(s), `${f.target}: ${s} is a finfish key`);
   assert.ok(!FILE.finfish.includes('crab') && !DEF.species.includes('crab'));
   const served = read('../catalog/advisor/fish-brain-day.json');
@@ -177,7 +177,7 @@ test('a Morro Bay pier north of the line is answered for finfish, and a go names
     assert.match(r.unknowns.find(x => x.id === 'mpa_take')?.why ?? '', /^this pier touches Morro Bay SMRMA, where 14 CCR 632\(b\)\(91\) allows recreational take of finfish only, and only north of 35° 19\.700' N \(CDFW's posted text, reviewed 2026-12-08\); not a legal finding/);
     assert.ok(r.unknowns.some(x => x.id === 'owner_status'), 'the pier unknowns stay');
   }
-  // Run 99: striped bass is finfish under the 14 CCR 1.46 definition, reviewed 2026-12-11T23:25Z. A T-pier striped bass
+  // Run 99: striped bass is finfish under the 14 CCR 1.46 definition (re-reviewed 2026-12-12T00:40Z, run 100). A T-pier striped bass
   // trip passes only for a replay at or after that review; before it, it blocks while surfperch (reviewed with the area
   // records) still goes. The pinned day's as-of is 2026-12-09T01:00Z.
   const bassRules = {rules: [{species: 'striped-bass', checked: '2026-11-30'}]};
@@ -221,6 +221,20 @@ test('a Morro Bay pier north of the line is answered for finfish, and a go names
   assert.equal(clear.decision, 'go');
   assert.ok(!clear.unknowns.some(x => x.id === 'mpa_take'));
   assert.match(clear.instruction, /Pacific\.$/);
+  // Run 100 (wave 2 js): on the same calm pier, jacksmelt with no rules row is never a go and says what to check; with a
+  // confirmed open row it goes like surfperch; closed that day, it is do-not-target.
+  const JS = {target: 'jacksmelt', species: ['jacksmelt']};
+  const noRow = pier('cayucos-pier', {}, JS);
+  assert.equal(noRow.decision, 'cannot-recommend');
+  assert.match(noRow.reasons.join(' | '), /no jacksmelt rule confirmed open on 2026-12-10 in the rules table/);
+  assert.equal(pier('cayucos-pier', {rules: [{species: 'jacksmelt', checked: '2026-11-30'}]}, JS).decision, 'go');
+  assert.equal(pier('cayucos-pier', {rules: [{species: 'jacksmelt', checked: '2026-11-30', closed: [DAY.date]}]}, JS).decision, 'do-not-target');
+  // ... and at a Morro Bay T-pier it passes the SMRMA only for a replay at or after the definition's re-review: at the
+  // replay time it goes, one second later it stops at the SMRMA, and with the committed (later) time it stops too.
+  const jsRow = {rules: [{species: 'jacksmelt', checked: '2026-11-30'}]};
+  assert.equal(pier('morro-bay-north-t-pier', {...jsRow, mpa_take: defAt(pday.as_of)}, JS).decision, 'go');
+  assert.equal(pier('morro-bay-north-t-pier', {...jsRow, mpa_take: defAt('2026-12-09T01:00:01Z')}, JS).reasons[0], SMRMA_PIER);
+  assert.equal(pier('morro-bay-north-t-pier', jsRow, JS).reasons[0], SMRMA_PIER);
 });
 
 test('a pier whose screening circle reaches south of the line, or has no usable centre, stays blocked', () => {
@@ -248,7 +262,7 @@ test('a pier whose screening circle reaches south of the line, or has no usable 
   // Run 99: on a calm day the jetty's rock fish pass the SMRMA too once the definition is reviewed (cabezon, kelp
   // greenling); nearshore rockfish (rockfish + lingcod, reviewed with the area records) passes either way.
   const JETTY = 'this jetty or breakwater touches Morro Bay SMRMA: check where fishing is allowed';
-  for (const [target, species, old] of [['cabezon', ['cabezon'], false], ['kelp greenling', ['kelp-greenling'], false], ['nearshore rockfish', ['rockfish', 'lingcod'], true]]) {
+  for (const [target, species, old] of [['cabezon', ['cabezon'], false], ['kelp greenling', ['kelp-greenling'], false], ['jacksmelt', ['jacksmelt'], false], ['nearshore rockfish', ['rockfish', 'lingcod'], true]]) {
     const rules = {rules: species.map(s => ({species: s, checked: '2026-11-30'}))}, later = {...rules, mpa_take: defAt(EARLY)};
     const j = pier('morro-bay-north-jetty', later, {target, species});
     assert.equal(j.decision, 'go', `${target}: ${j.reasons.join(' | ')}`);

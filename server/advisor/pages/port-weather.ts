@@ -73,6 +73,9 @@ export async function portWeather(region: Region, port: string, date: string, no
   const index = points.findIndex(p => p.id === point), location = points[index];
   const area = location?.context ? region.contexts?.[location.context] : region;
   const zones = [...new Set(Object.values(area?.marine_zones ?? {}))];
+  // Use the bay forecast where the port has one. Still check every
+  // applicable zone for warnings, including the offshore waters.
+  const forecastZone = area?.marine_zones?.bay ?? area?.marine_zones?.coastal;
   const checked = alertCheckCurrent(daily?.sources, zones, now);
   const clock = forecastClock(intel, now);
   const conditions = intel && location && clock.state !== 'unusable' ? windowsAt(intel, region, location.id) : null;
@@ -142,7 +145,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   };
   const scores = next?.hours.map(score) ?? [];
   const comfort = scores.length && scores.every(n => n !== null) ? Math.floor(Math.min(...scores.map(n => n.value))) : null;
-  return {blocks, remaining, warnings, thunder, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s?.limited),
+  return {forecastZone, blocks, remaining, warnings, thunder, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s?.limited),
     airAt, airF: air === null ? null : Math.round(air),
     modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt: checked ? advisoryCheckTime(daily?.sources, zones) : null,
     ...await readings(daily, area?.stations, region, now, read)};
