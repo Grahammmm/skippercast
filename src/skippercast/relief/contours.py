@@ -692,24 +692,82 @@ def _metre_scale(feature, j):
     return first, span
 
 
-def _metre_order(features, bands, selected, cost, scales):
-    """Spend spare bytes on extent, depth diversity and geographic spread."""
+def _metre_tiles(line):
+    """Chart z18 displays 512px tiles at z17 (web/map/engine.ts).
+
+    Vertex locations guide selection only. They cannot establish support
+    between vertices or ensure the resulting line survives screen clipping.
+    """
+    return {(math.floor((x + 180) * (2**17 / 360)),
+             math.floor((1 - math.asinh(math.tan(math.radians(y))) / math.pi) * 2**16))
+            for x, y, *_ in line}
+
+
+def _metre_pairs(footprints, selected, cost):
+    """Prefer a neighbouring metre depth where the first pass left no pair."""
+    by_tile = defaultdict(set)
+    for (i, j), (depth, tiles) in footprints.items():
+        if j in selected[i]:
+            for tile in tiles:
+                by_tile[tile].add(depth)
+    unpaired = {k: levels for k, levels in by_tile.items() if not any(d + 1 in levels for d in levels)}
+    pairs = {}
+    for (i, j), (depth, tiles) in footprints.items():
+        if j in selected[i]:
+            continue
+        hits = [k for k in tiles if k in unpaired and (depth - 1 in unpaired[k] or depth + 1 in unpaired[k])]
+        if hits:
+            pick = (cost(i, j)[0] / len(hits), -len(hits), i, j)
+            for tile in hits:
+                pairs[tile] = min(pick, pairs.get(tile, pick))
+    return sorted(set(pairs.values()))
+
+
+def _metre_order(features, bands, selected, cost, scales, center):
+    """Yield candidates to the exact byte fitter. Only accepted parts enter selected."""
     start, end = dc.METRE_ZOOMS.start, dc.OVERVIEW_MAX_ZOOM
     middle = (start + end) // 2
     order, representatives, axes = [], {}, {}
+    shallow, steps, home, near = {}, {}, {}, {}
+    footprints, present = {}, set()
     for (detail, cell), parts in bands.items():
         by_zoom = defaultdict(list)
         for i, j in parts:
             feature = features[i]
             first, span = scales[i, j]
             size, _ = cost(i, j)
+            line = feature['geometry']['coordinates'][j]
+            # 1–10 m is the band with one-metre steps in M_LEVELS. Prefer
+            # existing lines, then detail-only parts (free in the overview).
+            # Look for shallow water across z18 tiles and distinct depths in
+            # each z15 parent. Prefer wider parts there at a similar cost.
+            depth = feature['properties']['depth_m']
+            if first <= 18 and depth <= 10:
+                tiles = _metre_tiles(line)
+                footprints[i, j] = depth, tiles
+                pick = (j not in selected[i], not detail, size / len(tiles), -span, i, j)
+                for tile in tiles:
+                    shallow[tile] = min(pick, shallow.get(tile, pick))
+                if first <= 15:
+                    pick = (j not in selected[i], not detail, size / (len(tiles) * math.sqrt(span)), -span, i, j)
+                    for x, y in tiles:
+                        key = (x >> 3, y >> 3, depth)
+                        steps[key] = min(pick, steps.get(key, pick))
             if not detail and first <= end:
                 # Retain a legible representative of each depth when possible.
                 key = _line_group(feature)[:3]
-                pick = (0 if j in selected[i] else size, -span, i, j)
+                if j in selected[i]:
+                    present.add(key)
                 for z in (end, middle):
                     if first <= z:
+                        pick = (size / math.sqrt(span * 2**z), -span, i, j)
                         representatives[z, key] = min(pick, representatives.get((z, key), pick))
+                # A single faraway line for each depth can leave the
+                # initial view empty. Check a cell around the map center.
+                if center and any(max(abs(x - center[1]), abs(y - center[0])) <= _CELL_DEGREES / 2
+                                  for x, y, *_ in line):
+                    efficient = (-span / size, size, i, j)
+                    home[key] = min(efficient, home.get(key, efficient))
             if j in selected[i]:
                 continue
             # A fourfold byte cost needs twice the span to win. A linear
@@ -718,6 +776,8 @@ def _metre_order(features, bands, selected, cost, scales):
             if first == start:
                 for axis in enumerate(cell):
                     axes[axis] = min(value, axes.get(axis, value))
+            elif detail and first == end + 1:
+                near[cell] = min(value, near.get(cell, value))
             by_zoom[first].append(value)
         # Give each cell a turn before a second line there at the same scale.
         for zoom, values in by_zoom.items():
@@ -725,19 +785,25 @@ def _metre_order(features, bands, selected, cost, scales):
                 order.append((detail, zoom, rank, *value))
     ranked = [(i, j) for *_, i, j in sorted(order)]
 
-    def depths(zoom):
-        return [(i, j) for size, _, i, j in sorted(
-            value for (z, _), value in representatives.items() if z == zoom) if size]
+    def picks(values):
+        return [(i, j) for *_, i, j in sorted(values) if j not in selected[i]]
 
     # Make room for the strongest early line before optional later appearances.
     # On a sparse coast one whole line can occupy most of the overview. Then
-    # cover depths, first-zoom rows and columns, and mid-zoom depths. A line
-    # may satisfy several preferences but must only be charged once.
-    coast = [(i, j) for _, _, i, j in sorted(axes.values())]
-    return dict.fromkeys(ranked[:1] + depths(end) + coast + depths(middle) + ranked[1:])
+    # cover depths, first-zoom rows and columns, and the first detail zoom.
+    # Compare costs per shallow tile and per square root of mid-zoom span.
+    # A line may satisfy several preferences but must only be charged once.
+    coverage = [value[2:] for value in set(shallow.values()) if value[0]]
+    coverage.extend(value for (z, _), value in representatives.items() if z == middle)
+    depths = picks(value for (z, key), value in representatives.items() if z == end and key not in present)
+    second = picks(value for (z, key), value in representatives.items() if z == end and key in present)
+    yield from dict.fromkeys(ranked[:1] + depths + picks(axes.values()) + second + picks(home.values())
+                             + picks(near.values()) + picks(coverage) + picks(set(steps.values())))
+    yield from picks(_metre_pairs(footprints, selected, cost))
+    yield from ((i, j) for i, j in ranked if j not in selected[i])
 
 
-def _compact_arena(full, overview, budgets, sizes, view):
+def _compact_arena(full, overview, budgets, sizes, view, center=None):
     """Fit whole original lines, spreading the overview across latitude/longitude cells.
 
     A cell's midpoint is a coverage proxy, not proof of continuous coverage.
@@ -857,7 +923,7 @@ def _compact_arena(full, overview, budgets, sizes, view):
         add(i, j)
 
     if metre:
-        for part in _metre_order(full['features'], bands, selected, cost, scales):
+        for part in _metre_order(full['features'], bands, selected, cost, scales, center):
             add(*part)
     else:
         # Keep the existing foot-contour order, cheapest across bands in turn.
@@ -930,7 +996,8 @@ def _selected_pair(collection, region, view):
         compacted = any(size > cap for size, cap in zip(sizes, budgets))
         if compacted:
             if metre or region.get('id') in COVERAGE_FIT_REGIONS:
-                collection = _compact_arena(collection, overview, budgets, sizes, view)
+                center = region.get('map', {}).get('center') if metre else None
+                collection = _compact_arena(collection, overview, budgets, sizes, view, center)
             else:
                 collection = _compact_morro(collection, overview, budgets, sizes, view,
                                             drop_groups=region.get('id') != 'morro-bay')
