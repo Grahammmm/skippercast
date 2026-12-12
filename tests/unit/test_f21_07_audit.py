@@ -45,7 +45,7 @@ def test_resume_targets_only_unvalidated_vessels(tmp_path, incomplete):
                 write_profile(doc, vessel_id, schema_version="0.0.0")
             elif incomplete == "wrong-vessel":
                 output_path(doc, vessel_id).write_bytes(output_path(doc, good).read_bytes())
-        out.write_text('{"subtype":"success"}')
+        out.write_text('{"subtype":"success","num_turns":1}')
         return 0, False
 
     if resume:
@@ -62,7 +62,7 @@ def test_resume_targets_only_unvalidated_vessels(tmp_path, incomplete):
         state = h.state()["osint"]["batches"]["batch-001"]
         assert (state["status"], state["profiles"], state["missing"]) == ("partial", 1, [missing])
         assert (code, counts["partial"], counts["done"]) == (1, 1, 1)
-        assert seen == [[good, missing], [complete]]
+        assert seen == [[good], [missing], [complete]]
         seen.clear()
 
     saved = output_path(first, good).read_bytes()

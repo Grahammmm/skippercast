@@ -205,16 +205,16 @@ class BatchTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.h = Harness(self._tmp.name)
+        self.h = Harness(self._tmp.name, boats=3, batch_size=1)
 
     def test_batches_run_resume_and_retry_once(self):
-        h = self.h
+        h = Harness(Path(self._tmp.name) / "mixed", boats=5, batch_size=2)
         h.plan(**{"batch-002": "fail-once", "batch-003": "fail"})
         code, counts = h.run()
         self.assertEqual(code, 1)
         self.assertEqual(h.batches(), {"batch-001": "done", "batch-002": "done", "batch-003": "failed"})
-        self.assertEqual([len(h.calls(b)) for b in ("batch-001", "batch-002", "batch-003")], [1, 2, 2],
-                         "a failed batch is retried once in the same run")
+        self.assertEqual([len(h.calls(b)) for b in ("batch-001", "batch-002", "batch-003")], [2, 3, 2],
+                         "each vessel has a session and a failed batch gets one retry")
         self.assertEqual((counts["done"], counts["failed"], counts["batches"], counts["profiles"]), (2, 1, 3, 4))
         state = h.state()
         self.assertEqual(state["steps"], {"plan-agent": {"status": "done"}}, "other state is kept")
@@ -223,12 +223,12 @@ class BatchTests(unittest.TestCase):
         self.assertEqual((three["attempts"], three["exit_code"], three["error"]), (2, 1, "claude exited 1"))
         two = state["osint"]["batches"]["batch-002"]
         self.assertEqual((two["attempts"], two["profiles"], two["boats"], two["missing"], two["num_turns"]),
-                         (2, 2, 2, [], 7))
+                         (2, 2, 2, [], 14))
 
         # Resume: done batches are skipped; the failed one gets another try (and its one retry).
         code, counts = h.run()
         self.assertEqual((code, counts["skipped_done"]), (1, 2))
-        self.assertEqual([len(h.calls(b)) for b in ("batch-001", "batch-002", "batch-003")], [1, 2, 4])
+        self.assertEqual([len(h.calls(b)) for b in ("batch-001", "batch-002", "batch-003")], [2, 3, 4])
 
         h.plan()
         code, counts = h.run()
@@ -239,7 +239,7 @@ class BatchTests(unittest.TestCase):
 
         code, counts = h.run()
         self.assertEqual((code, counts["skipped_done"]), (0, 3))
-        self.assertEqual(len(h.calls()), 8, "a finished run starts no session")
+        self.assertEqual(len(h.calls()), 10, "a finished run starts no session")
 
     def test_a_running_batch_left_by_a_crash_is_run_again(self):
         state = json.loads((self.h.run_dir / "state.json").read_text())

@@ -118,6 +118,20 @@ test('only-v2 files leave the install precache; the v2 list is the app graph wit
     '/assets/maplibre.6666666666.js', '/assets/shared.5555555555.js']);
   // R4-SC-08: the pack stores the content-versioned glyphs the style loads, not the unversioned copies.
   assert.deepEqual(out.v2.static, ['/basemap/glyphs/v/0123456789abcdef/dm-sans-medium/0-255.pbf']);
+
+  // Sharing an app helper with the live port planner must not add it to
+  // everyone's install. Keep the saved app and other offline readers whole.
+  manifest['app.html'].dynamicImports.push('mode');
+  manifest['landing.html'].imports = ['paint'];
+  manifest.mode = {file: 'assets/fishing-mode.aabbccddee.js'};
+  manifest.paint = {file: 'assets/paint.ccddeeffaa.js'};
+  manifest['../web/advisor/port.ts'] = {file: 'assets/port.bbccddeeff.js', isEntry: true,
+    imports: ['mode', 'three.js', 'paint']};
+  for (const key of ['mode', 'paint', '../web/advisor/port.ts']) await writeFile(join(dir, manifest[key].file), '');
+  await writeFile(join(dir, '.vite/manifest.json'), JSON.stringify(manifest));
+  const port = await precacheManifest(dir, BUILD);
+  assert.deepEqual(port.assets, [...out.assets, '/assets/paint.ccddeeffaa.js'].sort(), 'landing paint and the classic page’s lazy dependency stay installed');
+  assert.deepEqual(port.v2.assets, [...out.v2.assets, '/assets/fishing-mode.aabbccddee.js'].sort());
 });
 
 // #497: '/' is the landing; its first paint joins the install list, MapLibre does not.

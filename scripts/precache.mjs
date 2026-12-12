@@ -64,10 +64,11 @@ export function reachable(manifest, roots, skip = new Set(), dynamic = true) {
   return files;
 }
 
-/** Hashed files that only the v2 pages load. */
-export function v2Only(manifest) {
-  const others = reachable(manifest, Object.keys(manifest).filter(k => manifest[k].isEntry && !V2_PAGES.includes(k) && k !== APP_EARLY));
-  return new Set([...reachable(manifest, [...V2_PAGES, APP_EARLY])].filter(f => !others.has(f)));
+/** Hashed files used only by v2 and any other entries loaded on demand. */
+export function v2Only(manifest, onDemand = []) {
+  const roots = [...V2_PAGES, APP_EARLY, ...onDemand];
+  const others = reachable(manifest, Object.keys(manifest).filter(k => manifest[k].isEntry && !roots.includes(k)));
+  return new Set([...reachable(manifest, roots)].filter(f => !others.has(f)));
 }
 
 /** #497: what the landing needs to paint offline (no dynamic imports, so no MapLibre). */
@@ -91,12 +92,9 @@ export function appWarm(manifest) {
 
 /** The static pages' installable scripts and styles, plus the landing's first paint. */
 export function installAssets(manifest, files) {
-  const only = v2Only(manifest);
-  if (manifest[PORT_ENTRY]) {
-    // Preserve every dependency shared with an existing page, even a lazy one.
-    const other = reachable(manifest, Object.keys(manifest).filter(k => k !== PORT_ENTRY && manifest[k].isEntry));
-    for (const file of reachable(manifest, [PORT_ENTRY])) if (!other.has(file)) only.add(file);
-  }
+  // A helper shared only by the live planner and the app still belongs in
+  // the trip pack. The landing's first paint is restored below.
+  const only = v2Only(manifest, [PORT_ENTRY]);
   const shared = files.filter(n => FINGERPRINTED.test(n)).map(n => `/assets/${n}`).filter(n => !only.has(n));
   return [...new Set([...shared, ...landingShell(manifest)])].sort();
 }
