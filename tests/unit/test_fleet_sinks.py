@@ -42,19 +42,6 @@ def fact(n=1, **extra):
 
 
 class IdTests(unittest.TestCase):
-    def test_profile_review_carries_only_a_digest_bound_to_the_vessel(self):
-        digest = ops.sha256("synthetic profile")
-        fingerprint = f"{vid(1)}|{digest}"
-        review = {"op": "review.open", "kind": "profile-import", "fingerprint": fingerprint,
-                  "subject_id": vid(1), "candidate_json": {"sha256": digest}, "opened_at": T0}
-        row = ops.validate_op(review, 0, "CA")
-        self.assertEqual(row.id, ops.review_id("profile-import", fingerprint))
-        for change in ({"subject_id": vid(2)}, {"candidate_json": {"sha256": ops.sha256("other")}},
-                       {"candidate_json": {"sha256": digest, "name": "Sample"}}, {"candidate_json": None},
-                       {"proposal_json": {"name": "Sample"}}, {"fingerprint": vid(1) + "|short"}):
-            with self.subTest(change=change), self.assertRaises(ops.OpError):
-                ops.validate_op({**review, **change}, 0, "CA")
-
     def test_ids_match_the_typescript_implementation(self):
         # Computed by running server/fleet/ids.ts with node (CF-10 PR).
         value = {"b": [2, {"d": 1, "c": "é", "e": 58.5}], "a": None, "n": 30.0}
