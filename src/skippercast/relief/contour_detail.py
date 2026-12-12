@@ -1,5 +1,6 @@
 """Prioritise whole metre lines near previously drawn contours, using only the new trace for geometry."""
 
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from heapq import heapify, heappop, heappush
 import math
@@ -37,7 +38,65 @@ def _contact_scale(x, y, dx, dy, rx, ry):
     return max(max(left, -right) / rx, max(top, -bottom) / ry, normal)
 
 
-def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZOOM, span=1, boundaries=None):
+_SCALES = tuple(2**(-i / 100) for i in range(99, -1, -1))
+
+
+def _layers_mask(x, y, dx, dy, rx, ry):
+    """Which hundredths still hit the opening above a raised chart sheet?
+
+    A sheet change doesn't move the camera. At window scale s the strip
+    is [-rx, rx] x [-ry, -5*ry/241], all multiplied by s. Intersect
+    the x, y and normal constraints. Unlike a centred window, this one
+    can enter a segment's range as well as leave it.
+    """
+    near = ry * 5 / 241
+    left, right = sorted((x, x + dx))
+    top, bottom = sorted((y, y + dy))
+    if top >= 0:
+        return 0
+    lower = max(max(left, -right) / rx, -bottom / ry)
+    upper = -top / near
+    if lower >= 1 or upper <= _SCALES[0]:
+        return 0
+    # Orient the normal so its y component is nonnegative.
+    dot = y * dx - x * dy
+    if dx < 0:
+        dot = -dot
+    low = -rx * abs(dy) - ry * abs(dx)
+    high = rx * abs(dy) - near * abs(dx)
+    lower = max(lower, dot / low)
+    if high > 0:
+        lower = max(lower, dot / high)
+    elif high < 0:
+        upper = min(upper, dot / high)
+    elif dot > 0:
+        return 0
+    first, stop = bisect_right(_SCALES, lower), bisect_left(_SCALES, upper)
+    return (1 << stop) - (1 << first) if first < stop else 0
+
+
+def _layers_choices(sheets, earlier, kept):
+    """Prefer crossings that preserve the original fit under the raised sheet."""
+    for screen, choices in sheets.items():
+        missing = fixed = 0
+        for part, mask in choices.items():
+            if part in earlier:
+                missing |= mask
+            if part in kept:
+                fixed |= mask
+        missing &= ~fixed
+        while missing:
+            # Give one vote to interchangeable crossings, then consider
+            # only views the best part couldn't cover.
+            best = max((mask & missing for mask in choices.values()), key=lambda m: (m.bit_count(), m))
+            for part, mask in choices.items():
+                if mask & best == best:
+                    yield screen, best, part
+            missing &= ~best
+
+
+def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZOOM, span=1,
+             boundaries=None, sheet=None):
     """Projected length in CSS pixels at each camera, including segments with neither endpoint inside.
 
     Zoom sets the centre grid. A span of two doubles the geographic footprint at those exact
@@ -82,6 +141,10 @@ def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZO
                         r = _contact_scale(x0 - (i + .5), y0 - (j + .5), dx, dy, width * step / 512, radius)
                         if r < boundaries.get((i, j), 2):
                             boundaries[i, j] = r
+                        if sheet is not None:
+                            mask = _layers_mask(x0 - (i + .5), y0 - (j + .5), dx, dy, width * step / 512, radius)
+                            if mask:
+                                sheet[i, j] = sheet.get((i, j), 0) | mask
     return lengths
 
 
@@ -105,7 +168,8 @@ def _previous(prior, pier, *, height, step, zoom, level):
     return targets
 
 
-def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=_ZOOM, level=None, span=1, target=100, intervals=None):
+def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=_ZOOM, level=None, span=1,
+             target=100, intervals=None, sheets=None):
     level = zoom if level is None else level
     # When zooming out, keep the original phone centre even if the old
     # line lay outside its narrower open band at maximum zoom.
@@ -120,8 +184,12 @@ def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=
                 continue
             line = feature['geometry']['coordinates'][j]
             boundaries = {} if intervals is not None else None
+            sheet = {} if sheets is not None else None
             lengths = _screens(line, previous, height=height, step=step, zoom=zoom,
-                               span=span, boundaries=boundaries)
+                               span=span, boundaries=boundaries, sheet=sheet)
+            if sheet:
+                for screen, mask in sheet.items():
+                    sheets[screen][i, j] = mask
             if boundaries:
                 for screen, distance in boundaries.items():
                     intervals[screen][i, j] = distance
@@ -211,9 +279,10 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=()):
         level = int(view)
         for height in (_PHONE, _PEEK):
             intervals = defaultdict(dict) if earlier and level == view else None
+            sheets = defaultdict(dict) if intervals is not None and height == _PEEK else None
             for screen, parts in _options(prior, pier, features, bands, kept, height=height,
                                           level=level, span=2**(_ZOOM - view),
-                                          target=16 if tight else 100, intervals=intervals):
+                                          target=16 if tight else 100, intervals=intervals, sheets=sheets):
                 weight = (1024 if height == _PHONE else 512) // 4**(17 - level)
                 if not previous.isdisjoint(parts):
                     weight *= 16
@@ -222,6 +291,9 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=()):
             if intervals:
                 for screen, part in _lasting(intervals, earlier, kept):
                     pans[part]['zoom', height, level, screen] = 8192
+            if sheets:
+                for screen, mask, part in _layers_choices(sheets, earlier, kept):
+                    pans[part]['layers', level, screen, mask] = 512
     for zoom in (15, 16, 17):
         for screen, parts in _options(prior, pier, features, bands, kept, height=_PEEK, zoom=zoom):
             for part in parts:
