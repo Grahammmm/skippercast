@@ -815,6 +815,18 @@
       "sources": [
         "https://marinespecies.wildlife.ca.gov/bat-ray/false/"
       ]
+    },
+    "monkeyface-prickleback": {
+      "group": "rock", "checked_at": "2026-12-12",
+      "depth_ft": [0, 80], "depth_basis": "CDFW primary",
+      "value": "Rocky intertidal crevices, boulders and tide pools, jetties and breakwaters, and shallow reefs and kelp beds; mostly in the intertidal zone.",
+      "overlap": {},
+      "season": "Spawning January to May, most from February to April; eggs are laid on subtidal rock.",
+      "access": {"shore": "reported", "boat": "unknown", "kayak": "unknown"},
+      "sources": [
+        "https://marinespecies.wildlife.ca.gov/monkeyface-prickleback/false/",
+        "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34299"
+      ]
     }
   }
 }

@@ -418,14 +418,14 @@ test('wave 2 t2: the Fish choice lists the place\'s own fish: rockfish only on r
   const card = await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'estero-bluffs');
   const place = id => card.places.find(p => p.id === id);
   const rocky = m.correctionFields('shore', card.answers[0].request, place('estero-bluffs'))[0];
-  assert.deepEqual(rocky.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt']);
+  assert.deepEqual(rocky.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'monkeyface prickleback', 'jacksmelt']);
   const jetty = m.correctionFields('pier', {...card.answers[0].request, mode: 'pier', max_gust_kt: 20}, place('morro-bay-south-jetty'))[0];
-  assert.deepEqual(jetty.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'Pacific bonito', 'white seabass', 'white croaker', 'jacksmelt']);
+  assert.deepEqual(jetty.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'Pacific bonito', 'white seabass', 'white croaker', 'monkeyface prickleback', 'jacksmelt']);
   const sand = m.correctionFields('shore', card.answers[0].request, place('morro-strand'));
   assert.match(m.readCorrection(sand, {target: 'nearshore rockfish'}, {}).error, /^Fish: choose surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt\.$/, 'refused here, before asking');
   assert.deepEqual(m.readCorrection([rocky], {target: 'nearshore rockfish'}, {}), {limits: {target: 'nearshore rockfish'}});
   const form = m.render(m.h(m.CorrectForm, {fields: [rocky], limits: {}, refused: '', correct: noop}));
-  assert.match(form, /<option value="nearshore rockfish">nearshore rockfish<\/option><option value="cabezon">cabezon<\/option><option value="kelp greenling">kelp greenling<\/option><option value="jacksmelt">jacksmelt<\/option><\/select>/);
+  assert.match(form, /<option value="nearshore rockfish">nearshore rockfish<\/option><option value="cabezon">cabezon<\/option><option value="kelp greenling">kelp greenling<\/option><option value="monkeyface prickleback">monkeyface prickleback<\/option><option value="jacksmelt">jacksmelt<\/option><\/select>/);
   // The server never asks a place for a fish it does not offer: the default fish, not a guess.
   assert.equal(placeRequest('morro-strand', undefined, 'nearshore rockfish').request.target, 'surfperch');
   assert.equal(placeRequest('estero-bluffs', undefined, 'nearshore rockfish').request.target, 'nearshore rockfish');

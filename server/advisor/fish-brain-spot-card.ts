@@ -147,6 +147,9 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
  * live over shallow sandy bottom and are taken mostly in bays), through their rules keys `leopard-shark` and `bat-ray`.
  * The table has no row for either yet (asked of AGE-915), so their answers stay double-check (never a go) until a row is
  * confirmed.
+ * Wave 2 mp: monkeyface prickleback from rock, a jetty or a breakwater only (CDFW: rocky intertidal crevices, tide pools,
+ * jetties and breakwaters; shore poke-polers take most of the catch), through its rules key `monkeyface-prickleback`.
+ * The table has no row for it yet either, so its answers stay double-check (never a go) until a row is confirmed.
  */
 export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string; on?: readonly string[]}[] = Object.freeze([
   {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
@@ -160,6 +163,7 @@ export const SHORE_FISH: readonly {target: string; species: readonly string[]; c
   {target: 'white croaker', species: ['white-croaker'], card: 'white-croaker', on: ['pier', 'jetty', 'breakwater']},
   {target: 'leopard shark', species: ['leopard-shark'], card: 'leopard-shark', on: ['sand', 'pier']},
   {target: 'bat ray', species: ['bat-ray'], card: 'bat-ray', on: ['sand', 'pier']},
+  {target: 'monkeyface prickleback', species: ['monkeyface-prickleback'], card: 'monkeyface-prickleback', on: ['rocky', 'jetty', 'breakwater']},
   {target: 'jacksmelt', species: ['jacksmelt'], card: 'jacksmelt'},
 ]);
 /** Wave 2 t2: the SHORE_FISH targets a beach or pier of this substrate offers, in SHORE_FISH order. */
