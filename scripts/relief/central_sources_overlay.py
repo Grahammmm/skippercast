@@ -35,7 +35,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts import build_sources_register as register  # noqa: E402
 from scripts.relief.central_stage_handoff import CENTRAL_RELEASES  # noqa: E402
-from scripts.relief.morro_sources_overlay import _credits  # noqa: E402
+from scripts.relief.morro_sources_overlay import _contour_pair, _contour_rows as _rows, _credits  # noqa: E402
 from skippercast.platform.contracts import indexed  # noqa: E402
 from skippercast.relief import package  # noqa: E402
 
@@ -90,13 +90,7 @@ def _pinned(tree, relative, expected, label):
 
 
 def _contour_rows(doc, region, name, style):
-    p = doc['provenance']
-    if (doc['type'] != 'FeatureCollection' or p['region_id'] != region or p['set'] != 'ft-v3'
-            or p['units'] != 'ft' or p['contours'] != style or ('overview' in p) != (name == 'overview')
-            or 'publication_held' in doc or 'publication_held' in p
-            or not doc['features'] or len(doc['features']) != p['features']):
-        raise ValueError(f'wrong or held {name} ft-v3 contours for {region}')
-    return ((r['source_id'], r['attribution'], [r['survey_date']]) for r in p['sources'])
+    return _rows(doc, name, style, region)
 
 
 def render(tree, pins):
@@ -131,8 +125,7 @@ def render(tree, pins):
             if not package.is_sha256(style):
                 raise ValueError(f'{region} pointer does not pin a contour style')
             docs = {name: _pinned(tree, _path(region, name), pin[name], f'{region} {name}') for name in ('detail', 'overview')}
-            contours = _credits(data['sources'], (*_contour_rows(docs['detail'], region, 'detail', style),
-                                                 *_contour_rows(docs['overview'], region, 'overview', style)))
+            contours = _credits(data['sources'], _contour_pair(docs, pointer, data['sources'], region))
             row['layers'][register.DEPTH_CONTOURS] = contours
         row['depth_detail'] = register._depth_detail(pointer)
         receipt_rows[region] = {**{k: v for k, v in pin.items()}, 'release_sha256': pointer['release_sha256'],
