@@ -1,6 +1,7 @@
 """The relief stage and platform publisher enforce the same set-aware byte limits."""
 import json
 import math
+from collections import defaultdict
 from types import SimpleNamespace
 
 import pytest
@@ -400,6 +401,12 @@ def test_metre_tight_fit_protects_a_previous_view_but_accepts_a_cheaper_whole_cr
     assert first([(0, 0)], 5000) == (2, 0)
 
 
+_PHONE_STRIPS = (
+    (241, 5), (233.5, 13), (221.5, 1), (172, 74), (160, 62),
+    (165, 81.5), (153, 69.5), (156.5, 89.5), (144.5, 77.5),
+)
+
+
 @pytest.mark.parametrize('endpoints', [
     ((141, -4.05), (182, -4.05)),  # enters and leaves during this zoom
     ((12, -245), (-47, -117)),
@@ -408,7 +415,8 @@ def test_metre_tight_fit_protects_a_previous_view_but_accepts_a_cheaper_whole_cr
     ((-293, -107), (108, -393)),  # both endpoints outside
     ((-31, 12), (123, 146)),
 ])
-def test_metre_layers_at_the_original_camera(endpoints):
+@pytest.mark.parametrize('top,bottom', _PHONE_STRIPS)
+def test_metre_layers_at_the_original_camera(endpoints, top, bottom):
     # For each hundredth clip the segment directly to the part left
     # visible above Layers. No resize means the camera is still at peek.
     expected = 0
@@ -416,7 +424,7 @@ def test_metre_layers_at_the_original_camera(endpoints):
         (x, y), (u, v) = endpoints
         first, last = 0., 1.
         for origin, change, lo, hi in ((x, u - x, -195 * scale, 195 * scale),
-                                        (y, v - y, -241 * scale, -5 * scale)):
+                                        (y, v - y, -top * scale, -bottom * scale)):
             if not change:
                 if not lo < origin < hi:
                     last = 0.
@@ -426,7 +434,16 @@ def test_metre_layers_at_the_original_camera(endpoints):
         if first < last:
             expected |= 1 << bit
     for (x, y), (u, v) in (endpoints, endpoints[::-1]):
-        assert contour_detail._layers_mask(x, y, u - x, v - y, 195, 241) == expected
+        assert contour_detail._layers_mask(x, y, u - x, v - y, 195, top, bottom) == expected
+        for limit, width in ((True, 1), (False, 100)):
+            mask = contour_detail._openings(x, y, u - x, v - y, 195, 241, limit)
+            offset = contour_detail._STRIPS[::-1].index((top, bottom)) * width
+            assert (mask >> offset) & ((1 << width) - 1) == expected >> (100 - width)
+
+
+def test_metre_raised_strip_positions():
+    # 390 x 844, active, preview with progressively taller cards.
+    assert contour_detail._STRIPS == _PHONE_STRIPS
 
 
 def test_metre_layers_votes_follow_uncovered_views():
@@ -437,37 +454,93 @@ def test_metre_layers_votes_follow_uncovered_views():
         assert set(contour_detail._layers_choices(choices, {a}, {frozen})) == {(cell, 6, a), (cell, 6, b)}
         assert not list(contour_detail._layers_choices(choices, {a}, {b, frozen}))
         assert not list(contour_detail._layers_choices(choices, set(), set()))
+    # A single unaffordable crossing of two views must leave both of
+    # the original affordable alternatives in contention.
+    options = {cell: {a: 1, b: 2, c: 3}}
+    assert set(contour_detail._layers_choices(options, {a, b}, set())) == {
+        (cell, 1, a), (cell, 1, c), (cell, 2, b), (cell, 2, c),
+    }
+    # Lower-priority opportunities must not double-count the original
+    # contacts or any crossing already covered by a fixed feature.
+    options = {cell: {a: 1, b: 3, c: 7, frozen: 4}}
+    assert set(contour_detail._layers_choices(options, {a}, {frozen}, fill=True)) == {
+        (cell, 2, b), (cell, 2, c),
+    }
+
+
+def test_tiny_loop_cannot_replace_a_visible_layers_crossing(morro_pair):
+    ctx, original, _ = morro_pair
+    earlier, small, reference = original['features'][:3]
+    unit = 360 / (256 * 2**15)
+    x = 64.5 * 512 * unit / 8
+    y = x
+    for feature, extent in ((earlier, 12), (small, .2)):
+        _metre_feature(feature, 15)
+        feature['geometry']['coordinates'] = [
+            [[x, y], [x + extent * unit, y], [x, y + extent * unit], [x, y]]]
+    reference['properties'].update(tier='z13', minzoom=13)
+    reference['properties'].pop('maxzoom', None)
+    reference['geometry']['coordinates'] = [[[x, y], [x, y - 160 * unit]]]
+    prior = contours._with_features(original, [reference])
+    pier = ctx.contour_view['pier_view']['contours_tier']
+    features = [earlier, small]
+    parts = [(0, 0), (1, 0)]
+    sheets = defaultdict(dict)
+    scales = {(i, j): contours._metre_scale(features[i], j) for i, j in parts}
+    list(contour_detail._options(prior, pier, features, {0: parts}, set(), height=241,
+                                 level=15, span=8, sheets=sheets, scales=scales))
+    assert sheets and all(set(choices) == {(0, 0)} for choices in sheets.values())
+    assert [f['properties']['minzoom'] for f in features] == [15, 15]
 
 
 @pytest.mark.parametrize('reverse', [False, True])
-def test_metre_layers_still_has_a_crossing_at_1799(morro_pair, monkeypatch, reverse):
+@pytest.mark.parametrize('camera,top,bottom,near,far,start,zoom', [
+    (371, 130, 366, 32, -220, 17, 17.99),
+    (454.5, 298, 365, -36, -121, 17, 17.99),
+    (442.5, 298, 365, -36, -121, 18, 18),
+])
+def test_metre_layers_still_has_a_crossing(morro_pair, monkeypatch, reverse, camera, top, bottom,
+                                          near, far, start, zoom):
     ctx, original, _ = morro_pair
     lower, upper, final, other, previous = original['features']
-    # Bodega link, 390 x 844. Opening Layers raises the sheet to y=366
-    # without moving the camera at y=371. Only y=130..365 remains open.
-    lon, lat = -123.21110, 38.48836
+    # Keep the Bodega short-card case. Test the wrapped preview at both
+    # reported Monterey links without moving the original peek camera.
+    wrapped = camera != 371
+    if not wrapped:
+        lon, lat = -123.21110, 38.48836
+    elif camera == 454.5:
+        lon, lat = -121.94962, 36.48204
+    else:
+        lon, lat = -121.94687, 36.48866
     row = contour_detail._point(lon, lat)[1]
     unit = 360 / (512 * 2**17)
 
     def across(dy, shift=0):
         y = (row + dy / 512) / 2**17
         latitude = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
-        line = [[lon + (shift + dx) * unit, latitude] for dx in (-65, 65)]
+        spread = 55 if wrapped else 65
+        line = [[lon + (shift + dx) * unit, latitude] for dx in (-spread, spread)]
         return line[::-1] if reverse else line
 
-    # A lower line always draws at peek, and a new upper line begins at
-    # 18. Exactly one of two optional whole lines fits beneath the cap.
-    stub = [[-123.6, 38.1], [-123.6, 38.2]]
-    for f, depth, level, lines in ((lower, 10, 17, [across(32)]), (upper, 8, 17, [stub, across(-220)]),
-                                   (final, 9, 18, [across(-190)]), (other, 5, 18, [stub, across(0, 4864)])):
+    # A lower line always draws at peek. Another lies above the wrapped
+    # card at the target zoom. Just one of two optional whole lines fits.
+    stub = ([[lon - .1, lat - .13], [lon - .1, lat - .12]] if wrapped
+            else [[-123.6, 38.1], [-123.6, 38.2]])
+    for f, depth, level, lines in ((lower, 10, 17, [across(near)]), (upper, 8, start, [stub, across(far)]),
+                                   (final, 9, start if wrapped else 18, [across(-190)]),
+                                   (other, 15 if wrapped else 5, 18, [stub, across(0, 4864)])):
         _metre_feature(f, level)
         f['properties']['depth_m'] = depth
         f['geometry']['coordinates'] = lines
     previous['properties'].update(tier='z13', minzoom=13)
     previous['properties'].pop('maxzoom', None)
     # A pan near the second prior line competes for the last slot.
-    previous['geometry']['coordinates'] = [across(0), across(0, 5204)]
-    region = {'id': 'bodega-point-reyes', 'bounds': [-123.7, 37.95, -122.7, 38.5]}
+    if wrapped:
+        previous['geometry']['coordinates'] = [across(far), across(0, 4864)]
+        region = {'id': 'monterey-point-sur', 'bounds': [-122.2, 36.1, -121.7, 36.7]}
+    else:
+        previous['geometry']['coordinates'] = [across(0), across(0, 5204)]
+        region = {'id': 'bodega-point-reyes', 'bounds': [-123.7, 37.95, -122.7, 38.5]}
     original['provenance'].update(region_id=region['id'], bounds=region['bounds'])
     prior = contours._with_features(original, [previous])
     full = contours._with_features(original, [lower, upper, final, other])
@@ -479,17 +552,17 @@ def test_metre_layers_still_has_a_crossing_at_1799(morro_pair, monkeypatch, reve
     held = contours._selected_pair(full, region, ctx.contour_view)
     result, overview, *_ = contours._selected_pair(full, region, ctx.contour_view, prior=prior)
 
-    def drawn(doc, zoom, bottom):
+    def drawn(doc, zoom, limit, card=top):
         scale = 512 * 2**(zoom - 18)
         return [p['depth_m'] for f in doc['features'] if (p := f['properties'])['minzoom'] <= zoom
                 for line in f['geometry']['coordinates']
                 if abs(line[0][0] - lon) / unit * scale / 512 < 195
-                and 130 <= 371 + (contour_detail._point(*line[0])[1] - row) * scale < bottom]
+                and card <= camera + (contour_detail._point(*line[0])[1] - row) * scale < limit]
 
-    assert drawn(held[0], 17.99, 366) == [8]
-    assert 10 in drawn(result, 17.99, 612)
-    assert 9 in drawn(result, 18, 366)
-    assert drawn(result, 17.99, 366) == [8]
+    assert drawn(held[0], zoom, bottom) == [8]
+    assert 10 in drawn(result, zoom, 612)
+    assert 9 in drawn(result, 18, 366, 130)
+    assert drawn(result, zoom, bottom) == [8]
     assert held[1] == overview and len(_encoded(result)) + contours._stamp_bytes(full) <= cap
 
 
@@ -619,6 +692,11 @@ def test_metre_projected_length_clips_segments_without_a_vertex_in_the_window():
     line = [point(-100, 256), point(800, 256)]
     assert contour_detail._screens(line)[middle] == pytest.approx(390)
     assert contour_detail._screens(line, tiles=True)[middle] == pytest.approx(512)
+    # At the fine panning stride, each cell spans only 64 px. Crossing
+    # cells must not multiply the contribution of a long shallow line.
+    cells = contour_detail._screens(line, tiles=True, step=8)
+    assert cells[origin * 8, origin * 8 + 4] == pytest.approx(64)
+    assert sum(cells.values()) == pytest.approx(900)
     assert contour_detail._screens(list(reversed(line)), {middle}) == {middle: pytest.approx(390)}
     line = [point(256, -88), point(256, -88), point(256, 788)]
     assert contour_detail._screens(line)[middle] == pytest.approx(766)

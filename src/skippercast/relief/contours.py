@@ -981,7 +981,7 @@ def _compact_arena(full, overview, budgets, sizes, view, center=None, prior=None
                 return additions_for(destination(i), j)[0][0]
 
             order = contour_detail.preferred(prior, pier, features, bands, kept, amount, budgets[0] - used[0],
-                                              optional)
+                                              optional, scales=scales)
             for i, j in order:
                 if (i, j) not in kept and add(destination(i), j):
                     kept.add((i, j))

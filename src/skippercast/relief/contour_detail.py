@@ -39,17 +39,26 @@ def _contact_scale(x, y, dx, dy, rx, ry):
 
 
 _SCALES = tuple(2**(-i / 100) for i in range(99, -1, -1))
+# 390 x 844 English chart. Keep the short-card reference and sample
+# the observed top-card heights on both first use and the boat profile.
+# Raising Layers leaves the camera halfway between the rounded card edge
+# and the original peek sheet, even though the sheet now starts at 365.
+_STRIPS = ((_PEEK, 5),) + tuple(
+    (camera - top, camera - 365)
+    for top in (144.5, 267, 281.5, 298)
+    for peek in (611, 587)
+    for camera in [(math.floor(top + .5) + peek) / 2]
+)
 
 
-def _layers_mask(x, y, dx, dy, rx, ry):
+def _layers_mask(x, y, dx, dy, rx, ry, near):
     """Which hundredths still hit the opening above a raised chart sheet?
 
     A sheet change doesn't move the camera. At window scale s the strip
-    is [-rx, rx] x [-ry, -5*ry/241], all multiplied by s. Intersect
+    is [-rx, rx] x [-ry, -near], all multiplied by s. Intersect
     the x, y and normal constraints. Unlike a centred window, this one
     can enter a segment's range as well as leave it.
     """
-    near = ry * 5 / 241
     left, right = sorted((x, x + dx))
     top, bottom = sorted((y, y + dy))
     if top >= 0:
@@ -75,20 +84,34 @@ def _layers_mask(x, y, dx, dy, rx, ry):
     return (1 << stop) - (1 << first) if first < stop else 0
 
 
-def _layers_choices(sheets, earlier, kept):
+def _openings(x, y, dx, dy, rx, ry, limit):
+    """Use a separate group of bits per strip. At 18 only the last bit matters."""
+    if min(y, y + dy) >= 0:
+        return 0
+    mask = 0
+    for top, bottom in _STRIPS:
+        bits = _layers_mask(x, y, dx, dy, rx, ry * top / _PEEK, ry * bottom / _PEEK)
+        if limit:
+            bits >>= len(_SCALES) - 1
+        mask = (mask << (1 if limit else len(_SCALES))) | bits
+    return mask
+
+
+def _layers_choices(sheets, earlier, kept, *, fill=False):
     """Prefer crossings that preserve the original fit under the raised sheet."""
     for screen, choices in sheets.items():
         missing = fixed = 0
         for part, mask in choices.items():
-            if part in earlier:
+            if fill or part in earlier:
                 missing |= mask
-            if part in kept:
+            if part in kept or (fill and part in earlier):
                 fixed |= mask
         missing &= ~fixed
         while missing:
             # Give one vote to interchangeable crossings, then consider
             # only views the best part couldn't cover.
-            best = max((mask & missing for mask in choices.values()), key=lambda m: (m.bit_count(), m))
+            best = max((mask & missing for part, mask in choices.items() if fill or part in earlier),
+                       key=lambda m: (m.bit_count(), m))
             for part, mask in choices.items():
                 if mask & best == best:
                     yield screen, best, part
@@ -103,7 +126,7 @@ def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZO
     centres and halves the projected length, as when zooming out one level without panning.
     """
     lengths = defaultdict(float)
-    width, height = (256, 256) if tiles else (195 * span, height * span)
+    width, height = (256 / step, 256 / step) if tiles else (195 * span, height * span)
     offset = .5 if step > 1 else 0
     scale = step * 2**(zoom - _ZOOM)
     margin, radius = .5 - width * step / 512, height * step / 512
@@ -141,10 +164,11 @@ def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZO
                         r = _contact_scale(x0 - (i + .5), y0 - (j + .5), dx, dy, width * step / 512, radius)
                         if r < boundaries.get((i, j), 2):
                             boundaries[i, j] = r
-                        if sheet is not None:
-                            mask = _layers_mask(x0 - (i + .5), y0 - (j + .5), dx, dy, width * step / 512, radius)
-                            if mask:
-                                sheet[i, j] = sheet.get((i, j), 0) | mask
+                    if sheet is not None:
+                        mask = _openings(x0 - (i + .5), y0 - (j + .5), dx, dy,
+                                         width * step / 512, radius, span == 1)
+                        if mask:
+                            sheet[i, j] = sheet.get((i, j), 0) | mask
     return lengths
 
 
@@ -169,7 +193,7 @@ def _previous(prior, pier, *, height, step, zoom, level):
 
 
 def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=_ZOOM, level=None, span=1,
-             target=100, intervals=None, sheets=None):
+             target=100, intervals=None, sheets=None, scales=None):
     level = zoom if level is None else level
     # When zooming out, keep the original phone centre even if the old
     # line lay outside its narrower open band at maximum zoom.
@@ -184,7 +208,9 @@ def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=
                 continue
             line = feature['geometry']['coordinates'][j]
             boundaries = {} if intervals is not None else None
-            sheet = {} if sheets is not None else None
+            # An entire loop below one CSS pixel can disappear during
+            # simplification. Don't let it stand in for a larger crossing.
+            sheet = {} if sheets is not None and (scales is None or scales[i, j][0] <= level) else None
             lengths = _screens(line, previous, height=height, step=step, zoom=zoom,
                                span=span, boundaries=boundaries, sheet=sheet)
             if sheet:
@@ -231,7 +257,7 @@ def _lasting(intervals, earlier, kept):
                 yield screen, part
 
 
-def preferred(prior, pier, features, bands, kept, cost, available, former=()):
+def preferred(prior, pier, features, bands, kept, cost, available, former=(), *, scales=None):
     """Rank optional whole parts. These are priorities, never coverage requirements.
 
     At maximum zoom, heavily favour a first line at an old phone centre.
@@ -243,8 +269,11 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=()):
     pans = defaultdict(dict)
     sole = set()
     centres = []
+    earlier = set(former)
     for height in (_PHONE, _PEEK, _HALF):
-        for screen, parts in _options(prior, pier, features, bands, kept, height=height, step=_STRIDE):
+        sheets = defaultdict(dict) if earlier and height == _PEEK else None
+        for screen, parts in _options(prior, pier, features, bands, kept, height=height, step=_STRIDE,
+                                      sheets=sheets, scales=scales):
             centre = all(k % _STRIDE == _STRIDE // 2 for k in screen)
             if centre and height != _HALF:
                 if height == _PHONE and len(parts) == 1:
@@ -261,11 +290,18 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=()):
                 weight = 8
             for part in parts:
                 pans[part][height, screen] = weight
+        if sheets:
+            for screen, mask, part in _layers_choices(sheets, earlier, kept):
+                centre = all(k % _STRIDE == _STRIDE // 2 for k in screen)
+                pans[part]['layers', _ZOOM, screen, mask] = 1024 if centre else 128
+            central_sheets = {p: choices for p, choices in sheets.items()
+                              if all(k % _STRIDE == _STRIDE // 2 for k in p)}
+            for screen, mask, part in _layers_choices(central_sheets, earlier, kept, fill=True):
+                pans[part]['layers', _ZOOM, screen, mask] = 32
     tight = sum(cost(*part) for part in sorted(sole)) > available * 7 / 8
     central = 2048 if tight else 131072
     # Under pressure protect a view the initial fit already served.
     # This bonus follows the view, so any eligible whole part can win.
-    earlier = set(former)
     previous = earlier if tight else set()
     for height, screen, parts in centres:
         multiplier = 1 if previous.isdisjoint(parts) else 16
@@ -282,7 +318,8 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=()):
             sheets = defaultdict(dict) if intervals is not None and height == _PEEK else None
             for screen, parts in _options(prior, pier, features, bands, kept, height=height,
                                           level=level, span=2**(_ZOOM - view),
-                                          target=16 if tight else 100, intervals=intervals, sheets=sheets):
+                                          target=16 if tight else 100, intervals=intervals, sheets=sheets,
+                                          scales=scales):
                 weight = (1024 if height == _PHONE else 512) // 4**(17 - level)
                 if not previous.isdisjoint(parts):
                     weight *= 16
@@ -293,11 +330,24 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=()):
                     pans[part]['zoom', height, level, screen] = 8192
             if sheets:
                 for screen, mask, part in _layers_choices(sheets, earlier, kept):
-                    pans[part]['layers', level, screen, mask] = 512
+                    pans[part]['layers', level, screen, mask] = 1024
+                for screen, mask, part in _layers_choices(sheets, earlier, kept, fill=True):
+                    pans[part]['layers', level, screen, mask] = 32
     for zoom in (15, 16, 17):
         for screen, parts in _options(prior, pier, features, bands, kept, height=_PEEK, zoom=zoom):
             for part in parts:
                 pans[part][zoom, screen] = 32
+    if not tight:
+        # Pans can put the visible strip between the sampled cameras.
+        # When there is room, prioritise former shallow lines in
+        # distinct 64 px cells, just smaller than the narrowest opening.
+        for i, j in sorted(earlier):
+            feature = features[i]
+            if feature['properties']['depth_m'] <= 10 and feature['properties']['minzoom'] <= _ZOOM:
+                line = feature['geometry']['coordinates'][j]
+                for cell, length in _screens(line, tiles=True, step=8).items():
+                    if length >= 8:
+                        pans[i, j]['shallow', cell, feature['properties']['depth_m']] = 8
     if not pans:
         return
     yield from _remaining(features, bands, kept, cost, pans)
