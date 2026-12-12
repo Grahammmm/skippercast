@@ -24,7 +24,20 @@ def _point(lon, lat, *_):
             _TILES * (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2)
 
 
-def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZOOM, span=1):
+def _contact_scale(x, y, dx, dy, rx, ry):
+    """Smallest uniform window scale that still intersects this nonzero segment.
+
+    A centred rectangle and a segment can separate along x, y, or the
+    segment normal. Each axis gives a lower bound on the required scale.
+    The normal term is zero for a segment on a ray through the centre.
+    """
+    left, right = sorted((x, x + dx))
+    top, bottom = sorted((y, y + dy))
+    normal = abs(x * dy - y * dx) / (rx * abs(dy) + ry * abs(dx))
+    return max(max(left, -right) / rx, max(top, -bottom) / ry, normal)
+
+
+def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZOOM, span=1, boundaries=None):
     """Projected length in CSS pixels at each camera, including segments with neither endpoint inside.
 
     Zoom sets the centre grid. A span of two doubles the geographic footprint at those exact
@@ -65,6 +78,10 @@ def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZO
                     start, stop = max(lo, min(a, b)), min(hi, max(a, b))
                 if start < stop:
                     lengths[i, j] += length * (stop - start)
+                    if boundaries is not None:
+                        r = _contact_scale(x0 - (i + .5), y0 - (j + .5), dx, dy, width * step / 512, radius)
+                        if r < boundaries.get((i, j), 2):
+                            boundaries[i, j] = r
     return lengths
 
 
@@ -88,7 +105,7 @@ def _previous(prior, pier, *, height, step, zoom, level):
     return targets
 
 
-def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=_ZOOM, level=None, span=1, target=100):
+def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=_ZOOM, level=None, span=1, target=100, intervals=None):
     level = zoom if level is None else level
     # When zooming out, keep the original phone centre even if the old
     # line lay outside its narrower open band at maximum zoom.
@@ -102,7 +119,12 @@ def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=
             if feature['properties']['minzoom'] > level:
                 continue
             line = feature['geometry']['coordinates'][j]
-            lengths = _screens(line, previous, height=height, step=step, zoom=zoom, span=span)
+            boundaries = {} if intervals is not None else None
+            lengths = _screens(line, previous, height=height, step=step, zoom=zoom,
+                               span=span, boundaries=boundaries)
+            if boundaries:
+                for screen, distance in boundaries.items():
+                    intervals[screen][i, j] = distance
             if (i, j) in kept:
                 for screen, length in lengths.items():
                     fixed[screen] += length
@@ -119,6 +141,26 @@ def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=
         floor = min(target if span > 1 and height == _PHONE else standard, max(options.values()))
         if fixed[screen] < (min(1, floor) if span > 1 else floor):
             yield screen, [part for part, length in options.items() if length >= floor]
+
+
+def _lasting(intervals, earlier, kept):
+    """Prefer a line lasting as far into the next zoom as the original fit.
+
+    For a fixed phone centre the visible rectangles nest until the next
+    integer eligibility threshold. The closest part in the original fit
+    sets the target, capped at the last hundredth in this interval. A
+    frozen crossing can already meet that target.
+    """
+    for screen, choices in intervals.items():
+        drawn = earlier.intersection(choices)
+        if not drawn:
+            continue
+        last = max(2**(-.99), min(choices[p] for p in drawn))
+        if any(choices[p] <= last for p in kept.intersection(choices)):
+            continue
+        for part, edge in choices.items():
+            if edge <= last:
+                yield screen, part
 
 
 def preferred(prior, pier, features, bands, kept, cost, available, former=()):
@@ -155,7 +197,8 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=()):
     central = 2048 if tight else 131072
     # Under pressure protect a view the initial fit already served.
     # This bonus follows the view, so any eligible whole part can win.
-    previous = set(former) if tight else set()
+    earlier = set(former)
+    previous = earlier if tight else set()
     for height, screen, parts in centres:
         multiplier = 1 if previous.isdisjoint(parts) else 16
         for part in parts:
@@ -167,14 +210,18 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=()):
     for view in (17.99, 17.5, 17, 16, 15):
         level = int(view)
         for height in (_PHONE, _PEEK):
+            intervals = defaultdict(dict) if earlier and level == view else None
             for screen, parts in _options(prior, pier, features, bands, kept, height=height,
                                           level=level, span=2**(_ZOOM - view),
-                                          target=16 if tight else 100):
+                                          target=16 if tight else 100, intervals=intervals):
                 weight = (1024 if height == _PHONE else 512) // 4**(17 - level)
                 if not previous.isdisjoint(parts):
                     weight *= 16
                 for part in parts:
                     pans[part][height, view, screen] = weight
+            if intervals:
+                for screen, part in _lasting(intervals, earlier, kept):
+                    pans[part]['zoom', height, level, screen] = 8192
     for zoom in (15, 16, 17):
         for screen, parts in _options(prior, pier, features, bands, kept, height=_PEEK, zoom=zoom):
             for part in parts:

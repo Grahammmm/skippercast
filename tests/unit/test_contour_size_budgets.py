@@ -400,6 +400,61 @@ def test_metre_tight_fit_protects_a_previous_view_but_accepts_a_cheaper_whole_cr
     assert first([(0, 0)], 5000) == (2, 0)
 
 
+@pytest.mark.parametrize('reverse', [False, True])
+def test_metre_last_crossing_can_be_inside_a_segment(reverse):
+    i, j = 65536, 65535
+
+    def point(x, y):
+        lon = (i + .5 + 195 * x / 512) * 360 / 2**17 - 180
+        lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (j + .5 + 241 * y / 512) / 2**17))))
+        return [lon, lat]
+
+    # In half-window units x+y=1.4 is tangent at (.7, .7).
+    # Neither endpoint intersects the screen even at the widest zoom.
+    line = [point(0, 1.4), point(1.4, 0)]
+    if reverse:
+        line.reverse()
+    reach = {}
+    centre = (i, j)
+    assert contour_detail._screens(line, {centre}, height=241, boundaries=reach)[centre] > 0
+    assert reach[centre] == pytest.approx(.7)
+    assert contour_detail._screens(line, {centre}, height=241, span=.701)
+    assert not contour_detail._screens(line, {centre}, height=241, span=.699)
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_metre_crossing_stays_visible_until_next_eligible_line(morro_pair, reverse):
+    ctx, original, _ = morro_pair
+    early, middle, final, old = original['features'][:4]
+    unit = 360 / (512 * 2**17)
+
+    def segment(offset):
+        x = (64.5 * 512 + offset) * unit
+        return [[x, .4], [x, .402]]
+
+    # Both alternatives draw at 16. The cheaper one disappears by
+    # 16.5 at this centre. The line at the centre starts only at 17.
+    for f, dx, level in ((early, 620, 16), (middle, -350, 16), (final, 0, 17)):
+        _metre_feature(f, level)
+        f['properties']['depth_m'] = 60
+        f['geometry']['coordinates'] = [segment(dx)]
+    old['properties'].update(tier='z13', minzoom=13)
+    old['properties'].pop('maxzoom', None)
+    old['geometry']['coordinates'] = [segment(0)]
+    prior = contours._with_features(original, [old])
+    pier = ctx.contour_view['pier_view']['contours_tier']
+    parts = [(0, 0), (1, 0), (2, 0)]
+    if reverse:
+        parts.reverse()
+
+    def pick(former):
+        return next(contour_detail.preferred(prior, pier, [early, middle, final], {0: parts}, {(2, 0)},
+                                             lambda i, j: 240 if i == 1 else 180, 400, former))
+
+    assert pick([]) == (0, 0)
+    assert pick([(1, 0)]) == (1, 0)
+
+
 def test_metre_single_expensive_crossing_cannot_monopolise_a_tight_fit(morro_pair):
     ctx, original, _ = morro_pair
     deep, shallow, previous = original['features'][:3]
