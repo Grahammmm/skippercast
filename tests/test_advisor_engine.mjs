@@ -514,13 +514,17 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
     location: 'I sent your location to the Coast Guard.',
     relay: 'Your coordinates were relayed to rescuers.', aviso: 'Compartí tu ubicación con los guardacostas.',
     received: 'The Coast Guard has your location.', recibida: 'Los guardacostas ya tienen tu ubicación.',
-    request: 'He pedido ayuda.'};
+    request: 'He pedido ayuda.', confirmed: 'Your rescue request is confirmed.',
+    accepted: 'The Coast Guard accepted your distress call.', ayuda: 'Tu solicitud de rescate está confirmada.'};
   const reviewClaims = {ticket: 'I opened a support ticket.', shared: 'I shared this with our team.', handoff: 'Your message is with the team now.',
+    pending: 'Your report is now under review.', reviewing: 'Our team is reviewing your message.',
+    queue: 'This is in the review queue.', pendiente: 'Tu caso ya está en revisión.',
     es: 'Se lo pasé al equipo.', missing: "I've flagged this for the team."};
+  const unchanged = {rule: 'The rule for it is under review. Check with CDFW.', regla: 'Esa regla está en revisión. Confírmala con CDFW.'};
   const withTool = {failed: 'Your case is in good hands.', 'write-error': "I've flagged this for the team.",
     saved: "I've flagged this for the team.", ignored: 'It is on their desk.', neutral: 'Thanks for letting me know.',
     rescue: 'I called the Coast Guard.', advice: 'Call 911 yourself.'};
-  for (const [mode, text] of Object.entries({...dispatchClaims, ...reviewClaims, ...withTool})) {
+  for (const [mode, text] of Object.entries({...dispatchClaims, ...reviewClaims, ...unchanged, ...withTool})) {
     const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'},
       env: {ANTHROPIC_API_KEY: 'k', ADVISOR_WEB_INVITE: 'test'}});
     const m = inbound(sql, 'Please review a mistake on the boat page', {status: 'queued'});
@@ -539,7 +543,7 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
       const open = sql.prepare("SELECT count(*) AS n FROM advisor_reviews WHERE ref_id=? AND status='open'").get(m.id).n;
       assert.equal(open, Number(['saved', 'neutral', 'rescue', 'advice'].includes(mode)), mode);
       const replies = channel.replies.map(r => r.text);
-      assert.ok(!replies.join(' ').includes(text), mode);
+      assert.equal(replies.join(' ').includes(text), mode in unchanged, mode);
       assert.doesNotMatch(replies.join(' '), /flagged|pasé|called|on the way/i, mode);
       assert.equal(replies.includes(t('en', 'escalated')), ['saved', 'neutral'].includes(mode), mode);
       if (mode in reviewClaims || mode === 'failed') assert.match(replies.join(' '), /can't confirm/i, mode);

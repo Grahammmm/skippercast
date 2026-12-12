@@ -81,14 +81,22 @@ export function claimedAction(reply: string): 'dispatch' | 'review' | null {
   const promise = /\b(?:(?:i|we)(?:'ll| will| can|'m going to|'re going to)? (?:call|contact|alert|notify|dispatch|send|request|flag|escalate|forward|file)|voy a (?:llamar|avisar|enviar)|llamare|avisare|enviare)\b/;
   // A receipt can name only the recipient, without saying who sent anything.
   const received = /\b(?:(?:has|have|got|received) (?:your|the|our) (?:location|position|coordinates|message|report|request|case|sos)|(?:tienen?|recibio|recibieron) (?:tu|su|el|la) (?:ubicacion|posicion|mensaje|reporte|solicitud|aviso))\b/;
+  const receipt = /\b(?:accepted|acknowledged|confirmed|received|aceptad[oa]|confirmad[oa]|recibid[oa])\b/.test(text);
   const communication = promise.test(text) || contacted.test(text) || relayed.test(text) || received.test(text);
   const moving = /\b(?:en ?route|on (?:the|its|their|our) way|coming|headed|arriv(?:e|ed|ing|al)|be there|eta|en camino|vienen?|llegaran?)\b/;
   const aid = /\b(?:help|assistance|aid|rescue|ayuda|auxilio|sos|distress (?:signal|call))\b/;
+  // An accepted request implies a response even without a sender or an ETA.
+  const rescueRequest = /\b(?:rescue|rescate|sos|distress|request for (?:help|assistance)|solicitud de ayuda)\b/;
   if (/\b(?:dispatched|dispatching|sent help|enviado ayuda|mandado ayuda)\b/.test(text)
-      || (responders.test(text) && (communication || moving.test(text)))
+      || (responders.test(text) && (receipt || communication || moving.test(text)))
+      || (receipt && rescueRequest.test(text))
       || (aid.test(text) && (promise.test(text) || moving.test(text) || /\b(?:sent|sending|requested|called for|enviamos|envie|pedi|pedido|solicite|solicitado|transmitted|relayed)\b/.test(text)))) return 'dispatch';
+  // A user's case can have a fabricated status without any handoff verb.
+  // Don't treat the stale-rule warning “the rule is under review” as a receipt.
+  const caseStatus = /\b(?:case|report|complaint|message|request|issue|ticket|caso|reporte|queja|mensaje|solicitud)\b[^.!?]{0,32}\b(?:under review|in review|being reviewed|en revision)\b/;
+  if (caseStatus.test(text) || /\b(?:review queue|cola de revision|internal review|revision interna)\b/.test(text)) return 'review';
   const team = /\b(?:review|team|support|staff|ticket|equipo|revision|soporte)\b/;
   if (/\b(?:flagged|flagging|escalated|escalating|forwarded|notified|alerted|passed (?:this|it|that) (?:on|along|to))\b/.test(text)
-      || (team.test(text) && (communication || /\b(?:opened|created|routed|raised|filed|submitted|saved|told|queued|follow up|will review|looking into|in touch|(?:is|it's) (?:now )?with (?:the|our) team|notifique|notificado|escalado|derivado|guardado)\b/.test(text)))) return 'review';
+      || (team.test(text) && (communication || /\b(?:opened|created|routed|raised|filed|submitted|saved|told|queued|follow up|will review|reviewing|revisando|looking into|in touch|(?:is|it's) (?:now )?with (?:the|our) team|notifique|notificado|escalado|derivado|guardado)\b/.test(text)))) return 'review';
   return null;
 }
