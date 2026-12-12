@@ -1,6 +1,6 @@
 // Shared reads for the public pages (TA-W1; 08 § Public pages): the pages
-// version that keys the edge cache (05 § boat page), the public photos of a
-// boat or port, the report table and the not-found page.
+// version that keys the edge cache (05 § boat page), the boat page’s public
+// photos and reports, and the not-found page.
 import {PAGES_VERSION_KEY} from '../intake/reports.ts';
 import {derivedKey} from '../media.ts';
 import {html, layout, countLines, countsText, shortDate, copyFor} from './render.ts';
@@ -51,28 +51,19 @@ export async function publicPhotos(env: Env, where: string, binds: unknown[], li
 }
 
 export interface ReportRow {
-  id: string; report_date: string; trip_type: string | null; anglers: number | null; counts_json: string; verified: number; version: number;
-  boat_name?: string; boat_slug?: string; boat_status?: string;
+  report_date: string; trip_type: string | null; anglers: number | null; counts_json: string; version: number;
 }
 
 /** A trip type in the page language; free-text trips are shown as written. */
 const tripWords = (trip: string | null, copy: PageCopy): string => trip ? (copy.trips[trip] ?? trip) : '';
 
-/**
- * The reports table: date, (boat), trip, anglers, catch, newest first. With
- * `boats`, a report frozen as verified whose boat is still verified links to
- * the boat page; any other is "Another boat" (08: unverified boats are not named).
- */
-export function reportsTable(rows: readonly ReportRow[], language: PageLanguage, {boats, label}: {boats: boolean; label: string}): Html {
+/** The verified boat page lists its own trips, newest first. */
+export function reportsTable(rows: readonly ReportRow[], language: PageLanguage): Html {
   const copy = copyFor(language);
   // The wrapper scrolls sideways on a phone, so it takes keyboard focus and a name.
-  return html`<div class="adv-table-wrap" tabindex="0" role="group" aria-label="${label}"><table class="adv-table">
-<thead><tr><th scope="col">${copy.date}</th>${boats ? html`<th scope="col">${copy.boat}</th>` : ''}<th scope="col">${copy.trip}</th><th scope="col">${copy.anglers}</th><th scope="col">${copy.catch}</th></tr></thead>
-<tbody>${rows.map(r => {
-    const named = r.verified === 1 && r.boat_status === 'verified' && r.boat_slug;
-    const boat = boats ? html`<td>${named ? html`<a href="/boats/${r.boat_slug}${language === 'es' ? '?lang=es' : ''}">${r.boat_name}</a>` : html`<span class="adv-muted">${copy.anotherBoat}</span>`}</td>` : '';
-    return html`<tr><td>${shortDate(r.report_date, language)}${r.version > 1 ? html` <span class="adv-tag">${copy.edited}</span>` : ''}</td>${boat}<td>${tripWords(r.trip_type, copy)}</td><td>${r.anglers ?? ''}</td><td>${countsText(countLines(r.counts_json), copy)}</td></tr>`;
-  })}</tbody>
+  return html`<div class="adv-table-wrap" tabindex="0" role="group" aria-label="${copy.boatReportsHeading}"><table class="adv-table">
+<thead><tr><th scope="col">${copy.date}</th><th scope="col">${copy.trip}</th><th scope="col">${copy.anglers}</th><th scope="col">${copy.catch}</th></tr></thead>
+<tbody>${rows.map(r => html`<tr><td>${shortDate(r.report_date, language)}${r.version > 1 ? html` <span class="adv-tag">${copy.edited}</span>` : ''}</td><td>${tripWords(r.trip_type, copy)}</td><td>${r.anglers ?? ''}</td><td>${countsText(countLines(r.counts_json), copy)}</td></tr>`)}</tbody>
 </table></div>`;
 }
 

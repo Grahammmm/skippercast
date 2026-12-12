@@ -73,7 +73,7 @@ export async function boatPage(env: Env, slug: string, language: PageLanguage, s
   }
   const today = localDate(now, regionConfig(boat.region)?.timezone ?? PACIFIC);
   const [reports, photos] = await Promise.all([
-    db.prepare(`SELECT id,report_date,trip_type,anglers,counts_json,verified,version FROM advisor_reports WHERE boat_id=? AND status='published' AND report_date>=? AND report_date<=?
+    db.prepare(`SELECT report_date,trip_type,anglers,counts_json,version FROM advisor_reports WHERE boat_id=? AND status='published' AND report_date>=? AND report_date<=?
         ORDER BY report_date DESC, published_at DESC, id LIMIT 60`).bind(boat.id, addDays(today, -(BOAT_REPORT_DAYS - 1)), today).all<ReportRow>().then(r => r.results),
     publicPhotos(env, 'm.boat_id=?', [boat.id], BOAT_PHOTOS),
   ]);
@@ -87,7 +87,7 @@ export async function boatPage(env: Env, slug: string, language: PageLanguage, s
 </header>
 <section class="adv-card" aria-labelledby="reports-title">
 <h2 id="reports-title">${copy.boatReportsHeading}</h2>
-${reports.length ? reportsTable(reports, language, {boats: false, label: copy.boatReportsHeading}) : html`<p>${copy.boatReportsNone}</p>`}
+${reports.length ? reportsTable(reports, language) : html`<p>${copy.boatReportsNone}</p>`}
 </section>
 ${photos.length ? html`<section class="adv-card" aria-labelledby="photos-title">
 <h2 id="photos-title">${copy.photosHeading}</h2>
