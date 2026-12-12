@@ -13,6 +13,7 @@ import {seasonOpen} from '../answers/reports.ts';
 import {portWeather} from './port-weather.ts';
 import {marineForecastURL, portPlan} from './port-plan.ts';
 import {portRatings} from './port-ratings.ts';
+import {portChart} from './port-chart.ts';
 import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
 import {ndbcStationURL, tidePredictionURL} from '../../../web/station-label.ts';
 import {portHighlights} from './port-highlights.ts';
@@ -202,10 +203,7 @@ ${scores.ratings}
 <div><strong>${copy.tripIdeaHeading}</strong>${verdict === 'skip' ? '' : plan?.mode}</div>
 ${verdict === 'skip' ? copy.tripSkip(betterName) : plan?.idea ?? copy.tripUnknown}
 </div>
-${hasHours ? html`<section class="adv-card" aria-labelledby="water-title">
-<h2 id="water-title">${copy.waterToday}</h2>
-<ul class="adv-port-hours">${blocks.map(b => html`<li class="adv-port-${b.ride}"><span>${hour.format(b.from)}</span><strong>${copy.portRide[b.ride]}</strong></li>`)}</ul>
-</section>` : ''}
+${portChart(weather, scores.marks, language, hour, now)}
 </div>
 <dl class="adv-card adv-port-lines">
 <div class="adv-port-catches"><dt>${copy.caughtHeading}</dt><dd>${catches.length ? copy.recentCatch(list.format(catches.slice(0, 3).map(c => c.name)), name) : copy.reportsNone}</dd></div>
@@ -215,6 +213,7 @@ ${hasHours ? html`<section class="adv-card" aria-labelledby="water-title">
 <details class="adv-card adv-evidence">
 <summary>${copy.howWeKnow}</summary>
 ${scores.basis}
+${hasHours ? html`<div data-port-forecast><ul class="adv-port-hours">${blocks.map(b => html`<li class="adv-port-${b.ride}"><span>${hour.format(b.from)}</span><strong>${copy.portRide[b.ride]}</strong></li>`)}</ul></div>` : ''}
 <p>${copy.portRegion(region.name ?? regionId)}${weather.pointName ? ` · ${weather.pointName}` : ''}. ${copy.forecastNote}</p>
 ${weather.modelAge !== null ? html`<p data-port-forecast>${copy.modelAge(weather.modelAge)}</p>` : ''}
 ${weather.modelState === 'held' ? html`<p data-port-forecast>${copy.forecastHeld}</p>` : ''}

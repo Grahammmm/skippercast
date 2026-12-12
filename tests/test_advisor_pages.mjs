@@ -169,6 +169,19 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
   assert.match(visible(await page()), /4 knots of wind and 1 foot of swell, 10 seconds apart/);
   assert.deepEqual(await scores(), ['6', '10']);
+  const series = async () => [...(await page()).matchAll(/data-points="([^"]+)"/g)].map(m => m[1].split(','));
+  const traces = await series();
+  assert.equal(traces.length, 5, 'four visible-by-mode Fishing series and one independent Comfort series');
+  assert.ok(traces.every(s => s.length === 12));
+  assert.ok(traces.slice(0, 4).flat().every(n => n !== '' && Number(n) >= 0 && Number(n) <= 10));
+  assert.deepEqual(traces[4].slice(5, 8), ['', '10', '10'], 'comfort starts at the first forecast hour');
+  const cursor = async offset => {
+    const {body} = await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null},
+      {...deps, clock: () => NOW + offset * 60000});
+    return body.match(/type="range" hidden min="0" max="11" value="(\d+)"/)?.[1];
+  };
+  assert.deepEqual(await Promise.all([-420, 0, 77, 420].map(cursor)), ['0', '6', '7', '11'],
+    'start on the current hour, clamped to the first or last chart hour');
   assert.match(visible(await page()), /Should I go\? Go/);
   assert.match(await page(), /hidden data-port-expired[^>]*>.*href="\/ports\/morro-bay\?lang=en"/);
   const slots = async chart => (await page()).split(`<ul class="adv-port-${chart}">`)[1]?.split('</ul>')[0].match(/<li /g)?.length;
@@ -196,6 +209,7 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   air.hourly_units.temperature_2m = '°F';
   wave.hourly.swell_wave_period[1] = null;
   assert.deepEqual(await scores(), ['3', '–'], 'missing swell period costs one point on the shared scale');
+  assert.equal((await series())[4][7], '', 'a gap in comfort stays empty');
   assert.equal(await slots('hours'), 6, 'keep a partial timeline with the missing slot marked');
   assert.match(await facts(), /Wind 4 kt Swell –/, 'the two-hour summary requires the second sample');
   assert.match(await page(), /<title>Morro Bay fishing guide · SkipperCast<\/title>/);
