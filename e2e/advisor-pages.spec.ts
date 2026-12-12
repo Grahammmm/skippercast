@@ -110,6 +110,58 @@ test('changing this visit’s trip idea filters spots and opens the matching map
   await expect(page.locator('.adv-trip [data-trip-for="all boat"]')).toBeHidden();
 });
 
+test('a good-day watch is opt-in, reversible and local to one port and this browser', async ({page, pageErrors}) => {
+  await page.clock.install({time: Date.now() - 60_000});
+  const watch = page.getByRole('checkbox', {name: 'Tell me when Morro Bay looks good'});
+  const result = page.locator('[data-watch-result]');
+  const status = page.locator('[data-port-watch] [role=status]');
+  const preference = () => page.evaluate(() => localStorage.getItem('skippercast-port-watch-v1.morro-bay'));
+  const sent: string[] = [];
+  page.on('request', request => { if (/\/api\/(?:trips|push|alerts|subscriptions)\b/.test(request.url())) sent.push(request.url()); });
+  await page.goto('/ports/morro-bay');
+  await expect(watch).toBeVisible();
+  await expect(watch).not.toBeChecked();
+  expect(await preference()).toBeNull();
+  await expect(result).toBeHidden();
+  await page.clock.pauseAt(Number(await result.getAttribute('data-until')) - 1000);
+  await watch.check();
+  expect(await preference()).toBe('1');
+  await expect(result).toBeVisible();
+  await expect(result).toContainText('No clear Go day');
+  await expect(status).toContainText('No clear Go day');
+  await page.clock.runFor(1001);
+  await expect(result).toContainText('Refresh to check');
+  await expect(status).toContainText('Refresh to check');
+  // This fixture has no forecast. Expiry still leaves the NWS link usable.
+  await expect(page.locator('.adv-today a')).toHaveAttribute('href', /zoneid=PZZ645/);
+  await page.reload();
+  await expect(watch).toBeChecked();
+  await expect(result).toBeVisible();
+  await page.goto('/ports/noyo-harbor');
+  await expect(page.getByRole('checkbox', {name: /Tell me when Noyo Harbor/})).not.toBeChecked();
+  await expect(result).toBeHidden();
+  await page.goto('/ports/morro-bay?lang=es');
+  await page.getByRole('checkbox', {name: /Avísame/}).uncheck();
+  await expect(result).toBeHidden();
+  expect(await preference()).toBeNull();
+  expect(sent).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test('blocked storage leaves a usable port page without claiming the watch was saved', async ({page, pageErrors}) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+    get() { throw new DOMException('Unavailable', 'SecurityError'); },
+  }));
+  await page.goto('/ports/morro-bay');
+  const watch = page.getByRole('checkbox', {name: 'Tell me when Morro Bay looks good'});
+  await watch.click();
+  await expect(watch).not.toBeChecked();
+  await expect(page.locator('[data-port-watch] [role=status]')).toContainText('couldn’t save');
+  await expect(page.locator('[data-watch-result]')).toBeHidden();
+  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', morroMap);
+  expect(pageErrors).toEqual([]);
+});
+
 test('the species page shows the cues, the rules card and recent catches', async ({page, pageErrors}, info) => {
   expect((await page.goto('/species/lingcod'))?.status()).toBe(200);
   await expect(page.locator('h1')).toHaveText('Lingcod');

@@ -1,5 +1,5 @@
 // The response is shared. Reconcile the two device choices here, without
-// including either one in a cache key or writing to storage.
+// including either one in a cache key or changing the saved fishing style.
 import './port.css';
 import {HOW_KEY, isHow, profileFor} from '../app/fishing-mode.ts';
 
@@ -44,3 +44,59 @@ window.addEventListener('pageshow', event => { if (event.persisted) restorePlan(
 window.addEventListener('storage', event => {
   if (!event.key || event.key === PROFILE_KEY || event.key === HOW_KEY) restorePlan();
 });
+
+// A per-port opt-in on this device only. No polling or subscriptions.
+const watch = document.querySelector<HTMLElement>('[data-port-watch]');
+const result = document.querySelector<HTMLElement>('[data-watch-result]');
+const expired = document.querySelector<HTMLElement>('[data-port-expired]');
+const checkbox = watch?.querySelector('input'), status = watch?.querySelector<HTMLElement>('[role="status"]');
+if (watch && checkbox && result && status) {
+  const key = 'skippercast-port-watch-v1.' + watch.dataset.portWatch;
+  const outlook = result.textContent, copy = watch.dataset;
+  let enabled = false;
+  let expiry: number | undefined;
+  const show = (message = '') => {
+    window.clearTimeout(expiry);
+    checkbox.checked = enabled;
+    result.hidden = !enabled;
+    // Tomorrow's suggestion can expire even on a Skip day. Keep the
+    // warning or forecast link, dropping only favorable advice. No polling.
+    const display = (current: boolean) => {
+      const text = current ? outlook : result.dataset.reload!;
+      result.textContent = text;
+      status.textContent = enabled ? `${message} ${text}` : message;
+      if (!current && expired?.hidden) {
+        if (expired.dataset.portExpired === 'replace') {
+          expired.closest('section')?.classList.add('adv-verdict-unknown');
+          expired.previousElementSibling?.setAttribute('hidden', '');
+        }
+        expired.hidden = false;
+        if (choice?.closest('.adv-trip')) document.querySelector('.adv-spots-head')?.append(choice);
+        document.querySelector('.adv-trip')?.setAttribute('hidden', '');
+        document.querySelector('[aria-labelledby="next-days-title"]')?.setAttribute('hidden', '');
+      }
+    };
+    const left = Number(result.dataset.until) - Date.now();
+    display(left > 0);
+    if ((enabled || expired) && left > 0) expiry = window.setTimeout(() => display(false), left);
+  };
+  const sync = () => {
+    try {
+      enabled = localStorage.getItem(key) === '1';
+      show(enabled ? copy.on : '');
+    } catch { show(copy.error); }
+  };
+  checkbox.addEventListener('change', () => {
+    try {
+      if (checkbox.checked) localStorage.setItem(key, '1');
+      else localStorage.removeItem(key);
+      enabled = checkbox.checked;
+      show(enabled ? copy.on : copy.off);
+    } catch { show(copy.error); }
+  });
+  sync();
+  watch.hidden = false;
+  window.addEventListener('pageshow', sync);
+  window.addEventListener('storage', event => { if (!event.key || event.key === key) sync(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+}

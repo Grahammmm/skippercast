@@ -158,15 +158,23 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   const page = async () => portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
   const scores = async () => [...(await page()).matchAll(/<dd>(\d+|–)<small>\/10<\/small>/g)].map(m => m[1]);
   const facts = async () => visible((await page()).split('class="adv-port-facts">')[1].split('</dl>')[0]);
+  const watch = async () => (await page()).match(/<p [^>]*hidden data-watch-result[^>]*>([^<]*)<\/p>/)?.[1];
+  assert.match(await watch(), /Mon · 2026-09-28/);
+  const expiry = async at => Number((await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null},
+    {...deps, clock: () => at})).match(/data-until="(\d+)"/)?.[1]);
+  assert.equal(await expiry(NOW), NOW + 300000);
+  assert.equal(await expiry(NOW + 3599000), NOW + 3600000);
   assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
   assert.deepEqual(await scores(), ['10', '10']);
   assert.match(visible(await page()), /Should I go\? Go/);
+  assert.match(await page(), /hidden data-port-expired[^>]*>.*href="\/ports\/morro-bay\?lang=en"/);
   const slots = async chart => (await page()).split(`<ul class="adv-port-${chart}">`)[1]?.split('</ul>')[0].match(/<li /g)?.length;
   assert.equal(await slots('hours'), 6);
   assert.equal(await slots('days'), 4);
   air.hourly.weather_code[1] = 97;
   assert.deepEqual(await scores(), ['–', '1']);
   assert.match(visible(await page()), /Skip Thunderstorms.*Take another look on Tuesday/);
+  assert.match(await watch(), /Tue · 2026-09-29/);
   air.hourly.weather_code[1] = 0;
   air.hourly.precipitation[1] = 2;
   air.hourly.temperature_2m[1] = 45;
@@ -199,6 +207,7 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   sources['alerts-PZZ670'].checked_at = iso(NOW - 48 * 3600000);
   assert.deepEqual(await scores(), ['–', '–']);
   assert.match(visible(await page()), /Should I go\? Can’t tell yet/);
+  assert.match(await watch(), /No clear Go day/);
   sql.close();
 });
 
@@ -318,12 +327,18 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
       .split('id="today-title"')[1].split('</section>')[0];
     const empty = await lead(async () => null);
     assert.match(empty, language === 'en' ? /No forecast available/ : /Sin pronóstico disponible/);
-    assert.doesNotMatch(empty, /Maybe|Tal vez/);
+    assert.doesNotMatch(empty, /Maybe|Tal vez|data-port-expired/);
     assert.ok(empty.includes('https://marine.weather.gov/MapClick.php?zoneid=PZZ645'));
-    assert.match(await lead(deps.feeds), language === 'en' ? />Maybe</ : />Tal vez</);
+    const mixed = await lead(deps.feeds);
+    assert.match(mixed, language === 'en' ? />Maybe</ : />Tal vez</);
+    assert.ok(mixed.includes('hidden data-port-expired') && mixed.includes(`href="/ports/morro-bay?lang=${language}"`));
     sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning', onset: iso(NOW), ends: iso(NOW + 3600000)}];
+    const later = await lead(deps.feeds);
+    assert.match(later, language === 'en' ? />Skip</ : />Mejor no</);
+    assert.ok(later.includes('hidden data-port-expired="keep"') && later.includes(`href="/ports/morro-bay?lang=${language}"`));
     const warning = await lead(url => url.endsWith('intelligence.json') ? null : deps.feeds(url));
     assert.match(warning, language === 'en' ? />Skip</ : />Mejor no</);
+    assert.doesNotMatch(warning, /data-port-expired/);
     sources['alerts-PZZ670'].data.alerts = [];
   }
 });

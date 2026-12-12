@@ -88,5 +88,5 @@ ${paddleNote}</p>
 </section>`;
   const evidence = html`<p>${t.accessDate} · ${directory.reviewed_at}.</p>
 ${area ? html`<p>${t.groundGuide} · ${publicGrounds.reviewed_at}. ${t.groundNote}</p>` : ''}`;
-  return {scope: t.scope, mode, idea, spots, cautions, access, evidence};
+  return {scope: t.scope, mode, idea, spots, cautions, access, evidence, hasWindow: !!block};
 }

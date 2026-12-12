@@ -11,6 +11,7 @@ import {getTimes} from 'suncalc';
 import {seasonOpen} from '../answers/reports.ts';
 import {portWeather, type Ride} from './port-weather.ts';
 import {portPlan} from './port-plan.ts';
+import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
 import {ndbcStationURL, tidePredictionURL} from '../../../web/station-label.ts';
 import {targetSpecies} from '../answers/confidence.ts';
 import {jurisdictionFor, regionConfig} from '../data/regions.ts';
@@ -18,7 +19,7 @@ import {rulesFor, type RuleRow} from '../data/records.ts';
 import {isStale, ruleKeys} from '../answers/rules.ts';
 import {addDays, localDate, realDate} from '../answers/time.ts';
 import {portName, portRegion, PORT_IDS} from '../links.ts';
-import {html, layout, copyFor} from './render.ts';
+import {html, layout, copyFor, nextPageHour} from './render.ts';
 import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
 import type {SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
@@ -135,6 +136,8 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const forecastUrl = weather.forecastZone ? `https://marine.weather.gov/MapClick.php?zoneid=${encodeURIComponent(weather.forecastZone)}` : 'https://www.weather.gov/marine/';
   const hasHours = blocks.some(b => b.ride !== 'unknown');
   const hasLaterDays = coming.some(d => d.ride !== 'unknown');
+  const replaceToday = verdict === 'go' || verdict === 'maybe';
+  const hasAdvice = replaceToday || coming.some(d => d.ride === 'nice' || d.ride === 'bumpy');
   const lead = warnings.length ? copy.portAdvisory : weather.thunder ? copy.portThunder : !next ? copy.afterHours
     : weather.modelState === 'held' && feels !== 'rough' ? copy.forecastHeld
     : choppier ? copy.bumpierBy(hour.format(choppier.from)) : copy.portFeel[feels];
@@ -154,6 +157,10 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const mapUrl = `/map?${new URLSearchParams({region: regionId, port: id, view: `${port.match.join(',')},12`})}`;
   const plan = portPlan({id, language, now, sunrise, sunset, clock, weather,
     open: [...eligible.map(c => c.key), ...keys.filter((_, i) => states[i] === 'open')]});
+  const tripCopy = PORT_PLAN_COPY[language];
+  const good = feels === 'nice' && plan?.hasWindow ? date : coming.find(d => d.ride === 'nice')?.date;
+  const outlook = good ? tripCopy.watchNext(`${dayLabel(good)} · ${good}`) : tripCopy.watchNone;
+  const until = Math.min(nextPageHour(now), now + PORT_MAX_AGE * 1000);
 
   const body = html`<header class="adv-title">
 <h1>${title}</h1>
@@ -162,7 +169,9 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 <section class="adv-card adv-today adv-verdict-${verdict}" aria-labelledby="today-title">
 <h2 id="today-title">${copy.todayHeading}</h2>
 <p><strong class="adv-port-verdict">${missing ? copy.noForecast : copy.portVerdict[verdict]}</strong> ${missing ? html`<a href="${forecastUrl}">${copy.checkForecast}</a>` : lead}</p>
+${hasAdvice ? html`<p hidden data-port-expired="${replaceToday ? 'replace' : 'keep'}" role="status"><strong class="${replaceToday ? 'adv-port-verdict' : ''}">${tripCopy.expired}</strong> <a href="/ports/${id}?lang=${language}">${tripCopy.recheck}</a></p>` : ''}
 </section>
+<p class="adv-watch-result" hidden data-watch-result data-until="${until}" data-reload="${tripCopy.watchRefresh}">${outlook}</p>
 <dl class="adv-port-ratings">${[fishing, comfort].map((n, i) => html`<div class="${n === null ? 'no-rating' : n < 4 ? 'low-rating' : n < 7 ? 'mid-rating' : 'high-rating'}"><dt>${copy.ratings[i]}</dt><dd>${n ?? '–'}<small>/10</small></dd></div>`)}</dl>
 <dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}</dd></div>`)}</dl>
 <p class="adv-note adv-window">${window && next?.day ? copy.rideBasis(window) : copy.noWindow}</p>
@@ -221,6 +230,11 @@ ${plan?.access}
 ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
 <p><a class="adv-button" href="${mapUrl}" data-port-map>${copy.openPortMap(name)}</a></p>
 <p>${advisor ? html`<a class="adv-button" href="/chat.html${lang}">${copy.askFriend}</a>` : copy.askFriendOff}</p>
+<div data-port-watch="${id}" hidden data-on="${tripCopy.watchOn}" data-off="${tripCopy.watchOff}" data-error="${tripCopy.watchError}">
+<label class="adv-watch"><input type="checkbox" autocomplete="off" aria-describedby="watch-help">${tripCopy.watch(name)}</label>
+<p id="watch-help" class="adv-note">${tripCopy.watchNote}</p>
+<p class="adv-note" role="status"></p>
+</div>
 </section>`;
   return layout({language, kind: 'port', path: `/ports/${id}`, title: `${title} · SkipperCast`, description: copy.portDescription(name, !!rideDetail),
     crumbs: [{name: copy.ports, path: null}, {name, path: `/ports/${id}`}], region: regionId,
