@@ -17,8 +17,9 @@ _QA_METRICS = (
     'z16plus_uncertified_pixels',
     'measured_label_uncertified_cells',
     'land_leak_pct',
-    'contour_count_by_interval_ft',
 )
+_FEET = 'contour_count_by_interval_ft'
+_METRES = 'contour_count_by_depth_m'
 
 
 def _current_envelope(out: Path, region_id: str) -> Path:
@@ -45,9 +46,14 @@ def _qa_rows(root: Path, verified: envelope.VerifiedArtifacts) -> list[tuple[str
     metrics = qa.get('metrics', {})
     if not isinstance(metrics, dict):
         raise package.ReleaseError('invalid QA metrics')
+    # QA reports one set. The metre series counts depths, while the feet series
+    # counts intervals. Keep the original absent row for packets without either.
+    if _METRES in metrics and _FEET in metrics:
+        raise package.ReleaseError('conflicting QA contour units')
+    contours = _METRES if _METRES in metrics else _FEET
     rows = [('status', qa['status'])]
     rows.extend((key, json.dumps(metrics[key], sort_keys=True) if key in metrics else 'absent')
-                for key in _QA_METRICS)
+                for key in (*_QA_METRICS, contours))
 
     shots = qa.get('shots', {'entries': []})
     if not isinstance(shots, dict) or not isinstance(shots.get('entries'), list):
