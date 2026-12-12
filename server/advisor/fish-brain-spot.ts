@@ -93,7 +93,12 @@ export interface ShoreStretch {
   access: {id: string; name: string; public: boolean; checked_at: string | null}[]; unknowns: Unknown[];
   /** Wave 2 (n): the stretch's first and last vertex ([lon, lat]); a go names the stretch it assessed by them. */
   ends?: [[number, number], [number, number]];
+  /** Wave 2 np: a forecast point of the Cambria and San Simeon feed nearer to the place than area_id (readPoint). */
+  nearer_point?: NearerPoint;
 }
+/** Wave 2 np (AGE-2378): a near-shore forecast point of the region north of Point Estero (regions/cambria-san-simeon) that
+ *  is nearer to a place than its own point, and its distance in km from the place (the importer's measure). */
+export interface NearerPoint {id: string; name: string; km: number}
 export interface SeaCell {
   id: string; launch: string; launch_name: string; area: string; sector: string; forecast_point: string; corridor_nmi: number;
   corridor_check: string; centre: [number, number]; radius_m: number; species: string[]; unknowns: Unknown[];
@@ -103,6 +108,8 @@ export interface SpotIndex {version: string; as_of: string | null; shore: ShoreS
 export interface PierPlace {
   id: string; name: string; kind: 'pier' | 'jetty' | 'breakwater'; listed_closed: boolean; licence_notes: string[]; forecast_point: string;
   forecast_km: number; centre: [number, number]; radius_m: number; unknowns: Unknown[];
+  /** Wave 2 np: as on a shore stretch. */
+  nearer_point?: NearerPoint;
 }
 export interface WavePart {kind: string; ft: number; s: number | null; from: number}
 /** `undirected` (wave 2 e5, only when there is one): a wave train the forecast gives a height for but no direction.
@@ -304,6 +311,21 @@ function hoursIn(day: FrozenDay, point: string, s: number, e: number): DayHour[]
     out.push(x);
   }
   return out;
+}
+/** Wave 2 np: past this distance a place's forecast point gets the "conditions here may differ" line (the index's
+ *  FAR_POINT_KM). */
+export const FAR_POINT_KM = 15;
+/**
+ * Wave 2 np (AGE-2378): the forecast point a place is read at. That is its nearer point when the index gives one and the
+ * frozen day carries hours for it, else its own point with the index's unknowns unchanged (a day frozen before np, or
+ * without the Cambria and San Simeon feed). Read at the nearer point, the index's far-point line is dropped, and when
+ * that point is itself over FAR_POINT_KM away it is named in its place.
+ */
+export function readPoint(day: FrozenDay, own: string, nearer: NearerPoint | undefined, unknowns: readonly Unknown[]): {point: string; unknowns: Unknown[]} {
+  if (!nearer || !day.points?.[nearer.id]?.hours?.length) return {point: own, unknowns: [...unknowns]};
+  const rest = unknowns.filter(u => u.id !== 'forecast_point');
+  return {point: nearer.id, unknowns: nearer.km > FAR_POINT_KM
+    ? [...rest, {id: 'forecast_point', why: `the nearest forecast point (${nearer.name}) is ${nearer.km} km away: conditions here may differ`}] : rest};
 }
 /** Epoch seconds of a local minute of the frozen day (its hours carry their own epochs). */
 function epochAt(day: FrozenDay, point: string, m: number): number | null {
@@ -566,14 +588,15 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const surfValid = !!surf && typeof surf.source === 'string' && surf.source.trim() !== '' && checkedBy(surf.issued_at, at) && Array.isArray(surf.hours);
   const rules = rulesGate(inp.rules, req.species, req.date);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
-  const point = all[0]?.area_id ?? '';
+  // Wave 2 np: read at the place's nearer forecast point when the day carries it.
+  const {point, unknowns: indexed} = readPoint(inp.day, all[0]?.area_id ?? '', all[0]?.nearer_point, stretches.flatMap(s => s.unknowns));
   const from = s0 === null ? null : epochAt(inp.day, point, s0), to = e0 === null ? null : epochAt(inp.day, point, e0);
   const alerts = alertGate(inp.day, 'coastal', at, from, to);
   // Wave 2 e2: every kept coastal hazard (high surf, beach hazards, rip current, coastal flood) closes the waterline.
   const beach = beachGate(inp, req.place, at, from, to, () => true);
   // Wave 2 acc: the owner's posted record for the place (its listed approaches are its stretches' access points).
   const acc = accessGate(inp.access, req.place, req.date, [...new Set(all.flatMap(s => s.access.map(a => a.id)))], sunOn(inp.day, point, all.find(s => s.ends)?.ends?.[0]));
-  const unknowns = uniqBy([...stretches.flatMap(s => s.unknowns).filter(u => !(surfValid && u.id === 'local_surf')),
+  const unknowns = uniqBy([...indexed.filter(u => !(surfValid && u.id === 'local_surf')),
     ...(all.length > stretches.length ? [{id: 'aspect', why: `${all.length - stretches.length} of ${all.length} stretches here have no single measured facing and are left out`}] : []), ...acc.lines, RECHECK]);
   const area = all[0]?.area ?? req.place;
   const cache = inp.cache, rev = cache ? revisionOf(inp, cache.clock(), SPOT_RECIPE) : null;
@@ -994,7 +1017,8 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const surfValid = !!surf && typeof surf.source === 'string' && surf.source.trim() !== '' && checkedBy(surf.issued_at, at) && Array.isArray(surf.hours);
   const rules = rulesGate(inp.rules, req.species, req.date);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
-  const point = pier?.forecast_point ?? '';
+  // Wave 2 np: read at the structure's nearer forecast point when the day carries it.
+  const {point, unknowns: indexed} = readPoint(inp.day, pier?.forecast_point ?? '', pier?.nearer_point, pier?.unknowns ?? []);
   const alerts = alertGate(inp.day, 'coastal', at, s0 === null ? null : epochAt(inp.day, point, s0), e0 === null ? null : epochAt(inp.day, point, e0));
   const structure = pier?.kind === 'pier' ? 'pier' : 'jetty or breakwater';
   // Wave 2 e2: a High Surf Warning closes any structure; on a jetty or breakwater any high surf, beach hazards or coastal
@@ -1004,7 +1028,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const acc = accessGate(inp.access, req.place, req.date, [], sunOn(inp.day, point, pier?.centre));
   // Wave 2 rn: a day frozen with rain answers the pier's static rain unknown (a go then names the rain around its window).
   const rainOn = rainKept(inp.day, point);
-  const unknowns = uniqBy([...(pier?.unknowns ?? []).filter(u => !(rainOn && u.id === 'rain')), ...(surfValid ? [] : [{id: 'local_surf', why: 'no NWS surf zone forecast in force for this structure at the replay time'}]), ...acc.lines, RECHECK]);
+  const unknowns = uniqBy([...indexed.filter(u => !(rainOn && u.id === 'rain')), ...(surfValid ? [] : [{id: 'local_surf', why: 'no NWS surf zone forecast in force for this structure at the replay time'}]), ...acc.lines, RECHECK]);
   const area = pier?.name ?? req.place;
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} ${req.target} from ${area} on ${req.date}: ${reasons[0]}.`,
@@ -1083,7 +1107,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const rain = rainOver(inp.day, point, best.s, end);
   const thunder = thunderGate(surf, hoursIn(inp.day, point, best.s, end) ?? []);
   const goUnknowns = [...unknowns, ...(tw ? [tw.unknown] : []), ...(!rain && rainOn ? [RAIN_GAP] : [])];
-  return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${pier.forecast_point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit`,
+  return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit`,
     `${surfWords}${thunder.status === 'pass' ? `; ${thunder.why}` : ''}`,
     pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search, unknowns: goUnknowns, ...(rain ? {rain} : {})}),
     instruction: `Fish from ${pier.name} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)}, where: {area: pier.name}, evidence: 'insufficient'};
