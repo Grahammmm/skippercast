@@ -94,7 +94,8 @@ export function appWarm(manifest) {
 export function installAssets(manifest, files) {
   // A helper shared only by the live planner and the app still belongs in
   // the trip pack. The landing's first paint is restored below.
-  const only = v2Only(manifest, [PORT_ENTRY]);
+  // The admin shell also needs an online, authorized request (no-store).
+  const only = v2Only(manifest, [PORT_ENTRY, 'admin.html']);
   const shared = files.filter(n => FINGERPRINTED.test(n)).map(n => `/assets/${n}`).filter(n => !only.has(n));
   return [...new Set([...shared, ...landingShell(manifest)])].sort();
 }

@@ -341,7 +341,7 @@ def check_legal_pages():
     assert "href: '/sources'" in (ROOT / "web/landing/Landing.tsx").read_text(), "the landing links the sources page"
     parser = AssetParser()
     parser.feed((WEB / "sources.html").read_text())
-    missing = set(LEGAL_PAGES) - set(parser.refs)
+    missing = {"/privacy" if name == "privacy.html" else name for name in LEGAL_PAGES} - set(parser.refs)
     assert not missing, ("sources.html", sorted(missing))
 
 

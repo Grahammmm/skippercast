@@ -31,6 +31,7 @@ import {clientConfig, pages} from '../vite.config.mjs';
 import {validateSchema} from './json-schema-lite.mjs';
 import {PORT_ENTRY, writePrecache} from './precache.mjs';
 import {generate as generateStrings} from './build_landing_strings.mjs';
+import {publicPageTags} from '../packages/coast/src/public-page.ts';
 import {GLYPH_VERSION} from '../web/map/style.ts';
 import {WITHHELD_CATCH_ASSETS} from '../server/catch-boundary.ts';
 
@@ -154,14 +155,42 @@ export function stampBuild(html, buildId) {
   return html.includes('</head>') ? html.replace('</head>', `<meta name="skippercast-build" content="${buildId}">\n</head>`) : html;
 }
 
+// Only the authored public templates opt in. Take the plain text from the
+// actual tags so changing a heading or description also changes the card.
+export function publicPreview(html) {
+  if (!html.includes('<!--PAGE_PREVIEW-->')) return html;
+  const field = pattern => {
+    const match = html.match(pattern);
+    if (!match) throw Error(`Missing public page field: ${pattern}`);
+    return match[1].replaceAll('&amp;', '&');
+  };
+  const url = field(/<link rel="canonical" href="(https:\/\/skippercast\.com\/[a-z.-]+)"/);
+  const title = field(/<title>([^<]+)<\/title>/);
+  const heading = field(/<h1\b[^>]*>([^<]+)<\/h1>/);
+  const description = field(/<meta name="description" content="([^"]+)"/);
+  return html.replace('<!--PAGE_PREVIEW-->', () => publicPageTags(url, title, heading, description));
+}
+
 /** Fingerprint the Worker-served files. Only HTML gets a build meta tag. */
-export async function hashPages(out, pages) {
+export async function hashPages(out, pages, root = 'dist') {
   const assets = (await readdir(join(out, 'assets')).catch(() => [])).sort();
   const hash = createHash('sha256');
   for (const name of assets) hash.update(name).update('\0');
   const html = new Map();
   for (const name of pages) {
-    const text = await readFile(join(out, name), 'utf8');
+    let text = publicPreview(await readFile(join(out, name), 'utf8'));
+    if (text.includes('<!--STATUS_COVERAGE-->')) {
+      const {renderCoverage} = await import('../dist/status-page.js');
+      text = text.replace('<!--STATUS_COVERAGE-->', () => renderCoverage());
+    }
+    if (text.includes('<!--SKILL_RECORD-->')) {
+      // Reuse the published file and display rules. A saved copy shows UTC bounds
+      // and a permanent warning instead of freezing the build machine's age check.
+      const {readScorecard, renderScorecard, UNREADABLE} = await import('../dist/skill-page.js');
+      const json = async path => JSON.parse(await readFile(join(root, path), 'utf8'));
+      const card = readScorecard(await json('data/forecast-skill.json'), await json('regions/index.json'));
+      text = text.replace('<!--SKILL_RECORD-->', () => card && !card.future ? renderScorecard(card, 'en', {snapshot: true}) : UNREADABLE);
+    }
     html.set(name, text);
     hash.update(name).update('\0').update(text).update('\0');
   }
@@ -266,13 +295,21 @@ export async function buildClient({root = 'dist', out = join(root, 'client'), co
     // Put the deployment's inventory in its own fingerprinted shell. A separately
     // cached JSON index could report false absences across publishes or rollbacks.
     const coverage = join(out, 'coverage.html');
-    const html = await readFile(coverage, 'utf8');
+    let html = await readFile(coverage, 'utf8');
+    // Use the same published index and labels as the interactive map. A static
+    // response cannot report a live depth check or promise that one is running.
+    if (html.includes('<!--COVERAGE_LIST-->')) {
+      const {coverageModel, renderList} = await import('../dist/coverage-map.js');
+      const model = coverageModel(JSON.parse(await readFile(join(root, 'regions/index.json'), 'utf8')));
+      if (model.error || model.skipped || !model.rows.length) throw Error('Incomplete coverage directory');
+      html = html.replace('<!--COVERAGE_LIST-->', () => renderList(model, 'en', {checkDepth: false}));
+    }
     const marker = 'data-relief-inventory="development"';
     if (html.split(marker).length !== 2) throw Error('coverage.html must have exactly one relief inventory marker');
     await writeFile(coverage, html.replace(marker, `data-relief-inventory="v1:${pointers.map(name => name.slice(0, -5)).join(',')}"`));
   }
   await versionGlyphs(out);
-  const {buildId, shells} = await hashPages(out, pageNames);
+  const {buildId, shells} = await hashPages(out, pageNames, root);
   await writeFile(join(out, '_headers'), headers + IMMUTABLE_ASSETS + IMMUTABLE_GLYPHS + STATIC_DATA + SAFETY_FILES);
   await writeFile(join(out, '.assetsignore'), '.vite\n');
   await writePrecache(out, buildId);

@@ -58,6 +58,13 @@
 .landing-eyebrow { margin: 0; }
 .landing-title { margin: 0; font: var(--weight-semibold) var(--text-40) / var(--leading-heading) var(--font-sans); letter-spacing: -0.01em; }
 .landing-lede { margin: 0; max-width: 34em; color: var(--text); font-size: var(--text-18); }
+.landing-answer { order: 1; max-width: 52ch; font-size: var(--text-15); }
+.landing-answer h2, .landing-answer p { margin: 0; font-size: inherit; }
+.landing-answer a { display: inline-flex; align-items: center; min-height: var(--touch-min); color: var(--blue); }
+@media (scripting: none) {
+  .landing #landing-app, .landing #landing-dots { display: none; }
+  .landing .landing-head { min-height: var(--touch-min); }
+}
 .landing .port-input { max-width: none; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--panel) 88%, transparent); }
 /* The guided first run's profile step (#622): the port input's panel, the app's first-run choices */
 .landing-step { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--panel) 88%, transparent); }

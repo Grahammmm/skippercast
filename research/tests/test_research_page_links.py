@@ -39,7 +39,9 @@ class LinkSchemeTest(unittest.TestCase):
         self.assertEqual(body('[x](HTTPS://a.b)'), '<p><a href="HTTPS://a.b">x</a></p>')
         self.assertEqual(body('[x](#top)'), '<p><a href="#top">x</a></p>')
         self.assertEqual(body('[x](sources.html)'), '<p><a href="sources.html">x</a></p>')
-        self.assertEqual(body('[x](data-sources.md)'), '<p><a href="sources.html">x</a></p>')
+        self.assertEqual(body('[x](data-sources.md)'), '<p><a href="/sources">x</a></p>')
+        self.assertEqual(body('[x](data-sources.md#wind)'), '<p><a href="/sources#wind">x</a></p>')
+        self.assertEqual(body('[x](https://a.b/data-sources.md)'), '<p><a href="https://a.b/data-sources.md">x</a></p>')
         self.assertEqual(body('[x](/map)'), '<p><a href="/map">x</a></p>')
 
     def test_link_text_stays_escaped_when_target_refused(self):

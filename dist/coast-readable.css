@@ -30,11 +30,16 @@ body.coast-readable {
 .coast-readable nav a { display: inline-flex; align-items: center; min-height: var(--touch-min); color: var(--muted); font-size: var(--text-13); text-decoration: none; }
 .coast-readable nav a:hover { color: var(--text); }
 .coast-readable main { min-height: 50vh; }
+@media (scripting: none) {
+  .coast-readable #skill-rows, .coast-readable #status-rows, .coast-readable [data-i18n-lead="status.intro"] { display: none; }
+}
 
 .coast-readable h1 { margin: var(--space-4) 0; font: var(--weight-semibold) var(--text-22) / var(--leading-heading) var(--font-sans); }
 .coast-readable h2 { margin: var(--space-6) 0 var(--space-3); font: var(--weight-semibold) var(--text-18) / var(--leading-heading) var(--font-sans); }
 .coast-readable h3 { margin: 0 0 var(--space-2); font: var(--weight-semibold) var(--text-15) / var(--leading-heading) var(--font-sans); }
 .coast-readable p, .coast-readable li { max-width: 80ch; }
+/* Keep long agency credits and file paths in the text column on narrow phones. */
+.coast-readable #sources-content li, .coast-readable main code { overflow-wrap: anywhere; }
 .coast-readable time, .coast-readable code, .coast-readable dd {
   font: var(--text-13) / var(--leading-body) var(--font-mono);
   line-height: inherit;
