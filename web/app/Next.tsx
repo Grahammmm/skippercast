@@ -151,8 +151,8 @@ function HowCard({onPick, onSkip, onBack}: {onPick: (how: How) => void; onSkip: 
 }
 
 // G pick 04 a: the number is asked only when someone wants a text. Texting needs a provider G has not picked, so the
-// button ships switched off and nothing here takes a phone number.
-function TextMe() {
+// button ships switched off and nothing here takes a phone number (exported for tests/test_next_textme.mjs only).
+export function TextMe() {
   return (
     <div class="next-text">
       <Button variant="ghost" class="next-wide" disabled aria-describedby="next-text-line">Text me when it's good</Button>
