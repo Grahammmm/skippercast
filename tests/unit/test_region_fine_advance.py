@@ -105,3 +105,31 @@ def test_same_out_with_other_argv_still_refuses(queue):
         json.dumps({**jobs_in('/new', '--old-flag')[0], 'rc': 0}))
     with pytest.raises(ValueError, match='does not match'):
         fine.advance(jobs_in('/new'), 'morro-bay', queue)
+
+
+def test_retry_keeps_the_failed_receipt_and_never_skips_a_phase(queue):
+    plan = jobs_in('/active')
+    assert fine.advance(plan, 'morro-bay', queue) == 'QUEUED tiles'
+    finish(queue, 'tiles', 'failed', -15)
+    failed = next((queue / 'failed').iterdir())
+    saved = failed.read_bytes()
+    for changed, name in [(plan, 'wrong'), (jobs_in('/different'), failed.name),
+                          (jobs_in('/active', '--changed'), failed.name)]:
+        with pytest.raises(ValueError):
+            fine.advance(changed, 'morro-bay', queue, retry_receipt=name)
+        assert not list((queue / 'todo').iterdir())
+    assert fine.advance(plan, 'morro-bay', queue, retry_receipt=failed.name) == 'QUEUED tiles'
+    assert json.loads(next((queue / 'todo').iterdir()).read_text()) == plan[0]
+    assert failed.read_bytes() == saved
+    assert fine.advance(plan, 'morro-bay', queue).startswith('WAIT')
+
+
+@pytest.mark.parametrize('rc', [4, 5, 6, 0, True, 'error'])
+def test_retry_cannot_bypass_a_hold_busy_stop_or_malformed_failure(queue, rc):
+    plan = jobs_in('/active')
+    fine.advance(plan, 'morro-bay', queue)
+    finish(queue, 'tiles', 'failed', rc)
+    failed = next((queue / 'failed').iterdir())
+    with pytest.raises(ValueError, match='not retryable'):
+        fine.advance(plan, 'morro-bay', queue, retry_receipt=failed.name)
+    assert not list((queue / 'todo').iterdir())
