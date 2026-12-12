@@ -156,23 +156,25 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const replaceToday = verdict === 'go' || verdict === 'maybe' ||
     (verdict === 'unknown' && weather.modelState === 'held');
   const hasAdvice = replaceToday || blocks.some(b => b.day) || coming.some(d => d.ride === 'nice' || d.ride === 'bumpy');
+  const tripCopy = PORT_PLAN_COPY[language];
+  const hazards = [weather.barAt, ...coming.map(d => d.barAt)].filter(at => at !== undefined);
   const lead = warnings.length ? copy.portAdvisory : weather.thunder ? copy.portThunder : !next ? copy.afterHours
     : plan?.late ? plan.late
+    : weather.barAt !== undefined ? tripCopy.barHazard(hour.format(weather.barAt))
     : weather.modelState === 'held' && feels !== 'rough' ? copy.forecastHeld
     : choppier ? copy.bumpierBy(hour.format(choppier.from)) : copy.portFeel[feels];
   const better = verdict === 'go' ? null : coming.find(d => d.ride === 'nice')
-    ?? (feels === 'rough' ? coming.find(d => d.ride === 'bumpy') : null);
+    ?? (feels === 'rough' ? coming.find(d => d.ride === 'bumpy' && d.barAt === undefined) : null);
   const betterName = better && new Intl.DateTimeFormat(locale, {weekday: 'long', timeZone}).format(new Date(`${better.date}T20:00:00Z`));
   const anySeason = states.some(state => state === 'open' || state === 'closed');
   const reviewOnly = !anySeason && states.includes('review');
   const list = new Intl.ListFormat(language);
   const candidate = eligible[0];
-  const fishing = !candidate || comfort === null || verdict === 'skip' ? null :
+  const fishing = !candidate || comfort === null || verdict === 'skip' || weather.barAt !== undefined ? null :
     Math.floor(comfort / 2) + (candidate.age < 3 ? 5 : candidate.age < 7 ? 3 : 1);
   // The port selects a label. Without a view, every harbor in a region
   // opens at the same regional center. Use the directory's overview point.
   const mapUrl = `/map?${new URLSearchParams({region: regionId, port: id, view: `${port.match.join(',')},12`})}`;
-  const tripCopy = PORT_PLAN_COPY[language];
   const betterNote = betterName ? (plan?.late ? tripCopy.tryDay : copy.betterDay)(betterName)
     : hasLaterDays ? copy.noBetterDay : copy.noLaterDays;
   const good = days.find(d => d.verdict === 'go')?.date;
@@ -229,6 +231,8 @@ ${weather.limited ? html`<p>${copy.limitedRide}</p>` : ''}
 <p><a href="https://www.weather.gov/marine/">${copy.marineForecast}</a>${weather.zones.map(zone => html` · <a href="${marineForecastURL(zone)}">${zone}</a>`)}
 · ${weather.checkedAt ? stamp(Date.parse(weather.checkedAt)) : copy.uncheckedAlerts}</p>
 ${warnings.length ? html`<ul>${warnings.map(w => html`<li>${w.zone} · ${w.event}</li>`)}</ul>` : ''}
+${hazards.length ? html`<p>${tripCopy.entrance} · ${tripCopy.barBasis} ${hazards.map(stamp).join(' · ')}</p>` : ''}
+${weather.barAt !== undefined && (warnings.length || weather.thunder || plan?.late) ? html`<p>${tripCopy.barHazard(hour.format(weather.barAt))}</p>` : ''}
 <p>${copy.reportsHeading} · ${addDays(date, 1 - PORT_REPORT_DAYS)} – ${date}</p>
 ${plan?.evidence}
 ${highlights?.evidence}

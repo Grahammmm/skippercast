@@ -213,6 +213,52 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   sql.close();
 });
 
+dbTest('a flagged bar hour withholds the boat idea without claiming an official closure', async t => {
+  const {db, sql} = seed();
+  t.after(() => sql.close());
+  const {deps, sources, intel} = planningWeather(NOW);
+  deps.clock = () => NOW + 60000;
+  const tide = sources.tides;
+  const hour = 3600000;
+  // A hazardous estimate at 3 PM, between a noon high and 6 PM low.
+  tide.data.predictions = Array.from({length: 10}, (_, i) => ({
+    time: iso(NOW + i * 6 * hour), type: i % 2 ? 'L' : 'H', height_ft: i % 2 ? 0.5 : 5,
+  }));
+  const point = intel.forecast.requested_points.findIndex(([id]) => id === 'central');
+  for (const model of ['ncep_gfswave016', 'ecmwf_wam']) {
+    const hourly = intel.forecast.models[model].data[point].hourly;
+    for (const i of [3, 27]) {
+      hourly.wave_height[i] = 6;
+      hourly.wave_period[i] = 14;
+    }
+  }
+  const page = async (lang = 'en', port = 'morro-bay') =>
+    (await portPage({DB: db}, port, lang, {publicBase: ORIGIN, number: null}, deps)).body;
+  for (const lang of ['en', 'es']) {
+    const body = await page(lang);
+    const lead = body.split('id="today-title"')[1].split('</section>')[0];
+    assert.match(lead, lang === 'en' ? /entrance could be dangerous around 3 PM/ : /bocana podría ser peligrosa.*15/);
+    assert.match(body, /<dt>(?:Fishing|Pesca)<\/dt><dd>–<small>\/10<\/small>/);
+    assert.match(body, /2026-09-29 · 3:00/);
+    assert.doesNotMatch(body.split('class="adv-card adv-trip">')[1].split('<section')[0], /Morro Bay coast|Lingcod/);
+    assert.doesNotMatch(body, /bar is (open|closed|safe)|barra está (abierta|cerrada|segura)/);
+    assert.ok(body.includes('https://www.weather.gov/pqr/allbars'));
+  }
+  assert.doesNotMatch(await page('en', 'port-san-luis'), /pqr\/allbars|entrance could be dangerous/);
+  tide.data_retrieved_at = iso(NOW - 40 * hour);
+  const old = await page();
+  assert.doesNotMatch(old, /entrance could be dangerous/);
+  assert.match(old, /<dt>Fishing<\/dt><dd>10<small>\/10<\/small>/);
+  tide.data_retrieved_at = iso(NOW);
+  tide.data.station = '9410170';
+  assert.doesNotMatch(await page(), /entrance could be dangerous/);
+  tide.data.station = '9412110';
+  sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning'}];
+  const warned = await page();
+  assert.match(warned, /adv-port-verdict">Skip<\/strong> There’s a marine advisory/);
+  assert.match(warned, /entrance could be dangerous around 3 PM/);
+});
+
 dbTest('when local feeds fail the sources still lead to this harbor’s stations', async () => {
   const {db, sql} = seed(), deps = {clock: () => NOW, feeds: async () => null};
   try {

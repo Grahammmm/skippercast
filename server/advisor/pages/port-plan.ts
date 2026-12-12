@@ -35,7 +35,8 @@ export function portPlan({id, language, now, sunrise, sunset, clock, weather, op
   const site = sites[id], t = PORT_PLAN_COPY[language];
   if (!site) return null;
   const {launch, parking, ground, shore, beach, kayak, entrance} = site;
-  const hazard = label(t.caution, entrance.caution);
+  const local = label(t.caution, entrance.caution);
+  const hazard = weather.regulated && entrance.caution !== 'bar' ? `${local} ${t.caution.bar}` : local;
   const times = (from: number, to: number) => `${clock.format(from)}–${clock.format(to)}`;
   const start = Math.max(now, sunrise?.getTime() ?? NaN), end = sunset?.getTime() ?? NaN;
   const daylight = !Number.isFinite(start + end) ? t.untimed : start < end ? t.daylight(times(start, end)) : t.dark;
@@ -43,12 +44,12 @@ export function portPlan({id, language, now, sunrise, sunset, clock, weather, op
   // cannot be inferred from a forecast for a midsize boat offshore.
   const rated = weather.feels === 'nice' || weather.feels === 'bumpy';
   const available = weather.remaining.filter(b => b.from >= start && b.to < end);
-  const block = rated && available.find(b => b.ride === 'nice');
+  const block = rated && weather.barAt === undefined && available.find(b => b.ride === 'nice');
   // A Maybe also ends when the last full daylight block starts.
   const windowStart = block ? block.from : rated ? available.at(-1)?.from ?? null : null;
   const late = rated && !available.length && Number.isFinite(start + end)
     ? start < end ? t.late : t.dark : null;
-  const hours = block ? t.boatTime(times(block.from, block.to + 1)) : t.noTime;
+  const hours = block ? t.boatTime(times(block.from, block.to + 1)) : weather.barAt === undefined ? t.noTime : '';
   const region = portRegion(id) as keyof typeof publicGrounds.regions;
   const place = ground && publicGrounds.regions[region]?.find(p => p.name === ground.name &&
     p.species.length > 0 && p.species.every(key => Object.hasOwn(species.species, key)));
@@ -88,7 +89,8 @@ ${paddleNote}</p>
   });
   const cautions = html`<section class="adv-card adv-cautions" aria-labelledby="before-title">
 <h2 id="before-title">${t.cautions}</h2>
-<p>${link({name: t.entrance, url: entrance.url})} · ${hazard}</p>
+<p>${link({name: t.entrance, url: entrance.url})} · ${hazard}
+${weather.regulated ? link({name: t.barSource, url: 'https://www.weather.gov/pqr/allbars'}) : ''}</p>
 <p>${link({name: site.protected.name, url: directory.protected_directory + site.protected.page})} · ${t.mpa} <a href="https://wildlife.ca.gov/OceanSportfishMap">${t.map}</a></p>
 <p>${weather.warnings.length ? t.advisory : !weather.checkedAt ? t.unknown : ''} <a href="https://www.weather.gov/marine/">${t.alerts}</a></p>
 ${forecasts.length ? html`<p>${t.forecasts}${forecasts}</p>` : ''}

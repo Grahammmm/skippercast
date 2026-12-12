@@ -47,16 +47,16 @@ function tideEvents(daily: unknown): TideEvent[] {
 }
 
 /** The window's hours at the port's forecast point as ForecastHour, mapped as web/conditions.ts does (never a daily rounded range). */
-function windowHours(intel: unknown, region: Region, pointId: string, date: string, window: Window): ForecastHour[] {
+function windowHours(intel: unknown, region: Region, pointId: string, date: string, through: string, window: Window): ForecastHour[] {
   const point = region.forecast_points.findIndex(p => p.id === pointId);
   if (!isRecord(intel) || intel.region_id !== region.id || point < 0 || !forecastPointsMatch(intel, region)) return [];
   const feed = intel as {forecast?: {models?: {gfs_global?: {data?: ({hourly?: {time?: unknown}} | null)[]}}}};
   const times = feed.forecast?.models?.gfs_global?.data?.[point]?.hourly?.time;
   if (!Array.isArray(times)) return [];
   return times.filter((t: unknown): t is number => {
-    if (!finite(t)) return false;
+    if (!finite(t) || !finite(new Date(t * 1000).getTime())) return false;
     const p = localParts(t * 1000, region.timezone);
-    return p.date === date && p.hour >= window.start && p.hour <= window.end;
+    return p.date >= date && p.date <= through && p.hour >= window.start && p.hour <= window.end;
   }).map(t => {
     const h = readHour(feed, point, t);
     const sea = finite(h.sea_period) && h.sea_period > 0, swell = finite(h.swell_period) && h.swell_period > 0;
@@ -69,17 +69,26 @@ function windowHours(intel: unknown, region: Region, pointId: string, date: stri
   });
 }
 
-/** The bar check for one trip date at a regulated port, or null for any other port (no new output at all). */
-export function advisorBarCheck(input: BarInput): BarCheck | null {
+/** One pass over the local hours, for a trip date or the same window on each day through the last date. */
+export function advisorBarWindow(input: BarInput, through = input.date) {
   const {region, port, pointId, date} = input;
   if (!BAR_PORTS.has(port)) return null;
   const row = PORT_ROW.get(port);
   if (!row || row.region !== region.id || row.forecast_point !== pointId) return null;
   const entrance = entranceFor(region.id, region.id);
   if (!entrance) return null;
-  const hours = windowHours(input.intel, region, pointId, date, input.window);
+  const hours = windowHours(input.intel, region, pointId, date, through, input.window);
   const bar = barHours({hours, site: undefined, entrance, tideEvents: tideEvents(input.daily)});
-  const hit = bar.filter(h => h.band === 'Hazardous').map(h => Date.parse(h.at)).sort((a, b) => a - b)[0];
+  const hazards = bar.filter(h => h.band === 'Hazardous').map(h => Date.parse(h.at)).sort((a, b) => a - b);
+  return {entrance, hours, bar, hazards};
+}
+
+/** The bar check for one trip date at a regulated port, or null for any other port (no new output at all). */
+export function advisorBarCheck(input: BarInput): BarCheck | null {
+  const result = advisorBarWindow(input);
+  if (!result) return null;
+  const {entrance, hours, bar} = result, {date} = input;
+  const hit = result.hazards[0];
   const missing: string[] = [];
   if (!bar.length) missing.push('forecast hours');
   else {
