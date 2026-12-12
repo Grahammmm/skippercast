@@ -12,7 +12,8 @@ const now=new Date('2026-10-07T12:00:00Z'),at=now.toISOString();
 const H=3600000,iso=ms=>new Date(now.getTime()+ms).toISOString();
 const SRC='https://alerts.example.test/nws';
 
-const alert=(id,event,over)=>({id,event,headline:event+' headline '+id,description:'synthetic',effective:iso(-H),expires:iso(2*H),url:SRC+'/'+id,areaIds:['central'],...over});
+// The current producer writes explicit null when NWS supplied no hazard clock.
+const alert=(id,event,over)=>({id,event,headline:event+' headline '+id,description:'synthetic',effective:iso(-H),expires:iso(2*H),onset:null,ends:null,url:SRC+'/'+id,areaIds:['central'],...over});
 const A_OVERLAP=alert('ovl','Small Craft Advisory',{});
 const A_EXPIRED=alert('exp','Gale Warning',{effective:iso(-5*H),expires:iso(-H)});
 const A_FUTURE=alert('fut','Hazardous Seas Warning',{effective:iso(6*H),expires:iso(9*H)});
@@ -170,6 +171,20 @@ test('empty snapshot mid-hour does not clear the hour start',async()=>{
   assert.match(html,CAVEAT);
   assert.doesNotMatch(html,SELECTED_EMPTY);assert.ok(!html.includes(expired.url));
  }
+});
+
+test('a legacy bulletin that expired mid-hour cannot confirm the hazard ended at retrieval',async()=>{
+ const start=iso(-H),fetchedAt=iso(-H+17*60000);
+ const {onset,ends,...legacy}=alert('no-clock','Small Craft Advisory',{effective:iso(-2*H),expires:fetchedAt});
+ const {html}=await render(withAlerts([legacy],{fetchedAt}),hourQuery(start));
+ assert.match(html,/<h2>Marine alerts at retrieval, /);
+ assert.match(html,/Hazard end time unconfirmed/);
+ assert.ok(html.includes(legacy.url)&&html.includes(legacy.headline));
+ assert.match(html,CAVEAT);
+ assert.doesNotMatch(html,/No marine alerts were active|No active marine alerts|Marine alerts active at retrieval/);
+ const past=await render(withAlerts([legacy],{fetchedAt}),hourQuery(iso(-2*H)));
+ assert.match(past.html,PAST);
+ assert.ok(!past.html.includes(legacy.url));
 });
 
 test('in-hour retrieval keeps the stale-source and malformed-alert guards',async()=>{
