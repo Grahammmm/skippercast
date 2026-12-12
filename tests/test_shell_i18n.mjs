@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import util from 'node:util';
-import {mkdtemp, readFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {readFile} from 'node:fs/promises';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -19,7 +19,7 @@ const none = {getItem: () => null, setItem() {}};
 let shell;
 async function load() {
   if (shell) return shell;
-  const out = join(await mkdtemp(join(tmpdir(), 'shell-i18n-')), 'shell.mjs');
+  const out = join(await testDirectory(test, 'shell-i18n-'), 'shell.mjs');
   await build({stdin: {resolveDir: ROOT, loader: 'ts', contents: `
     export {Masthead, ViewNav, Location, FreshnessDot, ChatEntry, VIEW_LABELS, viewLabel, TAB_VIEWS, MASTHEAD_VIEWS} from './web/app/Masthead.tsx';
     export {CommandBar, PortControl, ShareControl, ProfileSwitch, shellTargetText, shellGroupLabel} from './web/app/CommandBar.tsx';
@@ -221,7 +221,7 @@ const titleSink = () => { const writes = []; let title = EN_TITLE; return {write
 async function cold(gate) {
   globalThis.__esGate = gate;
   const transport = {name: 'es-transport', setup: b => b.onLoad({filter: /strings\.es\.generated\.json$/}, async args => ({contents: `await globalThis.__esGate();\nexport default ${await readFile(args.path, 'utf8')};`, loader: 'js'}))};
-  const out = join(await mkdtemp(join(tmpdir(), 'shell-title-')), 'cold.mjs');
+  const out = join(await testDirectory(test, 'shell-title-'), 'cold.mjs');
   await build({stdin: {resolveDir: ROOT, loader: 'ts', contents: `
     export {bindShellTitle} from './web/app/LanguageChoice.tsx';
     export {initReadyLanguage, chooseReadyLanguage, language} from './web/i18n.ts';`},

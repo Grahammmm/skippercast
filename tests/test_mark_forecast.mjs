@@ -7,8 +7,7 @@
 import './helpers/spanish-ready.mjs';   // SC1407-09: the Spanish table, before the Spanish renders
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
@@ -209,7 +208,7 @@ test('acceptance 1: a point-series region says so, reads the regional point, nam
 let ui;
 async function components() {
   if (ui) return ui;
-  const out = join(await mkdtemp(join(tmpdir(), 'mark-forecast-')), 'card.mjs');
+  const out = join(await testDirectory(test, 'mark-forecast-'), 'card.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {MarkForecast} from './web/brief/MarkForecast.tsx';

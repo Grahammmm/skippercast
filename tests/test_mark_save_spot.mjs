@@ -4,8 +4,7 @@
 // Synthetic marks and areas only; the screen is the real initProtectedAreas over an offline answer.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
@@ -21,7 +20,7 @@ setRegion(MORRO);
 let ui;
 async function components() {
   if (ui) return ui;
-  const out = join(await mkdtemp(join(tmpdir(), 'mark-save-spot-')), 'card.mjs');
+  const out = join(await testDirectory(test, 'mark-save-spot-'), 'card.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {MarkCard, SaveSpotAction} from './web/app/MarkCard.tsx';

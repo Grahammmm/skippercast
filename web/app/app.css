@@ -640,3 +640,11 @@ p.app-forecast-failed-head { font-size: var(--text-15); }
 .app-account[data-top] > .app-account-top-trigger[aria-expanded="true"] { color: var(--text); background: var(--panel-2); }
 .app-account[data-top] > .app-account-top-trigger > .app-account-label { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .app-top:has(.app-account[data-top] .app-account-panel:not([hidden])) { z-index: var(--z-modal); }
+
+/* main.tsx replaces this entry on startup. It remains usable if scripts never run. */
+.map-entry { max-width: 36rem; margin-inline: auto; padding: var(--space-5) var(--space-4); overflow-wrap: anywhere; }
+.map-entry h1 { margin: 0 0 var(--space-5); color: var(--mint); font-size: var(--text-18); }
+.map-entry h2 { margin: 0; font-size: var(--text-28); line-height: var(--leading-heading); }
+.map-entry nav { display: grid; margin-top: var(--space-5); }
+.map-entry a { display: flex; align-items: center; min-height: var(--touch-min); padding-block: var(--space-1); border-top: 1px solid var(--line); color: var(--blue); }
+.map-entry a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

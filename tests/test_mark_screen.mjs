@@ -7,8 +7,7 @@
 // (an invented reserve or groundfish exclusion area) drawn around chosen marks.
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
@@ -396,7 +395,7 @@ test('production_screen_permissions_share_coverage', async t => {
 let ui;
 async function components() {
   if (ui) return ui;
-  const out = join(await mkdtemp(join(tmpdir(), 'screen-')), 'screen.mjs');
+  const out = join(await testDirectory(test, 'screen-'), 'screen.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {MpaRow} from './web/app/Legend.tsx';

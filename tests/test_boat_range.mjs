@@ -6,9 +6,9 @@
 import './helpers/spanish-ready.mjs';   // SC1407-09: the Spanish table, before the Spanish renders
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp, readFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -109,7 +109,7 @@ test('a saved 17 ft skiff and a 32 ft cabin rate the same forecast differently f
 test('the brief names the saved boat in its basis, rates for it and shows the sentence under the verdict', async () => {
   const store = new Map([[BOAT_KEY, JSON.stringify({schema_version: 1, boat: SKIFF})]]);
   globalThis.localStorage = {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)};
-  const out = join(await mkdtemp(join(tmpdir(), 'boat-range-')), 'brief.mjs'), root = new URL('..', import.meta.url).pathname;
+  const out = join(await testDirectory(test, 'boat-range-'), 'brief.mjs'), root = new URL('..', import.meta.url).pathname;
   await build({stdin: {resolveDir: root, loader: 'ts', contents: `
       export * from './web/brief/Brief.tsx';
       export {Brief} from './web/app/Desktop.tsx';
@@ -146,7 +146,7 @@ test('the brief names the saved boat in its basis, rates for it and shows the se
 test('no saved boat, then a 17 ft boat saved through the first-use step: the next verdict in the same session rates and names it', async () => {
   const store = new Map();
   globalThis.localStorage = {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)};
-  const out = join(await mkdtemp(join(tmpdir(), 'boat-first-use-')), 'brief.mjs'), root = new URL('..', import.meta.url).pathname;
+  const out = join(await testDirectory(test, 'boat-first-use-'), 'brief.mjs'), root = new URL('..', import.meta.url).pathname;
   await build({stdin: {resolveDir: root, loader: 'ts', contents: `
       export * from './web/brief/Brief.tsx';
       export {regionInfo} from './web/app/App.tsx';

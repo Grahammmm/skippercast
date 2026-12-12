@@ -7,8 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import util from 'node:util';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -21,7 +20,7 @@ const memory = () => { const m = new Map(); return {getItem: k => m.get(k) ?? nu
 let bundle;
 async function load() {
   if (bundle) return bundle;
-  const out = join(await mkdtemp(join(tmpdir(), 'rail-')), 'rail.mjs');
+  const out = join(await testDirectory(test, 'rail-'), 'rail.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {LayerRail, baseNote, baseOptions, shownBase} from './web/app/LayerRail.tsx';
@@ -432,7 +431,7 @@ test('MB-13: the menu writes the lists the rules say (press the rows)', async t 
 
 // SC2052-01: the rail reads the Spanish table installed after the bundle was imported (a fresh module graph, no prior install).
 test('rail_uses_late_catalogue', async () => {
-  const out = join(await mkdtemp(join(tmpdir(), 'rail-cold-')), 'rail.mjs');
+  const out = join(await testDirectory(test, 'rail-cold-'), 'rail.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {LayerRail} from './web/app/LayerRail.tsx';
@@ -465,7 +464,7 @@ const sourceOptions = html => [...html.matchAll(/<option(?: selected)? value="([
 const EN_SOURCES = [['off', 'Off'], ['wcofs', 'NOAA WCOFS forecast'], ['hfr-1', 'Observed HF radar · 1 km'], ['hfr-6', 'Observed HF radar · 6 km']];
 const ES_SOURCES = [['off', 'Desactivada'], ['wcofs', 'Pronóstico de NOAA WCOFS'], ['hfr-1', 'Observaciones de HF radar · 1 km'], ['hfr-6', 'Observaciones de HF radar · 6 km']];
 test('current_source_options_bilingual', async () => {
-  const out = join(await mkdtemp(join(tmpdir(), 'rail-src-')), 'rail.mjs');
+  const out = join(await testDirectory(test, 'rail-src-'), 'rail.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {CurrentSource} from './web/app/LayerRail.tsx';

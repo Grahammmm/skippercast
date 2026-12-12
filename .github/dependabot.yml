@@ -1,5 +1,5 @@
-# Weekly dependency updates. Minor and patch updates are grouped into one PR
-# per ecosystem; major updates arrive separately for review.
+# Weekly minor and patch updates are grouped by ecosystem, with a separate
+# group for the survey reader and decoder. Major updates arrive individually.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -16,6 +16,11 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # First match wins. laspy[lazrs] constrains the decoder version, so an
+      # incompatible pair should leave unrelated Python updates free to merge.
+      laspy-and-lazrs:
+        patterns: [laspy, lazrs]
+        update-types: [minor, patch]
       pip-minor-and-patch:
         update-types: [minor, patch]
 

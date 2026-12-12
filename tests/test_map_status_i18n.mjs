@@ -3,8 +3,7 @@
 // The bundle is built with esbuild; nothing is fetched.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -20,7 +19,7 @@ const plain = text => text.replace(/\s/g, ' ');   // ICU puts a no-break space i
 let bundle;
 async function load() {
   if (bundle) return bundle;
-  const out = join(await mkdtemp(join(tmpdir(), 'status-i18n-')), 'bundle.mjs');
+  const out = join(await testDirectory(test, 'status-i18n-'), 'bundle.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {LayerRail} from './web/app/LayerRail.tsx';

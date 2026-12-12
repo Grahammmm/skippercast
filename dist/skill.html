@@ -33,7 +33,11 @@
         runs) it reads &ldquo;not enough data yet&rdquo; and shows no percentage.
       </p>
       <div class="forecast-table-wrap" role="region" tabindex="0" aria-labelledby="skill-heading">
-        <div id="skill-rows"><p data-i18n="skill.loading">Loading the published scorecard…</p></div>
+        <div id="skill-rows">
+          <p hidden data-i18n="skill.loading">Loading the published scorecard…</p>
+          <p lang="en">If the table does not load, <a href="/data/forecast-skill.json">open the published scorecard (JSON)</a>.
+            <span lang="es">Si no se carga la tabla, <a href="/data/forecast-skill.json">abre el registro de aciertos publicado (JSON)</a>.</span></p>
+        </div>
         <noscript><p class="gap">This saved copy may be out of date. Check the <a href="/data/forecast-skill.json">published scorecard (JSON)</a> for updates. <span lang="es">Esta copia puede estar desactualizada. Consulta el archivo publicado para ver las actualizaciones.</span></p>
           <!--SKILL_RECORD-->
         </noscript>

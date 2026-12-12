@@ -3,8 +3,7 @@
 // FE-24's layers. Every request is answered by a fake fetch (offline); the boat and filter values are
 // synthetic, shaped as tests/test_fleet_layers.mjs's.
 import assert from 'node:assert/strict';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
@@ -122,7 +121,7 @@ test('the directory link shows only while the public port page answers, and send
 });
 
 test('the view: grounds and the AIS 2024 option for everyone; the form, "inferred from movement" and boat names only for the admitted admin', async () => {
-  const out = join(await mkdtemp(join(tmpdir(), 'fleet-view-')), 'view.mjs');
+  const out = join(await testDirectory(test, 'fleet-view-'), 'view.mjs');
   await build({stdin: {resolveDir: ROOT.pathname, loader: 'ts', contents: `
       export {Fleet} from './web/app/views/Fleet.tsx';
       export {Desktop} from './web/app/Desktop.tsx';

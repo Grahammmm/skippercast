@@ -54,6 +54,21 @@ test('the pages served at two paths each name one canonical; the map and private
   for (const page of ['admin.html', 'chat.html', 'my-data.html', 'upload.html']) assert.deepEqual(meta(read(page), 'name', 'robots'), ['noindex'], `${page} stays out of search`);
 });
 
+test('a map link still has a way out before the application starts', () => {
+  const html = read('app.html');
+  const entry = html.match(/<div id="app">\s*<main[^>]*>([\s\S]*?)<\/main>/)?.[1];
+  assert.ok(entry);
+  assert.match(entry, /interactive map needs JavaScript/);
+  assert.doesNotMatch(entry, /Loading|<noscript|<script|<form/);
+  assert.match(entry, /San Luis Obispo County/);
+  assert.match(entry, /reference area and hour/);
+  for (const path of ['/report', '/coverage', '/methodology', '/privacy', '/about#cost']) {
+    assert.ok(entry.includes('href="' + path + '"'), path);
+  }
+  assert.deepEqual(meta(html, 'name', 'robots'), ['noindex']);
+  assert.deepEqual(canonical(html), []);
+});
+
 test('the .html legal and research pages name one self-referencing canonical', () => {
   for (const page of ['terms.html', 'licenses.html', 'species-research.html'])
     assert.deepEqual(canonical(read(page)), [`${ORIGIN}/${page}`], page);

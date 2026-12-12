@@ -6,8 +6,7 @@
 import './helpers/spanish-ready.mjs';   // SC1407-09: the Spanish table, before the Spanish renders
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
@@ -23,7 +22,7 @@ setRegion(JSON.parse(readFileSync(new URL('../dist/regions/morro-bay/region.json
 let ui;
 async function components() {
   if (ui) return ui;
-  const out = join(await mkdtemp(join(tmpdir(), 'saved-spots-layer-')), 'layer.mjs');
+  const out = join(await testDirectory(test, 'saved-spots-layer-'), 'layer.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export * from './web/map/saved-spots.ts';

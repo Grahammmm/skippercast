@@ -22,7 +22,7 @@
       <h1 data-i18n="status.heading">Data status</h1>
       <h2 data-i18n="status.question">How fresh are the map layers?</h2>
       <p data-i18n="status.answer">Compare the last successful update with the interval for that source. A recent download can still contain an older observation, so check the time beside the reading.</p>
-      <p data-i18n-lead="status.intro">
+      <p hidden data-i18n-lead="status.intro">
         When a layer is missing or looks old, this page shows whether the data
         behind it was published on time. Each row is the last successful publish
         of a data source, how long it may go without one, and whether it is inside
@@ -30,7 +30,11 @@
       </p>
       <p><a data-i18n="status.nav.coverage" href="/coverage">Coverage map</a></p>
       <p><a href="/skill" data-i18n="status.nav.skill">Forecast skill: how often our forecast was right</a></p>
-      <div id="status-rows"><p data-i18n="status.loading">Loading the published feeds…</p></div>
+      <div id="status-rows">
+        <p hidden data-i18n="status.loading">Loading the published feeds…</p>
+        <p lang="en">If the table does not load, <a href="/report">check source times in the coastal report</a>.
+          <span lang="es">Si no se carga la tabla, <a href="/report">consulta las horas de las fuentes en el informe costero</a>.</span></p>
+      </div>
       <noscript><p><a href="/report">Check the coastal report and its source times</a>. The feed table needs JavaScript. <span lang="es">Esta página consulta las fuentes publicadas en tu navegador y necesita JavaScript.</span></p></noscript>
       <h2 data-i18n="status.notShown">What this page does not show</h2>
       <p data-i18n="status.notShownIntro">

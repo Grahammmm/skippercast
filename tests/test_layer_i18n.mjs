@@ -4,10 +4,9 @@
 // output is unchanged. LayerRail.tsx and Legend.tsx are bundled with esbuild; nothing is fetched.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp} from 'node:fs/promises';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {readdirSync, readFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -21,7 +20,7 @@ const CATALOGUE = JSON.parse(readFileSync(join(ROOT, 'catalog/app/strings.json')
 let bundle;
 async function load() {
   if (bundle) return bundle;
-  const out = join(await mkdtemp(join(tmpdir(), 'layer-i18n-')), 'bundle.mjs');
+  const out = join(await testDirectory(test, 'layer-i18n-'), 'bundle.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {LayerRail, baseNote, baseOptions} from './web/app/LayerRail.tsx';
@@ -287,7 +286,7 @@ test('dynamic_details_never_silently_dropped', async t => {
 let coldBundle;
 async function loadCold() {
   if (coldBundle) return coldBundle;
-  const out = join(await mkdtemp(join(tmpdir(), 'layer-cold-')), 'cold.mjs');
+  const out = join(await testDirectory(test, 'layer-cold-'), 'cold.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {LAYERS, layerCopy} from './web/map/layers.ts';

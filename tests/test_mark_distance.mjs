@@ -3,8 +3,7 @@
 // searched once after the paint, within ROUTE_BUDGET; no bearing; Shore and Spear unchanged; no line without an origin. Synthetic data, no network.
 import './helpers/spanish-ready.mjs';   // SC1407-09: the Spanish table, before the Spanish renders
 import assert from 'node:assert/strict';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
@@ -19,7 +18,7 @@ const ROOT = new URL('..', import.meta.url).pathname;
 let mod;
 async function load() {
   if (mod) return mod;
-  const out = join(await mkdtemp(join(tmpdir(), 'mark-distance-')), 'card.mjs');
+  const out = join(await testDirectory(test, 'mark-distance-'), 'card.mjs');
   await build({stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {MarkCard} from './web/app/MarkCard.tsx';
       export {pickRun} from './web/brief/WhereToLook.tsx';
