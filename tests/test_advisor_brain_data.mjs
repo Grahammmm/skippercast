@@ -28,7 +28,7 @@ const FIRST_SET = ['rockfish', 'lingcod', 'halibut', 'white-seabass', 'kelp-bass
 const DRIVERS = ['season', 'depth', 'habitat', 'water_temp', 'tide_current', 'light', 'bait', 'spawning', 'rules'];
 // Not species the advisor keys (no species page or fish-ID target yet): get_approach finds their cards by name
 // (answers/audience.ts cardFor, tests/test_advisor_audience.mjs); everything else must resolve to its own key.
-const NOT_YET_KEYED = new Set(['surfperch', 'striped-bass', 'jacksmelt', 'white-croaker']);
+const NOT_YET_KEYED = new Set(['surfperch', 'striped-bass', 'jacksmelt', 'white-croaker', 'leopard-shark', 'bat-ray']);
 const INTERNAL_HOSTS = /sportfishingreport|psmfc\.org|recfin/i;
 const NO_ODDS = /\d\s*%|\bodds\b|\bchances?\b|guarantee|hotspot|bite score/i;
 const CARD = new Map(CARDS.species.map(c => [c.id, c]));
@@ -113,8 +113,8 @@ test('playbook: every SkipperCast region is in exactly one region group', () => 
   assert.deepEqual([...grouped].sort(), [...regions].sort());
 });
 
-test('driver cards: the 10 first-set species, cabezon (wave 2 B5), kelp greenling (wave 2 kg), jacksmelt (wave 2 js), Pacific bonito (wave 2 bn) and white croaker (wave 2 wc), each with the nine drivers, sourced or saying what is missing', () => {
-  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling', 'jacksmelt', 'bonito', 'white-croaker']);
+test('driver cards: the 10 first-set species, cabezon (wave 2 B5), kelp greenling (wave 2 kg), jacksmelt (wave 2 js), Pacific bonito (wave 2 bn), white croaker (wave 2 wc), leopard shark and bat ray (wave 2 lb), each with the nine drivers, sourced or saying what is missing', () => {
+  assert.deepEqual(CARDS.species.map(c => c.id), [...FIRST_SET, 'cabezon', 'kelp-greenling', 'jacksmelt', 'bonito', 'white-croaker', 'leopard-shark', 'bat-ray']);
   for (const card of CARDS.species) {
     assert.deepEqual(Object.keys(card.drivers), DRIVERS, card.id);
     assert.ok(card.region_groups.length && card.region_groups.every(g => GROUPS.includes(g)), card.id);
@@ -330,4 +330,48 @@ test('the white croaker card matches the CDFW Enhanced Status Report read 2026-1
   assert.match(card.diet.not_measured.said, /^No measured stomach study of white croaker from Central California was reviewed\. CDFW summarises one gut-content study near waste discharges in outer Los Angeles Harbor \(Ware 1979; it gives no sampling years\)/);
   assert.match(card.diet.not_measured.said, /crustaceans \(amphipods and copepods most\) and polychaete worms, each a little under half/);
   assert.equal(JSON.stringify(card).includes('%'), false);
+});
+
+// Wave 2 lb (AGE-2378): the leopard shark and bat ray cards, typed from CDFW's Species-at-a-Glance pages, the 2001
+// California's Living Marine Resources leopard shark chapter and CDFW's leopard shark Status of the Fisheries chapter,
+// all re-read 2026-12-12.
+test('the leopard shark and bat ray cards match the CDFW pages read 2026-12-12, and say what no source gave', () => {
+  const LS_GLANCE = 'https://marinespecies.wildlife.ca.gov/leopard-shark/false/', LS_SFR = 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410';
+  const LS_CLMR = 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290', BR_GLANCE = 'https://marinespecies.wildlife.ca.gov/bat-ray/false/';
+  for (const id of ['leopard-shark', 'bat-ray']) {
+    const card = CARD.get(id), d = name => card.drivers[name];
+    // Rules keys with no species page yet (asked of AGE-915): the card is found by name; SHORE_FISH carries the key.
+    assert.deepEqual([card.advisor_key, card.regulations_ref, card.region_groups], [null, null, ['North', 'Central', 'South']], id);
+    // No peak catch months, light advice or bait in any source read: each says so, and no season, timing or bait line is made.
+    for (const name of ['season', 'water_temp', 'light', 'bait']) assert.equal(d(name).value, null, `${id} ${name}`);
+    assert.match(d('season').missing, /^No source we reviewed gives peak catch months/, id);
+    assert.deepEqual(card.diet.measured, [], id);
+    assert.equal(JSON.stringify(card).includes('%'), false, id);
+  }
+  const ls = name => CARD.get('leopard-shark').drivers[name], br = name => CARD.get('bat-ray').drivers[name];
+  // "seasonally abundant in central and northern California bays and estuaries, but leave for the open coast in the winter months"
+  assert.match(ls('season').missing, /seasonally abundant in bays and estuaries and leave for the open coast in winter/);
+  // "primarily in shallow water areas less then 60 feet"; "rarely found in water more than ... 65 feet"; "as deep as ... 300 feet"
+  assert.deepEqual(ls('depth').fit.ft, [0, 60]);
+  assert.deepEqual(new Set(ls('depth').sources), new Set([LS_SFR, LS_GLANCE]));
+  // "abundant in bays and along sandy beaches of southern and central California"; shore 44 percent (survey), 41 percent
+  // (1980s central California tagging); private boats 55 percent. Said in words.
+  assert.match(ls('habitat').value, /abundant in bays and along sandy beaches of central and southern California/);
+  assert.match(ls('habitat').value, /Shore anglers land a little under half of the sport catch and private boats most of the rest/);
+  // "known to move out and in with the tides to feed over shallow tidal mudflats": movement, not catch, and with no light
+  // advice the timing never applies it.
+  assert.match(ls('tide_current').value, /^Bay tracking, not catch studies/);
+  assert.equal(ls('tide_current').fit, undefined);
+  // "Birth apparently takes place from March through July."
+  assert.deepEqual(ls('spawning').fit.months, [3, 4, 5, 6, 7]);
+  assert.deepEqual(CARD.get('leopard-shark').diet.not_measured.sources, [LS_CLMR, LS_GLANCE]);
+  // "Shallow Sandy Environment from the surface to depths of 150 feet."; "Taken statewide primarily in bays and estuaries
+  // but also on the open coast."; "Mating takes place during the summer months and the young are born alive, apparently the
+  // following summer" (no month numbers, so no fit).
+  assert.deepEqual(br('depth').fit.ft, [0, 150]);
+  assert.match(br('habitat').value, /^Shallow sandy bottom\. Taken all along the coast, mostly in bays and estuaries but also on the open coast/);
+  assert.equal(br('spawning').fit, undefined);
+  assert.equal(br('tide_current').value, null);
+  assert.deepEqual(new Set(['depth', 'habitat', 'spawning'].flatMap(n => br(n).sources)), new Set([BR_GLANCE]));
+  assert.match(CARD.get('bat-ray').diet.not_measured.said, /in bays and sloughs clams, oysters, shrimp and crabs, and on the open coast abalones and other snails\.$/);
 });
