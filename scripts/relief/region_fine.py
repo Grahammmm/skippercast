@@ -213,6 +213,9 @@ def job_for(region, out, args, phase='tiles'):
     # One combined build per region (AGE-2225): tiles also get the pinned NOAA water, so the fine
     # relief ends at the official shoreline. Every phase carries it, so a resumed chain matches.
     argv.append('--shore-edge')
+    # The select spacing check also needs the chosen set, even when stopping before contours.
+    if contour_set := getattr(args, 'contour_set', None):
+        argv += ['--contour-set', contour_set]
     # Survey layers run from package on (survey_detail/survey_gap, then inventory). Only these two phases
     # carry --survey, so tiles/contours jobs queued before it keep their receipts; contours does not rebuild.
     survey = getattr(args, 'survey', 'none')
@@ -226,7 +229,9 @@ def job_for(region, out, args, phase='tiles'):
         argv += ['--qa-support', args.qa_support]
     argv = [str(value) for value in argv]
     job = {'owner': 'AGE-2115', 'cwd': str(ROOT), 'argv': argv}
-    if phase == 'tiles':
+    # A full metre build can take hours. Preserve the legacy trial's job shape
+    # without taking the queue's <= 60 minute preview slot for a metre build.
+    if phase == 'tiles' and not contour_set:
         job['short'] = {'est_min': 60, 'kind': 'trial'}
     return job
 
@@ -319,6 +324,9 @@ def main(argv=None):
     p.add_argument('region')
     p.add_argument('--out', required=True)
     p.add_argument('--inputs', required=True)
+    p.add_argument('--contour-set', choices=('m-v1',),
+                   help='request metre contours on every phase, including the first spacing check. '
+                        'Keep this choice unchanged when advancing the same OUT.')
     p.add_argument('--node', default=str(DEFAULT_NODE), help='Node executable for envelope shots')
     p.add_argument('--shots-camera', nargs=2, metavar=('LON', 'LAT'))
     p.add_argument('--exclude-source', action='append', default=[], metavar='REGISTRY_ID',
@@ -342,6 +350,7 @@ def main(argv=None):
             raise ValueError('--prior-cwd must be an absolute path')
         _, args = validate(a.region, out, record)
         args.node, args.shots_camera = a.node, a.shots_camera
+        args.contour_set = a.contour_set
         args.exclude_source = excludes_for(a.region, a.exclude_source, a.keep_source, a.served_out)
         args.survey = a.survey or default_survey(a.region, out)
         jobs = [job_for(a.region, out, args, phase) for phase in PHASES]
