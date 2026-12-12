@@ -320,6 +320,86 @@ def test_metre_keeps_an_option_just_below_18_and_rewards_distinct_shallow_depths
     assert list(order) == [(1, 0), (3, 0)]
 
 
+def test_metre_keeps_a_line_at_the_same_phone_centre_between_16_and_18(morro_pair, monkeypatch):
+    ctx, original, _ = morro_pair
+    earlier, middle, final, other, previous = original['features']
+    # A z18 tile centre lands between z17 centres. The first line leaves
+    # the screen before the final line is eligible. The middle one crosses
+    # this same camera at 17 but it is already off screen by 17.99.
+    unit = 360 / (512 * 2**17)
+    centre = (64.5 * 512) * unit
+
+    def segment(dx):
+        x = centre + dx * unit
+        return [[x, .4], [x, .401]]
+
+    stub = [[.1, .1], [.1, .2]]
+    local = segment(-310)
+    for f, depth, level, lines in ((earlier, 60, 16, [segment(620)]),
+                                   (middle, 80, 17, [stub, local]),
+                                   (final, 50, 18, [segment(0)]),
+                                   (other, 5, 18, [stub, segment(4864)])):
+        _metre_feature(f, level)
+        f['properties']['depth_m'] = depth
+        f['geometry']['coordinates'] = lines
+    previous['properties'].update(tier='z13', minzoom=13)
+    previous['properties'].pop('maxzoom', None)
+    previous['geometry']['coordinates'] = [segment(0), segment(4864)]
+    prior = contours._with_features(original, [previous])
+    full = contours._with_features(original, [earlier, middle, final, other])
+    full['provenance'].update(set=dc.M_V1, units='m')
+    # Freeze the earlier whole-line fit. Its last slot can hold one of the
+    # two optional lines. A shallow line is useful, but loses the zoom step.
+    monkeypatch.setattr(contours, '_metre_order', lambda *_: [(1, 1), (3, 1)])
+    slot = min(len(_encoded(f['geometry']['coordinates'][1])) for f in (middle, other))
+    cap = len(_encoded(full)) + contours._stamp_bytes(full) - slot
+    monkeypatch.setattr(dc, 'size_budgets', lambda _: (cap, cap))
+    args = full, ctx.contour_job[1], ctx.contour_view
+    held = contours._selected_pair(*args)
+    result, overview, *_ = contours._selected_pair(*args, prior=prior)
+
+    def visible(document, zoom):
+        return [p['depth_m'] for f in document['features'] if (p := f['properties'])['minzoom'] <= zoom
+                for line in f['geometry']['coordinates'] if abs(line[0][0] - centre) < 195 * unit * 2**(18 - zoom)]
+
+    assert overview == held[1]
+    assert [visible(held[0], z) for z in (16, 17, 18)] == [[60], [80], [50]]
+    assert [visible(result, z) for z in (16, 17, 18)] == [[60], [80], [50]]
+    assert result == held[0] and len(_encoded(result)) + contours._stamp_bytes(full) <= cap
+
+
+def test_metre_tight_fit_protects_a_previous_view_but_accepts_a_cheaper_whole_crossing(morro_pair):
+    ctx, original, _ = morro_pair
+    features = original['features'][:4]
+    previous = original['features'][4]
+    lines = []
+    for feature, column in zip(features, (64, 64, 72, 80)):
+        _metre_feature(feature, 18)
+        feature['properties']['depth_m'] = 25
+        longitude = (column + .5) * 360 / 2**17
+        line = [[longitude, .4], [longitude, .401]]
+        if not lines:
+            line.insert(1, [longitude, .4005])
+        feature['geometry']['coordinates'] = [line]
+        lines.append(line)
+    previous['properties'].update(tier='z13', minzoom=13)
+    previous['properties'].pop('maxzoom', None)
+    previous['geometry']['coordinates'] = lines[1:]
+    old = contours._with_features(original, [previous])
+    pier = ctx.contour_view['pier_view']['contours_tier']
+    bands = {0: [(i, 0) for i in range(4)]}
+
+    def first(former, available):
+        def cost(i, j):
+            return (240, 180, 150, 200)[i]
+
+        return next(contour_detail.preferred(old, pier, features, bands, set(), cost, available, former))
+
+    assert first([], 300) == (2, 0)
+    assert first([(0, 0)], 300) == (1, 0)
+    assert first([(0, 0)], 5000) == (2, 0)
+
+
 def test_metre_single_expensive_crossing_cannot_monopolise_a_tight_fit(morro_pair):
     ctx, original, _ = morro_pair
     deep, shallow, previous = original['features'][:3]

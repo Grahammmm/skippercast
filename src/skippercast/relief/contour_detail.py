@@ -24,10 +24,14 @@ def _point(lon, lat, *_):
             _TILES * (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2)
 
 
-def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZOOM):
-    """Projected length inside each screen. Long segments may cross screens with no vertex in them."""
+def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZOOM, span=1):
+    """Projected length in CSS pixels at each camera, including segments with neither endpoint inside.
+
+    Zoom sets the centre grid. A span of two doubles the geographic footprint at those exact
+    centres and halves the projected length, as when zooming out one level without panning.
+    """
     lengths = defaultdict(float)
-    width, height = (256, 256) if tiles else (195, height)
+    width, height = (256, 256) if tiles else (195 * span, height * span)
     offset = .5 if step > 1 else 0
     scale = step * 2**(zoom - _ZOOM)
     margin, radius = .5 - width * step / 512, height * step / 512
@@ -38,7 +42,7 @@ def _screens(line, targets=None, *, tiles=False, height=_PHONE, step=1, zoom=_ZO
         x, y = _point(*vertex)
         x, y = x * scale + offset, y * scale + offset
         dx, dy = x - x0, y - y0
-        length = math.hypot(dx, dy) * 512 / step
+        length = math.hypot(dx, dy) * 512 / (step * span)
         if not length:
             continue
         # Clip to each column first, then visit just the rows inside that slice.
@@ -84,9 +88,11 @@ def _previous(prior, pier, *, height, step, zoom, level):
     return targets
 
 
-def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=_ZOOM, level=None):
+def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=_ZOOM, level=None, span=1, target=100):
     level = zoom if level is None else level
-    previous = _previous(prior, pier, height=height, step=step, zoom=zoom, level=level)
+    # When zooming out, keep the original phone centre even if the old
+    # line lay outside its narrower open band at maximum zoom.
+    previous = _previous(prior, pier, height=_PHONE if span > 1 else height, step=step, zoom=zoom, level=level)
     if not previous:
         return
     fixed, candidates = defaultdict(float), defaultdict(dict)
@@ -96,7 +102,7 @@ def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=
             if feature['properties']['minzoom'] > level:
                 continue
             line = feature['geometry']['coordinates'][j]
-            lengths = _screens(line, previous, height=height, step=step, zoom=zoom)
+            lengths = _screens(line, previous, height=height, step=step, zoom=zoom, span=span)
             if (i, j) in kept:
                 for screen, length in lengths.items():
                     fixed[screen] += length
@@ -107,12 +113,15 @@ def _options(prior, pier, features, bands, kept, *, height=_PHONE, step=1, zoom=
         # Prefer a visible stretch over a grazing crossing. If all parts
         # are shorter, keep the best available opportunity.
         centre = step == 1 or all(k % step == step // 2 for k in screen)
-        floor = min(16 if centre else 8, max(options.values()))
-        if fixed[screen] < floor:
+        # At intermediate zooms spend first on an empty view. Prefer
+        # a substantial line if affordable, with a shorter fallback.
+        standard = 16 if centre else 8
+        floor = min(target if span > 1 and height == _PHONE else standard, max(options.values()))
+        if fixed[screen] < (min(1, floor) if span > 1 else floor):
             yield screen, [part for part, length in options.items() if length >= floor]
 
 
-def preferred(prior, pier, features, bands, kept, cost, available):
+def preferred(prior, pier, features, bands, kept, cost, available, former=()):
     """Rank optional whole parts. These are priorities, never coverage requirements.
 
     At maximum zoom, heavily favour a first line at an old phone centre.
@@ -144,15 +153,28 @@ def preferred(prior, pier, features, bands, kept, cost, available):
                 pans[part][height, screen] = weight
     tight = sum(cost(*part) for part in sorted(sole)) > available * 7 / 8
     central = 2048 if tight else 131072
+    # Under pressure protect a view the initial fit already served.
+    # This bonus follows the view, so any eligible whole part can win.
+    previous = set(former) if tight else set()
     for height, screen, parts in centres:
+        multiplier = 1 if previous.isdisjoint(parts) else 16
         for part in parts:
-            pans[part][height, screen] = central if height == _PHONE else central // 4
-    # Just before the final zoom threshold the same places still need
-    # lines eligible at 17. Approximate the limiting footprint at 18.
-    for height in (_PHONE, _PEEK):
-        for screen, parts in _options(prior, pier, features, bands, kept, height=height, level=17):
-            for part in parts:
-                pans[part][height, 17, screen] = 512
+            pans[part][height, screen] = multiplier * (central if height == _PHONE else central // 4)
+    # Hold the camera at each maximum-zoom phone centre as the user
+    # zooms out. Sampling only the lower zooms' own tile centres misses
+    # these views. A wider footprint covers more cameras, so scale its
+    # influence down with area. Keep each zoom's vote distinct.
+    for view in (17.99, 17.5, 17, 16, 15):
+        level = int(view)
+        for height in (_PHONE, _PEEK):
+            for screen, parts in _options(prior, pier, features, bands, kept, height=height,
+                                          level=level, span=2**(_ZOOM - view),
+                                          target=16 if tight else 100):
+                weight = (1024 if height == _PHONE else 512) // 4**(17 - level)
+                if not previous.isdisjoint(parts):
+                    weight *= 16
+                for part in parts:
+                    pans[part][height, view, screen] = weight
     for zoom in (15, 16, 17):
         for screen, parts in _options(prior, pier, features, bands, kept, height=_PEEK, zoom=zoom):
             for part in parts:
@@ -180,7 +202,9 @@ def _steps(line, depth, zoom, long):
         if pixels >= 1:
             yield (15, i, j, None), 16384
         if pixels >= 11:
-            yield (15, i, j, depth), 128
+            # Balance the additional camera votes with distinct metre
+            # steps at the widest scale where those steps are useful.
+            yield (15, i, j, depth), 192
         if pixels >= 100:
             long.append((15, i, j))
 
