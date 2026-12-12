@@ -1138,6 +1138,71 @@ def test_pressure_wait_is_bounded(box, capsys, monkeypatch):
     assert 'refused before mosaic (after waiting 300 s): cpu-pressure' in capsys.readouterr().out
 
 
+def test_fine_night_needs_the_queue_parent_and_the_running_job_it_admitted(box):
+    work = box.root / 'agent-work'
+    dest = work / 'local-queue/running/age2585-fine-morro-bay-tiles.20261211T200000.json'
+    dest.parent.mkdir(parents=True)
+    argv = [str(work / 'tools/venv-pr816/bin/python'), 'scripts/relief/run_region.py', 'morro-bay',
+            '--out', '/out/fine-morro-bay', '--through', 'tiles', '--shore-edge']
+    end = int(RR.datetime.fromisoformat('2026-12-12T07:00:00-08:00').timestamp())
+    job = dict(owner='AGE-2115', argv=argv, cwd=os.getcwd(), pid=456, fine_night=dict(cpu_below=40, until=end))
+    dest.write_text(json.dumps(job))
+    parent = box.proc / '456/cmdline'
+    parent.parent.mkdir()
+    command = ['python', '-B', str(work / 'bin/local_queue.py'), 'exec', str(dest), '--fine-night',
+               'a' * 64, '40', str(end)]
+    parent.write_bytes(('\0'.join(command) + '\0').encode())
+    assert RR.fine_admission(box.cfg, work, 456, argv) == (40, end)
+    assert RR.fine_admission(box.cfg, work, 123, argv) is None
+    assert RR.fine_admission(box.cfg, work, 456, argv + ['--dry-run']) is None
+    for change in [dict(pid=123), dict(cwd='/elsewhere'), dict(owner='AGE-1'), dict(fine_night=None)]:
+        dest.write_text(json.dumps({**job, **change}))
+        assert RR.fine_admission(box.cfg, work, 456, argv) is None
+    dest.write_text(json.dumps(job))
+    parent.write_bytes(('\0'.join(command[:5]) + '\0').encode())
+    assert RR.fine_admission(box.cfg, work, 456, argv) is None
+
+
+@pytest.mark.parametrize('admitted,clock,rc', [
+    (True, '2026-12-12T06:59:59-08:00', 0),
+    (False, '2026-12-12T06:59:59-08:00', RR.EXIT_REFUSED),
+    (True, '2026-12-12T07:00:00-08:00', RR.EXIT_REFUSED),
+])
+def test_fine_pressure_through_the_real_runner(box, admitted, clock, rc):
+    box.cfg.clock = lambda: RR.datetime.fromisoformat(clock)
+    if admitted:
+        box.cfg.fine_night = (40, int(RR.datetime.fromisoformat('2026-12-12T07:00:00-08:00').timestamp()))
+    box.pressure_cpu.write_text('some avg60=30.00\n')
+    assert box.run(through='tiles') == rc
+    assert box.ran() == (['select', 'mosaic', 'tiles'] if rc == 0 else [])
+
+
+def test_fine_night_only_changes_cpu_and_priority_until_seven(box):
+    cfg = box.cfg
+    cfg.prefix = RR.Config().prefix  # the stub box normally executes its test stages directly
+    end = int(RR.datetime.fromisoformat('2026-12-12T07:00:00-08:00').timestamp())
+    cfg.clock = lambda: RR.datetime.fromisoformat('2026-12-11T20:00:00-08:00')
+    box.pressure_cpu.write_text('some avg60=39.99\n')
+
+    def failed():
+        return {name for name, ok, _ in RR.check_guards(cfg, box.out, None) if not ok}
+
+    assert failed() == {'cpu-pressure'}
+    cfg.fine_night = (40, end)
+    assert not failed()
+    assert RR.stage_command(cfg, 'tiles', 'morro-bay', box.out)[:3] == ['ionice', '-c3', cfg.python]
+    box.pressure_cpu.write_text('some avg60=40.00\n')
+    box.free['/'] = 250 * RR.GB - 1
+    box.free['/mnt/agentorange-backup'] = 400 * RR.GB - 1
+    box.local_stop.touch()
+    assert failed() == {'cpu-pressure', 'disk-root', 'disk-backup', 'stop-file'}
+    box.pressure_cpu.write_text('some avg60=30.00\n')
+    for when in ['2026-12-11T19:59:59-08:00', '2026-12-12T07:00:00-08:00', '2026-12-12T20:00:00-08:00']:
+        cfg.clock = lambda when=when: RR.datetime.fromisoformat(when)
+        assert RR.stage_prefix(cfg) == ('nice', '-n', '19', 'ionice', '-c3')
+        assert 'cpu-pressure' in failed()
+
+
 def test_own_stop_file_ends_a_pressure_wait(box, monkeypatch):
     # Contract: a lane can still stop a waiting run with its own stop file (exit 6, not 3).
     trip_pressure_before_mosaic(box, monkeypatch)

@@ -49,7 +49,9 @@ SHA-256 checked as a group before any stage, even if the chain stops early. Path
 same working-directory and ~ rules as flags. Use flags only for values not set by the record
 (null metadata does not set an option). Dry runs report the record digest and each file verdict.
 
-Each stage is a subprocess under ``nice -n 19 ionice -c3``. The run stops at the first stage
+Each stage normally runs under ``nice -n 19 ionice -c3``. A native fine job admitted overnight by
+the host queue keeps idle I/O but inherits normal CPU priority and that admission's CPU limit
+(at most 40%) until 07:00 Pacific. The run stops at the first stage
 that exits non-zero, names that stage and its code, and exits with the same code (a code
 outside 1-255 becomes 1). Exit code 2 from ``region.py`` (unknown stage: its module is not on
 main yet) is reported as "not available" and stops the run there.
@@ -144,6 +146,7 @@ import stat
 import subprocess
 import sys
 import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 if __package__:
     from .morro_stage_preview import terrain_only
@@ -301,6 +304,50 @@ class Config:
     clock: object = field(default=lambda: datetime.now(timezone.utc))
     spacing_check: object = field(default=unpinned_spacing)
     node_modules: Path = Path(__file__).resolve().parents[2] / 'node_modules'  # this checkout's, as shots resolves it
+    fine_night: tuple | None = None  # (CPU pressure threshold, exclusive end epoch) from the local queue only
+
+
+def fine_admission(cfg, work, parent, argv):
+    """Honor only a live local_queue exec's matching running record. There is no runner flag or
+    environment override for the exception. Old queues, wrappers and ambiguous launches stay ordinary."""
+    try:
+        cmd = (Path(cfg.proc_root) / str(parent) / 'cmdline').read_bytes().rstrip(b'\0').decode().split('\0')
+        if (len(cmd) != 9 or cmd[1:4] != ['-B', str(work / 'bin/local_queue.py'), 'exec']
+                or cmd[5] != '--fine-night' or not re.fullmatch('[0-9a-f]{64}', cmd[6])):
+            return None
+        receipt = Path(cmd[4])
+        if (receipt.parent != work / 'local-queue/running' or receipt.is_symlink()
+                or len(argv) < 8 or argv[:2] != [str(work / 'tools/venv-pr816/bin/python'), 'scripts/relief/run_region.py']
+                or not REGION_ID.fullmatch(argv[2]) or argv[3] != '--out' or not Path(argv[4]).name.startswith('fine-')
+                or argv[5] != '--through' or argv[6] not in ('tiles', 'contours', 'package', 'envelope')
+                or '--shore-edge' not in argv
+                or not re.fullmatch(rf'age2585-fine-{argv[2]}-{argv[6]}\.\d{{8}}T\d{{6}}(?:-\d+)?\.json', receipt.name)):
+            return None
+        job = json.loads(receipt.read_text(encoding='utf-8'))
+        cpu, until = int(cmd[7]), int(cmd[8])
+        if (isinstance(job, dict) and job.get('owner') == 'AGE-2115' and job.get('pid') == parent
+                and job.get('cwd') == os.getcwd() and job.get('argv') == argv
+                and job.get('fine_night') == {'cpu_below': cpu, 'until': until} and 25 < cpu <= 40):
+            return cpu, until
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def night_active(cfg):
+    """Recheck at every pressure poll and child launch. An admission cannot carry into another night."""
+    if cfg.fine_night is None:
+        return False
+    try:
+        now = cfg.clock().astimezone(ZoneInfo('America/Los_Angeles'))
+        remaining = cfg.fine_night[1] - now.timestamp()
+        return (now.hour >= 20 or now.hour < 7) and 0 < remaining <= 12 * 3600  # fall DST transition
+    except (OSError, ValueError, ZoneInfoNotFoundError):
+        return False
+
+
+def stage_prefix(cfg):
+    return ('ionice', '-c3') if night_active(cfg) else cfg.prefix
 
 
 SHOTS_PACKAGES = ('@playwright/test', 'esbuild')  # what scripts/relief/qa_shots.mjs imports
@@ -456,7 +503,7 @@ def stage_argv(stage, region, out, extra=None):
 
 
 def stage_command(cfg, stage, region, out, extra=None):
-    return [*cfg.prefix, cfg.python, str(cfg.region_py), stage, *stage_argv(stage, region, out, extra)]
+    return [*stage_prefix(cfg), cfg.python, str(cfg.region_py), stage, *stage_argv(stage, region, out, extra)]
 
 
 def steps_through(through, extra):
@@ -650,8 +697,9 @@ def check_guards(cfg, out, norm, inputs=(), *, basemap=None):
     checks.append(('stop-file', not stops, '; '.join(stops) or 'none present'))
     try:
         pressure = cpu_some_avg60(cfg.proc_root)
-        checks.append(('cpu-pressure', pressure < cfg.cpu_pressure_max,
-                       f'some avg60 {pressure:g}% (refuse at >= {cfg.cpu_pressure_max:g}%)'))
+        limit = cfg.fine_night[0] if night_active(cfg) else cfg.cpu_pressure_max
+        checks.append(('cpu-pressure', pressure < limit,
+                       f'some avg60 {pressure:g}% (refuse at >= {limit:g}%)'))
     except (OSError, ValueError) as exc:
         checks.append(('cpu-pressure', False, f'cannot read some avg60: {exc}'))
     for name, path, floor, must_mount in (('disk-root', cfg.root_path, cfg.root_floor, False),
@@ -1216,7 +1264,7 @@ def run_chain(cfg, region, out, norm, through, extra, inputs, basemap):
 
 
 def print_r8_packet(cfg, region, out):
-    command = [*cfg.prefix, cfg.python, '-B', str(cfg.r8_packet_py), '--out', str(out), region]
+    command = [*stage_prefix(cfg), cfg.python, '-B', str(cfg.r8_packet_py), '--out', str(out), region]
     try:
         result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace')
     except OSError as exc:
@@ -1467,6 +1515,11 @@ def main(argv=None, cfg=None):
         finally:
             sys.dont_write_bytecode = previous
     try:
+        if argv is None and os.environ.get('MAPRUN') == '1':
+            cfg.fine_night = fine_admission(cfg, Path.home() / 'agent-work', os.getppid(), [sys.executable, *sys.argv])
+            if night_active(cfg):
+                say(f'run_region: fine night admission until {cfg.fine_night[1]}, '
+                    f'CPU pressure below {cfg.fine_night[0]}%, nice {os.getpriority(os.PRIO_PROCESS, 0)}, idle I/O')
         return run_chain(cfg, args.region, out, norm, args.through, extra, inputs, args.basemap)
     except KeyboardInterrupt:
         say('run_region: interrupted')
