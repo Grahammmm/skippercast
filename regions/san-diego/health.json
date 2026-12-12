@@ -1,0 +1,1 @@
+{"region_id":"san-diego","generated_at":"2026-12-12T13:29:42Z","status":"degraded","critical_available":true,"sources_ok":42,"sources_total":46,"issues":["chlorophyll","acspo-sst","goes-sst","gliders"]}
