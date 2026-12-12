@@ -1163,6 +1163,20 @@ def test_fine_night_needs_the_queue_parent_and_the_running_job_it_admitted(box):
     assert RR.fine_admission(box.cfg, work, 456, argv) is None
 
 
+@pytest.mark.parametrize('admitted,clock,rc', [
+    (True, '2026-12-12T06:59:59-08:00', 0),
+    (False, '2026-12-12T06:59:59-08:00', RR.EXIT_REFUSED),
+    (True, '2026-12-12T07:00:00-08:00', RR.EXIT_REFUSED),
+])
+def test_fine_pressure_through_the_real_runner(box, admitted, clock, rc):
+    box.cfg.clock = lambda: RR.datetime.fromisoformat(clock)
+    if admitted:
+        box.cfg.fine_night = (40, int(RR.datetime.fromisoformat('2026-12-12T07:00:00-08:00').timestamp()))
+    box.pressure_cpu.write_text('some avg60=30.00\n')
+    assert box.run(through='tiles') == rc
+    assert box.ran() == (['select', 'mosaic', 'tiles'] if rc == 0 else [])
+
+
 def test_fine_night_only_changes_cpu_and_priority_until_seven(box):
     cfg = box.cfg
     cfg.prefix = RR.Config().prefix  # the stub box normally executes its test stages directly
