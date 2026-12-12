@@ -114,7 +114,7 @@ def test_render_certified_zoom_requires_every_core_cell_and_never_opens_substrat
         assert metadata[1][zoom]['omitted_uncertified'] > 0
 
 
-def test_native_paint_stays_inside_mosaic_land_mask(tmp_path):
+def test_native_paint_stays_inside_mosaic_land_mask(tmp_path, monkeypatch):
     # Native water can straddle a coarser mosaic shoreline. Native alpha alone
     # must not let that water paint over mosaic land or missing evidence.
     np = pytest.importorskip('numpy')
@@ -132,7 +132,20 @@ def test_native_paint_stays_inside_mosaic_land_mask(tmp_path):
     native = _grid(rio, tmp_path / 'native.tif', np.full((420, 420), -1, dtype='float32'), (-60, 360), 1)
     row = dict(id='synthetic', resolution_m=1, path=str(native), max_zoom=15)
     bounds = transform_bounds('EPSG:3310', 'EPSG:4326', 5, 5, 295, 295, densify_pts=21)
+    # A full float mosaic per destination tile makes regional assembly scale with
+    # the product of the source area and the tile count. Keep one evidence band.
+    bands = []
+
+    def observe(src, *args, **kwargs):
+        if isinstance(src, np.ndarray):
+            assert (src.shape, src.dtype) != (mosaic.shape, mosaic.dtype), 'full float mosaic submitted again'
+        elif src.ds.shape == mosaic.shape and src.ds.count == 1 and src.ds.dtypes[0] == 'uint8':
+            bands.append(src.ds)
+        return reproject(src, *args, **kwargs)
+
+    monkeypatch.setattr(rio.warp, 'reproject', observe)
     tiles._render(bg, tmp_path / 'native.json', [row], bounds, tmp_path, 'synthetic', style.load().view('baked'))
+    assert len(bands) >= 2 and all(ds is bands[0] and ds.closed for ds in bands)
 
     water_paint = {14: 0, 15: 0}
     land_paint = missing_paint = 0
@@ -154,6 +167,35 @@ def test_native_paint_stays_inside_mosaic_land_mask(tmp_path):
             water_paint[z] += np.count_nonzero(opaque & finite & (evidence <= 3))
     assert land_paint == missing_paint == 0, (land_paint, missing_paint, water_paint)
     assert water_paint[14] > 0 and water_paint[15] > 0, water_paint
+
+
+def test_mask_band_matches_float_evidence_at_every_tile_pixel(tmp_path):
+    np = pytest.importorskip('numpy')
+    rio = pytest.importorskip('rasterio')
+    from rasterio.warp import Resampling, reproject, transform
+
+    builder = tiles._builder()
+    # Span two write blocks, a jagged shore, the inclusive +3 m cutoff and holes.
+    pattern = np.array([-40, 0, 3, 3.01, 10, np.nan, builder.NODATA], dtype='float32')
+    raw = np.resize(pattern, (1029, 259))
+    path = _grid(rio, tmp_path / 'depth.tif', raw, (-1300, 5150), 10)
+    with rio.open(path) as ds:
+        bg = tiles._depth(ds, None, builder)
+        bg[~np.isfinite(bg)] = builder.NODATA
+        with tiles._evidence_band(bg, ds, builder) as band:
+            assert np.array_equal(band.ds.read(1), bg != builder.NODATA)
+            for z, northing in ((10, 0), (13, 0), (15, -5120), (17, 5140)):
+                (lon,), (lat,) = transform(ds.crs, 'EPSG:4326', [0], [northing])
+                xs, ys = builder.tile_range((lon, lat, lon, lat), z)
+                key = z, xs.start, ys.start
+                expected = np.full((256, 256), builder.NODATA, dtype=bg.dtype)
+                reproject(bg, expected, src_transform=ds.transform, src_crs=ds.crs,
+                          dst_transform=builder.tile_grid(*key, pad=0)[0], dst_crs='EPSG:3857',
+                          src_nodata=builder.NODATA, dst_nodata=builder.NODATA,
+                          resampling=Resampling.nearest, tolerance=0)
+                actual = tiles._mosaic_evidence(band, *key, builder)
+                assert np.array_equal(actual, expected != builder.NODATA)
+                assert actual.any() and not actual.all()
 
 
 def test_morro_bay_mosaic_water_uses_unshaded_depth_ramp(tmp_path):
