@@ -342,6 +342,44 @@ def test_metre_single_expensive_crossing_cannot_monopolise_a_tight_fit(morro_pai
     assert first(1100) == (1, 0)
 
 
+def test_metre_reprices_siblings_only_when_the_first_part_is_accepted(morro_pair):
+    _, original, _ = morro_pair
+    features = [_metre_feature(f, 17) for f in original['features'][:2]]
+    for f in features:
+        f['properties']['depth_m'] = 25
+    choices = [(0, 0), (0, 1), (1, 0)]
+    bids = {part: {part: 1} for part in choices}
+    kept = set()
+
+    def price(i, j):
+        if i:
+            return 200
+        return 100 if j == 0 or (0, 0) in kept else 400
+
+    assert list(contour_detail._remaining(features, {0: choices}, kept, price, bids)) == [
+        (0, 0), (1, 0), (0, 1)]
+    order = contour_detail._remaining(features, {0: choices}, kept, price, bids)
+    assert next(order) == (0, 0)
+    kept.add((0, 0))
+    assert list(order) == [(0, 1), (1, 0)]
+
+
+def test_metre_long_steps_prefer_one_affordable_adjacent_pair_per_tile(morro_pair):
+    _, original, _ = morro_pair
+    # 200+ px per depth at z18, in one tile. Depth 5 is cheaper but
+    # has no neighbour. The 1 m part already in the file makes 2 m a
+    # better choice here than 3 m. A short 4 m part cannot help 5 m.
+    features = [_metre_feature(f, 18) for f in original['features']]
+    for f, d in zip(features, (1, 2, 3, 4, 5)):
+        f['properties']['depth_m'] = d
+        y = .001 + d * .0001
+        f['geometry']['coordinates'] = [[[.0005, y], [.0007 if d == 4 else .0018, y]]]
+    bands = {0: [(i, 0) for i in range(5)]}
+    costs = [0, 150, 120, 90, 60]
+    order = contour_detail._remaining(features, bands, {(0, 0)}, lambda i, j: costs[i], {})
+    assert next(order) == (1, 0)
+
+
 def test_metre_projected_length_clips_segments_without_a_vertex_in_the_window():
     # Test positions in CSS pixels relative to a tile corner at the equator.
     def point(x, y):

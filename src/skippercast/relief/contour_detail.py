@@ -162,7 +162,7 @@ def preferred(prior, pier, features, bands, kept, cost, available):
     yield from _remaining(features, bands, kept, cost, pans)
 
 
-def _steps(line, depth, zoom):
+def _steps(line, depth, zoom, long):
     """Reward a first shallow line and a distinct 1–10 m step at both detail scales."""
     # One z15 tile spans 64 z18 tiles. Give its first shallow line
     # priority, then reward distinct depths with a visible stretch.
@@ -172,6 +172,8 @@ def _steps(line, depth, zoom):
             yield (18, i, j, None), 96
         if pixels >= 11:
             yield (18, i, j, depth), 4
+        if pixels >= 100:
+            long.append((18, i, j))
         if zoom <= 15:
             parents[i >> 3, j >> 3] += pixels / 8
     for (i, j), pixels in parents.items():
@@ -179,12 +181,30 @@ def _steps(line, depth, zoom):
             yield (15, i, j, None), 16384
         if pixels >= 11:
             yield (15, i, j, depth), 128
+        if pixels >= 100:
+            long.append((15, i, j))
+
+
+def _pairs(spans, pending):
+    """Prefer one inexpensive adjacent pair per tile with 100 px from each part."""
+    for tile, depths in spans.items():
+        pairs = [(part[0] + depths[d + 1][0], part, depths[d + 1])
+                 for d, part in depths.items() if d + 1 in depths]
+        if pairs:
+            _, first, second = min(pairs)
+            for size, i, j in (first, second):
+                if size:
+                    # Either part may be too costly. Never treat an offer
+                    # as a guarantee that the pair survives the byte fit.
+                    pending[i][j][1][tile, i] = 512 if tile[0] == 15 else 48
 
 
 def _remaining(features, bands, covered, cost, pans):
     """Lazy weighted set cover. The caller updates covered only on a successful fit."""
     done = set()
-    queue = []
+    pending = defaultdict(dict)
+    opened = set()
+    spans = defaultdict(dict)
     for parts in bands.values():
         for i, j in parts:
             f = features[i]
@@ -193,22 +213,46 @@ def _remaining(features, bands, covered, cost, pans):
             if zoom > _ZOOM:
                 continue
             steps = pans.get((i, j), {})
+            long = []
             if depth <= 10:
-                steps.update(_steps(f['geometry']['coordinates'][j], depth, zoom))
+                steps.update(_steps(f['geometry']['coordinates'][j], depth, zoom, long))
             if (i, j) in covered:
                 done.update(steps)
+                size = 0
             elif steps:
                 size = cost(i, j)
-                queue.append((size / sum(steps.values()), i, j, size, steps))
+                pending[i][j] = size, steps
+            for tile in long:
+                option = size, i, j
+                spans[tile][depth] = min(option, spans[tile].get(depth, option))
+    _pairs(spans, pending)
+    queue = [(size / sum(steps.values()), i, j, size)
+             for i, group in pending.items() for j, (size, steps) in group.items()]
     heapify(queue)
     while queue:
-        price, i, j, size, steps = heappop(queue)
+        price, i, j, size = heappop(queue)
+        if j not in pending[i] or size != pending[i][j][0]:
+            continue
+        _, steps = pending[i][j]
         reward = sum(w for key, w in steps.items() if key not in done)
         if not reward:
+            del pending[i][j]
             continue
         if size / reward > price:
-            heappush(queue, (size / reward, i, j, size, steps))
+            heappush(queue, (size / reward, i, j, size))
             continue
+        del pending[i][j]
         yield i, j
-        if (i, j) in covered:
-            done.update(steps)
+        if (i, j) not in covered:
+            continue
+        done.update(steps)
+        if i in opened:
+            continue
+        # The first accepted part pays the feature header. Its siblings
+        # can move ahead in the heap, so refresh their prices immediately.
+        opened.add(i)
+        for k, (old, other) in pending[i].items():
+            new = cost(i, k)
+            if new < old:
+                pending[i][k] = new, other
+                heappush(queue, (new / sum(other.values()), i, k, new))
