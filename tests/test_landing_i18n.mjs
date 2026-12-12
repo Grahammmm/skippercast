@@ -5,13 +5,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 import {preparedRendererPlugins, rendererPlugins} from './helpers/esbuild-url.mjs';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {catalogueProblems, coverageProblems, COVERED} from '../scripts/check_copy.mjs';
 import {RAIL_IDS} from '../web/profile.ts';
 import montereyDaily from './fixtures/brief/monterey-daily.json' with {type: 'json'};
@@ -31,7 +30,7 @@ const TIDE = {data: coops([[114, '2.10'], [60, '2.52'], [6, '3.04']])};
 let mod;
 async function load() {
   if (mod) return mod;
-  const out = join(await mkdtemp(join(tmpdir(), 'landing-i18n-')), 'm.mjs');
+  const out = join(await testDirectory(test, 'landing-i18n-'), 'm.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {initLanguage, language, LANGUAGE_KEY, t, STRINGS} from './web/i18n.ts';
@@ -179,14 +178,14 @@ test('static_hosts_catalogue_and_budget: English is a no-op; Spanish writes only
   for (const [id, entry] of Object.entries(slice)) assert.deepEqual([entry.en, spanish[id]], [m.STRINGS[id].en, m.STRINGS[id].es], `${id}: generated first-paint copy matches the shared catalogue`);
   assert.equal(JSON.parse(await readFile(join(ROOT, 'scripts/startup-budget.json'), 'utf8')).precache.install_raw_max, 818000, 'the install ceiling is the AGE-2378 wave 2 cw raise (the launch answers\' coastal waters line, after the AGE-2752 metre contour raise; the landing page adds nothing to it)');
   for (const file of ['Landing.tsx', 'PortInput.tsx', 'Readout.tsx', 'readings.ts']) {
-    const root = await mkdtemp(join(tmpdir(), 'landing-lint-')), {mkdir, writeFile} = await import('node:fs/promises');
+    const root = await testDirectory(test, 'landing-lint-'), {mkdir, writeFile} = await import('node:fs/promises');
     await mkdir(join(root, 'catalog/app'), {recursive: true}); await mkdir(join(root, 'web/landing'), {recursive: true});
     await writeFile(join(root, 'catalog/app/strings.json'), JSON.stringify({strings: {'x.ok': {en: 'One', es: 'Uno'}}}));
     await writeFile(join(root, `web/landing/${file}`), "export const a = () => <p>Not translated yet</p>;\nexport const b = 'Not translated either';\n");
     assert.match(catalogueProblems(root).join('\n'), new RegExp(`web/landing/${file}:\\d bare literal`), `${file}: an untranslated literal fails the lint`);
   }
   // First paint: neither language pulls the live verdict, the brief, the app or the map engine into the entry chunk, and the entry stays inside its budget.
-  const result = await build({entryPoints: [join(ROOT, 'web/landing/main.tsx')], bundle: true, splitting: true, format: 'esm', platform: 'browser', minify: true, outdir: join(await mkdtemp(join(tmpdir(), 'landing-budget-')), 'out'),
+  const result = await build({entryPoints: [join(ROOT, 'web/landing/main.tsx')], bundle: true, splitting: true, format: 'esm', platform: 'browser', minify: true, outdir: join(await testDirectory(test, 'landing-budget-'), 'out'),
     write: false, metafile: true, logLevel: 'silent', jsx: 'automatic', jsxImportSource: 'preact', plugins: rendererPlugins, external: ['*.css']});
   const outputs = Object.values(result.metafile.outputs), entry = outputs.find(o => o.entryPoint?.endsWith('web/landing/main.tsx'));
   for (const mod of ['web/landing/readings.ts', 'catalog/app/strings.json', 'web/landing/live-verdict.ts', 'web/brief/Brief.tsx', 'web/brief/verdict.ts', 'web/app/App.tsx']) assert.ok(!Object.keys(entry.inputs).includes(mod), `${mod} is not in the entry chunk`);
