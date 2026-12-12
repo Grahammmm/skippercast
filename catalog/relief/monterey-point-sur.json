@@ -89,8 +89,8 @@
     "mask": "transparent-nodata"
   },
   "digest_root_sha256": "8f01de46d705c8740a3c5d0dcfd72e2658b6166bd3db0a876a9b89b8e9042266",
-  "envelope_sha256": "51bdc1d1ebf9ef99578e927e7ca451e2150c0eb9487815a5582f05abee1de85d",
-  "generation": "e73df36a8c3d463a42c941d20b0e0d5c23cd9843c23b9bca6458a5c0cd05ee86",
+  "envelope_sha256": "d6baa470527901ac5f249a2f72cd067a2f1c8ae01ad8a92f336c6a67051d4ab3",
+  "generation": "5b7219ad7ab3c0ce684b2647bfb553f1451a420d0dd58ddcd48a88db9eb84f24",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -191,7 +191,7 @@
   },
   "private": false,
   "region": "monterey-point-sur",
-  "release_sha256": "12f95e3901706b50274c9bacfb9c8be8da9b5a0ca9c1fa418e17cb5d85cd42ad",
+  "release_sha256": "c4f37afb9c8908688dc80355e15361877313ede35c10dd6fbed04083b1359b05",
   "schema": "sc-relief-pointer/1",
   "sha256": "df08f1cb1431e8f97328c317392ed8410043cb0c0a6a97134b3926769288d0f0",
   "sources": [
