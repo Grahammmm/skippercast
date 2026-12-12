@@ -179,17 +179,22 @@ function WindowCard({now, port, how}: {now: Date; port: Port; how: How}) {
   );
 }
 
-function ChatBox({how, spot}: {how: How; spot: string}) {
+// G's pick 03 B (12-11): the three starter questions are buttons, not a rotating grey idea in the box. Chat is not open
+// yet, so a tap only puts that question in the box. A change of spot or style starts a fresh box (the key), even if
+// the new starters share its words, so an old question never comes back. Exported for tests/test_next_chatbox.mjs only.
+export function ChatBox({how, spot}: {how: How; spot: string}) {
+  return <Starters key={`${how}\n${spot}`} how={how} spot={spot} />;
+}
+
+function Starters({how, spot}: {how: How; spot: string}) {
   const prompts = suggestedPrompts(how, spot);
-  const [i, setI] = useState(0);
-  useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = setInterval(() => setI(n => (n + 1) % prompts.length), 5000);
-    return () => clearInterval(timer);
-  }, [prompts.length]);
+  const [shown, setShown] = useState('');
   return (
     <form class="next-chat" onSubmit={e => e.preventDefault()} aria-label="Ask about your next trip">
-      <textarea class="next-input next-input--prompt" rows={2} disabled placeholder={prompts[i]} aria-label="Chat opens soon" />
+      <div class="next-chat__prompts" role="group" aria-label="Questions to start with">
+        {prompts.map(p => <Button key={p} variant="ghost" class="next-chat__prompt" pressed={p === shown} onClick={() => setShown(p)}>{p}</Button>)}
+      </div>
+      <textarea class="next-input next-input--prompt" rows={2} disabled value={shown} placeholder="Or type your own question" aria-label="Your question. Chat opens soon" />
       <Button variant="ghost" type="submit" disabled>Send</Button>
       <p class="next-card__quiet">Chat opens soon. The window above works now.</p>
     </form>
