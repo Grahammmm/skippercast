@@ -21,7 +21,7 @@ import {addDays, localDate, realDate, PACIFIC} from '../answers/time.ts';
 import {PORT_IDS, portName, portRegion} from '../links.ts';
 import {html, layout, copyFor, longDate} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
-import type {PageDeps} from './data.ts';
+import {ruleReviewDate, type PageDeps} from './data.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
 
@@ -90,7 +90,7 @@ export async function speciesRules(db: D1Database, key: string, firstJurisdictio
     .map(row => ({row, group: !species.includes(row.species_key)}));
 }
 
-function rulesCard(rules: {row: RuleRow; group: boolean}[], copy: PageCopy, language: PageLanguage, today: string, reminder?: Html): Html {
+function rulesCard(rules: {row: RuleRow; group: boolean}[], copy: PageCopy, language: PageLanguage, today: string, now: number, reminder?: Html): Html {
   const groups = new Map<string, {row: RuleRow; group: boolean}[]>();
   for (const r of rules) { const g = groups.get(r.row.jurisdiction) ?? []; g.push(r); groups.set(r.row.jurisdiction, g); }
   return html`<section class="adv-card" id="rules" aria-labelledby="rules-title">
@@ -98,7 +98,7 @@ function rulesCard(rules: {row: RuleRow; group: boolean}[], copy: PageCopy, lang
 ${reminder}
 ${rules.length ? [...groups].map(([jurisdiction, list]) => html`<h3>${copy.regionRule(jurisdictionName(jurisdiction))}</h3>
 ${list.map(({row, group}) => {
-    const reviewed = realDate(row.reviewed_at) && row.reviewed_at <= today;
+    const reviewed = ruleReviewDate(row, today, now);
     const season = seasonText(row, copy, language);
     const stale = !season || !reviewed || !realDate(row.review_due) || isStale(row, today);
     const facts: [string, Html | string][] = [];
@@ -110,7 +110,7 @@ ${list.map(({row, group}) => {
     if (row.area_notes) facts.push([copy.area, row.area_notes]);
     if (row.gear_notes) facts.push([copy.gear, row.gear_notes]);
     facts.push([copy.source, html`<a href="${row.source_url}" rel="noopener">${row.source_name}</a>`]);
-    if (reviewed) facts.push([copy.reviewed, longDate(row.reviewed_at, language)]);
+    if (reviewed) facts.push([copy.reviewed, longDate(reviewed, language)]);
     const regionName = row.region !== '*' ? ((regionConfig(row.region) as {name?: string} | null)?.name ?? row.region) : null;
     return html`<article class="adv-rule${stale ? ' is-stale' : ''}">
 <h4>${group ? copy.groupRule(row.species_label) : row.species_label}${regionName ? html` <span class="adv-muted">${regionName}</span>` : ''}${stale ? html` <span class="adv-state adv-state-review">${copy.underReview}</span>` : ''}</h4>
@@ -170,7 +170,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
   // A general rockfish limit or method can contradict an individual release
   // reminder. Only show the species' own no-take rule alongside it.
   const applicable = release ? rules.filter(r => !r.group && r.row.bag_limit === 0) : rules;
-  const card = rulesCard(applicable, copy, language, today, reminder);
+  const card = rulesCard(applicable, copy, language, today, now, reminder);
   const strategy = release ? null : strategyFor(key, settings.regionDefault);
   const how = (strategy?.how ?? []).map(pageSafe).filter((s): s is string => Boolean(s)).slice(0, 3);
   // These fixed catalog fields also contain opening dates, limits or gear

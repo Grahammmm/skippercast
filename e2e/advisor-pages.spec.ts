@@ -5,15 +5,25 @@
 // Worker starts (TEXT_ADVISOR_ENABLED=true for these runs only).
 import {test, expect, checkA11y} from './fixtures.ts';
 
+const morroMap = '/map?region=morro-bay&port=morro-bay&view=35.3667%2C-120.868%2C12';
+
 test('the port page shows aggregate species and seasons without trip details, with the chat closed', async ({page, pageErrors}, info) => {
   expect((await page.goto('/ports/morro-bay'))?.status()).toBe(200);
   await expect(page.locator('h1')).toHaveText('Morro Bay fishing conditions');
   await expect(page).toHaveTitle('Morro Bay fishing conditions · SkipperCast');
-  const reports = page.getByRole('region', {name: 'Skipper reports, last 14 days'});
+  await expect(page.getByRole('heading', {name: 'Should I go?'})).toBeVisible();
+  const water = page.getByRole('region', {name: 'Today on the water'});
+  await expect(water.getByRole('listitem')).toHaveCount(6);
+  await expect(water).toContainText('Unknown'); // this run has no Worker-side forecast input
+  const reports = page.locator('.adv-port-catches');
   await expect(reports).toContainText('Skippers reported Rockfish and Lingcod on recent trips out of Morro Bay');
   await expect(reports).not.toContainText(/45 vermilion|12 lingcod|2 released|Another boat/i);
   await expect(page.locator('main')).not.toContainText(/Rita G|Sea Wolf/);
   await expect(page.locator('a[href="/boats/e2e-rita-g"]')).toHaveCount(0);
+  await expect(page.getByRole('link', {name: 'Ask Fishing Friend'})).toHaveAttribute('href', '/chat.html');
+  await page.getByText('How we know', {exact:true}).click();
+  await expect(page.getByRole('link', {name: 'NWS marine forecast and alerts'})).toBeVisible();
+  await page.getByText('How we know', {exact:true}).click();
   const seasons = page.getByRole('region', {name: 'Species and seasons'});
   await expect(seasons.getByRole('listitem').filter({hasText: 'Lingcod'})).toContainText('Open today');
   await expect(seasons.getByRole('listitem').filter({hasText: 'Rockfish'})).toContainText('Under review');
@@ -21,12 +31,13 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.getByRole('button', {name: 'Text SkipperCast'})).toBeVisible();   // the chat island, closed
   await checkA11y(page, 'advisor-port', info.project.name);
   expect(pageErrors).toEqual([]);
-  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', '/map?region=morro-bay&port=morro-bay');
+  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', morroMap);
   await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
   await page.reload();
-  await expect(page.locator('[data-port-map]')).toHaveAttribute('href', /port=morro-bay&profile=shore$/);
-  await page.getByRole('link', {name: 'Open the Morro Bay map'}).click();
+  await expect(page.locator('[data-port-map]')).toHaveJSProperty('href', new URL(morroMap + '&profile=shore', page.url()).href);
+  await page.getByRole('region', {name: 'Plan the trip'}).getByRole('link', {name: 'Open the Morro Bay map'}).click();
   await expect(page).toHaveURL(/\/map\?region=morro-bay&port=morro-bay/);
+  await expect(page.locator('.app-chart')).toHaveAttribute('data-view', '35.36670,-120.86800,12');
 });
 
 test('the map keeps a newer profile after a pier choice on this device', async ({page}) => {
@@ -45,7 +56,7 @@ test('the map keeps a newer profile after a pier choice on this device', async (
     await expect(profile(name)).toHaveAttribute('aria-pressed', 'true');
     expect(await storedProfile()).toBe(name.toLowerCase());
     await page.goto('/ports/morro-bay');
-    await expect(link).toHaveAttribute('href', '/map?region=morro-bay&port=morro-bay');
+    await expect(link).toHaveAttribute('href', morroMap);
     await link.click();
     await expect(profile(name)).toHaveAttribute('aria-pressed', 'true');
     expect(await storedProfile()).toBe(name.toLowerCase());

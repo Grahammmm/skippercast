@@ -1,7 +1,61 @@
-/* Loaded only on a port visit, after the shared advisor card rules. */
+/* Only linked by the server-rendered port planner. Base typography and cards are shared. */
+.adv-page[data-advisor-page="port"] .adv-main { gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
+.adv-page[data-advisor-page="port"] .adv-crumbs { display: none; }
+.adv-page[data-advisor-page="port"] h1 { text-wrap: balance; }
+.adv-today { background: var(--signal); color: var(--bg); border: 0; }
+.adv-verdict-skip { --signal: var(--coral); }
+.adv-verdict-maybe { --signal: var(--amber); }
+.adv-verdict-go { --signal: var(--mint); }
+.adv-verdict-unknown { --signal: var(--blue); }
+.adv-verdict-unknown .adv-port-verdict { font-size: var(--text-28); }
+.adv-page .adv-verdict-unknown a { color: inherit; }
+.adv-today h2 { font-size: var(--text-15); margin-bottom: var(--space-1); }
 .adv-today p { font-size: var(--text-18); line-height: var(--leading-heading); }
-.adv-advisories { margin: 0 0 var(--space-3); padding: var(--space-3); border-left: 4px solid var(--coral); border-radius: var(--radius-sm); background: var(--panel-2); }
-.adv-advisories h3 { margin-top: 0; }
-.adv-advisories ul { margin: 0; padding-left: var(--space-5); font-weight: var(--weight-semibold); }
-.adv-seasons { margin: 0 0 var(--space-3); padding: 0; list-style: none; display: grid; gap: var(--space-2); }
-.adv-seasons li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.adv-port-verdict { display: block; font-size: var(--text-40); margin-bottom: var(--space-2); }
+.adv-port-ratings, .adv-port-facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.adv-port-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.adv-port-ratings div, .adv-port-facts div { display: flex; flex-direction: column-reverse; justify-content: center; background: var(--panel); padding: var(--space-2) var(--space-1); border-radius: var(--radius-md); text-align: center; }
+.adv-port-ratings dt, .adv-port-ratings small, .adv-port-facts dt { color: var(--muted); font-size: var(--text-13); }
+.adv-port-ratings dd, .adv-port-facts dd { margin: 0; font-weight: var(--weight-semibold); font-size: var(--text-18); line-height: var(--leading-heading); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.adv-port-ratings dd { font-size: var(--text-28); color: var(--muted); }
+.adv-port-ratings .low-rating dd { color: var(--coral); }
+.adv-port-ratings .mid-rating dd { color: var(--amber); }
+.adv-port-ratings .high-rating dd { color: var(--mint); }
+.adv-main .adv-trip { margin: 0; border-inline-start: 4px solid var(--blue); }
+.adv-main .adv-window { margin: 0; text-align: center; }
+.adv-trip strong { color: var(--blue); display: block; }
+.adv-port-hours, .adv-port-days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 0; margin: 0; list-style: none; }
+.adv-port-days { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); margin-bottom: var(--space-3); }
+.adv-port-hours li, .adv-port-days li { display: grid; text-align: center; gap: var(--space-1); font-size: var(--text-13); }
+.adv-port-hours strong, .adv-port-days strong { padding-block: var(--space-2); color: var(--bg); overflow-wrap: anywhere; }
+.adv-port-hours strong { grid-row: 1; }
+.adv-port-hours li:first-child strong { border-radius: var(--radius-md) 0 0 var(--radius-md); }
+.adv-port-hours li:last-child strong { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+.adv-port-days strong { border-radius: var(--radius-pill); }
+.adv-port-nice strong { background: var(--mint); }
+.adv-port-bumpy strong { background: var(--amber); }
+.adv-port-rough strong { background: var(--coral); }
+.adv-port-unknown strong { background: var(--muted); }
+.adv-port-lines { margin: 0; }
+.adv-port-lines > div + div { border-top: 1px solid var(--line); margin-top: var(--space-2); padding-top: var(--space-2); }
+.adv-port-lines dt { font-weight: var(--weight-semibold); }
+.adv-port-lines dd { margin: 0; }
+.adv-evidence { padding-block: var(--space-1); font-size: var(--text-13); overflow-wrap: anywhere; }
+.adv-evidence summary { color: var(--blue); cursor: pointer; min-height: var(--touch-min); align-content: center; font-weight: var(--weight-semibold); font-size: var(--text-15); }
+.adv-evidence summary:focus-visible { outline: 2px solid var(--focus); }
+.adv-page[data-advisor-page="port"] .adv-button { justify-content: center; width: 100%; text-align: center; }
+@media (max-width: 420px) {
+  .adv-port-facts dd { font-size: var(--text-15); }
+  .adv-port-hours li { font-size: var(--text-11); }
+}
+@media (max-width: 365px) {
+  .adv-port-hours { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--space-2); }
+  .adv-port-hours li:nth-child(4) strong { border-radius: var(--radius-md) 0 0 var(--radius-md); }
+  .adv-port-hours li:nth-child(3) strong { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+  .adv-port-days { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.adv-seasons { margin: 0 0 var(--space-3); padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: var(--space-2); }
+.adv-seasons li { display: grid; place-items: center; gap: var(--space-1); position: relative; text-align: center; min-height: var(--touch-min); padding: var(--space-2); background: var(--bg); border-radius: var(--radius-md); }
+.adv-seasons a::after { position: absolute; inset: 0; content: ""; }
+.adv-seasons li:focus-within { outline: 2px solid var(--focus); }

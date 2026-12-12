@@ -7,7 +7,8 @@ const port = 'morro-bay', date = '2026-09-28';
 const now = Date.parse(`${date}T17:00:00Z`);
 const base = 'https://example.invalid', link = `${base}/ports/${port}?s=txt`;
 const zone = region.marine_zones.coastal;
-const regionFixture = {...region, daily_feed: `${base}/latest.json`, intelligence_feed: `${base}/intelligence.json`};
+const regionFixture = {...region, daily_feed: `${base}/latest.json`,
+  conditions_feed: `${base}/conditions.json`, intelligence_feed: `${base}/intelligence.json`};
 Object.assign(globalThis, {REGIONS: {[port]: regionFixture}, DEPLOYMENT: {allowed_origins: []}, ADVISOR_ASSETS: {}});
 const {dailyFlow, currentInputsHash} = await import('../server/advisor/answers/reports.ts');
 const {portPage} = await import('../server/advisor/pages/port.ts');
@@ -34,7 +35,7 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
     t.mock.method(globalThis, 'fetch', rejectModel);
     const env = {DB: db, ADVISOR_PUBLIC_BASE: base, ANTHROPIC_API_KEY: 'synthetic-not-a-key'};
     const inputs = (alerts, down) => ({clock: () => now, fetcher: rejectModel, feeds: async url => {
-      if (url === down) throw Error('Synthetic outage');
+      if (url === down || url === regionFixture.conditions_feed) throw Error('Synthetic outage');
       if (url === regionFixture.daily_feed) return daily(alerts);
       if (url === regionFixture.intelligence_feed) return forecast;
       return rejectModel(url);
@@ -46,12 +47,12 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
     const answerRow = () => sql.prepare('SELECT * FROM advisor_daily_answers').get();
     const before = answerRow();
     const deps = mode === 'current' ? full : mode === 'alerts down' ? inputs([], regionFixture.daily_feed) :
-      inputs([mode === 'inapplicable warning' ? {...gale, onset: `${date}T23:00:00Z`, ends: `${date}T23:30:00Z`} : gale], regionFixture.intelligence_feed);
+      inputs([mode === 'inapplicable warning' ? {...gale, onset: '2026-09-29T01:00:00Z', ends: '2026-09-29T01:30:00Z'} : gale], regionFixture.intelligence_feed);
     for (const language of ['en', 'es']) {
       const sms = await dailyFlow({env, db, now, deps, language, media: [], contact: {home_port: port},
         text: language === 'en' ? "What's biting in Morro Bay" : 'Qué está picando en Morro Bay'});
       const page = await portPage(env, port, language, {publicBase: base, number: null}, deps);
-      const lead = page?.match(/<h2 id="today-title">[^<]*<\/h2>\s*<p>([^<]*)<\/p>/)?.[1];
+      const lead = page?.match(/<strong class="adv-port-verdict">([^<]*)<\/strong>/)?.[1];
       assert.ok(lead, 'public port lead is present');
       assert.equal(sms.actions[0].type, 'send_text'); // Action selected, not dispatched.
       if (mode === 'current') {
@@ -64,8 +65,13 @@ for (const mode of ['current', 'warning with forecast down', 'alerts down', 'ina
         assert.doesNotMatch(sms.actions[0].text, /comfortable|mar cómodo/i);
         assert.equal(sms.intent, 'reports.daily.composed');
       }
-      if (mode === 'warning with forecast down') assert.match(lead, warning[language]);
-      else assert.doesNotMatch(lead, /gale warning/i);
+      if (mode === 'warning with forecast down') {
+        assert.equal(lead, language === 'en' ? 'Skip' : 'Mejor no');
+        assert.ok(page.includes('<li>' + zone + ' · Gale Warning</li>'));
+      } else {
+        assert.doesNotMatch(page, /Gale Warning/);
+        assert.equal(lead, language === 'en' ? 'No forecast available' : 'Sin pronóstico disponible');
+      }
       assert.ok(!page.includes(cached[language]), 'the public port must not replay cached SMS text');
     }
     assert.deepEqual(answerRow(), before, 'preserve both languages, hash and timestamp for recovery');

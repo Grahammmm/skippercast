@@ -10,6 +10,8 @@
 
 - Port pages open the map with the fishing style you chose on this device. The port layout loads only when you visit a port.
 
+- Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
+
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
 
 - Gated species pages link to ports with recent verified skipper reports. They omit catch totals, boats and trip dates, and quieter ports stay visible on busy days. Zero bag limits take precedence over season dates.
