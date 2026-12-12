@@ -392,7 +392,8 @@ def built_zone(out, tiers, edit=False):
     zone.write_bytes(detail + (b' ' if edit else b''))
     stages = out / 'morro-bay' / 'stages'
     stages.mkdir()
-    (stages / 'zone.public.json').write_text(json.dumps({'outputs': [
+    (stages / 'zone.public.json').write_text(json.dumps({
+        'status': 'ok', 'stage': 'zone', 'scope': 'public', 'region': 'morro-bay', 'outputs': [
         {'path': 'layers/public/zone/detail.geojson', 'sha256': hashlib.sha256(detail).hexdigest(),
          'bytes': len(detail)}]}))
 
@@ -449,6 +450,76 @@ def test_zone_detail_changed_since_its_receipt_refuses(prepared, tmp_path, capsy
     built_zone(prepared[0], ('estimated',), edit=True)
     code, err = dry_jobs(prepared, capsys)
     assert code == 3 and 'changed since its receipt' in err
+
+
+@pytest.mark.parametrize('change', [{'status': 'failed'}, {'outputs': []}, {'region': 'another'}])
+def test_unproved_zone_cannot_remove_a_served_hatch(prepared, tmp_path, capsys, change):
+    served_build(tmp_path, 'morro-bay', None, None)
+    (tmp_path / 'pointers/morro-bay.json').write_text(
+        json.dumps({'generation': 'e' * 64, 'survey_detail': {'wire': {}}, 'survey_gap': {'wire': {}}}))
+    built_zone(prepared[0], ('estimated',))
+    path = prepared[0] / 'morro-bay/stages/zone.public.json'
+    path.write_text(json.dumps({**json.loads(path.read_text()), **change}))
+    code, err = dry_jobs(prepared, capsys)
+    assert code == 3 and 'zone receipt' in err
+
+
+@pytest.mark.parametrize('tiers', [(), ('estimated', 'unknown'), (None,)])
+def test_invalid_tiers_cannot_establish_no_gap(prepared, tiers):
+    built_zone(prepared[0], tiers)
+    with pytest.raises(ValueError, match='zone'):
+        fine.built_zone_tiers('morro-bay', prepared[0])
+
+
+def test_served_history_keyed_by_generation_carries_the_exact_exclusion(prepared, tmp_path, capsys):
+    stages = served_build(tmp_path, 'morro-bay', None, ['original'], served='prior')
+    for name in ('package', 'select'):
+        path = stages / f'{name}.json'
+        doc = json.loads(path.read_text())
+        doc['generation_history'] = {item['generation']: item for item in doc['generation_history']}
+        path.write_text(json.dumps(doc))
+    code, err = dry_jobs(prepared, capsys)
+    assert code == 3 and '--exclude-source original' in err
+    code, jobs = dry_jobs(prepared, capsys, '--exclude-source', 'original')
+    assert code == 0 and all('original' in job['argv'] for job in jobs)
+    doc['generation_history']['b' * 64]['status'] = 'failed'
+    path.write_text(json.dumps(doc))
+    code, err = dry_jobs(prepared, capsys, '--exclude-source', 'original')
+    assert code == 3 and 'cannot establish' in err
+
+
+@pytest.mark.parametrize('state', ['ready', 'unmounted', 'root-low', 'backup-low', 'linked', 'outside', 'stale'])
+def test_fresh_submission_creates_only_an_unused_mounted_root(prepared, tmp_path, monkeypatch, capsys, state):
+    for name in ('todo', 'running', 'done', 'failed'):
+        (tmp_path / name).mkdir()
+    monkeypatch.setattr(fine, 'QUEUE', tmp_path)
+    cfg = fine.Config()
+    cfg.backup_path = str(tmp_path)
+    cfg.is_mount = lambda p: p == str(tmp_path) and state != 'unmounted'
+    cfg.free_bytes = lambda p: (cfg.root_floor - (state == 'root-low') if p == cfg.root_path
+                                else cfg.backup_floor - (state == 'backup-low'))
+    monkeypatch.setattr(fine, 'Config', lambda: cfg)
+    parent = tmp_path / 'seafloor-data-2'
+    parent.mkdir()
+    out = (tmp_path if state == 'outside' else parent) / 'new'
+    if state == 'linked':
+        out.symlink_to(prepared[0], target_is_directory=True)
+    argv = ['morro-bay', '--out', str(out), '--inputs', str(prepared[1]), '--fresh']
+    failed = tmp_path / 'failed/age2585-fine-morro-bay-tiles.20261210T000000.json'
+    failed.write_text(json.dumps({'argv': ['run_region.py', '--out', str(out if state == 'stale' else prepared[0])],
+                                  'rc': -15}))
+    todo = tmp_path / 'todo/age2585-fine-morro-bay-tiles.json'
+    if state == 'ready':
+        assert fine.main([*argv, '--dry-run']) == 0
+        assert not out.exists() and not todo.exists()
+        assert fine.main(argv) == 0
+        assert out.is_dir() and not list(out.iterdir())
+        assert fine.out_of(json.loads(todo.read_text())['argv']) == str(out)
+        assert fine.main(argv) == 3  # never adopt an occupied root as fresh
+    else:
+        assert fine.main(argv) == 3
+        assert not todo.exists() and (out.is_symlink() if state == 'linked' else not out.exists())
+    assert failed.is_file()
 
 
 def test_checkout_without_shots_packages_refuses_before_queueing(prepared, tmp_path, monkeypatch, capsys):
