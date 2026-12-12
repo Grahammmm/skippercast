@@ -199,7 +199,7 @@ test('the kelp greenling card matches the CDFW page read 2026-12-11, and says wh
 
 // Wave 2 js (AGE-2378): the jacksmelt card, typed from CDFW's Jacksmelt Enhanced Status Report pages on the Marine Species
 // Portal (at a glance, the species, the fishery), read 2026-12-11 (Pacific).
-test('the jacksmelt card matches the CDFW Enhanced Status Report pages read 2026-12-11, and says what no source gave', () => {
+test('the jacksmelt card matches the CDFW Enhanced Status Report pages read 2026-12-11 and the Central beach guide, and says what no source gave', () => {
   const card = CARD.get('jacksmelt');
   const d = name => card.drivers[name];
   assert.deepEqual(card.region_groups, ['North', 'Central', 'South']);   // "range from Yaquina Bay, Oregon to Santa Maria Bay, Baja California"
@@ -214,8 +214,13 @@ test('the jacksmelt card matches the CDFW Enhanced Status Report pages read 2026
   assert.match(d('water_temp').value, /60 F/);                           // "when water temperatures are elevated above 15.6°C (60°F)"
   assert.equal(d('water_temp').fit, undefined, 'an observation, not a temperature window');
   assert.equal(d('water_temp').confidence, 'low');
-  for (const name of ['season', 'tide_current', 'light']) assert.equal(d(name).value, null, name);
-  assert.match(d('season').missing, /commercial landings by month .* not angler catch/);
+  for (const name of ['tide_current', 'light']) assert.equal(d(name).value, null, name);
+  // Run 109 (wave 2 js2): the Central beach guide (C.CAsurfbro.pdf, re-read 2026-12-12) gives "Jacksmelt April – August";
+  // the Southern guide lists no jacksmelt, so no other region's months are claimed. Commercial landings stay out.
+  assert.deepEqual(d('season').fit.months, [4, 5, 6, 7, 8]);
+  assert.match(d('season').value, /^Peak beach months in Central California are April to August \(CDFG beach guide\)\./);
+  assert.match(d('season').value, /commercial landings by month .* are not angler catch/);
+  assert.deepEqual([d('season').sources[0], d('season').confidence], ['https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf', 'medium']);
   const pages = new Set(['depth', 'habitat', 'water_temp', 'bait', 'spawning'].flatMap(n => d(n).sources));
   assert.deepEqual([...pages].sort(), ['https://marinespecies.wildlife.ca.gov/jacksmelt/the-fishery/', 'https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/']);
   assert.deepEqual(card.diet.measured, []);

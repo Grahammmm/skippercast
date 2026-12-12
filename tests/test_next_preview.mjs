@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const {nextWindow, profileFor, suggestedPrompts, VERDICT, HOW, whereFor, findSpots, WHERE_SEARCH, WHERE_NO_MATCH, project, nearestPoint, mapLabel, labelPlaces, labelBox, MAP, LABEL, labelsClash, labelOnDot, labelOnLine, coastLine} = await import('../web/app/next-home.ts');
+const {nextWindow, keepUnits, profileFor, suggestedPrompts, VERDICT, HOW, whereFor, findSpots, WHERE_SEARCH, WHERE_NO_MATCH, project, nearestPoint, mapLabel, labelPlaces, labelBox, MAP, LABEL, labelsClash, labelOnDot, labelOnLine, coastLine} = await import('../web/app/next-home.ts');
 const {shellFor} = await import('../server/routes/assets.ts');
 
 const days = [{day: '2026-12-10', weekday: 'Thu'}, {day: '2026-12-11', weekday: 'Fri'}, {day: '2026-12-12', weekday: 'Sat'}];
@@ -158,6 +158,15 @@ test('next_prompts: three per style, the spot filled in, none about bites or cat
     assert.ok(prompts.some(p => p.includes('Morro Bay')), `${h.id}: the spot is named`);
     assert.ok(prompts.every(p => !/bit(e|ing)|catch/i.test(p)), `${h.id}: no bite claims`);
   }
+});
+
+test('next_keep_units: a number stays on the line with its unit; words and other numbers are untouched', () => {
+  const nb = '\u00a0';
+  assert.equal(keepUnits('Strong wind offshore, long-period swell at 8 am.'), `Strong wind offshore, long-period swell at 8${nb}am.`);
+  assert.equal(keepUnits('Heavy seas (5.1 ft at 15 s), surf at 6 pm'), `Heavy seas (5.1${nb}ft at 15${nb}s), surf at 6${nb}pm`);
+  assert.equal(keepUnits('15 kt wind gusting 22 at 8 am, with 5 ft seas.'), `15${nb}kt wind gusting 22 at 8${nb}am, with 5${nb}ft seas.`);
+  assert.equal(keepUnits('No good morning in the 3 days, 2 seas and 4 small'), 'No good morning in the 3 days, 2 seas and 4 small');
+  assert.equal(keepUnits(''), '');
 });
 
 test('next_route: /next serves the app shell; nothing else changed', () => {

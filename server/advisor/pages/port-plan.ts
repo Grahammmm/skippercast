@@ -5,6 +5,9 @@ import {publicGrounds} from '../data/catalog.ts';
 import {portRegion} from '../links.ts';
 import species from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
 import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
+import {FISHING_COPY} from '../../../web/advisor/fishing-copy.ts';
+import type {portRatings} from './port-ratings.ts';
+import type {Mode} from './fishing-score.ts';
 import type {PageLanguage} from '../../../web/advisor/copy.ts';
 import type {portWeather} from './port-weather.ts';
 import {html, copyFor} from './render.ts';
@@ -24,6 +27,7 @@ interface Trip {
   id: string; language: PageLanguage; now: number; sunrise: Date | null; sunset: Date | null;
   clock: Intl.DateTimeFormat; weather: Awaited<ReturnType<typeof portWeather>>;
   open: string[];
+  marks: ReturnType<typeof portRatings>['marks'];
 }
 const sites: Record<string, Access> = directory.ports;
 const label = (table: Record<string, string>, key: string) => table[key];
@@ -31,7 +35,7 @@ const link = (place: Place) => html`<a href="${place.url}">${place.name}</a>`;
 export const marineForecastURL = (zone?: string) => zone
   ? `https://marine.weather.gov/MapClick.php?zoneid=${encodeURIComponent(zone)}` : 'https://www.weather.gov/marine/';
 
-export function portPlan({id, language, now, sunrise, sunset, clock, weather, open}: Trip) {
+export function portPlan({id, language, now, sunrise, sunset, clock, weather, open, marks}: Trip) {
   const site = sites[id], t = PORT_PLAN_COPY[language];
   if (!site) return null;
   const {launch, parking, ground, shore, beach, kayak, entrance} = site;
@@ -69,16 +73,25 @@ export function portPlan({id, language, now, sunrise, sunset, clock, weather, op
 <span data-trip-for="all shore">${t.shore} · ${beach.name}. ${daylight} ${beachNote ?? t.shoreCheck}</span>
 <span data-trip-for="pier" hidden>${shore && !shore.closed ? html`${shore.name}. ${daylight}` : ''} ${pierNote}</span>
 <span data-trip-for="kayak" hidden>${kayak && kayak.kind !== 'historic' ? html`${kayak.name}. ${daylight}` : ''} ${paddleNote}</span>`;
+  const score = (mode: Mode) => {
+    const value = marks.find(m => m.result.mode === mode)!.result.value;
+    const detail = mode === 'pier' && shore?.closed ? '0/10' : FISHING_COPY[language].spot + ' · ' + value + '/10';
+    return html`<span data-port-forecast class="adv-spot-score">${copyFor(language).ratings[0]} · ${detail}</span>`;
+  };
   const spots = html`<section class="adv-card adv-spots" aria-labelledby="spots-title">
 <div class="adv-spots-head"><h2 id="spots-title">${t.spots}</h2>${weather.feels === 'rough' || late ? mode : ''}</div>
 <p data-trip-for="all boat"><strong>${t.boat} ${ground && place ? html`· ${ground.name}` : ''}
 <span data-port-forecast class="adv-mini adv-port-${weather.feels}">${copyFor(language).portRide[weather.feels]}</span></strong>
+${score('boat')}
 ${distance && place ? html`${distance[0]!.toUpperCase()}${distance.slice(1)}. ${t.habitat(new Intl.ListFormat(language).format(place.species.map(fishName)))} ${caution}` : t.noGround}</p>
 <p data-trip-for="all shore"><strong>${t.shore} · ${link(beach)}</strong>
+${score('shore')}
 ${beach.warning && beachNote ? link({name: beachNote, url: beach.warning}) : beachNote ?? t.shoreCheck}</p>
 <p data-trip-for="all pier"><strong>${t.pier}${shore ? html` · ${link({name: shore.name, url: shore.url ?? directory.shore_directory})}` : ''}</strong>
+${score('pier')}
 ${pierNote}</p>
 <p data-trip-for="all kayak"><strong>${t.kayak}${kayak ? html` · ${link(kayak)}` : ''}</strong>
+${score('kayak')}
 ${paddleNote}</p>
 <p class="adv-note" data-trip-for="all pier shore kayak">${t.caveat}</p>
 </section>`;

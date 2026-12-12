@@ -4,6 +4,8 @@
 
 - Fish Brain (admin preview): a pier, jetty or breakwater can now be asked for Pacific bonito (under "Change what was assumed", Fish); beaches and rocky shores do not offer it (CDFW: taken mostly from boats, with occasional catches from piers and jetties). Its new card, from CDFW's 2001 and 2008 bonito status reports, names the fall months anglers usually take it north of Point Conception, its bait and what was not measured; the rules gate reads the bonito rows, so a row in review is never a go. Early, unproven.
 
+- Fish Brain (admin preview): jacksmelt answers now name a season. The jacksmelt card said no source gave peak months, but the CDFG Central California beach guide (already a source for the surfperch, striped bass and halibut cards, re-read 2026-12-12) gives "Jacksmelt April – August". A beach or pier jacksmelt answer now says, for example, that December is outside the peak months (Apr-Aug); only a seasonal guess, it never changes the answer. The Southern guide lists no jacksmelt, so no other region's months are claimed. Early, unproven.
+
 - Fish Brain (admin preview): a sand beach or a pier can now be asked for California halibut (under "Change what was assumed", Fish); rocky shores, gravel beaches, jetties and breakwaters do not offer it (its card: sand and mud bottom). The answer uses the existing halibut driver card: summer peak months (June-August, the months both CDFG beach guides share), the beach guides' incoming-tide and dawn/dusk advice with CDFW's bait words, and a new diet line saying no Central California stomach study was reviewed (CDFW's summary: adults eat mostly fish, anchovy most often, and market squid). It reads the rules table's own halibut rows: the committed import leaves the Central row in review, so a halibut answer is not a go until a person confirms that row in the rules admin, and other areas' rows are never borrowed. Halibut joins the finfish the Morro Bay SMRMA rule allows, in its own review batch (2026-12-12 08:10 UTC), so the earlier finfish keys keep counting from their own review time. Early, unproven.
 
 - Fish Brain (admin preview): a pier, jetty or breakwater answer now reads the end an NWS surf zone forecast headline gives itself ("HIGH SURF ADVISORY THROUGH 9 PM SATURDAY"). A headline that has ended by the start of your free time no longer skips a jetty or breakwater or closes a pier, and a pier go says it ended instead of saying the forecast carries it. A headline without a clock time and weekday ("THROUGH SATURDAY EVENING") still counts as in force. Early, unproven.
@@ -63,6 +65,8 @@
 - Each species guide shows a monthly Fishing outlook. It explains whether enough survey records exist for that fish. Fish that must be released stay at zero with the release reminder first.
 
 - Port highlights show the fishing area, reporting charter fleet and an annual catch from 2025, with three linked fish guides, strong survey months and local access options.
+
+- Spot cards show the outlook for the area and the fishing style. The species links compare fish for the same time and flag estimates that rely on mixed fish or the wider region.
 
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
