@@ -108,6 +108,7 @@ test('the saved region.json controls the offer across both release and rollback 
     const run = await start({initial: [ID, initial], config, answers});
     const r = await run.finish();
     assert.equal(r.error, undefined);
+    assert.equal(r.meta.v2.chart_generation, files === pair ? pins.generation : undefined);
     assert.deepEqual(run.sides(), files);
     assert.equal(run.stored().includes(POINTER), files === pair);
     for (const name of pair) assert.equal(run.stored().includes(sideUrl(name)), files.includes(name));

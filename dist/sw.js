@@ -175,23 +175,36 @@ function datasetKey(input) {
   return ['tides', p.get('station'), p.get('interval'), p.get('datum'), p.get('units'), p.get('time_zone')].join('|');
 }
 
-/** The newest saved copy of a request across the data cache (unless packsOnly) and every committed trip pack. */
+// A successful save validates all six together before committing v2.chart_generation.
+// An interrupted refresh can put only a subset, even a stale HTTP 200, in sc-data.
+function chartRegion(url) {
+  if (url.origin !== self.location.origin) return null;
+  return /^\/regions\/([a-z0-9-]+)\/(?:region\.json|depth-(?:contours|reference)(?:-overview)?\.geojson)$/.exec(url.pathname)?.[1]
+    || /^\/catalog\/relief\/([a-z0-9-]+)\.json$/.exec(url.pathname)?.[1];
+}
+
+/** The newest saved copy, except that a committed chart pair answers as a unit. */
 async function newestSaved(request, key = request, packsOnly = false) {
   const names = (await caches.keys()).filter(n => (!packsOnly && n === DATA_CACHE) || n.startsWith(PACK_PREFIX));
   const url = new URL(typeof key === 'string' ? key : key.url);
   // Static region files are sometimes requested with a ?v= tag; APIs and feeds are matched exactly.
   const loose = url.origin === self.location.origin && /^\/(?:regions|data)\//.test(url.pathname);
-  const dataset = datasetKey(url);
-  let best = null, bestAt = '';
+  const dataset = datasetKey(url), region = chartRegion(url);
+  let best = null, bestAt = '', chart = null;
   for (const name of names) {
     const cache = await caches.open(name);
     // A pack answers only once its final PACK_META commit record exists; checked per lookup, never remembered.
+    let meta;
     if (name !== DATA_CACHE) {
-      let committed = false;
-      try { committed = (await (await cache.match(PACK_META))?.json())?.schema_version === 1; } catch { /* unreadable: not a candidate */ }
-      if (!committed) continue;
+      try { meta = await (await cache.match(PACK_META))?.json(); } catch { /* unreadable: not a candidate */ }
+      if (meta?.schema_version !== 1) continue;
     }
     let hit = await cache.match(key, {ignoreVary: true}) || (loose ? await cache.match(key, {ignoreVary: true, ignoreSearch: true}) : undefined);
+    // Select by the pack's time even if an older pack survived cleanup.
+    // A missing member of the selected pair must fail closed.
+    if (region && meta?.region_id === region && typeof meta.saved_at === 'string' && (!chart || meta.saved_at > chart.at)) {
+      chart = {at: meta.saved_at, paired: /^[a-f0-9]{64}$/.test(meta.v2?.chart_generation), hit};
+    }
     if (!hit && dataset) {
       for (const saved of await cache.keys()) {
         if (datasetKey(saved.url) !== dataset) continue;
@@ -202,7 +215,7 @@ async function newestSaved(request, key = request, packsOnly = false) {
     const at = hit?.headers.get(SAVED_HEADER) || '';
     if (hit && (!best || at > bestAt)) { best = hit; bestAt = at; }
   }
-  return best;
+  return chart?.paired ? chart.hit : best;
 }
 
 /** The layers of a saved habitat manifest whose every tile is saved (plan D8): presence only, no hashes or ages. */

@@ -657,6 +657,58 @@ test('a paired phone can raise Layers for the first time after an offline discon
   assert.equal(requests.length, 4);
 });
 
+for (const drop of ['file', 'pointer', 'both']) {
+  test(`interrupted phone preparation leaves the first demand available: ${drop}`, async t => {
+    let clock = Date.parse(TODAY), files = 0, pointers = 0;
+    const {event, detent, settle, requests} = await pairedChart(t, {mobile: true, now: () => clock,
+      transform: (doc, ref) => {
+        if (ref && ++files <= (drop === 'both' ? 2 : drop === 'file' ? 1 : 0)) throw new TypeError('disconnected');
+        return doc;
+      },
+      pointer: ptr => {
+        if (++pointers === 2 && drop === 'pointer') throw new TypeError('disconnected');
+        return new Response(textBytes(ptr));
+      },
+    });
+    event('idle');
+    await settle(() => requests.length === (drop === 'pointer' ? 4 : 3)); await flush();
+    for (let i = 0; i < 5; i++) event('idle');
+    assert.equal(files, 1, 'never repeat preparation');
+    assert.equal(pointers, drop === 'pointer' ? 2 : 1);
+    detent(365); await flush();
+    if (drop === 'both') {
+      assert.equal(files, 2, 'first demand starts immediately');
+      clock += 59999; event('idle'); detent(587); detent(365);
+      assert.equal(files, 2, 'a demand failure backs off even after a detent change');
+      clock++; event('idle');
+    }
+    await settle(() => contourState.value.set === 'ft-v3');
+    assert.equal(files, drop === 'pointer' ? 1 : drop === 'file' ? 2 : 3);
+    assert.equal(pointers, drop === 'pointer' ? 3 : 2);
+    detent(587); assert.equal(contourState.value.set, 'm-v1');
+  });
+}
+
+test('Layers raised during a dropped preparation gets one demand read and respects a new hold', async t => {
+  const slow = Promise.withResolvers();
+  let files = 0, n = 0;
+  const {event, detent, settle, calls, requests} = await pairedChart(t, {mobile: true,
+    transform: (doc, ref) => ref && !files++ ? slow.promise : doc,
+    pointer: ptr => {
+      if (++n > 1) ptr.previous.publication_held = true;
+      return new Response(textBytes(ptr));
+    },
+  });
+  event('idle'); detent(365); event('idle');
+  assert.equal(files, 1);
+  slow.reject(new TypeError('offline'));
+  await settle(() => requests.length === 5); await flush();
+  event('idle'); detent(587); detent(365);
+  assert.equal(files, 2);
+  assert.equal(requests.length, 5);
+  assert.deepEqual(calls.map(v => v.set), ['m-v1']);
+});
+
 test('blank in both charts restores the primary and does not loop on its own idles', async t => {
   const {detent, event, settle, calls, requests} = await pairedChart(t, {blocked: true});
   event('idle'); detent(365);
@@ -740,10 +792,11 @@ test('a dropped reference preserves the metre chart and follows the same one-min
 });
 
 for (const action of ['still', 'toggle', 'closed', 'hold', 'replaced']) {
-  test(`retry of interrupted chart eligibility always checks current opening and pointer: ${action}`, async t => {
+  test(`retry of interrupted chart eligibility always checks current opening and pointer: ${action}`, {timeout: 5000}, async t => {
     let n = 0, clock = Date.parse(TODAY);
+    const interrupted = Promise.withResolvers();
     const {detent, event, requests} = await pairedChart(t, {now: () => clock, pointer: ptr => {
-      if (++n === 2) throw new TypeError('interrupted');
+      if (++n === 2) { interrupted.resolve(); throw new TypeError('interrupted'); }
       if (n > 2 && action === 'hold') ptr.previous.publication_held = true;
       if (n > 2 && action === 'replaced') ptr.generation = '0'.repeat(64);
       return new Response(textBytes(ptr));
@@ -752,7 +805,7 @@ for (const action of ['still', 'toggle', 'closed', 'hold', 'replaced']) {
     t.after(() => { layers.value = prior; });
     t.mock.timers.enable({apis: ['setTimeout']});
     event('idle'); detent(365);
-    for (let i = 0; i < 1000 && requests.length < 4; i++) await flush();
+    await interrupted.promise;
     assert.equal(requests.length, 4);
     await flush();
     if (action === 'closed') detent(587);

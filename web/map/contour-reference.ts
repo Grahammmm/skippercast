@@ -68,7 +68,7 @@ export function chartOpening(host: HTMLElement): Rect | null {
  * source and causes another idle. A miss in both forms restores metres and stops there. */
 export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
   read: (prepare: boolean) => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
-  now: () => number, backoff: number, attempt: {retryAt: number}) {
+  now: () => number, backoff: number, attempt: {retryAt: number; prepared?: boolean}) {
   const {view} = engine;
   let closed = false, moving = false, reading = false, settled = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
@@ -99,7 +99,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     // Losing service between the first settled phone view and raising Layers
     // must not require a new download. Never draw on the basis of this hint.
     // Only a real miss can retry a dropped read or select the checked chart.
-    const prepare = drawn && !cache && !attempt.retryAt && !!doc.querySelector('.app-sheet[data-detent="peek"]');
+    const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet[data-detent="peek"]');
     if (drawn && !prepare) return;
     if (cache && current(cache)) {
       attempted = true; showing = true; choose(cache);
@@ -111,12 +111,15 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
         wake ??= setTimeout(() => { wake = undefined; measure(); }, wait);
         return;
       }
+      // Give a dropped speculative read one chance on demand, even if the
+      // sheet changed while it was in flight. Never repeat the speculation.
+      if (prepare) attempt.prepared = true;
       reading = true;
       void read(prepare).then(value => {
         reading = false; cache = value;
         if (!value) attempt.retryAt = Infinity;
         else measure();
-      }, () => { reading = false; attempt.retryAt = now() + backoff; measure(); });
+      }, () => { reading = false; if (!prepare) attempt.retryAt = now() + backoff; measure(); });
     }
   }
   function reset() {

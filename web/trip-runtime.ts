@@ -224,7 +224,8 @@ export async function v2Pack({store, put, signal, progress, staged}: Extras, id:
   }
   const ocean = await oceanPhase({put, signal, progress}, place);
   if (pins && staged) await verifySavedCharts(staged, id, page, pins, misses, signal);
-  return {build: list.build, shell: {saved: files.length - misses.filter(m => !m.startsWith('basemap')).length, requested: files.length},
+  return {build: list.build, ...pins && staged ? {chart_generation: pins.generation} : {},
+    shell: {saved: files.length - misses.filter(m => !m.startsWith('basemap')).length, requested: files.length},
     basemap: {archive: archive ? new URL(archive).pathname : null, saved, planned: plan.tiles.length, min_zoom: plan.minZoom, max_zoom: plan.maxZoom}, missing: misses.slice(0, 50), ocean};
 }
 
