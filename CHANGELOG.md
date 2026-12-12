@@ -14,6 +14,8 @@
 
 - Port pages open the map with the fishing style you chose on this device. The port layout loads only when you visit a port.
 
+- You can save a good-day reminder for one harbor in this browser. The page checks it when you return. You can turn it off at any time. An open tab also flags expired outlooks, including suggestions for later days.
+
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
 - Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
@@ -21,6 +23,8 @@
 - Port pages now suggest a trip for your fishing style. Check local launches, shore access, protected areas and the harbor entrance, then open the map for that port.
 
 - Six more harbors link to parking information. Oceanside now distinguishes the free daytime trailer lot from paid parking by the ramp.
+
+- Kayakers can check access at Perch Beach in Pillar Point Harbor and at the Shelter Cove boat launch. Both pages link to the source.
 
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
 
@@ -37,6 +41,8 @@
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - At double text size on a narrow phone, the language link and long species names now wrap without making the page scroll sideways.
+
+- Your first visit skips downloads needed only by the port planner and map. Saved offline maps still include the tools they use.
 
 - Fish Brain (admin preview): a rocky shore, a jetty or a breakwater can now be asked for kelp greenling (under "Change what was assumed", Fish). Its new driver card is typed from CDFW's Marine Species Portal kelp greenling page (read 2026-12-11): depth, habitat (rocky coasts, jetties, kelp beds), what they eat and the September-December spawn; season, water temperature, tide and light stay unknown, and no measured California stomach study was found, which the answer says. The rules gate reads kelp greenling's own rows, so a closed or unconfirmed row is never a go. The FB03 catalog moves to fb03-catalog-v4 (12 targets, 1,512 choices). Early, unproven.
 

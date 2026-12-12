@@ -2,13 +2,14 @@
 .adv-page[data-advisor-page="port"] .adv-main { container-type: inline-size; overflow-wrap: anywhere; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
 .adv-page[data-advisor-page="port"] .adv-crumbs { display: none; }
 .adv-page[data-advisor-page="port"] h1 { text-wrap: balance; }
+.adv-outlook-block { display: contents; }
 .adv-today { background: var(--signal); color: var(--bg); border: 0; }
 .adv-verdict-skip { --signal: var(--coral); }
 .adv-verdict-maybe { --signal: var(--amber); }
 .adv-verdict-go { --signal: var(--mint); }
 .adv-verdict-unknown { --signal: var(--blue); }
 .adv-verdict-unknown .adv-port-verdict { font-size: var(--text-28); }
-.adv-page .adv-verdict-unknown a { color: inherit; }
+.adv-page .adv-today a { color: inherit; }
 .adv-today h2 { font-size: var(--text-15); margin-bottom: var(--space-1); }
 .adv-today p { font-size: var(--text-18); line-height: var(--leading-heading); }
 .adv-port-verdict { display: block; font-size: var(--text-40); margin-bottom: var(--space-2); }
@@ -35,6 +36,11 @@
 .adv-spots strong { display: block; font-size: var(--text-15); margin-block-end: var(--space-1); }
 .adv-mini { display: inline-block; font-size: var(--text-13); margin-inline-start: var(--space-1); border-radius: var(--radius-pill); color: var(--bg); padding: 0 var(--space-2); }
 .adv-main .adv-cautions { border-inline-start: 4px solid var(--coral); }
+.adv-watch { display: flex; gap: var(--space-2); align-items: center; color: var(--blue); border: 1px solid currentColor; border-radius: var(--radius-md); padding: var(--space-2); min-height: var(--touch-min); cursor: pointer; }
+.adv-watch input { flex: none; width: var(--text-18); height: var(--text-18); accent-color: var(--mint); }
+.adv-watch:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.adv-main .adv-watch-result { margin: 0; color: var(--text); padding-inline-start: var(--space-2); border-inline-start: 4px solid var(--blue); }
+.adv-card [data-port-watch] [role="status"]:empty { display: none; }
 .adv-port-hours, .adv-port-days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 0; margin: 0; list-style: none; }
 .adv-port-days { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); margin-bottom: var(--space-3); }
 .adv-port-hours li, .adv-port-days li { display: grid; text-align: center; gap: var(--space-1); font-size: var(--text-13); }
