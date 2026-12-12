@@ -197,6 +197,7 @@ jobs:
             scripts/relief/stage_region_facts.py
             scripts/wrangler_config.mjs
             scripts/relief/morro_sources_overlay.py
+            style/
             scripts/build_sources_register.py
             tests/__init__.py
             tests/_support.py

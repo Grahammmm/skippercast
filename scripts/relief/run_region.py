@@ -554,6 +554,29 @@ def steps_through(through, extra):
             yield 'status', stage
 
 
+def add_tile_reuse(parser):
+    parser.add_argument('--reuse-tiles', nargs=2, metavar=('SIBLING', 'RECEIPT_SHA256'),
+                        help='on a fresh metre chain, bind a completed fine sibling and its tiles.public.json '
+                             'SHA-256. Carry the exact pair through all four phases.')
+
+
+def validate_tile_reuse(cfg, args, out):
+    if not getattr(args, 'reuse_tiles', None):
+        return
+    name, pin = args.reuse_tiles
+    if (out.parent != Path(cfg.backup_path) / 'seafloor-data-2' or not cfg.is_mount(cfg.backup_path)
+            or not out.name.startswith('fine-') or under(out, cfg.forbidden_root)
+            or args.region == 'trinidad-klamath' or args.contour_set != 'm-v1' or not args.shore_edge
+            or args.scope != 'public' or not re.fullmatch(r'fine-[a-z0-9][a-z0-9-]{0,179}', name)
+            or name == out.name or not re.fullmatch(r'[0-9a-f]{64}', pin) or out.resolve() != out):
+        raise ValueError('--reuse-tiles requires a separate fine sibling, receipt SHA-256 and ordinary public '
+                         'm-v1 shoreline tiles')
+    path = out.parent / name / args.region / 'stages/tiles.public.json'
+    if (under(path, cfg.forbidden_root) or path.resolve() != path or not path.is_file()
+            or hashlib.sha256(path.read_bytes()).hexdigest() != pin):
+        raise ValueError('--reuse-tiles source receipt absent, aliased or changed')
+
+
 def stage_extras(args, out):
     """Static inputs and preview values; status binds the latter during a real run."""
     root = out / args.region
@@ -606,6 +629,12 @@ def stage_extras(args, out):
             extra['zone'] += [f'--{name}', value]
     if args.shore_edge:
         extra['tiles'] += ['--water', args.water]
+        if getattr(args, 'reuse_tiles', None):
+            extra['tiles'] += ['--reuse-tiles', *args.reuse_tiles]
+        # The fine Trinidad overview has reproducible steps inside individual
+        # BlueTopo files. Keep the rollout limited to this verified input family.
+        if args.region == 'trinidad-klamath' and contour_set == 'm-v1':
+            extra['tiles'].append('--bluetopo-lighting')
     if args.qa_support:
         extra['qa'] += ['--support', args.qa_support]
     for zoom, path in args.qa_fine_proof or ():
@@ -1459,6 +1488,7 @@ def parse(argv):
     parser.add_argument('--water', help='zone input: WGS84 ocean-water GeoJSON (defaults to done water output)')
     parser.add_argument('--shore-edge', action='store_true',
                         help='also give tiles the --water GeoJSON: relief ends at the NOAA shoreline (needs --water)')
+    add_tile_reuse(parser)
     parser.add_argument('--coarse-source', help='zone source ID (required with --coarse; otherwise defaults to the coarse family)')
     parser.add_argument('--coarse-date', help='zone input: optional date of --coarse')
     parser.add_argument('--inputs', metavar='FILE', help='region input record (sc-run-inputs/1), with SHA-256 pinned files')
@@ -1536,6 +1566,10 @@ def main(argv=None, cfg=None):
             return EXIT_REFUSED
     if args.shore_edge and not args.water:
         parser.error('--shore-edge needs --water (the reviewed NOAA ocean GeoJSON) given or pinned')
+    try:
+        validate_tile_reuse(cfg, args, out)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
     norm = args.norm
     missing = missing_inputs(args, args.through)
     if missing and not full_preview:

@@ -12,13 +12,22 @@ const {portPlan} = await import('../server/advisor/pages/port-plan.ts');
 const {portHighlights} = await import('../server/advisor/pages/port-highlights.ts');
 
 const now = Date.parse('2026-12-11T16:00:00Z');
+const marks = ['boat', 'shore', 'pier', 'kayak'].map((mode, value) => ({result: {mode, value: value + 1}}));
 const defaults = {
   now, sunrise: new Date(now - 3600000), sunset: new Date(now + 8 * 3600000),
   language: 'en', clock: new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit'}),
   weather: {feels: 'unknown', remaining: [], warnings: [], checkedAt: null},
-  open: [],
+  open: [], marks,
 };
 const plan = (id, overrides) => portPlan({...defaults, id, ...overrides});
+
+test('a spot repeats only its mode’s area estimate and a reported pier closure shows zero', () => {
+  const view = (id, language) => plan(id, {language}).spots.value;
+  assert.deepEqual([...view('morro-bay', 'en').matchAll(/Fishing · Area estimate · (\d+)\/10/g)].map(m => m[1]), ['1','2','3','4']);
+  assert.match(view('ventura', 'en'), /Fishing · 0\/10[\s\S]*Closure reported/);
+  assert.doesNotMatch(view('ventura', 'es'), /3\/10/);
+  assert.match(view('ventura', 'es'), /Pesca · 0\/10/);
+});
 
 test('highlights keep the public charter area, year and species together and separate from local access', () => {
   assert.deepEqual(annual.areas.flatMap(a => a.ports).sort(), Object.keys(directory.ports).sort());
@@ -110,8 +119,20 @@ test('missing or restricted access is not offered as an open pier or a personal 
 test('a boat window needs a complete daylight block and a target must match the area and season', () => {
   const weather = {...defaults.weather, feels: 'nice', checkedAt: new Date(now).toISOString(),
     remaining: [{from: now, to: now + 7199999, ride: 'nice'}]};
-  const trip = overrides => plan('morro-bay', {weather, open: ['albacore', 'rockfish'], ...overrides}).idea.value;
-  assert.match(trip(), /1–5 nautical miles.*Rockfish.*8:00 AM–10:00 AM/);
+  const before = {now: now - 1, weather};
+  const trip = overrides => plan('morro-bay', {...before, open: ['albacore', 'rockfish'], ...overrides}).idea.value;
+  const run = (id, opt = {}) => plan(id, {...before, ...opt}).run?.value ?? '';
+  assert.equal(run('morro-bay', {now}), '', 'no run to a window starting this instant');
+  assert.match(run('morro-bay'), /data-port-run="1,5"[^>]*data-block="120"/);
+  assert.match(run('port-san-luis', {language: 'es'}), /data-port-run="3,6".*No podemos leer.*Tus límites.*velocidad/s);
+  assert.equal(run('noyo-harbor'), '');
+  assert.equal(run('morro-bay', {sunset: new Date(now + 7100000)}), '');
+  assert.equal(run('morro-bay', {weather: {...weather, barAt: now}}), '');
+  assert.equal(run('morro-bay', {weather: {...weather, feels: 'rough'}}), '');
+  // A slow round trip hides the destination and its window together.
+  const suggestion = trip().split('<span data-run-idea>')[1].split('</span>')[0];
+  assert.match(suggestion, /1–5 nautical miles.*Rockfish.*8:00 AM–10:00 AM/);
+  assert.match(trip().split('<span data-run-slow')[1], /Check the bar/);
   assert.doesNotMatch(trip(), /Albacore/);
   assert.doesNotMatch(trip({sunrise: new Date(now + 1)}), /Morro Bay coast/);
   assert.doesNotMatch(trip({sunset: new Date(now + 7100000)}), /Morro Bay coast/);

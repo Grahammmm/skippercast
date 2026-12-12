@@ -24,12 +24,28 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.locator('main')).not.toContainText(/Rita G|Sea Wolf/);
   await expect(page.locator('a[href="/boats/e2e-rita-g"]')).toHaveCount(0);
   await expect(page.getByRole('link', {name: 'Ask Fishing Friend'})).toHaveAttribute('href', '/chat.html');
-  await page.getByText('How we know', {exact:true}).click();
+  const ratings = page.locator('.adv-port-ratings div:visible');
+  await expect(ratings).toHaveCount(2);
+  await expect(ratings.first()).toHaveText(/Fishing\d+\/10/);
+  await expect(ratings.last()).toHaveText(/Comfort–\/10/);
+  await expect(page.locator('[data-chart] [data-points]:visible')).toHaveCount(1);
+  const hour = page.getByRole('slider', {name: 'Check an hour'});
+  await hour.press('Home');
+  await expect(hour).toHaveAttribute('aria-valuetext', /6 AM, Fishing [\d.]+\/10$/);
+  await hour.press('ArrowRight');
+  await expect(hour).toHaveAttribute('aria-valuetext', /7 AM,/);
+  await hour.press('End');
+  await expect(hour).toHaveAttribute('aria-valuetext', /5 PM,/);
+  await page.getByRole('link', {name: 'What went into the fishing outlook?'}).click();
+  await expect(page.locator('#score-basis')).toBeVisible();
+  await expect(page.locator('#score-basis')).toContainText('RecFIN CTE001');
   await expect(page.getByRole('link', {name: 'NWS marine forecast and alerts'})).toBeVisible();
   await page.getByText('How we know', {exact:true}).click();
   const seasons = page.getByRole('region', {name: 'Species and seasons'});
   await expect(seasons.getByRole('listitem').filter({hasText: 'Lingcod'})).toContainText('Open today');
   await expect(seasons.getByRole('listitem').filter({hasText: 'Rockfish'})).toContainText('Under review');
+  await expect(seasons.locator('li > [data-trip-for]:visible')).toHaveCount(7);
+  await expect(page.locator('.adv-spot-score:visible')).toHaveCount(4);
   await expect(page.getByRole('contentinfo')).toContainText('Planning aid · not a navigation chart.');
   await expect(page.getByRole('button', {name: 'Text SkipperCast'})).toBeVisible();   // the chat island, closed
   await checkA11y(page, 'advisor-port', info.project.name);
@@ -37,6 +53,12 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(page.locator('[data-port-map]')).toHaveAttribute('href', morroMap);
   await page.evaluate(() => localStorage.setItem('skippercast-next-how-v1', 'pier'));
   await page.reload();
+  await expect(ratings).toHaveCount(2);
+  await expect(ratings.first()).toHaveAttribute('data-trip-for', 'pier');
+  await expect(page.locator('.adv-spot-score:visible')).toContainText('Area estimate');
+  await expect(seasons.locator('li > [data-trip-for]:visible')).toHaveCount(7);
+  await expect(seasons.locator('li > [data-trip-for]:visible').first()).toHaveAttribute('data-trip-for', /pier/);
+  await expect(page.locator('[data-chart] [data-trip-for]:visible')).toHaveAttribute('data-trip-for', 'pier');
   await expect(page.locator('[data-port-map]')).toHaveJSProperty('href', new URL(morroMap + '&profile=shore', page.url()).href);
   await page.getByRole('region', {name: 'Plan the trip'}).getByRole('link', {name: 'Open the Morro Bay map'}).click();
   await expect(page).toHaveURL(/\/map\?region=morro-bay&port=morro-bay/);
@@ -133,8 +155,11 @@ test('a good-day watch is opt-in, reversible and local to one port and this brow
   await page.clock.runFor(1001);
   await expect(result).toContainText('Refresh to check');
   await expect(status).toContainText('Refresh to check');
-  // This fixture has no forecast. Expiry still leaves the NWS link usable.
-  await expect(page.locator('.adv-today a')).toHaveAttribute('href', /zoneid=PZZ645/);
+  // Even without weather, daylight changes the hourly score. Keep the
+  // forecast link and the dated seasonal number after the hours expire.
+  await expect(page.locator('.adv-today a[href*="zoneid=PZZ645"]')).toBeVisible();
+  await expect(page.locator('[data-port-expired] span:visible')).toHaveText(/Fishing · \d+\/10 · Seasonal reference/);
+  await expect(page.locator('[data-port-forecast]')).toHaveCount(0);
   await page.reload();
   await expect(watch).toBeChecked();
   await expect(result).toBeVisible();
@@ -155,11 +180,17 @@ test('an open or restored tab retires all favorable weather even without a saved
   const now = Date.parse('2026-09-28T19:17:00Z');
   await page.clock.install({time: now - 1000});
   await page.clock.pauseAt(now);
+  // At five knots, reaching the far end and returning can use both hours.
+  await page.addInitScript(() => localStorage.setItem('skippercast-cruise-v1', '{"knots":5}'));
   await page.goto('/ports/morro-bay');
   await expect(page.locator('[data-port-watch] input')).not.toBeChecked();
   await expect(page.locator('.adv-port-verdict:visible')).toHaveText('Go');
   await expect(page.locator('.adv-port-lines')).toContainText('Wind and waves look manageable');
   await expect(page.locator('.adv-mini')).toHaveText('Nice');
+  const run = page.locator('[data-port-run]');
+  await expect(run).toContainText(/15–60 min each way at 5 knots.*round trip/);
+  await expect(page.locator('[data-run-idea]')).toBeHidden();
+  await expect(page.locator('[data-run-slow]')).toBeVisible();
   const forecast = page.locator('.adv-port-ratings, .adv-port-facts, .adv-trip, [aria-labelledby="water-title"], .adv-mini, [aria-labelledby="next-days-title"]').filter({visible: true});
   await expect(forecast).toHaveCount(6);
   const end = Number(await page.locator('[data-watch-result]').getAttribute('data-until'));
@@ -167,6 +198,11 @@ test('an open or restored tab retires all favorable weather even without a saved
   for (const restored of [false, true]) {
     if (restored) await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
     await expect(page.locator('[data-port-expired] a')).toBeVisible();
+    await expect(page.locator('[data-port-expired] span:visible')).toHaveText(/Fishing · \d\/10 · Seasonal reference.*2026-09/);
+    await expect(page.locator('#score-basis')).toHaveCount(0);
+    await expect(page.locator('.adv-port-hours, [data-chart]')).toHaveCount(0);
+    await expect(page.locator('.adv-spot-score, .adv-seasons [data-trip-for]')).toHaveCount(0);
+    await expect(run).toHaveCount(0);
     await expect(forecast).toHaveCount(0);
     await expect(page.locator('main')).not.toHaveText(/Wind and waves look manageable/, {useInnerText: true});
     await expect(page.locator('.adv-cautions a[href="https://www.weather.gov/marine/"]')).toBeVisible();
@@ -186,6 +222,8 @@ test('missing weather still retires a recent bite without a watch, by timer or o
     await expect(page.locator('.adv-port-verdict:visible')).toHaveText('No forecast available');
     const bite = page.getByText('Lingcod would be worth checking first.');
     await expect(bite).toBeVisible();
+    const fish = page.locator('.adv-seasons li').filter({hasText: 'Lingcod'});
+    await expect(fish).toContainText('Open today');
     const end = Number(await page.locator('[data-watch-result]').getAttribute('data-until'));
     if (restored) {
       await page.clock.setSystemTime(end + 1); // suspended, no timer tick
@@ -193,6 +231,10 @@ test('missing weather still retires a recent bite without a watch, by timer or o
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
     } else await page.clock.fastForward(end - now + 1);
     await expect(bite).toHaveCount(0);
+    await expect(fish).toContainText('Check the rules');
+    await expect(fish.getByRole('link')).toHaveAttribute('href', '/species/lingcod#rules');
+    await expect(page.locator('.adv-seasons .adv-state-review').first()).toHaveText('Under review');
+    await expect(page.locator('.adv-seasons')).not.toContainText(/today|\/10/i);
     await expect(page.locator('[data-port-forecast]')).toHaveCount(0);
     await expect(page.locator('.adv-today a[href*="zoneid=PZZ645"]')).toBeVisible();
     await expect(page.locator('.adv-cautions a[href="https://www.weather.gov/marine/"]')).toBeVisible();

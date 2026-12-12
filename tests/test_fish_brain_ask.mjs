@@ -16,7 +16,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
-import {fishBrainSpotCard, placeRequest, SHORE_FISH} from '../server/advisor/fish-brain-spot-card.ts';
+import {fishBrainSpotCard, placeRequest, SHORE_FISH, SPOT_PLACES} from '../server/advisor/fish-brain-spot-card.ts';
 await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 let ui;
@@ -383,14 +383,14 @@ test('wave 2 t: a beach or pier answer can be asked for another fish; it says th
   const plain = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-beach')).answers[0];
   const sand = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'))).places.find(p => p.id === 'cayucos-beach');
   const [fish] = m.correctionFields('shore', plain.request, sand);
-  assert.deepEqual(fish, {id: 'target', label: 'Fish', kind: 'choice', value: 'surfperch', options: ['surfperch', 'striped bass', 'jacksmelt']});
+  assert.deepEqual(fish, {id: 'target', label: 'Fish', kind: 'choice', value: 'surfperch', options: ['surfperch', 'striped bass', 'California halibut', 'leopard shark', 'bat ray', 'jacksmelt']});
   assert.deepEqual(m.correctionFields('boat', {mode: 'boat', available: {start: '06:00', end: '10:00'}, fish_min: 90, target: 'nearshore rockfish', speed_kt: 12})
     .map(f => f.id), ['start', 'end', 'speed_kt'], 'a launch never offers the fish');
   const fields = m.correctionFields('shore', plain.request, sand);
   assert.deepEqual(m.readCorrection(fields, {target: 'striped bass'}, {}), {limits: {target: 'striped bass'}});
   assert.deepEqual(m.readCorrection(fields, {target: 'surfperch'}, {}), {limits: {}}, 'the default again is no change');
   assert.deepEqual(m.readCorrection(fields, {}, {target: 'surfperch'}), {limits: {target: 'surfperch'}}, 'a set fish stays set');
-  assert.match(m.readCorrection(fields, {target: 'halibut'}, {}).error, /^Fish: choose surfperch or striped bass or jacksmelt\.$/);
+  assert.match(m.readCorrection(fields, {target: 'halibut'}, {}).error, /^Fish: choose surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt\.$/);
 
   // The default answer already names its fish's season; the corrected one names the new fish, marked yours.
   assert.deepEqual(plain.season && [plain.season.fish, plain.season.peak, plain.season.month, plain.season.inside], ['surfperch', 'Oct-May', 'December', true]);
@@ -404,7 +404,7 @@ test('wave 2 t: a beach or pier answer can be asked for another fish; it says th
 
   // The fish is a select in the correction box, and is sent in the POST body like any other correction.
   const form = m.render(m.h(m.CorrectForm, {fields, limits: {target: 'striped bass'}, refused: '', correct: noop}));
-  assert.match(form, /<select name="target"><option selected value="surfperch">surfperch<\/option><option value="striped bass">striped bass<\/option><option value="jacksmelt">jacksmelt<\/option><\/select>/);
+  assert.match(form, /<select name="target"><option selected value="surfperch">surfperch<\/option><option value="striped bass">striped bass<\/option><option value="California halibut">California halibut<\/option><option value="leopard shark">leopard shark<\/option><option value="bat ray">bat ray<\/option><option value="jacksmelt">jacksmelt<\/option><\/select>/);
   assert.match(text(form), /Fish \(yours\)/);
   const calls = [];
   const real = globalThis.fetch;
@@ -420,9 +420,9 @@ test('wave 2 t2: the Fish choice lists the place\'s own fish: rockfish only on r
   const rocky = m.correctionFields('shore', card.answers[0].request, place('estero-bluffs'))[0];
   assert.deepEqual(rocky.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt']);
   const jetty = m.correctionFields('pier', {...card.answers[0].request, mode: 'pier', max_gust_kt: 20}, place('morro-bay-south-jetty'))[0];
-  assert.deepEqual(jetty.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'jacksmelt']);
+  assert.deepEqual(jetty.options, ['surfperch', 'striped bass', 'nearshore rockfish', 'cabezon', 'kelp greenling', 'Pacific bonito', 'white seabass', 'white croaker', 'jacksmelt']);
   const sand = m.correctionFields('shore', card.answers[0].request, place('morro-strand'));
-  assert.match(m.readCorrection(sand, {target: 'nearshore rockfish'}, {}).error, /^Fish: choose surfperch or striped bass or jacksmelt\.$/, 'refused here, before asking');
+  assert.match(m.readCorrection(sand, {target: 'nearshore rockfish'}, {}).error, /^Fish: choose surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt\.$/, 'refused here, before asking');
   assert.deepEqual(m.readCorrection([rocky], {target: 'nearshore rockfish'}, {}), {limits: {target: 'nearshore rockfish'}});
   const form = m.render(m.h(m.CorrectForm, {fields: [rocky], limits: {}, refused: '', correct: noop}));
   assert.match(form, /<option value="nearshore rockfish">nearshore rockfish<\/option><option value="cabezon">cabezon<\/option><option value="kelp greenling">kelp greenling<\/option><option value="jacksmelt">jacksmelt<\/option><\/select>/);
@@ -438,6 +438,15 @@ test('wave 2 t2: the Fish choice lists the place\'s own fish: rockfish only on r
   // Wave 2 js: jacksmelt from every beach and pier (CDFW: bays, kelp canopy, sandy beaches; piers and jetties), its own rules key.
   for (const id of ['morro-strand', 'estero-bluffs', 'cayucos-pier', 'morro-bay-south-jetty'])
     assert.deepEqual([placeRequest(id, undefined, 'jacksmelt').request.target, placeRequest(id, undefined, 'jacksmelt').request.species], ['jacksmelt', ['jacksmelt']], id);
+  // Wave 2 hb: California halibut only from a sand beach or a pier (its card: sand and mud bottom), its own rules key
+  // `halibut`; rock, gravel, a jetty or a breakwater keep the default fish.
+  for (const id of ['morro-strand', 'cayucos-pier', 'pismo-beach-pier'])
+    assert.deepEqual([placeRequest(id, undefined, 'California halibut').request.target, placeRequest(id, undefined, 'California halibut').request.species], ['California halibut', ['halibut']], id);
+  for (const id of ['estero-bluffs', 'morro-bay-south-jetty', 'port-san-luis-breakwater'])
+    assert.equal(placeRequest(id, undefined, 'California halibut').request.target, 'surfperch', id);
+  assert.equal(placeRequest('morro-strand', undefined, 'halibut').request.target, 'surfperch', 'the rules key is not a fish name');
+  assert.deepEqual(rocky.options.includes('California halibut') || jetty.options.includes('California halibut'), false);
+  assert.ok(SPOT_PLACES.filter(p => p.substrate === 'gravel').every(p => !p.fish.includes('California halibut')), 'not from a gravel beach');
 });
 
 test('wave 2 h: a beach or pier answer says when inside its time the card\'s tide and light advice holds, and the bait; advice only', async () => {
@@ -483,4 +492,20 @@ test('wave 2 h: a beach or pier answer says when inside its time the card\'s tid
     const none = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-beach')).answers[0];
     assert.deepEqual([none.timing.rising, none.timing.both, none.timing.sunrise], [null, null, '07:02']);
   } finally { await pinReplay(); }
+});
+
+test('wave 2 js2: a jacksmelt answer names the Central beach guide\'s peak months; month edges in and out; shown, never decisive', async () => {
+  const {seasonOf} = await import('../server/advisor/fish-brain-spot-card.ts');
+  const ask = date => seasonOf({mode: 'pier', place: 'cayucos-pier', date, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'jacksmelt', species: ['jacksmelt'], max_gust_kt: 20});
+  assert.deepEqual([['2027-03-31', false], ['2027-04-01', true], ['2027-08-31', true], ['2027-09-01', false]].map(([d]) => [d, ask(d).inside]),
+    [['2027-03-31', false], ['2027-04-01', true], ['2027-08-31', true], ['2027-09-01', false]]);
+  assert.deepEqual([ask('2026-12-13').peak, ask('2026-12-13').month, ask('2026-12-13').sources[0]], ['Apr-Aug', 'December', 'https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf']);
+  assert.equal(ask('2026-13-01'), null, 'no month, no season line');
+  const m = await loadUi();
+  const a = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-pier', undefined, {target: 'jacksmelt'})).answers[0];
+  const plain = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-pier')).answers[0];
+  assert.equal(a.result.decision, plain.result.decision, 'the season never moves the decision');
+  const html = m.render(m.h(m.AnswerCard, {answer: a, day: '2026-12-10', correctable: true}));
+  assert.match(firstScreen(html), /Season: December is outside the peak months for jacksmelt \(Apr-Aug\)\. Only a seasonal guess: it does not change the answer\./);
+  assert.match(text(html), /Season \(driver card\) Peak beach months in Central California are April to August \(CDFG beach guide\)\./);
 });

@@ -157,5 +157,18 @@ test('the target menu groups plans by method and coast targets, and search narro
   await expect.poll(() => optionTexts(lookFor)).toEqual(states);
   expect(await unavailable(lookFor)).toEqual(['lobster']);
   await expect(lookFor, 'both pickers follow the one ?target=').toHaveValue('salmon');
+  if (page.viewportSize()!.width < 1024) {
+    // AGE-2481: the sheet shows the chosen target's name and state on two lines inside the box (one line clipped them),
+    // and the transparent select lies over the whole box, so a tap anywhere on it opens the list.
+    const face = await page.locator('.app-rail-look .app-rail-pick').evaluate(pick => {
+      const box = (e: Element) => e.getBoundingClientRect(), f = pick.querySelector('.app-rail-face')!, s = pick.querySelector('select')!;
+      const lines = [...f.querySelectorAll('b, small')];
+      return {
+        words: lines.map(e => e.textContent), covered: ['left', 'top', 'right', 'bottom'].every(k => Math.abs(box(s)[k as 'left'] - box(f)[k as 'left']) < 1),
+        inside: lines.every(e => e.scrollWidth <= e.clientWidth && box(e).right <= box(f).right && box(e).bottom <= box(f).bottom) && box(f).right <= innerWidth,
+      };
+    });
+    expect(face).toEqual({words: ['Chinook salmon', 'search plan only'], covered: true, inside: true});
+  }
   expect(pageErrors).toEqual([]);
 });

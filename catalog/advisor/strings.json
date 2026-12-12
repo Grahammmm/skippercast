@@ -63,8 +63,8 @@
       "es": "Déjame revisarlo y te aviso."
     },
     "escalated": {
-      "en": "I've flagged this for the team.",
-      "es": "Se lo pasé al equipo."
+      "en": "Saved for internal SkipperCast review. This does not request emergency help.",
+      "es": "Guardado para revisión interna de SkipperCast. Esto no solicita ayuda de emergencia."
     },
     "rules_cdfw": {
       "en": "Check the current CDFW rules for that: {{link:rules}}",

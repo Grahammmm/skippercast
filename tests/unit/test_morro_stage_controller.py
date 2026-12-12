@@ -116,6 +116,9 @@ def test_guards_run_from_the_controller_before_dependencies_build_or_any_credent
         assert checkout['with']['persist-credentials'] is False
     sparse = controller_checkout['with']['sparse-checkout'].split()
     assert 'scripts/relief/morro_stage_preview.py' in sparse and 'scripts/relief/morro_stage_controller.py' in sparse
+    assert {'scripts/relief/morro_sources_overlay.py', 'scripts/build_sources_register.py', 'style/',
+            'tests/__init__.py', 'tests/_support.py', 'tests/contract/__init__.py',
+            'tests/contract/test_commercial_sources.py'} <= set(sparse)
     order = [step('Reject a non-main dispatch'), STEPS.index(controller_checkout), step('Move the controller'),
              STEPS.index(candidate_checkout), step('Require the candidate to change only Morro data'),
              step('Plan the isolated stage config'), step("Render the candidate's /sources credits"),
@@ -304,7 +307,7 @@ def test_scope_admits_a_data_only_candidate(repo, base):
 
 
 @pytest.mark.parametrize('other', ['dist/regions/morro-bay/region.json', 'dist/regions/big-sur-coast/depth-contours.geojson',
-                                   'catalog/relief/big-sur-coast.json', 'catalog/sources.json'])
+                                   'catalog/relief/big-sur-coast.json', 'catalog/sources.json', 'dist/sources.html'])
 def test_scope_holds_any_other_data_file(repo, base, other):
     sha = commit(repo, {preview.POINTER: pointer_bytes(), other: '{}\n'}, 'other data')
     with pytest.raises(controller.HoldError, match='outside the Morro data'):

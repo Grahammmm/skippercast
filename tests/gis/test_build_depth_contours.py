@@ -489,6 +489,58 @@ def test_without_provenance_the_output_matches_the_frozen_pre_change_bytes(tmp_p
         assert json.dumps(explicit) == json.dumps(got[key])
 
 
+def _spacing_feature(name, depth, line, *, index=False):
+    return {'type': 'Feature', 'id': name, 'geometry': {'type': 'MultiLineString', 'coordinates': [line]},
+            'properties': {'depth_m': depth, 'source_id': 'fixture', 'index': index}}
+
+
+def _pixel_builder(monkeypatch):
+    """Exercise the real spacing decision with exact pixel coordinates at the first zoom."""
+    from types import SimpleNamespace
+    tool = _load_builder()
+    projection = SimpleNamespace(transform=lambda x, y: (x, y))
+    monkeypatch.setattr(tool, 'Transformer', SimpleNamespace(from_crs=lambda *args, **kwargs: projection))
+    monkeypatch.setattr(tool, 'EARTH_CIRCUMFERENCE_M', 256 << 8)
+    return tool
+
+
+@pytest.mark.parametrize('x', [635, 645, 1285])
+def test_spacing_checks_both_sides_of_a_split_and_the_final_segment(monkeypatch, x):
+    tool = _pixel_builder(monkeypatch)
+    coast = [[10 * i, 0] for i in range(130)]
+    feature = _spacing_feature('coast', 10, coast, index=True)
+    trace = [[x - 1, 1.5], [x + 1, 1.5]]
+    minor = _spacing_feature('minor', 11, trace)
+    # Closer than 3 px at z8, exactly 3 px at z9. Neither line may be shortened or split in the result.
+    out = tool.metre_spacing([minor, feature])
+    assert [f['id'] for f in out] == ['minor-z9', 'coast-z8']
+    assert [f['geometry']['coordinates'] for f in out] == [[trace], [coast]]
+    # A longer line at z9 can intervene even after the earlier spacing conflict clears.
+    other = _spacing_feature('longer', 12, [[x - 2, 1.75], [x + 2, 1.75]])
+    assert [f['id'] for f in tool.metre_spacing([other, minor, feature])] == ['longer-z9', 'minor-z12', 'coast-z8']
+
+
+def test_spacing_does_not_repeat_a_permanent_conflict_or_measure_a_whole_coast(monkeypatch):
+    tool = _pixel_builder(monkeypatch)
+    original = tool.LineString.distance
+    calls = []
+
+    def measured(a, b):
+        calls.append((len(a.coords), len(b.coords)))
+        return original(a, b)
+
+    monkeypatch.setattr(tool.LineString, 'distance', measured)
+    coast = _spacing_feature('coast', 10, [[10 * i, 0] for i in range(2049)], index=True)
+    crossing = _spacing_feature('crossing', 11, [[645, -1], [645, 1]])
+    assert [f['id'] for f in tool.metre_spacing([coast, crossing])] == ['coast-z8']
+    assert len(calls) == 1
+    assert max(calls[0]) <= 65
+    # A same-depth crossing is allowed and must not inherit another invocation's conflict.
+    crossing['properties']['depth_m'] = 10
+    assert [f['id'] for f in tool.metre_spacing([coast, crossing])] == ['coast-z8', 'crossing-z8']
+    assert len(calls) == 1
+
+
 def test_metre_cli_ramp_reveals_crowded_levels_on_zoom(tmp_path, monkeypatch):
     """The native metre CLI neither rounds levels to feet nor draws neighbours <3 px apart."""
     from shapely import transform

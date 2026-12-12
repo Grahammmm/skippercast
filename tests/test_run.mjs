@@ -25,6 +25,24 @@ const brief = (over = {}) => ({profile: 'boat', windows: [WINDOW], alerts: [], m
 const PLACE = {name: 'North reef', nm: 7.4};
 const at = iso => new Date(iso);
 
+test('a lightweight run estimate uses the same saved speed and rounding as the Boat brief', async () => {
+  const {storedCruise} = await import('../web/cruise.ts');
+  const {CRUISE_KEY, areaRun} = await import('../web/advisor/port-run.ts');
+  assert.equal(CRUISE_KEY, STORAGE_KEYS.cruise);
+  for (const value of [null, '20', 'null', '{oops', '{}', '{"knots":true}', '{"knots":61}', '{"knots":1}'])
+    assert.equal(storedCruise(value), null);
+  for (const n of [2, 12.7, 20, 60]) {
+    const speed = storedCruise(JSON.stringify({knots: n}));
+    assert.equal(speed, cruise.parseCruise(n));
+    const {from, to} = areaRun(1, 5, speed, 120);
+    assert.equal(from, runMinutes(1, speed));
+    assert.equal(to, runMinutes(5, speed));
+  }
+  assert.deepEqual(areaRun(3, 6, 20, 120), {from: 10, to: 20, tooLong: false});
+  assert.deepEqual(areaRun(1, 5, 5, 120), {from: 15, to: 60, tooLong: true}, 'two rounded legs take the whole window');
+  for (const args of [[5, 1, 20, 120], [1, NaN, 20, 120], [1, 5, null, 120], [1, 5, 20, 0]]) assert.equal(areaRun(...args), null);
+});
+
 test('run minutes round up to 5 and need a usable distance and speed', () => {
   assert.equal(runMinutes(7.4, 20), 25, '22.2 min rounds up');
   assert.equal(runMinutes(0.1, 30), 5, 'never under one step');

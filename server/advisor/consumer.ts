@@ -308,9 +308,12 @@ async function applyActions(env: Env, deps: ConsumerDeps, contact: AdvisorContac
       {
         const id = await reviewId(action.kind, action.refId, action.reason);
         const wasOpen = await db.prepare("SELECT 1 AS x FROM advisor_reviews WHERE id=? AND status='open'").bind(id).first();
-        await db.prepare(`INSERT INTO advisor_reviews(id,kind,ref_id,reason,status,opened_at) VALUES(?,?,?,?,'open',?)
+        const saved = await db.prepare(`INSERT INTO advisor_reviews(id,kind,ref_id,reason,status,opened_at) VALUES(?,?,?,?,'open',?)
           ON CONFLICT(id) DO UPDATE SET status='open',opened_at=excluded.opened_at,decided_at=NULL,decided_by=NULL`)
           .bind(id, action.kind, action.refId, action.reason, iso(deps)).run();
+        if (action.acknowledge && action.kind === 'conversation' && action.refId === message.id && saved.meta.changes === 1) {
+          sends += await sendText(env, deps, contact, message.id, index, t(action.acknowledge, 'escalated'));
+        }
         // TA-E1: the owner hears about a new skipper or media item by text (08 § text-based admin).
         if (!wasOpen) sends += Number(await notifyAdmin(env, {id, kind: action.kind, reason: action.reason}, deps, message.id));
         break;

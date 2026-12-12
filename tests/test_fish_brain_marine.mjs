@@ -24,7 +24,7 @@ const INDEX = read('../catalog/advisor/fish-brain-spots.json');
 const SERVED = read('../catalog/advisor/fish-brain-day.json');
 const {freezeDay, cwfOf, CWF_ZONES} = await import('../scripts/advisor/freeze-fish-brain-day.mjs');
 const {marineOf} = await import('../server/advisor/fish-brain-marine.ts');
-const {fishBrainSpotCard, SPOT_PLACES, LAUNCH_CWF_ZONE} = await import('../server/advisor/fish-brain-spot-card.ts');
+const {fishBrainSpotCard, SPOT_PLACES, SPOT_PRESETS, LAUNCH_CWF_ZONE} = await import('../server/advisor/fish-brain-spot-card.ts');
 const {useReplay} = await import('../server/advisor/fish-brain-week.ts');
 const NOW = Date.parse('2026-12-10T16:00:00Z');
 const DAY = replay1210().day;
@@ -213,9 +213,28 @@ test('wave 2 cw: the served day carries the feed forecast, read and in force at 
   assert.ok(z.periods.length > 0 && z.periods.every(p => p.text && Date.parse(p.end) > Date.parse(p.start)));
   useReplay({day: SERVED, week: read('../catalog/advisor/fish-brain-week.json'), surf: read('../catalog/advisor/fish-brain-surf.json'),
     beach_alerts: read('../catalog/advisor/fish-brain-beach-alerts.json'), tides: read('../catalog/advisor/fish-brain-tides.json')});
+  // Expected from the served data itself (the day is re-frozen often): the periods over the kayak preset's free time on the
+  // served date, their top wind and seas against the preset's own limits.
+  const kayak = SPOT_PRESETS.find(p => p.id === 'psl-kayak').request;
+  const hhmm = new Intl.DateTimeFormat('en-GB', {timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+  const wall = t => ['-08:00', '-07:00'].map(o => Date.parse(`${SERVED.date}T${t}:00${o}`)).find(ms => hhmm.format(ms) === t);
+  const s = wall(kayak.available.start), e = wall(kayak.available.end);
+  const cover = z.periods.filter(p => Date.parse(p.start) < e && Date.parse(p.end) > s);
+  assert.ok(cover.length > 0 && Math.min(...cover.map(p => Date.parse(p.start))) <= s && Math.max(...cover.map(p => Date.parse(p.end))) >= e,
+    'the served forecast covers the whole kayak free time');
+  const weekday = new Date(`${SERVED.date}T12:00:00Z`).toLocaleDateString('en-US', {weekday: 'long', timeZone: 'UTC'});
+  assert.ok(cover.some(p => p.name.includes(weekday.slice(0, 3).toUpperCase())), 'a period is named for the served date');
+  const top = xs => Math.max(...xs.filter(x => x !== null && x !== undefined));
+  const wind = top(cover.map(p => p.wind_kt[1] ?? p.wind_kt[0])), seas = top(cover.map(p => p.seas_ft[1] ?? p.seas_ft[0]));
+  const over = [...(wind > kayak.max_wind_kt ? [`wind up to ${wind} kt (your limit ${kayak.max_wind_kt} kt)`] : []),
+    ...(seas > kayak.max_wave_ft ? [`seas up to ${seas} ft (your limit ${kayak.max_wave_ft} ft)`] : [])];
   try {
     const a = (await fishBrainSpotCard(null, NOW, 'port-san-luis-launch', 'kayak')).answers[0];
-    assert.match(a.marine.said, /^NWS coastal waters forecast for Saturday \(issued 7:20 p\.m\. Dec 10\): N wind 10 to 20 kt with gusts to 25 kt\. Seas 8 to 10 ft\..* Small Craft Advisory in effect through Saturday evening\. Over your limits: wind up to 20 kt \(your limit 10 kt\); seas up to 10 ft \(your limit 4 ft\)$/);
+    assert.ok(a.marine.said.startsWith('NWS coastal waters forecast for ') && a.marine.said.includes(weekday), a.marine.said);
+    for (const p of cover) assert.ok(a.marine.said.includes(p.text.replace(/\s*\.?\s*$/, '')), p.text);
+    for (const h of z.headlines) assert.ok(a.marine.said.toLowerCase().includes(h.trim().replace(/^[.\s]+|[.\s]+$/g, '').toLowerCase()), h);
+    assert.deepEqual(a.marine.over, over);
+    assert.ok(over.length ? a.marine.said.endsWith(`Over your limits: ${over.join('; ')}`) : !a.marine.said.includes('Over your limits'));
   } finally { useReplay(replay1210()); }
 });
 

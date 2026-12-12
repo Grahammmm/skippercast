@@ -8,7 +8,7 @@ const iso = ms => new Date(ms).toISOString();
 export function planningWeather(now) {
   const intel = read('./fixtures/feeds/intelligence.json'), daily = read('./fixtures/feeds/daily-latest.json');
   const point = intel.forecast.requested_points.findIndex(([id]) => id === 'central');
-  const values = {wind_speed_10m: 4, wind_gusts_10m: 6, precipitation: 0, temperature_2m: 66, weather_code: 0,
+  const values = {wind_speed_10m: 4, wind_gusts_10m: 6, precipitation: 0, temperature_2m: 66, weather_code: 0, visibility: 16000,
     wave_height: 1, wave_period: 10, wind_wave_height: 0.3, wind_wave_period: 6, swell_wave_height: 1,
     swell_wave_period: 10, swell_wave_direction: 270, secondary_swell_wave_height: 0};
   for (const model of Object.values(intel.forecast.models)) {

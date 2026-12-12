@@ -23,9 +23,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / 'src')]
 
 from scripts import build_sources_register as register  # noqa: E402
+from skippercast.platform import depth_contours as depths  # noqa: E402
 from skippercast.platform.contracts import indexed, owner_display_cleared  # noqa: E402
 from skippercast.platform.depth_contours import UNSTATED_SURVEY_DATE, selected_survey_date  # noqa: E402
-from skippercast.relief import package  # noqa: E402
+from skippercast.relief import package, qa  # noqa: E402
 from scripts.relief.morro_stage_preview import REGIONS, TERRAIN_ONLY_REGIONS  # noqa: E402
 
 REGION = 'morro-bay'
@@ -62,12 +63,39 @@ def _pinned(tree, name, expected, region=REGION):
 
 def _contour_rows(doc, name, style, region=REGION):
     p = doc['provenance']
-    if (doc['type'] != 'FeatureCollection' or p['region_id'] != region or p['set'] != 'ft-v3'
-            or p['units'] != 'ft' or p['contours'] != style or ('overview' in p) != (name == 'overview')
+    if (doc['type'] != 'FeatureCollection' or p['region_id'] != region
+            or (p['set'], p['units']) not in ((depths.FT_V3, 'ft'), (depths.M_V1, 'm'))
+            or p['contours'] != style or ('overview' in p) != (name == 'overview')
             or 'publication_held' in doc or 'publication_held' in p
             or not doc['features'] or len(doc['features']) != p['features']):
-        raise ValueError(f'wrong or held {name} {_name(region)} ft-v3 contours')
+        raise ValueError(f'wrong or held {name} {_name(region)} ft-v3 or m-v1 contours')
+    if p['set'] == depths.M_V1:
+        qa.contour_counts(doc, region, required_path=name)
+    else:
+        depths._require_not_held(doc, {'id': region})
     return ((r['source_id'], r['attribution'], [r['survey_date']]) for r in p['sources'])
+
+
+def _contour_pair(docs, pointer, catalogue, region):
+    """Bind the two reviewed files together. Feet and metres can share a style digest."""
+    style = pointer['style']['contours']
+    detail, overview = docs['detail'], docs['overview']
+    rows = (*_contour_rows(detail, 'detail', style, region), *_contour_rows(overview, 'overview', style, region))
+    p = detail['provenance']
+    if p['set'] != overview['provenance']['set']:
+        raise ValueError(f'{region}: mixed contour sets')
+    if p['set'] == depths.M_V1:
+        if p['bounds'] != pointer['bounds']:
+            raise ValueError(f'{region}: contour bounds differ from the reviewed pointer')
+        if overview != depths.overview_contours(detail):
+            raise ValueError(f'{region}: overview differs from the metric detail projection')
+        config = {'id': region, 'bounds': pointer['bounds']}
+        if depths.check_catalog_contours(detail, config, catalogue, pointer) is None:
+            raise ValueError(f'{region}: expected a reviewed relief pointer for metre contours')
+        admitted = {r['id']: r['survey_dates'] for r in pointer['sources']}
+        if any(r['survey_date'] not in admitted[r['source_id']] for r in p['sources']):
+            raise ValueError(f'{region}: contour survey date differs from the reviewed pointer')
+    return rows
 
 
 def _credits(sources, rows):
@@ -131,8 +159,7 @@ def render(tree, pins, region=REGION):
         if morro['layers'].get(register.DEPTH_CONTOURS):
             raise ValueError(f'source register credits depth contours for terrain-only {region}')
     else:
-        contours = _credits(data['sources'], (*_contour_rows(docs['detail'], 'detail', style, region),
-                                             *_contour_rows(docs['overview'], 'overview', style, region)))
+        contours = _credits(data['sources'], _contour_pair(docs, pointer, data['sources'], region))
         morro['layers'][register.DEPTH_CONTOURS] = contours
     block, _ = register.render(data)
     source_page = package.artifact_path(tree, register.PAGE.as_posix()).read_text(encoding='utf-8')

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "reviewed_at": "2026-12-11",
+  "reviewed_at": "2026-12-12",
   "method": "Fishing Friend brain v1 species driver cards (spec 012, FR-002). One card per first-set species; each card has the same nine drivers: season, depth, habitat, water_temp, tide_current, light, bait, spawning and rules. A known driver is {value, fit?, sources, source_kind, checked_at, confidence}; an unknown one is {value: null, missing}, and the Friend says what is missing instead of guessing. Values are short plain-words summaries of public sources only: CDFW Marine Species Portal pages and Life History table, CDFW fishing pages, the CDFG beach-fishing guides (hosted by California Sea Grant), NOAA and peer-reviewed papers. They were drafted from the Fish Brain v3 research pack (2026-11-30; quotes re-located on each page 2026-11-28) and spot-checked on the CDFW pages on 2026-12-05 (checked_at says which); the surfperch and striped bass season, tide and light drivers and the halibut tide and light drivers were added from the beach guides and the CDFW striped bass page on 2026-12-09. Internal-only research (party-boat counts, RecFIN-derived peaks, catch-weighted temperatures) is never copied here. confidence: high = stated for California on an agency page; medium = a California study or agency page about a related behaviour; low = lab, old, out-of-area or aggregator values. `fit` holds the typed values a rules-based score may use (months 1-12, depth in ft, water temperature in F, habitat tags, best light). A water temperature range always has a basis: catch = a source ties the range to fishing success; range = where the fish is found or does well (occurrence, tagging or lab), which never says fishing is better or worse. Rules are never copied: the rules driver names the topics and get_rules gives the facts. region_groups is where the card's sourced range says the fish is fished (North, Central, South as in audience-playbook.json). diet (on some cards, wave 2 fw, 2026-12-10) is outside the nine drivers: measured stomach studies re-read in the source, each naming who, where, when, method and sample size, and what is not measured; it is not a forecast of what is there today and never a vote. No odds, scores, spots or catch predictions.",
   "confidence_words": {"high": "well established", "medium": "fairly sure", "low": "a rough guide"},
   "species": [
@@ -38,6 +38,7 @@
     {
       "id": "halibut", "name": "California halibut", "advisor_key": "halibut", "regulations_ref": "halibut",
       "region_groups": ["North", "Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of California halibut from Central California was reviewed. CDFW's summary of the published studies (Feder and others 1974, Haaker 1975, Allen 1990, Wertz and Domeier 1997) says adults eat mostly fish, northern anchovy most often in their stomachs, and market squid is common prey; halibut under about 2 in eat small crustaceans and gobies, and those of 2-9 in eat shrimp, crabs, gobies and anchovy. It gives no amounts.", "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-species/"], "checked_at": "2026-12-12"}},
       "drivers": {
         "season": {"value": "Recreational effort and catch generally peak in summer statewide; halibut move to deeper water in winter.", "fit": {"months": [6, 7, 8]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-fishery/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
         "depth": {"value": "Surf zone down to about 1,040 ft, but mostly shallower than 197 ft.", "fit": {"ft": [0, 197]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
@@ -53,6 +54,7 @@
     {
       "id": "white-seabass", "name": "White seabass", "advisor_key": "white-seabass", "regulations_ref": "white-seabass",
       "region_groups": ["Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of white seabass from Central California was reviewed. CDFW calls them opportunistic feeders on pelagic fish and invertebrates, including northern anchovy, jack mackerel, Pacific mackerel, Pacific sardine and market squid, other small fishes, and pelagic red crabs when available, without amounts.", "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/"], "checked_at": "2026-12-12"}},
       "drivers": {
         "season": {"value": "Spring and summer: as the water warms they rise toward the surface, which makes them easier to catch in spawning season; in late summer they move northwest past Point Arguello.", "fit": {"months": [4, 5, 6, 7, 8, 9]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/"], "source_kind": "agency", "checked_at": "2026-12-05", "confidence": "high"},
         "depth": {"value": "Mostly nearshore, and in spring and summer also in schools at or near the surface several miles offshore; CDFW's life-history range is 0-400 ft.", "fit": {"ft": [0, 400]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-seabass/the-species/", "https://wildlife.ca.gov/Conservation/Marine/Life-History-Fish"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
@@ -194,7 +196,7 @@
       "region_groups": ["North", "Central", "South"],
       "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of adult jacksmelt was found. CDFW says juveniles and adults are believed to be omnivores, eating gammarid amphipods, detritus, algae and small fish, without amounts.", "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "checked_at": "2026-12-11"}},
       "drivers": {
-        "season": {"value": null, "missing": "No source we reviewed gives when jacksmelt bite best by month. CDFW gives commercial landings by month (most in September, fewest in March), which is not angler catch, and says there is no closed season."},
+        "season": {"value": "Peak beach months in Central California are April to August (CDFG beach guide). No guide gives months for the North or the South; CDFW's commercial landings by month (most in September, fewest in March) are not angler catch, and CDFW says there is no closed season.", "fit": {"months": [4, 5, 6, 7, 8]}, "sources": ["https://caseagrant.ucsd.edu/sites/default/files/C.CAsurfbro.pdf", "https://marinespecies.wildlife.ca.gov/jacksmelt/the-fishery/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "medium"},
         "depth": {"value": "Shallow water: juveniles and adults school in nearshore waters at 5-50 ft, and are found down to 95 ft.", "fit": {"ft": [5, 95]}, "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
         "habitat": {"value": "Shallow estuaries, bays, kelp canopy and sandy beaches. Third on CDFW's 2007-2018 Santa Cruz-San Luis Obispo beach surveys, after barred surfperch and striped bass; piers and jetties gave most of the surveyed 2019 Central catch.", "fit": {"tags": ["sand", "estuary", "kelp"]}, "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/", "https://marinespecies.wildlife.ca.gov/jacksmelt/the-fishery/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
         "water_temp": {"value": "No known adult range; CDFW says pier and shore anglers commonly catch them in water over about 60 F.", "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "low"},
@@ -202,6 +204,70 @@
         "light": {"value": null, "missing": "No source we reviewed says whether jacksmelt bite better by day or by night."},
         "bait": {"value": "Sabiki jigs, small squid strips under a float, metal lures or flies; surfperch anglers using sand crabs or worms catch them too.", "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-fishery/", "https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
         "spawning": {"value": "Can spawn all year, most in fall to early spring (October-March in southern, January-February in northern California); eggs stick to plants.", "fit": {"months": [10, 11, 12, 1, 2, 3]}, "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "public pier license rule", "marine protected areas"]}
+      }
+    },
+    {
+      "id": "bonito", "name": "Pacific bonito", "advisor_key": "bonito", "regulations_ref": "bonito",
+      "region_groups": ["Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No Central stomach study was reviewed. CDFW says northern anchovy is common prey, market squid sometimes becomes a major part of the diet and Pacific sardine may matter too, without amounts; in the 1983 El Nino, 41 troll-caught fish held fish and euphausiids.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "checked_at": "2026-12-12"}},
+      "drivers": {
+        "season": {"value": "North of Point Conception, anglers usually take bonito in the fall months (read here as September to November); south of it, all year with the most in summer. The fish move north in summer and south in winter, and farther north in warm-water years.", "fit": {"months": [9, 10, 11]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "medium"},
+        "depth": {"value": "Over the continental shelf, to 120 ft during migrations; most abundant within 15 miles of the coast.", "fit": {"ft": [0, 120]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "habitat": {"value": "A schooling fish of open coastal water, caught near kelp beds, islands and the mainland. Taken mostly from boats, with occasional catches from piers and jetties.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "water_temp": {"value": "No temperature range given; CDFW calls it a temperate fish that follows changing sea temperatures, and its range shifts north in warm-water years.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34441&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "low"},
+        "tide_current": {"value": null, "missing": "No source we reviewed links bonito catches to the tide."},
+        "light": {"value": null, "missing": "No source we reviewed says whether bonito bite better by day or by night."},
+        "bait": {"value": "Live anchovies and sardines, or cast or trolled metal lures and feather jigs.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "spawning": {"value": "Spawning starts in January and lasts about five months, peaking off central Baja California; in southern California late in the season, in El Nino years or near warm-water discharges.", "fit": {"months": [1, 2, 3, 4, 5]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34315&inline"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "size limit", "public pier license rule", "marine protected areas"]}
+      }
+    },
+    {
+      "id": "white-croaker", "name": "White croaker", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of white croaker from Central California was reviewed. CDFW summarises one gut-content study near waste discharges in outer Los Angeles Harbor (Ware 1979; it gives no sampling years): adults ate mostly bottom invertebrates: crustaceans (amphipods and copepods most) and polychaete worms, each a little under half of the food items.", "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/"], "checked_at": "2026-12-12"}},
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives peak catch months."},
+        "depth": {"value": "Most abundant from the surf zone (about 10 ft) to about 426 ft.", "fit": {"ft": [10, 426]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "habitat": {"value": "Cloudy nearshore water and bays over mud. Over half the catch is from piers and jetties, where CDFW calls them very easy to catch over sand or mud; it shifted north to the central coast after 2012.", "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/", "https://marinespecies.wildlife.ca.gov/white-croaker/the-fishery/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "water_temp": {"value": "No temperature range given; CDFW ties a long catch decline mainly to ocean warming.", "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/", "https://marinespecies.wildlife.ca.gov/white-croaker/the-fishery/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "low"},
+        "tide_current": {"value": null, "missing": "No source we reviewed links white croaker catches to the tide."},
+        "light": {"value": "Southern California tracking, not catch studies: they roam by day and sit shallower at night.", "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "low"},
+        "bait": {"value": null, "missing": "No source we reviewed names a bait for white croaker."},
+        "spawning": {"value": "All year off central California, peaking January to April.", "fit": {"months": [1, 2, 3, 4]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "public pier license rule", "marine protected areas"]}
+      }
+    },
+    {
+      "id": "leopard-shark", "name": "Leopard shark", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["North", "Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of leopard shark from Central California was reviewed. CDFW lists what they eat without amounts: crabs, ghost shrimp, clam siphons, worms (fat innkeeper worms among them) and octopus, and fish such as herring, anchovy, topsmelt, croakers, surfperches, gobies, midshipman and small sharks and rays; older sharks eat more fish and fewer crabs.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290", "https://marinespecies.wildlife.ca.gov/leopard-shark/false/"], "checked_at": "2026-12-12"}},
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives peak catch months. CDFW says that in central and northern California they are seasonally abundant in bays and estuaries and leave for the open coast in winter."},
+        "depth": {"value": "Mostly in water shallower than about 60 ft, from the intertidal down; recorded to about 300 ft.", "fit": {"ft": [0, 60]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410", "https://marinespecies.wildlife.ca.gov/leopard-shark/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "habitat": {"value": "On or near the bottom in shallow bays and estuaries, and nearshore over sand and in kelp forests; CDFW calls them abundant in bays and along sandy beaches of central and southern California. Shore anglers land a little under half of the sport catch and private boats most of the rest.", "sources": ["https://marinespecies.wildlife.ca.gov/leopard-shark/false/", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "No source we reviewed gives a water temperature for leopard sharks."},
+        "tide_current": {"value": "Bay tracking, not catch studies: in California bays their movements follow the tide, moving in and out with it to feed over shallow mudflats.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "medium"},
+        "light": {"value": null, "missing": "No source we reviewed links leopard shark catches to the time of day."},
+        "bait": {"value": null, "missing": "No source we reviewed names a bait; CDFW says most of the sport catch is taken on baited hooks."},
+        "spawning": {"value": "Pups are born from about March through July; mating follows in summer.", "fit": {"months": [3, 4, 5, 6, 7]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "medium"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "size limit", "public pier license rule", "marine protected areas"]}
+      }
+    },
+    {
+      "id": "bat-ray", "name": "Bat ray", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["North", "Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of bat ray from Central California was reviewed. CDFW lists what they eat without amounts: mostly molluscs and crustaceans; in bays and sloughs clams, oysters, shrimp and crabs, and on the open coast abalones and other snails.", "sources": ["https://marinespecies.wildlife.ca.gov/bat-ray/false/"], "checked_at": "2026-12-12"}},
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives peak catch months; CDFW says they may be taken all year."},
+        "depth": {"value": "From the surface to about 150 ft.", "fit": {"ft": [0, 150]}, "sources": ["https://marinespecies.wildlife.ca.gov/bat-ray/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "habitat": {"value": "Shallow sandy bottom. Taken all along the coast, mostly in bays and estuaries but also on the open coast, by hook and line.", "sources": ["https://marinespecies.wildlife.ca.gov/bat-ray/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "No source we reviewed gives a water temperature for bat rays."},
+        "tide_current": {"value": null, "missing": "No source we reviewed links bat ray catches to the tide."},
+        "light": {"value": null, "missing": "No source we reviewed links bat ray catches to the time of day."},
+        "bait": {"value": null, "missing": "No source we reviewed names a bait; CDFW says the sport catch is taken by hook and line."},
+        "spawning": {"value": "Mating in summer; the young are born alive the following summer, after about a year.", "sources": ["https://marinespecies.wildlife.ca.gov/bat-ray/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
         "rules": {"via": "get_rules", "topics": ["bag limit", "public pier license rule", "marine protected areas"]}
       }
     }

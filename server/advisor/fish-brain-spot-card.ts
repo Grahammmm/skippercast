@@ -2,7 +2,8 @@
 // the one frozen as-issued day (catalog/advisor/fish-brain-day.json) against the public place index
 // (catalog/advisor/fish-brain-spots.json): surfperch from Cayucos Beach (behind Point Estero) and from Morro Strand (open),
 // the design's Port San Luis skiff and (wave 2 b) a kayak from the same launch. Each answer is evaluated as of the day's `as_of` (the latest of the forecast issue
-// and the day's alert and closure checks, so no check is from the replay's future); the card's `served_at` is when it was
+// and the day's alert and closure checks, so no check is from the replay's future; wave 2 hr: the wind and gust limits
+// alone as of the day's later `wind_as_of`, the HRRR retrieval, which the answer then shows); the card's `served_at` is when it was
 // read. The rules input is the rules table's answer for the trip date (answers/rules.ts lookupRules, the read
 // get_best_bets makes), read when served; a failed read is no rules (no go). Wave 2 (b): the reviewed launch records
 // (catalog/advisor/fish-brain-launches.json) give each launch its harbor-entrance input and, where published, its hours; a
@@ -120,8 +121,8 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
 /**
  * Wave 2 t (AGE-2378, WAVE2-PLAN.md slice t): the fish a shore or pier trip may name, the first being the default. Each
  * has its rules-table key (the rules gate reads its rows, so a fish without a confirmed open row never reads go) and its
- * driver card (catalog/advisor/species-drivers.json), whose peak months the answer names. California halibut waits for a
- * Central rules row. Wave 2 t2: `on` limits a fish to the places of those substrates (absent: every beach and pier);
+ * driver card (catalog/advisor/species-drivers.json), whose peak months the answer names. Wave 2 t2: `on` limits a fish
+ * to the places of those substrates (absent: every beach and pier);
  * nearshore rockfish (with lingcod, as the launch trips ask) is fished from rock, so only a rocky shore, a jetty or a
  * breakwater offers it. Wave 2 B5: cabezon too (CDFW: near jetties, rocky reefs and in tide pools), read through its own
  * rules rows (its 2026 Central rows; a day they disagree on is a double-check, never a go). Wave 2 kg: kelp greenling
@@ -129,6 +130,22 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
  * Wave 2 js: jacksmelt from every beach and pier (CDFW: estuaries, bays, kelp canopy and sandy beaches; third in its
  * Santa Cruz-San Luis Obispo beach surveys; most Central catch from piers and jetties), through its own rules key
  * `jacksmelt`. Its answers stay double-check (never a go) until a jacksmelt row is confirmed.
+ * Wave 2 hb: California halibut from a sand beach or a pier only (its card: sand and mud bottom; CDFW: a minor
+ * shore-based hook-and-line fishery; the reviewed playbook lists it for Central shore and pier fishing), through its
+ * rules key `halibut`. The table's only halibut rows are north of Point Arena, so a Central answer stays double-check
+ * (never a go) until a Central row is confirmed.
+ * Wave 2 bn: Pacific bonito from a pier, jetty or breakwater only (CDFW: taken mostly from boats, with occasional
+ * catches from piers and jetties; north of Point Conception usually in the fall), through its rules key `bonito`.
+ * Wave 2 ws: white seabass from a pier, jetty or breakwater only (CDFW: larger juveniles are caught off piers and
+ * jetties; neither CDFG beach guide lists it), through its rules key `white-seabass`.
+ * Wave 2 wc: white croaker from a pier, jetty or breakwater only (CDFW: most of the catch is from man-made structures
+ * and jetties, very easy to catch from piers or jetties in sand or muddy areas; the CDFG Central beach guide does not
+ * list it), through its rules key `white-croaker`.
+ * Wave 2 lb: leopard shark and bat ray from a sand beach or a pier only (CDFW: leopard sharks are abundant in bays and
+ * along sandy beaches of central and southern California, a little under half of the sport catch from shore; bat rays
+ * live over shallow sandy bottom and are taken mostly in bays), through their rules keys `leopard-shark` and `bat-ray`.
+ * The table has no row for either yet (asked of AGE-915), so their answers stay double-check (never a go) until a row is
+ * confirmed.
  */
 export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string; on?: readonly string[]}[] = Object.freeze([
   {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
@@ -136,6 +153,12 @@ export const SHORE_FISH: readonly {target: string; species: readonly string[]; c
   {target: 'nearshore rockfish', species: ['rockfish', 'lingcod'], card: 'rockfish', on: ['rocky', 'jetty', 'breakwater']},
   {target: 'cabezon', species: ['cabezon'], card: 'cabezon', on: ['rocky', 'jetty', 'breakwater']},
   {target: 'kelp greenling', species: ['kelp-greenling'], card: 'kelp-greenling', on: ['rocky', 'jetty', 'breakwater']},
+  {target: 'California halibut', species: ['halibut'], card: 'halibut', on: ['sand', 'pier']},
+  {target: 'Pacific bonito', species: ['bonito'], card: 'bonito', on: ['pier', 'jetty', 'breakwater']},
+  {target: 'white seabass', species: ['white-seabass'], card: 'white-seabass', on: ['pier', 'jetty', 'breakwater']},
+  {target: 'white croaker', species: ['white-croaker'], card: 'white-croaker', on: ['pier', 'jetty', 'breakwater']},
+  {target: 'leopard shark', species: ['leopard-shark'], card: 'leopard-shark', on: ['sand', 'pier']},
+  {target: 'bat ray', species: ['bat-ray'], card: 'bat-ray', on: ['sand', 'pier']},
   {target: 'jacksmelt', species: ['jacksmelt'], card: 'jacksmelt'},
 ]);
 /** Wave 2 t2: the SHORE_FISH targets a beach or pier of this substrate offers, in SHORE_FISH order. */

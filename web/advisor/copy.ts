@@ -484,7 +484,12 @@ export interface PageCopy {
   portCtaMessage: (port: string) => string; openPortMap: (port: string) => string;
   todayHeading: string;
   waterToday: string; noHours: string; caughtHeading: string; feelHeading: string; bitingHeading: string; bitingUnknown: string;
-  askFriend: string; askFriendOff: string; howWeKnow: string; marineForecast: string; portAdvisory: string;
+  askFriend: string; askFriendOff: string; howWeKnow: string; marineForecast: string;
+  portAdvisory: {
+    summary: (alerts: string) => string; earlier: (alerts: string) => string; stale: string; refresh: string;
+    expired: (time: string) => string; events: Record<string, string>; other: string;
+    bay: string; coastal: string; offshore: string; area: string;
+  };
   noForecast: string; checkForecast: string;
   modelAge: (hours: number) => string;
   ratings: readonly string[]; portFactNames: readonly string[]; portFactNote: string; readingMissing: string;
@@ -574,7 +579,7 @@ const PAGES_EN: PageCopy = {
   bitingHeading: 'What’s likely biting',
   bitingUnknown: 'Too little recent information to say.',
   biteHint: names => `${names} would be worth checking first.`,
-  rideDetail: (window, wind, swell, period) => `${window} brings ${wind} knots of wind and ${swell} feet of swell, ${period} seconds apart.`,
+  rideDetail: (window, wind, swell, period) => `${window} brings ${wind} ${wind === '1' ? 'knot' : 'knots'} of wind and ${swell} ${swell === '1' ? 'foot' : 'feet'} of swell, ${period} ${period === 1 ? 'second' : 'seconds'} apart.`,
   askFriend: 'Ask Fishing Friend',
   askFriendOff: 'Ask Fishing Friend · not open yet',
   howWeKnow: 'How we know',
@@ -593,7 +598,7 @@ const PAGES_EN: PageCopy = {
   portFactNote: 'All times are local. SunCalc estimates sunrise at the port. Low tide is a prediction at the station. A buoy can be miles away. Check the entrance separately. A dash means we can’t give a reading or rating.',
   uncheckedAlerts: 'We couldn’t confirm a recent alert check.',
   comfortNote: 'Comfort starts with the rougher hour for a midsize boat, using wind, gusts and waves. Rain and air outside 50–80 °F each cost a point. Long swell or limited data cap the result at 6. A marine warning or thunderstorm caps it at 1.',
-  fishingNote: 'Fishing needs a verified catch here in an open season. Start at 5 for the past 3 days, 3 for the past week or 1 for the past two weeks. Add half the comfort score, rounded down. Skip days get a dash. This score doesn’t predict how many fish you’ll catch.',
+  fishingNote: 'A guide based on the season, tides, light and conditions. No catch is guaranteed.',
   tripIdeaHeading: 'Your trip idea',
   tripSkip: day => day ? `Not today. Take another look on ${day}.` : 'Not today. Check again when the forecast updates.',
   portThunder: 'Thunderstorms could reach the water today.',
@@ -606,7 +611,29 @@ const PAGES_EN: PageCopy = {
   noBetterDay: 'No clearly better day in the current forecast.',
   portPlanHeading: 'Plan the trip',
   portPlanNote: 'Use the map to check fishing areas, access and nearby protected areas. Confirm the launch and any harbor or bar restrictions locally.',
-  portAdvisory: 'There’s a marine advisory for this area today.',
+  portAdvisory: {
+    summary: alerts => `Today’s forecast includes ${alerts}.`,
+    earlier: alerts => `An earlier bulletin reported ${alerts}.`,
+    stale: 'A bulletin is out of date.', refresh: 'Check the latest marine alerts.',
+    expired: time => `Bulletin expired · ${time}`,
+    bay: 'in the bay', coastal: 'along the coast', offshore: 'offshore', area: 'across the area', other: 'a marine alert',
+    events: {
+      'gale warning': 'a gale warning', 'small craft advisory': 'a small craft advisory',
+      'storm warning': 'a storm warning', 'hazardous seas warning': 'a hazardous seas warning',
+      'hurricane force wind warning': 'a hurricane-force wind warning', 'gale watch': 'a gale watch',
+      'hurricane force wind watch': 'a hurricane-force wind watch', 'hazardous seas watch': 'a hazardous seas watch',
+      'tropical storm warning': 'a tropical storm warning', 'special marine warning': 'a special marine warning',
+      'beach hazards statement': 'a beach hazards statement', 'high surf advisory': 'a high surf advisory',
+      'high surf warning': 'a high surf warning',
+      'dense fog advisory': 'a dense fog advisory', 'dense smoke advisory': 'a dense smoke advisory',
+      'low water advisory': 'a low water advisory', 'ashfall advisory': 'an ashfall advisory',
+      'brisk wind advisory': 'a brisk wind advisory', 'freezing spray advisory': 'a freezing spray advisory',
+      'heavy freezing spray watch': 'a heavy freezing spray watch', 'heavy freezing spray warning': 'a heavy freezing spray warning',
+      'storm watch': 'a storm watch', 'tropical storm watch': 'a tropical storm watch',
+      'hurricane watch': 'a hurricane watch', 'hurricane warning': 'a hurricane warning',
+      'storm surge watch': 'a storm surge watch', 'storm surge warning': 'a storm surge warning',
+    },
+  },
   portRide: {nice: 'Nice', bumpy: 'Bumpy', rough: 'Rough', unknown: 'Unknown'},
   portFeel: {nice: 'Wind and waves look manageable for a midsize boat.', bumpy: 'Wind and waves could make for a bumpy ride.', rough: 'Expect a rough ride in a midsize boat.', unknown: 'We can’t confirm a comfortable window. Check conditions before leaving.'},
   portVerdict: {go: 'Go', maybe: 'Maybe', skip: 'Skip', unknown: 'Can’t tell yet'},
@@ -743,7 +770,7 @@ const PAGES_ES: PageCopy = {
   bitingHeading: 'Qué puede estar picando',
   bitingUnknown: 'Falta información reciente para saberlo.',
   biteHint: names => `Primero averiguaría por ${names}.`,
-  rideDetail: (window, wind, swell, period) => `Se esperan vientos de ${wind} nudos y olas de ${swell} pies cada ${period} segundos (${window} h).`,
+  rideDetail: (window, wind, swell, period) => `Se esperan vientos de ${wind} ${wind === '1' ? 'nudo' : 'nudos'} y olas de ${swell} ${swell === '1' ? 'pie' : 'pies'} cada ${period} ${period === 1 ? 'segundo' : 'segundos'} (${window} h).`,
   askFriend: 'Pregúntale a Fishing Friend',
   askFriendOff: 'Fishing Friend · aún no está disponible',
   howWeKnow: 'Cómo lo sabemos',
@@ -762,7 +789,7 @@ const PAGES_ES: PageCopy = {
   portFactNote: 'Horas locales. SunCalc calcula el amanecer en el puerto. La bajamar es una predicción para la estación. La boya puede estar lejos. Revisa la entrada por separado. Un guion indica que falta una lectura o puntuación.',
   uncheckedAlerts: 'Falta una revisión reciente de avisos.',
   comfortNote: 'Comodidad toma la peor hora para una lancha mediana según el viento, las ráfagas y el oleaje. La lluvia y el aire fuera de 50–80 °F restan un punto cada uno. El oleaje largo o los datos limitados dejan un máximo de 6. Con aviso marino o tormenta eléctrica, el máximo es 1.',
-  fishingNote: 'Pesca requiere una captura verificada de una especie en temporada. Damos 5 puntos por los últimos 3 días, 3 por la última semana o 1 por las últimas dos semanas. Sumamos la mitad de la comodidad, redondeada hacia abajo. Si desaconsejamos salir, verás un guion. La cifra no predice cuántos peces pescarás.',
+  fishingNote: 'Una guía según la temporada, las mareas, la luz y las condiciones. No garantiza capturas.',
   tripIdeaHeading: 'Idea para tu salida',
   tripSkip: day => day ? `Hoy no. Vuelve a revisar el ${day}.` : 'Hoy no. Revisa el próximo pronóstico.',
   portThunder: 'Podría haber tormentas eléctricas en el mar hoy.',
@@ -775,7 +802,31 @@ const PAGES_ES: PageCopy = {
   noBetterDay: 'El pronóstico actual no muestra un día claramente mejor.',
   portPlanHeading: 'Planea tu salida',
   portPlanNote: 'Consulta el mapa para ver zonas de pesca, accesos y áreas protegidas cercanas. Confirma el acceso a la rampa y las restricciones locales en la entrada.',
-  portAdvisory: 'Hay un aviso marino para esta zona hoy.',
+  portAdvisory: {
+    summary: alerts => `El pronóstico de hoy incluye ${alerts}.`,
+    earlier: alerts => `Un boletín anterior indicó ${alerts}.`,
+    stale: 'Un boletín ya venció.', refresh: 'Revisa los avisos marítimos actuales.',
+    expired: time => `El boletín venció · ${time}`,
+    bay: 'en la bahía', coastal: 'en la costa', offshore: 'mar adentro', area: 'en toda la zona', other: 'una alerta marina',
+    events: {
+      'gale warning': 'un aviso de vientos muy fuertes', 'small craft advisory': 'una advertencia para embarcaciones pequeñas',
+      'storm warning': 'un aviso de tormenta', 'hazardous seas warning': 'un aviso de oleaje peligroso',
+      'hurricane force wind warning': 'un aviso de vientos huracanados', 'gale watch': 'una alerta por posibles vientos muy fuertes',
+      'hurricane force wind watch': 'una alerta por posibles vientos huracanados',
+      'hazardous seas watch': 'una alerta por posible oleaje peligroso',
+      'tropical storm warning': 'un aviso de tormenta tropical', 'special marine warning': 'un aviso marítimo especial',
+      'beach hazards statement': 'un comunicado sobre peligros en la playa',
+      'high surf advisory': 'una advertencia de oleaje alto', 'high surf warning': 'un aviso de oleaje alto',
+      'dense fog advisory': 'una advertencia de niebla densa', 'dense smoke advisory': 'una advertencia de humo denso',
+      'low water advisory': 'una advertencia de nivel de agua bajo', 'ashfall advisory': 'una advertencia de caída de ceniza',
+      'brisk wind advisory': 'una advertencia de vientos fuertes', 'freezing spray advisory': 'una advertencia de rocío marino helado',
+      'heavy freezing spray watch': 'una alerta por posible acumulación intensa de hielo por rocío marino',
+      'heavy freezing spray warning': 'un aviso de acumulación intensa de hielo por rocío marino',
+      'storm watch': 'una alerta por posibles vientos de tormenta', 'tropical storm watch': 'una alerta por posible tormenta tropical',
+      'hurricane watch': 'una alerta por posible huracán', 'hurricane warning': 'un aviso de huracán',
+      'storm surge watch': 'una alerta por posible marejada ciclónica', 'storm surge warning': 'un aviso de marejada ciclónica',
+    },
+  },
   portRide: {nice: 'Cómodo', bumpy: 'Movido', rough: 'Duro', unknown: 'Sin datos'},
   portFeel: {nice: 'El viento y el oleaje parecen manejables para una lancha mediana. Revisa la rampa antes de salir.', bumpy: 'Con ese viento y oleaje, el viaje podría ser movido.', rough: 'Espera un viaje duro en una lancha mediana.', unknown: 'No podemos confirmar un horario cómodo. Revisa las condiciones antes de salir.'},
   portVerdict: {go: 'Adelante', maybe: 'Tal vez', skip: 'Mejor no', unknown: 'No está claro'},

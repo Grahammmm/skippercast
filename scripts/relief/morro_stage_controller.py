@@ -5,7 +5,8 @@ Runs from the workflow's own reviewed revision, never from the candidate checkou
 never touches production: no production Worker, bucket, route, schedule or secret.
 
   scope         the candidate differs from the reviewed controller commit only in
-                Morro's data files (DATA_PATHS), so the code built is exactly reviewed code
+                Morro's data files (DATA_PATHS) and their verified generated credits,
+                so the code built is exactly reviewed code
   place-config  put the planned stage Wrangler config into the built candidate tree,
                 after re-checking its digest, its isolation and the preview origin
   copy          copy the candidate pointer's release objects into the separate stage
@@ -128,6 +129,40 @@ def _sources_shell(page: bytes) -> tuple[bytes, bytes]:
     return head, tail
 
 
+def _morro_register(tree: Path, sha: str) -> None:
+    """A metre replacement can change the generated register only as an exact derivative.
+
+    Run the trusted controller's publisher and credit renderer. Never import code from
+    the candidate. Bind their local reads to the clean commit checked by scope.
+    """
+    from scripts.relief import morro_sources_overlay as overlay
+    from skippercast.platform import depth_contours
+    from skippercast.platform.contracts import indexed
+    from skippercast.relief.package import decode_document
+
+    try:
+        preview.candidate(tree, sha)
+        raw = {key: _git(tree, 'cat-file', 'blob', f'{sha}:{path}') for key, path in overlay.INPUTS.items()}
+        if decode_document(raw['detail'])['provenance']['set'] != depth_contours.M_V1:
+            raise HoldError('Morro register change requires a metre replacement')
+        config = json.loads(_git(tree, 'cat-file', 'blob', f'{sha}:regions/morro-bay/region.json'))
+        if config['id'] != preview.REGION:
+            raise HoldError('unexpected Morro region configuration')
+        sources = indexed(decode_document(raw['catalogue']), 'sources')
+        with tempfile.TemporaryDirectory() as out:
+            depth_contours.publish_depth_contours(tree, config, out, sources)
+            for key, name in zip(('detail', 'overview'), CONTOUR_FILES, strict=True):
+                if (Path(out) / name).read_bytes() != raw[key]:
+                    raise HoldError('Morro published contours differ from the catalogue import')
+        html, _ = overlay.render(tree, {k: hashlib.sha256(v).hexdigest() for k, v in raw.items()})
+        if html != _git(tree, 'cat-file', 'blob', f'{sha}:dist/sources.html'):
+            raise HoldError('Morro credits differ from the generated Sources page')
+    except HoldError:
+        raise
+    except (OSError, ValueError, TypeError, KeyError, overlay.register.RegisterError):
+        raise HoldError('could not verify generated Morro credits against the candidate') from None
+
+
 def scope(tree: Path, base: str, sha: str, region: str = preview.REGION) -> list[str]:
     """Paths the candidate changes against the reviewed base; only the region's data files may differ."""
     allowed = data_paths(region)
@@ -136,7 +171,10 @@ def scope(tree: Path, base: str, sha: str, region: str = preview.REGION) -> list
     raw = _git(tree, 'diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', base, sha, '--')
     changed = sorted(path.decode(errors='replace') for path in raw.split(b'\0') if path)
     outside = [path for path in changed if path not in allowed]
-    if outside:
+    # Keep the four-file Morro allowlist. Only a full replacement can also
+    # carry its reproducible Sources page, checked below against trusted code.
+    morro_credits = region == preview.REGION and set(changed) == allowed | {'dist/sources.html'}
+    if outside and not morro_credits:
         what = 'the Morro data' if region == preview.REGION else f'the {region} data'
         raise HoldError(f'candidate changes files outside {what}: ' + ', '.join(outside[:5]))
     for path in changed:
@@ -147,6 +185,8 @@ def scope(tree: Path, base: str, sha: str, region: str = preview.REGION) -> list
         path = 'dist/sources.html'
         if _sources_shell(_git(tree, 'show', f'{base}:{path}')) != _sources_shell(_git(tree, 'show', f'{sha}:{path}')):
             raise HoldError('candidate dist/sources.html changes outside the generated register block')
+        if morro_credits:
+            _morro_register(tree, sha)
     if FISH_BRAIN in changed:
         check_fish_brain(tree, base, sha, region)
     if region in preview.STAGE_REGIONS and seams_path(region) in changed:

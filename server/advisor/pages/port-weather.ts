@@ -1,22 +1,70 @@
 // One local 6 am to 6 pm outlook per port. Only use the port's bound forecast point,
 // marine zones and station identities. Unavailable inputs never become calm.
-import {advisoriesFrom, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
+import {marineNotices, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
-import {forecastClock} from '../answers/forecast-clock.ts';
-import {alertCheckCurrent} from '../score/best-bets.ts';
+import {advisorBarWindow, BAR_PORTS, tideEvents} from '../answers/bar.ts';
+import {forecastClock, forecastDeadline} from '../answers/forecast-clock.ts';
+import {ALERT_CHECK_MAX_HOURS, alertCheckCurrent} from '../score/best-bets.ts';
 import {dailyFeed, intelligenceFeed, feedReader, type FeedReader} from '../data/feeds.ts';
+import {tideRegionFor} from '../data/regions.ts';
 import {addDays} from '../answers/time.ts';
 import {portForecastPoint} from '../links.ts';
 import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../../../web/station-label.ts';
 import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL} from '../../../web/score.ts';
-import type {ExternalJSON, Region, RegionStations} from '../../types.ts';
+import {weights} from '../../../web/fishing-score.ts';
+import type {ExternalJSON, ForecastPoint, Region, RegionStations} from '../../types.ts';
 import type {PageDeps} from './data.ts';
 
 const HOUR = 3600000;
 const HOURS = [6, 8, 10, 12, 14, 16] as const;
 // Open-Meteo's hourly weather code table includes 97 (heavy thunderstorm).
 const THUNDER = new Set([95, 96, 97, 99]);
+// Remaining NWS Marine Weather Message products for the port outlook.
+// A zone advisory can disagree with the hourly model at one point.
+// https://www.weather.gov/marine/mwwinfo
+const PORT_ALERTS = new Set([
+  'dense fog advisory', 'dense smoke advisory', 'low water advisory', 'ashfall advisory',
+  'brisk wind advisory', 'freezing spray advisory', 'heavy freezing spray watch', 'heavy freezing spray warning',
+  'storm watch', 'tropical storm watch', 'hurricane watch', 'hurricane warning', 'storm surge watch', 'storm surge warning',
+]);
+// Lead with warnings across all zones, then advisories and watches (NWSI 10-315, p. 23).
+// Preserve the feed reader's ordering for ties.
+const alertOrder = (event: string) => /warning\s*$/i.test(event) ? 0 :
+  /advisory\s*$/i.test(event) ? 1 : /watch\s*$/i.test(event) ? 2 : 3;
+
 export type Ride = 'nice' | 'bumpy' | 'rough' | 'unknown';
+
+// NWS CAP: expires is the deadline for a replacement bulletin. Only ends
+// gives an expected end to the hazard. Never infer a good day from expiry.
+function portAlerts(daily: ExternalJSON, zones: string[], now: number) {
+  const stamp = advisoryCheckTime(daily?.sources, zones);
+  const due = Date.parse(stamp ?? '') + ALERT_CHECK_MAX_HOURS * HOUR;
+  let validUntil = due > now ? due : Infinity, unconfirmed = Infinity;
+  const records = marineNotices(daily, zones, PORT_ALERTS).map(a => {
+    const start = Date.parse(a.onset ?? a.effective ?? '');
+    const end = Date.parse(a.ends ?? ''), expires = Date.parse(a.expires ?? '');
+    for (const at of [start, end, expires]) if (at > now) validUntil = Math.min(validUntil, at);
+    // Without an end time, also withhold future recommendations beyond
+    // the bulletin. Keep an ongoing hazard visible while awaiting an update.
+    if (Number.isFinite(expires) && (!Number.isFinite(end) || (expires <= now && end > now))) {
+      unconfirmed = Math.min(unconfirmed, expires);
+    }
+    return {event: a.event, zone: a.zone, start, end, expiredAt: expires <= now ? expires : null,
+      stop: Number.isFinite(end) ? end : expires};
+  });
+  const expiredAt = unconfirmed <= now ? unconfirmed : null;
+  const checked = expiredAt === null && due > now && alertCheckCurrent(daily?.sources, zones, now);
+  const during = (from: number, to: number) => records.filter(a => !(a.start > to || a.stop <= from));
+  // Keep an earlier bulletin in the lead until the event ends or a fresh
+  // check replaces it. Its expiry alone cannot describe a later ride.
+  const mentions = (to: number) => records.filter(a => !(a.start > to || a.end <= now));
+  return {validUntil, checked, checkedAt: checked ? stamp : null, expiredAt, unconfirmed, during, mentions};
+}
+
+// Use the same exclusive deadline as the open page. Keep the shared
+// station check for unreadable and future timestamps.
+const freshForPage = (at: unknown, now: number, limit: number) =>
+  readingState(at, now, limit) === 'fresh' && stationClock(at) + limit > now;
 
 /** Don't turn the region default into a reading for another coast or a failover station. */
 function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: number) {
@@ -25,7 +73,7 @@ function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: n
   if (buoy && obs?.status === 'ok' && obs.kind === 'observation' && obs.data?.station === buoy &&
       sourceStation(obs, obs.data.station)?.id === buoy && obs.data.units?.WTMP === 'degC' && Array.isArray(obs.data.observations)) {
     for (const row of obs.data.observations) {
-      if (readingState(row?.time, now, STATION_OBSERVATION_STALE_HOURS * HOUR) !== 'fresh' || !Number.isFinite(row.WTMP)) continue;
+      if (!freshForPage(row?.time, now, STATION_OBSERVATION_STALE_HOURS * HOUR) || !Number.isFinite(row.WTMP)) continue;
       const at = stationClock(row.time);
       if (!water || at > water.at) water = {at, value: Math.round(row.WTMP * 1.8 + 32), id: buoy, name: stations.nearshore_buoy_name ?? ''};
     }
@@ -33,31 +81,44 @@ function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: n
   return water;
 }
 
-async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, now: number, read: FeedReader) {
-  const buoy = stations?.nearshore_buoy, tide = stations?.tide, tides = feed?.sources?.tides;
+async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, point: ForecastPoint | undefined, now: number, read: FeedReader) {
+  const buoy = stations?.nearshore_buoy, tide = stations?.tide, primary = feed?.sources?.tides;
+  // Southern California's daily feed covers San Diego tides. For other
+  // references use only the tide from the matching local daily package.
+  const local = point && tide && tide !== region.stations?.tide && primary?.data?.station !== tide
+    ? tideRegionFor(point, tide) : null;
+  const prediction = local && dailyFeed(local, read);
   let water = waterAt(buoy && feed?.sources?.[`buoy-${buoy}`], stations, now);
+  let snapshot = Infinity;
   // The daily collector uses the region's default buoy. The existing live
   // feed also carries each local station. Older regions name the row "diablo".
   if (!water && buoy && region.conditions_feed) {
     const live = await read(region.conditions_feed).catch(() => null);
     if (live?.region_id === region.id && live.schema_version === 1 &&
-        readingState(live.generated_at, now, STATION_OBSERVATION_STALE_HOURS * HOUR) === 'fresh') {
+        freshForPage(live.generated_at, now, STATION_OBSERVATION_STALE_HOURS * HOUR)) {
       water = waterAt(live.sources?.[`buoy-${buoy}`] ?? live.sources?.diablo, stations, now);
+      snapshot = stationClock(live.generated_at);
     }
   }
   let low: {at: number; retrieved: number; id: string; name: string} | null = null;
+  const extra = await prediction;
+  const limit = STATION_PREDICTION_STALE_HOURS * HOUR;
+  const tides = !local ? primary : freshForPage(extra?.generated_at, now, limit) ? extra?.sources?.tides : null;
   const retrieved = tides?.data_retrieved_at ?? tides?.checked_at;
-  if (tide && tides?.status === 'ok' && tides.kind === 'prediction' && tides.data?.station === tide &&
+  const matched = tide && tides?.status === 'ok' && tides.kind === 'prediction' && tides.data?.station === tide &&
       sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && Array.isArray(tides.data.predictions)
-      && readingState(retrieved, now, STATION_PREDICTION_STALE_HOURS * HOUR) === 'fresh') {
+      && freshForPage(retrieved, now, limit);
+  if (tide && matched) {
     for (const row of tides.data.predictions) {
       const at = stationClock(row?.time);
-      if (row?.type === 'L' && at >= now && at < now + 24 * HOUR && (!low || at < low.at)) {
+      if (row?.type === 'L' && at > now && at < now + 24 * HOUR && (!low || at < low.at)) {
         low = {at, retrieved: stationClock(retrieved), id: tide, name: stations.tide_name ?? ''};
       }
     }
   }
-  return {water, low};
+  return {water, low, tides: matched ? tides : null, validUntil: Math.min(
+    water ? Math.min(snapshot, water.at) + STATION_OBSERVATION_STALE_HOURS * HOUR : Infinity,
+    matched ? Math.min(stationClock(retrieved), extra ? stationClock(extra.generated_at) : Infinity) + limit : Infinity)};
 }
 
 function dailyRide(rides: Ride[]): Ride {
@@ -72,12 +133,14 @@ export async function portWeather(region: Region, port: string, date: string, no
   const point = portForecastPoint(port), points = region.forecast_points ?? [];
   const index = points.findIndex(p => p.id === point), location = points[index];
   const area = location?.context ? region.contexts?.[location.context] : region;
-  const zones = [...new Set(Object.values(area?.marine_zones ?? {}))];
+  const waters = area?.marine_zones;
+  const zones = [...new Set(Object.values(waters ?? {}))];
   // Use the bay forecast where the port has one. Still check every
   // applicable zone for warnings, including the offshore waters.
-  const forecastZone = area?.marine_zones?.bay ?? area?.marine_zones?.coastal;
-  const checked = alertCheckCurrent(daily?.sources, zones, now);
-  const clock = forecastClock(intel, now);
+  const forecastZone = waters?.bay ?? waters?.coastal;
+  const alerts = portAlerts(daily, zones, now);
+  const {checked, checkedAt, expiredAt} = alerts;
+  const clock = forecastClock(intel, now, 'at');
   const conditions = intel && location && clock.state !== 'unusable' ? windowsAt(intel, region, location.id) : null;
   const model = intel?.forecast?.models?.gfs_global;
   const airModel = location && clock.state === 'fresh' && !model?.error && forecastPointsMatch(intel, region) ? model?.data?.[index] : null;
@@ -94,59 +157,104 @@ export async function portWeather(region: Region, port: string, date: string, no
       [h.chop, h.other_wind, h.other_sea].every(v => v === null || v >= 0);
     const complete = valid && code !== null && Number.isInteger(code) && code >= 0 && code <= 99 &&
       rain !== null && rain >= 0 && temp !== null;
-    return {h, complete, rain, temp, thunder: code !== null && THUNDER.has(code)};
+    return {h, complete, rain, temp, visibility: sample(at, 'visibility', 'm'),
+      fog: code === 45 || code === 48, thunder: code !== null && THUNDER.has(code)};
   };
+  const observations = await readings(daily, area?.stations, region, location, now, read);
+  const regulated = BAR_PORTS.has(port);
+  const daylight = {start: HOURS[0], end: 17};
+  const dates = [1, 2, 3].map(offset => addDays(date, offset));
+  // Without a validated tide the shared estimate can still flag hazardous seas.
+  const estimate = regulated && point && airModel ? advisorBarWindow({region, port, pointId: point,
+    date, window: daylight, intel, daily: {sources: {tides: observations.tides}}}, dates.at(-1)) : null;
   const blocksOn = (on: string) => {
     // All daytime slots follow the Pacific clock change. Resolve the first local hour once per day.
-    const [start] = windowEpochs(on, region.timezone, {start: HOURS[0], end: 17});
+    const [start] = windowEpochs(on, region.timezone, daylight);
     return HOURS.map(hour => {
       const window = {start: hour, end: hour + 1}, from = start + (hour - HOURS[0]) * HOUR, to = from + 2 * HOUR - 1;
-      const advisory = advisoriesFrom(daily, zones, to >= now ? Math.max(from, now) : from, to)[0];
+      const advisory = alerts.during(to >= now ? Math.max(from, now) : from, to)[0];
+      const covered = checked && to < alerts.unconfirmed;
       const hours = airModel ? [hourAt(from), hourAt(from + HOUR)] : [];
       const thunder = hours.some(h => h.thunder);
+      // Use the same visibility bands as Fishing. A fog code is separate
+      // evidence, even when the numeric visibility is missing or disagrees.
+      const dim = hours.findIndex(({fog, visibility}, i) => from + (i + 1) * HOUR > now &&
+        (fog || (visibility !== null && visibility >= 0 && weights.visibilityM.some(limit => visibility < limit))));
+      const visibilityAt = dim < 0 ? undefined : from + dim * HOUR;
+      const barAt = estimate?.hazards.find(at => at >= from && at <= to && at + HOUR > now);
       let ride: Ride = advisory || thunder ? 'rough' : 'unknown';
-      const day = conditions ? withForecastClock(conditions(on, window, null, [], checked, clock.stale), clock) : null;
+      const day = conditions ? withForecastClock(conditions(on, window, null, [], covered, clock.stale), clock) : null;
       if (day?.available && !advisory && !thunder) {
         if (day.comfort === COMFORT_WORD['no-go']) ride = 'rough';
-        else if (checked && hours.length === 2 && hours.every(h => h.complete)) {
-          if (day.comfort === COMFORT_WORD.go) ride = 'nice';
+        else if (covered && hours.length === 2 && hours.every(h => h.complete)) {
+          if (day.comfort === COMFORT_WORD.go) ride = barAt === undefined ? 'nice' : 'bumpy';
           else if (day.comfort === COMFORT_WORD.marginal) ride = 'bumpy';
         }
       }
       // A two-hour label must not hide a missing reading behind the other hour.
       const wind = hours.every(({h}) => h.wind !== null && h.wind >= 0);
       const swell = hours.every(({h}) => h.swell !== null && h.swell >= 0 && h.swell_period !== null && h.swell_period > 0);
-      return {hour, from, to, ride, thunder, hours, day: day?.available && hours.length === 2 ? {
+      return {hour, from, to, ride, thunder, barAt, visibilityAt, hours, day: day?.available && hours.length === 2 ? {
         wind_kt: wind ? day.wind_kt : null, swell_ft: swell ? day.swell_ft : null, swell_period_s: swell ? day.swell_period_s : null,
       } : null};
     });
   };
   const blocks = blocksOn(date), remaining = blocks.filter(b => b.to >= now);
+  const barAt = remaining.find(b => b.barAt !== undefined)?.barAt;
+  const visibilityAt = remaining.find(b => b.visibilityAt !== undefined)?.visibilityAt;
   // The chart stops at 6 pm. An active warning still leads outside its hours and without model data.
-  const warnings = advisoriesFrom(daily, zones, now, Math.max(now, blocks.at(-1)!.to));
-  const feels = warnings.length ? 'rough' : dailyRide(remaining.map(b => b.ride));
-  const coming = [1, 2, 3].map(offset => {
-    const on = addDays(date, offset);
-    return {date: on, ride: dailyRide(blocksOn(on).map(b => b.ride))};
+  // Keep each affected area for the port's lead and source list.
+  const through = Math.max(now, blocks.at(-1)!.to);
+  const warnings = alerts.mentions(through)
+    .sort((a, b) => alertOrder(a.event) - alertOrder(b.event) || Number(a.expiredAt !== null) - Number(b.expiredAt !== null))
+    .filter((a, i, rows) => rows.findIndex(b => a.zone === b.zone && a.event === b.event) === i);
+  const feels = alerts.during(now, through).length ? 'rough' : dailyRide(remaining.map(b => b.ride));
+  const coming = dates.map(on => {
+    const day = blocksOn(on);
+    return {date: on, ride: dailyRide(day.map(b => b.ride)), barAt: day.find(b => b.barAt !== undefined)?.barAt,
+      visibilityAt: day.find(b => b.visibilityAt !== undefined)?.visibilityAt};
   });
   const next = remaining[0];
   const airAt = Math.ceil(now / HOUR) * HOUR, air = sample(airAt, 'temperature_2m', '°F');
   // A planning index, not a probability. Rate the two hours shown in the facts,
   // using the shared ride rubric and a small, disclosed wet/cold/hot penalty.
   const thunder = remaining.some(b => b.thunder);
-  const score = ({h, complete, rain, temp}: ReturnType<typeof hourAt>) => {
-    if (!checked || !complete || !next?.day || next.ride === 'unknown' || rain === null || temp === null) return null;
-    const rating = rateComfort(h);
-    if (!rating) return null;
-    const long = h.swell! >= LONG_PERIOD_SWELL.height && h.swell_period! >= LONG_PERIOD_SWELL.period;
-    const cap = warnings.length || thunder ? THRESHOLDS.capHazard : long || clock.stale.length || next.ride === 'bumpy' ? THRESHOLDS.capLimited : 10;
-    return {value: Math.max(0, Math.min(cap, rating.score - Number(rain > 0) - Number(temp < 50 || temp > 80))),
-      limited: rating.limited || clock.stale.length > 0};
-  };
-  const scores = next?.hours.map(score) ?? [];
-  const comfort = scores.length && scores.every(n => n !== null) ? Math.floor(Math.min(...scores.map(n => n.value))) : null;
-  return {forecastZone, blocks, remaining, warnings, thunder, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s?.limited),
+  // Keep conflicting turns as unknown boundaries. Dropping one could
+  // make the turns either side look like one long rising or falling tide.
+  const extrema = new Map<number, [number, 'H' | 'L', number]>();
+  for (const {at, type, heightFt} of tideEvents({sources: {tides: observations.tides}})) {
+    const when = stationClock(at) / 1000;
+    if (!Number.isFinite(when)) continue;
+    const prior = extrema.get(when);
+    const conflict = prior && (prior[1] !== type || prior[2] !== heightFt);
+    extrema.set(when, [when, type, conflict ? NaN : heightFt]);
+  }
+  const turns = [...extrema.values()].sort((a, b) => a[0] - b[0]);
+  const hourly = blocks.flatMap(block => [0, 1].map(i => {
+    const at = block.from + i * HOUR;
+    const row = block.hours[i], h = row?.h;
+    const rating = h && rateComfort(h);
+    const long = !!h && (h.swell ?? 0) >= LONG_PERIOD_SWELL.height && (h.swell_period ?? 0) >= LONG_PERIOD_SWELL.period;
+    const limited = !!rating?.limited || clock.stale.length > 0;
+    const cap = warnings.length || thunder || row?.thunder ? THRESHOLDS.capHazard :
+      long || clock.stale.length || block.ride === 'bumpy' ? THRESHOLDS.capLimited : 10;
+    const value = checked && row?.complete && block.day && block.ride !== 'unknown' &&
+      rating && row.temp !== null && row.rain !== null ? Math.floor(Math.max(0, Math.min(cap,
+        rating.score - Number(row.rain > 0) - Number(row.temp < 50 || row.temp > 80)))) : null;
+    const sample = [at / 1000, rating?.wind ?? h?.wind ?? null, rating?.gust ?? h?.gust ?? null,
+      h?.wind_from ?? null, rating?.sea ?? h?.sea ?? null, h?.sea_period ?? null,
+      h?.swell ?? null, h?.swell_period ?? null, row?.visibility ?? null] as const;
+    return {at, comfort: value, limited, sample, fog: row?.fog ?? false,
+      rough: block.ride === 'rough', thunder: row?.thunder ?? false};
+  }));
+  const scores = next ? hourly.filter(h => h.at >= next.from && h.at <= next.to) : [];
+  const comfort = scores.length === 2 && scores.every(h => h.comfort !== null) ? Math.min(...scores.map(h => h.comfort!)) : null;
+  // The edge and the on-device reminder must both stop using a verdict
+  // when its evidence expires, even between two forecast hours.
+  const validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now), alerts.validUntil);
+  return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
+    waters, visibilityAt, expiredAt,
     airAt, airF: air === null ? null : Math.round(air),
-    modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt: checked ? advisoryCheckTime(daily?.sources, zones) : null,
-    stations: area?.stations, ...await readings(daily, area?.stations, region, now, read)};
+    modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,
+    stations: area?.stations, water: observations.water, low: observations.low, validUntil};
 }

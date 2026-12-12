@@ -37,10 +37,26 @@
 // Wave 2 cw (AGE-2378): when the daily feed carries the NWS coastal waters forecast (sources coastal-forecast-PZZ645) with
 // status ok, the day keeps it as `cwf` (cwfOf), so a launch answer can show what the forecaster wrote for its time. A feed
 // without it freezes exactly as before.
+//
+// Wave 2 np (AGE-2378): optionally (`--near <intelligence.json>`) the same pipeline run's intelligence feed for the
+// region north of Point Estero (regions/cambria-san-simeon), bound by sha256: each forecast point the index names as a
+// place's nearer_point is frozen from it exactly as this region's points are. Its GFS and GFS-Wave runs must be the main
+// feed's, so the whole day reads one run. Without it the day is frozen exactly as before and those places are read at
+// their own point.
+//
+// Wave 2 hr (AGE-2378): when the daily feed carries its NOAA HRRR 3 km wind read (sources hrrr-wind, registry D0090) with
+// status ok, each hour the run covers at a forecast point with the same coordinates (a sea cell) keeps the run's wind and
+// gust as `hrrr` (hrrrOf), and the day keeps the run as `hrrr`, so pier, kayak and boat limits can read the higher of the
+// two models. A feed without it freezes exactly as before.
+//
+// Wave 2 ec (AGE-2378): when the intelligence feed carries ECMWF IFS 0.25 degree wind and ECMWF WAM waves (the second
+// opinion the app's comfort rating already reads), each hour keeps their values at the same time as `ecmwf` (ecmwfOf) and
+// the day keeps the runs as `ecmwf`, so pier, kayak and boat limits can read the rougher model. A feed without it freezes
+// exactly as before.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {stretchLines} from './build-fish-brain-spots.mjs';
+import {stretchLines, NEAR_REGION} from './build-fish-brain-spots.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 export const OUT = 'catalog/advisor/fish-brain-day.json';
@@ -268,8 +284,131 @@ export function cwfOf(daily) {
   return Object.keys(zones).length ? zones : null;
 }
 
-/** The frozen day from the two published feeds (parsed) and their raw texts (and, optionally, the wave bulletin's). */
-export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText = null}) {
+/** Wave 2 hr: the daily feed's HRRR source (registry D0090), and how far apart two of its steps may be for an hour
+ *  between them to read them (its steps are hourly to 17 h, then 3-hourly to 48 h). */
+export const HRRR_SOURCE = 'hrrr-wind';
+const HRRR_GAP_S = 3 * 3600;
+
+/**
+ * Wave 2 hr (AGE-2378): the daily feed's NOAA HRRR 3 km wind and gust (sources hrrr-wind, one statewide NOMADS read of
+ * one synoptic run) at this region's forecast points, or null when the feed has none ok. A point is read only when the
+ * feed gives the same coordinates and a sea cell (a land cell's wind is over land). Each hour of a read point gets `hrrr`
+ * when the run covers it: the run's wind and gust at that hour, or, between two steps at most 3 h apart, the higher of the
+ * two (so a gust between steps is never under-read). An hour past the run's last step, before its first, or with either
+ * value missing gets none; nor do points not read (nearer points from another feed, a land cell). Mutates `points`.
+ */
+export function hrrrOf(daily, f, points) {
+  const src = daily.sources?.[HRRR_SOURCE], d = src?.data;
+  if (src?.status !== 'ok' || !Number.isFinite(Date.parse(d?.cycle)) || !Array.isArray(d.points)) return null;
+  const read = {};
+  let last = null;
+  for (const name of POINTS) {
+    const rp = f.requested_points.find(p => p[0] === name);
+    const hp = rp && d.points.find(p => p?.cell === 'sea' && num(p.latitude) === rp[1] && num(p.longitude) === rp[2] && Array.isArray(p.hours));
+    if (!hp) continue;
+    const steps = hp.hours.map(h => ({t: Date.parse(h?.time) / 1000, wind: num(h?.wind_kn), gust: num(h?.gust_kn)}))
+      .filter(s => Number.isFinite(s.t)).sort((a, b) => a.t - b.t);
+    if (!steps.length) continue;
+    const top = (a, b, k) => (a[k] === null || b[k] === null ? null : Math.max(a[k], b[k]));
+    for (const h of points[name].hours) {
+      const i = steps.findIndex(s => s.t >= h.epoch), s = steps[i];
+      const [a, b] = !s ? [] : s.t === h.epoch ? [s, s] : i > 0 && s.t - steps[i - 1].t <= HRRR_GAP_S ? [steps[i - 1], s] : [];
+      const wind = a ? top(a, b, 'wind') : null, gust = a ? top(a, b, 'gust') : null;
+      if (wind !== null && gust !== null) h.hrrr = {wind_kt: wind, gust_kt: gust};
+    }
+    read[name] = {name: typeof hp.name === 'string' ? hp.name : null, latitude: rp[1], longitude: rp[2]};
+    last = Math.max(last ?? -Infinity, steps.at(-1).t);
+  }
+  if (!Object.keys(read).length) return null;
+  return {id: HRRR_SOURCE, name: src.name ?? null, url: src.url ?? null, run: iso(Date.parse(d.cycle) / 1000),
+    checked_at: src.checked_at ?? null, retrieved_at: Number.isFinite(Date.parse(src.data_retrieved_at)) ? src.data_retrieved_at : null, last_step: iso(last), points: read};
+}
+
+/** Wave 2 ec: the second-opinion models the app's comfort rating already reads (web/score.ts rateComfort: the rougher
+ *  of NOAA and ECMWF wind, seas and consistent gust), and the units the feed must give each value in. */
+export const EC_WIND = 'ecmwf_ifs025', EC_WAVE = 'ecmwf_wam';
+const EC_ROLES = [['wind', EC_WIND, {wind_speed_10m: 'kn', wind_gusts_10m: 'kn'}], ['waves', EC_WAVE, {wave_height: 'ft'}]];
+
+/** Wave 2 ec: the ECMWF runs an intelligence feed's forecast block `f` carries ({wind, waves}: id, run, available_at),
+ *  each null when the model is absent or gives no run start. */
+export function ecmwfRuns(f) {
+  return Object.fromEntries(EC_ROLES.map(([role, id]) => {
+    const m = f?.models?.[id], run = m?.meta?.last_run_initialisation_time, avail = m?.meta?.last_run_availability_time;
+    return [role, Number.isFinite(run) && Array.isArray(m.data) ? {id, run: iso(run), available_at: Number.isFinite(avail) ? iso(avail) : null} : null];
+  }));
+}
+
+/**
+ * Wave 2 ec (AGE-2378): the same feed's ECMWF IFS 0.25 degree wind and gust and ECMWF WAM wave height at the named
+ * points, on each frozen hour with the same timestamp: `ecmwf` = {wind_kt, gust_kt, wave_ft}, each null where that model
+ * has no value or is not read, set only when one is a number. A model is read at a point only when it gives the hour
+ * times and its values in kn / ft there; `points` keeps each read point's grid cell [lat, lon] per model (the 0.25
+ * degree cell nearest the point, as the feed returned it) and `retrieved_at`, the time the feed these values came in was
+ * generated (`retrievedAt`; null when it gives none), which the limits check against the time they are evaluated as of
+ * (ecmwfCheck). Null when no point is read. Mutates `points`.
+ */
+export function ecmwfOf(f, names, points, retrievedAt = null) {
+  const runs = ecmwfRuns(f), read = {};
+  for (const name of names) {
+    const i = f.requested_points.findIndex(p => p[0] === name);
+    if (i < 0) continue;
+    const series = {};
+    for (const [role, id, units] of EC_ROLES) {
+      const d = runs[role] && f.models[id].data[i];
+      if (d && Array.isArray(d.hourly?.time) && Object.entries(units).every(([k, u]) => d.hourly_units?.[k] === u && Array.isArray(d.hourly[k])))
+        series[role] = {h: d.hourly, cell: [num(d.latitude), num(d.longitude)]};
+    }
+    if (!Object.keys(series).length) continue;
+    const at = (role, k, t) => { const s = series[role], j = s ? s.h.time.indexOf(t) : -1; return j < 0 ? null : num(s.h[k][j]); };
+    for (const h of points[name].hours) {
+      const e = {wind_kt: at('wind', 'wind_speed_10m', h.epoch), gust_kt: at('wind', 'wind_gusts_10m', h.epoch), wave_ft: at('waves', 'wave_height', h.epoch)};
+      if (e.wind_kt !== null || e.gust_kt !== null || e.wave_ft !== null) h.ecmwf = e;
+    }
+    read[name] = {...Object.fromEntries(Object.entries(series).map(([role, s]) => [role, s.cell])),
+      retrieved_at: Number.isFinite(Date.parse(retrievedAt)) ? retrievedAt : null};
+  }
+  return Object.keys(read).length ? {...runs, points: read} : null;
+}
+
+/** One forecast point's hours of `date` (local FIRST_HOUR-LAST_HOUR) from an intelligence feed's forecast block `f`:
+ *  GFS wind and gust, GFS-Wave total and partitions, and rain and weather code when published. Throws when the point or
+ *  its hours are missing ("no <date> hours at <point>" when the run has none for the date). */
+function pointHours(f, name, date) {
+  const wind = f.models[WIND_MODEL], wave = f.models[WAVE_MODEL];
+  const i = f.requested_points.map(p => p[0]).indexOf(name);
+  if (i < 0) throw new Error(`no forecast point ${name}`);
+  const w = wind.data[i]?.hourly, s = wave.data[i]?.hourly;
+  if (!w || !s) throw new Error(`no hourly data at ${name}`);
+  const hours = [];
+  for (let j = 0; j < s.time.length; j++) {
+    const t = localTime(s.time[j]);
+    if (t.date !== date || t.hour < FIRST_HOUR || t.hour > LAST_HOUR) continue;
+    const k = w.time.indexOf(s.time[j]);
+    const part = (kind, h, p, d) => (num(s[h]?.[j]) === null ? null : {kind, ft: num(s[h][j]), s: num(s[p]?.[j]), from: num(s[d]?.[j])});
+    const given = [part('swell', 'swell_wave_height', 'swell_wave_period', 'swell_wave_direction'),
+      part('secondary swell', 'secondary_swell_wave_height', 'secondary_swell_wave_period', 'secondary_swell_wave_direction'),
+      part('wind sea', 'wind_wave_height', 'wind_wave_period', 'wind_wave_direction')].filter(Boolean);
+    // Wave 2 e5 (AGE-2378): a train with a height but no direction keeps its height in `undirected` (only when there is
+    // one, so a complete hour is frozen as before); a train with no height is not given at all.
+    const undirected = given.filter(p => p.from === null).map(({kind, ft, s: period}) => ({kind, ft, s: period}));
+    // Wave 2 rn (AGE-2378): the same GFS run's rain (mm over the hour before t), kept only when the feed publishes it,
+    // so a feed without it freezes exactly as before.
+    const rain = Array.isArray(w.precipitation) ? {rain_mm: k < 0 ? null : num(w.precipitation[k])} : {};
+    // Wave 2 tl (AGE-2378): the same GFS run's WMO weather code for the hour, kept only when the feed publishes it.
+    const wx = Array.isArray(w.weather_code) ? {wx_code: k < 0 ? null : num(w.weather_code[k])} : {};
+    hours.push({t: t.iso, epoch: s.time[j],
+      wind_kt: k < 0 ? null : num(w.wind_speed_10m[k]), gust_kt: k < 0 ? null : num(w.wind_gusts_10m[k]), wind_from: k < 0 ? null : num(w.wind_direction_10m[k]),
+      ...rain, ...wx, wave_ft: num(s.wave_height[j]),
+      parts: given.filter(p => p.from !== null), ...(undirected.length ? {undirected} : {})});
+  }
+  if (!hours.length) throw new Error(`no ${date} hours at ${name}`);
+  const [, lat, lon] = f.requested_points[i];
+  return {latitude: lat, longitude: lon, hours};
+}
+
+/** The frozen day from the two published feeds (parsed) and their raw texts (and, optionally, the wave bulletin's and,
+ *  wave 2 np, the same run's Cambria and San Simeon intelligence feed). */
+export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText = null, nearText = null}) {
   const intel = JSON.parse(intelText), daily = JSON.parse(dailyText);
   const region = JSON.parse(readFileSync(new URL(`regions/${intel.region_id}/region.json`, root), 'utf8'));
   const index = JSON.parse(readFileSync(new URL('catalog/advisor/fish-brain-spots.json', root), 'utf8'));
@@ -277,40 +416,26 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   // Wave 2 (AGE-2378): the public shore places the index adds are screened too (catalog/advisor/fish-brain-shore-public.geojson).
   const pub = JSON.parse(readFileSync(new URL('catalog/advisor/fish-brain-shore-public.geojson', root), 'utf8'));
   const habitat = {...reviewed, features: [...reviewed.features, ...(pub.regionId === intel.region_id ? pub.features : [])]};
-  const f = intel.forecast, names = f.requested_points.map(p => p[0]);
+  const f = intel.forecast;
   const wind = f.models[WIND_MODEL], wave = f.models[WAVE_MODEL];
   if (!wind || !wave) throw new Error('the intelligence feed has no GFS wind or GFS-Wave model');
   const points = {};
-  for (const name of POINTS) {
-    const i = names.indexOf(name);
-    if (i < 0) throw new Error(`no forecast point ${name}`);
-    const w = wind.data[i]?.hourly, s = wave.data[i]?.hourly;
-    if (!w || !s) throw new Error(`no hourly data at ${name}`);
-    const hours = [];
-    for (let j = 0; j < s.time.length; j++) {
-      const t = localTime(s.time[j]);
-      if (t.date !== date || t.hour < FIRST_HOUR || t.hour > LAST_HOUR) continue;
-      const k = w.time.indexOf(s.time[j]);
-      const part = (kind, h, p, d) => (num(s[h]?.[j]) === null ? null : {kind, ft: num(s[h][j]), s: num(s[p]?.[j]), from: num(s[d]?.[j])});
-      const given = [part('swell', 'swell_wave_height', 'swell_wave_period', 'swell_wave_direction'),
-        part('secondary swell', 'secondary_swell_wave_height', 'secondary_swell_wave_period', 'secondary_swell_wave_direction'),
-        part('wind sea', 'wind_wave_height', 'wind_wave_period', 'wind_wave_direction')].filter(Boolean);
-      // Wave 2 e5 (AGE-2378): a train with a height but no direction keeps its height in `undirected` (only when there is
-      // one, so a complete hour is frozen as before); a train with no height is not given at all.
-      const undirected = given.filter(p => p.from === null).map(({kind, ft, s: period}) => ({kind, ft, s: period}));
-      // Wave 2 rn (AGE-2378): the same GFS run's rain (mm over the hour before t), kept only when the feed publishes it,
-      // so a feed without it freezes exactly as before.
-      const rain = Array.isArray(w.precipitation) ? {rain_mm: k < 0 ? null : num(w.precipitation[k])} : {};
-      // Wave 2 tl (AGE-2378): the same GFS run's WMO weather code for the hour, kept only when the feed publishes it.
-      const wx = Array.isArray(w.weather_code) ? {wx_code: k < 0 ? null : num(w.weather_code[k])} : {};
-      hours.push({t: t.iso, epoch: s.time[j],
-        wind_kt: k < 0 ? null : num(w.wind_speed_10m[k]), gust_kt: k < 0 ? null : num(w.wind_gusts_10m[k]), wind_from: k < 0 ? null : num(w.wind_direction_10m[k]),
-        ...rain, ...wx, wave_ft: num(s.wave_height[j]),
-        parts: given.filter(p => p.from !== null), ...(undirected.length ? {undirected} : {})});
+  for (const name of POINTS) points[name] = pointHours(f, name, date);
+  // Wave 2 np: every nearer point the index names, from the same run's feed for the region north of Point Estero.
+  let near = null;
+  if (nearText !== null) {
+    const ni = JSON.parse(nearText), nf = ni.forecast;
+    if (ni.region_id !== NEAR_REGION) throw new Error(`the --near feed is for ${ni.region_id}, not ${NEAR_REGION}`);
+    const nw = nf?.models?.[WIND_MODEL], nv = nf?.models?.[WAVE_MODEL];
+    if (!nw || !nv) throw new Error('the --near feed has no GFS wind or GFS-Wave model');
+    if (nw.meta.last_run_initialisation_time !== wind.meta.last_run_initialisation_time || nv.meta.last_run_initialisation_time !== wave.meta.last_run_initialisation_time)
+      throw new Error('the --near feed is from other GFS or GFS-Wave runs than the main feed');
+    const ids = [...new Set([...index.shore, ...(index.pier ?? [])].map(p => p.nearer_point?.id).filter(Boolean))].sort();
+    for (const id of ids) {
+      if (Object.hasOwn(points, id)) throw new Error(`nearer point ${id} is also a ${intel.region_id} point`);
+      points[id] = pointHours(nf, id, date);
     }
-    if (!hours.length) throw new Error(`no ${date} hours at ${name}`);
-    const [, lat, lon] = f.requested_points[i];
-    points[name] = {latitude: lat, longitude: lon, hours};
+    near = {path: `feeds/regions/${NEAR_REGION}/intelligence.json`, generated_at: ni.generated_at, sha256: createHash('sha256').update(nearText).digest('hex'), points: ids};
   }
   const zones = region.marine_zones ?? {}, alerts = {};
   for (const [role, zone] of Object.entries(zones)) {
@@ -343,26 +468,48 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   const places = closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])]);
   const sst = sstOf(daily, index);
   const cwf = cwfOf(daily);
+  const hrrr = hrrrOf(daily, f, points);
+  // Wave 2 ec: the same feed's ECMWF second opinion at this region's points, and at the nearer points only when the --near
+  // feed carries the same ECMWF runs (otherwise those points have none, and the answer says so). Each point keeps the
+  // generation time of the feed its values came in: a matching run published upstream before as_of does not show these
+  // values were retrieved by then, so a --near feed generated after as_of keeps its later time and the limits read it
+  // only when evaluated as of that time or later (ecmwfCheck); it never moves as_of.
+  let ecmwf = ecmwfOf(f, POINTS, points, intel.generated_at);
+  if (near && ecmwf) {
+    const nf = JSON.parse(nearText).forecast, nr = ecmwfRuns(nf), mr = ecmwfRuns(f), same = r => JSON.stringify(nr[r]) === JSON.stringify(mr[r]);
+    const ne = same('wind') && same('waves') ? ecmwfOf(nf, near.points, points, near.generated_at) : null;
+    if (ne) ecmwf = {...ecmwf, points: {...ecmwf.points, ...ne.points}};
+  }
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
   // Wave 2 wt: the advice-only SST retrieval does not count, so it never moves the evaluator's boundary (MPA definition
   // reviews, alert and surf checks); waterOf shows a retrieval after the as-of as an unknown instead. Wave 2 cw: nor does
   // the advice-only coastal waters forecast's; marineOf shows one issued or retrieved after the as-of as an unknown.
+  // Wave 2 np: nor does the --near feed's: its hours are the main feed's GFS and GFS-Wave runs (refused otherwise), so
+  // a Cambria feed published later never moves the boundary that picks the surf issue and alerts in force. Wave 2 hr:
+  // nor does the HRRR read's, so a later retrieval never moves the boundary of the alert, surf and closure gates. A
+  // retrieval after it is kept as its own, later evaluation time for the wind limits only (wind_as_of); the limits read
+  // the HRRR only when it was retrieved by the time they are evaluated as of (windCheck), never on an undated one.
   const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
     .filter(Boolean).map(t => Date.parse(t) / 1000)));
+  const windAsOf = hrrr?.retrieved_at && Date.parse(hrrr.retrieved_at) > Date.parse(asOf) ? hrrr.retrieved_at : null;
   return {
     schema_version: 1, version: VERSION, region_id: intel.region_id, label: 'early, unproven', date, timezone: TZ,
-    issued_at: intel.generated_at, as_of: asOf,
+    issued_at: intel.generated_at, as_of: asOf, ...(windAsOf ? {wind_as_of: windAsOf} : {}),
     method: 'One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it.'
       + (systems ? ` Wave systems: the same GFS-Wave run's station bulletin at point ${systems.station} (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems.` : '')
       + (rainKept ? ' Rain: rain_mm is the same GFS run\'s precipitation in mm over the hour before each hour\'s time, a model forecast, not a radar or gauge reading.' : '')
       + (wxKept ? ' Weather code: wx_code is the same GFS run\'s WMO weather code for each hour as Open-Meteo publishes it (derived from the model\'s cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast.' : '')
       + (sst ? ` Water: sst is the daily feed's satellite sea surface temperature analysis (${sst.name}) for ${sst.sample_at}, every water cell within ${SST_NEAR_KM} km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth.` : '')
-      + (cwf ? ` Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for ${Object.keys(cwf).join(', ')} as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf.` : ''),
+      + (cwf ? ` Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for ${Object.keys(cwf).join(', ')} as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf.` : '')
+      + (near ? ` Nearer points: ${near.points.join(', ')} are the same runs' hours at the ${NEAR_REGION} feed's near-shore points (sources.near_intelligence), for the places nearer to them than to this region's points.` : '')
+      + (hrrr ? ` HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run ${hrrr.run}, last step ${hrrr.last_step}) at the same coordinates' sea cell for ${Object.keys(hrrr.points).join(', ')}: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval (data_retrieved_at, retrieved_at) does not move as_of, and the limits read it only when it was retrieved by the time they are evaluated as of: as_of, or wind_as_of (the retrieval, later than as_of) for the wind limits alone.` : '')
+      + (ecmwf ? ` ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run ${ecmwf.wind?.run ?? 'none'}) and ECMWF WAM wave height (run ${ecmwf.waves?.run ?? 'none'}) at the hour, at the 0.25 degree cells the feed returned for ${Object.keys(ecmwf.points).join(', ')} (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. It never moves as_of; each point keeps the generation time of the feed its values came in (ecmwf.points[].retrieved_at: this feed's, or the --near feed's for the nearer points), and the limits read a point's values only when evaluated as of that time or later.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
       spots: {path: 'catalog/advisor/fish-brain-spots.json', version: index.version},
       ...(systems ? {systems} : {}),
+      ...(near ? {near_intelligence: near} : {}),
     },
     models: {
       wind: {id: WIND_MODEL, run: iso(wind.meta.last_run_initialisation_time)},
@@ -373,6 +520,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     closures: {source: 'CDFW DS582', checked_at: closuresChecked, places, ...stretchScreen(features, habitat, index.shore, places)},
     ...(sst ? {sst} : {}),
     ...(cwf ? {cwf} : {}),
+    ...(hrrr ? {hrrr} : {}),
+    ...(ecmwf ? {ecmwf} : {}),
   };
 }
 
@@ -381,11 +530,12 @@ export const render = day => `${JSON.stringify(day, null, 1)}\n`;
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2), at = args.indexOf('--systems');
   const systemsPath = at < 0 ? null : args.splice(at, 2)[1];
+  const nt = args.indexOf('--near'), nearPath = nt < 0 ? null : args.splice(nt, 2)[1];
   const [intelPath, dailyPath, date] = args;
-  if (!intelPath || !dailyPath || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') || (at >= 0 && !systemsPath))
-    throw new Error('usage: freeze-fish-brain-day.mjs <intelligence.json> <daily.json> <YYYY-MM-DD> [--systems <gfswave.46215.bull>]');
+  if (!intelPath || !dailyPath || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? '') || (at >= 0 && !systemsPath) || (nt >= 0 && !nearPath))
+    throw new Error('usage: freeze-fish-brain-day.mjs <intelligence.json> <daily.json> <YYYY-MM-DD> [--systems <gfswave.46215.bull>] [--near <cambria-san-simeon intelligence.json>]');
   const day = freezeDay({intelText: readFileSync(intelPath, 'utf8'), dailyText: readFileSync(dailyPath, 'utf8'), date,
-    systemsText: systemsPath ? readFileSync(systemsPath, 'utf8') : null});
+    systemsText: systemsPath ? readFileSync(systemsPath, 'utf8') : null, nearText: nearPath ? readFileSync(nearPath, 'utf8') : null});
   writeFileSync(new URL(OUT, ROOT), render(day));
   console.log(`${OUT}: ${date}, issued ${day.issued_at}; wind run ${day.models.wind.run}, waves run ${day.models.waves.run}`);
   for (const r of systemsPath ? parseBulletin(readFileSync(systemsPath, 'utf8')).rejected : []) console.log(`  wave bulletin row ${r.at} left out: ${r.why}`);
@@ -393,4 +543,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [place, hits] of Object.entries(day.closures.places)) if (hits.length) console.log(`  closure ${place}: ${hits.map(h => `${h.how} ${h.name}`).join(', ')}`);
   console.log(day.sst ? `  sst: ${day.sst.cells.length} cells, analysis ${day.sst.sample_at}` : '  sst: none in the daily feed');
   console.log(day.cwf ? `  cwf: ${Object.values(day.cwf).map(z => `${z.zone} issued ${z.issued_at}, ${z.periods.length} periods`).join('; ')}` : '  cwf: none in the daily feed');
+  console.log(day.hrrr ? `  hrrr: run ${day.hrrr.run} to ${day.hrrr.last_step} at ${Object.keys(day.hrrr.points).join(', ')}` : '  hrrr: none in the daily feed');
+  console.log(day.ecmwf ? `  ecmwf: IFS run ${day.ecmwf.wind?.run ?? 'none'}, WAM run ${day.ecmwf.waves?.run ?? 'none'} at ${Object.keys(day.ecmwf.points).join(', ')}` : '  ecmwf: none in the intelligence feed');
 }

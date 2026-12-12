@@ -5,7 +5,7 @@
  "label": "early, unproven",
  "as_of": "2026-12-09T14:47:25.050Z",
  "access_checked_at": "2026-12-09T14:47:25.050Z",
- "method": "Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; normal_spread_deg is the range of its 50 m chord normals, and a stretch whose range exceeds 60° is cut where its pieces bend least into pieces of at least 150 m (id <stretch>.k, piece_of names the stretch and vertex span), each measured again; a piece still over 60° keeps the aspect unknown; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.",
+ "method": "Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; normal_spread_deg is the range of its 50 m chord normals, and a stretch whose range exceeds 60° is cut where its pieces bend least into pieces of at least 150 m (id <stretch>.k, piece_of names the stretch and vertex span), each measured again; a piece still over 60° keeps the aspect unknown; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route. nearer_point (wave 2 np) is a near-shore forecast point of regions/cambria-san-simeon nearer to the place than its own (a shore place measured from the mean of its vertices, a pier from its point; km to one decimal); the evaluator reads the place there only when the frozen day carries that point.",
  "constants": {
   "stretch_m": 400,
   "chord_m": 50,
@@ -50,6 +50,14 @@
    "sha256": "981e55d6d3254b6b2027fd5cacd792563e8f05d4c7d2994ebc3ea0fb84e9c7c6",
    "version": "fb-piers-v1",
    "fetched_at": "2026-12-09T16:00:56Z"
+  },
+  "near_points": {
+   "path": "regions/cambria-san-simeon/region.json",
+   "points": [
+    "cambria",
+    "san-simeon",
+    "north-coast"
+   ]
   }
  },
  "shore": [
@@ -97,7 +105,12 @@
      "id": "slope",
      "why": "no measured beach profile joined to this stretch"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "san-simeon",
+    "name": "Off San Simeon",
+    "km": 4.5
+   }
   },
   {
    "id": "hearst-memorial-beach-2",
@@ -143,7 +156,12 @@
      "id": "slope",
      "why": "no measured beach profile joined to this stretch"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "san-simeon",
+    "name": "Off San Simeon",
+    "km": 4.5
+   }
   },
   {
    "id": "hearst-memorial-beach-3",
@@ -189,7 +207,12 @@
      "id": "slope",
      "why": "no measured beach profile joined to this stretch"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "san-simeon",
+    "name": "Off San Simeon",
+    "km": 4.5
+   }
   },
   {
    "id": "morro-strand-1",
@@ -2689,7 +2712,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 46.5 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 15.1
+   }
   },
   {
    "id": "ragged-point-trail-and-overlook-2",
@@ -2747,7 +2775,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 46.5 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 15.1
+   }
   },
   {
    "id": "san-carpoforo-beach-rocky-shore-1",
@@ -2801,7 +2834,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.4
+   }
   },
   {
    "id": "san-carpoforo-beach-rocky-shore-2",
@@ -2855,7 +2893,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.4
+   }
   },
   {
    "id": "san-carpoforo-beach-rocky-shore-3",
@@ -2910,7 +2953,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.4
+   }
   },
   {
    "id": "san-carpoforo-beach-rocky-shore-4",
@@ -2965,7 +3013,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.4
+   }
   },
   {
    "id": "san-carpoforo-beach-rocky-shore-5",
@@ -3019,7 +3072,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.4
+   }
   },
   {
    "id": "san-carpoforo-beach-sandy-beach-1",
@@ -3073,7 +3131,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.9
+   }
   },
   {
    "id": "san-carpoforo-beach-sandy-beach-2",
@@ -3127,7 +3190,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.9
+   }
   },
   {
    "id": "san-carpoforo-beach-sandy-beach-3",
@@ -3181,7 +3249,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.9
+   }
   },
   {
    "id": "san-carpoforo-beach-sandy-beach-4",
@@ -3235,7 +3308,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.9
+   }
   },
   {
    "id": "san-carpoforo-beach-sandy-beach-5",
@@ -3289,7 +3367,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.9
+   }
   },
   {
    "id": "san-carpoforo-beach-sandy-beach-6",
@@ -3343,7 +3426,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 44.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 12.9
+   }
   },
   {
    "id": "arroyo-de-la-cruz-beach-rocky-shore-1",
@@ -3397,7 +3485,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 40 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 7.9
+   }
   },
   {
    "id": "arroyo-de-la-cruz-beach-rocky-shore-2",
@@ -3451,7 +3544,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 40 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 7.9
+   }
   },
   {
    "id": "arroyo-de-la-cruz-beach-rocky-shore-3",
@@ -3506,7 +3604,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 40 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 7.9
+   }
   },
   {
    "id": "arroyo-de-la-cruz-beach-rocky-shore-4",
@@ -3560,7 +3663,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 40 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 7.9
+   }
   },
   {
    "id": "arroyo-de-la-cruz-beach-sandy-beach-1.1",
@@ -3621,7 +3729,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 39.7 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 7.4
+   }
   },
   {
    "id": "arroyo-de-la-cruz-beach-sandy-beach-1.2",
@@ -3682,7 +3795,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 39.7 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 7.4
+   }
   },
   {
    "id": "arroyo-de-la-cruz-beach-sandy-beach-2",
@@ -3736,7 +3854,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 39.7 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 7.4
+   }
   },
   {
    "id": "old-piedras-blancas-motel-rocky-shore-1.1",
@@ -3797,7 +3920,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 35.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 4.2
+   }
   },
   {
    "id": "old-piedras-blancas-motel-rocky-shore-1.2",
@@ -3862,7 +3990,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 35.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 4.2
+   }
   },
   {
    "id": "old-piedras-blancas-motel-rocky-shore-2",
@@ -3916,7 +4049,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 35.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 4.2
+   }
   },
   {
    "id": "old-piedras-blancas-motel-sandy-beach-1",
@@ -3970,7 +4108,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 35.5 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 4
+   }
   },
   {
    "id": "old-piedras-blancas-motel-sandy-beach-2",
@@ -4024,7 +4167,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 35.5 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 4
+   }
   },
   {
    "id": "old-piedras-blancas-motel-sandy-beach-3",
@@ -4078,7 +4226,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 35.5 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 4
+   }
   },
   {
    "id": "old-piedras-blancas-motel-sandy-beach-4",
@@ -4132,7 +4285,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 35.5 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 4
+   }
   },
   {
    "id": "old-piedras-blancas-motel-sandy-beach-5",
@@ -4186,7 +4344,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 35.5 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 4
+   }
   },
   {
    "id": "point-piedras-blancas-1",
@@ -4240,7 +4403,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 2.2
+   }
   },
   {
    "id": "point-piedras-blancas-2",
@@ -4294,7 +4462,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 2.2
+   }
   },
   {
    "id": "point-piedras-blancas-3.1",
@@ -4359,7 +4532,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 2.2
+   }
   },
   {
    "id": "point-piedras-blancas-3.2",
@@ -4424,7 +4602,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 2.2
+   }
   },
   {
    "id": "point-piedras-blancas-4",
@@ -4482,7 +4665,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 2.2
+   }
   },
   {
    "id": "point-piedras-blancas-5",
@@ -4537,7 +4725,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 2.2
+   }
   },
   {
    "id": "point-piedras-blancas-6",
@@ -4591,7 +4784,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 2.2
+   }
   },
   {
    "id": "point-piedras-blancas-7",
@@ -4645,7 +4843,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 2.2
+   }
   },
   {
    "id": "point-piedras-blancas-8",
@@ -4699,7 +4902,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 33.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "north-coast",
+    "name": "San Simeon outer coast",
+    "km": 2.2
+   }
   },
   {
    "id": "oak-knoll-creek-beach-rocky-shore-1",
@@ -4753,7 +4961,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 28.9 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "san-simeon",
+    "name": "Off San Simeon",
+    "km": 2
+   }
   },
   {
    "id": "oak-knoll-creek-beach-rocky-shore-2",
@@ -4807,7 +5020,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 28.9 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "san-simeon",
+    "name": "Off San Simeon",
+    "km": 2
+   }
   },
   {
    "id": "oak-knoll-creek-beach-sandy-beach-1",
@@ -4861,7 +5079,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 28.6 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "san-simeon",
+    "name": "Off San Simeon",
+    "km": 2.3
+   }
   },
   {
    "id": "oak-knoll-creek-beach-sandy-beach-2",
@@ -4915,7 +5138,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 28.6 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "san-simeon",
+    "name": "Off San Simeon",
+    "km": 2.3
+   }
   },
   {
    "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-1",
@@ -4977,7 +5205,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 21.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 7
+   }
   },
   {
    "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-2.1",
@@ -5049,7 +5282,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 21.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 7
+   }
   },
   {
    "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-2.2",
@@ -5117,7 +5355,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 21.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 7
+   }
   },
   {
    "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-3",
@@ -5178,7 +5421,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 21.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 7
+   }
   },
   {
    "id": "stairway-to-beach-san-simeon-acres-to-path-to-beach-san-simeon-acres-4",
@@ -5239,7 +5487,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 21.4 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 7
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-1",
@@ -5328,7 +5581,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-2",
@@ -5417,7 +5675,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-3",
@@ -5506,7 +5769,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-4",
@@ -5595,7 +5863,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-5",
@@ -5684,7 +5957,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-6.1",
@@ -5780,7 +6058,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-6.2",
@@ -5876,7 +6159,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-7",
@@ -5965,7 +6253,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-8",
@@ -6054,7 +6347,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "san-simeon-creek-access-to-shamel-county-park-sandy-beach-9",
@@ -6143,7 +6441,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 17.2 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.5
+   }
   },
   {
    "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-1",
@@ -6204,7 +6507,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 16.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.3
+   }
   },
   {
    "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-2",
@@ -6269,7 +6577,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 16.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.3
+   }
   },
   {
    "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-3.1",
@@ -6341,7 +6654,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 16.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.3
+   }
   },
   {
    "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-3.2",
@@ -6409,7 +6727,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 16.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.3
+   }
   },
   {
    "id": "leffingwell-landing-to-moonstone-boardwalk-rocky-shore-4",
@@ -6470,7 +6793,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 16.8 km away: conditions here may differ"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.3
+   }
   },
   {
    "id": "shamel-county-park-rocky-shore-1",
@@ -6520,7 +6848,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.1
+   }
   },
   {
    "id": "shamel-county-park-rocky-shore-2",
@@ -6570,7 +6903,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.1
+   }
   },
   {
    "id": "shamel-county-park-rocky-shore-3.1",
@@ -6631,7 +6969,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.1
+   }
   },
   {
    "id": "shamel-county-park-rocky-shore-3.2",
@@ -6688,7 +7031,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.1
+   }
   },
   {
    "id": "shamel-county-park-rocky-shore-3.3",
@@ -6745,7 +7093,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.1
+   }
   },
   {
    "id": "shamel-county-park-rocky-shore-4",
@@ -6795,7 +7148,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.1
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-1.1",
@@ -6866,7 +7224,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-1.2",
@@ -6937,7 +7300,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-2",
@@ -7001,7 +7369,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-3",
@@ -7065,7 +7438,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-4.1",
@@ -7136,7 +7514,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-4.2",
@@ -7207,7 +7590,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-5",
@@ -7271,7 +7659,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-6",
@@ -7335,7 +7728,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-7",
@@ -7403,7 +7801,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-8",
@@ -7467,7 +7870,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "sherwood-drive-access-point-wedgewood-st-to-lampton-cliffs-county-park-9",
@@ -7531,7 +7939,12 @@
      "id": "access",
      "why": "public approach from the Coastal Commission inventory, not reviewed by hand for this place"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "cambria",
+    "name": "Off Cambria",
+    "km": 4.9
+   }
   },
   {
    "id": "morro-strand-state-beach-north-rocky-shore-1",
@@ -16287,7 +16700,12 @@
      "id": "forecast_point",
      "why": "the nearest forecast point (Point Estero) is 26.2 km away"
     }
-   ]
+   ],
+   "nearer_point": {
+    "id": "san-simeon",
+    "name": "Off San Simeon",
+    "km": 4.8
+   }
   },
   {
    "id": "cayucos-pier",

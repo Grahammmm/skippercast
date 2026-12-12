@@ -251,9 +251,18 @@ def test_the_committed_morro_bay_publication_is_within_budget_and_says_its_datum
         path = root / 'dist/regions/morro-bay' / name
         assert path.stat().st_size <= budget, name
         data = json.loads(path.read_text())
-        assert data['provenance']['units'] == 'ft'
-        if data['provenance'].get('set') == dc.FT_V3:
-            # ft-v3 states its tiers in its contour style, not a single interval; every feature names a datum its sources state.
+        kind = data['provenance'].get('set')
+        assert kind == detail['provenance'].get('set')
+        assert data['provenance']['units'] == ('m' if kind == dc.M_V1 else 'ft')
+        if kind == dc.M_V1:
+            assert data['provenance']['shelf_limit_m'] == dc.M_SHELF_LIMIT and 'shelf_limit_ft' not in data['provenance']
+            view = dc.v3_view(data['provenance']['contours'])
+            assert all(dc.metre_rule(f['properties'], view) for f in data['features'])
+            assert any(f['properties']['kind'] == 'contour' for f in data['features'])
+            if 'overview' in name:
+                assert data == dc.overview_contours(detail)
+        if kind in (dc.FT_V3, dc.M_V1):
+            # Every feature names a datum its sources state.
             assert data['provenance'].get('interval_ft') is None and data['provenance']['contours'], name
             stated = {s['vertical_datum'] for s in data['provenance']['sources']}
             datums = {f['properties']['vertical_datum'] for f in data['features']}
@@ -296,7 +305,19 @@ def test_the_committed_morro_bay_publication_names_its_omitted_survey():
     # NCMP lidar, still a candidate (C8 exclusion), and credits only the 2022 NOAA lidar and BlueTopo.
     for name in ('depth-contours.geojson', 'depth-contours-overview.geojson'):
         provenance = json.loads((ROOT / 'dist/regions/morro-bay' / name).read_text())['provenance']
-        if provenance.get('set') == dc.FT_V3:
+        if provenance.get('set') == dc.M_V1:
+            # The metre replacement must keep the old sources, add Central CoNED,
+            # and account explicitly for every selected family that did not draw.
+            pointer = json.loads((ROOT / 'catalog/relief/morro-bay.json').read_text())
+            admitted = {s['id'] for s in pointer['sources']}
+            traced = {s['source_id'] for s in provenance['sources']}
+            assert admitted == {'noaa-morro-bay-topobathy-2022-9630', 'noaa-bluetopo',
+                                'usace-ncmp-ca-8482', 'usgs-coned-ca-8657'}
+            assert {'noaa-morro-bay-topobathy-2022-9630', 'usgs-coned-ca-8657'} <= traced <= admitted
+            assert 'usace-ncmp-ca-8482' not in traced  # no reviewed original spacing
+            assert provenance['sources_omitted'] == [
+                {'source_id': ident, 'review_status': 'candidate'} for ident in sorted(admitted - traced)], name
+        elif provenance.get('set') == dc.FT_V3:
             assert provenance['sources_omitted'] == [{'source_id': 'usace-ncmp-ca-8482', 'review_status': 'candidate'}], name
             assert [s['source_id'] for s in provenance['sources']] == ['noaa-morro-bay-topobathy-2022-9630', 'noaa-bluetopo'], name
         else:

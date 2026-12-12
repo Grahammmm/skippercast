@@ -333,6 +333,22 @@ function median(values: (number | null)[]): number | null {
 export const ADVISORY = /small craft|gale|storm warning|hurricane force|hazardous seas|high surf|special marine|beach hazards/i;
 export interface Advisory {event: string; headline: string | null; zone: string; onset: string | null; ends: string | null}
 
+/** Keep message and event times separate until the reader chooses its window. */
+export function marineNotices(daily: Feed, zones: readonly string[], additional?: ReadonlySet<string>) {
+  const rows: (Advisory & {effective: string | null; expires: string | null})[] = [];
+  for (const zone of zones) {
+    const alerts = daily?.sources?.[`alerts-${zone}`]?.data?.alerts;
+    if (!Array.isArray(alerts)) continue;
+    for (const a of alerts) {
+      if (typeof a?.event !== 'string' || (!ADVISORY.test(a.event) && !additional?.has(a.event.trim().toLowerCase()))) continue;
+      rows.push({zone, event: a.event, headline: typeof a.headline === 'string' ? a.headline.slice(0, 200) : null,
+        onset: a.onset ?? null, effective: a.effective ?? null, ends: a.ends ?? null, expires: a.expires ?? null});
+    }
+  }
+  const rank = (e: string) => /gale|storm|hurricane/i.test(e) ? 0 : /small craft/i.test(e) ? 1 : /hazardous seas/i.test(e) ? 2 : 3;
+  return rows.sort((a, b) => rank(a.event) - rank(b.event));
+}
+
 /**
  * NWS alerts the daily feed recorded for the region's marine zones
  * (sources['alerts-<zone>'].data.alerts), keeping the boating ones that overlap
@@ -340,18 +356,11 @@ export interface Advisory {event: string; headline: string | null; zone: string;
  */
 export function advisoriesFrom(daily: Feed, zones: readonly string[], from: number, to: number): Advisory[] {
   const out: Advisory[] = [];
-  for (const zone of zones) {
-    const alerts = daily?.sources?.[`alerts-${zone}`]?.data?.alerts;
-    if (!Array.isArray(alerts)) continue;
-    for (const a of alerts) {
-      if (typeof a?.event !== 'string' || !ADVISORY.test(a.event)) continue;
-      const start = Date.parse(a.onset ?? a.effective ?? ''), end = Date.parse(a.ends ?? a.expires ?? '');
-      if ((Number.isFinite(start) && start > to) || (Number.isFinite(end) && end < from)) continue;
-      if (!out.some(o => o.event === a.event && o.onset === (a.onset ?? null))) out.push({event: a.event, headline: typeof a.headline === 'string' ? a.headline.slice(0, 200) : null, zone, onset: a.onset ?? null, ends: a.ends ?? a.expires ?? null});
-    }
+  for (const {zone, event, headline, onset, effective, ends, expires} of marineNotices(daily, zones)) {
+    if (Date.parse(onset ?? effective ?? '') > to || Date.parse(ends ?? expires ?? '') < from) continue;
+    if (!out.some(o => o.event === event && o.onset === onset)) out.push({event, headline, zone, onset, ends: ends ?? expires});
   }
-  const rank = (e: string) => /gale|storm|hurricane/i.test(e) ? 0 : /small craft/i.test(e) ? 1 : /hazardous seas/i.test(e) ? 2 : 3;
-  return out.sort((a, b) => rank(a.event) - rank(b.event));
+  return out;
 }
 
 /** Oldest required-zone check, or null unless every configured zone has complete evidence (status ok, an alerts array, a parseable checked_at). No age cutoff. */

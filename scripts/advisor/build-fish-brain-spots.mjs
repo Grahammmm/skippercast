@@ -37,6 +37,10 @@ export const PIERS = 'catalog/advisor/fish-brain-piers.json';
 const PIER_RADIUS_M = 300;
 const FAR_POINT_KM = 15;
 export const REGION = 'morro-bay';
+/** Wave 2 np (AGE-2378): the region north of Point Estero whose near-shore (not offshore) forecast points a place is
+ *  also measured against: a place nearer to one of them than to its own point gets `nearer_point`, and the evaluator
+ *  reads it there when the frozen day carries that point (freeze-fish-brain-day.mjs --near). */
+export const NEAR_REGION = 'cambria-san-simeon';
 const STRETCH_M = 400, FAN_STEP = 10, RAY_M = 20_000, RAY_STEP = 100, OPEN_AFTER_M = 5_000, LAND_RUN = 2, SEAWARD_M = [150, 300];
 /** Wave 2 (of): how close to an unserved tile's edge a ray's entry is found (metres; the shoreline band is 25 m). */
 const EDGE_FIND_M = 1;
@@ -312,6 +316,24 @@ export function shoreStretches(f, at) {
   return out;
 }
 
+/** Wave 2 np: the NEAR_REGION point nearest to `at` ([lon, lat]) as {id, name, km} (km to one decimal, as the importers
+ *  give them) when it is nearer than `ownKm`, else null. */
+export function nearerPoint(points, at, ownKm) {
+  if (!Number.isFinite(ownKm)) throw new Error('a place has no distance to its own forecast point');
+  const best = points.map(p => ({id: p.id, name: p.name, km: round(metres(at, [p.longitude, p.latitude]) / 1000, 1)})).sort((a, b) => a.km - b.km)[0];
+  return best && best.km < ownKm ? best : null;
+}
+
+/** Wave 2 np: a shore place's nearer point, measured from the mean of all its vertices like import-fish-brain-shore.py;
+ *  its own distance is the importer's forecastPoint.km, or (a reviewed place) the same measure to its areaId point. */
+function shoreNearer(f, own, near) {
+  const pts = (f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates).flat();
+  const mid = [pts.reduce((s, c) => s + c[0], 0) / pts.length, pts.reduce((s, c) => s + c[1], 0) / pts.length];
+  const p = own.find(x => x.id === f.properties.areaId);
+  if (!p) throw new Error(`${f.properties.id}: no forecast point ${f.properties.areaId} in regions/${REGION}/region.json`);
+  return nearerPoint(near, mid, f.properties.forecastPoint?.km ?? round(metres(mid, [p.longitude, p.latitude]) / 1000, 1));
+}
+
 /** The index from a checkout (`root`, a file URL ending in /). */
 export function fishBrainSpots(root = ROOT) {
   const habitatText = read(root, `catalog/shore-habitat/${REGION}.geojson`), habitat = JSON.parse(habitatText);
@@ -322,8 +344,13 @@ export function fishBrainSpots(root = ROOT) {
   const launchText = read(root, 'catalog/launch-points.json'), launches = JSON.parse(launchText).launch_points ?? JSON.parse(launchText);
   const groundsText = read(root, 'catalog/advisor/public-grounds.json'), grounds = JSON.parse(groundsText).regions[REGION] ?? [];
   const {at, source} = screen(root);
+  const ownPoints = JSON.parse(read(root, `regions/${REGION}/region.json`)).forecast_points.filter(p => !p.offshore);
+  const nearPoints = JSON.parse(read(root, `regions/${NEAR_REGION}/region.json`)).forecast_points.filter(p => !p.offshore);
   const shore = [];
-  for (const f of [...habitat.features, ...pub.features]) shore.push(...shoreStretches(f, at));
+  for (const f of [...habitat.features, ...pub.features]) {
+    const nearer = shoreNearer(f, ownPoints, nearPoints);
+    shore.push(...shoreStretches(f, at).map(s => (nearer ? {...s, nearer_point: nearer} : s)));
+  }
   const sea = [];
   for (const {launch, cells} of SEA) {
     const l = launches.find(x => x.id === launch);
@@ -354,18 +381,22 @@ export function fishBrainSpots(root = ROOT) {
   const built = [habitat.builtAt, pub.builtAt].filter(Boolean).sort();
   const pierText = read(root, PIERS), piers = JSON.parse(pierText);
   if (piers.region_id !== REGION) throw new Error(`${PIERS} is for ${piers.region_id}, not ${REGION}`);
-  const pier = piers.piers.map(p => ({id: p.id, name: p.name, kind: p.kind, listed_closed: p.listed_closed, licence_notes: p.licence_notes,
-    forecast_point: p.forecast_point, forecast_km: p.forecast_km, centre: p.point, radius_m: PIER_RADIUS_M, unknowns: p.unknowns}));
+  const pier = piers.piers.map(p => {
+    const nearer = nearerPoint(nearPoints, p.point, p.forecast_km);
+    return {id: p.id, name: p.name, kind: p.kind, listed_closed: p.listed_closed, licence_notes: p.licence_notes,
+      forecast_point: p.forecast_point, forecast_km: p.forecast_km, centre: p.point, radius_m: PIER_RADIUS_M, unknowns: p.unknowns, ...(nearer ? {nearer_point: nearer} : {})};
+  });
   return {
     schema_version: 1, version: VERSION, region_id: REGION, label: 'early, unproven',
     as_of: built[built.length - 1] ?? null, access_checked_at: dates[dates.length - 1] ?? null,
-    method: 'Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; normal_spread_deg is the range of its 50 m chord normals, and a stretch whose range exceeds 60° is cut where its pieces bend least into pieces of at least 150 m (id <stretch>.k, piece_of names the stretch and vertex span), each measured again; a piece still over 60° keeps the aspect unknown; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route.',
+    method: 'Public places for the FB04 spot evaluator (scripts/advisor/build-fish-brain-spots.mjs). normal_deg is the true bearing from land to sea of a beach stretch, from original NOAA ESI vertices and the published land-water screen; normal_spread_deg is the range of its 50 m chord normals, and a stretch whose range exceeds 60° is cut where its pieces bend least into pieces of at least 150 m (id <stretch>.k, piece_of names the stretch and vertex span), each measured again; a piece still over 60° keeps the aspect unknown; fan[i] is the shelter toward bearing i*10 (o open, x blocked within 20 km, m mixed along the stretch, u unknown). A blocked fan means less direct exposure, not protected water. Sea cells carry the water-only corridor length from the launch, each way; their centre is internal to the closure screen and never shown. Not a surf forecast, a fishing mark, a legal finding or a navigation route. nearer_point (wave 2 np) is a near-shore forecast point of regions/cambria-san-simeon nearer to the place than its own (a shore place measured from the mean of its vertices, a pier from its point; km to one decimal); the evaluator reads the place there only when the frozen day carries that point.',
     constants: {stretch_m: STRETCH_M, chord_m: CHORD_M, chord_step_m: CHORD_STEP_M, max_spread_deg: MAX_SPREAD_DEG, min_piece_m: MIN_PIECE_M, tie_deg: TIE_DEG, fan_step_deg: FAN_STEP, ray_m: RAY_M, land_run: LAND_RUN, open_after_m: OPEN_AFTER_M, edge_find_m: EDGE_FIND_M},
     built_from: {shore_habitat: {path: `catalog/shore-habitat/${REGION}.geojson`, sha256: sha(habitatText), source_year: habitat.sourceYear ?? null},
       shore_public: {path: PUBLIC_SHORE, sha256: sha(publicText), version: pub.version, source_year: pub.sourceYear ?? null},
       land_water: source, launch_points: {path: 'catalog/launch-points.json', sha256: sha(launchText)},
       public_grounds: {path: 'catalog/advisor/public-grounds.json', sha256: sha(groundsText), reviewed_at: JSON.parse(groundsText).reviewed_at ?? null},
-      piers: {path: PIERS, sha256: sha(pierText), version: piers.version, fetched_at: piers.source.fetched_at}},
+      piers: {path: PIERS, sha256: sha(pierText), version: piers.version, fetched_at: piers.source.fetched_at},
+      near_points: {path: `regions/${NEAR_REGION}/region.json`, points: nearPoints.map(p => p.id)}},
     shore, sea, pier,
   };
 }

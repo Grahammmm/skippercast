@@ -98,7 +98,7 @@ export type Action =
   | {type: 'send_text'; text: string; chunkIndex?: number}        // chunkIndex: position after splitForChannel (TA-C1)
   | {type: 'send_media'; r2Key: string; caption?: string}          // a derived public JPEG in ADVISOR_MEDIA
   | {type: 'contact_update'; fields: ContactFields}
-  | {type: 'review_open'; kind: ReviewKind; refId: string; reason: string}
+  | {type: 'review_open'; kind: ReviewKind; refId: string; reason: string; acknowledge?: Language}
   | {type: 'log'; event: string; fields?: Record<string, unknown>}
   // TA-E1: the engine's commands and flows (04 § stage 1, 02 § retention and deletion, 03 § web linking, 08 § text admin).
   | {type: 'set_status'; status: 'stopped' | 'active'}               // STOP / START through contacts.ts applyStop / applyStart

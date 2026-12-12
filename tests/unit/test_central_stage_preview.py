@@ -1003,6 +1003,9 @@ def test_every_controller_command_starts_from_the_workflow_sparse_checkout(workf
     steps = workflow['jobs'][job]['steps']
     checkout = next(s for s in steps if s.get('with', {}).get('path') == '.preview-controller')
     patterns = checkout['with']['sparse-checkout'].split()
+    if 'scripts/relief/morro_sources_overlay.py' in patterns:
+        # A pinned m-v1 pair needs the controller's active or rolling contour digest.
+        assert 'style/' in patterns
     tracked = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '-z'], check=True, capture_output=True).stdout
     for path in tracked.decode().split('\0'):
         if any((path.startswith(p) if p.endswith('/') else PurePosixPath(path).match(p))

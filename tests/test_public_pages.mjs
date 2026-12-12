@@ -158,7 +158,7 @@ test('an active warning after the last chart block still leads, even with the fo
     pagesDeps.clock = () => Date.parse('2026-09-29T03:15:00Z'); // 8:15pm PDT
     const read = async () => (await get('/ports/morro-bay', {...pub, DB: db})).text();
     const page = await read();
-    assert.match(page, /adv-port-verdict">Skip<\/strong> There’s a marine advisory/);
+    assert.match(page, /adv-port-verdict">Skip<\/strong> Today’s forecast includes a gale warning along the coast/);
     assert.doesNotMatch(page, /No forecast available/);
     assert.match(page, /Gale Warning/);
     assert.match(page, /2026-09-28.*8:15 PM PDT/);
@@ -192,6 +192,239 @@ test('conditions present cache; feed failure and expired run are noindex and nev
   } finally { pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
+test('a fog forecast rules out Go, the boat run and a good-day reminder for that day', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const cache = fakeCache();
+  try {
+    for (const lang of ['en', 'es']) {
+      const read = async () => (await get('/ports/morro-bay?lang=' + lang, env)).text();
+      const notice = page => page.match(/data-watch-result[^>]*>([^<]+)/)[1];
+      const lead = page => page.match(/adv-port-verdict">([\s\S]+?)<\/p>/)[1];
+      const today = lang === 'en' ? /^Go</ : /^Adelante</;
+      const caution = lang === 'en' ? /^Maybe<.*hard to see/ : /^Tal vez<.*poca visibilidad/;
+      for (const [code, meters] of [[45, 16000], [48, 16000], [48, null], [0, 0], [0, 450], [0, 2999]]) {
+        cache.clear();
+        const {air, deps} = planningWeather(now);
+        pagesDeps.feeds = deps.feeds;
+        pagesDeps.clock = () => now + 3600000 - 15000;
+        air.hourly.weather_code[0] = code;
+        air.hourly.visibility[0] = meters;
+        air.hourly.weather_code[20] = 45; // also skip tomorrow in the reminder
+        const page = await read();
+        assert.match(lead(page), caution);
+        assert.doesNotMatch(page, /data-port-run|data-run-idea/);
+        assert.match(page, lang === 'en' ? /Low visibility<\/span>/ : /Poca visibilidad<\/span>/);
+        assert.match(page.split('class="adv-port-hours"')[1].split('</ul>')[0], lang === 'en' ? />Maybe</ : />Tal vez</);
+        assert.match(notice(page), /2026-09-30/);
+        assert.equal(notice(await read()), notice(page));
+        pagesDeps.clock = () => now + 3600000;
+        const clear = await read();
+        assert.match(lead(clear), today);
+        assert.match(clear, /data-port-run/);
+        assert.match(notice(clear), /2026-09-28/);
+      }
+      cache.clear();
+      const {air, sources, deps} = planningWeather(now);
+      pagesDeps.feeds = deps.feeds;
+      air.hourly.visibility[1] = 3000;
+      assert.match(lead(await read()), today, 'the existing low visibility band ends below 3000 m');
+      cache.clear();
+      air.hourly.weather_code[4] = 45;
+      assert.match(lead(await read()), caution);
+      cache.clear();
+      sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning'}];
+      const gale = await read();
+      assert.match(lead(gale), lang === 'en' ? /^Skip<.*gale warning offshore/ : /^Mejor no<.*aviso de vientos muy fuertes mar adentro/i);
+      assert.doesNotMatch(gale, /data-port-run/);
+      cache.clear();
+      sources['alerts-PZZ670'].data.alerts = [];
+      air.hourly.wind_speed_10m.fill(null);
+      const partial = await read();
+      assert.match(lead(partial), lang === 'en' ? /hard to see/ : /poca visibilidad/);
+      assert.doesNotMatch(partial, /data-port-run/);
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
+test('a marine fog advisory overrides clear models and a storm watch excludes the next day', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const {sources, deps} = planningWeather(now), at = now + 17 * 60000;
+  fakeCache();
+  const iso = delta => new Date(at + delta).toISOString();
+  sources['alerts-PZZ645'].data.alerts = [{event: 'Dense Fog Advisory', onset: iso(-60000), ends: iso(30000)}];
+  sources['alerts-PZZ670'].data.alerts = [{event: 'Storm Watch', effective: iso(20 * 3600000), ends: iso(24 * 3600000)}];
+  try {
+    pagesDeps.feeds = deps.feeds;
+    for (const lang of ['en', 'es']) {
+      const read = async () => (await get('/ports/morro-bay?lang=' + lang, env)).text();
+      pagesDeps.clock = () => at;
+      const before = await read();
+      assert.match(before, /adv-port-verdict">(Skip|Mejor no)</);
+      assert.match(before, /PZZ645 · Dense Fog Advisory/);
+      assert.match(before, lang === 'en' ? /a dense fog advisory along the coast/ : /una advertencia de niebla densa en la costa/);
+      assert.doesNotMatch(before, /data-port-run|data-run-idea/);
+      assert.match(before, /data-watch-result[^>]*>[^<]*2026-09-30/);
+      assert.ok(before.includes(`data-until="${at + 30000}"`));
+      pagesDeps.clock = () => at + 30001;
+      const after = await read();
+      assert.match(after, /adv-port-verdict">(Go|Adelante)</);
+      assert.match(after, /data-port-run/);
+      assert.match(after, /data-watch-result[^>]*>[^<]*2026-09-28/);
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
+test('an expired bulletin without an event end never clears a trip or a reminder', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const {sources, deps} = planningWeather(now), at = now + 17 * 60000;
+  const zone = sources['alerts-PZZ645'], cache = fakeCache();
+  try {
+    pagesDeps.feeds = deps.feeds;
+    for (const lang of ['en', 'es']) {
+      const read = async () => (await get('/ports/morro-bay?lang=' + lang, env)).text();
+      const warning = {event: 'Gale Warning', expires: new Date(at).toISOString(), ends: null};
+      zone.data.alerts = [warning];
+      pagesDeps.clock = () => at - 15000;
+      const before = await read();
+      assert.match(before, /adv-port-verdict">(Skip|Mejor no)</);
+      assert.ok(before.includes(`data-until="${at}"`));
+      pagesDeps.clock = () => at;
+      const expired = await read();
+      assert.doesNotMatch(expired, /adv-port-verdict">(Go|Adelante)<|data-port-run|data-run-idea|data-watch-result[^>]*>[^<]*2026-/);
+      const lead = expired.split('id="today-title"')[1].split('</section>')[0];
+      const prior = lang === 'en' ? 'An earlier bulletin reported a gale warning along the coast' :
+        'Un boletín anterior indicó un aviso de vientos muy fuertes en la costa';
+      assert.ok(lead.includes(prior));
+      assert.doesNotMatch(expired, /Today’s forecast includes|El pronóstico de hoy incluye|Marine advisory in effect|Hay un aviso marino vigente/);
+      assert.match(expired, /PZZ645 · Gale Warning · (Bulletin expired|El boletín venció)/);
+      assert.match(lead, lang === 'en' ? /Check the latest marine alerts/ : /Revisa los avisos marítimos actuales/);
+      assert.ok(lead.includes('href="#before-title"'));
+      const details = expired.split('id="before-title"')[1].split('</section>')[0];
+      for (const zone of ['PZZ645', 'PZZ670']) assert.ok(details.includes('zoneid=' + zone));
+      assert.match(expired, /(?:Bulletin expired|El boletín venció) · 2026-09-28 · 12:17/);
+      cache.clear();
+      const offshore = sources['alerts-PZZ670'].data;
+      offshore.alerts = [{event: 'Storm Watch', ends: new Date(at + 3600000).toISOString()}];
+      const mixed = (await read()).split('id="today-title"')[1].split('</section>')[0];
+      assert.ok(mixed.includes(prior));
+      assert.ok(mixed.includes(lang === 'en' ? 'Today’s forecast includes a storm watch offshore' :
+        'El pronóstico de hoy incluye una alerta por posibles vientos de tormenta mar adentro'));
+      cache.clear();
+      offshore.alerts = [];
+      zone.data.alerts = [];
+      const fresh = await read();
+      assert.doesNotMatch(fresh, /Gale Warning|earlier bulletin|boletín anterior|Bulletin expired|El boletín venció/);
+      assert.match(fresh, /adv-port-verdict">(Go|Adelante)</);
+      assert.match(fresh, /data-port-run/);
+      assert.match(fresh, /data-watch-result[^>]*>[^<]*2026-09-28/);
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
+test('a cached Go, watch or station value never survives its source cutoff', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const hour = 3600000, cache = fakeCache(), read = () => get('/ports/morro-bay', env);
+  try {
+    for (const delta of [0, 1000]) for (const field of ['alerts', 'primary', 'second', 'water', 'tides', 'night', 'end']) {
+      cache.clear();
+      const {intel, sources, deps} = planningWeather(now);
+      const at = now + 17 * 60000 + (field === 'night' ? 7 * hour : 0);
+      const ago = n => new Date(at - n * hour).toISOString();
+      const zone = sources['alerts-PZZ670'];
+      if (field === 'alerts') zone.checked_at = ago(26);
+      if (field === 'primary') intel.forecast.models.ncep_gfswave016.meta.last_run_initialisation_time = (at - 18 * hour) / 1000;
+      if (field === 'second') intel.forecast.models.ecmwf_ifs025.meta.last_run_initialisation_time = (at - 18 * hour) / 1000;
+      if (field === 'water') sources['buoy-46215'].data.observations[0].time = ago(3);
+      if (field === 'tides') sources.tides.data_retrieved_at = ago(36);
+      if (field === 'night') zone.data.alerts.push({event: 'Gale Warning', effective: ago(0), expires: ago(-1)});
+      if (field === 'end') zone.data.alerts.push({event: 'Gale Warning', onset: ago(1), ends: ago(0)});
+      pagesDeps.feeds = deps.feeds;
+      pagesDeps.clock = () => at - 15000;
+      const first = await read(), before = await first.text();
+      assert.equal(first.headers.get('cache-control'), 'public, max-age=15', field);
+      assert.ok(before.includes(`data-until="${at}"`), field);
+      pagesDeps.clock = () => at - 3000;
+      const hit = await read();
+      assert.equal(hit.headers.get('x-sc-cache'), 'hit', field);
+      assert.equal(hit.headers.get('cache-control'), 'public, max-age=3', field);
+      pagesDeps.clock = () => at + delta;
+      const expired = await read(), after = await expired.text();
+      assert.equal(expired.headers.get('x-sc-cache'), 'miss', field);
+      assert.ok(Number(after.match(/data-until="(\d+)"/)?.[1]) > at + delta, field);
+      cache.clear();
+      assert.ok(after === await (await read()).text(), field);
+      if (field === 'night') assert.match(after, /adv-port-verdict">Skip</);
+      if (['alerts', 'primary', 'second'].includes(field)) {
+        assert.match(before, /adv-port-verdict">Go</);
+        assert.doesNotMatch(after, /adv-port-verdict">Go</);
+      }
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
+});
+
+test('a held forecast and its local reminder expire when the oldest primary run drops', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  const hour = 3600000, drop = now + 17 * 60000;
+  try {
+    for (const primary of ['gfs_global', 'ncep_gfswave016']) {
+      const {intel, deps} = planningWeather(now);
+      const models = intel.forecast.models;
+      models[primary].meta.last_run_initialisation_time = (drop - 36 * hour) / 1000;
+      // The second opinion ages out of comparison at 18 h but has no 36 h cutoff.
+      models.ecmwf_ifs025.meta.last_run_initialisation_time = (drop - 36 * hour - 5000) / 1000;
+      pagesDeps.feeds = deps.feeds;
+      for (const lang of ['en', 'es']) {
+        const read = () => get('/ports/morro-bay?lang=' + lang, env);
+        pagesDeps.clock = () => drop - 15000;
+        const held = await read();
+        assert.equal(held.headers.get('cache-control'), 'no-store');
+        const before = await held.text();
+        assert.match(before, lang === 'en' ? /forecast is getting old/ : /pronóstico ya tiene tiempo/);
+        assert.match(before, /data-port-expired="replace"/);
+        assert.ok(before.includes(`data-until="${drop}"`), primary + ' ' + lang);
+        for (const delta of [0, 1]) {
+          pagesDeps.clock = () => drop + delta;
+          const after = await (await read()).text();
+          assert.match(after, lang === 'en' ? /No forecast available/ : /Sin pronóstico disponible/);
+          assert.ok(Number(after.match(/data-until="(\d+)"/)?.[1]) > drop + delta);
+          assert.doesNotMatch(after, /forecast is getting old|pronóstico ya tiene tiempo/);
+        }
+      }
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; sql.close(); }
+});
+
+test('station and air labels follow the actual Pacific day and distinguish both fall hours', async () => {
+  const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
+  const {planningWeather} = await import('./_port_weather.mjs');
+  try {
+    for (const [when, low, tideLabel, airLabel = tideLabel] of [
+      // Saturday night to early Monday is less than 24 hours across the spring jump.
+      ['2026-03-08T07:42Z', '2026-03-09T07:18Z', ['Mon', 'lun'], ['Sun', 'dom']],
+      ['2026-11-01T07:43Z', '2026-11-01T08:15Z', ['PDT', 'PDT']],
+      ['2026-11-01T08:43Z', '2026-11-01T09:15Z', ['PST', 'PST']],
+    ]) {
+      const at = Date.parse(when), hour = Math.floor(at / 3600000) * 3600000;
+      const {intel, sources, deps} = planningWeather(hour);
+      for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.data_end_time = hour / 1000 + 80 * 3600;
+      sources.tides.data.predictions = [{type: 'L', time: low}];
+      pagesDeps.clock = () => at;
+      pagesDeps.feeds = deps.feeds;
+      for (const [i, lang] of ['en', 'es'].entries()) {
+        const body = await (await get(`/ports/morro-bay?lang=${lang}`, env)).text();
+        const facts = body.split('class="adv-port-facts">')[1].split('</dl>')[0].split('</div>');
+        assert.ok(facts[1].includes(tideLabel[i]), facts[1]);
+        assert.ok(facts[2].includes(airLabel[i]), facts[2]);
+      }
+    }
+  } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; sql.close(); }
+});
+
 test('the next low tide changes between forecast hours even on a warm edge', async () => {
   const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
@@ -210,15 +443,16 @@ test('the next low tide changes between forecast hours even on a warm edge', asy
     assert.equal(hit.headers.get('x-sc-cache'), 'hit');
     pagesDeps.clock = () => low;
     const atLow = await get(path, env);
-    assert.equal(atLow.headers.get('cache-control'), 'no-store');
-    assert.equal(atLow.headers.get('expires'), null);
+    assert.equal(atLow.headers.get('x-sc-cache'), 'miss');
+    assert.match(await atLow.text(), /Next low tide<\/dt><dd>2:00 PM/);
+    assert.equal(atLow.headers.get('expires'), new Date(low + 300000).toUTCString());
     pagesDeps.clock = () => low + 60000;
     const after = await get(path, env);
     assert.match(await after.text(), /Next low tide<\/dt><dd>2:00 PM/);
-    assert.equal(after.headers.get('x-sc-cache'), 'miss');
+    assert.equal(after.headers.get('x-sc-cache'), 'hit');
     assert.equal(before.headers.get('cache-control'), 'public, max-age=15');
     assert.equal(hit.headers.get('cache-control'), 'public, max-age=3');
-    assert.equal(after.headers.get('cache-control'), 'public, max-age=300');
+    assert.equal(after.headers.get('cache-control'), 'public, max-age=240');
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
@@ -226,17 +460,19 @@ test('a calm winter ride can still be too late for a daylight trip', async () =>
   const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const last = Date.parse('2026-12-11T22:00:00Z'); // 2–4 pm PST. The next block crosses sunset.
-  const {deps, intel, sources, air} = planningWeather(last);
+  const {deps, intel, sources, air} = planningWeather(last - 7200000);
+  sources['buoy-46215'].data.observations[0].time = new Date(last - 3600000).toISOString();
   for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.data_end_time = last / 1000 + 80 * 3600;
   pagesDeps.feeds = deps.feeds;
   fakeCache();
   try {
-    pagesDeps.clock = () => last;
+    pagesDeps.clock = () => last - 1000;
     const start = await get('/ports/morro-bay', env);
     assert.match(await start.text(), /adv-port-verdict">Go</);
-    assert.equal(start.headers.get('cache-control'), 'no-store');
-    pagesDeps.clock = () => last + 60000;
+    assert.equal(start.headers.get('expires'), new Date(last).toUTCString());
+    pagesDeps.clock = () => last;
     const late = await (await get('/ports/morro-bay', env)).text();
+    assert.ok(late.includes(`data-until="${last + 300000}"`));
     assert.match(late, /adv-port-verdict">Skip<\/strong> [^<]*two-hour/);
     assert.match(late, /adv-port-days"><li [^>]+><time [^>]+>Fri<\/time><strong>Skip</);
     assert.match(late, /Next Go day for a midsize boat · Sat · 2026-12-12/);
@@ -245,13 +481,13 @@ test('a calm winter ride can still be too late for a daylight trip', async () =>
     assert.doesNotMatch(late, /Morro Bay coast, about|better bet for a smoother ride/);
     // No smooth window to display, but the final bumpy one still expires.
     fakeCache();
-    air.hourly.wind_speed_10m.fill(14, 0, 2);
-    air.hourly.wind_gusts_10m.fill(16, 0, 2);
-    pagesDeps.clock = () => last;
+    air.hourly.wind_speed_10m.fill(14, 2, 4);
+    air.hourly.wind_gusts_10m.fill(16, 2, 4);
+    pagesDeps.clock = () => last - 1000;
     const edge = await get('/ports/morro-bay', env);
     assert.match(await edge.text(), /adv-port-verdict">Maybe</);
-    assert.equal(edge.headers.get('cache-control'), 'no-store');
-    pagesDeps.clock = () => last + 60000;
+    assert.equal(edge.headers.get('expires'), new Date(last).toUTCString());
+    pagesDeps.clock = () => last;
     assert.match(await (await get('/ports/morro-bay', env)).text(), /adv-port-verdict">Skip</);
     const night = Date.parse('2026-12-12T01:10:00Z'); // 5:10 pm, still before the end of the chart.
     pagesDeps.clock = () => night;
@@ -260,7 +496,7 @@ test('a calm winter ride can still be too late for a daylight trip', async () =>
     assert.match(await read(), /adv-port-verdict">Mejor no<\/strong> Ya no queda luz de día/);
     sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning', onset: new Date(night).toISOString(), ends: new Date(night + 3600000).toISOString()}];
     const alert = await (await get('/ports/morro-bay', env)).text();
-    assert.match(alert, /adv-port-verdict">Skip<\/strong> There’s a marine advisory/);
+    assert.match(alert, /adv-port-verdict">Skip<\/strong> Today’s forecast includes a gale warning along the coast/);
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 

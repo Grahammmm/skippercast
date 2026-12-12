@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Fish Brain (admin preview): a sand beach or a pier can now be asked for leopard shark or bat ray (under "Change what was assumed", Fish); rocky shores, gravel beaches, jetties and breakwaters do not offer them. Their new cards are from CDFW pages: leopard sharks live near the bottom in shallow bays and along sandy beaches, mostly shallower than about 60 ft, and shore anglers land a little under half of the sport catch; in central and northern California they leave the bays for the open coast in winter. Bat rays live over shallow sandy bottom to about 150 ft and are taken mostly in bays. No source gives peak months, a bait or light advice for either, so the answer says so and adds no season, timing or bait line; each diet line says no Central California stomach study was reviewed and lists CDFW's prey without amounts. The rules table has no leopard shark or bat ray row yet, so every answer for them stays "check the current CDFW rules" and is never a go. Both join the finfish the Morro Bay SMRMA rule allows, in their own review batch (2026-12-12 19:15 UTC), counted from the next re-freeze. Early, unproven.
+
+- Fish Brain (admin preview): pier, jetty, breakwater, kayak and boat answers now read the NOAA HRRR 3 km wind model beside GFS. The daily feed already carries the HRRR run's wind and gust at each forecast point (registry D0090); the morning freeze now keeps it on every hour the run covers (between two of its 3-hourly steps, the higher of the two), and the gust and wind limits read the higher of the two models each hour. A skip says when the HRRR value is the one over the limit; a go says which models it read, or that it read GFS alone (past the HRRR run's last step, or at a forecast point the run was not read for). The limits read the HRRR only once it had been retrieved: a replay as of an earlier time, or a read with no retrieval time, reads GFS alone and says so; a read retrieved after the day's other checks is named with its retrieval time, and the answer shows it as `wind_as_of` beside `as_of`, which still dates every other check. On the served Sunday 12-13 the HRRR has 22-26 kt gusts at Estero Bay from 05:00 to 12:00 where GFS has 13-17 kt over the pier window (NWS coastal waters forecast for Sunday: NE wind 15 to 25 kt), so the Morro Bay T-piers and Anchor Memorial Park Pier now skip on gusts; Pismo Beach Pier and Harford Pier stay go. Early, unproven.
+
+- Fish Brain (admin preview): a pier, jetty or breakwater can now be asked for white croaker ("kingfish" on the central coast; under "Change what was assumed", Fish); beaches and rocky shores do not offer it. Its new card is from CDFW's White Croaker Enhanced Status Report: most of the catch comes from man-made structures and jetties, the catch has shifted north to the central coast since 2012, they spawn all year off central California, and no source gives peak months, a bait or a tide effect, so the answer says so. The diet line says no Central California stomach study was reviewed and quotes CDFW's one Los Angeles Harbor study. The rules gate reads the white croaker rows, so a row in review is never a go. Early, unproven.
+
+- Fish Brain (admin preview): beaches and the pier from Cambria to Ragged Point can now be read at a forecast point near them instead of Point Estero, 12 to 47 km away. The index gives each such place the nearest of the Cambria and San Simeon feed's three near-shore points (Off Cambria, Off San Simeon, San Simeon outer coast; 16 shore places and San Simeon Pier), and the morning re-freeze can add those points' hours from the same model run (`freeze-fish-brain-day.mjs --near`). Until a day is frozen with them, every answer is unchanged. Read there, the "conditions here may differ" line goes, except at Ragged Point, whose nearest point is still 15.1 km away and is named instead. For 13 December, the 12 December 00Z GFS run has gusts at Point Estero 4 to 7 kt above those at the three nearer points from 4 a.m. to 11 a.m. Early, unproven.
+
+- Fish Brain (admin preview): a pier, jetty or breakwater can now be asked for white seabass (under "Change what was assumed", Fish); beaches and rocky shores do not offer it (CDFW: larger juveniles are caught off piers and jetties; neither CDFG beach guide lists it). The answer uses the existing white seabass card (spring and summer, Apr-Sep, so December is outside; squid first, also anchovy, sardine and mackerel) and a new diet line saying no Central California stomach study was reviewed (CDFW lists its prey without amounts). The rules gate reads the white seabass rows (three a day north of Point Conception, 28 inches), so a row in review is never a go. White seabass joins the finfish the Morro Bay SMRMA rule allows, in its own review batch (2026-12-12 09:56 UTC). Early, unproven.
+
+- Fish Brain (admin preview): a pier, jetty or breakwater can now be asked for Pacific bonito (under "Change what was assumed", Fish); beaches and rocky shores do not offer it (CDFW: taken mostly from boats, with occasional catches from piers and jetties). Its new card, from CDFW's 2001 and 2008 bonito status reports, names the fall months anglers usually take it north of Point Conception, its bait and what was not measured; the rules gate reads the bonito rows, so a row in review is never a go. Early, unproven.
+
+- Fish Brain (admin preview): jacksmelt answers now name a season. The jacksmelt card said no source gave peak months, but the CDFG Central California beach guide (already a source for the surfperch, striped bass and halibut cards, re-read 2026-12-12) gives "Jacksmelt April – August". A beach or pier jacksmelt answer now says, for example, that December is outside the peak months (Apr-Aug); only a seasonal guess, it never changes the answer. The Southern guide lists no jacksmelt, so no other region's months are claimed. Early, unproven.
+
+- Fish Brain (admin preview): a sand beach or a pier can now be asked for California halibut (under "Change what was assumed", Fish); rocky shores, gravel beaches, jetties and breakwaters do not offer it (its card: sand and mud bottom). The answer uses the existing halibut driver card: summer peak months (June-August, the months both CDFG beach guides share), the beach guides' incoming-tide and dawn/dusk advice with CDFW's bait words, and a new diet line saying no Central California stomach study was reviewed (CDFW's summary: adults eat mostly fish, anchovy most often, and market squid). It reads the rules table's own halibut rows: the committed import leaves the Central row in review, so a halibut answer is not a go until a person confirms that row in the rules admin, and other areas' rows are never borrowed. Halibut joins the finfish the Morro Bay SMRMA rule allows, in its own review batch (2026-12-12 08:10 UTC), so the earlier finfish keys keep counting from their own review time. Early, unproven.
+
+- Fish Brain (admin preview): a pier, jetty or breakwater answer now reads the end an NWS surf zone forecast headline gives itself ("HIGH SURF ADVISORY THROUGH 9 PM SATURDAY"). A headline that has ended by the start of your free time no longer skips a jetty or breakwater or closes a pier, and a pier go says it ended instead of saying the forecast carries it. A headline without a clock time and weekday ("THROUGH SATURDAY EVENING") still counts as in force. Early, unproven.
+
 - Fish Brain (admin preview): every boat and kayak answer now shows what the NWS forecaster wrote for its free time: the coastal waters forecast for Point Piedras Blancas to Point Sal out to 10 NM (PZZ645, from the daily feed), the periods that overlap your time with the issue time, the zone's headlines, and which of your own limits its wind, gust and seas numbers go over (on the served day: "N wind 10 to 20 kt with gusts to 25 kt. Seas 8 to 10 ft ... Small Craft Advisory in effect through Saturday evening. Over your limits: wind up to 20 kt (your limit 10 kt); seas up to 10 ft (your limit 4 ft)" for the kayak). A forecast issued or read after the replay's time, expired by then, or not reaching your time is never shown as current. Advice only: the answer still comes from the GFS model and the NWS alerts, and no call changes. Early, unproven.
 
 - Public pages explain what is free and link to coverage, methods and privacy. The region list works without JavaScript. Admin files now load only on a visit, reducing the default offline download.
@@ -20,9 +38,21 @@
 
 - The port outlook, day labels and reminder agree when there is no full boat window left before sunset. A cached page also expires at the next low tide.
 
+- A saved outlook expires when its weather evidence ages out or a recorded marine warning starts or ends. Old station readings drop out on the same schedule. Tide and air labels distinguish both copies of the clock-change hour.
+
+- Six Southern California harbors can show the next low tide from the local forecast package. Missing or stale predictions still show a dash.
+
+- A possible hazard at one of four regulated harbor entrances now shows the estimated local hour. The planner holds back the boat suggestion and links to the latest bar observations.
+
+- Each port shows a Fishing score out of ten for your fishing style, even with sparse weather. Tap the information icon to see the season, tides, light, recent reports and conditions. Comfort still describes a midsize boat.
+
+- The hourly chart shows when Fishing changes through the day. Tap a time or use the arrow keys to check Fishing and boat Comfort side by side. A gap means Comfort is unknown.
+
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
 - Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
+
+- Know before you go links to the bay, coastal and offshore forecasts checked for that harbor. The links stay available if a reading is missing or the page expires.
 
 - Port pages now suggest a trip for your fishing style. Check local launches, shore access, protected areas and the harbor entrance, then open the map for that port.
 
@@ -48,7 +78,25 @@
 
 - Port highlights show the fishing area, reporting charter fleet and an annual catch from 2025, with three linked fish guides, strong survey months and local access options.
 
+- Spot cards show the outlook for the area and the fishing style. The species links compare fish for the same time and flag estimates that rely on mixed fish or the wider region.
+
+- An expired port page now asks you to check the rules. It clears yesterday’s open and closed labels and every fish score, while keeping review notices and the links to each fish.
+
+- Morro Bay and Port San Luis can show the approximate time each way to the fishing area using your saved boat speed. If the round trip could take the whole window, the planner suggests looking for more time.
+
+- The port outlook now flags forecast fog or low visibility. Those days no longer get Go, a timed boat run or a good-day reminder.
+
+- The boat verdict names the marine alert and the affected waters. If one alert applies in two places, How we know lists both zones.
+
+- An official dense fog advisory or storm watch for the harbor’s waters now rules out a Go even when the local hourly forecast looks clear. The day strip, trip idea and reminder use the same alert window.
+
+- When a marine bulletin runs out before the hazard does, the port guide asks for an updated forecast and holds trip times and reminders. A warning ending at 6 am no longer carries into the entire day.
+
+- Opening a port page exactly at low tide or the start of a boat window now shows the next one. Once the last full trip starts, the page keeps the facts and says Skip. A buoy, tide or forecast reading that just expired no longer hides the rest of the page.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
+
+- Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.
 
 - At double text size on a narrow phone, the language link and long species names now wrap without making the page scroll sideways.
 
