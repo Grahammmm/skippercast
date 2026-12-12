@@ -172,6 +172,13 @@ sitemap and `/sitemap-advisor.xml`. Admin, chat, data and upload pages also stay
 ([AI features](https://developers.google.com/search/docs/appearance/ai-features)),
 so there is no `llms.txt`. `tests/test_site_discovery.mjs` checks all of this.
 
+The public information pages use their heading, title, description and canonical
+address for link previews and WebPage breadcrumbs. The client build fills
+`<!--PAGE_PREVIEW-->` before fingerprinting static pages. The Worker uses the
+same tags for the readable pages and keeps trip selections out of previews.
+Only the empty report template is marked noindex. The coverage list is built
+from the published region index. The browser adds live depth status separately.
+
 The landing's initial HTML contains Open Graph and X large-image metadata for
 `https://skippercast.com/`; crawlers can read it without running JavaScript
 (`dist/landing.html`). The app shell also carries a static preview and stays

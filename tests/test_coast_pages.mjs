@@ -19,9 +19,18 @@ const request=(path='/report',init)=>new Request('https://skippercast.com'+path,
 const options=(data=report)=>({template,regions,now,fetcher:async()=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}})});
 const selection=query=>readableSelection(new URL(request('/report'+query).url),regions,now);
 
+// There is exactly one inert data block. Any other script, including a second
+// script injected through source text or a shared selection, still fails.
+function withoutPageData(html){
+ const block=/<script type="application\/ld\+json">([^<]+)<\/script>/;
+ const data=JSON.parse(html.match(block)[1]);
+ assert.equal(data['@type'],'WebPage');
+ return html.replace(block,'');
+}
+
 test('default readable report explicitly labels SLO reference without native controls or JS',async()=>{
  const response=await serveCoastPage(request(),options()),html=await response.text();
- assert.equal(response.status,200);assert.match(html,/SLO reference report/);assert.match(html,/Wind \/ gust/);assert.match(html,/8 \/ 12 kt/);assert.doesNotMatch(html,/<script|<select|type=["']range|<canvas/i);assert.match(html,/2026-10-07T11:50:00Z/);assert.match(html,/2026-10-07T10:30:00Z/);
+ assert.equal(response.status,200);assert.match(html,/SLO reference report/);assert.match(html,/Wind \/ gust/);assert.match(html,/8 \/ 12 kt/);assert.doesNotMatch(withoutPageData(html),/<script|<select|type=["']range|<canvas/i);assert.match(html,/2026-10-07T11:50:00Z/);assert.match(html,/2026-10-07T10:30:00Z/);
 });
 test('readable and information pages carry a canonical, description and share metadata',async()=>{
  for(const path of ['/report','/about','/methodology']){
@@ -123,7 +132,7 @@ test('RSS report guid is one per Pacific date and a missing water reading is wor
 });
 test('escaped markup, unsafe source links and replacement tokens remain inert',async()=>{
  const html=await(await serveCoastPage(request('/report?target=%3Cscript%3E'),options())).text();
- assert.match(html,/NWS \$&amp; &lt;script&gt;/);assert.match(html,/target &lt;script&gt;/);assert.doesNotMatch(html,/javascript:|<script/);assert.doesNotMatch(html,/<!--COAST_REPORT-->/);
+ assert.match(html,/NWS \$&amp; &lt;script&gt;/);assert.match(html,/target &lt;script&gt;/);assert.doesNotMatch(withoutPageData(html),/javascript:|<script/i);assert.doesNotMatch(html,/<!--COAST_REPORT-->/);
 });
 test('failed snapshots stay explicit gaps without fabricated original clocks',async()=>{
  for(const data of [{...report,countyId:'other'},{...report,generatedAt:'invalid'},{...report,forecasts:null}]){
@@ -135,7 +144,7 @@ test('GET/HEAD routes are bounded and missing template fails closed; existing pr
  const post=await serveCoastPage(request('/report',{method:'POST'}),options());assert.equal(post.status,405);assert.equal(post.headers.get('Allow'),'GET, HEAD');
  assert.equal((await serveCoastPage(request('/privacy'),options())).status,404);
  for(const shell of [undefined,template+'<!--COAST_REPORT-->'])assert.equal((await serveCoastPage(request(),{...options(),template:shell})).status,503);
- for(const path of ['/methodology','/about']){const response=await serveCoastPage(request(path),{...options(),fetcher:async()=>{throw Error('Must not fetch');}});assert.equal(response.status,200);assert.doesNotMatch(await response.text(),/<script/);}
+ for(const path of ['/methodology','/about']){const response=await serveCoastPage(request(path),{...options(),fetcher:async()=>{throw Error('Must not fetch');}});assert.equal(response.status,200);assert.doesNotMatch(withoutPageData(await response.text()),/<script/i);}
 });
 test('unreadable observation record fails closed for both text and RSS',async()=>{
  for(const path of ['/report','/feed.xml'])assert.equal((await serveCoastPage(request(path),options({...report,observations:[null]}))).status,503);
@@ -183,15 +192,16 @@ test('actual readable workspace return preserves supported, unknown and empty cu
 
 // FE-86: the readable and information pages in the v2 visual system. The page
 // text is the text recorded on main before the restyle (the fixture is main's
-// template), node for node, except the one declared addition: the nav link to
-// the sources page that open-questions Q16 makes canonical, at /sources (#475).
+// template), node for node, except for the added navigation links.
 const textNodes=html=>html.replace(/<!--[\s\S]*?-->/g,'').split(/<[^>]*>/).filter(text=>text.trim());
 const before=readFileSync(new URL('./fixtures/coast-readable/main-before-fe86.html',import.meta.url),'utf8');
 test('FE-86 restyle keeps every text node of the readable and information pages byte-identical',async()=>{
  for(const path of ['/report','/report?region=','/report?region=morro-bay&hour=2026-10-07T13:00Z','/methodology','/about']){
   const render=async shell=>textNodes(await(await serveCoastPage(request(path),{...options(),template:shell})).text());
   const old=await render(before),current=await render(template),at=old.indexOf('About');
-  assert.ok(old.length>12&&at>0,path);assert.deepEqual(current,[...old.slice(0,at+1),'How it’s built',...old.slice(at+1)],path);
+  const rss=old.indexOf('RSS');
+  assert.ok(old.length>12&&at>0&&rss>at,path);
+  assert.deepEqual(current,[...old.slice(0,at+1),'How it’s built',...old.slice(at+1,rss+1),'Coverage map','Cost and accounts',...old.slice(rss+1)],path);
  }
 });
 test('FE-86 template links web/tokens.css and its sheet reads only token names',()=>{

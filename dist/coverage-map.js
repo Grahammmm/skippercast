@@ -46,9 +46,12 @@ export function renderMap(model, {width = 360, lang = 'en'} = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" aria-hidden="true" focusable="false"><rect x="5" y="5" width="12" height="12" fill="${color('active')}"/><text x="22" y="16" fill="var(--text)">${text(t('active', lang))}</text><rect x="125" y="5" width="12" height="12" fill="${color('preview')}"/><text x="142" y="16" fill="var(--text)">${text(t('preview', lang))}</text>${ticks.join('')}${boxes}</svg>`;
 }
 
-export function renderList(model, lang = 'en') {
+export function renderList(model, lang = 'en', {checkDepth = true} = {}) {
   if (model.error) return `<p>${text(t('unreadable', lang))}</p>`;
-  const list = model.rows.length ? `<ul>${model.rows.map(r => `<li><a href="${link(r)}">${text(r.name)} — ${text(t(r.status + 'Detail', lang))}</a> — <span data-depth-region="${r.id}">${text(t('depthChecking', lang))}</span></li>`).join('')}</ul>` : model.skipped ? '' : `<p>${text(t('empty', lang))}</p>`;
+  const list = model.rows.length ? `<ul>${model.rows.map(r => {
+    const depth = checkDepth ? ` — <span data-depth-region="${r.id}">${text(t('depthChecking', lang))}</span>` : '';
+    return `<li><a href="${link(r)}">${text(r.name)} — ${text(t(r.status + 'Detail', lang))}</a>${depth}</li>`;
+  }).join('')}</ul>` : model.skipped ? '' : `<p>${text(t('empty', lang))}</p>`;
   return list + (model.skipped ? `<p>${text(t('skipped', lang, {n: model.skipped}))}</p>` : '');
 }
 

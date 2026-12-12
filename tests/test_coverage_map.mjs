@@ -151,8 +151,9 @@ test('page uses the public index and handles network and HTTP failures in the co
   const status = readFileSync(new URL('../dist/status.html', import.meta.url), 'utf8');
   assert.match(page, /id="coverage-map"/);
   assert.match(page, /id="coverage-list"/);
-  // The worker serves the page at /coverage (ROUTE-1, server/routes/assets.ts), so its canonical is that path; status navigation still links the .html path.
-  assert.match(status, /href="\/coverage\.html">Coverage map/);
+  // Status and the sitemap must agree on the served, extensionless address.
+  assert.match(status, /href="\/coverage">Coverage map/);
+  assert.doesNotMatch(status, /href="\/coverage\.html"/);
   assert.match(page, /<link rel="canonical" href="https:\/\/skippercast\.com\/coverage" \/>/);
   const originalDocument = globalThis.document, originalFetch = globalThis.fetch;
   try {

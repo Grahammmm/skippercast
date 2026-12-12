@@ -30,6 +30,9 @@ body.coast-readable {
 .coast-readable nav a { display: inline-flex; align-items: center; min-height: var(--touch-min); color: var(--muted); font-size: var(--text-13); text-decoration: none; }
 .coast-readable nav a:hover { color: var(--text); }
 .coast-readable main { min-height: 50vh; }
+@media (scripting: none) {
+  .coast-readable #skill-rows, .coast-readable #status-rows, .coast-readable [data-i18n-lead="status.intro"] { display: none; }
+}
 
 .coast-readable h1 { margin: var(--space-4) 0; font: var(--weight-semibold) var(--text-22) / var(--leading-heading) var(--font-sans); }
 .coast-readable h2 { margin: var(--space-6) 0 var(--space-3); font: var(--weight-semibold) var(--text-18) / var(--leading-heading) var(--font-sans); }

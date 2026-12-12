@@ -6,6 +6,7 @@
     <title>Coverage · SkipperCast</title>
     <link rel="canonical" href="https://skippercast.com/coverage" />
     <meta name="description" content="Explore the fishing bounds and review status of SkipperCast’s published regions." />
+    <!--PAGE_PREVIEW-->
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="app-icon.svg" />
     <link rel="stylesheet" href="../web/tokens.css" />
@@ -15,17 +16,19 @@
     <a class="skip-link" href="#coverage-content" data-i18n="coverage.skip">Skip to coverage</a>
     <header>
       <a class="brand" href="./">SkipperCast</a>
-      <nav aria-label="Public information" data-i18n-aria="status.nav.public"><a href="./" data-i18n="status.nav.map">Back to the map</a><a href="/sources" data-i18n="status.nav.sources">Sources</a><a href="/methodology" data-i18n="status.nav.methods">Methods</a><a href="/about" data-i18n="status.nav.about">About</a></nav>
+      <nav aria-label="Public information" data-i18n-aria="status.nav.public"><a href="./" data-i18n="status.nav.map">Back to the map</a><a href="/sources" data-i18n="status.nav.sources">Sources</a><a href="/methodology" data-i18n="status.nav.methods">Methods</a><a href="/about" data-i18n="status.nav.about">About</a><a href="/coverage" data-i18n="status.nav.coverage">Coverage map</a><a href="/about#cost" data-i18n="status.nav.cost">Cost and accounts</a><a href="/privacy" data-i18n="status.nav.privacy">Privacy</a></nav>
     </header>
     <main id="coverage-content">
       <h1 data-i18n="coverage.heading">Coverage</h1>
+      <h2 data-i18n="coverage.question">Which parts of California can I explore?</h2>
+      <p data-i18n="coverage.answer">Choose a region below to open its map. A region can have a map even when local forecasts or depth measurements are missing.</p>
       <p data-i18n="coverage.intro">Explore each published region by its fishing bounds; spaces between boxes are not covered.</p>
-      <div id="coverage-map"></div>
-      <div id="coverage-list" data-relief-inventory="development"><p data-i18n="coverage.loading">Loading the region list…</p></div>
-      <noscript><p>This page reads the published region list in your browser and needs JavaScript. <span lang="es">Esta página consulta la lista de regiones publicadas en tu navegador y necesita JavaScript.</span></p>
+      <noscript><p>The interactive map needs JavaScript. <span lang="es">El mapa interactivo requiere JavaScript.</span> <a href="/report">Read the coastal report without a map</a>.</p>
         <p>The rectangles show the geographic extent of each region. They do not prove that depth data covers the entire area. Without JavaScript, you cannot check the current status of seafloor relief data.</p>
         <p lang="es">Los rectángulos muestran la extensión geográfica de cada región. No demuestran que haya datos de profundidad en toda el área. Sin JavaScript, no se puede comprobar el estado actual de los datos de relieve del fondo marino.</p>
       </noscript>
+      <div id="coverage-map"></div>
+      <div id="coverage-list" data-relief-inventory="development"><!--COVERAGE_LIST--></div>
     </main>
     <script type="module" src="coverage-map.js"></script>
   </body>
