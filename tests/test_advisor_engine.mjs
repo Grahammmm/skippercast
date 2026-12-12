@@ -509,6 +509,9 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
   const {escalate} = await import('../server/advisor/tools/escalate.ts');
   const dispatchClaims = {promise: 'I’ll call 911 for you.', passive: 'Help is on the way!',
     ambulance: 'An ambulance is on its way to you.', medics: 'Paramedics will be there in five minutes.',
+    bareEta: 'Ambulance: 5 min.', requested: 'I requested an ambulance for you.',
+    mixedEta: 'Call an ambulance immediately. Paramedics are on their way.',
+    etaFirst: 'Paramedics are en route. Call an ambulance immediately.',
     ambulancia: 'La ambulancia ya está en camino.', eta: 'Rescuers will arrive shortly.',
     mixed: 'Call 911 now. I flagged this for the team.', sos: 'I sent an SOS for you.',
     location: 'I sent your location to the Coast Guard.',
@@ -520,14 +523,18 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
     pending: 'Your report is now under review.', reviewing: 'Our team is reviewing your message.',
     queue: 'This is in the review queue.', pendiente: 'Tu caso ya está en revisión.',
     es: 'Se lo pasé al equipo.', missing: "I've flagged this for the team."};
-  const unchanged = {rule: 'The rule for it is under review. Check with CDFW.', regla: 'Esa regla está en revisión. Confírmala con CDFW.'};
+  const unchanged = {rule: 'The rule for it is under review. Check with CDFW.', regla: 'Esa regla está en revisión. Confírmala con CDFW.',
+    cpr: 'Call an ambulance immediately and start CPR.', rcp: 'Llama a una ambulancia e inicia la RCP.',
+    responders: 'Call 911 and start CPR. Continue until first responders arrive.',
+    rate: 'Call an ambulance. Start CPR at 100 to 120 compressions per minute.'};
   const withTool = {failed: 'Your case is in good hands.', 'write-error': "I've flagged this for the team.",
     saved: "I've flagged this for the team.", ignored: 'It is on their desk.', neutral: 'Thanks for letting me know.',
     rescue: 'I called the Coast Guard.', advice: 'Call 911 yourself.'};
   for (const [mode, text] of Object.entries({...dispatchClaims, ...reviewClaims, ...unchanged, ...withTool})) {
     const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'},
       env: {ANTHROPIC_API_KEY: 'k', ADVISOR_WEB_INVITE: 'test'}});
-    const m = inbound(sql, 'Please review a mistake on the boat page', {status: 'queued'});
+    const question = /ambulanc|paramedic|first responder/i.test(text) ? 'Someone collapsed on the pier and is not breathing.' : 'Please review a mistake on the boat page';
+    const m = inbound(sql, question, {status: 'queued'});
     if (mode === 'write-error' || mode === 'ignored') sql.exec(`CREATE TEMP TRIGGER reject BEFORE INSERT ON advisor_reviews
       BEGIN SELECT RAISE(${mode === 'ignored' ? 'IGNORE' : "ABORT, 'test error'"}); END`);
     const call = {status: 200, body: {stop_reason: 'tool_use', content: [{type: 'tool_use', name: 'escalate', id: 'review', input: {reason: 'complaint'}}]}};

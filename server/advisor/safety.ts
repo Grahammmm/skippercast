@@ -70,9 +70,12 @@ export function previewReference(text: string): string {
 // promises and text left over from a timed-out tool round, not just the old sign-off.
 export function claimedAction(reply: string): 'dispatch' | 'review' | null {
   const text = reply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
-  // Only give our fixed emergency instructions for dedicated response units.
-  // Even a bare ETA ("ambulance: 5 min") implies help has been summoned.
-  if (/\b(?:ambulances?|ambulancias?|paramedics?|paramedic[oa]s?|emts?|ems|medevac|rescue (?:crews?|units?|helicopters?|boats?)|first responders?)\b/.test(text)) return 'dispatch';
+  // Naming a responder in first-aid instructions isn't a dispatch. Look for
+  // an actual claim elsewhere in the reply, including a bare unit ETA.
+  const unit = /\b(?:ambulances?|ambulancias?|paramedics?|paramedic[oa]s?|emts?|ems|medevac|rescue (?:crews?|units?|helicopters?|boats?)|first responders?)\b/.test(text);
+  const unitStatus = /\b(?:requested|ordered|booked|assigned|arranged|mobilized|on scene|solicitad[oa]|enviad[oa]|asignad[oa])\b/;
+  // A duration or rate in CPR instructions isn't itself an ETA.
+  const unitEta = /(?:[:–—-]|\b(?:in|en)) ?(?:\d+|[a-z]+) ?(?:minutes?|mins?|minutos?)\b|\b(?:minutes?|mins?) away\b/;
   // A certification on a life jacket isn't a recipient. Ignore just the label,
   // not a second mention of the Coast Guard in the same reply.
   const responders = /\b(?:9-?1-?1|(?:coast guard|uscg)(?![ -]approved\b)|rescuers?|responders|authorities|emergency services|lifeguards?|guardacostas|emergencias|rescate)\b/;
@@ -83,14 +86,18 @@ export function claimedAction(reply: string): 'dispatch' | 'review' | null {
   const received = /\b(?:(?:has|have|got|received) (?:your|the|our) (?:location|position|coordinates|message|report|request|case|sos)|(?:tienen?|recibio|recibieron) (?:tu|su|el|la) (?:ubicacion|posicion|mensaje|reporte|solicitud|aviso))\b/;
   const receipt = /\b(?:accepted|acknowledged|confirmed|received|aceptad[oa]|confirmad[oa]|recibid[oa])\b/.test(text);
   const communication = promise.test(text) || contacted.test(text) || relayed.test(text) || received.test(text);
-  const moving = /\b(?:en ?route|on (?:the|its|their|our) way|coming|headed|arriv(?:e|ed|ing|al)|be there|eta|en camino|vienen?|llegaran?)\b/;
+  // “Continue until paramedics arrive” is conditional. Ignore only that
+  // arrival, not another promise or receipt in the same reply.
+  const movement = text.replace(/\buntil (?:the )?(?:help|(?:an )?ambulance|paramedics|emts|ems|first responders) arrives?\b/g, '');
+  const moving = /\b(?:en ?route|on (?:the|its|their|our) way|coming|headed|arriv(?:es?|ed|ing|al)|be there|eta|en camino|vienen?|llegaran?)\b/.test(movement);
   const aid = /\b(?:help|assistance|aid|rescue|ayuda|auxilio|sos|distress (?:signal|call))\b/;
   // An accepted request implies a response even without a sender or an ETA.
   const rescueRequest = /\b(?:rescue|rescate|sos|distress|request for (?:help|assistance)|solicitud de ayuda)\b/;
   if (/\b(?:dispatched|dispatching|sent help|enviado ayuda|mandado ayuda)\b/.test(text)
-      || (responders.test(text) && (receipt || communication || moving.test(text)))
+      || (unit && (unitStatus.test(text) || unitEta.test(text)))
+      || ((unit || responders.test(text)) && (receipt || communication || moving))
       || (receipt && rescueRequest.test(text))
-      || (aid.test(text) && (promise.test(text) || moving.test(text) || /\b(?:sent|sending|requested|called for|enviamos|envie|pedi|pedido|solicite|solicitado|transmitted|relayed)\b/.test(text)))) return 'dispatch';
+      || (aid.test(text) && (promise.test(text) || moving || /\b(?:sent|sending|requested|called for|enviamos|envie|pedi|pedido|solicite|solicitado|transmitted|relayed)\b/.test(text)))) return 'dispatch';
   // A user's case can have a fabricated status without any handoff verb.
   // Don't treat the stale-rule warning “the rule is under review” as a receipt.
   const caseStatus = /\b(?:case|report|complaint|message|request|issue|ticket|caso|reporte|queja|mensaje|solicitud)\b[^.!?]{0,32}\b(?:under review|in review|being reviewed|en revision)\b/;
