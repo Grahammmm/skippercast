@@ -614,3 +614,31 @@ test('Fish Brain wave 2 wt: the water line reaches the admin only, through GET a
     assert.match(posted.water.card.said, /^No number for the ocean/);
   } finally { useReplay(replay1210()); }
 });
+
+test('Fish Brain wave 2 cw: the coastal waters line reaches the admin only, through GET and POST; a day without it has none', {skip: sqliteUnavailable || false}, async () => {
+  const {replay1210} = await import('./_fish_brain_replay.mjs');
+  const {useReplay} = await import('../server/advisor/fish-brain-week.ts');
+  const db = setup();
+  const PATH = '/api/admin/fish-brain/spot';
+  const plain = JSON.parse((await get(db, `${PATH}?place=port-san-luis-launch&mode=kayak`, {owner: ADMIN})).text).answers[0];
+  assert.equal('marine' in plain, false, 'the pinned day has no coastal waters forecast');
+  const cwf = {PZZ645: {zone: 'PZZ645', zone_name: 'Point Piedras Blancas to Point Sal westward out to 10 NM', office: 'KLOX', url: 'https://tgftp.nws.noaa.gov/test/pzz645.txt',
+    issued_at: '2026-12-08T15:00:00Z', expires_at: '2026-12-08T23:00:00Z', retrieved_at: '2026-12-08T19:47:28Z', headlines: [],
+    periods: [{name: 'THU', start: '2026-12-10T14:00:00Z', end: '2026-12-11T02:00:00Z', text: 'W wind 5 to 10 kt. Seas 3 to 5 ft.', wind_kt: [5, 10], gust_kt: null, seas_ft: [3, 5]}]}};
+  useReplay({...replay1210(), day: {...replay1210().day, cwf}});
+  try {
+    for (const r of [await get(db, `${PATH}?place=port-san-luis-launch&mode=kayak`, {}), await post(db, PATH, {place: 'port-san-luis-launch', mode: 'kayak', max_wave_ft: 6}, {})]) {
+      assert.ok([401, 403, 404].includes(r.status), `signed out: ${r.status}`);
+      assert.doesNotMatch(r.text, /coastal waters|PZZ645|Seas 3/i);
+    }
+    const got = await get(db, `${PATH}?place=port-san-luis-launch&mode=kayak`, {owner: ADMIN});
+    assert.equal(got.cache, 'private, no-store');
+    const a = JSON.parse(got.text).answers[0];
+    assert.equal(a.marine.said, 'NWS coastal waters forecast for Thursday (issued 7:00 a.m. Dec 8): W wind 5 to 10 kt. Seas 3 to 5 ft. Over your limits: seas up to 5 ft (your limit 4 ft)');
+    assert.deepEqual({...a, marine: undefined}, {...plain, marine: undefined}, 'nothing else in the answer moves');
+    const posted = JSON.parse((await post(db, PATH, {place: 'port-san-luis-launch', mode: 'kayak', max_wave_ft: 6}, {owner: ADMIN})).text).answers[0];
+    assert.deepEqual(posted.marine.over, [], 'the corrected 6 ft limit is what the forecast is judged against');
+    const pier = JSON.parse((await get(db, `${PATH}?place=cayucos-pier`, {owner: ADMIN})).text).answers[0];
+    assert.equal('marine' in pier, false, 'a pier has no coastal waters line');
+  } finally { useReplay(replay1210()); }
+});
