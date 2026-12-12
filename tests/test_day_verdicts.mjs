@@ -51,12 +51,13 @@ const memory = () => { const m = new Map(); return {getItem: k => m.get(k) ?? nu
 let fetches = 0;
 globalThis.fetch = async () => { fetches++; throw new Error('day verdicts must not read the network'); };
 
-/** A synthetic forecast for `id`: one wind per local day from Thursday (5 kn calm, 16 kn marginal, 30 kn rough), `days` days long. */
-function forecast(id, winds = [5, 16, 30, 5, 5], issued = NOW.getTime() / 1000 - 4 * 3600) {
+/** A synthetic forecast for `id`: one wind per local day from Thursday (5 kn calm, 16 kn marginal, 30 kn rough), `days` days long; `seas` (ft per day) sets the waves and swell when given. */
+function forecast(id, winds = [5, 16, 30, 5, 5], issued = NOW.getTime() / 1000 - 4 * 3600, seas = null) {
   const start = Date.parse('2026-10-08T07:00:00Z') / 1000, time = Array.from({length: winds.length * 24}, (_, i) => start + i * 3600);
   const base = {wind_direction_10m: [300, '°'], wave_height: [2, 'ft'], wave_period: [10, 's'], wind_wave_height: [0.3, 'ft'], wind_wave_period: [4, 's'], swell_wave_height: [1.8, 'ft'],
     swell_wave_period: [10, 's'], swell_wave_direction: [300, '°'], secondary_swell_wave_height: [0.1, 'ft'], secondary_swell_wave_direction: [180, '°'], wind_speed_10m: [0, 'kn'], wind_gusts_10m: [0, 'kn']};
-  const value = (k, t) => { const w = winds[Math.floor((t - start) / 86400)]; return k === 'wind_speed_10m' ? w : k === 'wind_gusts_10m' ? Math.round(w * 1.3) : base[k][0]; };
+  const value = (k, t) => { const i = Math.floor((t - start) / 86400), w = winds[i]; return k === 'wind_speed_10m' ? w : k === 'wind_gusts_10m' ? Math.round(w * 1.3)
+    : seas && (k === 'wave_height' || k === 'swell_wave_height') ? seas[i] : base[k][0]; };
   const run = keys => ({issued, end: time.at(-1), data: {utc_offset_seconds: 0, hourly_units: {time: 'unixtime', ...Object.fromEntries(keys.map(k => [k, base[k][1]]))}, hourly: {time, ...Object.fromEntries(keys.map(k => [k, time.map(t => value(k, t))]))}}});
   return {region: id, retrieved: NOW.getTime(), point: {id, lat: 36.62, lon: -121.9}, models: {gfs_global: run(['wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m']), ecmwf_ifs025: run(['wind_speed_10m', 'wind_gusts_10m']),
     ncep_gfswave016: run(Object.keys(base).filter(k => !k.startsWith('wind_') || k.startsWith('wind_wave'))), ecmwf_wam: run(['wave_height'])}};
@@ -243,6 +244,51 @@ test('after_noon_next_window_skips_today: at 1:30 pm today is rated over the aft
   const early = m.dayVerdicts(NOW, TZ).value;
   assert.equal(early.get('2026-10-08').rates, 'morning');
   assert.equal(nextWindow(early, m.horizonDays(NOW, TZ)).headline, 'This morning');
+  assert.equal(fetches, 0);
+});
+
+test('least_bad_morning_from_the_engine: a Rough week names its calmest morning, still Skip; an alert day carries no score (pick 02 B)', async () => {
+  const m = await load();
+  // Boat, Thu-Mon winds 30, 22, 34, 26, 30 kn; a Small Craft Advisory over Friday, the calmest day.
+  setup(m, {feed: daily({alerts: [{id: 'a4', event: 'Small Craft Advisory', effective: '2026-10-09T07:00:00Z', ends: '2026-10-10T07:00:00Z'}]}), fc: forecast(ID, [30, 22, 34, 26, 30])});
+  const answers = m.dayVerdicts(NOW, TZ).value, days = m.horizonDays(NOW, TZ).slice(0, 8);
+  const morning = ['2026-10-08', '2026-10-09', '2026-10-10', '2026-10-11', '2026-10-12'];
+  assert.ok(morning.every(d => answers.get(d).verdict === 'rough'), JSON.stringify(Object.fromEntries([...answers].map(([d, a]) => [d, a.verdict]))));
+  assert.equal(answers.get('2026-10-09').calm, null, 'the alert day is never offered');
+  for (const d of ['2026-10-08', '2026-10-10', '2026-10-11', '2026-10-12']) assert.ok(answers.get(d).calm?.length === 1 && Number.isFinite(answers.get(d).calm[0]), d);
+  const comfort = d => answers.get(d).calm[0];
+  assert.ok(comfort('2026-10-11') > comfort('2026-10-08') && comfort('2026-10-08') > comfort('2026-10-10'));
+  assert.equal(answers.get('2026-10-13').calm, null, 'a day past the forecast has no score');
+  const card = nextWindow(answers, days);
+  assert.deepEqual([card.state, card.headline, card.chip, card.day], ['least', 'Sun morning', 'Still Skip', '2026-10-11'], JSON.stringify(card));
+  assert.equal(card.why, answers.get('2026-10-11').limit, 'the reason is the engine\'s own limit sentence');
+  assert.equal(fetches, 0);
+});
+
+test('least_bad_by_own_profile: shore and kayak name their own calmest morning, not the boat\'s (pick 02 B, #4345 RETURN 1)', async () => {
+  const m = await load();
+  // One morning has 12 kn with 9 ft seas, another 24 kn with small seas; Sat 28 kn with 5 ft seas; Sun-Mon calm (past the
+  // profiles' 3 days). The boat comfort model rates the 9 ft seas morning the least bad; on the beach that is Heavy surf, and
+  // for a kayak Heavy seas. Tried with that morning first (Thu) and second (Fri), so neither the order nor the tie rule decides.
+  const days = m.horizonDays(NOW, TZ).slice(0, 8), three = ['2026-10-08', '2026-10-09', '2026-10-10'];
+  for (const [profile, small] of [['shore', 3], ['kayak', 2]]) for (const hazardFirst of [true, false]) {
+    const [hazard, calm] = hazardFirst ? three : [three[1], three[0]], label = `${profile} ${hazardFirst ? 'Thu' : 'Fri'} hazard`;
+    const fc = hazardFirst ? forecast(ID, [12, 24, 28, 5, 5], undefined, [9, small, 5, 2, 2]) : forecast(ID, [24, 12, 28, 5, 5], undefined, [small, 9, 5, 2, 2]);
+    setup(m, {profile: 'boat', fc});
+    const boat = m.dayVerdicts(NOW, TZ).value;
+    assert.ok(three.filter(d => d !== hazard).every(d => boat.get(hazard).calm[0] > boat.get(d).calm[0]), `${label}: the boat model prefers the 9 ft morning`);
+    setup(m, {profile, fc});
+    const answers = m.dayVerdicts(NOW, TZ).value;
+    assert.ok(three.every(d => answers.get(d).verdict === 'rough'), `${label}: ${JSON.stringify(three.map(d => answers.get(d)))}`);
+    assert.ok(three.every(d => answers.get(d).calm?.length === 2), `${label}: graded by its own hours`);
+    assert.match(answers.get(hazard).limit, /^Heavy (surf|seas)/, `${label}: the 9 ft morning is the hazardous one for this profile`);
+    const card = nextWindow(answers, days);
+    assert.deepEqual([card.state, card.headline, card.chip, card.day], ['least', hazardFirst ? 'Fri morning' : 'This morning', 'Still Skip', calm], `${label}: ${JSON.stringify(card)}`);
+    assert.equal(card.why, answers.get(calm).limit);
+  }
+  // Spear's grader carries no score: no profile-matched comparison, so it keeps the no-good-morning answer.
+  setup(m, {profile: 'spear', fc: forecast(ID, [12, 24, 28, 5, 5], undefined, [9, 3, 5, 2, 2])});
+  assert.ok([...m.dayVerdicts(NOW, TZ).value.values()].every(a => a.calm === null));
   assert.equal(fetches, 0);
 });
 
