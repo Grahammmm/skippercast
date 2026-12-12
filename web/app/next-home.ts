@@ -5,6 +5,7 @@
 import type {DayAnswer} from './day-verdicts.ts';
 import type {DayVerdict} from '../brief/verdict.ts';
 import type {How} from './fishing-mode.ts';
+import {matchPorts, type Port} from '../ports.ts';
 export {HOW, profileFor, type How} from './fishing-mode.ts';
 
 /**
@@ -13,6 +14,26 @@ export {HOW, profileFor, type How} from './fishing-mode.ts';
  */
 export type WhereMode = 'ports' | 'nearby' | 'both';
 export const whereFor = (how: How | null): WhereMode => how === null ? 'both' : how === 'boat' ? 'ports' : 'nearby';
+
+/**
+ * The Where search finds listed ports by name, then by the coast each one forecasts ("Santa Monica / Malibu" finds
+ * Marina del Rey). It knows no other towns, so its words say port or coast area, never town (Terra RETURN on #4340).
+ */
+export const WHERE_SEARCH: Readonly<Record<WhereMode, string>> = Object.freeze({
+  ports: 'Search a port', nearby: 'Or search a harbor or coast area', both: 'Search a port or coast area'});
+export const WHERE_NO_MATCH = 'No match. Try the nearest harbor, or tap the map.';
+const words = (text: string): string => ` ${text.toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`;
+/**
+ * Search rows: name matches first (web/ports.ts matchPorts ranking), then ports whose forecast area has the query at a
+ * word start, each port once. `area` marks a row found by its area, so the row shows that area.
+ */
+export function findSpots(ports: readonly Port[], query: string, limit = 5): {port: Port; area: boolean}[] {
+  const q = words(query);
+  if (!q.trim()) return [];
+  const named = matchPorts(ports, query);
+  const byArea = ports.filter(p => !named.includes(p) && words(p.forecast_name).includes(q));
+  return [...named.map(port => ({port, area: false})), ...byArea.map(port => ({port, area: true}))].slice(0, limit);
+}
 
 /** The Where map: a plain California outline through the listed ports, north up. A drawing, not a chart. */
 export const MAP = {w: 390, h: 520, north: 42.2, south: 32.4, west: -125.0, east: -116.8} as const;

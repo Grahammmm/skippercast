@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const {nextWindow, profileFor, suggestedPrompts, VERDICT, HOW, whereFor, project, nearestPoint, mapLabel, labelPlaces, labelBox, MAP} = await import('../web/app/next-home.ts');
+const {nextWindow, profileFor, suggestedPrompts, VERDICT, HOW, whereFor, findSpots, WHERE_SEARCH, WHERE_NO_MATCH, project, nearestPoint, mapLabel, labelPlaces, labelBox, MAP} = await import('../web/app/next-home.ts');
 const {shellFor} = await import('../server/routes/assets.ts');
 
 const days = [{day: '2026-12-10', weekday: 'Thu'}, {day: '2026-12-11', weekday: 'Fri'}, {day: '2026-12-12', weekday: 'Sat'}];
@@ -55,6 +55,22 @@ test('next_how: four choices in G\'s order; Pier reads with the shore profile', 
 
 test('next_where_by_how: a boat picks a named port; shore, pier and kayak start from location; a skipped How gets both (G 12-11 pick 01)', () => {
   assert.deepEqual(['boat', 'shore', 'pier', 'kayak', null].map(whereFor), ['ports', 'nearby', 'nearby', 'nearby', 'both']);
+});
+
+test('next_where_search: a coast area that is no port name finds its port; an unknown town says no match; no words promise a town search', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const {ports} = JSON.parse(await readFile(new URL('../dist/data/home-ports.json', import.meta.url), 'utf8'));
+  const ids = q => findSpots(ports, q).map(r => `${r.port.id}${r.area ? ' (area)' : ''}`);
+  assert.deepEqual(ids('Santa Monica'), ['marina-del-rey (area)'], 'Santa Monica is no port name; its forecast area is Marina del Rey\'s');
+  assert.deepEqual(ids('malibu'), ['marina-del-rey (area)']);
+  assert.deepEqual(ids('Huntington'), ['newport-beach (area)']);
+  assert.deepEqual(ids('Morro'), ['morro-bay'], 'a name match shows the port as before');
+  assert.deepEqual(ids('santa').slice(0, 2), ['santa-cruz', 'santa-barbara'], 'name matches come before area matches');
+  assert.ok(ids('santa').includes('marina-del-rey (area)'));
+  assert.deepEqual(ids('Pacifica'), [], 'a town we do not list finds nothing');
+  assert.deepEqual(ids('  '), []);
+  assert.ok(findSpots(ports, 'a').length <= 5);
+  for (const words of [...Object.values(WHERE_SEARCH), WHERE_NO_MATCH]) assert.doesNotMatch(words, /town/i, words);
 });
 
 test('next_map_tap: a tap on the Morro Bay dot picks Morro Bay, not Port San Luis 11 units away; a tap far from every dot picks none', () => {

@@ -8,14 +8,14 @@
 import {useEffect, useMemo, useState} from 'preact/hooks';
 import './next.css';
 import {Button} from '../ui/Button.tsx';
-import {loadPorts, locatePort, matchPorts, portURL, savePort, savedPortId, type Port} from '../ports.ts';
+import {loadPorts, locatePort, portURL, savePort, savedPortId, type Port} from '../ports.ts';
 import {region, setParams} from '../state.ts';
 import {horizonDays} from '../hour.ts';
 import {useHourNow} from '../clock.ts';
 import {useDayVerdicts} from './day-verdicts.ts';
 import {refreshBriefNow, verdictPresentation} from '../brief/Brief.tsx';
 import {zone} from './region-info.ts';
-import {HOW, labelPlaces, MAP, mapLabel, nearestPoint, nextWindow, profileFor, project, suggestedPrompts, whereFor, type How, type WhereMode} from './next-home.ts';
+import {findSpots, HOW, labelPlaces, MAP, mapLabel, nearestPoint, nextWindow, profileFor, project, suggestedPrompts, WHERE_NO_MATCH, WHERE_SEARCH, whereFor, type How, type WhereMode} from './next-home.ts';
 
 import {HOW_KEY, isHow} from './fishing-mode.ts';
 export {HOW_KEY} from './fishing-mode.ts';
@@ -61,18 +61,18 @@ function WhereMap({ports, picked, named, onPick}: {ports: readonly Port[]; picke
   );
 }
 
-const WHERE: Record<WhereMode, {title: string; line: string; search: string; mapLine: string}> = {
-  ports: {title: 'Which port do you go out of?', line: 'Tap it on the map, or search.', search: 'Search a port', mapLine: ''},
-  nearby: {title: 'Where do you fish?', line: '', search: 'Or search the nearest town', mapLine: 'Or tap the map.'},
-  both: {title: 'Where do you fish?', line: 'Tap your port on the map, or search.', search: 'Search a port or town', mapLine: ''},
+const WHERE: Record<WhereMode, {title: string; line: string; mapLine: string}> = {
+  ports: {title: 'Which port do you go out of?', line: 'Tap it on the map, or search.', mapLine: ''},
+  nearby: {title: 'Where do you fish?', line: '', mapLine: 'Or tap the map.'},
+  both: {title: 'Where do you fish?', line: 'Tap your port on the map, or search.', mapLine: ''},
 };
 
 function WhereCard({ports, mode, onPick, onBack}: {ports: readonly Port[]; mode: WhereMode; onPick: (port: Port) => void; onBack: () => void}) {
   const [query, setQuery] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const words = WHERE[mode];
-  const found = query.trim() ? matchPorts(ports, query).slice(0, 5) : [];
+  const words = WHERE[mode], searchWords = WHERE_SEARCH[mode];
+  const found = findSpots(ports, query);
   const locate = async () => {
     setBusy(true); setNote(null);
     const result = await locatePort(ports);
@@ -82,14 +82,14 @@ function WhereCard({ports, mode, onPick, onBack}: {ports: readonly Port[]; mode:
   };
   const search = (
     <>
-      <input class="next-input" type="search" placeholder={words.search} aria-label={words.search}
+      <input class="next-input" type="search" placeholder={searchWords} aria-label={searchWords}
         value={query} onInput={e => setQuery((e.target as HTMLInputElement).value)} />
-      {query.trim() && !found.length ? <p class="next-card__note">No match on the California coast. Try a town name, or tap the map.</p> : null}
+      {query.trim() && !found.length ? <p class="next-card__note">{WHERE_NO_MATCH}</p> : null}
       {found.length ? (
         <ul class="next-results">
-          {found.map(port => (
+          {found.map(({port, area}) => (
             <li key={port.id}><button type="button" class="next-results__row" onClick={() => onPick(port)}>
-              <span>{port.name}</span><span class="next-results__area">{port.region_name ?? port.forecast_name}</span>
+              <span>{port.name}</span><span class="next-results__area">{area ? port.forecast_name : port.region_name ?? port.forecast_name}</span>
             </button></li>
           ))}
         </ul>
