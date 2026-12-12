@@ -163,6 +163,23 @@ test('readable and information navigation preserves public selection without ide
  assert.match(html,/href="\/report\?region=morro-bay&amp;target=gopher&amp;hour=2026-10-11T12%3A00Z&amp;profile=shore"/);
  assert.match(html,/#forecast">Open this selection/);assert.doesNotMatch(html,/token=private/);
 });
+test('without a selection the map link names the region picker, with a selection it retains the area and hour',async()=>{
+ for(const path of ['/about','/methodology','/report','/about?utm_source=trial']){
+  const html=await(await serveCoastPage(request(path),options())).text();
+  assert.match(html,/<a href="\/">Choose a map region<\/a> \(requires JavaScript\)/,path);
+  assert.doesNotMatch(html,/#forecast|Open this selection|utm_source/,path);
+ }
+ for(const area of ['central','south']){
+  const html=await(await serveCoastPage(request('/report?area='+area+'&hour=2026-10-07T13:00Z'),options())).text();
+  const destination=html.match(/<a href="([^"]+)">Open this selection in the shared workspace<\/a> \(requires JavaScript\)/)?.[1];
+  assert.ok(destination,area);
+  const link=new URL(destination.replaceAll('&amp;','&'),'https://skippercast.com');
+  assert.equal(link.searchParams.get('region'),'morro-bay');
+  assert.equal(link.searchParams.get('area'),area);
+  assert.equal(link.searchParams.get('hour'),'2026-10-07T13:00Z');
+  assert.equal(link.hash,'#forecast');
+ }
+});
 test('legacy area aliases must agree with the reviewed binding at explicit map position',async()=>{
  const points={north:'35.6,-121.1,10',central:'35.4,-120.9,10',south:'35.15,-120.75,10'};
  for(const [bound,point] of Object.entries(points))for(const area of Object.keys(points)){
