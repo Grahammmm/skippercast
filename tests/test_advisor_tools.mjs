@@ -185,11 +185,11 @@ test('update_profile: known ports and species only; name cleaned; language en/es
 
 test('escalate: a conversation review on this message; unknown reasons become needs_human', async () => {
   const tool = TOOL_BY_NAME.get('escalate');
-  // TA-A6: the result carries the line to send in the reply language.
-  assert.deepEqual(await tool.run({reason: 'abuse'}, ctx()), {result: {flagged: true, reply: "I'm going to stop here."}, actions: [{type: 'review_open', kind: 'conversation', refId: 'in1', reason: 'abuse'}]});
+  // Only the abuse line is known before the review write.
+  assert.deepEqual(await tool.run({reason: 'abuse'}, ctx()), {result: {pending: true, reply: "I'm going to stop here."}, actions: [{type: 'review_open', kind: 'conversation', refId: 'in1', reason: 'abuse'}]});
   const other = await tool.run({reason: 'drop everything'}, ctx());
-  assert.deepEqual([other.actions[0].reason, other.result.reply], ['needs_human', "I've flagged this for the team."]);
-  assert.equal((await tool.run({reason: 'complaint'}, ctx({language: 'es'}))).result.reply, 'Se lo pasé al equipo.');
+  assert.deepEqual([other.actions[0].reason, other.result], ['needs_human', {pending: true}]);
+  assert.deepEqual((await tool.run({reason: 'complaint'}, ctx({language: 'es'}))).result, {pending: true});
 });
 
 test('send_upload_link: a 24 h token for this contact, as its own text; unavailable without the key', async () => {

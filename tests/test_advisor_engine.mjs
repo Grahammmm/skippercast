@@ -446,6 +446,57 @@ for (const file of engineFixtures) {
   });
 }
 
+dbTest('private safety answers need no model or escalation; tackle stays on its own path', async () => {
+  const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'}, env: {ADVISOR_WEB_INVITE: 'test'}});
+  const turn = body => runTurn({env, now: T0, contact: contactRow(sql), message: inbound(sql, body)});
+  for (const [question, action] of [
+    ['Lightning over the skiff. Is it better in the cabin?', /inside the cabin.*metal and electrical.*NWS/],
+    ['I got pulled out from shore, how do I swim back?', /float.*parallel.*wave and shout.*NWS/],
+    ['Will my waders keep me afloat?', /not a flotation device.*Coast Guard-approved life jacket.*CDFW/],
+  ]) {
+    const result = await turn(question);
+    assert.equal(result.intent, 'safety');
+    assert.equal(result.actions.some(a => a.type === 'review_open'), false);
+    assert.match(texts(result)[0], action);
+    assert.doesNotMatch(texts(result)[0], /\?|flagged|on the way|safe to go/i);
+  }
+  const api = fakeApi([okTurn()]);
+  await runTurn({env: {...env, ANTHROPIC_API_KEY: 'k'}, now: T0, contact: contactRow(sql),
+    message: inbound(sql, 'Which sinking fly line should I use at the beach?'), deps: {fetcher: api.fetcher}});
+  assert.match(api.requests[0].system[1].text, /CDFW Central California beach tackle.*sink-tip/);
+  sql.close();
+});
+
+dbTest('only a persisted conversation review gets a receipt; even success cannot dispatch help', async tcase => {
+  const {createWebCollector} = await import('../server/advisor/channels/web.ts');
+  const {escalate} = await import('../server/advisor/tools/escalate.ts');
+  for (const mode of ['missing', 'failed', 'write-error', 'saved', 'ignored', 'rescue', 'passive', 'es']) {
+    const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'},
+      env: {ANTHROPIC_API_KEY: 'k', ADVISOR_WEB_INVITE: 'test'}});
+    const m = inbound(sql, 'Please review a mistake on the boat page', {status: 'queued'});
+    if (mode === 'write-error' || mode === 'ignored') sql.exec(`CREATE TEMP TRIGGER reject BEFORE INSERT ON advisor_reviews
+      BEGIN SELECT RAISE(${mode === 'ignored' ? 'IGNORE' : "ABORT, 'test error'"}); END`);
+    const call = {status: 200, body: {stop_reason: 'tool_use', content: [{type: 'tool_use', name: 'escalate', id: 'review', input: {reason: 'complaint'}}]}};
+    const answer = okTurn();
+    answer.body.content[0].text = ({rescue: 'I called the Coast Guard.', passive: 'Help is on the way!', es: 'Se lo pasé al equipo.'})[mode] ?? "I've flagged this for the team.";
+    const api = fakeApi(['missing', 'passive', 'es'].includes(mode) ? [answer] : [call, answer]);
+    const fail = mode === 'failed' && tcase.mock.method(escalate, 'run', async () => { throw Error('offline'); });
+    const channel = createWebCollector();
+    try {
+      await quiet(() => runInline(env, m.id, {handler: engineHandler, channel, now: () => T0, engine: {fetcher: api.fetcher}}));
+      assert.equal(api.remaining(), 0, mode);
+      if (fail) assert.equal(api.requests[1].messages.at(-1).content[0].is_error, true);
+      const open = sql.prepare("SELECT count(*) AS n FROM advisor_reviews WHERE ref_id=? AND status='open'").get(m.id).n;
+      assert.equal(open, Number(['saved', 'rescue'].includes(mode)), mode);
+      const replies = channel.replies.map(r => r.text);
+      assert.doesNotMatch(replies.join(' '), /flagged|pasé|called|on the way/i, mode);
+      assert.equal(replies.includes(t('en', 'escalated')), mode === 'saved', mode);
+      if (mode === 'missing' || mode === 'failed') assert.match(replies.join(' '), /can't confirm/i);
+      if (mode === 'rescue' || mode === 'passive') assert.match(replies.join(' '), /call 911/i);
+    } finally { if (fail) fail.mock.restore(); channel.close(); sql.close(); }
+  }
+});
+
 // TA-A5: a list of boats is the one reply that may run past three segments (04 LIST_INTENTS).
 dbTest('trips (TA-A5): get_trips lists the verified boats and the list reply is not cut at 480 characters', async () => {
   const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'k'}});

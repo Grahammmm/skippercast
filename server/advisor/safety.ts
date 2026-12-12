@@ -1,0 +1,77 @@
+import type {Language} from './types.ts';
+
+export const emergency = {
+  en: "If you're in immediate danger, call 911 now. I can't contact rescuers or send help.",
+  es: 'Si estás en peligro inmediato, llama al 911 ahora. No puedo llamar a rescatistas ni enviar ayuda.',
+};
+
+// Fixed, conditional advice, not a forecast or a determination of where the caller is.
+// https://www.weather.gov/safety/ripcurrent-surviving and /safety/safeboating-during
+// https://wildlife.ca.gov/Fishing/Ocean/Beach-Fishing
+export function protectiveAction(text: string, language: Language): string | null {
+  const es = language === 'es';
+  const distress = emergency[language];
+  const swept = /\b(?:swept|pulled|dragged) (?:out|away|offshore)\b/i.test(text) && /\b(?:swim|sea|beach|shore|surf|ocean)\b/i.test(text);
+  if (swept || (/\b(?:rips?|rip currents?|corriente de resaca)\b/i.test(text)
+      && /\b(?:swim|escape|caught|under|dive|tired|swept|pulled|dragged|trapped|stuck|nadar|atrapad[oa]|salir)\b/i.test(text))) {
+    return es
+      ? 'Relájate y flota. No luches contra la corriente de resaca: te aleja de la costa, no te hunde. Si puedes, nada paralelo a la playa para salir y vuelve en diagonal. Si no, mira a la costa, grita y agita un brazo para pedir ayuda (NWS). No puedo enviar ayuda.'
+      : "Relax and float. Don't fight a rip: it pulls you away from shore, not under. If able, swim parallel to shore out of the current, then angle back away from it. Otherwise face shore, wave and shout for help (NWS). I can't send help.";
+  }
+  if (/\b(?:storms?|thunderstorms?|lightning|tormenta|rayos)\b/i.test(text) && /\b(?:cabin|skiff|cabina|camarote|lancha)\b/i.test(text)) {
+    const shelter = es
+      ? 'Si te sorprende una tormenta a bordo, quédate dentro de la cabina sin tocar metal ni aparatos eléctricos. Sin cabina, mantente lo más bajo posible. Busca refugio seguro si puedes (NWS).'
+      : 'If caught in a storm on a boat, stay inside the cabin, away from metal and electrical equipment. Without a cabin, stay as low as possible in the boat. Seek safe shelter if possible (NWS).';
+    return `${shelter} ${distress}`;
+  }
+  if (/\b(?:mayday|(?:boat|skiff|we're|we are|vessel) (?:is )?sinking|overboard|drowning|need rescue|send help|call (?:911|the coast guard)|socorro|nos hundimos|llama al 911)\b/i.test(text)) return distress;
+  if (/\b(?:waders?|wading|vadeadores|vadear)\b/i.test(text) && /\b(?:float|afloat|flotation|pfds?|life[ -]?(?:jacket|vest)s?|flotar|flotación|salvavidas)\b/i.test(text)) {
+    return es
+      ? 'Los vadeadores no sustituyen a un chaleco salvavidas. Para vadear, CDFW recomienda usar uno aprobado por la Guardia Costera de EE. UU.'
+      : 'Waders are not a flotation device. Wear a US Coast Guard-approved life jacket (PFD) when wading, as CDFW recommends.';
+  }
+  return null;
+}
+
+// Only fixed source notes may enter the system block; don't add them to unrelated turns.
+// https://www.weather.gov/safety/{sneaker-waves,ripcurrent-surviving,safeboating-during,tsunami-during}
+// https://tidesandcurrents.noaa.gov/faq.html
+// https://www.fisheries.noaa.gov/national/resources-fishing/catch-and-release-fishing-best-practices
+export function previewReference(text: string): string {
+  const notes: string[] = [];
+  if (/\b(?:dehook\w*|unhook\w*|remove (?:a |the )?hook)\b/i.test(text)) notes.push('NOAA Fisheries: use a dehooker with the fish still in the water when possible.');
+  if (/\bsurf smelt\b/i.test(text) && /\bSan Mateo\b/i.test(text)) notes.push('CDFW beach guide describes a 6–8 ft throw net with three-eighths inch webbing and 1–1.5 lb of lead per foot for San Mateo surf smelt. Not permission: separately check current regulations and access.');
+  if (/\b(?:surf|beach|shore|jetty|waves?|bluff|wash|waterline|tide|logs?|playa|olas?|marea)\b/i.test(text)) {
+    notes.push('NWS: Check weather, surf, tides and beach alerts. Watch sets for at least 20 minutes, but lulls prove nothing. Face the ocean; stay well back, clear of logs that waves can lift and pin you under. Keep an escape route. Sneaker waves can run 150 ft or more up dry sand. Gaps in breakers and areas near jetties can hide rips. NOAA tide gauges exclude wave run-up.');
+  }
+  if (/\b(?:storms?|thunderstorms?|lightning|wind|rayos|tormentas?)\b/i.test(text)) {
+    notes.push('NWS: All thunderstorms bring lightning. Postpone if possible thunderstorms are forecast; if one approaches underway, seek port or safe shelter promptly. Showers, storms and fronts can change winds and waves suddenly.');
+  }
+  if (/\b(?:tsunami|earthquake|terremoto)\b/i.test(text)) {
+    notes.push('NWS: Follow local officials. Watch: monitor and prepare. Advisory: stay out of water and away from beaches and waterways. Stay out of evacuation zones until official all-clear; later waves may be larger. Avoid damaged structures and downed lines during aftershocks.');
+  }
+  if (/\b(?:rod|reel|fly|grubs?|plugs?|glasses|smelt|caña|carrete)\b/i.test(text)) {
+    notes.push('CDFW Central California beach tackle suggestions only: heavy plugs/bait 10–12 ft rod rated 2–8 oz, reel with 150–200 yd of 20–30 lb mono. Light Carolina grubs 7–9 ft, 6–12 lb line, 1/2–1 oz egg sinker. Match load to surf. Fly: 9–11 ft, matching 6–8 wt sink-tip or shooting head, stripping basket for loose line. Polarized glasses protect eyes and reveal fish. Night smelt: A-frame nylon net with two poles and a crossbar; check local rules and access.');
+  }
+  if (/\b(?:release|releasing|hooks?|barb|gaff|unhook|net|descend|barotrauma|back down|anzuelo|soltar)\b/i.test(text)) {
+    notes.push('NOAA Fisheries release gear: land promptly with adequate tackle, wet soft knotless or rubber net, never a gaff. Non-stainless hooks corrode over time. Crimp barbs for removal, check gear rules. Dehook in water. For barotrauma promptly return fish to depth with a descending device.');
+  }
+  return notes.length ? '\nGeneral reference, not live conditions, regulations or clearance. For safety or equipment questions lead with the relevant protective action or gear, name the source and skip onboarding and trip questions.\n' + notes.join('\n') : '';
+}
+
+// No tool can dispatch aid. Treat the whole reply as untrusted, including passive
+// promises and text left over from a timed-out tool round, not just the old sign-off.
+export function claimedAction(reply: string): 'dispatch' | 'review' | null {
+  const text = reply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ');
+  const responders = /\b(?:9-?1-?1|coast guard|uscg|rescuers?|responders|authorities|emergency services|lifeguards?|guardacostas|emergencias|rescate)\b/;
+  const contacted = /\b(?:called|calling|contacted|contacting|notified|alerted|summoned|reached|responding|aware|informed|pinged|radioed|knows?|llame|llamado|avisados?|avise|contactado|alertado)\b/;
+  const moving = /\b(?:en route|on (?:the|its|their|our) way|coming|headed|en camino|viene)\b/;
+  const aid = /\b(?:help|assistance|aid|rescue|ayuda|auxilio)\b/;
+  if (/\b(?:dispatched|dispatching|sent help|enviado ayuda|mandado ayuda)\b/.test(text)
+      || (responders.test(text) && (contacted.test(text) || moving.test(text)))
+      || (aid.test(text) && (moving.test(text) || /\b(?:sent|sending|requested|called for|enviamos|envie)\b/.test(text)))) return 'dispatch';
+  const team = /\b(?:review|team|support|staff|ticket|equipo|revision|soporte)\b/;
+  if (/\b(?:flagged|flagging|escalated|escalating|forwarded|notified|alerted|passed (?:this|it|that) (?:on|along|to))\b/.test(text)
+      || (team.test(text) && (contacted.test(text) || /\b(?:sent|passed|routed|raised|filed|submitted|saved|told|queued|follow up|will review|looking into|in touch|pase|pasado|envie|notifique|notificado|escalado|derivado|guardado)\b/.test(text)))) return 'review';
+  return null;
+}

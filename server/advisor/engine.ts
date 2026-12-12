@@ -61,6 +61,7 @@ import {ANGLER_FLOWS} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
+import {claimedAction, emergency, previewReference, protectiveAction} from './safety.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
 // TA-S6: Instagram comments (a keyword's private reply, a question's public reply) and the DM "continue by text" line.
@@ -508,6 +509,11 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // TA-I1: whatever a flow carried goes out before any Stage 3 answer.
   languageUpdate.push(...flow.carry.splice(0));
 
+  // Private preview: urgent advice must not wait for inference or a review write.
+  const preview = web && webInviteOn(env);
+  const guidance = preview && protectiveAction(text, language);
+  if (guidance) return done([...languageUpdate, textAction(settings, guidance)], 'safety');
+
   // Stage 3: the model turn.
   if (!env.ANTHROPIC_API_KEY) {
     // Not configured yet: the warm-up text alone, as before the engine (no model, no welcome).
@@ -544,7 +550,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const ctx: ToolContext = {env, contact, message, deps, db, language, settings, now};
   const approach = tools.some(tool => tool.name === 'get_approach');
   const system = [{type: 'text', text: systemPrompt(language, {bestBets: tools.some(tool => tool.name === 'get_best_bets'), ...(toolSettings.preview ? {textLink: false} : {}), ...(approach ? {approach} : {})}), cache_control: {type: 'ephemeral'}},
-    {type: 'text', text: turnRules(contact)}];
+    {type: 'text', text: turnRules(contact) + (preview ? previewReference(text) : '')}];
   const brief = await briefs(db, contact, settings, language, isNew, now, message.created_at, approach);
   const usage: LlmUsage = {model: settings.model, turns: 0, input_tokens: 0, output_tokens: 0, web_search_requests: 0};
   let turn: ModelTurn | null = null, outcome = 'error';
@@ -564,6 +570,21 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const actions: Action[] = [...welcomeFirst(), ...languageUpdate];
   let intent = intentOf(turn, tools);
   let reply = stripMarkdown(turn.text);
+  // The model cannot issue receipts, even after a successful dispatchTool:
+  // the consumer hasn't written the review yet. Never acknowledge a fallback
+  // review (timeout, rule guard), a failed call, or an unrelated action.
+  const claim = claimedAction(reply);
+  if (claim === 'dispatch') {
+    reply = emergency[language];
+  } else if (claim || (turn.toolsCalled.includes('escalate') && !reply)) {
+    const review = turn.actions.find(a => a.type === 'review_open' && a.kind === 'conversation' && a.refId === message.id);
+    if (!comment && !turn.advisory && turn.outcome === 'ok' && review?.type === 'review_open'
+        && (review.reason === 'complaint' || review.reason === 'needs_human')) {
+      review.acknowledge = language;
+      return done([...actions, ...turn.actions], intent, {usage, model: settings.model});
+    }
+    if (claim) reply = language === 'es' ? 'No puedo confirmar una revisión interna.' : "I can't confirm an internal review.";
+  }
   if (turn.outcome !== 'ok') {
     // A fifth tool_use, or the 30 s budget: the last text if any, else "let me check" and a review (04).
     if (!reply) reply = t(language, 'tool_loop');
