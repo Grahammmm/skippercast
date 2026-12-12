@@ -628,7 +628,7 @@ test('only an explicit, complete pair of manifest entries and byte pins enables 
   }
 });
 
-async function pairedChart(t, {transform = d => d, blocked = false, full = true, now = () => Date.parse(TODAY), top = 298, edge = () => false} = {}) {
+async function pairedChart(t, {transform = d => d, pointer = p => new Response(textBytes(p)), blocked = false, full = true, now = () => Date.parse(TODAY), top = 298, edge = () => false} = {}) {
   const {ptr, id, m, ft, pins} = paired();
   globalThis.location = {href: 'https://s.test/map?region=morro-bay'};
   configureStore({v2: true, storage: null}); syncFromURL(location.href);
@@ -659,7 +659,7 @@ async function pairedChart(t, {transform = d => d, blocked = false, full = true,
   const fetchFn = async url => {
     const path = new URL(url).pathname.split('/').at(-1);
     requests.push(path);
-    if (path === id + '.json') return new Response(textBytes(ptr));
+    if (path === id + '.json') return pointer(ptr);
     const ref = REFERENCE_FILES.includes(path);
     const file = ref ? ft : m;
     const value = path.includes('overview') ? {...file, features: []} : file;
@@ -786,6 +786,38 @@ test('a dropped reference preserves the metre chart and follows the same one-min
   await settle(() => contourState.value.set === 'ft-v3');
   assert.equal(requests.length, 5);
 });
+
+for (const action of ['still', 'toggle', 'closed', 'hold', 'replaced']) {
+  test(`retry of interrupted chart eligibility always checks current opening and pointer: ${action}`, async t => {
+    let n = 0, clock = Date.parse(TODAY);
+    const {detent, event, requests} = await pairedChart(t, {now: () => clock, pointer: ptr => {
+      if (++n === 2) throw new TypeError('interrupted');
+      if (n > 2 && action === 'hold') ptr.previous.publication_held = true;
+      if (n > 2 && action === 'replaced') ptr.generation = '0'.repeat(64);
+      return new Response(textBytes(ptr));
+    }});
+    const prior = layers.peek();
+    t.after(() => { layers.value = prior; });
+    t.mock.timers.enable({apis: ['setTimeout']});
+    event('idle'); detent(365);
+    for (let i = 0; i < 1000 && requests.length < 4; i++) await flush();
+    assert.equal(requests.length, 4);
+    await flush();
+    if (action === 'closed') detent(587);
+    if (action === 'toggle') {
+      layers.value = [...prior, 'lines-off'];
+      layers.value = prior; event('idle'); await flush();
+      assert.equal(requests.length, 4);
+    }
+    clock += 59999; t.mock.timers.tick(59999); await flush();
+    assert.equal(requests.length, 4);
+    clock++; t.mock.timers.tick(1); await flush();
+    assert.deepEqual(requests.slice(4), action === 'closed' ? [] : ['morro-bay.json']);
+    assert.equal(contourState.value.set, ['still', 'toggle'].includes(action) ? 'ft-v3' : 'm-v1');
+    clock += 60000; t.mock.timers.tick(60000); event('idle'); await flush();
+    assert.equal(requests.length, action === 'closed' ? 4 : 5);
+  });
+}
 
 test('a bare boundary intersection must not mask a visible prior stroke at a fractional zoom', async t => {
   // Monterey first use, 36.46437,-121.94138. z17.28 has 12 painted pixels.

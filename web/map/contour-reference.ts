@@ -25,7 +25,7 @@ export async function pinnedContours(response: Response, pins: ContourPins, over
 /** The usual per-feature checks and age limit still apply to each form. */
 export function currentPair(id: string, ptr: unknown, pins: ContourPins, doc: unknown): boolean {
   if (!clear(ptr) || ptr.schema !== 'sc-relief-pointer/1' || ptr.status !== 'reviewed'
-    || ptr.generation !== pins.generation || !record(ptr.previous) || ptr.previous.generation !== pins.previous_generation
+    || ptr.generation !== pins.generation || !clear(ptr.previous) || ptr.previous.generation !== pins.previous_generation
     || !record(ptr.style) || !record(ptr.previous.style) || ptr.style.contours !== ptr.previous.style.contours
     || reliefLook(ptr) === null || reliefLook(ptr.previous) === null || !record(doc) || !record(doc.provenance)) return false;
   const checked = resolveRelief(id, ptr);
@@ -67,9 +67,10 @@ export function chartOpening(host: HTMLElement): Rect | null {
  * source and causes another idle. A miss in both forms restores metres and stops there. */
 export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
   read: () => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
-  now: () => number, backoff: number) {
+  now: () => number, backoff: number, attempt: {retryAt: number}) {
   const {view} = engine;
-  let closed = false, moving = false, reading = false, settled = false, retry = 0;
+  let closed = false, moving = false, reading = false, settled = false;
+  let wake: ReturnType<typeof setTimeout> | undefined;
   let cache: T | null = null, attempted = false, showing = false, last = '';
   function restore() {
     if (showing) { showing = false; choose(null); }
@@ -96,13 +97,20 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     if (drawn || reading || attempted) return;
     if (cache && current(cache)) {
       attempted = true; showing = true; choose(cache);
-    } else if (!cache && now() >= retry) {
+    } else if (!cache && Number.isFinite(attempt.retryAt)) {
+      const wait = attempt.retryAt - now();
+      // No new idle event is guaranteed for a stationary Chart. The timer
+      // rechecks actual visible ink before asking for anything.
+      if (wait > 0) {
+        wake ??= setTimeout(() => { wake = undefined; measure(); }, wait);
+        return;
+      }
       reading = true;
       void read().then(value => {
         reading = false; cache = value;
-        if (!value) retry = Infinity;
+        if (!value) attempt.retryAt = Infinity;
         else measure();
-      }, () => { reading = false; retry = now() + backoff; });
+      }, () => { reading = false; attempt.retryAt = now() + backoff; measure(); });
     }
   }
   function reset() {
@@ -120,7 +128,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   }
   doc.addEventListener('transitionend', measure);
   return () => {
-    closed = true; for (const off of stop) off();
+    closed = true; clearTimeout(wake); for (const off of stop) off();
     resize?.disconnect(); attributes?.disconnect(); doc.removeEventListener('transitionend', measure);
     restore();
   };

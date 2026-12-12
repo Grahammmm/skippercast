@@ -142,7 +142,11 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
       progress({phase: 'tiles', done: ++tilesDone, total: plan.tiles.length, bytes});
     }, signal);
     const put = async (key, body, headers) => { bytes += body.byteLength; await cache.put(key, new Response(body, {status: 200, headers: stampedHeaders(headers)})); };
-    const answer = more && !signal.aborted ? await more({store, put, signal, progress: (phase, done, total) => progress({phase, done, total, bytes})}) : null;
+    // The open tab can predate the release just stored. Give the Chart that exact config,
+    // read from this uncommitted pack, without asking the network for a third version.
+    const savedRegion = () => cache.match(configURL);
+    const answer = more && !signal.aborted ? await more({store, put, signal, savedRegion,
+      progress: (phase, done, total) => progress({phase, done, total, bytes})}) : null;
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
     // The ocean record (web/trip.ts) is the meta's own, beside `v2`, not inside it.
     const {ocean, ...v2} = answer ?? {};

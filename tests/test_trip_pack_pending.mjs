@@ -33,7 +33,7 @@ class FakeCaches {
 }
 
 /** Start one real savePack + v2Pack. Returns the pending outcome, every request seen, and `release` for a held /precache.json answer. */
-async function start({initial, hold = false, answers = {}} = {}) {
+async function start({initial, hold = false, answers = {}, config = {id: ID}} = {}) {
   const saved = {caches: globalThis.caches, location: globalThis.location, document: globalThis.document, fetch: globalThis.fetch};
   const had = Object.fromEntries(Object.keys(saved).map(k => [k, k in globalThis]));
   const caches = new FakeCaches(), controller = new AbortController(), seen = [];
@@ -47,7 +47,7 @@ async function start({initial, hold = false, answers = {}} = {}) {
     const url = new URL(String(input?.url ?? input), ORIGIN + '/').href, path = new URL(url).pathname;
     if (inMore) seen.push(url);
     if (url === ORIGIN + '/regions/index.json') return Response.json({regions: [{id: ID, config: `regions/${ID}/region.json`}]});
-    if (url === `${ORIGIN}/regions/${ID}/region.json`) return Response.json({id: ID});
+    if (url === `${ORIGIN}/regions/${ID}/region.json`) return Response.json(config);
     if (path === '/precache.json') { if (hold) await gate; return Response.json(PRE); }
     if (url === POINTER) return answers.pointer === 404 ? new Response('no', {status: 404}) : Response.json({id: ID});
     if (sideOf(url)) { const a = answers[sideOf(url)]; if (a === 404) return new Response('no', {status: 404}); if (a === 'throw') throw new TypeError('transport'); return new Response('body of ' + sideOf(url)); }
@@ -88,6 +88,27 @@ test('both the ready and pending chart lists survive a region change during the 
       assert.deepEqual(r.meta.v2.missing.filter(sideOf), missing === REFERENCES[0] ? [sideUrl(missing)] : []);
       for (const name of files) assert.equal(run.stored().includes(sideUrl(name)), name !== missing, name);
     }
+  }
+});
+
+test('the saved region.json controls the offer across both release and rollback in the same tab', async () => {
+  const old = SIDE.slice(-2), pair = [...old, ...REFERENCES];
+  const pins = Object.fromEntries(['generation', 'previous_generation', 'metre', 'metre_overview', 'feet', 'feet_overview']
+    .map((key, i) => [key, String(i).repeat(64)]));
+  for (const [initial, files] of [[old, pair], [pair, old], [pair, []]]) {
+    const config = {id: ID, chart_files: files, ...files === pair ? {contour_reference: pins} : {}};
+    const run = await start({initial: [ID, initial], config});
+    const r = await run.finish();
+    assert.equal(r.error, undefined);
+    assert.deepEqual(run.sides(), files);
+    assert.equal(run.stored().includes(POINTER), files === pair);
+    for (const name of pair) assert.equal(run.stored().includes(sideUrl(name)), files.includes(name));
+  }
+  for (const config of [{id: 'other', chart_files: old}, {id: ID, chart_files: pair}]) {
+    const run = await start({initial: [ID, old], config});
+    const r = await run.finish();
+    assert.ok(r.error && oldKept(run));
+    assert.deepEqual(run.sides(), []);
   }
 });
 

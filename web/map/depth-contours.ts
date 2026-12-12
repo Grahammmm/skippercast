@@ -464,7 +464,8 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
   // The validated read belongs to one primary object, including its form, visit and pins.
   // Turning Depth off stops the observer and clears the overlay. Keep its read for an
   // offline return, even during a fetch. watchReference checks both expiries on reuse.
-  const readings = new WeakMap<Loaded, Promise<ContourAssessment | null>>();
+  type Attempt = {retryAt: number; pinned?: unknown; result?: Promise<ContourAssessment | null>};
+  const readings = new WeakMap<Loaded, Attempt>();
   const previous = signal<{primary: Loaded; result: ContourAssessment} | null>(null);
   const active = computed(() => {
     const primary = loaded.value, other = previous.value;
@@ -570,23 +571,29 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       const id = primary.region, overview = primary.path === depthContoursOverviewURL(id);
       const path = `regions/${encodeURIComponent(id)}/${REFERENCE_FILES[overview ? 1 : 0]}`;
       const expires = primary.result.expires;
+      const attempt: Attempt = readings.get(primary) ?? {retryAt: 0};
+      readings.set(primary, attempt);
       const read = async () => {
         if (!chartFileListed(id, path.slice(path.lastIndexOf('/') + 1))) return null;
-        const response = await fetchFn(new URL(path, page()).href, {signal: AbortSignal.timeout(20000)});
-        if (transientRead(response.status)) throw new Error('Previous chart temporarily unavailable');
-        const result = await readBound(response, id, pins, overview, true);
+        if (!attempt.pinned) {
+          const response = await fetchFn(new URL(path, page()).href, {signal: AbortSignal.timeout(20000)});
+          if (transientRead(response.status)) throw new Error('Previous chart temporarily unavailable');
+          attempt.pinned = await pinnedContours(response, pins, overview, true);
+          if (!attempt.pinned) return null;
+        }
+        // A dropped eligibility request does not invalidate the digest. Reassess
+        // the same bytes against the current pointer before allowing any render.
+        const result = await assessContourResponse(attempt.pinned, id, new Date(now()).toISOString().slice(0, 10), fetchFn, page(), pins);
+        attempt.pinned = undefined;
         return result.status === 'drawn' && result.data?.set === FT_V3 ? result : null;
       };
       return watchReference<ContourAssessment>(e, host, [DEPTH_LINE, DEPTH_LINE_INDEX], () => {
-        const old = readings.get(primary);
-        if (old) return old;
-        const fresh = read().catch(error => { readings.delete(primary); throw error; });
-        readings.set(primary, fresh);
-        return fresh;
+        attempt.result ??= read().catch(error => { delete attempt.result; throw error; });
+        return attempt.result;
       }, result => { previous.value = result ? {primary, result} : null; }, result => {
         const day = new Date(now()).toISOString().slice(0, 10);
         return !!expires && day <= expires && !!result.expires && day <= result.expires;
-      }, now, CONTOUR_RETRY_MS);
+      }, now, CONTOUR_RETRY_MS, attempt);
     }),
     // Diagnostics only (the count is a rendered-feature query): what a click can pick, as MapLibre last drew it.
     effect(() => {

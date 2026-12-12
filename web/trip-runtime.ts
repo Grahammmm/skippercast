@@ -6,7 +6,7 @@ import type {Source} from 'pmtiles';
 import {loadManifest} from '../dist/seafloor-data.js';
 import {BASEMAP_MANIFEST, basemapArchive} from './map/chart.ts';
 import {shorelineOverviewURL, shorelineURL} from './map/coastline.ts';
-import {captureChartFiles, chartFileListed, publishedChartFiles, REFERENCE_FILES} from './chart-files.ts';
+import {captureChartFiles, chartFileListed, chartFilesOf, contourReferenceOf, publishedChartFiles, REFERENCE_FILES} from './chart-files.ts';
 import {landWaterLinesURL, landWaterURL} from './land-water.ts';
 import {depthContoursOverviewURL, depthContoursURL} from './map/depth-contours.ts';
 import {atlasMarksURL, planIndexURL} from './startup-forms.ts';
@@ -60,6 +60,7 @@ type Loose<T> = (options: Record<string, unknown>) => T;
 
 // The offline pack.
 interface Extras {
+  savedRegion?(): Promise<Response | undefined>;
   store(url: string, key?: string, init?: RequestInit, misses?: string[]): Promise<boolean>;
   put(key: string, body: ArrayBuffer, headers: Headers): Promise<void>;
   signal: AbortSignal;
@@ -151,11 +152,22 @@ export async function oceanPhase({put, signal, progress}: Pick<Extras, 'put' | '
 }
 
 /** savePack's `more`: this app's page and files (precache.json `v2`), the basemap manifest, the published shoreline, land-water and depth-contour files, the startup copies (#617), tiles and, last, the ocean phase. */
-export async function v2Pack({store, put, signal, progress}: Extras, id: string, bounds: number[], place: Parameters<typeof oceanPhase>[1],
+export async function v2Pack({store, put, signal, progress, savedRegion}: Extras, id: string, bounds: number[], place: Parameters<typeof oceanPhase>[1],
   captured?: readonly string[] | null) {
   const page = location.href, misses: string[] = [];
   // Publication metadata for this region still pending: no request until it settles, so an unpublished side file is never asked for.
-  const chartFiles = captured === undefined ? await captureChartFiles(id, signal) : captured;
+  let chartFiles = captured === undefined ? await captureChartFiles(id, signal) : captured;
+  if (savedRegion) {
+    const response = await savedRegion();
+    const config = await response?.json();
+    signal.throwIfAborted();
+    const files = chartFilesOf(config?.chart_files);
+    if (config?.id !== id || contourReferenceOf(config?.contour_reference, files) === 'invalid')
+      throw new Error('The region chart list changed or is incomplete. Saved regions are unchanged.');
+    // Use the files this pack will open, including an explicit empty list.
+    // A legacy config without a list keeps the original capture.
+    if (files) chartFiles = files;
+  }
   // The app's own page and files are mandatory: a pack without them cannot open offline, so a failure here throws and savePack keeps the older pack.
   const list = await fetch('/precache.json', {cache: 'no-cache', signal}).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
     .catch(error => { throw signal.aborted ? error : new Error(`the app files could not be listed (${error?.message ?? error}). Saved regions are unchanged.`); }) as {build?: unknown; v2?: {assets?: unknown; static?: unknown}} | null;
