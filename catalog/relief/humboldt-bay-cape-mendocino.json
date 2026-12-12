@@ -33,8 +33,8 @@
     "mask": "transparent-nodata"
   },
   "digest_root_sha256": "0228330e5251734ebde3891b5ab4e639b118c46a6430a8e631e44f963ada9862",
-  "envelope_sha256": "d8427c23c296d8af63fffc4049fac14e2b11c75642f7d5ea991e0107c744b13c",
-  "generation": "6858b6b0b4d4624491e6b21064d78c1d678983cfd930737af71678e67e044f4c",
+  "envelope_sha256": "31ab7687c3d3ed076913ad80c3a811b91d1f5dace2c463e18a06a63832c03881",
+  "generation": "b730c9ecee1c2a52e513703a6fcac05b5586376ae312afd83bb73f42e764211e",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -105,7 +105,7 @@
   },
   "private": false,
   "region": "humboldt-bay-cape-mendocino",
-  "release_sha256": "14cfbdd221f8d12f996fa96d0d808a504b9453c2d1521fa321543f6a79fae911",
+  "release_sha256": "16144a51a3cc5ed7dc7d22fe521853c37b8642b0191bae30b5c9f16dbbf01ed6",
   "schema": "sc-relief-pointer/1",
   "sha256": "2c4698a44120a140b0328a04c7389459b7458bef848e81e61b1ef7d2e93212b0",
   "sources": [
