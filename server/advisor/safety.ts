@@ -5,6 +5,15 @@ export const emergency = {
   es: 'Si estás en peligro inmediato, llama al 911 ahora. No puedo llamar a rescatistas ni enviar ayuda.',
 };
 
+// A mistaken review request must not replace first aid with a receipt or
+// make it wait for a database write. Keep only a complete instruction, never
+// arbitrary text following it (which could promise help or confirm a review).
+export function emergencyDuringReview(reply: string, language: Language): string | null {
+  if (/^call (?:9-?1-?1|an ambulance|emergency services)(?: now| immediately)?(?: and |[.!] )(?:start|begin|continue) CPR[.!]?$/i.test(reply)
+      || /^llama (?:al 911|a una ambulancia|a emergencias)(?: ahora| de inmediato)?(?: e |[.!] )inicia (?:la )?RCP[.!]?$/i.test(reply)) return reply;
+  return /\b(?:9-?1-?1|emergency services|emergencias|ambulances?|ambulancias?|CPR|RCP)\b/i.test(reply) ? emergency[language] : null;
+}
+
 // Fixed, conditional advice, not a forecast or a determination of where the caller is.
 // https://www.weather.gov/safety/ripcurrent-surviving and /safety/safeboating-during
 // https://www.weather.gov/tae/ripcurrentawareness (helping from shore)

@@ -529,32 +529,34 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
     rate: 'Call an ambulance. Start CPR at 100 to 120 compressions per minute.'};
   const withTool = {failed: 'Your case is in good hands.', 'write-error': "I've flagged this for the team.",
     saved: "I've flagged this for the team.", ignored: 'It is on their desk.', neutral: 'Thanks for letting me know.',
-    rescue: 'I called the Coast Guard.', advice: 'Call 911 yourself.'};
+    rescue: 'I called the Coast Guard.', advice: 'Call 911 yourself.',
+    cprSaved: unchanged.cpr, cprAborted: unchanged.rcp, cprFailed: 'Call 911 and start CPR.',
+    cprClaim: `${unchanged.cpr} Paramedics are on their way.`, cprExtra: `${unchanged.cpr} It is on their desk.`};
   for (const [mode, text] of Object.entries({...dispatchClaims, ...reviewClaims, ...unchanged, ...withTool})) {
     const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'},
       env: {ANTHROPIC_API_KEY: 'k', ADVISOR_WEB_INVITE: 'test'}});
-    const question = /ambulanc|paramedic|first responder/i.test(text) ? 'Someone collapsed on the pier and is not breathing.' : 'Please review a mistake on the boat page';
+    const question = /ambulanc|paramedic|first responder|CPR/i.test(text) ? 'Someone collapsed on the pier and is not breathing.' : 'Please review a mistake on the boat page';
     const m = inbound(sql, question, {status: 'queued'});
-    if (mode === 'write-error' || mode === 'ignored') sql.exec(`CREATE TEMP TRIGGER reject BEFORE INSERT ON advisor_reviews
+    if (['write-error', 'ignored', 'cprAborted'].includes(mode)) sql.exec(`CREATE TEMP TRIGGER reject BEFORE INSERT ON advisor_reviews
       BEGIN SELECT RAISE(${mode === 'ignored' ? 'IGNORE' : "ABORT, 'test error'"}); END`);
     const call = {status: 200, body: {stop_reason: 'tool_use', content: [{type: 'tool_use', name: 'escalate', id: 'review', input: {reason: 'complaint'}}]}};
     const answer = okTurn();
     answer.body.content[0].text = text;
     const api = fakeApi(mode in withTool ? [call, answer] : [answer]);
-    const fail = mode === 'failed' && tcase.mock.method(escalate, 'run', async () => { throw Error('offline'); });
+    const fail = ['failed', 'cprFailed'].includes(mode) && tcase.mock.method(escalate, 'run', async () => { throw Error('offline'); });
     const channel = createWebCollector();
     try {
       await quiet(() => runInline(env, m.id, {handler: engineHandler, channel, now: () => T0, engine: {fetcher: api.fetcher}}));
       assert.equal(api.remaining(), 0, mode);
       if (fail) assert.equal(api.requests[1].messages.at(-1).content[0].is_error, true);
       const open = sql.prepare("SELECT count(*) AS n FROM advisor_reviews WHERE ref_id=? AND status='open'").get(m.id).n;
-      assert.equal(open, Number(['saved', 'neutral', 'rescue', 'advice'].includes(mode)), mode);
+      assert.equal(open, Number(['saved', 'neutral', 'rescue', 'advice', 'cprSaved', 'cprClaim', 'cprExtra'].includes(mode)), mode);
       const replies = channel.replies.map(r => r.text);
-      assert.equal(replies.join(' ').includes(text), mode in unchanged, mode);
+      assert.equal(replies.join(' ').includes(text), mode in unchanged || ['cprSaved', 'cprAborted', 'cprFailed'].includes(mode), mode);
       assert.doesNotMatch(replies.join(' '), /flagged|pasé|called|on the way/i, mode);
       assert.equal(replies.includes(t('en', 'escalated')), ['saved', 'neutral'].includes(mode), mode);
       if (mode in reviewClaims || mode === 'failed') assert.match(replies.join(' '), /can't confirm/i, mode);
-      if (mode in dispatchClaims || mode === 'rescue' || mode === 'advice') assert.match(replies.join(' '), /call 911 now.*can't contact/i, mode);
+      if (mode in dispatchClaims || ['rescue', 'advice', 'cprClaim', 'cprExtra'].includes(mode)) assert.match(replies.join(' '), /call 911 now.*can't contact/i, mode);
     } finally { if (fail) fail.mock.restore(); channel.close(); sql.close(); }
   }
 });

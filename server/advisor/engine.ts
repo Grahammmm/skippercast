@@ -61,7 +61,7 @@ import {ANGLER_FLOWS, readShare} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
-import {claimedAction, emergency, previewReference, protectiveAction} from './safety.ts';
+import {claimedAction, emergency, emergencyDuringReview, previewReference, protectiveAction} from './safety.ts';
 // TA-A2: the advisory backstop on planning turns.
 import {leadsWithAdvisory} from './answers/planning.ts';
 // TA-S6: Instagram comments (a keyword's private reply, a question's public reply) and the DM "continue by text" line.
@@ -585,11 +585,11 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // the consumer hasn't written the review yet. Never acknowledge a fallback
   // review (timeout, rule guard), a failed call, or an unrelated action.
   const claim = claimedAction(reply);
-  const escalating = turn.toolsCalled.includes('escalate');
-  // A mistaken review request must not displace advice to get emergency help.
-  if (claim === 'dispatch' || ((claim || escalating) && /\b(?:9-?1-?1|emergency services|emergencias)\b/i.test(reply))) {
-    reply = emergency[language];
-  } else if (claim || escalating) {
+  const reviewing = claim === 'review' || turn.toolsCalled.includes('escalate');
+  const urgent = claim === 'dispatch' ? emergency[language] : reviewing && emergencyDuringReview(reply, language);
+  if (urgent) {
+    reply = urgent;
+  } else if (reviewing) {
     const review = turn.actions.find(a => a.type === 'review_open' && a.kind === 'conversation' && a.refId === message.id);
     const reason = review?.type === 'review_open' ? review.reason : null;
     if (!comment && !turn.advisory && turn.outcome === 'ok' && review?.type === 'review_open'
