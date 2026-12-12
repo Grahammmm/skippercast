@@ -470,7 +470,12 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
 dbTest('only a persisted conversation review gets a receipt; even success cannot dispatch help', async tcase => {
   const {createWebCollector} = await import('../server/advisor/channels/web.ts');
   const {escalate} = await import('../server/advisor/tools/escalate.ts');
-  for (const mode of ['missing', 'failed', 'write-error', 'saved', 'ignored', 'rescue', 'passive', 'es']) {
+  const noTool = {promise: 'I’ll call 911 for you.', ticket: 'I opened a support ticket.', passive: 'Help is on the way!',
+    es: 'Se lo pasé al equipo.', missing: "I've flagged this for the team."};
+  const withTool = {failed: 'Your case is in good hands.', 'write-error': "I've flagged this for the team.",
+    saved: "I've flagged this for the team.", ignored: 'It is on their desk.', neutral: 'Thanks for letting me know.',
+    rescue: 'I called the Coast Guard.', advice: 'Call 911 yourself.'};
+  for (const [mode, text] of Object.entries({...noTool, ...withTool})) {
     const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'},
       env: {ANTHROPIC_API_KEY: 'k', ADVISOR_WEB_INVITE: 'test'}});
     const m = inbound(sql, 'Please review a mistake on the boat page', {status: 'queued'});
@@ -478,8 +483,8 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
       BEGIN SELECT RAISE(${mode === 'ignored' ? 'IGNORE' : "ABORT, 'test error'"}); END`);
     const call = {status: 200, body: {stop_reason: 'tool_use', content: [{type: 'tool_use', name: 'escalate', id: 'review', input: {reason: 'complaint'}}]}};
     const answer = okTurn();
-    answer.body.content[0].text = ({rescue: 'I called the Coast Guard.', passive: 'Help is on the way!', es: 'Se lo pasé al equipo.'})[mode] ?? "I've flagged this for the team.";
-    const api = fakeApi(['missing', 'passive', 'es'].includes(mode) ? [answer] : [call, answer]);
+    answer.body.content[0].text = text;
+    const api = fakeApi(mode in noTool ? [answer] : [call, answer]);
     const fail = mode === 'failed' && tcase.mock.method(escalate, 'run', async () => { throw Error('offline'); });
     const channel = createWebCollector();
     try {
@@ -487,12 +492,13 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
       assert.equal(api.remaining(), 0, mode);
       if (fail) assert.equal(api.requests[1].messages.at(-1).content[0].is_error, true);
       const open = sql.prepare("SELECT count(*) AS n FROM advisor_reviews WHERE ref_id=? AND status='open'").get(m.id).n;
-      assert.equal(open, Number(['saved', 'rescue'].includes(mode)), mode);
+      assert.equal(open, Number(['saved', 'neutral', 'rescue', 'advice'].includes(mode)), mode);
       const replies = channel.replies.map(r => r.text);
+      assert.ok(!replies.join(' ').includes(text), mode);
       assert.doesNotMatch(replies.join(' '), /flagged|pasé|called|on the way/i, mode);
-      assert.equal(replies.includes(t('en', 'escalated')), mode === 'saved', mode);
-      if (mode === 'missing' || mode === 'failed') assert.match(replies.join(' '), /can't confirm/i);
-      if (mode === 'rescue' || mode === 'passive') assert.match(replies.join(' '), /call 911/i);
+      assert.equal(replies.includes(t('en', 'escalated')), ['saved', 'neutral'].includes(mode), mode);
+      if (['missing', 'ticket', 'failed', 'es'].includes(mode)) assert.match(replies.join(' '), /can't confirm/i, mode);
+      if (['rescue', 'passive', 'promise', 'advice'].includes(mode)) assert.match(replies.join(' '), /call 911 now.*can't contact/i, mode);
     } finally { if (fail) fail.mock.restore(); channel.close(); sql.close(); }
   }
 });

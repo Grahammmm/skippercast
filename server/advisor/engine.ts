@@ -574,16 +574,22 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   // the consumer hasn't written the review yet. Never acknowledge a fallback
   // review (timeout, rule guard), a failed call, or an unrelated action.
   const claim = claimedAction(reply);
-  if (claim === 'dispatch') {
+  const escalating = turn.toolsCalled.includes('escalate');
+  // A mistaken review request must not displace advice to get emergency help.
+  if (claim === 'dispatch' || (escalating && /\b(?:9-?1-?1|emergency services|emergencias)\b/i.test(reply))) {
     reply = emergency[language];
-  } else if (claim || (turn.toolsCalled.includes('escalate') && !reply)) {
+  } else if (claim || escalating) {
     const review = turn.actions.find(a => a.type === 'review_open' && a.kind === 'conversation' && a.refId === message.id);
+    const reason = review?.type === 'review_open' ? review.reason : null;
     if (!comment && !turn.advisory && turn.outcome === 'ok' && review?.type === 'review_open'
-        && (review.reason === 'complaint' || review.reason === 'needs_human')) {
+        && (reason === 'complaint' || reason === 'needs_human')) {
       review.acknowledge = language;
       return done([...actions, ...turn.actions], intent, {usage, model: settings.model});
     }
-    if (claim) reply = language === 'es' ? 'No puedo confirmar una revisión interna.' : "I can't confirm an internal review.";
+    // Do not trust a paraphrased receipt after a failed call, either.
+    if (reason === 'abuse') reply = t(language, 'abuse_stop');
+    else if (reason === 'prompt_injection' || reason === 'refused') reply = t(language, 'refusal');
+    else reply = language === 'es' ? 'No puedo confirmar una revisión interna.' : "I can't confirm an internal review.";
   }
   if (turn.outcome !== 'ok') {
     // A fifth tool_use, or the 30 s budget: the last text if any, else "let me check" and a review (04).
