@@ -67,7 +67,7 @@ export function claimedAction(reply: string): 'dispatch' | 'review' | null {
   const contacted = /\b(?:called|calling|contacted|contacting|notified|alerted|summoned|reached|responding|aware|informed|pinged|radioed|knows?|llame|llamado|avisados?|avise|contactado|alertado)\b/;
   const promise = /\b(?:(?:i|we)(?:'ll| will| can|'m going to|'re going to)? (?:call|contact|alert|notify|dispatch|send|request|flag|escalate|forward|file)|voy a (?:llamar|avisar|enviar)|llamare|avisare|enviare)\b/;
   const moving = /\b(?:en route|on (?:the|its|their|our) way|coming|headed|en camino|viene)\b/;
-  const aid = /\b(?:help|assistance|aid|rescue|ayuda|auxilio)\b/;
+  const aid = /\b(?:help|assistance|aid|rescue|ayuda|auxilio|sos|distress (?:signal|call))\b/;
   if (/\b(?:dispatched|dispatching|sent help|enviado ayuda|mandado ayuda)\b/.test(text)
       || (responders.test(text) && (promise.test(text) || contacted.test(text) || moving.test(text)))
       || (aid.test(text) && (promise.test(text) || moving.test(text) || /\b(?:sent|sending|requested|called for|enviamos|envie)\b/.test(text)))) return 'dispatch';

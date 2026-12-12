@@ -375,12 +375,13 @@ export async function runTurn(input: EngineInput): Promise<EngineResult> {
   let result = await answerTurn(input);
   // Commands, upload links and early exits can bypass the angler flow. A new
   // attachment supersedes the previous offer or credit question on every turn.
-  // Keep any replacement state the current turn has already requested.
+  // Safety replies also interrupt the offer. Keep any replacement state.
   const {contact, message, env, now} = input;
   if (message.direction === 'in' && message.contact_id === contact.id && message.channel !== 'instagram_comment' &&
-      mediaIds(message.media_json).length && !result.actions.some(a => a.type === 'share_state') &&
+      (result.intent === 'safety' || mediaIds(message.media_json).length) && !result.actions.some(a => a.type === 'share_state') &&
       env.DB && await readShare(env.DB, contact.id, now)) {
-    result = {...result, actions: [{type: 'share_state', state: null}, ...result.actions]};
+    const clear: Action = {type: 'share_state', state: null};
+    result = {...result, actions: result.intent === 'safety' ? [...result.actions, clear] : [clear, ...result.actions]};
   }
   return input.message.channel === 'instagram_dm' ? textNudge(input, result) : result;
 }
@@ -497,6 +498,12 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
     return done([...welcomeFirst(), ...languageUpdate, textAction(settings, link)], 'upload_link');
   }
 
+  // Private preview: after commands and caps, before a pending intake flow
+  // can mistake a short distress message for a name or photo credit.
+  const preview = web && webInviteOn(env);
+  const guidance = preview && protectiveAction(text, language);
+  if (guidance) return done([textAction(settings, guidance), ...languageUpdate], 'safety');
+
   // Stage 2: deterministic flows (not for a public comment, TA-S6).
   const flow: FlowContext = {env, contact, message, now, deps, signal, settings, language, text, media, db, carry: []};
   if (!comment) {
@@ -517,11 +524,6 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   if (!text) return done([...flow.carry], 'empty');
   // TA-I1: whatever a flow carried goes out before any Stage 3 answer.
   languageUpdate.push(...flow.carry.splice(0));
-
-  // Private preview: urgent advice must not wait for inference or a review write.
-  const preview = web && webInviteOn(env);
-  const guidance = preview && protectiveAction(text, language);
-  if (guidance) return done([...languageUpdate, textAction(settings, guidance)], 'safety');
 
   // Stage 3: the model turn.
   if (!env.ANTHROPIC_API_KEY) {
@@ -585,7 +587,7 @@ async function answerTurn(input: EngineInput): Promise<EngineResult> {
   const claim = claimedAction(reply);
   const escalating = turn.toolsCalled.includes('escalate');
   // A mistaken review request must not displace advice to get emergency help.
-  if (claim === 'dispatch' || (escalating && /\b(?:9-?1-?1|emergency services|emergencias)\b/i.test(reply))) {
+  if (claim === 'dispatch' || ((claim || escalating) && /\b(?:9-?1-?1|emergency services|emergencias)\b/i.test(reply))) {
     reply = emergency[language];
   } else if (claim || escalating) {
     const review = turn.actions.find(a => a.type === 'review_open' && a.kind === 'conversation' && a.refId === message.id);
