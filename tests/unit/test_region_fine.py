@@ -70,6 +70,50 @@ def test_dry_run_prints_exact_job_and_order_without_writes(prepared, capsys):
     assert sorted(str(p) for p in out.rglob('*')) == before
 
 
+def test_reuse_binds_a_different_mounted_sibling_in_every_phase(prepared, tmp_path, monkeypatch, capsys):
+    cfg = fine.Config()
+    cfg.backup_path = str(tmp_path)
+    cfg.is_mount = lambda path: path == str(tmp_path)
+    monkeypatch.setattr(fine, 'Config', lambda: cfg)
+    parent = tmp_path / 'seafloor-data-2'
+    out = parent / 'fine-new'
+    before = parent / 'fine-old/morro-bay/stages/tiles.public.json'
+    before.parent.mkdir(parents=True)
+    digest = pin(before, b'sealed')['sha256']
+    base = ['morro-bay', '--out', str(out), '--inputs', str(prepared[1]), '--fresh', '--dry-run']
+    flags = ['--reuse-tiles', 'fine-old', digest]
+    assert fine.main([*base, *flags]) == 3
+    base.extend(['--contour-set', 'm-v1'])
+    assert fine.main([*base, *flags]) == 0
+    jobs, _ = json.JSONDecoder().raw_decode(capsys.readouterr().out)
+    assert not out.exists()
+    for phase, job in zip(fine.PHASES, jobs, strict=True):
+        assert 'short' not in job
+        _, args = fine.rr.parse(job['argv'][2:])
+        assert args.through == phase
+        fine.rr.validate_tile_reuse(cfg, args, out)
+        extra = fine.rr.stage_extras(args, out)
+        assert extra['tiles'][-3:] == flags
+        assert '--reuse-tiles' not in extra['contours']
+    for folder in ('todo', 'running', 'done', 'failed'):
+        (tmp_path / folder).mkdir()
+    with pytest.raises(ValueError, match='--fresh'):
+        fine.advance(jobs, 'morro-bay', tmp_path)
+    saved = tmp_path / 'done/age2585-fine-morro-bay-tiles.20261211T000000.json'
+    saved.write_text(json.dumps({**jobs[0], 'rc': 0}))
+    assert fine.main(base) == 0
+    regular, _ = json.JSONDecoder().raw_decode(capsys.readouterr().out)
+    with pytest.raises(ValueError, match='receipt'):
+        fine.advance(regular, 'morro-bay', tmp_path)
+    assert fine.advance(jobs, 'morro-bay', tmp_path) == 'QUEUED contours'
+    (parent / 'fine-link').symlink_to(parent / 'fine-old')
+    for value in ('fine-link', 'fine-new', '../fine-old', str(parent / 'fine-old')):
+        assert fine.main([*base, '--reuse-tiles', value, digest]) == 3
+    before.write_bytes(b'changed')
+    assert fine.main([*base, *flags]) == 3
+    assert not out.exists()
+
+
 def test_metre_set_reaches_every_phase_and_is_part_of_receipt_identity(prepared, tmp_path, capsys):
     # A metre preview used to revert to feet when the envelope rebuilt its vectors.
     out, record, *_ = prepared
