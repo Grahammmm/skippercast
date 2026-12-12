@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Forecast skill · SkipperCast</title>
     <link rel="canonical" href="https://skippercast.com/skill" />
+    <meta name="description" content="See how SkipperCast compares wind and wave forecasts with buoy readings over 7 and 30 days, including when there is too little data to score." />
+    <!--PAGE_PREVIEW-->
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="app-icon.svg" />
     <link rel="stylesheet" href="../web/tokens.css" />
@@ -14,10 +16,12 @@
     <a class="skip-link" href="#skill-content" data-i18n="skill.skip">Skip to forecast skill</a>
     <header>
       <a class="brand" href="./">SkipperCast</a>
-      <nav aria-label="Public information" data-i18n-aria="status.nav.public"><a href="./" data-i18n="status.nav.map">Back to the map</a><a href="/status" data-i18n="status.heading">Data status</a><a href="/methodology" data-i18n="status.nav.methods">Methods</a><a href="/about" data-i18n="status.nav.about">About</a></nav>
+      <nav aria-label="Public information" data-i18n-aria="status.nav.public"><a href="./" data-i18n="status.nav.map">Back to the map</a><a href="/status" data-i18n="status.heading">Data status</a><a href="/methodology" data-i18n="status.nav.methods">Methods</a><a href="/about" data-i18n="status.nav.about">About</a><a href="/coverage" data-i18n="status.nav.coverage">Coverage map</a><a href="/about#cost" data-i18n="status.nav.cost">Cost and accounts</a><a href="/privacy" data-i18n="status.nav.privacy">Privacy</a></nav>
     </header>
     <main id="skill-content">
       <h1 data-i18n="skill.heading">Forecast skill</h1>
+      <h2 data-i18n="skill.question">What counts as a forecast miss?</h2>
+      <p data-i18n="skill.answer">A forecast misses when it falls outside the margin shown for that measurement. A missing buoy reading leaves a gap and does not count as a miss.</p>
       <p data-i18n="skill.intro">
         How often our forecast was close to what a buoy then measured, for the
         buoys that stand in for each port. A forecast counts as right when it
@@ -29,7 +33,7 @@
         runs) it reads &ldquo;not enough data yet&rdquo; and shows no percentage.
       </p>
       <div id="skill-rows"><p data-i18n="skill.loading">Loading the published scorecard…</p></div>
-      <noscript><p>This page reads the published scorecard in your browser and needs JavaScript. <span lang="es">Esta página consulta el registro de aciertos publicado en tu navegador y necesita JavaScript.</span></p></noscript>
+      <noscript><p><a href="/data/forecast-skill.json">Open the published scorecard (JSON)</a>. The interactive table needs JavaScript. <span lang="es">Esta página consulta el registro de aciertos publicado en tu navegador y necesita JavaScript.</span></p></noscript>
       <h2 data-i18n="skill.unscoredHeading">Not scored yet</h2>
       <p data-i18n="skill.unscored">
         Swell period and water temperature are not scored yet. Neither is checked

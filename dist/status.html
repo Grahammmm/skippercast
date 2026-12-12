@@ -6,6 +6,7 @@
     <title>Data status · SkipperCast</title>
     <link rel="canonical" href="https://skippercast.com/status" />
     <meta name="description" content="Check when SkipperCast’s published data sources last updated and which sources are outside their expected intervals." />
+    <!--PAGE_PREVIEW-->
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="app-icon.svg" />
     <link rel="stylesheet" href="../web/tokens.css" />
@@ -15,20 +16,22 @@
     <a class="skip-link" href="#status-content" data-i18n="status.skip">Skip to data status</a>
     <header>
       <a class="brand" href="./">SkipperCast</a>
-      <nav data-i18n-aria="status.nav.public" aria-label="Public information"><a href="./" data-i18n="status.nav.map">Back to the map</a><a href="/sources" data-i18n="status.nav.sources">Sources</a><a href="/methodology" data-i18n="status.nav.methods">Methods</a><a href="/about" data-i18n="status.nav.about">About</a></nav>
+      <nav data-i18n-aria="status.nav.public" aria-label="Public information"><a href="./" data-i18n="status.nav.map">Back to the map</a><a href="/sources" data-i18n="status.nav.sources">Sources</a><a href="/methodology" data-i18n="status.nav.methods">Methods</a><a href="/about" data-i18n="status.nav.about">About</a><a href="/about#cost" data-i18n="status.nav.cost">Cost and accounts</a><a href="/privacy" data-i18n="status.nav.privacy">Privacy</a></nav>
     </header>
     <main id="status-content">
       <h1 data-i18n="status.heading">Data status</h1>
+      <h2 data-i18n="status.question">How fresh are the map layers?</h2>
+      <p data-i18n="status.answer">Compare the last successful update with the interval for that source. A recent download can still contain an older observation, so check the time beside the reading.</p>
       <p data-i18n-lead="status.intro">
         When a layer is missing or looks old, this page shows whether the data
         behind it was published on time. Each row is the last successful publish
         of a data source, how long it may go without one, and whether it is inside
         that time. Checked in your browser at <span id="status-checked">…</span>.
       </p>
-      <p><a data-i18n="status.nav.coverage" href="/coverage.html">Coverage map</a></p>
+      <p><a data-i18n="status.nav.coverage" href="/coverage">Coverage map</a></p>
       <p><a href="/skill" data-i18n="status.nav.skill">Forecast skill: how often our forecast was right</a></p>
       <div id="status-rows"><p data-i18n="status.loading">Loading the published feeds…</p></div>
-      <noscript><p>This page reads the published feeds in your browser and needs JavaScript. <span lang="es">Esta página consulta las fuentes publicadas en tu navegador y necesita JavaScript.</span></p></noscript>
+      <noscript><p><a href="/report">Check the coastal report and its source times</a>. The feed table needs JavaScript. <span lang="es">Esta página consulta las fuentes publicadas en tu navegador y necesita JavaScript.</span></p></noscript>
       <h2 data-i18n="status.notShown">What this page does not show</h2>
       <p data-i18n="status.notShownIntro">
         These sources have no freshness row. The freshness check does not watch

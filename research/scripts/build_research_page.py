@@ -6,13 +6,14 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 
 def _link(m):
-    target=m.group(2);scheme=re.match(r'([A-Za-z][A-Za-z0-9+.-]*):',target)
+    target = re.sub(r'^data-sources\.md(?=[#?]|$)', '/sources', m.group(2))
+    scheme=re.match(r'([A-Za-z][A-Za-z0-9+.-]*):',target)
     bad=target!=target.strip() or any(ord(c)<32 or ord(c)==127 for c in target)
     ok=not bad and (scheme.group(1).lower()=='https' if scheme else target[:2].replace('\\','/')!='//')
     return f'<a href="{target}">{m.group(1)}</a>' if ok else m.group(1)
 
 def inline(text):
-    text=html.escape(text).replace('data-sources.md','sources.html')
+    text=html.escape(text)
     text=re.sub(r'`([^`]+)`',r'<code>\1</code>',text)
     text=re.sub(r'\*\*([^*]+)\*\*',r'<strong>\1</strong>',text)
     return re.sub(r'\[([^\]]+)\]\(([^)]+)\)',_link,text)
@@ -43,11 +44,16 @@ def render(markdown_text):
             while i<len(lines) and lines[i].strip() and not lines[i].startswith(('#','|','- ')):line+=' '+lines[i];i+=1
             out.append('<p>'+inline(line)+'</p>')
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-      '<title>Species & ocean research · SkipperCast</title><link rel="canonical" href="https://skippercast.com/species-research.html" /><meta name="color-scheme" content="dark"><link rel="icon" href="app-icon.svg">'
+      '<title>Species & ocean research · SkipperCast</title><link rel="canonical" href="https://skippercast.com/species-research.html" />\n'
+      '    <meta name="description" content="How bottom habitat, sea state and fishing methods shape the search for Central California species, and what the evidence cannot predict." />\n'
+      '    <!--PAGE_PREVIEW-->\n'
+      '    <meta name="color-scheme" content="dark"><link rel="icon" href="app-icon.svg">'
       '<!-- FE-61 part 2: the v2 tokens and the readable pages\' sheet (FE-86), as sources.html. -->'
       '<link rel="stylesheet" href="../web/tokens.css"><link rel="stylesheet" href="coast-readable.css"></head>'
       '<body class="coast-readable"><a class="skip-link" href="#content">Skip to content</a><header><a class="brand" href="./">SkipperCast</a>'
-      '<nav aria-label="Public information"><a href="/map">Back to the map</a><a href="/sources">Sources &amp; methods</a></nav></header>'
+      '<nav aria-label="Public information"><a href="/map">Back to the map</a><a href="/sources">Sources &amp; methods</a>'
+      '<a href="/methodology">Methods</a><a href="/coverage">Coverage map</a>'
+      '<a href="/about#cost">Cost and accounts</a><a href="/privacy">Privacy</a></nav></header>'
       '<main id="content">'+'\n'.join(out)+'</main></body></html>')
 
 def main(argv):

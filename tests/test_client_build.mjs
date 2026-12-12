@@ -11,7 +11,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {buildClient, copyReliefPointers, copyStatic, glyphVersion, hashName, IMMUTABLE_ASSETS, IMMUTABLE_GLYPHS, REVALIDATE, SAFETY_FILES, STATIC_DATA, STATIC_MAX_AGE_S, STATIC_SWR_S, versionGlyphs} from '../scripts/client-build.mjs';
-import {BUILD_PLACEHOLDER} from '../scripts/precache.mjs';
+import {BUILD_PLACEHOLDER, installAssets} from '../scripts/precache.mjs';
 import {GLYPH_VERSION} from '../web/map/style.ts';
 import {dropMaplibreLogo, MAPLIBRE_CSS, STATIC_REF} from '../vite.config.mjs';
 
@@ -363,6 +363,16 @@ test('check_client fails when the v2 app entry statically imports three (FE-71)'
   }
 });
 
+test('a shared lazy dependency stays available when admin-only files load on visit', () => {
+  const manifest = {
+    'admin.html': {isEntry: true, file: 'assets/admin.1234567890.js', imports: ['shared']},
+    'status.html': {isEntry: true, file: 'assets/status.1234567890.js', dynamicImports: ['shared']},
+    shared: {file: 'assets/shared.1234567890.js'},
+  };
+  const files = Object.values(manifest).map(entry => entry.file.slice('assets/'.length));
+  assert.deepEqual(installAssets(manifest, files), ['/assets/shared.1234567890.js', '/assets/status.1234567890.js']);
+});
+
 test('the real site builds and passes the client check (static data directories skipped)', async () => {
   const out = await mkdtemp(join(tmpdir(), 'client-real-'));
   const keep = name => !['data', 'regions', 'downloads', 'tiles'].includes(name);
@@ -378,6 +388,15 @@ test('the real site builds and passes the client check (static data directories 
     assert.ok(manifest[key] && !first.has(key) && all.has(key), `${key} loads on use, not with /map`);
   const precache = JSON.parse(await readFile(join(out, 'precache.json'), 'utf8'));
   assert.ok(precache.v2.assets.includes(`/${manifest['../web/trip-runtime.ts'].file}`), 'a saved pack can open the planner offline');
+  const admin = manifest['admin.html'];
+  assert.ok(!precache.assets.includes('/' + admin.file));
+  assert.ok((await readFile(join(out, `admin.${buildId}.html`), 'utf8')).includes(admin.file));
+  const coverage = await readFile(join(out, `coverage.${buildId}.html`), 'utf8');
+  const index = JSON.parse(await readFile(join(DIST, 'regions/index.json'), 'utf8'));
+  const paths = [...coverage.matchAll(/href="\/map\?region=([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(paths.sort(), index.regions.map(r => r.id).sort());
+  assert.match(coverage, /Preview \(not fully reviewed/);
+  assert.doesNotMatch(coverage, /data-depth-region|COVERAGE_LIST|Loading the region/);
   // R4-SC-08: the real glyphs ship under GLYPH_VERSION (kept a year) and unversioned (unchanged); a pack stores the versioned ones.
   const glyphs = ['0-255', '8192-8447'].map(range => `/basemap/glyphs/v/${GLYPH_VERSION}/dm-sans-medium/${range}.pbf`);
   assert.deepEqual(precache.v2.static, glyphs);

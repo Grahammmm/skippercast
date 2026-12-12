@@ -101,8 +101,56 @@ test('discovery_keeps_private_and_alias_urls_out', () => {
 // byte for byte, the sitemap's exact URL list, and the robots and canonical tags of a fixed page list.
 // Any change to these files fails here until the snapshot changes in the same, reviewed PR.
 // To accept a deliberate change: SEARCH_SURFACE_UPDATE=1 node --test tests/test_site_discovery.mjs
-const SURFACE_PAGES = ['landing', 'sources', 'status', 'coverage', 'skill', 'licenses', 'species-research', 'app', 'admin', 'chat', 'my-data', 'upload'];
+const SURFACE_PAGES = ['landing', 'sources', 'status', 'coverage', 'skill', 'licenses', 'species-research', 'commercial-ais', 'coast-readable', 'app', 'admin', 'chat', 'my-data', 'upload'];
 const SERVER_PAGES = ['/report', '/about', '/methodology'];
+
+// A secondary host or a shared map URL must never leak into a canonical, link
+// preview or breadcrumb. Compare the emitted values with what a reader sees.
+test('each public page has one consistent answer, address and link preview without scripts', async () => {
+  globalThis.REGIONS = {};
+  globalThis.DEPLOYMENT = {allowed_origins: [ORIGIN]};
+  const {serveCoastPage} = await import('../server/coast-pages.ts');
+  const {publicPreview} = await import('../scripts/client-build.mjs');
+  const {sitemap} = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
+  const plain = s => s.replaceAll('&amp;', '&').replaceAll('&#39;', "'");
+  const titles = new Set(), descriptions = new Set();
+  for (const url of sitemap) {
+    const path = new URL(url).pathname;
+    const file = path === '/' ? 'landing.html' : path.slice(1) + (path.endsWith('.html') ? '' : '.html');
+    const page = SERVER_PAGES.includes(path)
+      ? await (await serveCoastPage(new Request('https://alternate.example' + path + '?region=unknown&target=example'), {
+          template: read('coast-readable.html'), regions: {}, publicOrigin: 'https://alternate.example',
+          fetcher: async () => { throw Error('offline'); },
+        })).text()
+      : publicPreview(read(file));
+    const title = plain(page.match(/<title>([^<]+)<\/title>/)[1]);
+    const [description] = meta(page, 'name', 'description');
+    assert.ok(description && description.length <= 170 && !descriptions.has(description), path);
+    assert.ok(title && !titles.has(title), path);
+    titles.add(title); descriptions.add(description);
+    assert.deepEqual(canonical(page), [url]);
+    assert.deepEqual(meta(page, 'property', 'og:url'), [url]);
+    assert.deepEqual(meta(page, 'property', 'og:title').map(plain), [title]);
+    assert.deepEqual(meta(page, 'property', 'og:description'), [description]);
+    assert.doesNotMatch(head(page), /alternate\.example|target=example|noindex/);
+    assert.match(page, /<h2\b[^>]*>[^<]+\?<\/h2>\s*<p[ >]/, path);
+    for (const dest of ['/coverage', '/methodology', '/privacy', '/about#cost']) {
+      assert.ok(page.includes(`href="${dest}"`) || page.includes(`href="${dest}?`), `${path} → ${dest}`);
+    }
+    assert.doesNotMatch(page, /href="\/?(?:sources|privacy|coverage|status|skill)\.html"/);
+    if (path === '/about') assert.match(page, /id="cost".*map and forecasts are free.*without an account/i);
+    if (path === '/') continue; // WebSite and Organization checked above.
+    const heading = plain(page.match(/<h1\b[^>]*>([^<]+)<\/h1>/)[1]);
+    const ld = JSON.parse(page.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+    assert.deepEqual([ld['@context'], ld['@type'], ld.name, ld.url, ld.inLanguage],
+      ['https://schema.org', 'WebPage', heading, url, 'en']);
+    assert.equal(ld.breadcrumb['@type'], 'BreadcrumbList');
+    assert.deepEqual(ld.breadcrumb.itemListElement, [
+      {'@type': 'ListItem', position: 1, name: 'SkipperCast', item: ORIGIN + '/'},
+      {'@type': 'ListItem', position: 2, name: heading, item: url},
+    ]);
+  }
+});
 
 async function searchSurface() {
   const pages = {};
