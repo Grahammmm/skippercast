@@ -76,13 +76,26 @@ function seasonText(row: RuleRow, copy: PageCopy, language: PageLanguage): strin
 }
 const jurisdictionName = (id: string): string => { const coast = COASTS.find(c => `california-${c.id}` === id); return coast?.name ?? id; };
 
+type PageRule = {row: RuleRow & {import_origin?: string | null}; group: boolean};
+const pendingImport = ({row}: PageRule) => row.status === 'review' && row.import_origin === 'ca-rules-2026';
+
+/** Two sections of the California code can share the same host and area. */
+function sourceLabel(url: string, copy: PageCopy, date: string | null, language: PageLanguage): string {
+  const host = url.split('/')[2] || copy.source;
+  const section = url.match(/\/(\d+-CCR-[\d.]+)$/)?.[1];
+  const name = section ? `${host} · ${section}` : host;
+  return date ? copy.sourceChecked(name, longDate(date, language)) : name;
+}
+
 /** Active and review rows of every jurisdiction for the key (and its group), the default region's jurisdiction first, never retired. */
-export async function speciesRules(db: D1Database, key: string, firstJurisdiction: string | null): Promise<{row: RuleRow; group: boolean}[]> {
+export async function speciesRules(db: D1Database, key: string, firstJurisdiction: string | null): Promise<PageRule[]> {
   const {species, group} = ruleKeys(key), keys = [...species, ...group];
   const marks = keys.map(() => '?').join(',');
+  // This is the curated rules catalog. A row cap before resolving each
+  // jurisdiction can hide a specific restriction behind its group rows.
   const rows = (await db.prepare(`SELECT * FROM advisor_rules WHERE species_key IN (${marks}) AND status IN ('active','review')
-      ORDER BY CASE WHEN jurisdiction=? THEN 0 ELSE 1 END, jurisdiction, CASE WHEN region='*' THEN 1 ELSE 0 END, region, species_key, species_label LIMIT 80`)
-    .bind(...keys, firstJurisdiction ?? '').all<RuleRow>()).results;
+      ORDER BY CASE WHEN jurisdiction=? THEN 0 ELSE 1 END, jurisdiction, CASE WHEN region='*' THEN 1 ELSE 0 END, region, species_key, species_label`)
+    .bind(...keys, firstJurisdiction ?? '').all<PageRule['row']>()).results;
   // Prefer own-species rows independently in each jurisdiction; keep the group's
   // rows only where that jurisdiction has no own rows. Filtering preserves SQL order.
   const ownJurisdictions = new Set(rows.filter(r => species.includes(r.species_key)).map(r => r.jurisdiction));
@@ -90,13 +103,36 @@ export async function speciesRules(db: D1Database, key: string, firstJurisdictio
     .map(row => ({row, group: !species.includes(row.species_key)}));
 }
 
-function rulesCard(rules: {row: RuleRow; group: boolean}[], copy: PageCopy, language: PageLanguage, today: string, now: number, reminder?: Html): Html {
-  const groups = new Map<string, {row: RuleRow; group: boolean}[]>();
-  for (const r of rules) { const g = groups.get(r.row.jurisdiction) ?? []; g.push(r); groups.set(r.row.jurisdiction, g); }
+function rulesCard(rules: PageRule[], copy: PageCopy, language: PageLanguage, today: string, now: number, reminder?: Html): Html {
+  const groups = new Map<string, PageRule[]>();
+  // The private import includes multiple provisional rows per source and area.
+  // Until confirmed, link to the dated source without repeating draft limits or notes.
+  const pending = new Map<string, {url: string; date: string | null; areas: Set<string>}>();
+  for (const rule of rules) {
+    const {row} = rule;
+    if (pendingImport(rule)) {
+      const date = ruleReviewDate(row, today, now), url = row.source_url;
+      const key = JSON.stringify([url, date]);
+      const entry = pending.get(key) ?? {url, date, areas: new Set<string>()};
+      entry.areas.add(jurisdictionName(row.jurisdiction));
+      pending.set(key, entry);
+    } else {
+      const list = groups.get(row.jurisdiction) ?? [];
+      list.push(rule);
+      groups.set(row.jurisdiction, list);
+    }
+  }
+  const map = html`<a href="https://wildlife.ca.gov/OceanSportfishMap">${copy.checkRulesMap}</a>`;
+  const names = new Intl.ListFormat(language);
   return html`<section class="adv-card" id="rules" aria-labelledby="rules-title">
 <h2 id="rules-title">${copy.rulesHeading}</h2>
 ${reminder}
-${rules.length ? [...groups].map(([jurisdiction, list]) => html`<h3>${copy.regionRule(jurisdictionName(jurisdiction))}</h3>
+${pending.size ? html`<p class="adv-warn"><strong>${copy.underReview}</strong> · ${map}</p>
+<details><summary>${copy.sourcesHeading}</summary>
+<ul class="adv-list adv-sources">${[...pending.values()].map(({url, date, areas}) => html`<li>
+<a href="${url}" rel="noopener">${sourceLabel(url, copy, date, language)} · ${names.format(areas)}</a></li>`)}
+</ul></details>` : ''}
+${groups.size ? [...groups].map(([jurisdiction, list]) => html`<h3>${copy.regionRule(jurisdictionName(jurisdiction))}</h3>
 ${list.map(({row, group}) => {
     const reviewed = ruleReviewDate(row, today, now);
     const season = seasonText(row, copy, language);
@@ -117,7 +153,7 @@ ${list.map(({row, group}) => {
 ${stale ? html`<p class="adv-warn">${copy.underReviewNote}</p>` : ''}
 <dl class="adv-facts">${facts.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
 </article>`;
-  })}`) : reminder ? '' : html`<p>${copy.rulesNone} <a href="https://wildlife.ca.gov/OceanSportfishMap">${copy.checkRulesMap}</a></p>`}
+  })}`) : reminder || pending.size ? '' : html`<p>${copy.rulesNone} ${map}</p>`}
 </section>`;
 }
 
@@ -219,7 +255,7 @@ ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title
 </section>` : ''}`;
   const hasReports = catches.length > 0;
   return layout({language, kind: 'species', path: `/species/${key}`, title: `${release ? copy.releaseTitle(name) : copy.speciesTitle(name, hasReports)} · SkipperCast`,
-    description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : copy.speciesDescription(name, applicable.length > 0, hasReports),
+    description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : copy.speciesDescription(name, applicable.some(rule => !pendingImport(rule)), hasReports),
     about: {type: 'Thing', name, ...(page.names[language === 'es' ? 'en' : 'es'] ? {alternateName: page.names[language === 'es' ? 'en' : 'es']} : {})},
     crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
 }
