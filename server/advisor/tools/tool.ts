@@ -15,6 +15,7 @@ export interface ToolContext {
   registrationActionTaken?: boolean;  // one registration per incoming message
   language: Language; settings: AdvisorSettings; now: number;
   /** Shared across tool rounds for this single message. */
+  profileActionTaken?: boolean;
   phoneActionTaken?: boolean;
 }
 export interface ToolOutput {result: unknown; actions?: Action[]}

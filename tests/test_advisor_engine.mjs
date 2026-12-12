@@ -382,6 +382,25 @@ test('fixtures: every recorded case is complete', () => {
   for (const name of names) { const f = engineFixture(name); assert.ok(f._source && f.description && f.message !== undefined && f.exchanges.length && f.expect, name); }
 });
 
+dbTest('profile dispatch across model rounds saves only the name in this message, once', async () => {
+  const {sql, env} = setup({env: {ANTHROPIC_API_KEY: 'offline'}});
+  seen(sql);
+  inbound(sql, 'Call me Rae', {ago: 60, status: 'done'});
+  const use = (id, display_name) => ({type: 'tool_use', name: 'update_profile', id, input: {display_name}});
+  const reply = (content, stop_reason = 'tool_use') => ({status: 200, body: {content, stop_reason}});
+  const api = fakeApi([
+    reply([use('older', 'Rae'), use('now', 'Sol')]),
+    reply([use('again', 'Sol')]),
+    reply([{type: 'text', text: 'Thanks, Sol.'}], 'end_turn'),
+  ]);
+  const {value: result} = await quiet(() => run(env, contactRow(sql), inbound(sql, 'Call me Sol'), {fetcher: api.fetcher}));
+  const edits = result.actions.filter(a => a.type === 'contact_update' && a.fields?.display_name);
+  assert.deepEqual(edits, [{type: 'contact_update', fields: {display_name: 'Sol'}}]);
+  assert.equal(api.remaining(), 0);
+  const results = api.requests.slice(1).flatMap(r => r.messages.at(-1).content.filter(b => b.type === 'tool_result'));
+  assert.deepEqual(results.map(b => [b.tool_use_id, Boolean(b.is_error)]), [['older', true], ['now', false], ['again', true]]);
+});
+
 for (const file of engineFixtures) {
   const name = file.replace(/\.json$/, '');
   dbTest(`model turn: ${name}`, async () => {

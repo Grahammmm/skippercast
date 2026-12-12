@@ -17,6 +17,7 @@ import {PHONE_TOOLS, phoneRequested} from './phone-intent.ts';
 export {NOT_BUILT, stubTool} from './tool.ts';
 export type {AdvisorTool, ToolAudience, ToolContext, ToolOutput} from './tool.ts';
 import {updateProfile} from './update_profile.ts';
+import {profileRequested} from './profile-intent.ts';
 import {escalate} from './escalate.ts';
 import {sendUploadLink} from './send_upload_link.ts';
 import {sendContactCard} from './send_contact_card.ts';
@@ -90,7 +91,11 @@ export async function dispatchTool(name: string, input: unknown, ctx: ToolContex
       const command = name === 'add_crew' ? 'Add crew' : name === 'remove_crew' ? 'Remove crew' : 'Text me at';
       return {result: {error: `No action taken. Ask for "${command}" and one number together. Never repeat a number.`}, isError: true};
     }
+    if (name === 'update_profile' && !profileRequested(args, ctx)) {
+      return {result: {error: 'No profile change. Ask for a direct preference such as “Call me …” or “My home port is …”.'}, isError: true};
+    }
     const out = await tool.run(args, ctx);
+    if (name === 'update_profile' && out.actions?.length) ctx.profileActionTaken = true;
     if (phoneTool && out.actions?.length) ctx.phoneActionTaken = true;
     return {...out, isError: false};
   } catch (error) {

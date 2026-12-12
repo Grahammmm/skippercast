@@ -48,6 +48,15 @@ for (const [group, g] of Object.entries(PLAYBOOK.region_groups)) for (const r of
 /** The region group (North, Central, South) a region id belongs to, or null for a region the playbook does not list. */
 export const regionGroup = (region: string | null | undefined): string | null => (region && GROUP_OF.get(region)) || null;
 
+/** A single fishing preference, including the Spanish terms used in profile answers. */
+export function exactMode(answer: string): string | null {
+  const words = fold(answer);
+  const spanish: Record<string, string> = {muelle: 'pier', orilla: 'shore', 'barco privado': 'private_boat'};
+  const matches = MODE_IDS.filter(id => fold(id) === words || spanish[words] === id ||
+    PLAYBOOK.modes[id]!.words.some(word => fold(word) === words));
+  return matches.length === 1 ? matches[0]! : null;
+}
+
 /** A mode id from a mode id or the person's words ("spearfishing", "off the pier"), longest word first; null when none matches. */
 export function modeFrom(text: string | null | undefined): string | null {
   const raw = String(text ?? '').trim().toLowerCase();
