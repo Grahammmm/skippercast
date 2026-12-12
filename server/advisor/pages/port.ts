@@ -12,22 +12,21 @@ import {seasonOpen} from '../answers/reports.ts';
 import {portWeather, type Ride} from './port-weather.ts';
 import {ndbcStationURL, tidePredictionURL} from '../../../web/station-label.ts';
 import {targetSpecies} from '../answers/confidence.ts';
-import {resolveSpecies} from '../answers/resolve.ts';
-import {PROTECTED} from '../vision/species.ts';
-import {regionConfig} from '../data/regions.ts';
-import {lookupRules} from '../answers/rules.ts';
-import {addDays, localDate, daysBetween, realDate} from '../answers/time.ts';
+import {jurisdictionFor, regionConfig} from '../data/regions.ts';
+import {rulesFor, type RuleRow} from '../data/records.ts';
+import {isStale, ruleKeys} from '../answers/rules.ts';
+import {addDays, localDate, realDate} from '../answers/time.ts';
 import {portName, portRegion, PORT_IDS} from '../links.ts';
-import {html, layout, copyFor, countLines} from './render.ts';
+import {html, layout, copyFor} from './render.ts';
+import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
 import type {SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
 import type {PageLanguage, RuleState} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
 
-export const PORT_REPORT_DAYS = 14;
+export const PORT_REPORT_DAYS = PAGE_CATCH_DAYS;
 export const PORT_MAX_AGE = 300;          // 08: edge 5 min
 const PAGES = speciesPages.species as Record<string, {names: {en: string; es: string}}>;
-const RELEASE_ONLY = new Set(PROTECTED.filter(p => p.must_release).map(p => p.key));
 const COASTS = coasts.regions as {id: string; name: string; packages: string[]; targets: string[]}[];
 
 /** The ports a page exists for: catalog ports whose region manifest is built (draft regions are not). */
@@ -55,13 +54,21 @@ export function portSpeciesKeys(regionId: string): string[] {
   return out;
 }
 
-/** Today's season state for one species in a region: stale rows are "under review", no row "check the rules". */
-export async function ruleState(db: D1Database, region: string, key: string, date: string, now: number): Promise<RuleState> {
-  const rows = await lookupRules(db, {region, speciesKey: key, now});
-  const own = rows.filter(r => r.applies_as === 'species');
-  const applicable = own.length ? own : rows;
+/** Read all season chips together. A species' own rows take precedence over
+ * its parent group, independently of what else is shown at the port. */
+export async function portSeasons(db: D1Database, region: string, targets: string[], date: string, now: number): Promise<RuleState[]> {
+  const sets = targets.map(ruleKeys);
+  const keys = [...new Set(sets.flatMap(({species, group}) => [...species, ...group]))];
+  const rows = await rulesFor(db, {keys, region, jurisdiction: jurisdictionFor(region)});
+  return sets.map(({species, group}) => {
+    const own = rows.filter(row => species.includes(row.species_key));
+    return ruleState(own.length ? own : rows.filter(row => group.includes(row.species_key)), date, now);
+  });
+}
+
+function ruleState(applicable: RuleRow[], date: string, now: number): RuleState {
   if (!applicable.length) return 'unknown';
-  if (applicable.some(r => r.stale || !ruleReviewDate(r, date, now) || !realDate(r.review_due))) return 'review';
+  if (applicable.some(r => isStale(r, date) || !ruleReviewDate(r, date, now) || !realDate(r.review_due))) return 'review';
   const seasons = new Set(applicable.map(row => {
     if (row.bag_limit === 0) return false;
     const {season_open: open, season_close: close} = row;
@@ -76,18 +83,10 @@ export async function ruleState(db: D1Database, region: string, key: string, dat
 }
 
 async function recentSpecies(db: D1Database, port: string, date: string, language: PageLanguage) {
-  const {results} = await db.prepare(`SELECT r.counts_json,r.report_date FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id
-      WHERE r.port=? AND r.status='published' AND r.verified=1 AND b.status='verified' AND r.source IN ('text','count-board')
-      AND r.report_date>=? AND r.report_date<=? ORDER BY r.report_date DESC, r.published_at DESC, r.id LIMIT 60`)
-    .bind(port, addDays(date, 1 - PORT_REPORT_DAYS), date).all<{counts_json: string; report_date: string}>();
+  const lines = await pageCatches(db, [port], addDays(date, 1 - PORT_REPORT_DAYS), date);
   const species = new Map<string, {key: string; name: string; age: number}>();
-  for (const report of results) for (const c of countLines(report.counts_json)) {
-    // Intake files individual rockfish under their group. A protected
-    // release cannot be the reason for recommending the group.
-    if (RELEASE_ONLY.has(c.species_key) || RELEASE_ONLY.has(resolveSpecies(c.label)?.key ?? '')) continue;
-    const page = Object.hasOwn(PAGES, c.species_key) ? PAGES[c.species_key] : undefined;
-    if (page && !species.has(c.species_key) && realDate(report.report_date) && [c.kept, c.released].some(n => n !== null && Number.isInteger(n) && n > 0))
-      species.set(c.species_key, {key: c.species_key, name: page.names[language], age: daysBetween(report.report_date, date)});
+  for (const {key, age} of lines) {
+    if (Object.hasOwn(PAGES, key) && !species.has(key)) species.set(key, {key, name: PAGES[key]!.names[language], age});
   }
   return [...species.values()];
 }
@@ -105,7 +104,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const keys = portSpeciesKeys(regionId);
   const [catches, states, weather] = await Promise.all([
     recentSpecies(db, id, date, language),
-    Promise.all(keys.map(key => ruleState(db, regionId, key, date, now))),
+    portSeasons(db, regionId, keys, date, now),
     portWeather(region, id, date, now, deps),
   ]);
   const {blocks, warnings, feels, low, water, next, airF, airAt, comfort, coming} = weather;

@@ -21,9 +21,9 @@ globalThis.ADVISOR_ASSETS = {'advisor/tokens.css': '/assets/tokens.fedcba9876.cs
 const {default: worker} = await import('../server/index.ts');
 const {pagesDeps, pageCacheKey} = await import('../server/routes/advisor.ts');
 const {html, raw, escapeHtml, jsonLd, pageLanguage} = await import('../server/advisor/pages/render.ts');
-const {portPage, portSpeciesKeys, ruleState} = await import('../server/advisor/pages/port.ts');
+const {portPage, portSpeciesKeys, portSeasons} = await import('../server/advisor/pages/port.ts');
 const {SPECIES_PAGE_KEYS, speciesPageKey, pageSafe} = await import('../server/advisor/pages/species.ts');
-const {bumpPagesVersion} = await import('../server/advisor/intake/reports.ts');
+const {bumpPagesVersion, speciesKeyFor} = await import('../server/advisor/intake/reports.ts');
 const {PAGES_COPY} = await import('../web/advisor/copy.ts');
 const {advisorAssetPaths} = await import('../scripts/client-build.mjs');
 const {parseBatch, recordBatch, FUNNEL_EVENTS} = await import('../server/telemetry.ts');
@@ -133,6 +133,25 @@ test('every page string exists in English and Spanish, and the copy never says h
   assert.equal(pageSafe('Troll the edge. Do not publish that cell as a hotspot. Watch the birds.'), 'Troll the edge. Watch the birds.');
 });
 
+dbTest('one rule read per port preserves group, own, expired and missing season labels', async t => {
+  const {db, sql} = seed();
+  t.after(() => sql.close());
+  const reads = t.mock.method(db, 'prepare');
+  const ruleReads = () => reads.mock.calls.filter(c => c.arguments[0].includes('FROM advisor_rules')).length;
+  const page = await get('/ports/morro-bay', {DB: db, PUBLIC_PAGES_ENABLED: 'true'});
+  assert.equal(page.status, 200);
+  assert.match(visible(await page.text()), /Lingcod Open.*Rockfish Under review/i);
+  assert.equal(ruleReads(), 1);
+  const seasons = keys => portSeasons(db, 'morro-bay', keys, '2026-09-28', NOW);
+  assert.deepEqual(await seasons([]), []);
+  assert.equal(ruleReads(), 1);
+  assert.deepEqual(await seasons(['salmon', 'lingcod', 'vermilion', 'reef', 'california-halibut', 'lingcod']),
+    ['unknown', 'open', 'review', 'review', 'review', 'open']);
+  assert.equal(ruleReads(), 2);
+  sql.prepare("UPDATE advisor_rules SET species_key='vermilion', bag_limit=0 WHERE species_key='lingcod'").run();
+  assert.deepEqual(await seasons(['rockfish', 'vermilion', 'lingcod']), ['review', 'closed', 'unknown']);
+});
+
 dbTest('the two port ratings require local, current inputs and disclose their different bases', async () => {
   const {db, sql} = seed();
   const {sources, air, wave, deps} = planningWeather(NOW);
@@ -208,7 +227,7 @@ dbTest('both pages honor an actual review in Pacific time and reject future or m
 
 dbTest('open labels require valid current reviews and a real season range', async () => {
   const {db, sql} = seed();
-  const state = () => ruleState(db, 'morro-bay', 'lingcod', '2026-09-28', NOW);
+  const state = async () => (await portSeasons(db, 'morro-bay', ['lingcod'], '2026-09-28', NOW))[0];
   try {
     const set = sql.prepare("UPDATE advisor_rules SET reviewed_at=?, review_due=?, season_open=?, season_close=? WHERE species_key='lingcod'");
     for (const [reviewed, due] of [['2026-09-29', '2026-12-31'], ['2026-02-30', '2026-12-31'], ['2026-09-28', '2026-12-32']]) {
@@ -460,6 +479,59 @@ dbTest('the species page: names, cues and look-alikes, the rules card at #rules 
   assert.equal(moved.headers.get('Location'), '/species/halibut?lang=es');
   assert.equal(speciesPageKey('LINGCOD'), 'lingcod');
   assert.equal(speciesPageKey('unicorn'), null);
+});
+
+dbTest('catch summaries read the port and date window and skip damaged records', async t => {
+  const {db, sql} = seed();
+  t.after(() => sql.close());
+  const {pageCatches} = await import('../server/advisor/pages/public-catches.ts');
+  const reads = t.mock.method(db, 'prepare');
+  const recent = () => pageCatches(db, ['morro-bay'], '2026-09-15', '2026-09-28');
+  sql.exec(`UPDATE advisor_reports SET counts_json='not JSON' WHERE id='r1';
+    UPDATE advisor_reports SET counts_json='[null,"text",{"label":"lingcod","species_key":"lingcod","kept":"1"}]' WHERE id='r2'`);
+  assert.deepEqual(await recent(), []);
+  const query = reads.mock.calls[0].arguments[0];
+  const plan = sql.prepare('EXPLAIN QUERY PLAN ' + query).all('2026-09-28', '["morro-bay"]', '2026-09-15', '2026-09-28');
+  assert.ok(plan.some(row => row.detail.includes('report_port_date')), 'use the existing port and date index');
+});
+
+dbTest('protected releases cannot turn into a group catch, a fishing score or a port link', async () => {
+  noCache();
+  const {sql, db} = seed(), {deps} = planningWeather(NOW);
+  try {
+    sql.prepare("UPDATE advisor_rules SET status='active' WHERE id='rule-rock'").run();
+    const lines = ['yelloweye rockfish', 'quillback', 'cowcod', 'bronzespotted rockfish', 'ojo amarillo'].map(label =>
+      ({label, species_key: speciesKeyFor(label), released: 1}));
+    assert.ok(lines.every(c => c.species_key === 'rockfish'), 'intake files them under their parent');
+    lines.push({species_key: 'yelloweye', label: 'unrecognized', released: 1});
+    sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE verified=1").run(JSON.stringify(lines));
+    const page = () => portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
+    const content = await page();
+    assert.match(content, /No recent verified catches/);
+    assert.match(content, /<dd>–<small>\/10<\/small>/, 'a confirmed open group alone cannot earn a score');
+    const group = async () => (await get('/species/rockfish', {DB: db, PUBLIC_PAGES_ENABLED: 'true'})).text();
+    assert.doesNotMatch(await group(), /href="\/ports\/morro-bay"/);
+    sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r2'").run(
+      JSON.stringify([{species_key: 'rockfish', label: 'colorados', released: 2}]));
+    assert.match(await page(), /Skippers reported Rockfish/);
+    assert.match(await group(), /href="\/ports\/morro-bay"/);
+  } finally { sql.close(); }
+});
+
+dbTest('empty newer reports cannot hide older local catches', async () => {
+  const {db, sql} = seed(), {deps} = planningWeather(NOW);
+  try {
+    const boat = sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,status,created_at,updated_at)
+      SELECT ?,?,name,port,region,status,created_at,updated_at FROM advisor_boats WHERE id='b-sea'`);
+    const report = sql.prepare(`INSERT INTO advisor_reports(id,boat_id,port,region,report_date,counts_json,source,status,verified,created_at,updated_at)
+      SELECT ?,?,port,region,'2026-09-28','[]',source,status,verified,created_at,updated_at FROM advisor_reports WHERE id='r1'`);
+    for (let i = 0; i < 61; i++) {
+      boat.run('b'+i, 'test-'+i);
+      report.run('copy'+i, 'b'+i);
+    }
+    const page = await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
+    assert.match(page, /Skippers reported Rockfish and Lingcod/);
+  } finally { sql.close(); }
 });
 
 dbTest('release reminders replace conflicting group limits, fishing methods and catch locations in both languages', async () => {
