@@ -28,6 +28,14 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await expect(ratings).toHaveCount(2);
   await expect(ratings.first()).toHaveText(/Fishing\d+\/10/);
   await expect(ratings.last()).toHaveText(/Comfort–\/10/);
+  await expect(page.locator('[data-chart] [data-points]:visible')).toHaveCount(1);
+  const hour = page.getByRole('slider', {name: 'Check an hour'});
+  await hour.press('Home');
+  await expect(hour).toHaveAttribute('aria-valuetext', /6 AM, Fishing [\d.]+\/10$/);
+  await hour.press('ArrowRight');
+  await expect(hour).toHaveAttribute('aria-valuetext', /7 AM,/);
+  await hour.press('End');
+  await expect(hour).toHaveAttribute('aria-valuetext', /5 PM,/);
   await page.getByRole('link', {name: 'What went into the fishing outlook?'}).click();
   await expect(page.locator('#score-basis')).toBeVisible();
   await expect(page.locator('#score-basis')).toContainText('RecFIN CTE001');
@@ -45,6 +53,7 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await page.reload();
   await expect(ratings).toHaveCount(2);
   await expect(ratings.first()).toHaveAttribute('data-trip-for', 'pier');
+  await expect(page.locator('[data-chart] [data-trip-for]:visible')).toHaveAttribute('data-trip-for', 'pier');
   await expect(page.locator('[data-port-map]')).toHaveJSProperty('href', new URL(morroMap + '&profile=shore', page.url()).href);
   await page.getByRole('region', {name: 'Plan the trip'}).getByRole('link', {name: 'Open the Morro Bay map'}).click();
   await expect(page).toHaveURL(/\/map\?region=morro-bay&port=morro-bay/);
@@ -180,6 +189,7 @@ test('an open or restored tab retires all favorable weather even without a saved
     await expect(page.locator('[data-port-expired] a')).toBeVisible();
     await expect(page.locator('[data-port-expired] span:visible')).toHaveText(/Fishing · \d\/10 · Seasonal reference.*2026-09/);
     await expect(page.locator('#score-basis')).toHaveCount(0);
+    await expect(page.locator('.adv-port-hours, [data-chart]')).toHaveCount(0);
     await expect(forecast).toHaveCount(0);
     await expect(page.locator('main')).not.toHaveText(/Wind and waves look manageable/, {useInnerText: true});
     await expect(page.locator('.adv-cautions a[href="https://www.weather.gov/marine/"]')).toBeVisible();
