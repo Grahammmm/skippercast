@@ -479,10 +479,11 @@ export interface PageCopy {
   date: string; trip: string; anglers: string; catch: string;
   edited: string; released: (n: number) => string; releasedOnly: (n: number, label: string) => string;
   trips: Record<string, string>;
-  portTitle: (port: string) => string; portDescription: (port: string) => string; portRegion: (region: string) => string;
+  portTitle: (port: string) => string; portGuideTitle: (port: string) => string;
+  portDescription: (port: string, weather: boolean) => string; portRegion: (region: string) => string;
   portCtaMessage: (port: string) => string; openPortMap: (port: string) => string;
   todayHeading: string;
-  waterToday: string; caughtHeading: string; feelHeading: string; bitingHeading: string; bitingUnknown: string;
+  waterToday: string; noHours: string; caughtHeading: string; feelHeading: string; bitingHeading: string; bitingUnknown: string;
   askFriend: string; askFriendOff: string; howWeKnow: string; marineForecast: string; portAdvisory: string;
   noForecast: string; checkForecast: string;
   modelAge: (hours: number) => string;
@@ -558,12 +559,16 @@ const PAGES_EN: PageCopy = {
   releasedOnly: (n, label) => `${n} ${label} released`,
   trips: {'half-day': 'Half day', '3/4 day': 'Three-quarter day', 'full-day': 'Full day', overnight: 'Overnight'},
   portTitle: port => `${port} fishing conditions`,
-  portDescription: port => `Today's wind and sea conditions, advisories and fishing seasons for ${port}, from the same sources as the SkipperCast map. Updated through the day.`,
+  portGuideTitle: port => `${port} fishing guide`,
+  portDescription: (port, weather) => weather
+    ? `See the wind and swell forecast for ${port}. Check marine advisories and local fishing rules.`
+    : `Find ${port} on the map, check the NOAA marine forecast and look up local fishing rules.`,
   openPortMap: port => `Open the ${port} map`,
   portRegion: region => `Region: ${region}`,
   portCtaMessage: port => `What's biting out of ${port}?`,
   todayHeading: 'Should I go?',
   waterToday: 'Today on the water',
+  noHours: 'Too little information to rate the ride by hour today.',
   caughtHeading: 'What’s been caught',
   feelHeading: 'How it’ll feel',
   bitingHeading: 'What’s likely biting',
@@ -593,7 +598,7 @@ const PAGES_EN: PageCopy = {
   tripSkip: day => day ? `Not today. Take another look on ${day}.` : 'Not today. Check again when the forecast updates.',
   portThunder: 'Thunderstorms could reach the water today.',
   forecastHeld: 'The forecast is getting old. We need a fresh one to call it.',
-  noLaterDays: 'We don’t have enough of the next few days to pick one.',
+  noLaterDays: 'We don’t have a reliable outlook for the next few days.',
   noSeasons: 'No current local seasons confirmed. Check dates, limits, size and depth before keeping fish.',
   tripUnknown: 'We don’t have a verified spot and window to suggest. Check the map and the launch before making a plan.',
   nextDaysHeading: 'Next few days',
@@ -723,12 +728,16 @@ const PAGES_ES: PageCopy = {
   releasedOnly: (n, label) => `${n} ${label} liberados`,
   trips: {'half-day': 'Medio día', '3/4 day': 'Tres cuartos de día', 'full-day': 'Día completo', overnight: 'Toda la noche'},
   portTitle: port => `Condiciones de pesca en ${port}`,
-  portDescription: port => `Condiciones de viento y mar de hoy, avisos y temporadas de pesca para ${port}, de las mismas fuentes que el mapa de SkipperCast. Se actualiza durante el día.`,
+  portGuideTitle: port => `Guía de pesca en ${port}`,
+  portDescription: (port, weather) => weather
+    ? `Consulta el pronóstico de viento y oleaje para ${port}. Revisa los avisos marítimos y las reglas de pesca de la zona.`
+    : `Ubica ${port} en el mapa, consulta el pronóstico marino de NOAA y revisa las reglas de pesca de la zona.`,
   openPortMap: port => `Abrir el mapa de ${port}`,
   portRegion: region => `Región: ${region}`,
   portCtaMessage: port => `¿Qué está picando en ${port}?`,
   todayHeading: '¿Salgo a pescar?',
   waterToday: 'Hoy en el agua',
+  noHours: 'Faltan datos para saber cómo estará el mar a cada hora de hoy.',
   caughtHeading: 'Qué se ha pescado',
   feelHeading: 'Cómo se sentirá',
   bitingHeading: 'Qué puede estar picando',
