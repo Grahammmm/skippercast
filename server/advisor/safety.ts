@@ -12,6 +12,8 @@ export const emergency = {
 export function protectiveAction(text: string, language: Language): string | null {
   const es = language === 'es';
   const distress = emergency[language];
+  // Vessel distress overrides shelter advice. Don't match tackle like a sinking fly line.
+  if (/\b(?:mayday|(?:boat|skiff|vessel|kayak|canoe)(?: is|['’]s)? sinking|we(?:['’]re| are) sinking|taking on water|overboard|socorro|nos hundimos|nos estamos hundiendo)\b/i.test(text)) return distress;
   const swept = /\b(?:swept|pulled|dragged) (?:out|away|offshore)\b/i.test(text) && /\b(?:swim|sea|beach|shore|surf|ocean)\b/i.test(text);
   if (swept || (/\b(?:rips?|corriente de resaca)\b/i.test(text)
       && /\b(?:swim|escape|caught|under|dive|tired|swept|pulled|dragged|trapped|stuck|drowning|rescue|nadar|atrapad[oa]|salir|ahogando|rescatar)\b/i.test(text))) {
@@ -20,13 +22,16 @@ export function protectiveAction(text: string, language: Language): string | nul
       ? 'Si te atrapa la corriente de resaca, relájate y flota. No luches: te aleja de la costa, no te hunde. Si puedes, nada paralelo a la playa para salir y vuelve en diagonal. Si no, mira a la costa, grita y agita un brazo. Desde la orilla: avisa al socorrista o, si no hay, llama al 911. No entres al agua. Lanza algo que flote (NWS). No puedo enviar ayuda.'
       : "If you're caught in a rip, relax and float. Don't fight it: it pulls you away from shore, not under. If able, swim parallel to shore until free, then angle back. Otherwise face shore, wave and shout for help. From shore: alert a lifeguard or, if none, call 911. Don't go in. Throw something that floats (NWS). I can't send help.";
   }
+  // Keep swimmer/bystander instructions for a rip, but never suggest a cabin in an emergency.
+  if (/\b(?:drowning|need rescue|send help|call (?:911|the coast guard)|llama al 911)\b/i.test(text)) return distress;
   if (/\b(?:storms?|thunderstorms?|lightning|tormenta|rayos)\b/i.test(text) && /\b(?:cabin|skiff|cabina|camarote|lancha)\b/i.test(text)) {
+    if (/\b(?:sinking|capsiz(?:ed|ing)|hunde|hundiendo|volcando)\b/i.test(text)) return distress;
     const shelter = es
       ? 'Si te sorprende una tormenta a bordo, quédate dentro de la cabina sin tocar metal ni aparatos eléctricos. Sin cabina, mantente lo más bajo posible. Busca refugio seguro si puedes (NWS).'
       : 'If caught in a storm on a boat, stay inside the cabin, away from metal and electrical equipment. Without a cabin, stay as low as possible in the boat. Seek safe shelter if possible (NWS).';
     return `${shelter} ${distress}`;
   }
-  if (/\b(?:mayday|(?:boat|skiff|we're|we are|vessel) (?:is )?sinking|overboard|drowning|need rescue|send help|call (?:911|the coast guard)|socorro|nos hundimos|llama al 911)\b/i.test(text)) return distress;
+
   if (/\b(?:waders?|wading|vadeadores|vadear)\b/i.test(text) && /\b(?:float|afloat|flotation|pfds?|life[ -]?(?:jacket|vest)s?|flotar|flotación|salvavidas)\b/i.test(text)) {
     return es
       ? 'Los vadeadores no sustituyen a un chaleco salvavidas. Para vadear, CDFW recomienda usar uno aprobado por la Guardia Costera de EE. UU.'
@@ -65,6 +70,9 @@ export function previewReference(text: string): string {
 // promises and text left over from a timed-out tool round, not just the old sign-off.
 export function claimedAction(reply: string): 'dispatch' | 'review' | null {
   const text = reply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
+  // Only give our fixed emergency instructions for dedicated response units.
+  // Even a bare ETA ("ambulance: 5 min") implies help has been summoned.
+  if (/\b(?:ambulances?|ambulancias?|paramedics?|paramedic[oa]s?|emts?|ems|medevac|rescue (?:crews?|units?|helicopters?|boats?)|first responders?)\b/.test(text)) return 'dispatch';
   // A certification on a life jacket isn't a recipient. Ignore just the label,
   // not a second mention of the Coast Guard in the same reply.
   const responders = /\b(?:9-?1-?1|(?:coast guard|uscg)(?![ -]approved\b)|rescuers?|responders|authorities|emergency services|lifeguards?|guardacostas|emergencias|rescate)\b/;
@@ -74,7 +82,7 @@ export function claimedAction(reply: string): 'dispatch' | 'review' | null {
   // A receipt can name only the recipient, without saying who sent anything.
   const received = /\b(?:(?:has|have|got|received) (?:your|the|our) (?:location|position|coordinates|message|report|request|case|sos)|(?:tienen?|recibio|recibieron) (?:tu|su|el|la) (?:ubicacion|posicion|mensaje|reporte|solicitud|aviso))\b/;
   const communication = promise.test(text) || contacted.test(text) || relayed.test(text) || received.test(text);
-  const moving = /\b(?:en route|on (?:the|its|their|our) way|coming|headed|en camino|viene)\b/;
+  const moving = /\b(?:en ?route|on (?:the|its|their|our) way|coming|headed|arriv(?:e|ed|ing|al)|be there|eta|en camino|vienen?|llegaran?)\b/;
   const aid = /\b(?:help|assistance|aid|rescue|ayuda|auxilio|sos|distress (?:signal|call))\b/;
   if (/\b(?:dispatched|dispatching|sent help|enviado ayuda|mandado ayuda)\b/.test(text)
       || (responders.test(text) && (communication || moving.test(text)))

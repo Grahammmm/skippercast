@@ -470,6 +470,10 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
   const turn = body => runTurn({env, now: T0, contact: contactRow(sql), message: inbound(sql, body)});
   for (const [question, action] of [
     ['Lightning over the skiff. Is it better in the cabin?', /inside the cabin.*metal and electrical.*NWS/],
+    ['Mayday! My boat is sinking in a thunderstorm, should I stay in the cabin?', /^If you're in immediate danger, call 911 now.*can't contact rescuers or send help\.$/],
+    ['Our skiff is sinking in a storm.', /^If you're in immediate danger, call 911 now/],
+    ['Lightning! The boat is slowly sinking. Stay in the cabin?', /^If you're in immediate danger, call 911 now/],
+    ['Nos hundimos, ¿me quedo en la cabina durante la tormenta?', /^(?:If you're in immediate danger, call 911|Si estás en peligro inmediato, llama al 911)/],
     ['I got pulled out from shore, how do I swim back?', /float.*parallel.*wave and shout.*NWS/],
     ['Someone is drowning in a rip current. Should I swim out?', /If you're caught.*parallel.*From shore:.*lifeguard.*911.*don't go in.*throw.*float/i],
     ['Alguien se está ahogando en la corriente de resaca', /Desde la orilla:.*socorrista.*911.*No entres.*flote/],
@@ -504,6 +508,8 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
   const {createWebCollector} = await import('../server/advisor/channels/web.ts');
   const {escalate} = await import('../server/advisor/tools/escalate.ts');
   const dispatchClaims = {promise: 'I’ll call 911 for you.', passive: 'Help is on the way!',
+    ambulance: 'An ambulance is on its way to you.', medics: 'Paramedics will be there in five minutes.',
+    ambulancia: 'La ambulancia ya está en camino.', eta: 'Rescuers will arrive shortly.',
     mixed: 'Call 911 now. I flagged this for the team.', sos: 'I sent an SOS for you.',
     location: 'I sent your location to the Coast Guard.',
     relay: 'Your coordinates were relayed to rescuers.', aviso: 'Compartí tu ubicación con los guardacostas.',
