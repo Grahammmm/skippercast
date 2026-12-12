@@ -350,6 +350,39 @@ dbTest('an attached photo cannot answer an older offer, and only the requested i
   assert.deepEqual(r.calls, ['chat', 'chat']);
 });
 
+for (const [body, intent] of [['HELP', 'help'], ['link', 'upload_link']]) {
+  dbTest(`a new photo with ${body} retires the earlier offer before a later yes`, async () => {
+    const {sql, env, bucket} = setup();
+    addMedia(sql, bucket, 'first');
+    addMedia(sql, bucket, 'second');
+    await say(env, sql, null, {media: ['first'], vision: FISH('fish-id-vermilion-high.json')});
+    assert.equal(share(sql).media_id, 'first');
+    const reply = await say(env, sql, body, {media: ['second'], at: T0 + HOUR});
+    assert.equal(reply.intent, intent);
+    assert.ok(reply.texts.length);
+    assert.deepEqual(reply.calls, []);
+    const afterCommand = share(sql);
+    const later = await say({...env, ANTHROPIC_API_KEY: ''}, sql, 'yes', {at: T0 + 2 * HOUR});
+    assert.equal(media(sql, 'first').publish_state, 'private');
+    assert.equal(media(sql, 'second').publish_state, 'private');
+    assert.equal(afterCommand, null);
+    assert.notEqual(later.intent, 'photo.share');
+    assert.equal(sql.prepare("SELECT COUNT(*) n FROM advisor_reviews WHERE kind='media'").get().n, 0);
+  });
+}
+
+dbTest('a fresh photo offer replaces the first one and a yes applies only to the new photo', async () => {
+  const {sql, env, bucket} = setup();
+  for (const [id, at] of [['first', T0], ['second', T0 + HOUR]]) {
+    addMedia(sql, bucket, id);
+    await say(env, sql, null, {media: [id], at, vision: FISH('fish-id-vermilion-high.json')});
+    assert.equal(share(sql).media_id, id);
+  }
+  await say(env, sql, 'yes', {at: T0 + 2 * HOUR});
+  assert.equal(media(sql, 'first').publish_state, 'private');
+  assert.equal(media(sql, 'second').publish_state, 'queued');
+});
+
 dbTest('an unreadable new attachment also retires the earlier offer', async () => {
   const {sql, env, bucket} = setup();
   addMedia(sql, bucket, 'earlier');

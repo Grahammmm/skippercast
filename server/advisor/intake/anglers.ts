@@ -166,14 +166,7 @@ async function mediaTurn(f: FlowContext): Promise<EngineResult | null> {
  */
 export async function anglerFlow(f: FlowContext): Promise<EngineResult | null> {
   if (f.contact.role === 'skipper' || f.contact.role === 'crew') return null;
-  if (f.media.length) {
-    // A new attachment supersedes the earlier offer or credit question, even if unreadable.
-    const turn = f.text ? null : await mediaTurn(f);
-    if (!turn?.actions.some(a => a.type === 'share_state') && await readShare(f.db, f.contact.id, f.now)) {
-      f.carry.push({type: 'share_state', state: null});
-    }
-    return turn;
-  }
+  if (f.media.length) return f.text ? null : mediaTurn(f);
   if (f.text) {
     const share = await readShare(f.db, f.contact.id, f.now);
     if (!share) return null;
