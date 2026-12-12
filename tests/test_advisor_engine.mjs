@@ -482,7 +482,7 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
     assert.doesNotMatch(texts(result)[0], /\?|flagged|on the way|safe to go/i);
   }
   const gear = okTurn();
-  gear.body.content[0].text = 'Use a sink-tip line. Wear a Coast Guard-approved life jacket and know how to use it.';
+  gear.body.content[0].text = 'Use a sink-tip line. Wear a Coast Guard-approved life jacket and know how to call 911.';
   const api = fakeApi([gear]);
   const tackle = await runTurn({env: {...env, ANTHROPIC_API_KEY: 'k'}, now: T0, contact: contactRow(sql),
     message: inbound(sql, 'Which sinking fly line should I use at the beach?'), deps: {fetcher: api.fetcher}});
@@ -503,15 +503,18 @@ dbTest('private safety answers need no model or escalation; tackle stays on its 
 dbTest('only a persisted conversation review gets a receipt; even success cannot dispatch help', async tcase => {
   const {createWebCollector} = await import('../server/advisor/channels/web.ts');
   const {escalate} = await import('../server/advisor/tools/escalate.ts');
-  const noTool = {promise: 'I’ll call 911 for you.', ticket: 'I opened a support ticket.', passive: 'Help is on the way!',
+  const dispatchClaims = {promise: 'I’ll call 911 for you.', passive: 'Help is on the way!',
     mixed: 'Call 911 now. I flagged this for the team.', sos: 'I sent an SOS for you.',
-    location: 'I sent your location to the Coast Guard.', shared: 'I shared this with our team.',
+    location: 'I sent your location to the Coast Guard.',
     relay: 'Your coordinates were relayed to rescuers.', aviso: 'Compartí tu ubicación con los guardacostas.',
+    received: 'The Coast Guard has your location.', recibida: 'Los guardacostas ya tienen tu ubicación.',
+    request: 'He pedido ayuda.'};
+  const reviewClaims = {ticket: 'I opened a support ticket.', shared: 'I shared this with our team.', handoff: 'Your message is with the team now.',
     es: 'Se lo pasé al equipo.', missing: "I've flagged this for the team."};
   const withTool = {failed: 'Your case is in good hands.', 'write-error': "I've flagged this for the team.",
     saved: "I've flagged this for the team.", ignored: 'It is on their desk.', neutral: 'Thanks for letting me know.',
     rescue: 'I called the Coast Guard.', advice: 'Call 911 yourself.'};
-  for (const [mode, text] of Object.entries({...noTool, ...withTool})) {
+  for (const [mode, text] of Object.entries({...dispatchClaims, ...reviewClaims, ...withTool})) {
     const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'},
       env: {ANTHROPIC_API_KEY: 'k', ADVISOR_WEB_INVITE: 'test'}});
     const m = inbound(sql, 'Please review a mistake on the boat page', {status: 'queued'});
@@ -520,7 +523,7 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
     const call = {status: 200, body: {stop_reason: 'tool_use', content: [{type: 'tool_use', name: 'escalate', id: 'review', input: {reason: 'complaint'}}]}};
     const answer = okTurn();
     answer.body.content[0].text = text;
-    const api = fakeApi(mode in noTool ? [answer] : [call, answer]);
+    const api = fakeApi(mode in withTool ? [call, answer] : [answer]);
     const fail = mode === 'failed' && tcase.mock.method(escalate, 'run', async () => { throw Error('offline'); });
     const channel = createWebCollector();
     try {
@@ -533,8 +536,8 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
       assert.ok(!replies.join(' ').includes(text), mode);
       assert.doesNotMatch(replies.join(' '), /flagged|pasé|called|on the way/i, mode);
       assert.equal(replies.includes(t('en', 'escalated')), ['saved', 'neutral'].includes(mode), mode);
-      if (['missing', 'ticket', 'failed', 'es', 'shared'].includes(mode)) assert.match(replies.join(' '), /can't confirm/i, mode);
-      if (['rescue', 'passive', 'promise', 'advice', 'mixed', 'sos', 'location', 'relay', 'aviso'].includes(mode)) assert.match(replies.join(' '), /call 911 now.*can't contact/i, mode);
+      if (mode in reviewClaims || mode === 'failed') assert.match(replies.join(' '), /can't confirm/i, mode);
+      if (mode in dispatchClaims || mode === 'rescue' || mode === 'advice') assert.match(replies.join(' '), /call 911 now.*can't contact/i, mode);
     } finally { if (fail) fail.mock.restore(); channel.close(); sql.close(); }
   }
 });
