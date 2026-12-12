@@ -84,8 +84,8 @@ function ruleState(applicable: RuleRow[], date: string, now: number): RuleState 
   return seasons.has(true) ? 'open' : 'closed';
 }
 
-async function recentSpecies(db: D1Database, port: string, date: string, language: PageLanguage) {
-  const lines = await pageCatches(db, [port], addDays(date, 1 - PORT_REPORT_DAYS), date);
+async function recentSpecies(db: D1Database, port: string, date: string, language: PageLanguage, now: number) {
+  const lines = await pageCatches(db, [port], addDays(date, 1 - PORT_REPORT_DAYS), date, now);
   const species = new Map<string, {key: string; name: string; age: number}>();
   for (const {key, age} of lines) {
     if (Object.hasOwn(PAGES, key) && !species.has(key)) species.set(key, {key, name: PAGES[key]!.names[language], age});
@@ -105,7 +105,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const date = localDate(now, region.timezone), name = portName(id) ?? id;
   const keys = portSpeciesKeys(regionId);
   const [catches, states, weather] = await Promise.all([
-    recentSpecies(db, id, date, language),
+    recentSpecies(db, id, date, language, now),
     portSeasons(db, regionId, keys, date, now),
     portWeather(region, id, date, now, deps),
   ]);
