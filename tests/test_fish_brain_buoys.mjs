@@ -2,8 +2,8 @@
 // the place recorded before the day. Contracts: (1) the day freeze keeps the daily feed's CDIP wave buoy records
 // (sources wave-buoys) only when ok, for the listed buoys only, in ft, oldest first; its retrieval never moves the as-of;
 // a feed without it freezes exactly as before; the week drops them; (2) buoyOf reads every buoy within the day's near_km,
-// nearest first, so the sheltered Avila Beach nearshore buoy never stands alone where the open-coast Diablo Canyon buoy
-// is near; a record after the read time, one older than the source's limit, a retrieval after the read time or no buoy
+// nearest first, so the sheltered Avila Beach nearshore buoy is read only beside a usable open-coast (Diablo Canyon)
+// record; a record after the read time, one older than the source's limit, a retrieval after the read time or no buoy
 // near is a stated unknown, never a reading; (3) every answer on a day with buoy records carries `buoy` and nothing else
 // moves (the pinned 12-10 replay has none); (4) the admin card shows the line first and the buoys, product and
 // retrieval in Details. Offline.
@@ -131,6 +131,23 @@ test('wave 2 ob: a record or retrieval after the read time, a stale record or no
     'only the bay buoy near: its calmer record is not shown as this beach\'s sea');
 });
 
+test('wave 2 ob: the bay buoy is never read beside an open-coast buoy that has no usable record', () => {
+  const [diablo, avila] = B.stations;
+  const at = buoyReadAt(B, AS_OF), not = '; the Avila Beach nearshore buoy (2 km) is sheltered (inside San Luis Obispo Bay, in the lee of Point San Luis), so it is not read without a usable open-coast record';
+  const withDiablo = obs => ({...B, stations: [{...diablo, obs}, avila]});
+  const stale = buoyOf(withDiablo([{t: '2026-12-11T20:00:00Z', ft: 8.01, tp_s: 14.29, from: 269.34}]), AS_OF, '2026-12-13', [AVILA], at);
+  assert.deepEqual([stale.said, stale.buoys.map(b => [b.wmo, b.measured])], [
+    `the Diablo Canyon buoy (open coast, 12 km from this place): its last record (Fri, Dec 11, 12:00 PM) was older than its 6 h limit when read${not}`, [['46215', null]]],
+    'Diablo stale, Avila fresh: Avila\'s calm reading is not shown');
+  const later = buoyOf(withDiablo([{t: '2026-12-12T05:36:11Z', ft: 8.01, tp_s: 14.29, from: 269.34}]), AS_OF, '2026-12-13', [AVILA], at);
+  assert.deepEqual([later.said, later.buoys.map(b => [b.wmo, b.measured])], [
+    `the Diablo Canyon buoy (open coast, 12 km from this place) has no record by this replay's time${not}`, [['46215', null]]],
+    'Diablo\'s only record 1 s after the read time, Avila fresh: Avila\'s calm reading is not shown');
+  const on = buoyOf(withDiablo([{t: '2026-12-12T05:36:10Z', ft: 8.01, tp_s: 14.29, from: 269.34}]), AS_OF, '2026-12-13', [AVILA], at);
+  assert.deepEqual(on.buoys.map(b => [b.wmo, b.measured?.ft]), [['46286', 2.99], ['46215', 8.01]], 'Diablo recorded at the read time: both read');
+  assert.ok(![stale, later].some(x => /2\.99|3 ft/.test(JSON.stringify(x))), 'the bay reading appears nowhere in the answer');
+});
+
 const asks = SPOT_PLACES.flatMap(p => (p.kind === 'launch' ? [[p, undefined, undefined], [p, 'kayak', undefined]] : (p.fish ?? []).map(t => [p, undefined, t])));
 const all = async () => Promise.all(asks.map(async ([p, mode, target]) => (await fishBrainSpotCard(null, NOW, p.id, mode, target ? {target} : undefined)).answers[0]));
 
@@ -146,7 +163,8 @@ test('wave 2 ob: every answer on a day with buoy records carries buoy; nothing e
     assert.ok(after.every(a => a.buoy && !a.buoy.after_as_of));
     const read = after.filter(a => a.buoy.buoys.some(b => b.measured)).length;
     assert.ok(read > 0 && after.filter(a => /^no open-coast wave buoy within 25 km/.test(a.buoy.said)).length > 0, 'both kinds occur');
-    assert.ok(after.every(a => !a.buoy.buoys.length || a.buoy.buoys.some(b => b.setting === 'open coast')), 'never the bay buoy alone');
+    assert.ok(after.every(a => !a.buoy.buoys.some(b => b.setting !== 'open coast') || a.buoy.buoys.some(b => b.setting === 'open coast' && b.measured)),
+      'never the bay buoy without a measured open-coast buoy');
   } finally { useReplay(replay1210()); }
 });
 
