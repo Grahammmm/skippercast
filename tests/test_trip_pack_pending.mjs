@@ -7,6 +7,7 @@ import {v2Pack} from '../web/trip-runtime.ts';
 import {publishedChartFiles} from '../web/chart-files.ts';
 import {getRegion} from '../dist/region.js';
 import {savePack} from '../dist/offline-pack.js';
+import {paired} from './helpers/paired-contours.mjs';
 import {PACK_META} from '../dist/offline-core.js';
 
 const ORIGIN = 'https://s.test', PAGE = ORIGIN + '/map', ID = getRegion().id, OLD_PACK = `sc-pack-${ID}-1`;
@@ -49,8 +50,8 @@ async function start({initial, hold = false, answers = {}, config = {id: ID}} = 
     if (url === ORIGIN + '/regions/index.json') return Response.json({regions: [{id: ID, config: `regions/${ID}/region.json`}]});
     if (url === `${ORIGIN}/regions/${ID}/region.json`) return Response.json(config);
     if (path === '/precache.json') { if (hold) await gate; return Response.json(PRE); }
-    if (url === POINTER) return answers.pointer === 404 ? new Response('no', {status: 404}) : Response.json({id: ID});
-    if (sideOf(url)) { const a = answers[sideOf(url)]; if (a === 404) return new Response('no', {status: 404}); if (a === 'throw') throw new TypeError('transport'); return new Response('body of ' + sideOf(url)); }
+    if (url === POINTER) return answers.pointer === 404 ? new Response('no', {status: 404}) : Response.json(answers.pointer ?? {id: ID});
+    if (sideOf(url)) { const a = answers[sideOf(url)]; if (a === 404) return new Response('no', {status: 404}); if (a === 'throw') throw new TypeError('transport'); if (a) return Response.json(a); return new Response('body of ' + sideOf(url)); }
     if (['/map', '/assets/app.js'].includes(path)) return new Response('shell ' + path);
     throw new TypeError('unplanned request ' + url);
   };
@@ -91,13 +92,20 @@ test('both the ready and pending chart lists survive a region change during the 
   }
 });
 
-test('the saved region.json controls the offer across both release and rollback in the same tab', async () => {
+function publication() {
+  const {m, ft, ptr, pins} = paired();
+  const [full, light] = SIDE.slice(-2);
+  return {pins, answers: {pointer: ptr, [full]: m, [light]: {...m, features: []},
+    [REFERENCES[0]]: ft, [REFERENCES[1]]: {...ft, features: []}}};
+}
+
+test('the saved region.json controls the offer across both release and rollback in the same tab', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
   const old = SIDE.slice(-2), pair = [...old, ...REFERENCES];
-  const pins = Object.fromEntries(['generation', 'previous_generation', 'metre', 'metre_overview', 'feet', 'feet_overview']
-    .map((key, i) => [key, String(i).repeat(64)]));
+  const {pins, answers} = publication();
   for (const [initial, files] of [[old, pair], [pair, old], [pair, []]]) {
     const config = {id: ID, chart_files: files, ...files === pair ? {contour_reference: pins} : {}};
-    const run = await start({initial: [ID, initial], config});
+    const run = await start({initial: [ID, initial], config, answers});
     const r = await run.finish();
     assert.equal(r.error, undefined);
     assert.deepEqual(run.sides(), files);
@@ -109,6 +117,24 @@ test('the saved region.json controls the offer across both release and rollback 
     const r = await run.finish();
     assert.ok(r.error && oldKept(run));
     assert.deepEqual(run.sides(), []);
+  }
+});
+
+test('an ineligible paired refresh preserves the last committed offline pack', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const files = [...SIDE.slice(-2), ...REFERENCES];
+  for (const fault of ['generation', 'held', 'missing', ...files, 'expired']) {
+    const {pins, answers} = publication();
+    const config = {id: ID, chart_files: files, contour_reference: pins};
+    if (fault === 'generation') answers.pointer.generation = pins.previous_generation;
+    else if (fault === 'held') answers.pointer.previous.publication_held = true;
+    else if (fault === 'missing') answers.pointer = 404;
+    else if (fault === 'expired') t.mock.timers.setTime(Date.parse('2029-01-01'));
+    else answers[fault] = {...answers[fault], stale: true};
+    const run = await start({initial: [ID, files], config, answers});
+    const r = await run.finish();
+    assert.ok(r.error && oldKept(run), fault);
+    assert.deepEqual(run.stored(), [], fault);
   }
 });
 

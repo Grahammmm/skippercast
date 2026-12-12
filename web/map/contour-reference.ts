@@ -63,10 +63,11 @@ export function chartOpening(host: HTMLElement): Rect | null {
 
 /** Check actual index and minor line layers at idle. Never count the wide, transparent pick layer,
  * survey edges, labels or ink under the sheet. On a camera or sheet change try metres first again.
- * Load the previous chart only after a miss, retaining a valid result per form. Switching changes the data
+ * On phones, once metres settle, prepare the matching prior form before Layers can cover those lines.
+ * Elsewhere wait for a miss. Retain a valid result per form. Switching changes the data
  * source and causes another idle. A miss in both forms restores metres and stops there. */
 export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
-  read: () => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
+  read: (prepare: boolean) => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
   now: () => number, backoff: number, attempt: {retryAt: number}) {
   const {view} = engine;
   let closed = false, moving = false, reading = false, settled = false;
@@ -94,7 +95,12 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
       if (!drawn || !cache || !current(cache)) restore();
       return;
     }
-    if (drawn || reading || attempted) return;
+    if (reading || attempted) return;
+    // Losing service between the first settled phone view and raising Layers
+    // must not require a new download. Never draw on the basis of this hint.
+    // Only a real miss can retry a dropped read or select the checked chart.
+    const prepare = drawn && !cache && !attempt.retryAt && !!doc.querySelector('.app-sheet[data-detent="peek"]');
+    if (drawn && !prepare) return;
     if (cache && current(cache)) {
       attempted = true; showing = true; choose(cache);
     } else if (!cache && Number.isFinite(attempt.retryAt)) {
@@ -106,7 +112,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
         return;
       }
       reading = true;
-      void read().then(value => {
+      void read(prepare).then(value => {
         reading = false; cache = value;
         if (!value) attempt.retryAt = Infinity;
         else measure();

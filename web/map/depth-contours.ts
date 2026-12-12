@@ -573,10 +573,12 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       const expires = primary.result.expires;
       const attempt: Attempt = readings.get(primary) ?? {retryAt: 0};
       readings.set(primary, attempt);
-      const read = async () => {
+      const read = async (prepare: boolean) => {
         if (!chartFileListed(id, path.slice(path.lastIndexOf('/') + 1))) return null;
         if (!attempt.pinned) {
-          const response = await fetchFn(new URL(path, page()).href, {signal: AbortSignal.timeout(20000)});
+          const response = await fetchFn(new URL(path, page()).href, {
+            signal: AbortSignal.timeout(20000), priority: prepare ? 'low' : 'auto',
+          });
           if (transientRead(response.status)) throw new Error('Previous chart temporarily unavailable');
           attempt.pinned = await pinnedContours(response, pins, overview, true);
           if (!attempt.pinned) return null;
@@ -587,8 +589,8 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
         attempt.pinned = undefined;
         return result.status === 'drawn' && result.data?.set === FT_V3 ? result : null;
       };
-      return watchReference<ContourAssessment>(e, host, [DEPTH_LINE, DEPTH_LINE_INDEX], () => {
-        attempt.result ??= read().catch(error => { delete attempt.result; throw error; });
+      return watchReference<ContourAssessment>(e, host, [DEPTH_LINE, DEPTH_LINE_INDEX], prepare => {
+        attempt.result ??= read(prepare).catch(error => { delete attempt.result; throw error; });
         return attempt.result;
       }, result => { previous.value = result ? {primary, result} : null; }, result => {
         const day = new Date(now()).toISOString().slice(0, 10);
