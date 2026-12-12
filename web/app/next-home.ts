@@ -19,6 +19,12 @@ export type WindowCard =
 /** The least-bad line (G's pick 02 B, 12-11): said under the day, which still reads Skip. */
 export const LEAST_BAD = 'If you go anyway, this is the least bad.';
 
+/** True when calm key `a` is strictly calmer than `b` (day-verdicts.ts DayAnswer.calm): the first element that differs decides, higher is calmer; a tie is not calmer. */
+export function calmer(a: readonly number[], b: readonly number[]): boolean {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
+  return false;
+}
+
 /** "Sat morning", or "This morning" for today. */
 export function dayWords(day: HorizonDayLike, today: string): string {
   return day.day === today ? 'This morning' : `${day.weekday} morning`;
@@ -28,8 +34,9 @@ export function dayWords(day: HorizonDayLike, today: string): string {
  * The Next good window card from the day answers (an empty map: no live answer yet; `failed`: the forecast read
  * failed). Only mornings count: a day whose answer rates the afternoon (today once noon has passed) is left out.
  * The first Comfortable morning wins; else the first Marginal one is the best on offer; else every morning we can
- * read is Rough, and (G's pick 02 B) the one with the best comfort score is named as the least bad, still Skip,
- * never as good; an alert day carries no score, so it is never the one. With no score at all it says no good morning.
+ * read is Rough, and (G's pick 02 B) the calmest one by its own profile's grader (DayAnswer.calm) is named as the
+ * least bad, still Skip, never as good; an alert day carries no calm key, so it is never the one. With no key at all
+ * it says no good morning.
  */
 export function nextWindow(answers: ReadonlyMap<string, DayAnswer>, allDays: readonly HorizonDayLike[], failed = false): WindowCard {
   if (!answers.size || !allDays.length) {
@@ -50,9 +57,9 @@ export function nextWindow(answers: ReadonlyMap<string, DayAnswer>, allDays: rea
   if (days.some(d => answers.get(d.day)?.verdict === 'rough')) {
     const read = days.filter(d => (answers.get(d.day)?.verdict ?? 'unknown') !== 'unknown').length;
     const headline = read === days.length ? `No good morning in the next ${days.length} days` : `No good morning in the ${read} days we can read`;
-    const comfort = (d: HorizonDayLike) => answers.get(d.day)?.comfort ?? null;
-    const least = days.filter(d => answers.get(d.day)?.verdict === 'rough' && comfort(d) !== null)
-      .reduce<HorizonDayLike | null>((best, d) => best === null || comfort(d)! > comfort(best)! ? d : best, null);
+    const calm = (d: HorizonDayLike) => answers.get(d.day)?.calm ?? null;
+    const least = days.filter(d => answers.get(d.day)?.verdict === 'rough' && calm(d) !== null)
+      .reduce<HorizonDayLike | null>((best, d) => best === null || calmer(calm(d)!, calm(best)!) ? d : best, null);
     if (least) return {state: 'least', headline: dayWords(least, today), chip: `Still ${VERDICT.rough}`, why: reason(least), day: least.day, note: `${headline}. ${LEAST_BAD}`};
     return {state: 'none', headline, chip: null, why: 'Every morning we can read says Skip for how you fish.', day: null};
   }

@@ -41,7 +41,7 @@ test('next_window_marginal_best: with no Comfortable morning the first Marginal 
 
 test('next_window_least_bad: every morning Skip names the best-scoring one as the least bad, still Skip, never good (pick 02 B)', async () => {
   const {LEAST_BAD} = await import('../web/app/next-home.ts');
-  const scored = (verdicts, comfort) => new Map([...answers(verdicts)].map(([day, a], i) => [day, {...a, comfort: comfort[i]}]));
+  const scored = (verdicts, calm) => new Map([...answers(verdicts)].map(([day, a], i) => [day, {...a, calm: calm[i] === null ? null : [calm[i]].flat()}]));
   const card = nextWindow(scored(['rough', 'rough', 'rough'], [3.1, 4.6, 4.1]), days);
   assert.deepEqual([card.state, card.headline, card.chip, card.why, card.day], ['least', 'Fri morning', 'Still Skip', 'limit Fri', '2026-12-11']);
   assert.equal(card.note, `No good morning in the next 3 days. ${LEAST_BAD}`);
@@ -53,6 +53,11 @@ test('next_window_least_bad: every morning Skip names the best-scoring one as th
   // A Marginal morning still wins over any score; with no score at all the card says no good morning, as before.
   assert.equal(nextWindow(scored(['rough', 'marginal', 'rough'], [9.0, 1.0, 9.0]), days).state, 'marginal');
   assert.deepEqual(nextWindow(scored(['rough', 'rough', 'rough'], [null, null, null]), days).state, 'none');
+  // A profile key ([-grade, -grader score]): the grade decides first, then the lower grader score; never the raw score alone.
+  assert.equal(nextWindow(scored(['rough', 'rough', 'rough'], [[-2, -1], [-1, -4], [-2, -3]]), days).day, '2026-12-11');
+  assert.equal(nextWindow(scored(['rough', 'rough', 'rough'], [[-2, -3.5], [-2, -5], [-2, -4]]), days).day, '2026-12-10');
+  const {calmer} = await import('../web/app/next-home.ts');
+  assert.deepEqual([calmer([5], [4]), calmer([4], [4]), calmer([-1, -9], [-2, 0]), calmer([-2, 0], [-1, -9])], [true, false, true, false]);
 });
 
 test('next_window_none_and_unknown: all Rough says so; nothing known says Can\'t tell', () => {
