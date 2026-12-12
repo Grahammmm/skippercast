@@ -168,6 +168,21 @@ test('wave 2 ob: every answer on a day with buoy records carries buoy; nothing e
   } finally { useReplay(replay1210()); }
 });
 
+test('wave 2 ob: through the card, a stale open-coast buoy keeps the fresh bay buoy out of every answer, in either stored order', async () => {
+  const r = replay1210(), iso = ms => new Date(ms).toISOString().replace('.000Z', 'Z'), at = Date.parse(DAY.as_of);
+  const [diablo, avila] = SERVED.buoys.stations;
+  const stations = [{...diablo, obs: [{t: iso(at - 10 * 3_600_000), ft: 8.01, tp_s: 14.29, from: 269.34}]}, {...avila, obs: [{t: iso(at - 3_600_000), ft: 2.99, tp_s: 14.29, from: 213.09}]}];
+  for (const order of [stations, [...stations].reverse()]) {
+    useReplay({...r, day: {...r.day, buoys: {...SERVED.buoys, retrieved_at: DAY.as_of, stations: order}}});
+    try {
+      const after = await all();
+      assert.ok(after.every(a => a.buoy && !a.buoy.buoys.some(b => b.measured || b.setting !== 'open coast')), 'no reading and no bay buoy in any answer');
+      assert.ok(after.every(a => !/measured/.test(a.buoy.said)));
+      assert.ok(after.some(a => a.buoy.said.endsWith('so it is not read without a usable open-coast record')), 'the bay-side places say why');
+    } finally { useReplay(replay1210()); }
+  }
+});
+
 let ui;
 async function loadUi() {
   if (ui) return ui;
