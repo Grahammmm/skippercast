@@ -48,6 +48,7 @@ class DataWheelTests(unittest.TestCase):
                 steps = config['steps']
                 setup = next(i for i, step in enumerate(steps)
                              if step.get('uses', '').startswith('actions/setup-python@'))
+                # determinism-ok: The locked wheels target the workflow's CPython ABI, independent of the test host.
                 self.assertEqual(steps[setup]['with']['python-version'], '3.13')
                 install = steps[setup + 1]
                 self.assertNotIn('if', install)
