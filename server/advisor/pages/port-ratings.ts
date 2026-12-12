@@ -64,7 +64,7 @@ ${marks.map(m => m.basis)}
   const hourly = weather.hourly.filter(h => h.at >= block.from && h.at <= block.to);
   const comparison = {...ctx, weather: {...weather, hourly}};
   function byFish(key: string, closed: boolean, age?: number) {
-    if (closed || PROTECTED.some(p => p.key === key && p.must_release)) return html`<span>0/10</span>`;
+    if (closed || PROTECTED.some(p => p.key === key && p.must_release)) return html`<span data-port-forecast>0/10</span>`;
     const entries = new Map<string, string[]>();
     for (const {result: {mode}, match} of marks) {
       const {value, season} = fishingOutlook(comparison, mode, {key, age});

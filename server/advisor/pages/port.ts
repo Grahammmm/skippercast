@@ -245,7 +245,7 @@ ${plan?.spots}
 <section class="adv-card" aria-labelledby="seasons-title">
 <h2 id="seasons-title">${copy.seasonsHeading}</h2>
 ${scores.caption}
-<ul class="adv-seasons">${keys.map((key, i) => {
+<ul data-rule-recheck="${copy.ruleState.unknown}" class="adv-seasons">${keys.map((key, i) => {
   const state = states[i]!, label = copy.ruleState[state];
   const age = state === 'open' ? catches.find(c => c.key === key)?.age : undefined;
   return html`<li><a href="/species/${key}${lang}#rules">${PAGES[key]!.names[language]}${reviewOnly ? html`<span class="adv-visually-hidden"> ${label}</span>` : ''}</a> ${anySeason ? html`<span class="adv-state adv-state-${state}">${label}</span>` : ''}${scores.byFish(key, state === 'closed', age)}</li>`;
