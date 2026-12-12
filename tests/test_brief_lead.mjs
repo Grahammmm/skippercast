@@ -5,8 +5,8 @@
 // The brief modules are bundled with esbuild and rendered to strings, as tests/test_brief_view.mjs.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp, readFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {readFile} from 'node:fs/promises';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -21,7 +21,7 @@ const HOUR = 3_600_000;
 let mod;
 async function load() {
   if (mod) return mod;
-  const out = join(await mkdtemp(join(tmpdir(), 'brief-lead-')), 'lead.mjs');
+  const out = join(await testDirectory(test, 'brief-lead-'), 'lead.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export * from './web/brief/Brief.tsx';
