@@ -1,17 +1,21 @@
 """Public relief-basis vectors for QA, not for the release or Chart."""
+import atexit
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
 from functools import lru_cache
 import json
 import math
+from multiprocessing import get_context
+import os
 from pathlib import Path
 
-from skippercast.relief import mosaic, receipts, render_config, tiles
+from skippercast.relief import contours, mosaic, receipts, render_config, tiles
 from skippercast.relief.tiles import assemble_windows
 
 SCOPES = ('public',)
 UPSTREAM = ('select', 'mosaic:public')
 TARGET = 'layers/public/nearshore'
-CODE_FILES = (*tiles.CODE_FILES, 'skippercast.relief.tiles')
+CODE_FILES = (*tiles.CODE_FILES, 'skippercast.relief.tiles', 'skippercast.relief.contours')
 add_arguments = mosaic.add_region_config
 MAX_PILE_BYTES = 1_000_000
 MAX_PILE_INDEX_BYTES = 1_000_000
@@ -273,6 +277,63 @@ def _piles_and_peaks(records, view):
     return _pile_shards(piles, peaks, pile_bytes, peak_bytes)
 
 
+def _pile_workers(contour_set, grids):
+    """Only queued metre builds share the runner's existing core and memory limits."""
+    if (contour_set != 'm-v1' or os.environ.get('MAPRUN') != '1'
+            or not os.environ.get(contours.CONTOUR_WORKERS_ENV)):
+        return 1
+    return min(3, contours._contour_workers(grids))
+
+
+_WORKER = {}
+
+
+def _init_piles(elevation, paths, shipped):
+    """Each spawned process owns its GDAL handles and a bounded read cache."""
+    import rasterio
+    from skippercast import style
+
+    version, digest, root = shipped
+    view = style.load(version, root=root).view('baked')
+    if view.digest('baked') != digest:
+        raise receipts.ReceiptError('pile worker loaded a different baked style than the stage')
+    stack = ExitStack()
+    atexit.register(stack.close)
+    stack.enter_context(rasterio.Env(GDAL_CACHEMAX=256 * 1024**2))
+    background = stack.enter_context(rasterio.open(elevation))
+    _WORKER.update(stack=stack, paths=paths, view=view, builder=tiles._builder(), lower=[(background, False)])
+
+
+def _grid_piles(index):
+    """Use the same background and *all* earlier native tiers, even those assigned to other workers."""
+    import rasterio
+
+    lower = _WORKER['lower']
+    while len(lower) <= index + 1:
+        path = _WORKER['paths'][len(lower) - 1]
+        lower.append((_WORKER['stack'].enter_context(rasterio.open(path)), True))
+    return pile_shapes(lower[index + 1][0], lower[:index + 1], _WORKER['view'], _WORKER['builder'])
+
+
+def _piles_by_grid(background, grids, baked, builder, workers):
+    """Preserve selection order for pile IDs, tied heights and label suppression."""
+    shipped = tiles._shipped_style(baked) if workers > 1 else None
+    if shipped is None:
+        lower = [(background, False)]
+        for ds, _ in grids:
+            yield pile_shapes(ds, lower, baked, builder)
+            lower.append((ds, True))
+        return
+    paths = [source['path'] for _, source in grids]
+    with ProcessPoolExecutor(workers, mp_context=get_context('spawn'), initializer=_init_piles,
+                             initargs=(background.name, paths, shipped)) as pool:
+        try:
+            yield from pool.map(_grid_piles, range(len(grids)))
+        except BaseException:
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+
+
 def build(ctx, out):
     import rasterio
 
@@ -291,7 +352,7 @@ def build(ctx, out):
     if baked is not None and sources:
         builder = tiles._builder()
         with ExitStack() as stack:
-            lower = [(stack.enter_context(rasterio.open(tiles.elevation(ctx))), False)]
+            background = stack.enter_context(rasterio.open(tiles.elevation(ctx)))
             grids = []
             for source in sorted(sources, key=lambda s: (-s['resolution_m'], s['id'])):
                 source = dict(source)
@@ -303,9 +364,11 @@ def build(ctx, out):
                         or ds.transform.a <= 0 or ds.transform.e >= 0 or ds.transform.b or ds.transform.d
                         or not math.isclose(*ds.res, rel_tol=1e-6)):
                     raise ValueError('expected a single-band, north-up square native metre grid')
-                records.extend((*pile, ds, source['id']) for pile in pile_shapes(ds, lower, baked, builder))
-                lower.append((ds, True))
                 grids.append((ds, source))
+            workers = _pile_workers(getattr(ctx.args, 'contour_set', None), len(grids))
+            groups = _piles_by_grid(background, grids, baked, builder, workers)
+            for (ds, source), group in zip(grids, groups, strict=True):
+                records.extend((*pile, ds, source['id']) for pile in group)
             for row in rows:
                 if 'coordinates' not in row:
                     continue
