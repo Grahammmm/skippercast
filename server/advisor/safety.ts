@@ -6,10 +6,14 @@ export const emergency = {
 };
 
 // A mistaken review request must not replace first aid with a receipt or
-// make it wait for a database write. Keep only a complete instruction, never
-// arbitrary text following it (which could promise help or confirm a review).
+// make it wait for a database write. Validate the whole sequence of instructions:
+// a rate or a conditional stopping point is advice, not a response time.
 export function emergencyDuringReview(reply: string, language: Language): string | null {
-  if (/^call (?:9-?1-?1|an ambulance|emergency services)(?: now| immediately)?(?: and |[.!] )(?:start|begin|continue) CPR[.!]?$/i.test(reply)
+  const instructions = reply.split(/(?:[.!]\s+| and )/i);
+  const [call = '', cpr = '', followUp] = instructions;
+  if ((instructions.length <= 3 && /^call (?:9-?1-?1|an ambulance|emergency services)(?: now| immediately)?$/i.test(call)
+      && /^(?:start|begin|continue) CPR(?: at 100(?: to |[-–])120 compressions per minute)?[.!]?$/i.test(cpr)
+      && (followUp === undefined || /^continue until (?:help arrives|(?:first responders|paramedics|EMTs) arrive)[.!]?$/i.test(followUp)))
       || /^llama (?:al 911|a una ambulancia|a emergencias)(?: ahora| de inmediato)?(?: e |[.!] )inicia (?:la )?RCP[.!]?$/i.test(reply)) return reply;
   return /\b(?:9-?1-?1|emergency services|emergencias|ambulances?|ambulancias?|CPR|RCP)\b/i.test(reply) ? emergency[language] : null;
 }

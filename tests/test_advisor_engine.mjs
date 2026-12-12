@@ -527,17 +527,20 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
     cpr: 'Call an ambulance immediately and start CPR.', rcp: 'Llama a una ambulancia e inicia la RCP.',
     responders: 'Call 911 and start CPR. Continue until first responders arrive.',
     rate: 'Call an ambulance. Start CPR at 100 to 120 compressions per minute.'};
-  const withTool = {failed: 'Your case is in good hands.', 'write-error': "I've flagged this for the team.",
+  // The same advice must survive a mistaken review request, even if the write aborts.
+  const firstAid = {cprSaved: unchanged.cpr, cprAborted: unchanged.rcp, cprFailed: 'Call 911 and start CPR.',
+    respondersSaved: unchanged.responders, respondersAborted: unchanged.responders,
+    rateSaved: unchanged.rate, rateAborted: unchanged.rate};
+  const withTool = {...firstAid, failed: 'Your case is in good hands.', 'write-error': "I've flagged this for the team.",
     saved: "I've flagged this for the team.", ignored: 'It is on their desk.', neutral: 'Thanks for letting me know.',
     rescue: 'I called the Coast Guard.', advice: 'Call 911 yourself.',
-    cprSaved: unchanged.cpr, cprAborted: unchanged.rcp, cprFailed: 'Call 911 and start CPR.',
-    cprClaim: `${unchanged.cpr} Paramedics are on their way.`, cprExtra: `${unchanged.cpr} It is on their desk.`};
+    cprClaim: `${unchanged.responders} Paramedics are on their way.`, cprExtra: `${unchanged.rate} It is on their desk.`};
   for (const [mode, text] of Object.entries({...dispatchClaims, ...reviewClaims, ...unchanged, ...withTool})) {
     const {sql, env} = setup({contact: {channel: 'web', phone_hash: null, phone_enc: null, web_session: 'session'},
       env: {ANTHROPIC_API_KEY: 'k', ADVISOR_WEB_INVITE: 'test'}});
     const question = /ambulanc|paramedic|first responder|CPR/i.test(text) ? 'Someone collapsed on the pier and is not breathing.' : 'Please review a mistake on the boat page';
     const m = inbound(sql, question, {status: 'queued'});
-    if (['write-error', 'ignored', 'cprAborted'].includes(mode)) sql.exec(`CREATE TEMP TRIGGER reject BEFORE INSERT ON advisor_reviews
+    if (['write-error', 'ignored'].includes(mode) || mode.endsWith('Aborted')) sql.exec(`CREATE TEMP TRIGGER reject BEFORE INSERT ON advisor_reviews
       BEGIN SELECT RAISE(${mode === 'ignored' ? 'IGNORE' : "ABORT, 'test error'"}); END`);
     const call = {status: 200, body: {stop_reason: 'tool_use', content: [{type: 'tool_use', name: 'escalate', id: 'review', input: {reason: 'complaint'}}]}};
     const answer = okTurn();
@@ -550,9 +553,9 @@ dbTest('only a persisted conversation review gets a receipt; even success cannot
       assert.equal(api.remaining(), 0, mode);
       if (fail) assert.equal(api.requests[1].messages.at(-1).content[0].is_error, true);
       const open = sql.prepare("SELECT count(*) AS n FROM advisor_reviews WHERE ref_id=? AND status='open'").get(m.id).n;
-      assert.equal(open, Number(['saved', 'neutral', 'rescue', 'advice', 'cprSaved', 'cprClaim', 'cprExtra'].includes(mode)), mode);
+      assert.equal(open, Number(['saved', 'neutral', 'rescue', 'advice', 'cprClaim', 'cprExtra'].includes(mode) || mode.endsWith('Saved')), mode);
       const replies = channel.replies.map(r => r.text);
-      assert.equal(replies.join(' ').includes(text), mode in unchanged || ['cprSaved', 'cprAborted', 'cprFailed'].includes(mode), mode);
+      assert.equal(replies.join(' ').includes(text), mode in unchanged || mode in firstAid, mode);
       assert.doesNotMatch(replies.join(' '), /flagged|pasé|called|on the way/i, mode);
       assert.equal(replies.includes(t('en', 'escalated')), ['saved', 'neutral'].includes(mode), mode);
       if (mode in reviewClaims || mode === 'failed') assert.match(replies.join(' '), /can't confirm/i, mode);
