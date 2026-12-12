@@ -84,10 +84,23 @@ test('parking guidance distinguishes a pass, day lot, overnight parking and actu
   }
 });
 
+test('kayak ideas name the put-in, link the source and ask readers to check access', () => {
+  for (const [id, name] of [['shelter-cove', 'Shelter Cove Boat Launch'], ['pillar-point', 'Perch Beach']]) {
+    for (const language of ['en', 'es']) {
+      const {idea, spots} = plan(id, {language});
+      const copy = PORT_PLAN_COPY[language];
+      assert.ok(idea.value.includes(name + '. ' + copy.daylight('8:00 AM–4:00 PM')));
+      assert.ok(idea.value.includes(copy.kayakCheck));
+      assert.ok(spots.value.includes(`href="${directory.ports[id].kayak.url}">${name}</a>`));
+      assert.ok(spots.value.includes(copy.kayakCheck));
+    }
+  }
+});
+
 test('missing or restricted access is not offered as an open pier or a personal kayak launch', () => {
   assert.doesNotMatch(plan('ventura').idea.value, /Ventura Pier/);
   assert.match(plan('ventura').spots.value, /Closure reported/);
-  assert.match(plan('shelter-cove').idea.value, /No confirmed kayak launch/);
+  assert.match(plan('shelter-cove').idea.value, /No confirmed pier or jetty/);
   assert.match(plan('noyo-harbor').idea.value, /Rentals only/);
   assert.match(plan('crescent-city').idea.value, /Older access listing/);
   assert.match(plan('port-san-luis').spots.value, /No overhead casts/);
