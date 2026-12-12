@@ -11,6 +11,7 @@ import {addDays} from '../answers/time.ts';
 import {portForecastPoint} from '../links.ts';
 import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../../../web/station-label.ts';
 import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL} from '../../../web/score.ts';
+import {weights} from '../../../web/fishing-score.ts';
 import type {ExternalJSON, ForecastPoint, Region, RegionStations} from '../../types.ts';
 import type {PageDeps} from './data.ts';
 
@@ -128,6 +129,11 @@ export async function portWeather(region: Region, port: string, date: string, no
       const advisory = advisoriesFrom(daily, zones, to >= now ? Math.max(from, now) : from, to)[0];
       const hours = airModel ? [hourAt(from), hourAt(from + HOUR)] : [];
       const thunder = hours.some(h => h.thunder);
+      // Use the same visibility bands as Fishing. A fog code is separate
+      // evidence, even when the numeric visibility is missing or disagrees.
+      const dim = hours.findIndex(({fog, visibility}, i) => from + (i + 1) * HOUR > now &&
+        (fog || (visibility !== null && visibility >= 0 && weights.visibilityM.some(limit => visibility < limit))));
+      const visibilityAt = dim < 0 ? undefined : from + dim * HOUR;
       const barAt = estimate?.hazards.find(at => at >= from && at <= to && at + HOUR > now);
       let ride: Ride = advisory || thunder ? 'rough' : 'unknown';
       const day = conditions ? withForecastClock(conditions(on, window, null, [], checked, clock.stale), clock) : null;
@@ -141,19 +147,21 @@ export async function portWeather(region: Region, port: string, date: string, no
       // A two-hour label must not hide a missing reading behind the other hour.
       const wind = hours.every(({h}) => h.wind !== null && h.wind >= 0);
       const swell = hours.every(({h}) => h.swell !== null && h.swell >= 0 && h.swell_period !== null && h.swell_period > 0);
-      return {hour, from, to, ride, thunder, barAt, hours, day: day?.available && hours.length === 2 ? {
+      return {hour, from, to, ride, thunder, barAt, visibilityAt, hours, day: day?.available && hours.length === 2 ? {
         wind_kt: wind ? day.wind_kt : null, swell_ft: swell ? day.swell_ft : null, swell_period_s: swell ? day.swell_period_s : null,
       } : null};
     });
   };
   const blocks = blocksOn(date), remaining = blocks.filter(b => b.to >= now);
   const barAt = remaining.find(b => b.barAt !== undefined)?.barAt;
+  const visibilityAt = remaining.find(b => b.visibilityAt !== undefined)?.visibilityAt;
   // The chart stops at 6 pm. An active warning still leads outside its hours and without model data.
   const warnings = advisoriesFrom(daily, zones, now, Math.max(now, blocks.at(-1)!.to));
   const feels = warnings.length ? 'rough' : dailyRide(remaining.map(b => b.ride));
   const coming = dates.map(on => {
     const day = blocksOn(on);
-    return {date: on, ride: dailyRide(day.map(b => b.ride)), barAt: day.find(b => b.barAt !== undefined)?.barAt};
+    return {date: on, ride: dailyRide(day.map(b => b.ride)), barAt: day.find(b => b.barAt !== undefined)?.barAt,
+      visibilityAt: day.find(b => b.visibilityAt !== undefined)?.visibilityAt};
   });
   const next = remaining[0];
   const airAt = Math.ceil(now / HOUR) * HOUR, air = sample(airAt, 'temperature_2m', '°F');
@@ -205,7 +213,7 @@ export async function portWeather(region: Region, port: string, date: string, no
     }
   }
   return {forecastZone, now, checked, turns, blocks, hourly, remaining, warnings, thunder, regulated, barAt, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s.limited),
-    waters,
+    waters, visibilityAt,
     airAt, airF: air === null ? null : Math.round(air),
     modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,
     stations: area?.stations, water: observations.water, low: observations.low, validUntil};
