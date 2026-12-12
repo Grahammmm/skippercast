@@ -526,6 +526,50 @@ def test_humboldt_opening_needs_a_line_absent_from_the_original_fit(morro_pair, 
     assert (chosen, part) == (1, 0)
 
 
+@pytest.mark.parametrize('camera', [434.5, 446.5])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_prior_stroke_between_centres_keeps_bodega_opening(morro_pair, reverse, camera):
+    # The shared link is centred on an old line roughly a quarter tile
+    # from the nearest centre. The 25 m crossing is near the right edge
+    # after a small zoom out. A line under the sheet covers the centre.
+    ctx, original, _ = morro_pair
+    lon, lat, zoom = -122.95548, 37.98152, 17.61
+    x, y = contour_detail._point(lon, lat)
+
+    def point(dx, dy):
+        return [(x + dx / 512) * 360 / 2**17 - 180,
+                math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + dy / 512) / 2**17))))]
+
+    features, reference = original['features'][:3], original['features'][3]
+    for f, depth, row in zip(features, (20, 25, 5), (-32, -108, -24), strict=True):
+        _metre_feature(f, 18 if depth == 5 else 13)
+        f['properties']['depth_m'] = depth
+        f['geometry']['coordinates'] = [[point(dx, row) for dx in ((244, 218) if reverse else (218, 244))]]
+    reference['properties'].update(tier='z13', minzoom=13, depth_ft=80)
+    reference['properties'].pop('maxzoom', None)
+    reference['geometry']['coordinates'] = [[point(0, -150), point(0, 10)]]
+    prior = contours._with_features(original, [reference])
+    prior['provenance'].update(bounds=[-123.1, 37.8, -122.8, 38.1])
+    options = [(0, 0), (1, 0), (2, 0)]
+    if reverse:
+        options.reverse()
+    pier = ctx.contour_view['pier_view']['contours_tier']
+
+    def visible(index, edge):
+        factor = 512 * 2**(zoom - 18)
+        f = features[index]
+        return f['properties']['minzoom'] <= zoom and any(
+            abs((u - x) * factor) < 195 and 282 <= camera + (v - y) * factor < edge
+            for u, v in (contour_detail._point(*p) for p in f['geometry']['coordinates'][0]))
+
+    assert visible(0, 587) and not visible(0, 365)
+    assert visible(1, 365)
+    chosen = next(contour_detail.preferred(prior, pier, features, {0: options},
+                  {(0, 0)}, lambda i, j: 235 if i == 1 else 157, 235, [(2, 0)]))
+    assert chosen == (1, 0)
+    assert visible(chosen[0], 365)
+
+
 def test_tiny_loop_cannot_replace_a_visible_layers_crossing(morro_pair):
     ctx, original, _ = morro_pair
     earlier, small, reference = original['features'][:3]

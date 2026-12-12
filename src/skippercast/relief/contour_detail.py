@@ -261,6 +261,34 @@ def _lasting(intervals, earlier, kept):
                 yield screen, part
 
 
+def _offset_sheets(prior, pier, features, bands, scales):
+    """Sample pans onto prior lines between tile centres at the last fractional zooms."""
+    level = _ZOOM - 1
+    offset = set()
+    for feature in prior['features']:
+        p = feature['properties']
+        if (p['kind'] != 'contour' or p.get('tier') == pier
+                or not p['minzoom'] <= level < p.get('maxzoom', _ZOOM + 1)):
+            continue
+        for line in dc.feature_lines(feature['geometry']):
+            # Odd indices in both axes land a quarter tile from the centre.
+            offset.update((x, y) for x, y in _screens(line, tiles=True, step=_STRIDE) if x % 2 and y % 2)
+    sheets = defaultdict(dict)
+    if offset:
+        for parts in bands.values():
+            for i, j in parts:
+                feature = features[i]
+                if (feature['properties']['minzoom'] > level
+                        or (scales is not None and scales[i, j][0] > level)):
+                    continue
+                sheet = {}
+                _screens(feature['geometry']['coordinates'][j], offset, step=_STRIDE,
+                         height=_PEEK, span=2, sheet=sheet)
+                for screen, mask in sheet.items():
+                    sheets[screen][i, j] = mask
+    return sheets
+
+
 def preferred(prior, pier, features, bands, kept, cost, available, former=(), *, scales=None):
     """Rank optional whole parts. These are priorities, never coverage requirements.
 
@@ -352,6 +380,14 @@ def preferred(prior, pier, features, bands, kept, cost, available, former=(), *,
                 for cell, length in _screens(line, tiles=True, step=8).items():
                     if length >= 8:
                         pans[i, j]['shallow', cell, feature['properties']['depth_m']] = 8
+    if earlier:
+        # A pan can hide the centre crossing under the raised sheet.
+        # Use the existing pan weights, favouring a previously drawn part.
+        sheets = _offset_sheets(prior, pier, features, bands, scales)
+        for screen, mask, part in _layers_choices(sheets, earlier, kept, fill=True):
+            pans[part]['offset', screen, mask] = 32
+        for screen, mask, part in _layers_choices(sheets, earlier, kept):
+            pans[part]['offset', screen, mask] = 128
     if not pans:
         return
     yield from _remaining(features, bands, kept, cost, pans)
