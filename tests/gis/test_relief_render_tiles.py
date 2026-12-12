@@ -364,6 +364,45 @@ def test_disjoint_lower_grid_skips_only_an_empty_feather(tmp_path, monkeypatch):
             np.testing.assert_array_equal(before, after)
 
 
+def test_project_once_per_window_and_crs_but_intersect_every_grid(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import numpy as np
+    import rasterio as rio
+    from rasterio import warp
+
+    builder = tiles._builder()
+    view = style.load().view('baked')
+    data = np.full((20, 320), -12., dtype='float32')
+    data[:, 6:10] = np.nan
+    fine = _grid(rio, tmp_path / 'fine.tif', data, (0, 20), 1)
+    base = _grid(rio, tmp_path / 'base.tif', np.full_like(data, -25.), (0, 20), 1)
+    away = _grid(rio, tmp_path / 'away.tif', data, (10000, 20), 1)
+    foreign = SimpleNamespace(crs=rio.crs.CRS.from_epsg(6339), width=5, height=5,
+                              transform=rio.transform.from_origin(0, 20, 1, 1))
+    calls = []
+    project = warp.transform_bounds
+
+    def counted(src, dst, *bounds, **opts):
+        calls.append((dst.to_epsg(), bounds))
+        return project(src, dst, *bounds, **opts)
+
+    with rio.open(fine) as src, rio.open(base) as near, rio.open(away) as far:
+        def images(lower):
+            return [(support, image.filled[core]) for *_, core, support, image in
+                    tiles.assemble_windows(src, lower, view, builder, native=True, chunk=160)]
+
+        expected = images([(near, False)])
+        monkeypatch.setattr(warp, 'transform_bounds', counted)
+        actual = images([(far, False), (foreign, True), (near, False), (foreign, True)])
+    assert len(expected) == len(actual) == 2
+    for before, after in zip(expected, actual):
+        for left, right in zip(before, after):
+            np.testing.assert_array_equal(left, right)
+    assert [dst for dst, _ in calls] == [3310, 6339, 3310, 6339]
+    assert calls[0][1] != calls[2][1]  # the second halo has its own bounds
+
+
 @pytest.mark.parametrize('value', ['0', '-2', 'four', '1.5'])
 def test_bake_workers_setting_must_be_a_positive_whole_number(monkeypatch, value):
     monkeypatch.setenv(tiles.BAKE_WORKERS_ENV, value)

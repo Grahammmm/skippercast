@@ -316,13 +316,13 @@ def _depth(ds, window, builder, *, native=False, detail=None):
     return data
 
 
-def _aligned_depth(ds, transform, crs, shape, builder, *, native):
+def _aligned_depth(ds, transform, crs, shape, builder, *, native, projections):
     import numpy as np
     from rasterio.transform import array_bounds
     from rasterio.warp import Resampling, reproject
 
     bounds = array_bounds(*shape, transform)
-    window = builder.overlap_window(ds, bounds, crs, margin=2)
+    window = builder.overlap_window(ds, bounds, crs, margin=2, projections=projections)
     if window is None:
         return None
     dest = np.full(shape, np.nan, dtype='float32')
@@ -375,8 +375,10 @@ def assemble_windows(ds, lower, baked, builder, *, native=False, detail=None, ch
             sky_view_join = None
             if lower:
                 elev = np.full(z.shape, builder.NODATA, dtype='float32')
+                projections = {}  # only this buffered window's bounds, never pixel data
                 for other, is_native in lower:
-                    coarser = _aligned_depth(other, transform, ds.crs, z.shape, builder, native=is_native)
+                    coarser = _aligned_depth(other, transform, ds.crs, z.shape, builder, native=is_native,
+                                             projections=projections)
                     if coarser is None:
                         # A disjoint grid would feather an all-NaN array into elev, a no-op.
                         continue
