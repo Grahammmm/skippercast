@@ -176,6 +176,38 @@ class ReconnectTest(unittest.TestCase):
             self.assertEqual(listener.counters.reconnects, 6)
             self.assertIn('ConnectionRefusedError', listener.last_error)
 
+    def test_source_failure_uses_bounded_diagnostics_in_logs_and_saved_heartbeat(self):
+        marker = 'synthetic provider detail'
+        for plan, expected in (
+            ([json.dumps({'error': {'detail': marker}})], 'AisstreamError'),
+            ([ws.ConnectionClosed(1006, marker)], 'ConnectionClosed'),
+            (ConnectionRefusedError(marker), 'ConnectionRefusedError'),
+            (ws.HandshakeError(marker), 'HandshakeError'),
+            (ws.ProtocolError(marker), 'ProtocolError'),
+            (OSError(marker), 'OSError'),
+            (RuntimeError(marker), 'stream error'),
+        ):
+            with self.subTest(reason=expected), tempfile.TemporaryDirectory() as tmp:
+                delays = []
+                listener = make_listener(tmp, Connector(plan), sleep=recording_sleep(1, delays))
+                with self.assertLogs(listener_module.log, level='WARNING') as logs, self.assertRaises(Stop):
+                    asyncio.run(listener.read_forever())
+                listener.write_heartbeat()
+                beat = json.loads(listener.heartbeat_path.read_text(encoding='utf-8'))
+                self.assertEqual(beat['last_error'], expected)
+                self.assertEqual((beat['reconnects'], delays), (1, [1]))
+                self.assertIn(expected, logs.output[0])
+                self.assertNotIn(marker, str(logs.output))
+                self.assertNotIn(marker, str(beat))
+
+    def test_configuration_diagnostic_keeps_exit_status_without_exception_detail(self):
+        with mock.patch('skippercast.log.configure'), mock.patch.object(
+            listener_module, 'build_listener', side_effect=NotConfigured('synthetic setup detail')
+        ), self.assertLogs(listener_module.log, level='ERROR') as logs:
+            self.assertEqual(listener_module.main(['--region', 'CA']), 2)
+        self.assertIn('not configured', logs.output[0])
+        self.assertNotIn('synthetic setup detail', str(logs.output))
+
     def test_full_jitter_draws_below_the_ceiling(self):
         with tempfile.TemporaryDirectory() as tmp:
             delays, bounds = [], []
@@ -1082,6 +1114,17 @@ class MultiSourceRunTest(unittest.TestCase):
             self.assertFalse(beat['sources']['local-nmea']['connected'])
             self.assertEqual(beat['sources']['local-nmea']['messages'], 0)
             self.assertIn('local-nmea', beat['last_error'])
+
+    def test_secondary_configuration_diagnostic_drops_provider_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = FakeSource('aisstream', [position_from('aisstream'), 'hang'])
+            secondary = FakeSource('local-nmea', [NotConfigured('synthetic setup detail')])
+            listener = self._listener(tmp, primary, secondary)
+            with self.assertLogs(listener_module.log, level='WARNING') as logs:
+                run_until(listener, lambda: listener.counters.written['positions'] >= 1)
+            beat = json.loads(listener.heartbeat_path.read_text(encoding='utf-8'))
+            self.assertEqual(beat['last_error'], 'local-nmea: not configured')
+            self.assertNotIn('synthetic setup detail', str(logs.output))
 
     def test_primary_not_configured_is_fatal(self):
         with tempfile.TemporaryDirectory() as tmp:

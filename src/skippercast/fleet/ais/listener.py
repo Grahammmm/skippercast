@@ -89,7 +89,8 @@ import time
 from typing import Awaitable, Callable, Iterable, Sequence
 
 from ..config import point_in_polygon
-from .sources.aisstream import AISSTREAM_PAUSE_AT, FUTURE_SLACK_MS, MAX_MMSI_FILTER
+from . import ws
+from .sources.aisstream import AISSTREAM_PAUSE_AT, FUTURE_SLACK_MS, MAX_MMSI_FILTER, AisstreamError
 from .sources.base import AisMessage, AisPosition, AisSource, AisStatic, Bbox, NotConfigured, bbox_contains
 from .store import AisStore, RetentionLimits, day_of
 from .watch import RELOAD_SECONDS, WatchFile, atomic_write_json
@@ -115,6 +116,15 @@ TABLES = ("positions", "discovery", "statics")
 AISSTREAM_STOP_SECONDS = 2 * 3600
 
 log = logging.getLogger("skippercast.fleet.ais.listener")
+
+
+def _connection_reason(error: Exception) -> str:
+    """Limit provider and transport diagnostics to known categories in logs and heartbeats."""
+    for kind in (AisstreamError, ws.ConnectionClosed, ws.HandshakeError, ws.ProtocolError,
+                 ConnectionRefusedError, ConnectionError, OSError):
+        if isinstance(error, kind):
+            return kind.__name__
+    return "stream error"
 
 
 def backoff_ceiling(attempt: int, initial: float = BACKOFF_INITIAL, cap: float = BACKOFF_MAX) -> float:
@@ -430,7 +440,7 @@ class Listener:
             except asyncio.CancelledError:
                 raise
             except Exception as error:   # connection errors, error frames, protocol errors
-                reason = f"{type(error).__name__}: {str(error)[:200]}"
+                reason = _connection_reason(error)
             finally:
                 state.connected = False
                 try:
@@ -465,9 +475,9 @@ class Listener:
         """A non-primary reader: ``NotConfigured`` is logged and the reader idles (it must not end the run)."""
         try:
             await self.read_forever(source)
-        except NotConfigured as error:
-            self.last_error = f"{source.id}: {str(error)[:200]}"
-            log.warning("AIS source %s is not configured; not reading it: %s", source.id, error,
+        except NotConfigured:
+            self.last_error = f"{source.id}: not configured"
+            log.warning("AIS source %s is not configured", source.id,
                         extra={"region": self.region, "source_id": source.id})
             await asyncio.Event().wait()
 
@@ -702,13 +712,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         listener = build_listener(args.region)
         if not listener.paused() and hasattr(listener.source, "subscription"):
             listener.source.subscription(listener.bbox)   # fail now, not after start, without a key
-    except NotConfigured as error:
-        log.error("%s", error)
+    except NotConfigured:
+        log.error("Primary AIS source is not configured")
         return 2
     log.info("AIS listener starting", extra={"region": listener.region, "source_id": listener.source.id})
     try:
         asyncio.run(_serve(listener))
-    except NotConfigured as error:
-        log.error("%s", error)
+    except NotConfigured:
+        log.error("Primary AIS source is not configured")
         return 2
     return 0
