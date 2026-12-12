@@ -106,7 +106,7 @@ class Box:
         self.cfg = RR.Config(region_py=self.stub_dir / 'region.py', stop_files=(self.local_stop, self.unitfeed_stop),
                              r8_packet_py=self.stub_dir / 'r8_packet.py',
                              proc_root=str(self.proc), prefix=(), pid=424242, slot_dir=self.slots,
-                             basemap_roots=(self.root,),
+                             basemap_roots=(self.root,), host_policy=root / 'policy.yaml',
                              free_bytes=lambda path: self.free[path],
                              get_open_files=lambda: self.nofile, set_open_files=self.set_nofile,
                              is_mount=lambda path: True, node_modules=self.node_modules, sleep=self.sleep)
@@ -1001,6 +1001,78 @@ def test_each_guard_refuses_before_the_first_stage(box, capsys, trip, guard):
     assert box.out_tree() == []
     names = [name for name, ok, _ in RR.check_guards(box.cfg, box.out, box.norm) if not ok]
     assert names == [guard]
+
+
+def write_host_policy(box, text):
+    box.cfg.host_policy.write_text(text, encoding='utf-8')
+
+
+def host_floor(gb):
+    return json.dumps({'version': 1, 'host_gates': {'mapgate_cpu_below_percent': 25, 'root_free_at_least_gb': gb}})
+
+
+def test_root_floor_follows_the_host_policy_mapgate_admits_on(box, capsys):
+    # Contract: the root floor is the host policy's host_gates.root_free_at_least_gb (decimal GB), the
+    # value mapgate starts runs on. Bug caught (12-11): the orchestrator set it to 225 under G's "get the
+    # map working", mapgate printed START at 246 GB, and every build was still refused at a hard-coded 250.
+    write_host_policy(box, host_floor(225))
+    box.free['/'] = 246 * RR.GB
+    assert box.run(through='select') == 0
+    assert box.ran() == ['select']
+    detail = dict((name, text) for name, _, text in RR.check_guards(box.cfg, box.out, None))['disk-root']
+    assert detail == '246 GB free on / (floor 225 GB, host policy)'
+    box.free['/'] = 224_999_999_999
+    assert [n for n, ok, _ in RR.check_guards(box.cfg, box.out, None) if not ok] == ['disk-root']
+
+
+def test_a_higher_host_policy_root_floor_also_holds(box):
+    write_host_policy(box, host_floor(300))
+    box.free['/'] = 299 * RR.GB
+    assert [n for n, ok, _ in RR.check_guards(box.cfg, box.out, None) if not ok] == ['disk-root']
+
+
+def test_a_restored_host_policy_floor_stops_a_running_build_before_its_next_stage(box, capsys, monkeypatch):
+    # Contract: the policy is read at every stage boundary, so its own restore (225 -> 250) reaches a
+    # running build. Bug caught: reading the policy once at start (or caching it in Config).
+    write_host_policy(box, host_floor(225))
+    box.free['/'] = 246 * RR.GB
+    calls = {'n': 0}
+    real_check = RR.check_guards
+
+    def check(cfg, out, norm, inputs=(), **kwargs):
+        calls['n'] += 1
+        if calls['n'] == 3:  # checks: start, before select, before mosaic
+            write_host_policy(box, host_floor(250))
+        return real_check(cfg, out, norm, inputs, **kwargs)
+
+    monkeypatch.setattr(RR, 'check_guards', check)
+    assert box.run() == 3
+    assert box.ran() == ['select']
+    out = capsys.readouterr().out
+    assert 'refused before mosaic' in out
+    assert '246 GB free on / (floor 250 GB, host policy)' in out
+
+
+@pytest.mark.parametrize('text,why', [
+    (None, 'built-in'),
+    (host_floor(199), "built-in; host policy value 199 ignored (whole GB >= 200 only)"),
+    (host_floor('225'), "built-in; host policy value '225' ignored (whole GB >= 200 only)"),
+    (host_floor(True), 'built-in; host policy value True ignored (whole GB >= 200 only)'),
+    (host_floor(225.5), 'built-in; host policy value 225.5 ignored (whole GB >= 200 only)'),
+    ('{"host_gates": {}}', 'built-in; host policy unreadable: KeyError'),
+    ('{"host_gates": ', 'built-in; host policy unreadable: JSONDecodeError'),
+    ('[]', 'built-in; host policy unreadable: TypeError'),
+], ids=['absent', 'below-min', 'string', 'bool', 'float', 'no-key', 'broken-json', 'not-object'])
+def test_a_missing_or_unusable_host_policy_keeps_the_built_in_250_gb_floor(box, text, why):
+    # Contract: only a whole number >= 200 GB replaces the 250 GB floor; anything else keeps it and
+    # says why. Bug caught: a typo, a quoted number or a truncated rewrite dropping the root floor.
+    if text is not None:
+        write_host_policy(box, text)
+    box.free['/'] = 249_000_000_000
+    checks = {name: (ok, detail) for name, ok, detail in RR.check_guards(box.cfg, box.out, None)}
+    assert checks['disk-root'] == (False, f'249 GB free on / (floor 250 GB, {why})')
+    box.cfg.host_policy = None
+    assert RR.root_floor(box.cfg) == (250 * RR.GB, 'built-in')
 
 
 def test_input_paths_under_the_vault_are_refused(box, capsys):
