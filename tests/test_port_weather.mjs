@@ -256,6 +256,34 @@ test('source-specific gaps do not discard unrelated measurements', async () => {
   assert.deepEqual([expired.comfort, expired.feels, expired.airF], [null, 'unknown', 66]);
 });
 
+test('port marine products reach both the outlook and the right hours without changing other readers', async () => {
+  const {advisoriesFrom} = await import('../server/advisor/answers/conditions.ts');
+  const {PAGES_COPY} = await import('../web/advisor/copy.ts');
+  const {deps, sources} = planningWeather(NOW);
+  const products = [
+    ...['Gale', 'Storm', 'Hazardous Seas', 'Heavy Freezing Spray', 'Hurricane Force Wind', 'Tropical Storm',
+      'Hurricane', 'Storm Surge'].flatMap(name => [name + ' Watch', name + ' Warning']),
+    ...['Ashfall', 'Brisk Wind', 'Dense Fog', 'Dense Smoke', 'Freezing Spray', 'Low Water', 'Small Craft']
+      .map(name => name + ' Advisory'),
+  ];
+  const zone = sources['alerts-PZZ645'].data;
+  zone.alerts = products.map(event => ({event, onset: iso(NOW), ends: iso(NOW + 3600000)}));
+  zone.alerts.push({event: 'Marine Weather Statement'});
+  const result = await current(deps);
+  assert.deepEqual(result.warnings.map(w => w.event).sort(), [...products].sort());
+  for (const name of products) for (const lang of ['en', 'es'])
+    assert.ok(PAGES_COPY[lang].portAdvisory.events[name.toLowerCase()], name + ' ' + lang);
+  assert.equal(result.next.ride, 'rough');
+  assert.equal(result.remaining[1].ride, 'nice');
+  zone.alerts = [{event: 'Dense Fog Advisory'}, {event: 'Gale Warning'}];
+  const shared = advisoriesFrom({sources}, ['PZZ645'], NOW, NOW + 3600000);
+  assert.deepEqual(shared.map(a => a.event), ['Gale Warning']);
+  zone.alerts = [{event: 'Dense Fog Advisory'}, {event: 'Storm Watch'}];
+  sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning'}];
+  assert.deepEqual((await current(deps)).warnings.map(a => a.event),
+    ['Gale Warning', 'Dense Fog Advisory', 'Storm Watch']);
+});
+
 test('a wrong-shaped series cannot invent a second hour and an advisory still wins', async () => {
   const {air, wave, deps, sources} = planningWeather(NOW);
   air.hourly.wind_speed_10m = {0: 0, 1: 0};

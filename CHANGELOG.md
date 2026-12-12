@@ -78,6 +78,8 @@
 
 - The boat verdict names the marine alert and the affected waters. If one alert applies in two places, How we know lists both zones.
 
+- An official dense fog advisory or storm watch for the harbor’s waters now rules out a Go even when the local hourly forecast looks clear. The day strip, trip idea and reminder use the same alert window.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.

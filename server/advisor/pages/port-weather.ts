@@ -19,6 +19,19 @@ const HOUR = 3600000;
 const HOURS = [6, 8, 10, 12, 14, 16] as const;
 // Open-Meteo's hourly weather code table includes 97 (heavy thunderstorm).
 const THUNDER = new Set([95, 96, 97, 99]);
+// Remaining NWS Marine Weather Message products for the port outlook.
+// A zone advisory can disagree with the hourly model at one point.
+// https://www.weather.gov/marine/mwwinfo
+const PORT_ALERTS = new Set([
+  'dense fog advisory', 'dense smoke advisory', 'low water advisory', 'ashfall advisory',
+  'brisk wind advisory', 'freezing spray advisory', 'heavy freezing spray watch', 'heavy freezing spray warning',
+  'storm watch', 'tropical storm watch', 'hurricane watch', 'hurricane warning', 'storm surge watch', 'storm surge warning',
+]);
+// Lead with warnings across all zones, then advisories and watches (NWSI 10-315, p. 23).
+// Preserve the feed reader's ordering for ties.
+const alertOrder = (event: string) => /warning\s*$/i.test(event) ? 0 :
+  /advisory\s*$/i.test(event) ? 1 : /watch\s*$/i.test(event) ? 2 : 3;
+
 export type Ride = 'nice' | 'bumpy' | 'rough' | 'unknown';
 
 /** Don't turn the region default into a reading for another coast or a failover station. */
@@ -126,7 +139,7 @@ export async function portWeather(region: Region, port: string, date: string, no
     const [start] = windowEpochs(on, region.timezone, daylight);
     return HOURS.map(hour => {
       const window = {start: hour, end: hour + 1}, from = start + (hour - HOURS[0]) * HOUR, to = from + 2 * HOUR - 1;
-      const advisory = advisoriesFrom(daily, zones, to >= now ? Math.max(from, now) : from, to)[0];
+      const advisory = advisoriesFrom(daily, zones, to >= now ? Math.max(from, now) : from, to, PORT_ALERTS)[0];
       const hours = airModel ? [hourAt(from), hourAt(from + HOUR)] : [];
       const thunder = hours.some(h => h.thunder);
       // Use the same visibility bands as Fishing. A fog code is separate
@@ -159,7 +172,8 @@ export async function portWeather(region: Region, port: string, date: string, no
   // The shared summary deduplicates same-event alerts across zones.
   // Keep each affected area for the port's lead and source list.
   const through = Math.max(now, blocks.at(-1)!.to);
-  const warnings = zones.flatMap(zone => advisoriesFrom(daily, [zone], now, through));
+  const warnings = zones.flatMap(zone => advisoriesFrom(daily, [zone], now, through, PORT_ALERTS))
+    .sort((a, b) => alertOrder(a.event) - alertOrder(b.event));
   const feels = warnings.length ? 'rough' : dailyRide(remaining.map(b => b.ride));
   const coming = dates.map(on => {
     const day = blocksOn(on);
