@@ -18,7 +18,8 @@ name: Morro stage preview
 # candidate's copies:
 #   1. dispatch only from protected main of this repository;
 #   2. the candidate may differ from the controller commit only in Morro's pointer,
-#      contour import and published contour files, so the code built is reviewed main;
+#      contour import and published contour files, plus their exact generated Sources
+#      register on a metre replacement, so the code built is reviewed main;
 #   3. scripts/relief/morro_stage_preview.py plans a config that refuses every
 #      production name, route, schedule and bucket and binds the candidate commit and
 #      the reviewed pointer digest; the plan is re-run after the build;
@@ -220,6 +221,13 @@ jobs:
             scripts/relief/morro_stage_preview.py
             scripts/relief/morro_stage_controller.py
             scripts/wrangler_config.mjs
+            scripts/relief/morro_sources_overlay.py
+            scripts/build_sources_register.py
+            tests/__init__.py
+            tests/_support.py
+            tests/contract/__init__.py
+            tests/contract/test_commercial_sources.py
+            style/
             src/skippercast/
             catalog/relief/
             catalog/stage-regions.json

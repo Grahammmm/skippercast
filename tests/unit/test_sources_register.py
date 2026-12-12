@@ -84,8 +84,18 @@ def test_c3_committed_page_is_fresh_and_credits_morro_contours(capsys):
     contours, = re.findall(r'<h5>Depth contours</h5>\s*<ul>(.*?)</ul>', morro[1], re.S)
     # The committed Morro contour set decides which surveys the page must credit: ft-v1 (USGS 2008 grids) until the
     # Morro v2 data lands, then ft-v3 (the 2022 NOAA lidar and BlueTopo, whose files state no survey date).
-    contour_set = json.loads((ROOT / 'catalog/depth-contours/morro-bay.geojson').read_text())['provenance'].get('set')
-    if contour_set == 'ft-v3':
+    provenance = json.loads((ROOT / 'catalog/depth-contours/morro-bay.geojson').read_text())['provenance']
+    contour_set = provenance.get('set')
+    if contour_set == 'm-v1':
+        names = {'noaa-morro-bay-topobathy-2022-9630': '2022 NOAA Morro Bay topobathy lidar DEM',
+                 'noaa-bluetopo': 'NOAA BlueTopo bathymetry',
+                 'usgs-coned-ca-8657': 'USGS CoNED Central California topobathy DEM'}
+        rows = provenance['sources']
+        assert any(row['source_id'] == 'usgs-coned-ca-8657' for row in rows)
+        assert all(row['survey_date'] == 'unstated' for row in rows)
+        assert re.findall(r'<strong>([^<]+)</strong>', contours) == sorted(names[row['source_id']] for row in rows)
+        assert contours.count('Date: survey date not stated') == len(rows)
+    elif contour_set == 'ft-v3':
         assert re.findall(r'<strong>([^<]+)</strong>', contours) == [
             '2022 NOAA Morro Bay topobathy lidar DEM',
             'NOAA BlueTopo bathymetry',
