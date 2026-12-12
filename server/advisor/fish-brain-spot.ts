@@ -78,7 +78,7 @@ import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
 import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
 import {harborExposure, type HarborExposure} from './fish-brain-harbor.ts';
-import {PACIFIC} from './answers/time.ts';
+import {PACIFIC, addDays, localParts} from './answers/time.ts';
 import type {FrozenSst} from './fish-brain-water.ts';
 import type {FrozenCwf} from './fish-brain-marine.ts';
 
@@ -944,15 +944,43 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
     window, where, evidence: goEvidence(inp, ph), trip: t};
 }
 
-/** Wave 2 (b): an NWS high-surf headline in the surf zone forecast in force ("HIGH SURF WARNING ...", "...ADVISORY ..."). */
-const surfHeadline = (surf: LocalSurf | null, kinds: RegExp) => (surf?.headlines ?? []).find(h => kinds.test(h)) ?? null;
+const HEADLINE_DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+const HEADLINE_END = /\bTHROUGH (\d{1,2})(?::(\d{2}))? (AM|PM)(?: P[SD]T)? (SUNDAY|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY)$/;
+/**
+ * Wave 2 sh (AGE-2378): the end an NWS headline states for itself as "... THROUGH 9 PM SATURDAY" (or "9:30 PM", "9 PM
+ * PST SATURDAY"), in epoch ms: that Pacific wall time on the first such weekday on or after the issue's Pacific date. Null
+ * for any other wording ("THROUGH SATURDAY EVENING", "THROUGH 12 PM THIS EVENING", "BEACH HAZARDS STATEMENT THROUGH
+ * FRIDAY"), for "12 AM" (which day's midnight is unclear), a wall time the clocks skip, or an end not after the issue, so a
+ * gate keeps such a headline as in force.
+ */
+export function headlineEnd(headline: string, issuedAt: string): number | null {
+  const m = HEADLINE_END.exec(headline.trim().replace(/\s+/g, ' ').toUpperCase()), issued = Date.parse(issuedAt);
+  if (!m || !Number.isFinite(issued)) return null;
+  const h12 = Number(m[1]), min = Number(m[2] ?? 0);
+  if (h12 < 1 || h12 > 12 || min > 59 || (h12 === 12 && m[3] === 'AM')) return null;
+  const hour = h12 % 12 + (m[3] === 'PM' ? 12 : 0), p = localParts(issued);
+  const date = addDays(p.date, (HEADLINE_DAYS.indexOf(m[4]!) - p.weekday + 7) % 7);
+  const base = Date.parse(`${date}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00Z`);
+  const end = [8, 7].map(off => base + off * 3_600_000).find(e => { const q = localParts(e); return q.date === date && q.hour === hour; });
+  return end !== undefined && end > issued ? end : null;
+}
+/** Wave 2 (b): an NWS high-surf headline in the surf zone forecast in force ("HIGH SURF WARNING ...", "...ADVISORY ...").
+ *  Wave 2 sh: one whose stated end (headlineEnd) is at or before `from` (epoch s, the start of the time asked about) has
+ *  ended by then and does not count; one with no readable end always counts. */
+const surfHeadline = (surf: LocalSurf | null, kinds: RegExp, from: number | null) =>
+  (surf?.headlines ?? []).find(h => kinds.test(h) && !headlineEnded(h, surf!.issued_at, from)) ?? null;
+const headlineEnded = (h: string, issuedAt: string, from: number | null) => {
+  const end = from === null ? null : headlineEnd(h, issuedAt);
+  return end !== null && end <= from! * 1000;
+};
 const LICENCE = 'no fishing licence is needed on a public pier (14 CCR 1.88); every other rule applies, two rods or lines at most';
 
 /**
  * Wave 2 (b) (AGE-2378): the answer for one CDFW-listed public pier, jetty or breakwater. Gates: closures (as ashore),
  * rules, CDFW's "closed" listing, NWS marine alerts, the surf zone forecast in force (a High Surf Warning skips any
  * structure: NWS says powerful waves may damage piers and jetties; on a jetty or breakwater any high-surf headline or a
- * zone surf line above the angler's surf limit skips, since waves wash over them), then the angler's gust limit at the
+ * zone surf line above the angler's surf limit skips, since waves wash over them; wave 2 sh: a headline whose own stated
+ * end, "THROUGH 9 PM SATURDAY", is at or before the start of the free time no longer counts), then the angler's gust limit at the
  * nearest forecast point, then (wave 2 th) the surf zone forecast's thunderstorm line. A pier never inherits a boat or beach call. A go names the structure, the window, the gusts
  * and the licence rule; the owner's current status stays an unknown.
  */
@@ -997,9 +1025,11 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   if (e1 - s1 < req.fish_min) return out('skip', [outsideHours(req, acc.open!)]);
   if (pier.listed_closed) return out('skip', [`CDFW lists ${pier.name} as closed`]);
   if (alerts.active) return out('skip', [alerts.active]);
-  const warning = surfValid ? surfHeadline(surf, /HIGH SURF WARNING/i) : null;
+  // Wave 2 sh: a headline counts unless its stated end is at or before the start of the free time.
+  const from = epochAt(inp.day, point, s0);
+  const warning = surfValid ? surfHeadline(surf, /HIGH SURF WARNING/i, from) : null;
   if (warning) return out('skip', [`the NWS surf zone forecast carries "${warning}": NWS says powerful waves may damage piers and jetties`]);
-  const wash = surfValid && pier.kind !== 'pier' ? surfHeadline(surf, /HIGH SURF|BEACH HAZARDS/i) : null;
+  const wash = surfValid && pier.kind !== 'pier' ? surfHeadline(surf, /HIGH SURF|BEACH HAZARDS/i, from) : null;
   if (wash) return out('skip', [`the NWS surf zone forecast carries "${wash}": waves can wash over jetties and breakwaters`]);
   if (beach.active) return out('skip', [`${beach.active}: ${pier.kind === 'pier' ? 'NWS says powerful waves may damage piers and jetties' : 'waves can wash over jetties and breakwaters'}`]);
   const pre = [blocking.length ? `this ${structure} touches ${blocking.map(c => c.name).join(', ')}: check where fishing is allowed` : null,
@@ -1039,13 +1069,19 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
     return out(decision, best.status === 'hazard' ? [...best.why, ...pre] : [...pre, ...best.why], {search});
   }
   const end = best.s + req.fish_min;
-  const advisory = surfHeadline(surf, /HIGH SURF ADVISORY|BEACH HAZARDS/i);
+  // Wave 2 sh: the go names a headline in force over its window, or one the forecast carries that ends before it.
+  const goFrom = epochAt(inp.day, point, best.s);
+  const advisory = surfHeadline(surf, /HIGH SURF ADVISORY|BEACH HAZARDS/i, goFrom);
+  const ended = advisory ? null : (surf?.headlines ?? []).find(h => /HIGH SURF|BEACH HAZARDS/i.test(h) && headlineEnded(h, surf!.issued_at, goFrom)) ?? null;
+  const surfWords = advisory ? `no NWS High Surf Warning for this zone; it carries "${advisory}"`
+    : ended ? `no NWS high-surf headline in force over your window; the surf forecast's "${ended}" ends before it`
+    : 'no NWS high-surf headline for this zone in the surf forecast in force';
   const tw = takeWords(take.allowed, structure);
   const rain = rainOver(inp.day, point, best.s, end);
   const thunder = thunderGate(surf, hoursIn(inp.day, point, best.s, end) ?? []);
   const goUnknowns = [...unknowns, ...(tw ? [tw.unknown] : []), ...(!rain && rainOn ? [RAIN_GAP] : [])];
   return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${pier.forecast_point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit`,
-    `${advisory ? `no NWS High Surf Warning for this zone; it carries "${advisory}"` : 'no NWS high-surf headline for this zone in the surf forecast in force'}${thunder.status === 'pass' ? `; ${thunder.why}` : ''}`,
+    `${surfWords}${thunder.status === 'pass' ? `; ${thunder.why}` : ''}`,
     pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search, unknowns: goUnknowns, ...(rain ? {rain} : {})}),
     instruction: `Fish from ${pier.name} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)}, where: {area: pier.name}, evidence: 'insufficient'};
 }
