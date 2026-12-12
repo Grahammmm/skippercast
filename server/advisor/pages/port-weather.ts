@@ -2,14 +2,15 @@
 // marine zones and station identities. Unavailable inputs never become calm.
 import {advisoriesFrom, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
-import {forecastClock} from '../answers/forecast-clock.ts';
-import {alertCheckCurrent} from '../score/best-bets.ts';
+import {forecastClock, forecastDeadline} from '../answers/forecast-clock.ts';
+import {ALERT_CHECK_MAX_HOURS, alertCheckCurrent} from '../score/best-bets.ts';
 import {dailyFeed, intelligenceFeed, feedReader, type FeedReader} from '../data/feeds.ts';
+import {tideRegionFor} from '../data/regions.ts';
 import {addDays} from '../answers/time.ts';
 import {portForecastPoint} from '../links.ts';
 import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../../../web/station-label.ts';
 import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL} from '../../../web/score.ts';
-import type {ExternalJSON, Region, RegionStations} from '../../types.ts';
+import type {ExternalJSON, ForecastPoint, Region, RegionStations} from '../../types.ts';
 import type {PageDeps} from './data.ts';
 
 const HOUR = 3600000;
@@ -33,9 +34,15 @@ function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: n
   return water;
 }
 
-async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, now: number, read: FeedReader) {
-  const buoy = stations?.nearshore_buoy, tide = stations?.tide, tides = feed?.sources?.tides;
+async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, point: ForecastPoint | undefined, now: number, read: FeedReader) {
+  const buoy = stations?.nearshore_buoy, tide = stations?.tide, primary = feed?.sources?.tides;
+  // Southern California's daily feed covers San Diego tides. For other
+  // references use only the tide from the matching local daily package.
+  const local = point && tide && tide !== region.stations?.tide && primary?.data?.station !== tide
+    ? tideRegionFor(point, tide) : null;
+  const prediction = local && dailyFeed(local, read);
   let water = waterAt(buoy && feed?.sources?.[`buoy-${buoy}`], stations, now);
+  let snapshot = Infinity;
   // The daily collector uses the region's default buoy. The existing live
   // feed also carries each local station. Older regions name the row "diablo".
   if (!water && buoy && region.conditions_feed) {
@@ -43,13 +50,17 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
     if (live?.region_id === region.id && live.schema_version === 1 &&
         readingState(live.generated_at, now, STATION_OBSERVATION_STALE_HOURS * HOUR) === 'fresh') {
       water = waterAt(live.sources?.[`buoy-${buoy}`] ?? live.sources?.diablo, stations, now);
+      snapshot = stationClock(live.generated_at);
     }
   }
   let low: {at: number; retrieved: number; id: string; name: string} | null = null;
+  const extra = await prediction;
+  const limit = STATION_PREDICTION_STALE_HOURS * HOUR;
+  const tides = !local ? primary : readingState(extra?.generated_at, now, limit) === 'fresh' ? extra?.sources?.tides : null;
   const retrieved = tides?.data_retrieved_at ?? tides?.checked_at;
   if (tide && tides?.status === 'ok' && tides.kind === 'prediction' && tides.data?.station === tide &&
       sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && Array.isArray(tides.data.predictions)
-      && readingState(retrieved, now, STATION_PREDICTION_STALE_HOURS * HOUR) === 'fresh') {
+      && readingState(retrieved, now, limit) === 'fresh') {
     for (const row of tides.data.predictions) {
       const at = stationClock(row?.time);
       if (row?.type === 'L' && at >= now && at < now + 24 * HOUR && (!low || at < low.at)) {
@@ -57,7 +68,9 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
       }
     }
   }
-  return {water, low};
+  return {water, low, validUntil: Math.min(
+    water ? Math.min(snapshot, water.at) + STATION_OBSERVATION_STALE_HOURS * HOUR : Infinity,
+    low ? Math.min(low.retrieved, extra ? stationClock(extra.generated_at) : Infinity) + limit : Infinity)};
 }
 
 function dailyRide(rides: Ride[]): Ride {
@@ -72,10 +85,11 @@ export async function portWeather(region: Region, port: string, date: string, no
   const point = portForecastPoint(port), points = region.forecast_points ?? [];
   const index = points.findIndex(p => p.id === point), location = points[index];
   const area = location?.context ? region.contexts?.[location.context] : region;
-  const zones = [...new Set(Object.values(area?.marine_zones ?? {}))];
+  const waters = area?.marine_zones;
+  const zones = [...new Set(Object.values(waters ?? {}))];
   // Use the bay forecast where the port has one. Still check every
   // applicable zone for warnings, including the offshore waters.
-  const forecastZone = area?.marine_zones?.bay ?? area?.marine_zones?.coastal;
+  const forecastZone = waters?.bay ?? waters?.coastal;
   const checked = alertCheckCurrent(daily?.sources, zones, now);
   const clock = forecastClock(intel, now);
   const conditions = intel && location && clock.state !== 'unusable' ? windowsAt(intel, region, location.id) : null;
@@ -145,8 +159,24 @@ export async function portWeather(region: Region, port: string, date: string, no
   };
   const scores = next?.hours.map(score) ?? [];
   const comfort = scores.length && scores.every(n => n !== null) ? Math.floor(Math.min(...scores.map(n => n.value))) : null;
+  // The edge and the on-device reminder must both stop using a verdict
+  // when its evidence expires, even between two forecast hours.
+  const checkedAt = checked ? advisoryCheckTime(daily?.sources, zones) : null;
+  const observations = await readings(daily, area?.stations, region, location, now, read);
+  let validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now));
+  if (checkedAt) validUntil = Math.min(validUntil, Date.parse(checkedAt) + ALERT_CHECK_MAX_HOURS * HOUR);
+  for (const zone of zones) {
+    const alerts = daily?.sources?.[`alerts-${zone}`]?.data?.alerts;
+    if (!Array.isArray(alerts)) continue;
+    for (const alert of alerts) {
+      const start = Date.parse(alert?.onset ?? alert?.effective ?? ''), end = Date.parse(alert?.ends ?? alert?.expires ?? '');
+      if (start > now) validUntil = Math.min(validUntil, start);
+      if (end >= now) validUntil = Math.min(validUntil, end);
+    }
+  }
   return {forecastZone, blocks, remaining, warnings, thunder, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s?.limited),
+    waters,
     airAt, airF: air === null ? null : Math.round(air),
-    modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt: checked ? advisoryCheckTime(daily?.sources, zones) : null,
-    stations: area?.stations, ...await readings(daily, area?.stations, region, now, read)};
+    modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,
+    stations: area?.stations, water: observations.water, low: observations.low, validUntil};
 }

@@ -28,6 +28,8 @@ interface Trip {
 const sites: Record<string, Access> = directory.ports;
 const label = (table: Record<string, string>, key: string) => table[key];
 const link = (place: Place) => html`<a href="${place.url}">${place.name}</a>`;
+export const marineForecastURL = (zone?: string) => zone
+  ? `https://marine.weather.gov/MapClick.php?zoneid=${encodeURIComponent(zone)}` : 'https://www.weather.gov/marine/';
 
 export function portPlan({id, language, now, sunrise, sunset, clock, weather, open}: Trip) {
   const site = sites[id], t = PORT_PLAN_COPY[language];
@@ -79,11 +81,17 @@ ${pierNote}</p>
 ${paddleNote}</p>
 <p class="adv-note" data-trip-for="all pier shore kayak">${t.caveat}</p>
 </section>`;
+  // Permanent links stay available when the forecast itself expires.
+  const forecasts = (['bay', 'coastal', 'offshore'] as const).flatMap(kind => {
+    const zone = weather.waters?.[kind];
+    return zone ? [html` · ${link({name: t[kind], url: marineForecastURL(zone)})}`] : [];
+  });
   const cautions = html`<section class="adv-card adv-cautions" aria-labelledby="before-title">
 <h2 id="before-title">${t.cautions}</h2>
 <p>${link({name: t.entrance, url: entrance.url})} · ${hazard}</p>
 <p>${link({name: site.protected.name, url: directory.protected_directory + site.protected.page})} · ${t.mpa} <a href="https://wildlife.ca.gov/OceanSportfishMap">${t.map}</a></p>
 <p>${weather.warnings.length ? t.advisory : !weather.checkedAt ? t.unknown : ''} <a href="https://www.weather.gov/marine/">${t.alerts}</a></p>
+${forecasts.length ? html`<p>${t.forecasts}${forecasts}</p>` : ''}
 </section>`;
   const parkingNote = label(t.parking, parking?.kind ?? 'unknown') ?? t.parking.unknown;
   const access = html`<section class="adv-card" aria-labelledby="access-title">

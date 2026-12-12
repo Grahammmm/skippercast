@@ -80,12 +80,80 @@ test('use the public conditions feed for a missing local buoy, never the region 
   assert.equal(reads, 0, 'a usable daily reading needs no extra request');
 });
 
+test('six nondefault port tides use only the package with the same point and reference station', async t => {
+  const region = REGIONS['southern-california'];
+  const feeds = new Map();
+  const packages = [
+    ['santa-barbara-channel', '9411340', 'santa-barbara', 'ventura'],
+    ['santa-monica-palos-verdes', '9410660', 'marina-del-rey', 'long-beach'],
+    ['san-pedro-orange-county', '9410660', 'newport-beach', 'dana-point'],
+  ];
+  const daily = (id, station) => ({schema_version: 1, region_id: id, generated_at: iso(NOW), reports: [],
+    health: {}, catch_probability: null, bite_score: null, sources: {
+      tides: {status: 'ok', kind: 'prediction', station, data_retrieved_at: iso(NOW),
+        data: {station, timezone: 'UTC', predictions: [{type: 'L', time: iso(NOW + 7200000)}]}},
+      'alerts-PZZ655': {status: 'ok', checked_at: iso(NOW), data: {alerts: [{event: 'Gale Warning'}]}},
+    }});
+  const calls = [];
+  const sample = port => portWeather(region, port, '2026-09-28', NOW, {feeds: async url => {
+    if (feeds.has(url)) calls.push(url);
+    return feeds.get(url) ?? null;
+  }});
+  for (const [id, station] of packages) {
+    const local = read('../regions/' + id + '/region.json');
+    REGIONS[id] = local;
+    t.after(() => { delete REGIONS[id]; });
+    feeds.set(local.daily_feed, daily(id, station));
+  }
+  for (const [id, station, ...ports] of packages) for (const port of ports) {
+    calls.length = 0;
+    const result = await sample(port);
+    assert.equal(result.low?.id, station, port);
+    assert.equal(result.low.at, NOW + 7200000);
+    assert.deepEqual(calls, [REGIONS[id].daily_feed]);
+    assert.deepEqual(result.warnings, [], 'never import alerts or ride conditions from another package');
+  }
+  calls.length = 0;
+  assert.equal((await sample('san-diego')).low, null);
+  assert.deepEqual(calls, [], 'the regional default does not need another daily read');
+  const sibling = REGIONS['san-pedro-orange-county'], feed = feeds.get(sibling.daily_feed);
+  const low = async () => (await sample('dana-point')).low;
+  feed.generated_at = iso(NOW - 36 * 3600000 + 17000);
+  assert.equal((await sample('dana-point')).validUntil, NOW + 17000, 'bound the cache by the local package too');
+  feed.generated_at = iso(NOW);
+  feeds.set(region.daily_feed, daily(region.id, '9410170'));
+  calls.length = 0;
+  assert.equal((await low()).id, '9410660');
+  assert.deepEqual(calls, [region.daily_feed, sibling.daily_feed]);
+  feeds.set(region.daily_feed, daily(region.id, '9410660'));
+  calls.length = 0;
+  assert.equal((await low()).id, '9410660');
+  assert.deepEqual(calls, [region.daily_feed], 'do not fetch the same tide twice');
+  feeds.delete(region.daily_feed);
+  for (const [object, field, bad] of [
+    [sibling.forecast_points.find(p => p.id === 'dana-point'), 'longitude', -118],
+    [sibling, 'status', 'draft'], [feed, 'region_id', 'other'], [feed, 'generated_at', iso(NOW - 37 * 3600000)],
+    [feed.sources.tides, 'data_retrieved_at', iso(NOW - 37 * 3600000)], [feed.sources.tides, 'station', '9410170'],
+    [feed.sources.tides.data, 'station', '9410170'], [feed.sources.tides, 'status', 'retained'],
+  ]) {
+    const original = object[field];
+    object[field] = bad;
+    assert.equal(await low(), null, field);
+    object[field] = original;
+  }
+  REGIONS.duplicate = {...sibling, id: 'duplicate'};
+  t.after(() => { delete REGIONS.duplicate; });
+  assert.equal(await low(), null, 'a tie does not pick a source by catalog order');
+});
+
 test('the legacy live buoy alias must still identify the port’s station', async () => {
   const {sources, deps} = planningWeather(NOW), region = REGIONS['morro-bay'];
   const live = {schema_version: 1, region_id: region.id, generated_at: iso(NOW), sources: {diablo: sources['buoy-46215']}};
   delete sources['buoy-46215'];
   const see = () => current({feeds: async url => url === region.conditions_feed ? live : deps.feeds(url)});
   assert.equal((await see()).water?.id, '46215');
+  live.generated_at = iso(NOW - 3 * 3600000 + 17000);
+  assert.equal((await see()).validUntil, NOW + 17000, 'the live envelope expires even if the observation is newer');
   live.sources.diablo.data.station = '46028';
   assert.equal((await see()).water, null);
 });

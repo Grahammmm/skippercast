@@ -16,7 +16,8 @@ const INDEX = read('../catalog/advisor/fish-brain-spots.json');
 const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
 const SURF = read('./fixtures/fish-brain-replay-1210/fish-brain-surf.json');
 const {pierRecord, LICENCE_NOTES, VERSION} = await import('../scripts/advisor/import-fish-brain-piers.mjs');
-const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
+const SPOT_MOD = await import('../server/advisor/fish-brain-spot.ts');
+const {evaluateSpot} = SPOT_MOD;
 const SURF_MOD = await import('../server/advisor/fish-brain-surf.ts');
 const {localSurfAt} = SURF_MOD;
 const OPEN = [{species: 'surfperch', checked: '2026-11-30'}];
@@ -119,6 +120,61 @@ test('wrapped NWS headlines are read end to end: the issue text through localSur
   const named = answer('cayucos-pier', '...HIGH SURF ADVISORY THROUGH\n3 PM THURSDAY...');
   assert.equal(named.decision, 'go', 'an advisory alone does not close a pier');
   assert.ok(named.reasons.some(x => /carries "HIGH SURF ADVISORY THROUGH 3 PM THURSDAY"/.test(x)), 'but it is named');
+});
+
+test('wave 2 sh: a headline\'s own stated end ("THROUGH 3 PM THURSDAY") bounds it; an unreadable end keeps it in force', () => {
+  const {headlineEnd} = SPOT_MOD;
+  // The 12-13 served issue (Friday 11:57 a.m. Pacific): "through 9 PM Saturday" is 12-12 21:00 PST.
+  assert.equal(headlineEnd('HIGH SURF ADVISORY THROUGH 9 PM SATURDAY', '2026-12-11T19:57:00Z'), Date.parse('2026-12-13T05:00:00Z'));
+  assert.equal(headlineEnd('HIGH SURF ADVISORY THROUGH 3 PM THURSDAY', '2026-12-08T22:35:00Z'), Date.parse('2026-12-10T23:00:00Z'));
+  assert.equal(headlineEnd('HIGH SURF WARNING THROUGH 10:30 AM PST FRIDAY', '2026-12-10T12:00:00Z'), Date.parse('2026-12-11T18:30:00Z'));
+  assert.equal(headlineEnd('HIGH SURF ADVISORY THROUGH 12 PM THURSDAY', '2026-12-10T12:00:00Z'), Date.parse('2026-12-10T20:00:00Z'), 'same day, noon');
+  assert.equal(headlineEnd('HIGH SURF ADVISORY THROUGH 3 AM SUNDAY', '2027-03-12T20:00:00Z'), Date.parse('2027-03-14T10:00:00Z'), 'PDT after the spring change');
+  for (const [h, at, why] of [['HIGH SURF ADVISORY THROUGH 2 AM SUNDAY', '2027-03-12T20:00:00Z', 'a skipped wall time'],
+    ['HIGH SURF ADVISORY THROUGH 3 PM THURSDAY', '2026-12-11T00:00:00Z', 'an end before the issue (Thursday 4 p.m.)'],
+    ['HIGH SURF ADVISORY THROUGH 12 AM SATURDAY', '2026-12-10T12:00:00Z', 'which midnight'],
+    ['SMALL CRAFT ADVISORY IN EFFECT THROUGH SATURDAY EVENING', '2026-12-10T12:00:00Z', 'no clock time'],
+    ['COASTAL FLOOD ADVISORY FROM 5 AM WEDNESDAY THROUGH 12 PM THIS EVENING', '2026-12-09T09:42:00Z', 'no weekday'],
+    ['BEACH HAZARDS STATEMENT THROUGH FRIDAY', '2026-12-10T12:00:00Z', 'no clock time'],
+    ['HIGH SURF WARNING IN EFFECT THROUGH', '2026-12-10T12:00:00Z', 'unclosed'],
+    ['HIGH SURF ADVISORY THROUGH 3 PM THURSDAY', 'not a time', 'no issue time']]) assert.equal(headlineEnd(h, at), null, why);
+  // Through the frozen 12-08 22:35Z issue ("...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY..."), on Thursday 12-10.
+  const LINE = '...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY...';
+  const issue = SURF.issues.find(i => i.issued_at === '2026-12-08T22:35:00Z');
+  const real = localSurfAt(SURF, INDEX, day.as_of);
+  const surf = (place, words) => ({[place]: {...real[place], hours: real[place].hours.map(h => ({...h, max_ft: 2})),
+    ...(words ? {headlines: localSurfAt({...SURF, issues: SURF.issues.map(i => i === issue ? {...i, text: i.text.replace(LINE, words)} : i)}, INDEX, day.as_of)[place].headlines} : {})}});
+  const at = (place, start, end, words, req = {}) => evaluateSpot(pier(place, {available: {start, end}, ...req}), {index: INDEX, day, rules: OPEN, local_surf: surf(place, words)});
+  const BW = 'port-san-luis-breakwater';
+  assert.deepEqual(real[BW].headlines, ['HIGH SURF ADVISORY THROUGH 3 PM THURSDAY']);
+  const during = at(BW, '13:00', '16:00');
+  assert.equal(during.decision, 'skip', 'in force for the first two hours of the free time');
+  assert.match(during.reasons[0], /"HIGH SURF ADVISORY THROUGH 3 PM THURSDAY": waves can wash over jetties and breakwaters/);
+  assert.equal(at(BW, '14:59', '17:00').decision, 'skip', 'one minute before its end');
+  const after = at(BW, '15:00', '17:00');
+  assert.equal(after.decision, 'go', after.reasons.join(' | '));
+  assert.ok(after.reasons.some(x => x.includes('no NWS high-surf headline in force over your window; the surf forecast\'s "HIGH SURF ADVISORY THROUGH 3 PM THURSDAY" ends before it')), after.reasons.join(' | '));
+  assert.equal(at(BW, '15:00', '17:00', '...HIGH SURF ADVISORY THROUGH SATURDAY EVENING...').decision, 'skip', 'no readable end: still in force');
+  assert.equal(at(BW, '15:00', '17:00', '...HIGH SURF WARNING THROUGH 3 PM THURSDAY...').decision, 'go', 'an ended warning no longer closes it');
+  assert.equal(at(BW, '15:00', '17:00', '...HIGH SURF WARNING THROUGH 3 PM FRIDAY...').decision, 'skip', 'a warning through Friday still does');
+  assert.equal(at(BW, '15:00', '17:00', null, {surf_limit_ft: 1}).decision, 'skip', 'the surf line over the limit still skips after the headline ends');
+  const pierGo = at('cayucos-pier', '15:00', '17:00');
+  assert.equal(pierGo.decision, 'go');
+  assert.ok(pierGo.reasons.some(x => /ends before it/.test(x)) && !pierGo.reasons.some(x => /it carries "/.test(x)), 'a pier go no longer says it carries an ended advisory');
+  const pierIn = at('cayucos-pier', '13:00', '16:00');
+  assert.ok(pierIn.decision === 'go' && pierIn.reasons.some(x => /it carries "HIGH SURF ADVISORY THROUGH 3 PM THURSDAY"/.test(x)), pierIn.reasons.join(' | '));
+  // An ended headline never clears another veto: a beach High Surf Advisory over the window still skips the breakwater.
+  const hsa = {[BW]: {source: 'NWS alerts (test)', checked_at: day.as_of, alerts: [{event: 'High Surf Advisory', phenomenon: 'SU', significance: 'Y',
+    begin: '2026-12-10T22:00:00Z', end: '2026-12-11T03:00:00Z'}]}};
+  const beachIn = evaluateSpot(pier(BW, {available: {start: '15:00', end: '17:00'}}), {index: INDEX, day, rules: OPEN, local_surf: surf(BW), beach_alerts: hsa});
+  assert.equal(beachIn.decision, 'skip');
+  assert.match(beachIn.reasons[0], /^an NWS High Surf Advisory for this beach zone covers your free time/);
+  // No forecast hours at the structure's point (no start time to compare): the headline stays in force.
+  const pt = INDEX.pier.find(p => p.id === BW).forecast_point;
+  const noPoint = {...day, points: Object.fromEntries(Object.entries(day.points).filter(([k]) => k !== pt))};
+  const blind = evaluateSpot(pier(BW, {available: {start: '15:00', end: '17:00'}}), {index: INDEX, day: noPoint, rules: OPEN, local_surf: surf(BW)});
+  assert.equal(blind.decision, 'skip');
+  assert.match(blind.reasons[0], /"HIGH SURF ADVISORY THROUGH 3 PM THURSDAY": waves can wash over/);
 });
 
 test('the frozen day as of its own clock: no pier reaches go without a surf forecast covering the day', () => {
