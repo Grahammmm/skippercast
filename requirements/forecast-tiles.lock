@@ -1,0 +1,7 @@
+# Forecast tiles on Ubuntu x86-64, CPython 3.13. See data-common.lock for refresh steps.
+-r data-common.lock
+
+certifi==2026.11.20 --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+cftime==1.6.6.1 --hash=sha256:92566dd8c3213b824f8b2e86904efa7f0d8db6a51017cc5ad365b1d20b579617
+netcdf4==1.7.5.1.post1 --hash=sha256:fde13b1fc71bf2b0f684a272fe279fa7d01ee45e6098b4711840a4ab6ae42130
+packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
