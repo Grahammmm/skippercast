@@ -606,6 +606,10 @@ def stage_extras(args, out):
             extra['zone'] += [f'--{name}', value]
     if args.shore_edge:
         extra['tiles'] += ['--water', args.water]
+        # The fine Trinidad overview has reproducible steps inside individual
+        # BlueTopo files. Keep the rollout limited to this verified input family.
+        if args.region == 'trinidad-klamath' and contour_set == 'm-v1':
+            extra['tiles'].append('--bluetopo-lighting')
     if args.qa_support:
         extra['qa'] += ['--support', args.qa_support]
     for zoom, path in args.qa_fine_proof or ():
