@@ -70,6 +70,35 @@ def test_dry_run_prints_exact_job_and_order_without_writes(prepared, capsys):
     assert sorted(str(p) for p in out.rglob('*')) == before
 
 
+def test_metre_set_reaches_every_phase_and_is_part_of_receipt_identity(prepared, tmp_path, capsys):
+    # A metre preview used to revert to feet when the envelope rebuilt its vectors.
+    out, record, *_ = prepared
+    argv = ['morro-bay', '--out', str(out), '--inputs', str(record), '--dry-run']
+    assert fine.main(argv) == 0
+    ordinary, _ = json.JSONDecoder().raw_decode(capsys.readouterr().out)
+    assert all('--contour-set' not in job['argv'] for job in ordinary)
+    assert fine.main([*argv, '--contour-set', 'm-v1']) == 0
+    metre, _ = json.JSONDecoder().raw_decode(capsys.readouterr().out)
+    for phase, job in zip(fine.PHASES, metre, strict=True):
+        assert job['argv'].count('--contour-set') == 1
+        _, args = fine.rr.parse(job['argv'][2:])
+        assert args.through == phase and args.shore_edge
+        extra = fine.rr.stage_extras(args, out)
+        assert fine.rr.selected_set(extra) == {'contour_set': 'm-v1'}
+        assert extra['contours'][:2] == ['--set', 'm-v1']
+        vector = extra['nearshore_vectors']
+        assert vector[vector.index('--contour-set') + 1] == 'm-v1'
+    queue = tmp_path / 'queue'
+    for folder in ('todo', 'running', 'done', 'failed'):
+        (queue / folder).mkdir(parents=True)
+    receipt = queue / 'done/age2585-fine-morro-bay-tiles.20261211T000000.json'
+    receipt.write_text(json.dumps({**metre[0], 'rc': 0}))
+    with pytest.raises(ValueError, match='receipt'):
+        fine.advance(ordinary, 'morro-bay', queue)
+    assert not list((queue / 'todo').iterdir())
+    assert fine.advance(metre, 'morro-bay', queue) == 'QUEUED contours'
+
+
 @pytest.mark.parametrize('node', [None, '/custom/node'])
 def test_node_is_pinned_only_in_envelope_job(prepared, capsys, node):
     out, record, _, _, _ = prepared
