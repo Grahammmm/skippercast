@@ -9,6 +9,7 @@ jsonschema package and skip without it (the survey-science CI job runs them).
 """
 from contextlib import redirect_stderr
 from copy import deepcopy
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -81,6 +82,27 @@ class Registry(Pipeline):
 
     def ingest(self, at, folder, run_id=None):
         return self.step("ingest", at, {"profiles": folder}, run_id)
+
+    def decide_profile(self, review_id, action="confirm"):
+        db = self.db()
+        try:
+            status = "decided" if action == "confirm" else "dismissed"
+            changed = db.execute("UPDATE fleet_reviews SET status=?, decision_json=?, decided_by='fixture-admin' "
+                                 "WHERE id=? AND kind='profile-import' AND status='open'",
+                                 (status, json.dumps({"action": action}), review_id))
+            if changed.rowcount != 1:
+                raise AssertionError("expected one pending profile")
+            db.commit()
+        finally:
+            db.close()
+
+    def ingest_confirmed(self, at, folder):
+        """Stage the synthetic inputs, confirm only validated candidates, then exercise the normal retry."""
+        run, _ = self.ingest(at, folder)
+        pending = json.loads((run.dir / "profiles-ingest.json").read_text())["pending"]
+        for candidate in pending:
+            self.decide_profile(candidate["review_id"])
+        return self.ingest(at, folder, run_id=run.id)
 
     def plan(self, at, mode="full"):
         run, result = self.step("plan-agent", at, {"mode": mode})
@@ -196,6 +218,75 @@ class ProfileIngestTests(unittest.TestCase):
         self.p.run(DAY0, *baseline(DAY0))
         self.dir = Path(self.tmp.name) / "profiles"
 
+    def test_only_the_confirmed_vessel_and_file_are_ingested(self):
+        for worker in (False, True):
+            with self.subTest(worker=worker), tempfile.TemporaryDirectory() as tmp:
+                p, folder = Registry(tmp, worker), Path(tmp) / "profiles"
+                p.run(DAY0, *baseline(DAY0))
+                before = {table: p.rows(table) for table in REGISTRY if table != "fleet_reviews"}
+                write(folder, "one.json", party())
+                write(folder, "two.json", kelp())
+                run, first = p.ingest(day(1), folder)
+                self.assertEqual(first["counts"]["ingested"], 0)
+                self.assertEqual(first["counts"]["held"], 2)
+                self.assertEqual({table: p.rows(table) for table in before}, before)
+                queued = {r["subject_id"]: r for r in p.rows("fleet_reviews") if r["kind"] == "profile-import"}
+                self.assertEqual(set(queued), {SEA, KELP})
+                digest = hashlib.sha256((folder / "one.json").read_bytes()).hexdigest()
+                self.assertEqual(json.loads(queued[SEA]["candidate_json"]), {"sha256": digest})
+                self.assertEqual(queued[SEA]["id"], ops.review_id("profile-import", f"{SEA}|{digest}"))
+                staged = json.loads((run.dir / "profiles-ingest.json").read_text())
+                self.assertEqual(staged["ingested"], [])
+                self.assertEqual({r["file"] for r in staged["pending"]}, {"one.json", "two.json"})
+                self.assertTrue(all(json.loads(line)["op"] == "review.open"
+                                    for line in (run.dir / "profiles-ops.jsonl").read_text().splitlines()))
+
+                p.decide_profile(queued[SEA]["id"])
+                run, result = p.ingest(day(1), folder)
+                self.assertEqual(result["counts"]["ingested"], 1)
+                self.assertEqual(json.loads((run.dir / "profiles-ingest.json").read_text())["ingested"], ["one.json"])
+                self.assertTrue(p.facts(SEA, "trip_types[]"))
+                self.assertIsNone(p.vessel("Kelp Test")["last_profiled_at"])
+                self.assertFalse(p.facts(KELP, "phone_business"))
+
+                current = {table: p.rows(table) for table in before}
+                write(folder, "one.json", party(passengers_max=leaf(33)))
+                _run, changed = p.ingest(day(1), folder)
+                self.assertEqual(changed["counts"]["ingested"], 0)
+                self.assertEqual({table: p.rows(table) for table in current}, current)
+                self.assertEqual(len([r for r in p.rows("fleet_reviews") if r["kind"] == "profile-import"]), 3)
+
+    def test_dismissal_holds_the_same_file_without_reopening_it(self):
+        write(self.dir, "candidate.json", kelp())
+        self.p.ingest(day(1), self.dir)
+        review, = [r for r in self.p.rows("fleet_reviews") if r["kind"] == "profile-import"]
+        _run, repeated = self.p.ingest(day(2), self.dir)
+        self.assertEqual(repeated["counts"]["changed"], 0)
+        self.p.decide_profile(review["id"], "dismiss")
+        before = {table: self.p.rows(table) for table in REGISTRY}
+        run, result = self.p.ingest(day(2), self.dir)
+        self.assertEqual(result["counts"]["ingested"], 0)
+        self.assertEqual(result["counts"]["ops"], 0)
+        self.assertEqual({table: self.p.rows(table) for table in REGISTRY}, before)
+        report = json.loads((run.dir / "profiles-ingest.json").read_text())
+        self.assertEqual(report["pending"], [])
+        self.assertEqual(report["skipped"][0]["reason"], "profile review dismissed")
+
+    def test_removal_after_confirmation_still_refuses_the_profile(self):
+        write(self.dir, "candidate.json", kelp())
+        run, _ = self.p.ingest(day(1), self.dir)
+        candidate, = json.loads((run.dir / "profiles-ingest.json").read_text())["pending"]
+        self.p.decide_profile(candidate["review_id"])
+        db = self.p.db()
+        try:
+            db.execute("UPDATE fleet_vessels SET removal_requested_at=? WHERE id=?", (day(2), KELP))
+            db.commit()
+        finally:
+            db.close()
+        _, result = self.p.ingest(day(3), self.dir)
+        self.assertEqual((result["counts"]["refused"], result["counts"]["ops"]), (1, 0))
+        self.assertIsNone(self.p.vessel("Kelp Test")["last_profiled_at"])
+
     def test_invalid_profiles_are_refused_and_listed_and_valid_ones_ingest(self):
         before = self.p.vessel("Sea Example")
         write(self.dir, f"{SEA}.json", party())
@@ -203,7 +294,7 @@ class ProfileIngestTests(unittest.TestCase):
         write(self.dir, "unknown.json", party(vessel_id="f" * 32))
         write(self.dir, "other-region.json", dict(party(), region="OR"))
         write(self.dir, "broken.json", "{not json")
-        run, result = self.p.ingest(day(1), self.dir)
+        run, result = self.p.ingest_confirmed(day(1), self.dir)
         self.assertEqual(result["status"], "partial")
         self.assertEqual((result["counts"]["files"], result["counts"]["ingested"], result["counts"]["refused"]), (5, 1, 4))
         report = json.loads((run.dir / "profiles-ingest.json").read_text())
@@ -242,7 +333,7 @@ class ProfileIngestTests(unittest.TestCase):
                 write(folder, f"{KELP}.json", kelp())
                 six = json.loads((PROFILES / "six-pack.json").read_text(encoding="utf-8"))
                 write(folder, "six.json", dict(six, vessel_id=ops.vessel_id("CA", "uscg:1000005")))
-                run, first = p.ingest(day(1), folder)
+                run, first = p.ingest_confirmed(day(1), folder)
                 self.assertEqual(first["status"], "ok", first)
                 self.assertGreater(first["counts"]["changed"], 0)
                 before = {t: p.rows(t) for t in REGISTRY}
@@ -263,12 +354,12 @@ class ProfileIngestTests(unittest.TestCase):
                 p, folder = Registry(tmp, worker), Path(tmp) / "profiles"
                 p.run(DAY0, *baseline(DAY0))
                 write(folder, f"{KELP}.json", kelp())
-                p.ingest(day(1), folder)
+                p.ingest_confirmed(day(1), folder)
                 self.assertEqual(p.vessel("Kelp Test")["phone_business"], "+18055550145")
                 newer = kelp("20261020T081700Z-d4e5f6", "2026-10-20T08:20:00Z", phone_business=None,
                              passengers_max=leaf(42, "2026-10-20T08:20:00Z"))
                 write(folder, f"{KELP}.json", newer)
-                _run, result = p.ingest(day(16), folder)
+                _run, result = p.ingest_confirmed(day(16), folder)
                 self.assertEqual(result["status"], "ok", result)
                 (phone,) = p.facts(KELP, "phone_business")
                 self.assertIsNone(phone["superseded_at"], "absence is not evidence")
@@ -303,7 +394,7 @@ class ProfileIngestTests(unittest.TestCase):
         write(self.dir, "a.json", kelp("20261006T081700Z-a1b2c3"))
         write(self.dir, "b.json", kelp("20261008T081700Z-a1b2c3", "2026-10-08T08:20:00Z",
                                        passengers_max=leaf(44, "2026-10-08T08:20:00Z")))
-        run, result = self.p.ingest(day(4), self.dir)
+        run, result = self.p.ingest_confirmed(day(4), self.dir)
         report = json.loads((run.dir / "profiles-ingest.json").read_text())
         self.assertEqual(report["ingested"], ["b.json"])
         self.assertEqual(report["skipped"], [{"file": "a.json", "reason": "a newer profile of the same vessel: b.json"}])
@@ -312,7 +403,7 @@ class ProfileIngestTests(unittest.TestCase):
     def test_a_webmail_address_is_held_for_review(self):
         write(self.dir, f"{KELP}.json", kelp(email_business=leaf("captain@example.com")))
         with mock.patch.object(profile, "WEBMAIL_DOMAINS", frozenset({"example.com"})):
-            _run, result = self.p.ingest(day(1), self.dir)
+            _run, result = self.p.ingest_confirmed(day(1), self.dir)
         self.assertEqual(result["counts"]["held"], 1)
         self.assertIsNone(self.p.vessel("Kelp Test")["email_business"])
         self.assertFalse(self.p.facts(KELP, "email_business"))
@@ -321,7 +412,7 @@ class ProfileIngestTests(unittest.TestCase):
         trip = deepcopy(party()["boat"]["trip_types"][0])
         trip["name"]["value"], trip["price_usd"]["value"] = "Full Day", 999
         write(self.dir, f"{KELP}.json", kelp(trip_types=[trip]))
-        self.p.ingest(day(1), self.dir)
+        self.p.ingest_confirmed(day(1), self.dir)
         self.assertEqual([(o["name"], o["price_cents"]) for o in self.p.rows("fleet_offerings") if o["vessel_id"] == KELP],
                          [("Full Day", 15000)])
 
@@ -338,7 +429,7 @@ class ProfileIngestTests(unittest.TestCase):
                 write(folder, name, doc)
                 other = kelp() if doc["vessel_id"] == SEA else party()
                 write(folder, "valid.json", other)
-                run, result = p.ingest(day(1), folder)
+                run, result = p.ingest_confirmed(day(1), folder)
                 self.assertEqual((result["status"], result["counts"]["ingested"], result["counts"]["refused"]),
                                  ("partial", 1, 1))
                 report = json.loads((run.dir / "profiles-ingest.json").read_text())
@@ -363,7 +454,7 @@ class ProfileIngestTests(unittest.TestCase):
                 p.run(DAY0, *baseline(DAY0))
                 write(folder, name, doc)
                 write(folder, "valid.json", party())
-                run, result = p.ingest(day(1), folder)
+                run, result = p.ingest_confirmed(day(1), folder)
                 self.assertEqual((result["status"], result["counts"]["ingested"], result["counts"]["refused"]),
                                  ("partial", 1, 1))
                 (refused,) = json.loads((run.dir / "profiles-ingest.json").read_text())["refused"]
@@ -388,7 +479,7 @@ class ProfileIngestTests(unittest.TestCase):
                 p.run(DAY0, *baseline(DAY0))
                 write(folder, "kelp.json", with_conflict(url))
                 write(folder, "valid.json", party())
-                run, result = p.ingest(day(1), folder)
+                run, result = p.ingest_confirmed(day(1), folder)
                 facts = [f for f in p.rows("fleet_vessel_facts") if f["vessel_id"] == KELP and f["source_id"] == "osint"]
                 reviews = [r for r in p.rows("fleet_reviews") if r["kind"] == "fact-conflict" and r["subject_id"] == KELP]
                 profiled = {v["id"]: v["last_profiled_at"] for v in p.rows("fleet_vessels")}
@@ -431,7 +522,7 @@ class ProfileIngestTests(unittest.TestCase):
                     doc, expected = case(url)
                     write(folder, "kelp.json", doc)
                     write(folder, "valid.json", party())
-                    run, result = p.ingest(day(1), folder)
+                    run, result = p.ingest_confirmed(day(1), folder)
                     facts = [f for f in p.rows("fleet_vessel_facts") if f["vessel_id"] == KELP and f["source_id"] == "osint"]
                     reviews = [r for r in p.rows("fleet_reviews") if r["kind"] == "fact-conflict" and r["subject_id"] == KELP]
                     profiled = {v["id"]: v["last_profiled_at"] for v in p.rows("fleet_vessels")}
