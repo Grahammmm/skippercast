@@ -172,6 +172,45 @@ test('page uses the public index and handles network and HTTP failures in the co
   }
 });
 
+test('only a failed index keeps the labelled build links, never a prior depth claim', async ({mock}) => {
+  const source = readFileSync(new URL('../dist/coverage.html', import.meta.url), 'utf8');
+  assert.match(source, /data-saved-regions[\s\S]*Saved region list[\s\S]*cannot confirm depth coverage[\s\S]*COVERAGE_LIST/);
+  for (const [name, response, keep] of [
+    ['failed', {ok: false}, true], ['empty', json({regions: []}), false],
+    ['rejected', json({regions: [{id: 'retired', status: 'retired'}]}), false],
+  ]) {
+    const list = listHost(), prior = {querySelector: selector => selector === 'li > a'};
+    list.innerHTML = '<li>Depth map: live</li>';
+    list.querySelector = selector => selector === '[data-saved-regions]' ? prior : null;
+    const appended = [], reads = [];
+    list.append = node => appended.push(node);
+    const {svg} = await loadPage(mock, 'saved-' + name, async url => { reads.push(url); return response; }, {list});
+    assert.deepEqual(reads, ['/regions/index.json']);
+    assert.equal(svg, '');
+    assert.deepEqual(appended, keep ? [prior] : []);
+    assert.doesNotMatch(list.innerHTML, /Depth map: live/);
+    if (keep) assert.match(list.innerHTML, /could not be read/);
+  }
+});
+
+test('a stalled depth response settles independently and cannot later show a live map', async ({mock}) => {
+  mock.timers.enable({apis: ['setTimeout']});
+  const late = Promise.withResolvers();
+  const {list} = await loadPage(mock, 'late-depth', async url => {
+    if (url === '/regions/index.json') return json({regions: [region('north', bounds), region('south', bounds)]});
+    if (url.endsWith('/north.json')) return {ok: true, json: () => late.promise};
+    return json(pointer('south'));
+  });
+  assert.deepEqual(list.states(), [['north', 'Depth map: checking…'], ['south', 'Depth map: live — Sources']]);
+  mock.timers.tick(20_000);
+  await tick();
+  const expected = [['north', 'Cannot be read'], ['south', 'Depth map: live — Sources']];
+  assert.deepEqual(list.states(), expected);
+  late.resolve(pointer('north'));
+  await tick();
+  assert.deepEqual(list.states(), expected);
+});
+
 // A fallback to English or treating a wrong-region pointer as missing loses the distinction in Spanish.
 test('C1: Spanish Coverage distinguishes 404 from unreadable evidence and localizes the Sources link', async ({mock}) => {
   const page = readFileSync(new URL('../dist/coverage.html', import.meta.url), 'utf8');

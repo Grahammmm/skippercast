@@ -3,7 +3,7 @@
 // feed carries, per source, its status, its last successful read and the age it
 // may reach (max_age_hours); catalog/feed-health.json holds the feed limits that
 // scripts/check_feed_freshness.py and server/watchdog.ts share. This page only
-// reads those published feeds in the visitor's browser: no timer, no detector,
+// reads those published feeds in the visitor's browser: no polling, no detector,
 // no second monitoring path. Request URLs, error text and run ids in the feeds
 // are never shown.
 import health from '../catalog/feed-health.json' with {type: 'json'};
@@ -12,6 +12,7 @@ import english from './status-strings.generated.json' with {type: 'json'};
 import {lookup} from '../web/i18n-core.ts';
 import {bilingual, initReadyLanguage} from '../web/i18n-catalogue.ts';
 import {HISTORY_DISPLAY_MAX_AGE_HOURS} from '../packages/coast/src/history-types.ts';
+import {pageReader} from './public-page-data.js';
 const STRINGS = bilingual(english);
 const t = (id, lang = 'en', vars = {}) => lookup(STRINGS, 'status.' + id, lang, vars);
 const providerLabel = (value, lang) => STRINGS['status.provider.' + String(value).replaceAll(' ', '-')] ? t('provider.' + String(value).replaceAll(' ', '-'), lang) : value;
@@ -230,21 +231,26 @@ export function renderCoverage(names = SOURCE_NAMES, lang = 'en') {
     `<h3>${text(t('coverage.' + k, lang))}</h3>\n<ul>${groups[k].map(n => `<li${lang === 'en' ? '' : ' lang="en"'}>${text(n)}</li>`).join('')}</ul>`).join('\n');
 }
 
-async function load(url) {
-  try { const response = await fetch(url, {cache: 'no-store'}); return response.ok ? await response.json() : null; } catch { return null; }
+async function regionFeeds(load) {
+  const index = await load('/regions/index.json');
+  const regions = {};
+  await Promise.all(regionEntries(index).map(async entry => { regions[entry.id] = await load(`/feeds/conditions/regions/${encodeURIComponent(entry.id)}/latest.json`); }));
+  return {index, regions};
 }
 
 export async function main() {
   const lang = await initStatusPage(document);
+  document.getElementById('status-rows').querySelector?.('[data-i18n="status.loading"]')?.removeAttribute('hidden');
+  const load = pageReader();
   const coastNames = Object.keys(health.coast);
-  const [conditions, data, index, ...coastFeeds] = await Promise.all([load('/feeds/conditions/latest.json'), load('/feeds/data/latest.json'), load('/regions/index.json'),
+  // A delayed daily or coast feed must not consume the time available for the regional rows.
+  const [conditions, data, {index, regions}, ...coastFeeds] = await Promise.all([load('/feeds/conditions/latest.json'), load('/feeds/data/latest.json'), regionFeeds(load),
     ...coastNames.map(name => load(`/feeds/${health.coast[name].path}`))]);
   const coast = Object.fromEntries(coastNames.map((name, i) => [name, coastFeeds[i]]));
-  const regions = {};
-  await Promise.all(regionEntries(index).map(async entry => { regions[entry.id] = await load(`/feeds/conditions/regions/${encodeURIComponent(entry.id)}/latest.json`); }));
   const now = Date.now();
   document.getElementById('status-rows').innerHTML = renderRows(statusRows({conditions, data, index, regions, coast}, now, lang), lang);
   document.getElementById('status-checked').textContent = new Date(now).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  document.getElementById('status-checked').closest?.('p')?.removeAttribute('hidden');
   document.getElementById('status-coverage').innerHTML = renderCoverage(undefined, lang);
 }
 

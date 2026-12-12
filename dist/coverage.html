@@ -28,7 +28,15 @@
         <p lang="es">Los rectángulos muestran la extensión geográfica de cada región. No demuestran que haya datos de profundidad en toda el área. Sin JavaScript, no se puede comprobar el estado actual de los datos de relieve del fondo marino.</p>
       </noscript>
       <div id="coverage-map"></div>
-      <div id="coverage-list" data-relief-inventory="development"><!--COVERAGE_LIST--></div>
+      <div id="coverage-list" data-relief-inventory="development">
+        <div data-saved-regions lang="en">
+          <h3>Saved region list</h3>
+          <div>Map availability may have changed. This copy cannot confirm depth coverage.
+            <span lang="es">La lista guardada puede estar desactualizada y no confirma la cobertura de profundidad.</span>
+          </div>
+          <!--COVERAGE_LIST-->
+        </div>
+      </div>
     </main>
     <script type="module" src="coverage-map.js"></script>
   </body>
