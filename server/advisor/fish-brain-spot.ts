@@ -81,6 +81,7 @@ import {harborExposure, type HarborExposure} from './fish-brain-harbor.ts';
 import {PACIFIC, addDays, localParts} from './answers/time.ts';
 import type {FrozenSst} from './fish-brain-water.ts';
 import type {FrozenCwf} from './fish-brain-marine.ts';
+import type {FrozenBuoys} from './fish-brain-buoy.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
 export const SPOT_RECIPE = 'fb04-spot-v1';
@@ -162,6 +163,9 @@ export interface FrozenDay {
   /** Wave 2 ec: the ECMWF IFS / WAM second opinion; pier, kayak and boat limits read the rougher model (ecmwfCheck).
    *  Absent in a day frozen before it or from a feed without it. */
   ecmwf?: FrozenEcmwf;
+  /** Wave 2 ob: the daily feed's CDIP wave buoy records before the day; advice only, the evaluator never reads it
+   *  (fish-brain-buoy.ts). Absent in a day frozen before it. Its retrieval never moves `as_of`. */
+  buoys?: FrozenBuoys;
 }
 /** Wave 2 m2 (AGE-2378): what 14 CCR 632(b) allows in one protected area, as reviewed, by the area's DS582 short name.
  *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */

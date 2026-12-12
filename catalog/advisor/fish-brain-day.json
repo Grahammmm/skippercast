@@ -8,7 +8,7 @@
  "issued_at": "2026-12-12T04:40:59Z",
  "as_of": "2026-12-12T05:36:04Z",
  "wind_as_of": "2026-12-12T05:36:14Z",
- "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems. Rain: rain_mm is the same GFS run's precipitation in mm over the hour before each hour's time, a model forecast, not a radar or gauge reading. Weather code: wx_code is the same GFS run's WMO weather code for each hour as Open-Meteo publishes it (derived from the model's cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast. Water: sst is the daily feed's satellite sea surface temperature analysis (NOAA Geo-Polar Blended night SST, 5 km) for 2026-12-10T12:00:00Z, every water cell within 10 km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth. Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for PZZ645 as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf. HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run 2026-12-12T00:00:00Z, last step 2026-12-14T00:00:00Z) at the same coordinates' sea cell for north, central, south, avila: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval (data_retrieved_at, retrieved_at) does not move as_of, and the limits read it only when it was retrieved by the time they are evaluated as of: as_of, or wind_as_of (the retrieval, later than as_of) for the wind limits alone. ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run 2026-12-11T12:00:00Z) and ECMWF WAM wave height (run 2026-12-11T12:00:00Z) at the hour, at the 0.25 degree cells the feed returned for north, central, south, avila (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. It never moves as_of; each point keeps the generation time of the feed its values came in (ecmwf.points[].retrieved_at: this feed's, or the --near feed's for the nearer points), and the limits read a point's values only when evaluated as of that time or later.",
+ "method": "One as-issued public forecast day for the FB04 spot evaluator (scripts/advisor/freeze-fish-brain-day.mjs), copied from the published intelligence and daily feeds without change. Directions are degrees true the wind or waves come FROM. Offshore model waves, not surf; alerts as audited by the daily feed, not a live check; closures screened against the published CDFW geometry, not a legal finding. as_of is the latest of the forecast issue, the daily feed and its alert and closure checks: replays run as of it. Wave systems: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), every system it lists over 0.05 m per hour, heights in ft and its TOWARD direction turned to FROM; unlisted counts systems over 0.15 m the table left out; an hour whose row breaks the table's shape has no systems. Rain: rain_mm is the same GFS run's precipitation in mm over the hour before each hour's time, a model forecast, not a radar or gauge reading. Weather code: wx_code is the same GFS run's WMO weather code for each hour as Open-Meteo publishes it (derived from the model's cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast. Water: sst is the daily feed's satellite sea surface temperature analysis (NOAA Geo-Polar Blended night SST, 5 km) for 2026-12-10T12:00:00Z, every water cell within 10 km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth. Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for PZZ645 as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf. HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run 2026-12-12T00:00:00Z, last step 2026-12-14T00:00:00Z) at the same coordinates' sea cell for north, central, south, avila: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval (data_retrieved_at, retrieved_at) does not move as_of, and the limits read it only when it was retrieved by the time they are evaluated as of: as_of, or wind_as_of (the retrieval, later than as_of) for the wind limits alone. ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run 2026-12-11T12:00:00Z) and ECMWF WAM wave height (run 2026-12-11T12:00:00Z) at the hour, at the 0.25 degree cells the feed returned for north, central, south, avila (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. It never moves as_of; each point keeps the generation time of the feed its values came in (ecmwf.points[].retrieved_at: this feed's, or the --near feed's for the nearer points), and the limits read a point's values only when evaluated as of that time or later. Wave buoys: buoys is the daily feed's CDIP real-time wave buoy records (Diablo Canyon, CDIP 076; Avila Beach nearshore, CDIP 285) as published: significant height in ft, peak period and peak direction FROM; position, depth and exposure from each buoy's NDBC station page. Measurements before the day, not a forecast; advice only, and its retrieval never moves as_of.",
  "sources": {
   "intelligence": {
    "path": "feeds/regions/morro-bay/intelligence.json",
@@ -3727,5 +3727,177 @@
     "retrieved_at": "2026-12-12T04:40:59Z"
    }
   }
+ },
+ "buoys": {
+  "id": "wave-buoys",
+  "name": "CDIP real-time wave buoys (Scripps)",
+  "url": "https://thredds.cdip.ucsd.edu/thredds/dodsC/cdip/realtime/latest_3day.nc.html",
+  "checked_at": "2026-12-12T05:30:47Z",
+  "retrieved_at": "2026-12-12T05:36:10Z",
+  "max_age_hours": 6,
+  "near_km": 25,
+  "stations": [
+   {
+    "wmo": "46215",
+    "cdip": "076",
+    "name": "Diablo Canyon",
+    "lonlat": [
+     -120.859,
+     35.204
+    ],
+    "depth_m": 27,
+    "setting": "open coast",
+    "page": "https://www.ndbc.noaa.gov/station_page.php?station=46215",
+    "obs": [
+     {
+      "t": "2026-12-12T00:00:00Z",
+      "ft": 8.01,
+      "tp_s": 14.29,
+      "from": 269.34
+     },
+     {
+      "t": "2026-12-12T00:30:00Z",
+      "ft": 8.3,
+      "tp_s": 10.53,
+      "from": 283.41
+     },
+     {
+      "t": "2026-12-12T01:00:00Z",
+      "ft": 7.68,
+      "tp_s": 14.29,
+      "from": 263.72
+     },
+     {
+      "t": "2026-12-12T01:30:00Z",
+      "ft": 8.04,
+      "tp_s": 11.76,
+      "from": 274.97
+     },
+     {
+      "t": "2026-12-12T02:00:00Z",
+      "ft": 8.76,
+      "tp_s": 10.53,
+      "from": 283.41
+     },
+     {
+      "t": "2026-12-12T02:30:00Z",
+      "ft": 7.87,
+      "tp_s": 11.11,
+      "from": 277.78
+     },
+     {
+      "t": "2026-12-12T03:00:00Z",
+      "ft": 8.3,
+      "tp_s": 9.88,
+      "from": 280.59
+     },
+     {
+      "t": "2026-12-12T03:30:00Z",
+      "ft": 7.28,
+      "tp_s": 9.09,
+      "from": 283.41
+     },
+     {
+      "t": "2026-12-12T04:00:00Z",
+      "ft": 7.74,
+      "tp_s": 14.29,
+      "from": 270.75
+     },
+     {
+      "t": "2026-12-12T04:30:00Z",
+      "ft": 7.09,
+      "tp_s": 14.29,
+      "from": 269.34
+     },
+     {
+      "t": "2026-12-12T05:00:00Z",
+      "ft": 7.41,
+      "tp_s": 9.88,
+      "from": 279.19
+     }
+    ]
+   },
+   {
+    "wmo": "46286",
+    "cdip": "285",
+    "name": "Avila Beach nearshore",
+    "lonlat": [
+     -120.737,
+     35.164
+    ],
+    "depth_m": 15,
+    "setting": "inside San Luis Obispo Bay, in the lee of Point San Luis",
+    "sheltered": true,
+    "page": "https://www.ndbc.noaa.gov/station_page.php?station=46286",
+    "obs": [
+     {
+      "t": "2026-12-12T00:00:00Z",
+      "ft": 3.25,
+      "tp_s": 12.5,
+      "from": 214.5
+     },
+     {
+      "t": "2026-12-12T00:30:00Z",
+      "ft": 3.18,
+      "tp_s": 14.29,
+      "from": 211.69
+     },
+     {
+      "t": "2026-12-12T01:00:00Z",
+      "ft": 2.89,
+      "tp_s": 14.29,
+      "from": 213.09
+     },
+     {
+      "t": "2026-12-12T01:30:00Z",
+      "ft": 2.89,
+      "tp_s": 14.29,
+      "from": 214.5
+     },
+     {
+      "t": "2026-12-12T02:00:00Z",
+      "ft": 2.99,
+      "tp_s": 14.29,
+      "from": 208.88
+     },
+     {
+      "t": "2026-12-12T02:30:00Z",
+      "ft": 2.59,
+      "tp_s": 14.29,
+      "from": 214.5
+     },
+     {
+      "t": "2026-12-12T03:00:00Z",
+      "ft": 3.05,
+      "tp_s": 14.29,
+      "from": 210.28
+     },
+     {
+      "t": "2026-12-12T03:30:00Z",
+      "ft": 2.59,
+      "tp_s": 14.29,
+      "from": 214.5
+     },
+     {
+      "t": "2026-12-12T04:00:00Z",
+      "ft": 2.85,
+      "tp_s": 14.29,
+      "from": 215.91
+     },
+     {
+      "t": "2026-12-12T04:30:00Z",
+      "ft": 2.85,
+      "tp_s": 14.29,
+      "from": 213.09
+     },
+     {
+      "t": "2026-12-12T05:00:00Z",
+      "ft": 2.99,
+      "tp_s": 14.29,
+      "from": 213.09
+     }
+    ]
+   }
+  ]
  }
 }
