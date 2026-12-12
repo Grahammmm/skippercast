@@ -238,6 +238,38 @@
         "spawning": {"value": "All year off central California, peaking January to April.", "fit": {"months": [1, 2, 3, 4]}, "sources": ["https://marinespecies.wildlife.ca.gov/white-croaker/the-species/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
         "rules": {"via": "get_rules", "topics": ["bag limit", "public pier license rule", "marine protected areas"]}
       }
+    },
+    {
+      "id": "leopard-shark", "name": "Leopard shark", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["North", "Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of leopard shark from Central California was reviewed. CDFW lists what they eat without amounts: crabs, ghost shrimp, clam siphons, worms (fat innkeeper worms among them) and octopus, and fish such as herring, anchovy, topsmelt, croakers, surfperches, gobies, midshipman and small sharks and rays; older sharks eat more fish and fewer crabs.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290", "https://marinespecies.wildlife.ca.gov/leopard-shark/false/"], "checked_at": "2026-12-12"}},
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives peak catch months. CDFW says that in central and northern California they are seasonally abundant in bays and estuaries and leave for the open coast in winter."},
+        "depth": {"value": "Mostly in water shallower than about 60 ft, from the intertidal down; recorded to about 300 ft.", "fit": {"ft": [0, 60]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410", "https://marinespecies.wildlife.ca.gov/leopard-shark/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "habitat": {"value": "On or near the bottom in shallow bays and estuaries, and nearshore over sand and in kelp forests; CDFW calls them abundant in bays and along sandy beaches of central and southern California. Shore anglers land a little under half of the sport catch and private boats most of the rest.", "sources": ["https://marinespecies.wildlife.ca.gov/leopard-shark/false/", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "No source we reviewed gives a water temperature for leopard sharks."},
+        "tide_current": {"value": "Bay tracking, not catch studies: in California bays their movements follow the tide, moving in and out with it to feed over shallow mudflats.", "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "medium"},
+        "light": {"value": null, "missing": "No source we reviewed links leopard shark catches to the time of day."},
+        "bait": {"value": null, "missing": "No source we reviewed names a bait; CDFW says most of the sport catch is taken on baited hooks."},
+        "spawning": {"value": "Pups are born from about March through July; mating follows in summer.", "fit": {"months": [3, 4, 5, 6, 7]}, "sources": ["https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34290", "https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=34410"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "medium"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "size limit", "public pier license rule", "marine protected areas"]}
+      }
+    },
+    {
+      "id": "bat-ray", "name": "Bat ray", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["North", "Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of bat ray from Central California was reviewed. CDFW lists what they eat without amounts: mostly molluscs and crustaceans; in bays and sloughs clams, oysters, shrimp and crabs, and on the open coast abalones and other snails.", "sources": ["https://marinespecies.wildlife.ca.gov/bat-ray/false/"], "checked_at": "2026-12-12"}},
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives peak catch months; CDFW says they may be taken all year."},
+        "depth": {"value": "From the surface to about 150 ft.", "fit": {"ft": [0, 150]}, "sources": ["https://marinespecies.wildlife.ca.gov/bat-ray/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "habitat": {"value": "Shallow sandy bottom. Taken all along the coast, mostly in bays and estuaries but also on the open coast, by hook and line.", "sources": ["https://marinespecies.wildlife.ca.gov/bat-ray/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "water_temp": {"value": null, "missing": "No source we reviewed gives a water temperature for bat rays."},
+        "tide_current": {"value": null, "missing": "No source we reviewed links bat ray catches to the tide."},
+        "light": {"value": null, "missing": "No source we reviewed links bat ray catches to the time of day."},
+        "bait": {"value": null, "missing": "No source we reviewed names a bait; CDFW says the sport catch is taken by hook and line."},
+        "spawning": {"value": "Mating in summer; the young are born alive the following summer, after about a year.", "sources": ["https://marinespecies.wildlife.ca.gov/bat-ray/false/"], "source_kind": "agency", "checked_at": "2026-12-12", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "public pier license rule", "marine protected areas"]}
+      }
     }
   ]
 }
