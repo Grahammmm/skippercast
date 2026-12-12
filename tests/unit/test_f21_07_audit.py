@@ -62,7 +62,7 @@ def test_resume_targets_only_unvalidated_vessels(tmp_path, incomplete):
         state = h.state()["osint"]["batches"]["batch-001"]
         assert (state["status"], state["profiles"], state["missing"]) == ("partial", 1, [missing])
         assert (code, counts["partial"], counts["done"]) == (1, 1, 1)
-        assert seen == [[good, missing], [complete]]
+        assert seen == [[good], [missing], [complete]]
         seen.clear()
 
     saved = output_path(first, good).read_bytes()

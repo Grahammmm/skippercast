@@ -5,19 +5,22 @@
         [--parallel N] [--max-batches N] [--timeout-min 60] [--max-turns 200] [--deadline-min 300]
 
 Runs each batch manifest that ``plan-agent`` wrote (``<run_dir>/manifests/batch-NNN.json``)
-as one ``claude -p`` session with the ``charter-osint`` agent, up to ``--parallel``
+as separate ``claude -p`` sessions with the ``charter-osint`` agent, one vessel
+per context. Run up to ``--parallel`` batches
 (``FLEET_OSINT_PARALLEL``, default 3) at once, ``--timeout-min`` (60) per batch. Each
 session works in the run directory, writes ``profiles/<vessel_id>.json`` and
-``summaries/<batch_id>.md``, and its JSON result goes to ``osint/<batch_id>.json``.
+``summaries/<session>.md``, and its JSON result goes to ``osint/<session>.json``.
+For a multi-vessel batch the session name includes the vessel's position.
 ``ingest --profiles <run_dir>/profiles`` then validates and pushes the profiles.
 
 **Resume.** Each batch's status is recorded under ``osint`` in the run's ``state.json``.
 A re-run with the same run id skips complete batches. A failed session is retried once
 in the same invocation; a successful but incomplete batch stays ``partial`` until a re-run.
 Both retries and resumes request only boats without valid profiles for this batch.
+Each attempt shares its turn and time limits across its vessel sessions.
 
 **Run deadline.** ``--deadline-min`` (300, below ``fleet-osint.yml``'s 360-minute job
-timeout) bounds the whole invocation, so the workflow's Ingest step always runs: no batch
+timeout) bounds the whole invocation, so the workflow's Ingest step always runs: no session
 starts with less than ``MIN_SESSION_S`` left, a running session is cut at the deadline,
 and the batches left over stay pending for a resume. On SIGTERM or SIGINT (a cancelled
 job) every live session's process group gets SIGTERM, then SIGKILL after
@@ -267,9 +270,10 @@ def command(claude: str, run_dir: Path, cache_dir: Path, agents_file: Path, host
 
 
 def prompt(manifest: Path, doc: Mapping[str, Any], summary: Path) -> str:
-    return (f"Research the boats in the batch manifest {manifest}. Read it first and follow the manifest contract "
-            f"in your instructions: write one profile per boat to {doc['output_dir']}/<vessel_id>.json, validate "
-            f"each with `{VALIDATOR} <file>`, leave profiles for boats not in this manifest unchanged, "
+    return (f"Research only the vessel listed in the batch manifest {manifest}. Follow the manifest contract "
+            f"in your instructions. With an empty list, write no profile. Otherwise write one profile "
+            f"to {doc['output_dir']}/<vessel_id>.json, validate "
+            f"it with `{VALIDATOR} <file>`, leave all other profiles unchanged, "
             f"cache fetched pages under {doc['policy']['cache_dir']}, and write the "
             f"batch summary to {summary}. Paths in the manifest that are not absolute (schema, policy.off_limits) "
             f"are relative to {ROOT}. Then reply with your summary.\n")
@@ -424,6 +428,22 @@ def _wait(proc: subprocess.Popen, text: str, timeout_s: float) -> tuple[int | No
         return proc.returncode, True
 
 
+def _vessel_sessions(doc: dict, missing: list[dict], turns: int):
+    """Split one attempt's turn allowance. Keep the original batch and stable file numbers on resume."""
+    slots = {boat["vessel_id"]: i for i, boat in enumerate(doc["boats"], 1)}
+    # A failed session with complete output still gets its clean retry, without a vessel to rewrite.
+    groups = [[boat] for boat in missing] or [[]]
+    share, extra = divmod(turns, len(groups))
+    for i, group in enumerate(groups):
+        allowance = share + int(i < extra)
+        if not allowance:
+            break  # the remaining vessels stay pending until a resume
+        name = doc["batch_id"]
+        if len(doc["boats"]) > 1:
+            name += f"-{slots[group[0]['vessel_id']]:03d}" if group else "-recheck"
+        yield name, {**doc, "boats": group}, allowance
+
+
 def run_batch(path: Path, doc: dict, ctx: dict, state: State) -> str | None:
     """Return the recorded status, or None if stopped before starting."""
     batch, run_dir, live = doc["batch_id"], ctx["run_dir"], ctx["live"]
@@ -439,47 +459,66 @@ def run_batch(path: Path, doc: dict, ctx: dict, state: State) -> str | None:
     if remaining < MIN_SESSION_S:
         ctx["deadline_hit"].set()
         return None
-    timeout_s = min(ctx["timeout_s"], remaining)
+    end = time.monotonic() + ctx["timeout_s"]
+    deadline_first = ctx["deadline"] <= end
     attempts = state.batches.get(batch, {}).get("attempts", 0) + 1
     state.update(batch, status="running", attempts=attempts, started_at=now(), finished_at=None, error=None)
     cache_dir = Path(doc["policy"]["cache_dir"])
     cache_dir.mkdir(parents=True, exist_ok=True)
-    summary = run_dir / "summaries" / f"{batch}.md"
-    out, err = run_dir / "osint" / f"{batch}.json", run_dir / "osint" / f"{batch}.stderr.log"
-    session_doc = doc
-    # A failed session with no missing boats still retries, but may not rewrite any profiles.
-    if len(missing) < boats:
-        session_doc = {**doc, "boats": missing}
-        path = out.with_suffix(".resume.json")
-        path.write_text(json.dumps(session_doc, indent=2) + "\n", encoding="utf-8")
-    cmd = command(ctx["claude"], run_dir, cache_dir, ctx["agents_file"], ctx["hosts"], ctx["max_turns"])
-    code, timed_out = ctx["session"](cmd, prompt(path, session_doc, summary), run_dir, ctx["env"], out, err, timeout_s,
-                                     live=live)
-    try:
-        result = json.loads(out.read_text(encoding="utf-8") or "{}")
-    except (OSError, ValueError):
-        result = {}
+    code, error, result = None, None, {}
+    turns, denials = 0, 0
+    for name, session_doc, allowance in _vessel_sessions(doc, missing, ctx["max_turns"]):
+        instant = time.monotonic()
+        timeout_s = min(ctx["deadline"], end) - instant
+        if live.stop.is_set():
+            error = f"stopped by {live.reason}"
+            break
+        if ctx["deadline"] - instant < MIN_SESSION_S:
+            ctx["deadline_hit"].set()
+            error = f"stopped at the run deadline ({ctx['deadline_min']:g} min)"
+            break
+        if timeout_s <= 0:
+            error = f"timed out after {ctx['timeout_s'] / 60:g} min"
+            break
+
+        summary = run_dir / "summaries" / f"{name}.md"
+        out, err = run_dir / "osint" / f"{name}.json", run_dir / "osint" / f"{name}.stderr.log"
+        manifest = path
+        if len(session_doc["boats"]) != boats:
+            manifest = out.with_suffix(".session.json")
+            manifest.write_text(json.dumps(session_doc, indent=2) + "\n", encoding="utf-8")
+        cmd = command(ctx["claude"], run_dir, cache_dir, ctx["agents_file"], ctx["hosts"], allowance)
+        code, timed_out = ctx["session"](cmd, prompt(manifest, session_doc, summary), run_dir, ctx["env"],
+                                          out, err, timeout_s, live=live)
+        try:
+            result = json.loads(out.read_text(encoding="utf-8") or "{}")
+            if not isinstance(result, dict):
+                result = {}
+        except (OSError, ValueError):
+            result = {}
+        count = result.get("num_turns")
+        turns = turns + count if turns is not None and type(count) is int else None
+        denials += len(result.get("permission_denials") or ())
+        if live.stop.is_set() and (timed_out or code != 0):
+            error = f"stopped by {live.reason}"
+        elif timed_out and deadline_first:
+            ctx["deadline_hit"].set()
+            error = f"stopped at the run deadline ({ctx['deadline_min']:g} min)"
+        elif timed_out:
+            error = f"timed out after {ctx['timeout_s'] / 60:g} min"
+        elif code != 0:
+            error = f"claude exited {code}"
+        elif result.get("is_error") or result.get("subtype") != "success":
+            error = f"session ended {result.get('subtype') or 'without a result'}"
+        if error:
+            break
     missing_ids = sorted(b["vessel_id"] for b in missing_boats(doc, run_dir, ctx["hosts"]))
     written = boats - len(missing_ids)
-    if live.stop.is_set() and (timed_out or code != 0):
-        error = f"stopped by {live.reason}"
-    elif timed_out and timeout_s < ctx["timeout_s"]:
-        ctx["deadline_hit"].set()
-        error = f"stopped at the run deadline ({ctx['deadline_min']:g} min)"
-    elif timed_out:
-        error = f"timed out after {ctx['timeout_s'] / 60:g} min"
-    elif code != 0:
-        error = f"claude exited {code}"
-    elif result.get("is_error") or result.get("subtype") != "success":
-        error = f"session ended {result.get('subtype') or 'without a result'}"
-    else:
-        error = None
     status = "failed" if error else "partial" if missing_ids else "done"
     state.update(batch, status=status, finished_at=now(), exit_code=code,
                  error=error or ("no profiles written" if not written else None),
                  boats=boats, profiles=written, missing=missing_ids,
-                 num_turns=result.get("num_turns"), subtype=result.get("subtype"),
-                 denials=len(result.get("permission_denials") or ()))
+                 num_turns=turns, subtype=result.get("subtype"), denials=denials)
     return status
 
 
