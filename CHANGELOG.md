@@ -20,6 +20,8 @@
 
 - Six more harbors link to parking information. Oceanside now distinguishes the free daytime trailer lot from paid parking by the ramp.
 
+- Kayakers can check access at Perch Beach in Pillar Point Harbor and at the Shelter Cove boat launch. Both pages link to the source.
+
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
 
 - Gated species pages link to ports with recent verified skipper reports. They omit catch totals, boats and trip dates, and quieter ports stay visible on busy days. Zero bag limits take precedence over season dates.
