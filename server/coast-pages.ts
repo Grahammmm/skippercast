@@ -1,5 +1,6 @@
 import {serveCoastData,type CoastStore,type CoastFeed} from './coast-data.ts';
 import {secure} from './security-headers.ts';
+import {shellFor,V2_SHELLS} from './routes/assets.ts';
 import {fishLink,canonicalHour,FISH_REGIONS} from '../web/fish-links.ts';
 import {resolveReportBinding,type ManagedReportContext,type ReportLocalArea} from '../packages/coast/src/state/report-binding.ts';
 import {slo} from '../packages/coast/src/counties.ts';
@@ -16,9 +17,16 @@ const STATE_KEYS=['region','coast','view','target','hour','profile','day','layer
 const AREA_PLACES:Readonly<Record<string,string>>={north:'cambria',central:'morro',south:'avila'};
 const PLACE_AREAS:Readonly<Record<string,string>>={cambria:'north',morro:'central',avila:'south'};
 const HOUR=3600000;
-function workspaceURL(url:URL):string{const kept=new URLSearchParams();for(const key of STATE_KEYS)for(const value of url.searchParams.getAll(key))kept.append(key,value);return kept.size?'/?'+kept.toString()+'#forecast':'/';}
+function workspaceURL(url:URL):string{
+ const kept=new URLSearchParams();
+ for(const key of STATE_KEYS)for(const value of url.searchParams.getAll(key))kept.append(key,value);
+ if(!kept.size)return '/';
+ // A time or profile can survive a port choice without naming a map region.
+ const fragment=shellFor('/',kept)===V2_SHELLS.app?'#forecast':'';
+ return '/?'+kept.toString()+fragment;
+}
 function workspaceLink(href:string,preserved=false):string{
- const label=href==='/'?'Choose a map region':preserved?'Open the preserved selection in the shared workspace':'Open this selection in the shared workspace';
+ const label=!href.endsWith('#forecast')?'Choose a map region':preserved?'Open the preserved selection in the shared workspace':'Open this selection in the shared workspace';
  return `<p><a href="${esc(href)}">${label}</a> (requires JavaScript).</p>`;
 }
 function fieldClock(at:unknown):number{return typeof at==='string'?Date.parse(at):NaN;}

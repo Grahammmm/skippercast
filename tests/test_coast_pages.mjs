@@ -163,6 +163,27 @@ test('readable and information navigation preserves public selection without ide
  assert.match(html,/href="\/report\?region=morro-bay&amp;target=gopher&amp;hour=2026-10-11T12%3A00Z&amp;profile=shore"/);
  assert.match(html,/#forecast">Open this selection/);assert.doesNotMatch(html,/token=private/);
 });
+test('a reference hour or profile survives the picker without promising a map fragment',async()=>{
+ const {shellFor,V2_SHELLS}=await import('../server/routes/assets.ts');
+ const {portURL}=await import('../web/ports.ts');
+ const hour='2026-10-07T13:00Z';
+ for(const path of ['/report','/methodology','/about']){
+  for(const query of ['hour='+hour,'profile=shore','hour='+hour+'&profile=shore','hour=partial','day=2026-10-07&layers=wind','base=relief','ui=v2']){
+   const from=path+'?'+query+'&utm_source=trial';
+   const html=await(await serveCoastPage(request(from),options())).text();
+   const destination=html.match(/<a href="([^"]+)">Choose a map region<\/a> \(requires JavaScript\)/)?.[1];
+   assert.ok(destination,from);
+   const link=new URL(destination.replaceAll('&amp;','&'),'https://skippercast.com');
+   assert.equal(shellFor(link.pathname,link.searchParams),V2_SHELLS.landing);
+   assert.equal(link.hash,'');
+   assert.deepEqual([...link.searchParams],[...new URLSearchParams(query)]);
+   assert.doesNotMatch(html,/#forecast|Open (?:this|the preserved) selection|utm_source/);
+   const picked=new URL(portURL(link.href,{id:'morro-bay',region:'morro-bay'}));
+   assert.equal(shellFor(picked.pathname,picked.searchParams),V2_SHELLS.app);
+   for(const [key,value] of link.searchParams)assert.equal(picked.searchParams.get(key),value);
+  }
+ }
+});
 test('without a selection the map link names the region picker, with a selection it retains the area and hour',async()=>{
  for(const path of ['/about','/methodology','/report','/about?utm_source=trial']){
   const html=await(await serveCoastPage(request(path),options())).text();
