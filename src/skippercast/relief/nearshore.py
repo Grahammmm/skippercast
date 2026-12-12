@@ -140,7 +140,43 @@ def _relative_height(zz, pad, lighting):
     return height
 
 
+def _sky_view_stripes(z, cell_m, radius, ve, directions):
+    """Evaluate the steepest rise on each ray with two small reusable arrays.
+
+    The padded surface stays whole. Every stripe sees the same neighbours, including
+    those in adjacent stripes. atan is increasing, so only the steepest slope needs
+    an angle. Keep the original divisions, edge replication and direction order.
+    """
+    rows, cols = z.shape
+    zz = z * ve
+    padded = np.pad(zz, radius, mode="edge")
+    out = np.zeros_like(z)
+    # The four hot arrays for 64 rows of a buffered 768-column grid total 1.5 MiB.
+    step_rows = 64
+    work = np.empty_like(zz[:step_rows])
+    steepest = np.empty_like(work)
+    for k in range(directions):
+        theta = math.tau * k / directions
+        ray = [(radius + round(-r * math.sin(theta)), radius + round(r * math.cos(theta)), r * cell_m)
+               for r in range(1, radius + 1)]
+        for top in range(0, rows, step_rows):
+            local = zz[top:top + step_rows]
+            n = len(local)
+            rise, high = work[:n], steepest[:n]
+            high.fill(-np.inf)
+            for y, x, distance in ray:
+                np.subtract(padded[top + y:top + y + n, x:x + cols], local, out=rise)
+                np.divide(rise, distance, out=rise)
+                np.maximum(high, rise, out=high)
+            out[top:top + n] += (1 - np.sin(np.clip(np.arctan(high), 0, None))) / directions
+    return out
+
+
 def _sky_view(z, cell_m, radius, ve, directions, lighting=None):
+    # A contributor-aware horizon needs its pair checks at every sample.
+    # Lower precision inputs round the angle before reducing the horizon.
+    if lighting is None and z.dtype == np.float64:
+        return _sky_view_stripes(z, cell_m, radius, ve, directions)
     height = _relative_height(z * ve, radius, lighting)
     out = np.zeros_like(z)
     for k in range(directions):
