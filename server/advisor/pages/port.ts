@@ -148,7 +148,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const open = [...eligible.map(c => c.key), ...keys.filter((_, i) => states[i] === 'open')];
   const target = eligible[0] ?? (open[0] ? {key: open[0], name: PAGES[open[0]]!.names[language]} : undefined);
   const scores = portRatings({id, date, sunrise, sunset, weather}, language, hour, target);
-  const plan = portPlan({id, language, now, sunrise, sunset, clock, weather, open});
+  const plan = portPlan({id, language, now, sunrise, sunset, clock, weather, open, marks: scores.marks});
   const verdict = plan?.late ? 'skip' : VERDICT[feels];
   const days = [{date, verdict} as const, ...coming.map(d => ({date: d.date, verdict: VERDICT[d.ride]}))];
   const choppier = next?.ride === 'nice' ? weather.remaining.find(b => b.ride === 'rough' || b.ride === 'bumpy') : null;
@@ -244,9 +244,11 @@ ${feels !== 'unknown' || hasLaterDays ? html`<ul class="adv-port-days">${days.ma
 ${plan?.spots}
 <section class="adv-card" aria-labelledby="seasons-title">
 <h2 id="seasons-title">${copy.seasonsHeading}</h2>
+${scores.caption}
 <ul class="adv-seasons">${keys.map((key, i) => {
   const state = states[i]!, label = copy.ruleState[state];
-  return html`<li><a href="/species/${key}${lang}#rules">${PAGES[key]!.names[language]}${reviewOnly ? html`<span class="adv-visually-hidden"> ${label}</span>` : ''}</a> ${anySeason ? html`<span class="adv-state adv-state-${state}">${label}</span>` : ''}</li>`;
+  const age = state === 'open' ? catches.find(c => c.key === key)?.age : undefined;
+  return html`<li><a href="/species/${key}${lang}#rules">${PAGES[key]!.names[language]}${reviewOnly ? html`<span class="adv-visually-hidden"> ${label}</span>` : ''}</a> ${anySeason ? html`<span class="adv-state adv-state-${state}">${label}</span>` : ''}${scores.byFish(key, state === 'closed', age)}</li>`;
 })}</ul>
 <p class="adv-note">${reviewOnly ? html`<strong>${copy.ruleState.review}</strong> · ` : ''}${anySeason ? copy.seasonsNote : copy.noSeasons} <a href="https://wildlife.ca.gov/OceanSportfishMap">CDFW</a></p>
 </section>

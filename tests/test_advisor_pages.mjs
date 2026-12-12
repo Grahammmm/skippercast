@@ -169,6 +169,10 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
   assert.match(visible(await page()), /4 knots of wind and 1 foot of swell, 10 seconds apart/);
   assert.deepEqual(await scores(), ['6', '10']);
+  const fishBadge = async key => (await page()).split('href="/species/' + key + '#rules">')[1].split('</li>')[0];
+  assert.match(await fishBadge('lingcod'), /data-trip-for="all boat[^"]*">6\/10/);
+  assert.match(await fishBadge('salmon'), /\/10 · Mixed fish/);
+  assert.match(await page(), /Fishing · Area estimate · 6\/10/);
   const series = async () => [...(await page()).matchAll(/data-points="([^"]+)"/g)].map(m => m[1].split(','));
   const traces = await series();
   assert.equal(traces.length, 5, 'four visible-by-mode Fishing series and one independent Comfort series');
@@ -189,6 +193,7 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.equal(await slots('days'), 4);
   air.hourly.weather_code[1] = 97;
   assert.deepEqual(await scores(), ['1', '1']);
+  assert.doesNotMatch((await page()).split('class="adv-seasons">')[1].split('</ul>')[0], /(?:[2-9]|10)\/10/);
   assert.match(visible(await page()), /Skip Thunderstorms.*Take another look on Tuesday/);
   assert.match(await watch(), /Tue · 2026-09-29/);
   air.hourly.weather_code[1] = 0;
@@ -197,6 +202,8 @@ dbTest('Fishing has a seasonal fallback while Comfort requires local, current in
   assert.deepEqual(await scores(), ['6', '8'], 'the rougher of the two hours is wet and cold');
   sql.prepare("UPDATE advisor_rules SET bag_limit=0 WHERE species_key='lingcod'").run();
   assert.deepEqual(await scores(), ['6', '8'], 'a closed season uses the mixed calendar instead of the reported fish');
+  assert.match(await fishBadge('lingcod'), /Closed.*>0\/10</);
+  assert.doesNotMatch(await fishBadge('lingcod'), /[1-9]\/10/);
   assert.match(visible(await page()), /Mixed fish · Central.*No report bonus/);
   sql.prepare("UPDATE advisor_rules SET status='active' WHERE species_key='rockfish'").run();
   sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r1'").run(
