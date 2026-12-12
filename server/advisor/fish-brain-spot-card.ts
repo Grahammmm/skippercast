@@ -127,7 +127,7 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
  * likewise (CDFW: rocky coasts, jetties and kelp beds, a rocky shore anglers' fish), read through its own rules rows.
  * Wave 2 js: jacksmelt from every beach and pier (CDFW: estuaries, bays, kelp canopy and sandy beaches; third in its
  * Santa Cruz-San Luis Obispo beach surveys; most Central catch from piers and jetties), through its own rules key
- * `jacksmelt`. The table has no jacksmelt row yet, so its answers stay double-check (never a go) until one is confirmed.
+ * `jacksmelt`. Its answers stay double-check (never a go) until a jacksmelt row is confirmed.
  */
 export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string; on?: readonly string[]}[] = Object.freeze([
   {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},

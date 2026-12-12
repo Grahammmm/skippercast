@@ -1,0 +1,135 @@
+// Contract: a private trip query cannot turn an old source, a partial district
+// or a seasonal exception into permission. All dates and watcher inputs local.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import {lookupRules, materialize, pacificDay, upcoming} from '../scripts/advisor/ocean-rules.mjs';
+
+const load = file => JSON.parse(readFileSync(new URL('../catalog/advisor/' + file + '.json', import.meta.url)));
+const db = load('ocean-rules');
+const rules = db.rules.map(r => materialize(db, r));
+const today = '2026-12-11';
+const watch = {version: 1, sources: Object.fromEntries(Object.entries(db.sources).map(([key, s]) =>
+  [key, {state: 'current', checked: today, sha256: s.sha256}]))};
+const trip = {species: 'lingcod', area: 'southern', date: today, mode: 'boat'};
+const query = (q, state = watch, asOf = today) => lookupRules(db, state, {...trip, ...q}, asOf);
+const card = (q, id) => query(q).rows.find(r => r.id === id);
+const row = id => rules.find(r => r.id === id);
+
+test('every row expands to dated primary evidence and the entire private projection uses watched sources', () => {
+  assert.equal(new Set(rules.map(r => r.id)).size, rules.length);
+  const citations = new Set();
+  for (const r of [...rules, ...db.calendar]) {
+    const start = r.effective_from ?? r.date, end = r.effective_through ?? r.through;
+    assert.ok(start <= end && r.value && r.section && !r.section.includes('§14 CCR'), r.id);
+    for (const day of [start, end]) assert.equal(new Date(day).toISOString().slice(0, 10), day);
+    for (const k of [r.source, ...r.also ?? []]) {
+      const src = db.sources[k];
+      assert.ok(src && /^https:\/\/(?:wildlife\.ca\.gov|nrm\.dfg\.ca\.gov|fgc\.ca\.gov|www\.fisheries\.noaa\.gov|www\.govinfo\.gov)\//.test(src.url), k);
+      assert.match(src.sha256, /^[a-f0-9]{64}$/);
+      assert.equal(new Date(src.retrieved).toISOString().slice(0, 10), src.retrieved);
+      citations.add(src.url);
+    }
+    if (!r.id) continue;
+    assert.ok(r.species.length && r.species.every(key => key && !key.startsWith('@')), r.id);
+    assert.ok(r.area && r.areas.length && r.areas.every(a => Object.hasOwn(db.areas, a)), r.id);
+    assert.ok(r.source_url && r.retrieved && r.content_hash, r.id);
+    assert.ok(['federal', 'state', 'both'].includes(r.water));
+    assert.ok(!r.modes || r.modes.every(m => ['boat', 'dive', 'pier', 'shore'].includes(m)));
+    if (r.species.includes('*')) assert.ok(['mpa', 'access'].includes(r.kind) && r.area);
+  }
+  assert.equal(citations.size, Object.keys(db.sources).length);
+  for (const r of load('ca-rules-2026')) assert.ok(citations.has(r.source_url), r.id);
+  const species = {...load('species-pages').species, ...load('species-synonyms').rules_only};
+  for (const driver of load('species-drivers').species) assert.ok(Object.hasOwn(species, driver.id ?? driver.species));
+  for (const key of Object.keys(species)) for (const area of Object.keys(db.areas)) {
+    assert.ok(rules.some(r => r.water !== 'federal' && r.species.includes(key) && r.areas.includes(area) &&
+      ['closure', 'limit', 'season'].includes(r.kind) && r.effective_from <= today && r.effective_through >= today), key + '/' + area);
+  }
+});
+
+test('known gaps retain their own scope, species, aggregate and measurement', () => {
+  assert.equal(row('giant-sea-bass').bag_limit, 0);
+  assert.equal(query({species: 'giant-sea-bass'}).status, 'closure');
+  assert.equal(row('white-croaker').bag_limit, 10);
+  assert.equal(row('white-croaker').aggregate, 20);
+  assert.match(row('white-croaker').section, /27\.60\(a\)/);
+  for (const key of ['cabezon', 'kelp-greenling', 'rock-greenling']) {
+    const limit = rules.find(r => r.species.includes(key) && r.kind === 'limit' && r.water === 'state');
+    assert.equal(limit.size, 'none');
+    assert.equal(limit.minimum_in, undefined);
+    assert.equal(limit.group, 'RCG');
+    assert.equal(limit.bag_limit, 10);
+    const projection = load('ca-rules-2026').filter(r => r.species_key === key);
+    assert.equal(projection.length, 5);
+    assert.ok(projection.every(r => r.size_min_in === null && /no minimum size/i.test(r.bag_notes)));
+  }
+  assert.equal(query({species: 'halibut', area: 'central'}).status, 'verify');
+  assert.equal(query({species: 'pacific-halibut', area: 'central'}).status, 'verify');
+  assert.equal(query({species: 'pacific-halibut', area: 'northern'}).status, 'closure');
+  assert.equal(query({species: 'dungeness', area: 'sf-bay'}).status, 'closure');
+  assert.equal(query({species: 'dungeness', area: 'san-francisco', date: '2026-07-30'}).status, 'verify');
+  assert.equal(query({species: 'dungeness', area: 'san-francisco', date: '2026-07-31'}).status, 'closure');
+  assert.equal(query({species: 'kellets-whelk', date: '2026-03-19'}).status, 'closure');
+  assert.equal(query({species: 'moon-snail', area: 'mendocino'}).status, 'closure');
+});
+
+test('Southern waypoints, shore, dive, protected species and narrower local closures cannot bleed across trips', () => {
+  for (const [date, key] of [['03-31', 'winter'], ['04-01', 'spring'], ['06-30', 'spring'],
+    ['07-01', 'summer'], ['09-30', 'summer'], ['10-01', 'offshore'], ['12-31', 'offshore']]) {
+    assert.ok(card({date: '2026-' + date}, 'southern-' + key), date);
+  }
+  assert.match(card({}, 'southern-offshore').value, /seaward/);
+  assert.equal(query({species: 'cabezon'}).status, 'closure');
+  assert.equal(card({species: 'cabezon'}, 'cabezon').value, null);
+  assert.ok(card({mode: 'pier', date: '2026-02-01'}, 'groundfish-shore'));
+  assert.ok(card({mode: 'dive'}, 'groundfish-dive'));
+  assert.equal(card({mode: 'shore'}, 'southern-offshore'), undefined);
+  assert.equal(query({species: 'yelloweye', mode: 'shore'}).status, 'closure');
+  assert.equal(query({species: 'lobster', date: '2026-10-02'}).status, 'verify');
+  assert.equal(query({species: 'salmon', area: 'mendocino', date: '2026-08-10'}).status, 'closure');
+  assert.equal(query({species: 'salmon', area: 'san-francisco', date: '2026-09-15'}).status, 'verify');
+  const {places, rows} = query({area: 'central'});
+  assert.ok(!rows.some(r => r.kind === 'mpa'));
+  assert.ok(places.some(r => r.id === 'mpa-85' && /anchoring/.test(r.value)));
+  assert.ok(places.some(r => r.id === 'mpa-86' && !/anchoring/.test(r.value)));
+  assert.equal(rules.filter(r => r.kind === 'mpa' || r.kind === 'access').length, 146);
+  assert.throws(() => query({area: 'unknown'}), RangeError);
+  assert.throws(() => query({mode: 'shore', water: 'federal'}), RangeError);
+  assert.throws(() => query({date: '2026-02-30'}), RangeError);
+  assert.equal(query({species: 'unlisted'}).status, 'incomplete');
+});
+
+test('Pacific dates and federal effective changes stay separate from California conformance', () => {
+  assert.equal(pacificDay(Date.parse('2027-01-01T07:59:59Z')), '2026-12-31');
+  const date = pacificDay(Date.parse('2027-01-01T08:00:00Z'));
+  assert.equal(date, '2027-01-01');
+  assert.ok(card({date, water: 'federal'}, 'us-27-winter'));
+  assert.equal(card({date}, 'us-27-winter'), undefined);
+  assert.ok(card({date}, 'pending-conformance'));
+  assert.equal(query({date, species: 'barracuda'}).status, 'incomplete');
+  assert.match(card({date, species: 'barracuda'}, 'length-27-barracuda').value, /alternate length option was removed/);
+  assert.ok(card({date: '2027-12-01', water: 'federal', species: 'cowcod'}, 'us-27-cowcod'));
+  assert.equal(query({date: '2027-11-30', water: 'federal', species: 'cowcod'}).status, 'closure');
+  assert.ok(upcoming(db, watch, today).some(e => e.kind === 'meeting' && e.from === '2026-12-15'));
+  assert.ok(!upcoming(db, watch, '2026-12-19').some(e => e.from === '2026-12-15'));
+});
+
+test('a change to an overriding order suppresses adjacent limits, including after a restart', () => {
+  const crab = {species: 'dungeness', area: 'northern'};
+  const limit = card(crab, 'crab-northern-2026');
+  assert.equal(limit.label, 'Rules checked 2026-12-11 · official source');
+  assert.equal(limit.source_url, db.sources.book.url);
+  const changed = structuredClone(watch);
+  changed.sources.crabOrder.state = 'changed';
+  const result = query(crab, JSON.parse(JSON.stringify(changed)));
+  assert.equal(result.status, 'changed - check');
+  assert.ok(result.rows.every(r => r.value === null));
+  assert.ok(result.rows.some(r => r.problems.some(p => p.url === db.sources.crabOrder.url)));
+  assert.ok(card({}, 'lingcod').value);
+  assert.equal(query({}, changed).status, 'checked');
+  for (const state of [null, {version: 1, sources: {}}, {...watch, version: 0}]) assert.equal(query({}, state).status, 'check source');
+  assert.equal(query({}, watch, '2026-12-13').status, 'check source');
+  changed.sources.book.sha256 = '0'.repeat(64);
+  assert.equal(query({}, changed).status, 'check source');
+});
