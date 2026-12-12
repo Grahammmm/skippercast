@@ -231,6 +231,9 @@ def unpinned_spacing(cfg, out, region):
 
 
 SYMLINK_SKIP = 'symlink input refused'  # select.local_path's reason for a census path that crosses a symlink
+# Printed in the hold below. The script is not executable (mode 100644), so the command names the interpreter;
+# census_realpaths.py is stdlib-only, so any python3 runs it.
+CENSUS_REALPATHS_COMMAND = f'python3 {Path(__file__).resolve().with_name("census_realpaths.py")}'
 
 
 def symlinked_census_rows(out, region):
@@ -257,7 +260,8 @@ def symlinked_census_rows(out, region):
     named = ', '.join(f'{source} {count}' for source, count in sorted(counts.items()))
     return (f'{region}: select skipped {len(rows)} census rows because their path crosses a symlink '
             f'({named}; first {rows[0].get("path")}). Rebind the census with each such path resolved to the '
-            'real file (same size and SHA-256), then rerun')
+            f'real file (same size and SHA-256): {CENSUS_REALPATHS_COMMAND} --census CENSUS --to NEW, '
+            'then rerun with the --census/--census-sha256 it prints')
 
 
 @dataclass
