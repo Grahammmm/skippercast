@@ -145,6 +145,29 @@ const coastStatus = s => s.status ?? s.outcome;
 // Only these values are shown; anything else in a feed reads as unknown, so no feed text reaches the page.
 const coastLabel = value => (['error', 'pending', 'stale'].includes(value) ? value : 'unknown');
 
+// coast_snapshots.assemble publishes the current fields together. A successful
+// radar read can make that source 'ok' even when the WCOFS forecast is missing.
+function oceanMembers(feed, sources, id, now) {
+  const direct = sources.filter(s => s.id === id);
+  const forecast = id === 'noaa-wcofs';
+  if (!forecast && id !== 'noaa-goes-nowcoast') return direct;
+  const published = sources.filter(s => s.id === (forecast ? 'skippercast-noaa-ocean' : 'noaa-goes'));
+  if (!published.length) return direct;
+  if (feed.schemaVersion !== 1 || feed.countyId !== 'slo' || direct.length || published.length !== 1) return [];
+  const [source] = published;
+  // An error may carry the collection attempt time, not a last success.
+  if (source.status === 'error') return [{status: 'error'}];
+  const read = clock(source.fetchedAt);
+  if (source.status !== 'ok' || !Number.isFinite(read) || read > now + FUTURE_TOLERANCE) return [];
+  if (forecast) {
+    const fields = Array.isArray(feed.currents) ? feed.currents.filter(f => f?.id === 'wcofs') : [];
+    if (fields.length !== 1 || fields[0].kind !== 'forecast') return [];
+    return [{status: 'ok', fetchedAt: fields[0].fetchedAt}];
+  }
+  const cloud = feed.cloud;
+  return cloud?.id === 'goes-longwave' && cloud.kind === 'observation' && clock(cloud.fetchedAt) === read ? published : [];
+}
+
 /**
  * The Morro Bay coast feeds (catalog/feed-health.json coast, the limits server/coast-data.ts uses): one row per
  * listed source, from that source's own fetchedAt and status/outcome in the feed; history from its generatedAt.
@@ -165,8 +188,9 @@ export function coastRows(coast, now = Date.now(), lang = 'en') {
         continue;
       }
       // The nearshore feed lists one entry per CDIP site (cdip-<site>); they roll up into the one catalog row.
-      const members = (Array.isArray(feed.sources) ? feed.sources : []).filter(s => s && typeof s === 'object' &&
-        (feedName === 'nearshore' ? String(s.id).startsWith('cdip-') : s.id === id));
+      const sources = Array.isArray(feed.sources) ? feed.sources.filter(isObject) : [];
+      const members = feedName === 'ocean' ? oceanMembers(feed, sources, id, now) : sources.filter(s =>
+        feedName === 'nearshore' ? String(s.id).startsWith('cdip-') : s.id === id);
       if (!members.length) { rows.push(unreadable(COAST, name, limit, t('missingMember', lang))); continue; }
       if (members.length === 1) {
         const status = coastStatus(members[0]);

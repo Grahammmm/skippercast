@@ -26,6 +26,8 @@
 
 - Fish Brain (admin preview): every boat and kayak answer now shows what the NWS forecaster wrote for its free time: the coastal waters forecast for Point Piedras Blancas to Point Sal out to 10 NM (PZZ645, from the daily feed), the periods that overlap your time with the issue time, the zone's headlines, and which of your own limits its wind, gust and seas numbers go over (on the served day: "N wind 10 to 20 kt with gusts to 25 kt. Seas 8 to 10 ft ... Small Craft Advisory in effect through Saturday evening. Over your limits: wind up to 20 kt (your limit 10 kt); seas up to 10 ft (your limit 4 ft)" for the kayak). A forecast issued or read after the replay's time, expired by then, or not reaching your time is never shown as current. Advice only: the answer still comes from the GFS model and the NWS alerts, and no call changes. Early, unproven.
 
+- The status page now shows separate update times for the Morro Bay current forecast and satellite imagery. If only radar readings are available, the forecast stays marked as unavailable.
+
 - A slow data source no longer leaves every row on the public status page loading. The coverage and forecast skill pages also stop waiting for stalled requests, and the saved region list stays labelled when the live index is unavailable.
 
 - Public pages explain what is free and link to coverage, methods and privacy. The region list works without JavaScript. Admin files now load only on a visit, reducing the default offline download.
