@@ -1,5 +1,9 @@
 # Species, sea state, and search areas
 
+## Does suitable habitat mean fish are biting?
+
+A habitat grade describes how well the bottom fits a species. It cannot tell you whether fish are feeding there today or how comfortable the ride will be.
+
 Research review: **September 21, 2026**. Scope: recreational boat fishing off the Central California coast; bottom-habitat candidates within 200 feet, with separately labeled offshore tuna search references. This is a literature-informed search guide, not a fitted catch model.
 
 ## What “good conditions” can mean
