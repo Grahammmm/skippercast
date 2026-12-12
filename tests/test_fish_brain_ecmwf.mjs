@@ -21,6 +21,7 @@ const {freezeWeek} = await import('../scripts/advisor/freeze-fish-brain-week.mjs
 const {dayOf} = await import('../server/advisor/fish-brain-week.ts');
 const {evaluateSpot, ecmwfCheck, joinWords, SCA} = await import('../server/advisor/fish-brain-spot.ts');
 const {ENTRANCE, LAUNCH_HOURS, SPOT_PRESETS} = await import('../server/advisor/fish-brain-spot-card.ts');
+const {rulesWatched} = await import('./_fish_brain_replay.mjs');
 
 const EC_RUN = '2026-12-08T00:00:00Z', EC_AVAIL = '2026-12-08T07:30:00Z';
 const IFS = 'the ECMWF IFS (run 2026-12-08 00Z)', WAM = 'the ECMWF WAM (run 2026-12-08 00Z)';
@@ -223,8 +224,8 @@ test('wave 2 ec: a pier trip skips an ECMWF gust over its limit, naming the roug
 test('wave 2 ec: nearer-point ECMWF from a --near feed retrieved after as_of is kept but read only from its retrieval (day and week)', () => {
   const LATE = '2026-12-08T20:30:00Z', late = Date.parse(LATE), ec = () => ({wind: 30, gust: 45, wave: 9});
   assert.ok(Date.parse(EC_AVAIL) < Date.parse(DAY.as_of) && Date.parse(DAY.as_of) < late, 'model out before as_of; near feed after');
-  const dayLate = freezeDay(feedsOf(DAY, {ec, near: true, nearAt: LATE})), dayOn = freezeDay(feedsOf(DAY, {ec, near: true}));
-  const dayNone = freezeDay(feedsOf(DAY, {near: true}));
+  const dayLate = rulesWatched(freezeDay(feedsOf(DAY, {ec, near: true, nearAt: LATE}))), dayOn = rulesWatched(freezeDay(feedsOf(DAY, {ec, near: true})));
+  const dayNone = rulesWatched(freezeDay(feedsOf(DAY, {near: true})));
   // Retained: the values and the later time are frozen; as_of (the alert, surf and closure boundary) does not move.
   assert.deepEqual([dayLate.as_of, dayOn.as_of], [dayNone.as_of, dayNone.as_of]);
   assert.deepEqual([dayLate.ecmwf.points['san-simeon'].retrieved_at, dayLate.ecmwf.points.north.retrieved_at, dayOn.ecmwf.points['san-simeon'].retrieved_at], [LATE, DAY.as_of, DAY.as_of]);
@@ -256,7 +257,7 @@ test('wave 2 ec: nearer-point ECMWF from a --near feed retrieved after as_of is 
   assert.equal(atRet.decision, 'skip', atRet.reasons.join(' | '));
   assert.match(atRet.reasons[0], /^gusts reach 45 kt in the ECMWF IFS \(run 2026-12-08 00Z\) by /);
   // The week carries each point's time; a week date is held to it the same way.
-  const weekLate = freezeWeek(feedsOf(DAY, {ec, near: true, nearAt: LATE})), weekNone = freezeWeek(feedsOf(DAY, {near: true}));
+  const weekLate = rulesWatched(freezeWeek(feedsOf(DAY, {ec, near: true, nearAt: LATE}))), weekNone = rulesWatched(freezeWeek(feedsOf(DAY, {near: true})));
   assert.deepEqual([weekLate.as_of, weekLate.ecmwf.points['san-simeon'].retrieved_at], [weekNone.as_of, LATE]);
   const wd = dayOf(weekLate, DAY.date), wn = dayOf(weekNone, DAY.date);
   const wServed = ask(wd), wBefore = ask(wd, new Date(late - 1000).toISOString()), wAt = ask(wd, LATE);

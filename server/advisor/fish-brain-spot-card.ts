@@ -384,7 +384,7 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
     : {...p, request: corrected(p.request, set), changed: CORRECTABLE[p.request.mode].filter(f => Object.hasOwn(set, f))}) : SPOT_PRESETS;
   const asked = picked.map(p => { const season = seasonOf(p.request); return season ? {...p, season} : p; });
   const answers = asked.map(p => {
-    const result = evaluateSpot(p.request, {index: INDEX, day: DAY, rules, local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, access: ACCESS, habitat: HABITAT, cache: FISH_BRAIN_CACHE});
+    const result = evaluateSpot(p.request, {index: INDEX, day: DAY, rules, served_at: new Date(now).toISOString(), local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, access: ACCESS, habitat: HABITAT, cache: FISH_BRAIN_CACHE});
     const fish = SHORE_FISH.find(f => f.target === p.request.target);
     const timing = fish ? timingOf(p.request, result, cardFor(fish.card), TIDES, placePoint(p.request)) : null;
     const diet = dietOf(p.request);

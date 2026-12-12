@@ -19,7 +19,8 @@ const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
 const {harborExposure, inSector} = await import('../server/advisor/fish-brain-harbor.ts');
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
 const card = await import('../server/advisor/fish-brain-spot-card.ts');
-await (await import('./_fish_brain_replay.mjs')).pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
+const {pinReplay, rulesWatched} = await import('./_fish_brain_replay.mjs');
+await pinReplay();   // wave 2 g: the served modules read the pinned 12-10 replay
 
 const PSL = 'port-san-luis-launch', MB = 'morro-bay-public-launch';
 const X = LAUNCHES.launches[PSL].exposure;
@@ -225,7 +226,7 @@ test('a wave train the forecast gives without a direction: at the mark it cannot
 
 test('the real path: the freeze keeps a height without a direction, and a train with no height is not given', () => {
   // Each feed's avila hours carry total seas of 7.9 ft with a wind sea that differs only as stated.
-  const freeze = (ft, from) => freezeDay(feedsOf(DAY, after, windSea(ft, from, 7.9)));
+  const freeze = (ft, from) => rulesWatched(freezeDay(feedsOf(DAY, after, windSea(ft, from, 7.9))));
   const blind = freeze(8, null), none = freeze(null, null), south = freeze(8, 180), west = freeze(8, 300);
   for (const h of blind.points.avila.hours) {
     assert.deepEqual(h.parts.map(p => p.kind), ['swell', 'secondary swell'], h.t);

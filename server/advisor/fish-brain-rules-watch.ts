@@ -2,13 +2,16 @@
 // (emergency closures, season and bag changes) on its In-season changes page, and nothing in a Fish Brain answer noticed a
 // new one: the rules table only changes when its rows are re-checked. The daily feed watches the page (sources
 // rules-inseason, a hash of its text and links); the frozen day keeps that watch (catalog/advisor/fish-brain-day.json
-// `rules_watch`). An answer reaches go only while the page text is the pinned one (RULES_PAGE); a changed page, a failed
-// or stale watch, or a watch read by another text reading turns what would be a go into cannot-recommend with a line
-// naming the page, and changes no other answer (a skip stays a skip). It never opens a closed rule. A day frozen before
-// this slice, or from a feed without the watch, carries none: the gate is not wired there (the pinned 12-10 test day);
-// tests/test_fish_brain_rules_watch.mjs fails while the served day or week lacks one, so a re-freeze cannot drop it. The
-// watch is read as of the replay's as-of, or its retrieval when later (the HRRR wind_as_of pattern). When CDFW changes
-// the page, a reviewed PR re-pins RULES_PAGE once the new text has been read and the rules table carries it (AGE-915).
+// `rules_watch`). An answer reaches go only while the page text is the pinned one (RULES_PAGE); a changed page, a failed,
+// missing or stale watch, or a watch read by another text reading turns what would be a go into cannot-recommend with a
+// line naming the page, and changes no other answer (a skip stays a skip). It never opens a closed rule. The freezer
+// always writes the watch (status 'missing' when the feed has no rules-inseason source). Only a day frozen before this
+// slice (as of before RULES_WATCH_FROM: the pinned 12-10 test day) may carry none, and is not wired; a later day without
+// one cannot go. The watch is read as of a given replay time; else as of the time the answer is served (`served`: the
+// card's clock), so a frozen day served on later days stops going once the check is older than its limit; else (no
+// clock: unit tests, harnesses) as of the day's as-of or the watch's retrieval when later (the HRRR wind_as_of
+// pattern). When CDFW changes the page, a reviewed PR re-pins RULES_PAGE once the new text has been read and the rules
+// table carries it (AGE-915).
 
 /** The pinned page text: the daily feed's rules-inseason hash (text-and-links-v4), first observed 2026-12-09T03:19Z
  *  (packet da51fd3f39e5) and approved by G 2026-12-09 in jurisdictions/reviews/2026-12-09-california-southern-map-regions.json;
@@ -20,33 +23,43 @@ export const RULES_PAGE = Object.freeze({
   seen: '2026-12-09',
 });
 
+/** The as-of of the first day frozen with the watch (the 2026-12-13 day). A day as of this time or later must carry a
+ *  watch; only an older one (frozen before the freezer kept it) is read without the gate. */
+export const RULES_WATCH_FROM = '2026-12-12T05:36:04Z';
+
 /** The frozen day's watch of the page (scripts/advisor/freeze-fish-brain-day.mjs rulesPageOf). */
 export interface FrozenRulesWatch {id: string; name: string | null; url: string | null; status: string; checked_at: string | null;
   retrieved_at: string | null; max_age_hours: number; normalization: string | null; content_sha256: string | null}
 /** What an answer reads: `ok` lets open rules stand; otherwise `line` is why the answer cannot go. */
 export interface RulesWatch {ok: boolean; line: string}
+/** When the watch is read: `replay`, a given replay time; `served`, the time the answer is served. */
+export interface RulesWatchWhen {replay?: string; served?: string}
 
 const HOUR = 3_600_000;
 
-/** The time the watch is read as of: the replay's as-of, or the watch's retrieval when later. */
+/** The time the watch is read as of without a replay time or clock: the day's as-of, or the watch's retrieval when later. */
 export function rulesWatchAt(w: FrozenRulesWatch | null | undefined, asOf: string): string {
   const r = w?.retrieved_at;
   return r && Number.isFinite(Date.parse(r)) && Date.parse(r) > Date.parse(asOf) ? r : asOf;
 }
 
-/** The watch as an answer reads it, failing closed; undefined when the day carries none (frozen before this slice). Read
- *  as of `asOf`, or (`later`, the served card: no replay time given) its retrieval when later. */
-export function rulesWatchOf(w: FrozenRulesWatch | null | undefined, asOf: string, later = true, page: typeof RULES_PAGE = RULES_PAGE): RulesWatch | undefined {
-  if (w === undefined) return undefined;
+/** The watch as an answer reads it, failing closed; undefined only for a day frozen before RULES_WATCH_FROM without one. */
+export function rulesWatchOf(w: FrozenRulesWatch | null | undefined, day: {as_of?: string; issued_at: string}, when: RulesWatchWhen = {},
+  page: typeof RULES_PAGE = RULES_PAGE): RulesWatch | undefined {
+  const dayAt = day.as_of ?? day.issued_at;
+  if (w === undefined && Date.parse(dayAt) < Date.parse(RULES_WATCH_FROM)) return undefined;
   const no = (why: string): RulesWatch => ({ok: false, line: `the ${page.title} ${why}: read ${page.url} before you fish`});
   if (!w || w.id !== page.id) return no('was not checked with this forecast day');
+  if (w.status === 'missing') return no('was not watched by this forecast day\'s feed');
   if (w.status !== 'ok' || typeof w.content_sha256 !== 'string' || !w.content_sha256) return no(`check did not succeed (${w.status || 'no status'})`);
   if (w.normalization !== page.normalization) return no(`was read as ${w.normalization ?? 'unknown'} text, not as the ${page.normalization} text pinned`);
-  const at = Date.parse(later ? rulesWatchAt(w, asOf) : asOf), got = Date.parse(w.retrieved_at ?? '');
+  const [time, of] = when.replay ? [when.replay, 'this replay\'s time'] : when.served ? [when.served, 'the time of this answer']
+    : [rulesWatchAt(w, dayAt), 'this forecast\'s time'];
+  const at = Date.parse(time), got = Date.parse(w.retrieved_at ?? '');
   if (!Number.isFinite(at) || !Number.isFinite(got)) return no('check has no retrieval time');
-  if (got > at) return no('was not checked by this replay\'s time');
+  if (got > at) return no(`was not checked by ${of}`);
   const limit = Number.isFinite(w.max_age_hours) && w.max_age_hours > 0 ? w.max_age_hours : 36;
-  if (at - got > limit * HOUR) return no(`was last checked ${w.retrieved_at}, more than ${limit} h before this forecast`);
+  if (at - got > limit * HOUR) return no(`was last checked ${w.retrieved_at}, more than ${limit} h before ${of}`);
   if (w.content_sha256 !== page.content_sha256) return no(`has changed since its text of ${page.seen}, and the rules here may not carry the change`);
   return {ok: true, line: `${page.title}: same text as on ${page.seen} (checked ${w.retrieved_at})`};
 }

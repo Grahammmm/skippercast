@@ -21,7 +21,8 @@ const {freezeWeek} = await import('../scripts/advisor/freeze-fish-brain-week.mjs
 const {harborExposure} = await import('../server/advisor/fish-brain-harbor.ts');
 const {evaluateSpot} = await import('../server/advisor/fish-brain-spot.ts');
 const card = await import('../server/advisor/fish-brain-spot-card.ts');
-await (await import('./_fish_brain_replay.mjs')).pinReplay();
+const {pinReplay, rulesWatched} = await import('./_fish_brain_replay.mjs');
+await pinReplay();
 
 const PSL = 'port-san-luis-launch';
 const AT = 'the GFS-Wave run 2026-12-08T12:00:00Z bulletin at point 46215 (35.20N 120.86W)';
@@ -124,7 +125,7 @@ test('the bulletin gives the direction waves travel TOWARD: frozen as FROM, it a
 
 test('the real path: with the pinned run\'s bulletin the 12-10 Port San Luis trips go and name the bulletin; without it they cannot be recommended', () => {
   const feeds = feedsOf(DAY, after);
-  const withB = freezeDay({...feeds, systemsText: BULL}), without = freezeDay(feeds);
+  const withB = rulesWatched(freezeDay({...feeds, systemsText: BULL})), without = rulesWatched(freezeDay(feeds));
   for (const req of [SKIFF, KAYAK]) {
     const a = run(req, withB), b = run(req, without);
     assert.equal(b.decision, 'cannot-recommend', `${req.mode} without: ${b.reasons.join(' | ')}`);
@@ -191,7 +192,7 @@ test('fails closed: a bulletin row that breaks the table\'s shape gives its hour
   const GAP = /^the forecast gives no wind sea at 08:00, so a wave train of 8 ft or more from Port San Luis Boat Launch Facility's open side could not be ruled out$/;
   const line = BULL.split('\n').find(l => l.startsWith(' | 10 16 |'));
   assert.equal(line, ' | 10 16 | 2.14  2   |   2.12 16.5 112 |   0.22 14.0  24 |                 |                 |                 |                 |');
-  const control = freezeDay({...feeds, systemsText: BULL});
+  const control = rulesWatched(freezeDay({...feeds, systemsText: BULL}));
   assert.ok(control.points.avila.hours.find(h => h.t.slice(11, 16) === '08:00').systems, 'control: the 08:00 row is read');
   assert.equal(run(SKIFF, control).decision, 'go', 'control');
   for (const [tag, fn, why] of [
@@ -206,7 +207,7 @@ test('fails closed: a bulletin row that breaks the table\'s shape gives its hour
   ]) {
     const text = BULL_0800(fn);
     assert.deepEqual(parseBulletin(text).rejected, [{at: AT0800, why}], tag);
-    const day = freezeDay({...feeds, systemsText: text});
+    const day = rulesWatched(freezeDay({...feeds, systemsText: text}));
     const hours = day.points.avila.hours;
     assert.ok(!Object.hasOwn(hours.find(h => h.t.slice(11, 16) === '08:00'), 'systems'), `${tag}: 08:00 has no systems`);
     assert.ok(hours.filter(h => h.t.slice(11, 16) !== '08:00').every(h => h.systems), `${tag}: every other hour keeps its row`);

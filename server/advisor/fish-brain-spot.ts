@@ -251,6 +251,9 @@ export interface HabitatIndex {version: string; sources?: {windows?: HabitatWind
 export interface PlaceHabitat {place: string; version: string; records: {layer: string; source_id: string; data_age: string | null; footprint: 'covered' | 'not-measured'; text: string}[]}
 export interface SpotInputs {
   index: SpotIndex; day: FrozenDay; rules: SpotRules; local_surf?: Record<string, LocalSurf>; entrance?: Record<string, EntranceCheck>; as_of?: string;
+  /** Wave 2 rw: the time the answer is served (the card's clock), when no replay time is given; the In-season changes
+   *  page watch's age limit is checked as of it (fish-brain-rules-watch.ts). Absent: unit tests and harnesses. */
+  served_at?: string;
   /** Wave 2 (b): reviewed launch hours by launch id (catalog/advisor/fish-brain-launches.json); absent: hours stay unknown.
    *  Wave 2 b4: or a not-published record, which keeps them unknown and names who to ask. */
   launch_hours?: Record<string, LaunchHours | LaunchHoursUnpublished>;
@@ -418,10 +421,11 @@ export function thunderCode(day: FrozenDay, point: string, hours: readonly DayHo
 }
 
 /** Wave 2 rw: the day's In-season changes page watch as this answer reads it (as of the replay time when one is given,
- *  else as of the day's as-of or the watch's retrieval when later); undefined in a day frozen before it. A watch that is
- *  not ok turns a go (open rules, every gate passed) into cannot-recommend; it never changes any other answer. */
+ *  else as of the time it is served when given, else as of the day's as-of or the watch's retrieval when later);
+ *  undefined only in a day frozen before the watch. A watch that is not ok turns a go (open rules, every gate passed)
+ *  into cannot-recommend; it never changes any other answer. */
 export function rulesWatchFor(inp: SpotInputs): RulesWatch | undefined {
-  return rulesWatchOf(inp.day.rules_watch, inp.as_of ?? inp.day.as_of ?? inp.day.issued_at, !inp.as_of);
+  return rulesWatchOf(inp.day.rules_watch, inp.day, {replay: inp.as_of, served: inp.served_at});
 }
 
 /**
@@ -662,10 +666,10 @@ function base(req: SpotRequest, inp: SpotInputs) {
 }
 function dataOf(inp: SpotInputs, role: string, rulesChecked: string | null, surf: LocalSurf | null, beach: BeachAlertCheck | null = null, bar: BarInput | null = null,
   report: BarReportInput | null = null) {
-  const zone = Object.values(inp.day.alerts).find(z => z.role === role);
+  const zone = Object.values(inp.day.alerts).find(z => z.role === role), watch = rulesWatchFor(inp);
   return {forecast_issued: inp.day.issued_at, wind_run: inp.day.models.wind.run, waves_run: inp.day.models.waves.run,
     alerts_checked: zone?.checked_at ?? null, closures_checked: inp.day.closures.checked_at, rules_checked: rulesChecked,
-    ...(inp.day.rules_watch !== undefined ? {rules_watch: rulesWatchFor(inp)!.line} : {}),
+    ...(watch ? {rules_watch: watch.line} : {}),
     spots: inp.index.version, day: inp.day.version, local_surf: surf ? `${surf.source} issued ${surf.issued_at}` : null, habitat: inp.habitat?.version ?? null,
     beach_alerts: beach ? `${beach.source} as of ${beach.checked_at}: ${beach.alerts.length ? beach.alerts.map(a => a.event).join(', ') : 'none in force'}` : null,
     ...(bar ? {bar: `${bar.entrance.name}: ${bar.source}`} : {}),
