@@ -38,6 +38,7 @@
     {
       "id": "halibut", "name": "California halibut", "advisor_key": "halibut", "regulations_ref": "halibut",
       "region_groups": ["North", "Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of California halibut from Central California was reviewed. CDFW's summary of the published studies (Feder and others 1974, Haaker 1975, Allen 1990, Wertz and Domeier 1997) says adults eat mostly fish, northern anchovy most often in their stomachs, and market squid is common prey; halibut under about 2 in eat small crustaceans and gobies, and those of 2-9 in eat shrimp, crabs, gobies and anchovy. It gives no amounts.", "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-species/"], "checked_at": "2026-12-12"}},
       "drivers": {
         "season": {"value": "Recreational effort and catch generally peak in summer statewide; halibut move to deeper water in winter.", "fit": {"months": [6, 7, 8]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-fishery/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},
         "depth": {"value": "Surf zone down to about 1,040 ft, but mostly shallower than 197 ft.", "fit": {"ft": [0, 197]}, "sources": ["https://marinespecies.wildlife.ca.gov/california-halibut/the-species/"], "source_kind": "agency", "checked_at": "2026-11-28", "confidence": "high"},

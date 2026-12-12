@@ -43,8 +43,12 @@ test('the record file quotes 14 CCR 632(b) for each area the served day screens,
   assert.equal(DEF.reviewed_at, '2026-12-12T00:40:00Z');   // run 100: re-read with jacksmelt added
   assert.deepEqual(FILE.finfish, ['surfperch', 'rockfish', 'lingcod'], 'the keys reviewed with the area records are unchanged');
   assert.deepEqual(DEF.species, ['striped-bass', 'cabezon', 'kelp-greenling', 'jacksmelt']);
-  for (const f of card.SHORE_FISH) for (const s of f.species) assert.ok(FILE.finfish.includes(s) || DEF.species.includes(s), `${f.target}: ${s} is a finfish key`);
-  assert.ok(!FILE.finfish.includes('crab') && !DEF.species.includes('crab'));
+  // Run 109 (wave 2 hb): California halibut was classified later, in its own batch, so the keys above keep their time.
+  assert.deepEqual(DEF.added.map(b => [b.reviewed_at, b.species]), [['2026-12-12T08:10:00Z', ['halibut']]]);
+  assert.ok(DEF.added.every(b => Date.parse(b.reviewed_at) > Date.parse(DEF.reviewed_at)), 'a batch is reviewed after the definition');
+  const added = DEF.added.flatMap(b => b.species);
+  for (const f of card.SHORE_FISH) for (const s of f.species) assert.ok(FILE.finfish.includes(s) || DEF.species.includes(s) || added.includes(s), `${f.target}: ${s} is a finfish key`);
+  assert.ok(!FILE.finfish.includes('crab') && !DEF.species.includes('crab') && !added.includes('crab'));
   const served = read('../catalog/advisor/fish-brain-day.json');
   const names = new Set(Object.values(served.closures.places).flat().map(h => h.name));
   for (const [name, r] of Object.entries(FILE.areas)) {
@@ -235,6 +239,26 @@ test('a Morro Bay pier north of the line is answered for finfish, and a go names
   assert.equal(pier('morro-bay-north-t-pier', {...jsRow, mpa_take: defAt(pday.as_of)}, JS).decision, 'go');
   assert.equal(pier('morro-bay-north-t-pier', {...jsRow, mpa_take: defAt('2026-12-09T01:00:01Z')}, JS).reasons[0], SMRMA_PIER);
   assert.equal(pier('morro-bay-north-t-pier', jsRow, JS).reasons[0], SMRMA_PIER);
+  // Run 109 (wave 2 hb): California halibut, classified as finfish in a later batch (finfish_defined.added). On a calm
+  // pier with no halibut row it is never a go and says what to check; with a confirmed open row it goes like surfperch.
+  const HB = {target: 'California halibut', species: ['halibut']}, hbRow = {rules: [{species: 'halibut', checked: '2026-11-30'}]};
+  const hbNoRow = pier('cayucos-pier', {}, HB);
+  assert.equal(hbNoRow.decision, 'cannot-recommend');
+  assert.match(hbNoRow.reasons.join(' | '), /no halibut rule confirmed open on 2026-12-10 in the rules table/);
+  assert.equal(pier('cayucos-pier', hbRow, HB).decision, 'go');
+  // At a Morro Bay T-pier halibut passes the SMRMA only when both the definition and its own batch were reviewed by the
+  // replay time; the batch never moves the time the definition's earlier keys count from.
+  const batchAt = (def, batch) => ({...TAKE, finfish_defined: {...FILE.finfish_defined, reviewed_at: def, added: [{...FILE.finfish_defined.added[0], reviewed_at: batch}]}});
+  const tp = 'morro-bay-north-t-pier', after = '2026-12-09T01:00:01Z';
+  assert.equal(pier(tp, {...hbRow, mpa_take: batchAt(EARLY, pday.as_of)}, HB).decision, 'go', 'batch reviewed at the replay time');
+  assert.equal(pier(tp, {...hbRow, mpa_take: batchAt(EARLY, after)}, HB).reasons[0], SMRMA_PIER, 'batch one second after the replay');
+  assert.equal(pier(tp, {...hbRow, mpa_take: batchAt(after, EARLY)}, HB).reasons[0], SMRMA_PIER, 'definition after the replay: no batch counts');
+  assert.equal(pier(tp, {...hbRow, mpa_take: defAt(EARLY)}, HB).reasons[0], SMRMA_PIER, 'the committed batch time is after the pinned replay');
+  assert.equal(pier(tp, {...bassRules, mpa_take: batchAt(EARLY, after)}, BASS).decision, 'go', 'striped bass keeps the definition\'s time');
+  for (const bad of [[null], [{reviewed_at: EARLY, species: 'halibut'}], [{reviewed_at: 'soon', species: ['halibut']}], [{species: ['halibut']}], 'halibut']) {
+    const m = {...TAKE, finfish_defined: {...FILE.finfish_defined, reviewed_at: EARLY, added: bad}};
+    assert.equal(pier(tp, {...hbRow, mpa_take: m}, HB).reasons[0], SMRMA_PIER, JSON.stringify(bad));
+  }
 });
 
 test('a pier whose screening circle reaches south of the line, or has no usable centre, stays blocked', () => {
@@ -298,4 +322,18 @@ test('the week passes the records to every evaluator call', () => {
   const blocked = firsts(TAKE), open = firsts(defAt(EARLY));
   assert.ok(blocked.length > 0 && blocked.every(x => x === 'this pier touches Morro Bay SMRMA: check where fishing is allowed'), blocked.join(' | '));
   assert.ok(open.length === blocked.length && open.every(x => x !== 'this pier touches Morro Bay SMRMA: check where fishing is allowed'), open.join(' | '));
+  // Run 109 (wave 2 hb): the same through the week for a halibut trip, whose key is in a later finfish batch: the committed
+  // batch time is after the week's as-of, so every day stops at the SMRMA; with the batch (and definition) early, none does,
+  // while striped bass on the same week keeps the definition's time either way.
+  const HB_W = {...BASS_W, target: 'California halibut', species: ['halibut']};
+  const hbFirsts = take => {
+    const out = [];
+    wk.weekWindow(HB_W, null, {week: WEEK, index: INDEX, rules: [{species: 'halibut', checked: '2026-11-30'}], mpa_take: take}, {}, (req, inp) => { const r = evaluateSpot(req, inp); out.push(r.reasons[0]); return r; });
+    return out;
+  };
+  const early = {...TAKE, finfish_defined: {...FILE.finfish_defined, reviewed_at: EARLY, added: FILE.finfish_defined.added.map(b => ({...b, reviewed_at: EARLY}))}};
+  const hbBlocked = hbFirsts(defAt(EARLY)), hbOpen = hbFirsts(early);
+  assert.ok(hbBlocked.length > 0 && hbBlocked.every(x => x === 'this pier touches Morro Bay SMRMA: check where fishing is allowed'), hbBlocked.join(' | '));
+  assert.ok(hbOpen.length === hbBlocked.length && hbOpen.every(x => x !== 'this pier touches Morro Bay SMRMA: check where fishing is allowed'), hbOpen.join(' | '));
+  assert.deepEqual(firsts(early), open, 'striped bass is unchanged by the halibut batch');
 });
