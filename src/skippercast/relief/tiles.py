@@ -6,6 +6,7 @@ import math
 from multiprocessing import get_context
 import os
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 
 from skippercast.paths import repo_root
@@ -249,8 +250,14 @@ def build(ctx, out):
     rows = mosaic.read_json(native)
     mosaic.verify_rasters(mosaic.raster_refs(native, rows))
     water = read_water(_water_arg(ctx)) if _water_arg(ctx) is not None else None
+    # run_stage holds the stage lock and has already bound all inputs, upstream
+    # generations, code and parameters. Never resume from a filename alone.
+    attempt = ctx.region.read(ctx.region.receipt_path('tiles', ctx.scope))
+    if (not attempt or receipts.validate_receipt(attempt, ctx.region.id, 'tiles', ctx.scope)
+            or attempt['status'] != 'failed' or attempt.get('error') != receipts.INTERRUPTED):
+        raise receipts.ReceiptError('missing tiles attempt binding')
     cells = _render(elevation(ctx), native, rows, region['bounds'], out, ctx.region.id, tokens.view('baked'),
-                    water=water)
+                    water=water, generation=attempt['generation'])
     return {'clip_bounds': region['bounds'], 'clip_status': 'applied', 'cell_m_by_grid': cells,
             'style': {'built_with': version, 'sha256': sha, 'baked': tokens.digest('baked')},
             'engine_digest': parity.engine_digest(), 'engine_epoch': ENGINE_EPOCH,
@@ -309,19 +316,20 @@ def _depth(ds, window, builder, *, native=False, detail=None):
     return data
 
 
-def _aligned_depth(ds, transform, crs, shape, builder, *, native):
+def _aligned_depth(ds, transform, crs, shape, builder, *, native, projections):
     import numpy as np
     from rasterio.transform import array_bounds
     from rasterio.warp import Resampling, reproject
 
-    dest = np.full(shape, np.nan, dtype='float32')
     bounds = array_bounds(*shape, transform)
-    window = builder.overlap_window(ds, bounds, crs, margin=2)
-    if window is not None:
-        reproject(_depth(ds, window, builder, native=native), dest,
-                  src_transform=ds.window_transform(window), src_crs=ds.crs, src_nodata=np.nan,
-                  dst_transform=transform, dst_crs=crs, dst_nodata=np.nan,
-                  resampling=Resampling.bilinear, tolerance=0)
+    window = builder.overlap_window(ds, bounds, crs, margin=2, projections=projections)
+    if window is None:
+        return None
+    dest = np.full(shape, np.nan, dtype='float32')
+    reproject(_depth(ds, window, builder, native=native), dest,
+              src_transform=ds.window_transform(window), src_crs=ds.crs, src_nodata=np.nan,
+              dst_transform=transform, dst_crs=crs, dst_nodata=np.nan,
+              resampling=Resampling.bilinear, tolerance=0)
     return dest
 
 
@@ -367,8 +375,13 @@ def assemble_windows(ds, lower, baked, builder, *, native=False, detail=None, ch
             sky_view_join = None
             if lower:
                 elev = np.full(z.shape, builder.NODATA, dtype='float32')
+                projections = {}  # only this buffered window's bounds, never pixel data
                 for other, is_native in lower:
-                    coarser = _aligned_depth(other, transform, ds.crs, z.shape, builder, native=is_native)
+                    coarser = _aligned_depth(other, transform, ds.crs, z.shape, builder, native=is_native,
+                                             projections=projections)
+                    if coarser is None:
+                        # A disjoint grid would feather an all-NaN array into elev, a no-op.
+                        continue
                     if is_native:
                         elev, _ = builder.feather_tier(elev, coarser, cell)
                     else:
@@ -478,6 +491,31 @@ def _bake_grid(job, baked):
                         or cert.crs != ds.crs or cert.transform != ds.transform):
                     raise ValueError('support grid must be aligned with native elevation and single-band uint8')
                 _bake(ds, (), baked, {'closeup': dst}, builder, native=True, detail=cert)
+    if 'checkpoint' in job:
+        # All GDAL writers (including the certified mask bake) have closed. Each
+        # worker commits its own result, even if an earlier grid is still busy.
+        marker, paths = job['checkpoint']
+        receipts.write_json_atomic(marker, _grid_record(marker, paths))
+
+
+def _grid_record(marker, paths):
+    return {'binding': marker.parent.name, 'grid': marker.stem,
+            'files': {p.name: receipts.sha256_file(p) for p in paths.values()}}
+
+
+def _resume_grid(previous, index, paths):
+    """Read only complete scratch sets from retained attempts. Never take paths from JSON."""
+    for directory in previous:
+        marker = directory / f'{index}.json'
+        products = {v: directory / path.name for v, path in paths.items()}
+        if any(p.is_symlink() or not p.is_file() for p in (marker, *products.values())):
+            continue
+        try:
+            if receipts.read_receipt(marker) == _grid_record(marker, products):
+                return products
+        except (OSError, UnicodeError, receipts.ReceiptError):
+            continue  # an interrupted or unreadable checkpoint is a cache miss
+    return None
 
 
 def _shipped_style(baked):
@@ -508,7 +546,7 @@ def _bake_all(jobs, baked):
             pass
 
 
-def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
+def _render(source, manifest, rows, bounds, out, label, baked, *, water=None, generation=None):
     import numpy as np
     import rasterio
     from rasterio.warp import transform_bounds
@@ -522,6 +560,18 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
     tiles, by_zoom, evidence_top = {}, {}, -1
     with TemporaryDirectory(dir=out) as scratch, ExitStack() as stack:
         scratch = Path(scratch)
+        work, previous = scratch, []
+        if generation is not None:
+            # run_stage recovers a killed tiles.tmp-* as tiles.failed-* before
+            # the next attempt. Keep its scratch there, outside every release.
+            binding = receipts.sha256_bytes(receipts.canonical(
+                [generation, label, baked.digest('baked'), parity.engine_runtime(),
+                 rasterio.__version__, rasterio.__gdal_version__]))
+            work = out / f'.bakes-{binding}'
+            work.mkdir()
+            previous = [old / work.name for old in out.parent.glob('tiles.failed-*')
+                        if not old.is_symlink() and not (old / work.name).is_symlink()
+                        and (old / work.name).is_dir()]
         if rows:
             records = [dict(row) for row in rows]
             for row in records:
@@ -552,22 +602,28 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
             profile = dict(driver='GTiff', width=ds.width, height=ds.height, count=4, dtype='uint8',
                            transform=ds.transform, crs=ds.crs, tiled=True, compress='deflate')
             variants = ['overview', 'closeup'] if row is not None and cell <= 2 and cap >= 15 else ['overview']
-            paths = {v: scratch / f'{i}-{v}.tif' for v in variants}
+            paths = {v: work / f'{i}-{v}.tif' for v in variants}
             certified = None
             if row is not None and cap > 15 and builder.has_support(row):
                 # Certified zooms cannot use the feather's estimated elevations. This is the
                 # same closeup style on a masked, unblended grid, not a third look.
-                paths['certified'] = scratch / f'{i}-certified.tif'
+                paths['certified'] = work / f'{i}-certified.tif'
                 certified = (row['support_path'], str(paths['certified']))
             # Each grid's bake reads only source elevations (its own and the lower tiers'),
             # never another bake, so the grids can bake in any order or at once.
-            jobs.append(dict(path=str(source if row is None else row['path']), lower=list(lower),
-                             native=row is not None, profile=profile,
-                             outputs={v: str(paths[v]) for v in variants}, certified=certified,
-                             # Only Morro Bay's mosaic overview loses the water texture.
-                             shade_water=row is not None or label != 'morro-bay'))
+            resumed = _resume_grid(previous, i, paths)
+            if resumed is None:
+                jobs.append(dict(path=str(source if row is None else row['path']), lower=list(lower),
+                                 native=row is not None, profile=profile,
+                                 outputs={v: str(paths[v]) for v in variants}, certified=certified,
+                                 # Only Morro Bay's mosaic overview loses the water texture.
+                                 shade_water=row is not None or label != 'morro-bay'))
+                if generation is not None:
+                    jobs[-1]['checkpoint'] = (work / f'{i}.json', paths)
             lower.append((str(source if row is None else row['path']), row is not None))
-            planned.append((row, cap, paths))
+            planned.append((row, cap, resumed or paths))
+        if generation is not None:
+            print(f'tiles: reused {len(grids) - len(jobs)}/{len(grids)} verified grid bakes', flush=True)
         _bake_all(jobs, baked)
         flats = 0
         if water is not None:
@@ -575,7 +631,7 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
             _, _, paths = planned[0]
             recoloured = scratch / '0-overview-water.tif'
             flats = water_flats(paths['overview'], recoloured, (bg != builder.NODATA) & (bg >= 0), water,
-                                flat_water_rgb(baked, background.res[0], jobs[0]['shade_water']))
+                                flat_water_rgb(baked, background.res[0], label != 'morro-bay'))
             paths['overview'] = recoloured
         products = [(row, cap, {v: stack.enter_context(rasterio.open(path)) for v, path in paths.items()})
                     for row, cap, paths in planned]
@@ -695,4 +751,6 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None):
     write_pmtiles(out / 'relief.pmtiles', tiles.items(), metadata=metadata, bounds=bounds,
                   minzoom=minzoom, maxzoom=maxzoom, center=(10, *center))
     (out / 'coverage.json').write_bytes(receipts.canonical(dict(coverage, archive='relief.pmtiles')) + b'\n')
+    if generation is not None:
+        shutil.rmtree(work)  # only this attempt's newly created scratch, never a failed attempt
     return cells
