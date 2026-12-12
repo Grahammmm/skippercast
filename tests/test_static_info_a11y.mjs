@@ -35,6 +35,9 @@ test('the static tables each sit alone in a named, focusable scroller', () => {
   const labels = [...read('sources.html').matchAll(/class="forecast-table-wrap"[^>]*aria-label="([^"]+)"/g)].map(m => m[1]);
   assert.equal(new Set(labels).size, 2, 'the two sources tables have distinct names');
   assert.match(read('licenses.html'), /<h2 id="data">Data attributions<\/h2>/);
+  const research = read('species-research.html');
+  const heading = research.match(/class="forecast-table-wrap" role="region" tabindex="0" aria-labelledby="([^"]+)">/);
+  assert.ok(heading && research.includes('<h2 id="' + heading[1] + '">'), 'a keyboard user can reach the named research scroller');
 });
 
 test('the readable sheet scopes touch height to the sources and coverage lists and shrinks the coverage drawing', () => {
@@ -45,6 +48,7 @@ test('the readable sheet scopes touch height to the sources and coverage lists a
   assert.doesNotMatch(css, /\.coast-readable (a|li > a|li) \{[^}]*min-height: var\(--touch-min\)/);
   assert.match(css, /\.coast-readable #coverage-map svg \{[^}]*max-width: 100%;[^}]*height: auto/);
   assert.match(css, /\.coast-readable \.forecast-table-wrap \{[^}]*overflow-x: auto/);
+  assert.match(css, /#sources-content li, \.coast-readable main code \{[^}]*overflow-wrap: anywhere/);
   const page = read('coverage.html');
   assert.match(page, /id="coverage-list"/);
   assert.match(read('sources.html'), /<main id="sources-content">/);

@@ -38,6 +38,8 @@ body.coast-readable {
 .coast-readable h2 { margin: var(--space-6) 0 var(--space-3); font: var(--weight-semibold) var(--text-18) / var(--leading-heading) var(--font-sans); }
 .coast-readable h3 { margin: 0 0 var(--space-2); font: var(--weight-semibold) var(--text-15) / var(--leading-heading) var(--font-sans); }
 .coast-readable p, .coast-readable li { max-width: 80ch; }
+/* Keep long agency credits and file paths in the text column on narrow phones. */
+.coast-readable #sources-content li, .coast-readable main code { overflow-wrap: anywhere; }
 .coast-readable time, .coast-readable code, .coast-readable dd {
   font: var(--text-13) / var(--leading-body) var(--font-mono);
   line-height: inherit;

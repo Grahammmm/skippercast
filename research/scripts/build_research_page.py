@@ -20,7 +20,7 @@ def inline(text):
 
 def render(markdown_text):
     lines=markdown_text.splitlines()
-    out=[];i=0;seen=set()
+    out=[];i=0;seen=set();slug=None
     while i<len(lines):
         line=lines[i];i+=1
         if not line.strip():continue
@@ -33,7 +33,8 @@ def render(markdown_text):
         elif line.startswith('|'):
             rows=[line]
             while i<len(lines) and lines[i].startswith('|'): rows.append(lines[i]);i+=1
-            out.append('<div class="forecast-table-wrap"><table><thead><tr>'+''.join('<th>'+inline(c.strip())+'</th>' for c in rows[0].strip('|').split('|'))+'</tr></thead><tbody>')
+            label=f'aria-labelledby="{slug}"' if slug else 'aria-label="Research data"'
+            out.append(f'<div class="forecast-table-wrap" role="region" tabindex="0" {label}><table><thead><tr>'+''.join('<th>'+inline(c.strip())+'</th>' for c in rows[0].strip('|').split('|'))+'</tr></thead><tbody>')
             for row in rows[2:]:out.append('<tr>'+''.join('<td>'+inline(c.strip())+'</td>' for c in row.strip('|').split('|'))+'</tr>')
             out.append('</tbody></table></div>')
         elif line.startswith('- '):
