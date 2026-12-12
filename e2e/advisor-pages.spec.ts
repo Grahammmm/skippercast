@@ -71,6 +71,19 @@ test('the species page shows the cues, the rules card and recent catches', async
   await expect(page.locator('#rules')).toContainText('En revisión');
   await expect(page.getByRole('link', {name: 'Morro Bay'})).toHaveAttribute('href', '/ports/morro-bay?lang=es');
   await checkA11y(page, 'advisor-species-es', info.project.name);
+  if (info.project.name === 'phone') {
+    await page.setViewportSize({width: 320, height: 760});
+    for (const path of ['/species/rockfish?lang=es', '/species/bronzespotted']) {
+      if (!page.url().endsWith(path)) await page.goto(path);
+      await page.evaluate(async () => {
+        document.documentElement.style.fontSize = '200%';
+        await document.fonts.ready;
+      });
+      await expect(page.locator('h1')).toBeVisible();
+      await expect(page.locator('.adv-lang')).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(320);
+    }
+  }
   expect(pageErrors).toEqual([]);
 });
 
