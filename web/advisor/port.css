@@ -72,7 +72,7 @@
 .adv-main .adv-window { margin: 0; text-align: center; }
 .adv-trip strong { color: var(--blue); display: block; }
 .adv-trip > div, .adv-spots-head { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; justify-content: space-between; }
-.adv-trip span:not([hidden]) { display: block; margin-top: var(--space-1); }
+.adv-trip > span:not([hidden]) { display: block; margin-top: var(--space-1); }
 .adv-trip-choice { font-size: var(--text-13); }
 .adv-trip-choice select { min-height: var(--touch-min); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-md); padding-inline: var(--space-1); font: inherit; }
 .adv-trip-choice select:focus-visible { outline: 2px solid var(--focus); }

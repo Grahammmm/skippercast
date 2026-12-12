@@ -311,12 +311,14 @@ dbTest('the boat plan pairs a daylight window with an open habitat match and nev
   const idea = async () => visible((await page()).split('class="adv-card adv-trip">')[1].split('<section')[0]);
   assert.match(await idea(), /Morro Bay coast, about 1–5 nautical miles from the harbor mouth.*Lingcod.*12:00 PM–2:00 PM.*Check the bar/);
   assert.doesNotMatch(await idea(), /Rockfish|vermilion|Sea Example|full-day/);
+  assert.match(await page(), /data-port-run="1,5"/);
   deps.clock = () => NOW + 60000;
   assert.match(await idea(), /2:00 PM–4:00 PM/, 'do not offer a block already underway');
   sql.prepare("UPDATE advisor_rules SET bag_limit=0 WHERE species_key='lingcod'").run();
   assert.doesNotMatch(await idea(), /Lingcod|Rockfish/, 'a reported catch never overrides a season restriction');
   air.hourly.weather_code[1] = 97;
   assert.match(await idea(), /Not today/);
+  assert.doesNotMatch(await page(), /data-port-run/);
   assert.doesNotMatch(await idea(), /Morro Bay coast|Strand|hours left|T-Pier|Bluffs/);
   sql.close();
 });

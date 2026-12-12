@@ -180,11 +180,17 @@ test('an open or restored tab retires all favorable weather even without a saved
   const now = Date.parse('2026-09-28T19:17:00Z');
   await page.clock.install({time: now - 1000});
   await page.clock.pauseAt(now);
+  // At five knots, reaching the far end and returning can use both hours.
+  await page.addInitScript(() => localStorage.setItem('skippercast-cruise-v1', '{"knots":5}'));
   await page.goto('/ports/morro-bay');
   await expect(page.locator('[data-port-watch] input')).not.toBeChecked();
   await expect(page.locator('.adv-port-verdict:visible')).toHaveText('Go');
   await expect(page.locator('.adv-port-lines')).toContainText('Wind and waves look manageable');
   await expect(page.locator('.adv-mini')).toHaveText('Nice');
+  const run = page.locator('[data-port-run]');
+  await expect(run).toContainText(/15–60 min each way at 5 knots.*round trip/);
+  await expect(page.locator('[data-run-idea]')).toBeHidden();
+  await expect(page.locator('[data-run-slow]')).toBeVisible();
   const forecast = page.locator('.adv-port-ratings, .adv-port-facts, .adv-trip, [aria-labelledby="water-title"], .adv-mini, [aria-labelledby="next-days-title"]').filter({visible: true});
   await expect(forecast).toHaveCount(6);
   const end = Number(await page.locator('[data-watch-result]').getAttribute('data-until'));
@@ -196,6 +202,7 @@ test('an open or restored tab retires all favorable weather even without a saved
     await expect(page.locator('#score-basis')).toHaveCount(0);
     await expect(page.locator('.adv-port-hours, [data-chart]')).toHaveCount(0);
     await expect(page.locator('.adv-spot-score, .adv-seasons [data-trip-for]')).toHaveCount(0);
+    await expect(run).toHaveCount(0);
     await expect(forecast).toHaveCount(0);
     await expect(page.locator('main')).not.toHaveText(/Wind and waves look manageable/, {useInnerText: true});
     await expect(page.locator('.adv-cautions a[href="https://www.weather.gov/marine/"]')).toBeVisible();
