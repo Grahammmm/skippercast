@@ -279,6 +279,44 @@ test('FE-61 legal pages: licence summaries keep a 44 px target and dark panels d
 const hazardAlert=(event,over)=>({id:event,event,headline:event,description:'synthetic',effective:'2026-10-07T10:00:00Z',expires:'2026-10-09T00:00:00Z',url:'https://api.weather.gov/alerts/'+event.replace(/ /g,'-'),...over});
 const hazardReport=(alerts,fetchedAt)=>({...report,alerts,sources:[...report.sources,{id:'nws-alerts',label:'NWS alerts',kind:'forecast',outcome:'ok',fetchedAt,url:'https://api.weather.gov/alerts/active'}]});
 const hazardPage=async(alerts,fetchedAt)=>(await serveCoastPage(request('/report'),options(hazardReport(alerts,fetchedAt)))).text();
+// AGE-3645: the active coastal feed can omit both hazard fields even when a bulletin
+// gives a later end in its headline. Never infer that time by parsing the headline.
+test('readable report distinguishes a missing end from an ended hazard on the return trip',async()=>{
+ const expires='2026-10-07T15:00:00Z',ends='2026-10-08T22:00:00Z';
+ const notice=hazardAlert('Small Craft Advisory',{expires,areaIds:['central','south'],
+  headline:'Hazardous seas until Thursday afternoon <local> & offshore'});
+ const other=hazardAlert('Wind Advisory',{areaIds:['central'],ends:'2026-10-08T19:00:00Z'});
+ const get=async (hour,area,rows,clock='2026-10-07T11:55:00Z')=>{
+  const response=await serveCoastPage(request('/report?area='+area+'&hour='+hour),options(hazardReport(rows,clock)));
+  assert.equal(response.status,200);
+  return response.text();
+ };
+ for(const area of ['central','south']){
+  const html=await get('2026-10-08T21:00Z',area,[notice,other]);
+  assert.doesNotMatch(html,/No active marine alerts|<local>|Wind Advisory/);
+  assert.match(html,/Hazard end time unconfirmed/);
+  assert.match(html,/Small Craft Advisory/);
+  assert.match(html,/Hazardous seas until Thursday afternoon &lt;local&gt; &amp; offshore/);
+  assert.ok(html.includes(notice.url)&&html.includes('https://www.weather.gov/marine/loxmz'));
+  assert.ok(html.includes('datetime="'+expires+'"')&&!html.includes('datetime="'+ends+'"'));
+  assert.match(html,/checked <time datetime="2026-10-07T11:55:00Z">/);
+ }
+ const overlap=await get('2026-10-08T16:00Z','central',[other,notice]);
+ assert.match(overlap,/<h3>Wind Advisory<\/h3>/);
+ assert.match(overlap,/Hazard end time unconfirmed/);
+ assert.ok(overlap.includes(notice.url));
+ const exact=await get('2026-10-07T15:00Z','central',[notice]);
+ assert.doesNotMatch(exact,/No active marine alerts/);
+ assert.match(exact,/Hazard end time unconfirmed/);
+ for(const row of [{...notice,ends},{...notice,ends:null},{...notice,areaIds:['north']},{...notice,onset:'2026-10-09T07:00:00Z'}]){
+  const clear=await get('2026-10-08T22:00Z','central',[row]);
+  assert.match(clear,/No active marine alerts were reported/);
+  assert.ok(!clear.includes(notice.url));
+ }
+ const stale=await get('2026-10-08T21:00Z','central',[notice],'2026-10-07T08:00:00Z');
+ assert.match(stale,/Marine alert source unavailable/);
+ assert.ok(!stale.includes(notice.url));
+});
 const HAZARDS=[
  hazardAlert('High Surf Advisory',{expires:'2026-10-07T11:00:00Z',onset:'2026-10-07T11:30:00Z',ends:'2026-10-09T00:00:00Z'}),
  hazardAlert('Coastal Flood Watch',{onset:'2026-10-07T18:00:00Z',ends:'2026-10-08T00:00:00Z'}),
