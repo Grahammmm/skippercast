@@ -8,6 +8,16 @@ const districts: District[] = calendar.districts;
 export const MONTH_SOURCE = calendar.report;
 export const MONTH_REVIEWED = calendar.reviewed_at;
 
+/** Strongest supported months for this species and district only. */
+export function peakMonths(port: string, key: string) {
+  const d = districts.find(row => row.ports.includes(port));
+  const data = d?.boat[key];
+  if (!d || !data) return null;
+  const top = data.flatMap((n, i) => n === null ? [] : [{i, n}]).sort((a, b) => b.n - a.n);
+  if (top.length < 2) return null;
+  return {district: d.district, months: top.slice(0, 2).map(v => v.i).sort((a, b) => a - b)};
+}
+
 function median(values: number[]): number | null {
   if (!values.length) return null;
   values.sort((a, b) => a - b);

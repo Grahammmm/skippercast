@@ -12,6 +12,15 @@
 .adv-page .adv-today a { color: inherit; }
 .adv-today h2 { font-size: var(--text-15); margin-bottom: var(--space-1); }
 .adv-today p { font-size: var(--text-18); line-height: var(--leading-heading); }
+.adv-highlights { font-size: var(--text-13); }
+.adv-highlights > div, .adv-highlights ul { display: flex; gap: var(--space-1); align-items: center; flex-wrap: wrap; }
+.adv-highlights > div { justify-content: space-between; }
+.adv-main .adv-highlights h2 { margin: 0; font-size: var(--text-15); }
+.adv-main .adv-highlights p { margin: 0; }
+.adv-highlights ul { margin: var(--space-1) 0; padding: 0; list-style: none; }
+.adv-highlights li { min-width: 0; }
+.adv-highlights li a { display: block; padding: var(--space-2); background: var(--panel); border-radius: var(--radius-md); text-decoration: none; }
+.adv-highlights li a:hover { text-decoration: underline; }
 .adv-port-verdict { display: block; font-size: var(--text-40); margin-bottom: var(--space-2); }
 .adv-port-ratings, .adv-port-facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .adv-port-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
