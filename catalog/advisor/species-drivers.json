@@ -188,6 +188,22 @@
         "spawning": {"value": "In California they spawn September-December; females lay pale blue egg masses on rocks and the males guard them, as lingcod do.", "fit": {"months": [9, 10, 11, 12]}, "sources": ["https://marinespecies.wildlife.ca.gov/kelp-greenling/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
         "rules": {"via": "get_rules", "topics": ["season by management area", "shore and boat differences", "bag limit shared with rockfish and cabezon"]}
       }
+    },
+    {
+      "id": "jacksmelt", "name": "Jacksmelt", "advisor_key": null, "regulations_ref": null,
+      "region_groups": ["North", "Central", "South"],
+      "diet": {"measured": [], "not_measured": {"said": "No measured stomach study of adult jacksmelt was found. CDFW says juveniles and adults are believed to be omnivores, eating gammarid amphipods, detritus, algae and small fish, without amounts.", "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "checked_at": "2026-12-11"}},
+      "drivers": {
+        "season": {"value": null, "missing": "No source we reviewed gives when jacksmelt bite best by month. CDFW gives commercial landings by month (most in September, fewest in March), which is not angler catch, and says there is no closed season."},
+        "depth": {"value": "Shallow water: juveniles and adults school in nearshore waters at 5-50 ft, and are found down to 95 ft.", "fit": {"ft": [5, 95]}, "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
+        "habitat": {"value": "Shallow estuaries, bays, kelp canopy and sandy beaches. Third on CDFW's 2007-2018 Santa Cruz-San Luis Obispo beach surveys, after barred surfperch and striped bass; piers and jetties gave most of the surveyed 2019 Central catch.", "fit": {"tags": ["sand", "estuary", "kelp"]}, "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/", "https://marinespecies.wildlife.ca.gov/jacksmelt/the-fishery/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
+        "water_temp": {"value": "No known adult range; CDFW says pier and shore anglers commonly catch them in water over about 60 F.", "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "low"},
+        "tide_current": {"value": null, "missing": "No source we reviewed links jacksmelt catches to the tide."},
+        "light": {"value": null, "missing": "No source we reviewed says whether jacksmelt bite better by day or by night."},
+        "bait": {"value": "Sabiki jigs, small squid strips under a float, metal lures or flies; surfperch anglers using sand crabs or worms catch them too.", "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-fishery/", "https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
+        "spawning": {"value": "Can spawn all year, most in fall to early spring (October-March in southern, January-February in northern California); eggs stick to plants.", "fit": {"months": [10, 11, 12, 1, 2, 3]}, "sources": ["https://marinespecies.wildlife.ca.gov/jacksmelt/the-species/"], "source_kind": "agency", "checked_at": "2026-12-11", "confidence": "high"},
+        "rules": {"via": "get_rules", "topics": ["bag limit", "public pier license rule", "marine protected areas"]}
+      }
     }
   ]
 }

@@ -6,9 +6,9 @@
   "section": "14 CCR 1.46",
   "quote": "Finfish are defined as any species of bony fish or cartilaginous fish (sharks, skates and rays). Finfish do not include amphibians, invertebrates, plants or algae.",
   "source": "https://www.law.cornell.edu/regulations/california/14-CCR-1.46",
-  "reviewed_at": "2026-12-11T23:25:00Z",
-  "species": ["striped-bass", "cabezon", "kelp-greenling"],
-  "why": "Run 99: `species` are rules-table keys for bony fish (striped bass, cabezon, kelp greenling) classified as finfish under this definition at `reviewed_at`; they count as finfish only for a replay whose time is at or after it (`finfish` keeps the keys reviewed with the area records). A fish target a beach or pier offers must be in one of the two lists or a finfish area keeps blocking it (tests/test_fish_brain_mpa_take.mjs)."
+  "reviewed_at": "2026-12-12T00:40:00Z",
+  "species": ["striped-bass", "cabezon", "kelp-greenling", "jacksmelt"],
+  "why": "Run 99: `species` are rules-table keys for bony fish (striped bass, cabezon, kelp greenling) classified as finfish under this definition at `reviewed_at`; they count as finfish only for a replay whose time is at or after it (`finfish` keeps the keys reviewed with the area records). A fish target a beach or pier offers must be in one of the two lists or a finfish area keeps blocking it (tests/test_fish_brain_mpa_take.mjs). Run 100: jacksmelt (a silverside, a bony fish) joined the list and the definition was re-read; `reviewed_at` is that re-review, so every key in `species` counts only from then."
  },
  "areas": {
   "Cambria SMCA": {
