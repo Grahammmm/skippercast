@@ -73,6 +73,7 @@ only the private preview's tools can call, never shared or public LLM traffic.
 |---|---|
 | `regionConfig` | a region manifest (`regions/<id>/region.json`), or null |
 | `jurisdictionFor` | a region's rules jurisdiction id, or null |
+| `tideRegionFor` | the unique published region matching a forecast point and primary tide station, or null |
 
 ### Records (`server/advisor/data/records.ts`)
 

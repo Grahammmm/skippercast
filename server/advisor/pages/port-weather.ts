@@ -5,11 +5,12 @@ import {COMFORT_WORD} from '../answers/comfort.ts';
 import {forecastClock, forecastDeadline} from '../answers/forecast-clock.ts';
 import {ALERT_CHECK_MAX_HOURS, alertCheckCurrent} from '../score/best-bets.ts';
 import {dailyFeed, intelligenceFeed, feedReader, type FeedReader} from '../data/feeds.ts';
+import {tideRegionFor} from '../data/regions.ts';
 import {addDays} from '../answers/time.ts';
 import {portForecastPoint} from '../links.ts';
 import {readingState, sourceStation, stationClock, STATION_OBSERVATION_STALE_HOURS, STATION_PREDICTION_STALE_HOURS} from '../../../web/station-label.ts';
 import {rateComfort, THRESHOLDS, LONG_PERIOD_SWELL} from '../../../web/score.ts';
-import type {ExternalJSON, Region, RegionStations} from '../../types.ts';
+import type {ExternalJSON, ForecastPoint, Region, RegionStations} from '../../types.ts';
 import type {PageDeps} from './data.ts';
 
 const HOUR = 3600000;
@@ -33,8 +34,13 @@ function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: n
   return water;
 }
 
-async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, now: number, read: FeedReader) {
-  const buoy = stations?.nearshore_buoy, tide = stations?.tide, tides = feed?.sources?.tides;
+async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, point: ForecastPoint | undefined, now: number, read: FeedReader) {
+  const buoy = stations?.nearshore_buoy, tide = stations?.tide, primary = feed?.sources?.tides;
+  // Southern California's daily feed covers San Diego tides. For other
+  // references use only the tide from the matching local daily package.
+  const local = point && tide && tide !== region.stations?.tide && primary?.data?.station !== tide
+    ? tideRegionFor(point, tide) : null;
+  const prediction = local && dailyFeed(local, read);
   let water = waterAt(buoy && feed?.sources?.[`buoy-${buoy}`], stations, now);
   let snapshot = Infinity;
   // The daily collector uses the region's default buoy. The existing live
@@ -48,10 +54,13 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
     }
   }
   let low: {at: number; retrieved: number; id: string; name: string} | null = null;
+  const extra = await prediction;
+  const limit = STATION_PREDICTION_STALE_HOURS * HOUR;
+  const tides = !local ? primary : readingState(extra?.generated_at, now, limit) === 'fresh' ? extra?.sources?.tides : null;
   const retrieved = tides?.data_retrieved_at ?? tides?.checked_at;
   if (tide && tides?.status === 'ok' && tides.kind === 'prediction' && tides.data?.station === tide &&
       sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && Array.isArray(tides.data.predictions)
-      && readingState(retrieved, now, STATION_PREDICTION_STALE_HOURS * HOUR) === 'fresh') {
+      && readingState(retrieved, now, limit) === 'fresh') {
     for (const row of tides.data.predictions) {
       const at = stationClock(row?.time);
       if (row?.type === 'L' && at >= now && at < now + 24 * HOUR && (!low || at < low.at)) {
@@ -61,7 +70,7 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
   }
   return {water, low, validUntil: Math.min(
     water ? Math.min(snapshot, water.at) + STATION_OBSERVATION_STALE_HOURS * HOUR : Infinity,
-    low ? low.retrieved + STATION_PREDICTION_STALE_HOURS * HOUR : Infinity)};
+    low ? Math.min(low.retrieved, extra ? stationClock(extra.generated_at) : Infinity) + limit : Infinity)};
 }
 
 function dailyRide(rides: Ride[]): Ride {
@@ -153,7 +162,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   // The edge and the on-device reminder must both stop using a verdict
   // when its evidence expires, even between two forecast hours.
   const checkedAt = checked ? advisoryCheckTime(daily?.sources, zones) : null;
-  const observations = await readings(daily, area?.stations, region, now, read);
+  const observations = await readings(daily, area?.stations, region, location, now, read);
   let validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now));
   if (checkedAt) validUntil = Math.min(validUntil, Date.parse(checkedAt) + ALERT_CHECK_MAX_HOURS * HOUR);
   for (const zone of zones) {
