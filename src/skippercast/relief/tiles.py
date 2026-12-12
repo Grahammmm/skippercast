@@ -1,6 +1,6 @@
 """R5a: build the public relief archive and coverage sidecar."""
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 import math
 from multiprocessing import get_context
@@ -441,17 +441,38 @@ def _tile(ds, z, x, y, builder):
     return out
 
 
-def _mosaic_evidence(bg, background, z, x, y, builder):
+@contextmanager
+def _evidence_band(bg, background, builder):
+    """Keep the original mosaic's validity on its own grid for repeated nearest sampling.
+
+    Rasterio copies an array source for every warp. A single byte band lets GDAL
+    read just the blocks needed by each tile. Never infer evidence from paint.
+    """
+    import rasterio
+    from rasterio.io import MemoryFile
+
+    with MemoryFile() as memory:
+        with memory.open(driver='GTiff', width=background.width, height=background.height, count=1,
+                         dtype='uint8', nodata=0, transform=background.transform, crs=background.crs,
+                         tiled=True) as dst:
+            for start in range(0, background.height, 1024):
+                stop = min(start + 1024, background.height)
+                mask = (bg[start:stop] != builder.NODATA).astype('uint8')
+                dst.write(mask, 1, window=((start, stop), (0, background.width)))
+        with memory.open() as src:
+            yield rasterio.band(src, 1)
+
+
+def _mosaic_evidence(band, z, x, y, builder):
     """Sample the masked mosaic at exact tile pixel centers, without blending."""
     import numpy as np
     from rasterio.warp import Resampling, reproject
 
     transform, _ = builder.tile_grid(z, x, y, pad=0)
-    evidence = np.full((builder.TILE, builder.TILE), builder.NODATA, dtype=bg.dtype)
-    reproject(bg, evidence, src_transform=background.transform, src_crs=background.crs,
-              src_nodata=builder.NODATA, dst_transform=transform, dst_crs='EPSG:3857',
-              dst_nodata=builder.NODATA, resampling=Resampling.nearest, tolerance=0)
-    return evidence != builder.NODATA
+    evidence = np.zeros((builder.TILE, builder.TILE), dtype='uint8')
+    reproject(band, evidence, dst_transform=transform, dst_crs='EPSG:3857',
+              dst_nodata=0, resampling=Resampling.nearest, tolerance=0)
+    return evidence != 0
 
 
 def _bake_workers():
@@ -637,6 +658,8 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None, ge
                     for row, cap, paths in planned]
         overview_image = products[0][2]['overview']  # the mosaic product (row None) comes first
         top = max(cap if 'certified' in images else min(cap, 15) for _, cap, images in products)
+        if water is not None or top > 13:
+            band = stack.enter_context(_evidence_band(bg, background, builder))
         for z in range(builder.MINZOOM, top + 1):
             use = [(row, images) for row, cap, images in products if z <= cap and (row is None) == (z <= 13)]
             bx, by = builder.tile_range(bounds, z)
@@ -656,7 +679,7 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None, ge
                 measured = np.zeros(rgba.shape[:2], dtype=bool)
                 native_core = np.zeros_like(measured)
                 used = []
-                has_evidence = _mosaic_evidence(bg, background, z, x, y, builder) if z > 13 else None
+                has_evidence = _mosaic_evidence(band, z, x, y, builder) if z > 13 else None
                 if z > 15:
                     background_core, _ = builder.warp_window(bg, background.transform, background.crs, z, x, y, pad=0)
                 for row, image in eligible:
@@ -712,7 +735,7 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None, ge
                     evidence = True
                     if fill_px > 0:
                         evidence = (has_evidence if has_evidence is not None
-                                    else _mosaic_evidence(bg, background, z, x, y, builder)) | (fraction > 0)
+                                    else _mosaic_evidence(band, z, x, y, builder)) | (fraction > 0)
                     rgba = shore_edge(rgba, fraction, region, fill_px, near, evidence)
                     if not rgba[..., 3].any():
                         clipped += int(surveyed)
