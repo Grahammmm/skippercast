@@ -330,6 +330,9 @@ jobs:
           # Text Advisor phone-number key, uploaded as the Worker secret ADVISOR_PHONE_KEY. Named
           # SECRET_* here because ADVISOR_* names in this env are copied into plain vars.
           SECRET_ADVISOR_PHONE_KEY: ${{ secrets.ADVISOR_PHONE_KEY }}
+          # Fishing friend preview invite, uploaded as the Worker secret ADVISOR_WEB_INVITE only when set
+          # (runbook: advisor-private-preview.md); SECRET_* for the same reason as above.
+          SECRET_ADVISOR_WEB_INVITE: ${{ secrets.ADVISOR_WEB_INVITE }}
           # Text Advisor Mac relay and its webhook path secret (runbook: advisor-relay-setup.md).
           SECRET_ADVISOR_WEBHOOK_TOKEN: ${{ secrets.ADVISOR_WEBHOOK_TOKEN }}
           BLUEBUBBLES_URL: ${{ secrets.BLUEBUBBLES_URL }}

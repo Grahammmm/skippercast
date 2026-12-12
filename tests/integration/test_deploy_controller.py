@@ -39,6 +39,7 @@ case "$*" in
   *"time-travel info"*) echo '{"bookmark":"bm-1"}';;
   *"versions upload"*)
     test -s var/cloudflare-secrets.json || exit 1
+    if [ -n "$FAKE_SECRETS_COPY" ]; then cp var/cloudflare-secrets.json "$FAKE_SECRETS_COPY"; fi
     printf '%s\n' '{"type":"version-upload","version":1,"worker_name":"skippercast","version_id":"abc12345-0000-4000-8000-000000000002"}' > "$WRANGLER_OUTPUT_FILE_PATH";;
 esac
 exit 0
@@ -300,6 +301,25 @@ class ControllerWithPreChangeCandidate(unittest.TestCase):
                       f'--secrets-file var/cloudflare-secrets.json --message {self.sha} run {RUN_ID}', calls)
         self.assertFalse(any(call.startswith('deploy ') or 'versions deploy' in call or 'secret bulk' in call for call in calls))
         self.assertFalse((self.candidate / 'var/cloudflare-secrets.json').exists())
+
+    def test_the_preview_invite_rides_the_version_upload_only_when_set(self):
+        # AGE-302: the repository secret ADVISOR_WEB_INVITE reaches the deploy step as SECRET_ADVISOR_WEB_INVITE and
+        # is uploaded with the Worker version, so the deployed (dark) version carries the invite.
+        self.assertIn('SECRET_ADVISOR_WEB_INVITE: ${{ secrets.ADVISOR_WEB_INVITE }}',
+                      DEPLOY_JOB.split('      - name: Back up D1, migrate and deploy\n', 1)[1].split('        run: |', 1)[0])
+        uploaded = self.run_dir / 'uploaded-secrets.json'
+        for invite, expected in (('invite-code-PLACEHOLDER', 'invite-code-PLACEHOLDER'), ('', None)):
+            with self.subTest(invite=bool(invite)):
+                uploaded.unlink(missing_ok=True)
+                env = {**self.env(), 'PRODUCTION_VERSION': 'abc12345-0000-4000-8000-000000000001',
+                       'FAKE_SECRETS_COPY': str(uploaded), 'SECRET_ADVISOR_WEB_INVITE': invite,
+                       'ADVISOR_WEB_INVITE': 'plain-name-is-never-uploaded'}
+                run = subprocess.run(['bash', str(ROOT / 'scripts/cloudflare_deploy.sh')], cwd=self.candidate,
+                                     env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.outputs()
+                self.assertEqual(json.loads(uploaded.read_text()).get('ADVISOR_WEB_INVITE'), expected)
+                self.assertNotIn('invite-code-PLACEHOLDER', run.stdout + run.stderr)
 
     def test_unknown_production_holds_on_every_event_without_writes(self):
         untagged = VERSIONS + [{'id': 'v-hand', 'metadata': {'created_on': '2026-10-20T13:00:00Z'},
