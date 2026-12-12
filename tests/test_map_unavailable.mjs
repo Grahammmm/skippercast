@@ -4,8 +4,7 @@
 import assert from 'node:assert/strict';
 import util from 'node:util';
 import test from 'node:test';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -17,7 +16,7 @@ const now = new Date('2026-10-05T20:00:00Z');
 let app;
 async function load() {
   if (app) return app;
-  const outfile = join(await mkdtemp(join(tmpdir(), 'map-unavailable-')), 'app.mjs');
+  const outfile = join(await testDirectory(test, 'map-unavailable-'), 'app.mjs');
   await build({stdin: {resolveDir: root, loader: 'ts', contents: `
     export {MapStage, MapUnavailable, mapUnavailable} from './web/app/MapStage.tsx';
     export {Desktop} from './web/app/Desktop.tsx';

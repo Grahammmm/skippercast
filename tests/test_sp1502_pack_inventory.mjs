@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mkdtemp, readFile, mkdir} from 'node:fs/promises';
 import {resolve, dirname, relative, join} from 'node:path';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 import {preparedCatalogue} from './helpers/esbuild-url.mjs';
@@ -54,7 +54,7 @@ async function harness(t, responses) {
     await mkdir(output, {recursive: true});
     dir = await mkdtemp(resolve(output, 'ssr-'));
   } else {
-    dir = await mkdtemp(join(tmpdir(), 'sp1502-pack-inventory-'));
+    dir = await testDirectory(t, 'sp1502-pack-inventory-');
   }
   const result = await build({
     entryPoints: [resolve(fixtures, 'entry.mjs')], outfile: resolve(dir, 'trip.mjs'),
