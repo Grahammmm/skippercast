@@ -10,7 +10,7 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from skippercast.paths import repo_root
-from skippercast.relief import mosaic, receipts, render_config
+from skippercast.relief import contributor_light, mosaic, receipts, render_config, tile_reuse
 from skippercast.style import parity
 
 SCOPES = ('public',)
@@ -20,7 +20,8 @@ TARGET = 'layers/public/tiles'
 SCRIPT = 'scripts/build_bathy_tiles.py'
 CODE_FILES = (SCRIPT, 'skippercast.relief.mosaic', 'skippercast.relief.pmtiles_v3',
               'skippercast.relief.nearshore', 'skippercast.style', 'skippercast.style.parity',
-              'skippercast.relief.render_config')
+              'skippercast.relief.render_config', 'skippercast.relief.contributor_light', 'skippercast.relief.select',
+              'skippercast.relief.tile_reuse')
 CHUNK = 512
 # Native grids bake in parallel processes (one core each; a 1 m CoNED tile is ~1 h).
 BAKE_WORKERS = 4
@@ -54,8 +55,12 @@ def elevation(ctx):
 
 def add_arguments(parser):
     mosaic.add_region_config(parser)
+    parser.add_argument('--reuse-tiles', nargs=2, metavar=('SIBLING', 'RECEIPT_SHA256'),
+                        help='import a verified public bake with the same inputs from this fine sibling')
     parser.add_argument('--water', type=Path,
                         help='reviewed local WGS84 ocean-water GeoJSON; clips the relief at the NOAA shoreline')
+    parser.add_argument('--bluetopo-lighting', action='store_true',
+                        help='use file-local BlueTopo offsets for water lighting in the shaded overview')
 
 
 def _water_arg(ctx):
@@ -232,9 +237,17 @@ def plan(ctx):
         inputs.append(receipts.Input(water, 'water'))
         params = dict(params, shore={'samples': SHORE_SAMPLES, 'fill_m': SHORE_FILL_M, 'band_m': SHORE_BAND_M,
                                      'underlay': 'mosaic-overview', 'blend_px': SHORE_BLEND_PX, 'flats': SHORE_FLATS})
+    ctx.lighting_sources = None
+    if getattr(ctx.args, 'bluetopo_lighting', False):
+        if tokens is None or water is None or ctx.region.id != 'trinidad-klamath':
+            raise receipts.ReceiptError('BlueTopo lighting requires the Trinidad nearshore overview with water')
+        extra, ctx.lighting_sources = contributor_light.inputs(ctx)
+        inputs.extend(extra)
+        params['lighting'] = 'bluetopo-contributor-offsets-v1'
     # Use the same verified tokens in build, even if the default moves after planning.
     ctx.tiles_style = (version, tokens, sha)
-    return receipts.Plan(inputs, params)
+    planned = receipts.Plan(inputs, params)
+    return tile_reuse.bind(ctx, planned) if getattr(ctx.args, 'reuse_tiles', None) else planned
 
 
 def build(ctx, out):
@@ -256,8 +269,12 @@ def build(ctx, out):
     if (not attempt or receipts.validate_receipt(attempt, ctx.region.id, 'tiles', ctx.scope)
             or attempt['status'] != 'failed' or attempt.get('error') != receipts.INTERRUPTED):
         raise receipts.ReceiptError('missing tiles attempt binding')
+    if getattr(ctx.args, 'reuse_tiles', None):
+        if ctx.reused[0]['metrics']['clip_bounds'] != region['bounds']:
+            raise receipts.ReceiptError('tile reuse: clip bounds changed')
+        return tile_reuse.retain(ctx, out, attempt)
     cells = _render(elevation(ctx), native, rows, region['bounds'], out, ctx.region.id, tokens.view('baked'),
-                    water=water, generation=attempt['generation'])
+                    water=water, generation=attempt['generation'], lighting_sources=ctx.lighting_sources)
     return {'clip_bounds': region['bounds'], 'clip_status': 'applied', 'cell_m_by_grid': cells,
             'style': {'built_with': version, 'sha256': sha, 'baked': tokens.digest('baked')},
             'engine_digest': parity.engine_digest(), 'engine_epoch': ENGINE_EPOCH,
@@ -333,7 +350,8 @@ def _aligned_depth(ds, transform, crs, shape, builder, *, native, projections):
     return dest
 
 
-def assemble_windows(ds, lower, baked, builder, *, native=False, detail=None, chunk=None, shade_water=True):
+def assemble_windows(ds, lower, baked, builder, *, native=False, detail=None, chunk=None, shade_water=True,
+                     lighting=None):
     """Yield buffered engine windows and the original support mask of each output core."""
     import numpy as np
     from rasterio.transform import array_bounds
@@ -394,18 +412,26 @@ def assemble_windows(ds, lower, baked, builder, *, native=False, detail=None, ch
                     sky_view_join = (Nearshore(np.where(beneath != builder.NODATA, beneath, np.nan),
                                               cell, bounds, baked), weight)
                 z = np.where(elev != builder.NODATA, elev, np.nan)
-            image = engine(z, cell, bounds, baked, sky_view_join=sky_view_join)
+            light = None
+            if lighting is not None:
+                labels, links = lighting
+                local = labels[t:b, l:r]
+                if local.any():
+                    light = (local, links)
+            image = engine(z, cell, bounds, baked, sky_view_join=sky_view_join, lighting=light)
             yield x, y, w, h, core, valid, image
 
 
-def _bake(ds, lower, baked, outputs, builder, *, native=False, detail=None, chunk=None, shade_water=True):
+def _bake(ds, lower, baked, outputs, builder, *, native=False, detail=None, chunk=None, shade_water=True,
+          lighting=None):
     """Bake at source spacing on a fixed grid. Halo elevations cannot add output support."""
     import numpy as np
     from rasterio.windows import Window
     from skippercast.relief.nearshore import to_bytes
 
     for x, y, w, h, core, valid, image in assemble_windows(
-            ds, lower, baked, builder, native=native, detail=detail, chunk=chunk, shade_water=shade_water):
+            ds, lower, baked, builder, native=native, detail=detail, chunk=chunk, shade_water=shade_water,
+            lighting=lighting):
         for variant, output in outputs.items():
             rgba = np.zeros((4, h, w), dtype='uint8')
             rgba[:3, valid] = to_bytes(image.base(variant)[core])[valid].T
@@ -501,10 +527,16 @@ def _bake_grid(job, baked):
     with ExitStack() as stack:
         ds = stack.enter_context(rasterio.open(job['path']))
         lower = [(stack.enter_context(rasterio.open(path)), native) for path, native in job['lower']]
+        lighting = None
+        if job.get('lighting_sources') is not None:
+            if job['native'] or lower or not job['shade_water']:
+                raise receipts.ReceiptError('only the shaded overview may use contributor lighting')
+            lighting = contributor_light.build(ds, job['lighting_sources'])
         with ExitStack() as writers:
             outputs = {v: writers.enter_context(rasterio.open(path, 'w', **job['profile']))
                        for v, path in job['outputs'].items()}
-            _bake(ds, lower, baked, outputs, builder, native=job['native'], shade_water=job['shade_water'])
+            _bake(ds, lower, baked, outputs, builder, native=job['native'], shade_water=job['shade_water'],
+                  lighting=lighting)
         if job['certified'] is not None:
             support, target = job['certified']
             with rasterio.open(support) as cert, rasterio.open(target, 'w', **job['profile']) as dst:
@@ -567,7 +599,7 @@ def _bake_all(jobs, baked):
             pass
 
 
-def _render(source, manifest, rows, bounds, out, label, baked, *, water=None, generation=None):
+def _render(source, manifest, rows, bounds, out, label, baked, *, water=None, generation=None, lighting_sources=None):
     import numpy as np
     import rasterio
     from rasterio.warp import transform_bounds
@@ -636,6 +668,7 @@ def _render(source, manifest, rows, bounds, out, label, baked, *, water=None, ge
             if resumed is None:
                 jobs.append(dict(path=str(source if row is None else row['path']), lower=list(lower),
                                  native=row is not None, profile=profile,
+                                 lighting_sources=lighting_sources if row is None else None,
                                  outputs={v: str(paths[v]) for v in variants}, certified=certified,
                                  # Only Morro Bay's mosaic overview loses the water texture.
                                  shade_water=row is not None or label != 'morro-bay'))

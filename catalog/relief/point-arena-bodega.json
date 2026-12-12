@@ -33,8 +33,8 @@
     "mask": "transparent-nodata"
   },
   "digest_root_sha256": "d2749f807e1e7d09fc89ad68a7a78acca0a63fde13dba581fd55ede5ebca0fd7",
-  "envelope_sha256": "5bf22db12b364b556cbd949228424f999b02eadff0ab159d4cc5bfa88f66ce8b",
-  "generation": "6dc2c31a08b128b067e6f3604cf857ddb816901f81897f27e233fbb91f9b9875",
+  "envelope_sha256": "6aa8e4f48e82975ca0c79da6a8bb358f0a59de5a1f51ebddb0d0d55d8f23f7d3",
+  "generation": "62753e34922327c7ddb3f270e758c2d59ea6714baf955007da6db847ff410d69",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -105,7 +105,7 @@
   },
   "private": false,
   "region": "point-arena-bodega",
-  "release_sha256": "f99ab114d0d27d3cbb22203169fc5288d1dec1a4844da15a0b6675eda16324fe",
+  "release_sha256": "14826c4e7e817f8f942d2858c997f4aa7b9387e917c1d19d148b452e65325f0b",
   "schema": "sc-relief-pointer/1",
   "sha256": "b1572d4d554aff06e2534e273278c263e724b3c6f8af80bdaab172d2c704d651",
   "sources": [

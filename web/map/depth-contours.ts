@@ -218,11 +218,16 @@ export function assessContours(data: unknown, id: string, today: string, pointer
     ...metre ? {set: M_V1} : tierSet ? {set: FT_V3, tierSet} : v2 ? {set: FT_V2} : {}}, sources, expires, omitted};
 }
 
+const transientRead = (status: number): boolean => status === 429 || (status >= 500 && status <= 599);
+
 /** Only kit contour sets require the reviewed relief pointer. */
 export async function assessContourResponse(data: unknown, id: string, today: string, fetchFn: typeof fetch, page: string): Promise<ContourAssessment> {
   if (![FT_V3, M_V1].includes(obj(obj(data)?.provenance)?.set as string)) return assessContours(data, id, today);
   const response = await fetchFn(new URL(`catalog/relief/${encodeURIComponent(id)}.json`, page).href,
     {signal: AbortSignal.timeout(20000), cache: 'no-cache'});
+  // Both Chart and the planner already handle interrupted reads. A temporary
+  // failure of the second fetch must reach the same retry path as a timeout.
+  if (transientRead(response.status)) throw new Error('Relief pointer temporarily unavailable');
   return assessContours(data, id, today, response.ok ? await response.json() : undefined);
 }
 
@@ -463,20 +468,27 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
   });
   let asked = '', detailRegion: string | null = null, drawn = false, drawnOn: Engine | null = null, alive = true, stopIdle: (() => void) | null = null;
   let lastSet: ContourCollection['set'];
+  let visit: string | null = null, generation = 0;
   async function load(id: string, path: string): Promise<void> {
+    const request = ++generation;
     let result: Loaded['result'], retryAt: number | undefined;
     try {
       const response = await fetchFn(new URL(path, page()).href, {signal: AbortSignal.timeout(20000)});
-      if (response.status === 429 || (response.status >= 500 && response.status <= 599)) retryAt = now() + CONTOUR_RETRY_MS;
+      if (transientRead(response.status)) retryAt = now() + CONTOUR_RETRY_MS;
       result = response.status === 404 ? 'none' : !response.ok ? FAILED
         : await assessContourResponse(await response.json(), id, new Date(now()).toISOString().slice(0, 10), fetchFn, page());
     } catch { result = FAILED; retryAt = now() + CONTOUR_RETRY_MS; }
-    if (alive && region.peek() === id && asked === path) loaded.value = {region: id, path, result, retryAt};
+    if (alive && request === generation && region.peek() === id && asked === path) loaded.value = {region: id, path, result, retryAt};
   }
   const disposers = [
     // The overview until the camera reaches the detail zoom, then the full contours for the rest of the visit.
     effect(() => {
       const e = engine.value, id = region.value, c = camera.value;
+      // A return visit can ask for the same path. Invalidate the old read
+      // even when the intervening region is still waiting for its file list.
+      if (visit !== id) {
+        visit = id; generation++; asked = ''; detailRegion = null; loaded.value = null;
+      }
       if (!e || !id || !c) return;
       // RF0850-2: nothing is asked while this region's region.json is loading; the effect runs again once its list is known.
       if (chartFilesPending(id)) { if (loaded.peek()?.region !== id) contourState.value = {status: 'loading', note: NOTES.loading, sources: [], omitted: []}; return; }

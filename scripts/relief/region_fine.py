@@ -251,6 +251,8 @@ def job_for(region, out, args, phase='tiles'):
     # The select spacing check also needs the chosen set, even when stopping before contours.
     if contour_set := getattr(args, 'contour_set', None):
         argv += ['--contour-set', contour_set]
+    if reuse := getattr(args, 'reuse_tiles', None):
+        argv += ['--reuse-tiles', *reuse]
     # Survey layers run from package on (survey_detail/survey_gap, then inventory). Only these two phases
     # carry --survey, so tiles/contours jobs queued before it keep their receipts; contours does not rebuild.
     survey = getattr(args, 'survey', 'none')
@@ -356,6 +358,8 @@ def advance(jobs, region, queue=None, prior_cwds=(), *, fresh=False, retry_recei
         if any(completed[index + 1:]):
             raise ValueError('out-of-order queue receipts')
         phase, job = PHASES[index], jobs[index]
+        if not index and not fresh and not retry and '--reuse-tiles' in job['argv']:
+            raise ValueError('start tile reuse with --fresh in a separate output root')
         if fresh:
             cfg = Config()
             root = fresh_root(out_of(job['argv']), cfg)
@@ -387,6 +391,7 @@ def main(argv=None):
     start.add_argument('--retry-receipt', metavar='BASENAME',
                        help='after resolving an interruption or failure, retry only that exact failed queue receipt')
     p.add_argument('--inputs', required=True)
+    rr.add_tile_reuse(p)
     p.add_argument('--contour-set', choices=('m-v1',),
                    help='request metre contours on every phase, including the first spacing check. '
                         'Keep this choice unchanged when advancing the same OUT.')
@@ -414,6 +419,9 @@ def main(argv=None):
         _, args = validate(a.region, out, record, fresh=a.fresh)
         args.node, args.shots_camera = a.node, a.shots_camera
         args.contour_set = a.contour_set
+        args.reuse_tiles = a.reuse_tiles
+        args.shore_edge = True  # job_for always requests the pinned shoreline
+        rr.validate_tile_reuse(Config(), args, Path(out))
         args.exclude_source = excludes_for(a.region, a.exclude_source, a.keep_source, a.served_out)
         args.survey = a.survey or default_survey(a.region, out)
         jobs = [job_for(a.region, out, args, phase) for phase in PHASES]
