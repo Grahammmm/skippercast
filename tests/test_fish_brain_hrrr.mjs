@@ -1,0 +1,214 @@
+// Fish Brain wave 2 hr (AGE-2378): the NOAA HRRR 3 km wind (registry D0090) beside GFS on pier, kayak and boat limits.
+// Contracts: (1) the day freeze keeps the daily feed's HRRR read on each hour the run covers at a forecast point with the
+// same coordinates and a sea cell: the step's value, or between two steps at most 3 h apart the higher of the two; nothing
+// past its last step, at a land cell, at other coordinates or from a feed without it ok (then the day freezes exactly as
+// before), and the week carries it too; (2) windCheck raises each hour's wind and gust to the HRRR's where higher, keeps a
+// missing GFS value missing, and reads GFS alone, saying so, at a point not read or when the read is dated after the
+// replay time; (3) a pier, kayak or boat trip whose HRRR wind or gust is over a limit is skipped naming the HRRR run, and a
+// go names which models its limit line read; (4) a day frozen without HRRR answers exactly as before. Offline.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+
+const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
+const LAUNCHES = read('../catalog/advisor/fish-brain-launches.json');
+const INDEX = read('../catalog/advisor/fish-brain-spots.json');
+const DAY = read('./fixtures/fish-brain-replay-1210/fish-brain-day.json');
+const {freezeDay, hrrrOf, HRRR_SOURCE} = await import('../scripts/advisor/freeze-fish-brain-day.mjs');
+const {freezeWeek} = await import('../scripts/advisor/freeze-fish-brain-week.mjs');
+const {evaluateSpot, windCheck} = await import('../server/advisor/fish-brain-spot.ts');
+const {ENTRANCE, LAUNCH_HOURS, SPOT_PRESETS} = await import('../server/advisor/fish-brain-spot-card.ts');
+await (await import('./_fish_brain_replay.mjs')).pinReplay();
+
+const RUN = '2026-12-08T12:00:00Z', LABEL = 'the 3 km HRRR (run 2026-12-08 12Z)';
+const HOUR = 3600;
+/** The daily feed's hrrr-wind source: one point per frozen point (same coordinates, sea cell) unless `points` is given;
+ *  `steps(name)` gives each point's [epoch, wind, gust] steps (default: hourly from the run to 48 h, 5 kt / 6 kt). */
+const feedHrrr = ({steps = null, points = null, status = 'ok', over = {}} = {}) => {
+  const run = Date.parse(RUN) / 1000;
+  const flat = Array.from({length: 49}, (_, i) => [run + i * HOUR, 5, 6]);
+  const pts = points ?? Object.entries(DAY.points).map(([name, p]) => ({name: `HRRR ${name}`, latitude: p.latitude, longitude: p.longitude, cell: 'sea',
+    hours: (steps?.(name) ?? flat).map(([t, w, g]) => ({time: new Date(t * 1000).toISOString().replace('.000Z', 'Z'), wind_kn: w, wind_from_deg: 300, gust_kn: g}))}));
+  return {name: 'NOAA HRRR 3 km wind forecast (NOMADS)', url: 'https://nomads.ncep.noaa.gov/gribfilter.php?ds=hrrr_2d', status, checked_at: DAY.as_of,
+    data_retrieved_at: DAY.issued_at, data: {cycle: RUN, points: pts}, ...over};
+};
+/** The two published feeds carrying the pinned day's wind and wave hours (`hrrr`: also the daily feed's HRRR source). */
+function feedsOf(day, hrrr = null, date = day.date) {
+  const pts = Object.entries(day.points), at = day.as_of;
+  const waves = pts.map(([, p]) => ({hourly: {time: p.hours.map(h => h.epoch), wave_height: p.hours.map(h => h.wave_ft)}}));
+  const winds = pts.map(([, p]) => ({hourly: {time: p.hours.map(h => h.epoch), wind_speed_10m: p.hours.map(h => h.wind_kt),
+    wind_gusts_10m: p.hours.map(h => h.gust_kt), wind_direction_10m: p.hours.map(h => h.wind_from)}}));
+  const runs = s => ({last_run_initialisation_time: Date.parse(s) / 1000});
+  const intel = {region_id: day.region_id, generated_at: at, forecast: {requested_points: pts.map(([name, p]) => [name, p.latitude, p.longitude]),
+    models: {gfs_global: {meta: runs(day.models.wind.run), data: winds}, ncep_gfswave016: {meta: runs(day.models.waves.run), data: waves}}}};
+  const alerts = Object.fromEntries(Object.keys(day.alerts).map(z => [`alerts-${z}`, {status: 'ok', data: {issued_at: at, alerts: []}}]));
+  const far = {type: 'Feature', properties: {NAME: 'Test far area'}, geometry: {type: 'Polygon', coordinates: [[[-150, 10], [-150, 10.01], [-149.99, 10.01], [-150, 10]]]}};
+  const daily = {generated_at: at, sources: {...alerts, 'mpa-boundaries': {status: 'ok', data: {checked_at: at, geojson: {features: [far]}}}, ...(hrrr ? {[HRRR_SOURCE]: hrrr} : {})}};
+  return {intelText: JSON.stringify(intel), dailyText: JSON.stringify(daily), date};
+}
+const hhmm = h => h.t.slice(11, 16);
+/** The pinned day with `hrrr(name, HH:MM)` ({wind_kt, gust_kt} or undefined) on each hour and the HRRR run block. */
+const withHrrr = (hrrr, base = DAY, over = {}) => {
+  const d = structuredClone(base);
+  for (const [name, p] of Object.entries(d.points)) p.hours = p.hours.map(h => { const x = hrrr(name, hhmm(h)); return x ? {...h, hrrr: x} : h; });
+  d.hrrr = {id: HRRR_SOURCE, name: 'NOAA HRRR 3 km wind forecast (NOMADS)', url: null, run: RUN, checked_at: DAY.as_of, retrieved_at: DAY.issued_at,
+    last_step: '2026-12-10T12:00:00Z', points: Object.fromEntries(Object.entries(d.points).map(([n, p]) => [n, {name: n, latitude: p.latitude, longitude: p.longitude}])), ...over};
+  return d;
+};
+
+test('wave 2 hr: the day freeze keeps the HRRR run on the hours it covers, the higher step between steps, and nothing past it', () => {
+  const run = Date.parse(RUN) / 1000;
+  // Hourly to 17 h, then 3-hourly to 48 h, as the pipeline reads it; the north point's 3-hourly values climb so a between
+  // hour must take the higher; the last step is 2026-12-10 12Z (04:00 Pacific): later hours get none.
+  const steps = () => [...Array.from({length: 18}, (_, i) => [run + i * HOUR, 4, 5]), ...Array.from({length: 11}, (_, i) => [run + (18 + 3 * i) * HOUR, 10 + i, 20 + i])];
+  const day = freezeDay(feedsOf(DAY, feedHrrr({steps})));
+  assert.deepEqual(day.hrrr, {id: 'hrrr-wind', name: 'NOAA HRRR 3 km wind forecast (NOMADS)', url: 'https://nomads.ncep.noaa.gov/gribfilter.php?ds=hrrr_2d',
+    run: RUN, checked_at: DAY.as_of, retrieved_at: DAY.issued_at, last_step: '2026-12-10T12:00:00Z',
+    points: Object.fromEntries(Object.entries(DAY.points).map(([n, p]) => [n, {name: `HRRR ${n}`, latitude: p.latitude, longitude: p.longitude}]))});
+  const north = day.points.north.hours;
+  const at = t => north.find(h => hhmm(h) === t);
+  // 2026-12-10 04:00 Pacific = 12Z = 48 h, the last step (10 + 10, 20 + 10); 03:00 Pacific = 45 h step; nothing at 05:00+.
+  assert.equal(day.date, '2026-12-10');
+  assert.deepEqual(at('04:00')?.hrrr, {wind_kt: 20, gust_kt: 30});
+  for (const h of north.filter(h => hhmm(h) > '04:00')) assert.ok(!Object.hasOwn(h, 'hrrr'), `${hhmm(h)}: past the last step`);
+  assert.match(day.method, / HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust \(run 2026-12-08T12:00:00Z, last step 2026-12-10T12:00:00Z\) at the same coordinates' sea cell for north, central, south, avila: .* A second model forecast, not an observation; its retrieval counts in as_of\.$/);
+  assert.equal(day.as_of, DAY.as_of, 'a read retrieved before the other checks leaves as_of alone');
+  // The limits read it, so a retrieval after every other check is the replay time (else the read would be from its future).
+  const later = freezeDay(feedsOf(DAY, feedHrrr({over: {data_retrieved_at: '2026-12-08T19:50:00Z'}})));
+  assert.equal(later.as_of, '2026-12-08T19:50:00Z');
+  assert.equal(freezeDay(feedsOf(DAY, feedHrrr({status: 'error', over: {data_retrieved_at: '2026-12-08T19:50:00Z'}}))).as_of, DAY.as_of, 'a read not kept never moves it');
+});
+
+test('wave 2 hr: hrrrOf reads the higher of two steps between them, never across a gap over 3 h, and skips land or moved points', () => {
+  const f = JSON.parse(feedsOf(DAY).intelText).forecast;
+  const pts = () => ({north: {hours: [{epoch: 1000 * HOUR}, {epoch: 1001 * HOUR}, {epoch: 1002 * HOUR}, {epoch: 1003 * HOUR}, {epoch: 1010 * HOUR}]}});
+  const [, lat, lon] = f.requested_points.find(p => p[0] === 'north');
+  const iso = t => new Date(t * HOUR * 1000).toISOString();
+  const src = (hours, over = {}) => ({sources: {[HRRR_SOURCE]: {status: 'ok', data: {cycle: RUN, points: [{name: 'N', latitude: lat, longitude: lon, cell: 'sea', hours, ...over}]}}}});
+  const steps = [[1000, 8, 12], [1003, 20, 9], [1007, 30, 40], [1011, 1, 1]].map(([t, w, g]) => ({time: iso(t), wind_kn: w, gust_kn: g}));
+  const p = pts();
+  const x = hrrrOf(src(steps), {...f, requested_points: f.requested_points.filter(r => r[0] === 'north')}, p);
+  assert.equal(x.last_step, iso(1011).replace('.000Z', 'Z'));
+  assert.deepEqual(p.north.hours.map(h => h.hrrr ?? null), [{wind_kt: 8, gust_kt: 12}, {wind_kt: 20, gust_kt: 12}, {wind_kt: 20, gust_kt: 12}, {wind_kt: 20, gust_kt: 9}, null],
+    'between steps the higher of each value; 1010 lies between steps 4 h apart: none');
+  const gap = pts();
+  hrrrOf(src([{time: iso(1000), wind_kn: 8, gust_kn: null}, ...steps.slice(1)]), {...f, requested_points: f.requested_points.filter(r => r[0] === 'north')}, gap);
+  assert.deepEqual(gap.north.hours.slice(0, 3).map(h => h.hrrr ?? null), [null, null, null], 'a missing value is never read as calm');
+  for (const over of [{cell: 'land'}, {latitude: lat + 0.01}, {hours: 'x'}]) {
+    const q = pts();
+    assert.equal(hrrrOf(src(steps, over), f, q), null, JSON.stringify(over));
+    assert.ok(q.north.hours.every(h => !Object.hasOwn(h, 'hrrr')));
+  }
+  for (const bad of [{status: 'error'}, {data: {cycle: 'soon', points: []}}, {data: {cycle: RUN}}]) {
+    const q = pts();
+    assert.equal(hrrrOf({sources: {[HRRR_SOURCE]: {...src(steps).sources[HRRR_SOURCE], ...bad}}}, f, q), null, JSON.stringify(bad));
+  }
+  assert.equal(hrrrOf({sources: {}}, f, pts()), null);
+});
+
+test('wave 2 hr: a feed without an ok HRRR read freezes exactly as before; the week carries the read on covered dates', () => {
+  const plain = freezeDay(feedsOf(DAY));
+  assert.ok(!Object.hasOwn(plain, 'hrrr') && !/HRRR/.test(plain.method));
+  for (const off of [feedHrrr({status: 'error'}), feedHrrr({points: Object.entries(DAY.points).map(([, p]) => ({latitude: p.latitude, longitude: p.longitude, cell: 'land', hours: []}))})]) {
+    const d = freezeDay(feedsOf(DAY, off));
+    assert.deepEqual({...d, sources: {...d.sources, daily: null}}, {...plain, sources: {...plain.sources, daily: null}});
+  }
+  const week = freezeWeek(feedsOf(DAY, feedHrrr()));
+  assert.equal(week.hrrr.run, RUN);
+  assert.match(week.method, / HRRR: hrrr is the daily feed's NOAA HRRR 3 km wind and gust \(run 2026-12-08T12:00:00Z, last step 2026-12-10T12:00:00Z\) on the hours it covers, as in freezeDay \(its retrieval counts in as_of\)\.$/);
+  const dated = week.dates.filter(d => d.points);
+  assert.ok(dated.length >= 1);
+  for (const d of dated) for (const p of Object.values(d.points)) for (const h of p.hours)
+    assert.equal(Object.hasOwn(h, 'hrrr'), h.epoch <= Date.parse('2026-12-10T12:00:00Z') / 1000, `${d.date} ${h.t}`);
+});
+
+test('wave 2 hr: windCheck raises to the HRRR where higher, keeps a missing GFS value, and says when it reads GFS alone', () => {
+  const asOf = Date.parse(DAY.as_of);
+  const pick = d => d.points.avila.hours.filter(h => ['08:00', '09:00', '10:00'].includes(hhmm(h)));
+  const off = windCheck(DAY, 'avila', pick(DAY), asOf);
+  assert.deepEqual([off.hours, off.words, off.model('gust_kt'), off.model('wind_kt')], [pick(DAY), '', '', ''], 'no HRRR: off');
+  const hi = withHrrr(() => ({wind_kt: 30, gust_kt: 40}));
+  const up = windCheck(hi, 'avila', pick(hi), asOf);
+  assert.ok(up.hours.every(h => h.wind_kt === 30 && h.gust_kt === 40));
+  assert.equal(up.words, ` (the higher of GFS and ${LABEL} each hour)`);
+  assert.equal(up.model('gust_kt'), ` in ${LABEL}`);
+  const lo = withHrrr(() => ({wind_kt: 0, gust_kt: 0}));
+  const same = windCheck(lo, 'avila', pick(lo), asOf);
+  assert.deepEqual(same.hours.map(h => [h.wind_kt, h.gust_kt]), pick(DAY).map(h => [h.wind_kt, h.gust_kt]), 'a lower HRRR never lowers GFS');
+  assert.equal(same.model('gust_kt'), '');
+  const nullGfs = structuredClone(hi);
+  nullGfs.points.avila.hours = nullGfs.points.avila.hours.map(h => (hhmm(h) === '09:00' ? {...h, gust_kt: null} : h));
+  assert.equal(windCheck(nullGfs, 'avila', pick(nullGfs), asOf).hours.find(h => hhmm(h) === '09:00').gust_kt, null, 'a missing GFS gust stays missing');
+  const part = withHrrr((n, t) => (t < '09:00' ? {wind_kt: 1, gust_kt: 1} : undefined), DAY, {last_step: '2026-12-10T16:00:00Z'});
+  assert.equal(windCheck(part, 'avila', pick(part), asOf).words, ` (the higher of GFS and ${LABEL}; GFS alone at 09:00, 10:00, where the HRRR has no value or has ended)`);
+  const gap = withHrrr((n, t) => (t === '09:00' ? undefined : {wind_kt: 1, gust_kt: 1}), DAY, {last_step: '2026-12-11T00:00:00Z'});
+  assert.equal(windCheck(gap, 'avila', pick(gap), asOf).words, ` (the higher of GFS and ${LABEL}; GFS alone at 09:00, where the HRRR has no value)`);
+  const none = withHrrr(() => undefined);
+  assert.equal(windCheck(none, 'avila', pick(none), asOf).words, ` (GFS alone: ${LABEL} has no value for your hours, past its last step)`);
+  const notRead = withHrrr(() => ({wind_kt: 30, gust_kt: 40}), DAY, {points: {north: {name: 'n', latitude: 0, longitude: 0}}});
+  const nr = windCheck(notRead, 'avila', pick(notRead), asOf);
+  assert.deepEqual([nr.hours.map(h => h.gust_kt), nr.words], [pick(notRead).map(h => h.gust_kt), ` (GFS alone: ${LABEL} was not read at this forecast point)`]);
+  for (const retrieved_at of [null, '2026-12-08T19:47:29Z']) {
+    const late = withHrrr(() => ({wind_kt: 30, gust_kt: 40}), DAY, {retrieved_at});
+    const r = windCheck(late, 'avila', pick(late), asOf);
+    assert.deepEqual([r.hours.map(h => h.gust_kt), r.words], [pick(late).map(h => h.gust_kt), ` (GFS alone: ${LABEL} was retrieved after the replay time)`], String(retrieved_at));
+  }
+});
+
+// Pier: the rain test's calm Cayucos Pier trip (go on the pinned day with a 40 kt gust limit).
+const PIER_RULES = [{species: 'surfperch', checked: '2026-11-30'}];
+const pierPoint = INDEX.pier.find(p => p.id === 'cayucos-pier').forecast_point;
+const calm = {'cayucos-pier': {source: 'test local surf check', issued_at: DAY.issued_at, hours: DAY.points[pierPoint].hours.map(h => ({t: h.t, max_ft: 2})), headlines: []}};
+const pierReq = (over = {}) => ({mode: 'pier', place: 'cayucos-pier', date: DAY.date, available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], max_gust_kt: 40, surf_limit_ft: 3, ...over});
+const pier = (day, over) => evaluateSpot(pierReq(over), {index: INDEX, day, rules: PIER_RULES, local_surf: calm});
+
+test('wave 2 hr: a pier trip skips an HRRR gust over its limit, naming the run; a go names both models', () => {
+  const before = pier(DAY);
+  assert.equal(before.decision, 'go', before.reasons.join(' | '));
+  const lo = pier(withHrrr(() => ({wind_kt: 1, gust_kt: 2})));
+  assert.deepEqual([lo.decision, lo.window, lo.reasons.slice(1)], [before.decision, before.window, before.reasons.slice(1)]);
+  assert.equal(lo.reasons[0], before.reasons[0].replace(', under your 40 kt limit', ` (the higher of GFS and ${LABEL} each hour), under your 40 kt limit`));
+  const hi = pier(withHrrr(() => ({wind_kt: 30, gust_kt: 45})));
+  assert.equal(hi.decision, 'skip', hi.reasons.join(' | '));
+  assert.match(hi.reasons[0], new RegExp(`^gusts reach 45 kt in the 3 km HRRR \\(run 2026-12-08 12Z\\) by \\d\\d:\\d\\d, over your 40 kt limit$`));
+  // Only the 10:00 hour is over: the search finds no two-hour window from 08:30-11:30 without it.
+  const one = pier(withHrrr((n, t) => (t === '10:00' ? {wind_kt: 30, gust_kt: 45} : undefined), DAY, {last_step: '2026-12-11T00:00:00Z'}));
+  assert.equal(one.decision, 'skip', one.reasons.join(' | '));
+  assert.match(one.reasons[0], /by 10:00, over your 40 kt limit$/);
+});
+
+const OPEN_REEF = [{species: 'rockfish', checked: '2026-11-30'}, {species: 'lingcod', checked: '2026-11-30'}];
+const KAYAK = SPOT_PRESETS.find(p => p.id === 'psl-kayak').request;
+const SKIFF = SPOT_PRESETS.find(p => p.id === 'psl-skiff').request;
+const after = new Date(Date.parse(LAUNCHES.reviewed_at) + 3600_000).toISOString();
+const seaDay = (base = DAY) => { const d = structuredClone(base); d.points.avila.hours = d.points.avila.hours.map(h => ({...h, wave_ft: 2.5})); return d; };
+const launch = (req, day) => evaluateSpot({...req, date: DAY.date}, {index: INDEX, day, rules: OPEN_REEF, entrance: ENTRANCE, launch_hours: LAUNCH_HOURS, as_of: after});
+
+test('wave 2 hr: a kayak trip skips HRRR wind at Small Craft Advisory strength or over its limit; a go names both models', () => {
+  const before = launch(KAYAK, seaDay());
+  assert.equal(before.decision, 'go', before.reasons.join(' | '));
+  const lo = launch(KAYAK, seaDay(withHrrr(() => ({wind_kt: 0.5, gust_kt: 0.5}))));
+  assert.deepEqual([lo.decision, lo.window, lo.paddle, lo.reasons[0], lo.reasons[2]], [before.decision, before.window, before.paddle, before.reasons[0], before.reasons[2]]);
+  assert.equal(lo.reasons[1], before.reasons[1].replace(/, under your /, ` (the higher of GFS and ${LABEL} each hour), under your `));
+  const sca = launch(KAYAK, seaDay(withHrrr(() => ({wind_kt: 22, gust_kt: 26}))));
+  assert.equal(sca.decision, 'skip', sca.reasons.join(' | '));
+  assert.match(sca.reasons[0], /^sustained wind reaches 22 kt in the 3 km HRRR \(run 2026-12-08 12Z\) by \d\d:00, Small Craft Advisory strength \(21 kt or more\): never a kayak trip$/);
+  const over = launch(KAYAK, seaDay(withHrrr(() => ({wind_kt: KAYAK.max_wind_kt + 2, gust_kt: KAYAK.max_wind_kt + 3}))));
+  assert.equal(over.decision, 'skip', over.reasons.join(' | '));
+  assert.match(over.reasons[0], new RegExp(`^sustained wind reaches ${KAYAK.max_wind_kt + 2} kt in the 3 km HRRR \\(run 2026-12-08 12Z\\) by \\d\\d:00 before you could be back, over your ${KAYAK.max_wind_kt} kt limit$`));
+});
+
+test('wave 2 hr: a boat trip skips an HRRR gust over its limit; a go names both models; a day without HRRR is unchanged', () => {
+  const before = launch(SKIFF, seaDay());
+  assert.equal(before.decision, 'go', before.reasons.join(' | '));
+  const lo = launch(SKIFF, seaDay(withHrrr(() => ({wind_kt: 0.5, gust_kt: 0.5}))));
+  assert.deepEqual([lo.decision, lo.window, lo.trip, lo.reasons[0], lo.reasons[2]], [before.decision, before.window, before.trip, before.reasons[0], before.reasons[2]]);
+  assert.equal(lo.reasons[1], before.reasons[1].replace(/, under your /, ` (the higher of GFS and ${LABEL} each hour), under your `));
+  const hi = launch(SKIFF, seaDay(withHrrr(() => ({wind_kt: 20, gust_kt: SKIFF.max_gust_kt + 5}))));
+  assert.equal(hi.decision, 'skip', hi.reasons.join(' | '));
+  assert.match(hi.reasons[0], new RegExp(`^gusts reach ${SKIFF.max_gust_kt + 5} kt in the 3 km HRRR \\(run 2026-12-08 12Z\\) by \\d\\d:00 before you could be back, over your ${SKIFF.max_gust_kt} kt limit$`));
+  // A HRRR read for other points only: the avila trip reads GFS alone and says so; the decision is as before.
+  const elsewhere = launch(SKIFF, seaDay(withHrrr(() => ({wind_kt: 50, gust_kt: 60}), DAY, {points: {north: {name: 'n', latitude: 0, longitude: 0}}})));
+  assert.deepEqual([elsewhere.decision, elsewhere.window], [before.decision, before.window]);
+  assert.equal(elsewhere.reasons[1], before.reasons[1].replace(/, under your /, ` (GFS alone: ${LABEL} was not read at this forecast point), under your `));
+});
