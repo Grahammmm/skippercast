@@ -2,8 +2,8 @@
 // marine zones and station identities. Unavailable inputs never become calm.
 import {advisoriesFrom, advisoryCheckTime, forecastPointsMatch, forecastSample, readHour, windowsAt, windowEpochs, withForecastClock} from '../answers/conditions.ts';
 import {COMFORT_WORD} from '../answers/comfort.ts';
-import {forecastClock} from '../answers/forecast-clock.ts';
-import {alertCheckCurrent} from '../score/best-bets.ts';
+import {forecastClock, forecastDeadline} from '../answers/forecast-clock.ts';
+import {ALERT_CHECK_MAX_HOURS, alertCheckCurrent} from '../score/best-bets.ts';
 import {dailyFeed, intelligenceFeed, feedReader, type FeedReader} from '../data/feeds.ts';
 import {addDays} from '../answers/time.ts';
 import {portForecastPoint} from '../links.ts';
@@ -36,6 +36,7 @@ function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: n
 async function readings(feed: ExternalJSON, stations: RegionStations | undefined, region: Region, now: number, read: FeedReader) {
   const buoy = stations?.nearshore_buoy, tide = stations?.tide, tides = feed?.sources?.tides;
   let water = waterAt(buoy && feed?.sources?.[`buoy-${buoy}`], stations, now);
+  let snapshot = Infinity;
   // The daily collector uses the region's default buoy. The existing live
   // feed also carries each local station. Older regions name the row "diablo".
   if (!water && buoy && region.conditions_feed) {
@@ -43,6 +44,7 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
     if (live?.region_id === region.id && live.schema_version === 1 &&
         readingState(live.generated_at, now, STATION_OBSERVATION_STALE_HOURS * HOUR) === 'fresh') {
       water = waterAt(live.sources?.[`buoy-${buoy}`] ?? live.sources?.diablo, stations, now);
+      snapshot = stationClock(live.generated_at);
     }
   }
   let low: {at: number; retrieved: number; id: string; name: string} | null = null;
@@ -57,7 +59,9 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
       }
     }
   }
-  return {water, low};
+  return {water, low, validUntil: Math.min(
+    water ? Math.min(snapshot, water.at) + STATION_OBSERVATION_STALE_HOURS * HOUR : Infinity,
+    low ? low.retrieved + STATION_PREDICTION_STALE_HOURS * HOUR : Infinity)};
 }
 
 function dailyRide(rides: Ride[]): Ride {
@@ -146,9 +150,24 @@ export async function portWeather(region: Region, port: string, date: string, no
   };
   const scores = next?.hours.map(score) ?? [];
   const comfort = scores.length && scores.every(n => n !== null) ? Math.floor(Math.min(...scores.map(n => n.value))) : null;
+  // The edge and the on-device reminder must both stop using a verdict
+  // when its evidence expires, even between two forecast hours.
+  const checkedAt = checked ? advisoryCheckTime(daily?.sources, zones) : null;
+  const observations = await readings(daily, area?.stations, region, now, read);
+  let validUntil = Math.min(observations.validUntil, forecastDeadline(intel, now));
+  if (checkedAt) validUntil = Math.min(validUntil, Date.parse(checkedAt) + ALERT_CHECK_MAX_HOURS * HOUR);
+  for (const zone of zones) {
+    const alerts = daily?.sources?.[`alerts-${zone}`]?.data?.alerts;
+    if (!Array.isArray(alerts)) continue;
+    for (const alert of alerts) {
+      const start = Date.parse(alert?.onset ?? alert?.effective ?? ''), end = Date.parse(alert?.ends ?? alert?.expires ?? '');
+      if (start > now) validUntil = Math.min(validUntil, start);
+      if (end >= now) validUntil = Math.min(validUntil, end);
+    }
+  }
   return {forecastZone, blocks, remaining, warnings, thunder, feels, coming, next, comfort, limited: comfort !== null && scores.some(s => s?.limited),
     waters,
     airAt, airF: air === null ? null : Math.round(air),
-    modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt: checked ? advisoryCheckTime(daily?.sources, zones) : null,
-    stations: area?.stations, ...await readings(daily, area?.stations, region, now, read)};
+    modelAge: clock.ageHours, modelState: clock.state, pointName: location?.name, zones, checkedAt,
+    stations: area?.stations, water: observations.water, low: observations.low, validUntil};
 }

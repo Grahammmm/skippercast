@@ -122,14 +122,22 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const weekday = new Intl.DateTimeFormat(locale, {weekday: 'short', timeZone});
   const dayLabel = (on: string) => weekday.format(new Date(`${on}T20:00:00Z`));
   const stamp = (at: number) => `${localDate(at, timeZone)} · ${time.format(at)}`;
+  const factTime = (at: number) => {
+    // A spring day can be shorter than the prediction window. In fall,
+    // two distinct instants can have the same Pacific wall-clock minute.
+    const label = clock.format(at);
+    const repeated = clock.format(at - 3600000) === label || clock.format(at + 3600000) === label;
+    const zone = repeated ? time.formatToParts(at).find(part => part.type === 'timeZoneName')?.value : null;
+    return label + (zone ? ' ' + zone : '') + (localDate(at, timeZone) === date ? '' : ' ' + weekday.format(at));
+  };
   const {sunrise, sunset} = getTimes(new Date(`${date}T20:00:00Z`), port.match[0]!, port.match[1]!);
   const wind = rangeLabel(next?.day?.wind_kt), swell = rangeLabel(next?.day?.swell_ft);
   const period = next?.day?.swell_period_s;
   const facts = [sunrise && Number.isFinite(+sunrise) ? clock.format(sunrise) : null,
-    low ? `${clock.format(low.at)}${localDate(low.at, timeZone) !== date ? ' ' + dayLabel(addDays(date, 1)) : ''}` : null,
+    low ? factTime(low.at) : null,
     airF === null ? null : `${airF} °F`, water ? `${water.value} °F` : null,
     wind ? `${wind} kt` : null, swell && period && period > 0 ? `${swell} ft @ ${period}s` : null];
-  const airLabel = airF === null ? '' : ` · ${clock.format(airAt)}${localDate(airAt, timeZone) === date ? '' : ' ' + dayLabel(addDays(date, 1))}`;
+  const airLabel = airF === null ? '' : ` · ${factTime(airAt)}`;
   const window = next ? `${hour.format(next.from)}–${hour.format(next.to + 1)}` : null;
   const rideDetail = wind && swell && period && period > 0 && window ? copy.rideDetail(window, wind, swell, period) : '';
   const title = rideDetail ? copy.portTitle(name) : copy.portGuideTitle(name);
@@ -145,7 +153,8 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const hasHours = blocks.some(b => b.ride !== 'unknown');
   const highlights = portHighlights(id, language);
   const hasLaterDays = coming.some(d => d.ride !== 'unknown');
-  const replaceToday = verdict === 'go' || verdict === 'maybe';
+  const replaceToday = verdict === 'go' || verdict === 'maybe' ||
+    (verdict === 'unknown' && weather.modelState === 'held');
   const hasAdvice = replaceToday || blocks.some(b => b.day) || coming.some(d => d.ride === 'nice' || d.ride === 'bumpy');
   const lead = warnings.length ? copy.portAdvisory : weather.thunder ? copy.portThunder : !next ? copy.afterHours
     : plan?.late ? plan.late
@@ -168,8 +177,8 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
     : hasLaterDays ? copy.noBetterDay : copy.noLaterDays;
   const good = days.find(d => d.verdict === 'go')?.date;
   const outlook = good ? tripCopy.watchNext(`${dayLabel(good)} · ${good}`) : tripCopy.watchNone;
-  // The next low and the daylight window can change between forecast hours.
-  const until = Math.min(nextPageHour(now), now + PORT_MAX_AGE * 1000, low?.at ?? Infinity,
+  // Low tide, daylight and the source clocks can change between forecast hours.
+  const until = Math.min(nextPageHour(now), now + PORT_MAX_AGE * 1000, weather.validUntil, low?.at ?? Infinity,
     plan?.windowStart ?? Infinity, sunset && +sunset > now ? +sunset : Infinity);
 
   const body = html`<header class="adv-title">
@@ -204,8 +213,8 @@ ${hasHours ? html`<section class="adv-card" aria-labelledby="water-title">
 <details class="adv-card adv-evidence">
 <summary>${copy.howWeKnow}</summary>
 <p>${copy.portRegion(region.name ?? regionId)}${weather.pointName ? ` · ${weather.pointName}` : ''}. ${copy.forecastNote}</p>
-${weather.modelAge !== null ? html`<p>${copy.modelAge(weather.modelAge)}</p>` : ''}
-${weather.modelState === 'held' ? html`<p>${copy.forecastHeld}</p>` : ''}
+${weather.modelAge !== null ? html`<p data-port-forecast>${copy.modelAge(weather.modelAge)}</p>` : ''}
+${weather.modelState === 'held' ? html`<p data-port-forecast>${copy.forecastHeld}</p>` : ''}
 ${weather.thunder ? html`<p>${copy.portThunder} · NOAA GFS · ${date}</p>` : ''}
 <p>${copy.portFactNote}</p>
 ${airF !== null ? html`<p>${copy.portFactNames[2]} · NOAA GFS · ${stamp(airAt)}</p>` : ''}
