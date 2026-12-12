@@ -20,6 +20,8 @@
 
 - A saved outlook expires when its weather evidence ages out or a recorded marine warning starts or ends. Old station readings drop out on the same schedule. Tide and air labels distinguish both copies of the clock-change hour.
 
+- Six Southern California harbors can show the next low tide from the local forecast package. Missing or stale predictions still show a dash.
+
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
 - Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
