@@ -291,6 +291,8 @@ test('the alert clock separates bulletin expiry from the expected end of the haz
   zone.data.alerts = [alert];
   const overdue = await current(deps);
   assert.equal(overdue.checked, false);
+  assert.equal(overdue.feels, 'unknown');
+  assert.deepEqual(overdue.warnings.map(a => [a.event, a.zone, a.expiredAt]), [['Gale Warning', 'PZZ645', NOW]]);
   assert.equal(overdue.comfort, null);
   assert.ok(overdue.validUntil > NOW);
   alert.expires = iso(NOW + 60000);

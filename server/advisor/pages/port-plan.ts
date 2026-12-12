@@ -113,7 +113,7 @@ ${paddleNote}</p>
 <p>${link({name: t.entrance, url: entrance.url})} · ${hazard}
 ${weather.regulated ? link({name: t.barSource, url: 'https://www.weather.gov/pqr/allbars'}) : ''}</p>
 <p>${link({name: site.protected.name, url: directory.protected_directory + site.protected.page})} · ${t.mpa} <a href="https://wildlife.ca.gov/OceanSportfishMap">${t.map}</a></p>
-<p>${weather.warnings.length ? t.advisory : !weather.checkedAt ? t.unknown : ''} <a href="https://www.weather.gov/marine/">${t.alerts}</a></p>
+<p>${weather.warnings.some(w => w.expiredAt === null) ? t.advisory : !weather.checkedAt ? t.unknown : ''} <a href="https://www.weather.gov/marine/">${t.alerts}</a></p>
 ${forecasts.length ? html`<p>${t.forecasts}${forecasts}</p>` : ''}
 </section>`;
   const parkingNote = label(t.parking, parking?.kind ?? 'unknown') ?? t.parking.unknown;

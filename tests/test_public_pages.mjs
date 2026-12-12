@@ -295,14 +295,28 @@ test('an expired bulletin without an event end never clears a trip or a reminder
       const expired = await read();
       assert.doesNotMatch(expired, /adv-port-verdict">(Go|Adelante)<|data-port-run|data-run-idea|data-watch-result[^>]*>[^<]*2026-/);
       const lead = expired.split('id="today-title"')[1].split('</section>')[0];
+      const prior = lang === 'en' ? 'An earlier bulletin reported a gale warning along the coast' :
+        'Un boletín anterior indicó un aviso de vientos muy fuertes en la costa';
+      assert.ok(lead.includes(prior));
+      assert.doesNotMatch(expired, /Today’s forecast includes|El pronóstico de hoy incluye|Marine advisory in effect|Hay un aviso marino vigente/);
+      assert.match(expired, /PZZ645 · Gale Warning · (Bulletin expired|El boletín venció)/);
       assert.match(lead, lang === 'en' ? /Check the latest marine alerts/ : /Revisa los avisos marítimos actuales/);
       assert.ok(lead.includes('href="#before-title"'));
       const details = expired.split('id="before-title"')[1].split('</section>')[0];
       for (const zone of ['PZZ645', 'PZZ670']) assert.ok(details.includes('zoneid=' + zone));
       assert.match(expired, /(?:Bulletin expired|El boletín venció) · 2026-09-28 · 12:17/);
       cache.clear();
+      const offshore = sources['alerts-PZZ670'].data;
+      offshore.alerts = [{event: 'Storm Watch', ends: new Date(at + 3600000).toISOString()}];
+      const mixed = (await read()).split('id="today-title"')[1].split('</section>')[0];
+      assert.ok(mixed.includes(prior));
+      assert.ok(mixed.includes(lang === 'en' ? 'Today’s forecast includes a storm watch offshore' :
+        'El pronóstico de hoy incluye una alerta por posibles vientos de tormenta mar adentro'));
+      cache.clear();
+      offshore.alerts = [];
       zone.data.alerts = [];
       const fresh = await read();
+      assert.doesNotMatch(fresh, /Gale Warning|earlier bulletin|boletín anterior|Bulletin expired|El boletín venció/);
       assert.match(fresh, /adv-port-verdict">(Go|Adelante)</);
       assert.match(fresh, /data-port-run/);
       assert.match(fresh, /data-watch-result[^>]*>[^<]*2026-09-28/);

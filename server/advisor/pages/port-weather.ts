@@ -49,12 +49,16 @@ function portAlerts(daily: ExternalJSON, zones: string[], now: number) {
     if (Number.isFinite(expires) && (!Number.isFinite(end) || (expires <= now && end > now))) {
       unconfirmed = Math.min(unconfirmed, expires);
     }
-    return {event: a.event, zone: a.zone, start, stop: Number.isFinite(end) ? end : expires};
+    return {event: a.event, zone: a.zone, start, end, expiredAt: expires <= now ? expires : null,
+      stop: Number.isFinite(end) ? end : expires};
   });
   const expiredAt = unconfirmed <= now ? unconfirmed : null;
   const checked = expiredAt === null && due > now && alertCheckCurrent(daily?.sources, zones, now);
   const during = (from: number, to: number) => records.filter(a => !(a.start > to || a.stop <= from));
-  return {validUntil, checked, checkedAt: checked ? stamp : null, expiredAt, unconfirmed, during};
+  // Keep an earlier bulletin in the lead until the event ends or a fresh
+  // check replaces it. Its expiry alone cannot describe a later ride.
+  const mentions = (to: number) => records.filter(a => !(a.start > to || a.end <= now));
+  return {validUntil, checked, checkedAt: checked ? stamp : null, expiredAt, unconfirmed, during, mentions};
 }
 
 /** Don't turn the region default into a reading for another coast or a failover station. */
@@ -196,10 +200,10 @@ export async function portWeather(region: Region, port: string, date: string, no
   // The chart stops at 6 pm. An active warning still leads outside its hours and without model data.
   // Keep each affected area for the port's lead and source list.
   const through = Math.max(now, blocks.at(-1)!.to);
-  const warnings = alerts.during(now, through)
-    .filter((a, i, rows) => rows.findIndex(b => a.zone === b.zone && a.event === b.event) === i)
-    .sort((a, b) => alertOrder(a.event) - alertOrder(b.event));
-  const feels = warnings.length ? 'rough' : dailyRide(remaining.map(b => b.ride));
+  const warnings = alerts.mentions(through)
+    .sort((a, b) => alertOrder(a.event) - alertOrder(b.event) || Number(a.expiredAt !== null) - Number(b.expiredAt !== null))
+    .filter((a, i, rows) => rows.findIndex(b => a.zone === b.zone && a.event === b.event) === i);
+  const feels = alerts.during(now, through).length ? 'rough' : dailyRide(remaining.map(b => b.ride));
   const coming = dates.map(on => {
     const day = blocksOn(on);
     return {date: on, ride: dailyRide(day.map(b => b.ride)), barAt: day.find(b => b.barAt !== undefined)?.barAt,
