@@ -309,8 +309,13 @@ def shots_runtime_problem(cfg):
     if not missing:
         return None
     return (f'shots-runtime: {cfg.node_modules} has no {", ".join(missing)} (a fresh worktree does not inherit '
-            "the main clone's packages); install them or copy a matching-lock donor's node_modules into this "
-            'checkout, then rerun')
+            "the main clone's packages); link a matching-lock donor's with "
+            f"'{PROVISION_COMMAND} --donor <checkout>', then rerun")
+
+
+# Printed in the refusal above. The script is not executable (mode 100644), so the command names the interpreter;
+# provision_shots.py imports only this module, which is stdlib-only, so any python3 runs it.
+PROVISION_COMMAND = f'python3 {Path(__file__).resolve().with_name("provision_shots.py")}'
 
 
 def effective_norm(option, environ=None):
