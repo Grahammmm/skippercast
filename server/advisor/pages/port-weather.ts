@@ -106,7 +106,7 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
   if (tide && matched) {
     for (const row of tides.data.predictions) {
       const at = stationClock(row?.time);
-      if (row?.type === 'L' && at >= now && at < now + 24 * HOUR && (!low || at < low.at)) {
+      if (row?.type === 'L' && at > now && at < now + 24 * HOUR && (!low || at < low.at)) {
         low = {at, retrieved: stationClock(retrieved), id: tide, name: stations.tide_name ?? ''};
       }
     }

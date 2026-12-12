@@ -119,8 +119,10 @@ test('missing or restricted access is not offered as an open pier or a personal 
 test('a boat window needs a complete daylight block and a target must match the area and season', () => {
   const weather = {...defaults.weather, feels: 'nice', checkedAt: new Date(now).toISOString(),
     remaining: [{from: now, to: now + 7199999, ride: 'nice'}]};
-  const trip = overrides => plan('morro-bay', {weather, open: ['albacore', 'rockfish'], ...overrides}).idea.value;
-  const run = (id, opt = {}) => plan(id, {weather, ...opt}).run?.value ?? '';
+  const before = {now: now - 1, weather};
+  const trip = overrides => plan('morro-bay', {...before, open: ['albacore', 'rockfish'], ...overrides}).idea.value;
+  const run = (id, opt = {}) => plan(id, {...before, ...opt}).run?.value ?? '';
+  assert.equal(run('morro-bay', {now}), '', 'no run to a window starting this instant');
   assert.match(run('morro-bay'), /data-port-run="1,5"[^>]*data-block="120"/);
   assert.match(run('port-san-luis', {language: 'es'}), /data-port-run="3,6".*No podemos leer.*Tus límites.*velocidad/s);
   assert.equal(run('noyo-harbor'), '');

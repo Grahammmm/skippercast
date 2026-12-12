@@ -47,7 +47,8 @@ export function portPlan({id, language, now, sunrise, sunset, clock, weather, op
   // Only a complete, future, daylight block. Beach and launch conditions
   // cannot be inferred from a forecast for a midsize boat offshore.
   const rated = weather.feels === 'nice' || weather.feels === 'bumpy';
-  const available = weather.remaining.filter(b => b.from >= start && b.to < end);
+  // At the start itself, advice for that block would expire on first paint.
+  const available = weather.remaining.filter(b => b.from > now && b.from >= start && b.to < end);
   const lowVisibility = weather.visibilityAt !== undefined;
   const block = rated && weather.barAt === undefined && !lowVisibility && available.find(b => b.ride === 'nice');
   // A Maybe also ends when the last full daylight block starts.

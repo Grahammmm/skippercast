@@ -439,15 +439,16 @@ test('the next low tide changes between forecast hours even on a warm edge', asy
     assert.equal(hit.headers.get('x-sc-cache'), 'hit');
     pagesDeps.clock = () => low;
     const atLow = await get(path, env);
-    assert.equal(atLow.headers.get('cache-control'), 'no-store');
-    assert.equal(atLow.headers.get('expires'), null);
+    assert.equal(atLow.headers.get('x-sc-cache'), 'miss');
+    assert.match(await atLow.text(), /Next low tide<\/dt><dd>2:00 PM/);
+    assert.equal(atLow.headers.get('expires'), new Date(low + 300000).toUTCString());
     pagesDeps.clock = () => low + 60000;
     const after = await get(path, env);
     assert.match(await after.text(), /Next low tide<\/dt><dd>2:00 PM/);
-    assert.equal(after.headers.get('x-sc-cache'), 'miss');
+    assert.equal(after.headers.get('x-sc-cache'), 'hit');
     assert.equal(before.headers.get('cache-control'), 'public, max-age=15');
     assert.equal(hit.headers.get('cache-control'), 'public, max-age=3');
-    assert.equal(after.headers.get('cache-control'), 'public, max-age=300');
+    assert.equal(after.headers.get('cache-control'), 'public, max-age=240');
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
@@ -455,17 +456,19 @@ test('a calm winter ride can still be too late for a daylight trip', async () =>
   const {db, sql} = advisorDatabase(), env = {...pub, DB: db};
   const {planningWeather} = await import('./_port_weather.mjs');
   const last = Date.parse('2026-12-11T22:00:00Z'); // 2–4 pm PST. The next block crosses sunset.
-  const {deps, intel, sources, air} = planningWeather(last);
+  const {deps, intel, sources, air} = planningWeather(last - 7200000);
+  sources['buoy-46215'].data.observations[0].time = new Date(last - 3600000).toISOString();
   for (const model of Object.values(intel.forecast.models)) if (model?.meta) model.meta.data_end_time = last / 1000 + 80 * 3600;
   pagesDeps.feeds = deps.feeds;
   fakeCache();
   try {
-    pagesDeps.clock = () => last;
+    pagesDeps.clock = () => last - 1000;
     const start = await get('/ports/morro-bay', env);
     assert.match(await start.text(), /adv-port-verdict">Go</);
-    assert.equal(start.headers.get('cache-control'), 'no-store');
-    pagesDeps.clock = () => last + 60000;
+    assert.equal(start.headers.get('expires'), new Date(last).toUTCString());
+    pagesDeps.clock = () => last;
     const late = await (await get('/ports/morro-bay', env)).text();
+    assert.ok(late.includes(`data-until="${last + 300000}"`));
     assert.match(late, /adv-port-verdict">Skip<\/strong> [^<]*two-hour/);
     assert.match(late, /adv-port-days"><li [^>]+><time [^>]+>Fri<\/time><strong>Skip</);
     assert.match(late, /Next Go day for a midsize boat · Sat · 2026-12-12/);
@@ -474,13 +477,13 @@ test('a calm winter ride can still be too late for a daylight trip', async () =>
     assert.doesNotMatch(late, /Morro Bay coast, about|better bet for a smoother ride/);
     // No smooth window to display, but the final bumpy one still expires.
     fakeCache();
-    air.hourly.wind_speed_10m.fill(14, 0, 2);
-    air.hourly.wind_gusts_10m.fill(16, 0, 2);
-    pagesDeps.clock = () => last;
+    air.hourly.wind_speed_10m.fill(14, 2, 4);
+    air.hourly.wind_gusts_10m.fill(16, 2, 4);
+    pagesDeps.clock = () => last - 1000;
     const edge = await get('/ports/morro-bay', env);
     assert.match(await edge.text(), /adv-port-verdict">Maybe</);
-    assert.equal(edge.headers.get('cache-control'), 'no-store');
-    pagesDeps.clock = () => last + 60000;
+    assert.equal(edge.headers.get('expires'), new Date(last).toUTCString());
+    pagesDeps.clock = () => last;
     assert.match(await (await get('/ports/morro-bay', env)).text(), /adv-port-verdict">Skip</);
     const night = Date.parse('2026-12-12T01:10:00Z'); // 5:10 pm, still before the end of the chart.
     pagesDeps.clock = () => night;
