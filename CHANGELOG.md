@@ -24,6 +24,8 @@
 
 - Six Southern California harbors can show the next low tide from the local forecast package. Missing or stale predictions still show a dash.
 
+- A possible hazard at one of four regulated harbor entrances now shows the estimated local hour. The planner holds back the boat suggestion and links to the latest bar observations.
+
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
 - Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
