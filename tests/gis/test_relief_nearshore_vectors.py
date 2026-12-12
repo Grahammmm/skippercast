@@ -111,6 +111,80 @@ class Scene:
         return {p.name: p.read_bytes() for p in (self.region.dir / 'layers/public/nearshore').glob('*')}
 
 
+def test_only_metre_grids_with_a_runner_share_can_use_spare_cores(monkeypatch):
+    from skippercast.relief import contours, nearshore_vectors as vectors
+
+    monkeypatch.setattr(contours, '_mem_available', lambda: 64 * 2**30)
+    monkeypatch.delenv('MAPRUN', raising=False)
+    monkeypatch.setenv(contours.CONTOUR_WORKERS_ENV, '3')
+    assert vectors._pile_workers('m-v1', 5) == 1
+    monkeypatch.setenv('MAPRUN', '1')
+    monkeypatch.delenv(contours.CONTOUR_WORKERS_ENV, raising=False)
+    assert vectors._pile_workers('m-v1', 5) == 1
+    monkeypatch.setenv(contours.CONTOUR_WORKERS_ENV, '5')
+    assert vectors._pile_workers(None, 5) == 1
+    assert vectors._pile_workers('m-v1', 1) == 1
+    assert vectors._pile_workers('m-v1', 5) == 3
+    monkeypatch.setenv(contours.CONTOUR_WORKERS_ENV, '2')
+    assert vectors._pile_workers('m-v1', 5) == 2
+    monkeypatch.setattr(contours, '_mem_available', lambda: 15 * 2**30)
+    assert vectors._pile_workers('m-v1', 5) == 1
+    monkeypatch.setattr(contours, '_mem_available', lambda: None)
+    assert vectors._pile_workers('m-v1', 5) == 1
+
+
+def test_pile_workers_preserve_all_lower_grids_and_selection_order(tmp_path, monkeypatch):
+    from contextlib import ExitStack
+    from skippercast.relief import nearshore_vectors as vectors, tiles
+
+    tokens = render_config.resolve_style('morro-bay')[1]
+    baked, habitat = tokens.view('baked'), tokens.view('habitat')
+    builder = tiles._builder()
+    assert tiles._shipped_style(baked)
+    grid = from_origin(-200000, -50000, 1, 1)
+    y, x = np.mgrid[:110, :110]
+    peak = -18 + 10 * np.exp(-((x - 54)**2 + (y - 51)**2) / 20)
+    edge = np.full(peak.shape, -18.)
+    edge[:, :50] = np.nan  # A flat native surface inherits a peak from the previous tier.
+    blank = np.full(peak.shape, np.nan)
+    Scene.write_grid(tmp_path / 'mosaic.tif', np.full((40, 40), -18.), from_origin(-200120, -49880, 10, 10))
+    with ExitStack() as stack:
+        background = stack.enter_context(rasterio.open(tmp_path / 'mosaic.tif'))
+        grids = []
+        for i, z in enumerate((peak, edge, blank, np.flipud(peak))):
+            path = tmp_path / f'{i}.tif'
+            Scene.write_grid(path, z, grid)
+            grids.append((stack.enter_context(rasterio.open(path)), dict(path=path, id=f'grid-{i}')))
+
+        def products(workers):
+            groups = list(vectors._piles_by_grid(background, grids, baked, builder, workers))
+            records = [(*part, ds, source['id']) for (ds, source), group in zip(grids, groups, strict=True)
+                       for part in group]
+            geometry = [[(g.wkb, p.wkb, h, d) for g, p, h, d in group] for group in groups]
+            return geometry, vectors._piles_and_peaks(records, habitat)
+
+        expected = products(1)
+        assert expected[0][0] and expected[0][1] and not expected[0][2] and expected[0][3]
+        assert not vectors.pile_shapes(grids[1][0], [(background, False)], baked, builder)
+        assert products(2) == expected
+        # A worker that cannot read a lower tier must fail the stage, not return an empty group.
+        with monkeypatch.context() as m:
+            m.setitem(grids[0][1], 'path', tmp_path / 'missing.tif')
+            with pytest.raises(rasterio.errors.RasterioIOError):
+                products(2)
+        monkeypatch.setattr(tiles, '_shipped_style', lambda _: None)
+        assert products(2) == expected
+
+
+def test_pile_worker_refuses_different_baked_style(tmp_path):
+    from skippercast.relief import nearshore_vectors as vectors, tiles
+
+    baked = render_config.resolve_style('morro-bay')[1].view('baked')
+    version, _, root = tiles._shipped_style(baked)
+    with pytest.raises(receipts.ReceiptError, match='different baked style'):
+        vectors._init_piles(tmp_path / 'never-opened.tif', [], (version, '0' * 64, root))
+
+
 def test_selected_contour_set_is_receipted_without_touching_contours(tmp_path, monkeypatch, capsys):
     scene = Scene(tmp_path, monkeypatch, 2)
     contour = scene.region.dir / 'layers/contours/contours.geojson'
