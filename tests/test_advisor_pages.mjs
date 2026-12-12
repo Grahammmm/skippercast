@@ -21,9 +21,9 @@ globalThis.ADVISOR_ASSETS = {'advisor/tokens.css': '/assets/tokens.fedcba9876.cs
 const {default: worker} = await import('../server/index.ts');
 const {pagesDeps, pageCacheKey} = await import('../server/routes/advisor.ts');
 const {html, raw, escapeHtml, jsonLd, pageLanguage} = await import('../server/advisor/pages/render.ts');
-const {portPage, portSpeciesKeys, ruleState} = await import('../server/advisor/pages/port.ts');
+const {portPage, portSpeciesKeys, portSeasons} = await import('../server/advisor/pages/port.ts');
 const {SPECIES_PAGE_KEYS, speciesPageKey, pageSafe} = await import('../server/advisor/pages/species.ts');
-const {bumpPagesVersion} = await import('../server/advisor/intake/reports.ts');
+const {bumpPagesVersion, speciesKeyFor} = await import('../server/advisor/intake/reports.ts');
 const {PAGES_COPY} = await import('../web/advisor/copy.ts');
 const {advisorAssetPaths} = await import('../scripts/client-build.mjs');
 const {parseBatch, recordBatch, FUNNEL_EVENTS} = await import('../server/telemetry.ts');
@@ -133,6 +133,25 @@ test('every page string exists in English and Spanish, and the copy never says h
   assert.equal(pageSafe('Troll the edge. Do not publish that cell as a hotspot. Watch the birds.'), 'Troll the edge. Watch the birds.');
 });
 
+dbTest('one rule read per port preserves group, own, expired and missing season labels', async t => {
+  const {db, sql} = seed();
+  t.after(() => sql.close());
+  const reads = t.mock.method(db, 'prepare');
+  const ruleReads = () => reads.mock.calls.filter(c => c.arguments[0].includes('FROM advisor_rules')).length;
+  const page = await get('/ports/morro-bay', {DB: db, PUBLIC_PAGES_ENABLED: 'true'});
+  assert.equal(page.status, 200);
+  assert.match(visible(await page.text()), /Lingcod Open.*Rockfish Under review/i);
+  assert.equal(ruleReads(), 1);
+  const seasons = keys => portSeasons(db, 'morro-bay', keys, '2026-09-28', NOW);
+  assert.deepEqual(await seasons([]), []);
+  assert.equal(ruleReads(), 1);
+  assert.deepEqual(await seasons(['salmon', 'lingcod', 'vermilion', 'reef', 'california-halibut', 'lingcod']),
+    ['unknown', 'open', 'review', 'review', 'review', 'open']);
+  assert.equal(ruleReads(), 2);
+  sql.prepare("UPDATE advisor_rules SET species_key='vermilion', bag_limit=0 WHERE species_key='lingcod'").run();
+  assert.deepEqual(await seasons(['rockfish', 'vermilion', 'lingcod']), ['review', 'closed', 'unknown']);
+});
+
 dbTest('the two port ratings require local, current inputs and disclose their different bases', async () => {
   const {db, sql} = seed();
   const {sources, air, wave, deps} = planningWeather(NOW);
@@ -142,6 +161,9 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   assert.match(await facts(), /Next low tide 2:00 PM Air · 12:00 PM 66 °F Buoy water 59 °F Wind 4 kt Swell 1 ft @ 10s/);
   assert.deepEqual(await scores(), ['10', '10']);
   assert.match(visible(await page()), /Should I go\? Go/);
+  const slots = async chart => (await page()).split(`<ul class="adv-port-${chart}">`)[1]?.split('</ul>')[0].match(/<li /g)?.length;
+  assert.equal(await slots('hours'), 6);
+  assert.equal(await slots('days'), 4);
   air.hourly.weather_code[1] = 97;
   assert.deepEqual(await scores(), ['–', '1']);
   assert.match(visible(await page()), /Skip Thunderstorms.*Take another look on Tuesday/);
@@ -162,7 +184,10 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   air.hourly_units.temperature_2m = '°F';
   wave.hourly.swell_wave_period[1] = null;
   assert.deepEqual(await scores(), ['–', '–']);
+  assert.equal(await slots('hours'), 6, 'keep a partial timeline with the missing slot marked');
   assert.match(await facts(), /Wind 4 kt Swell –/, 'the two-hour summary requires the second sample');
+  assert.match(await page(), /<title>Morro Bay fishing guide · SkipperCast<\/title>/);
+  assert.doesNotMatch(await page(), /<meta property="og:description" content="[^"]*wind and swell/i);
   wave.hourly.swell_wave_period[1] = 10;
   air.hourly.wind_gusts_10m[0] = null;
   assert.deepEqual(await scores(), ['–', '–'], 'no precise score from a partial hour');
@@ -182,6 +207,8 @@ dbTest('when local feeds fail the sources still lead to this harbor’s stations
   try {
     for (const language of ['en', 'es']) {
       const page = await portPage({DB: db}, 'dana-point', language, {publicBase: ORIGIN, number: null}, deps);
+      assert.ok(page.includes('https://marine.weather.gov/MapClick.php?zoneid=PZZ655'));
+      assert.ok(page.includes(PAGES_COPY[language].noLaterDays));
       const facts = page.split('class="adv-port-facts">')[1].split('</dl>')[0];
       assert.equal((facts.match(/<dd>–<\/dd>/g) ?? []).length, 5, 'only sunrise is known');
       const evidence = page.split('<details class="adv-card adv-evidence">')[1].split('</details>')[0];
@@ -239,9 +266,29 @@ dbTest('both pages honor an actual review in Pacific time and reject future or m
   } finally { pagesDeps.clock = () => NOW; sql.close(); }
 });
 
+dbTest('unconfirmed seasons share a single notice while each link keeps its own rule status', async () => {
+  noCache();
+  const {db, sql} = seed();
+  try {
+    sql.exec("UPDATE advisor_rules SET status='review' WHERE id='rule-ling'");
+    for (const lang of ['en', 'es']) {
+      const section = (await (await get(`/ports/morro-bay?lang=${lang}`, {...ON, DB: db})).text())
+        .split('id="seasons-title"')[1].split('</section>')[0];
+      const {ruleState, noSeasons} = PAGES_COPY[lang];
+      assert.doesNotMatch(section, /class="adv-state /);
+      assert.ok(section.includes(`<strong>${ruleState.review}</strong>`));
+      assert.ok(section.includes(noSeasons));
+      for (const [fish, status] of [['lingcod', ruleState.review], ['salmon', ruleState.unknown]]) {
+        const link = section.split(`href="/species/${fish}`)[1].split('</a>')[0];
+        assert.ok(link.includes(`<span class="adv-visually-hidden"> ${status}</span>`));
+      }
+    }
+  } finally { sql.close(); }
+});
+
 dbTest('open labels require valid current reviews and a real season range', async () => {
   const {db, sql} = seed();
-  const state = () => ruleState(db, 'morro-bay', 'lingcod', '2026-09-28', NOW);
+  const state = async () => (await portSeasons(db, 'morro-bay', ['lingcod'], '2026-09-28', NOW))[0];
   try {
     const set = sql.prepare("UPDATE advisor_rules SET reviewed_at=?, review_due=?, season_open=?, season_close=? WHERE species_key='lingcod'");
     for (const [reviewed, due] of [['2026-09-29', '2026-12-31'], ['2026-02-30', '2026-12-31'], ['2026-09-28', '2026-12-32']]) {
@@ -310,7 +357,8 @@ dbTest('the port page renders conditions and seasons, but reports only species f
   assert.equal(response.headers.get('Content-Language'), 'en');
   const page = await response.text(), text = visible(page);
   assert.match(page, /^<!doctype html>\n<html lang="en"/);
-  assert.match(page, /<title>Morro Bay fishing conditions · SkipperCast<\/title>/);
+  assert.match(page, /<title>Morro Bay fishing guide · SkipperCast<\/title>/);
+  assert.match(page, /<dt>Wind<\/dt><dd>–<\/dd>.*<dt>Swell<\/dt><dd>–<\/dd>/);
   assert.match(page, /<link rel="canonical" href="https:\/\/skippercast.com\/ports\/morro-bay">/);
   assert.match(page, /<link rel="stylesheet" href="\/assets\/tokens.fedcba9876.css">\n<link rel="stylesheet" href="\/assets\/chat.abcdef0123.css">/, 'the v2 tokens first (FE-55)');
   assert.match(page, /<meta name="color-scheme" content="dark">/);
@@ -551,6 +599,74 @@ dbTest('the species page: names, cues and look-alikes, the rules card at #rules 
   assert.equal(speciesPageKey('unicorn'), null);
 });
 
+dbTest('catch summaries read the port and date window and skip damaged records', async t => {
+  const {db, sql} = seed();
+  t.after(() => sql.close());
+  const {pageCatches} = await import('../server/advisor/pages/public-catches.ts');
+  const reads = t.mock.method(db, 'prepare');
+  const recent = () => pageCatches(db, ['morro-bay'], '2026-09-15', '2026-09-28');
+  sql.exec(`UPDATE advisor_reports SET counts_json='not JSON' WHERE id='r1';
+    UPDATE advisor_reports SET counts_json='[null,"text",{"label":"lingcod","species_key":"lingcod","kept":"1"}]' WHERE id='r2'`);
+  assert.deepEqual(await recent(), []);
+  const query = reads.mock.calls[0].arguments[0];
+  const plan = sql.prepare('EXPLAIN QUERY PLAN ' + query).all('2026-09-28', '["morro-bay"]', '2026-09-15', '2026-09-28');
+  assert.ok(plan.some(row => row.detail.includes('report_port_date')), 'use the existing port and date index');
+
+  // Match countLines: only string labels take a place, including empty
+  // counts and protected releases. The thirteenth label is outside the list.
+  const malformed = Array(12).fill(null).concat('bad', {}, {label: 42});
+  const empty = Array(10).fill({label: 'unused', species_key: 'rockfish', kept: 0});
+  sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r1'").run(JSON.stringify([
+    ...malformed, ...empty, {label: 'yelloweye', species_key: 'rockfish', released: 1},
+    {label: 'lingcod', species_key: 'lingcod', kept: 2345},
+    {label: 'halibut', species_key: 'halibut', kept: 1},
+  ]));
+  assert.deepEqual(await recent(), [{port: 'morro-bay', key: 'lingcod', exact: 'lingcod', age: 1}]);
+  const page = await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, planningWeather(NOW).deps);
+  assert.match(page, /Skippers reported Lingcod/);
+  assert.match(page, /<dt>Fishing<\/dt><dd>10<small>\/10<\/small>/);
+  assert.doesNotMatch(visible(page), /2345|yelloweye|unused/);
+});
+
+dbTest('protected releases cannot turn into a group catch, a fishing score or a port link', async () => {
+  noCache();
+  const {sql, db} = seed(), {deps} = planningWeather(NOW);
+  try {
+    sql.prepare("UPDATE advisor_rules SET status='active' WHERE id='rule-rock'").run();
+    const lines = ['yelloweye rockfish', 'quillback', 'cowcod', 'bronzespotted rockfish', 'ojo amarillo'].map(label =>
+      ({label, species_key: speciesKeyFor(label), released: 1}));
+    assert.ok(lines.every(c => c.species_key === 'rockfish'), 'intake files them under their parent');
+    lines.push({species_key: 'yelloweye', label: 'unrecognized', released: 1});
+    sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE verified=1").run(JSON.stringify(lines));
+    const page = () => portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
+    const content = await page();
+    assert.match(content, /No recent verified catches/);
+    assert.match(content, /<dd>–<small>\/10<\/small>/, 'a confirmed open group alone cannot earn a score');
+    const group = async () => (await get('/species/rockfish', {DB: db, PUBLIC_PAGES_ENABLED: 'true'})).text();
+    assert.doesNotMatch(await group(), /href="\/ports\/morro-bay"/);
+    sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r2'").run(
+      JSON.stringify([{species_key: 'rockfish', label: 'colorados', released: 2}]));
+    assert.match(await page(), /Skippers reported Rockfish/);
+    assert.match(await group(), /href="\/ports\/morro-bay"/);
+  } finally { sql.close(); }
+});
+
+dbTest('empty newer reports cannot hide older local catches', async () => {
+  const {db, sql} = seed(), {deps} = planningWeather(NOW);
+  try {
+    const boat = sql.prepare(`INSERT INTO advisor_boats(id,slug,name,port,region,status,created_at,updated_at)
+      SELECT ?,?,name,port,region,status,created_at,updated_at FROM advisor_boats WHERE id='b-sea'`);
+    const report = sql.prepare(`INSERT INTO advisor_reports(id,boat_id,port,region,report_date,counts_json,source,status,verified,created_at,updated_at)
+      SELECT ?,?,port,region,'2026-09-28','[]',source,status,verified,created_at,updated_at FROM advisor_reports WHERE id='r1'`);
+    for (let i = 0; i < 61; i++) {
+      boat.run('b'+i, 'test-'+i);
+      report.run('copy'+i, 'b'+i);
+    }
+    const page = await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, deps);
+    assert.match(page, /Skippers reported Rockfish and Lingcod/);
+  } finally { sql.close(); }
+});
+
 dbTest('release reminders replace conflicting group limits, fishing methods and catch locations in both languages', async () => {
   noCache();
   const {db, sql} = seed();
@@ -620,7 +736,8 @@ dbTest('Spanish by ?lang=es or Accept-Language, with its own cache entry', async
     const page = await es.text(), text = visible(page);
     assert.match(page, /<html lang="es"/);
     assert.match(page, /<link rel="canonical" href="https:\/\/skippercast.com\/ports\/morro-bay\?lang=es">/);
-    assert.match(text, /Condiciones de pesca en Morro Bay/);
+    assert.match(text, /Guía de pesca en Morro Bay/);
+    assert.match(page, /<meta property="og:description" content="[^"]*pronóstico marino de NOAA/);
     assert.match(text, /Capitanes reportaron Rocotes y Lingcod/);
     assert.match(text, /Ayuda para planear · no es una carta náutica\./);
     assert.match(page, /body=%C2%BFQu%C3%A9%20est%C3%A1%20picando%20en%20Morro%20Bay%3F%20%5Bvia%20web%5D/);

@@ -8,6 +8,7 @@
   "ports": {
     "crescent-city": {
       "launch": {"name": "Crescent City Harbor", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/5"},
+      "parking": {"kind": "annual", "url": "https://www.ccharbor.com/vessel-and-marina-service-fees"},
       "shore": {"name": "Crescent City Harbor", "kind": "pier", "url": "https://www.ccharbor.com/fishing"},
       "kayak": {"name": "Whaler’s Island", "kind": "historic", "url": "https://www.ccharbor.com/files/ec88774cc/CC%2BHarbor%2BArea%2BLUP_Updated%2B5.28.20_clean.pdf#page=25"},
       "entrance": {"caution": "rocks", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=18"},
@@ -25,6 +26,7 @@
     },
     "shelter-cove": {
       "launch": {"name": "Shelter Cove", "kind": "tractor", "url": "https://humboldtbay.org/shelter-cove-boat-launch"},
+      "parking": {"kind": "adjacent"},
       "shore": null,
       "kayak": null,
       "entrance": {"caution": "south", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=9"},
@@ -42,6 +44,7 @@
     },
     "bodega-bay": {
       "launch": {"name": "Westside Regional Park", "kind": "ramp", "url": "https://parks.sonomacounty.gov/play/boating-and-paddling/boat-launches"},
+      "parking": {"kind": "day-map", "url": "https://parks.sonomacounty.ca.gov/Microsites/Regional%20Parks/Documents/Visit/Maps/westside%20campground%20map.pdf#page=1"},
       "shore": {"name": "Bodega Bay South Jetty", "kind": "jetty"},
       "kayak": {"name": "Westside Regional Park", "kind": "launch", "url": "https://parks.sonomacounty.gov/play/boating-and-paddling/boat-launches"},
       "entrance": {"caution": "breakers", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=3"},
@@ -68,6 +71,7 @@
     },
     "monterey": {
       "launch": {"name": "Monterey Harbor", "kind": "ramp", "url": "https://monterey.gov/your_city_hall/departments/public_works/harbor_and_marina/launch_ramp_and_public_hoist.php"},
+      "parking": {"kind": "pull-through"},
       "shore": {"name": "Monterey Municipal Wharf 2", "kind": "pier"},
       "kayak": {"name": "Monterey Bay Kayaks", "kind": "rental", "url": "https://www.montereybaykayaks.com/monterey-bay.html"},
       "entrance": {"caution": "winter-current", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=12"},
@@ -122,7 +126,8 @@
       "beach": {"name": "Dockweiler State Beach", "url": "https://beaches.lacounty.gov/dockweiler-beach/"}
     },
     "long-beach": {
-      "launch": {"name": "South Shore", "kind": "ramp", "url": "https://longbeach.gov/park/marine/marinas/launch-ramps/"},
+      "launch": {"name": "South Shore", "kind": "ramp", "url": "https://www.longbeach.gov/park/marine/marinas/launch-ramps/"},
+      "parking": {"kind": "overnight"},
       "shore": {"name": "Belmont Pier, Long Beach", "kind": "pier"},
       "kayak": {"name": "Bay Shore", "kind": "launch", "url": "https://www.longbeach.gov/park/marine/beaches-and-amenities/bay-shore/"},
       "entrance": {"caution": "traffic", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C04_WEB.pdf#page=19"},
@@ -131,6 +136,7 @@
     },
     "newport-beach": {
       "launch": {"name": "Newport Dunes", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/997"},
+      "parking": {"kind": "public-lot", "url": "https://newportdunesmarina.com/marina-rates/"},
       "shore": {"name": "Balboa Pier, Newport", "kind": "pier"},
       "kayak": {"name": "Bayside Beach", "kind": "launch", "url": "https://www.ocparks.com/sites/ocparks/files/2022-12/CommunityFlyer_OutriggerCanoeing_OCP_2022.pdf#page=1"},
       "entrance": {"caution": "traffic", "url": "https://www.newportbeachca.gov/government/departments/harbor/visiting-vessels?NavID=20286"},
@@ -148,7 +154,7 @@
     },
     "oceanside": {
       "launch": {"name": "Oceanside Harbor", "kind": "ramp", "url": "https://dbw.parks.ca.gov/BoatingFacilities/f/1092"},
-      "parking": {"kind": "trailer"},
+      "parking": {"kind": "day-trailer", "url": "https://www.ci.oceanside.ca.us/government/public-works/harbor/boating-services"},
       "shore": {"name": "Oceanside Harbor Pier", "kind": "pier"},
       "kayak": {"name": "Oceanside Harbor", "kind": "rental", "url": "https://www.ci.oceanside.ca.us/government/public-works/harbor"},
       "entrance": {"caution": "surf", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C04_WEB.pdf#page=11"},

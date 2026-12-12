@@ -13,22 +13,21 @@ import {portWeather, type Ride} from './port-weather.ts';
 import {portPlan} from './port-plan.ts';
 import {ndbcStationURL, tidePredictionURL} from '../../../web/station-label.ts';
 import {targetSpecies} from '../answers/confidence.ts';
-import {resolveSpecies} from '../answers/resolve.ts';
-import {PROTECTED} from '../vision/species.ts';
-import {regionConfig} from '../data/regions.ts';
-import {lookupRules} from '../answers/rules.ts';
-import {addDays, localDate, daysBetween, realDate} from '../answers/time.ts';
+import {jurisdictionFor, regionConfig} from '../data/regions.ts';
+import {rulesFor, type RuleRow} from '../data/records.ts';
+import {isStale, ruleKeys} from '../answers/rules.ts';
+import {addDays, localDate, realDate} from '../answers/time.ts';
 import {portName, portRegion, PORT_IDS} from '../links.ts';
-import {html, layout, copyFor, countLines} from './render.ts';
+import {html, layout, copyFor} from './render.ts';
+import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
 import type {SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
 import type {PageLanguage, RuleState} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
 
-export const PORT_REPORT_DAYS = 14;
+export const PORT_REPORT_DAYS = PAGE_CATCH_DAYS;
 export const PORT_MAX_AGE = 300;          // 08: edge 5 min
 const PAGES = speciesPages.species as Record<string, {names: {en: string; es: string}}>;
-const RELEASE_ONLY = new Set(PROTECTED.filter(p => p.must_release).map(p => p.key));
 const COASTS = coasts.regions as {id: string; name: string; packages: string[]; targets: string[]}[];
 
 /** The ports a page exists for: catalog ports whose region manifest is built (draft regions are not). */
@@ -56,13 +55,21 @@ export function portSpeciesKeys(regionId: string): string[] {
   return out;
 }
 
-/** Today's season state for one species in a region: stale rows are "under review", no row "check the rules". */
-export async function ruleState(db: D1Database, region: string, key: string, date: string, now: number): Promise<RuleState> {
-  const rows = await lookupRules(db, {region, speciesKey: key, now});
-  const own = rows.filter(r => r.applies_as === 'species');
-  const applicable = own.length ? own : rows;
+/** Read all season chips together. A species' own rows take precedence over
+ * its parent group, independently of what else is shown at the port. */
+export async function portSeasons(db: D1Database, region: string, targets: string[], date: string, now: number): Promise<RuleState[]> {
+  const sets = targets.map(ruleKeys);
+  const keys = [...new Set(sets.flatMap(({species, group}) => [...species, ...group]))];
+  const rows = await rulesFor(db, {keys, region, jurisdiction: jurisdictionFor(region)});
+  return sets.map(({species, group}) => {
+    const own = rows.filter(row => species.includes(row.species_key));
+    return ruleState(own.length ? own : rows.filter(row => group.includes(row.species_key)), date, now);
+  });
+}
+
+function ruleState(applicable: RuleRow[], date: string, now: number): RuleState {
   if (!applicable.length) return 'unknown';
-  if (applicable.some(r => r.stale || !ruleReviewDate(r, date, now) || !realDate(r.review_due))) return 'review';
+  if (applicable.some(r => isStale(r, date) || !ruleReviewDate(r, date, now) || !realDate(r.review_due))) return 'review';
   const seasons = new Set(applicable.map(row => {
     if (row.bag_limit === 0) return false;
     const {season_open: open, season_close: close} = row;
@@ -77,18 +84,10 @@ export async function ruleState(db: D1Database, region: string, key: string, dat
 }
 
 async function recentSpecies(db: D1Database, port: string, date: string, language: PageLanguage) {
-  const {results} = await db.prepare(`SELECT r.counts_json,r.report_date FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id
-      WHERE r.port=? AND r.status='published' AND r.verified=1 AND b.status='verified' AND r.source IN ('text','count-board')
-      AND r.report_date>=? AND r.report_date<=? ORDER BY r.report_date DESC, r.published_at DESC, r.id LIMIT 60`)
-    .bind(port, addDays(date, 1 - PORT_REPORT_DAYS), date).all<{counts_json: string; report_date: string}>();
+  const lines = await pageCatches(db, [port], addDays(date, 1 - PORT_REPORT_DAYS), date);
   const species = new Map<string, {key: string; name: string; age: number}>();
-  for (const report of results) for (const c of countLines(report.counts_json)) {
-    // Intake files individual rockfish under their group. A protected
-    // release cannot be the reason for recommending the group.
-    if (RELEASE_ONLY.has(c.species_key) || RELEASE_ONLY.has(resolveSpecies(c.label)?.key ?? '')) continue;
-    const page = Object.hasOwn(PAGES, c.species_key) ? PAGES[c.species_key] : undefined;
-    if (page && !species.has(c.species_key) && realDate(report.report_date) && [c.kept, c.released].some(n => n !== null && Number.isInteger(n) && n > 0))
-      species.set(c.species_key, {key: c.species_key, name: page.names[language], age: daysBetween(report.report_date, date)});
+  for (const {key, age} of lines) {
+    if (Object.hasOwn(PAGES, key) && !species.has(key)) species.set(key, {key, name: PAGES[key]!.names[language], age});
   }
   return [...species.values()];
 }
@@ -106,7 +105,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const keys = portSpeciesKeys(regionId);
   const [catches, states, weather] = await Promise.all([
     recentSpecies(db, id, date, language),
-    Promise.all(keys.map(key => ruleState(db, regionId, key, date, now))),
+    portSeasons(db, regionId, keys, date, now),
     portWeather(region, id, date, now, deps),
   ]);
   const {blocks, warnings, feels, low, water, next, airF, airAt, comfort, coming, stations} = weather;
@@ -129,16 +128,21 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
     wind ? `${wind} kt` : null, swell && period && period > 0 ? `${swell} ft @ ${period}s` : null];
   const airLabel = airF === null ? '' : ` · ${clock.format(airAt)}${localDate(airAt, timeZone) === date ? '' : ' ' + dayLabel(addDays(date, 1))}`;
   const window = next ? `${hour.format(next.from)}–${hour.format(next.to + 1)}` : null;
+  const rideDetail = wind && swell && period && period > 0 && window ? copy.rideDetail(window, wind, swell, period) : '';
+  const title = rideDetail ? copy.portTitle(name) : copy.portGuideTitle(name);
   const choppier = next?.ride === 'nice' ? weather.remaining.find(b => b.ride === 'rough' || b.ride === 'bumpy') : null;
   const missing = verdict === 'unknown' && !blocks.some(b => b.day) && weather.modelState !== 'held';
   const forecastUrl = weather.forecastZone ? `https://marine.weather.gov/MapClick.php?zoneid=${encodeURIComponent(weather.forecastZone)}` : 'https://www.weather.gov/marine/';
+  const hasHours = blocks.some(b => b.ride !== 'unknown');
+  const hasLaterDays = coming.some(d => d.ride !== 'unknown');
   const lead = warnings.length ? copy.portAdvisory : weather.thunder ? copy.portThunder : !next ? copy.afterHours
     : weather.modelState === 'held' && feels !== 'rough' ? copy.forecastHeld
     : choppier ? copy.bumpierBy(hour.format(choppier.from)) : copy.portFeel[feels];
   const better = feels === 'nice' ? null : coming.find(d => d.ride === 'nice')
     ?? (feels === 'rough' ? coming.find(d => d.ride === 'bumpy') : null);
   const betterName = better && new Intl.DateTimeFormat(locale, {weekday: 'long', timeZone}).format(new Date(`${better.date}T20:00:00Z`));
-  const anySeason = states.some(state => state !== 'unknown');
+  const anySeason = states.some(state => state === 'open' || state === 'closed');
+  const reviewOnly = !anySeason && states.includes('review');
   const list = new Intl.ListFormat(language);
   // Recency applies only to a report from this port and an open season for this species.
   const eligible = catches.filter(c => states[keys.indexOf(c.key)] === 'open' && c.age >= 0 && c.age < PORT_REPORT_DAYS).slice(0, 3);
@@ -152,7 +156,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
     open: [...eligible.map(c => c.key), ...keys.filter((_, i) => states[i] === 'open')]});
 
   const body = html`<header class="adv-title">
-<h1>${copy.portTitle(name)}</h1>
+<h1>${title}</h1>
 <p class="adv-note"><time datetime="${date}">${date}</time> · ${time.format(now)} · ${plan?.scope}</p>
 </header>
 <section class="adv-card adv-today adv-verdict-${verdict}" aria-labelledby="today-title">
@@ -166,13 +170,13 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 <div><strong>${copy.tripIdeaHeading}</strong>${verdict === 'skip' ? '' : plan?.mode}</div>
 ${verdict === 'skip' ? copy.tripSkip(betterName) : plan?.idea ?? copy.tripUnknown}
 </div>
-<section class="adv-card" aria-labelledby="water-title">
+${hasHours ? html`<section class="adv-card" aria-labelledby="water-title">
 <h2 id="water-title">${copy.waterToday}</h2>
 <ul class="adv-port-hours">${blocks.map(b => html`<li class="adv-port-${b.ride}"><span>${hour.format(b.from)}</span><strong>${copy.portRide[b.ride]}</strong></li>`)}</ul>
-</section>
+</section>` : ''}
 <dl class="adv-card adv-port-lines">
 <div class="adv-port-catches"><dt>${copy.caughtHeading}</dt><dd>${catches.length ? copy.recentCatch(list.format(catches.slice(0, 3).map(c => c.name)), name) : copy.reportsNone}</dd></div>
-<div><dt>${copy.feelHeading}</dt><dd>${copy.portFeel[feels]} ${wind && swell && period && period > 0 && window ? copy.rideDetail(window, wind, swell, period) : ''}</dd></div>
+<div><dt>${copy.feelHeading}</dt><dd>${hasHours ? copy.portFeel[feels] : html`<span class="adv-port-unknown">${copy.noHours}</span>`} ${rideDetail}</dd></div>
 <div><dt>${copy.bitingHeading}</dt><dd>${candidate && candidate.age < 7 ? copy.biteHint(list.format(eligible.filter(c => c.age < 7).map(c => c.name))) : copy.bitingUnknown}</dd></div>
 </dl>
 <details class="adv-card adv-evidence">
@@ -198,14 +202,17 @@ ${plan?.evidence}
 </details>
 <section class="adv-card" aria-labelledby="next-days-title">
 <h2 id="next-days-title">${copy.nextDaysHeading}</h2>
-<ul class="adv-port-days">${[{date, ride: feels}, ...coming].map(d => html`<li class="adv-port-${d.ride}"><time datetime="${d.date}">${dayLabel(d.date)}</time><strong>${d.ride === 'unknown' ? copy.portRide.unknown : copy.portVerdict[verdictForRide(d.ride)]}</strong></li>`)}</ul>
-<p>${betterName ? copy.betterDay(betterName) : coming.every(d => d.ride === 'unknown') ? copy.noLaterDays : copy.noBetterDay}</p>
+${feels !== 'unknown' || hasLaterDays ? html`<ul class="adv-port-days">${[{date, ride: feels}, ...coming].map(d => html`<li class="adv-port-${d.ride}"><time datetime="${d.date}">${dayLabel(d.date)}</time><strong>${d.ride === 'unknown' ? copy.portRide.unknown : copy.portVerdict[verdictForRide(d.ride)]}</strong></li>`)}</ul>` : ''}
+<p>${betterName ? copy.betterDay(betterName) : hasLaterDays ? copy.noBetterDay : copy.noLaterDays}</p>
 </section>
 ${plan?.spots}
 <section class="adv-card" aria-labelledby="seasons-title">
 <h2 id="seasons-title">${copy.seasonsHeading}</h2>
-<ul class="adv-seasons">${keys.map((key, i) => html`<li><a href="/species/${key}${lang}#rules">${PAGES[key]!.names[language]}</a> ${anySeason ? html`<span class="adv-state adv-state-${states[i]!}">${copy.ruleState[states[i]!]}</span>` : ''}</li>`)}</ul>
-<p class="adv-note">${anySeason ? copy.seasonsNote : copy.noSeasons} <a href="https://wildlife.ca.gov/OceanSportfishMap">CDFW</a></p>
+<ul class="adv-seasons">${keys.map((key, i) => {
+  const state = states[i]!, label = copy.ruleState[state];
+  return html`<li><a href="/species/${key}${lang}#rules">${PAGES[key]!.names[language]}${reviewOnly ? html`<span class="adv-visually-hidden"> ${label}</span>` : ''}</a> ${anySeason ? html`<span class="adv-state adv-state-${state}">${label}</span>` : ''}</li>`;
+})}</ul>
+<p class="adv-note">${reviewOnly ? html`<strong>${copy.ruleState.review}</strong> · ` : ''}${anySeason ? copy.seasonsNote : copy.noSeasons} <a href="https://wildlife.ca.gov/OceanSportfishMap">CDFW</a></p>
 </section>
 ${plan?.cautions}
 ${plan?.access}
@@ -215,7 +222,7 @@ ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
 <p><a class="adv-button" href="${mapUrl}" data-port-map>${copy.openPortMap(name)}</a></p>
 <p>${advisor ? html`<a class="adv-button" href="/chat.html${lang}">${copy.askFriend}</a>` : copy.askFriendOff}</p>
 </section>`;
-  return layout({language, kind: 'port', path: `/ports/${id}`, title: `${copy.portTitle(name)} · SkipperCast`, description: copy.portDescription(name),
+  return layout({language, kind: 'port', path: `/ports/${id}`, title: `${title} · SkipperCast`, description: copy.portDescription(name, !!rideDetail),
     crumbs: [{name: copy.ports, path: null}, {name, path: `/ports/${id}`}], region: regionId,
     about: {type: 'Place', name, region: region.name ?? regionId, geo: port.match as [number, number]},
     ctaMessage: copy.portCtaMessage(name), noindex: region.status !== 'active' || weather.modelState !== 'fresh' || !blocks.some(block => block.day), advisor, body}, settings);

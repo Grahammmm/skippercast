@@ -362,6 +362,7 @@ class BackupOutputTests(unittest.TestCase):
             CONFIG=fixture.json
             BACKUP_BUCKET=fixture-private
             DEPLOY_SHA=fixture
+            backup=var/d1.sql
             fake_wrangler() {
               printf '%s\\n' 'https://example.invalid/export?signature=DUMMY_ONLY' >&1
               printf '%s\\n' 'https://example.invalid/export?signature=DUMMY_ONLY' >&2

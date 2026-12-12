@@ -173,7 +173,7 @@ test('deploy wiring: the workflow passes CF_ANALYTICS_TOKEN from secrets, and th
   assert.match(deploy, /^ {10}CLOUDFLARE_ACCOUNT_ID: \$\{\{ secrets\.CLOUDFLARE_ACCOUNT_ID \}\}$/m);
   assert.doesNotMatch(workflow, /^ {6}CLOUDFLARE_ACCOUNT_ID:/m);
   const script = readFileSync(new URL('../scripts/cloudflare_deploy.sh', import.meta.url), 'utf8');
-  const python = script.slice(script.indexOf("python3 - <<'PY' > var/cloudflare-secrets.json") + "python3 - <<'PY' > var/cloudflare-secrets.json".length, script.indexOf('\nPY\n')).trim();
+  const python = script.slice(script.indexOf("python3 - <<'PY' > \"$bundle\"") + "python3 - <<'PY' > \"$bundle\"".length, script.indexOf('\nPY\n')).trim();
   const dir = mkdtempSync(join(tmpdir(), 'secrets-'));
   try {
     const file = join(dir, 'secrets.py');
