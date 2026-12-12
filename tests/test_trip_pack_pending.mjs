@@ -20,9 +20,16 @@ const publish = (region, files, pending, reference) => { publishedChartFiles.val
 const PRE = {build: 'b1', v2: {assets: ['/assets/app.js'], static: []}};
 
 class FakeCache {
-  constructor() { this.map = new Map(); }
-  async put(k, r) { this.map.set(String(k?.url ?? k), Buffer.from(await r.arrayBuffer())); }
-  async match(k) { const e = this.map.get(String(k?.url ?? k)); return e && new Response(e); }
+  constructor() { this.map = new Map(); this.headers = new Map(); }
+  async put(k, r) {
+    const key = String(k?.url ?? k);
+    this.map.set(key, Buffer.from(await r.arrayBuffer()));
+    this.headers.set(key, new Headers(r.headers));
+  }
+  async match(k) {
+    const key = String(k?.url ?? k), e = this.map.get(key);
+    return e && new Response(e, {headers: this.headers.get(key)});
+  }
   async keys() { return [...this.map.keys()].map(url => ({url})); }
 }
 class FakeCaches {
@@ -34,13 +41,16 @@ class FakeCaches {
 }
 
 /** Start one real savePack + v2Pack. Returns the pending outcome, every request seen, and `release` for a held /precache.json answer. */
-async function start({initial, hold = false, answers = {}, config = {id: ID}, prior} = {}) {
+async function start({initial, hold = false, answers = {}, config = {id: ID}, prior, recent = []} = {}) {
   const saved = {caches: globalThis.caches, location: globalThis.location, document: globalThis.document, fetch: globalThis.fetch};
   const had = Object.fromEntries(Object.keys(saved).map(k => [k, k in globalThis]));
   const caches = new FakeCaches(), controller = new AbortController(), seen = [];
   let inMore = false;   // savePack's own region-data reads before `more` are not the pack's files
   let release, begin; const started = new Promise(r => { begin = r; });   // `started`: v2Pack has been called and is now waiting
   const gate = new Promise(r => { release = r; });
+  for (const url of recent) await (await caches.open('sc-data')).put(url, new Response('stale chart', {
+    headers: {'X-SC-Saved-At': '2026-10-20T00:00:00Z'},
+  }));
   await (await caches.open(OLD_PACK)).put(PACK_META, new Response('{"old":true}'));
   if (prior) await (await caches.open(OLD_PACK)).put(PACK_META, Response.json({
     schema_version: 1, region_id: ID, saved_at: '2026-10-19T00:00:00Z', v2: {chart_generation: prior.generation, chart_pair: prior},
@@ -172,6 +182,23 @@ test('an ineligible paired refresh preserves the last committed offline pack', a
     const r = await run.finish();
     assert.ok(r.error && oldKept(run), fault);
     assert.deepEqual(run.stored(), [], fault);
+  }
+});
+
+test('a rollback and an explicit empty list do not inherit unlisted files from the session', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const old = SIDE.slice(-2), pair = [...old, ...REFERENCES];
+  const {pins, answers} = publication();
+  answers.pointer = pointer('v1');
+  old.forEach((name, i) => { answers[name] = answers[REFERENCES[i]]; });
+  const recent = [...pair.map(sideUrl), POINTER, sideUrl(REFERENCES[0]) + '?v=stale'];
+  for (const files of [[], old]) {
+    const config = {id: ID, chart_files: files};
+    const run = await start({initial: [ID, pair, false, pins], config, answers, recent});
+    const r = await run.finish();
+    assert.equal(r.error, undefined);
+    const wanted = files.length ? [...old.map(sideUrl), POINTER] : [];
+    assert.deepEqual(recent.filter(url => run.stored().includes(url)), wanted);
   }
 });
 

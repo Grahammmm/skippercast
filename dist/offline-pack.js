@@ -70,11 +70,18 @@ async function pool(items, worker, signal) {
  * (a region's habitat manifest and tiles) stay in `recent`, where the service worker still answers from them;
  * only the ocean phase may put ocean data into a pack, so they are skipped before the cache lookup and body read.
  */
-export async function copyRecent({recent, cache, sessionStart, origin, signal}) {
+export async function copyRecent({recent, cache, sessionStart, origin, signal, chartRegion}) {
   let copied = 0, bytes = 0;
   for (const request of await recent.keys()) {
     if (signal.aborted) break;
     if (isOceanKey(request.url, origin)) continue;
+    // The v2 chart phase stores the declared files and verifies the pointer.
+    // Session copies could otherwise reintroduce an unlisted file on rollback.
+    if (chartRegion) {
+      const {origin: host, pathname} = new URL(request.url);
+      const file = /^\/regions\/([^/]+)\/depth-(?:contours|reference)(?:-overview)?\.geojson$/.exec(pathname);
+      if (host === origin && (file?.[1] === chartRegion || pathname === `/catalog/relief/${chartRegion}.json`)) continue;
+    }
     if (await cache.match(request)) continue;
     const hit = await recent.match(request);
     const at = Date.parse(hit?.headers.get('X-SC-Saved-At') || '');
@@ -129,7 +136,8 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
     // tide and layer requests), copied from the service worker's recent-data cache.
     let copied = 0;
     if (await caches.has('sc-data')) {
-      const result = await copyRecent({recent: await caches.open('sc-data'), cache, sessionStart, origin, signal});
+      const result = await copyRecent({recent: await caches.open('sc-data'), cache, sessionStart, origin, signal,
+        chartRegion: more ? encodeURIComponent(region.id) : undefined});
       bytes += result.bytes; copied = result.copied;
     }
     const layers = chartLayers(document.getElementById('base-map')?.value === 'nautical' ? 'nautical' : 'fishing');
