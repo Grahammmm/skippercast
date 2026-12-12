@@ -177,6 +177,35 @@ dbTest('the two port ratings require local, current inputs and disclose their di
   sql.close();
 });
 
+dbTest('both pages honor an actual review in Pacific time and reject future or malformed reviews', async () => {
+  noCache();
+  const {db, sql} = seed(), env = {...ON, DB: db};
+  const {editRule} = await import('../server/advisor/admin/rules.ts');
+  const at = Date.parse('2026-09-29T01:30:00.000Z'); // Sep 28 at 6:30 pm Pacific.
+  const read = async path => visible(await (await get(path, env)).text());
+  try {
+    pagesDeps.clock = () => at;
+    const id = '1'.repeat(32);
+    // The private California dataset represents its checked day at midnight UTC.
+    sql.prepare(`UPDATE advisor_rules SET id=?, reviewed_at='2026-09-27T00:00:00.000Z', status='review',
+      import_origin='ca-rules-2026', updated_by='import-rules' WHERE id='rule-ling'`).run(id);
+    assert.match(await read('/ports/morro-bay'), /Lingcod Under review/);
+    assert.match(await read('/species/lingcod'), /Lingcod Under review.*Reviewed Sep 27, 2026/);
+    const result = await editRule(db, id, {}, 'test', at);
+    assert.equal(result.status, 'ok');
+    assert.equal(result.rule.reviewed_at, iso(at));
+    const port = await read('/ports/morro-bay'), species = await read('/species/lingcod');
+    assert.match(port, /Lingcod Open today/);
+    assert.match(species, /Reviewed Sep 28, 2026/);
+    assert.doesNotMatch(species, /Lingcod Under review/);
+    for (const value of [iso(at + 1), '2026-02-30T15:00:00.000Z', iso(at) + 'junk']) {
+      sql.prepare('UPDATE advisor_rules SET reviewed_at=? WHERE id=?').run(value, id);
+      assert.match(await read('/ports/morro-bay'), /Lingcod Under review/);
+      assert.match(await read('/species/lingcod'), /Lingcod Under review/);
+    }
+  } finally { pagesDeps.clock = () => NOW; sql.close(); }
+});
+
 dbTest('open labels require valid current reviews and a real season range', async () => {
   const {db, sql} = seed();
   const state = () => ruleState(db, 'morro-bay', 'lingcod', '2026-09-28', NOW);

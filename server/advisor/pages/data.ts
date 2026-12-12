@@ -3,6 +3,7 @@
 // boat or port, the report table and the not-found page.
 import {PAGES_VERSION_KEY} from '../intake/reports.ts';
 import {derivedKey} from '../media.ts';
+import {localDate, realDate} from '../answers/time.ts';
 import {html, layout, countLines, countsText, shortDate, copyFor} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import type {PageCopy, PageLanguage} from '../../../web/advisor/copy.ts';
@@ -13,6 +14,18 @@ import {safeTarget} from '../../fleet/go.ts';
 
 /** What a page read can be given in tests: the feed reader (data/feeds.ts) and the clock. */
 export interface PageDeps {feeds?: (url: string) => Promise<unknown>; clock?: () => number}
+
+/** Rule edits are UTC instants. The California importer encodes a source
+ * calendar date at midnight UTC, so shifting that date west loses a day. */
+export function ruleReviewDate(row: {reviewed_at: string; updated_by?: string; import_origin?: string | null}, today: string, now: number): string | null {
+  const stamp = row.reviewed_at;
+  if (stamp?.length === 10) return realDate(stamp) && stamp <= today ? stamp : null;
+  const at = Date.parse(stamp);
+  if (!Number.isFinite(at) || at > now || new Date(at).toISOString() !== stamp) return null;
+  const date = row.import_origin === 'ca-rules-2026' && row.updated_by === 'import-rules'
+    ? stamp.slice(0, 10) : localDate(at);
+  return date <= today ? date : null;
+}
 
 /** job_state advisor.pages.version (bumped on publish, edit, verification and photo approval), '0' before the first bump. One D1 read. */
 export async function pagesVersion(db: D1Database): Promise<string> {

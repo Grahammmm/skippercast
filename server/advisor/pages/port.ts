@@ -20,7 +20,7 @@ import {addDays, localDate, daysBetween, realDate} from '../answers/time.ts';
 import {portName, portRegion, PORT_IDS} from '../links.ts';
 import {html, layout, copyFor, countLines} from './render.ts';
 import type {SiteSettings} from './render.ts';
-import type {PageDeps} from './data.ts';
+import {ruleReviewDate, type PageDeps} from './data.ts';
 import type {PageLanguage, RuleState} from '../../../web/advisor/copy.ts';
 import type {Env} from '../../env.ts';
 
@@ -61,7 +61,7 @@ export async function ruleState(db: D1Database, region: string, key: string, dat
   const own = rows.filter(r => r.applies_as === 'species');
   const applicable = own.length ? own : rows;
   if (!applicable.length) return 'unknown';
-  if (applicable.some(r => r.stale || !realDate(r.reviewed_at) || r.reviewed_at > date || !realDate(r.review_due))) return 'review';
+  if (applicable.some(r => r.stale || !ruleReviewDate(r, date, now) || !realDate(r.review_due))) return 'review';
   const seasons = new Set(applicable.map(row => {
     if (row.bag_limit === 0) return false;
     const {season_open: open, season_close: close} = row;
