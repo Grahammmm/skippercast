@@ -3,9 +3,8 @@
 // Offline: the committed Morro Bay atlas, synthetic reviewed reefs and a synthetic publication.
 import './helpers/spanish-ready.mjs';   // SC1407-09: the Spanish table, before the Spanish renders
 import assert from 'node:assert/strict';
-import {mkdtemp} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
@@ -174,7 +173,7 @@ test('ranking_es_provenance_not_text_matching: only the sentences the code wrote
 });
 
 async function loadWR() {
-  const out = join(await mkdtemp(join(tmpdir(), 'rank-i18n-')), 'wr.mjs');
+  const out = join(await testDirectory(test, 'rank-i18n-'), 'wr.mjs');
   await build({stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {WhereToLook} from './web/brief/WhereToLook.tsx';
       export {language} from './web/i18n.ts';

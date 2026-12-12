@@ -2,9 +2,9 @@
 // Whole Trip.tsx module, deterministic hooks, installed SSR; synthetic storage only (no browser, cache, network).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp, readFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 import {preparedCatalogue} from './helpers/esbuild-url.mjs';
@@ -51,7 +51,7 @@ async function harness(t, responses) {
     }
     assert.deepEqual(blocked, [], 'no live/network/store access');
   });
-  const dir = await mkdtemp(join(tmpdir(), 'chart-pack-delete-'));
+  const dir = await testDirectory(t, 'chart-pack-delete-');
   const trip = resolve(root, 'web/app/Trip.tsx');
   const result = await build({
     entryPoints: [resolve(inventory, 'entry.mjs')], outfile: resolve(dir, 'trip.mjs'),

@@ -5,8 +5,7 @@
 // shows headline, deck, the lower-exposure line, caveat and local-report line.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -21,7 +20,7 @@ const NOW = new Date('2026-10-08T21:00:00Z');
 let mod;
 async function load() {
   if (mod) return mod;
-  const out = join(await mkdtemp(join(tmpdir(), 'brief-')), 'brief.mjs');
+  const out = join(await testDirectory(test, 'brief-'), 'brief.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export * from './web/brief/Brief.tsx';

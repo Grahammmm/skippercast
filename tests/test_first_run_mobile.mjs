@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -12,7 +11,7 @@ const root = new URL('..', import.meta.url).pathname;
 let app;
 async function load() {
   if (app) return app;
-  const outfile = join(await mkdtemp(join(tmpdir(), 'first-run-mobile-')), 'app.mjs');
+  const outfile = join(await testDirectory(test, 'first-run-mobile-'), 'app.mjs');
   await build({stdin: {resolveDir: root, loader: 'ts', contents: `
     export {App, narrow} from './web/app/App.tsx';
     export {showsFirstRun} from './web/app/Mobile.tsx';

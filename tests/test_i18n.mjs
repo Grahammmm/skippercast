@@ -4,8 +4,8 @@
 import './helpers/spanish-ready.mjs';   // SC1407-09: the Spanish table, before the Spanish renders
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp, mkdir, readFile, writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {testDirectory} from './helpers/test-directory.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -262,7 +262,7 @@ test('the verdict reason (limit and hold) is Spanish and the same sentence on th
 
 test('check_copy.mjs: clean on main, and fails on a gap, an unknown id and a newly added bare literal (positive control)', async () => {
   assert.deepEqual(catalogueProblems(), [], 'main\'s files and catalogue are clean');
-  const root = await mkdtemp(join(tmpdir(), 'i18n-lint-'));
+  const root = await testDirectory(test, 'i18n-lint-');
   const put = async (path, text) => { await mkdir(join(root, path, '..'), {recursive: true}); await writeFile(join(root, path), text); };
   await put('catalog/app/strings.json', JSON.stringify({strings: {'x.ok': {en: 'One', es: 'Uno'}, 'x.gap': {en: 'Two', es: ''}}}));
   await put('web/first-answer.ts', "import {t} from './i18n.ts';\nexport const a = (l) => t('x.ok', l);\n");
@@ -272,7 +272,7 @@ test('check_copy.mjs: clean on main, and fails on a gap, an unknown id and a new
   assert.match(found, /t\('x\.missing'\) is not in catalog/); assert.match(found, /bare literal "Rules due for review today"/);
   await put('web/brief/Brief.tsx', "export const V = () => <p class=\"app-note\">Not translated yet</p>;\n");
   assert.match(catalogueProblems(root).join('\n'), /Brief\.tsx:1 bare literal "Not translated yet"/, 'JSX text counts');
-  assert.deepEqual(catalogueProblems(await mkdtemp(join(tmpdir(), 'i18n-none-'))), [], 'no catalogue, nothing to check');
+  assert.deepEqual(catalogueProblems(await testDirectory(test, 'i18n-none-')), [], 'no catalogue, nothing to check');
 });
 
 const answer = html => /<section class="app-first-answer"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
@@ -280,7 +280,7 @@ const answer = html => /<section class="app-first-answer"[\s\S]*?<\/section>/.ex
 let mod;
 async function load() {
   if (mod) return mod;
-  const out = join(await mkdtemp(join(tmpdir(), 'i18n-')), 'm.mjs');
+  const out = join(await testDirectory(test, 'i18n-'), 'm.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {App, regionInfo} from './web/app/App.tsx';
@@ -352,7 +352,7 @@ const reset = m => { m.regionInfo.value = null; m.dailyFeed.value = null; m.regi
 let wr;
 async function loadWR() {
   if (wr) return wr;
-  const out = join(await mkdtemp(join(tmpdir(), 'i18n-wr-')), 'wr.mjs');
+  const out = join(await testDirectory(test, 'i18n-wr-'), 'wr.mjs');
   await build({
     stdin: {resolveDir: ROOT, loader: 'ts', contents: `
       export {WhereToLook, boatPicks, pickRun, routeWhyText, diveText, screenLine} from './web/brief/WhereToLook.tsx';
@@ -602,7 +602,7 @@ test('language_switch_roundtrip_and_lint: both files are covered, a bare literal
     const used = new Set([...source.matchAll(/\bt\(\s*(['"`])([\w.${}-]+)\1/g)].map(x => x[2]));
     assert.ok([...used].every(id => id.includes('$') || Object.hasOwn(catalogue.strings, id)), `${path}: every id it names is in the catalogue`);
   }
-  const root = await mkdtemp(join(tmpdir(), 'i18n-lint2-'));
+  const root = await testDirectory(test, 'i18n-lint2-');
   const put = async (path, text) => { await mkdir(join(root, path, '..'), {recursive: true}); await writeFile(join(root, path), text); };
   await put('catalog/app/strings.json', JSON.stringify({strings: {'x.ok': {en: 'One', es: 'Uno'}}}));
   for (const path of ['web/brief/WhereToLook.tsx', 'web/brief/Run.tsx']) {
