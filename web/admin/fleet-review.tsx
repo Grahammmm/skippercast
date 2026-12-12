@@ -162,7 +162,16 @@ function FleetReviewCard({review, onDecided}: {review: FleetReview; onDecided: (
           <h3 id={`${idBase}-candidate`}>{COPY.candidate}</h3>
           {Object.keys(candidate).length ? <JsonValue value={candidate} /> : <p class="admin-hint">—</p>}
         </section>
-        <section aria-labelledby={`${idBase}-proposal`}>
+        {review.kind === 'profile-import' ? (
+          <section aria-labelledby={`${idBase}-verify`}>
+            <h3 id={`${idBase}-verify`}>{COPY.profileImportCheck}</h3>
+            <dl class="admin-fields">
+              <Pair label={COPY.profileRun}>{review.run_id ?? '—'}</Pair>
+              <Pair label={COPY.profileVessel}>{review.subject_id}</Pair>
+            </dl>
+            <p class="admin-hint">{COPY.profileImportHelp}</p>
+          </section>
+        ) : <section aria-labelledby={`${idBase}-proposal`}>
           <h3 id={`${idBase}-proposal`}>{COPY.proposal}</h3>
           {proposed && !choices.length ? <p>{proposed === review.subject_id ? COPY.subjectItself : <a href={fleetVesselHref(proposed)}>{proposed}</a>}</p> : null}
           {Object.keys(proposalRest).length ? <JsonValue value={proposalRest} /> : null}
@@ -188,7 +197,7 @@ function FleetReviewCard({review, onDecided}: {review: FleetReview; onDecided: (
                 {typeof c.score === 'number' ? ` · ${score(c.score)}` : ''}</li>)}
             </ul>
           )) : null}
-        </section>
+        </section>}
       </div>
       {review.decision ? <dl class="admin-fields"><Pair label={COPY.decisionLabel}><JsonValue value={review.decision} /></Pair></dl> : null}
       {actions.length ? (

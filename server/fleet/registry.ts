@@ -64,7 +64,7 @@ export const FLEET_ENUMS = {
   priceBasis: ['per-person', 'private'],
   offeringStatus: ['active', 'retired'],
   days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
-  reviewKind: ['merge', 'mmsi', 'class', 'fact-conflict', 'change', 'vanished', 'advisor-link', 'scope'],
+  reviewKind: ['merge', 'mmsi', 'class', 'fact-conflict', 'change', 'vanished', 'advisor-link', 'scope', 'profile-import'],
   changeKind: ['new', 'renamed', 'sold', 'moved', 'vanished', 'returned', 'price', 'schedule', 'mmsi', 'class'],
   runStatus: ['running', 'ok', 'failed', 'partial'],
   sink: ['worker', 'staging'],
@@ -249,6 +249,12 @@ async function validateOp(raw: unknown, index: number, region: string): Promise<
       row = {kind, index, id: s('id'), cols};
       break;
     case 'review.open':
+      if (cols.kind === 'profile-import') {
+        // Only the vessel and the file digest travel with a profile review.
+        const match = /^([0-9a-f]{32})\|([0-9a-f]{64})$/.exec(s('fingerprint'));
+        if (!match || cols.subject_id !== match[1] || cols.candidate_json !== canonicalJson({sha256: match[2]!}) ||
+            cols.proposal_json != null || cols.score != null) fail('profile-import requires the matching vessel and SHA-256 only');
+      }
       cols.id = await derived(await reviewId(s('kind'), s('fingerprint')));
       delete cols.fingerprint;
       row = {kind, index, id: s('id'), cols};

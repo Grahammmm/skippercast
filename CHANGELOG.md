@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fleet admins can confirm or dismiss a proposed profile import for one vessel and one file. The review queue shows the file checksum and keeps the profile itself private.
+
 - Fish Brain (admin preview): the Morro Bay T-piers, Anchor Memorial Park Pier and the Morro Bay jetties can now answer striped bass, cabezon and kelp greenling the way they already answer surfperch and rockfish. Morro Bay SMRMA allows recreational take of finfish north of 35° 19.700' N, and all three are finfish (14 CCR 1.46), but the reviewed list of finfish predated them, so those answers stopped at "touches Morro Bay SMRMA". The three count from the definition's review time (11 Dec, 23:25 UTC), so the served day changes at the next re-freeze and earlier replays keep their answers. A test now fails if a beach or pier offers a fish neither list names. Early, unproven.
 
 - Fish Brain (admin preview): answers for nearshore rockfish, cabezon and kelp greenling from a rocky shore, jetty or breakwater, and the skiff and kayak answers from a launch, now say what the fish eat (the driver card's bait words); a launch answer also gives the card's depth words (for example gopher rockfish mostly 30-120 ft) and, under Details, the measured stomach studies (gopher rockfish caught from boats at Piedras Blancas and Point Buchon). Beach answers already carried their bait with the tide and light advice. Advice only: no answer changes its call. Early, unproven.

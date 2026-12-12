@@ -399,6 +399,24 @@ test('pinned fields survive an upsert; unpinned fields update; a removal request
   } finally { sql.close(); }
 });
 
+test('profile reviews bind the vessel and file digest and keep the file out of the queue', {skip}, async () => {
+  const {sql, db} = database();
+  try {
+    const subject = vid(1), sha256 = sha('synthetic profile'), fingerprint = `${subject}|${sha256}`;
+    const op = {op: 'review.open', kind: 'profile-import', fingerprint, subject_id: subject, candidate_json: {sha256}, opened_at: T0};
+    for (const change of [{subject_id: vid(2)}, {candidate_json: {sha256: sha('other')}}, {candidate_json: {sha256, name: 'Sample'}},
+      {candidate_json: null}, {proposal_json: {name: 'Sample'}}, {fingerprint: subject + '|short'}]) {
+      assert.equal((await post(db, batch([{...op, ...change}]))).status, 400);
+    }
+    assert.equal(count(sql, 'fleet_reviews'), 0);
+    assert.equal((await post(db, batch([op]))).status, 200);
+    const row = sql.prepare('SELECT * FROM fleet_reviews').get();
+    assert.equal(row.id, sha('profile-import|' + fingerprint).slice(0, 32));
+    assert.deepEqual(JSON.parse(row.candidate_json), {sha256});
+    assert.equal(row.proposal_json, null);
+  } finally { sql.close(); }
+});
+
 test('review.open never reopens or edits a decided review; snapshot returns decided reviews', {skip}, async () => {
   const {sql, db} = database();
   try {
