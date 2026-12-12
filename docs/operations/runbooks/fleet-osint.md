@@ -11,7 +11,7 @@
 
 1. **Plan.** `python -m skippercast.fleet plan-agent --region CA --sink worker --run-id <id> --mode full` reads the registry snapshot and writes batch manifests of at most 20 boats (new, stale or incomplete; removal-requested boats are never selected) to `<run dir>/manifests/batch-NNN.json`. A resumed run skips this step and keeps its manifests.
 2. **Research.** `python scripts/fleet/run_osint.py --region CA --run-id <id> --claude <pinned CLI>` runs each pending batch as one headless `claude -p` session with the `charter-osint` agent (`.claude/agents/charter-osint.md`), `FLEET_OSINT_PARALLEL` (default 3) at a time, 60 minutes each. Each session writes `profiles/<vessel_id>.json` and `summaries/<batch_id>.md` in the run directory. A failed batch is retried once; each batch's status goes to `state.json` under `osint`. The whole step stops at 300 minutes (`--deadline-min`, below the job's 360-minute timeout) so Ingest always runs: no batch starts with less than 5 minutes left, a session still running at the deadline is stopped, and the rest stay pending for a resume. A cancelled job (SIGTERM or SIGINT) stops every live session's process group, SIGTERM then SIGKILL after 5 seconds, and starts nothing more, so no `claude` process outlives the job.
-3. **Ingest.** `python -m skippercast.fleet ingest --region CA --sink worker --run-id <id> --profiles <run dir>/profiles` validates every profile (schema, off-limits hosts, MMSI agreement), refuses and lists invalid ones, and writes the rest to the registry as `osint` facts through `/api/fleet/jobs/registry` with a GitHub OIDC token.
+3. **Ingest.** `python -m skippercast.fleet ingest --region CA --sink worker --run-id <id> --profiles <run dir>/profiles` validates each profile, reports invalid files and submits the newest valid file per vessel for fleet admin review. Only confirmed files can supply facts or trips.
 4. **Fail when a batch failed** or the deadline left batches unstarted, after ingesting the batches that finished, so the job is red and the run can be resumed.
 
 | Dispatch input | Default (and the schedule's value) | What |
@@ -35,7 +35,25 @@ Files on the box (`~` is the runner user's home):
 | Agent fetch cache | `<var>/<REGION>/http-cache/agent/` (the manifest's `policy.cache_dir`) |
 | The sessions' Claude config | `<var>/osint/claude-config/` (`CLAUDE_CONFIG_DIR`; created by the runner, no settings, no login) |
 
-All of it is registry data: it stays on the box, never in git, an issue or a PR.
+Keep these files on the box and out of Git, issues and pull requests.
+
+### Review before import
+
+The first ingest lists pending files in the private `profiles-ingest.json`.
+The review queue receives the vessel ID and SHA-256 of the exact file. A
+pending profile leaves contacts, facts, offerings and profile times unchanged.
+
+In **Fleet review**, filter by **Profile import**. Match the run, vessel and
+file checksum to the private report and the original file. Check the sources,
+vessel identity and trip details independently. Verify that every name and
+contact is published for business use. Confirm the file only after those
+checks. Dismiss a file that fails them. The research agent cannot decide.
+
+After review, repeat the ingest step on the same directory. It rechecks
+the schema, citation policy, times, vessel and removal status. Any byte
+change needs a new decision. A dismissed file stays out. Existing checks
+for disputed facts and business email still apply to approved files.
+A staging review has no effect on the Worker registry.
 
 ## First run (owner steps, once)
 

@@ -307,18 +307,114 @@ dbTest('identify_fish: the 06 reply, candidates and rules for the model; only th
   assert.deepEqual((await TOOL_BY_NAME.get('identify_fish').run({media_id: 'someone-else'}, ctx)).result, {error: 'no such photo from this person'});
 });
 
+dbTest('photo tools use a single current attachment, with an explicit choice for that attachment', async () => {
+  const {sql, env, bucket, db} = setup();
+  addMedia(sql, bucket, 'm1');
+  addMedia(sql, bucket, 'm2');
+  const ctx = changes => ({env, db, contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(),
+    message: {id: 'msg', direction: 'in', contact_id: 'c1', body: 'Share this photo', media_json: '["m1"]', ...changes},
+    settings: advisorSettings(env), language: 'en', now: T0, deps: {}});
+  const tool = TOOL_BY_NAME.get('share_angler_photo');
+  for (const change of [{body: 'yes'}, {body: 'identify this photo'}, {body: 'do not share this photo'},
+    {body: 'Share this photo? I am not sure'}, {body: 'share this photo\nno'}, {body: 'post my'}, {body: null},
+    {media_json: null}, {media_json: '['}, {media_json: '["m2"]'}, {media_json: '["m1","m2"]'},
+    {media_json: '["m1",null]'}, {direction: 'out'}, {contact_id: 'c2'}]) {
+    const out = await tool.run({media_id: 'm1', consent: true}, ctx(change));
+    assert.equal(out.actions, undefined, JSON.stringify(change));
+    assert.ok(out.result.error);
+  }
+  for (const consent of [false, undefined, 'true']) {
+    assert.equal((await tool.run({media_id: 'm1', consent}, ctx())).actions, undefined);
+  }
+  const turn = ctx({body: '¡Comparte esta foto!'});
+  const request = {media_id: 'm1', consent: true};
+  assert.equal((await tool.run(request, turn)).actions[0].mediaId, 'm1');
+  assert.equal((await tool.run(request, turn)).actions, undefined, 'one review per message');
+});
+
+dbTest('an attached photo cannot answer an older offer, and only the requested id reaches the review queue', async () => {
+  const {sql, env, bucket} = setup();
+  for (const id of ['earlier', 'current']) addMedia(sql, bucket, id);
+  await say(env, sql, null, {media: ['earlier'], vision: FISH('fish-id-vermilion-high.json')});
+  assert.equal(share(sql).media_id, 'earlier');
+  const use = (id, label) => ({type: 'tool_use', name: 'share_angler_photo', id: label, input: {media_id: id, consent: true}});
+  const chat = [
+    {content: [use('earlier', 'old'), use('current', 'new'), use('current', 'repeat')], stop_reason: 'tool_use', usage: {}},
+    {content: [{type: 'text', text: 'Thanks.'}], stop_reason: 'end_turn', usage: {}},
+  ];
+  const r = await say(env, sql, 'share', {media: ['current'], at: T0 + 60000, chat});
+  assert.equal(media(sql, 'earlier').publish_state, 'private');
+  assert.equal(media(sql, 'current').publish_state, 'queued');
+  assert.deepEqual([share(sql).step, share(sql).media_id], ['credit', 'current']);
+  assert.equal(r.texts.filter(text => /credit/i.test(text)).length, 1);
+  assert.deepEqual(r.calls, ['chat', 'chat']);
+});
+
+for (const [body, intent] of [['HELP', 'help'], ['link', 'upload_link']]) {
+  dbTest(`a new photo with ${body} retires the earlier offer before a later yes`, async () => {
+    const {sql, env, bucket} = setup();
+    addMedia(sql, bucket, 'first');
+    addMedia(sql, bucket, 'second');
+    await say(env, sql, null, {media: ['first'], vision: FISH('fish-id-vermilion-high.json')});
+    assert.equal(share(sql).media_id, 'first');
+    const reply = await say(env, sql, body, {media: ['second'], at: T0 + HOUR});
+    assert.equal(reply.intent, intent);
+    assert.ok(reply.texts.length);
+    assert.deepEqual(reply.calls, []);
+    const afterCommand = share(sql);
+    const later = await say({...env, ANTHROPIC_API_KEY: ''}, sql, 'yes', {at: T0 + 2 * HOUR});
+    assert.equal(media(sql, 'first').publish_state, 'private');
+    assert.equal(media(sql, 'second').publish_state, 'private');
+    assert.equal(afterCommand, null);
+    assert.notEqual(later.intent, 'photo.share');
+    assert.equal(sql.prepare("SELECT COUNT(*) n FROM advisor_reviews WHERE kind='media'").get().n, 0);
+  });
+}
+
+dbTest('a fresh photo offer replaces the first one and a yes applies only to the new photo', async () => {
+  const {sql, env, bucket} = setup();
+  for (const [id, at] of [['first', T0], ['second', T0 + HOUR]]) {
+    addMedia(sql, bucket, id);
+    await say(env, sql, null, {media: [id], at, vision: FISH('fish-id-vermilion-high.json')});
+    assert.equal(share(sql).media_id, id);
+  }
+  await say(env, sql, 'yes', {at: T0 + 2 * HOUR});
+  assert.equal(media(sql, 'first').publish_state, 'private');
+  assert.equal(media(sql, 'second').publish_state, 'queued');
+});
+
+dbTest('an unreadable new attachment also retires the earlier offer', async () => {
+  const {sql, env, bucket} = setup();
+  addMedia(sql, bucket, 'earlier');
+  await say(env, sql, null, {media: ['earlier'], vision: FISH('fish-id-vermilion-high.json')});
+  assert.equal(share(sql).media_id, 'earlier');
+  await say(env, sql, null, {media: ['missing'], at: T0 + HOUR});
+  assert.equal(share(sql), null);
+  assert.equal(media(sql, 'earlier').publish_state, 'private');
+});
+
+dbTest('a share offer cannot be answered before the offer time', async () => {
+  const {sql, env, bucket} = setup();
+  addMedia(sql, bucket, 'later');
+  await say(env, sql, null, {media: ['later'], vision: FISH('fish-id-vermilion-high.json')});
+  assert.equal(await A.readShare(env.DB, 'c1', T0 - 1), null);
+  assert.equal((await A.readShare(env.DB, 'c1', T0 + 24 * HOUR)).media_id, 'later');
+});
+
 dbTest('share_angler_photo: consent true queues and asks the credit; false shares nothing; another contact\'s photo is refused', async () => {
   const {sql, env, bucket, db} = setup();
   addMedia(sql, bucket, 'm1');
   const ctx = {env, contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(), message: {id: 'x'}, deps: {}, db, language: 'es', settings: advisorSettings(env), now: T0};
-  const no = await TOOL_BY_NAME.get('share_angler_photo').run({media_id: 'm1', consent: false}, ctx);
+  const current = (body, id = 'm1') => ({...ctx, message: {...ctx.message, direction: 'in', contact_id: 'c1',
+    body, media_json: JSON.stringify([id])}});
+  const no = await TOOL_BY_NAME.get('share_angler_photo').run({media_id: 'm1', consent: false}, current('No'));
   assert.deepEqual([no.result.shared, no.actions], [false, [{type: 'share_state', state: null}]]);
-  const yes = await TOOL_BY_NAME.get('share_angler_photo').run({media_id: 'm1', consent: true}, ctx);
+  const yes = await TOOL_BY_NAME.get('share_angler_photo').run({media_id: 'm1', consent: true}, current('Comparte esta foto'));
   assert.equal(yes.result.credit_question_sent, true);
   assert.deepEqual(yes.actions.map(x => x.type), ['angler_share', 'review_open', 'share_state', 'send_text']);
   assert.equal(yes.actions.at(-1).text, "¡Gracias! ¿Cómo te damos crédito? Basta con tu nombre, o 'anónimo'.");
   assert.deepEqual(yes.actions[1], {type: 'review_open', kind: 'media', refId: 'm1', reason: 'angler_photo'});
-  assert.deepEqual((await TOOL_BY_NAME.get('share_angler_photo').run({media_id: 'nope', consent: true}, ctx)).result, {error: 'no such photo from this person'});
+  assert.deepEqual((await TOOL_BY_NAME.get('share_angler_photo').run({media_id: 'nope', consent: true}, current('share', 'nope'))).result, {error: 'no such photo from this person'});
   assert.deepEqual(TOOL_BY_NAME.get('share_angler_photo').roles, ['angler']);
 });
 

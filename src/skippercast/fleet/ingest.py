@@ -25,8 +25,8 @@
 - ``ingest --profiles DIR`` (CF-20) ingests the OSINT agent's profiles instead:
   each file is validated (``profile.validate_profile``: schema and policy) and
   must name a vessel of this region; invalid files are refused and listed in
-  ``profiles-ingest.json``, valid ones become ``osint`` facts, offerings and
-  ``fact-conflict`` reviews (``profile_ops``).
+  ``profiles-ingest.json``. Valid files wait for a fleet admin to confirm the
+  vessel and file digest before ``profile_ops`` can emit facts or offerings.
 
 The snapshot comes from the sink: ``Snapshot.from_sqlite`` for the staging
 sink, ``GET /api/fleet/jobs/snapshot`` (paged, OIDC) for the Worker.
@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import asdict
+import hashlib
 import json
 import os
 import stat
@@ -315,11 +316,11 @@ def build_ops(snapshot: Snapshot, candidates: list[Candidate], fact_rows: list[M
 # ---- OSINT profiles (``ingest --profiles DIR``, design section 8, CF-20) ---------------------------
 
 def _read_profile(path: Path, region: str, vessels: Mapping[str, Mapping], off_limits,
-                  now: str) -> tuple[dict | None, list[str]]:
-    """(document, errors): schema and policy (``profile.validate_profile``), its times (valid and not after the
-    run clock ``now``), then the region and the vessel."""
+                  now: str) -> tuple[tuple[dict, str] | None, list[str]]:
+    """Validate the document and hash the same bytes the parser read."""
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+        doc = json.loads(raw.decode("utf-8"))
     except (OSError, ValueError) as error:
         return None, [f"{type(error).__name__}: {error}"[:300]]
     errors = profile.validate_profile(doc, off_limits)  # raises MissingDependency without jsonschema: never unvalidated
@@ -333,7 +334,7 @@ def _read_profile(path: Path, region: str, vessels: Mapping[str, Mapping], off_l
         return None, [f"vessel_id: no vessel {doc['vessel_id']} in the {region} registry"]
     if ops.removal_requested(vessel):
         return None, ["vessel_id: the operator asked for removal; nothing is added"]
-    return doc, []
+    return (doc, hashlib.sha256(raw).hexdigest()), []
 
 
 def profile_ops(snapshot: Snapshot, docs: list[dict], config: ResolverConfig, now: str) -> tuple[list[dict], dict]:
@@ -394,11 +395,10 @@ def profile_ops(snapshot: Snapshot, docs: list[dict], config: ResolverConfig, no
 
 
 def ingest_profiles(ctx: RunContext, sink, profiles: Path | str, load: Loader = load_snapshot, off_limits=None) -> dict:
-    """Validate every ``*.json`` in ``profiles``, refuse and list the invalid ones, and ingest the rest.
+    """Validate files and consider only the newest profile per vessel (profile time, then file name).
 
-    One profile per vessel is ingested: when a directory holds several for one vessel, the latest
-    (``profile.profiled_at``, then file name) wins and the others are listed as skipped. Writes
-    ``profiles-ingest.json`` (files ingested, refused with their errors, skipped) and ``profiles-ops.jsonl``.
+    A pending file contributes only its digest to an admin review. Recheck policy and match
+    the decision to those exact bytes on each run, even on a retry with the same file name.
     """
     folder = Path(profiles)
     if not folder.is_dir():
@@ -409,29 +409,51 @@ def ingest_profiles(ctx: RunContext, sink, profiles: Path | str, load: Loader = 
     refused, skipped, chosen = [], [], {}
     files = sorted(folder.glob("*.json"))
     for path in files:
-        doc, errors = _read_profile(path, ctx.region.id, vessels, hosts, now[:19] + "Z")
-        if doc is None:
+        candidate, errors = _read_profile(path, ctx.region.id, vessels, hosts, now[:19] + "Z")
+        if candidate is None:
             refused.append({"file": path.name, "errors": errors[:50]})
             continue
+        doc, digest = candidate
         key = (profile.profiled_at(doc) or "", path.name)
         kept = chosen.get(doc["vessel_id"])
         if kept is not None:
-            older, newer = sorted([kept, (key, path.name, doc)], key=lambda k: k[0])
+            older, newer = sorted([kept, (key, path.name, doc, digest)], key=lambda k: k[0])
             skipped.append({"file": older[1], "reason": f"a newer profile of the same vessel: {newer[1]}"})
             chosen[doc["vessel_id"]] = newer
         else:
-            chosen[doc["vessel_id"]] = (key, path.name, doc)
-    docs = [entry[2] for _vid, entry in sorted(chosen.items())]
+            chosen[doc["vessel_id"]] = (key, path.name, doc, digest)
+    decisions = {review["id"]: review for review in snapshot.reviews}
+    docs, ingested, pending, requests = [], [], [], []
+    for vid, (_, name, doc, digest) in sorted(chosen.items()):
+        fingerprint = f"{vid}|{digest}"
+        review_id = ops.review_id("profile-import", fingerprint)
+        review = decisions.get(review_id)
+        if review is None:
+            pending.append({"file": name, "vessel_id": vid, "sha256": digest, "review_id": review_id})
+            requests.append({"op": "review.open", "kind": "profile-import", "fingerprint": fingerprint,
+                             "subject_id": vid, "candidate_json": {"sha256": digest}, "opened_at": now})
+            continue
+        decision = review.get("decision")
+        if (review.get("status") == "decided" and review.get("kind") == "profile-import"
+                and review.get("subject_id") == vid and review.get("candidate") == {"sha256": digest}
+                and isinstance(decision, dict) and decision.get("action") == "confirm"):
+            docs.append(doc)
+            ingested.append(name)
+        else:
+            reason = "dismissed" if review.get("status") == "dismissed" else "unconfirmed"
+            skipped.append({"file": name, "reason": f"profile review {reason}"})
     out, info = profile_ops(snapshot, docs, ResolverConfig.from_region(ctx.region), now) if docs else ([], {"held": 0, "skipped": []})
+    out = sorted(out + requests, key=op_sort_key)
+    held = info["held"] + len(pending)
     write_jsonl(ctx.run_dir / "profiles-ops.jsonl", out)
     result = sink.apply(out) if out else {"ops": 0, "changed": 0, "counts": {}}
-    report = {"at": now, "dir": str(folder), "files": len(files), "ingested": sorted(e[1] for e in chosen.values()),
-              "refused": refused, "skipped": skipped, "ops_skipped": info["skipped"], "held": info["held"]}
+    report = {"at": now, "dir": str(folder), "files": len(files), "ingested": sorted(ingested), "pending": pending,
+              "refused": refused, "skipped": skipped, "ops_skipped": info["skipped"], "held": held}
     (ctx.run_dir / "profiles-ingest.json").write_text(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
                                                       encoding="utf-8")
     kinds = {kind: sum(op["op"] == kind for op in out) for kind in ORDER}
-    return {"files": len(files), "ingested": len(chosen), "refused": len(refused), "failed": len(refused),
-            "skipped": len(skipped) + len(info["skipped"]), "held": info["held"], "ops": len(out),
+    return {"files": len(files), "ingested": len(ingested), "pending": len(pending), "refused": len(refused), "failed": len(refused),
+            "skipped": len(skipped) + len(info["skipped"]), "held": held, "ops": len(out),
             "changed": result["changed"], **{kind.replace(".", "_"): n for kind, n in kinds.items() if n}}
 
 

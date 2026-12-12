@@ -57,7 +57,7 @@ import {SKIPPER_FLOWS, boatsForContact, consentState, readFlow, readCrewInvite, 
 // TA-I2: reports (pending confirmation, count text, corrections, the media-only skipper path) and their brief lines.
 import {REPORT_FLOWS, reportBrief} from './intake/reports.ts';
 // TA-I3: an angler's photos (fish ID, the AC-1 share offer and credit).
-import {ANGLER_FLOWS} from './intake/anglers.ts';
+import {ANGLER_FLOWS, readShare} from './intake/anglers.ts';
 // TA-A1: the plain "what's biting" pre-router and the day's answer in the situation brief.
 import {DAILY_FLOWS, storedDaily} from './answers/reports.ts';
 import {capReply, rulesGuard, stripMarkdown} from './reply.ts';
@@ -372,7 +372,16 @@ const SPANISH_COMMANDS = new Set(['alto', 'parar', 'empezar', 'ayuda', 'olvídam
  * reply gets the "continue by text" line every third time (textNudge).
  */
 export async function runTurn(input: EngineInput): Promise<EngineResult> {
-  const result = await answerTurn(input);
+  let result = await answerTurn(input);
+  // Commands, upload links and early exits can bypass the angler flow. A new
+  // attachment supersedes the previous offer or credit question on every turn.
+  // Keep any replacement state the current turn has already requested.
+  const {contact, message, env, now} = input;
+  if (message.direction === 'in' && message.contact_id === contact.id && message.channel !== 'instagram_comment' &&
+      mediaIds(message.media_json).length && !result.actions.some(a => a.type === 'share_state') &&
+      env.DB && await readShare(env.DB, contact.id, now)) {
+    result = {...result, actions: [{type: 'share_state', state: null}, ...result.actions]};
+  }
   return input.message.channel === 'instagram_dm' ? textNudge(input, result) : result;
 }
 
