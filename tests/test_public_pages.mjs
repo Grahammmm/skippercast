@@ -80,16 +80,28 @@ test('advisor-off port and species pages omit advisor affordances; on preserves 
 
 test('search metadata, map and server HTML are localized without stronger claims', async () => {
   const {sql, db} = advisorDatabase();
+  const {planningWeather} = await import('./_port_weather.mjs');
+  pagesDeps.feeds = planningWeather(now).deps.feeds;
   try {
     for (const [id, name, region] of [['morro-bay', 'Morro Bay', 'morro-bay'], ['noyo-harbor', 'Noyo Harbor · Fort Bragg', 'fort-bragg-point-arena']]) {
       for (const lang of ['en', 'es']) {
         const page = await (await get(`/ports/${id}?lang=${lang}`, {...pub, DB: db})).text();
-        const title = lang === 'en' ? `${name} fishing conditions` : `Condiciones de pesca en ${name}`;
+        const hasWeather = id === 'morro-bay';
+        const title = hasWeather ? (lang === 'en' ? `${name} fishing conditions` : `Condiciones de pesca en ${name}`)
+          : (lang === 'en' ? `${name} fishing guide` : `Guía de pesca en ${name}`);
         assert.ok(page.includes(`<title>${title} · SkipperCast</title>`));
         assert.ok(page.includes(`<h1>${title}</h1>`));
         assert.ok(page.includes(lang === 'es' ? 'Sin temporadas locales confirmadas' : 'No current local seasons confirmed'));
         assert.ok(!page.includes('adv-state-unknown'), 'missing rules get one notice instead of identical badges');
-        if (id === 'noyo-harbor') assert.match(page, /name="robots" content="noindex"/);
+        if (!hasWeather) {
+          assert.match(page, /name="robots" content="noindex"/);
+          const lead = page.split('id="today-title"')[1].split('</section>')[0];
+          assert.match(lead, lang === 'es' ? /Sin pronóstico disponible/ : /No forecast available/);
+          assert.doesNotMatch(lead, /Maybe|Tal vez/);
+          assert.ok(lead.includes('https://marine.weather.gov/MapClick.php?zoneid=PZZ455'));
+          assert.doesNotMatch(page, /adv-port-hours|adv-port-days/);
+          assert.match(page, lang === 'es' ? /a cada hora de hoy/ : /rate the ride by hour today/);
+        }
         assert.ok(page.includes(`<link rel="canonical" href="${origin}/ports/${id}${lang === 'es' ? '?lang=es' : ''}">`));
         assert.match(page, /hreflang="en"/); assert.match(page, /hreflang="es"/);
         const center = read('../catalog/home-ports.json').ports.find(p => p.id === id).match;
@@ -98,10 +110,15 @@ test('search metadata, map and server HTML are localized without stronger claims
         assert.ok(page.includes(lang === 'en' ? `Open the ${name} map` : `Abrir el mapa de ${name}`));
         const desc = page.match(/<meta name="description" content="([^"]*)">/)[1];
         assert.doesNotMatch(`${title} ${desc}`, /\b(?:go|confidence|best|bite|biting|hotspot|odds|chance)\b|%|guarantee/i);
-        if (lang === 'en') assert.ok(desc.includes(`Today&#39;s wind and sea conditions, advisories and fishing seasons for ${name}, from the same sources as the SkipperCast map. Updated through the day.`));
+        assert.ok(page.includes(`<meta property="og:title" content="${title} · SkipperCast">`));
+        assert.ok(page.includes(`<meta property="og:description" content="${desc}">`));
+        assert.ok(desc.includes(name));
+        assert.equal(/wind and swell|viento y oleaje/i.test(desc), hasWeather);
+        assert.equal(desc.includes('NOAA'), !hasWeather);
+        assert.doesNotMatch(desc, /Updated through|fishing seasons|temporadas de pesca|durante el día/);
       }
     }
-  } finally { sql.close(); }
+  } finally { pagesDeps.feeds = fresh; sql.close(); }
 });
 
 test('canonical aliases redirect safely, unknowns do not echo, duplicates are rejected', async () => {
@@ -142,6 +159,7 @@ test('an active warning after the last chart block still leads, even with the fo
     const read = async () => (await get('/ports/morro-bay', {...pub, DB: db})).text();
     const page = await read();
     assert.match(page, /adv-port-verdict">Skip<\/strong> There’s a marine advisory/);
+    assert.doesNotMatch(page, /No forecast available/);
     assert.match(page, /Gale Warning/);
     assert.match(page, /2026-09-28.*8:15 PM PDT/);
     pagesDeps.clock = () => Date.parse('2026-09-29T04:15:00Z');

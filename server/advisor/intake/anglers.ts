@@ -62,7 +62,9 @@ export async function readShare(db: D1Database, contactId: string, now: number):
   if (!row) return null;
   try {
     const v = JSON.parse(row.value) as ShareState;
-    if (!v || (v.step !== 'offered' && v.step !== 'credit') || typeof v.media_id !== 'string' || !(now - Date.parse(v.asked_at) <= SHARE_MAX_AGE_MS)) return null;
+    if (!v || (v.step !== 'offered' && v.step !== 'credit') || typeof v.media_id !== 'string') return null;
+    const age = now - Date.parse(v.asked_at);
+    if (!(age >= 0 && age <= SHARE_MAX_AGE_MS)) return null;
     return v;
   } catch { return null; }
 }
@@ -164,6 +166,7 @@ async function mediaTurn(f: FlowContext): Promise<EngineResult | null> {
  */
 export async function anglerFlow(f: FlowContext): Promise<EngineResult | null> {
   if (f.contact.role === 'skipper' || f.contact.role === 'crew') return null;
+  if (f.media.length) return f.text ? null : mediaTurn(f);
   if (f.text) {
     const share = await readShare(f.db, f.contact.id, f.now);
     if (!share) return null;
@@ -188,7 +191,6 @@ export async function anglerFlow(f: FlowContext): Promise<EngineResult | null> {
     f.carry.push({type: 'share_state', state: null});    // anything else: the offer lapses (10 § TA-I3: "else ignore")
     return null;
   }
-  if (f.media.length) return mediaTurn(f);
   return null;
 }
 

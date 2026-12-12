@@ -14,9 +14,9 @@ does not support, a source unavailable or empty; ``discover.json`` ``gaps``)
 makes it ``complete-with-known-gaps`` (``report.json`` ``known_gaps``; the
 ``fleet_runs`` row stays ``ok`` with ``gaps`` in its counts). ``plan-agent
 [--mode full|refresh]`` writes the OSINT agent's batch manifests
-(``fleet.agent``); ``ingest --profiles DIR`` ingests the agent's profiles
-instead of the run's discovery output, and a refused profile makes the step
-``partial``. ``validate-profile`` checks OSINT profiles
+(``fleet.agent``). ``ingest --profiles DIR`` stages profiles for admin review
+and imports confirmed files. A refused profile makes the step ``partial``.
+``validate-profile`` checks OSINT profiles
 (``fleet.profile``), ``coverage-status`` the regions' charter identity
 coverage (``fleet.coverage``), ``confirm add|withdraw|list`` the private
 operator-confirmed identity ledger (``fleet.confirm``), ``report`` writes
@@ -134,7 +134,7 @@ def main(argv=None) -> int:
     parser.add_argument("--run-id", help="resume this run (default: a new run)")
     parser.add_argument("--steps", help=f"run only: a comma-separated subset of {','.join(PIPELINE)}")
     parser.add_argument("--mode", choices=agent.MODES, help="plan-agent only: which vessels to select (default full)")
-    parser.add_argument("--profiles", type=Path, help="ingest only: ingest the OSINT profiles in this directory")
+    parser.add_argument("--profiles", type=Path, help="ingest only: stage profiles for admin review and import confirmed files")
     args = parser.parse_args(argv)
     if args.mode and args.step != "plan-agent":
         parser.error("--mode is a plan-agent option")

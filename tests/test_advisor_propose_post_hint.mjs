@@ -31,18 +31,24 @@ function setup() {
   const env = {TEXT_ADVISOR_ENABLED: 'true', DB: db, ADVISOR_NUMBER: '+180****0100'};
   const media = (id, state = 'private') => sql.prepare(`INSERT INTO advisor_media(id,contact_id,boat_id,kind,mime,bytes,r2_key,sha256,exif_stripped,classification_json,has_person,publish_state,credit,created_at) VALUES(?,'c1','b1','image','image/jpeg',1000,?,'sha',1,NULL,0,?,'Sea Example',?)`)
     .run(id, `advisor/media/c1/${id}.jpg`, state, iso(T0));
-  const ctx = () => ({env, contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(), message: {id: 'in-tool', created_at: iso(T0)}, deps: {}, db,
+  const ctx = (id, body) => ({env, contact: sql.prepare("SELECT * FROM advisor_contacts WHERE id='c1'").get(),
+    message: {id: 'in-tool', created_at: iso(T0), contact_id: 'c1', direction: 'in', body, media_json: JSON.stringify([id])}, deps: {}, db,
     language: 'en', settings: advisorSettings(env), now: T0});
   let n = 0;
-  /** Runs propose_post on a fresh photo in `state` with `hint`; returns the result and its one action. */
-  const run = async (hint, state = 'private') => {
+  const draft = async (hint, state = 'private') => {
     const id = `m${++n}`;
     media(id, state);
-    const out = await proposePost.run(hint === undefined ? {media_id: id} : {media_id: id, hint}, ctx());
+    const words = typeof hint === 'string' && hint ? `Post this photo with caption "${hint}"` : 'Post this photo';
+    const input = {media_id: id};
+    if (hint !== undefined) input.hint = typeof hint === 'string' ? 'different model text' : hint;
+    return {out: await proposePost.run(input, ctx(id, words)), id};
+  };
+  const run = async (hint, state) => {
+    const {out, id} = await draft(hint, state);
     assert.equal(out.actions.length, 1, 'one action (no review: the photo is not classified)');
     return {out, action: out.actions[0], id};
   };
-  return {run};
+  return {run, draft};
 }
 
 dbTest('control, zero-width and bidi characters are dropped from the hint on the media_queue action', async () => {
@@ -58,8 +64,18 @@ dbTest('control, zero-width and bidi characters are dropped from the hint on the
 
 dbTest('spaces, tabs and line breaks still fold to one space', async () => {
   const {run} = setup();
-  assert.equal((await run('two\n\nlines\tand  tabs')).action.hint, 'two lines and tabs');
-  assert.equal((await run('  \r\n lead and trail \t ')).action.hint, 'lead and trail');
+  assert.equal(cleanHint('two\n\nlines\tand  tabs'), 'two lines and tabs');
+  assert.equal(cleanHint('  \r\n lead and trail \t '), 'lead and trail');
+  assert.equal((await run('  two\tlines   and tabs  ')).action.hint, 'two lines and tabs');
+});
+
+dbTest('a multiline, oversized or ambiguous quote is refused instead of taking a model hint', async () => {
+  const {draft} = setup();
+  for (const hint of ['line one\nline two', 'x'.repeat(201), 'left" and "right']) {
+    const {out} = await draft(hint);
+    assert.equal(out.result.drafted, false);
+    assert.equal(out.actions, undefined);
+  }
 });
 
 dbTest('the 200-unit cut never leaves half of an emoji', async () => {
@@ -69,11 +85,13 @@ dbTest('the 200-unit cut never leaves half of an emoji', async () => {
   assert.equal(straddle, 'a'.repeat(199));
   assert.doesNotMatch(straddle, LONE_HIGH);
   // An emoji that fits whole stays; emoji past the cut go whole too.
-  const fits = (await run('a'.repeat(198) + '🐟🐟')).action.hint;
+  const fits = cleanHint('a'.repeat(198) + '🐟🐟');
+  assert.equal((await run('a'.repeat(198) + '🐟')).action.hint, fits);
   assert.equal(fits, 'a'.repeat(198) + '🐟');
   assert.doesNotMatch(fits, LONE_HIGH);
   // Characters removed before the cut do not count toward it.
-  assert.equal((await run('\u200b'.repeat(50) + 'b'.repeat(200))).action.hint, 'b'.repeat(200));
+  assert.equal(cleanHint('\u200b'.repeat(50) + 'b'.repeat(200)), 'b'.repeat(200));
+  assert.equal((await run('\u200b'.repeat(50) + 'b'.repeat(150))).action.hint, 'b'.repeat(150));
   for (let k = 190; k <= 201; k++) assert.doesNotMatch(cleanHint('c'.repeat(k) + '🐟'.repeat(10)), LONE_HIGH, String(k));
 });
 
@@ -92,7 +110,7 @@ dbTest('a plain 200-character hint is unchanged; a queued photo gets the same cl
   const plain = 'Lingcod 28 in, calm seas! '.repeat(8).slice(0, 200);
   assert.equal(plain.length, 200);
   assert.equal((await run(plain)).action.hint, plain);
-  const queued = await run('first\u200b ling\u202e of the\nday', 'queued');
+  const queued = await run('first\u200b ling\u202e of the\tday', 'queued');
   assert.deepEqual(queued.action, {type: 'post_draft', mediaId: queued.id, hint: 'first ling of the day'});
   const queuedLong = await run('d'.repeat(199) + '🐟', 'queued');
   assert.equal(queuedLong.action.type, 'post_draft');

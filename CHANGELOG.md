@@ -14,7 +14,11 @@
 
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
+- Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
+
 - Port pages now suggest a trip for your fishing style. Check local launches, shore access, protected areas and the harbor entrance, then open the map for that port.
+
+- Six more harbors link to parking information. Oceanside now distinguishes the free daytime trailer lot from paid parking by the ramp.
 
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
 
@@ -25,6 +29,8 @@
 - Gated species pages put release guidance first for yelloweye, cowcod, bronzespotted and quillback rockfish. They skip fishing tips, reported locations and group limits for those fish. The rules card now shows recurring February 29 dates correctly.
 
 - Fish guides keep all applicable areas and group pending California rules under dated sources. Provisional numbers and notes stay out of the guide.
+
+- Each species guide shows a monthly Fishing outlook. It explains whether enough survey records exist for that fish. Fish that must be released stay at zero with the release reminder first.
 
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
@@ -634,6 +640,8 @@
 - Trip alerts raise “Missed day-before assessment” only when the trip was saved before its date and its day-before assessment did not go out; a same-day trip, or one whose day-before assessment was delivered, no longer gets a false one (#1174).
 
 - Cambria and San Simeon now have a NOAA coastline and a land-water index in their Chart files, so the Chart can draw that coast and tell land from water; where NOAA served no tile, a point is treated as unknown, never as certified water (#1162).
+
+- To request a photo review in the Text Advisor, attach one photo and say “Share this photo”. Skippers and crew can say “Post this photo” and add the words “with caption” followed by a quoted caption. A new attachment ends an earlier sharing offer.
 
 - The Text Advisor now names target species it did not recognise (and asks what you meant) while still saving the ones it did, instead of silently dropping them (#1164).
 

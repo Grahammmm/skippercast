@@ -46,8 +46,13 @@ def stage_record(stages, stage, generation):
     except (OSError, ValueError) as exc:
         raise ValueError(f'cannot read the stage receipt {path}: {exc}') from exc
     history = doc.get('generation_history') if isinstance(doc, dict) else None
+    # receipts.run_stage writes a map keyed by generation. Older records can
+    # carry a list. Never substitute a newer (unserved) select for the pin.
+    if isinstance(history, dict):
+        history = [history.get(generation)]
     for rec in [doc, *(history if isinstance(history, list) else ())]:
-        if isinstance(rec, dict) and rec.get('generation') == generation:
+        if (isinstance(rec, dict) and rec.get('generation') == generation
+                and rec.get('stage') == stage and rec.get('status') == 'ok'):
             return rec
     return None
 
@@ -130,13 +135,30 @@ def built_zone_tiers(region, out):
         return None
     except (OSError, ValueError) as exc:
         raise ValueError(f'cannot read the zone receipt under {rdir}: {exc}') from exc
+    if (not isinstance(receipt, dict) or receipt.get('status') != 'ok' or receipt.get('region') != region
+            or receipt.get('scope') != 'public' or receipt.get('stage') != 'zone'):
+        raise ValueError(f'{region}: no successful public zone receipt')
     rows = [row for row in receipt.get('outputs') or () if isinstance(row, dict) and row.get('path') == ZONE_DETAIL]
     if len(rows) != 1:
-        return None
-    data = (rdir / ZONE_DETAIL).read_bytes()
+        raise ValueError(f'{region}: zone receipt must attest one detail')
+    detail = rdir / ZONE_DETAIL
+    if detail.resolve(strict=True) != detail.absolute():
+        raise ValueError(f'{region}: zone detail crosses a symlink')
+    data = detail.read_bytes()
     if len(data) != rows[0].get('bytes') or hashlib.sha256(data).hexdigest() != rows[0].get('sha256'):
         raise ValueError(f'{rdir / ZONE_DETAIL} changed since its receipt')
-    return {(f.get('properties') or {}).get('tier') for f in json.loads(data).get('features') or ()}
+    doc = json.loads(data)
+    features = doc.get('features') if isinstance(doc, dict) else None
+    if not isinstance(features, list) or not features:
+        raise ValueError(f'{region}: empty or invalid zone detail')
+    tiers = set()
+    for feature in features:
+        props = feature.get('properties') if isinstance(feature, dict) else None
+        tier = props.get('tier') if isinstance(props, dict) else None
+        if tier not in ('1m-measured', '2m', '5m', 'estimated', 'none'):
+            raise ValueError(f'{region}: missing or unknown zone tier')
+        tiers.add(tier)
+    return tiers
 
 
 def default_survey(region, out):
@@ -155,13 +177,26 @@ def default_survey(region, out):
     return survey
 
 
-def validate(region, out, record, expected=None):
+def fresh_root(out, cfg):
+    """A single new directory on the mounted backup. No recursive mkdir or chmod on exFAT."""
+    root = Path(out)
+    parent = Path(cfg.backup_path) / 'seafloor-data-2'
+    if root.parent != parent or not cfg.is_mount(cfg.backup_path) or parent.resolve(strict=True) != parent:
+        raise ValueError(f'fresh output must be a direct child of mounted {parent}')
+    if os.path.lexists(root):
+        raise ValueError(f'fresh output already exists: {root}')
+    return root
+
+
+def validate(region, out, record, expected=None, *, fresh=False):
     cfg = Config()
     if not REGION_ID.fullmatch(region):
         raise ValueError('invalid region slug')
     if under(record, cfg.forbidden_root) or under(out, cfg.forbidden_root):
         raise ValueError('record or output under forbidden root')
-    if not Path(out).is_dir():
+    if fresh:
+        fresh_root(out, cfg)
+    elif not Path(out).is_dir():
         raise ValueError('output root must already exist')
     parser, args = parse([region, '--out', out, '--through', 'envelope', '--inputs', record])
     digest, pins = load_inputs(args, parser)
@@ -243,7 +278,7 @@ def out_of(argv):
     return None
 
 
-def advance(jobs, region, queue=None, prior_cwds=()):
+def advance(jobs, region, queue=None, prior_cwds=(), *, fresh=False, retry_receipt=None):
     """Queue the next phase. A finished phase's receipt may name one of ``prior_cwds`` (earlier producer
     checkouts of the same chain) instead of this checkout; its argv, owner and rc must still match exactly.
     Stage receipts bind each stage's code digest, not the commit, so the runner reuses unchanged stages."""
@@ -273,6 +308,7 @@ def advance(jobs, region, queue=None, prior_cwds=()):
                 if region in argv and any(Path(arg).name in ('run_region.py', 'region_fine.py') for arg in argv):
                     raise ValueError(f'region job already pending or running: {path.name}')
         completed = []
+        retry = None
         for phase, job in zip(PHASES, jobs):
             stem = f'{prefix}-{phase}.'
             results = []
@@ -290,22 +326,42 @@ def advance(jobs, region, queue=None, prior_cwds=()):
             if results:
                 _, state, path = max(results)
                 result = json.loads(path.read_text())
-                if state == 'failed':
+                if fresh:
+                    raise ValueError(f'fresh output already has a receipt: {path.name}')
+                if state == 'failed' and path.name != retry_receipt:
                     raise ValueError(f'{phase} failed: {path.name}')
-                if (result.get('rc') != 0 or type(result.get('rc')) is not int
-                        or result.get('argv') != job['argv']
+                if (result.get('argv') != job['argv']
                         or result.get('cwd') not in (job['cwd'], *prior_cwds)
                         or result.get('owner') != job['owner']):
+                    raise ValueError(f'{phase} receipt does not match requested job: {path.name}')
+                rc = result.get('rc')
+                if state == 'failed':
+                    if rc != 'lost' and (type(rc) is not int or rc not in (-15, -9, 1, 3)):
+                        raise ValueError(f'{phase} failure is not retryable: {path.name}')
+                    # Only re-submit the failed phase. The driver still holds on
+                    # the stage attempt limit, a changed input or any guard.
+                    retry = phase
+                    completed.append(False)
+                    continue
+                if type(rc) is not int or rc != 0:
                     raise ValueError(f'{phase} receipt does not match requested job: {path.name}')
                 completed.append(True)
             else:
                 completed.append(False)
+        if retry_receipt is not None and (not retry or PHASES[completed.index(False)] != retry):
+            raise ValueError('retry receipt must name the current failed phase')
         if all(completed):
             return 'DONE'
         index = completed.index(False)
         if any(completed[index + 1:]):
             raise ValueError('out-of-order queue receipts')
         phase, job = PHASES[index], jobs[index]
+        if fresh:
+            cfg = Config()
+            root = fresh_root(out_of(job['argv']), cfg)
+            if cfg.free_bytes(cfg.root_path) < cfg.root_floor or cfg.free_bytes(cfg.backup_path) < cfg.backup_floor:
+                raise ValueError('disk floor prevents creating a fresh output')
+            root.mkdir()
         tmpfd, tmp = tempfile.mkstemp(prefix='.fine-', suffix='.tmp', dir=todo)
         try:
             with os.fdopen(tmpfd, 'w') as handle:
@@ -323,6 +379,11 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('region')
     p.add_argument('--out', required=True)
+    start = p.add_mutually_exclusive_group()
+    start.add_argument('--fresh', action='store_true',
+                       help='create a new OUT under the mounted seafloor-data-2 when queueing tiles, once only')
+    start.add_argument('--retry-receipt', metavar='BASENAME',
+                       help='after resolving an interruption or failure, retry only that exact failed queue receipt')
     p.add_argument('--inputs', required=True)
     p.add_argument('--contour-set', choices=('m-v1',),
                    help='request metre contours on every phase, including the first spacing check. '
@@ -348,7 +409,7 @@ def main(argv=None):
     try:
         if not all(os.path.isabs(d) for d in a.prior_cwd):
             raise ValueError('--prior-cwd must be an absolute path')
-        _, args = validate(a.region, out, record)
+        _, args = validate(a.region, out, record, fresh=a.fresh)
         args.node, args.shots_camera = a.node, a.shots_camera
         args.contour_set = a.contour_set
         args.exclude_source = excludes_for(a.region, a.exclude_source, a.keep_source, a.served_out)
@@ -367,7 +428,8 @@ def main(argv=None):
         else:
             if rr.terrain_only(a.region):
                 raise ValueError('terrain-only package does not bind the contour output')
-            print(advance(jobs, a.region, prior_cwds=tuple(a.prior_cwd)))
+            print(advance(jobs, a.region, prior_cwds=tuple(a.prior_cwd), fresh=a.fresh,
+                          retry_receipt=a.retry_receipt))
         return 0
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         print(f'region_fine: refused: {exc}', file=sys.stderr)

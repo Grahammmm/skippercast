@@ -9,6 +9,8 @@ export type ToolAudience = 'angler' | 'skipper' | 'crew' | 'web';
 
 /** What a tool may read. `db` is the same D1 handle; tools treat it as read-only. */
 export interface ToolContext {
+  /** A second tool round cannot queue another review for the same request. */
+  photoActionTaken?: boolean;
   env: Env; contact: AdvisorContactRow; message: AdvisorMessageRow; deps: EngineDeps; db: D1Database;
   language: Language; settings: AdvisorSettings; now: number;
   /** Shared across tool rounds for this single message. */

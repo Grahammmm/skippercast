@@ -494,11 +494,18 @@ def mask_native(values, nodata=None, limit_m=SHALLOW_M):
     return np.where(keep, values, np.float32(NODATA)).astype(np.float32)
 
 
-def overlap_window(ds, bounds, crs, margin=0):
-    """Enclose a bounds window in source cells and intersect it with the actual raster."""
+def overlap_window(ds, bounds, crs, margin=0, *, projections=None):
+    """Project once per CRS pair and halo when given a scratch dict. Intersect each raster separately."""
     from rasterio.warp import transform_bounds
     from rasterio.windows import Window, from_bounds
-    window = from_bounds(*transform_bounds(crs, ds.crs, *bounds, densify_pts=21), transform=ds.transform)
+    bounds = tuple(bounds)
+    key = crs, ds.crs, bounds
+    projected = projections.get(key) if projections is not None else None
+    if projected is None:
+        projected = transform_bounds(crs, ds.crs, *bounds, densify_pts=21)
+        if projections is not None:
+            projections[key] = projected
+    window = from_bounds(*projected, transform=ds.transform)
     col0 = max(0, math.floor(window.col_off) - margin)
     row0 = max(0, math.floor(window.row_off) - margin)
     col1 = min(ds.width, math.ceil(window.col_off + window.width) + margin)
