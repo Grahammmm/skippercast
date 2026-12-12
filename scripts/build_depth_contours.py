@@ -1030,6 +1030,25 @@ def v3_survey_edges(region, view, footprints):
     return features
 
 
+def _spacing_index(rows):
+    """Index short runs of the original segments, retaining each whole line's identity."""
+    from shapely import STRtree, get_coordinates
+
+    # A full coast's bounding box admits thousands of distant neighbours. Share the endpoint
+    # between consecutive runs so the minimum of their distances is the whole-line distance.
+    segments = 64
+    pieces, owners, by_line = [], [], []
+    for j, (_, _, geom) in enumerate(rows):
+        runs = [geom]
+        if len(geom.coords) > segments + 1:
+            xy = get_coordinates(geom)
+            runs = [LineString(xy[k:k + segments + 1]) for k in range(0, len(xy) - 1, segments)]
+        pieces.extend(runs)
+        owners.extend([j] * len(runs))
+        by_line.append(runs)
+    return STRtree(pieces), owners, by_line
+
+
 def metre_spacing(features, footprints=()):
     """Assign the first integer app zoom at which each whole line can stay 3 px apart.
 
@@ -1037,8 +1056,7 @@ def metre_spacing(features, footprints=()):
     Keep existing lines as the camera zooms in; among new lines prefer index,
     then longer lines. Same-depth parts can meet across native tile edges.
     """
-    from shapely import STRtree, transform
-    from shapely.geometry import box
+    from shapely import box, transform
 
     ll = Transformer.from_crs('EPSG:4326', 'EPSG:3857', always_xy=True)
     inverse = Transformer.from_crs('EPSG:3857', 'EPSG:4326', always_xy=True)
@@ -1056,19 +1074,35 @@ def metre_spacing(features, footprints=()):
                 rows.append((i, line, geom))
     order = sorted(range(len(rows)), key=lambda j: (not features[rows[j][0]]['properties']['index'],
                                                     -rows[j][2].length, j))
-    tree = STRtree([geom for _, _, geom in rows])
+    tree, owners, by_line = _spacing_index(rows)
+    pieces = tree.geometries
     depths = [features[i]['properties']['depth_m'] for i, _, _ in rows]
     visible, groups = set(), {}
+
+    def conflict(j, distance):
+        for part in by_line[j]:
+            x, y, X, Y = part.bounds
+            for k in tree.query(box(x - distance, y - distance, X + distance, Y + distance)):
+                other = owners[k]
+                if other in visible and depths[other] != depths[j]:
+                    gap = part.distance(pieces[k])
+                    if gap < distance:
+                        return gap
+        return None
+
+    # A blocking line stays visible. Once that particular gap reaches 3 px, check all
+    # neighbours again, including lines first drawn since the last check.
+    blocked = [math.inf] * len(rows)
     for z in dc.METRE_ZOOMS:
         distance = 3 * EARTH_CIRCUMFERENCE_M / (256 << z)
         for j in order:
-            if j in visible:
+            if j in visible or blocked[j] < distance:
                 continue
-            i, line, geom = rows[j]
-            x, y, X, Y = geom.bounds
-            neighbours = tree.query(box(x - distance, y - distance, X + distance, Y + distance))
-            if any(k in visible and depths[k] != depths[j] and geom.distance(rows[k][2]) < distance for k in neighbours):
+            gap = conflict(j, distance)
+            if gap is not None:
+                blocked[j] = gap
                 continue
+            i, line, _ = rows[j]
             visible.add(j)
             groups.setdefault((i, z), []).append(line)
     return [{**features[i], 'id': f"{features[i]['id']}-z{z}",
