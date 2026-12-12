@@ -34,6 +34,8 @@
 
 - Each species guide shows a monthly Fishing outlook. It explains whether enough survey records exist for that fish. Fish that must be released stay at zero with the release reminder first.
 
+- Port highlights show the fishing area, reporting charter fleet and an annual catch from 2025, with three linked fish guides, strong survey months and local access options.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - At double text size on a narrow phone, the language link and long species names now wrap without making the page scroll sideways.

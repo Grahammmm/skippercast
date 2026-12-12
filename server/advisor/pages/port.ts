@@ -1,7 +1,8 @@
 // GET /ports/<port-id> (docs/plans/text-advisor/08-website.md § Public pages;
 // WH-4, TA-W1): fishing-window conditions and a species-only summary of
 // published, verified first-party reports. No stored Advisor prose, landing
-// feed catches, boat identity, trip-level detail or counts are rendered here.
+// feed catches, boat identity or trip details. Only the annual CDFW area
+// summary has numbers kept, separate from all recent reports.
 import ports from '../../../catalog/home-ports.json' with {type: 'json'};
 import coasts from '../../../catalog/coasts.json' with {type: 'json'};
 import speciesPages from '../../../catalog/advisor/species-pages.json' with {type: 'json'};
@@ -13,6 +14,7 @@ import {portWeather, type Ride} from './port-weather.ts';
 import {portPlan} from './port-plan.ts';
 import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
 import {ndbcStationURL, tidePredictionURL} from '../../../web/station-label.ts';
+import {portHighlights} from './port-highlights.ts';
 import {targetSpecies} from '../answers/confidence.ts';
 import {jurisdictionFor, regionConfig} from '../data/regions.ts';
 import {rulesFor, type RuleRow} from '../data/records.ts';
@@ -135,6 +137,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
   const missing = verdict === 'unknown' && !blocks.some(b => b.day) && weather.modelState !== 'held';
   const forecastUrl = weather.forecastZone ? `https://marine.weather.gov/MapClick.php?zoneid=${encodeURIComponent(weather.forecastZone)}` : 'https://www.weather.gov/marine/';
   const hasHours = blocks.some(b => b.ride !== 'unknown');
+  const highlights = portHighlights(id, language);
   const hasLaterDays = coming.some(d => d.ride !== 'unknown');
   const replaceToday = verdict === 'go' || verdict === 'maybe';
   const hasAdvice = replaceToday || blocks.some(b => b.day) || coming.some(d => d.ride === 'nice' || d.ride === 'bumpy');
@@ -172,6 +175,7 @@ export async function portPage(env: Env, id: string, language: PageLanguage, set
 ${hasAdvice ? html`<p hidden data-port-expired="${replaceToday ? 'replace' : 'keep'}" role="status"><strong class="${replaceToday ? 'adv-port-verdict' : ''}">${tripCopy.expired}</strong> <a href="/ports/${id}?lang=${language}">${tripCopy.recheck}</a></p>` : ''}
 </section>
 <p class="adv-watch-result" hidden data-watch-result data-until="${until}" data-reload="${tripCopy.watchRefresh}">${outlook}</p>
+${highlights?.strip}
 <div data-port-forecast class="adv-outlook-block">
 <dl class="adv-port-ratings">${[fishing, comfort].map((n, i) => html`<div class="${n === null ? 'no-rating' : n < 4 ? 'low-rating' : n < 7 ? 'mid-rating' : 'high-rating'}"><dt>${copy.ratings[i]}</dt><dd>${n ?? '–'}<small>/10</small></dd></div>`)}</dl>
 <dl class="adv-port-facts">${facts.map((value, i) => html`<div><dt>${copy.portFactNames[i]}${i === 2 ? airLabel : ''}</dt><dd>${value ?? '–'}</dd></div>`)}</dl>
@@ -210,6 +214,7 @@ ${weather.limited ? html`<p>${copy.limitedRide}</p>` : ''}
 ${warnings.length ? html`<ul>${warnings.map(w => html`<li>${w.zone} · ${w.event}</li>`)}</ul>` : ''}
 <p>${copy.reportsHeading} · ${addDays(date, 1 - PORT_REPORT_DAYS)} – ${date}</p>
 ${plan?.evidence}
+${highlights?.evidence}
 </details>
 <section data-port-forecast class="adv-card" aria-labelledby="next-days-title">
 <h2 id="next-days-title">${copy.nextDaysHeading}</h2>

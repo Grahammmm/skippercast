@@ -387,6 +387,10 @@ dbTest('the port page renders conditions and seasons, but reports only species f
   assert.doesNotMatch(report, /albacore|bonito|yellowtail|COPY THIS|EXTERNAL|vermilion|45|99|Sep 27/i);
   assert.doesNotMatch(page, /Sea Example|Gray Example|Gull.s Landing|\/boats\/sea-example|script-boat|<script>alert|m-ok\.jpg/);
   assert.match(text, /Should I go\? Skip There’s a marine advisory/);
+  const strip = page.indexOf('id="highlights-title"');
+  assert.ok(strip > page.indexOf('id="today-title"') && strip < page.indexOf('class="adv-port-ratings"'));
+  assert.ok(strip < page.indexOf('class="adv-outlook-block"'), 'annual facts stay separate from the expiring forecast');
+  assert.match(page.slice(strip), /CDFW · 2025/);
   assert.ok(!page.includes('ports/morro-bay?s=txt'), 'no link back to itself');
   for (const [group, size] of [['hours', 6], ['days', 4]]) {
     const items = page.split('<ul class="adv-port-' + group + '">')[1].split('</ul>')[0];
