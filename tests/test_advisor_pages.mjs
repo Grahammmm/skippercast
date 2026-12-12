@@ -278,7 +278,7 @@ dbTest('a flagged bar hour withholds the boat idea without claiming an official 
   tide.data.station = '9412110';
   sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning'}];
   const warned = await page();
-  assert.match(warned, /adv-port-verdict">Skip<\/strong> There’s a marine advisory/);
+  assert.match(warned, /adv-port-verdict">Skip<\/strong> Today’s forecast includes a gale warning along the coast/);
   assert.match(warned, /entrance could be dangerous around 3 PM/);
 });
 
@@ -422,7 +422,46 @@ dbTest('missing and mixed forecasts get different answers, with warnings first i
     const warning = await lead(url => url.endsWith('intelligence.json') ? null : deps.feeds(url));
     assert.match(warning, language === 'en' ? />Skip</ : />Mejor no</);
     assert.match(warning, /hidden data-port-expired="keep"/, 'keep the warning when the hourly outlook expires');
-    sources['alerts-PZZ670'].data.alerts = [];
+    const gale = language === 'en' ? 'a gale warning offshore' : 'un aviso de vientos muy fuertes mar adentro';
+    assert.ok(later.includes(gale) && warning.includes(gale));
+    // Both zones can carry the same named event at the same time.
+    const coast = sources['alerts-PZZ645'].data;
+    const offshore = sources['alerts-PZZ670'].data;
+    coast.alerts = [...offshore.alerts];
+    const both = (await portPage({DB: db}, 'morro-bay', language, {publicBase: ORIGIN, number: null}, deps)).body;
+    const reason = both.split('id="today-title"')[1].split('</section>')[0];
+    assert.ok(reason.includes(language === 'en' ? 'a gale warning along the coast and offshore' :
+      'un aviso de vientos muy fuertes en la costa y mar adentro'));
+    for (const zone of ['PZZ645', 'PZZ670']) assert.ok(both.includes(zone + ' · Gale Warning'));
+    coast.alerts = [{event: 'Small Craft Advisory', onset: iso(NOW + 600000), headline: 'DO NOT COPY'}];
+    const mixedZones = await lead(deps.feeds);
+    assert.ok(mixedZones.includes(gale) && mixedZones.includes(language === 'en' ?
+      'a small craft advisory along the coast' : 'una advertencia para embarcaciones pequeñas en la costa'));
+    assert.doesNotMatch(mixedZones, /DO NOT COPY|in effect now|vigente ahora/);
+    // One advisory spans both waters, but the warning is offshore only.
+    offshore.alerts.push(...coast.alerts);
+    const shared = await lead(deps.feeds);
+    assert.ok(shared.includes(gale) && shared.includes(language === 'en' ?
+      'a small craft advisory across the area' : 'una advertencia para embarcaciones pequeñas en toda la zona'));
+    // Both types cover the same waters. Name the waters just once.
+    coast.alerts = [...offshore.alerts];
+    const same = await lead(deps.feeds);
+    assert.ok(same.includes(language === 'en' ?
+      'a gale warning and a small craft advisory along the coast and offshore' :
+      'un aviso de vientos muy fuertes y una advertencia para embarcaciones pequeñas en la costa y mar adentro'));
+    assert.doesNotMatch(same, /DO NOT COPY/);
+    coast.alerts = [];
+    offshore.alerts = [{event: 'Gale Watch'}];
+    const watch = await lead(deps.feeds);
+    assert.ok(watch.includes(language === 'en' ? 'a gale watch offshore' : 'una alerta por posibles vientos muy fuertes mar adentro'));
+    assert.doesNotMatch(watch, /gale warning|aviso de vientos/i);
+    offshore.alerts = [{event: 'Special Marine Warning'}];
+    assert.ok((await lead(deps.feeds)).includes(language === 'en' ?
+      'a special marine warning offshore' : 'un aviso marítimo especial mar adentro'));
+    offshore.alerts = [{event: 'Special Marine Notice'}];
+    const other = await lead(deps.feeds);
+    assert.ok(other.includes(language === 'en' ? 'a marine alert offshore' : 'una alerta marina mar adentro'));
+    offshore.alerts = [];
   }
 });
 
@@ -470,7 +509,7 @@ dbTest('the port page renders conditions and seasons, but reports only species f
   assert.match(report, /Skippers reported Rockfish and Lingcod on recent trips out of Morro Bay/i);
   assert.doesNotMatch(report, /albacore|bonito|yellowtail|COPY THIS|EXTERNAL|vermilion|45|99|Sep 27/i);
   assert.doesNotMatch(page, /Sea Example|Gray Example|Gull.s Landing|\/boats\/sea-example|script-boat|<script>alert|m-ok\.jpg/);
-  assert.match(text, /Should I go\? Skip There’s a marine advisory/);
+  assert.match(text, /Should I go\? Skip Today’s forecast includes a small craft advisory along the coast/);
   const strip = page.indexOf('id="highlights-title"');
   assert.ok(strip > page.indexOf('id="today-title"') && strip < page.indexOf('class="adv-port-ratings"'));
   assert.ok(strip < page.indexOf('class="adv-outlook-block"'), 'annual facts stay separate from the expiring forecast');

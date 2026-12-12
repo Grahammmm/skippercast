@@ -158,7 +158,7 @@ test('an active warning after the last chart block still leads, even with the fo
     pagesDeps.clock = () => Date.parse('2026-09-29T03:15:00Z'); // 8:15pm PDT
     const read = async () => (await get('/ports/morro-bay', {...pub, DB: db})).text();
     const page = await read();
-    assert.match(page, /adv-port-verdict">Skip<\/strong> There’s a marine advisory/);
+    assert.match(page, /adv-port-verdict">Skip<\/strong> Today’s forecast includes a gale warning along the coast/);
     assert.doesNotMatch(page, /No forecast available/);
     assert.match(page, /Gale Warning/);
     assert.match(page, /2026-09-28.*8:15 PM PDT/);
@@ -235,7 +235,7 @@ test('a fog forecast rules out Go, the boat run and a good-day reminder for that
       cache.clear();
       sources['alerts-PZZ670'].data.alerts = [{event: 'Gale Warning'}];
       const gale = await read();
-      assert.match(lead(gale), lang === 'en' ? /^Skip<.*marine advisory/ : /^Mejor no<.*aviso/i);
+      assert.match(lead(gale), lang === 'en' ? /^Skip<.*gale warning offshore/ : /^Mejor no<.*aviso de vientos muy fuertes mar adentro/i);
       assert.doesNotMatch(gale, /data-port-run/);
       cache.clear();
       sources['alerts-PZZ670'].data.alerts = [];
@@ -412,7 +412,7 @@ test('a calm winter ride can still be too late for a daylight trip', async () =>
     assert.match(await read(), /adv-port-verdict">Mejor no<\/strong> Ya no queda luz de día/);
     sources['alerts-PZZ645'].data.alerts = [{event: 'Gale Warning', onset: new Date(night).toISOString(), ends: new Date(night + 3600000).toISOString()}];
     const alert = await (await get('/ports/morro-bay', env)).text();
-    assert.match(alert, /adv-port-verdict">Skip<\/strong> There’s a marine advisory/);
+    assert.match(alert, /adv-port-verdict">Skip<\/strong> Today’s forecast includes a gale warning along the coast/);
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; delete globalThis.caches; sql.close(); }
 });
 
