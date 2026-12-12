@@ -8,6 +8,8 @@
 
 - Port pages open the map with the fishing style you chose on this device. The port layout loads only when you visit a port.
 
+- For crew changes, tell the Text Advisor “Add crew” or “Remove crew” and give one number in the same message. In web chat, give your number with your text request or in your next reply within ten minutes.
+
 - Gated port pages show which species verified skippers reported catching, without catch counts, trip details, boat names or photos. They no longer reuse the private Advisor’s daily answer. The page switch stays off.
 
 - Gated species pages link to ports with recent verified skipper reports. They omit catch totals, boats and trip dates, and quieter ports stay visible on busy days. Zero bag limits take precedence over season dates.
