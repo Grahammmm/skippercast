@@ -1,10 +1,14 @@
 """Overlay boundary: only reviewed candidate inputs may replace the Morro credit rows."""
+from copy import deepcopy
+from datetime import date
 from hashlib import sha256
 import json
 
 import pytest
 
-from scripts.relief import morro_sources_overlay as overlay
+from scripts.relief import central_preview_assets, morro_sources_overlay as overlay
+from skippercast import style
+from skippercast.platform import depth_contours as depths
 
 
 STYLE = 'a' * 64
@@ -111,6 +115,100 @@ def test_hash_match_does_not_grant_display_or_science_claim(candidate, capsys, p
     else:
         docs['catalogue']['sources'][0]['survey_year'] = 2022
     assert overlay.main(_args(candidate)) == 2
+    assert expected in capsys.readouterr().err
+    assert not out.exists()
+
+
+@pytest.fixture
+def metric(candidate):
+    docs = candidate[-1]
+    docs['catalogue']['sources'][0].update(needs=['bathymetry'], review_status='approved')
+    bounds = [-121.95, 34.95, -120.55, 35.85]
+    digest = style.digest('contours')
+    docs['pointer'].update(schema='sc-relief-pointer/1', bounds=bounds, style={'contours': digest})
+    detail = _contours(['relief'])
+    p = detail['provenance']
+    p.update(set='m-v1', units='m', contours=digest, bounds=bounds, shelf_limit_m=90, sources_omitted=[])
+    p['sources'][0].update(vertical_datum='NAVD88', sha256='d' * 64)
+    props = dict(source_id='relief', survey_date='unstated', vertical_datum='NAVD88', kind='contour',
+                 tier='metre', minzoom=10, depth_m=5, native_cell_m=1, index=True, estimated=True)
+    detail['features'] = [dict(type='Feature', id='five', properties=props,
+                               geometry=dict(type='LineString', coordinates=[[-121, 35], [-121, 35.1]]))]
+    docs.update(detail=detail, overview=deepcopy(depths.overview_contours(detail)))
+    return candidate
+
+
+def test_pinned_metre_pair_credits_only_the_actual_source(metric, capsys):
+    _, out, page, _ = metric
+    original = page.read_bytes()
+    assert overlay.main(_args(metric)) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt['contour_sources'] == ['relief']
+    rendered = (out / 'sources.html').read_bytes()
+    assert receipt['html_sha256'] == sha256(rendered).hexdigest()
+    morro = rendered.split(b'id="region-morro-bay"')[1].split(b'id="region-elsewhere"')[0]
+    assert b'Credit &amp; relief' in morro and b'Credit &amp; v1' not in morro
+    assert page.read_bytes() == original
+
+
+def test_metre_credits_survive_the_central_review_date_projection(metric, capsys):
+    docs = metric[-1]
+    pointer = docs['pointer']
+    config = {'id': pointer['region'], 'bounds': pointer['bounds']}
+    source = docs['catalogue']['sources'][0]
+    source['reviewed_at'] = '2026-09-01'
+    pair = {band: json.dumps(docs[band]).encode() for band in ('overview', 'detail')}
+    stamped = central_preview_assets.derivatives(config, pointer, {'relief': source}, pair, date(2026, 9, 2))
+    for band in pair:
+        docs[band] = json.loads(stamped[band])
+        assert 'review_expires' in docs[band]['provenance']
+    assert overlay.main(_args(metric)) == 0
+    assert json.loads(capsys.readouterr().out)['contour_sources'] == ['relief']
+
+
+@pytest.mark.parametrize('problem, expected', [
+    ('mixed', 'mixed contour sets'), ('units', 'wrong or held overview'), ('old', 'wrong or held overview'),
+    ('shelf', 'm-v1'), ('feet', 'm-v1'), ('depth', 'm-v1'), ('hold', 'are held'), ('feature-hold', 'are held'),
+    ('shape', 'overview differs'), ('source', 'unlisted source'), ('bounds', 'bounds'),
+    ('unbound', 'not eligible for the reviewed relief release'), ('date', 'survey date'), ('credit', 'catalogue credit'),
+])
+def test_repinning_a_wrong_metre_pair_cannot_grant_credits(metric, capsys, problem, expected):
+    _, out, _, docs = metric
+    if problem == 'mixed':
+        docs['overview'] = _contours(['relief'], overview=True)
+        docs['overview']['provenance']['contours'] = docs['pointer']['style']['contours']
+    elif problem == 'units':
+        docs['overview']['provenance']['units'] = 'ft'
+    elif problem == 'old':
+        docs['overview']['provenance'].update(set='ft-v2', units='ft')
+    elif problem == 'shape':
+        docs['overview']['features'][0]['geometry']['coordinates'][0][1] = 35.01
+    elif problem == 'bounds':
+        docs['pointer']['bounds'] = [-122, 34, -120, 36]
+    elif problem == 'unbound':
+        docs['pointer']['sources'] = [dict(id='other', attribution='Credit & other', survey_dates=['unstated'])]
+    elif problem == 'date':
+        docs['pointer']['sources'][0]['survey_dates'] = ['2020']
+    else:
+        for name in ('overview', 'detail'):
+            p = docs[name]['provenance']
+            feature = docs[name]['features'][0]
+            props = feature['properties']
+            if problem == 'credit':
+                p['sources'][0]['attribution'] = 'Unrelated'
+            elif problem == 'shelf':
+                p['shelf_limit_ft'] = 300
+            elif problem == 'hold':
+                props['publication_held'] = False
+            elif problem == 'feature-hold':
+                feature['publication_held'] = True
+            elif problem == 'source':
+                props['source_id'] = 'other'
+            elif problem == 'depth':
+                props['depth_m'] = 11
+            else:
+                props['depth_ft'] = 15
+    assert overlay.main(_args(metric)) == 2
     assert expected in capsys.readouterr().err
     assert not out.exists()
 

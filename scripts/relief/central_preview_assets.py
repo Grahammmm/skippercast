@@ -52,7 +52,7 @@ def read_identities(path, sha):
 
 
 def derivatives(config, release, catalogue, pair, today: date):
-    """Check each QA-bound ft-v3 band, changing only expiry fields from source-review evidence."""
+    """Check each QA-bound band, changing only expiry fields from source-review evidence."""
     result, features, shared = {}, {}, None
     admitted = {row['id'] for row in release['sources']}
     require(set(pair) == set(BANDS), 'expected complete overview and detail pair')
@@ -72,7 +72,7 @@ def derivatives(config, release, catalogue, pair, today: date):
         expires = depths.review_expires(doc, catalogue)
         require(all(date.fromisoformat(catalogue[sid]['reviewed_at'][:10]) <= today for sid in listed)
                 and today <= date.fromisoformat(expires), 'source review not current')
-        binding = (prov['sources'], prov['sources_omitted'], expires)
+        binding = (prov['set'], prov['sources'], prov['sources_omitted'], expires)
         require(shared is None or shared == binding, 'mixed pair: the bands disagree on source identity')
         shared = binding
         features[band] = {feature['id']: feature for feature in doc['features']}
