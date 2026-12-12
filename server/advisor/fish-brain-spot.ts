@@ -120,7 +120,13 @@ export interface DayHour {t: string; epoch: number; wind_kt: number | null; gust
   /** Wave 2 rn: the wind model run's rain in mm over the hour before `t`, when the day was frozen with it. */
   rain_mm?: number | null;
   /** Wave 2 tl: the wind model run's WMO weather code for the hour, when the day was frozen with it. */
-  wx_code?: number | null}
+  wx_code?: number | null;
+  /** Wave 2 hr: the HRRR 3 km run's wind and gust for the hour (FrozenDay.hrrr), when the run covers it. */
+  hrrr?: {wind_kt: number; gust_kt: number}}
+/** Wave 2 hr (AGE-2378): the daily feed's NOAA HRRR 3 km wind read the day was frozen with (freeze-fish-brain-day.mjs
+ *  hrrrOf): its run, check and retrieval times, last step, and the forecast points read (same coordinates, a sea cell). */
+export interface FrozenHrrr {id: string; name: string | null; url: string | null; run: string; checked_at: string | null; retrieved_at: string | null;
+  last_step: string; points: Record<string, {name: string | null; latitude: number; longitude: number}>}
 export interface WaveSystems {at: string; total_ft: number; unlisted: number; fields: {ft: number; s: number | null; from: number}[]}
 export interface FrozenDay {
   /** `as_of`: the latest of the forecast issue and the day's alert and closure checks; a replay runs as of it. */
@@ -140,6 +146,9 @@ export interface FrozenDay {
   /** Wave 2 cw: the daily feed's NWS coastal waters forecast by zone; advice only, the evaluator never reads it
    *  (fish-brain-marine.ts). Absent in a day frozen before it. */
   cwf?: FrozenCwf;
+  /** Wave 2 hr: the HRRR 3 km wind read; pier, kayak and boat limits read the higher of it and GFS (windCheck). Absent in
+   *  a day frozen before it or from a feed without it. */
+  hrrr?: FrozenHrrr;
 }
 /** Wave 2 m2 (AGE-2378): what 14 CCR 632(b) allows in one protected area, as reviewed, by the area's DS582 short name.
  *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */
@@ -379,6 +388,31 @@ export function thunderCode(day: FrozenDay, point: string, hours: readonly DayHo
   const gap = hours.find(h => !Number.isInteger(h.wx_code));
   if (gap) return {status: 'missing', why: `the frozen forecast has no weather code for ${gap.t.slice(11, 16)} of your trip at the ${point} forecast point: a thunderstorm cannot be ruled out`};
   return {status: 'pass', why: `no thunderstorm in the ${run} weather code through your return`};
+}
+
+/**
+ * Wave 2 hr (AGE-2378): a trip's hours as its wind and gust limits read them: each hour's wind and gust raised to the HRRR
+ * 3 km run's where that is higher (a missing GFS value stays missing, so the gate still fails closed on it), the words the
+ * limit line adds, and `model(k)`, which names the HRRR run when the raised window's highest value is above GFS's. Off
+ * (hours as given, no words) on a day frozen without HRRR. GFS alone, said so, at a point the run was not read for, or
+ * when its retrieval is missing or after the replay time `asOf` (ms).
+ */
+export function windCheck(day: FrozenDay, point: string, hours: readonly DayHour[], asOf: number): {hours: DayHour[]; words: string; model: (k: 'wind_kt' | 'gust_kt') => string} {
+  const x = day.hrrr, none = () => '';
+  if (!x) return {hours: [...hours], words: '', model: none};
+  const run = `the 3 km HRRR (run ${x.run.slice(0, 13).replace('T', ' ')}Z)`;
+  if (!x.points?.[point]) return {hours: [...hours], words: ` (GFS alone: ${run} was not read at this forecast point)`, model: none};
+  if (!checkedBy(x.retrieved_at, asOf)) return {hours: [...hours], words: ` (GFS alone: ${run} was retrieved after the replay time)`, model: none};
+  const up = (a: number | null, b: number) => (a === null ? null : Math.max(a, b));
+  const out = hours.map(h => (h.hrrr ? {...h, wind_kt: up(h.wind_kt, h.hrrr.wind_kt), gust_kt: up(h.gust_kt, h.hrrr.gust_kt)} : h));
+  const last = Date.parse(x.last_step) / 1000, hhmmOf = (h: DayHour) => h.t.slice(11, 16);
+  const gaps = hours.filter(h => !h.hrrr && h.epoch <= last), past = hours.filter(h => !h.hrrr && h.epoch > last);
+  const both = `the higher of GFS and ${run}`;
+  const words = !gaps.length && !past.length ? ` (${both} each hour)`
+    : gaps.length + past.length === hours.length ? ` (GFS alone: ${run} has no value for your hours${past.length ? ', past its last step' : ''})`
+      : ` (${both}; GFS alone at ${[...gaps, ...past].map(hhmmOf).join(', ')}, where the HRRR has no value${past.length ? ' or has ended' : ''})`;
+  const top = (hs: readonly DayHour[], k: 'wind_kt' | 'gust_kt') => Math.max(...hs.map(h => h[k] ?? -Infinity));
+  return {hours: out, words, model: k => (top(out, k) > top(hours, k) ? ` in ${run}` : '')};
 }
 
 /** Status of the zone's alert check and any alert active over [s, e). */
@@ -853,7 +887,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
     return out('skip', ['your paddle speed, paddle range or wind and sea limits could not be read']);
   const speed = req.mode === 'kayak' ? req.paddle_kt : req.speed_kt;
   type Cand = {status: Status; why: string[]; cell: SeaCell; s: number; trip?: NonNullable<SpotResult['trip']>; fish?: [number, number]; ret?: number; gust?: number; wave?: number; period?: number | null;
-    paddle?: NonNullable<SpotResult['paddle']>; bar?: BarCrossing | null; hx?: Unknown | null; wx?: string};
+    paddle?: NonNullable<SpotResult['paddle']>; bar?: BarCrossing | null; hx?: Unknown | null; wx?: string; ww?: string};
   const cands: Cand[] = [];
   const cap = capOf(inp);
   let capped = false;
@@ -888,19 +922,22 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
       if (storm.status === 'hazard') { cands.push({status: 'hazard', why: [storm.why], cell: c, s}); continue; }
       const wxGap = storm.status === 'missing' ? storm.why : null;
       const wx = storm.status === 'pass' ? `; ${storm.why}` : '';
+      // Wave 2 hr: the wind and gust limits read the higher of GFS and the HRRR run each hour it covers (wh); the harbor and
+      // bar checks keep the GFS hours (their wind is read with its direction).
+      const wc = windCheck(inp.day, c.forecast_point, hours, at), wh = wc.hours;
       if (req.mode === 'kayak') {
         const up = epochAt(inp.day, c.forecast_point, s + half), back = epochAt(inp.day, c.forecast_point, ret);
         if (up === null || back === null || sunAltitude(up, c.centre) < SUNRISE_ALT || sunAltitude(back, c.centre) < SUNRISE_ALT) {
           cands.push({status: 'hazard', why: [`this paddle would launch at ${hhmm(s + half)} and be back at ${hhmm(ret)}, outside daylight: the kayak trial answers daylight trips only`], cell: c, s}); continue;
         }
-        if (hours.some(h => h.wind_kt === null || h.wave_ft === null)) { cands.push({status: 'missing', why: ['the forecast has no wind or wave value for part of your paddle'], cell: c, s}); continue; }
-        const wind = Math.max(...hours.map(h => h.wind_kt!)), wave = Math.max(...hours.map(h => h.wave_ft!));
-        const gust = Math.max(wind, ...hours.map(h => h.gust_kt ?? 0));
+        if (wh.some(h => h.wind_kt === null || h.wave_ft === null)) { cands.push({status: 'missing', why: ['the forecast has no wind or wave value for part of your paddle'], cell: c, s}); continue; }
+        const wind = Math.max(...wh.map(h => h.wind_kt!)), wave = Math.max(...wh.map(h => h.wave_ft!));
+        const gust = Math.max(wind, ...wh.map(h => h.gust_kt ?? 0));
         const top = hours.find(h => h.wave_ft === wave)!, period = top.parts.find(p => p.kind === 'swell')?.s ?? null;
-        const by = (lim: number) => hours.find(h => h.wind_kt! >= lim)!.t.slice(11, 16);
-        if (wind >= SCA.wind_kt) { cands.push({status: 'hazard', why: [`sustained wind reaches ${r1(wind)} kt by ${by(SCA.wind_kt)}, Small Craft Advisory strength (${SCA.wind_kt} kt or more): never a kayak trip`], cell: c, s}); continue; }
+        const by = (lim: number) => wh.find(h => h.wind_kt! >= lim)!.t.slice(11, 16);
+        if (wind >= SCA.wind_kt) { cands.push({status: 'hazard', why: [`sustained wind reaches ${r1(wind)} kt${wc.model('wind_kt')} by ${by(SCA.wind_kt)}, Small Craft Advisory strength (${SCA.wind_kt} kt or more): never a kayak trip`], cell: c, s}); continue; }
         if (wave > SCA.seas_ft) { cands.push({status: 'hazard', why: [`offshore seas reach ${r1(wave)} ft during the paddle, Small Craft Advisory strength (above ${SCA.seas_ft} ft): never a kayak trip`], cell: c, s}); continue; }
-        if (wind > req.max_wind_kt) { cands.push({status: 'hazard', why: [`sustained wind reaches ${r1(wind)} kt by ${hours.find(h => h.wind_kt! > req.max_wind_kt)!.t.slice(11, 16)} before you could be back, over your ${req.max_wind_kt} kt limit`], cell: c, s}); continue; }
+        if (wind > req.max_wind_kt) { cands.push({status: 'hazard', why: [`sustained wind reaches ${r1(wind)} kt${wc.model('wind_kt')} by ${wh.find(h => h.wind_kt! > req.max_wind_kt)!.t.slice(11, 16)} before you could be back, over your ${req.max_wind_kt} kt limit`], cell: c, s}); continue; }
         if (wave > req.max_wave_ft) { cands.push({status: 'hazard', why: [`offshore waves reach ${r1(wave)} ft during the paddle, over your ${req.max_wave_ft} ft limit`], cell: c, s}); continue; }
         const bx = barAt(c, s + half, ret);
         if (bx?.band === 'Hazardous') { cands.push({status: 'hazard', why: barHazard(c, bx), cell: c, s}); continue; }
@@ -912,16 +949,16 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
         if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s, bar: bx}); continue; }
         if (hx?.status === 'missing') { cands.push({status: 'missing', why: [...hx.why, fits], cell: c, s}); continue; }
         if (wxGap) { cands.push({status: 'missing', why: [wxGap], cell: c, s}); continue; }
-        cands.push({status: 'pass', why: [], cell: c, s, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null, wx,
+        cands.push({status: 'pass', why: [], cell: c, s, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null, wx, ww: wc.words,
           paddle: {round_trip_nmi: nmi, paddle_min: 2 * leg, max_wind_kt: r1(wind), max_gust_kt: r1(gust), max_wave_ft: r1(wave)}});
         continue;
       }
-      if (hours.some(h => h.gust_kt === null || h.wave_ft === null)) { cands.push({status: 'missing', why: ['the forecast has no gust or wave value for part of your trip'], cell: c, s}); continue; }
-      const gust = Math.max(...hours.map(h => h.gust_kt!)), wave = Math.max(...hours.map(h => h.wave_ft!));
+      if (wh.some(h => h.gust_kt === null || h.wave_ft === null)) { cands.push({status: 'missing', why: ['the forecast has no gust or wave value for part of your trip'], cell: c, s}); continue; }
+      const gust = Math.max(...wh.map(h => h.gust_kt!)), wave = Math.max(...wh.map(h => h.wave_ft!));
       const top = hours.find(h => h.wave_ft === wave)!, period = top.parts.find(p => p.kind === 'swell')?.s ?? null;
       if (gust > req.max_gust_kt) {
-        const when = hours.find(h => h.gust_kt! > req.max_gust_kt)!.t.slice(11, 16);
-        cands.push({status: 'hazard', why: [`gusts reach ${r1(gust)} kt by ${when} before you could be back, over your ${req.max_gust_kt} kt limit`], cell: c, s}); continue;
+        const when = wh.find(h => h.gust_kt! > req.max_gust_kt)!.t.slice(11, 16);
+        cands.push({status: 'hazard', why: [`gusts reach ${r1(gust)} kt${wc.model('gust_kt')} by ${when} before you could be back, over your ${req.max_gust_kt} kt limit`], cell: c, s}); continue;
       }
       if (wave > req.max_wave_ft) { cands.push({status: 'hazard', why: [`offshore waves reach ${r1(wave)} ft during the trip, over your ${req.max_wave_ft} ft limit`], cell: c, s}); continue; }
       const bx = barAt(c, s + half, ret);
@@ -934,7 +971,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
       if (gate.status !== 'pass') { cands.push({status: gate.status, why: gate.why, cell: c, s, bar: bx}); continue; }
       if (hx?.status === 'missing') { cands.push({status: 'missing', why: [...hx.why, fits], cell: c, s}); continue; }
       if (wxGap) { cands.push({status: 'missing', why: [wxGap], cell: c, s}); continue; }
-      cands.push({status: 'pass', why: [], cell: c, s, trip: {...trip, max_gust_kt: r1(gust), max_wave_ft: r1(wave)}, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null, wx});
+      cands.push({status: 'pass', why: [], cell: c, s, trip: {...trip, max_gust_kt: r1(gust), max_wave_ft: r1(wave)}, fish: [fishStart, fishStart + req.fish_min], ret, gust, wave, period, hx: hx?.unknown ?? null, wx, ww: wc.words});
     }
   }
   const search = {checked: cands.length, cap, complete: !capped};
@@ -955,7 +992,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
     const p = best.paddle!;
     return {...out('go', [
       `a ${p.round_trip_nmi} nmi round-trip paddle at ${req.paddle_kt} kt (about ${p.paddle_min} min), inside your ${req.range_nmi} nmi paddle range`,
-      `sustained wind up to ${p.max_wind_kt} kt (gusts ${p.max_gust_kt} kt) through your return by ${hhmm(best.ret!)}, under your ${req.max_wind_kt} kt limit and below Small Craft Advisory strength${best.wx ?? ''}`,
+      `sustained wind up to ${p.max_wind_kt} kt (gusts ${p.max_gust_kt} kt) through your return by ${hhmm(best.ret!)}${best.ww ?? ''}, under your ${req.max_wind_kt} kt limit and below Small Craft Advisory strength${best.wx ?? ''}`,
       `offshore waves up to ${p.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${open}`],
       {habitat: ph, search, unknowns: goUnknowns}),
       instruction: `From ${best.cell.launch_name}, paddle to the public ${best.cell.area} (${best.cell.sector}) and bottom-fish on ${req.date}, ${hhmm(f0)}-${hhmm(f1)} Pacific; be back by ${hhmm(best.ret!)}.`,
@@ -963,7 +1000,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
   }
   return {...out('go', [
     `uses about ${t.fuel_gal} of the ${spendable} gal you can spend (${t.round_trip_nmi} nmi round trip by water), leaving your ${req.reserve_gal} gal reserve`,
-    `gusts up to ${t.max_gust_kt} kt through your return by ${hhmm(best.ret!)}, under your ${req.max_gust_kt} kt limit${best.wx ?? ''}`,
+    `gusts up to ${t.max_gust_kt} kt through your return by ${hhmm(best.ret!)}${best.ww ?? ''}, under your ${req.max_gust_kt} kt limit${best.wx ?? ''}`,
     `offshore waves up to ${t.max_wave_ft} ft${best.period ? ` (${Math.round(best.period)} s swell)` : ''}, under your ${req.max_wave_ft} ft limit; ${open}`],
     {habitat: ph, search, unknowns: goUnknowns}),
     instruction: `From ${best.cell.launch_name}, bottom-fish the public ${best.cell.area} (${best.cell.sector}) on ${req.date}, ${hhmm(f0)}-${hhmm(f1)} Pacific; return by ${hhmm(best.ret!)}.`,
@@ -1061,18 +1098,20 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   if (beach.active) return out('skip', [`${beach.active}: ${pier.kind === 'pier' ? 'NWS says powerful waves may damage piers and jetties' : 'waves can wash over jetties and breakwaters'}`]);
   const pre = [blocking.length ? `this ${structure} touches ${blocking.map(c => c.name).join(', ')}: check where fishing is allowed` : null,
     alerts.unchecked ?? null, beach.unchecked ?? null, rules.missing ?? null].filter((x): x is string => !!x);
-  type Cand = {status: Status; why: string[]; s: number; gust?: number; surf?: number};
+  type Cand = {status: Status; why: string[]; s: number; gust?: number; surf?: number; ww?: string};
   const cands: Cand[] = [];
   const cap = capOf(inp);
   let capped = false;
   for (let s = s1; s + req.fish_min <= e1; s += STEP_MIN) {
     if (cands.length >= cap) { capped = true; break; }
-    const hours = hoursIn(inp.day, point, s, s + req.fish_min);
-    if (!hours) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s}); continue; }
+    const raw = hoursIn(inp.day, point, s, s + req.fish_min);
+    if (!raw) { cands.push({status: 'coverage', why: ['the frozen forecast day does not cover your free time'], s}); continue; }
+    // Wave 2 hr: the gust limit reads the higher of GFS and the HRRR run each hour it covers.
+    const wc = windCheck(inp.day, point, raw, at), hours = wc.hours;
     if (hours.some(h => h.gust_kt === null)) { cands.push({status: 'missing', why: ['the forecast has no gust value for part of your free time'], s}); continue; }
     const gust = Math.max(...hours.map(h => h.gust_kt!));
     if (gust > req.max_gust_kt) {
-      cands.push({status: 'hazard', why: [`gusts reach ${r1(gust)} kt by ${hours.find(h => h.gust_kt! > req.max_gust_kt)!.t.slice(11, 16)}, over your ${req.max_gust_kt} kt limit`], s}); continue;
+      cands.push({status: 'hazard', why: [`gusts reach ${r1(gust)} kt${wc.model('gust_kt')} by ${hours.find(h => h.gust_kt! > req.max_gust_kt)!.t.slice(11, 16)}, over your ${req.max_gust_kt} kt limit`], s}); continue;
     }
     const bounds = surfValid ? hours.map(h => surf.hours.find(x => x?.t === h.t) ?? null) : [];
     if (!surfValid || bounds.some(x => !x || typeof x.max_ft !== 'number' || !Number.isFinite(x.max_ft) || x.max_ft < 0)) {
@@ -1085,7 +1124,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
     // Wave 2 th: the same issue's thunderstorm line for every hour of the window.
     const th = thunderGate(surf, hours);
     if (th.status === 'hazard' || th.status === 'missing') { cands.push({status: th.status, why: [th.why], s}); continue; }
-    cands.push({status: 'pass', why: [], s, gust, surf: top});
+    cands.push({status: 'pass', why: [], s, gust, surf: top, ww: wc.words});
   }
   const search = {checked: cands.length, cap, complete: !capped};
   if (capped) return out('cannot-recommend', [SEARCH_INCOMPLETE(cands.length)], {search});
@@ -1107,7 +1146,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const rain = rainOver(inp.day, point, best.s, end);
   const thunder = thunderGate(surf, hoursIn(inp.day, point, best.s, end) ?? []);
   const goUnknowns = [...unknowns, ...(tw ? [tw.unknown] : []), ...(!rain && rainOn ? [RAIN_GAP] : [])];
-  return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${point} forecast point ${hhmm(best.s)}-${hhmm(end)}, under your ${req.max_gust_kt} kt limit`,
+  return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${point} forecast point ${hhmm(best.s)}-${hhmm(end)}${best.ww ?? ''}, under your ${req.max_gust_kt} kt limit`,
     `${surfWords}${thunder.status === 'pass' ? `; ${thunder.why}` : ''}`,
     pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search, unknowns: goUnknowns, ...(rain ? {rain} : {})}),
     instruction: `Fish from ${pier.name} on ${req.date}, ${hhmm(best.s)}-${hhmm(end)} Pacific${tw?.note ?? ''}.`, window: {start: hhmm(best.s), end: hhmm(end)}, where: {area: pier.name}, evidence: 'insufficient'};

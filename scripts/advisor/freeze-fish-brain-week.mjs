@@ -60,7 +60,8 @@ export function freezeWeek({intelText, dailyText, root = ROOT, systemsText = nul
       + (dates.some(d => d.points && Object.values(d.points).some(p => p.hours.some(h => Object.hasOwn(h, 'rain_mm'))))
         ? ' Rain: rain_mm is the GFS run\'s precipitation in mm over the hour before each hour\'s time, as in freezeDay.' : '')
       + (dates.some(d => d.points && Object.values(d.points).some(p => p.hours.some(h => Object.hasOwn(h, 'wx_code'))))
-        ? ' Weather code: wx_code is the GFS run\'s WMO weather code for each hour, as in freezeDay.' : ''),
+        ? ' Weather code: wx_code is the GFS run\'s WMO weather code for each hour, as in freezeDay.' : '')
+      + (rest.hrrr ? ` HRRR: hrrr is the daily feed's NOAA HRRR 3 km wind and gust (run ${rest.hrrr.run}, last step ${rest.hrrr.last_step}) on the hours it covers, as in freezeDay (its retrieval counts in as_of).` : ''),
     dates,
   };
 }

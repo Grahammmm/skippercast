@@ -43,6 +43,11 @@
 // place's nearer_point is frozen from it exactly as this region's points are. Its GFS and GFS-Wave runs must be the main
 // feed's, so the whole day reads one run. Without it the day is frozen exactly as before and those places are read at
 // their own point.
+//
+// Wave 2 hr (AGE-2378): when the daily feed carries its NOAA HRRR 3 km wind read (sources hrrr-wind, registry D0090) with
+// status ok, each hour the run covers at a forecast point with the same coordinates (a sea cell) keeps the run's wind and
+// gust as `hrrr` (hrrrOf), and the day keeps the run as `hrrr`, so pier, kayak and boat limits can read the higher of the
+// two models. A feed without it freezes exactly as before.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -274,6 +279,46 @@ export function cwfOf(daily) {
   return Object.keys(zones).length ? zones : null;
 }
 
+/** Wave 2 hr: the daily feed's HRRR source (registry D0090), and how far apart two of its steps may be for an hour
+ *  between them to read them (its steps are hourly to 17 h, then 3-hourly to 48 h). */
+export const HRRR_SOURCE = 'hrrr-wind';
+const HRRR_GAP_S = 3 * 3600;
+
+/**
+ * Wave 2 hr (AGE-2378): the daily feed's NOAA HRRR 3 km wind and gust (sources hrrr-wind, one statewide NOMADS read of
+ * one synoptic run) at this region's forecast points, or null when the feed has none ok. A point is read only when the
+ * feed gives the same coordinates and a sea cell (a land cell's wind is over land). Each hour of a read point gets `hrrr`
+ * when the run covers it: the run's wind and gust at that hour, or, between two steps at most 3 h apart, the higher of the
+ * two (so a gust between steps is never under-read). An hour past the run's last step, before its first, or with either
+ * value missing gets none; nor do points not read (nearer points from another feed, a land cell). Mutates `points`.
+ */
+export function hrrrOf(daily, f, points) {
+  const src = daily.sources?.[HRRR_SOURCE], d = src?.data;
+  if (src?.status !== 'ok' || !Number.isFinite(Date.parse(d?.cycle)) || !Array.isArray(d.points)) return null;
+  const read = {};
+  let last = null;
+  for (const name of POINTS) {
+    const rp = f.requested_points.find(p => p[0] === name);
+    const hp = rp && d.points.find(p => p?.cell === 'sea' && num(p.latitude) === rp[1] && num(p.longitude) === rp[2] && Array.isArray(p.hours));
+    if (!hp) continue;
+    const steps = hp.hours.map(h => ({t: Date.parse(h?.time) / 1000, wind: num(h?.wind_kn), gust: num(h?.gust_kn)}))
+      .filter(s => Number.isFinite(s.t)).sort((a, b) => a.t - b.t);
+    if (!steps.length) continue;
+    const top = (a, b, k) => (a[k] === null || b[k] === null ? null : Math.max(a[k], b[k]));
+    for (const h of points[name].hours) {
+      const i = steps.findIndex(s => s.t >= h.epoch), s = steps[i];
+      const [a, b] = !s ? [] : s.t === h.epoch ? [s, s] : i > 0 && s.t - steps[i - 1].t <= HRRR_GAP_S ? [steps[i - 1], s] : [];
+      const wind = a ? top(a, b, 'wind') : null, gust = a ? top(a, b, 'gust') : null;
+      if (wind !== null && gust !== null) h.hrrr = {wind_kt: wind, gust_kt: gust};
+    }
+    read[name] = {name: typeof hp.name === 'string' ? hp.name : null, latitude: rp[1], longitude: rp[2]};
+    last = Math.max(last ?? -Infinity, steps.at(-1).t);
+  }
+  if (!Object.keys(read).length) return null;
+  return {id: HRRR_SOURCE, name: src.name ?? null, url: src.url ?? null, run: iso(Date.parse(d.cycle) / 1000),
+    checked_at: src.checked_at ?? null, retrieved_at: src.data_retrieved_at ?? src.checked_at ?? null, last_step: iso(last), points: read};
+}
+
 /** One forecast point's hours of `date` (local FIRST_HOUR-LAST_HOUR) from an intelligence feed's forecast block `f`:
  *  GFS wind and gust, GFS-Wave total and partitions, and rain and weather code when published. Throws when the point or
  *  its hours are missing ("no <date> hours at <point>" when the run has none for the date). */
@@ -372,13 +417,16 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   const places = closureScreen(features, habitat, [...index.sea, ...(index.pier ?? [])]);
   const sst = sstOf(daily, index);
   const cwf = cwfOf(daily);
+  const hrrr = hrrrOf(daily, f, points);
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
   // Wave 2 wt: the advice-only SST retrieval does not count, so it never moves the evaluator's boundary (MPA definition
   // reviews, alert and surf checks); waterOf shows a retrieval after the as-of as an unknown instead. Wave 2 cw: nor does
   // the advice-only coastal waters forecast's; marineOf shows one issued or retrieved after the as-of as an unknown.
   // Wave 2 np: nor does the --near feed's: its hours are the main feed's GFS and GFS-Wave runs (refused otherwise), so
-  // a Cambria feed published later never moves the boundary that picks the surf issue and alerts in force.
-  const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
+  // a Cambria feed published later never moves the boundary that picks the surf issue and alerts in force. Wave 2 hr:
+  // the HRRR read does count: pier, kayak and boat limits read it, so a replay before its retrieval would read a check
+  // from its future (the evaluator reads GFS alone on a day whose read is dated after its as-of).
+  const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at), hrrr?.retrieved_at]
     .filter(Boolean).map(t => Date.parse(t) / 1000)));
   return {
     schema_version: 1, version: VERSION, region_id: intel.region_id, label: 'early, unproven', date, timezone: TZ,
@@ -389,7 +437,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       + (wxKept ? ' Weather code: wx_code is the same GFS run\'s WMO weather code for each hour as Open-Meteo publishes it (derived from the model\'s cloud, precipitation and convection fields; 95, 96 and 99 are thunderstorms), a model reading, not an NWS forecast.' : '')
       + (sst ? ` Water: sst is the daily feed's satellite sea surface temperature analysis (${sst.name}) for ${sst.sample_at}, every water cell within ${SST_NEAR_KM} km of an index place as [lon, lat, deg C]; the open-coast sea surface of the grid, not the water in a bay, harbour or the surf, nor at depth.` : '')
       + (cwf ? ` Coastal waters: cwf is the daily feed's NWS coastal waters forecast text for ${Object.keys(cwf).join(', ')} as issued (periods, headlines, and the feed's wind, gust and seas numbers read from the text), a forecaster's zone forecast for the waters, not the surf.` : '')
-      + (near ? ` Nearer points: ${near.points.join(', ')} are the same runs' hours at the ${NEAR_REGION} feed's near-shore points (sources.near_intelligence), for the places nearer to them than to this region's points.` : ''),
+      + (near ? ` Nearer points: ${near.points.join(', ')} are the same runs' hours at the ${NEAR_REGION} feed's near-shore points (sources.near_intelligence), for the places nearer to them than to this region's points.` : '')
+      + (hrrr ? ` HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run ${hrrr.run}, last step ${hrrr.last_step}) at the same coordinates' sea cell for ${Object.keys(hrrr.points).join(', ')}: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval counts in as_of.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
@@ -406,6 +455,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     closures: {source: 'CDFW DS582', checked_at: closuresChecked, places, ...stretchScreen(features, habitat, index.shore, places)},
     ...(sst ? {sst} : {}),
     ...(cwf ? {cwf} : {}),
+    ...(hrrr ? {hrrr} : {}),
   };
 }
 
@@ -427,4 +477,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [place, hits] of Object.entries(day.closures.places)) if (hits.length) console.log(`  closure ${place}: ${hits.map(h => `${h.how} ${h.name}`).join(', ')}`);
   console.log(day.sst ? `  sst: ${day.sst.cells.length} cells, analysis ${day.sst.sample_at}` : '  sst: none in the daily feed');
   console.log(day.cwf ? `  cwf: ${Object.values(day.cwf).map(z => `${z.zone} issued ${z.issued_at}, ${z.periods.length} periods`).join('; ')}` : '  cwf: none in the daily feed');
+  console.log(day.hrrr ? `  hrrr: run ${day.hrrr.run} to ${day.hrrr.last_step} at ${Object.keys(day.hrrr.points).join(', ')}` : '  hrrr: none in the daily feed');
 }
