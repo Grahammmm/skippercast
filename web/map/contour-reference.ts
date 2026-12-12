@@ -54,8 +54,11 @@ export function chartOpening(host: HTMLElement): Rect | null {
       else if (c.right >= rect.right) r = Math.min(r, c.left);
     }
   }
-  if (!(b > t && r > l)) return null;
-  return [[l - rect.left, t - rect.top], [r - rect.left, b - rect.top]];
+  // Query only complete, exposed CSS pixels. A half-covered row can intersect
+  // a stroke that leaves no ink in the first fully visible row.
+  const x = Math.ceil(l - rect.left), y = Math.ceil(t - rect.top);
+  const end = Math.floor(r - rect.left), bottom = Math.floor(b - rect.top);
+  return end > x && bottom > y ? [[x, y], [end, bottom]] : null;
 }
 
 /** Check actual index and minor line layers at idle. Never count the wide, transparent pick layer,

@@ -628,7 +628,7 @@ test('only an explicit, complete pair of manifest entries and byte pins enables 
   }
 });
 
-async function pairedChart(t, {transform = d => d, blocked = false, full = true, now = () => Date.parse(TODAY)} = {}) {
+async function pairedChart(t, {transform = d => d, blocked = false, full = true, now = () => Date.parse(TODAY), top = 298} = {}) {
   const {ptr, id, m, ft, pins} = paired();
   globalThis.location = {href: 'https://s.test/map?region=morro-bay'};
   configureStore({v2: true, storage: null}); syncFromURL(location.href);
@@ -639,7 +639,7 @@ async function pairedChart(t, {transform = d => d, blocked = false, full = true,
   let sheet = 587;
   doc.documentElement = {clientWidth: w, clientHeight: h};
   doc.querySelectorAll = () => ['app-top', 'app-sheet'].map((name, i) => ({
-    matches: q => q.includes('.' + name), getBoundingClientRect: () => i ? box(sheet, h) : box(0, 298),
+    matches: q => q.includes('.' + name), getBoundingClientRect: () => i ? box(sheet, h) : box(0, top),
   }));
   // The real chart is padded once. Raising a translated sheet changes neither its size nor its camera.
   const listeners = new Map(), queries = [], calls = [], requests = [], e = {
@@ -650,7 +650,7 @@ async function pairedChart(t, {transform = d => d, blocked = false, full = true,
     rendered(layer, area) {
       assert.ok([DEPTH_LINE, DEPTH_LINE_INDEX].includes(layer), layer);
       queries.push(area);
-      return layer === DEPTH_LINE_INDEX && (area[1][1] > 400 || calls.at(-1)?.set === 'ft-v3' && !blocked) ? 1 : 0;
+      return layer === DEPTH_LINE_INDEX && (area[1][1] > 400 || area[0][1] < 282 || calls.at(-1)?.set === 'ft-v3' && !blocked) ? 1 : 0;
     },
     setOverlay() {}, setData(key, data) { if (key === DEPTH_CONTOURS_SOURCE) calls.push(data); },
   };
@@ -784,6 +784,13 @@ test('a dropped reference preserves the metre chart and follows the same one-min
   clock += 1; event('movestart'); event('idle');
   await settle(() => contourState.value.set === 'ft-v3');
   assert.equal(requests.length, 5);
+});
+
+test('a fractional card edge cannot hide a blank opening under the first complete row', async t => {
+  const {detent, event, queries, settle} = await pairedChart(t, {top: 281.5});
+  event('idle'); detent(365);
+  assert.deepEqual(queries.at(-1), [[0, 282], [390, 365]]);
+  await settle(() => contourState.value.set === 'ft-v3');
 });
 
 const reliefPath = 'catalog/relief/morro-bay.json';
