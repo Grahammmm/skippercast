@@ -329,7 +329,7 @@ test('a cached Go, watch or station value never survives its source cutoff', asy
   const {planningWeather} = await import('./_port_weather.mjs');
   const hour = 3600000, cache = fakeCache(), read = () => get('/ports/morro-bay', env);
   try {
-    for (const field of ['alerts', 'primary', 'second', 'water', 'tides', 'night', 'end']) {
+    for (const delta of [0, 1000]) for (const field of ['alerts', 'primary', 'second', 'water', 'tides', 'night', 'end']) {
       cache.clear();
       const {intel, sources, deps} = planningWeather(now);
       const at = now + 17 * 60000 + (field === 'night' ? 7 * hour : 0);
@@ -351,9 +351,10 @@ test('a cached Go, watch or station value never survives its source cutoff', asy
       const hit = await read();
       assert.equal(hit.headers.get('x-sc-cache'), 'hit', field);
       assert.equal(hit.headers.get('cache-control'), 'public, max-age=3', field);
-      pagesDeps.clock = () => at + 1000;
+      pagesDeps.clock = () => at + delta;
       const expired = await read(), after = await expired.text();
       assert.equal(expired.headers.get('x-sc-cache'), 'miss', field);
+      assert.ok(Number(after.match(/data-until="(\d+)"/)?.[1]) > at + delta, field);
       cache.clear();
       assert.ok(after === await (await read()).text(), field);
       if (field === 'night') assert.match(after, /adv-port-verdict">Skip</);
@@ -386,10 +387,13 @@ test('a held forecast and its local reminder expire when the oldest primary run 
         assert.match(before, lang === 'en' ? /forecast is getting old/ : /pronóstico ya tiene tiempo/);
         assert.match(before, /data-port-expired="replace"/);
         assert.ok(before.includes(`data-until="${drop}"`), primary + ' ' + lang);
-        pagesDeps.clock = () => drop + 1;
-        const after = await (await read()).text();
-        assert.match(after, lang === 'en' ? /No forecast available/ : /Sin pronóstico disponible/);
-        assert.doesNotMatch(after, /forecast is getting old|pronóstico ya tiene tiempo/);
+        for (const delta of [0, 1]) {
+          pagesDeps.clock = () => drop + delta;
+          const after = await (await read()).text();
+          assert.match(after, lang === 'en' ? /No forecast available/ : /Sin pronóstico disponible/);
+          assert.ok(Number(after.match(/data-until="(\d+)"/)?.[1]) > drop + delta);
+          assert.doesNotMatch(after, /forecast is getting old|pronóstico ya tiene tiempo/);
+        }
       }
     }
   } finally { pagesDeps.clock = () => now; pagesDeps.feeds = fresh; sql.close(); }

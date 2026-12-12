@@ -61,6 +61,11 @@ function portAlerts(daily: ExternalJSON, zones: string[], now: number) {
   return {validUntil, checked, checkedAt: checked ? stamp : null, expiredAt, unconfirmed, during, mentions};
 }
 
+// Use the same exclusive deadline as the open page. Keep the shared
+// station check for unreadable and future timestamps.
+const freshForPage = (at: unknown, now: number, limit: number) =>
+  readingState(at, now, limit) === 'fresh' && stationClock(at) + limit > now;
+
 /** Don't turn the region default into a reading for another coast or a failover station. */
 function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: number) {
   const buoy = stations?.nearshore_buoy;
@@ -68,7 +73,7 @@ function waterAt(obs: ExternalJSON, stations: RegionStations | undefined, now: n
   if (buoy && obs?.status === 'ok' && obs.kind === 'observation' && obs.data?.station === buoy &&
       sourceStation(obs, obs.data.station)?.id === buoy && obs.data.units?.WTMP === 'degC' && Array.isArray(obs.data.observations)) {
     for (const row of obs.data.observations) {
-      if (readingState(row?.time, now, STATION_OBSERVATION_STALE_HOURS * HOUR) !== 'fresh' || !Number.isFinite(row.WTMP)) continue;
+      if (!freshForPage(row?.time, now, STATION_OBSERVATION_STALE_HOURS * HOUR) || !Number.isFinite(row.WTMP)) continue;
       const at = stationClock(row.time);
       if (!water || at > water.at) water = {at, value: Math.round(row.WTMP * 1.8 + 32), id: buoy, name: stations.nearshore_buoy_name ?? ''};
     }
@@ -90,7 +95,7 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
   if (!water && buoy && region.conditions_feed) {
     const live = await read(region.conditions_feed).catch(() => null);
     if (live?.region_id === region.id && live.schema_version === 1 &&
-        readingState(live.generated_at, now, STATION_OBSERVATION_STALE_HOURS * HOUR) === 'fresh') {
+        freshForPage(live.generated_at, now, STATION_OBSERVATION_STALE_HOURS * HOUR)) {
       water = waterAt(live.sources?.[`buoy-${buoy}`] ?? live.sources?.diablo, stations, now);
       snapshot = stationClock(live.generated_at);
     }
@@ -98,11 +103,11 @@ async function readings(feed: ExternalJSON, stations: RegionStations | undefined
   let low: {at: number; retrieved: number; id: string; name: string} | null = null;
   const extra = await prediction;
   const limit = STATION_PREDICTION_STALE_HOURS * HOUR;
-  const tides = !local ? primary : readingState(extra?.generated_at, now, limit) === 'fresh' ? extra?.sources?.tides : null;
+  const tides = !local ? primary : freshForPage(extra?.generated_at, now, limit) ? extra?.sources?.tides : null;
   const retrieved = tides?.data_retrieved_at ?? tides?.checked_at;
   const matched = tide && tides?.status === 'ok' && tides.kind === 'prediction' && tides.data?.station === tide &&
       sourceStation(tides, tides.data.station)?.id === tide && tides.data.timezone === 'UTC' && Array.isArray(tides.data.predictions)
-      && readingState(retrieved, now, limit) === 'fresh';
+      && freshForPage(retrieved, now, limit);
   if (tide && matched) {
     for (const row of tides.data.predictions) {
       const at = stationClock(row?.time);
@@ -135,7 +140,7 @@ export async function portWeather(region: Region, port: string, date: string, no
   const forecastZone = waters?.bay ?? waters?.coastal;
   const alerts = portAlerts(daily, zones, now);
   const {checked, checkedAt, expiredAt} = alerts;
-  const clock = forecastClock(intel, now);
+  const clock = forecastClock(intel, now, 'at');
   const conditions = intel && location && clock.state !== 'unusable' ? windowsAt(intel, region, location.id) : null;
   const model = intel?.forecast?.models?.gfs_global;
   const airModel = location && clock.state === 'fresh' && !model?.error && forecastPointsMatch(intel, region) ? model?.data?.[index] : null;
