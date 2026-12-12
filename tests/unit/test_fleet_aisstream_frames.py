@@ -180,7 +180,9 @@ def test_provider_transport_and_cancellation_are_not_swallowed(failure):
         source, connects = source_for(socket, callback)
         with pytest.raises(expected) as caught:
             await anext(source.stream(BBOX))
-        if failure != "provider":
+        if failure == "provider":
+            assert caught.value.args == ("provider error",)
+        else:
             assert caught.value is terminal
         assert socket.closed == len(connects) == 1
         assert len(errors) == int(failure == "callback")

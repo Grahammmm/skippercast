@@ -192,7 +192,7 @@ def _envelope(raw) -> dict:
     if not isinstance(raw, dict):
         raise MalformedMessage("not a JSON object")
     if "error" in raw and "MessageType" not in raw:
-        raise AisstreamError(str(raw["error"])[:200])
+        raise AisstreamError("provider error")
     return raw
 
 
