@@ -637,6 +637,8 @@
 
 - Cambria and San Simeon now have a NOAA coastline and a land-water index in their Chart files, so the Chart can draw that coast and tell land from water; where NOAA served no tile, a point is treated as unknown, never as certified water (#1162).
 
+- To request a photo review in the Text Advisor, attach one photo and say “Share this photo”. Skippers and crew can say “Post this photo” and add the words “with caption” followed by a quoted caption. A new attachment ends an earlier sharing offer.
+
 - The Text Advisor now names target species it did not recognise (and asks what you meant) while still saving the ones it did, instead of silently dropping them (#1164).
 
 - In the map's Terrain 2D and 3D views, the Seafloor entry's Terrain options now say why there are no reefs (the habitat status sentence), list the ranked reefs (up to 12) so you can select one, and add an “Explore a ranked reef” button (#1165).

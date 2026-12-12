@@ -51,7 +51,8 @@ function fixture(t) {
   let seq = 0;
   async function consent(media_id, value) {
     const id = `synthetic-turn-${++seq}`;
-    sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,status,created_at) VALUES(?,?,'in','web','queued',?)").run(id, contactId, at);
+    sql.prepare("INSERT INTO advisor_messages(id,contact_id,direction,channel,body,media_json,status,created_at) VALUES(?,?,'in','web',?,?,'queued',?)")
+      .run(id, contactId, value ? 'Share this photo' : 'Do not share', JSON.stringify([media_id]), at);
     let reply, acked = false, retried = false;
     const message = {body: {message_id: id}, attempts: 1, ack() { acked = true; }, retry() { retried = true; }};
     await consumeAdvisor({queue: ADVISOR_QUEUE_NAME, messages: [message]}, env, {
