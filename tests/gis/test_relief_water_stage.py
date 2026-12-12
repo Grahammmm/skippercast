@@ -666,8 +666,11 @@ def test_santa_barbara_water_sources_parse():
     assert len(admit) == 10 and substitutes == []
     assert extra['open_east_below_lat'] == 34.048
     rows = {index for cell, index in extra['admit_rows'] if cell == 'N30W120'}
-    assert len(rows) == len(extra['admit_rows']) == 90
+    west = {index for cell, index in extra['admit_rows'] if cell == 'N30W125'}
+    assert len(rows) == 186 and len(west) == 22 and len(extra['admit_rows']) == 208
     assert {330, 370, 484, 836, 839, 840, 841, 842, 843, 1305, 1306, 1307, 1314, 1315, 1316} <= rows
+    # The island north coasts (Santa Cruz 384/493/510/595, Santa Rosa 441/445/561/562, San Miguel 307/427/431).
+    assert {384, 493, 510, 595, 1252} <= rows and {307, 427, 431, 441, 445, 561, 562} <= west
     closures = json.loads((repo_root() / 'regions/santa-barbara-channel/water-closures.json').read_bytes())
     assert closures['region'] == 'santa-barbara-channel'
     assert [row['id'] for row in closures['closures']] == ['edison-canal-north-end']
@@ -693,7 +696,8 @@ def test_san_pedro_orange_county_water_sources_parse():
     assert len(admit) == 21 and 'GC11920' in admit and substitutes == []
     assert extra['open_east_below_lat'] is None
     assert sorted(extra['admit_rows']) == [('N30W120', index) for index in (
-        *range(1, 14), 192, 693, 777, 778, 779, 786, 863, 864, 865, *range(1292, 1297), 1372, 1374)]
+        *range(1, 14), *range(173, 185), *range(186, 191), 192, 193, 690, 691, 692, 693, 777, 778, 779, 786,
+        863, 864, 865, 1026, 1027, 1147, 1195, *range(1292, 1297), 1372, 1374)]
     closures = json.loads((repo_root() / 'regions/san-pedro-orange-county/water-closures.json').read_bytes())
     assert closures['region'] == 'san-pedro-orange-county'
     assert [row['id'] for row in closures['closures']] == [

@@ -1,6 +1,6 @@
 {
   "region": "santa-barbara-channel",
-  "note": "HOLDS S1: use official NOAA shoreline and mark disagreements approximate. Dated NOAA CUSP rows without SOURCE_ID close the shore at Ventura, Channel Islands Harbor, Port Hueneme and Point Mugu and connect the mapped West, Middle and East Anacapa shore segments (USGS and USDA-FSA). Report those rows as approximate. The NOAA coast leaves the east edge at 34.04718 N; south of 34.048 N the edge is open water. The Edison Canal bank lines end open inland at 34.2001 N; water-closures.json closes them (approximate) so Channel Islands Harbor stays ocean.",
+  "note": "HOLDS S1: use official NOAA shoreline and mark disagreements approximate. Dated NOAA CUSP rows without SOURCE_ID close the shore at Ventura, Channel Islands Harbor, Port Hueneme and Point Mugu and connect the mapped West, Middle and East Anacapa shore segments (USGS and USDA-FSA). Report those rows as approximate. The NOAA coast leaves the east edge at 34.04718 N; south of 34.048 N the edge is open water. The Edison Canal bank lines end open inland at 34.2001 N; water-closures.json closes them (approximate) so Channel Islands Harbor stays ocean. AGE-2225 (2026-12-11): the Santa Cruz, Santa Rosa and San Miguel Island north coasts and more Anacapa segments inside the frame (south edge 34.0 N) have only dated NOAA rows without a SOURCE_ID (USGS 2010-2014 and USDA-FSA 2010-2012, HOR_ACC 5-14 m). Without them the island land in the frame joined the ocean (239 km2). These rows are admitted as approximate.",
   "admit_blank_citation_source_ids": [
     "CA1301JA",
     "DM10343",
@@ -15,13 +15,23 @@
   ],
   "admit_noaa_rows": [
     {"cell": "N30W120", "rows": [
-      325, 330, 337, 354, 357, 359, 361, 364, 368, 370, 374, 378, 392, 396, 404,
-      419, 422, 423, 425, 427, 431, 433, 436, 437, 442, 443, 444, 447, 450, 453,
-      457, 458, 462, 463, 464, 470, 472, 479, 480, 482, 484, 685, 813, 815,
-      836, 839, 840, 841, 842, 843, 882, 883, 884, 886, 889, 890, 891, 892,
-      893, 895, 897, 898, 899, 901, 902, 903, 905, 906, 911, 912, 923, 925, 926,
-      928, 929, 930, 936, 938, 940, 984, 993, 994, 1002, 1006,
+      325, 329, 330, 332, 336, 337, 346, 354, 355, 357, 359, 361, 364, 368, 369,
+      370, 374, 378, 381, 384, 385, 392, 396, 404, 408, 415, 417, 419, 420, 422,
+      423, 425, 427, 428, 431, 433, 436, 437, 441, 442, 443, 444, 447, 449, 450,
+      453, 457, 458, 462, 463, 464, 465, 466, 468, 469, 470, 471, 472, 473, 475,
+      476, 478, 479, 480, 482, 484, 486, 487, 493, 501, 502, 503, 510, 565, 570,
+      595, 625, 633, 639, 640, 651, 654, 655, 660, 679, 685, 808, 809, 810, 811,
+      813, 814, 815, 836, 839, 840, 841, 842, 843, 862, 882, 883, 884, 885, 886,
+      887, 888, 889, 890, 891, 892, 893, 895, 896, 897, 898, 899, 900, 901, 902,
+      903, 904, 905, 906, 907, 908, 909, 910, 911, 912, 920, 921, 922, 923, 924,
+      925, 926, 927, 928, 929, 930, 931, 932, 936, 937, 938, 939, 940, 981, 982,
+      983, 984, 985, 986, 987, 990, 992, 993, 994, 996, 998, 1001, 1002, 1003, 1004,
+      1005, 1006, 1199, 1200, 1201, 1202, 1203, 1204, 1205, 1206, 1207, 1252, 1282, 1302, 1303,
       1305, 1306, 1307, 1314, 1315, 1316
+    ]},
+    {"cell": "N30W125", "rows": [
+      301, 307, 427, 429, 431, 439, 441, 442, 443, 444, 445, 481, 482, 505, 507,
+      508, 549, 554, 555, 561, 562, 563
     ]}
   ],
   "open_east_below_lat": 34.048
