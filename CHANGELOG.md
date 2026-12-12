@@ -14,6 +14,8 @@
 
 - You can save a good-day reminder for one harbor in this browser. The page checks it when you return. You can turn it off at any time. An open tab also flags expired outlooks, including suggestions for later days.
 
+- The port outlook, day labels and reminder agree when there is no full boat window left before sunset. A cached page also expires at the next low tide.
+
 - Gated port pages put the boat outlook first, with fishing and comfort scores, six local facts, a two-hour timeline and the next three days. Open “How we know” for times, sources and scoring. Map links now center on the selected harbor.
 
 - Port guides without current readings point to the local marine forecast. They collapse repeated unknowns, preserve partial readings and fit narrow screens with enlarged text.
