@@ -198,7 +198,7 @@ test('profile dispatch ignores unrelated messages, different values and extra fi
     ['Call me Sol, call me Rae', {display_name: 'Sol'}],
     ['My home port is Morro Bay, my home port is Avila', {home_port: 'morro-bay'}],
     ['Call me Sol, my home port is Morro Bay', {home_port: 'morro-bay'}],
-    ['I fish for lingcod and unicorn', {targets: ['lingcod', 'unicorn']}],
+    ['I fish for lingcod and unicorn', {targets: ['lingcod', 'halibut']}],
     ['Call me Sol\nCall me Rae', {display_name: 'Sol'}],
     [null, {display_name: 'Sol'}],
   ]) {
@@ -207,6 +207,14 @@ test('profile dispatch ignores unrelated messages, different values and extra fi
     assert.equal(out.actions, undefined);
     assert.doesNotMatch(JSON.stringify(out.result), /Sol|Rae|lingcod|Morro Bay/);
   }
+});
+
+test('profile dispatch preserves a named unknown so the sender can clarify it', async () => {
+  const allowed = [TOOL_BY_NAME.get('update_profile')];
+  const turn = profileTurn('I fish for lingcod and unicorn');
+  const out = await dispatchTool('update_profile', {targets: ['lingcod', 'unicorn']}, turn, allowed);
+  assert.deepEqual(out.result, {saved: ['targets'], rejected: [], unknown_targets: ['unicorn']});
+  assert.deepEqual(out.actions, [{type: 'contact_update', fields: {targets_json: '["lingcod"]'}}]);
 });
 
 test('profile dispatch matches the sender’s values and makes at most one update per turn', async () => {

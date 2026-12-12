@@ -2,7 +2,7 @@
 // message can request a change to the preferences in that brief.
 import {exactMode} from '../answers/audience.ts';
 import {exactPort, exactSpecies} from '../answers/resolve.ts';
-import {ALL_SPECIES_KEYS, canonicalSpecies} from '../vision/species.ts';
+import {canonicalSpecies} from '../vision/species.ts';
 import type {ToolContext} from './tool.ts';
 
 type Choice = [string, string | string[]];
@@ -28,9 +28,9 @@ function preference(text: string): Choice | null {
   if (!targets) return null;
   const species: string[] = [];
   for (const word of targets[1]!.split(/, *| (?:and|y) /iu)) {
-    const match = exactSpecies(word);
-    if (!match || !ALL_SPECIES_KEYS.has(match.key) || species.length === 8) return null;
-    species.push(match.key);
+    if (!word.trim() || species.length === 8) return null;
+    // The executor returns unrecognized words for clarification and saves only catalog keys.
+    species.push(exactSpecies(word)?.key ?? word.trim().toLowerCase());
   }
   return ['targets', species];
 }
