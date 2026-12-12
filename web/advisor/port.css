@@ -80,6 +80,7 @@
 .adv-spots-head h2 { margin: 0; }
 .adv-spots p:not(.adv-note) { padding: var(--space-2); background: var(--bg); border-radius: var(--radius-md); font-size: var(--text-13); }
 .adv-spots strong { display: block; font-size: var(--text-15); margin-block-end: var(--space-1); }
+.adv-spot-score { display: block; margin-block-end: var(--space-1); color: var(--muted); }
 .adv-mini { display: inline-block; font-size: var(--text-13); margin-inline-start: var(--space-1); border-radius: var(--radius-pill); color: var(--bg); padding: 0 var(--space-2); }
 .adv-main .adv-cautions { border-inline-start: 4px solid var(--coral); }
 .adv-watch { display: flex; gap: var(--space-2); align-items: center; color: var(--blue); border: 1px solid currentColor; border-radius: var(--radius-md); padding: var(--space-2); min-height: var(--touch-min); cursor: pointer; }
@@ -131,6 +132,7 @@
 .adv-seasons { margin: 0 0 var(--space-3); padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--space-2); }
 .adv-seasons li { display: grid; place-items: center; gap: var(--space-1); position: relative; text-align: center; min-height: var(--touch-min); padding: var(--space-2); background: var(--bg); border-radius: var(--radius-md); }
 .adv-seasons .adv-state { white-space: normal; }
+.adv-seasons li > span:not(.adv-state) { color: var(--muted); font-size: var(--text-13); }
 
 .adv-seasons a::after { position: absolute; inset: 0; content: ""; }
 .adv-seasons li:focus-within { outline: 2px solid var(--focus); }

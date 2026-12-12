@@ -12,13 +12,22 @@ const {portPlan} = await import('../server/advisor/pages/port-plan.ts');
 const {portHighlights} = await import('../server/advisor/pages/port-highlights.ts');
 
 const now = Date.parse('2026-12-11T16:00:00Z');
+const marks = ['boat', 'shore', 'pier', 'kayak'].map((mode, value) => ({result: {mode, value: value + 1}}));
 const defaults = {
   now, sunrise: new Date(now - 3600000), sunset: new Date(now + 8 * 3600000),
   language: 'en', clock: new Intl.DateTimeFormat('en-US', {timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit'}),
   weather: {feels: 'unknown', remaining: [], warnings: [], checkedAt: null},
-  open: [],
+  open: [], marks,
 };
 const plan = (id, overrides) => portPlan({...defaults, id, ...overrides});
+
+test('a spot repeats only its mode’s area estimate and a reported pier closure shows zero', () => {
+  const view = (id, language) => plan(id, {language}).spots.value;
+  assert.deepEqual([...view('morro-bay', 'en').matchAll(/Fishing · Area estimate · (\d+)\/10/g)].map(m => m[1]), ['1','2','3','4']);
+  assert.match(view('ventura', 'en'), /Fishing · 0\/10[\s\S]*Closure reported/);
+  assert.doesNotMatch(view('ventura', 'es'), /3\/10/);
+  assert.match(view('ventura', 'es'), /Pesca · 0\/10/);
+});
 
 test('highlights keep the public charter area, year and species together and separate from local access', () => {
   assert.deepEqual(annual.areas.flatMap(a => a.ports).sort(), Object.keys(directory.ports).sort());

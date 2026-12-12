@@ -44,6 +44,8 @@ test('the port page shows aggregate species and seasons without trip details, wi
   const seasons = page.getByRole('region', {name: 'Species and seasons'});
   await expect(seasons.getByRole('listitem').filter({hasText: 'Lingcod'})).toContainText('Open today');
   await expect(seasons.getByRole('listitem').filter({hasText: 'Rockfish'})).toContainText('Under review');
+  await expect(seasons.locator('li > [data-trip-for]:visible')).toHaveCount(7);
+  await expect(page.locator('.adv-spot-score:visible')).toHaveCount(4);
   await expect(page.getByRole('contentinfo')).toContainText('Planning aid · not a navigation chart.');
   await expect(page.getByRole('button', {name: 'Text SkipperCast'})).toBeVisible();   // the chat island, closed
   await checkA11y(page, 'advisor-port', info.project.name);
@@ -53,6 +55,9 @@ test('the port page shows aggregate species and seasons without trip details, wi
   await page.reload();
   await expect(ratings).toHaveCount(2);
   await expect(ratings.first()).toHaveAttribute('data-trip-for', 'pier');
+  await expect(page.locator('.adv-spot-score:visible')).toContainText('Area estimate');
+  await expect(seasons.locator('li > [data-trip-for]:visible')).toHaveCount(7);
+  await expect(seasons.locator('li > [data-trip-for]:visible').first()).toHaveAttribute('data-trip-for', /pier/);
   await expect(page.locator('[data-chart] [data-trip-for]:visible')).toHaveAttribute('data-trip-for', 'pier');
   await expect(page.locator('[data-port-map]')).toHaveJSProperty('href', new URL(morroMap + '&profile=shore', page.url()).href);
   await page.getByRole('region', {name: 'Plan the trip'}).getByRole('link', {name: 'Open the Morro Bay map'}).click();
@@ -190,6 +195,7 @@ test('an open or restored tab retires all favorable weather even without a saved
     await expect(page.locator('[data-port-expired] span:visible')).toHaveText(/Fishing · \d\/10 · Seasonal reference.*2026-09/);
     await expect(page.locator('#score-basis')).toHaveCount(0);
     await expect(page.locator('.adv-port-hours, [data-chart]')).toHaveCount(0);
+    await expect(page.locator('.adv-spot-score, .adv-seasons [data-trip-for]')).toHaveCount(0);
     await expect(forecast).toHaveCount(0);
     await expect(page.locator('main')).not.toHaveText(/Wind and waves look manageable/, {useInnerText: true});
     await expect(page.locator('.adv-cautions a[href="https://www.weather.gov/marine/"]')).toBeVisible();

@@ -62,6 +62,8 @@
 
 - Port highlights show the fishing area, reporting charter fleet and an annual catch from 2025, with three linked fish guides, strong survey months and local access options.
 
+- Spot cards show the outlook for the area and the fishing style. The species links compare fish for the same time and flag estimates that rely on mixed fish or the wider region.
+
 - Species link previews mention recent catches only when there are verified reports to show. If a species has no rule on file, the page links to CDFW’s fishing map.
 
 - Species guides keep the warning and source for an unconfirmed rule. Old season dates, sizes, bag limits, depths and gear notes stay hidden until review.

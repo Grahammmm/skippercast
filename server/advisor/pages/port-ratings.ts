@@ -3,6 +3,7 @@ import {PORT_PLAN_COPY} from '../../../web/advisor/port-plan-copy.ts';
 import {copyFor, html} from './render.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
 import {FISHING_MODES, fishingOutlook} from './fishing-score.ts';
+import {PROTECTED} from '../vision/species.ts';
 import type {PageLanguage} from '../../../web/advisor/copy.ts';
 
 type Context = Parameters<typeof fishingOutlook>[0];
@@ -55,5 +56,26 @@ ${marks.map(m => m.basis)}
 <p>${t.timing} ${t.costs}</p>
 <p>${t.history} <a href="${MONTH_SOURCE}">${t.credit}</a> · ${MONTH_REVIEWED}</p>
 </section>`;
-  return {ratings, basis, marks, month};
+  // The fish links compare the same block as the headline. Group equal
+  // readings so a single mixed estimate need not render four times.
+  const caption = html`<p data-port-forecast class="adv-note">${copy.ratings[0]} · ${marks.map(m => m.label)}<br>${t.fishSeason}</p>`;
+  // Only the chart needs all twelve hours. Each fish compares the same
+  // two readings as the headline, including the last block after 6 pm.
+  const hourly = weather.hourly.filter(h => h.at >= block.from && h.at <= block.to);
+  const comparison = {...ctx, weather: {...weather, hourly}};
+  function byFish(key: string, closed: boolean, age?: number) {
+    if (closed || PROTECTED.some(p => p.key === key && p.must_release)) return html`<span>0/10</span>`;
+    const entries = new Map<string, string[]>();
+    for (const {result: {mode}, match} of marks) {
+      const {value, season} = fishingOutlook(comparison, mode, {key, age});
+      const note = !season.target ? t.mixedFish : !season.district ? t.wider : '';
+      const label = value + '/10' + (note ? ' · ' + note : '');
+      const modes = entries.get(label) ?? [];
+      modes.push(match);
+      entries.set(label, modes);
+    }
+    return [...entries].map(([label, modes], i) =>
+      html`<span data-port-forecast data-trip-for="${modes.join(' ')}"${i ? html` hidden` : ''}>${label}</span>`);
+  }
+  return {ratings, basis, marks, month, caption, byFish};
 }
