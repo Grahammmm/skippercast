@@ -26,7 +26,7 @@ test('every port renders its own references and caution in both languages even w
       [spots, [site.beach.url, site.beach.name, site.shore?.name ?? copy.noPier, site.kayak?.name ?? copy.noKayak,
         site.ground?.name ?? copy.noGround, copy.caveat]],
       [cautions, [copy.caution[site.entrance.caution], site.entrance.url, copy.unknown, directory.protected_directory + site.protected.page]],
-      [access, [site.launch.url, copy.launch[site.launch.kind], copy.parking[site.parking?.kind ?? 'unknown']]],
+      [access, [site.launch.url, copy.launch[site.launch.kind], site.parking?.url ?? site.launch.url, copy.parking[site.parking?.kind ?? 'unknown']]],
       [evidence, [directory.reviewed_at]],
     ]) {
       assert.doesNotMatch(body.value, /\b(?:undefined|null|NaN|Invalid Date)\b/);
@@ -34,6 +34,24 @@ test('every port renders its own references and caution in both languages even w
       for (const value of values) assert.ok(value && text.includes(value), `${id} ${language} · ${value}`);
     }
     if (site.beach.notice) assert.ok(spots.value.includes(copy.notice[site.beach.notice]));
+  }
+});
+
+test('parking guidance distinguishes a pass, day lot, overnight parking and actual trailer spaces', () => {
+  for (const [id, english, spanish] of [
+    ['crescent-city', 'annual', 'anual'], ['shelter-cove', 'beside', 'junto'],
+    ['bodega-bay', 'day parking', 'uso diurno'], ['monterey', 'Waterfront Lot', 'Waterfront Lot'],
+    ['long-beach', 'overnight', 'noche'], ['newport-beach', 'public lot', 'público'],
+    ['oceanside', 'Lot 1', 'lote 1'],
+  ]) {
+    for (const [language, word] of [['en', english], ['es', spanish]]) {
+      const access = plan(id, {language}).access.value;
+      assert.ok(access.includes(word), id + ' ' + language);
+      if (id === 'oceanside') {
+        assert.ok(access.includes('/harbor/boating-services'));
+        assert.match(access, language === 'en' ? /daytime.*paid/i : /día.*se paga/i);
+      }
+    }
   }
 });
 

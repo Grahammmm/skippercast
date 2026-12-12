@@ -36,6 +36,7 @@ const en = {
     adjacent: 'There’s parking beside the launch.',
     'day-map': 'Find day parking on the park map.',
     'pull-through': 'Look for trailer spaces in Waterfront Lot 2 or the Depot Lot.',
+    'day-trailer': 'Lot 1 has free daytime parking for boat trailers. Parking by the ramp is paid.',
     overnight: 'The city lists overnight parking here. Check the signs.',
     'public-lot': 'The public lot charges for parking. Check trailer rates.',
   },
@@ -92,6 +93,7 @@ const es: typeof en = {
     adjacent: 'Hay estacionamiento junto al embarcadero.',
     'day-map': 'El mapa del parque indica el estacionamiento de uso diurno.',
     'pull-through': 'Busca lugares para remolques en Waterfront Lot 2 o Depot Lot.',
+    'day-trailer': 'El lote 1 es gratis de día para remolques de lancha. Junto a la rampa se paga.',
     overnight: 'La ciudad indica que se puede estacionar de noche. Revisa los letreros.',
     'public-lot': 'El estacionamiento público es de pago. Consulta la tarifa para remolques.'
   },
