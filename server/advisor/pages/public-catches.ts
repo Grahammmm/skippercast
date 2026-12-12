@@ -14,20 +14,25 @@ export async function pageCatches(db: D1Database, ports: string[], from: string,
   if (!ports.length) return [];
   // Without planner statistics SQLite otherwise searches every published
   // report. likely() favors the port/date range without requiring an index.
-  const {results} = await db.prepare(`SELECT r.port, json_extract(line.value,'$.species_key') AS species_key,
-        substr(json_extract(line.value,'$.label'),1,40) AS label,
-        CAST(julianday(?) - julianday(r.report_date) AS INTEGER) AS age
+  // countLines discards malformed labels before its cap. Zero counts and
+  // protected releases still use one of the twelve places in their report.
+  const {results} = await db.prepare(`SELECT port, json_extract(item,'$.species_key') AS species_key,
+      substr(json_extract(item,'$.label'),1,40) AS label, age
+    FROM (
+      SELECT r.port, line.value AS item, CAST(julianday(?) - julianday(r.report_date) AS INTEGER) AS age,
+        row_number() OVER (PARTITION BY r.port, r.id ORDER BY line.key) AS position
       FROM advisor_reports r JOIN advisor_boats b ON b.id=r.boat_id
       JOIN json_each(CASE WHEN json_valid(r.counts_json) THEN
         CASE WHEN json_type(r.counts_json)='array' THEN r.counts_json END END) line
       WHERE r.port IN (SELECT value FROM json_each(?)) AND r.report_date BETWEEN ? AND ?
         AND date(r.report_date,'+0 days')=r.report_date
         AND likely(r.status='published') AND r.verified=1 AND b.status='verified' AND r.source IN ('text','count-board')
-        AND line.key BETWEEN 0 AND 11 AND CASE WHEN line.type='object' THEN
-          json_type(line.value,'$.label')='text' AND
-          ((json_type(line.value,'$.kept')='integer' AND json_extract(line.value,'$.kept')>0)
-           OR (json_type(line.value,'$.released')='integer' AND json_extract(line.value,'$.released')>0)) END
-      GROUP BY 1,2,3,4 ORDER BY age, min(line.key), species_key, label`)
+        AND CASE WHEN line.type='object' THEN json_type(line.value,'$.label')='text' END
+    ) AS labeled
+    WHERE position <= 12 AND
+        ((json_type(item,'$.kept')='integer' AND json_extract(item,'$.kept')>0)
+         OR (json_type(item,'$.released')='integer' AND json_extract(item,'$.released')>0))
+      GROUP BY 1,2,3,4 ORDER BY age, min(position), species_key, label`)
     .bind(to, JSON.stringify(ports), from, to).all<{port: string; species_key: unknown; label: string; age: number}>();
   const found: Catch[] = [];
   for (const {port, species_key, label, age} of results) {

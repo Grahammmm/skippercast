@@ -493,6 +493,21 @@ dbTest('catch summaries read the port and date window and skip damaged records',
   const query = reads.mock.calls[0].arguments[0];
   const plan = sql.prepare('EXPLAIN QUERY PLAN ' + query).all('2026-09-28', '["morro-bay"]', '2026-09-15', '2026-09-28');
   assert.ok(plan.some(row => row.detail.includes('report_port_date')), 'use the existing port and date index');
+
+  // Match countLines: only string labels take a place, including empty
+  // counts and protected releases. The thirteenth label is outside the list.
+  const malformed = Array(12).fill(null).concat('bad', {}, {label: 42});
+  const empty = Array(10).fill({label: 'unused', species_key: 'rockfish', kept: 0});
+  sql.prepare("UPDATE advisor_reports SET counts_json=? WHERE id='r1'").run(JSON.stringify([
+    ...malformed, ...empty, {label: 'yelloweye', species_key: 'rockfish', released: 1},
+    {label: 'lingcod', species_key: 'lingcod', kept: 2345},
+    {label: 'halibut', species_key: 'halibut', kept: 1},
+  ]));
+  assert.deepEqual(await recent(), [{port: 'morro-bay', key: 'lingcod', exact: 'lingcod', age: 1}]);
+  const page = await portPage({DB: db}, 'morro-bay', 'en', {publicBase: ORIGIN, number: null}, planningWeather(NOW).deps);
+  assert.match(page, /Skippers reported Lingcod/);
+  assert.match(page, /<dt>Fishing<\/dt><dd>10<small>\/10<\/small>/);
+  assert.doesNotMatch(visible(page), /2345|yelloweye|unused/);
 });
 
 dbTest('protected releases cannot turn into a group catch, a fishing score or a port link', async () => {
