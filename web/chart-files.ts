@@ -6,7 +6,7 @@
 // contours wait for it (chartFilesPending) rather than ask; a failed region.json read fails open.
 // This module imports nothing from the app, so leaf modules avoid an import cycle.
 // Erasable syntax only: Node tests import it.
-import {signal} from '@preact/signals';
+import {effect, signal} from '@preact/signals';
 
 /** The published list for the region whose region.json last loaded; `files` is null when unknown.
  * `pending` (RF0850-2): App.tsx is loading this region's region.json, so its list is not known yet. */
@@ -34,6 +34,30 @@ export function contourReferenceOf(raw: unknown, files: readonly string[] | null
 export function chartFilesPending(region: string): boolean {
   const published = publishedChartFiles.value;
   return published?.region === region && published.pending === true;
+}
+
+/**
+ * Capture a ready list before the first await or wait once for `id`'s Chart publication metadata when it is pending as a save begins: resolves a frozen copy of the settled list (null: it named
+ * none, fail open). Another region or a null replacement, or an abort (its own reason), rejects, so a superseded save is abandoned, never revived.
+ */
+export async function captureChartFiles(id: string, signal: AbortSignal): Promise<readonly string[] | null> {
+  const snapshot = (files: readonly string[] | null) => Array.isArray(files) ? Object.freeze([...files]) : null;
+  const start = publishedChartFiles.peek();
+  if (start?.region !== id) return null;
+  if (!start.pending) return snapshot(start.files);
+  return new Promise((resolve, reject) => {
+    let done = false, stop: (() => void) | undefined;
+    const end = (settle: () => void): void => { if (done) return; done = true; signal.removeEventListener('abort', onAbort); stop?.(); settle(); };
+    const onAbort = (): void => end(() => reject(signal.reason ?? new DOMException('This operation was aborted', 'AbortError')));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, {once: true});
+    stop = effect(() => {
+      const published = publishedChartFiles.value;
+      if (done || published?.region === id && published.pending === true) return;
+      end(() => published?.region === id ? resolve(snapshot(published.files)) : reject(new DOMException('The region changed while its files were pending', 'AbortError')));
+    });
+    if (done) stop();
+  });
 }
 
 // Match the chart_files enum in schemas/region.schema.json.

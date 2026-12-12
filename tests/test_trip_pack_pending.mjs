@@ -12,7 +12,8 @@ import {PACK_META} from '../dist/offline-core.js';
 const ORIGIN = 'https://s.test', PAGE = ORIGIN + '/map', ID = getRegion().id, OLD_PACK = `sc-pack-${ID}-1`;
 const SIDE = ['shoreline.geojson', 'shoreline-overview.geojson', 'land-water.json', 'land-water-lines.json', 'depth-contours.geojson', 'depth-contours-overview.geojson'];
 const sideUrl = name => `${ORIGIN}/regions/${encodeURIComponent(ID)}/${name}`;
-const sideOf = url => SIDE.find(n => url === sideUrl(n));
+const REFERENCES = ['depth-reference.geojson', 'depth-reference-overview.geojson'];
+const sideOf = url => [...SIDE, ...REFERENCES].find(n => url === sideUrl(n));
 const publish = (region, files, pending) => { publishedChartFiles.value = region === null ? null : {region, files, ...pending ? {pending: true} : {}}; };
 const PRE = {build: 'b1', v2: {assets: ['/assets/app.js'], static: []}};
 
@@ -60,6 +61,30 @@ async function start({initial, hold = false, answers = {}} = {}) {
 const tick = () => new Promise(r => setImmediate(r));
 const oldKept = r => [...r.caches.map.keys()].join() === OLD_PACK && r.caches.map.get(OLD_PACK).map.has(PACK_META);
 test.afterEach(() => publish(null));
+
+test('both the ready and pending chart lists survive a region change during the shell read', async () => {
+  const files = [...SIDE.slice(-2), ...REFERENCES];
+  for (const pending of [false, true]) {
+    for (const missing of [undefined, REFERENCES[0]]) {
+      const offered = [...files];
+      const run = await start({initial: [ID, pending ? null : offered, pending], hold: true,
+        answers: missing ? {[missing]: 404} : {}});
+      await run.started;
+      if (pending) publish(ID, offered);
+      await tick();
+      const shellAsked = run.seen.includes(ORIGIN + '/precache.json');
+      offered.splice(0);
+      publish('other', SIDE);
+      run.release();
+      const r = await run.finish();
+      assert.equal(r.error, undefined);
+      assert.ok(shellAsked);
+      assert.deepEqual(run.sides(), files, 'only the original four files');
+      assert.deepEqual(r.meta.v2.missing.filter(sideOf), missing ? [sideUrl(missing)] : []);
+      for (const name of files) assert.equal(run.stored().includes(sideUrl(name)), name !== missing, name);
+    }
+  }
+});
 
 test('pending_omitted_never_stores_side_files: nothing is requested while pending; an empty settled list requests none of the six', async () => {
   const run = await start({initial: [ID, null, true]});

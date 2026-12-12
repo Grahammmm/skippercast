@@ -6,8 +6,7 @@ import type {Source} from 'pmtiles';
 import {loadManifest} from '../dist/seafloor-data.js';
 import {BASEMAP_MANIFEST, basemapArchive} from './map/chart.ts';
 import {shorelineOverviewURL, shorelineURL} from './map/coastline.ts';
-import {effect} from '@preact/signals';
-import {chartFileListed, publishedChartFiles, REFERENCE_FILES} from './chart-files.ts';
+import {captureChartFiles, chartFileListed, publishedChartFiles, REFERENCE_FILES} from './chart-files.ts';
 import {landWaterLinesURL, landWaterURL} from './land-water.ts';
 import {depthContoursOverviewURL, depthContoursURL} from './map/depth-contours.ts';
 import {atlasMarksURL, planIndexURL} from './startup-forms.ts';
@@ -149,31 +148,12 @@ export async function oceanPhase({put, signal, progress}: Pick<Extras, 'put' | '
   return manifestStatus === 404 && !saved.manifest.stored ? {schema_version: 1, path: 'none', manifest: saved.manifest, layers: {}, bytes: 0, cap_bytes: saved.cap_bytes} : {schema_version: 1, path: 'regional', ...saved};
 }
 
-/**
- * One-shot wait for `id`'s Chart publication metadata when it is pending as a save begins: resolves a frozen copy of the settled list (null: it named
- * none, fail open). Another region or a null replacement, or an abort (its own reason), rejects, so a superseded save is abandoned, never revived.
- */
-function settledChartFiles(id: string, signal: AbortSignal): Promise<readonly string[] | null> {
-  return new Promise((resolve, reject) => {
-    let done = false, stop: (() => void) | undefined;
-    const end = (settle: () => void): void => { if (done) return; done = true; signal.removeEventListener('abort', onAbort); stop?.(); settle(); };
-    const onAbort = (): void => end(() => reject(signal.reason ?? new DOMException('This operation was aborted', 'AbortError')));
-    if (signal.aborted) return onAbort();
-    signal.addEventListener('abort', onAbort, {once: true});
-    stop = effect(() => {
-      const published = publishedChartFiles.value;
-      if (done || published?.region === id && published.pending === true) return;
-      end(() => published?.region === id ? resolve(Array.isArray(published.files) ? Object.freeze([...published.files]) : null) : reject(new DOMException('The region changed while its files were pending', 'AbortError')));
-    });
-    if (done) stop();
-  });
-}
-
 /** savePack's `more`: this app's page and files (precache.json `v2`), the basemap manifest, the published shoreline, land-water and depth-contour files, the startup copies (#617), tiles and, last, the ocean phase. */
-export async function v2Pack({store, put, signal, progress}: Extras, id: string, bounds: number[], place: Parameters<typeof oceanPhase>[1]) {
+export async function v2Pack({store, put, signal, progress}: Extras, id: string, bounds: number[], place: Parameters<typeof oceanPhase>[1],
+  captured?: readonly string[] | null) {
   const page = location.href, misses: string[] = [];
   // Publication metadata for this region still pending: no request until it settles, so an unpublished side file is never asked for.
-  const pending = publishedChartFiles.peek(), chartFiles = pending?.region === id && pending.pending === true ? await settledChartFiles(id, signal) : undefined;
+  const chartFiles = captured === undefined ? await captureChartFiles(id, signal) : captured;
   // The app's own page and files are mandatory: a pack without them cannot open offline, so a failure here throws and savePack keeps the older pack.
   const list = await fetch('/precache.json', {cache: 'no-cache', signal}).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
     .catch(error => { throw signal.aborted ? error : new Error(`the app files could not be listed (${error?.message ?? error}). Saved regions are unchanged.`); }) as {build?: unknown; v2?: {assets?: unknown; static?: unknown}} | null;
@@ -280,11 +260,12 @@ export function createTripRuntime(ctx: TripContext) {
     },
     listPacks,
     /** Save `id` for offline: v1's pack with this app added; then the worker is registered so the pack answers offline. */
-    async savePack(id: string, signal: AbortSignal, progress: (p: Progress) => void): Promise<PackMeta> {
+    async savePack(id: string, signal: AbortSignal, progress: (p: Progress) => void, captured?: readonly string[] | null): Promise<PackMeta> {
+      const chartFiles = captured === undefined ? await captureChartFiles(id, signal) : captured;
       const regions = await ctx.v1Region(id), save = (await import('../dist/offline-pack.js')).savePack as unknown as Loose<Promise<PackMeta>>;
       const region = regions.getRegion() as {id: string; bounds: number[]; map?: {center?: [number, number]; local_areas?: {id: string; bounds: number[]}[]}};
       const place = {id, center: region.map?.center ?? [NaN, NaN] as [number, number], localAreas: region.map?.local_areas ?? []};
-      const meta = await save({signal, progress, sessionStart: ctx.sessionStart, more: (extras: Extras) => v2Pack(extras, id, region.bounds, place)});
+      const meta = await save({signal, progress, sessionStart: ctx.sessionStart, more: (extras: Extras) => v2Pack(extras, id, region.bounds, place, chartFiles)});
       ctx.registerOffline();
       return meta;
     },
