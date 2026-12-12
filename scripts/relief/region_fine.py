@@ -359,8 +359,10 @@ def advance(jobs, region, queue=None, prior_cwds=(), *, fresh=False, retry_recei
         if fresh:
             cfg = Config()
             root = fresh_root(out_of(job['argv']), cfg)
-            if cfg.free_bytes(cfg.root_path) < cfg.root_floor or cfg.free_bytes(cfg.backup_path) < cfg.backup_floor:
-                raise ValueError('disk floor prevents creating a fresh output')
+            root_bytes, root_source = rr.root_floor(cfg)  # the same host floor run_region and mapgate use
+            if cfg.free_bytes(cfg.root_path) < root_bytes or cfg.free_bytes(cfg.backup_path) < cfg.backup_floor:
+                raise ValueError(f'disk floor prevents creating a fresh output (root floor {root_bytes // rr.GB} GB, '
+                                 f'{root_source}; backup floor {cfg.backup_floor // rr.GB} GB)')
             root.mkdir()
         tmpfd, tmp = tempfile.mkstemp(prefix='.fine-', suffix='.tmp', dir=todo)
         try:

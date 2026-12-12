@@ -61,9 +61,14 @@ Before every stage (and so before the first) the run is refused, exit 3, while a
 * a stop file exists in ``~/agent-work/modes``: ``LOCAL-STOP`` or ``UNITFEED-STOP``, or
   its absence cannot be established;
 * CPU pressure (``some avg60`` in ``/proc/pressure/cpu``) is 25% or more, or unavailable;
-* free space is under 250 GB on ``/`` or under 400 GB on ``/mnt/agentorange-backup``
+* free space is under the root floor on ``/`` or under 400 GB on ``/mnt/agentorange-backup``
   (a backup path that is not a mounted filesystem counts as under the floor, whatever the
-  free space of the directory's parent filesystem is);
+  free space of the directory's parent filesystem is). The root floor is the host delivery policy's
+  ``host_gates.root_free_at_least_gb`` in ``~/agent-work/tools/policy/policy.yaml`` (the floor mapgate
+  admits on, so a temporary policy change reaches running builds too) when the shared loader next to
+  it (``policy.py`` ``load_policy``, as mapgate loads it) accepts the policy, its CPU gate is valid and
+  the floor is a whole number of at least 200 GB; otherwise (absent, no loader, rejected, out of range)
+  250 GB;
 * ``--out`` or the effective normalized cache (``--norm``, else ``$SC_RELIEF_NORM`` even when
   empty, i.e. the working directory, else the built-in default) is, or resolves to, a path under
   ``/mnt/privatevault``;
@@ -174,6 +179,8 @@ PATH_OPTIONS = ('region_config', 'provenance', 'coarse', 'water', 'basemap', 'qa
 RECORD_FILES = frozenset(PATH_OPTIONS) - {'region_config', 'survey_seams', 'node'}
 RECORD_METADATA = ('coarse_source', 'coarse_date', 'norm')
 GB = 10 ** 9
+ROOT_FLOOR_MIN_GB = 200  # a host policy root floor under this is ignored (built-in floor applies)
+HOST_POLICY = Path.home() / 'agent-work' / 'tools' / 'policy' / 'policy.yaml'  # loaded by policy.py next to it, as mapgate does
 STOP_FILE_NAMES = ('LOCAL-STOP', 'UNITFEED-STOP')
 
 EXIT_USAGE = 2  # also: region.py reports an unknown stage with 2
@@ -199,6 +206,37 @@ def cpu_some_avg60(proc_root):
 
 def _default_free_bytes(path):
     return shutil.disk_usage(path).free
+
+
+def root_floor(cfg):
+    """``(bytes, source)``: the host delivery policy's ``host_gates.root_free_at_least_gb`` (decimal GB,
+    the floor mapgate admits on) when it is a whole number from ROOT_FLOOR_MIN_GB up, else ``cfg.root_floor``.
+    One host floor: a temporary policy change (e.g. 250 -> 225 GB, restored by its own job) reaches running
+    and new builds alike instead of mapgate starting a run this guard then refuses.
+    The policy is accepted only through the shared delivery-policy loader that mapgate uses (``policy.py``
+    ``load_policy`` next to the policy file: version, required sections, duplicate keys, limits) plus mapgate's
+    own host_gates checks, so a policy mapgate HOLDs on can never lower this floor; a missing loader, any
+    loader rejection or an invalid gate keeps the built-in floor (fail closed)."""
+    path = cfg.host_policy
+    if path is None or not os.path.lexists(path):
+        return cfg.root_floor, 'built-in'
+    try:
+        source = Path(path).resolve(strict=True).parent / 'policy.py'
+        spec = importlib.util.spec_from_file_location('_sc_host_delivery_policy', source)
+        if spec is None or spec.loader is None or not source.is_file():
+            raise ImportError('shared policy loader policy.py not found next to the policy')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        gates = module.load_policy(Path(path))['host_gates']
+        cpu, value = gates['mapgate_cpu_below_percent'], gates['root_free_at_least_gb']
+        if type(cpu) is not int or not 0 < cpu <= 100:
+            raise ValueError('invalid host_gates CPU percentage')
+    except Exception as exc:  # the loader raises its own PolicyError (a ValueError) or anything a bad file causes
+        why = ' '.join(str(exc).split())[:120]
+        return cfg.root_floor, f'built-in; host policy not accepted: {type(exc).__name__}: {why}'
+    if isinstance(value, bool) or not isinstance(value, int) or value < ROOT_FLOOR_MIN_GB:
+        return cfg.root_floor, f'built-in; host policy value {value!r} ignored (whole GB >= {ROOT_FLOOR_MIN_GB} only)'
+    return value * GB, 'host policy'
 
 
 def _get_open_files():
@@ -284,7 +322,8 @@ class Config:
     pressure_poll_s: float = 60.0
     sleep: object = field(default=time.sleep)
     root_path: str = '/'
-    root_floor: int = 250 * GB
+    root_floor: int = 250 * GB  # used when host_policy is absent, unreadable or out of range (root_floor())
+    host_policy: object = HOST_POLICY  # None: built-in root_floor only
     backup_path: str = '/mnt/agentorange-backup'
     backup_floor: int = 400 * GB
     forbidden_root: str = '/mnt/privatevault'
@@ -702,8 +741,10 @@ def check_guards(cfg, out, norm, inputs=(), *, basemap=None):
                        f'some avg60 {pressure:g}% (refuse at >= {limit:g}%)'))
     except (OSError, ValueError) as exc:
         checks.append(('cpu-pressure', False, f'cannot read some avg60: {exc}'))
-    for name, path, floor, must_mount in (('disk-root', cfg.root_path, cfg.root_floor, False),
-                                          ('disk-backup', cfg.backup_path, cfg.backup_floor, True)):
+    root_bytes, root_source = root_floor(cfg)
+    for name, path, floor, must_mount, source in (
+            ('disk-root', cfg.root_path, root_bytes, False, f', {root_source}'),
+            ('disk-backup', cfg.backup_path, cfg.backup_floor, True, '')):
         try:
             if must_mount and not cfg.is_mount(path):
                 # an empty mountpoint directory reports its parent filesystem's free space
@@ -711,7 +752,7 @@ def check_guards(cfg, out, norm, inputs=(), *, basemap=None):
                 continue
             free = int(cfg.free_bytes(path))
             checks.append((name, free >= floor,
-                           f'{free / GB:.0f} GB free on {path} (floor {floor // GB} GB)'))
+                           f'{free / GB:.0f} GB free on {path} (floor {floor // GB} GB{source})'))
         except (OSError, ValueError) as exc:
             checks.append((name, False, f'cannot read free space on {path}: {exc}'))
     for name, path in (('out-root', out), ('norm-root', norm)):
