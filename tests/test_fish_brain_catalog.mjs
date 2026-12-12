@@ -1,10 +1,10 @@
 // Fish Brain FB03's catalog (server/advisor/fish-brain-catalog.ts; specs 014 FB03, AGE-2152): ten target driver cards and six
 // mode profiles composed from the reviewed spec 012 catalogs, and one support level per region x target x mode. Contracts:
-// (1) exactly the ten FR2 targets, cabezon (wave 2 B5), kelp greenling (wave 2 kg), jacksmelt (wave 2 js) and six modes; every shown driver has a value, a source and the
+// (1) exactly the ten FR2 targets, cabezon (wave 2 B5), kelp greenling (wave 2 kg), jacksmelt (wave 2 js), Pacific bonito (wave 2 bn) and six modes; every shown driver has a value, a source and the
 // date it was checked, and
 // a driver without them is missing with a reason, never filled in; (2) the lingcod structure (habitat) driver and the
 // surfperch shore (habitat) driver are shown with source and date; spearfishing's underwater visibility (a diver
-// observation SkipperCast does not have) is missing; (3) 21 regions x 13 x 6 = 1,638 choices, and only the pilot (Morro Bay,
+// observation SkipperCast does not have) is missing; (3) 21 regions x 14 x 6 = 1,764 choices, and only the pilot (Morro Bay,
 // private boat, rockfish or lingcod) gets the FB01 boat call: charter, kayak, shore, pier, spear and every other region
 // never borrow it; an unknown or unsupported choice is insufficient evidence. The catalogs are the repository's own. Offline.
 import assert from 'node:assert/strict';
@@ -17,13 +17,13 @@ const cat = await import('../server/advisor/fish-brain-catalog.ts');
 const {doorRegions} = await import('../server/advisor/fish-brain-door.ts');
 
 const TEN = ['rockfish', 'lingcod', 'halibut', 'white-seabass', 'kelp-bass', 'surfperch', 'striped-bass', 'yellowtail', 'dungeness', 'lobster'];
-const TARGETS = [...TEN, 'cabezon', 'kelp-greenling', 'jacksmelt'];   // wave 2 B5, kg and js (AGE-2378)
+const TARGETS = [...TEN, 'cabezon', 'kelp-greenling', 'jacksmelt', 'bonito'];   // wave 2 B5, kg, js and bn (AGE-2378)
 const SIX = ['charter', 'private_boat', 'kayak', 'shore', 'pier', 'spear'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const target = id => cat.CATALOG_TARGETS.find(t => t.id === id);
 const mode = id => cat.CATALOG_MODES.find(m => m.id === id);
 
-test('Fish Brain FB03: thirteen target cards and six modes; every shown driver has a source and a checked date', () => {
+test('Fish Brain FB03: fourteen target cards and six modes; every shown driver has a source and a checked date', () => {
   assert.deepEqual(cat.CATALOG_TARGETS.map(t => t.id).sort(), [...TARGETS].sort());
   assert.deepEqual(cat.CATALOG_MODES.map(m => m.id).sort(), [...SIX].sort());
   for (const t of cat.CATALOG_TARGETS) {
@@ -53,13 +53,13 @@ test('Fish Brain FB03: the lingcod structure and surfperch shore drivers carry s
   assert.ok(!mode('private_boat').missing.some(m => m.id === 'seas'));
 });
 
-test('Fish Brain FB03: 1,638 choices; only Morro Bay private-boat reef fish get the pilot call, nothing else borrows it', () => {
+test('Fish Brain FB03: 1,764 choices; only Morro Bay private-boat reef fish get the pilot call, nothing else borrows it', () => {
   const regions = doorRegions().map(r => r.id);
   assert.equal(regions.length, 21);
   const blocks = regions.map(cat.catalogFor);
   const all = blocks.flatMap(b => b.choices.map(c => ({...c, region: b.region_id})));
-  assert.equal(all.length, 1638);
-  assert.ok(blocks.every(b => b.choices.length === 78 && b.region_group && b.targets.length === 13 && b.modes.length === 6));
+  assert.equal(all.length, 1764);
+  assert.ok(blocks.every(b => b.choices.length === 84 && b.region_group && b.targets.length === 14 && b.modes.length === 6));
   const pilot = all.filter(c => c.support === 'pilot-call').map(c => `${c.region}/${c.target}/${c.mode}`).sort();
   assert.deepEqual(pilot, ['morro-bay/lingcod/private_boat', 'morro-bay/rockfish/private_boat']);
   // Morro Bay's other ways of fishing for the same reef fish get the card, not the boat call.
@@ -81,7 +81,7 @@ test('Fish Brain FB03: 1,638 choices; only Morro Bay private-boat reef fish get 
   }
   for (const c of all) assert.ok(c.why.length > 10, `${c.region}/${c.target}/${c.mode}`);
   const counts = blocks.reduce((n, b) => { for (const [k, v] of Object.entries(b.counts)) n[k] = (n[k] ?? 0) + v; return n; }, {});
-  assert.equal(counts['pilot-call'] + counts['seasonal-card'] + counts['insufficient-evidence'], 1638);
+  assert.equal(counts['pilot-call'] + counts['seasonal-card'] + counts['insufficient-evidence'], 1764);
   // Wave 2 B5: cabezon is listed for Central shore and pier only (the playbook), so it gets the card there and no call
   // anywhere else (a Central boat, or a North or South shore).
   assert.equal(cat.catalogChoice('morro-bay', 'cabezon', 'shore').support, 'seasonal-card');
@@ -98,4 +98,9 @@ test('Fish Brain FB03: 1,638 choices; only Morro Bay private-boat reef fish get 
   assert.equal(cat.catalogChoice('morro-bay', 'jacksmelt', 'pier').support, 'seasonal-card');
   for (const [r, m] of [['morro-bay', 'private_boat'], ['morro-bay', 'kayak'], ['crescent-city', 'pier'], ['san-diego', 'shore']])
     assert.equal(cat.catalogChoice(r, 'jacksmelt', m).support, 'insufficient-evidence', `${r}/${m}`);
+  // Wave 2 bn: Pacific bonito from a Central pier only (CDFW: mostly from boats, occasional catches from piers and jetties;
+  // north of Point Conception usually in the fall); a Central shore, a boat and the other groups get no call.
+  assert.equal(cat.catalogChoice('morro-bay', 'bonito', 'pier').support, 'seasonal-card');
+  for (const [r, m] of [['morro-bay', 'shore'], ['morro-bay', 'private_boat'], ['morro-bay', 'kayak'], ['crescent-city', 'pier'], ['san-diego', 'pier']])
+    assert.equal(cat.catalogChoice(r, 'bonito', m).support, 'insufficient-evidence', `${r}/${m}`);
 });

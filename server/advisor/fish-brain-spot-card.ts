@@ -133,6 +133,8 @@ export interface SpotPlace {id: string; name: string; kind: 'shore' | 'launch' |
  * shore-based hook-and-line fishery; the reviewed playbook lists it for Central shore and pier fishing), through its
  * rules key `halibut`. The table's only halibut rows are north of Point Arena, so a Central answer stays double-check
  * (never a go) until a Central row is confirmed.
+ * Wave 2 bn: Pacific bonito from a pier, jetty or breakwater only (CDFW: taken mostly from boats, with occasional
+ * catches from piers and jetties; north of Point Conception usually in the fall), through its rules key `bonito`.
  */
 export const SHORE_FISH: readonly {target: string; species: readonly string[]; card: string; on?: readonly string[]}[] = Object.freeze([
   {target: 'surfperch', species: ['surfperch'], card: 'surfperch'},
@@ -141,6 +143,7 @@ export const SHORE_FISH: readonly {target: string; species: readonly string[]; c
   {target: 'cabezon', species: ['cabezon'], card: 'cabezon', on: ['rocky', 'jetty', 'breakwater']},
   {target: 'kelp greenling', species: ['kelp-greenling'], card: 'kelp-greenling', on: ['rocky', 'jetty', 'breakwater']},
   {target: 'California halibut', species: ['halibut'], card: 'halibut', on: ['sand', 'pier']},
+  {target: 'Pacific bonito', species: ['bonito'], card: 'bonito', on: ['pier', 'jetty', 'breakwater']},
   {target: 'jacksmelt', species: ['jacksmelt'], card: 'jacksmelt'},
 ]);
 /** Wave 2 t2: the SHORE_FISH targets a beach or pier of this substrate offers, in SHORE_FISH order. */
