@@ -32,6 +32,7 @@ import {language, t, type Language, type StringId} from '../i18n.ts';
 import {PROFILE_TABLE} from '../profile.ts';
 import {regionMenu} from '../species.ts';
 import {Popover} from '../ui/Popover.tsx';
+import {Icon} from '../ui/icons.tsx';
 import {Rail, RailItem} from '../ui/Rail.tsx';
 import {aerialOffer, flownText, type AerialBase} from '../map/aerial.ts';
 import {chartFailed, ENC_MIN_ZOOM} from '../map/chart.ts';
@@ -248,18 +249,31 @@ function BaseChoice() {
   );
 }
 
+/** An option's "name · state" as the Look for face's two lines; text with no state is one line. */
+export function faceLines(text: string): [string, string] {
+  const i = text.indexOf(' · ');
+  return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i + 3)];
+}
+
 /** What to look for (#620): the target species at the head of the rail, shown in the phone's sheet only (app.css); on a computer the command bar holds it. */
 export function LookFor() {
   const p = profile.value, target = species.value ?? PROFILE_TABLE[p].defaultTarget, lang = language.value;
+  const menu = regionMenu(p, region.value, species.value), chosen = menu.flatMap(g => g.options).find(o => o.id === target);
+  const [name, state] = faceLines(chosen ? shellTargetText(chosen, lang) : target);
   return (
     <div class="app-rail-look">
       {/* "Look for", not "Target": the command bar's Target select stays the one control by that name. */}
       <label class="app-rail-source app-rail-target">{t('rail.lookFor', lang)}
-        <select value={target} onChange={event => setParams({target: (event.currentTarget as HTMLSelectElement).value})}>
-          {regionMenu(p, region.value, species.value).map(g => (
-            <optgroup key={g.label} label={shellGroupLabel(g, p, lang)}>{g.options.map(o => <option key={o.id} value={o.id} disabled={!!o.unavailable}>{shellTargetText(o, lang)}</option>)}</optgroup>
-          ))}
-        </select>
+        {/* AGE-2481: "name · state" is wider than the phone sheet at 16 px, so the chosen option shows on two lines under the
+            transparent select, which still takes the tap and the focus and is what a screen reader reads. */}
+        <span class="app-rail-pick">
+          <select value={target} onChange={event => setParams({target: (event.currentTarget as HTMLSelectElement).value})}>
+            {menu.map(g => (
+              <optgroup key={g.label} label={shellGroupLabel(g, p, lang)}>{g.options.map(o => <option key={o.id} value={o.id} disabled={!!o.unavailable}>{shellTargetText(o, lang)}</option>)}</optgroup>
+            ))}
+          </select>
+          <span class="app-rail-face" aria-hidden="true"><span><b>{name}</b>{state ? <small>{state}</small> : null}</span><Icon name="chevron" size={16} /></span>
+        </span>
       </label>
     </div>
   );
