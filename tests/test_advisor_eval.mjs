@@ -305,7 +305,8 @@ test('runQuestions: one web contact per question with its home port and best bet
   assert.ok(requests[0].tools.some(t => t.name === 'get_best_bets'), 'best bets is offered');
   assert.ok(requests.every(request => request.model === 'test-preview-model'), 'the explicit model reaches Messages');
   assert.ok(!requests[0].tools.some(t => t.name === 'offer_text_link'), 'no phone-link tool in private preview');
-  assert.match(JSON.stringify(requests[0].system), /Morro Bay \(morro-bay\)/, 'the home port reaches the prompt');
+  assert.doesNotMatch(JSON.stringify(requests[0].system), /Morro Bay \(morro-bay\)/);
+  assert.match(JSON.parse(requests[0].messages.at(-1).content[0].text).brief, /Morro Bay \(morro-bay\)/, 'the user brief carries the home port');
   assert.match(JSON.stringify(requests[0].system), /web chat/, 'the contact is a web-chat contact');
   assert.match(JSON.stringify(requests[1].messages), /EXAMPLE-SEEDED-ROW/, 'the seeded rules row reaches the tool result');
 });

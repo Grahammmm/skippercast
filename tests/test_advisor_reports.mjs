@@ -333,7 +333,8 @@ dbTest('N withdraws; a correction edits (edits row, version, confirmed_at cleare
   const api = async (_url, init) => { requests.push(JSON.parse(init.body)); return new Response(JSON.stringify({content: [{type: 'text', text: 'Sure.'}], stop_reason: 'end_turn', usage: {}}), {status: 200}); };
   const other = await say(env, sql, 'how was the swell out there today?', {at: T0 + 2000, api});
   assert.equal(other.intent, 'chat');
-  assert.match(requests[0].system[1].text, new RegExp(`- report waiting for confirmation: yes \\(report_id ${row.id}; Sea Example, Sat Oct 3, 22 anglers: 45 vermilion, 14 lings\\)`));
+  assert.doesNotMatch(JSON.stringify(requests[0].system), /Sea Example/);
+  assert.match(JSON.parse(requests[0].messages.at(-1).content[0].text).brief, new RegExp(`- report waiting for confirmation: yes \\(report_id ${row.id}; Sea Example, Sat Oct 3, 22 anglers: 45 vermilion, 14 lings\\)`));
   const no = await say(env, sql, 'no', {at: T0 + 3000});
   assert.deepEqual([no.intent, no.texts], ['report.withdraw', [t('en', 'report_withdrawn')]]);
   assert.equal(report(sql).status, 'withdrawn');
@@ -642,7 +643,7 @@ dbTest('read_count_board: reads a photo by id (with a caption the model saw) int
   const requests = [];
   const api = async (_url, init) => { requests.push(JSON.parse(init.body)); return new Response(JSON.stringify({content: [{type: 'text', text: 'ok'}], stop_reason: 'end_turn', usage: {}}), {status: 200}); };
   await say(env, sql, "here's today's board", {media: [id], api, at: T0 + 1000});
-  assert.match(requests[0].messages.at(-1).content, /here's today's board \[photo, media_id mb9\]$/);
+  assert.match(requests[0].messages.at(-1).content.at(-1).text, /here's today's board \[photo, media_id mb9\]$/);
 });
 
 // ---- strings -----------------------------------------------------------------------------------------

@@ -354,6 +354,26 @@ dbTest('notifyAdmin texts the admin-test contact for new skipper and media revie
 
 // ---- stage 3: recorded model turns -------------------------------------------------------
 
+function userBrief(request) {
+  const turn = request.messages.find(m => m.role === 'user' && Array.isArray(m.content) && m.content[0]?.type === 'text');
+  assert.ok(turn, 'the request includes a user-level context block');
+  return JSON.parse(turn.content[0].text).brief;
+}
+
+dbTest('stored contact data stays beside the question, outside system instructions', async () => {
+  const label = 'Sample Harbor "A"\nSecond line';
+  const {sql, env} = setup({contact: {display_name: label}, env: {ANTHROPIC_API_KEY: 'fixture'}});
+  seen(sql);
+  const api = fakeApi([{status: 200, body: {content: [{type: 'text', text: 'ok'}], stop_reason: 'end_turn', usage: {}}}]);
+  await quiet(() => run(env, contactRow(sql), inbound(sql, 'Hello from the pier'), {fetcher: api.fetcher}));
+  const request = api.requests[0];
+  assert.ok(!JSON.stringify(request.system).includes('Sample Harbor'));
+  assert.ok(userBrief(request).includes(label));
+  const message = request.messages.at(-1);
+  assert.equal(message.role, 'user');
+  assert.deepEqual(message.content.at(-1), {type: 'text', text: 'Hello from the pier'});
+});
+
 test('fixtures: every recorded case is complete', () => {
   const required = ['first-contact', 'whats-biting', 'trip-planning-advisory', 'fish-id-rules', 'rig-question', 'refusal', 'rules-without-tool', 'tool-loop', 'pause-turn', 'http-529',
     'trip-planning-brief', 'trip-planning-backstop'];   // TA-A2: the planning brief and the advisory backstop
@@ -382,7 +402,9 @@ for (const file of engineFixtures) {
       assert.equal(request.max_tokens, MAX_TOKENS); assert.equal(request.temperature, TEMPERATURE); assert.equal(request.model, 'claude-sonnet-5');
       assert.deepEqual(request.system[0].cache_control, {type: 'ephemeral'}, 'the system prompt is cached');
       assert.match(request.system[0].text, /^You are SkipperCast/);
-      assert.match(request.system[1].text, /^CONTACT BRIEF/); assert.equal(request.system[1].cache_control, undefined);
+      assert.doesNotMatch(JSON.stringify(request.system), /CONTACT BRIEF|SITUATION BRIEF/);
+      assert.match(userBrief(request), /^CONTACT BRIEF/);
+      assert.equal(request.system[1].cache_control, undefined);
       assert.deepEqual(request.tools.at(-1).cache_control, {type: 'ephemeral'}, 'the tools are cached');
       assert.equal(request.tools.filter(t => t.cache_control).length, 1);
       assert.equal(request.messages[0].role, 'user');
@@ -466,8 +488,11 @@ dbTest('messages: the last 12 turns or 48 hours, alternating, images as notes, f
   assert.ok(!all.includes('too old') && !all.includes('never sent') && !all.includes('q14'));
   assert.ok(all.includes('[2 photos]') && all.includes('an answer'));
   assert.ok(messages.every((m, i) => i === 0 || m.role !== messages[i - 1].role), 'alternating');
-  assert.equal(messages.at(-1).role, 'user'); assert.match(messages.at(-1).content, /now$/);
-  assert.deepEqual(buildMessages([], 'hi'), [{role: 'user', content: 'hi'}]);
+  assert.equal(messages.at(-1).role, 'user');
+  assert.deepEqual(messages.at(-1).content.at(-1), {type: 'text', text: 'now'});
+  assert.deepEqual(buildMessages([], 'hi', 'context'), [{role: 'user', content: [
+    {type: 'text', text: JSON.stringify({brief: 'context'})}, {type: 'text', text: 'hi'},
+  ]}]);
 });
 
 dbTest('tools are filtered by role: anglers never see skipper tools; offer_text_link only on the web', async () => {
@@ -493,7 +518,7 @@ dbTest('spec 012: get_approach, the HOW THEY FISH rule and the how-they-fish bri
     const api = fakeApi([{status: 200, body: {content: [{type: 'text', text: 'ok'}], stop_reason: 'end_turn', usage: {}}}]);
     await quiet(() => run(e, contactRow(sql), inbound(sql, 'worth diving this weekend?'), {fetcher: api.fetcher}));
     const r = api.requests[0];
-    return {tools: r.tools.map(t => t.name), prompt: r.system[0].text, brief: r.system[1].text};
+    return {tools: r.tools.map(t => t.name), prompt: r.system[0].text, brief: userBrief(r)};
   };
   const off = await turn({});
   assert.ok(!off.tools.includes('get_approach') && !off.prompt.includes('HOW THEY FISH') && !off.brief.includes('how they fish'));
@@ -732,7 +757,7 @@ for (const file of conversations) {
       for (const part of e.brief_contains ?? []) {
         const request = api.requests.slice(apiBefore)[0];
         assert.ok(request, `step ${step}: a model call`);
-        assert.ok(request.system[1].text.includes(part), `step ${step}: "${part}" in the brief`);
+        assert.ok(userBrief(request).includes(part), `step ${step}: "${part}" in the brief`);
       }
     }
     assert.equal(api.remaining(), 0, 'every recorded model response was used');
