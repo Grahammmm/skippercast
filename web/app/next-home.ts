@@ -14,7 +14,10 @@ export interface HorizonDayLike { readonly day: string; readonly weekday: string
 
 export type WindowCard =
   | {readonly state: 'pending' | 'failed'; readonly headline: string; readonly why: string}
-  | {readonly state: 'go' | 'marginal' | 'none' | 'unknown'; readonly headline: string; readonly chip: string | null; readonly why: string; readonly day: string | null};
+  | {readonly state: 'go' | 'marginal' | 'none' | 'least' | 'unknown'; readonly headline: string; readonly chip: string | null; readonly why: string; readonly day: string | null; readonly note?: string};
+
+/** The least-bad line (G's pick 02 B, 12-11): said under the day, which still reads Skip. */
+export const LEAST_BAD = 'If you go anyway, this is the least bad.';
 
 /** "Sat morning", or "This morning" for today. */
 export function dayWords(day: HorizonDayLike, today: string): string {
@@ -24,8 +27,9 @@ export function dayWords(day: HorizonDayLike, today: string): string {
 /**
  * The Next good window card from the day answers (an empty map: no live answer yet; `failed`: the forecast read
  * failed). Only mornings count: a day whose answer rates the afternoon (today once noon has passed) is left out.
- * The first Comfortable morning wins; else the first Marginal one is the best on offer; else every day is
- * Rough, or none can be told.
+ * The first Comfortable morning wins; else the first Marginal one is the best on offer; else every morning we can
+ * read is Rough, and (G's pick 02 B) the one with the best comfort score is named as the least bad, still Skip,
+ * never as good; an alert day carries no score, so it is never the one. With no score at all it says no good morning.
  */
 export function nextWindow(answers: ReadonlyMap<string, DayAnswer>, allDays: readonly HorizonDayLike[], failed = false): WindowCard {
   if (!answers.size || !allDays.length) {
@@ -46,6 +50,10 @@ export function nextWindow(answers: ReadonlyMap<string, DayAnswer>, allDays: rea
   if (days.some(d => answers.get(d.day)?.verdict === 'rough')) {
     const read = days.filter(d => (answers.get(d.day)?.verdict ?? 'unknown') !== 'unknown').length;
     const headline = read === days.length ? `No good morning in the next ${days.length} days` : `No good morning in the ${read} days we can read`;
+    const comfort = (d: HorizonDayLike) => answers.get(d.day)?.comfort ?? null;
+    const least = days.filter(d => answers.get(d.day)?.verdict === 'rough' && comfort(d) !== null)
+      .reduce<HorizonDayLike | null>((best, d) => best === null || comfort(d)! > comfort(best)! ? d : best, null);
+    if (least) return {state: 'least', headline: dayWords(least, today), chip: `Still ${VERDICT.rough}`, why: reason(least), day: least.day, note: `${headline}. ${LEAST_BAD}`};
     return {state: 'none', headline, chip: null, why: 'Every morning we can read says Skip for how you fish.', day: null};
   }
   return {state: 'unknown', headline: "Can't tell right now", chip: VERDICT.unknown, why: 'The forecast has not loaded for these days.', day: null};

@@ -246,6 +246,23 @@ test('after_noon_next_window_skips_today: at 1:30 pm today is rated over the aft
   assert.equal(fetches, 0);
 });
 
+test('least_bad_morning_from_the_engine: a Rough week names its calmest morning, still Skip; an alert day carries no score (pick 02 B)', async () => {
+  const m = await load();
+  // Boat, Thu-Mon winds 30, 22, 34, 26, 30 kn; a Small Craft Advisory over Friday, the calmest day.
+  setup(m, {feed: daily({alerts: [{id: 'a4', event: 'Small Craft Advisory', effective: '2026-10-09T07:00:00Z', ends: '2026-10-10T07:00:00Z'}]}), fc: forecast(ID, [30, 22, 34, 26, 30])});
+  const answers = m.dayVerdicts(NOW, TZ).value, days = m.horizonDays(NOW, TZ).slice(0, 8);
+  const morning = ['2026-10-08', '2026-10-09', '2026-10-10', '2026-10-11', '2026-10-12'];
+  assert.ok(morning.every(d => answers.get(d).verdict === 'rough'), JSON.stringify(Object.fromEntries([...answers].map(([d, a]) => [d, a.verdict]))));
+  assert.equal(answers.get('2026-10-09').comfort, null, 'the alert day is never offered');
+  for (const d of ['2026-10-08', '2026-10-10', '2026-10-11', '2026-10-12']) assert.equal(typeof answers.get(d).comfort, 'number', d);
+  assert.ok(answers.get('2026-10-11').comfort > answers.get('2026-10-08').comfort && answers.get('2026-10-08').comfort > answers.get('2026-10-10').comfort);
+  assert.equal(answers.get('2026-10-13').comfort, null, 'a day past the forecast has no score');
+  const card = nextWindow(answers, days);
+  assert.deepEqual([card.state, card.headline, card.chip, card.day], ['least', 'Sun morning', 'Still Skip', '2026-10-11'], JSON.stringify(card));
+  assert.equal(card.why, answers.get('2026-10-11').limit, 'the reason is the engine\'s own limit sentence');
+  assert.equal(fetches, 0);
+});
+
 test('dst_and_clock_rollover: one answer per real local day, each read at an hour on that day', async () => {
   const m = await load();
   setup(m);
