@@ -621,14 +621,15 @@ async function pairedChart(t, {mobile = false, transform = d => d, pointer = p =
   };
   const layer = createDepthContours({engine: signal(e), fetchFn, host, page: () => location.href,
     palette: () => sentinel, now});
-  const settle = async condition => {
-    for (let i = 0; i < 100 && !condition(); i++) await new Promise(r => setTimeout(r, 2));
+  const settle = async (condition, turns = 100) => {
+    for (let i = 0; i < turns && !condition(); i++) await new Promise(r => setTimeout(r, 2));
     assert.ok(condition(), JSON.stringify({state: contourState.value.status, requests}));
   };
   const event = type => [...listeners.get(type) ?? []].forEach(listener => listener());
   const detent = top => { sheet = top; doc.dispatchEvent(new Event('transitionend')); };
   t.after(() => { layer.destroy(); publishedChartFiles.value = null; camera.value = null; });
-  await settle(() => ['drawn', 'failed'].includes(contourState.value.status));
+  // A test can leave the optional overview unresolved through its 250 ms join window.
+  await settle(() => ['drawn', 'failed'].includes(contourState.value.status), mobile && !full ? 400 : 100);
   return {layer, m, ft, requests, calls, queries, event, detent, settle, overlays, cover, engine: e};
 }
 
@@ -1328,18 +1329,91 @@ for (const drop of ['file', 'pointer', 'both']) {
   });
 }
 
+test('phone overviews with both byte checks ready use one current pointer and still work offline', async t => {
+  let disconnected = false;
+  const {requests, calls, event, detent, settle} = await pairedChart(t, {mobile: true, full: false,
+    pointer: ptr => {
+      if (disconnected) throw new TypeError('no service');
+      return Response.json(ptr);
+    },
+  });
+  const expected = ['depth-contours-overview.geojson', 'depth-reference-overview.geojson', 'morro-bay.json'];
+  assert.deepEqual(requests, expected);
+  assert.deepEqual(calls.map(v => v.set), ['m-v1']);
+  disconnected = true;
+  event('idle'); detent(365);
+  await settle(() => contourState.value.set === 'ft-v3');
+  event('idle'); detent(587);
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.deepEqual(requests, expected);
+});
+
+for (const fault of ['wrong reference', 'wrong primary', 'previous held', 'current held', 'wrong prior generation', 'rights withdrawn']) {
+  test(`the shared phone overview check rejects ${fault}`, async t => {
+    const {requests, calls, event, detent} = await pairedChart(t, {mobile: true, full: false,
+      transform: (doc, ref) => fault === (ref ? 'wrong reference' : 'wrong primary') ? {...doc, changed: true} : doc,
+      pointer: ptr => {
+        if (fault === 'current held') ptr.publication_held = true;
+        if (fault === 'previous held') ptr.previous.publication_held = true;
+        if (fault === 'wrong prior generation') ptr.previous.generation = 'c'.repeat(64);
+        if (fault === 'rights withdrawn') ptr.sources[0].rights.public_display = 'denied';
+        return Response.json(ptr);
+      },
+    });
+    event('idle'); detent(365); await flush();
+    assert.equal(requests.filter(f => f === 'morro-bay.json').length, fault === 'wrong primary' ? 0 : 1);
+    if (fault === 'wrong reference') assert.equal(contourState.value.set, 'm-v1');
+    else assert.equal(contourState.value.status, 'failed');
+    assert.deepEqual(calls.map(v => v.set), fault === 'wrong reference' ? ['m-v1'] : []);
+  });
+}
+
+for (const held of [false, true]) {
+  test(`a dropped phone overview gets one real demand read with a fresh pointer, held=${held}`, async t => {
+    let files = 0, pointers = 0;
+    const {event, detent, settle, calls} = await pairedChart(t, {mobile: true, full: false,
+      transform: (doc, ref) => ref && !files++ ? new Response(null, {status: 503}) : doc,
+      pointer: ptr => {
+        if (++pointers === 2 && held) ptr.previous.publication_held = true;
+        return Response.json(ptr);
+      },
+    });
+    event('idle'); await flush(); event('idle');
+    assert.deepEqual([files, pointers], [1, 1]);
+    assert.equal(contourState.value.set, 'm-v1');
+    detent(365);
+    await settle(() => pointers === 2); await flush();
+    event('idle'); event('idle');
+    assert.deepEqual([files, pointers], [2, 2]);
+    assert.equal(contourState.value.set, held ? 'm-v1' : 'ft-v3');
+    if (held) assert.deepEqual(calls.map(v => v.set), ['m-v1']);
+  });
+}
+
 for (const full of [false, true]) {
   for (const last of ['approved', 'prior', 'hold', 'unrelated']) {
     test(`a dropped preparation does not spend the single adjacent retry on ${full ? 'detail' : 'overview'}: ${last}`, async t => {
-      let checked = 0;
-      const {event, detent, requests, settle} = await pairedChart(t, {mobile: true, full, pointer: ptr => {
-        ++checked;
-        if (checked === 2) return new Response(null, {status: 503});
-        if (checked === 3 || checked > 3 && last === 'prior') return Response.json(pointer('v1'));
-        if (checked > 3 && last === 'hold') ptr.previous.publication_held = true;
-        if (checked > 3 && last === 'unrelated') ptr.generation = '4'.repeat(64);
-        return Response.json(ptr);
-      }});
+      // A late overview, like detail, must make a separate eligibility read.
+      // Hold the actual file until metres have settled, then drop that read.
+      const late = Promise.withResolvers();
+      let checked = 0, release;
+      const {event, detent, requests, settle} = await pairedChart(t, {mobile: true, full,
+        transform: (doc, ref) => {
+          if (full || !ref) return doc;
+          release = () => late.resolve(doc);
+          return late.promise;
+        },
+        pointer: ptr => {
+          ++checked;
+          if (checked === 2) return new Response(null, {status: 503});
+          if (checked === 3 || checked > 3 && last === 'prior') return Response.json(pointer('v1'));
+          if (checked > 3 && last === 'hold') ptr.previous.publication_held = true;
+          if (checked > 3 && last === 'unrelated') ptr.generation = '4'.repeat(64);
+          return Response.json(ptr);
+        },
+      });
+      assert.equal(checked, 1);
+      if (!full) release();
       event('idle'); await settle(() => checked === 2); await flush();
       event('idle'); assert.equal(checked, 2);
       detent(365); await flush();
