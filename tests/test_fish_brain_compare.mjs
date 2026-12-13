@@ -2,8 +2,9 @@
 // "Choose one"): the same trip asked of two to six beaches or piers the angler says they can reach. Contracts: (1) the body
 // is read strictly (2-6 distinct beaches or piers, a fish every one offers, only fields some asked place takes, each value
 // checked by the one-place reader); (2) each place gets exactly the answer it gets alone, every place on one rules read;
-// (3) the winner is a go, by the week's order (fit, then evidence, then earlier start, then area), never a better-fitting
-// skip; without a go, or when any search was cut short, no place is named; (4) each place reads only the fields it takes,
+// (3) the winner is a go, by the week's order (fit, then evidence, then earlier start), never a better-fitting skip; goes
+// level on all of those are a tie named together (the area's name is an order, not a reason); without a go, or when
+// any search was cut short, no place is named; (4) each place reads only the fields it takes,
 // and the answer says which places a limit applied to and that travel is not compared.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -55,7 +56,7 @@ const seamOf = (by, seen = []) => async (db, now, id, mode, set, shared) => {
 };
 const run = (by, set = {}) => cp.fishBrainCompareCard(null, NOW, {places: Object.keys(by), set}, seamOf(by));
 
-test('wave 2 cp: the winner is a go by fit, then evidence, then start, then area; a better-fitting skip never wins', async () => {
+test('wave 2 cp: the winner is a go by fit, then evidence, then start; a better-fitting skip never wins', async () => {
   const [a, b, c] = ['cayucos-beach', 'morro-strand', PIER.id];
   let card = await run({[a]: {decision: 'go', fit: 'mixed', evidence: 'limited', start: '08:30'}, [b]: {decision: 'go', fit: 'favorable', start: '10:00'},
     [c]: {decision: 'skip', fit: 'favorable', evidence: 'limited'}});
@@ -70,10 +71,31 @@ test('wave 2 cp: the winner is a go by fit, then evidence, then start, then area
   assert.equal(card.compare.best, b, 'no band ranks above a poor month');
   card = await run({[a]: {decision: 'go', start: '10:00'}, [b]: {decision: 'go', start: '08:30'}});
   assert.equal(card.compare.best, b, 'then the earlier start');
-  card = await run({[b]: {decision: 'go', start: '08:30'}, [a]: {decision: 'go', start: '08:30'}});
-  assert.equal(card.compare.best, name(a) < name(b) ? a : b, 'then the area, whatever the order asked');
+  assert.deepEqual(card.compare.tied, [], 'one go ahead: no tie');
   card = await run({[c]: {decision: 'cannot-recommend'}, [a]: {decision: 'go', fit: 'poor', start: '11:00'}});
   assert.equal(card.compare.best, a, 'a lone go wins whatever its fit');
+});
+
+test('wave 2 cp: goes level on everything but the area name are a tie, named together, never one best', async () => {
+  const [a, b, c] = ['cayucos-beach', 'morro-strand', PIER.id];
+  const [first, second] = name(a) < name(b) ? [a, b] : [b, a];
+  for (const by of [{[b]: {decision: 'go', start: '08:30'}, [a]: {decision: 'go', start: '08:30'}, [c]: {decision: 'skip'}},
+    {[a]: {decision: 'go', start: '08:30'}, [c]: {decision: 'skip'}, [b]: {decision: 'go', start: '08:30'}}]) {
+    const card = await run(by);
+    assert.equal(card.compare.best, null, 'an area name is not a reason to prefer a place');
+    assert.deepEqual(card.compare.tied, [first, second], 'in the area order, whatever the order asked');
+    assert.equal(card.compare.headline, `2 of your 3 places are equally good on 2026-12-14: ${name(first)} 08:30-10:30, ${name(second)} 08:30-10:30. Nothing on file puts one ahead.`);
+    assert.deepEqual(card.compare.lines.map(l => l.id), [first, second, c]);
+  }
+  let card = await run({[a]: {decision: 'go', fit: 'favorable', start: '08:30'}, [b]: {decision: 'go', start: '08:30'}, [c]: {decision: 'go', start: '08:30'}});
+  assert.deepEqual([card.compare.best, card.compare.tied], [a, []], 'a tie below the leader does not touch the leader');
+  card = await run({[a]: {decision: 'go', evidence: 'limited', start: '08:30'}, [b]: {decision: 'go', start: '08:30'}});
+  assert.deepEqual([card.compare.best, card.compare.tied], [a, []], 'evidence breaks the tie');
+  card = await run({[a]: {decision: 'go', start: '08:30'}, [b]: {decision: 'go', start: '08:30', complete: false}});
+  assert.deepEqual([card.compare.best, card.compare.tied], [null, []], 'a cut search names no tie either');
+  assert.match(card.compare.headline, /^Search incomplete at /);
+  card = await run({[a]: {decision: 'skip'}, [b]: {decision: 'skip'}});
+  assert.deepEqual([card.compare.best, card.compare.tied], [null, []]);
 });
 
 test('wave 2 cp: without a go, or with a search cut short, no place is named', async () => {

@@ -4,8 +4,9 @@
 //
 // Not a second scorer: each place gets exactly the answer it gets when asked alone (fish-brain-spot-card.ts
 // fishBrainSpotCard, the same frozen day, inputs and corrections), on one rules read shared by all of them. The winner is
-// the best go by the week's own order (fish-brain-week.ts rankGo: fit, then evidence, then earlier start, then area); a
-// place that is not a go is never the winner, and a search cut short at any place names no winner (FB06). Reach is the
+// the best go by the week's own order (fish-brain-week.ts rankGo: fit, then evidence, then earlier start); goes level on
+// all of those are a tie, named together, since rankGo's last key (the area's name) is only an order. A place that is
+// not a go is never the winner, and a search cut short at any place names no winner (FB06). Reach is the
 // angler's own: there are no road or walking times on file, so the places are not ranked by travel and the answer says
 // so (DESIGN-BRAIN: "narrow to a user-confirmed access area or withhold"). Without a go the headline names no place;
 // each asked place keeps its own decision and first reason, as its own answer does.
@@ -64,7 +65,8 @@ export function readCompareAsk(body: Record<string, unknown>): CompareAsk {
 
 export interface CompareLine {id: string; name: string; decision: SpotDecision; said: string}
 export interface CompareCard extends SpotCard {
-  compare: {recipe: string; asked: number; best: string | null; headline: string; lines: CompareLine[]; notes: string[]};
+  /** `best`: the one go ahead of every other; `tied`: two or more goes level on everything but the area's name (then no best). */
+  compare: {recipe: string; asked: number; best: string | null; tied: string[]; headline: string; lines: CompareLine[]; notes: string[]};
 }
 
 /** The compare card: every asked place's own answer (in the order asked), and the one place to fish or why none.
@@ -79,10 +81,17 @@ export async function fishBrainCompareCard(db: D1Database | null | undefined, no
   const goes = asked.filter(x => x.a.result.decision === 'go')
     .sort((x, y) => rankGo({date: x.a.result.date, result: x.a.result}, {date: y.a.result.date, result: y.a.result}));
   const cut = asked.filter(x => x.a.result.search?.complete === false);
-  const best = cut.length ? null : goes[0] ?? null;
+  // rankGo's last key is the area's name, an order and not a reason: goes level on every earlier key are a tie, and a
+  // tie names every tied place, never one "best".
+  const level = (x: typeof asked[number], y: typeof asked[number]) =>
+    rankGo({date: x.a.result.date, result: {...x.a.result, where: null}}, {date: y.a.result.date, result: {...y.a.result, where: null}}) === 0;
+  const top = cut.length || !goes.length ? [] : goes.filter(x => level(x, goes[0]!));
+  const best = top.length === 1 ? top[0]! : null;
   const n = ask.places.length, date = answers[0]!.result.date;
+  const span = (x: typeof asked[number]) => (x.a.result.window ? ` ${x.a.result.window.start}-${x.a.result.window.end}` : '');
   const headline = cut.length ? `Search incomplete at ${cut.map(x => nameOf(x.id)).join(', ')}: no best place is named; ask fewer places or a shorter time.`
     : best ? `Best of your ${n} places: ${best.a.result.instruction}`
+    : top.length ? `${top.length} of your ${n} places are equally good on ${date}: ${top.map(x => `${nameOf(x.id)}${span(x)}`).join(', ')}. Nothing on file puts one ahead.`
     : `No go at any of your ${n} places on ${date} in your free time: each place's reason is below.`;
   const line = (x: {id: string; a: typeof answers[number]}): CompareLine => ({id: x.id, name: nameOf(x.id), decision: x.a.result.decision,
     said: x.a.result.decision === 'go' ? x.a.result.instruction : x.a.result.reasons[0] ?? x.a.result.decision});
@@ -92,5 +101,5 @@ export async function fishBrainCompareCard(db: D1Database | null | undefined, no
     return takes.length < n ? [`${FIELD_WORDS[k]} applies to ${takes.map(nameOf).join(', ')} only.`] : [];
   })];
   const {answers: _a, ...head} = cards[0]!;
-  return {...head, answers, compare: {recipe: COMPARE_RECIPE, asked: n, best: best?.id ?? null, headline, lines, notes}};
+  return {...head, answers, compare: {recipe: COMPARE_RECIPE, asked: n, best: best?.id ?? null, tied: best ? [] : top.map(x => x.id), headline, lines, notes}};
 }
