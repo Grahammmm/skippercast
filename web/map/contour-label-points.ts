@@ -76,13 +76,17 @@ function clip(a: XY, b: XY, r: ScreenRect): [number, number] | null {
 /** Diagonal of the largest bounds of a single visible run, in CSS pixels.
  * Do not add the perimeter of a tiny loop or bridge a gap behind the sheet. */
 export function lineSpan(line: number[][], project: (lon: number, lat: number) => XY, rect: ScreenRect, limit: number): number {
+  if (line.length < 2) return 0;
   let prev: XY | undefined, best = 0;
+  const first = line[0]!, last = line[line.length - 1]!;
+  let wraps = first[0] === last[0] && first[1] === last[1], head: ScreenRect | undefined;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const p of line) {
     const next = project(p[0]!, p[1]!);
     if (prev) {
       const interval = clip(prev, next, rect);
       if (interval) {
+        if (interval[0] > 0) wraps = false;
         const a = mix(prev, next, interval[0]), b = mix(prev, next, interval[1]);
         left = Math.min(left, a.x, b.x); right = Math.max(right, a.x, b.x);
         top = Math.min(top, a.y, b.y); bottom = Math.max(bottom, a.y, b.y);
@@ -90,12 +94,18 @@ export function lineSpan(line: number[][], project: (lon: number, lat: number) =
         if (best >= limit) return limit;
       }
       if (!interval || interval[1] < 1) {
+        // A loop can start halfway along a visible run. Only its first and
+        // last pieces can join, and only if that shared vertex is exposed.
+        if (wraps && left <= right) head = {left, right, top, bottom};
+        wraps = false;
         left = top = Infinity; right = bottom = -Infinity;
       }
     }
     prev = next;
   }
-  return best;
+  if (head && left <= right) best = Math.max(best, Math.hypot(
+    Math.max(head.right, right) - Math.min(head.left, left), Math.max(head.bottom, bottom) - Math.min(head.top, top)));
+  return Math.min(best, limit);
 }
 
 /** Inward half-planes of the viewport in the Chart's flat ground projection. */

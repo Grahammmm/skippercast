@@ -269,6 +269,14 @@ test('visible span follows a single clipped run, without adding loops or hidden 
   assert.equal(span([[2, 4], [2, -3], [36, -3], [36, 6]]), 6, 'gap under the sheet');
   assert.equal(span([[-10, 5], [50, 5]]), 20, 'crossing clipped at both ends and capped');
   assert.equal(span([[0, 0], [0, 1], [0, 2], [0, 3]]), 3, 'connected short segments');
+  const ring = [[10, 6], [16, 6], [16, -1], [4, -1], [4, 6]];
+  for (const [i, start] of ring.entries()) {
+    const rotated = [...ring.slice(i), ...ring.slice(0, i), start];
+    assert.equal(span(rotated), Math.hypot(12, 6), 'the start of a closed run is arbitrary');
+    assert.equal(span(rotated.reverse()), Math.hypot(12, 6), 'either direction');
+  }
+  const split = [[15, -1], [2, -1], [2, 6], [2, -1], [32, -1], [32, 6], [32, -1], [15, -1]];
+  assert.equal(span(split), 6, 'a hidden closure cannot join separate visible runs');
   assert.equal(span([[0, 1], [0, 2]], Array(50_000).fill([0, 1])), undefined, 'partial is unknown');
   assert.equal(engine.strokeSpan(['missing'], [[0, 0], [40, 30]], 20), undefined);
 });
