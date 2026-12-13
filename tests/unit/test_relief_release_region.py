@@ -297,6 +297,11 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             # Morro R8 t_eedfccf2 RETURNed the wider 5 m metre step as lost lines: name the shipped levels.
             assert 'metre chart 1, 2, 10, 15 m; retained feet chart 10, 20, 30 ft' in body
             assert 'not a loss' in body and body.index('Line levels') < body.index('Verify the chain')
+            # #4506 RETURN: a partially drawn view (3 shipped metre lines in view, 1 drawn) must stay a loss.
+            levels = body[body.index('Line levels'):body.index('Verify the chain')]
+            assert 'any metre line the shipped data has in view that the preview image does not draw' in levels
+            assert 'partial loss (for example three shipped lines in view and one drawn)' in levels
+            assert 'draws none' not in levels
             previous = body.replace(digest, '7' * 64)
             stale = dict(id='t_f00d', assignee=op.REVIEWER, title=title, body=previous, status='running')
             with pytest.raises(op.Refusal, match='does not bind'):

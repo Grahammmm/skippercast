@@ -258,9 +258,11 @@ def chart_levels(args):
     return (f'Line levels in the shipped files (release_region.py read them from dist/ at the candidate): metre chart '
             f'{levels("depth-contours.geojson", "depth_m")} m; retained feet chart '
             f'{levels("depth-reference.geojson", "depth_ft")} ft. Where the metre steps are wider than the feet steps '
-            '(e.g. 5 m = 16.4 ft against 10 ft), the metre chart draws fewer lines at the same camera; that is the '
-            'reviewed level set, not a loss. A loss is a camera where the shipped metre data has a line in view and '
-            'the preview image draws none, or a view that is inked live and blank in the preview.\n')
+            '(e.g. 5 m = 16.4 ft against 10 ft), the metre chart has fewer lines than the live feet chart at the same '
+            'camera; fewer lines than feet is the reviewed level set, not a loss. Judge the preview against the '
+            'shipped metre data instead: a loss is any metre line the shipped data has in view that the preview '
+            'image does not draw, including a partial loss (for example three shipped lines in view and one '
+            'drawn), or a view that is inked live and blank in the preview.\n')
 
 
 def chain_lines(args, origin, envelope, tag, reference):
