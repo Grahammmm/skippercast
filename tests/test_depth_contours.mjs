@@ -1010,6 +1010,48 @@ test('Bodega first use and Boat view keep the original camera across peek, Layer
   assert.equal(requests.filter(f => f === REFERENCE_FILES[0]).length, 1);
 });
 
+test('Morro Layers keeps the visible feet chart as the last six pixels close', async t => {
+  const {calls, detent, event, ft, layer, queries, requests, settle} = await pairedChart(t, {mobile: true});
+  event('idle');
+  await settle(() => requests.length === 4); await flush();
+  // The colour transition ends while the sheet is still moving. The feet
+  // source is already visible when the last, smaller opening is measured.
+  detent(371.11);
+  await settle(() => contourState.value.set === 'ft-v3');
+  detent(365);
+  assert.equal(contourState.value.set, 'ft-v3');
+  assert.deepEqual(queries.at(-1), [[0, 298], [390, 365]]);
+  assert.match(layer.pick.mark(DEPTH_HIT, ft.features[2].properties).reading, /5 ft below/);
+  for (let i = 0; i < 3; i++) event('idle');
+  assert.deepEqual(calls.map(v => v.set), ['m-v1', 'ft-v3'], 'no intervening empty metre frame');
+  detent(587);
+  assert.equal(contourState.value.set, 'm-v1', 'newly exposed water gets the metre chart first');
+  assert.equal(requests.length, 4);
+});
+
+test('a narrower opening still checks the feet strokes and stops if both charts miss', async t => {
+  const {calls, detent, event, queries, settle} = await pairedChart(t, {blocked: true, edge: area => area[1][1] === 371});
+  event('idle'); detent(371);
+  await settle(() => contourState.value.set === 'ft-v3');
+  event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  detent(365);
+  assert.deepEqual(queries.at(-1), [[0, 298], [390, 365]]);
+  assert.equal(contourState.value.set, 'm-v1');
+  for (let i = 0; i < 4; i++) event('idle');
+  assert.deepEqual(calls.map(v => v.set), ['m-v1', 'ft-v3', 'm-v1']);
+});
+
+test('shrinking the opening cannot retain expired feet', async t => {
+  let clock = Date.parse(TODAY);
+  const {detent, event, settle} = await pairedChart(t, {now: () => clock});
+  event('idle'); detent(371);
+  await settle(() => contourState.value.set === 'ft-v3');
+  clock = Date.parse('2027-10-21');
+  detent(365);
+  assert.notEqual(contourState.value.set, 'ft-v3');
+});
+
 test('a paired phone can raise Layers for the first time after an offline disconnect', async t => {
   let offline = false;
   const {event, detent, settle, calls, requests} = await pairedChart(t, {mobile: true,

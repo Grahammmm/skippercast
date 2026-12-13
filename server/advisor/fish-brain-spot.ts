@@ -82,6 +82,7 @@ import {PACIFIC, addDays, localParts} from './answers/time.ts';
 import type {FrozenSst} from './fish-brain-water.ts';
 import type {FrozenCwf} from './fish-brain-marine.ts';
 import type {FrozenBuoys} from './fish-brain-buoy.ts';
+import type {FrozenGauge} from './fish-brain-gauge.ts';
 import {bookWatchesOf, groundfishWatchOf, mpaWatchesOf, rulesWatchOf, type FrozenRulesWatch, type RulesWatch} from './fish-brain-rules-watch.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
@@ -167,6 +168,10 @@ export interface FrozenDay {
   /** Wave 2 ob: the daily feed's CDIP wave buoy records before the day; advice only, the evaluator never reads it
    *  (fish-brain-buoy.ts). Absent in a day frozen before it. Its retrieval never moves `as_of`. */
   buoys?: FrozenBuoys;
+  /** Wave 2 wl: the daily feed's NOAA CO-OPS observed water level at the tide predictions' station before the day; advice
+   *  only, the evaluator never reads it (fish-brain-gauge.ts). Absent in a day frozen before it. Its retrieval never moves
+   *  `as_of`. */
+  water_level?: FrozenGauge;
   /** Wave 2 rw: the daily feed's watch of CDFW's In-season changes page; a go needs its text to be the pinned one
    *  (fish-brain-rules-watch.ts; null reads as not checked). Absent in a day frozen before it or from a feed without it:
    *  not wired. Its retrieval never moves `as_of`. */

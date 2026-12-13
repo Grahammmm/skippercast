@@ -42,6 +42,8 @@ export interface SpotAnswer {
   marine?: {said: string; product: string; source: string};
   /** Wave 2 ob (AGE-2378): what the nearest measuring wave buoy recorded before the day; advice only. */
   buoy?: SpotBuoy;
+  /** Wave 2 wl (AGE-2378): how NOAA's tide gauge read the last high and low waters against the tide predictions; advice only. */
+  gauge?: SpotGauge;
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
@@ -66,6 +68,9 @@ export interface SpotWater {said: string; product: string; source: string; analy
 /** server/advisor/fish-brain-buoy.ts SpotBuoy, as far as the card reads it. */
 export interface SpotBuoy {said: string; buoys: {name: string; cdip: string; wmo: string; setting: string; depth_m: number; page: string}[]; product: string | null; source: string | null;
   retrieved_at: string | null; after_as_of: boolean}
+/** server/advisor/fish-brain-gauge.ts SpotGauge, as far as the card reads it. */
+export interface SpotGauge {said: string; tides: {type: 'H' | 'L'; predicted_at: string; predicted_ft: number; measured_at: string; measured_ft: number; diff_ft: number}[];
+  station: string; datum: string; product: string | null; source: string | null; retrieved_at: string | null; after_as_of: boolean}
 export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate?: string; fish?: string[]}
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
   places?: SpotPlace[]}
@@ -124,6 +129,11 @@ export const SPOT_COPY = {
   buoyRead: 'Wave buoy (measured)',
   buoyFrom: (b: SpotBuoy) => `${b.buoys.map(x => `${x.name}, CDIP ${x.cdip} (NDBC ${x.wmo}), ${x.depth_m} m deep, ${x.setting} (${x.page})`).join('; ')}${b.buoys.length ? '. ' : ''}`
     + `${b.product ?? 'Wave buoys'} (${b.source ?? 'no source'})${b.retrieved_at ? `, retrieved ${b.retrieved_at}${b.after_as_of ? ', after the as-of' : ''}` : ''}`,
+  gauge: (said: string) => `Tide gauge: ${said}. It does not change the answer.`,
+  gaugeRead: 'Tide gauge (measured)',
+  gaugeFrom: (g: SpotGauge) => `${g.tides.map(t => `${t.type === 'H' ? 'high' : 'low'} water predicted ${t.predicted_at} at ${t.predicted_ft} ft, read ${t.measured_ft} ft at ${t.measured_at}`
+    + ` (${t.diff_ft >= 0 ? '+' : ''}${t.diff_ft} ft)`).join('; ')}${g.tides.length ? '. ' : ''}${g.product ?? 'Observed water level'}, station ${g.station}, ft above ${g.datum},`
+    + ` preliminary (${g.source ?? 'no source'})${g.retrieved_at ? `, retrieved ${g.retrieved_at}${g.after_as_of ? ', after the as-of' : ''}` : ''}`,
   diet: (d: DietRow) => `${d.who}${d.n ? ` (${d.n} fish)` : ''}: ${d.ate} ${d.where}, ${d.when}; ${d.method}. (${d.source})`,
   details: (n: number) => (n ? `Details · ${n} not checked` : 'Details'),
   exposure: 'Exposure at the start of your free time',
@@ -280,6 +290,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
       {a.water ? <p class="fb-answer-season">{S.water(a.water)}</p> : null}
       {a.marine ? <p class="fb-answer-season">{S.marine(a.marine.said)}</p> : null}
       {a.buoy ? <p class="fb-answer-season">{S.buoy(a.buoy.said)}</p> : null}
+      {a.gauge ? <p class="fb-answer-season">{S.gauge(a.gauge.said)}</p> : null}
       {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{correctable ? S.assumedFix : S.assumedWhy}</span></p> : null}
       <p class="fb-answer-recheck">{S.recheck}</p>
       <details class="fb-answer-details">
@@ -307,6 +318,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
           {a.water ? <><dt>{S.waterRead}</dt><dd>{a.water.product}, {a.water.analysis} ({a.water.source}){a.water.card ? `. ${a.water.card.said}${a.water.card.sources.length ? ` (${a.water.card.sources.join(', ')})` : ''}` : ''}</dd></> : null}
           {a.marine ? <><dt>{S.marineRead}</dt><dd>{a.marine.product} ({a.marine.source})</dd></> : null}
           {a.buoy ? <><dt>{S.buoyRead}</dt><dd>{S.buoyFrom(a.buoy)}</dd></> : null}
+          {a.gauge ? <><dt>{S.gaugeRead}</dt><dd>{S.gaugeFrom(a.gauge)}</dd></> : null}
         </dl>
         {unknowns.length ? <><h4>{S.unknowns}</h4><ul>{unknowns.map(u => <li key={u.id}>{sentence(u.why)}</li>)}</ul></> : null}
         {r.exposure?.length ? <><h4>{S.exposure}</h4><ul>{r.exposure.map(e => (
