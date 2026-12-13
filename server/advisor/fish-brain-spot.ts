@@ -74,6 +74,11 @@
 // owner's page): a fishing ban on the listed approach, a closure, every listed approach closed or a seasonal closure in
 // force stops a shore or pier answer (cannot-recommend); posted hours keep the search inside them. Records only restrict,
 // so they apply whatever the replay time; one the evaluator cannot read stops the answer. Each is named with its source.
+//
+// Wave 2 sf (AGE-2378): `fit` is the month's seasonal band for the trip's fish, mode and CRFS district from the reviewed
+// RecFIN month table (fish-brain-fit.ts), when the input carries it; `fit_basis` says what it was read from. It never
+// gates: no decision, reason or window reads it. Without the table, or for a fish with no row, fit stays 'insufficient
+// evidence'.
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
 import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
@@ -82,7 +87,9 @@ import {PACIFIC, addDays, localParts} from './answers/time.ts';
 import type {FrozenSst} from './fish-brain-water.ts';
 import type {FrozenCwf} from './fish-brain-marine.ts';
 import type {FrozenBuoys} from './fish-brain-buoy.ts';
-import {groundfishWatchOf, mpaWatchesOf, rulesWatchOf, type FrozenRulesWatch, type RulesWatch} from './fish-brain-rules-watch.ts';
+import type {FrozenGauge} from './fish-brain-gauge.ts';
+import {bookWatchesOf, groundfishWatchOf, mpaWatchesOf, rulesWatchOf, type FrozenRulesWatch, type RulesWatch} from './fish-brain-rules-watch.ts';
+import {seasonalFit, type FitBand, type MonthTable, type SeasonalFit} from './fish-brain-fit.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
 export const SPOT_RECIPE = 'fb04-spot-v1';
@@ -167,6 +174,10 @@ export interface FrozenDay {
   /** Wave 2 ob: the daily feed's CDIP wave buoy records before the day; advice only, the evaluator never reads it
    *  (fish-brain-buoy.ts). Absent in a day frozen before it. Its retrieval never moves `as_of`. */
   buoys?: FrozenBuoys;
+  /** Wave 2 wl: the daily feed's NOAA CO-OPS observed water level at the tide predictions' station before the day; advice
+   *  only, the evaluator never reads it (fish-brain-gauge.ts). Absent in a day frozen before it. Its retrieval never moves
+   *  `as_of`. */
+  water_level?: FrozenGauge;
   /** Wave 2 rw: the daily feed's watch of CDFW's In-season changes page; a go needs its text to be the pinned one
    *  (fish-brain-rules-watch.ts; null reads as not checked). Absent in a day frozen before it or from a feed without it:
    *  not wired. Its retrieval never moves `as_of`. */
@@ -178,6 +189,10 @@ export interface FrozenDay {
    *  place the closure screen found in or next to one of the page's areas needs its text to be the pinned one. Absent in a
    *  day frozen before it: not wired. Their retrieval never moves `as_of`. */
   mpa_watch?: FrozenRulesWatch[] | null;
+  /** Wave 2 bk: the daily feed's watches of the CDFW booklet and General ocean fishing rules page (BOOK_PAGES), one per
+   *  source; every go needs both to be the pinned ones. Absent in a day frozen before it: not wired. Their retrieval never
+   *  moves `as_of`. */
+  book_watch?: FrozenRulesWatch[] | null;
 }
 /** Wave 2 m2 (AGE-2378): what 14 CCR 632(b) allows in one protected area, as reviewed, by the area's DS582 short name.
  *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */
@@ -287,6 +302,9 @@ export interface SpotInputs {
   search_cap?: number;
   /** FB06 PR-C: the neutral exposure cache (absent: compute every exposure). Never holds a gate, a request or a result. */
   cache?: ExposureCache;
+  /** Wave 2 sf: the reviewed RecFIN month table (catalog/advisor/fishing-months.json). Absent: every fit stays
+   *  'insufficient evidence', as before. */
+  months?: MonthTable;
 }
 
 export interface PartExposure {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
@@ -299,7 +317,10 @@ export interface SpotResult {
   decision: SpotDecision; instruction: string; reasons: string[];
   window: {start: string; end: string; return_by?: string} | null;
   where: {area: string; sector?: string; launch?: string} | null;
-  fit: 'insufficient evidence'; evidence: 'limited' | 'insufficient';
+  fit: FitBand | 'insufficient evidence'; evidence: 'limited' | 'insufficient';
+  /** Wave 2 sf: what `fit` was read from (the RecFIN month rank for this fish, mode and district), when the month table
+   *  is wired and the fish has a row key; with `band` null the fit stays 'insufficient evidence'. Never a gate. */
+  fit_basis?: SeasonalFit;
   data_age_h: number | null;
   /** Wave 2 hr: when later than `as_of`, the time the wind and gust limits were evaluated as of: the day's HRRR retrieval
    *  (FrozenDay.wind_as_of). Every other gate stays as of `as_of`. Pier, boat and kayak answers only. */
@@ -317,7 +338,9 @@ export interface SpotResult {
     /** Wave 2 gw: what the day's Groundfish Summary page watch says, on a groundfish answer only; absent otherwise. */
     groundfish_watch?: string;
     /** Wave 2 mw: what the day's protected-area page watches say, for a shore place or pier in or next to a watched area. */
-    mpa_watch?: string};
+    mpa_watch?: string;
+    /** Wave 2 bk: what the day's booklet and General ocean fishing rules watches say; absent in a day frozen before them. */
+    book_watch?: string};
   unknowns: Unknown[];
   /** Shore only: the requested place's measured stretches at the first hour of the free time (the place is the angler's). */
   exposure: StretchExposure[] | null;
@@ -450,10 +473,16 @@ export function mpaWatchFor(inp: SpotInputs, place: string | null): RulesWatch[]
   const hits = place ? inp.day.closures.places[place] : undefined;
   return Array.isArray(hits) && hits.length ? mpaWatchesOf(inp.day.mpa_watch, inp.day, hits.map(h => h.name), {replay: inp.as_of, served: inp.served_at}) : [];
 }
+/** Wave 2 bk: the day's booklet and General ocean fishing rules watches every answer reads, as of the same time; none
+ *  in a day frozen before them. */
+export function bookWatchFor(inp: SpotInputs): RulesWatch[] {
+  return bookWatchesOf(inp.day.book_watch, inp.day, {replay: inp.as_of, served: inp.served_at});
+}
 /** Why a would-be go cannot go on the rules pages: the first watch read (In-season changes, then Groundfish Summary for
- *  a groundfish, then the protected-area pages for the place) that is not ok, or null. */
+ *  a groundfish, then the protected-area pages for the place, then the booklet and General ocean fishing rules) that is
+ *  not ok, or null. */
 function watchBlock(inp: SpotInputs, species: readonly string[], place: string | null = null): string | null {
-  return [rulesWatchFor(inp), groundfishWatchFor(inp, species), ...mpaWatchFor(inp, place)].find(w => w && !w.ok)?.line ?? null;
+  return [rulesWatchFor(inp), groundfishWatchFor(inp, species), ...mpaWatchFor(inp, place), ...bookWatchFor(inp)].find(w => w && !w.ok)?.line ?? null;
 }
 
 /**
@@ -689,16 +718,20 @@ function base(req: SpotRequest, inp: SpotInputs) {
   const runs = [inp.day.models.wind.run, inp.day.models.waves.run].map(x => Date.parse(x));
   // Wave 2 hr: the wind limits' own evaluation time (pier, boat, kayak), shown beside as_of when it is later.
   const windAt = windAsOfOf(inp), wind = req.mode !== 'shore' && windAt !== asOf ? {wind_as_of: windAt} : {};
+  // Wave 2 sf: the month's seasonal band for this fish, mode and district, when the month table is wired; it never gates.
+  const basis = inp.months ? seasonalFit(req, inp.months) : null;
   return {asOf, at, windAt: Date.parse(windAt), common: {label: SPOT_LABEL, recipe: SPOT_RECIPE, mode: req.mode, date: req.date, as_of: asOf, ...wind, target: req.target,
-    fit: 'insufficient evidence' as const, data_age_h: runs.every(Number.isFinite) ? r1((at - Math.min(...runs)) / 3600_000) : null}};
+    fit: basis?.band ?? 'insufficient evidence' as const, ...(basis ? {fit_basis: basis} : {}),
+    data_age_h: runs.every(Number.isFinite) ? r1((at - Math.min(...runs)) / 3600_000) : null}};
 }
 function dataOf(inp: SpotInputs, species: readonly string[], place: string | null, role: string, rulesChecked: string | null, surf: LocalSurf | null, beach: BeachAlertCheck | null = null, bar: BarInput | null = null,
   report: BarReportInput | null = null) {
-  const zone = Object.values(inp.day.alerts).find(z => z.role === role), watch = rulesWatchFor(inp), gw = groundfishWatchFor(inp, species), mw = mpaWatchFor(inp, place);
+  const zone = Object.values(inp.day.alerts).find(z => z.role === role), watch = rulesWatchFor(inp), gw = groundfishWatchFor(inp, species), mw = mpaWatchFor(inp, place),
+    bk = bookWatchFor(inp);
   return {forecast_issued: inp.day.issued_at, wind_run: inp.day.models.wind.run, waves_run: inp.day.models.waves.run,
     alerts_checked: zone?.checked_at ?? null, closures_checked: inp.day.closures.checked_at, rules_checked: rulesChecked,
     ...(watch ? {rules_watch: watch.line} : {}), ...(gw ? {groundfish_watch: gw.line} : {}),
-    ...(mw.length ? {mpa_watch: mw.map(w => w.line).join('; ')} : {}),
+    ...(mw.length ? {mpa_watch: mw.map(w => w.line).join('; ')} : {}), ...(bk.length ? {book_watch: bk.map(w => w.line).join('; ')} : {}),
     spots: inp.index.version, day: inp.day.version, local_surf: surf ? `${surf.source} issued ${surf.issued_at}` : null, habitat: inp.habitat?.version ?? null,
     beach_alerts: beach ? `${beach.source} as of ${beach.checked_at}: ${beach.alerts.length ? beach.alerts.map(a => a.event).join(', ') : 'none in force'}` : null,
     ...(bar ? {bar: `${bar.entrance.name}: ${bar.source}`} : {}),
@@ -1151,21 +1184,27 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
 }
 
 const HEADLINE_DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-const HEADLINE_END = /\bTHROUGH (\d{1,2})(?::(\d{2}))? (AM|PM)(?: P[SD]T)? (SUNDAY|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY)$/;
+const HEADLINE_END = /\bTHROUGH (\d{1,2})(?::(\d{2}))? (AM|PM)(?: P[SD]T)? (SUNDAY|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|TODAY|THIS AFTERNOON|THIS EVENING|TONIGHT)$/;
+/** Wave 2 sh2: the Pacific hours (24 h) each same-day word may name; any other hour with it ("12 PM THIS EVENING", "2 AM
+ *  TONIGHT", which belongs to the next date) is unreadable. */
+const HEADLINE_SAME_DAY: Record<string, (hour: number) => boolean> = {
+  TODAY: () => true, 'THIS AFTERNOON': h => h >= 13 && h <= 18, 'THIS EVENING': h => h >= 17, TONIGHT: h => h >= 18};
 /**
  * Wave 2 sh (AGE-2378): the end an NWS headline states for itself as "... THROUGH 9 PM SATURDAY" (or "9:30 PM", "9 PM
- * PST SATURDAY"), in epoch ms: that Pacific wall time on the first such weekday on or after the issue's Pacific date. Null
- * for any other wording ("THROUGH SATURDAY EVENING", "THROUGH 12 PM THIS EVENING", "BEACH HAZARDS STATEMENT THROUGH
- * FRIDAY"), for "12 AM" (which day's midnight is unclear), a wall time the clocks skip, or an end not after the issue, so a
- * gate keeps such a headline as in force.
+ * PST SATURDAY"), in epoch ms: that Pacific wall time on the first such weekday on or after the issue's Pacific date.
+ * Wave 2 sh2: "THROUGH 9 PM THIS EVENING" (or TODAY, THIS AFTERNOON, TONIGHT) is that wall time on the issue's own
+ * Pacific date, when the hour fits the word (HEADLINE_SAME_DAY). Null for any other wording ("THROUGH SATURDAY EVENING",
+ * "THROUGH 12 PM THIS EVENING", "BEACH HAZARDS STATEMENT THROUGH FRIDAY"), for "12 AM" (which day's midnight is unclear),
+ * a wall time the clocks skip, or an end not after the issue, so a gate keeps such a headline as in force.
  */
 export function headlineEnd(headline: string, issuedAt: string): number | null {
   const m = HEADLINE_END.exec(headline.trim().replace(/\s+/g, ' ').toUpperCase()), issued = Date.parse(issuedAt);
   if (!m || !Number.isFinite(issued)) return null;
   const h12 = Number(m[1]), min = Number(m[2] ?? 0);
   if (h12 < 1 || h12 > 12 || min > 59 || (h12 === 12 && m[3] === 'AM')) return null;
-  const hour = h12 % 12 + (m[3] === 'PM' ? 12 : 0), p = localParts(issued);
-  const date = addDays(p.date, (HEADLINE_DAYS.indexOf(m[4]!) - p.weekday + 7) % 7);
+  const hour = h12 % 12 + (m[3] === 'PM' ? 12 : 0), p = localParts(issued), same = HEADLINE_SAME_DAY[m[4]!];
+  if (same && !same(hour)) return null;
+  const date = same ? p.date : addDays(p.date, (HEADLINE_DAYS.indexOf(m[4]!) - p.weekday + 7) % 7);
   const base = Date.parse(`${date}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00Z`);
   const end = [8, 7].map(off => base + off * 3_600_000).find(e => { const q = localParts(e); return q.date === date && q.hour === hour; });
   return end !== undefined && end > issued ? end : null;
