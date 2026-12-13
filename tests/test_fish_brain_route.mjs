@@ -492,8 +492,9 @@ test('Fish Brain wave 2 B5: cabezon from a rocky shore, jetty or breakwater only
     assert.equal(r.status, 400, place);
     assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or leopard shark or bat ray or jacksmelt' : 'target: surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt');
   }
-  // Every cabezon row closed that day (a zero bag all year): the answer cannot be a go, and names the closure.
-  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'cabezon';");
+  // Every cabezon row closed that day (a zero bag all year): the answer cannot be a go, and names the closure. Wave 2 ln: its
+  // rows include the rockfish groundfish rows whose label names cabezon.
+  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'cabezon' OR (species_key = 'rockfish' AND species_label LIKE '%cabezon%');");
   const shut = await answer({place: 'morro-bay-north-jetty', target: 'cabezon'});
   assert.notEqual(shut.result.decision, 'go');
   assert.match(JSON.stringify(shut.result), /cabezon closed on/);
@@ -532,8 +533,9 @@ test('Fish Brain wave 2 kg: kelp greenling from a rocky shore, jetty or breakwat
     assert.equal(r.status, 400, place);
     assert.equal(JSON.parse(r.text).error, place === 'cayucos-pier' ? 'target: surfperch or striped bass or California halibut or Pacific bonito or white seabass or white croaker or leopard shark or bat ray or jacksmelt' : 'target: surfperch or striped bass or California halibut or leopard shark or bat ray or jacksmelt');
   }
-  // Every kelp greenling row closed that day (a zero bag all year): the answer cannot be a go, and names the closure.
-  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'kelp-greenling';");
+  // Every kelp greenling row closed that day (a zero bag all year): the answer cannot be a go, and names the closure. Wave 2
+  // ln: its rows include the rockfish groundfish rows whose label names greenlings.
+  sql.exec("UPDATE advisor_rules SET bag_limit=0, season_open=NULL, season_close=NULL WHERE species_key = 'kelp-greenling' OR (species_key = 'rockfish' AND species_label LIKE '%greenling%');");
   const shut = await answer({place: 'port-san-luis-breakwater', target: 'kelp greenling'});
   assert.notEqual(shut.result.decision, 'go');
   assert.match(JSON.stringify(shut.result), /kelp-greenling closed on|kelp greenling closed on/);
