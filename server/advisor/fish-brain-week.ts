@@ -14,7 +14,7 @@
 // Served only to the signed-in admin (routes/admin.ts POST /api/admin/fish-brain/week), private, no-store. Early, unproven:
 // not a catch prediction, a legal finding, a surf forecast or a navigation clearance.
 import {fishBrainSpots, fishBrainWeek as weekCatalog} from './data/catalog.ts';
-import {lookupRules} from './answers/rules.ts';
+import {lookupGateRules} from './answers/rules.ts';
 import {everyRowLegal} from './score/legal.ts';
 import {doorRegions} from './fish-brain-door.ts';
 import {ACCESS, BAR_INPUT, BAR_REPORT, beachAlertsFor, CORRECTABLE, corrected, ENTRANCE, HABITAT, HARBOR, LAUNCH_HOURS, MONTH_TABLE, MPA_TAKE, placeRequest, readSpotAsk, SPOT_PRESETS, SURF, useSpotReplay,
@@ -219,7 +219,7 @@ export async function weekRules(db: D1Database | null | undefined, region: strin
   if (!db) return null;
   const way = mode ? ruleModeOf(mode) : undefined;
   try {
-    const rows = await Promise.all(species.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
+    const rows = await Promise.all(species.map(speciesKey => lookupGateRules(db, {region, speciesKey, now})));
     return species.map((s, i) => ({...everyRowLegal(rows[i]!, s, dates, way), ...(way ? {mode: way} : {})}));
   } catch { return null; }
 }

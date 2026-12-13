@@ -48,6 +48,7 @@
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
 //   GET  /api/admin/fish-brain/today   ?port=morro-bay|port-san-luis   Fish Brain FB01 card (advisor/fish-brain.ts); private, no-store
 //   GET  /api/admin/fish-brain/door    [?region=<id>]   Fish Brain FB02 data door (advisor/fish-brain-door.ts): the 21 regions, or one region's dated inputs and FB03 catalog (advisor/fish-brain-catalog.ts); private, no-store
+//   GET  /api/admin/fish-brain/rules   ?region=<id>   every catalog target open, closed or double-check today and tomorrow in that area's rules table, all ways together and per way of fishing (advisor/fish-brain-area-rules.ts, wave 2 ar, aw); private, no-store
 //   GET  /api/admin/fish-brain/spot   Fish Brain FB04 spot trial on one frozen day (advisor/fish-brain-spot-card.ts; ?place=<id> one indexed place, &mode=boat|kayak for a launch); private, no-store
 //   POST /api/admin/fish-brain/spot   {place, mode?, start?, end?, <limit>?}   the same for one place with the angler's corrections to its stated defaults (wave 2 f); private, no-store
 //   POST /api/admin/fish-brain/week   {region, preset, days?, start?, end?, too_far?}   Fish Brain FB05 best window over seven dates (advisor/fish-brain-week.ts); private, no-store
@@ -100,6 +101,7 @@ import {listTrips, tripDetail, addLabel, deleteLabel, approveTrip} from '../flee
 // Fish Brain FB01: the private boat/reef card.
 import {fishBrainToday, fishBrainDeps, FISH_BRAIN_PORTS} from '../advisor/fish-brain.ts';
 import {fishBrainDoor, doorRegions, DOOR_LABEL, FISH_BRAIN_DOOR_VERSION} from '../advisor/fish-brain-door.ts';
+import {areaRules, isArea} from '../advisor/fish-brain-area-rules.ts';   // wave 2 ar
 import {fishBrainSpotCard, isPlaceMode, isSpotPlace, readSpotAsk, type LaunchMode} from '../advisor/fish-brain-spot-card.ts';
 import {fishBrainWeekCard, readWeekAsk} from '../advisor/fish-brain-week.ts';
 import {fishBrainCompareCard, readCompareAsk} from '../advisor/fish-brain-compare.ts';
@@ -187,6 +189,18 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
     const response = !region ? json({version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(fishBrainDeps.now()).toISOString(), regions: doorRegions(),
       catalog: {version: FISH_BRAIN_CATALOG_VERSION, targets: CATALOG_TARGETS.map(t => t.id), modes: CATALOG_MODES.map(m => m.id)}})
       : door ? json({...door, catalog: catalogFor(door.region_id, door.date)}) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex');
+    return response;
+  });
+
+  // Wave 2 ar (AGE-2378): ?region=<id> (one of the door's 21 areas) gives every catalog target's rules-table reading there,
+  // open, closed or double-check, for the area's today and tomorrow (advisor/fish-brain-area-rules.ts); anything else is
+  // refused. Signed-in admin only, never cached.
+  admin.get('/api/admin/fish-brain/rules', async c => {
+    const region = c.req.query('region') ?? '';
+    const rules = isArea(region) ? await areaRules(c.env.DB ?? null, region, fishBrainDeps.now()) : null;
+    const response = rules ? json(rules) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex');
     return response;

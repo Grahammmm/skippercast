@@ -254,6 +254,59 @@ function library() {
   return fake;
 }
 
+test('visible span excludes the rounded mode switch and notes, leaving their corners exposed', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const engine = createEngine(fake.module, {host: {}, style: {version: 8, sources: {}, layers: [layer]},
+    camera: {latitude: 35, longitude: -121, zoom: 12}, onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  fake.maps[0].project = ([x, y]) => ({x, y});
+  const pill = {left: 10, right: 70, top: 10, bottom: 30, radius: 10};
+  const note = {left: 5, right: 40, top: 28, bottom: 48, radius: 2};
+  function span(line, masks = [pill]) {
+    fake.features = [{layer, geometry: {type: 'LineString', coordinates: line}}];
+    return engine.strokeSpan([id], [[0, 0], [80, 50]], 90, masks);
+  }
+  assert.equal(span([[20, 12], [55, 28]]), 0, 'hidden by the switch');
+  assert.equal(span([[10, 10], [13, 10]]), 3, 'paint outside the round end');
+  assert.equal(span([[-5, 14], [85, 14]]), 12, 'two separate exposed pieces');
+  assert.equal(span([[85, 14], [-5, 14]]), 12);
+  for (const order of [[note, pill], [pill, note]]) {
+    assert.ok(Math.abs(span([[18, -5], [18, 50]], order) - (20 - Math.sqrt(96))) < 1e-10);
+  }
+  assert.equal(span([[0, 20], [20, 20], [50, 20], [80, 20]]), 10, 'multiple covered vertices');
+  assert.equal(span([[0, 20], [20, 20], [50, 20], [80, 20]], []), 80);
+});
+
+test('visible span follows a single clipped run, without adding loops or hidden connections', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const engine = createEngine(fake.module, {host: {}, style: {version: 8, sources: {}, layers: [layer]},
+    camera: {latitude: 35, longitude: -121, zoom: 12}, onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  fake.maps[0].project = ([x, y]) => ({x, y});
+  const span = (...parts) => {
+    fake.features = [{layer, geometry: {type: 'MultiLineString', coordinates: parts}}];
+    return engine.strokeSpan([id], [[0, 0], [40, 30]], 20);
+  };
+  assert.equal(span([[2, 3], [2, 3]], [[2, -40], [8, -30]]), 0);
+  assert.equal(span([[1, 2], [4, 6], [1, 2], [4, 6], [1, 2]], [[35, 26], [36, 26]]), 4);
+  assert.equal(span([[-2, 10], [10, -2]]), 8, 'top left sliver measures eight pixels on each axis');
+  assert.equal(span([[30, -2], [42, 10]]), 8, 'top right sliver');
+  assert.equal(span([[17, -2], [17, 10]]), 10, 'ten exposed vertical pixels');
+  assert.equal(span([[2, 4], [2, -3], [36, -3], [36, 6]]), 6, 'gap under the sheet');
+  assert.equal(span([[-10, 5], [50, 5]]), 20, 'crossing clipped at both ends and capped');
+  assert.equal(span([[0, 0], [0, 1], [0, 2], [0, 3]]), 3, 'connected short segments');
+  const ring = [[10, 6], [16, 6], [16, -1], [4, -1], [4, 6]];
+  for (const [i, start] of ring.entries()) {
+    const rotated = [...ring.slice(i), ...ring.slice(0, i), start];
+    assert.equal(span(rotated), 12, 'the start of a closed run is arbitrary');
+    assert.equal(span(rotated.reverse()), 12, 'either direction');
+  }
+  const split = [[15, -1], [2, -1], [2, 6], [2, -1], [32, -1], [32, 6], [32, -1], [15, -1]];
+  assert.equal(span(split), 6, 'a hidden closure cannot join separate visible runs');
+  assert.equal(span([[0, 1], [0, 2]], Array(50_000).fill([0, 1])), undefined, 'partial is unknown');
+  assert.equal(engine.strokeSpan(['missing'], [[0, 0], [40, 30]], 20), undefined);
+});
+
 test('the MapLibre fake filters layers for both point and options-only rendered queries', () => {
   const fake = library();
   const map = new fake.module.lib.Map({center: [0, 0], zoom: 1});
