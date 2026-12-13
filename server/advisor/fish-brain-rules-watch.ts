@@ -51,8 +51,11 @@ export const GROUNDFISH_WATCH_FROM = '2026-12-12T05:36:04Z';
  *  Summary page's fish); an answer for any of them reads the groundfish watch. */
 export const GROUNDFISH_SPECIES: readonly string[] = Object.freeze(['rockfish', 'lingcod', 'cabezon', 'kelp-greenling', 'leopard-shark']);
 
-/** A pinned page: its feed source id, title and address, and the text reading and hash a go needs. */
-export interface WatchedPage {id: string; title: string; url: string; normalization: string; content_sha256: string; seen: string}
+/** A pinned page: its feed source id, title and address, and the text reading and hash a go needs. Wave 2 bk: `through`,
+ *  the last Pacific date the source's rules cover, and `current`, where to read the rules after it: an answer for a later
+ *  date (or a day without a date) cannot go on it, even while the old file stays published unchanged. */
+export interface WatchedPage {id: string; title: string; url: string; normalization: string; content_sha256: string; seen: string;
+  through?: string; current?: string}
 /** The frozen day's watch of the page (scripts/advisor/freeze-fish-brain-day.mjs rulesPageOf). */
 export interface FrozenRulesWatch {id: string; name: string | null; url: string | null; status: string; checked_at: string | null;
   retrieved_at: string | null; max_age_hours: number; normalization: string | null; content_sha256: string | null}
@@ -127,12 +130,16 @@ export function mpaWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined,
 }
 
 /** One watch per page in `pages` (that order), each found by its page id in `ws` and read as rulesWatchOf against its own
- *  pin; null reads as none checked, undefined (a day as of before `from`) as not wired. */
-function pagesWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined, day: {as_of?: string; issued_at: string}, pages: readonly WatchedPage[],
-  when: RulesWatchWhen, from: string): RulesWatch[] {
+ *  pin; null reads as none checked, undefined (a day as of before `from`) as not wired. A page with `through` fails for a
+ *  day dated after it, or without a date, before its watch is read. */
+function pagesWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined, day: {as_of?: string; issued_at: string; date?: string},
+  pages: readonly WatchedPage[], when: RulesWatchWhen, from: string): RulesWatch[] {
   const list = Array.isArray(ws) ? ws : ws === undefined ? undefined : [];
-  return pages.map(p => rulesWatchOf(list ? list.find(w => w?.id === p.id) ?? null : undefined, day, when, p, from))
-    .filter((w): w is RulesWatch => w !== undefined);
+  return pages.map(p => {
+    const w = rulesWatchOf(list ? list.find(x => x?.id === p.id) ?? null : undefined, day, when, p, from);
+    return w && p.through && !(/^\d{4}-\d{2}-\d{2}$/.test(day.date ?? '') && day.date! <= p.through) ? {ok: false, line: `the ${p.title} covers only through `
+      + `${p.through}, and the rules for ${day.date || 'this forecast day'} have not been reviewed from the one that follows it: read ${p.current ?? p.url} before you fish`} : w;
+  }).filter((w): w is RulesWatch => w !== undefined);
 }
 
 /** Wave 2 bk: the pinned sources every answer's rules come from, as the daily feed watches them.
@@ -142,10 +149,15 @@ function pagesWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined, day:
  *    (catalog/advisor/ocean-rules.json sources.book, retrieved 2026-12-11, same sha256).
  *  - rules-gear: the General ocean fishing rules page (text-and-links-v4; ocean-rules.json sources.general), approved by G
  *    2026-11-14 and again 2026-12-09 (same hash).
- *  Both the same in every daily feed kept since (12-09 22:05Z, 12-10 10:00Z, 12-11 07:18Z, 12-12 05:30Z). */
+ *  Both the same in every daily feed kept since (12-09 22:05Z, 12-10 10:00Z, 12-11 07:18Z, 12-12 05:30Z).
+ *  The booklet covers one calendar year (its cover: "2026 California Ocean Sport Fishing Regulations"; 277 of the rules
+ *  table's booklet rows end 2026-12-31) and CDFW may post the next one at another address while this file stays
+ *  unchanged, so it pins `through` 2026-12-31: an answer for a later date cannot go until a reviewed PR pins the next
+ *  booklet, once the rules table has been read from it. `current` is the table's sources.index page. */
 export const BOOK_PAGES: readonly WatchedPage[] = Object.freeze([
   Object.freeze({id: 'rules-book', title: 'CDFW 2026 Ocean Sport Fishing Regulations booklet', url: 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985',
-    normalization: 'pdf-bytes-v1', content_sha256: 'd0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1', seen: '2026-11-14'}),
+    normalization: 'pdf-bytes-v1', content_sha256: 'd0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1', seen: '2026-11-14',
+    through: '2026-12-31', current: 'https://wildlife.ca.gov/Fishing/Ocean'}),
   Object.freeze({id: 'rules-gear', title: 'CDFW General ocean fishing rules page', url: 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs',
     normalization: 'text-and-links-v4', content_sha256: '04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558', seen: '2026-11-14'}),
 ]);
@@ -153,8 +165,9 @@ export const BOOK_PAGES: readonly WatchedPage[] = Object.freeze([
 export const BOOK_WATCH_FROM = '2026-12-12T05:36:04Z';
 
 /** Wave 2 bk: the booklet and General ocean fishing rules watches every answer reads (BOOK_PAGES order), each as
- *  rulesWatchOf against its own pin; empty only in a day as of before BOOK_WATCH_FROM that carries none. */
-export function bookWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined, day: {as_of?: string; issued_at: string},
+ *  rulesWatchOf against its own pin, the booklet also only for a `day.date` it covers; empty only in a day as of before
+ *  BOOK_WATCH_FROM that carries none. */
+export function bookWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined, day: {as_of?: string; issued_at: string; date?: string},
   when: RulesWatchWhen = {}): RulesWatch[] {
   return pagesWatchesOf(ws, day, BOOK_PAGES, when, BOOK_WATCH_FROM);
 }

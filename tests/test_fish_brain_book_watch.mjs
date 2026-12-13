@@ -112,7 +112,7 @@ test('wave 2 bk: the day freeze keeps both watches as published (none: status mi
 });
 
 test('wave 2 bk: bookWatchesOf reads both sources, each ok only for its pinned file or text checked in time', () => {
-  const at = DAY.as_of, D = {as_of: at, issued_at: DAY.issued_at};
+  const at = DAY.as_of, D = {as_of: at, issued_at: DAY.issued_at, date: DAY.date};
   assert.deepEqual(bookWatchesOf(both(), D), [{ok: true, line: okLine(BOOK, at)}, {ok: true, line: okLine(GEAR, at)}]);
   assert.deepEqual(bookWatchesOf([...both()].reverse(), D), [{ok: true, line: okLine(BOOK, at)}, {ok: true, line: okLine(GEAR, at)}], 'found by id, not position');
   assert.deepEqual(bookWatchesOf(undefined, D), [], 'a day frozen before them: not wired');
@@ -121,7 +121,7 @@ test('wave 2 bk: bookWatchesOf reads both sources, each ok only for its pinned f
     assert.equal(got.length, 2, why);
     assert.deepEqual(got[BOOK_PAGES.indexOf(page)], {ok: false, line: `the ${page.title} ${why}${readOf(page)}`}, why);
   };
-  no(undefined, BOOK, 'was not checked with this forecast day', {as_of: BOOK_WATCH_FROM, issued_at: at});
+  no(undefined, BOOK, 'was not checked with this forecast day', {as_of: BOOK_WATCH_FROM, issued_at: at, date: DAY.date});
   no(null, BOOK, 'was not checked with this forecast day');
   no([], GEAR, 'was not checked with this forecast day');
   no([bw(BOOK)], GEAR, 'was not checked with this forecast day');
@@ -134,7 +134,7 @@ test('wave 2 bk: bookWatchesOf reads both sources, each ok only for its pinned f
   no(both({gear: {content_sha256: BOOK.content_sha256, normalization: 'text-and-links-v4'}}), GEAR, 'has changed since its text of 2026-11-14, and the rules here may not carry the change');
   assert.deepEqual(bookWatchesOf(both({book: {content_sha256: CHANGED}}), D).map(w => w.ok), [false, true], 'one line per source');
   const old = iso(Date.parse(at) - 36 * HOUR - 1000);
-  no(both({}, old), BOOK, `was last checked ${old}, more than 36 h before this forecast's time`);
+  no(both({}, old), BOOK, `was last checked ${old}, more than 36 h before this forecast's time`, {as_of: at, issued_at: DAY.issued_at, date: '2026-12-31'});
   assert.deepEqual(bookWatchesOf(both({}, iso(Date.parse(at) - 36 * HOUR)), D).map(w => w.ok), [true, true], 'exactly 36 h old still counts');
   no(both({}, iso(Date.parse(at) + 3000)), BOOK, 'was not checked by this replay\'s time', D, {replay: at});
   assert.deepEqual(bookWatchesOf(both(), D, {served: iso(Date.parse(at) + 36 * HOUR)}).map(w => w.ok), [true, true]);
@@ -207,6 +207,41 @@ test('wave 2 bk: on shore, launch and pier a go stops on either watch that is no
     assert.deepEqual(bookWatchFor({...plain, day: {...plain.day, as_of: BOOK_WATCH_FROM}}).map(w => w.ok), [false, false], kind);
     assert.deepEqual(bookWatchFor(plain), [], kind);
   }
+});
+
+test('wave 2 bk: the 2026 booklet covers only 2026: a later date cannot go while the old file stays published unchanged', () => {
+  assert.deepEqual([BOOK.through, BOOK.current, GEAR.through], ['2026-12-31', OCEAN.sources.index.url, undefined]);
+  const ends = {};
+  for (const r of OCEAN.rules.filter(r => r.source === 'book')) ends[r.effective_through] = (ends[r.effective_through] ?? 0) + 1;
+  assert.equal(Object.entries(ends).sort((a, b) => b[1] - a[1])[0][0], BOOK.through, 'most booklet rows end on the pinned date');
+  const at = DAY.as_of, on = date => ({as_of: at, issued_at: DAY.issued_at, date});
+  const cover = date => ({ok: false, line: `the ${BOOK.title} covers only through 2026-12-31, and the rules for ${date} have not been reviewed `
+    + `from the one that follows it: read ${OCEAN.sources.index.url} before you fish`});
+  assert.deepEqual(bookWatchesOf(both(), on('2026-12-31')).map(w => w.ok), [true, true], 'the last covered date still counts');
+  assert.deepEqual(bookWatchesOf(both(), on('2027-01-01')), [cover('2027-01-01'), {ok: true, line: okLine(GEAR, at)}], 'the unchanged old file does not cover the next day');
+  for (const date of [undefined, '', '2027-1-1', 'x']) {
+    assert.deepEqual(bookWatchesOf(both(), on(date))[0], cover(date || 'this forecast day'), `a day dated ${JSON.stringify(date)} fails closed`);
+  }
+  assert.deepEqual(bookWatchesOf(both({book: {content_sha256: CHANGED}}), on('2027-03-01'))[0], cover('2027-03-01'), 'coverage is named first');
+  assert.deepEqual(bookWatchesOf(undefined, on('2027-01-01')), [], 'a day frozen before the watches stays not wired');
+  // On shore, launch and pier: the same go on 2026-12-31 stops on 2027-01-01, with the old booklet watch still ok.
+  for (const [kind, req, inp] of CASES) {
+    const asOf = inp({}).day.as_of;
+    const run = date => {
+      const i = inp({book_watch: both({}, asOf), date});
+      return evaluateSpot({...req, date}, {...i, ...(i.entrance ? {entrance: {'port-san-luis-launch': {...ENTRANCE['port-san-luis-launch'], date}}} : {})});
+    };
+    const last = run('2026-12-31');
+    assert.equal(last.decision, 'go', `${kind}: ${last.reasons.join(' | ')}`);
+    const next = run('2027-01-01');
+    assert.equal(next.decision, 'cannot-recommend', kind);
+    assert.equal(next.reasons[0], cover('2027-01-01').line, kind);
+    assert.equal(next.data.book_watch, `${cover('2027-01-01').line}; ${okLine(GEAR, asOf)}`, kind);
+  }
+  // A week reads each date's own coverage.
+  const w = SERVED_WEEK.dates.find(x => x.points).date, wd = dayOf(SERVED_WEEK, w);
+  assert.deepEqual(bookWatchFor({index: INDEX, day: wd}).map(x => x.ok), [true, true]);
+  assert.deepEqual(bookWatchFor({index: INDEX, day: {...wd, date: '2027-01-02'}})[0], cover('2027-01-02'));
 });
 
 test('wave 2 bk: a skip stays the same skip with any booklet watch', () => {
