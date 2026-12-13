@@ -53,6 +53,7 @@
 //   POST /api/admin/fish-brain/spot   {place, mode?, start?, end?, <limit>?}   the same for one place with the angler's corrections to its stated defaults (wave 2 f); private, no-store
 //   POST /api/admin/fish-brain/week   {region, preset, days?, start?, end?, too_far?}   Fish Brain FB05 best window over seven dates (advisor/fish-brain-week.ts); private, no-store
 //                                     or {place, mode?, <the spot POST's corrections>, region?, days?, too_far?}: the same for one indexed place (wave 2 w)
+//   POST /api/admin/fish-brain/compare   {places, target?, start?, end?, surf_limit_ft?, max_gust_kt?}   Fish Brain wave 2 cp: two to six beaches or piers the angler can reach, each answered as alone, and the one to fish (advisor/fish-brain-compare.ts); private, no-store
 import {Hono} from 'hono';
 import {json, body} from '../http.ts';
 import {requireAdmin, adminUser, NOT_FOUND} from '../middleware/admin.ts';
@@ -103,6 +104,7 @@ import {fishBrainDoor, doorRegions, DOOR_LABEL, FISH_BRAIN_DOOR_VERSION} from '.
 import {areaRules, isArea} from '../advisor/fish-brain-area-rules.ts';   // wave 2 ar
 import {fishBrainSpotCard, isPlaceMode, isSpotPlace, readSpotAsk, type LaunchMode} from '../advisor/fish-brain-spot-card.ts';
 import {fishBrainWeekCard, readWeekAsk} from '../advisor/fish-brain-week.ts';
+import {fishBrainCompareCard, readCompareAsk} from '../advisor/fish-brain-compare.ts';
 import {catalogFor, CATALOG_MODES, CATALOG_TARGETS, FISH_BRAIN_CATALOG_VERSION} from '../advisor/fish-brain-catalog.ts';
 import type {AppEnv} from '../env.ts';
 import type {ConsumerDeps} from '../advisor/types.ts';
@@ -183,10 +185,10 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   // region's 60 choices, each with its support level). Signed-in admin only, never cached.
   admin.get('/api/admin/fish-brain/door', async c => {
     const region = c.req.query('region');
-    const door = region ? await fishBrainDoor(region, {...fishBrainDeps, db: c.env.DB ?? null, nearshore: true, ocean: true}) : null;
+    const door = region ? await fishBrainDoor(region, {...fishBrainDeps, db: c.env.DB ?? null, nearshore: true, ocean: true, sea: true}) : null;
     const response = !region ? json({version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(fishBrainDeps.now()).toISOString(), regions: doorRegions(),
       catalog: {version: FISH_BRAIN_CATALOG_VERSION, targets: CATALOG_TARGETS.map(t => t.id), modes: CATALOG_MODES.map(m => m.id)}})
-      : door ? json({...door, catalog: catalogFor(door.region_id)}) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
+      : door ? json({...door, catalog: catalogFor(door.region_id, door.date)}) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex');
     return response;
@@ -224,6 +226,17 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
   admin.post('/api/admin/fish-brain/spot', async c => {
     const ask = readSpotAsk(await body(c.req.raw, 2048));
     const response = json(await fishBrainSpotCard(c.env.DB ?? null, fishBrainDeps.now(), ask.place, ask.mode, ask.set));
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex');
+    return response;
+  });
+
+  // Wave 2 cp (AGE-2378; DESIGN-BRAIN "Compare beaches I can reach"): the same trip asked of two to six beaches or piers the
+  // angler can reach, each answered exactly as alone, and the one place to fish or why none (readCompareAsk). POST so the
+  // places stay out of URLs. Signed-in admin only, never cached.
+  admin.post('/api/admin/fish-brain/compare', async c => {
+    const ask = readCompareAsk(await body(c.req.raw, 2048));
+    const response = json(await fishBrainCompareCard(c.env.DB ?? null, fishBrainDeps.now(), ask));
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex');
     return response;
