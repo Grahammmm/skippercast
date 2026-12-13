@@ -47,7 +47,7 @@ export interface SpotAnswer {
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
     /** Wave 2 rn (AGE-2378): the model's rain around a shore or pier go's window; never a veto. */
     rain?: string;
-    data?: {local_surf: string | null; beach_alerts?: string | null; bar?: string | null; forecast_issued?: string; alerts_checked?: string | null; closures_checked?: string | null; rules_checked?: string | null; rules_watch?: string}};
+    data?: {local_surf: string | null; beach_alerts?: string | null; bar?: string | null; forecast_issued?: string; alerts_checked?: string | null; closures_checked?: string | null; rules_checked?: string | null; rules_watch?: string; groundfish_watch?: string}};
 }
 export type PlaceKind = 'shore' | 'launch' | 'pier';
 type Span = {start: string; end: string};
@@ -135,6 +135,7 @@ export const SPOT_COPY = {
   beach: 'NWS beach hazard alerts',
   noBeach: 'not checked for this place at the replay time',
   rulesWatch: 'CDFW in-season changes',
+  groundfishWatch: 'CDFW groundfish rules',
   bar: 'Bar estimate (not a Coast Guard bar status)',
   unknowns: 'Could not check',
   habitat: 'Measured here / Not measured here',
@@ -290,6 +291,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
           {mode === 'shore' || mode === 'pier' ? <><dt>{S.beach}</dt><dd>{r.data?.beach_alerts ?? S.noBeach}</dd></> : null}
           {r.data?.bar ? <><dt>{S.bar}</dt><dd>{r.data.bar}</dd></> : null}
           {r.data?.rules_watch ? <><dt>{S.rulesWatch}</dt><dd>{r.data.rules_watch}</dd></> : null}
+          {r.data?.groundfish_watch ? <><dt>{S.groundfishWatch}</dt><dd>{r.data.groundfish_watch}</dd></> : null}
           {a.season ? <><dt>{S.seasonCard}</dt><dd>{a.season.said}{a.season.sources.length ? ` (${a.season.sources.join(', ')})` : ''}</dd></> : null}
           {a.timing ? <><dt>{S.timingCard}</dt><dd>{a.timing.tide_said} {a.timing.light_said}{a.timing.sources.length ? ` (${a.timing.sources.join(', ')})` : ''}</dd>
             <dt>{S.tidesRead}</dt><dd>{a.timing.tides}</dd></> : null}

@@ -82,7 +82,7 @@ import {PACIFIC, addDays, localParts} from './answers/time.ts';
 import type {FrozenSst} from './fish-brain-water.ts';
 import type {FrozenCwf} from './fish-brain-marine.ts';
 import type {FrozenBuoys} from './fish-brain-buoy.ts';
-import {rulesWatchOf, type FrozenRulesWatch, type RulesWatch} from './fish-brain-rules-watch.ts';
+import {groundfishWatchOf, rulesWatchOf, type FrozenRulesWatch, type RulesWatch} from './fish-brain-rules-watch.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
 export const SPOT_RECIPE = 'fb04-spot-v1';
@@ -171,6 +171,9 @@ export interface FrozenDay {
    *  (fish-brain-rules-watch.ts; null reads as not checked). Absent in a day frozen before it or from a feed without it:
    *  not wired. Its retrieval never moves `as_of`. */
   rules_watch?: FrozenRulesWatch | null;
+  /** Wave 2 gw: the daily feed's watch of CDFW's Groundfish Summary page; a groundfish go needs its text to be the pinned
+   *  one (fish-brain-rules-watch.ts). Absent in a day frozen before it: not wired. Its retrieval never moves `as_of`. */
+  groundfish_watch?: FrozenRulesWatch | null;
 }
 /** Wave 2 m2 (AGE-2378): what 14 CCR 632(b) allows in one protected area, as reviewed, by the area's DS582 short name.
  *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */
@@ -306,7 +309,9 @@ export interface SpotResult {
     /** Wave 2 e5: the launch's reviewed open-harbor exposure record, when wired for it. */
     harbor_exposure?: string;
     /** Wave 2 rw: what the day's In-season changes page watch says (fish-brain-rules-watch.ts); absent in a day frozen before it. */
-    rules_watch?: string};
+    rules_watch?: string;
+    /** Wave 2 gw: what the day's Groundfish Summary page watch says, on a groundfish answer only; absent otherwise. */
+    groundfish_watch?: string};
   unknowns: Unknown[];
   /** Shore only: the requested place's measured stretches at the first hour of the free time (the place is the angler's). */
   exposure: StretchExposure[] | null;
@@ -426,6 +431,16 @@ export function thunderCode(day: FrozenDay, point: string, hours: readonly DayHo
  *  into cannot-recommend; it never changes any other answer. */
 export function rulesWatchFor(inp: SpotInputs): RulesWatch | undefined {
   return rulesWatchOf(inp.day.rules_watch, inp.day, {replay: inp.as_of, served: inp.served_at});
+}
+/** Wave 2 gw: the day's Groundfish Summary page watch as an answer for `species` reads it, as of the same time;
+ *  undefined when no fish asked is a groundfish, or in a day frozen before the watch. */
+export function groundfishWatchFor(inp: SpotInputs, species: readonly string[]): RulesWatch | undefined {
+  return groundfishWatchOf(inp.day.groundfish_watch, inp.day, species, {replay: inp.as_of, served: inp.served_at});
+}
+/** Why a would-be go cannot go on the rules pages: the first watch read (In-season changes, then Groundfish Summary for
+ *  a groundfish) that is not ok, or null. */
+function watchBlock(inp: SpotInputs, species: readonly string[]): string | null {
+  return [rulesWatchFor(inp), groundfishWatchFor(inp, species)].find(w => w && !w.ok)?.line ?? null;
 }
 
 /**
@@ -664,12 +679,12 @@ function base(req: SpotRequest, inp: SpotInputs) {
   return {asOf, at, windAt: Date.parse(windAt), common: {label: SPOT_LABEL, recipe: SPOT_RECIPE, mode: req.mode, date: req.date, as_of: asOf, ...wind, target: req.target,
     fit: 'insufficient evidence' as const, data_age_h: runs.every(Number.isFinite) ? r1((at - Math.min(...runs)) / 3600_000) : null}};
 }
-function dataOf(inp: SpotInputs, role: string, rulesChecked: string | null, surf: LocalSurf | null, beach: BeachAlertCheck | null = null, bar: BarInput | null = null,
+function dataOf(inp: SpotInputs, species: readonly string[], role: string, rulesChecked: string | null, surf: LocalSurf | null, beach: BeachAlertCheck | null = null, bar: BarInput | null = null,
   report: BarReportInput | null = null) {
-  const zone = Object.values(inp.day.alerts).find(z => z.role === role), watch = rulesWatchFor(inp);
+  const zone = Object.values(inp.day.alerts).find(z => z.role === role), watch = rulesWatchFor(inp), gw = groundfishWatchFor(inp, species);
   return {forecast_issued: inp.day.issued_at, wind_run: inp.day.models.wind.run, waves_run: inp.day.models.waves.run,
     alerts_checked: zone?.checked_at ?? null, closures_checked: inp.day.closures.checked_at, rules_checked: rulesChecked,
-    ...(watch ? {rules_watch: watch.line} : {}),
+    ...(watch ? {rules_watch: watch.line} : {}), ...(gw ? {groundfish_watch: gw.line} : {}),
     spots: inp.index.version, day: inp.day.version, local_surf: surf ? `${surf.source} issued ${surf.issued_at}` : null, habitat: inp.habitat?.version ?? null,
     beach_alerts: beach ? `${beach.source} as of ${beach.checked_at}: ${beach.alerts.length ? beach.alerts.map(a => a.event).join(', ') : 'none in force'}` : null,
     ...(bar ? {bar: `${bar.entrance.name}: ${bar.source}`} : {}),
@@ -746,7 +761,7 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} ${req.target} from ${area} on ${req.date}: ${reasons[0]}.`,
     reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure, trip: null, habitat: null, search: null,
-    data: dataOf(inp, 'coastal', rules.checked, surf, beach.check), ...extra});
+    data: dataOf(inp, req.species, 'coastal', rules.checked, surf, beach.check), ...extra});
   if (!all.length) return {...out('cannot-recommend', [NO_PLACE]), exposure: null};
   const notDay = otherDay(inp.day, req) ?? (checkedBy(inp.day.issued_at, at) ? null : 'the frozen forecast was issued after the replay time');
   if (notDay) return {...out('no-call', [notDay]), exposure: null};
@@ -817,8 +832,8 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
     const decision = best.status === 'pass' ? 'cannot-recommend' : DECISION[best.status];
     return out(decision, best.status === 'hazard' ? [...best.why, ...pre, why] : [...pre, ...best.why, why], placed);
   }
-  const watch = rulesWatchFor(inp);
-  if (watch && !watch.ok) return out('cannot-recommend', [watch.line, why], placed);
+  const blocked = watchBlock(inp, req.species);
+  if (blocked) return out('cannot-recommend', [blocked, why], placed);
   const end = best.s + req.fish_min;
   const part = outside.length ? endsOf(ends?.[best.stretch.id]) : null;
   const only = part ? `the ${best.stretch.length_m} m stretch from ${part[0]} to ${part[1]}` : null;
@@ -982,7 +997,7 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} a ${req.target} ${kayak ? 'kayak' : 'boat'} trip on ${req.date}: ${reasons[0]}.`,
     reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null, habitat: null, search: null,
-    data: {...dataOf(inp, 'coastal', rules.checked, null, null, bar, report), ...(harbor ? {harbor_exposure: `open-harbor exposure: open from ${harbor.open_from_deg[0]}-${harbor.open_from_deg[1]}° true, storm marks ${harbor.storm_wind_kt} kt wind or ${harbor.storm_wave_ft} ft waves from that side (reviewed ${harbor.reviewed_at})`} : {})}, ...extra});
+    data: {...dataOf(inp, req.species, 'coastal', rules.checked, null, null, bar, report), ...(harbor ? {harbor_exposure: `open-harbor exposure: open from ${harbor.open_from_deg[0]}-${harbor.open_from_deg[1]}° true, storm marks ${harbor.storm_wind_kt} kt wind or ${harbor.storm_wave_ft} ft waves from that side (reviewed ${harbor.reviewed_at})`} : {})}, ...extra});
   if (!cells.length) return out('cannot-recommend', [NO_PLACE]);
   const notDay = otherDay(inp.day, req) ?? (checkedBy(inp.day.issued_at, at) ? null : 'the frozen forecast was issued after the replay time');
   if (notDay) return out('no-call', [notDay]);
@@ -1095,8 +1110,8 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
   const cov = (c: Cand) => measured(habitatOf.get(c.cell.id) ?? null) ? 0 : 1;
   const best = cands.sort((a, b) => RANK[a.status] - RANK[b.status] || cov(a) - cov(b) || a.cell.corridor_nmi - b.cell.corridor_nmi || a.s - b.s || (a.cell.id < b.cell.id ? -1 : 1))[0]!;
   if (best.status !== 'pass') return out(DECISION[best.status], best.status === 'missing' && best.bar ? [...best.why, barLine(best.bar)] : best.why, {search});
-  const watch = rulesWatchFor(inp);
-  if (watch && !watch.ok) return out('cannot-recommend', [watch.line], {search});
+  const blocked = watchBlock(inp, req.species);
+  if (blocked) return out('cannot-recommend', [blocked], {search});
   const ph = habitatOf.get(best.cell.id) ?? null;
   const goUnknowns = withHabitat(best.hx ? [...unknowns, best.hx] : unknowns, ph);
   const [f0, f1] = best.fish!, t = best.trip!;
@@ -1184,7 +1199,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const out = (decision: SpotDecision, reasons: string[], extra: Partial<SpotResult> = {}): SpotResult => ({...common, decision,
     instruction: decision === 'go' ? '' : `${decision === 'skip' ? 'Skip' : decision === 'do-not-target' ? 'Do not target' : decision === 'no-call' ? 'No call for' : 'Cannot recommend'} ${req.target} from ${area} on ${req.date}: ${reasons[0]}.`,
     reasons: reasons.slice(0, 3), window: null, where: null, evidence: 'insufficient', unknowns, exposure: null, trip: null, habitat: null, search: null,
-    data: dataOf(inp, 'coastal', rules.checked, surfValid ? surf : null, beach.check), ...extra});
+    data: dataOf(inp, req.species, 'coastal', rules.checked, surfValid ? surf : null, beach.check), ...extra});
   if (!pier) return out('cannot-recommend', [NO_PLACE]);
   const notDay = otherDay(inp.day, req) ?? (checkedBy(inp.day.issued_at, at) ? null : 'the frozen forecast was issued after the replay time');
   if (notDay) return out('no-call', [notDay]);
@@ -1261,8 +1276,8 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const rain = rainOver(inp.day, point, best.s, end);
   const thunder = thunderGate(surf, hoursIn(inp.day, point, best.s, end) ?? []);
   const goUnknowns = [...unknowns, ...(tw ? [tw.unknown] : []), ...(!rain && rainOn ? [RAIN_GAP] : [])];
-  const watch = rulesWatchFor(inp);
-  if (watch && !watch.ok) return out('cannot-recommend', [watch.line], {search});
+  const blocked = watchBlock(inp, req.species);
+  if (blocked) return out('cannot-recommend', [blocked], {search});
   return {...out('go', [`gusts up to ${r1(best.gust!)} kt at the ${point} forecast point ${hhmm(best.s)}-${hhmm(end)}${best.ww ?? ''}, under your ${req.max_gust_kt} kt limit`,
     `${surfWords}${thunder.status === 'pass' ? `; ${thunder.why}` : ''}`,
     pier.kind === 'pier' && !pier.licence_notes.length ? LICENCE : `${LICENCE}; ${pier.licence_notes.join('; ') || `CDFW lists this ${pier.kind} as a public pier`}`], {search, unknowns: goUnknowns, ...(rain ? {rain} : {})}),

@@ -12,6 +12,9 @@
 // clock: unit tests, harnesses) as of the day's as-of or the watch's retrieval when later (the HRRR wind_as_of
 // pattern). When CDFW changes the page, a reviewed PR re-pins RULES_PAGE once the new text has been read and the rules
 // table carries it (AGE-915).
+// Wave 2 gw: the same gate for CDFW's Groundfish Summary page (sources rules-groundfish; the day's `groundfish_watch`),
+// where CDFW posts the groundfish seasons, depths and in-season changes, read only by answers whose fish is a groundfish
+// (GROUNDFISH_SPECIES). It pins its own text and has its own start (GROUNDFISH_WATCH_FROM).
 
 /** The pinned page text: the daily feed's rules-inseason hash (text-and-links-v4), first observed 2026-12-09T03:19Z
  *  (packet da51fd3f39e5) and approved by G 2026-12-09 in jurisdictions/reviews/2026-12-09-california-southern-map-regions.json;
@@ -27,6 +30,23 @@ export const RULES_PAGE = Object.freeze({
  *  watch; only an older one (frozen before the freezer kept it) is read without the gate. */
 export const RULES_WATCH_FROM = '2026-12-12T05:36:04Z';
 
+/** Wave 2 gw: the pinned Groundfish Summary page text: the daily feed's rules-groundfish hash (text-and-links-v4), approved
+ *  by G 2026-11-14 in jurisdictions/reviews/2026-11-14-california-central.json and again 2026-12-09 (same hash) in
+ *  jurisdictions/reviews/2026-12-09-california-southern-map-regions.json; the same in every daily feed kept since
+ *  (12-09 22:05Z, 12-10 10:00Z, 12-11 07:18Z, 12-12 05:30Z). */
+export const GROUNDFISH_PAGE = Object.freeze({
+  id: 'rules-groundfish', title: 'CDFW Groundfish Summary page', url: 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary',
+  normalization: 'text-and-links-v4', content_sha256: '9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2',
+  seen: '2026-11-14',
+});
+/** The as-of of the first day frozen with the groundfish watch; an older day without one is read without it. */
+export const GROUNDFISH_WATCH_FROM = '2026-12-12T05:36:04Z';
+/** The rules keys Fish Brain answers for that catalog/advisor/ocean-rules.json groups.groundfish lists (the Groundfish
+ *  Summary page's fish); an answer for any of them reads the groundfish watch. */
+export const GROUNDFISH_SPECIES: readonly string[] = Object.freeze(['rockfish', 'lingcod', 'cabezon', 'kelp-greenling', 'leopard-shark']);
+
+/** A pinned page: its feed source id, title and address, and the text reading and hash a go needs. */
+export interface WatchedPage {id: string; title: string; url: string; normalization: string; content_sha256: string; seen: string}
 /** The frozen day's watch of the page (scripts/advisor/freeze-fish-brain-day.mjs rulesPageOf). */
 export interface FrozenRulesWatch {id: string; name: string | null; url: string | null; status: string; checked_at: string | null;
   retrieved_at: string | null; max_age_hours: number; normalization: string | null; content_sha256: string | null}
@@ -45,9 +65,9 @@ export function rulesWatchAt(w: FrozenRulesWatch | null | undefined, asOf: strin
 
 /** The watch as an answer reads it, failing closed; undefined only for a day frozen before RULES_WATCH_FROM without one. */
 export function rulesWatchOf(w: FrozenRulesWatch | null | undefined, day: {as_of?: string; issued_at: string}, when: RulesWatchWhen = {},
-  page: typeof RULES_PAGE = RULES_PAGE): RulesWatch | undefined {
+  page: WatchedPage = RULES_PAGE, from: string = RULES_WATCH_FROM): RulesWatch | undefined {
   const dayAt = day.as_of ?? day.issued_at;
-  if (w === undefined && Date.parse(dayAt) < Date.parse(RULES_WATCH_FROM)) return undefined;
+  if (w === undefined && Date.parse(dayAt) < Date.parse(from)) return undefined;
   const no = (why: string): RulesWatch => ({ok: false, line: `the ${page.title} ${why}: read ${page.url} before you fish`});
   if (!w || w.id !== page.id) return no('was not checked with this forecast day');
   if (w.status === 'missing') return no('was not watched by this forecast day\'s feed');
@@ -62,4 +82,13 @@ export function rulesWatchOf(w: FrozenRulesWatch | null | undefined, day: {as_of
   if (at - got > limit * HOUR) return no(`was last checked ${w.retrieved_at}, more than ${limit} h before ${of}`);
   if (w.content_sha256 !== page.content_sha256) return no(`has changed since its text of ${page.seen}, and the rules here may not carry the change`);
   return {ok: true, line: `${page.title}: same text as on ${page.seen} (checked ${w.retrieved_at})`};
+}
+
+/** Wave 2 gw: the day's Groundfish Summary page watch as an answer for `species` reads it (as rulesWatchOf, against
+ *  GROUNDFISH_PAGE); undefined when none of the answer's fish is a groundfish, or for a day as of before
+ *  GROUNDFISH_WATCH_FROM that carries none. */
+export function groundfishWatchOf(w: FrozenRulesWatch | null | undefined, day: {as_of?: string; issued_at: string}, species: readonly string[],
+  when: RulesWatchWhen = {}): RulesWatch | undefined {
+  if (!species.some(s => GROUNDFISH_SPECIES.includes(s))) return undefined;
+  return rulesWatchOf(w, day, when, GROUNDFISH_PAGE, GROUNDFISH_WATCH_FROM);
 }
