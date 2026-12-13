@@ -10,6 +10,7 @@ import {signal} from '@preact/signals';
 import {v2Fixture, v3Fixture, metreFixture, pointer, pin, textBytes, paired, refFiles} from './helpers/paired-contours.mjs';
 import {contourReferenceOf, publishedChartFiles, REFERENCE_FILES} from '../web/chart-files.ts';
 import {currentPair, pinnedContours} from '../web/map/contour-reference.ts';
+import {lineSpan} from '../web/map/contour-label-points.ts';
 import {prepareCatalogue} from '../web/i18n.ts';
 import {resolveMarkCopy} from '../web/mark-copy.ts';
 import {
@@ -629,7 +630,7 @@ async function pairedChart(t, {mobile = false, transform = d => d, pointer = p =
   const detent = top => { sheet = top; doc.dispatchEvent(new Event('transitionend')); };
   t.after(() => { layer.destroy(); publishedChartFiles.value = null; camera.value = null; });
   await settle(() => ['drawn', 'failed'].includes(contourState.value.status));
-  return {layer, m, ft, requests, calls, queries, event, detent, settle, overlays, cover, engine: e};
+  return {layer, m, ft, requests, calls, queries, event, detent, settle, overlays, cover, engine: e, host};
 }
 
 test('an actual vertical sheet transition can prepare the destination before its first moving frame', async t => {
@@ -1505,6 +1506,27 @@ test('a bare boundary intersection must not mask a visible prior stroke at a fra
   assert.equal(calls.at(-1).set, 'm-v1');
   zoom(17.30);
   assert.equal(calls.at(-1).set, 'ft-v3');
+  assert.equal(requests.length, 4);
+});
+
+test('a mode switch can hide the whole metre line without changing the opening', async t => {
+  const {event, detent, engine, overlays, requests, settle, host} = await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  const doc = host.ownerDocument, query = doc.querySelector;
+  let left = 209;
+  const plate = {getBoundingClientRect: () => ({left, right: left + 165, top: 287, bottom: 339, width: 165, height: 52})};
+  doc.querySelector = selector => selector === '.app-presentation' ? {children: [plate]} : query(selector);
+  doc.defaultView = {getComputedStyle: () => ({borderTopLeftRadius: '999px', visibility: 'visible'})};
+  engine.strokeSpan = (ids, [[x, y], [r, b]], limit, masks) => {
+    const line = ids[0].startsWith('depth-metre-strokes-') ? [[240, 289], [251, 301]] : [[0, 284], [21, 365]];
+    return lineSpan(line, (x, y) => ({x, y}), {left: x, right: r, top: y, bottom: b}, limit, masks);
+  };
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', 'the only metre run is under the switch');
+  left = 20; event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'the real run is now exposed');
+  left = 209; event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
   assert.equal(requests.length, 4);
 });
 

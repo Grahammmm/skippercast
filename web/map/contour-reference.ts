@@ -2,6 +2,7 @@
 // A style digest can be shared by two generations and both depth units.
 import {chartFilesOf, contourReferenceOf, sameContourPins, type ContourPins} from '../chart-files.ts';
 import type {Engine} from './engine.ts';
+import type {ScreenCover} from './contour-label-points.ts';
 import {reliefLook, resolveRelief} from './relief-data.ts';
 
 const record = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
@@ -127,6 +128,24 @@ function destination(host: HTMLElement, area: Rect): Rect | null {
     ? [area[0], [area[1][0], bottom]] : null;
 }
 
+/** The presentation switch and notices cover only part of the opening.
+ * Keep the gaps between them and the water outside their rounded corners. */
+export function chartPanels(host: HTMLElement): ScreenCover[] {
+  const doc = host.ownerDocument, stack = doc.querySelector('.app-presentation');
+  if (!stack) return [];
+  const rect = host.getBoundingClientRect(), panels: ScreenCover[] = [];
+  for (const child of stack.children) {
+    const box = child.getBoundingClientRect();
+    if (!box.width || !box.height) continue;
+    const style = doc.defaultView?.getComputedStyle(child);
+    if (style?.visibility === 'hidden' || style?.opacity === '0') continue;
+    const radius = Math.min(box.width / 2, box.height / 2, parseFloat(style?.borderTopLeftRadius ?? '') || 0);
+    panels.push({left: box.left - rect.left, top: box.top - rect.top, right: box.right - rect.left,
+      bottom: box.bottom - rect.top, radius});
+  }
+  return panels;
+}
+
 /** Keep the real camera, including the padding set before the sheet was raised. */
 export function chartOpening(host: HTMLElement): Rect | null {
   const rect = host.getBoundingClientRect(), doc = host.ownerDocument;
@@ -159,11 +178,12 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   read: (prepare: boolean) => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
   now: () => number, backoff: number, attempt: {retryAt: number; prepared?: boolean},
   prepared: (form: 'metres' | 'feet', rect: Rect) => boolean | undefined, resume?: T,
-  span?: (form: 'metres' | 'feet', rect: Rect, limit: number) => number | undefined) {
+  span?: (form: 'metres' | 'feet', rect: Rect, limit: number, panels: readonly ScreenCover[]) => number | undefined) {
   const {view} = engine;
   let closed = false, moving = false, reading = false, settled = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
   let cache: T | null = null, attempted = false, missedArea: Rect | null = null, last = '';
+  let panels: ScreenCover[] = [];
   const strokes = (area: Rect) => ink.some(layer => engine.rendered(layer, area) > 0);
   // Compare settled, already checked forms only. If the new chart shows only
   // flecks smaller than the smallest contour text (10 CSS px), keep a prior
@@ -171,10 +191,10 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   // for this comparison or hide the only available chart.
   function clearerPrior(area: Rect): boolean {
     if (!span || !cache || !current(cache)) return false;
-    const size = span('metres', centres(area), 10);
+    const size = span('metres', centres(area), 10, panels);
     if (size === undefined || size >= 10) return false;
     const need = Math.max(10, 2 * size);
-    return (span('feet', area, need) ?? 0) >= need;
+    return (span('feet', area, need, panels) ?? 0) >= need;
   }
   const preferPrior = (area: Rect) => prepared('metres', centres(area)) === false || clearerPrior(area);
   function restore() {
@@ -183,6 +203,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   function measure() {
     if (closed || moving || !settled || view.busy()) return;
     const exposed = chartOpening(host);
+    panels = exposed && cache && current(cache) ? chartPanels(host) : [];
     let area = exposed, sliding = false;
     if (exposed && cache && current(cache)) {
       const end = destination(host, exposed);
@@ -192,7 +213,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
       if (end && contains(end, exposed) && missedArea && strokes(exposed)) return;
       if (end && prepared('feet', end) && (contains(exposed, end) || preferPrior(end))) area = end;
     }
-    const key = JSON.stringify(area);
+    const key = JSON.stringify([area, panels]);
     const changed = key !== last;
     if (changed) {
       last = key;
@@ -263,6 +284,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   if (resume && current(resume)) {
     cache = resume;
     const area = chartOpening(host);
+    panels = chartPanels(host);
     if (area && preferPrior(area) && prepared('feet', area)) {
       attempted = true; missedArea = area; choose(cache);
     }
@@ -273,6 +295,11 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   for (const element of doc.querySelectorAll(covers)) {
     resize?.observe(element);
     attributes?.observe(element, {attributes: true, attributeFilter: ['class', 'data-detent', 'style']});
+  }
+  const stack = doc.querySelector('.app-presentation');
+  if (stack) {
+    resize?.observe(stack);
+    attributes?.observe(stack, {subtree: true, childList: true, characterData: true});
   }
   doc.addEventListener('transitionrun', measure);
   doc.addEventListener('transitioncancel', measure);

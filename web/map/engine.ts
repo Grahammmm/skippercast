@@ -16,7 +16,7 @@ import {sourceLayer} from './layers.ts';
 import type {FieldTexture} from './field.ts';
 import type {ArchiveReader} from './seafloor.ts';
 import {BASEMAP_SOURCE, PARK_MIN_ZOOM} from './style.ts';
-import {lineSpan, MAX_PROJECTED_VERTICES} from './contour-label-points.ts';
+import {lineSpan, MAX_PROJECTED_VERTICES, type ScreenCover} from './contour-label-points.ts';
 import {readPalette} from './palette.ts';
 import {basemapThemePaint, restyle, type Provider, type Restylable} from './theme-restyle.ts';
 
@@ -114,7 +114,7 @@ export interface Engine {
   /** Viewport query count. Within an opening, exclude collapsed line fragments that cannot paint. */
   rendered(layerId: string, within?: Opening): number;
   /** Size of the longest continuous line visible in this opening, capped at limit CSS pixels. */
-  strokeSpan?(layers: string[], within: [[number, number], [number, number]], limit: number): number | undefined;
+  strokeSpan?(layers: string[], within: Opening, limit: number, panels: readonly ScreenCover[]): number | undefined;
   /** Unique scalar values of this property from features intersecting the rendered viewport. */
   renderedValues(layerId: string, property: string): ReadonlySet<string>;
   readonly view: MapView;
@@ -530,7 +530,7 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
         });
       }).length;
     },
-    strokeSpan(layers, within, limit) {
+    strokeSpan(layers, within, limit, panels) {
       if (layers.some(id => !map.getLayer(id))) return;
       const [[left, top], [right, bottom]] = within;
       const project = (lon: number, lat: number) => map.project([lon, lat]);
@@ -542,7 +542,7 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
           // No partial result can establish that all the visible runs are short.
           budget -= line.length;
           if (budget < 0) return;
-          best = Math.max(best, lineSpan(line, project, {left, top, right, bottom}, limit));
+          best = Math.max(best, lineSpan(line, project, {left, top, right, bottom}, limit, panels));
           if (best >= limit) return limit;
         }
       }
