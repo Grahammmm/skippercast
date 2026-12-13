@@ -15,6 +15,8 @@ from tests._support import ROOT
 
 STEP_NAME = "Production dependencies have no high or critical advisories"
 AUDIT_ARGS = "audit --prod --audit-level high"
+# The step's whole `if:`: one matrix leg, with no event filter (the script selects PRs).
+STEP_CONDITION = "matrix.python == '3.13'"  # determinism-ok: ci.yml matrix key text, not the running interpreter
 
 
 def _audit_step():
@@ -106,7 +108,7 @@ class AuditStepTest(unittest.TestCase):
         return result.returncode, calls
 
     def test_step_is_not_excluded_from_pull_requests(self):
-        self.assertEqual(self.condition, "matrix.python == '3.13'")
+        self.assertEqual(self.condition, STEP_CONDITION)
 
     def test_pull_request_changing_dependency_files_runs_the_audit(self):
         for name in ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"):
