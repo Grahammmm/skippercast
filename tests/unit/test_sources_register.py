@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 import unittest.mock
+from hashlib import sha256
 
 import pytest
 
@@ -93,8 +94,25 @@ def test_c3_committed_page_is_fresh_and_credits_morro_contours(capsys):
         rows = provenance['sources']
         assert any(row['source_id'] == 'usgs-coned-ca-8657' for row in rows)
         assert all(row['survey_date'] == 'unstated' for row in rows)
-        assert re.findall(r'<strong>([^<]+)</strong>', contours) == sorted(names[row['source_id']] for row in rows)
-        assert contours.count('Date: survey date not stated') == len(rows)
+        region = ROOT / 'dist/regions/morro-bay'
+        pins = json.loads((region / 'region.json').read_bytes()).get('contour_reference')
+        if pins is None:
+            expected = sorted(names[row['source_id']] for row in rows)
+        else:
+            # The two primary charts publish in selection order. A source used
+            # by both appears once, with the primary's entries first.
+            previous = (region / 'depth-reference.geojson').read_bytes()
+            assert sha256(previous).hexdigest() == pins['feet']
+            old = json.loads(previous)['provenance']
+            assert old['set'] == 'ft-v3' and old['region_id'] == 'morro-bay'
+            assert [s['source_id'] for s in old['sources']] == [
+                'noaa-morro-bay-topobathy-2022-9630', 'noaa-bluetopo']
+            assert all(s['survey_date'] == 'unstated' for s in old['sources'])
+            order = dict.fromkeys(s['source_id'] for s in [*rows, *old['sources']])
+            assert set(order) == set(names)
+            expected = [names[k] for k in order]
+        assert re.findall(r'<strong>([^<]+)</strong>', contours) == expected
+        assert contours.count('Date: survey date not stated') == len(expected)
     elif contour_set == 'ft-v3':
         assert re.findall(r'<strong>([^<]+)</strong>', contours) == [
             '2022 NOAA Morro Bay topobathy lidar DEM',

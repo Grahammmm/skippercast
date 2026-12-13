@@ -16,6 +16,8 @@ sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
 
 from scripts import build_sources_register as sources  # noqa: E402
 from scripts.relief import morro_stage_controller as controller  # noqa: E402
+from skippercast.relief import previous_chart  # noqa: E402
+from skippercast.platform import contour_reference as reference  # noqa: E402
 from scripts.relief.central_region_packet_compare import _link, _read_stage  # noqa: E402
 from skippercast.platform import build as platform  # noqa: E402
 from skippercast.relief import envelope, package, qa as relief_qa, receipts, stage_regions, survey_delivery  # noqa: E402
@@ -138,7 +140,9 @@ def candidate_paths_ok(changed, paths, ptr, replace):
     return changed <= paths and ptr in changed
 
 
-def assemble(root, base, region, review, pin, out, replace=False):
+def assemble(root, base, region, review, pin, out, replace=False, *, retain_previous=False):
+    if retain_previous and not replace:
+        raise ValueError('retaining a previous chart requires --replace')
     root = root.resolve(strict=True)
     if len(review.parents) < 3 or review.absolute() != review.resolve(strict=True):
         raise ValueError('use the canonical envelope path')
@@ -163,11 +167,18 @@ def assemble(root, base, region, review, pin, out, replace=False):
         subprocess.run(['git', 'clone', '--local', '--quiet', '--no-checkout', str(root), str(tree)],
                        check=True, timeout=120)
         git(tree, 'checkout', '--quiet', '--detach', base)
+        if retain_previous:
+            paths |= previous_chart.retain(tree, region, served)
         with (tree / ptr).open('w' if served else 'x', encoding='utf-8') as stream:
             stream.write(json.dumps(pointer, sort_keys=True, indent=2) + '\n')
         with (tree / detail).open('wb' if replace else 'xb') as stream:
             stream.write(pair[0])
         platform.build(tree)
+        if retain_previous:
+            for leaf, name in zip(reference.REFERENCE, chart, strict=True):
+                if ((tree / name).with_name(leaf).read_bytes() !=
+                        subprocess.check_output(['git', '-C', str(tree), 'cat-file', 'blob', f'{base}:{name}'])):
+                    raise ValueError(f'previous chart differs from protected base: {leaf}')
         if sources.main(['--root', str(tree)]) or sources.main(['--root', str(tree), '--check']):
             raise ValueError('Sources rebuild failed')
         paths |= rebuild_fish_brain(tree)
@@ -214,10 +225,12 @@ def main(argv=None):
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--replace', action='store_true',
                         help='replace a served pointer AND its contours (a fine rebuild of a served contour region)')
+    parser.add_argument('--retain-previous', action='store_true',
+                        help='bind the previous reviewed feet chart to a complete metre replacement')
     args = parser.parse_args(argv)
     try:
         record = assemble(args.controller, args.base, args.region, args.envelope, args.envelope_sha256, args.out,
-                          args.replace)
+                          args.replace, retain_previous=args.retain_previous)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, sources.RegisterError) as exc:
         print(f'FIRST CENTRAL PREVIEW REFUSED: {exc}', file=sys.stderr)
         return 2

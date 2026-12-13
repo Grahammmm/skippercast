@@ -25,6 +25,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'src')]
 from scripts import build_sources_register as register  # noqa: E402
 from skippercast.platform import depth_contours as depths  # noqa: E402
 from skippercast.platform.contracts import indexed, owner_display_cleared  # noqa: E402
+from skippercast.platform.contour_reference import REFERENCE, previous_source  # noqa: E402
 from skippercast.platform.depth_contours import UNSTATED_SURVEY_DATE, selected_survey_date  # noqa: E402
 from skippercast.relief import package, qa  # noqa: E402
 from scripts.relief.morro_stage_preview import REGIONS, TERRAIN_ONLY_REGIONS  # noqa: E402
@@ -159,7 +160,16 @@ def render(tree, pins, region=REGION):
         if morro['layers'].get(register.DEPTH_CONTOURS):
             raise ValueError(f'source register credits depth contours for terrain-only {region}')
     else:
-        contours = _credits(data['sources'], _contour_pair(docs, pointer, data['sources'], region))
+        rows = _contour_pair(docs, pointer, data['sources'], region)
+        if previous_source(tree, region) is not None:
+            previous = {key: package.decode_document(package.artifact_path(
+                tree, f'dist/regions/{region}/{leaf}').read_bytes())
+                for key, leaf in zip(('detail', 'overview'), REFERENCE, strict=True)}
+            if (previous['detail']['provenance']['set'] != depths.FT_V3
+                    or previous['overview'] != depths.overview_contours(previous['detail'])):
+                raise ValueError('previous chart is not an exact feet pair')
+            rows += _contour_pair(previous, pointer, data['sources'], region)
+        contours = _credits(data['sources'], rows)
         morro['layers'][register.DEPTH_CONTOURS] = contours
     block, _ = register.render(data)
     source_page = package.artifact_path(tree, register.PAGE.as_posix()).read_text(encoding='utf-8')

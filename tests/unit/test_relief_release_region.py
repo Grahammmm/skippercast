@@ -210,9 +210,10 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
                 for i, (region, digit) in enumerate([('crescent-city', 'a'), ('trinidad-klamath', 'b')], 1)]
     run = dict(event='workflow_dispatch', path='.github/workflows/central-stage-preview.yml',
                head_branch='main', conclusion='success')
-    artifacts, pages = {}, {}
+    artifacts, pages, blobs = {}, {}, {}
     expected = []
-    pointer = {'style': {'contours': {}}, 'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
+    pointer = {'style': {'contours': '1' * 64}, 'envelope_sha256': 'e' * 64, 'generation': 'f' * 64,
+               'previous': {'generation': 'd' * 64}}
     for args in fixtures:
         old_slot = legacy and args.preview_run == 1
         origin = op.LEGACY_STAGE if old_slot else f'https://skippercast-central-{args.region}-stage.{op.STAGE_DOMAIN}'
@@ -224,9 +225,21 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
         data = json.dumps(dict(pointer, region=args.region)).encode()
         pages[f'{origin}/{path}'] = data
         pages[f'{origin}/deploy.json'] = json.dumps({'commit': args.head}).encode()
-        for file in ('region.json', 'depth-contours.geojson', 'depth-contours-overview.geojson'):
+        files = ['depth-contours.geojson', 'depth-contours-overview.geojson']
+        pins = dict(generation=pointer['generation'], previous_generation=pointer['previous']['generation'])
+        paired = args.preview_run == 2
+        if paired:
+            files.extend(['depth-reference.geojson', 'depth-reference-overview.geojson'])
+        for file, pin in zip(files, ('metre', 'metre_overview', 'feet', 'feet_overview')):
             rel = f'regions/{args.region}/{file}'
-            pages[f'{origin}/{rel}'] = f'{args.head}:dist/{rel}'.encode()
+            raw = f'{args.head}:dist/{rel}'.encode()
+            pages[f'{origin}/{rel}'] = blobs[args.head, 'dist/' + rel] = raw
+            pins[pin] = hashlib.sha256(raw).hexdigest()
+        doc = dict(id=args.region, chart_files=sorted(files))
+        if paired:
+            doc.update(contour_reference=pins)
+        rel = f'regions/{args.region}/region.json'
+        pages[f'{origin}/{rel}'] = blobs[args.head, 'dist/' + rel] = json.dumps(doc).encode()
         expected.append((args, data, origin))
 
     class Response(BytesIO):
@@ -240,13 +253,20 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
 
     monkeypatch.setattr(op, 'urlopen', read)
     monkeypatch.setattr(op, 'gh', lambda _, path: artifacts[path] if path.endswith('/artifacts') else run)
-    monkeypatch.setattr(op, 'blob', lambda head, path: f'{head}:{path}'.encode())
+    monkeypatch.setattr(op, 'blob', lambda head, path: blobs[head, path])
     assert expected[0][2] != expected[1][2]
     for args, data, origin in expected:
         assert op.preview(args, data, pointer) == origin
         assert f'Stage: {origin}/map?region={args.region}&layers=seafloor' in op.review_request(args, data, pointer, origin)[1]
 
     args, data, origin = expected[1]
+    for name in ('depth-reference.geojson', 'depth-reference-overview.geojson'):
+        key = f'{origin}/regions/{args.region}/{name}'
+        value = pages[key]
+        pages[key] = b'changed previous chart'
+        with pytest.raises(op.Refusal, match=f'preview {name} differs'):
+            op.preview(args, data, pointer)
+        pages[key] = value
     pages[f'{origin}/catalog/relief/{args.region}.json'] = b'unreviewed pointer'
     with pytest.raises(op.Refusal, match='served preview pointer differs'):
         op.preview(args, data, pointer)

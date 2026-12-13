@@ -705,6 +705,25 @@ def _stage_and_replace(full, overview, collection, light, region_id):
             (staging / path.name).replace(path)
 
 
+def published_pair(collection, region, sources, pointer):
+    """Stamp and validate the same way for the primary and any retained chart."""
+    selected = check_catalog_contours(collection, region, sources, pointer)
+    # Append stamped keys in fixed order, regardless of where they appeared in the catalog provenance.
+    stamped = ('review_expires', 'review_days', 'sources_omitted')
+    provenance = collection['provenance']
+    listed = [s['source_id'] for s in provenance['sources']]
+    collection = {**collection, 'provenance': {
+        **{k: v for k, v in provenance.items() if k not in stamped},
+        'review_expires': review_expires(collection, sources),
+        'review_days': SOURCE_REVIEW_DAYS,
+        'sources_omitted': (omitted_sources(region, sources, listed) if selected is None
+                            else omitted_selected_sources(selected, sources, listed)),
+    }}
+    light = overview_contours(collection)
+    check_catalog_contours(light, region, sources, pointer)
+    return collection, light
+
+
 def publish_depth_contours(root, region, output, sources):
     """Check both byte budgets before replacing the contour pair in `output`.
 
@@ -723,20 +742,7 @@ def publish_depth_contours(root, region, output, sources):
     pointer = _read_reviewed_pointer(root, region['id'])
     try:
         collection = read_json(source)
-        selected = check_catalog_contours(collection, region, sources, pointer)
-        # Append stamped keys in fixed order, regardless of where they appeared in the catalog provenance.
-        stamped = ('review_expires', 'review_days', 'sources_omitted')
-        provenance = collection['provenance']
-        listed = [s['source_id'] for s in provenance['sources']]
-        collection = {**collection, 'provenance': {
-            **{k: v for k, v in provenance.items() if k not in stamped},
-            'review_expires': review_expires(collection, sources),
-            'review_days': SOURCE_REVIEW_DAYS,
-            'sources_omitted': (omitted_sources(region, sources, listed) if selected is None
-                                else omitted_selected_sources(selected, sources, listed)),
-        }}
-        light = overview_contours(collection)
-        check_catalog_contours(light, region, sources, pointer)
+        collection, light = published_pair(collection, region, sources, pointer)
         _stage_and_replace(full, overview, collection, light, region['id'])
     except (ValueError, AttributeError, KeyError, TypeError) as error:
         provenance = collection.get('provenance') if isinstance(collection, dict) else None

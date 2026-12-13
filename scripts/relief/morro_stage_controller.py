@@ -69,7 +69,7 @@ def data_paths(region: str, *, trusted_root: Path | None = None) -> frozenset:
     A Central region gets its first contours here, so the platform build also rewrites that region's
     dist/regions/<id>/region.json (its `chart_files` list only, see check_chart_index) and the source
     register rewrites dist/sources.html; both are generated data, so the STAGE candidate can be the data
-    PR head itself. Morro's set is unchanged.
+    PR head itself. A full replacement may separately qualify for _previous_chart.
 
     A terrain-only region has no contours: only its relief pointer and the generated register in
     dist/sources.html may change (its region.json keeps a chart_files list without contours).
@@ -129,7 +129,7 @@ def _sources_shell(page: bytes) -> tuple[bytes, bytes]:
     return head, tail
 
 
-def _morro_register(tree: Path, sha: str) -> None:
+def _replacement_register(tree: Path, sha: str, region: str) -> None:
     """A metre replacement can change the generated register only as an exact derivative.
 
     Run the trusted controller's publisher and credit renderer. Never import code from
@@ -141,12 +141,12 @@ def _morro_register(tree: Path, sha: str) -> None:
     from skippercast.relief.package import decode_document
 
     try:
-        preview.candidate(tree, sha)
-        raw = {key: _git(tree, 'cat-file', 'blob', f'{sha}:{path}') for key, path in overlay.INPUTS.items()}
+        preview.candidate(tree, sha, region)
+        raw = {key: _git(tree, 'cat-file', 'blob', f'{sha}:{path}') for key, path in overlay.inputs(region).items()}
         if decode_document(raw['detail'])['provenance']['set'] != depth_contours.M_V1:
             raise HoldError('Morro register change requires a metre replacement')
-        config = json.loads(_git(tree, 'cat-file', 'blob', f'{sha}:regions/morro-bay/region.json'))
-        if config['id'] != preview.REGION:
+        config = json.loads(_git(tree, 'cat-file', 'blob', f'{sha}:regions/{region}/region.json'))
+        if config['id'] != region:
             raise HoldError('unexpected Morro region configuration')
         sources = indexed(decode_document(raw['catalogue']), 'sources')
         with tempfile.TemporaryDirectory() as out:
@@ -154,13 +154,41 @@ def _morro_register(tree: Path, sha: str) -> None:
             for key, name in zip(('detail', 'overview'), CONTOUR_FILES, strict=True):
                 if (Path(out) / name).read_bytes() != raw[key]:
                     raise HoldError('Morro published contours differ from the catalogue import')
-        html, _ = overlay.render(tree, {k: hashlib.sha256(v).hexdigest() for k, v in raw.items()})
+        html, _ = overlay.render(tree, {k: hashlib.sha256(v).hexdigest() for k, v in raw.items()}, region)
         if html != _git(tree, 'cat-file', 'blob', f'{sha}:dist/sources.html'):
             raise HoldError('Morro credits differ from the generated Sources page')
     except HoldError:
         raise
     except (OSError, ValueError, TypeError, KeyError, overlay.register.RegisterError):
         raise HoldError('could not verify generated Morro credits against the candidate') from None
+
+
+def _previous_chart(tree, base, sha, region, changed):
+    """Admit only a complete, reproduced replacement. There is no general-purpose new directory."""
+    from skippercast.relief import previous_chart
+    from skippercast.platform.contour_reference import DIRECTORY
+
+    prefix = f'{DIRECTORY}/{region}/'
+    proposed = any(p.startswith((prefix, f'dist/regions/{region}/depth-reference')) for p in changed)
+    if not proposed:
+        if _git(tree, 'ls-tree', base, '--', prefix.rstrip('/')):
+            raise HoldError('a paired chart cannot be replaced without its previous generation')
+        return set()
+    if region in preview.TERRAIN_ONLY_REGIONS:
+        raise HoldError('terrain-only region cannot carry a previous chart')
+    try:
+        preview.candidate(tree, sha, region)
+
+        def read(rev, name):
+            if not _git(tree, 'ls-tree', '-z', rev, '--', name).startswith(b'100644 blob '):
+                raise HoldError('expected a regular file for each previous chart input')
+            return _git(tree, 'cat-file', 'blob', f'{rev}:{name}')
+
+        return previous_chart.verify(tree, region, changed, lambda p: read(base, p), lambda p: read(sha, p))
+    except HoldError:
+        raise
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        raise HoldError('could not reproduce previous chart against the protected base') from None
 
 
 def scope(tree: Path, base: str, sha: str, region: str = preview.REGION) -> list[str]:
@@ -170,29 +198,30 @@ def scope(tree: Path, base: str, sha: str, region: str = preview.REGION) -> list
         raise HoldError('base and candidate must be full lowercase commit SHAs')
     raw = _git(tree, 'diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', base, sha, '--')
     changed = sorted(path.decode(errors='replace') for path in raw.split(b'\0') if path)
-    outside = [path for path in changed if path not in allowed]
-    # Keep the four-file Morro allowlist. Only a full replacement can also
-    # carry its reproducible Sources page, checked below against trusted code.
-    morro_credits = region == preview.REGION and set(changed) == allowed | {'dist/sources.html'}
-    if outside and not morro_credits:
-        what = 'the Morro data' if region == preview.REGION else f'the {region} data'
-        raise HoldError(f'candidate changes files outside {what}: ' + ', '.join(outside[:5]))
     for path in changed:
         listing = _git(tree, 'ls-tree', '-z', sha, '--', path)
         if listing and not listing.startswith(b'100644 blob '):
             raise HoldError(f'candidate {path} is not a regular file')
+    retained = _previous_chart(tree, base, sha, region, changed)
+    allowed = allowed | retained
+    outside = [path for path in changed if path not in allowed]
+    # The original four files remain mandatory for the Morro credit exception.
+    morro_credits = region == preview.REGION and set(changed) == allowed | {'dist/sources.html'}
+    if outside and not morro_credits:
+        what = 'the Morro data' if region == preview.REGION else f'the {region} data'
+        raise HoldError(f'candidate changes files outside {what}: ' + ', '.join(outside[:5]))
     if 'dist/sources.html' in changed:
         path = 'dist/sources.html'
         if _sources_shell(_git(tree, 'show', f'{base}:{path}')) != _sources_shell(_git(tree, 'show', f'{sha}:{path}')):
             raise HoldError('candidate dist/sources.html changes outside the generated register block')
-        if morro_credits:
-            _morro_register(tree, sha)
+    if morro_credits or retained:
+        _replacement_register(tree, sha, region)
     if FISH_BRAIN in changed:
         check_fish_brain(tree, base, sha, region)
     if region in preview.STAGE_REGIONS and seams_path(region) in changed:
         check_seams_record(tree, sha, region)
     if region in preview.CENTRAL_REGIONS:
-        check_chart_index(tree, base, sha, region, changed)
+        check_chart_index(tree, base, sha, region, changed, paired=bool(retained))
     elif region in preview.TERRAIN_ONLY_REGIONS:
         check_terrain_index(tree, sha, region)
     return changed
@@ -250,7 +279,7 @@ def _region_doc(tree: Path, rev: str, path: str) -> dict:
     return doc
 
 
-def check_chart_index(tree: Path, base: str, sha: str, region: str, changed: list[str]) -> None:
+def check_chart_index(tree: Path, base: str, sha: str, region: str, changed: list[str], *, paired=False) -> None:
     """The Chart asks only for files its region.json `chart_files` lists (web/map/depth-contours.ts), and the
     build serves region.json unchanged. So the candidate's list must name both contour files whether or not
     region.json changed, each name once, and a changed region.json may differ from the base only by adding
@@ -259,6 +288,11 @@ def check_chart_index(tree: Path, base: str, sha: str, region: str, changed: lis
     path = f'dist/regions/{region}/region.json'
     doc = _region_doc(tree, sha, path)
     old = _region_doc(tree, base, path) if path in changed else doc
+    if paired:
+        # _previous_chart already verified the exact index bytes against the protected base.
+        from skippercast.platform.contour_reference import REFERENCE
+        doc.pop('contour_reference')
+        doc['chart_files'] = [leaf for leaf in doc['chart_files'] if leaf not in REFERENCE]
     if {k: v for k, v in old.items() if k != 'chart_files'} != {k: v for k, v in doc.items() if k != 'chart_files'}:
         raise HoldError(f'candidate {path} changes more than its chart_files list')
     files = _chart_files(doc, f'candidate {path}')

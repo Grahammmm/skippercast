@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from skippercast.relief import envelope as review_chain, package, stage_transport as transport  # noqa: E402
-from skippercast.relief import stage_regions  # noqa: E402
+from skippercast.relief import previous_chart, stage_regions  # noqa: E402
 
 REPO = transport.REPOSITORY
 API = f'repos/{REPO}'
@@ -154,10 +154,18 @@ def preview(args, pointer_bytes, pointer):
     require(current(), 'Central no longer serves this candidate')
     require(served(origin, f'catalog/relief/{args.region}.json') == pointer_bytes, 'served preview pointer differs')
     prefix = f'regions/{args.region}/'
-    for name in ('region.json', 'depth-contours.geojson', 'depth-contours-overview.geojson'):
-        if name == 'region.json' or pointer['style']['contours'] is not None:
-            require(served(origin, prefix + name) == blob(args.head, 'dist/' + prefix + name),
-                    f'preview {name} differs')
+
+    def checked(name):
+        data = served(origin, prefix + name)
+        require(data == blob(args.head, 'dist/' + prefix + name), f'preview {name} differs')
+        return data
+
+    try:
+        previous_chart.readback_charts(args.region, package.decode_document(checked('region.json')), pointer, checked)
+    except Refusal:
+        raise
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise Refusal('invalid preview chart offer') from exc
     require(current(), 'Central changed during preview readback')
     return origin
 
@@ -240,6 +248,9 @@ def review_request(args, pointer_bytes, pointer, origin, contours=''):
         f'Preview: {WEB}/actions/runs/{args.preview_run}\nStage: {origin}/map?region={args.region}&layers=seafloor\n'
         f'Local review root: {args.out}/{args.region} (generation {pointer["generation"]}).\n'
         f'{contours}'
+        'If region.json has contour_reference, check depth-reference.geojson and depth-reference-overview.geojson '
+        'against the prior full and overview charts. Check the two sets of credits and units, and compare offline '
+        'on both phones including Layers raised at the same camera. Report any newly empty view.\n'
         'Verify the chain and all layers, compare staged public objects to the draft, and verify Sources and '
         'phone/desktop Chart (including contours if pinned and not for navigation). Chart browser: foreground '
         'the tab first (e.g. CDP Page.bringToFront) and check document.visibilityState is "visible" (a hidden '
