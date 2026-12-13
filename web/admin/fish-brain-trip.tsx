@@ -15,7 +15,7 @@ interface CatalogBlock {
   version: string;
   targets: {id: string; name: string; drivers: {id: string; value: string; sources: string[]; as_of: string}[]; missing: Missing[]}[];
   modes: {id: string; label: string; safety_gate: string; checks: {id: string; label: string; data: string | null}[]; missing: Missing[]}[];
-  choices: {target: string; mode: string; support: string; why: string}[];
+  choices: {target: string; mode: string; support: string; why: string; fit?: {band: string | null; said: string}}[];
   places: Record<PlaceList, CatalogPlace[]> & {missing: Missing[]};
 }
 
@@ -37,6 +37,8 @@ export const TRIP_COPY = {
     'double-check': (name: string) => `${name} is not confirmed open today in the rules table: check the current CDFW rules.`,
   } as Record<string, (name: string) => string>,
   noRule: (name: string) => `The rules table gave no reading for ${name} today.`,
+  // Wave 2 rf (AGE-2378): the region's RecFIN month band for today's month, from the door's catalog.
+  month: 'Usual month (RecFIN)', monthOnly: 'A month for the whole district, not a call for this trip.',
   needed: 'Still needed', problems: 'Rules this trip out', ready: 'Every essential field is set.',
   drivers: 'What drives it', checks: 'What this way of fishing checks first', missing: 'Missing', gate: 'Safety gate',
   noPlaces: 'none reviewed here', any: '— choose —', loading: 'Loading the catalog…', failed: 'The catalog did not load.',
@@ -53,11 +55,15 @@ export interface PilotCard {port_name: string; rules: {species: string; today: s
 /** The support line for one choice. A pilot-call choice is the separate general harbor call, with the chosen target's
  * own rules-table reading from that card, never a call for the chosen species, harbor or trip. */
 export function SupportNote({choice, targetName, pilot}: {choice: Choice; targetName: string; pilot: PilotCard}) {
-  if (choice.support !== 'pilot-call') return <p><strong>{C.support[choice.support] ?? choice.support}</strong>: {choice.why}</p>;
+  const month = choice.fit ? <p><strong>{C.month}</strong>: {choice.fit.said}. {C.monthOnly}</p> : null;
+  if (choice.support !== 'pilot-call') return <><p><strong>{C.support[choice.support] ?? choice.support}</strong>: {choice.why}</p>{month}</>;
   const today = pilot.rules?.find(r => r.species === choice.target)?.today;
   const rule = today ? C.rule[today] : undefined;
   return (
-    <p><strong>{C.support['pilot-call']}</strong>: {C.pilot(pilot.port_name)} {rule ? rule(targetName) : C.noRule(targetName)}</p>
+    <>
+      <p><strong>{C.support['pilot-call']}</strong>: {C.pilot(pilot.port_name)} {rule ? rule(targetName) : C.noRule(targetName)}</p>
+      {month}
+    </>
   );
 }
 
