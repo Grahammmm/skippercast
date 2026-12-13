@@ -917,6 +917,51 @@ for (const direction of ['upgrade', 'rollback']) {
   }
 }
 
+for (const direction of ['upgrade', 'rollback']) {
+  for (const answer of ['current', 'stale', 'invalid', 'foreign', 'held', 'wrong digest', 'held pointer']) {
+    test(`a single stale listing on first zoom into ${direction} still needs a checked replacement: ${answer}`, async t => {
+      const {id, ptr, pins, m, ft} = paired(), upgrade = direction === 'upgrade';
+      const pairedList = {id, chart_files: refFiles, contour_reference: pins}, plain = {id, chart_files: refFiles.slice(0, 2)};
+      let moved = false;
+      const indexes = [];
+      const {requests, settle, calls} = await pairedChart(t, {startFeet: upgrade, full: false, mobile: true,
+        answer(path, init) {
+          const feet = moved ? !upgrade : upgrade;
+          if (path === 'region.json') {
+            indexes.push(init.cache);
+            const stale = upgrade ? plain : pairedList;
+            if (answer === 'invalid') return Response.json({...stale, chart_files: refFiles.slice(0, 1)});
+            if (answer === 'foreign') return Response.json({...stale, id: 'elsewhere'});
+            if (answer === 'held') return Response.json({...stale, publication_held: true});
+            if (indexes.length === 1 || answer === 'stale') return Response.json(stale);
+            return Response.json(feet ? plain : pairedList);
+          }
+          if (path === id + '.json') {
+            const p = feet ? pointer('v1') : ptr;
+            return Response.json(moved && answer === 'held pointer' ? {...p, publication_held: true} : p);
+          }
+          const doc = feet || REFERENCE_FILES.includes(path) ? ft : m;
+          return Response.json(path.includes('overview') ? {...doc, features: []}
+            : answer === 'wrong digest' ? {...doc, altered: true} : doc);
+        },
+      });
+      assert.equal(contourState.value.set, upgrade ? 'ft-v3' : 'm-v1');
+      moved = true;
+      camera.value = {...camera.value, zoom: 18};
+      await settle(() => contourState.value.status === 'failed' || calls.some(c => c.features.length));
+      if (answer === 'current') assert.equal(contourState.value.set, upgrade ? 'm-v1' : 'ft-v3');
+      else {
+        assert.equal(contourState.value.status, 'failed');
+        assert.ok(calls.every(c => !c.features.length));
+      }
+      if (upgrade ? answer === 'held pointer' : answer === 'wrong digest') assert.deepEqual(indexes, []);
+      else if (['invalid', 'foreign', 'held'].includes(answer)) assert.deepEqual(indexes, ['no-cache']);
+      else assert.deepEqual(indexes, ['no-cache', 'reload']);
+      assert.equal(requests.filter(x => x === 'depth-contours.geojson').length, 1);
+    });
+  }
+}
+
 for (const second of ['current', 'old', 'held']) {
   test(`a stale speculative pointer gets one fresh eligibility read on a real miss: ${second}`, async t => {
     let reads = 0;
@@ -1012,6 +1057,30 @@ for (const drop of ['file', 'pointer', 'both']) {
     assert.equal(pointers, drop === 'pointer' ? 3 : 2);
     detent(587); assert.equal(contourState.value.set, 'm-v1');
   });
+}
+
+for (const full of [false, true]) {
+  for (const last of ['approved', 'prior', 'hold', 'unrelated']) {
+    test(`a dropped preparation does not spend the single adjacent retry on ${full ? 'detail' : 'overview'}: ${last}`, async t => {
+      let checked = 0;
+      const {event, detent, requests, settle} = await pairedChart(t, {mobile: true, full, pointer: ptr => {
+        ++checked;
+        if (checked === 2) return new Response(null, {status: 503});
+        if (checked === 3 || checked > 3 && last === 'prior') return Response.json(pointer('v1'));
+        if (checked > 3 && last === 'hold') ptr.previous.publication_held = true;
+        if (checked > 3 && last === 'unrelated') ptr.generation = '4'.repeat(64);
+        return Response.json(ptr);
+      }});
+      event('idle'); await settle(() => checked === 2); await flush();
+      event('idle'); assert.equal(checked, 2);
+      detent(365); await flush();
+      assert.equal(checked, 4);
+      assert.equal(contourState.value.set, last === 'approved' ? 'ft-v3' : 'm-v1');
+      event('idle'); detent(587); detent(365); event('idle'); await flush();
+      assert.equal(checked, 4);
+      assert.equal(requests.filter(p => REFERENCE_FILES.includes(p)).length, 1);
+    });
+  }
 }
 
 test('Layers raised during a dropped preparation gets one demand read and respects a new hold', async t => {

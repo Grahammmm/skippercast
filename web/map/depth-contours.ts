@@ -22,7 +22,7 @@ import type {StringId} from '../i18n.ts';
 import {copyText, cp, type MarkCopyPart} from '../mark-copy.ts';
 import {layers, region} from '../state.ts';
 import {chartFileListed, chartFilesPending, publishedChartFiles, REFERENCE_FILES, sameContourPins, type ContourPins, type ContourReference, type SavedChart} from '../chart-files.ts';
-import {currentPair, pinnedContours, pointerSources, previousChart, previousRelease, refreshedCharts, watchReference} from './contour-reference.ts';
+import {currentPair, pinnedContours, pointerSources, previousChart, previousRelease, refreshedCharts, reviewedRelease, watchReference} from './contour-reference.ts';
 import type {ChartMark} from './coastline.ts';
 import {ZOOM_OFFSET, type Engine, type Overlay} from './engine.ts';
 import {DEPTH_CONTOURS_SOURCE, depthLinesOn, layerEntry} from './layers.ts';
@@ -468,7 +468,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
   // The validated read belongs to one primary object, including its form, visit and pins.
   // Turning Depth off stops the observer and clears the overlay. Keep its read for an
   // offline return, even during a fetch. watchReference checks both expiries on reuse.
-  type Attempt = {retryAt: number; pinned?: unknown; result?: Promise<ContourAssessment | null>; verified?: {doc: unknown; expires: string}};
+  type Attempt = {retryAt: number; pinned?: unknown; sawAdjacent?: boolean; result?: Promise<ContourAssessment | null>; verified?: {doc: unknown; expires: string}};
   const readings = new WeakMap<Loaded, Attempt>();
   const previous = signal<{primary: Loaded; result: ContourAssessment} | null>(null);
   const active = computed(() => {
@@ -495,8 +495,8 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
   // A deploy can leave the exact other member of the pair at the pointer
   // URL. It can justify one reload, never a render. Defer a speculative
   // reload to a real miss. A held, unrelated or expired chart cannot retry.
-  async function checkPinned(id: string, pins: ContourPins, doc: unknown, {mode, first, other}: {
-    mode?: 'rollback' | 'prepare' | 'retry'; first?: unknown; other?: unknown;
+  async function checkPinned(id: string, pins: ContourPins, doc: unknown, {mode, first, other, attempt}: {
+    mode?: 'rollback' | 'prepare'; first?: unknown; other?: unknown; attempt?: Attempt;
   } = {}) {
     const expected = mode === 'rollback' ? previousChart : currentPair;
     // Only replacement metres can introduce new sources. The prior feet
@@ -504,10 +504,13 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
     const adjacent = (p: unknown, d: unknown) => mode === 'rollback' ? currentPair(id, p, pins, d)
       : obj(obj(d)?.provenance)?.set === M_V1 ? previousRelease(id, p, pins) : previousChart(id, p, pins, d);
     const docs = other === undefined ? [doc] : [doc, other];
-    let ptr = first ?? await readPointer(id, fetchFn, page());
+    let ptr = first ?? await readPointer(id, fetchFn, page(), attempt?.sawAdjacent ? 'reload' : 'no-cache');
     const eligible = () => docs.every(d => expected(id, ptr, pins, d));
     if (!eligible()) {
-      if (mode === 'retry' || !docs.every(d => adjacent(ptr, d) && assessContours(d, id, day(), ptr).status === 'drawn')) return FAILED;
+      if (attempt?.sawAdjacent || !docs.every(d => adjacent(ptr, d) && assessContours(d, id, day(), ptr).status === 'drawn')) return FAILED;
+      // A timeout can leave valid bytes without any answer about their
+      // generation. Only seeing the adjacent release uses up this retry.
+      if (attempt) attempt.sawAdjacent = true;
       if (mode === 'prepare') throw new Error('Previous chart pointer out of sync');
       ptr = await readPointer(id, fetchFn, page(), 'reload');
       if (!eligible()) return FAILED;
@@ -552,7 +555,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
         const doc = await pinnedContours(response, reference, overview, 'primary');
         if (!doc || !current()) return FAILED;
         if (obj(obj(doc)?.provenance)?.set === FT_V3) {
-          if (await refreshedCharts(id, fetchFn, page()) !== null || !current()) return FAILED;
+          if (await refreshedCharts(id, fetchFn, page(), reference) !== null || !current()) return FAILED;
           const result = await checkPinned(id, reference, doc, {mode: 'rollback'});
           reference = undefined;
           return result;
@@ -569,8 +572,8 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       const data: unknown = await response.json();
       if (obj(obj(data)?.provenance)?.set !== M_V1) return assessContourResponse(data, id, day(), fetchFn, page());
       const pointer = await readPointer(id, fetchFn, page());
-      if (!current() || !pointer) return FAILED;
-      const previous = obj(pointer)?.previous;
+      if (!current() || !reviewedRelease(id, pointer)) return FAILED;
+      const previous = pointer.previous;
       if (beganInFeet || !pointerSources(id, pointer, data) || (previous != null && obj(obj(previous)?.style)?.contours !== null)) {
         const pins = await refreshedCharts(id, fetchFn, page());
         if (!current() || !copy || !pins || pins === 'invalid') return FAILED;
@@ -677,8 +680,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
         // The primary's pins come from a complete four-file list, possibly
         // newer than the one the tab read at startup.
         if (!primary.refreshed && !chartFileListed(id, leaf)) return null;
-        const retry = !!attempt.pinned;
-        if (!retry) {
+        if (!attempt.pinned) {
           const response = primary.saved ? await primary.saved.read(leaf) : await fetchFn(new URL(path, page()).href, {
             signal: AbortSignal.timeout(20000), priority: prepare ? 'low' : 'auto',
           });
@@ -689,7 +691,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
         }
         // A dropped eligibility request does not invalidate the digest. Reassess
         // the same bytes against the current pointer before allowing any render.
-        const result = await checkPinned(id, pins, attempt.pinned, {mode: retry ? 'retry' : prepare ? 'prepare' : undefined});
+        const result = await checkPinned(id, pins, attempt.pinned, {mode: prepare ? 'prepare' : undefined, attempt});
         if (result.status === 'drawn' && result.data?.set === FT_V3 && result.expires)
           attempt.verified = {doc: attempt.pinned, expires: result.expires};
         attempt.pinned = undefined;

@@ -1,6 +1,6 @@
 // Optional chart retained from the immediately preceding reviewed release.
 // A style digest can be shared by two generations and both depth units.
-import {chartFilesOf, contourReferenceOf, type ContourPins} from '../chart-files.ts';
+import {chartFilesOf, contourReferenceOf, sameContourPins, type ContourPins} from '../chart-files.ts';
 import type {Engine} from './engine.ts';
 import {reliefLook, resolveRelief} from './relief-data.ts';
 
@@ -26,17 +26,24 @@ export async function pinnedContours(response: Response, pins: ContourPins, over
   return body.provenance.set === (feet ? 'ft-v3' : 'm-v1') ? body : null;
 }
 
-/** Re-read the file list once when chart bytes contradict the open tab.
- * Return pins, an explicit two-file rollback (null), or a refusal. */
-export async function refreshedCharts(id: string, fetchFn: typeof fetch, page: string) {
-  const response = await fetchFn(new URL(`regions/${encodeURIComponent(id)}/region.json`, page).href,
-    {cache: 'no-cache', signal: AbortSignal.timeout(20000)});
-  if (response.status === 429 || response.status >= 500) throw new Error('Chart list temporarily unavailable');
-  const config = response.ok ? await response.json() : null;
-  const files = chartFilesOf(config?.chart_files);
-  if (config?.id !== id || !files?.includes('depth-contours.geojson') || !files.includes('depth-contours-overview.geojson'))
-    return 'invalid' as const;
-  return contourReferenceOf(config.contour_reference, files) ?? null;
+/** When the first zoom contradicts the open tab, read the region list.
+ * Reload once if the complete old listing is still in place. Neither a
+ * partial list nor an unrelated replacement qualifies for a retry. */
+export async function refreshedCharts(id: string, fetchFn: typeof fetch, page: string, rollback?: ContourPins) {
+  async function read(cache: RequestCache) {
+    const response = await fetchFn(new URL(`regions/${encodeURIComponent(id)}/region.json`, page).href,
+      {cache, signal: AbortSignal.timeout(20000)});
+    if (response.status === 429 || response.status >= 500) throw new Error('Chart list temporarily unavailable');
+    const config = response.ok ? await response.json() : null;
+    const files = chartFilesOf(config?.chart_files);
+    if (!clear(config) || config.id !== id || !files?.includes('depth-contours.geojson') || !files.includes('depth-contours-overview.geojson'))
+      return 'invalid' as const;
+    return contourReferenceOf(config.contour_reference, files) ?? null;
+  }
+  const first = await read('no-cache');
+  if (first === 'invalid') return first;
+  const stale = rollback ? first && sameContourPins(rollback, first) : first === null;
+  return stale ? read('reload') : first;
 }
 
 /** The usual per-feature checks and age limit still apply to each form. */
@@ -50,9 +57,13 @@ export function currentPair(id: string, ptr: unknown, pins: ContourPins, doc: un
 
 /** An earlier release may predate a new survey. Its identity and public
  * rights permit checking again, never displaying a file on their own. */
-export function previousRelease(id: string, ptr: unknown, pins: ContourPins): boolean {
+export function reviewedRelease(id: string, ptr: unknown): ptr is Record<string, unknown> {
   return clear(ptr) && ptr.schema === 'sc-relief-pointer/1' && ptr.status === 'reviewed'
-    && ptr.generation === pins.previous_generation && reliefLook(ptr) !== null && resolveRelief(id, ptr).status === 'ready';
+    && reliefLook(ptr) !== null && resolveRelief(id, ptr).status === 'ready';
+}
+
+export function previousRelease(id: string, ptr: unknown, pins: ContourPins): boolean {
+  return reviewedRelease(id, ptr) && ptr.generation === pins.previous_generation;
 }
 
 /** On rollback the two old files move back to the primary URLs. Their own
