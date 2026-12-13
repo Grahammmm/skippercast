@@ -1515,7 +1515,7 @@ for (const top of [282, 298]) {
       await pairedChart(t, {mobile: true, top, covers: () => true});
     const foot = ft.features.find(f => f.properties.depth_ft === 5).properties;
     engine.strokeSpan = (ids, area, limit) => Math.min(limit,
-      ids[0].startsWith('depth-reference-strokes-') ? 90 : area[1][1] > 400 ? 12 : 2);
+      ids[0].startsWith('depth-reference-strokes-') ? 90 : area[1][1] > 400 ? 18 : 2);
     detent(365);
     event('idle');
     assert.equal(contourState.value.set, 'm-v1', 'a guess cannot replace a valid primary');
@@ -1553,11 +1553,11 @@ test('a visible primary on a chart without a phone sheet does not start a specul
   assert.equal(requests.length, 2);
 });
 
-test('a diagonal corner sliver gives way to a longer checked line until ten pixels are exposed', async t => {
+test('a diagonal corner sliver gives way to a longer checked line until the full label height is exposed', async t => {
   const {event, detent, engine, overlays, requests, settle} =
     await pairedChart(t, {mobile: true, top: 282, covers: () => true});
   engine.strokeSpan = (ids, [[x, y], [r, b]], limit, masks) => {
-    const reach = b > 400 ? 10 : 8;
+    const reach = b > 400 ? 16 : 8;
     const line = ids[0].startsWith('depth-metre-strokes-')
       ? [[x - 1, y + reach + 1], [x + reach + 1, y - 1]]
       : [[x + 23, y - 2], [x + 23, y + 67]];
@@ -1573,6 +1573,25 @@ test('a diagonal corner sliver gives way to a longer checked line until ten pixe
   assert.equal(requests.length, 4);
 });
 
+test('a folded loop smaller than a label and its halo leaves a readable checked line in view', async t => {
+  const {event, detent, engine, overlays, requests, settle} =
+    await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  // Fort Bragg. The loop spans about 10 by 13 pixels despite a long path.
+  const loop = [[51, 296], [54, 309], [57, 306], [55, 304], [60, 302], [58, 297], [51, 296]];
+  engine.strokeSpan = (ids, [[left, top], [right, bottom]], limit, masks) => {
+    const span = line => lineSpan(line, (x, y) => ({x, y}), {left, right, top, bottom}, limit, masks);
+    return ids[0].startsWith('depth-metre-strokes-')
+      ? Math.max(span(loop), span([[72, 370], [78, 430]]))
+      : span([[42, 280], [83, 365]]);
+  };
+  detent(365); event('idle');
+  await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'the longer metre line is back in view');
+  assert.equal(requests.length, 4);
+});
+
 test('a mode switch can hide the whole metre line without changing the opening', async t => {
   const {event, detent, engine, overlays, requests, settle, host} = await pairedChart(t, {mobile: true, top: 282, covers: () => true});
   const doc = host.ownerDocument, query = doc.querySelector;
@@ -1581,7 +1600,7 @@ test('a mode switch can hide the whole metre line without changing the opening',
   doc.querySelector = selector => selector === '.app-presentation' ? {children: [plate]} : query(selector);
   doc.defaultView = {getComputedStyle: () => ({borderTopLeftRadius: '999px', visibility: 'visible'})};
   engine.strokeSpan = (ids, [[x, y], [r, b]], limit, masks) => {
-    const line = ids[0].startsWith('depth-metre-strokes-') ? [[240, 289], [251, 301]] : [[0, 284], [21, 365]];
+    const line = ids[0].startsWith('depth-metre-strokes-') ? [[240, 289], [256, 305]] : [[0, 284], [21, 365]];
     return lineSpan(line, (x, y) => ({x, y}), {left: x, right: r, top: y, bottom: b}, limit, masks);
   };
   event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
@@ -1605,7 +1624,7 @@ test('a trace in place of a readable contour uses only the checked chart for tha
     const old = ids[0].startsWith('depth-reference-strokes-');
     assert.equal(ids.length, 2);
     assert.equal(area[0][0], old ? 0 : .5);
-    return Math.min(cap, old ? earlier : area[1][1] > 400 ? 12 : 2.5);
+    return Math.min(cap, old ? earlier : area[1][1] > 400 ? 18 : 2.5);
   };
   event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
   assert.equal(contourState.value.set, 'm-v1', 'a visible metre run keeps priority');
@@ -1642,7 +1661,9 @@ test('covering the only long reference line restores metres even if a prior flec
 });
 
 for (const [metres, feet, choice] of [
-  [2, 9.9, 'm-v1'], [2, 10, 'ft-v3'], [8, 15.9, 'm-v1'], [8, 16, 'ft-v3'], [10, 90, 'm-v1'],
+  [2, 9.9, 'm-v1'], [2, 10, 'ft-v3'], [8, 15.9, 'm-v1'], [8, 16, 'ft-v3'],
+  [10, 19.9, 'm-v1'], [10, 20, 'ft-v3'], [10, 90, 'ft-v3'],
+  [15.9, 90, 'ft-v3'], [16, 90, 'm-v1'],
   [undefined, 90, 'm-v1'], [1, undefined, 'm-v1'],
 ]) test(`compare visible spans only when both checked charts are ready (${metres}, ${feet})`, async t => {
   const {event, engine, overlays, requests, settle} = await pairedChart(t, {mobile: true, covers: () => true});

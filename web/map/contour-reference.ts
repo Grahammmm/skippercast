@@ -3,7 +3,12 @@
 import {chartFilesOf, contourReferenceOf, sameContourPins, type ContourPins} from '../chart-files.ts';
 import type {Engine} from './engine.ts';
 import type {ScreenCover} from './contour-label-points.ts';
+import {NEARSHORE_STYLE} from './nearshore-style.gen.ts';
 import {reliefLook, resolveRelief} from './relief-data.ts';
+
+const label = NEARSHORE_STYLE.typography.contour_label;
+const textHeight = Math.min(...label.size_px.map(([, height]) => height));
+const labelHeight = textHeight + 2 * label.halo_px;
 
 const record = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
 const clear = (o: unknown): o is Record<string, unknown> => record(o) && !('publication_held' in o);
@@ -185,15 +190,16 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   let cache: T | null = null, attempted = false, missedArea: Rect | null = null, last = '';
   let panels: ScreenCover[] = [];
   const strokes = (area: Rect) => ink.some(layer => engine.rendered(layer, area) > 0);
-  // Compare settled, already checked forms only. If the new chart shows only
-  // flecks smaller than the smallest contour text (10 CSS px), keep a prior
-  // line that spans at least that height and twice as far. Never request it
-  // for this comparison or hide the only available chart.
+  // Compare settled, already checked forms only. A cropped loop can break
+  // into flecks even when it spans the text alone. Keep metres once any
+  // run reaches the smallest label height including its halo (16 CSS px).
+  // For smaller runs require at least a text height and twice the span
+  // from the prior chart. Never request a chart for this comparison.
   function clearerPrior(area: Rect): boolean {
     if (!span || !cache || !current(cache)) return false;
-    const size = span('metres', centres(area), 10, panels);
-    if (size === undefined || size >= 10) return false;
-    const need = Math.max(10, 2 * size);
+    const size = span('metres', centres(area), labelHeight, panels);
+    if (size === undefined || size >= labelHeight) return false;
+    const need = Math.max(textHeight, 2 * size);
     return (span('feet', area, need, panels) ?? 0) >= need;
   }
   const preferPrior = (area: Rect) => prepared('metres', centres(area)) === false || clearerPrior(area);
