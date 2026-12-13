@@ -734,6 +734,54 @@ for (const scenario of ['upgrade', 'rollback', 'missing', 'altered', 'held']) {
   });
 }
 
+for (const slot of ['primary', 'reference', 'rollback']) {
+  for (const fault of ['once', 'persistent', 'held', 'unrelated', 'expired', 'new hold']) {
+    test(`after Save, recheck only a verified adjacent pointer once: ${slot} / ${fault}`, async t => {
+      const {id, ptr, m, ft, pins} = paired(), rollback = slot === 'rollback';
+      const stale = rollback ? ptr : pointer('v1'), fresh = rollback ? pointer('v1') : ptr;
+      let saved = false, pointers = 0, clock = Date.parse(TODAY);
+      const reads = [], cache = [], at = slot === 'reference' ? 2 : 1;
+      const {requests, event, detent, settle} = await pairedChart(t, {
+        startFeet: !rollback, now: () => clock,
+        answer(path, init) {
+          if (path !== id + '.json') return Response.json(rollback ? m : ft);
+          if (!saved) return Response.json(stale);
+          cache.push(init.cache);
+          ++pointers;
+          if (pointers < at) return Response.json(fresh);
+          if (pointers > at) {
+            return Response.json(fault === 'persistent' ? stale : fault === 'new hold' ? {...fresh, publication_held: true} : fresh);
+          }
+          if (fault === 'expired') clock = Date.parse('2027-10-21');
+          return Response.json(fault === 'held' ? {...stale, publication_held: true}
+            : fault === 'unrelated' ? {...stale, generation: '4'.repeat(64)} : stale);
+        },
+      });
+      const before = requests.length;
+      saved = true;
+      publishedChartFiles.value = {region: id, files: rollback ? refFiles.slice(0, 2) : refFiles, reference: rollback ? undefined : pins,
+        saved: {pins, rollback, async read(name) {
+          reads.push(name);
+          return Response.json(rollback || REFERENCE_FILES.includes(name) ? ft : m);
+        }}};
+      await settle(() => contourState.value.status !== 'loading');
+      if (slot === 'reference') {
+        assert.equal(contourState.value.set, 'm-v1');
+        event('idle'); detent(365); event('idle');
+        await settle(() => pointers >= at); await flush();
+      }
+      const retried = ['once', 'persistent', 'new hold'].includes(fault);
+      assert.equal(pointers, at + Number(retried), 'one fresh pointer only for an eligible adjacent generation');
+      assert.deepEqual(cache, [...Array(at).fill('no-cache'), ...retried ? ['reload'] : []]);
+      if (fault === 'once') assert.equal(contourState.value.set, slot === 'primary' ? 'm-v1' : 'ft-v3');
+      else if (slot === 'reference') assert.equal(contourState.value.set, 'm-v1');
+      else assert.equal(contourState.value.status, 'failed');
+      assert.deepEqual(requests.slice(before).filter(p => p.endsWith('.geojson')), []);
+      assert.deepEqual(reads, slot === 'reference' ? [refFiles[0], REFERENCE_FILES[0]] : [refFiles[0]]);
+    });
+  }
+}
+
 test('a verified same-region save invalidates a rejected detail, even with identical pins', async t => {
   let saved = false;
   const {event, detent, requests, settle} = await pairedChart(t, {
