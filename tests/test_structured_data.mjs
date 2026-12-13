@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {advisorDatabase, sqliteUnavailable} from './_advisor_d1.mjs';
 import ports from '../catalog/home-ports.json' with {type: 'json'};
+import speciesPages from '../catalog/advisor/species-pages.json' with {type: 'json'};
 
 const read = p => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 globalThis.REGIONS = {'morro-bay': read('../regions/morro-bay/region.json'), 'fort-bragg-point-arena': read('../regions/fort-bragg-point-arena/region.json')};
@@ -16,7 +17,7 @@ globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.ADVISOR_ASSETS = {'advisor/chat.js': '/assets/chat.0123abcdef.js'};
 const {default: worker} = await import('../server/index.ts');
 const {pagesDeps, flagsVersion} = await import('../server/routes/advisor.ts');
-const {layout, html, raw} = await import('../server/advisor/pages/render.ts');
+const {layout, html, raw, brandTitle, leadDescription, TITLE_MAX, DESCRIPTION_MAX} = await import('../server/advisor/pages/render.ts');
 const {sitemapXml, robotsTxt} = await import('../server/advisor/pages/sitemap.ts');
 const {SPECIES_PAGE_KEYS} = await import('../server/advisor/pages/species.ts');
 
@@ -120,7 +121,7 @@ dbTest('JSON-LD on a port page: exactly the declared types, no ratings, and ever
   for (const [q, lang] of [['', 'en'], ['?lang=es', 'es']]) {
     const page = await (await get('/ports/morro-bay' + q, {...PUB, DB: db})).text(), nodes = scripts(page)[0], bits = pageBits(page);
     assert.equal(scripts(page).length, 1); assert.equal(nodes.length, 3);
-    assert.deepEqual([...allTypes(nodes)].sort(), ['AdministrativeArea', 'BreadcrumbList', 'GeoCoordinates', 'ListItem', 'Organization', 'Place', 'WebPage', 'WebSite']);
+    assert.deepEqual([...allTypes(nodes)].sort(), ['BreadcrumbList', 'GeoCoordinates', 'ListItem', 'Organization', 'Place', 'WebPage', 'WebSite']);
     const keys = allKeys(nodes);
     for (const bad of ['aggregateRating', 'review', 'offers', 'dateModified', 'datePublished', 'speakable']) assert.ok(!keys.has(bad), bad);
     const web = nodes.find(n => n['@type'] === 'WebPage');
@@ -129,7 +130,8 @@ dbTest('JSON-LD on a port page: exactly the declared types, no ratings, and ever
     assert.equal(bits.canonical, lang === 'es' ? `${ORIGIN}/ports/morro-bay?lang=es` : `${ORIGIN}/ports/morro-bay`);
     assert.ok(visible(page).includes(web.about.name) && web.about.name === 'Morro Bay');
     assert.deepEqual(web.about.geo, {'@type': 'GeoCoordinates', latitude: 35.367, longitude: -120.868});
-    assert.equal(web.about.containedInPlace['@type'], 'AdministrativeArea'); assert.ok(visible(page).includes(web.about.containedInPlace.name));
+    assert.deepEqual(Object.keys(web.about.containedInPlace), ['@type', 'name']); assert.equal(web.about.containedInPlace['@type'], 'Place', 'a SkipperCast region is not a government unit');
+    assert.ok(visible(page).includes(web.about.containedInPlace.name));
     assert.equal(lang === 'es', /[¿ñáéíóú]|Condiciones/.test(web.name + web.description), 'Spanish strings only on the Spanish page');
   }
 }));
@@ -151,7 +153,9 @@ test('layout: geo only for finite in-range coordinates, the page node never reac
 
 dbTest('species page: Thing with the other language\'s name; a missing name is omitted, never empty; a synonym redirects without a node', withDb(async db => {
   for (const q of ['', '?lang=es']) {
-    const page = await (await get('/species/lingcod' + q, {...PUB, DB: db})).text(), web = scripts(page)[0].find(n => n['@type'] === 'WebPage'), bits = pageBits(page);
+    const same = scripts(await (await get('/species/lingcod' + q, {...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
+    assert.equal(same.about.name, 'Lingcod'); assert.ok(!('alternateName' in same.about), 'Lingcod is Lingcod in both languages: no alternate');
+    const page = await (await get('/species/halibut' + q, {...PUB, DB: db})).text(), web = scripts(page)[0].find(n => n['@type'] === 'WebPage'), bits = pageBits(page);
     assert.equal(web.about['@type'], 'Thing'); assert.equal(web.url, bits.canonical); assert.equal(web.inLanguage, bits.lang); assert.equal(web.name, bits.title);
     assert.ok(visible(page).includes(web.about.name)); assert.ok(web.about.alternateName);
     assert.ok(![...allTypes(scripts(page)[0])].some(t => ['Review', 'AggregateRating', 'FAQPage', 'HowTo', 'Event', 'Product', 'Offer', 'Dataset'].includes(t)));
@@ -162,6 +166,8 @@ dbTest('species page: Thing with the other language\'s name; a missing name is o
   assert.equal(moved.status, 301); assert.equal(await moved.text(), '');
   const none = layout({language: 'es', kind: 'species', path: '/species/x', title: 'T', description: 'D', crumbs: [], body: html``, about: {type: 'Thing', name: 'N', alternateName: ''}}, {publicBase: ORIGIN, number: null});
   assert.ok(!('alternateName' in scripts(none)[0].find(n => n['@type'] === 'WebPage').about), 'an empty alternateName is omitted');
+  const echo = layout({language: 'en', kind: 'species', path: '/species/x', title: 'T', description: 'D', crumbs: [], body: html``, about: {type: 'Thing', name: 'Bocaccio', alternateName: 'bocaccio'}}, {publicBase: ORIGIN, number: null});
+  assert.ok(!('alternateName' in scripts(echo)[0].find(n => n['@type'] === 'WebPage').about), 'an alternateName that only differs by case is omitted');
 }));
 
 dbTest('noindex pages carry no WebPage node: a port with no conditions, an unverified boat and a missing page', withDb(async db => {
@@ -188,3 +194,90 @@ test('escaping: a name that closes the script element leaves one JSON-LD script 
     assert.equal(web.about.name, evil); assert.equal(web.name, evil);
   }
 });
+
+// AGE-4169: search head of the private port and species pages.
+const alternates = page => [...page.matchAll(/<link rel="alternate" hreflang="([a-z-]+)" href="([^"]*)">/g)].map(m => [m[1], entities(m[2])]);
+
+dbTest('hreflang: port and species pages name the bare address as x-default in both languages; boat and missing pages are unchanged', withDb(async db => {
+  for (const path of ['/ports/morro-bay', '/species/halibut', '/species/yelloweye']) for (const q of ['', '?lang=es']) {
+    const page = await (await get(path + q, {...PUB, DB: db})).text();
+    assert.deepEqual(Object.fromEntries(alternates(page)), {en: ORIGIN + path, es: `${ORIGIN}${path}?lang=es`, 'x-default': ORIGIN + path}, path + q);
+    assert.equal(alternates(page).length, 3, path + q);
+  }
+  const boat = await (await get('/boats/sea-example', {...ADV, DB: db})).text();
+  assert.deepEqual(alternates(boat).map(a => a[0]).sort(), ['en', 'es'], 'the live boat page keeps its two alternates');
+  assert.ok(!boat.includes('x-default'));
+  const fleet = await (await get('/boats/fleet-yes', {FLEET_ENABLED: 'true', DB: db})).text();
+  assert.ok(!fleet.includes('x-default'), 'a fleet profile (public today) is unchanged');
+  assert.deepEqual(alternates(await (await get('/ports/atlantis', {...PUB, DB: db})).text()), [], 'the missing page has no alternates');
+}));
+
+dbTest('sitemap: x-default on every port and species entry and on no boat entry', withDb(async db => {
+  const xml = await (await get('/sitemap-advisor.xml', {...PUB, ...ADV, FLEET_ENABLED: 'true', DB: db})).text();
+  const blocks = xml.split('<url>').slice(1);
+  assert.ok(blocks.some(b => b.includes('/boats/')) && blocks.some(b => b.includes('/ports/')) && blocks.some(b => b.includes('/species/')));
+  for (const block of blocks) {
+    const loc = /<loc>([^<]+)<\/loc>/.exec(block)[1];
+    if (/\/(?:ports|species)\//.test(loc)) {
+      assert.ok(block.includes(`<xhtml:link rel="alternate" hreflang="x-default" href="${loc}"/>`), loc);
+      // The page a crawler then opens names the same three addresses the sitemap gave it.
+      const head = Object.fromEntries(alternates(await (await get(loc.replace(ORIGIN, ''), {...PUB, ...ADV, FLEET_ENABLED: 'true', DB: db})).text()));
+      const listed = Object.fromEntries([...block.matchAll(/hreflang="([a-z-]+)" href="([^"]*)"/g)].map(m => [m[1], entities(m[2])]));
+      assert.deepEqual(head, listed, loc);
+    }
+    else assert.ok(!block.includes('x-default'), loc);
+  }
+  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, activePorts.length + SPECIES_PAGE_KEYS.length);
+}));
+
+test('brandTitle: the brand stays while the title fits a search result and is dropped past it, never cut', () => {
+  assert.equal(brandTitle('Morro Bay fishing conditions'), 'Morro Bay fishing conditions · SkipperCast');
+  const edge = 'x'.repeat(TITLE_MAX - ' · SkipperCast'.length);
+  assert.equal(brandTitle(edge).length, TITLE_MAX); assert.ok(brandTitle(edge).endsWith(' · SkipperCast'));
+  assert.equal(brandTitle(edge + 'y'), edge + 'y', 'one character over: the title alone, whole');
+  assert.equal(brandTitle('Condiciones de pesca en Pillar Point · Half Moon Bay'), 'Condiciones de pesca en Pillar Point · Half Moon Bay');
+});
+
+test('leadDescription: the first sentence plus the pointer; a long sentence is cut at a word and keeps the pointer; no text or no room gives null', () => {
+  const tail = 'Find local fishing rules on the CDFW map.';
+  assert.equal(leadDescription('Short fish. Second sentence.', tail), `Short fish. ${tail}`);
+  assert.equal(leadDescription('No full stop', tail), `No full stop ${tail}`, 'a text without sentence punctuation is one sentence');
+  const long = leadDescription(`${'word '.repeat(60).trim()}. Next.`, tail);
+  assert.ok(long.length <= DESCRIPTION_MAX && long.endsWith(`word… ${tail}`), long);
+  assert.ok(!/\s…|,…/.test(leadDescription(`${'ab, '.repeat(70)}end.`, tail)), 'no space or comma before the ellipsis');
+  assert.equal(leadDescription('x'.repeat(400), tail).length, DESCRIPTION_MAX, 'one unbroken word is cut to the limit');
+  const clause = `${'Rockfish are a large group of spiny reef and bottom fish'}; ${'the plan covers many of them '.repeat(6)}.`;
+  assert.equal(leadDescription(clause, tail), `Rockfish are a large group of spiny reef and bottom fish. ${tail}`, 'a long sentence stops at its semicolon');
+  assert.equal(leadDescription('Short; fish.', tail), `Short; fish. ${tail}`, 'a sentence that fits keeps its semicolon');
+  assert.equal(leadDescription('Short fish.'), 'Short fish.');
+  for (const empty of [null, undefined, '', '   ']) assert.equal(leadDescription(empty, tail), null, String(empty));
+  assert.equal(leadDescription('Short fish.', 'y'.repeat(DESCRIPTION_MAX - 20)), null, 'a pointer that leaves no room: the caller falls back');
+});
+
+dbTest('search descriptions: each species leads with its own guide sentence, keeps the CDFW pointer, and stays within the limit; release pages keep their reminder', withDb(async db => {
+  const seen = new Set();
+  for (const key of SPECIES_PAGE_KEYS) for (const q of ['', '?lang=es']) {
+    const page = await (await get(`/species/${key}${q}`, {...PUB, DB: db})).text(), {title, description} = pageBits(page);
+    assert.ok(title.length <= TITLE_MAX || !title.includes('SkipperCast'), `${key}${q} title: ${title}`);
+    assert.ok(!seen.has(description), `${key}${q} repeats a description`); seen.add(description);
+    assert.doesNotMatch(description, /\(\S[^)]*\([^)]*\)\)/, `${key}${q}: no nested parentheses`);
+    if (/Don’t target or keep|Evita pescar/.test(description)) continue;
+    assert.ok(description.length <= DESCRIPTION_MAX, `${key}${q} ${description.length}: ${description}`);
+    assert.match(description, /CDFW/, `${key}${q} keeps the rules pointer`);
+    const lead = description.split(/ (?=Find local|Consulta las reglas)/)[0].replace(/[.…]$/, '');
+    assert.ok(visible(page).includes(lead), `${key}${q}: the lead is the page's own text: ${lead}`);
+  }
+  assert.equal(seen.size, SPECIES_PAGE_KEYS.length * 2);
+}));
+
+dbTest('a guide with no description in one language falls back to the plain line there, and the other language keeps its own sentence', withDb(async db => {
+  const entry = speciesPages.species.albacore, saved = entry.description.es;
+  entry.description.es = '';
+  try {
+    const es = pageBits(await (await get('/species/albacore?lang=es', {...PUB, DB: db})).text()), en = pageBits(await (await get('/species/albacore', {...PUB, DB: db})).text());
+    assert.equal(es.description, 'Cómo identificar esta especie: Albacora. Consulta las reglas de tu zona en el mapa del CDFW.');
+    assert.doesNotMatch(es.description, /reglas vigentes|capturas recientes|undefined|null/);
+    assert.match(en.description, /^Albacore are /); assert.match(en.description, /Find local fishing rules on the CDFW map\.$/);
+  } finally { entry.description.es = saved; }
+  assert.match(pageBits(await (await get('/species/albacore?lang=es', {...PUB, DB: db})).text()).description, /^La albacora /, 'restored');
+}));

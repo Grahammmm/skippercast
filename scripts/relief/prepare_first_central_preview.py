@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a first Central contour preview locally; no PR, upload, or approval."""
+"""Assemble private Central chart files or a paired Morro replacement. No PR, upload or approval."""
 from __future__ import annotations
 
 import argparse
@@ -140,6 +140,13 @@ def candidate_paths_ok(changed, paths, ptr, replace):
     return changed <= paths and ptr in changed
 
 
+def pointer_json(pointer, *, retain_previous):
+    """Paired phone charts read both overviews. Avoid shipping indentation in their public pointer."""
+    if retain_previous:
+        return json.dumps(pointer, sort_keys=True, separators=(',', ':')) + '\n'
+    return json.dumps(pointer, sort_keys=True, indent=2) + '\n'
+
+
 def assemble(root, base, region, review, pin, out, replace=False, *, retain_previous=False):
     if retain_previous and not replace:
         raise ValueError('retaining a previous chart requires --replace')
@@ -150,7 +157,14 @@ def assemble(root, base, region, review, pin, out, replace=False, *, retain_prev
     if out.exists() or out.is_symlink() or any(out.is_relative_to(p) for p in (ROOT, root, review.parents[2])):
         raise ValueError('choose a new private output directory outside the checkout and regional build')
     trusted_base(root, base)
-    if stage_regions.read(region, root) != stage_regions.StageRegion('central', 'fit-whole-line', False):
+    declaration = stage_regions.read(region, root)
+    morro = region == controller.preview.REGION
+    if morro:
+        if not (replace and retain_previous):
+            raise ValueError('Morro needs --replace --retain-previous')
+        if declaration != stage_regions.StageRegion('morro', 'fit-whole-line', False):
+            raise ValueError('expected the dedicated Morro contour declaration')
+    elif declaration != stage_regions.StageRegion('central', 'fit-whole-line', False):
         raise ValueError('expected a protected Central whole-line contour declaration')
     ptr, detail = controller.preview.pointer_path(region), controller.preview.contours_path(region)
     if bool(git(root, 'ls-tree', base, '--', detail)) != replace:
@@ -164,13 +178,16 @@ def assemble(root, base, region, review, pin, out, replace=False, *, retain_prev
     paths = {ptr, detail, *chart, f'dist/regions/{region}/region.json', 'dist/sources.html'}
     with tempfile.TemporaryDirectory(dir=out.parent, prefix='.first-central-preview-') as scratch:
         tree = Path(scratch) / 'base'
-        subprocess.run(['git', 'clone', '--local', '--quiet', '--no-checkout', str(root), str(tree)],
+        # A worktree can live on the scratch filesystem while its Git objects live on root.
+        # Borrow the pinned controller's objects only for this temporary build. The output
+        # contains regular files and has no dependency on the temporary Git directory.
+        subprocess.run(['git', 'clone', '--local', '--shared', '--quiet', '--no-checkout', str(root), str(tree)],
                        check=True, timeout=120)
         git(tree, 'checkout', '--quiet', '--detach', base)
         if retain_previous:
             paths |= previous_chart.retain(tree, region, served)
         with (tree / ptr).open('w' if served else 'x', encoding='utf-8') as stream:
-            stream.write(json.dumps(pointer, sort_keys=True, indent=2) + '\n')
+            stream.write(pointer_json(pointer, retain_previous=retain_previous))
         with (tree / detail).open('wb' if replace else 'xb') as stream:
             stream.write(pair[0])
         platform.build(tree)
@@ -192,6 +209,15 @@ def assemble(root, base, region, review, pin, out, replace=False, *, retain_prev
         if not candidate_paths_ok(changed, paths, ptr, replace) or git(tree, 'diff', '--name-only') \
                 or git(tree, 'ls-files', '--others', '--exclude-standard'):
             raise ValueError('candidate does not change exactly the first-preview paths')
+        if morro:
+            # The attended Morro stage still checks the actual PR commit. Before exporting even
+            # local files, reproduce the paired index and require the complete Morro data change.
+            def before(path):
+                return subprocess.check_output(['git', '-C', str(tree), 'cat-file', 'blob', f'{base}:{path}'])
+
+            retained = previous_chart.verify(tree, region, changed, before, lambda path: (tree / path).read_bytes())
+            if changed - {'dist/sources.html'} != controller.DATA_PATHS | retained:
+                raise ValueError('Morro requires a complete paired replacement with only its own data')
         paths = changed
         git(tree, 'diff', '--cached', '--check')
         result = Path(scratch) / 'result'

@@ -141,7 +141,16 @@ test('the frozen week: shore answers skip on the surf check where an issue cover
   assert.ok(go.reasons.some(r => /the local surf check stays at or under your 3 ft limit/.test(r)));
   assert.ok(!go.unknowns.some(u => u.id === 'local_surf'));
   // The frozen day as of its own clock: the issue then in force stops at 12-09, so the frozen day's shore answers say so.
+  // Wave 2 wk: a window wholly after the issue's last hour is not forecast yet (no call), not a missing check.
   const dayOnly = evaluateSpot(req, {index: INDEX, day: DAY, rules: OPEN, local_surf: localSurfAt(SURF, INDEX, DAY.as_of)});
-  assert.equal(dayOnly.decision, 'cannot-recommend');
-  assert.ok(dayOnly.reasons.some(r => /the local surf check does not cover your whole free time/.test(r)));
+  assert.equal(dayOnly.decision, 'no-call');
+  assert.ok(dayOnly.reasons.some(r => /^the local surf check in force does not reach your free time yet$/.test(r)));
+});
+
+test('wave 2 wk: the served check names the issue\'s last covered hour, and none when a period name could not be read', () => {
+  const at = '2026-12-09T01:00:00Z', issue = issueAt(SURF, SURF.places['cayucos-beach'], Date.parse(at));
+  const last = [...issue.periods, ...(issue.unread ?? [])].flatMap(p => p.hours).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+  assert.equal(localSurfAt(SURF, INDEX, at)['cayucos-beach'].through, last);
+  const blind = {...SURF, issues: SURF.issues.map(i => i.id === issue.id ? {...i, dropped: [...i.dropped, 'Wednesday Nite: period name not read']} : i)};
+  assert.equal(localSurfAt(blind, INDEX, at)['cayucos-beach'].through, undefined);
 });
