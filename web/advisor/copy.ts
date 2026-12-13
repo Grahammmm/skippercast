@@ -508,7 +508,7 @@ export interface PageCopy {
 
   seasonsHeading: string; seasonsNote: string; ruleState: Record<RuleState, string>;
   speciesTitle: (name: string, catches: boolean) => string;
-  speciesDescription: (name: string, rules: boolean, catches: boolean) => string;
+  speciesRecognize: (name: string) => string; speciesPointer: (rules: boolean, catches: boolean) => string;
   speciesNames: (en: string, es: string) => string; checkRulesMap: string;
   idHeading: string; lookalikesHeading: string; idNone: string;
   rulesHeading: string; rulesNone: string; underReview: string; underReviewNote: string; groupRule: (label: string) => string; regionRule: (region: string) => string;
@@ -566,7 +566,7 @@ const PAGES_EN: PageCopy = {
   portTitle: port => `${port} fishing conditions`,
   portGuideTitle: port => `${port} fishing guide`,
   portDescription: (port, weather) => weather
-    ? `See the wind and swell forecast for ${port}. Check marine advisories and local fishing rules.`
+    ? `Wind and swell forecast for ${port} with an hourly comfort outlook for a midsize boat. Check marine advisories and local fishing rules.`
     : `Find ${port} on the map, check the NOAA marine forecast and look up local fishing rules.`,
   openPortMap: port => `Open the ${port} map`,
   portRegion: region => `Region: ${region}`,
@@ -645,7 +645,8 @@ const PAGES_EN: PageCopy = {
   seasonsNote: 'Pick a fish for dates, limits, size and depth where available. Double-check the rules for your exact area.',
   ruleState: {open: 'Open today', closed: 'Closed today', review: 'Under review', unknown: 'Check the rules'},
   speciesTitle: (name, catches) => `${name} identification${catches ? ' and recent catches' : ''}`,
-  speciesDescription: (name, rules, catches) => `How to recognize ${name}. ${rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.'}${catches ? ' See which ports have recent skipper reports.' : ''}`,
+  speciesRecognize: name => `How to recognize ${name}.`,
+  speciesPointer: (rules, catches) => `${rules ? 'Check fishing rules and their sources.' : 'Find local fishing rules on the CDFW map.'}${catches ? ' See which ports have recent skipper reports.' : ''}`,
   speciesNames: (en, es) => `English: ${en} · Spanish: ${es}`,
   idHeading: 'How to tell it apart',
   lookalikesHeading: 'Often confused with',
@@ -757,7 +758,7 @@ const PAGES_ES: PageCopy = {
   portTitle: port => `Condiciones de pesca en ${port}`,
   portGuideTitle: port => `Guía de pesca en ${port}`,
   portDescription: (port, weather) => weather
-    ? `Consulta el pronóstico de viento y oleaje para ${port}. Revisa los avisos marítimos y las reglas de pesca de la zona.`
+    ? `Pronóstico de viento y oleaje para ${port} y comodidad por hora en lancha mediana. Revisa los avisos marítimos y las reglas de pesca.`
     : `Ubica ${port} en el mapa, consulta el pronóstico marino de NOAA y revisa las reglas de pesca de la zona.`,
   openPortMap: port => `Abrir el mapa de ${port}`,
   portRegion: region => `Región: ${region}`,
@@ -838,7 +839,8 @@ const PAGES_ES: PageCopy = {
   seasonsNote: 'Elige una especie para consultar fechas, límites, tallas y profundidad. Confirma las reglas donde vas a pescar.',
   ruleState: {open: 'Abierta hoy', closed: 'Cerrada hoy', review: 'En revisión', unknown: 'Revisa las reglas'},
   speciesTitle: (name, catches) => `${name} · Identificación${catches ? ' y capturas recientes' : ''}`,
-  speciesDescription: (name, rules, catches) => `Cómo identificar esta especie (${name}). ${rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.'}${catches ? ' Mira qué puertos tienen reportes recientes.' : ''}`,
+  speciesRecognize: name => `Cómo identificar esta especie: ${name}.`,
+  speciesPointer: (rules, catches) => `${rules ? 'Consulta las reglas de pesca y sus fuentes.' : 'Consulta las reglas de tu zona en el mapa del CDFW.'}${catches ? ' Mira qué puertos tienen reportes recientes.' : ''}`,
   speciesNames: (en, es) => `Inglés: ${en} · Español: ${es}`,
   idHeading: 'Cómo distinguirlo',
   lookalikesHeading: 'Se confunde con',
