@@ -2,12 +2,14 @@
 from datetime import date
 from hashlib import sha256
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from skippercast import style
 from skippercast.platform import build, contour_reference as ref, depth_contours as dc
 from skippercast.platform.contracts import atomic_json
+from tests._support import NOW
 
 TODAY = date(2026, 12, 12)
 OLD = 'a' * 64
@@ -126,6 +128,7 @@ def stage_pair(pair, monkeypatch, slug='morro-bay'):
 
     root, config, _, sources = pair
     # The input-only fixture is outside the candidate checkout.
+    monkeypatch.setattr(previous_chart, 'datetime', SimpleNamespace(now=lambda tz: NOW.astimezone(tz)))
     work = root.parent / 'candidate'
     work.mkdir()
     git(work, 'init', '-q')
@@ -137,7 +140,7 @@ def stage_pair(pair, monkeypatch, slug='morro-bay'):
     incoming.update(region=slug, release_sha256='c' * 64, native_support_by_zoom={})
     previous = {**incoming, **incoming['previous'], 'previous': None}
     for ident, row in sources.items():
-        row.update(name=ident, provider='Agency', reviewed_at=date.today().isoformat())
+        row.update(name=ident, provider='Agency', reviewed_at=NOW.date().isoformat())
     atomic_json(work / names['catalogue'], dict(schema_version=1, sources=list(sources.values())))
     atomic_json(work / 'regions' / slug / 'region.json', config)
     primary = work / 'catalog/depth-contours' / f'{slug}.geojson'
@@ -161,7 +164,7 @@ def stage_pair(pair, monkeypatch, slug='morro-bay'):
     atomic_json(ptr, incoming)
     atomic_json(primary, chart(dc.M_V1, config, 'new', kit))
     dc.publish_depth_contours(work, config, out, sources)
-    pins = ref.publish_reference(work, config, out, sources, date.today())
+    pins = ref.publish_reference(work, config, out, sources, NOW.date())
     atomic_json(index, dict(**config, contour_reference=pins, chart_files=build.chart_files(out)))
     hashes = {key: sha256((work / path).read_bytes()).hexdigest() for key, path in names.items()}
     html, receipt = overlay.render(work, hashes, slug)
