@@ -5,7 +5,7 @@
     -124.0,
     41.55
   ],
-  "bytes": 9484230,
+  "bytes": 51827197,
   "detail_summary": {
     "depth_bands": [
       {
@@ -35,35 +35,42 @@
         "resolution_m": 0.9991083684772851,
         "source_id": "usace-ncmp-ca-8482",
         "support_class": 3
+      },
+      {
+        "max_depth_m": 91.44,
+        "min_depth_m": 0,
+        "resolution_m": 1.0,
+        "source_id": "usgs-coned-ca-9181",
+        "support_class": 2
       }
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "a9bef0b4f9441b2523d4cd10fa09d5b6d491424f33d60bbd1f3b731d5bb9e0ab",
-  "envelope_sha256": "16ede0acaf4bde1535250af39c693d467aff3956d7913e4ac2db6cb3478fab63",
-  "generation": "cf66a3168cf0fba68bdf8ce01fc630e5336bc983ee76a21f64040503b03d06b2",
+  "digest_root_sha256": "1083382923817c9516af4c64be3ed59bb0b666b0ecf7e2a97dc3adecabfbd4f8",
+  "envelope_sha256": "07845a9bf3709abacc0abb24c7d53a267e75225e2fb18a784b9687f7187d6f31",
+  "generation": "4a8e2934a70bb54024694eef1f3f5b291d1b231a585c1b90c85dc23e0cadc51e",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
     "10": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 10
+      "tiles": 11
     },
     "11": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 22
+      "tiles": 23
     },
     "12": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 66
+      "tiles": 69
     },
     "13": {
       "limit_m": 91.44,
       "sources": [],
-      "tiles": 239
+      "tiles": 243
     },
     "14": {
       "limit_m": 91.44,
@@ -77,9 +84,14 @@
           "id": "usace-ncmp-ca-8482",
           "resolution_m": 0.9991083684772851,
           "tiles": 1
+        },
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 16
         }
       ],
-      "tiles": 1
+      "tiles": 273
     },
     "15": {
       "limit_m": 91.44,
@@ -93,9 +105,14 @@
           "id": "usace-ncmp-ca-8482",
           "resolution_m": 0.9991083684772851,
           "tiles": 2
+        },
+        {
+          "id": "usgs-coned-ca-9181",
+          "resolution_m": 1.0,
+          "tiles": 36
         }
       ],
-      "tiles": 2
+      "tiles": 955
     },
     "8": {
       "limit_m": 91.44,
@@ -108,12 +125,23 @@
       "tiles": 6
     }
   },
-  "previous": null,
+  "previous": {
+    "envelope_sha256": "16ede0acaf4bde1535250af39c693d467aff3956d7913e4ac2db6cb3478fab63",
+    "generation": "cf66a3168cf0fba68bdf8ce01fc630e5336bc983ee76a21f64040503b03d06b2",
+    "release_sha256": "422529cdf65a018f9057e63ad8e312f98c1a4a1369d8741a598961ded8af2141",
+    "sha256": "3b053a8bbe167f19c98a466758b83458b5e7ad20478943f64100ab96ec0c4f32",
+    "style": {
+      "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+      "built_with": "nearshore-v1.0.0",
+      "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+      "habitat": null
+    }
+  },
   "private": false,
   "region": "trinidad-klamath",
-  "release_sha256": "422529cdf65a018f9057e63ad8e312f98c1a4a1369d8741a598961ded8af2141",
+  "release_sha256": "de2a48ddbf824ba3a444d13ae4c6ff25cf11658d8d2129babadfa994863fada6",
   "schema": "sc-relief-pointer/1",
-  "sha256": "3b053a8bbe167f19c98a466758b83458b5e7ad20478943f64100ab96ec0c4f32",
+  "sha256": "e9cd266ef3d0af2609d45c90ce1c8cdda4c8fb7596f73059d7142bc131f6f7e4",
   "sources": [
     {
       "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
@@ -152,6 +180,27 @@
       },
       "rights_class": "public",
       "source_url": "https://www.fisheries.noaa.gov/inport/item/51862",
+      "survey_dates": [
+        "unstated"
+      ],
+      "vertical_datum": "unstated"
+    },
+    {
+      "attribution": "USGS CoNED Applications Project, northern California TBDEM; NOAA Office for Coastal Management, Digital Coast 9181",
+      "estimated": true,
+      "id": "usgs-coned-ca-9181",
+      "label": "estimated",
+      "provider": "USGS CoNED Applications Project (NOAA OCM distributor)",
+      "rights": {
+        "attribution": "USGS CoNED Applications Project, northern California TBDEM; NOAA Office for Coastal Management, Digital Coast 9181",
+        "attribution_required": true,
+        "commercial_use": "unknown",
+        "license": "unresolved",
+        "public_display": "allowed",
+        "terms_url": "https://www.fisheries.noaa.gov/inport/item/62987"
+      },
+      "rights_class": "public",
+      "source_url": "https://www.fisheries.noaa.gov/inport/item/62987",
       "survey_dates": [
         "unstated"
       ],
