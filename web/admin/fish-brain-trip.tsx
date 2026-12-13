@@ -5,7 +5,7 @@
 // target's dated drivers with sources, and what is missing (a diver's visibility report for spearfishing). The values live
 // in this component's memory only: not in the URL, not saved, never sent; reload or Reset clears them. They do not change
 // today's call yet: the spot evaluator (FB04) reads them. Early, unproven.
-import {AreaRulesToday, useAreaRules} from './fish-brain-area-rules.tsx';   // wave 2 ar: the chosen fish in the area's rules table, every area
+import {AreaRulesToday, DAY_CHECK_MS, useAreaRules} from './fish-brain-area-rules.tsx';   // wave 2 ar: the chosen fish in the area's rules table, every area
 import {areaDay, AreaDayLines} from './fish-brain-area-day.tsx';   // wave 2 ad: one line per day from the rules, the sea and the month
 import {useEffect, useState} from 'preact/hooks';
 import {readTrip, tripFieldsFor, type PlaceList, type TripField} from '../../server/advisor/fish-brain-trip.ts';
@@ -77,11 +77,66 @@ async function getJson<T>(url: string): Promise<T> {
 }
 const host = (url: string): string => { try { return new URL(url).hostname; } catch { return url; } };
 
+/** How long a door read's sea stays in use on an open page (wave 2 ad, review RETURN at c88dac66): the server works its
+ *  calls out at read time, and they change when a fishing block or the day ends and when the alert check ages. */
+export const SEA_FRESH_MS = 15 * 60_000;
+const HOUR_MS = 3_600_000;
+/** When a sea read started at `at` (this page's clock) stops being used: the next whole hour (the fishing blocks and the
+ *  area's midnight fall on whole hours: every door area keeps Pacific time, a whole-hour offset), or SEA_FRESH_MS on. */
+export const seaEndsAt = (at: number): number => Math.min((Math.floor(at / HOUR_MS) + 1) * HOUR_MS, at + SEA_FRESH_MS);
+export const isSeaFresh = (at: number, now: number): boolean => now >= at && now < seaEndsAt(at);
+
+/** One read of the door for an area: its row, its state and whether the row's sea is still in use. */
+export interface DoorRead {row: DoorRow | null; state: 'loading' | 'ready' | 'failed'; seaFresh: boolean}
+
+/**
+ * Reads the door row for the area, and reads it again when its sea stops being in use (seaEndsAt), when the tab comes
+ * back to the front, or at a DAY_CHECK_MS check; until a new read lands the sea is old (`seaFresh` false), never the old
+ * calls. A re-read for the same area keeps the row (the catalog) and a failed one is tried at the next check; a new
+ * area is loading, never the old area's row.
+ */
+export function useDoor(region: string): DoorRead {
+  const [read, setRead] = useState<{region: string; row: DoorRow | null; at: number; state: DoorRead['state']}>({region, row: null, at: 0, state: 'loading'});
+  const [reads, setReads] = useState(0);
+  const at = read.region === region && read.row ? read.at : null;
+  useEffect(() => {
+    if (at === null) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const over = () => { if (isSeaFresh(at, Date.now())) return false; setReads(n => n + 1); return true; };
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!over()) arm(); }, Math.max(0, seaEndsAt(at) - Date.now()));
+    };
+    const resume = () => { if (globalThis.document?.visibilityState !== 'hidden' && !over()) arm(); };
+    if (isSeaFresh(at, Date.now())) arm();
+    const poll = setInterval(over, DAY_CHECK_MS);
+    globalThis.document?.addEventListener('visibilitychange', resume);
+    for (const type of ['focus', 'pageshow']) globalThis.addEventListener?.(type, resume);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(poll);
+      globalThis.document?.removeEventListener('visibilitychange', resume);
+      for (const type of ['focus', 'pageshow']) globalThis.removeEventListener?.(type, resume);
+    };
+  }, [at]);
+  useEffect(() => {
+    let live = true;
+    const start = Date.now();
+    setRead(r => (r.region === region ? r : {region, row: null, at: 0, state: 'loading'}));
+    getJson<DoorRow>(`/api/admin/fish-brain/door?region=${encodeURIComponent(region)}`)
+      .then(d => { if (live) setRead({region, row: d, at: start, state: 'ready'}); })
+      .catch(() => { if (live) setRead(r => (r.region === region && r.row ? r : {region, row: null, at: 0, state: 'failed'})); });
+    return () => { live = false; };
+  }, [region, reads]);
+  if (read.region !== region) return {row: null, state: 'loading', seaFresh: false};
+  return {row: read.row, state: read.state, seaFresh: read.row !== null && isSeaFresh(read.at, Date.now())};
+}
+
 export function TripControls({region: first, pilot}: {region: string; pilot: PilotCard}) {
   const [regions, setRegions] = useState<DoorRegion[]>([]);
   const [region, setRegion] = useState(first);
-  const [row, setRow] = useState<DoorRow | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const door = useDoor(region);
+  const {row, state} = door;
   const [target, setTarget] = useState('');
   const [mode, setMode] = useState('');
   const [raw, setRaw] = useState<Record<string, string>>({});
@@ -89,13 +144,6 @@ export function TripControls({region: first, pilot}: {region: string; pilot: Pil
   useEffect(() => {
     getJson<{regions: DoorRegion[]}>('/api/admin/fish-brain/door').then(d => setRegions(d.regions)).catch(() => setRegions([]));
   }, []);
-  useEffect(() => {
-    let live = true;
-    setState('loading');
-    getJson<DoorRow>(`/api/admin/fish-brain/door?region=${encodeURIComponent(region)}`)
-      .then(d => { if (live) { setRow(d); setState('ready'); } }).catch(() => { if (live) setState('failed'); });
-    return () => { live = false; };
-  }, [region]);
 
   const reset = () => { setTarget(''); setMode(''); setRaw({}); };
   const catalog = row?.catalog ?? null;
@@ -112,7 +160,7 @@ export function TripControls({region: first, pilot}: {region: string; pilot: Pil
   const general = choice?.support === 'pilot-call';
   const rulesRead = useAreaRules(region, Boolean(t) && !general);
   const days = t && m && choice && !general
-    ? areaDay({areaName: row?.region_name ?? region, target: t.id, targetName: t.name, mode, read: rulesRead, sea: row?.sea ?? null, support: choice})
+    ? areaDay({areaName: row?.region_name ?? region, target: t.id, targetName: t.name, mode, read: rulesRead, sea: row?.sea ?? null, seaOld: !door.seaFresh, support: choice})
     : null;
 
   return (
@@ -151,7 +199,7 @@ export function TripControls({region: first, pilot}: {region: string; pilot: Pil
             </>
           ) : null}
           {days ? <AreaDayLines rows={days} fit={choice?.fit} /> : null}
-          {row?.sea ? <SeaToday sea={row.sea} mode={mode} modeLabel={m?.label} /> : null}
+          {row?.sea ? <SeaToday sea={row.sea} old={!door.seaFresh} mode={mode} modeLabel={m?.label} /> : null}
           {choice ? <SupportNote choice={choice} targetName={t?.name ?? choice.target} pilot={pilot} /> : null}
           {t && !general ? <AreaRulesToday read={rulesRead} target={t.id} targetName={t.name} mode={mode} modeLabel={m?.label} /> : null}
           {t ? (

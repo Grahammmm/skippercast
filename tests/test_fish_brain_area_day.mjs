@@ -6,8 +6,10 @@
 // are unconfirmed; rules and sea both passing read "No trip call" with the catalog's reason, never a go; (2) the way of
 // fishing picks its own rows and its own sea (shore and kayak cannot be cleared on boat seas, the charter captain decides,
 // spearfishing has no limits); (3) a missing check is "Can't tell", never "No trip call": rules loading, failed, no row,
-// no reading for the day; a sea feed missing or an old alert check under an open sea; (4) one harbor open and another
-// staying in is not a skip and names both; after the fishing hours today is day over; (5) the page shows the lines above
+// no reading for the day; a sea feed missing or an old alert check under an open sea; a sea read out of date or for
+// another day than the rules (review RETURN at c88dac66); (4) one harbor open and another staying in is not a skip and
+// names both; a harbor not read beside one staying in is can't tell, never a skip (RETURN at c88dac66); after the fishing
+// hours today is day over; (5) the page shows the lines above
 // the blocks they come from, once per area read, and the month never decides the line. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -89,7 +91,7 @@ async function loadUi() {
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 const ready = rules => ({region: 'morro-bay', rules, state: 'ready'});
-const day = (m, {rules, s, target, mode, read = ready(rules)}) => m.areaDay({areaName: 'Morro Bay & Avila', target, targetName: NAMES[target], mode, read, sea: s, support: SUPPORT});
+const day = (m, {rules, s, target, mode, read = ready(rules), seaOld}) => m.areaDay({areaName: 'Morro Bay & Avila', target, targetName: NAMES[target], mode, read, sea: s, seaOld, support: SUPPORT});
 const brief = rows => rows.map(r => [r.date, r.decision, r.headline]);
 
 dbTest('wave 2 ad: a closure leads, then a sea that stays in, then an unconfirmed rule; both passing is no trip call, never a go', async t => {
@@ -170,10 +172,27 @@ dbTest('wave 2 ad: a missing check is can\'t tell, never no trip call', async t 
     assert.deepEqual(can(under), ['skip', 'skip'], `${said} under an advisory`);
     assert.deepEqual([under[0].reasons[0].slice(0, 13), under[0].reasons[1]], ['Stay in from ', said]);
   }
+  // Rules read for 12-09 (the area's today) beside a sea read for 12-08: the rules' days, and the sea is out of date
+  // (review RETURN at c88dac66: an old sea never labels or decides a day).
   const later = await rulesBlock(t, ROWS, Date.parse('2026-12-09T17:00:00Z'));   // 12-09 and 12-10
-  const shifted = day(m, {rules: later, s: calm, target: 'lingcod', mode: 'private_boat'});
-  assert.deepEqual(brief(shifted), [['2026-12-08', 'cannot-recommend', 'Can’t tell'], ['2026-12-09', 'no-call', 'No trip call']]);
-  assert.equal(shifted[0].reasons[0], 'No rules reading (none for 2026-12-08)');
+  for (const s of [calm, rough]) {
+    const shifted = day(m, {rules: later, s, target: 'lingcod', mode: 'private_boat'});
+    assert.deepEqual(brief(shifted), [['2026-12-09', 'cannot-recommend', 'Can’t tell'], ['2026-12-10', 'cannot-recommend', 'Can’t tell']]);
+    assert.deepEqual(shifted[0].reasons, [m.AREA_DAY_COPY.seaOld[0].toUpperCase() + m.AREA_DAY_COPY.seaOld.slice(1), 'Lingcod from a boat is open in the rules table']);
+  }
+  // The trip's door read out of date (seaOld): an old stay-in or an old open sea decides nothing; a closure still leads.
+  for (const s of [calm, rough]) {
+    assert.deepEqual(day(m, {rules, s, target: 'lingcod', mode: 'private_boat', seaOld: true}).map(r => r.decision), ['cannot-recommend', 'cannot-recommend']);
+    assert.deepEqual(brief(day(m, {rules, s, target: 'cabezon', mode: 'private_boat', seaOld: true})),
+      [['2026-12-08', 'do-not-target', 'Skip'], ['2026-12-09', 'cannot-recommend', 'Can’t tell']]);
+  }
+  // Neither block current (the rules re-read after midnight, the sea old): no day at all, and the lines say so.
+  const blank = day(m, {rules, s: calm, target: 'lingcod', mode: 'private_boat', seaOld: true, read: {region: 'morro-bay', rules: null, state: 'loading'}});
+  assert.deepEqual(blank, []);
+  assert.match(text(m.render(m.h(m.AreaDayLines, {rows: blank}))), /This area, today and tomorrow No line yet: neither the rules table nor the sea has a current reading for the area[’']s today\. Reading them again\./);
+  // A current sea with the rules not read yet gives the sea's days.
+  assert.deepEqual(brief(day(m, {rules, s: rough, target: 'lingcod', mode: 'private_boat', read: {region: 'morro-bay', rules: null, state: 'loading'}})),
+    [['2026-12-08', 'skip', 'Skip'], ['2026-12-09', 'skip', 'Skip']]);
   // Sea: no feed, no sea block, an old alert check under an open sea (a known advisory with an old check still stays in).
   const none = day(m, {rules, s: seaOf('morro-bay', null), target: 'lingcod', mode: 'private_boat'});
   assert.deepEqual(can(none), ['cannot-recommend', 'cannot-recommend']);
@@ -211,9 +230,28 @@ dbTest('wave 2 ad: one harbor open and another staying in is not a skip; after t
     assert.deepEqual(x.map(r => r.decision), ['no-call', 'no-call'], String(order));
     assert.equal(x[0].reasons[1], 'Sea open from Morro Bay; stay in from Port San Luis · Avila Beach');
   }
-  // A departure with no forecast of its own is left out; the other still reads.
-  const lost = {...rough, departures: [{...calm.departures[0], calls: {...calm.departures[0].calls}, missing: 'no point'}, rough.departures[1]]};
-  assert.deepEqual(day(m, {rules, s: lost, target: 'lingcod', mode: 'private_boat'}).map(r => r.decision), ['skip', 'skip']);
+  // A departure with no forecast of its own, or no call for the day, is unread, never left out: beside a stay-in the area
+  // can't tell (review RETURN at c88dac66), in either order; beside an open harbor it is named, and it is still no trip call.
+  const noPoint = {...calm.departures[0], calls: {...calm.departures[0].calls}, missing: 'no point'};
+  for (const departures of [[noPoint, rough.departures[1]], [rough.departures[1], noPoint]]) {
+    const lost = day(m, {rules, s: {...rough, departures}, target: 'lingcod', mode: 'private_boat'});
+    assert.deepEqual(lost.map(r => r.decision), ['cannot-recommend', 'cannot-recommend']);
+    assert.equal(lost[0].reasons[0], 'Stay in from Port San Luis · Avila Beach; no sea reading from Morro Bay (no point)');
+  }
+  const noToday = {...rough.departures[0], calls: {...rough.departures[0].calls, small_boat: rough.departures[0].calls.small_boat.filter(c => c.date !== '2026-12-08')}};
+  for (const departures of [[noToday, rough.departures[1]], [rough.departures[1], noToday]]) {
+    const gap = day(m, {rules, s: {...rough, departures}, target: 'lingcod', mode: 'private_boat'});
+    assert.deepEqual(gap.map(r => r.decision), ['cannot-recommend', 'skip'], 'the day with a call from every harbor still stays in');
+    assert.equal(gap[0].reasons[0], 'Stay in from Port San Luis · Avila Beach; no sea reading from Morro Bay (no sea call for this day)');
+  }
+  const halfOpen = day(m, {rules, s: {...calm, departures: [calm.departures[0], {...calm.departures[1], missing: 'no point'}]}, target: 'lingcod', mode: 'private_boat'});
+  assert.deepEqual(halfOpen.map(r => r.decision), ['no-call', 'no-call']);
+  assert.equal(halfOpen[0].reasons[1], 'Sea open from Morro Bay; no sea reading from Port San Luis · Avila Beach (no point)');
+  const allLost = day(m, {rules, s: {...rough, departures: rough.departures.map(d => ({...d, missing: 'no point'}))}, target: 'lingcod', mode: 'private_boat'});
+  assert.deepEqual(allLost.map(r => r.decision), ['cannot-recommend', 'cannot-recommend']);
+  assert.equal(allLost[0].reasons[0], 'No sea reading from Morro Bay (no point) and Port San Luis · Avila Beach (no point)');
+  // A known closure still leads over an unread harbor.
+  assert.equal(day(m, {rules, s: {...rough, departures: [noPoint, rough.departures[1]]}, target: 'cabezon', mode: 'private_boat'})[0].decision, 'do-not-target');
   const evening = Date.parse('2026-12-09T03:30:00Z');   // 19:30 PST on 12-08
   const late = seaOf('morro-bay', feeds('morro-bay'), evening);
   const x = day(m, {rules, s: late, target: 'lingcod', mode: 'private_boat'});
@@ -233,7 +271,9 @@ dbTest('wave 2 ad: the trip controls show the day lines above their blocks, from
   assert.match(text(m.render(m.h(m.AreaDayLines, {rows, fit: {band: 'favorable', said: 'x'}}))), /Usual month \(RecFIN\): favorable,/);
   const src = readFileSync(new URL('../web/admin/fish-brain-trip.tsx', import.meta.url), 'utf8');
   assert.match(src, /const rulesRead = useAreaRules\(region, Boolean\(t\) && !general\);/);
-  assert.match(src, /\{days \? <AreaDayLines rows=\{days\} fit=\{choice\?\.fit\} \/> : null\}\n\s*\{row\?\.sea \? <SeaToday/);
+  assert.match(src, /\{days \? <AreaDayLines rows=\{days\} fit=\{choice\?\.fit\} \/> : null\}\n\s*\{row\?\.sea \? <SeaToday sea=\{row\.sea\} old=\{!door\.seaFresh\} /);
+  assert.match(src, /const door = useDoor\(region\);/);
+  assert.match(src, /sea: row\?\.sea \?\? null, seaOld: !door\.seaFresh, support: choice\}/);
   assert.match(src, /\{t && !general \? <AreaRulesToday read=\{rulesRead\} /);
   assert.equal(src.match(/useAreaRules\(/g).length, 1, 'one rules read per area');
   assert.doesNotMatch(readFileSync(new URL('../web/admin/fish-brain-area-day.tsx', import.meta.url), 'utf8'), /fetch\(|Date\.now\(/);
