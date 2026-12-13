@@ -17,6 +17,10 @@ const PINS = ['generation', 'previous_generation', 'metre', 'metre_overview', 'f
 export type ContourPins = Readonly<Record<typeof PINS[number], string>>;
 export type ContourReference = ContourPins | 'invalid';
 
+export function sameContourPins(a: ContourPins, b: ContourPins): boolean {
+  return PINS.every(key => a[key] === b[key]);
+}
+
 /** An older region has no reference. A partial declaration must never select a chart by style alone. */
 export function contourReferenceOf(raw: unknown, files: readonly string[] | null): ContourReference | undefined {
   if (raw === undefined && !files?.some(name => REFERENCE_FILES.some(f => name === f))) return undefined;

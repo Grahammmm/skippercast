@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- An open Chart can recover depth lines after a map update or a successful offline save. If the first check of the previous chart read an older release, opening Layers checks again. A failed save keeps the last verified pack.
+- An open Chart can recover depth lines after a map update or a successful offline save. If the first check of the previous chart read an older release, opening Layers checks again. Retrying region details keeps verified lines visible while the same charts are rechecked. A failed save keeps the last verified pack.
 
 - Fish Brain (admin preview): a rockfish, lingcod, cabezon, kelp greenling or leopard shark go now also needs CDFW's Groundfish Summary page to read as it did when G approved it (2026-11-14, unchanged since). CDFW posts groundfish seasons, depth limits and in-season changes there (the 2027 groundfish season starts with a January-March closure). The daily feed already watches the page; the morning freeze now keeps that watch, and a groundfish answer that would be a go says "Cannot recommend" with the page link when the text has changed, the check failed, is older than 36 hours at the time the answer is served, or the feed carried no watch. Surfperch, striped bass and the other fish are untouched, and a skip reads as before; groundfish answers name the watch in Details. On the served Sunday 12-13 day no answer changes: none of the 97 groundfish answers is a go. Early, unproven.
 
