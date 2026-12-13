@@ -15,6 +15,9 @@
 // Wave 2 gw: the same gate for CDFW's Groundfish Summary page (sources rules-groundfish; the day's `groundfish_watch`),
 // where CDFW posts the groundfish seasons, depths and in-season changes, read only by answers whose fish is a groundfish
 // (GROUNDFISH_SPECIES). It pins its own text and has its own start (GROUNDFISH_WATCH_FROM).
+// Wave 2 mw: the same gate for CDFW's own pages for the protected areas a shore place or pier lies in or touches
+// (sources mpa-buchon and mpa-cambria; the day's `mpa_watch`), where CDFW posts each area's boundary and the take its
+// rule allows (MPA_PAGES): read only by an answer whose place the day's closure screen found in or next to one of them.
 
 /** The pinned page text: the daily feed's rules-inseason hash (text-and-links-v4), first observed 2026-12-09T03:19Z
  *  (packet da51fd3f39e5) and approved by G 2026-12-09 in jurisdictions/reviews/2026-12-09-california-southern-map-regions.json;
@@ -91,4 +94,34 @@ export function groundfishWatchOf(w: FrozenRulesWatch | null | undefined, day: {
   when: RulesWatchWhen = {}): RulesWatch | undefined {
   if (!species.some(s => GROUNDFISH_SPECIES.includes(s))) return undefined;
   return rulesWatchOf(w, day, when, GROUNDFISH_PAGE, GROUNDFISH_WATCH_FROM);
+}
+
+/** A watched protected-area page and the DS582 area names (the day's closure screen) it holds the rules for. */
+export interface WatchedMpaPage extends WatchedPage {areas: readonly string[]}
+/** Wave 2 mw: the pinned CDFW protected-area pages the daily feed watches (text-and-links-v4).
+ *  - mpa-buchon: approved by G 2026-11-14 in jurisdictions/reviews/2026-11-14-california-central.json; the same in every
+ *    daily feed kept since (12-09 22:05Z, 12-10 10:00Z, 12-11 07:18Z, 12-12 05:30Z).
+ *  - mpa-cambria: the page changed after G's 2026-11-14 approval (841aca01; the feed lists it as review required). This
+ *    is the text the Cambria SMCA take record (catalog/advisor/fish-brain-mpa-take.json, reviewed 2026-12-10T12:45Z) was
+ *    read from: the same hash in every feed kept from 12-09 22:05Z to 12-12 05:30Z. A go that record allows needs it. */
+export const MPA_PAGES: readonly WatchedMpaPage[] = Object.freeze([
+  Object.freeze({id: 'mpa-buchon', title: 'CDFW Point Buchon protected areas page', url: 'https://wildlife.ca.gov/Conservation/Marine/MPAs/Point-Buchon',
+    normalization: 'text-and-links-v4', content_sha256: 'e104bad0ddfe3d754e4b0088122ee0430d831ec7b5ca5f7b15a9c4b0c6c165a3',
+    seen: '2026-11-14', areas: Object.freeze(['Point Buchon SMR', 'Point Buchon SMCA'])}),
+  Object.freeze({id: 'mpa-cambria', title: 'CDFW Cambria and White Rock protected areas page', url: 'https://wildlife.ca.gov/Conservation/Marine/MPAs/Cambria-White-Rock',
+    normalization: 'text-and-links-v4', content_sha256: 'b47b51bd13db6bf71ceebbcd7f86ff1978c4e5eec0a8f0963e24a430c389c5a5',
+    seen: '2026-12-10', areas: Object.freeze(['Cambria SMCA', 'White Rock SMCA'])}),
+]);
+/** The as-of of the first day frozen with the protected-area page watches; an older day without them is read without. */
+export const MPA_WATCH_FROM = '2026-12-12T05:36:04Z';
+
+/** Wave 2 mw: the watches an answer for a place the closure screen found in or next to `areas` reads, one per watched
+ *  page holding one of those areas (MPA_PAGES order), each read as rulesWatchOf against its own pin; empty when the place
+ *  touches no watched area, or in a day as of before MPA_WATCH_FROM that carries none. A watch is found by its page id. */
+export function mpaWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined, day: {as_of?: string; issued_at: string}, areas: readonly string[],
+  when: RulesWatchWhen = {}): RulesWatch[] {
+  const list = Array.isArray(ws) ? ws : ws === undefined ? undefined : [];
+  return MPA_PAGES.filter(p => p.areas.some(a => areas.includes(a)))
+    .map(p => rulesWatchOf(list ? list.find(w => w?.id === p.id) ?? null : undefined, day, when, p, MPA_WATCH_FROM))
+    .filter((w): w is RulesWatch => w !== undefined);
 }
