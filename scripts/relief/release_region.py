@@ -252,6 +252,20 @@ def review_request(args, pointer_bytes, pointer, origin, contours=''):
     envelope = pointer['envelope_sha256']
     title = f'[R8] {args.region} #{args.pr} @{args.head} run {args.preview_run}'
     verdict = approval_line(args, pointer)
+    visual = ''
+    if pointer.get('previous') and (pointer.get('style') or {}).get('contours'):
+        index = package.decode_document(blob(args.head, f'dist/regions/{args.region}/region.json'))
+        if 'contour_reference' in index:
+            visual = (
+                'Independently run this from an installed, trusted main checkout with its frozen dependencies. '
+                'It uses mapgate and temporary browser profiles. Wait for START.\n'
+                f'node scripts/relief/review-chart.mjs {args.region} {origin} {args.head} {pin}\n'
+                'Open the resulting PNGs and inspect live against preview at the same view. Look at First and Boat '
+                'offline before, during and after Layers, and the desktop chart without onboarding. A covered view '
+                'cannot demonstrate lines. For another known positive, append latitude,longitude,zoom. '
+                'Report losses and any difference between the two reader hashes in views.json. '
+                'The command only collects evidence and never issues a verdict.\n'
+            )
     body = (
         f'Independent artifact review only. PR: {WEB}/pull/{args.pr}\n'
         f'Candidate: {args.head}\nPointer SHA-256: {pin}\nEnvelope SHA-256: {envelope}\n'
@@ -261,6 +275,7 @@ def review_request(args, pointer_bytes, pointer, origin, contours=''):
         'If region.json has contour_reference, check depth-reference.geojson and depth-reference-overview.geojson '
         'against the prior full and overview charts. Check the two sets of credits and units, and compare offline '
         'on both phones including Layers raised at the same camera. Report any newly empty view.\n'
+        f'{visual}'
         'Verify the chain and all layers, compare staged public objects to the draft, and verify Sources and '
         'phone/desktop Chart (including contours if pinned and not for navigation). Chart browser: foreground '
         'the tab first (e.g. CDP Page.bringToFront) and check document.visibilityState is "visible" (a hidden '
