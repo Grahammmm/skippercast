@@ -5,6 +5,7 @@
 // target's dated drivers with sources, and what is missing (a diver's visibility report for spearfishing). The values live
 // in this component's memory only: not in the URL, not saved, never sent; reload or Reset clears them. They do not change
 // today's call yet: the spot evaluator (FB04) reads them. Early, unproven.
+import {AreaRulesToday} from './fish-brain-area-rules.tsx';   // wave 2 ar: the chosen fish in the area's rules table, every area
 import {useEffect, useState} from 'preact/hooks';
 import {readTrip, tripFieldsFor, type PlaceList, type TripField} from '../../server/advisor/fish-brain-trip.ts';
 import {SeaToday, type RegionSea} from './fish-brain-sea.tsx';   // wave 2 rs: the sea where a boat leaves from, every area
@@ -144,6 +145,7 @@ export function TripControls({region: first, pilot}: {region: string; pilot: Pil
           ) : null}
           {row?.sea ? <SeaToday sea={row.sea} mode={mode} modeLabel={m?.label} /> : null}
           {choice ? <SupportNote choice={choice} targetName={t?.name ?? choice.target} pilot={pilot} /> : null}
+          {t && choice?.support !== 'pilot-call' ? <AreaRulesToday region={region} target={t.id} targetName={t.name} /> : null}
           {t ? (
             <>
               <h4>{C.drivers}: {t.name}</h4>

@@ -12,7 +12,7 @@
 // Wave 2 f (AGE-2378): POST asks one place with the angler's corrections to its stated defaults (readSpotAsk).
 import {ClientError} from '../errors.ts';
 import {fishBrainAccess, fishBrainBarReport, fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainMpaTake, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
-import {lookupRules} from './answers/rules.ts';
+import {lookupGateRules} from './answers/rules.ts';
 import {everyRowLegal, RULE_MODES} from './score/legal.ts';
 import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type AccessFile, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type LaunchHoursUnpublished, type MpaTakeFile, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
@@ -329,7 +329,7 @@ export async function spotRules(db: D1Database | null | undefined, now: number):
   if (!db) return null;
   const species = [...new Set([...SPOT_PRESETS.flatMap(p => p.request.species), ...SHORE_FISH.flatMap(f => f.species)])];
   try {
-    const rows = await Promise.all(species.map(speciesKey => lookupRules(db, {region: REGION, speciesKey, now})));
+    const rows = await Promise.all(species.map(speciesKey => lookupGateRules(db, {region: REGION, speciesKey, now})));
     return RULE_MODES.flatMap(mode => species.map((s, i) => ({...everyRowLegal(rows[i]!, s, [DAY.date], mode), mode})));
   } catch { return null; }
 }
