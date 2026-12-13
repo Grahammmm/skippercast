@@ -57,6 +57,10 @@
 // Wave 2 ob (AGE-2378): when the daily feed carries its CDIP real-time wave buoys (sources wave-buoys, registry D0075)
 // with status ok, the day keeps the records of the region's measuring buoys as `buoys` (buoysOf), so an answer can say
 // what the nearest buoy measured before the day. A feed without it freezes exactly as before.
+//
+// Wave 2 wl (AGE-2378): when the daily feed carries its NOAA CO-OPS observed water level (sources water-level, registry
+// D0094) with status ok, the day keeps the station's readings as `water_level` (gaugeOf), so an answer can say how the
+// measured high and low waters compared with the tide predictions it reads. A feed without it freezes exactly as before.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -413,6 +417,24 @@ export function buoysOf(daily) {
     near_km: BUOY_NEAR_KM, stations};
 }
 
+/**
+ * Wave 2 wl (AGE-2378): the daily feed's observed water level at the region's tide station (sources water-level, registry
+ * D0094: NOAA CO-OPS preliminary 6-minute readings, kept on the hour plus the latest), or null when the source is not ok,
+ * names no station or datum, or carries no reading. Kept: the station and datum, every reading with a time and a height
+ * as {t, ft} oldest first, and the source's check and retrieval times and age limit, so an answer can say how the
+ * measured high and low waters compared with the predictions it reads (server/advisor/fish-brain-gauge.ts). Its
+ * retrieval never moves as_of.
+ */
+export function gaugeOf(daily) {
+  const src = daily.sources?.['water-level'], d = src?.data;
+  if (src?.status !== 'ok' || typeof d?.station !== 'string' || typeof d.datum !== 'string' || !Array.isArray(d.observations)) return null;
+  const obs = d.observations.filter(o => Number.isFinite(Date.parse(o?.time)) && num(o.height_ft) !== null)
+    .map(o => ({t: iso(Date.parse(o.time) / 1000), ft: o.height_ft})).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+  if (!obs.length) return null;
+  return {id: 'water-level', name: src.name ?? null, url: src.url ?? null, station: d.station, datum: d.datum, checked_at: src.checked_at ?? null,
+    retrieved_at: Number.isFinite(Date.parse(src.data_retrieved_at)) ? src.data_retrieved_at : null, max_age_hours: num(src.max_age_hours) ?? 6, obs};
+}
+
 /** Wave 2 rw: the daily feed source that watches CDFW's In-season changes page. */
 export const RULES_PAGE_SOURCE = 'rules-inseason';
 /** Wave 2 gw: the daily feed source that watches CDFW's Groundfish Summary page. */
@@ -548,7 +570,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     const ne = same('wind') && same('waves') ? ecmwfOf(nf, near.points, points, near.generated_at) : null;
     if (ne) ecmwf = {...ecmwf, points: {...ecmwf.points, ...ne.points}};
   }
-  const buoys = buoysOf(daily);
+  const buoys = buoysOf(daily), gauge = gaugeOf(daily);
   const rulesWatch = rulesPageOf(daily), groundfishWatch = rulesPageOf(daily, GROUNDFISH_PAGE_SOURCE);
   const mpaWatch = MPA_PAGE_SOURCES.map(s => rulesPageOf(daily, s));
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
@@ -560,7 +582,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   // nor does the HRRR read's, so a later retrieval never moves the boundary of the alert, surf and closure gates. A
   // retrieval after it is kept as its own, later evaluation time for the wind limits only (wind_as_of); the limits read
   // the HRRR only when it was retrieved by the time they are evaluated as of (windCheck), never on an undated one. Wave 2
-  // ob: nor does the advice-only wave buoy read's; the buoy line names a retrieval after the as-of. Wave 2 rw: nor does
+  // ob: nor does the advice-only wave buoy read's; the buoy line names a retrieval after the as-of. Wave 2 wl: nor does the
+  // advice-only tide gauge read's, named the same way. Wave 2 rw: nor does
   // the rules page watch's; a served answer reads it as of the time it is served, a replay as of its replay time.
   const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
     .filter(Boolean).map(t => Date.parse(t) / 1000)));
@@ -578,6 +601,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       + (hrrr ? ` HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run ${hrrr.run}, last step ${hrrr.last_step}) at the same coordinates' sea cell for ${Object.keys(hrrr.points).join(', ')}: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval (data_retrieved_at, retrieved_at) does not move as_of, and the limits read it only when it was retrieved by the time they are evaluated as of: as_of, or wind_as_of (the retrieval, later than as_of) for the wind limits alone.` : '')
       + (ecmwf ? ` ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run ${ecmwf.wind?.run ?? 'none'}) and ECMWF WAM wave height (run ${ecmwf.waves?.run ?? 'none'}) at the hour, at the 0.25 degree cells the feed returned for ${Object.keys(ecmwf.points).join(', ')} (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. It never moves as_of; each point keeps the generation time of the feed its values came in (ecmwf.points[].retrieved_at: this feed's, or the --near feed's for the nearer points), and the limits read a point's values only when evaluated as of that time or later.` : '')
       + (buoys ? ` Wave buoys: buoys is the daily feed's CDIP real-time wave buoy records (${buoys.stations.map(s => `${s.name}, CDIP ${s.cdip}`).join('; ')}) as published: significant height in ft, peak period and peak direction FROM; position, depth and exposure from each buoy's NDBC station page. Measurements before the day, not a forecast; advice only, and its retrieval never moves as_of.` : '')
+      + (gauge ? ` Tide gauge: water_level is the daily feed's NOAA CO-OPS observed water level at station ${gauge.station} (${gauge.datum}, ft) as published: preliminary readings on the hour plus the latest, before the day; advice only beside the tide predictions, and its retrieval never moves as_of.` : '')
       + (rulesWatch.status !== 'missing' ? ` Rules watch: rules_watch is the daily feed's watch of CDFW's In-season changes page (${RULES_PAGE_SOURCE}: status, retrieval and the hash of its text and links), not a reading of the page; open rules reach go only while that hash is the pinned one, and its retrieval never moves as_of.` : '')
       + (groundfishWatch.status !== 'missing' ? ` Groundfish watch: groundfish_watch is the daily feed's watch of CDFW's Groundfish Summary page (${GROUNDFISH_PAGE_SOURCE}), kept the same way; a groundfish answer reaches go only while that hash is the pinned one, and its retrieval never moves as_of.` : '')
       + (mpaWatch.some(w => w.status !== 'missing') ? ` Protected-area watch: mpa_watch is the daily feed's watches of CDFW's protected-area pages (${MPA_PAGE_SOURCES.join(', ')}), kept the same way, one per page; a shore or pier answer at a place the closure screen found in or next to one of a page's areas reaches go only while that page's hash is the pinned one, and their retrieval never moves as_of.` : ''),
@@ -600,6 +624,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     ...(hrrr ? {hrrr} : {}),
     ...(ecmwf ? {ecmwf} : {}),
     ...(buoys ? {buoys} : {}),
+    ...(gauge ? {water_level: gauge} : {}),
     rules_watch: rulesWatch,
     groundfish_watch: groundfishWatch,
     mpa_watch: mpaWatch,
@@ -630,4 +655,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(`  groundfish_watch: ${day.groundfish_watch.status} ${day.groundfish_watch.retrieved_at} ${String(day.groundfish_watch.content_sha256).slice(0, 12)}`);
   for (const w of day.mpa_watch) console.log(`  mpa_watch ${w.id}: ${w.status} ${w.retrieved_at} ${String(w.content_sha256).slice(0, 12)}`);
   console.log(day.buoys ? `  buoys: ${day.buoys.stations.map(s => `${s.wmo} ${s.obs.length} records to ${s.obs.at(-1).t}`).join('; ')}` : '  buoys: none in the daily feed');
+  console.log(day.water_level ? `  water_level: ${day.water_level.station} ${day.water_level.obs.length} readings to ${day.water_level.obs.at(-1).t}` : '  water_level: none in the daily feed');
 }

@@ -27,6 +27,7 @@ import {timingOf, type SpotTiming} from './fish-brain-timing.ts';
 import {waterOf, type SpotWater} from './fish-brain-water.ts';
 import {marineOf, type SpotMarine} from './fish-brain-marine.ts';
 import {buoyOf, buoyReadAt, type SpotBuoy} from './fish-brain-buoy.ts';
+import {gaugeOf, gaugeReadAt, type SpotGauge} from './fish-brain-gauge.ts';
 import {cardDisagrees, type MonthTable} from './fish-brain-fit.ts';
 import fishingMonths from '../../catalog/advisor/fishing-months.json' with {type: 'json'};
 
@@ -114,7 +115,7 @@ export function useSpotReplay(files: SpotReplayFiles): void {
 
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
-  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet; how?: SpotHow; water?: SpotWater; marine?: SpotMarine; buoy?: SpotBuoy;
+  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet; how?: SpotHow; water?: SpotWater; marine?: SpotMarine; buoy?: SpotBuoy; gauge?: SpotGauge;
     /** Wave 2 sf: the driver card's peak months point the other way from the answer's RecFIN month band (said, no vote). */
     fit_card_disagrees?: true}[];
   /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
@@ -375,6 +376,14 @@ export function buoyFor(req: SpotRequest): SpotBuoy | null {
   return buoyOf(DAY.buoys, asOf, req.date, waterPoints(req), buoyReadAt(DAY.buoys, asOf));
 }
 
+/** Wave 2 wl (AGE-2378): how NOAA's tide gauge at the predictions' station read the last high and low waters before the
+ *  day against the predictions every answer's tide times come from (one station for the region); advice only. Null in a
+ *  day frozen without the readings. */
+export function gaugeFor(): SpotGauge | null {
+  const asOf = DAY.as_of ?? DAY.issued_at;
+  return gaugeOf(DAY.water_level, TIDES, asOf, gaugeReadAt(DAY.water_level, asOf));
+}
+
 /** The trial's presets, or (wave 2) the one indexed place asked for by id (a launch by skiff, or by kayak with
  *  `mode` 'kayak'); `place` must pass isSpotPlace and `mode` isPlaceMode first. Wave 2 f: `set` (from readSpotAsk) corrects
  *  that place's stated defaults; its answer then names the fields changed, in the order CORRECTABLE lists them. Wave 2 t:
@@ -384,7 +393,9 @@ export function buoyFor(req: SpotRequest): SpotBuoy | null {
  *  no timing carries `how` (howOf), its card's bait and (launch) depth words; a launch carries its card's diet too. Wave 2
  *  wt: and `water` (waterFor), the sea surface temperature near the place beside the card's words; advice only. Wave 2
  *  cw: a launch answer carries `marine` (marineFor), the NWS coastal waters forecast for its free time; advice only. Wave
- *  2 ob: and every answer `buoy` (buoyFor), what the nearest measuring wave buoy recorded before the day; advice only. */
+ *  2 ob: and every answer `buoy` (buoyFor), what the nearest measuring wave buoy recorded before the day; advice only. Wave
+ *  2 wl: and every answer `gauge` (gaugeFor), how the tide gauge read the last high and low waters against the
+ *  predictions; advice only. */
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode,
   set?: Record<string, string | number>): Promise<SpotCard> {
   const rules = await spotRules(db, now);
@@ -402,7 +413,9 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
     const water = waterFor(p.request);
     const marine = marineFor(p.request);
     const buoy = buoyFor(p.request);
-    return {...p, result, ...against, ...(timing ? {timing} : {}), ...(diet ? {diet} : {}), ...(how ? {how} : {}), ...(water ? {water} : {}), ...(marine ? {marine} : {}), ...(buoy ? {buoy} : {})};
+    const gauge = gaugeFor();
+    return {...p, result, ...against, ...(timing ? {timing} : {}), ...(diet ? {diet} : {}), ...(how ? {how} : {}), ...(water ? {water} : {}), ...(marine ? {marine} : {}), ...(buoy ? {buoy} : {}),
+      ...(gauge ? {gauge} : {})};
   });
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
     spots_as_of: INDEX.as_of, answers, places: [...SPOT_PLACES]};
