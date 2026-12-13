@@ -48,7 +48,7 @@
 //   POST /api/admin/fleet/trips/:id/approve   {reviewed_ids}: the reviewed agent labels become the signed-in admin's (N7)
 //   GET  /api/admin/fish-brain/today   ?port=morro-bay|port-san-luis   Fish Brain FB01 card (advisor/fish-brain.ts); private, no-store
 //   GET  /api/admin/fish-brain/door    [?region=<id>]   Fish Brain FB02 data door (advisor/fish-brain-door.ts): the 21 regions, or one region's dated inputs and FB03 catalog (advisor/fish-brain-catalog.ts); private, no-store
-//   GET  /api/admin/fish-brain/rules   ?region=<id>   every catalog target open, closed or double-check today and tomorrow in that area's rules table (advisor/fish-brain-area-rules.ts, wave 2 ar); private, no-store
+//   GET  /api/admin/fish-brain/rules   ?region=<id>   every catalog target open, closed or double-check today and tomorrow in that area's rules table, all ways together and per way of fishing (advisor/fish-brain-area-rules.ts, wave 2 ar, aw); private, no-store
 //   GET  /api/admin/fish-brain/spot   Fish Brain FB04 spot trial on one frozen day (advisor/fish-brain-spot-card.ts; ?place=<id> one indexed place, &mode=boat|kayak for a launch); private, no-store
 //   POST /api/admin/fish-brain/spot   {place, mode?, start?, end?, <limit>?}   the same for one place with the angler's corrections to its stated defaults (wave 2 f); private, no-store
 //   POST /api/admin/fish-brain/week   {region, preset, days?, start?, end?, too_far?}   Fish Brain FB05 best window over seven dates (advisor/fish-brain-week.ts); private, no-store
