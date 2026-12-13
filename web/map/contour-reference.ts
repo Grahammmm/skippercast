@@ -158,7 +158,7 @@ export function chartOpening(host: HTMLElement): Rect | null {
 export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
   read: (prepare: boolean) => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
   now: () => number, backoff: number, attempt: {retryAt: number; prepared?: boolean},
-  prepared: (form: 'metres' | 'feet', rect: Rect) => boolean | undefined) {
+  prepared: (form: 'metres' | 'feet', rect: Rect) => boolean | undefined, resume?: T) {
   const {view} = engine;
   let closed = false, moving = false, reading = false, settled = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
@@ -242,6 +242,16 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   const stop = [view.on('movestart', () => { moving = true; reset(); }), view.on('resize', reset),
     view.on('idle', () => { moving = false; settled = true; measure(); })];
   const doc = host.ownerDocument;
+  // A stationary Depth toggle can reuse the two settled sources. The sheet
+  // may have moved in the meantime. Query its actual opening again before
+  // selecting either foreground, without waiting for a worker round trip.
+  if (resume && current(resume)) {
+    cache = resume;
+    const area = chartOpening(host);
+    if (area && prepared('metres', centres(area)) === false && prepared('feet', area)) {
+      attempted = true; missedArea = area; choose(cache);
+    }
+  }
   const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
   // Transform-only detents do not resize either the sheet or the map. Include reduced motion.
   const attributes = typeof MutationObserver === 'undefined' ? null : new MutationObserver(measure);

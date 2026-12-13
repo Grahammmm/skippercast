@@ -348,7 +348,7 @@ function readyStrokes(e: Engine, palette: () => Palette, data: ContourCollection
   const level = () => Math.floor(camera.peek()?.zoom ?? 0);
   let zoom = level();
   const source = {type: 'geojson', data: contoursAt(data, zoom)} as MapLibre.SourceSpecification;
-  let open = true, ready = false;
+  let open = true, ready = false, switching = false;
   let active: Overlay | undefined;
   function style(p: Palette, enabled: boolean, standby: boolean) {
     return contourLayers(p, NEARSHORE_STYLE, !metre, metre).flatMap((l): MapLibre.LayerSpecification[] => {
@@ -377,14 +377,17 @@ function readyStrokes(e: Engine, palette: () => Palette, data: ContourCollection
     },
     show(engine: Engine, foreground: Overlay) {
       if (!open || engine !== e || zoom !== level()) return;
+      switching = true;
       active = foreground;
       place(true);
       place(false, foreground);
       return hide;
     },
+    settled: () => ready && !switching && zoom === level(),
     settle() {
       hide();
       if (!open) return;
+      switching = false;
       ready = zoom === level();
       if (!ready) {
         zoom = level();
@@ -533,8 +536,13 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
   const readings = new WeakMap<Loaded, Attempt>();
   const previous = signal<{primary: Loaded; result: ContourAssessment} | null>(null);
   const staged = new WeakMap<ContourCollection, ReturnType<typeof readyStrokes>>();
-  const active = computed(() => {
+  const active = computed<Loaded | null>(() => {
     const primary = loaded.value, other = previous.value;
+    // A visit can span the last day of the source review. Recheck the
+    // primary too when the user asks to put it back on the chart.
+    const r = primary?.result;
+    if (primary && r && r !== 'none' && r.status === 'drawn' && r.expires && enabled.value && day() > r.expires)
+      return {...primary, result: {...r, status: 'withheld', data: null}};
     return primary && other?.primary === primary ? {...primary, result: other.result} : primary;
   });
   const counting = !!host && (diagnostics ?? new URL(page()).searchParams.get('diagnostics') === '1');
@@ -698,6 +706,84 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       if (!loaded.peek() || l?.region !== id) contourState.value = {status: 'loading', note: NOTES.loading, sources: [], omitted: []};
       void load(id, path, reference);
     }),
+    // Resolve the reference before the legend and foreground see a re-enabled layer.
+    // The primary owns its lifetime. A late completion from another region, form,
+    // generation or disabled layer cannot change paint, the legend or a mark.
+    effect(() => {
+      const e = engine.value, primary = loaded.value, pins = primary?.reference;
+      if (!e || !host || !primary || !pins || pins === 'invalid' || primary.region !== region.value ||
+          primary.result === 'none' || primary.result.data?.set !== M_V1) return;
+      const id = primary.region, overview = primary.path === depthContoursOverviewURL(id);
+      const leaf = REFERENCE_FILES[overview ? 1 : 0];
+      const path = `regions/${encodeURIComponent(id)}/${leaf}`;
+      const expires = primary.result.expires;
+      const attempt: Attempt = readings.get(primary) ?? {retryAt: 0};
+      readings.set(primary, attempt);
+      const read = async (prepare: boolean) => {
+        // The primary's pins come from a complete four-file list, possibly
+        // newer than the one the tab read at startup.
+        if (!primary.refreshed && !chartFileListed(id, leaf)) return null;
+        if (!attempt.pinned) {
+          const response = primary.saved ? await primary.saved.read(leaf) : await fetchFn(new URL(path, page()).href, {
+            signal: AbortSignal.timeout(20000), priority: prepare ? 'low' : 'auto',
+          });
+          if (!response) return null;
+          if (transientRead(response.status)) throw new Error('Previous chart temporarily unavailable');
+          attempt.pinned = await pinnedContours(response, pins, overview, true);
+          if (!attempt.pinned) return null;
+        }
+        // A dropped eligibility request does not invalidate the digest. Reassess
+        // the same bytes against the current pointer before allowing any render.
+        const result = await checkPinned(id, pins, attempt.pinned, {mode: prepare ? 'prepare' : undefined, attempt});
+        if (result.status === 'drawn' && result.data?.set === FT_V3 && result.expires)
+          attempt.verified = {doc: attempt.pinned, expires: result.expires};
+        attempt.pinned = undefined;
+        return attempt.verified ? result : null;
+      };
+      let warm: ContourAssessment | undefined;
+      const documents: ContourCollection[] = [];
+      const metres = primary.result.data;
+      const discard = () => {
+        warm = undefined;
+        for (const data of documents.splice(0)) { staged.get(data)?.close(); staged.delete(data); }
+      };
+      const current = (result: ContourAssessment) => {
+        const date = day();
+        return !!expires && date <= expires && !!result.expires && date <= result.expires;
+      };
+      const toggle = effect(() => {
+        if (warm && !current(warm)) discard();
+        if (!enabled.value) {
+          // No observing the sheet, reads, labels or pick layer while off.
+          // Keep only settled transparent strokes for this stationary camera.
+          if (!warm || e.view.busy() || documents.some(data => !staged.get(data)?.settled())) return discard();
+          const move = e.view.on('movestart', discard), resize = e.view.on('resize', discard);
+          return () => { move(); resize(); };
+        }
+        if (!expires || day() > expires) return;
+        let open = true;
+        // Put the ordinary strokes back before the idle observer tests the visible opening.
+        const finish = e.view.on('idle', () => documents.forEach(data => staged.get(data)?.settle()));
+        const stop = watchReference<ContourAssessment>(e, host, [DEPTH_LINE, DEPTH_LINE_INDEX], prepare => {
+          attempt.result ??= read(prepare).catch(error => { delete attempt.result; throw error; });
+          return attempt.result.then(result => {
+            if (open && result?.data && current(result) && !documents.length &&
+                (prepare || host.ownerDocument.querySelector('.app-sheet'))) {
+              warm = result;
+              documents.push(metres, result.data);
+              for (const data of documents) staged.set(data, readyStrokes(e, palette, data));
+            }
+            return result;
+          });
+        }, result => { previous.value = result ? {primary, result} : null; }, current, now, CONTOUR_RETRY_MS, attempt,
+          (form, area) => {
+            const data = form === 'metres' ? metres : documents[1];
+            return data && staged.get(data)?.covers(area);
+          }, warm);
+        return () => { open = false; finish(); stop(); };
+      });
+      return () => { toggle(); discard(); };
+    }),
     effect(() => {
       const l = active.value, id = region.value;
       if (!l || l.region !== id) return;
@@ -735,68 +821,6 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       }
       return hidePrepared;
     }),
-    // The primary owns the lifetime of its reference. A late completion from another region, form,
-    // generation or disabled layer cannot change paint, the legend or a mark.
-    effect(() => {
-      const e = engine.value, primary = loaded.value, pins = primary?.reference;
-      if (!e || !host || !primary || !pins || pins === 'invalid' || primary.region !== region.value ||
-          primary.result === 'none' || primary.result.data?.set !== M_V1 || !enabled.value) return;
-      const id = primary.region, overview = primary.path === depthContoursOverviewURL(id);
-      const leaf = REFERENCE_FILES[overview ? 1 : 0];
-      const path = `regions/${encodeURIComponent(id)}/${leaf}`;
-      const expires = primary.result.expires;
-      const attempt: Attempt = readings.get(primary) ?? {retryAt: 0};
-      readings.set(primary, attempt);
-      const read = async (prepare: boolean) => {
-        // The primary's pins come from a complete four-file list, possibly
-        // newer than the one the tab read at startup.
-        if (!primary.refreshed && !chartFileListed(id, leaf)) return null;
-        if (!attempt.pinned) {
-          const response = primary.saved ? await primary.saved.read(leaf) : await fetchFn(new URL(path, page()).href, {
-            signal: AbortSignal.timeout(20000), priority: prepare ? 'low' : 'auto',
-          });
-          if (!response) return null;
-          if (transientRead(response.status)) throw new Error('Previous chart temporarily unavailable');
-          attempt.pinned = await pinnedContours(response, pins, overview, true);
-          if (!attempt.pinned) return null;
-        }
-        // A dropped eligibility request does not invalidate the digest. Reassess
-        // the same bytes against the current pointer before allowing any render.
-        const result = await checkPinned(id, pins, attempt.pinned, {mode: prepare ? 'prepare' : undefined, attempt});
-        if (result.status === 'drawn' && result.data?.set === FT_V3 && result.expires)
-          attempt.verified = {doc: attempt.pinned, expires: result.expires};
-        attempt.pinned = undefined;
-        return attempt.verified ? result : null;
-      };
-      let open = true;
-      const documents: ContourCollection[] = [];
-      const metres = primary.result.data;
-      const current = (result: ContourAssessment) => {
-        const date = day();
-        return !!expires && date <= expires && !!result.expires && date <= result.expires;
-      };
-      // Put the ordinary strokes back before the idle observer tests the visible opening.
-      const finish = e.view.on('idle', () => documents.forEach(data => staged.get(data)?.settle()));
-      const stop = watchReference<ContourAssessment>(e, host, [DEPTH_LINE, DEPTH_LINE_INDEX], prepare => {
-        attempt.result ??= read(prepare).catch(error => { delete attempt.result; throw error; });
-        return attempt.result.then(result => {
-          if (open && result?.data && current(result) && !documents.length &&
-              (prepare || host.ownerDocument.querySelector('.app-sheet'))) {
-            documents.push(metres, result.data);
-            for (const data of documents) staged.set(data, readyStrokes(e, palette, data));
-          }
-          return result;
-        });
-      }, result => { previous.value = result ? {primary, result} : null; }, current, now, CONTOUR_RETRY_MS, attempt,
-        (form, area) => {
-          const data = form === 'metres' ? metres : documents[1];
-          return data && staged.get(data)?.covers(area);
-        });
-      return () => {
-        open = false; finish(); stop();
-        for (const data of documents) { staged.get(data)?.close(); staged.delete(data); }
-      };
-    }),
     // Diagnostics only (the count is a rendered-feature query): what a click can pick, as MapLibre last drew it.
     effect(() => {
       const e = engine.value;
@@ -808,7 +832,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
     destroy() { alive = false; for (const dispose of disposers) dispose(); stopIdle?.(); if (host) delete host.dataset.contoursDrawn; contourState.value = IDLE; },
     pick: {layers: [DEPTH_HIT, DEPTH_UNRESOLVED_FILL] as const, ordered: true, mark: (_layer: string, properties: Record<string, unknown> | null): ChartMark | null => {
       const l = active.peek();
-      return l && l.region === region.peek() && l.result !== 'none' && l.result.status === 'drawn'
+      return enabled.peek() && l && l.region === region.peek() && l.result !== 'none' && l.result.status === 'drawn'
         ? contourMark(properties, l.result.sources, l.result.omitted, l.result.data?.set ? tier.peek() : undefined, l.result.data?.tierSet, l.result.data?.set === M_V1) : null;
     }},
   };

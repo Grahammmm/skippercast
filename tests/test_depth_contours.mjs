@@ -703,6 +703,93 @@ test('Morro has exactly one visible pair of strokes during the first paint and a
   assert.equal(overlays.size, 0, 'a late idle cannot bring either set back');
 });
 
+for (const change of ['same', 'lowered', 'expired', 'movestart', 'resize', 'new list', 'closed']) {
+  test(`Depth off at a settled phone opening, then ${change}`, async t => {
+    let now = Date.parse(TODAY);
+    const {event, detent, settle, layer, requests, overlays, calls, ft, m} = await pairedChart(t, {mobile: true, now: () => now});
+    const saved = layers.peek();
+    t.after(() => { layers.value = saved; });
+    event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+    detent(365); await settle(() => contourState.value.set === 'ft-v3'); event('idle');
+    const count = calls.length;
+    const line = ft.features.find(f => f.properties.depth_ft === 5).properties;
+    assert.ok(layer.pick.mark(DEPTH_HIT, line));
+    layers.value = [...saved, 'lines-off'];
+    event('idle');
+    assert.equal(contourState.value.status, 'idle');
+    assert.equal(overlays.has('depth-contours'), false);
+    assert.equal(layer.pick.mark(DEPTH_HIT, line), null);
+    for (const id of ['depth-reference-strokes', 'depth-metre-strokes']) {
+      const hidden = overlays.get(id);
+      assert.ok(hidden, 'keep the checked source through a stationary toggle');
+      assert.equal(hidden.layers.length, 2);
+      for (const l of hidden.layers) {
+        assert.equal(l.type, 'line');
+        assert.equal(l.paint['line-opacity'], 0);
+        assert.equal(hidden.themePaint(sentinel).find(e => e.layer === l.id && e.property === 'line-opacity').value, 0);
+      }
+    }
+    if (change === 'new list') publishedChartFiles.value = {region: 'morro-bay', files: []};
+    if (change === 'closed') layer.destroy();
+    if (change === 'movestart' || change === 'resize') event(change);
+    if (['new list', 'closed', 'movestart', 'resize'].includes(change))
+      assert.equal(overlays.size, 0, 'changing the chart discards even the transparent strokes');
+    if (change === 'new list' || change === 'closed') return;
+    if (change === 'lowered') detent(587);
+    if (change === 'expired') now = Date.parse([ft, m].map(doc => doc.provenance.review_expires).sort()[0]) + 86400000;
+    layers.value = saved;
+    if (change === 'expired') {
+      event('idle'); await flush();
+      assert.equal(contourState.value.status, 'withheld');
+      assert.equal(overlays.size, 0, 'neither expired document can paint again');
+      return;
+    }
+    const feet = change === 'same';
+    assert.equal(contourState.value.set, feet ? 'ft-v3' : 'm-v1', 'choose before waiting for the map worker');
+    if (feet || change === 'lowered') {
+      const id = feet ? 'depth-reference-strokes' : 'depth-metre-strokes';
+      assert.ok(overlays.get(id).layers.every(l => l.paint['line-opacity'] !== 0), 'immediate ink');
+      assert.equal(calls.length, count + 1, 'only the selected foreground is installed');
+      event('idle');
+      assert.ok(overlays.get(id).layers.every(l => l.paint['line-opacity'] === 0));
+    }
+    assert.equal(requests.length, 4, 'works with no further file or pointer reads');
+    if (feet) {
+      assert.ok(layer.pick.mark(DEPTH_HIT, line));
+      layers.value = [...saved, 'lines-off']; event('idle'); layers.value = saved;
+      assert.equal(contourState.value.set, 'ft-v3');
+      assert.equal(calls.length, count + 2);
+    }
+  });
+}
+
+test('a moving map cannot carry a prepared Depth choice through an off/on toggle', async t => {
+  const {event, engine, settle, overlays} = await pairedChart(t, {mobile: true});
+  const saved = layers.peek();
+  t.after(() => { layers.value = saved; });
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+  engine.view.busy = () => true;
+  event('movestart');
+  layers.value = [...saved, 'lines-off'];
+  assert.equal(overlays.size, 0);
+  layers.value = saved;
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.deepEqual([...overlays.keys()], ['depth-contours']);
+});
+
+test('disabling while preparing does not install dormant strokes on a late completion', async t => {
+  const delayed = Promise.withResolvers();
+  const {event, requests, settle, overlays} = await pairedChart(t, {mobile: true,
+    transform: async (data, ref) => { if (ref) await delayed.promise; return data; }});
+  const saved = layers.peek();
+  t.after(() => { layers.value = saved; });
+  event('idle'); await settle(() => requests.includes(REFERENCE_FILES[0]));
+  layers.value = [...saved, 'lines-off']; delayed.resolve();
+  await settle(() => requests.length === 4); await flush(); event('idle');
+  assert.equal(contourState.value.status, 'idle');
+  assert.equal(overlays.size, 0);
+});
+
 test('an unchecked response cannot prepare strokes after the layer closes', async t => {
   const delayed = Promise.withResolvers();
   const {event, requests, settle, overlays, layer} = await pairedChart(t, {mobile: true,
