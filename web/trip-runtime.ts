@@ -298,11 +298,15 @@ export async function v2Pack({store, put, signal, progress, staged, previousV2}:
   // Check late, including a pack committed while this save was downloading.
   if (staged && !pins && !single.length) {
     const last = await previousV2?.();
-    if (last?.chart_generation || last?.chart_pair || last?.chart_set) {
+    const offered = PRIMARY.some(name => offer.files?.includes(name));
+    if (last?.chart_generation || last?.chart_pair || last?.chart_set || offered) {
+      if ((last?.chart_pair || last?.chart_set) && !last.chart_generation || offer.reference === 'invalid') throw chartFailure();
+      const expected = last?.chart_generation ?? offer.reference?.generation;
       const url = new URL(`catalog/relief/${encodeURIComponent(id)}.json`, page);
       const current = await fetch(url, {cache: 'no-cache', signal});
-      if (!last.chart_generation || !current.ok || current.headers.has('X-SC-Offline') ||
-          !chartWithdrawn(id, await current.json(), last.chart_generation)) throw chartFailure();
+      if (!current.ok || current.headers.has('X-SC-Offline') ||
+          !chartWithdrawn(id, await current.json(), expected)) throw chartFailure();
+      verified?.({files: chartFiles});
     }
   }
   return {build: list.build, ...pins && staged ? {chart_generation: rollback ? pins.previous_generation : pins.generation, chart_pair: pins} : singleMeta,

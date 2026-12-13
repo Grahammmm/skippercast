@@ -124,6 +124,13 @@ function publication() {
     [REFERENCES[0]]: ft, [REFERENCES[1]]: {...ft, features: []}}};
 }
 
+// A genuine retirement carries the earlier chart's generation and style.
+function retirement(generation) {
+  const ptr = pointer('v1-no-contours');
+  ptr.previous = {...pointer('v1_1-prev-v1').previous, generation};
+  return ptr;
+}
+
 for (const scenario of ['old list', 'failed read', 'unknown', 'failed commit', 'changed visit', 'newer list']) {
   test(`only a committed chart can refresh the open visit: ${scenario}`, async t => {
     t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
@@ -160,7 +167,8 @@ test('the saved region.json controls the offer across both release and rollback 
   const {pins, answers} = publication();
   for (const [initial, files] of [[old, pair], [pair, []]]) {
     const config = {id: ID, chart_files: files, ...files === pair ? {contour_reference: pins} : {}};
-    const run = await start({initial: [ID, initial, false, initial === pair ? pins : undefined], config, answers});
+    const run = await start({initial: [ID, initial, false, initial === pair ? pins : undefined], config,
+      answers: files === pair ? answers : {pointer: retirement(pins.generation)}});
     const r = await run.finish();
     assert.equal(r.error, undefined);
     assert.equal(r.meta.v2.chart_generation, files === pair ? pins.generation : undefined);
@@ -316,11 +324,34 @@ test('a rollback and an explicit empty list do not inherit unlisted files from t
   const recent = [...pair.map(sideUrl), POINTER, sideUrl(REFERENCES[0]) + '?v=stale'];
   for (const files of [[], old]) {
     const config = {id: ID, chart_files: files};
-    const run = await start({initial: [ID, pair, false, pins], config, answers, recent});
+    const run = await start({initial: [ID, pair, false, pins], config, recent,
+      answers: files.length ? answers : {pointer: retirement(pins.generation)}});
     const r = await run.finish();
     assert.equal(r.error, undefined);
     const wanted = files.length ? [...old.map(sideUrl), POINTER] : [];
     assert.deepEqual(recent.filter(url => run.stored().includes(url)), wanted);
+  }
+});
+
+test('a first save cannot turn a listed chart into an empty pack on a stale 200', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const {pins} = paired(), old = SIDE.slice(-2);
+  const pair = [...old, ...REFERENCES];
+  for (const opened of [old, pair, []]) for (const files of [[], ['shoreline.geojson']]) {
+    for (const withdrawn of [false, true]) {
+      const config = {id: ID, chart_files: files};
+      const ptr = withdrawn ? retirement(opened === pair ? pins.generation : pins.previous_generation) : pointer('v1');
+      const run = await start({initial: [ID, opened, false, opened === pair ? pins : undefined], config, cold: true, answers: {pointer: ptr}});
+      const result = await run.finish();
+      if (opened.length && !withdrawn) {
+        assert.ok(result.error, 'do not report success with zero depth files');
+        assert.equal(run.caches.map.has(OLD_PACK), false);
+        assert.deepEqual(run.stored(), []);
+      } else assert.equal(result.error, undefined);
+      assert.equal(run.seen.includes(POINTER), !!opened.length);
+      assert.equal(run.stored().includes(POINTER), false);
+      assert.deepEqual(run.sides(), files, 'never fetch unlisted charts');
+    }
   }
 });
 
@@ -331,8 +362,8 @@ test('a historical empty or shoreline-only list cannot silently remove a checked
     for (const files of [[], ['shoreline.geojson']]) {
       const config = {id: ID, chart_files: files};
       for (const fault of ['stale list', 'missing', 'unrelated', 'held', 'wrong region', 'private', null]) {
-        const ptr = pointer(fault === 'stale list' ? 'v1_1-prev-v1' : 'v1-no-contours');
-        if (fault !== 'unrelated') ptr.previous = {generation: old.chart_generation};
+        const ptr = fault === 'stale list' ? pointer('v1_1-prev-v1')
+          : retirement(fault === 'unrelated' ? pins.previous_generation : old.chart_generation);
         if (fault === 'held') ptr.publication_held = true;
         if (fault === 'wrong region') ptr.region = 'elsewhere';
         if (fault === 'private') ptr.private = true;

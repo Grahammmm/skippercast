@@ -671,7 +671,7 @@ for (const direction of ['upgrade', 'rollback']) {
             return Response.json(changed && fault === 'held' ? {...p, publication_held: true} : p);
           }
           const file = feet || REFERENCE_FILES.includes(path) ? ft : m;
-          return Response.json(!changed ? {...file, features: []} : fault === 'wrong bytes' ? {...file, stale: true} : file);
+          return Response.json(path.includes('overview') ? {...file, features: []} : fault === 'wrong bytes' ? {...file, stale: true} : file);
         },
       });
       assert.equal(contourState.value.set, startFeet ? 'ft-v3' : 'm-v1');
@@ -693,6 +693,15 @@ for (const direction of ['upgrade', 'rollback']) {
       layers.value = [...old, 'lines-off']; layers.value = old; event('idle');
       await settle(() => contourState.value.set === 'ft-v3');
       assert.equal(requests.length, count, 'offline toggle uses the same verified files');
+      // A feet-only visit opened its newer saved metres offline. On reconnect
+      // an exact rollback save must replace that cached primary even though
+      // both the initial and the committed lists have no reference field.
+      if (startFeet) {
+        changed = false;
+        publishedChartFiles.value = {region: id, files: refFiles.slice(0, 2)};
+        await settle(() => requests.length > count && contourState.value.set === 'ft-v3');
+        assert.deepEqual(requests.slice(count), ['depth-contours.geojson', id + '.json']);
+      }
     });
   }
 }

@@ -55,11 +55,14 @@ export function previousChart(id: string, ptr: unknown, pins: ContourPins, doc: 
     && ptr.generation === pins.previous_generation && reliefLook(ptr) !== null && pointerSources(id, ptr, doc);
 }
 
-/** A list from before the first chart must not retire a later, verified save. */
-export function chartWithdrawn(id: string, ptr: unknown, saved: string): boolean {
+/** A pre-chart list cannot retire a later chart. On a first save of an
+ * unpaired chart there is no generation pin, so still require real lineage. */
+export function chartWithdrawn(id: string, ptr: unknown, expected?: string): boolean {
   return clear(ptr) && ptr.schema === 'sc-relief-pointer/1' && ptr.status === 'reviewed'
-    && typeof ptr.generation === 'string' && /^[a-f0-9]{64}$/.test(ptr.generation) && ptr.generation !== saved
-    && clear(ptr.previous) && ptr.previous.generation === saved && /^[a-f0-9]{64}$/.test(saved)
+    && typeof ptr.generation === 'string' && /^[a-f0-9]{64}$/.test(ptr.generation)
+    && clear(ptr.previous) && typeof ptr.previous.generation === 'string' && /^[a-f0-9]{64}$/.test(ptr.previous.generation)
+    && ptr.generation !== ptr.previous.generation && (expected === undefined || ptr.previous.generation === expected)
+    && record(ptr.previous.style) && ptr.previous.style.contours !== null && reliefLook(ptr.previous) !== null
     && record(ptr.style) && ptr.style.contours === null && reliefLook(ptr) !== null
     && resolveRelief(id, ptr).status === 'ready';
 }

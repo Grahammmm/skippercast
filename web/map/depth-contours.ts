@@ -491,7 +491,9 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
     return V2_ZOOMS.find(z => z <= zoom) ?? 0;
   });
   let asked = '', detailRegion: string | null = null, drawn = false, drawnOn: Engine | null = null, alive = true, stopIdle: (() => void) | null = null;
-  let requested: ContourReference | undefined;
+  // A committed rollback can restore the old list while the current read
+  // is from a newer offline pack. Track the publication, including unpaired lists.
+  let requested: typeof publishedChartFiles.value = null;
   let lastSet: ContourCollection['set'];
   let visit: string | null = null, generation = 0;
   async function load(id: string, path: string, reference?: ContourReference): Promise<void> {
@@ -557,18 +559,19 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       if (chartFilesPending(id)) { if (loaded.peek()?.region !== id) contourState.value = {status: 'loading', note: NOTES.loading, sources: [], omitted: []}; return; }
       const path = contoursFor(id, c.zoom, detailRegion === id);
       const list = publishedChartFiles.value;
-      const reference = list?.region === id ? list.reference : undefined;
+      const offer = list?.region === id ? list : null;
+      const reference = offer?.reference;
       if (path === depthContoursURL(id)) detailRegion = id;
       // SC1737-04: a dropped read is asked again once its back-off has passed; the failed note stays until the answer replaces it.
-      if (path === asked && reference === requested) {
+      if (path === asked && offer === requested) {
         const f = loaded.peek();
         if (!f || f.region !== id || f.path !== path || f.retryAt === undefined || now() < f.retryAt) return;
         loaded.value = {...f, retryAt: undefined}; return void load(id, path, reference);
       }
       // A region that publishes none is not asked again for its full form.
       const l = loaded.peek();
-      if (l && l.region === id && l.result === 'none' && reference === requested) return;
-      if (reference !== requested) { generation++; requested = reference; loaded.value = null; }
+      if (l && l.region === id && l.result === 'none' && offer === requested) return;
+      if (offer !== requested) { generation++; requested = offer; loaded.value = null; }
       // RF0850-2: a file the loaded region.json does not list settles as none, as its 404 would, with no request.
       if (!chartFileListed(id, path.slice(path.lastIndexOf('/') + 1))) { asked = path; loaded.value = {region: id, path, result: 'none'}; return; }
       asked = path;
