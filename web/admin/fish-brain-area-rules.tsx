@@ -72,14 +72,23 @@ export function dayEndsAt(timezone: string | undefined, now: number): number | n
 export const DAY_CHECK_MS = 60_000;
 
 /**
+ * The reading for one fish in one area for the chosen catalog way of fishing ('' when none): a way the block maps to a
+ * table way gives that way's reading (`way` set); otherwise every way's rows together (`way` null). No target row: nulls.
+ * Wave 2 ad: shared by this line and the area's day line (fish-brain-area-day.tsx), so both read the same rows.
+ */
+export function ruleReading(rules: AreaRules, target: string, mode = ''): {t: NonNullable<AreaRules['targets']>[number] | null; way: Way | null; reading: Reading | null} {
+  const t = rules.targets?.find(x => x.target === target) ?? null;
+  const mapped = (mode && rules.modes?.[mode]) || null;
+  const way = mapped && t?.ways?.[mapped] ? mapped : null;
+  return {t, way, reading: t && way ? t.ways![way] : t};
+}
+
+/**
  * The reading for one fish in one area, from a loaded rules block. `mode` is the chosen catalog way of fishing ('' when
  * none): a way the block maps to a table way shows that way's reading; otherwise every way's rows together, said.
  */
 export function AreaRulesLine({rules, target, targetName, mode = '', modeLabel}: {rules: AreaRules; target: string; targetName: string; mode?: string; modeLabel?: string}) {
-  const t = rules.targets?.find(x => x.target === target) ?? null;
-  const mapped = (mode && rules.modes?.[mode]) || null;
-  const way = mapped && t?.ways?.[mapped] ? mapped : null;
-  const r: Reading | null = t && way ? t.ways![way] : t;
+  const {t, way, reading: r} = ruleReading(rules, target, mode);
   return (
     <div class="fb-area-rules">
       <h4>{A.heading}</h4>
@@ -101,17 +110,22 @@ export function AreaRulesLine({rules, target, targetName, mode = '', modeLabel}:
   );
 }
 
+/** One read of an area's rules block: the area it is for, and its state ('stale': a block for a day already over). */
+export interface RulesRead {region: string; rules: AreaRules | null; state: 'loading' | 'ready' | 'failed' | 'stale'}
+
 /**
- * Reads the area's rules block once per area and shows the chosen fish's line. A timer set for the area's midnight
- * (dayEndsAt) drops the reading at that instant and reads the table again; so does a tab coming back to the front (a
- * background tab's timers can run late), and a DAY_CHECK_MS check backs both up. Until a block for the new today arrives
- * the line says so, never the old Today and Tomorrow; a block that arrives already for another day is read again at the
- * next check, not at once. The line is for the chosen way of fishing (AreaRulesLine).
+ * Reads the area's rules block once per area while `on` (a fish is chosen and it is not the FB01 card's general call).
+ * Wave 2 ad: the trip controls hold this one read for both the rules line and the area's day line. A read for another
+ * area than `region` (the frame before a new read starts) is loading, never the old area's rows.
+ * A timer set for the area's midnight (dayEndsAt) drops the reading at that instant and reads the table again; so does a
+ * tab coming back to the front (a background tab's timers can run late), and a DAY_CHECK_MS check backs both up. A block
+ * that is not for the area's today is 'stale' with no rows, so neither line shows the old Today and Tomorrow; one that
+ * arrives already for another day is read again at the next check, not at once.
  */
-export function AreaRulesToday({region, target, targetName, mode = '', modeLabel}: {region: string; target: string; targetName: string; mode?: string; modeLabel?: string}) {
-  const [rules, setRules] = useState<AreaRules | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+export function useAreaRules(region: string, on: boolean): RulesRead {
+  const [read, setRead] = useState<RulesRead>({region, rules: null, state: 'loading'});
   const [reads, setReads] = useState(0);
+  const rules = on && read.region === region ? read.rules : null;
   useEffect(() => {
     if (!rules) return undefined;
     let midnight: ReturnType<typeof setTimeout> | undefined;
@@ -134,15 +148,27 @@ export function AreaRulesToday({region, target, targetName, mode = '', modeLabel
     };
   }, [rules]);
   useEffect(() => {
+    if (!on) return;
     let live = true;
-    setState('loading');
+    // The last block for this area stays behind a re-read (shown as loading or failed, never as rows), so its midnight
+    // timer and minute check keep running: a read that hangs or fails is tried again at the next check.
+    const kept = (r: RulesRead) => (r.region === region ? r.rules : null);
+    setRead(r => ({region, rules: kept(r), state: 'loading'}));
     fetch(`/api/admin/fish-brain/rules?region=${encodeURIComponent(region)}`, {credentials: 'same-origin', cache: 'no-store'})
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<AreaRules>; })
-      .then(d => { if (live) { setRules(d); setState('ready'); } }).catch(() => { if (live) setState('failed'); });
+      .then(d => { if (live) setRead({region, rules: d, state: 'ready'}); }).catch(() => { if (live) setRead(r => ({region, rules: kept(r), state: 'failed'})); });
     return () => { live = false; };
-  }, [region, reads]);
-  if (state === 'loading') return <p class="admin-hint">{A.loading}</p>;
-  if (state === 'failed' || !rules) return <p class="admin-error" role="alert">{A.failed}</p>;
-  if (!isCurrent(rules, Date.now())) return <p class="admin-hint">{A.stale}</p>;
-  return <AreaRulesLine rules={rules} target={target} targetName={targetName} mode={mode} modeLabel={modeLabel} />;
+  }, [region, on, reads]);
+  if (read.region !== region || read.state !== 'ready') return {region, rules: null, state: read.region === region ? read.state : 'loading'};
+  if (!read.rules) return {region, rules: null, state: 'failed'};
+  if (!isCurrent(read.rules, Date.now())) return {region, rules: null, state: 'stale'};
+  return read;
+}
+
+/** The chosen fish's line for the chosen way of fishing, from the area's rules read (useAreaRules). */
+export function AreaRulesToday({read, target, targetName, mode = '', modeLabel}: {read: RulesRead; target: string; targetName: string; mode?: string; modeLabel?: string}) {
+  if (read.state === 'loading') return <p class="admin-hint">{A.loading}</p>;
+  if (read.state === 'stale') return <p class="admin-hint">{A.stale}</p>;
+  if (read.state === 'failed' || !read.rules) return <p class="admin-error" role="alert">{A.failed}</p>;
+  return <AreaRulesLine rules={read.rules} target={target} targetName={targetName} mode={mode} modeLabel={modeLabel} />;
 }

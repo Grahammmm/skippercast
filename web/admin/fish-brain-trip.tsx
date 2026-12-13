@@ -5,7 +5,8 @@
 // target's dated drivers with sources, and what is missing (a diver's visibility report for spearfishing). The values live
 // in this component's memory only: not in the URL, not saved, never sent; reload or Reset clears them. They do not change
 // today's call yet: the spot evaluator (FB04) reads them. Early, unproven.
-import {AreaRulesToday} from './fish-brain-area-rules.tsx';   // wave 2 ar: the chosen fish in the area's rules table, every area
+import {AreaRulesToday, useAreaRules} from './fish-brain-area-rules.tsx';   // wave 2 ar: the chosen fish in the area's rules table, every area
+import {areaDay, AreaDayLines} from './fish-brain-area-day.tsx';   // wave 2 ad: one line per day from the rules, the sea and the month
 import {useEffect, useState} from 'preact/hooks';
 import {readTrip, tripFieldsFor, type PlaceList, type TripField} from '../../server/advisor/fish-brain-trip.ts';
 import {SeaToday, type RegionSea} from './fish-brain-sea.tsx';   // wave 2 rs: the sea where a boat leaves from, every area
@@ -107,6 +108,12 @@ export function TripControls({region: first, pilot}: {region: string; pilot: Pil
   const t = catalog?.targets.find(x => x.id === target) ?? null;
   const m = catalog?.modes.find(x => x.id === mode) ?? null;
   const set = (id: string, v: string) => setRaw(r => ({...r, [id]: v}));
+  // One rules read per area for the rules line and the day line; not for the FB01 card's general call (its own rules line).
+  const general = choice?.support === 'pilot-call';
+  const rulesRead = useAreaRules(region, Boolean(t) && !general);
+  const days = t && m && choice && !general
+    ? areaDay({areaName: row?.region_name ?? region, target: t.id, targetName: t.name, mode, read: rulesRead, sea: row?.sea ?? null, support: choice})
+    : null;
 
   return (
     <section aria-labelledby="fb-trip">
@@ -143,9 +150,10 @@ export function TripControls({region: first, pilot}: {region: string; pilot: Pil
                 : trip.ready ? <p>{C.ready}</p> : null}
             </>
           ) : null}
+          {days ? <AreaDayLines rows={days} fit={choice?.fit} /> : null}
           {row?.sea ? <SeaToday sea={row.sea} mode={mode} modeLabel={m?.label} /> : null}
           {choice ? <SupportNote choice={choice} targetName={t?.name ?? choice.target} pilot={pilot} /> : null}
-          {t && choice?.support !== 'pilot-call' ? <AreaRulesToday region={region} target={t.id} targetName={t.name} mode={mode} modeLabel={m?.label} /> : null}
+          {t && !general ? <AreaRulesToday read={rulesRead} target={t.id} targetName={t.name} mode={mode} modeLabel={m?.label} /> : null}
           {t ? (
             <>
               <h4>{C.drivers}: {t.name}</h4>

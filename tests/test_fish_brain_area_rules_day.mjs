@@ -9,7 +9,9 @@
 // too) with nothing else redrawing it, re-reads the table and shows the new day; a background tab whose timers ran late
 // does the same as soon as it is back; a block with no time zone is never shown. PR #4489 RETURN at 6266b13e. Wave 2 aw:
 // (5) the mounted line reads the chosen way's rows (from shore, open through the central boat closure) on both sides of
-// the area's midnight. Offline.
+// the area's midnight. Wave 2 ad (the read is the trip's useAreaRules): (6) a re-read that fails after midnight shows the
+// failure, never yesterday's rows, and is tried again at the next check; (7) a new area is loading, never the old area's
+// rows, and the old block's timers stop. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync, readdirSync, existsSync} from 'node:fs';
@@ -99,6 +101,10 @@ async function loadUi() {
   const out = join(await mkdtemp(join(tmpdir(), 'fb-ar-day-')), 'ar.mjs');
   await build({stdin: {resolveDir: root, loader: 'ts', contents: `
     export {AreaRulesToday, AREA_RULES_COPY, DAY_CHECK_MS, areaToday, dayEndsAt, isCurrent} from './web/admin/fish-brain-area-rules.tsx';
+    import {AreaRulesToday as Line, useAreaRules as useRead} from './web/admin/fish-brain-area-rules.tsx';
+    import {h as mk} from 'preact';
+    // Wave 2 ad: the trip controls hold the area's one rules read (useAreaRules) and pass it to the line.
+    export function Mounted({region, ...rest}) { return mk(Line, {...rest, read: useRead(region, true)}); }
     export * from './tests/fixtures/fish_brain_area_rules/runtime.mjs';
     export {render} from 'preact-render-to-string';
     export {h} from 'preact';`},
@@ -137,12 +143,15 @@ function harness(t, m, props = {}) {
     Date.now = saved.now;
     if (saved.document) Object.defineProperty(globalThis, 'document', saved.document); else delete globalThis.document;
   });
-  // The mounted line: drawn once, then redrawn only when one of its own setters changed a value (as Preact does).
+  // The mounted line: drawn once, then redrawn only when one of its own setters changed a value (as Preact does), or when
+  // the test changes its props (`props`, then mount() again: the parent drew it with a new area).
   let view = '';
+  const frames = [];
   const draw = () => {
     m.runtime.cursor = 0;
     m.runtime.dirty = false;
-    view = text(m.render(m.h(m.AreaRulesToday, {region: 'morro-bay', target: 'cabezon', targetName: 'Cabezon', ...props})));
+    view = text(m.render(m.h(m.Mounted, {region: 'morro-bay', target: 'cabezon', targetName: 'Cabezon', ...props})));
+    frames.push(view);
     for (const effect of m.runtime.effects.splice(0)) effect();
   };
   const flush = async () => { for (let i = 0; i < 16; i++) { await Promise.resolve(); if (m.runtime.dirty) draw(); } return view; };
@@ -166,7 +175,7 @@ function harness(t, m, props = {}) {
   const polls = () => [...timers.values()].filter(x => x.every).map(x => [x.every, new Date(x.at).toISOString()]);
   // Moves every pending timeout by `ms`: a timer that runs ahead of (or behind) the wall clock.
   const shift = ms => { for (const x of timers.values()) if (!x.every) x.at += ms; };
-  return {clock, timers, reads, listeners, doc, mount, flush, advance, emit, timeouts, polls, shift};
+  return {clock, timers, reads, listeners, doc, mount, flush, advance, emit, timeouts, polls, shift, props, frames};
 }
 const at = iso => Date.parse(iso);
 const LOADING = /Reading the rules table/;
@@ -222,7 +231,9 @@ dbTest('a mounted line drops yesterday\'s Today at the area\'s midnight itself, 
   await h.advance(at('2027-01-02T08:00:00Z'));
   assert.equal(h.reads.length, 3);
   h.reads[2].resolve(dec31);
-  assert.doesNotMatch(await h.flush(), /Today|: open/);
+  const withheld = await h.flush();
+  assert.doesNotMatch(withheld, /Today|: open/);
+  assert.match(withheld, /The rules reading was for another day: reading the rules table again/);
   assert.deepEqual([h.reads.length, h.timeouts()], [3, []], 'no re-read loop and no midnight for a day already over');
   await h.advance(h.clock.now + m.DAY_CHECK_MS);
   assert.equal(h.reads.length, 4);
@@ -300,6 +311,50 @@ dbTest('wave 2 aw: the mounted line reads the chosen way, before and after the a
   assert.equal(h.reads.length, 2);
   h.reads[1].resolve(await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']));
   assert.match(await h.flush(), /For Shore: the rows for fishing from shore .* Today, Fri, Jan 1: open Tomorrow, Sat, Jan 2: open/);
+});
+
+dbTest('wave 2 ad: a re-read that fails after midnight shows the failure, never yesterday\'s rows, and is tried again at the next check', async t => {
+  const m = await loadUi();
+  const {db} = seeded(t);
+  const h = harness(t, m);
+  h.clock.now = at('2027-01-01T07:50:20Z');
+  await h.mount();
+  const dec31 = await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']);
+  h.reads[0].resolve(dec31);
+  assert.match(await h.flush(), DEC31);
+  await h.advance(at('2027-01-01T08:00:00Z'));
+  assert.equal(h.reads.length, 2);
+  h.reads[1].reject(new Error('HTTP 503'));
+  const failed = await h.flush();
+  assert.match(failed, /The rules table reading did not load/);
+  assert.doesNotMatch(failed, /Today|Dec 31|: open/);
+  // The kept block's minute check is still running (08:00:20), so the read is tried again without a reload.
+  assert.deepEqual(h.polls().map(([, iso]) => iso), ['2027-01-01T08:00:20.000Z']);
+  await h.advance(at('2027-01-01T08:00:20Z'));
+  assert.equal(h.reads.length, 3);
+  h.reads[2].resolve(await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']));
+  assert.match(await h.flush(), JAN1);
+});
+
+dbTest('wave 2 ad: a new area is loading, never the old area\'s rows, and the old area\'s midnight timer stops', async t => {
+  const m = await loadUi();
+  const {db} = seeded(t);
+  const h = harness(t, m);
+  h.clock.now = at('2027-01-01T07:50:20Z');
+  await h.mount();
+  h.reads[0].resolve(await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']));
+  assert.match(await h.flush(), /Cabezon , Morro Bay & Avila/);
+  h.props.region = 'san-diego';
+  const before = h.frames.length;
+  const switched = await h.mount();
+  assert.match(switched, LOADING);
+  // Every frame drawn for the new area, the first one included (before its read starts), says loading.
+  assert.ok(h.frames.slice(before).every(f => LOADING.test(f) && !/Morro Bay|Today/.test(f)), JSON.stringify(h.frames.slice(before)));
+  assert.deepEqual([h.reads.length, h.timeouts(), h.polls()], [2, [], []], 'one read for the new area; no timer left for the old block');
+  assert.match(h.reads[1].url, /region=san-diego$/);
+  h.reads[1].resolve(await areaRules(db, 'san-diego', h.clock.now, ['cabezon']));
+  assert.match(await h.flush(), /Cabezon , San Diego.*Today, Thu, Dec 31/);
+  assert.deepEqual(h.timeouts(), ['2027-01-01T08:00:00.000Z'], 'the new area\'s own midnight');
 });
 
 test('a block with no time zone (or one that cannot be read) is never shown as today', async t => {
