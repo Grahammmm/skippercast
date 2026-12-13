@@ -22,7 +22,7 @@ import {ACCESS, BAR_INPUT, BAR_REPORT, beachAlertsFor, CORRECTABLE, corrected, E
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt} from './fish-brain-surf.ts';
 import {ClientError} from '../errors.ts';
-import {evaluateSpot, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type KayakRequest, type PierRequest, type ShoreRequest, type SpotDecision, type SpotIndex,
+import {evaluateSpot, ruleModeOf, SEARCH_CAP, SPOT_LABEL, SPOT_RECIPE, type BoatRequest, type FrozenDay, type KayakRequest, type PierRequest, type ShoreRequest, type SpotDecision, type SpotIndex,
   type SpotInputs, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 
 export const WEEK_RECIPE = 'fb05-week-v1';
@@ -212,12 +212,15 @@ export function readWeekAsk(body: Record<string, unknown>): WeekAsk {
   return {region, preset, ...(place ? {place} : {}), days, start: time(body.start, 'start'), end: time(body.end, 'end'), too_far: {below_nmi: below, places}};
 }
 
-/** The rules table's answer for the week's dates for one trip's species; null when the table cannot be read. */
-export async function weekRules(db: D1Database | null | undefined, region: string, species: readonly string[], dates: readonly string[], now: number): Promise<SpotRules> {
+/** The rules table's answer for the week's dates for one trip's species; null when the table cannot be read. Wave 2 rm:
+ *  with the trip's way of fishing, only the rows for that way (everyRowLegal), each entry tagged with it. */
+export async function weekRules(db: D1Database | null | undefined, region: string, species: readonly string[], dates: readonly string[], now: number,
+  mode?: SpotRequest['mode']): Promise<SpotRules> {
   if (!db) return null;
+  const way = mode ? ruleModeOf(mode) : undefined;
   try {
     const rows = await Promise.all(species.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
-    return species.map((s, i) => everyRowLegal(rows[i]!, s, dates));
+    return species.map((s, i) => ({...everyRowLegal(rows[i]!, s, dates, way), ...(way ? {mode: way} : {})}));
   } catch { return null; }
 }
 
@@ -249,6 +252,6 @@ export async function fishBrainWeekCard(db: D1Database | null | undefined, now: 
       days: week.dates.map(d => ({date: d.date, state: free.has(d.date) ? 'no-place' : 'not-free', decision: null, why: free.has(d.date) ? why : 'not one of your free days', result: null})),
       reach: null, too_far: null, corrections: [], data: null};
   }
-  const rules = await weekRules(db, week.region_id, trip.species, week.dates.map(d => d.date), now);
+  const rules = await weekRules(db, week.region_id, trip.species, week.dates.map(d => d.date), now, trip.mode);
   return {...head, ...weekWindow(trip, ask.days, {week, index, rules, served_at: head.served_at, local_surf: localSurfAt(SURF, index, week.as_of ?? week.issued_at), beach_alerts: beachAlertsFor(week.as_of ?? week.issued_at), entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, access: ACCESS, habitat: HABITAT, cache: FISH_BRAIN_CACHE, months: MONTH_TABLE}, ask.too_far)};
 }

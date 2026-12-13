@@ -90,6 +90,7 @@ import type {FrozenBuoys} from './fish-brain-buoy.ts';
 import type {FrozenGauge} from './fish-brain-gauge.ts';
 import {bookWatchesOf, groundfishWatchOf, mpaWatchesOf, rulesWatchOf, type FrozenRulesWatch, type RulesWatch} from './fish-brain-rules-watch.ts';
 import {seasonalFit, type FitBand, type MonthTable, type SeasonalFit} from './fish-brain-fit.ts';
+import type {RuleMode} from './score/legal.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
 export const SPOT_RECIPE = 'fb04-spot-v1';
@@ -210,8 +211,12 @@ export interface AccessRule {kind: 'no_fishing' | 'closed' | 'approach_closed' |
   access?: string[]; from?: string; to?: string; open?: string; close?: string; days?: string[]}
 /** A source's own `read_at` (a page re-read or moved after the file's read date) replaces the file's in the answer. */
 export interface AccessFile {version: string; read_at: string; sources: Record<string, {title: string; url: string; read_at?: string}>; places: Record<string, {rules: AccessRule[]}>}
-/** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read. */
-export type SpotRules = {species: string; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
+/** The rules table's answer for the trip date per species (score/legal.ts SpeciesLegal); null when it could not be read.
+ *  Wave 2 rm: `mode` = the way of fishing whose rows were read (everyRowLegal); a trip reads only its own way's entry, and an
+ *  entry without one (read for every way) serves any trip. */
+export type SpotRules = {species: string; mode?: RuleMode; checked: string | null; closed?: string[]; double_check?: string[]}[] | null;
+/** Wave 2 rm: the rules table's way of fishing for a trip. A kayak is boat-based (CDFW: any floating object). */
+export const ruleModeOf = (mode: SpotRequest['mode']): RuleMode => mode === 'boat' || mode === 'kayak' ? 'boat' : mode;
 /** A separate, reviewed local surf check for one shore place: its source, issue time and hourly upper bound (ft).
  *  `headlines`: the issue's hazard headlines as NWS wrote them (wave 2 b: the pier gate reads high surf from them).
  *  `thunder` (wave 2 th): each covered hour's "Thunderstorm Potential" line as NWS wrote it. Absent: not wired (hand-made
@@ -621,9 +626,11 @@ function beachGate(inp: SpotInputs, place: string, at: number, from: number | nu
 }
 
 /** Rules gate for the trip date: do-not-target when every target species is closed, a missing check when none is open. */
-function rulesGate(rules: SpotRules, species: readonly string[], date: string): {closed?: string; missing?: string; open: string[]; checked: string | null} {
+function rulesGate(rules: SpotRules, species: readonly string[], date: string, mode: SpotRequest['mode']): {closed?: string; missing?: string; open: string[]; checked: string | null} {
   if (!rules) return {missing: 'the rules table could not be read', open: [], checked: null};
-  const rows = species.map(s => rules.find(r => r.species === s) ?? null);
+  const way = ruleModeOf(mode);
+  // Wave 2 rm: the trip's own way's entry first, then an entry read for every way, whatever order they come in.
+  const rows = species.map(s => rules.find(r => r.species === s && r.mode === way) ?? rules.find(r => r.species === s && r.mode === undefined) ?? null);
   const status = rows.map(r => !r || !r.checked ? 'double-check' : r.closed?.includes(date) ? 'closed' : r.double_check?.includes(date) ? 'double-check' : 'open');
   const open = species.filter((_, i) => status[i] === 'open');
   const checked = rows.map(r => r?.checked).filter((x): x is string => !!x).sort()[0] ?? null;
@@ -801,7 +808,7 @@ export function evaluateShore(req: ShoreRequest, inp: SpotInputs): SpotResult {
   const stretches = all.filter(s => s.normal_deg !== null && s.normal_spread_deg && !s.unknowns.some(u => u.id === 'aspect'));
   const surf = inp.local_surf?.[req.place] ?? null;
   const surfValid = !!surf && typeof surf.source === 'string' && surf.source.trim() !== '' && checkedBy(surf.issued_at, at) && Array.isArray(surf.hours);
-  const rules = rulesGate(inp.rules, req.species, req.date);
+  const rules = rulesGate(inp.rules, req.species, req.date, req.mode);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
   // Wave 2 np: read at the place's nearer forecast point when the day carries it.
   const {point, unknowns: indexed} = readPoint(inp.day, all[0]?.area_id ?? '', all[0]?.nearer_point, stretches.flatMap(s => s.unknowns));
@@ -1020,7 +1027,7 @@ function entranceGate(chk: EntranceCheck | null, req: {date: string}, at: number
 export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): SpotResult {
   const {at, windAt, common} = base(req, inp);
   const kayak = req.mode === 'kayak';
-  const rules = rulesGate(inp.rules, req.species, req.date);
+  const rules = rulesGate(inp.rules, req.species, req.date, req.mode);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
   const cells = inp.index.sea.filter(c => c.launch === req.launch && (!req.destination || c.id === req.destination));
   const point = cells[0]?.forecast_point ?? '';
@@ -1251,7 +1258,7 @@ export function evaluatePier(req: PierRequest, inp: SpotInputs): SpotResult {
   const pier = (inp.index.pier ?? []).find(p => p.id === req.place) ?? null;
   const surf = inp.local_surf?.[req.place] ?? null;
   const surfValid = !!surf && typeof surf.source === 'string' && surf.source.trim() !== '' && checkedBy(surf.issued_at, at) && Array.isArray(surf.hours);
-  const rules = rulesGate(inp.rules, req.species, req.date);
+  const rules = rulesGate(inp.rules, req.species, req.date, req.mode);
   const s0 = minutes(req.available.start), e0 = minutes(req.available.end);
   // Wave 2 np: read at the structure's nearer forecast point when the day carries it.
   const {point, unknowns: indexed} = readPoint(inp.day, pier?.forecast_point ?? '', pier?.nearer_point, pier?.unknowns ?? []);
