@@ -1509,6 +1509,50 @@ test('a bare boundary intersection must not mask a visible prior stroke at a fra
   assert.equal(requests.length, 4);
 });
 
+for (const top of [282, 298]) {
+  test(`Layers already raised at the first idle can compare checked lines (top ${top})`, async t => {
+    const {event, detent, engine, requests, overlays, settle, layer, ft} =
+      await pairedChart(t, {mobile: true, top, covers: () => true});
+    const foot = ft.features.find(f => f.properties.depth_ft === 5).properties;
+    engine.strokeSpan = (ids, area, limit) => Math.min(limit,
+      ids[0].startsWith('depth-reference-strokes-') ? 90 : area[1][1] > 400 ? 12 : 2);
+    detent(365);
+    event('idle');
+    assert.equal(contourState.value.set, 'm-v1', 'a guess cannot replace a valid primary');
+    assert.equal(requests[2], REFERENCE_FILES[0], 'prepare at the first phone opening');
+    await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+    assert.equal(contourState.value.set, 'ft-v3');
+    assert.ok(layer.pick.mark(DEPTH_HIT, foot));
+    detent(587); event('idle');
+    assert.equal(contourState.value.set, 'm-v1', 'lowering reveals a readable primary line');
+    assert.equal(layer.pick.mark(DEPTH_HIT, foot), null);
+    detent(365); event('idle');
+    assert.equal(contourState.value.set, 'ft-v3');
+    assert.equal(requests.length, 4);
+  });
+}
+
+test('raised first with an unavailable reference leaves the primary in place', async t => {
+  const {event, detent, engine, requests, overlays} = await pairedChart(t, {
+    mobile: true, covers: () => true, transform: (data, ref) => ref ? new Response(null, {status: 503}) : data,
+  });
+  engine.strokeSpan = () => 2;
+  detent(365); event('idle'); await flush();
+  assert.equal(requests[2], REFERENCE_FILES[0]);
+  detent(587); event('idle'); detent(365); event('idle'); await flush();
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.equal(overlays.has('depth-reference-strokes'), false);
+  assert.equal(requests.length, 3, 'no repeated speculative reads');
+});
+
+test('a visible primary on a chart without a phone sheet does not start a speculative read', async t => {
+  const {event, detent, engine, requests} = await pairedChart(t, {covers: () => true});
+  engine.strokeSpan = () => 2;
+  detent(365); event('idle'); await flush(); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.equal(requests.length, 2);
+});
+
 test('a mode switch can hide the whole metre line without changing the opening', async t => {
   const {event, detent, engine, overlays, requests, settle, host} = await pairedChart(t, {mobile: true, top: 282, covers: () => true});
   const doc = host.ownerDocument, query = doc.querySelector;

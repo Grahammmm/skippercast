@@ -238,10 +238,9 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
       return;
     }
     if (reading || attempted) return;
-    // Losing service between the first settled phone view and raising Layers
-    // must not require a new download. Never draw on the basis of this hint.
-    // Only a real miss can retry a dropped read or select the checked chart.
-    const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet[data-detent="peek"]');
+    // Layers can already be open at the first idle. Prepare once at either
+    // phone opening. A dropped speculative read still needs a real miss to retry.
+    const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet');
     if (drawn && !prepare && !clearerPrior(area)) return;
     if (cache && current(cache)) {
       const ready = prepared('feet', area);

@@ -340,7 +340,7 @@ function contourLayers(p: Palette, style: NearshoreStyle, fallback: boolean, met
 const CONTOUR_ORDER = [PLACE_LABELS, MPA_FILL];
 
 /** Loading a checked file into MapLibre still takes a worker round trip. Prepare
- * just the two transparent strokes while the phone is at peek. At a real miss
+ * just the two transparent strokes at the first settled phone view. At a miss
  * show them only until the ordinary chart settles. It owns picks and labels. */
 function readyStrokes(e: Engine, palette: () => Palette, data: ContourCollection) {
   const metre = data.set === M_V1;
