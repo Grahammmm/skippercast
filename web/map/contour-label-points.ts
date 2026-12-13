@@ -4,6 +4,7 @@ import type {MapView} from './engine.ts';
 
 type XY = {x: number; y: number};
 export type ScreenRect = {left: number; top: number; right: number; bottom: number};
+export type ScreenCover = ScreenRect & {radius: number};
 export type LabelPoints = {type: 'FeatureCollection'; features: {type: 'Feature'; properties: {depth_ft: number};
   geometry: {type: 'Point'; coordinates: [number, number]}}[]};
 type LonLat = [number, number];
@@ -11,7 +12,8 @@ type Bounds = {west: number; south: number; east: number; north: number};
 type Block = {start: number; end: number; bounds: Bounds};
 type Part = {depth: number; line: readonly LonLat[]; ground: XY[]; blocks: Block[]; bounds: Bounds};
 const HALF_WIDTH = 24, HALF_HEIGHT = 10, MIN_RUN = 44;
-const MAX_PROJECTED_VERTICES = 50_000, MAX_LABELS = 32;
+export const MAX_PROJECTED_VERTICES = 50_000;
+const MAX_LABELS = 32;
 const BLOCK_SEGMENTS = 64, GROUND_PAD = 1e-9;
 const mix = (a: XY, b: XY, t: number): XY => ({x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t});
 
@@ -70,6 +72,82 @@ function clip(a: XY, b: XY, r: ScreenRect): [number, number] | null {
     if (first >= last) return null;
   }
   return [first, last];
+}
+
+// A segment meets a convex panel in at most one interval. At a rounded
+// corner, move the box entry/exit to the corresponding circle intersection.
+function covered(a: XY, b: XY, panel: ScreenCover): [number, number] | null {
+  if (Math.max(a.x, b.x) < panel.left || Math.min(a.x, b.x) > panel.right
+    || Math.max(a.y, b.y) < panel.top || Math.min(a.y, b.y) > panel.bottom) return null;
+  const box = clip(a, b, panel), r = panel.radius;
+  if (!box || !r) return box;
+  const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+  function trim(t: number, sign: number) {
+    const p = mix(a, b, t);
+    const x = p.x - Math.max(panel.left + r, Math.min(panel.right - r, p.x));
+    const y = p.y - Math.max(panel.top + r, Math.min(panel.bottom - r, p.y));
+    const outside = x * x + y * y - r * r;
+    if (outside <= 0) return t;
+    const dot = x * dx + y * dy, d = dot * dot - length2 * outside;
+    if (d <= 0) return NaN;
+    return t + (sign * Math.sqrt(d) - dot) / length2;
+  }
+  const first = Math.max(box[0], trim(box[0], -1)), last = Math.min(box[1], trim(box[1], 1));
+  return first < last ? [first, last] : null;
+}
+
+/** Greatest width or height of a single visible run, in CSS pixels.
+ * A corner sliver can have a long diagonal but little ink on either axis.
+ * Do not add the perimeter of a tiny loop or bridge a gap behind the sheet. */
+export function lineSpan(line: number[][], project: (lon: number, lat: number) => XY, rect: ScreenRect, limit: number,
+  panels: readonly ScreenCover[] = []): number {
+  if (line.length < 2) return 0;
+  let prev: XY | undefined, best = 0;
+  const first = line[0]!, last = line[line.length - 1]!;
+  let wraps = first[0] === last[0] && first[1] === last[1], head: ScreenRect | undefined;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  function gap() {
+    // A loop can start halfway along a visible run. Only its first and
+    // last pieces can join, and only if that shared vertex is exposed.
+    if (wraps && left <= right) head = {left, right, top, bottom};
+    wraps = false;
+    left = top = Infinity; right = bottom = -Infinity;
+  }
+  for (const p of line) {
+    const next = project(p[0]!, p[1]!);
+    if (prev) {
+      const interval = clip(prev, next, rect);
+      if (!interval) gap();
+      else {
+        const end = interval[1];
+        let start = interval[0];
+        if (start > 0) gap();
+        const cuts: [number, number][] = [];
+        for (const panel of panels) {
+          const cut = covered(prev, next, panel);
+          if (cut && cut[1] > start && cut[0] < end) cuts.push(cut);
+        }
+        if (cuts.length > 1) cuts.sort((a, b) => a[0] - b[0]);
+        cuts.push([end, end]);
+        for (const [from, to] of cuts) {
+          if (from > start) {
+            const a = mix(prev, next, start), b = mix(prev, next, from);
+            left = Math.min(left, a.x, b.x); right = Math.max(right, a.x, b.x);
+            top = Math.min(top, a.y, b.y); bottom = Math.max(bottom, a.y, b.y);
+            best = Math.max(best, right - left, bottom - top);
+            if (best >= limit) return limit;
+          }
+          if (to > from) gap();
+          start = Math.max(start, to);
+        }
+        if (end < 1) gap();
+      }
+    }
+    prev = next;
+  }
+  if (head && left <= right) best = Math.max(best,
+    Math.max(head.right, right) - Math.min(head.left, left), Math.max(head.bottom, bottom) - Math.min(head.top, top));
+  return Math.min(best, limit);
 }
 
 /** Inward half-planes of the viewport in the Chart's flat ground projection. */

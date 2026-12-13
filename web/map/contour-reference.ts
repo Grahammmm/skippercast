@@ -2,7 +2,13 @@
 // A style digest can be shared by two generations and both depth units.
 import {chartFilesOf, contourReferenceOf, sameContourPins, type ContourPins} from '../chart-files.ts';
 import type {Engine} from './engine.ts';
+import type {ScreenCover} from './contour-label-points.ts';
+import {NEARSHORE_STYLE} from './nearshore-style.gen.ts';
 import {reliefLook, resolveRelief} from './relief-data.ts';
+
+const label = NEARSHORE_STYLE.typography.contour_label;
+const textHeight = Math.min(...label.size_px.map(([, height]) => height));
+const labelHeight = textHeight + 2 * label.halo_px;
 
 const record = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
 const clear = (o: unknown): o is Record<string, unknown> => record(o) && !('publication_held' in o);
@@ -127,6 +133,24 @@ function destination(host: HTMLElement, area: Rect): Rect | null {
     ? [area[0], [area[1][0], bottom]] : null;
 }
 
+/** The presentation switch and notices cover only part of the opening.
+ * Keep the gaps between them and the water outside their rounded corners. */
+export function chartPanels(host: HTMLElement): ScreenCover[] {
+  const doc = host.ownerDocument, stack = doc.querySelector('.app-presentation');
+  if (!stack) return [];
+  const rect = host.getBoundingClientRect(), panels: ScreenCover[] = [];
+  for (const child of stack.children) {
+    const box = child.getBoundingClientRect();
+    if (!box.width || !box.height) continue;
+    const style = doc.defaultView?.getComputedStyle(child);
+    if (style?.visibility === 'hidden' || style?.opacity === '0') continue;
+    const radius = Math.min(box.width / 2, box.height / 2, parseFloat(style?.borderTopLeftRadius ?? '') || 0);
+    panels.push({left: box.left - rect.left, top: box.top - rect.top, right: box.right - rect.left,
+      bottom: box.bottom - rect.top, radius});
+  }
+  return panels;
+}
+
 /** Keep the real camera, including the padding set before the sheet was raised. */
 export function chartOpening(host: HTMLElement): Rect | null {
   const rect = host.getBoundingClientRect(), doc = host.ownerDocument;
@@ -158,18 +182,43 @@ export function chartOpening(host: HTMLElement): Rect | null {
 export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
   read: (prepare: boolean) => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
   now: () => number, backoff: number, attempt: {retryAt: number; prepared?: boolean},
-  prepared: (form: 'metres' | 'feet', rect: Rect) => boolean | undefined, resume?: T) {
+  prepared: (form: 'metres' | 'feet', rect: Rect) => boolean | undefined, resume?: T,
+  span?: (form: 'metres' | 'feet', rect: Rect, limit: number, panels: readonly ScreenCover[]) => number | undefined) {
   const {view} = engine;
   let closed = false, moving = false, reading = false, settled = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
   let cache: T | null = null, attempted = false, missedArea: Rect | null = null, last = '';
+  let panels: ScreenCover[] = [];
   const strokes = (area: Rect) => ink.some(layer => engine.rendered(layer, area) > 0);
+  // Compare settled, already checked forms only. A cropped loop can break
+  // into flecks even when it spans the text alone. Keep metres once any
+  // run reaches the smallest label height including its halo (16 CSS px).
+  // Below the text height require a prior run at least that tall and twice
+  // as long. Once text fits, nearby short lines can read as a group. Only
+  // switch for a fourfold gain. Never request a chart for this comparison.
+  function clearerPrior(area: Rect): boolean {
+    if (!span || !cache || !current(cache)) return false;
+    const size = span('metres', centres(area), labelHeight, panels);
+    if (size === undefined || size >= labelHeight) return false;
+    // A rendered hit can be entirely behind a panel. Check the outer
+    // half-pixel too: it can still carry a visible antialiased stroke.
+    // With no exposed metre segment, even a short reference beats a blank.
+    if (size === 0 && panels.length) {
+      const edge = span('metres', area, 1, panels);
+      if (edge === undefined) return false;
+      if (edge === 0) return (span('feet', area, 1, panels) ?? 0) > 0;
+    }
+    const need = size < textHeight ? Math.max(textHeight, 2 * size) : 4 * size;
+    return (span('feet', area, need, panels) ?? 0) >= need;
+  }
+  const preferPrior = (area: Rect) => prepared('metres', centres(area)) === false || clearerPrior(area);
   function restore() {
     if (missedArea) { missedArea = null; choose(null); }
   }
   function measure() {
     if (closed || moving || !settled || view.busy()) return;
     const exposed = chartOpening(host);
+    panels = exposed && cache && current(cache) ? chartPanels(host) : [];
     let area = exposed, sliding = false;
     if (exposed && cache && current(cache)) {
       const end = destination(host, exposed);
@@ -177,15 +226,16 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
       // Get ahead of the sliding cover only when the checked reference reaches
       // the destination. While lowering leave visible strokes in place.
       if (end && contains(end, exposed) && missedArea && strokes(exposed)) return;
-      if (end && prepared('feet', end) && (contains(exposed, end) || prepared('metres', centres(end)) === false)) area = end;
+      if (end && prepared('feet', end) && (contains(exposed, end) || preferPrior(end))) area = end;
     }
-    const key = JSON.stringify(area);
-    if (key !== last) {
+    const key = JSON.stringify([area, panels]);
+    const changed = key !== last;
+    if (changed) {
       last = key;
       // The two checked forms can answer a question about geometry without
       // removing the working chart. This includes re-enabling while raised.
       // An unready source is unknown, so keep the normal primary-first rule.
-      if (missedArea && area && !contains(missedArea, area) && prepared('metres', centres(area)) === false)
+      if (missedArea && area && !contains(missedArea, area) && preferPrior(area))
         missedArea = area;
       // A transition can end before the sheet finishes moving. If metres
       // missed the larger opening, they cannot gain ink inside a subset of it.
@@ -198,15 +248,15 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     if (!area) return;
     const drawn = strokes(missedArea ? area : centres(area));
     if (missedArea) {
-      if (!drawn || !cache || !current(cache)) restore();
+      // A smaller opening can cover the longer prior line and leave flecks on both charts.
+      if (!drawn || !cache || !current(cache) || (changed && prepared('metres', centres(area)) && !clearerPrior(area))) restore();
       return;
     }
     if (reading || attempted) return;
-    // Losing service between the first settled phone view and raising Layers
-    // must not require a new download. Never draw on the basis of this hint.
-    // Only a real miss can retry a dropped read or select the checked chart.
-    const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet[data-detent="peek"]');
-    if (drawn && !prepare) return;
+    // Layers can already be open at the first idle. Prepare once at either
+    // phone opening. A dropped speculative read still needs a real miss to retry.
+    const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet');
+    if (drawn && !prepare && !clearerPrior(area)) return;
     if (cache && current(cache)) {
       const ready = prepared('feet', area);
       if (ready === false) return;
@@ -248,7 +298,8 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   if (resume && current(resume)) {
     cache = resume;
     const area = chartOpening(host);
-    if (area && prepared('metres', centres(area)) === false && prepared('feet', area)) {
+    panels = chartPanels(host);
+    if (area && preferPrior(area) && prepared('feet', area)) {
       attempted = true; missedArea = area; choose(cache);
     }
   }
@@ -258,6 +309,11 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   for (const element of doc.querySelectorAll(covers)) {
     resize?.observe(element);
     attributes?.observe(element, {attributes: true, attributeFilter: ['class', 'data-detent', 'style']});
+  }
+  const stack = doc.querySelector('.app-presentation');
+  if (stack) {
+    resize?.observe(stack);
+    attributes?.observe(stack, {subtree: true, childList: true, characterData: true});
   }
   doc.addEventListener('transitionrun', measure);
   doc.addEventListener('transitioncancel', measure);

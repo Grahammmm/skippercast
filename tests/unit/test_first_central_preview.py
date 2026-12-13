@@ -91,6 +91,20 @@ def test_replace_keeps_a_served_contour_pointer_as_lineage(packet):
         'generation', 'release_sha256', 'envelope_sha256', 'sha256', 'style')}
 
 
+def test_paired_pointer_spends_no_startup_bytes_on_indentation(packet):
+    root, env, pin = packet
+    prior = _served(root.name, contours='8' * 64)
+    pointer, _ = producer.verified_inputs(env, root.name, pin, prior, replace=True)
+    ordinary = producer.pointer_json(pointer, retain_previous=False)
+    paired = producer.pointer_json(pointer, retain_previous=True)
+    assert ordinary == json.dumps(pointer, sort_keys=True, indent=2) + '\n'
+    assert paired == json.dumps(pointer, sort_keys=True, separators=(',', ':')) + '\n'
+    assert len(paired.encode()) < len(ordinary.encode())
+    assert producer.package.decode_document(paired.encode()) == json.loads(ordinary) == pointer
+    assert producer.pointer_json(dict(reversed(pointer.items())), retain_previous=True) == paired
+    assert producer.pointer_json(pointer, retain_previous=False) == ordinary
+
+
 @pytest.mark.parametrize('served', [None, _served('crescent-city'), _served('other-coast', contours='8' * 64)])
 def test_replace_refuses_without_served_contours_of_this_region(packet, served):
     root, env, pin = packet

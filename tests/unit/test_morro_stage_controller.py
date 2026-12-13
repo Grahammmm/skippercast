@@ -124,6 +124,7 @@ def test_guards_run_from_the_controller_before_dependencies_build_or_any_credent
              step('Plan the isolated stage config'), step("Render the candidate's /sources credits"),
              step('Feed the /sources overlay into the build input'), step('Install locked web dependencies'),
              step('Build Worker and fingerprinted site'), step('Re-plan after the build'),
+             step('Install locked Wrangler'),
              step('Create the stage bucket'), step('Copy the candidate'), step('Copy the public basemap'),
              step('Place the checked stage config'),
              step('Deploy the stage Worker only'), step('Require the preview to serve exactly')]
