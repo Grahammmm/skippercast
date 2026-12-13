@@ -337,6 +337,67 @@ function contourLayers(p: Palette, style: NearshoreStyle, fallback: boolean, met
   ] as MapLibre.LayerSpecification[];
 }
 
+const CONTOUR_ORDER = [PLACE_LABELS, MPA_FILL];
+
+/** Loading a checked file into MapLibre still takes a worker round trip. Prepare
+ * just the two transparent strokes while the phone is at peek. At a real miss
+ * show them only until the ordinary chart settles. It owns picks and labels. */
+function readyStrokes(e: Engine, palette: () => Palette, data: ContourCollection) {
+  const metre = data.set === M_V1;
+  const name = metre ? 'depth-metre-strokes' : 'depth-reference-strokes';
+  const level = () => Math.floor(camera.peek()?.zoom ?? 0);
+  let zoom = level();
+  const source = {type: 'geojson', data: contoursAt(data, zoom)} as MapLibre.SourceSpecification;
+  let open = true, ready = false;
+  let active: Overlay | undefined;
+  function style(p: Palette, enabled: boolean, standby: boolean) {
+    return contourLayers(p, NEARSHORE_STYLE, !metre, metre).flatMap((l): MapLibre.LayerSpecification[] => {
+      if (l.type !== 'line' || (l.id !== DEPTH_LINE && l.id !== DEPTH_LINE_INDEX)) return standby ? [] : [l];
+      return [{...l, ...standby ? {id: name + '-' + l.id, source: name} : {},
+        paint: {...l.paint, 'line-opacity-transition': {duration: 0}, ...enabled ? {} : {'line-opacity': 0}}}];
+    });
+  }
+  function place(enabled: boolean, foreground?: Overlay) {
+    const paint = (p: Palette) => style(p, enabled, !foreground);
+    e.setOverlay(foreground ? REGISTRY_ID : name, {sources: foreground?.sources ?? {[name]: source},
+      layers: paint(palette()), syncLineOpacity: true, themePaint: p => paintEdits(paint(p))}, CONTOUR_ORDER);
+  }
+  function hide() {
+    if (active) {
+      place(true, active);
+      place(false);
+    }
+    active = undefined;
+  }
+  place(false);
+  return {
+    covers(area: [[number, number], [number, number]]) {
+      if (!open || !ready || zoom !== level()) return;
+      return [DEPTH_LINE, DEPTH_LINE_INDEX].some(id => e.rendered(name + '-' + id, area) > 0);
+    },
+    show(engine: Engine, foreground: Overlay) {
+      if (!open || engine !== e || zoom !== level()) return;
+      active = foreground;
+      place(true);
+      place(false, foreground);
+      return hide;
+    },
+    settle() {
+      hide();
+      if (!open) return;
+      ready = zoom === level();
+      if (!ready) {
+        zoom = level();
+        e.setData(name, contoursAt(data, zoom) as never);
+      }
+    },
+    close() {
+      open = false; active = undefined;
+      e.setOverlay(name, null);
+    },
+  };
+}
+
 /** What a contour run's provenance adds to its card, and the card's reading for each unresolved reason (EC6). */
 const PROVENANCE_READING = new Map([
   ['filled', ' Dashed: a small gap here was filled with the shallowest neighbouring depth; not measured at this spot.'],
@@ -471,6 +532,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
   type Attempt = {retryAt: number; pinned?: unknown; sawAdjacent?: boolean; result?: Promise<ContourAssessment | null>; verified?: {doc: unknown; expires: string}};
   const readings = new WeakMap<Loaded, Attempt>();
   const previous = signal<{primary: Loaded; result: ContourAssessment} | null>(null);
+  const staged = new WeakMap<ContourCollection, ReturnType<typeof readyStrokes>>();
   const active = computed(() => {
     const primary = loaded.value, other = previous.value;
     return primary && other?.primary === primary ? {...primary, result: other.result} : primary;
@@ -654,15 +716,24 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       // No pier vector layer is delivered in this batch, so no pier window qualifies.
       const visible = data.set ? contoursAt(data, tier.value) : data;
       // § 9 draw order: above the water temperature, chlorophyll and swell fields, under the basemap's place labels (the kit's top slot) and the protected areas.
+      let hidePrepared: (() => void) | undefined;
       if (!drawn || e !== drawnOn || lastSet !== data.set) {
         // A different set is a different file: install it afresh.
         if (drawn && e === drawnOn) e.setOverlay(REGISTRY_ID, null);
-        e.setOverlay(REGISTRY_ID, contoursOverlay(palette(), visible), [PLACE_LABELS, MPA_FILL]);
+        const overlay = contoursOverlay(palette(), visible);
+        hidePrepared = staged.get(data)?.show(e, overlay);
+        if (!hidePrepared) e.setOverlay(REGISTRY_ID, overlay, CONTOUR_ORDER);
         lastSet = data.set;
       }
-      e.setData(DEPTH_CONTOURS_SOURCE, visible as never);
+      // A newly mounted foreground has the exact same projection as its
+      // prepared strokes. Avoid sending it to the map worker twice.
+      if (!hidePrepared) e.setData(DEPTH_CONTOURS_SOURCE, visible as never);
       drawn = true; drawnOn = e;
-      if (host?.getBoundingClientRect && data.set === FT_V3) return watchLabelPoints(e, host, visible);
+      if (host?.getBoundingClientRect && data.set === FT_V3) {
+        const labels = watchLabelPoints(e, host, visible);
+        return () => { hidePrepared?.(); labels(); };
+      }
+      return hidePrepared;
     }),
     // The primary owns the lifetime of its reference. A late completion from another region, form,
     // generation or disabled layer cannot change paint, the legend or a mark.
@@ -697,13 +768,34 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
         attempt.pinned = undefined;
         return attempt.verified ? result : null;
       };
-      return watchReference<ContourAssessment>(e, host, [DEPTH_LINE, DEPTH_LINE_INDEX], prepare => {
+      let open = true;
+      const documents: ContourCollection[] = [];
+      const metres = primary.result.data;
+      const current = (result: ContourAssessment) => {
+        const date = day();
+        return !!expires && date <= expires && !!result.expires && date <= result.expires;
+      };
+      // Put the ordinary strokes back before the idle observer tests the visible opening.
+      const finish = e.view.on('idle', () => documents.forEach(data => staged.get(data)?.settle()));
+      const stop = watchReference<ContourAssessment>(e, host, [DEPTH_LINE, DEPTH_LINE_INDEX], prepare => {
         attempt.result ??= read(prepare).catch(error => { delete attempt.result; throw error; });
-        return attempt.result;
-      }, result => { previous.value = result ? {primary, result} : null; }, result => {
-        const day = new Date(now()).toISOString().slice(0, 10);
-        return !!expires && day <= expires && !!result.expires && day <= result.expires;
-      }, now, CONTOUR_RETRY_MS, attempt);
+        return attempt.result.then(result => {
+          if (open && result?.data && current(result) && !documents.length &&
+              (prepare || host.ownerDocument.querySelector('.app-sheet'))) {
+            documents.push(metres, result.data);
+            for (const data of documents) staged.set(data, readyStrokes(e, palette, data));
+          }
+          return result;
+        });
+      }, result => { previous.value = result ? {primary, result} : null; }, current, now, CONTOUR_RETRY_MS, attempt,
+        (form, area) => {
+          const data = form === 'metres' ? metres : documents[1];
+          return data && staged.get(data)?.covers(area);
+        });
+      return () => {
+        open = false; finish(); stop();
+        for (const data of documents) { staged.get(data)?.close(); staged.delete(data); }
+      };
     }),
     // Diagnostics only (the count is a rendered-feature query): what a click can pick, as MapLibre last drew it.
     effect(() => {

@@ -92,6 +92,8 @@ export interface MapView {
 export interface Overlay extends Provider {
   readonly sources: Readonly<Record<string, MapLibre.SourceSpecification>>;
   readonly layers: readonly MapLibre.LayerSpecification[];
+  /** For an immediate line handoff, apply the supplied opacity even on retained layers without a theme observer. */
+  readonly syncLineOpacity?: boolean;
   readonly pattern?: {readonly id: string; readonly image: ImageData; readonly pixelRatio: number};
   readonly control?: HTMLElement;
   /** Open-water fallback, after the existing Chart pick and its waypoint handling. */
@@ -382,6 +384,8 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
       // A kept layer follows its new layout (a label's text after a language change); paint is restyled below.
       const was = old?.layers.find(o => o.id === l.id);
       if (was) relayout(l.id, (was as {layout?: Layout}).layout, (l as {layout?: Layout}).layout);
+      if (!palette && overlay?.syncLineOpacity && l.type === 'line' && l.paint?.['line-opacity'] !== undefined)
+        map.setPaintProperty(l.id, 'line-opacity', l.paint['line-opacity']);
     }
     if (palette && overlay?.themePaint) restyle(restylable, palette, [{themePaint: overlay.themePaint.bind(overlay)}]);
     if (old?.control !== overlay?.control) {
