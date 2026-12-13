@@ -85,6 +85,18 @@ test('review uses the exact public stage, pinned candidate and incident camera',
   assert.equal(target(args).stage, origin);
 });
 
+test('regions whose default camera shows no metre line get a fixed view with a line in both charts', () => {
+  for (const [name, view] of [['santa-monica-palos-verdes', '33.88014,-118.61823,16'],
+    ['trinidad-klamath', '41.02411,-124.19778,16']]) {
+    const stage = `https://skippercast-central-${name}-stage.g4651.workers.dev`;
+    assert.equal(target([name, stage, head, pointer]).view, view);
+    assert.equal(target([name, stage, head, pointer, '35,-121,17']).view, '35,-121,17');
+  }
+  // Regions without an entry still fall back to camera() on the prior chart.
+  const crescent = 'https://skippercast-central-crescent-city-stage.g4651.workers.dev';
+  assert.equal(target(['crescent-city', crescent, head, pointer]).view, undefined);
+});
+
 test('a default comparison starts at a real depth line eligible for the requested zoom', () => {
   const features = [{properties: {kind: 'contour', minzoom: 8, maxzoom: 11},
     geometry: {type: 'LineString', coordinates: [[-121, 35], [-121.1, 35.2]]}}];
