@@ -796,7 +796,7 @@ def test_workflow_is_manual_from_protected_main_with_a_region_input():
             assert clause in job['if']
         assert job['env']['REGION'] == '${{ inputs.region }}'
     assert WORKFLOW['jobs']['preview']['environment'] == 'central-stage-preview'
-    assert not {'STAGE_WORKER', 'STAGE_BUCKET'} & WORKFLOW['env'].keys()
+    assert not {'STAGE_WORKER', 'STAGE_BUCKET'} & WORKFLOW.get('env', {}).keys()
     assert WORKFLOW['concurrency'] == {
         'group': 'central-stage-preview-${{ inputs.region }}', 'cancel-in-progress': False,
     }
@@ -992,6 +992,28 @@ def test_workflow_matches_the_reviewed_morro_preview_apart_from_the_region():
 
 
 CONTROLLER_CALL = re.compile(r'python3 -I "\$CONTROLLER/(scripts/relief/[a-z_]+\.py)" ([a-z-]+)')
+
+
+@pytest.mark.parametrize('workflow, text', [(WORKFLOW, WORKFLOW_TEXT), (MORRO, MORRO_TEXT)], ids=['central', 'morro'])
+def test_wrangler_is_the_controllers_locked_cli_installed_before_any_credential(workflow, text):
+    # Contract: every Wrangler call in the token-holding preview job runs the CLI locked in the controller's
+    # scripts/deploy-tools, installed credential-free. Bug caught: `npx --yes wrangler@x` resolves the CLI and
+    # its dependencies at run time, outside any lock or OSV review, in a job that holds the Cloudflare token.
+    assert 'npx' not in text and 'WRANGLER' not in workflow.get('env', {})
+    steps = workflow['jobs']['preview']['steps']
+    checkout = next(s for s in steps if s.get('with', {}).get('path') == '.preview-controller')
+    assert checkout['with']['ref'] == '${{ github.workflow_sha }}'
+    assert 'scripts/deploy-tools/' in checkout['with']['sparse-checkout'].split()
+    install = step(steps, 'Install locked Wrangler')
+    assert steps[install]['run'] == 'bash "$CONTROLLER/scripts/deploy-tools/install.sh"'
+    assert set(steps[install]) == {'name', 'run'}
+    # Before the install only a guard learns whether each secret is set; no value reaches a step.
+    early = [s['env'] for i, s in enumerate(steps) if i < install and 'secrets.' in json.dumps(s.get('env', {}))]
+    assert len(early) == 1 and all(value.endswith("!= '' }}") for value in early[0].values())
+    callers = [i for i, s in enumerate(steps) if '$WRANGLER' in s.get('run', '')]
+    assert callers == [step(steps, 'Create the stage bucket'), step(steps, 'Deploy the stage Worker only')]
+    assert min(callers) > install > step(steps, 'Build Worker and fingerprinted site')
+    assert 'wrangler' not in json.dumps(workflow['jobs']['fetch']).lower().replace('wrangler_config', '')
 
 
 @pytest.mark.parametrize('workflow', [WORKFLOW, MORRO], ids=['central', 'morro'])

@@ -1,16 +1,20 @@
-// Read-only visual aid for an independent reviewer. Use the installed main checkout.
+// The attended operator collects public views from installed main for a read-only reviewer.
 // Fetch only public map assets. Disconnect each phone before opening Layers.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdtempSync, writeFileSync} from 'node:fs';
-import {getPriority, homedir, tmpdir} from 'node:os';
+import {closeSync, constants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync,
+  readdirSync, writeFileSync} from 'node:fs';
+import {getPriority, homedir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium} from '@playwright/test';
 
 const live = 'https://skippercast.com';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const profiles = [['first', 390, 844], ['boat', 390, 844], ['boat', 412, 915],
+  ['boat', 360, 740], ['desktop', 1600, 1050]];
+const readerPath = /^\/assets\/depth-contours\.[a-f0-9]{10}\.js$/;
 
 // Public chart regression views. These include a return to the previous chart under Layers.
 const regression = new Map([
@@ -19,6 +23,10 @@ const regression = new Map([
   ['point-arena-bodega', '38.78299,-123.65524,16.79'],
   ['humboldt-bay-cape-mendocino', '40.74205,-124.44626,18'],
   ['monterey-point-sur', '36.43123,-121.91940,16.44'],
+  // The default camera() view has no metre line in the phone map area for these two regions.
+  // These views show a line in both charts: 280 ft / 85 m and 110 ft / 35 m.
+  ['santa-monica-palos-verdes', '33.88014,-118.61823,16'],
+  ['trinidad-klamath', '41.02411,-124.19778,16'],
 ]);
 
 export function target([region, stage, head, pointer, view, ...extra]) {
@@ -83,6 +91,39 @@ export function checkPair(region, pointer, before, after) {
   return offer;
 }
 
+function requiredFiles(files, desktop) {
+  return [...files].filter(path => !path.endsWith('-overview.geojson') &&
+    (!desktop || !path.endsWith('/depth-reference.geojson')));
+}
+
+function checkUI(ui, profile, state, region, view) {
+  const desktop = profile === 'desktop';
+  assert.ok(ui.visible === true && ui.online === desktop && ui.region === region, 'wrong page state');
+  const position = ui.camera?.split(',').map(Number);
+  assert.ok(position?.length === 3 && view.split(',').every((s, i) => Math.abs(+s - position[i]) < .00002),
+    'camera moved');
+  if (desktop) assert.equal(ui.dialog, false, 'dismiss the desktop introduction');
+  else {
+    // First has the profile picker inside its collapsed sheet. Boat has already selected a profile.
+    assert.equal(ui.dialog, profile === 'first' && state !== 'layers', 'unexpected profile picker');
+    assert.ok(Number.isFinite(ui.top) && Number.isFinite(ui.bottom), 'missing chart bounds');
+    if (state !== 'layers') assert.ok(ui.top < ui.bottom, 'no visible chart');
+    assert.equal(ui.detent, state === 'layers' ? 'half' : 'peek');
+    if (state === 'layers') assert.equal(ui.depth, 'true');
+  }
+}
+
+function opening(rows) {
+  assert.ok(rows[1].ui.bottom < rows[0].ui.bottom && Math.abs(rows[0].ui.bottom - rows[2].ui.bottom) < 1);
+  return rows[1].ui.bottom > rows[1].ui.top;
+}
+
+function checkOpenings(width, openings) {
+  // The smallest supplemental phone can already be fully covered on production.
+  if (width !== 360) assert.ok(openings[0], 'choose a visible control');
+  assert.ok(!openings[0] || openings[1], 'Layers newly covers the entire chart');
+}
+
 async function capture(browser, folder, site, origin, files, region, view, profile, width, height) {
   const desktop = profile === 'desktop';
   const ctx = await browser.newContext({viewport: {width, height}, locale: 'en-US', isMobile: !desktop,
@@ -96,7 +137,7 @@ async function capture(browser, folder, site, origin, files, region, view, profi
     page.on('response', response => {
       const url = new URL(response.url());
       if (url.origin !== origin) return;
-      if (/^\/assets\/depth-contours\.[a-f0-9]{10}\.js$/.test(url.pathname)) {
+      if (readerPath.test(url.pathname)) {
         checks.push(response.body().then(bytes => {
           if (response.status() !== 200) errors++;
           else readers.add(sha(bytes));
@@ -128,8 +169,7 @@ async function capture(browser, folder, site, origin, files, region, view, profi
     await page.evaluate(() => document.fonts.ready.then(() => true));
     // watchReference preloads both forms on phones. Desktop requests the second only on a miss.
     // Check its bytes whenever it does. compare() always checks them against the public prior.
-    const required = [...files.keys()].filter(path => !path.endsWith('-overview.geojson') &&
-      (!desktop || !path.endsWith('/depth-reference.geojson')));
+    const required = requiredFiles(files.keys(), desktop);
     for (let i = 0; i < 100 && !required.every(path => seen.has(path)); i++) await page.waitForTimeout(100);
     assert.ok(required.every(path => seen.has(path)), 'chart did not request the checked files');
     await page.waitForTimeout(1100);
@@ -150,19 +190,7 @@ async function capture(browser, folder, site, origin, files, region, view, profi
         depth: [...document.querySelectorAll('.ui-rail-toggle')].find(el => el.textContent.includes('Depth lines'))
           ?.getAttribute('aria-pressed'),
       }));
-      assert.ok(ui.visible && ui.online === desktop && ui.region === region, 'wrong page state');
-      const position = ui.camera?.split(',').map(Number);
-      assert.ok(position?.length === 3 && view.split(',').every((s, i) => Math.abs(+s - position[i]) < .00002),
-        'camera moved');
-      if (desktop) assert.ok(!ui.dialog, 'dismiss the desktop introduction');
-      else {
-        // First has the profile picker inside its collapsed sheet. Boat has already selected a profile.
-        assert.equal(ui.dialog, profile === 'first' && state !== 'layers', 'unexpected profile picker');
-        assert.ok(Number.isFinite(ui.top) && Number.isFinite(ui.bottom), 'missing chart bounds');
-        if (state !== 'layers') assert.ok(ui.top < ui.bottom, 'no visible chart');
-        assert.equal(ui.detent, state === 'layers' ? 'half' : 'peek');
-        if (state === 'layers') assert.equal(ui.depth, 'true');
-      }
+      checkUI(ui, profile, state, region, view);
       const file = `${profile}-${width}-${state}-${site}.png`;
       const bytes = await page.screenshot({animations: 'disabled'});
       writeFileSync(join(folder, file), bytes, {flag: 'wx', mode: 0o600});
@@ -175,7 +203,6 @@ async function capture(browser, folder, site, origin, files, region, view, profi
       await shot('layers');
       await layers.click();
       await shot('return');
-      assert.ok(rows[1].ui.bottom < rows[0].ui.bottom && Math.abs(rows[0].ui.bottom - rows[2].ui.bottom) < 1);
     }
     await Promise.all(checks);
     assert.equal(errors, 0, 'page error or changed response');
@@ -184,7 +211,63 @@ async function capture(browser, folder, site, origin, files, region, view, profi
   } finally { await ctx.close(); }
 }
 
-async function compare({region, stage, head, pointer, view}) {
+// Only read regular, private files with names derived here, never paths from a manifest.
+function privateBytes(folder, file, limit) {
+  const fd = openSync(join(folder, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    assert.ok(stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid() &&
+      !(stat.mode & 0o077) && stat.size <= limit, 'expected a private collector file');
+    return readFileSync(fd);
+  } finally { closeSync(fd); }
+}
+
+export function verifyViews(folder, expected) {
+  assert.match(folder, /^\/tmp\/review-chart-[a-zA-Z0-9]{6}$/);
+  const info = lstatSync(folder);
+  assert.ok(info.isDirectory() && info.uid === process.getuid() && !(info.mode & 0o077), 'private chart directory');
+  const manifest = privateBytes(folder, 'views.json', 128 * 1024);
+  const {images, baseline, ...inputs} = JSON.parse(manifest);
+  // Parallel releases may advance production. All chart bytes and both actual readers must still match.
+  assert.match(baseline, /^[a-f0-9]{40}$/);
+  assert.deepEqual(inputs, expected, 'chart inputs or reader changed');
+  assert.ok(Array.isArray(images));
+  const names = ['views.json'];
+  for (const [profile, width, height] of profiles) {
+    const desktop = profile === 'desktop', openings = [];
+    for (const site of ['live', 'preview']) {
+      const rows = [], paths = Object.keys(inputs[site]);
+      for (const state of desktop ? ['chart'] : ['chart', 'layers', 'return']) {
+        const file = `${profile}-${width}-${state}-${site}.png`;
+        const row = images[names.length - 1];
+        assert.equal(row?.file, file, 'missing or misplaced chart view');
+        names.push(file);
+        checkUI(row.ui, profile, state, inputs.region, inputs.view);
+        assert.ok(Array.isArray(row.verified) && row.verified.every(path => paths.includes(path)) &&
+          requiredFiles(paths, desktop).every(path => row.verified.includes(path)), 'unchecked chart response');
+        const bytes = privateBytes(folder, file, 12 * 1024 * 1024);
+        assert.equal(sha(bytes), row.sha256, 'screenshot changed');
+        assert.equal(bytes.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
+        assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height]);
+        rows.push(row);
+      }
+      if (!desktop) openings.push(opening(rows));
+    }
+    if (!desktop) checkOpenings(width, openings);
+  }
+  assert.equal(images.length, names.length - 1);
+  assert.deepEqual(readdirSync(folder).sort(), names.sort());
+  return sha(manifest);
+}
+
+async function reader(origin) {
+  const files = JSON.parse(await read(origin + '/precache.json')).v2.assets;
+  const paths = files.filter(path => typeof path === 'string' && readerPath.test(path));
+  assert.equal(paths.length, 1, 'identify current chart reader');
+  return sha(await read(origin + paths[0]));
+}
+
+async function compare({region, stage, head, pointer, view}, verify) {
   const commit = async origin => JSON.parse(await read(origin + '/deploy.json')).commit;
   const baseline = await commit(live);
   assert.match(baseline, /^[a-f0-9]{40}$/);
@@ -199,33 +282,38 @@ async function compare({region, stage, head, pointer, view}) {
   const offer = checkPair(region, pointer, before, after);
   const pins = offer.contour_reference;
   view ??= camera(JSON.parse(before.get(primary)), offer.map.center);
-  const folder = mkdtempSync(join(tmpdir(), 'review-chart-'));
+  const hashes = files => Object.fromEntries([...files].map(([path, raw]) => [path, sha(raw)]));
+  const inputs = {region, stage, head, pointer, pins, view, live: hashes(before), preview: hashes(after)};
+  const stable = async () => {
+    assert.equal(await commit(stage), head, 'preview moved');
+    assert.equal(await commit(live), baseline, 'production moved');
+  };
+  if (verify !== undefined) {
+    const readers = {live: await reader(live), preview: await reader(stage)};
+    const digest = verifyViews(verify, {...inputs, readers});
+    await stable();
+    console.log(digest);
+    return;
+  }
+  const folder = mkdtempSync('/tmp/review-chart-');
   const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     '--disable-background-networking']});
-  const hashes = files => Object.fromEntries([...files].map(([path, raw]) => [path, sha(raw)]));
-  const evidence = {region, stage, head, baseline, pointer, pins, view, live: hashes(before),
-    preview: hashes(after), readers: {}, images: []};
+  const evidence = {...inputs, baseline, readers: {}, images: []};
   try {
-    for (const [profile, width, height] of [['first', 390, 844], ['boat', 390, 844], ['boat', 412, 915],
-      ['boat', 360, 740], ['desktop', 1600, 1050]]) {
+    for (const [profile, width, height] of profiles) {
       const openings = [];
       for (const [site, origin, files] of [['live', live, before], ['preview', stage, after]]) {
         const {rows, reader} = await capture(browser, folder, site, origin, files, region, view, profile, width, height);
         evidence.readers[site] ??= reader;
         assert.equal(reader, evidence.readers[site], 'reader changed between devices');
-        if (rows.length === 3) openings.push(rows[1].ui.bottom > rows[1].ui.top);
+        if (rows.length === 3) openings.push(opening(rows));
         evidence.images.push(...rows);
       }
-      // The smallest supplemental phone can already be fully covered on production.
-      if (openings.length) {
-        if (width !== 360) assert.ok(openings[0], 'choose a visible control');
-        assert.ok(!openings[0] || openings[1], 'Layers newly covers the entire chart');
-      }
+      if (openings.length) checkOpenings(width, openings);
       console.log(profile, width, height, view, openings[0] === false ? 'control covered, no line evidence' : '');
     }
   } finally { await browser.close(); }
-  assert.equal(await commit(stage), head, 'preview moved');
-  assert.equal(await commit(live), baseline, 'production moved');
+  await stable();
   if (evidence.readers.live !== evidence.readers.preview) {
     console.log('The two sites use different depth readers. Record both hashes. These views do not test the same code.');
   }
@@ -233,12 +321,24 @@ async function compare({region, stage, head, pointer, view}) {
   console.log('Inspect the live and preview screenshots in', folder);
 }
 
+// Release capture waits on the region's own mapgate admission, so a releasable region does not
+// queue behind another region's waiter (plain --peek WAITs for any releasable waiter).
+export function gateArgs(work, region) {
+  assert.match(region, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  return ['-B', join(work, 'scratch/sc-map-goal/mapgate.py'), '--peek', '--region', region];
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = target(process.argv.slice(2));
-  if (process.env.MAPRUN !== '1') {
+  const verify = process.argv[2] === '--verify';
+  const args = target(process.argv.slice(verify ? 4 : 2));
+  if (verify) {
+    // Read-only verification never launches a browser or creates files.
+    assert.equal(process.argv.length, 8);
+    await compare(args, process.argv[3]);
+  } else if (process.env.MAPRUN !== '1') {
     const work = join(homedir(), 'agent-work');
     assert.ok(!existsSync(join(work, 'modes/LOCAL-QUEUE-STOP')), 'local queue stopped');
-    const gate = spawnSync('python3', ['-B', join(work, 'scratch/sc-map-goal/mapgate.py'), '--peek'],
+    const gate = spawnSync('python3', gateArgs(work, args.region),
       {encoding: 'utf8', timeout: 15000});
     if (gate.status !== 0 || !gate.stdout.startsWith('START ')) {
       console.error('Wait for mapgate START. No screenshots taken.');
