@@ -263,7 +263,18 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
     assert expected[0][2] != expected[1][2]
     for args, data, origin in expected:
         assert op.preview(args, data, pointer) == origin
-        assert f'Stage: {origin}/map?region={args.region}&layers=seafloor' in op.review_request(args, data, pointer, origin)[1]
+        title, body, verdict = op.review_request(args, data, pointer, origin)
+        assert f'Stage: {origin}/map?region={args.region}&layers=seafloor' in body
+        command = (f'node scripts/relief/review-chart.mjs {args.region} {origin} {args.head} '
+                   f'{hashlib.sha256(data).hexdigest()}')
+        if args.preview_run == 2:  # the paired replacement
+            assert command in body and 'inspect' in body and 'offline' in body
+            previous = body.replace(command, 'instructions for different inputs')
+            stale = dict(id='t_f00d', assignee=op.REVIEWER, title=title, body=previous, status='running')
+            with pytest.raises(op.Refusal, match='does not bind'):
+                op.authenticate(dict(task=stale, runs=[]), title, body, verdict)
+        else:
+            assert 'review-chart.mjs' not in body
 
     args, data, origin = expected[1]
     site = 'Morro' if replacement == 'morro-bay' else 'Central'
