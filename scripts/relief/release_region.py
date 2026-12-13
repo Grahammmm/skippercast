@@ -247,6 +247,36 @@ def contour_lines(args, pointer):
             '(scripts/relief/central_preview_assets.py); any other difference is a finding.\n')
 
 
+def chart_levels(args):
+    """R8 line naming the shipped line levels: a wider metre step draws fewer lines than feet by design."""
+    def levels(name, key):
+        doc = json.loads(blob(args.head, f'dist/regions/{args.region}/{name}'))
+        values = {row['properties'][key] for row in doc['features'] if key in (row.get('properties') or {})}
+        require(values, f'{name} at the candidate has no {key} lines')
+        return ', '.join(format(value, 'g') for value in sorted(values))
+
+    return (f'Line levels in the shipped files (release_region.py read them from dist/ at the candidate): metre chart '
+            f'{levels("depth-contours.geojson", "depth_m")} m; retained feet chart '
+            f'{levels("depth-reference.geojson", "depth_ft")} ft. Where the metre steps are wider than the feet steps '
+            '(e.g. 5 m = 16.4 ft against 10 ft), the metre chart draws fewer lines at the same camera; that is the '
+            'reviewed level set, not a loss. A loss is a camera where the shipped metre data has a line in view and '
+            'the preview image draws none, or a view that is inked live and blank in the preview.\n')
+
+
+def chain_lines(args, origin, envelope, tag, reference):
+    """R8 lines with the chain facts this script verified read-only; the reviewer is read-only too."""
+    draft = tag.replace('relief-', 'relief-preview-', 1)
+    rows = '\n'.join('\t'.join(map(str, row)) for row in sorted(reference))
+    return (f'Chain (release_region.py checked read-only when filed and again before publication): {envelope} '
+            f'(SHA-256 {hashlib.sha256(envelope.read_bytes()).hexdigest()}) verifies every layer and QA pin and names '
+            f'the envelope and release SHA-256 of this pointer; the local release inventory equals the hosted draft '
+            f'release {draft}: {len(reference)} assets, SHA-256 {hashlib.sha256(rows.encode()).hexdigest()} of the '
+            f'sorted name<TAB>size<TAB>digest lines (gh release view {draft} -R {REPO} --json assets). '
+            f'{origin}/deploy.json named commit {args.head} before and after the served pointer, region.json and '
+            'chart files were read, and each equals its dist/ blob at the candidate. Re-derive any of these read-only; '
+            'a mismatch is a finding.\n')
+
+
 def chart_instructions(args, pointer, origin, pin):
     """The writer collects images. Only the independent reviewer can evaluate them."""
     folder = getattr(args, 'chart_views', None)
@@ -270,7 +300,7 @@ def chart_instructions(args, pointer, origin, pin):
     except Refusal:
         raise Refusal('cannot verify chart views against current live and preview inputs; inspect before retrying') from None
     require(re.fullmatch('[a-f0-9]{64}', digest), 'missing verified chart manifest digest')
-    return (
+    return chart_levels(args) + (
         f'Read-only evidence collected by the attended operator using review-chart.mjs: {folder}/views.json '
         f'(SHA-256 {digest}). Verify this digest and every PNG hash. Open and inspect all 26 images in that '
         'directory with a read-only image viewer. Compare live and preview at the same camera for First and Boat '
@@ -281,7 +311,7 @@ def chart_instructions(args, pointer, origin, pin):
     )
 
 
-def review_request(args, pointer_bytes, pointer, origin, contours=''):
+def review_request(args, pointer_bytes, pointer, origin, contours='', chain=''):
     pin = hashlib.sha256(pointer_bytes).hexdigest()
     envelope = pointer['envelope_sha256']
     title = f'[R8] {args.region} #{args.pr} @{args.head} run {args.preview_run}'
@@ -297,7 +327,7 @@ def review_request(args, pointer_bytes, pointer, origin, contours=''):
         f'Candidate: {args.head}\nPointer SHA-256: {pin}\nEnvelope SHA-256: {envelope}\n'
         f'Preview: {WEB}/actions/runs/{args.preview_run}\nStage: {origin}/map?region={args.region}&layers=seafloor\n'
         f'Local review root: {args.out}/{args.region} (generation {pointer["generation"]}).\n'
-        f'{contours}'
+        f'{contours}{chain}'
         'If region.json has contour_reference, check depth-reference.geojson and depth-reference-overview.geojson '
         'against the prior full and overview charts. Check the two sets of credits and units, and compare offline '
         'on both phones including Layers raised at the same camera. Report any newly empty view.\n'
@@ -470,7 +500,8 @@ def run(args):
     origin = preview(args, pointer_bytes, pointer)
     release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
     contours = contour_lines(args, pointer)
-    title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contours)
+    chain = chain_lines(args, origin, envelope, tag, reference_inventory)
+    title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contours, chain)
     if not args.apply:
         if args.review_packet:
             print(json.dumps({'schema': 'sc-preview-review/1', 'region': args.region, 'pr': args.pr,
@@ -488,7 +519,7 @@ def run(args):
     def recheck_preview():
         require(preview(args, pointer_bytes, pointer) == origin, 'preview origin changed')
         if getattr(args, 'chart_views', None):
-            require(review_request(args, pointer_bytes, pointer, origin, contours)[1] == body,
+            require(review_request(args, pointer_bytes, pointer, origin, contours, chain)[1] == body,
                     'chart evidence changed since R8 was filed')
 
     queue = ('hermes', 'kanban', '--board', 'skippercast')
