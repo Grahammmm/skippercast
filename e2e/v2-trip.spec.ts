@@ -293,7 +293,7 @@ test.describe('offline', () => {
     await dialog.getByRole('button', {name: `Save ${NAME} for offline`}).click();
     await expect(dialog.getByRole('status').first()).toContainText(`Saved ${NAME} · `, {timeout: 90_000});
     const pack = await page.evaluate(async id => {
-      const cacheName = (await caches.keys()).find(name => name.startsWith('sc-pack-morro-bay-'));
+      const cacheName = (await caches.keys()).find(name => name.startsWith('sc-pack-v2:morro-bay:'));
       if (!cacheName) throw new Error('No saved region pack');
       const urls = (await (await caches.open(cacheName)).keys()).map(request => new URL(request.url));
       const tides = urls.filter(url => url.hostname === 'api.tidesandcurrents.noaa.gov' && url.pathname.endsWith('/datagetter') && url.searchParams.get('station') === id);
@@ -366,7 +366,7 @@ test.describe('offline', () => {
     await expect(dialog.getByRole('status').first()).toContainText(`Saved ${NAME} · `, {timeout: 90_000});
 
     const tidePackStations = await page.evaluate(async () => {
-      const cacheName = (await caches.keys()).find(name => name.startsWith('sc-pack-morro-bay-'));
+      const cacheName = (await caches.keys()).find(name => name.startsWith('sc-pack-v2:morro-bay:'));
       if (!cacheName) return [];
       return (await (await caches.open(cacheName)).keys()).map(request => request.url)
         .filter(url => new URL(url).hostname === 'api.tidesandcurrents.noaa.gov' && new URL(url).pathname.endsWith('/datagetter'))

@@ -1,5 +1,5 @@
 // "Save for offline": stores the current region's data, rules, forecast and
-// NOAA chart tiles in Cache Storage (sc-pack-<region>-<time>-<uuid>), where dist/sw.js
+// NOAA chart tiles in Cache Storage (sc-pack-v2:<region>:<time>-<uuid>), where dist/sw.js
 // answers from them when the network is unavailable. Nothing goes to
 // localStorage. Every stored response carries its saved-at time, and the
 // service worker marks anything it answers from here as offline data.
@@ -101,8 +101,11 @@ export async function copyRecent({recent, cache, sessionStart, origin, signal, c
  */
 export async function savePack({signal, progress = () => {}, sessionStart = 0, more = null} = {}) {
   const region = getRegion(), origin = location.origin;
-  // Separate staging areas even when two tabs start in the same millisecond.
-  const prefix = `${PACK_PREFIX}${region.id}-`;
+  // Readers discover packs by PACK_PREFIX and metadata. A tab opened
+  // before rollout can still delete everything under the old region
+  // prefix, even after the new worker takes control. Keep new saves
+  // outside that prefix and distinct across tabs in the same millisecond.
+  const previous = `${PACK_PREFIX}${region.id}-`, prefix = `${PACK_PREFIX}v2:${region.id}:`;
   const name = `${prefix}${Date.now()}-${crypto.randomUUID()}`, cache = await caches.open(name);
   const started = new Date();
   let bytes = 0;
@@ -188,7 +191,9 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
       // tab's pack. If that tab already retired ours, prune nothing.
       const names = await caches.keys();
       for (const old of names.slice(0, Math.max(0, names.indexOf(name)))) {
-        if (!old.startsWith(prefix) || !/^\d+(?:-[a-f0-9-]{36})?$/.test(old.slice(prefix.length))) continue;
+        const legacy = old.startsWith(previous) && /^\d+$/.test(old.slice(previous.length));
+        const current = old.startsWith(prefix) && /^\d+-[a-f0-9-]{36}$/.test(old.slice(prefix.length));
+        if (!legacy && !current) continue;
         try { await caches.delete(old); } catch { /* left for the next save */ }
       }
     } catch { /* the committed pack stands */ }

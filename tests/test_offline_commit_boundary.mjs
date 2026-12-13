@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {getRegion} from '../dist/region.js';
-import {savePack} from '../dist/offline-pack.js';
+import {listPacks, savePack} from '../dist/offline-pack.js';
 import {PACK_META} from '../dist/offline-core.js';
 
 const ORIGIN = 'https://s.test', ID = getRegion().id, OLD = [`sc-pack-${ID}-1`, `sc-pack-${ID}-2`], OTHER = 'sc-pack-other-region-1';
@@ -83,6 +83,30 @@ test('two tabs saving in the same millisecond keep the newer chart in either com
     assert.equal((await response.json()).v2.chart_generation, 'b'.repeat(64));
     assert.deepEqual(r.names, [OTHER, ...r.fresh]);
   }
+});
+
+test('a pre-update tab finishing after this save cannot prune its charts', async () => {
+  const r = await run({save: async ({signal}) => {
+    // The old writer passed its config read before rollout. It can still
+    // finish through its open Cache after our writer has retired the name.
+    const prefix = `sc-pack-${ID}-`, oldName = prefix + '3';
+    const old = await caches.open(oldName);
+    const next = await savePack({signal, more: async () => ({chart_generation: 'b'.repeat(64)})});
+    assert.equal(await caches.has(oldName), false);
+    await old.put(PACK_META, Response.json({schema_version: 1, region_id: ID}));
+    // Pre-update cleanup (before the creation-order check).
+    for (const name of await caches.keys()) {
+      if (name !== oldName && name.startsWith(prefix)) await caches.delete(name);
+    }
+    const packs = await listPacks();
+    assert.equal(packs.length, 1);
+    assert.equal(packs[0].meta.v2.chart_generation, next.v2.chart_generation);
+    return next;
+  }});
+  assert.equal(r.error, undefined, String(r.error));
+  assert.equal(r.fresh.length, 1);
+  assert.deepEqual(r.names, [OTHER, ...r.fresh]);
+  assert.equal(await committed(r, r.fresh[0]), ID);
 });
 
 test('an older pack that cannot be deleted after the commit leaves the new pack and its metadata; save resolves', async () => {
