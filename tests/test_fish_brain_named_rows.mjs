@@ -5,9 +5,11 @@
 // lingcod alone. Contracts: (1) on the real dataset seeded as the deploy seeds it, central rows approved, a January day
 // reads lingcod, cabezon and kelp greenling not open from a boat or kayak and open from shore and pier, December open for
 // every way; the reef read (card, door, get_best_bets) has lingcod not open and the day shut in January; (2) the area rules
-// line (every way together) is not open then and counts the named rows; (3) a host row binds a fish only when its label
-// names it as a word, never a group row or another fish's key, and adding named rows never opens a day; (4) the gates'
-// read adds only the host rows that name the fish; every other fish reads as lookupRules does. Offline.
+// line (every way together) is not open then and counts the named rows; its own reading per way (wave 2 aw) is open from
+// shore and pier, not open from a boat, counts that way's named rows and agrees with the week gate day by day; (3) a host
+// row binds a fish only when its label names it as a word, never a group row or another fish's key, and adding named rows
+// never opens a day; (4) the gates' read adds only the host rows that name the fish; every other fish reads as lookupRules
+// does. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -61,6 +63,16 @@ dbTest('the area rules line reads the named rows and counts them', async t => {
   for (const x of block.targets) {
     assert.ok(x.days.every(d => d !== 'open'), `${x.target}: every way together, the boat season row leaves January out`);
     assert.ok(x.rows > 1, `${x.target}: its own statewide row and the groundfish rows naming it`);
+    // Wave 2 aw: each way reads (and counts) its own rows among those, the named host rows included.
+    assert.ok(x.ways.boat.days.every(d => d !== 'open'), `${x.target}: from a boat the central boat closure still binds it`);
+    for (const way of ['shore', 'pier']) assert.deepEqual(x.ways[way].days, ['open', 'open'], `${x.target} ${way}`);
+    for (const way of ['shore', 'pier', 'boat']) assert.ok(x.ways[way].rows > 1 && x.ways[way].rows < x.rows, `${x.target} ${way}: ${x.ways[way].rows} of ${x.rows}`);
+    // The same input through the week gate: each way of fishing reads what the line's way reading says, day by day.
+    for (const mode of ['shore', 'pier', 'kayak']) {
+      const gate = (await weekRules(db, 'morro-bay', [x.target], block.dates, Date.parse(`${JAN}T18:00:00Z`), mode))[0];
+      const days = block.dates.map(d => gate.closed?.includes(d) ? 'closed' : gate.double_check?.includes(d) ? 'double-check' : 'open');
+      assert.deepEqual([days, gate.checked], [x.ways[block.modes[mode]].days, x.ways[block.modes[mode]].checked], `${x.target} ${mode}: line and week gate agree`);
+    }
   }
 });
 
