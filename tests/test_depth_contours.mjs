@@ -798,6 +798,68 @@ test('a verified same-region save invalidates a rejected detail, even with ident
   assert.equal(requests.filter(x => x === 'depth-reference.geojson').length, 1);
 });
 
+// Monterey and Bodega add a new survey with metres. The prior pointer can
+// identify the old release, but cannot authorize a single new line.
+for (const transition of ['zoom', 'save', 'retry']) {
+  for (const answer of ['current', 'persistent', 'denied', 'held', 'unrelated', 'source absent']) {
+    test(`new survey during ${transition} waits for its own eligible pointer: ${answer}`, async t => {
+      const {id, ptr, pins, m, ft} = paired(), old = pointer('v1'), extra = 'new-grid';
+      ptr.sources.push({...ptr.sources[0], id: extra});
+      const bands = ptr.detail_summary.depth_bands;
+      bands.push({...bands[0], source_id: extra});
+      m.provenance.sources[0].source_id = extra;
+      for (const feature of m.features) feature.properties.source_id = extra;
+      pins.metre = pin(m);
+      pins.metre_overview = pin({...m, features: []});
+      assert.equal(currentPair(id, ptr, pins, m), true);
+      assert.equal(currentPair(id, ptr, pins, ft), true);
+      const retry = transition === 'retry', zoom = transition === 'zoom', delayed = Promise.withResolvers();
+      const checks = [];
+      let changed = false;
+      const {event, detent, settle, requests} = await pairedChart(t, {
+        mobile: true, startFeet: retry ? 'unknown' : true, full: !zoom,
+        answer(path, init) {
+          if (path === 'region.json') return Response.json({id, chart_files: refFiles, contour_reference: pins});
+          if (path === id + '.json') {
+            if (!changed) return Response.json(retry ? ptr : old);
+            checks.push(init.cache);
+            if (checks.length === 1) {
+              if (answer === 'denied') old.sources[0].rights.public_display = 'denied';
+              if (answer === 'held') old.publication_held = true;
+              if (answer === 'unrelated') old.generation = 'e'.repeat(64);
+              return Response.json(old);
+            }
+            return checks.length === 2 ? delayed.promise : Response.json(ptr);
+          }
+          const doc = !retry && !changed || REFERENCE_FILES.includes(path) ? ft : m;
+          return Response.json(path.includes('overview') ? {...doc, features: []} : doc);
+        },
+      });
+      if (retry) {
+        event('idle'); detent(365);
+        await settle(() => contourState.value.set === 'ft-v3');
+      }
+      const count = requests.length;
+      changed = true;
+      if (zoom) camera.value = {...camera.value, zoom: 17.5};
+      else publishedChartFiles.value = {region: id, files: refFiles, reference: {...pins},
+        ...retry ? {} : {saved: {pins, rollback: false, async read(name) { return Response.json(REFERENCE_FILES.includes(name) ? ft : m); }}}};
+      await settle(() => checks.length === 2 || contourState.value.status === 'failed');
+      assert.notEqual(contourState.value.set, 'm-v1', 'the old pointer can never authorize the new survey');
+      const blocked = ['denied', 'held', 'unrelated'].includes(answer);
+      assert.deepEqual(checks, blocked ? ['no-cache'] : ['no-cache', 'reload']);
+      assert.deepEqual(requests.slice(count).filter(p => p.endsWith('.geojson')), zoom ? [refFiles[0]] : []);
+      if (!blocked) {
+        const missing = pointer('v1_1-prev-v1');
+        delayed.resolve(Response.json(answer === 'persistent' ? old : answer === 'source absent' ? missing : ptr));
+        await flush();
+      }
+      if (answer === 'current') assert.equal(contourState.value.set, retry ? 'ft-v3' : 'm-v1');
+      else assert.equal(contourState.value.status, 'failed');
+    });
+  }
+}
+
 for (const direction of ['upgrade', 'rollback']) {
   for (const fault of ['stale index', 'stale pointer', 'held', 'wrong bytes', null]) {
     test(`first zoom into detail across ${direction} checks the new listing, bytes and pointer: ${fault ?? 'aligned'}`, async t => {

@@ -48,11 +48,17 @@ export function currentPair(id: string, ptr: unknown, pins: ContourPins, doc: un
   return pointerSources(id, ptr, doc);
 }
 
+/** An earlier release may predate a new survey. Its identity and public
+ * rights permit checking again, never displaying a file on their own. */
+export function previousRelease(id: string, ptr: unknown, pins: ContourPins): boolean {
+  return clear(ptr) && ptr.schema === 'sc-relief-pointer/1' && ptr.status === 'reviewed'
+    && ptr.generation === pins.previous_generation && reliefLook(ptr) !== null && resolveRelief(id, ptr).status === 'ready';
+}
+
 /** On rollback the two old files move back to the primary URLs. Their own
  * reviewed pointer, not the new pointer with the same style, is required. */
 export function previousChart(id: string, ptr: unknown, pins: ContourPins, doc: unknown): boolean {
-  return clear(ptr) && ptr.schema === 'sc-relief-pointer/1' && ptr.status === 'reviewed'
-    && ptr.generation === pins.previous_generation && reliefLook(ptr) !== null && pointerSources(id, ptr, doc);
+  return previousRelease(id, ptr, pins) && pointerSources(id, ptr, doc);
 }
 
 /** A pre-chart list cannot retire a later chart. On a first save of an

@@ -22,7 +22,7 @@ import type {StringId} from '../i18n.ts';
 import {copyText, cp, type MarkCopyPart} from '../mark-copy.ts';
 import {layers, region} from '../state.ts';
 import {chartFileListed, chartFilesPending, publishedChartFiles, REFERENCE_FILES, sameContourPins, type ContourPins, type ContourReference, type SavedChart} from '../chart-files.ts';
-import {currentPair, pinnedContours, pointerSources, previousChart, refreshedCharts, watchReference} from './contour-reference.ts';
+import {currentPair, pinnedContours, pointerSources, previousChart, previousRelease, refreshedCharts, watchReference} from './contour-reference.ts';
 import type {ChartMark} from './coastline.ts';
 import {ZOOM_OFFSET, type Engine, type Overlay} from './engine.ts';
 import {DEPTH_CONTOURS_SOURCE, depthLinesOn, layerEntry} from './layers.ts';
@@ -499,12 +499,15 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
     mode?: 'rollback' | 'prepare' | 'retry'; first?: unknown; other?: unknown;
   } = {}) {
     const expected = mode === 'rollback' ? previousChart : currentPair;
-    const adjacent = mode === 'rollback' ? currentPair : previousChart;
+    // Only replacement metres can introduce new sources. The prior feet
+    // still have to match their own release, including its omitted surveys.
+    const adjacent = (p: unknown, d: unknown) => mode === 'rollback' ? currentPair(id, p, pins, d)
+      : obj(obj(d)?.provenance)?.set === M_V1 ? previousRelease(id, p, pins) : previousChart(id, p, pins, d);
     const docs = other === undefined ? [doc] : [doc, other];
     let ptr = first ?? await readPointer(id, fetchFn, page());
     const eligible = () => docs.every(d => expected(id, ptr, pins, d));
     if (!eligible()) {
-      if (mode === 'retry' || !docs.every(d => adjacent(id, ptr, pins, d) && assessContours(d, id, day(), ptr).status === 'drawn')) return FAILED;
+      if (mode === 'retry' || !docs.every(d => adjacent(ptr, d) && assessContours(d, id, day(), ptr).status === 'drawn')) return FAILED;
       if (mode === 'prepare') throw new Error('Previous chart pointer out of sync');
       ptr = await readPointer(id, fetchFn, page(), 'reload');
       if (!eligible()) return FAILED;
@@ -566,9 +569,9 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
       const data: unknown = await response.json();
       if (obj(obj(data)?.provenance)?.set !== M_V1) return assessContourResponse(data, id, day(), fetchFn, page());
       const pointer = await readPointer(id, fetchFn, page());
-      if (!current() || !pointerSources(id, pointer, data)) return FAILED;
+      if (!current() || !pointer) return FAILED;
       const previous = obj(pointer)?.previous;
-      if (beganInFeet || (previous != null && obj(obj(previous)?.style)?.contours !== null)) {
+      if (beganInFeet || !pointerSources(id, pointer, data) || (previous != null && obj(obj(previous)?.style)?.contours !== null)) {
         const pins = await refreshedCharts(id, fetchFn, page());
         if (!current() || !copy || !pins || pins === 'invalid') return FAILED;
         const checked = await pinnedContours(copy, pins, overview, false);
