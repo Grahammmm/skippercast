@@ -18,8 +18,12 @@
 import launchPoints from '../../catalog/launch-points.json' with {type: 'json'};
 import {audiencePlaybook, bestBetGrounds, fishBrainSpots, homePorts, publicGrounds, speciesDrivers} from './data/catalog.ts';
 import {REEF_SPECIES} from './score/legal.ts';
+import {regionFit, type FitBand, type MonthTable, type RegionFit} from './fish-brain-fit.ts';
+import fishingMonths from '../../catalog/advisor/fishing-months.json' with {type: 'json'};
 
-export const FISH_BRAIN_CATALOG_VERSION = 'fb03-catalog-v5';   // v3: wave 2 B5 adds the cabezon card; v4: kg the kelp greenling card; v5: js the jacksmelt card (AGE-2378)
+const MONTH_TABLE = fishingMonths as unknown as MonthTable;
+
+export const FISH_BRAIN_CATALOG_VERSION = 'fb03-catalog-v6';   // v3: wave 2 B5 adds the cabezon card; v4: kg the kelp greenling card; v5: js the jacksmelt card; v6: rf a dated month band per region choice (AGE-2378)
 export type Support = 'pilot-call' | 'seasonal-card' | 'insufficient-evidence';
 
 interface RawDriver {value?: string | null; missing?: string; sources?: string[]; source_kind?: string; checked_at?: string; confidence?: string;
@@ -35,7 +39,9 @@ export interface CatalogTarget {id: string; name: string; region_groups: string[
   rules: {via: string; topics: string[]} | null}
 export interface CatalogCheck {id: string; label: string; data: string | null}
 export interface CatalogMode {id: string; label: string; safety_gate: string; checks: CatalogCheck[]; missing: CatalogMissing[]; never: string[]}
-export interface CatalogChoice {target: string; mode: string; support: Support; why: string}
+export interface CatalogChoice {target: string; mode: string; support: Support; why: string;
+  /** Wave 2 rf: the region's RecFIN month band for the date the door read (catalogFor with a date); never a gate. */
+  fit?: RegionFit}
 
 const PLAYBOOK = audiencePlaybook as unknown as Playbook;
 const CARDS = (speciesDrivers as unknown as {species: RawCard[]}).species;
@@ -133,13 +139,26 @@ export function placesFor(regionId: string): CatalogPlaces {
 }
 
 export interface CatalogBlock {version: string; region_id: string; region_group: string | null; targets: CatalogTarget[]; modes: CatalogMode[];
-  choices: CatalogChoice[]; counts: Record<Support, number>; places: CatalogPlaces}
+  choices: CatalogChoice[]; counts: Record<Support, number>; places: CatalogPlaces;
+  /** Wave 2 rf: the date the choices' month bands read (absent without a date) and how many choices have each band. */
+  month_of?: string; fit_counts?: Record<FitBand | 'none', number>}
 
-/** The catalog block the door serves for a region: all thirteen targets, six modes, the region's 78 choices and its public places. */
-export function catalogFor(regionId: string): CatalogBlock {
-  const choices = CATALOG_TARGETS.flatMap(t => CATALOG_MODES.map(m => catalogChoice(regionId, t.id, m.id)));
+/** The catalog block the door serves for a region: all thirteen targets, six modes, the region's 78 choices and its public places.
+ *  Wave 2 rf (AGE-2378): with the door's local `date`, every choice with a card or the pilot call also carries that month's
+ *  RecFIN band for the region (fish-brain-fit.ts regionFit), advice only: it never changes a support level. */
+export function catalogFor(regionId: string, date?: string): CatalogBlock {
+  const dated = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+  const choices = CATALOG_TARGETS.flatMap(t => CATALOG_MODES.map(m => {
+    const c = catalogChoice(regionId, t.id, m.id);
+    const fit = dated && c.support !== 'insufficient-evidence' ? regionFit(regionId, t.id, m.id, dated, MONTH_TABLE) : null;
+    return fit ? {...c, fit} : c;
+  }));
   const counts = {'pilot-call': 0, 'seasonal-card': 0, 'insufficient-evidence': 0} as Record<Support, number>;
   for (const c of choices) counts[c.support]++;
-  return {version: FISH_BRAIN_CATALOG_VERSION, region_id: regionId, region_group: regionGroup(regionId), targets: [...CATALOG_TARGETS],
+  const block: CatalogBlock = {version: FISH_BRAIN_CATALOG_VERSION, region_id: regionId, region_group: regionGroup(regionId), targets: [...CATALOG_TARGETS],
     modes: [...CATALOG_MODES], choices, counts, places: placesFor(regionId)};
+  if (!dated) return block;
+  const fitCounts = {favorable: 0, mixed: 0, poor: 0, none: 0} as Record<FitBand | 'none', number>;
+  for (const c of choices) if (c.fit) fitCounts[c.fit.band ?? 'none']++;
+  return {...block, month_of: dated, fit_counts: fitCounts};
 }

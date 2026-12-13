@@ -13,7 +13,7 @@
 import {ClientError} from '../errors.ts';
 import {fishBrainAccess, fishBrainBarReport, fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainMpaTake, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
-import {everyRowLegal} from './score/legal.ts';
+import {everyRowLegal, RULE_MODES} from './score/legal.ts';
 import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type AccessFile, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type LaunchHoursUnpublished, type MpaTakeFile, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt, type FrozenSurf} from './fish-brain-surf.ts';
@@ -324,13 +324,13 @@ export function corrected(req: SpotRequest, set: Record<string, string | number>
 }
 
 /** The rules table's answer for the trip date for each species the presets and SHORE_FISH name; null when the table
- *  cannot be read. */
+ *  cannot be read. Wave 2 rm: one entry per species and way of fishing (the same rows, read for that way). */
 export async function spotRules(db: D1Database | null | undefined, now: number): Promise<SpotRules> {
   if (!db) return null;
   const species = [...new Set([...SPOT_PRESETS.flatMap(p => p.request.species), ...SHORE_FISH.flatMap(f => f.species)])];
   try {
     const rows = await Promise.all(species.map(speciesKey => lookupRules(db, {region: REGION, speciesKey, now})));
-    return species.map((s, i) => everyRowLegal(rows[i]!, s, [DAY.date]));
+    return RULE_MODES.flatMap(mode => species.map((s, i) => ({...everyRowLegal(rows[i]!, s, [DAY.date], mode), mode})));
   } catch { return null; }
 }
 
@@ -395,10 +395,11 @@ export function gaugeFor(): SpotGauge | null {
  *  cw: a launch answer carries `marine` (marineFor), the NWS coastal waters forecast for its free time; advice only. Wave
  *  2 ob: and every answer `buoy` (buoyFor), what the nearest measuring wave buoy recorded before the day; advice only. Wave
  *  2 wl: and every answer `gauge` (gaugeFor), how the tide gauge read the last high and low waters against the
- *  predictions; advice only. */
+ *  predictions; advice only. Wave 2 cp: `shared` is a rules read already made for the same request time (the compare
+ *  asks several places on one read); absent, the card reads the table itself. */
 export async function fishBrainSpotCard(db: D1Database | null | undefined, now: number, place?: string, mode?: LaunchMode,
-  set?: Record<string, string | number>): Promise<SpotCard> {
-  const rules = await spotRules(db, now);
+  set?: Record<string, string | number>, shared?: {rules: SpotRules}): Promise<SpotCard> {
+  const rules = shared ? shared.rules : await spotRules(db, now);
   const picked = place ? [placeRequest(place, mode, set?.target as string | undefined)].filter(x => x !== null).map(p => !set ? p
     : {...p, request: corrected(p.request, set), changed: CORRECTABLE[p.request.mode].filter(f => Object.hasOwn(set, f))}) : SPOT_PRESETS;
   const asked = picked.map(p => { const season = seasonOf(p.request); return season ? {...p, season} : p; });

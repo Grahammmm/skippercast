@@ -93,6 +93,19 @@ export function speciesLegal(rules: readonly Rule[], species: string, dates: rea
   return {species, checked: row ? row.reviewed_at.slice(0, 10) : null, ...(closed.length ? {closed} : {}), ...(double_check.length ? {double_check} : {})};
 }
 
+/** The ways of fishing the rules table's area notes name ("Mode: boat.", "Mode: shore, pier."). A kayak is boat-based. */
+export type RuleMode = 'boat' | 'shore' | 'pier';
+export const RULE_MODES: readonly RuleMode[] = ['shore', 'pier', 'boat'];
+const RULE_MODE_WORDS = new Set(['all', 'boat', 'shore', 'pier', 'dive_spear']);
+
+/** Whether a row binds an angler fishing this way: false only when its "Mode:" names known ways and not this one or all. */
+export function appliesTo(row: Pick<Rule, 'area_notes'>, mode: RuleMode): boolean {
+  const m = /Mode: ([a-z_]+(?:, [a-z_]+)*)\./.exec(row.area_notes ?? '');
+  if (!m) return true;
+  const ways = m[1]!.split(', ');
+  return !ways.every(w => RULE_MODE_WORDS.has(w)) || ways.includes('all') || ways.includes(mode);
+}
+
 /**
  * The Fish Brain spot and week rules gate (wave 2, AGE-2378): every one of the species' own rows, not the first by label.
  * The table can hold several rows under one key (surfperch: family, redtail and shiner rows; rockfish: closures, gear and
@@ -100,9 +113,12 @@ export function speciesLegal(rules: readonly Rule[], species: string, dates: rea
  * has a row and every row is reviewed, in date and open that day; closed only when every row says closed; otherwise
  * double-check, so an unapproved row or two rows that disagree (a boat closure beside a shore exemption) never read open.
  * `checked` is the oldest row's review day.
+ * Wave 2 rm: with a way of fishing, a row whose area notes name only other ways ("Mode: boat.") is not that angler's rule,
+ * so a shore trip in the central boat closure reads the shore rows alone. A row with no mode, "Mode: all", or a word
+ * the gate does not know still applies.
  */
-export function everyRowLegal(rules: readonly Rule[], species: string, dates: readonly string[]): SpeciesLegal {
-  const rows = rules.filter(r => r.species_key === species && r.applies_as === 'species');
+export function everyRowLegal(rules: readonly Rule[], species: string, dates: readonly string[], mode?: RuleMode): SpeciesLegal {
+  const rows = rules.filter(r => r.species_key === species && r.applies_as === 'species' && (!mode || appliesTo(r, mode)));
   const closed: string[] = [], double_check: string[] = [];
   for (const date of dates) {
     const seen = new Set(rows.map(row => dayStatus(row, date)));
@@ -113,9 +129,13 @@ export function everyRowLegal(rules: readonly Rule[], species: string, dates: re
   return {species, checked, ...(closed.length ? {closed} : {}), ...(double_check.length ? {double_check} : {})};
 }
 
-/** The trip days on which the table's season leaves out every reef species (each species' rules): no best bet those days. */
+/**
+ * The trip days on which the table's season leaves out every reef species (each species' rules): no best bet those days.
+ * A species is out on a day when any one of its own rows leaves the day out (the central boat season row beside year-round
+ * gear and shore rows), not only its first row by label (wave 2, AGE-2378). A species with no row keeps every day.
+ */
 export function shutDays(rulesBySpecies: readonly (readonly Rule[])[], species: readonly string[], dates: readonly string[]): Set<string> {
   if (!species.length) return new Set();
-  const rows = species.map((s, i) => speciesRow(rulesBySpecies[i] ?? [], s));
-  return new Set(dates.filter(date => rows.every(row => seasonShut(row, date))));
+  const rows = species.map((s, i) => (rulesBySpecies[i] ?? []).filter(r => r.species_key === s && r.applies_as === 'species'));
+  return new Set(dates.filter(date => rows.every(own => own.some(row => seasonShut(row, date)))));
 }

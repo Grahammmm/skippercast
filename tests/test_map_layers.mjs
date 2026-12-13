@@ -265,6 +265,54 @@ test('the MapLibre fake filters layers for both point and options-only rendered 
   assert.deepEqual(map.queryRenderedFeatures([10, 20], {layers: []}), []);
 });
 
+test('a collapsed tile line cannot supply ink in a chart opening', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const style = {version: 8, sources: {}, layers: [layer, {id: 'mark', type: 'circle'}]};
+  const engine = createEngine(fake.module, {host: {}, style, camera: {latitude: 34.66, longitude: -120.64, zoom: 12.75},
+    onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  const area = [[0, 144], [390, 365]];
+  fake.maps[0].project = ([x, y]) => ({x: (x + 121) * 500, y: (35 - y) * 500});
+  const a = [-120.64, 34.66], b = [-120.64, 34.660001], c = [-120.640001, 34.66];
+  const line = coordinates => ({layer, geometry: {type: 'LineString', coordinates}});
+  const multi = coordinates => ({layer, geometry: {type: 'MultiLineString', coordinates}});
+  const collapsed = [line([a, [...a]]), line([a, a, a]), multi([[a, a], [b, b]])];
+  const real = [line([a, b]), line([a, a, c, a]), multi([[b, b], [a, b, a]])];
+  for (const features of [collapsed, [...collapsed, ...real], [...real, ...collapsed], collapsed]) {
+    fake.features = [...features, {layer: {id: 'mark', type: 'circle'}, geometry: {type: 'Point', coordinates: a}}];
+    assert.equal(engine.rendered(id, area), features === collapsed ? 0 : 3);
+    assert.equal(engine.rendered(id), features.length, 'whole viewport diagnostics still count query results');
+    assert.equal(engine.rendered('mark', area), 1);
+    assert.equal(engine.rendered('missing', area), 0);
+  }
+});
+
+test('a multipart contour must have a drawable stroke in the opening that was queried', t => {
+  const fake = library(), id = 'ink', layer = {id, type: 'line', paint: {'line-width': 1}};
+  const engine = createEngine(fake.module, {host: {}, style: {version: 8, sources: {}, layers: [layer]},
+    camera: {latitude: 35.85635, longitude: -121.41475, zoom: 13.75}, onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  // The rendered query returns the whole feature when a single collapsed part hits.
+  // Project the tile back to screen pixels. The other parts may be behind the sheet.
+  fake.maps[0].project = ([x, y]) => ({x: (x + 122) * 512, y: (36.5 - y) * 512});
+  const point = (x, y) => [x / 512 - 122, 36.5 - y / 512];
+  const area = [[.5, 282.5], [389.5, 364.5]], p = point(2.5, 352);
+  const collapsed = [p, p], hidden = [point(-208, 156), point(-207, 157), point(-208, 156)];
+  function count(...parts) {
+    fake.features = [{layer, geometry: {type: 'MultiLineString', coordinates: parts}}];
+    assert.equal(engine.rendered(id), 1, 'diagnostics keep the raw result');
+    return engine.rendered(id, area);
+  }
+  assert.equal(count(hidden, collapsed), 0, 'a loop offscreen cannot rescue a collapsed hit');
+  assert.equal(count(collapsed, [point(2, 370), point(20, 400)], hidden), 0, 'do not connect parts');
+  assert.equal(count(collapsed, [point(-10, 283), point(1, 272)]), 0, 'a bounding box alone can overlap');
+  assert.equal(count([point(0.1, 282.1), point(-1, 280)], collapsed), 0, 'rounded stroke misses the corner');
+  assert.equal(count(collapsed, [point(-1, 320), point(391, 320)]), 1, 'both endpoints may be outside');
+  assert.equal(count(hidden, collapsed, [point(3, 282.25), point(8, 282.25)]), 1, 'include the stroke width');
+  assert.equal(count([point(3, 281.75), point(8, 281.75)], collapsed), 0, 'respect the inset');
+  assert.equal(count(collapsed, [point(1, 280), p, point(1, 280)]), 1, 'closed line reaches the opening');
+});
+
 test('MapLibre init: north up, nautical scale, worker and protocol once, and errors routed to their layer', t => {
   const fake = library(), errors = [], moves = [];
   t.mock.method(console, 'error', () => {});
