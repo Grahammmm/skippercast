@@ -107,6 +107,31 @@ const absolute = (base: string, path: string): string => /^https:\/\//.test(path
 /** The canonical URL of a page in a language: English has no query, Spanish ?lang=es. */
 export const canonicalUrl = (base: string, path: string, language: PageLanguage): string => `${base}${path}${language === 'es' ? '?lang=es' : ''}`;
 
+/** A search result shows about 60 characters of a title: keep the brand only where it fits (og:site_name always carries it). */
+export const TITLE_MAX = 60;
+export const brandTitle = (title: string): string => { const full = `${title} · SkipperCast`; return full.length <= TITLE_MAX ? full : title; };
+
+/** About what a search result shows of a description. */
+export const DESCRIPTION_MAX = 155;
+/**
+ * A search description from the page's own text: the first sentence of `text`, then `tail` (the pointer a
+ * reader must always get, such as where the rules are). A sentence too long for the room `tail` leaves is
+ * cut at a word and marked with an ellipsis. Null when there is no text or `tail` leaves no useful room.
+ */
+export function leadDescription(text: string | null | undefined, tail = '', max = DESCRIPTION_MAX): string | null {
+  const room = tail ? max - tail.length - 1 : max;
+  let lead = String(text ?? '').trim().split(/(?<=[.!?])\s+/)[0] ?? '';
+  if (!lead || room < 40) return null;
+  // A semicolon joins two whole clauses: the first one alone is a clean sentence.
+  const clause = lead.length > room ? lead.lastIndexOf('; ', room - 1) : -1;
+  if (clause >= 30) lead = `${lead.slice(0, clause)}.`;
+  if (lead.length <= room) return tail ? `${lead} ${tail}` : lead;
+  // Stop at a late comma rather than mid-phrase ("…, an upper jaw that…").
+  const cut = lead.slice(0, room - 1), comma = cut.lastIndexOf(', '), space = cut.lastIndexOf(' ');
+  const shown = `${cut.slice(0, comma >= room * 0.6 ? comma : space > 0 ? space : cut.length).replace(/[\s,;:·(–-]+$/, '')}…`;
+  return tail ? `${shown} ${tail}` : shown;
+}
+
 /** The source marker the call to action's text carries (03 § deep links; the same as the chat's "Text us"). */
 export const CTA_SOURCE = 'web';
 /** The SMS deep link of the call to action (the same ?&body= form as GET /text), or null while no number is set. */
@@ -150,8 +175,12 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
     name: page.title, description: page.description, inLanguage: page.language, isPartOf: {'@type': 'WebSite', name: 'SkipperCast', url: `${base}/`},
     about: a.type === 'Place' ? {'@type': 'Place', name: a.name, ...(geo && geo.length === 2 && geo.every(Number.isFinite) && Math.abs(geo[0]) <= 90 && Math.abs(geo[1]) <= 180
         ? {geo: {'@type': 'GeoCoordinates', latitude: +geo[0].toFixed(3), longitude: +geo[1].toFixed(3)}} : {}),
-      ...(a.region ? {containedInPlace: {'@type': 'AdministrativeArea', name: a.region}} : {})}
-      : {'@type': 'Thing', name: a.name, ...(a.alternateName ? {alternateName: a.alternateName} : {})}});
+      // A SkipperCast region ("Morro Bay & Avila") is a named stretch of coast, not a government unit.
+      ...(a.region ? {containedInPlace: {'@type': 'Place', name: a.region}} : {})}
+      // Some fish have one name in both languages (Lingcod): an alternate equal to the name says nothing.
+      : {'@type': 'Thing', name: a.name, ...(a.alternateName && a.alternateName.toLowerCase() !== a.name.toLowerCase() ? {alternateName: a.alternateName} : {})}});
+  // The bare address answers in the visitor's language (pageLanguage), so it is the default for other languages.
+  const indexed = page.kind === 'port' || page.kind === 'species';
   const doc = html`<!doctype html>
 <html lang="${page.language}" prefix="og: https://ogp.me/ns#">
 <head>
@@ -163,7 +192,8 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
 ${page.noindex ? raw('<meta name="robots" content="noindex">\n') : ''}<link rel="canonical" href="${canonical}">
 ${page.kind === 'missing' ? '' : html`<link rel="alternate" hreflang="${page.language}" href="${canonical}">
 <link rel="alternate" hreflang="${other}" href="${canonicalUrl(base, page.path, other)}">
-`}<meta property="og:type" content="website">
+${indexed ? html`<link rel="alternate" hreflang="x-default" href="${canonicalUrl(base, page.path, 'en')}">
+` : ''}`}<meta property="og:type" content="website">
 <meta property="og:site_name" content="SkipperCast">
 <meta property="og:locale" content="${page.language === 'es' ? 'es_US' : 'en_US'}">
 <meta property="og:url" content="${canonical}">

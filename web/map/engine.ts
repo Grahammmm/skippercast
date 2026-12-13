@@ -16,6 +16,7 @@ import {sourceLayer} from './layers.ts';
 import type {FieldTexture} from './field.ts';
 import type {ArchiveReader} from './seafloor.ts';
 import {BASEMAP_SOURCE, PARK_MIN_ZOOM} from './style.ts';
+import {lineSpan, MAX_PROJECTED_VERTICES, type ScreenCover} from './contour-label-points.ts';
 import {readPalette} from './palette.ts';
 import {basemapThemePaint, restyle, type Provider, type Restylable} from './theme-restyle.ts';
 
@@ -110,8 +111,10 @@ export interface Engine {
   setVisible(layerId: string, visible: boolean): void;
   /** Replace a GeoJSON source's data; before the style has loaded, the latest data per source waits for it. */
   setData(sourceId: string, data: SourceData): void;
-  /** How many features of `layerId` are drawn in view now (labels count once placed). */
-  rendered(layerId: string, within?: [[number, number], [number, number]]): number;
+  /** Viewport query count. Within an opening, exclude collapsed line fragments that cannot paint. */
+  rendered(layerId: string, within?: Opening): number;
+  /** Greatest width or height of any continuous visible run in this opening, capped at limit CSS pixels. */
+  strokeSpan?(layers: string[], within: Opening, limit: number, panels: readonly ScreenCover[]): number | undefined;
   /** Unique scalar values of this property from features intersecting the rendered viewport. */
   renderedValues(layerId: string, property: string): ReadonlySet<string>;
   readonly view: MapView;
@@ -204,6 +207,38 @@ export function mapOptions(host: HTMLElement, style: MapLibre.StyleSpecification
     trackResize: false, attributionControl: false, renderWorldCopies: false,
     locale: {'Map.Title': t('stage.chart', lang), 'NavigationControl.ZoomIn': t('stage.zoomIn', lang), 'NavigationControl.ZoomOut': t('stage.zoomOut', lang)},
   };
+}
+
+// Tile quantization can put every vertex of a short contour at the same point.
+// The rendered-feature query still finds it. A closed loop with intermediate
+// vertices can paint, and separate collapsed parts must not form a new line.
+function hasSpan(line: number[][]): boolean {
+  const first = line[0];
+  return !!first && line.some(([x, y]) => x !== first[0] || y !== first[1]);
+}
+
+type Opening = [[number, number], [number, number]];
+type Pixel = {x: number; y: number};
+
+// A contour has round caps and joins. If its centreline misses the rectangle,
+// the closest pair includes either a segment endpoint or a rectangle corner.
+function reaches(a: Pixel, b: Pixel, [[left, top], [right, bottom]]: Opening, radius: number): boolean {
+  const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+  if (!length2) return false;
+  const xGap = Math.max(left - Math.max(a.x, b.x), Math.min(a.x, b.x) - right);
+  const yGap = Math.max(top - Math.max(a.y, b.y), Math.min(a.y, b.y) - bottom);
+  if (xGap > radius || yGap > radius) return false;
+  const touches = ({x, y}: Pixel) => Math.hypot(Math.max(0, left - x, x - right), Math.max(0, top - y, y - bottom)) <= radius;
+  if (touches(a) || touches(b)) return true;
+  let lo = Infinity, hi = -Infinity;
+  for (const x of [left, right]) for (const y of [top, bottom]) {
+    const cross = dx * (y - a.y) - dy * (x - a.x);
+    lo = Math.min(lo, cross); hi = Math.max(hi, cross);
+    const along = dx * (x - a.x) + dy * (y - a.y);
+    if (along >= 0 && along <= length2 && cross * cross <= radius * radius * length2) return true;
+  }
+  // Overlap on both screen axes and on the normal to the segment.
+  return xGap <= 0 && yGap <= 0 && lo <= 0 && hi >= 0;
 }
 
 export function createEngine(module: MapLibraryModule, options: EngineOptions): Engine {
@@ -471,7 +506,47 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
     rendered(layerId, within) {
       if (!map.getLayer(layerId)) return 0;
       const options = {layers: [layerId]};
-      return (within ? map.queryRenderedFeatures(within, options) : map.queryRenderedFeatures(options)).length;
+      if (!within) return map.queryRenderedFeatures(options).length;
+      return map.queryRenderedFeatures(within, options).filter(feature => {
+        if (feature.layer.type !== 'line') return true;
+        const g = feature.geometry;
+        if (g.type === 'LineString') return hasSpan(g.coordinates);
+        if (g.type !== 'MultiLineString') return true;
+        const parts: number[][][] = g.coordinates.filter(hasSpan);
+        if (!parts.length) return false;
+        if (parts.length === g.coordinates.length) return true;
+        // MapLibre returns the whole feature even if only a collapsed part
+        // touched the opening. Recheck just these mixed features in CSS pixels.
+        const width = feature.layer.paint?.['line-width'];
+        const radius = (typeof width === 'number' ? width : 1) / 2;
+        return parts.some(line => {
+          let previous: Pixel | undefined;
+          for (const p of line) {
+            const point = map.project([p[0]!, p[1]!]);
+            if (previous && reaches(previous, point, within, radius)) return true;
+            previous = point;
+          }
+          return false;
+        });
+      }).length;
+    },
+    strokeSpan(layers, within, limit, panels) {
+      if (layers.some(id => !map.getLayer(id))) return;
+      const [[left, top], [right, bottom]] = within;
+      const project = (lon: number, lat: number) => map.project([lon, lat]);
+      let best = 0, budget = MAX_PROJECTED_VERTICES;
+      for (const f of map.queryRenderedFeatures(within, {layers})) {
+        const g = f.geometry;
+        const lines = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
+        for (const line of lines) {
+          // No partial result can establish that all the visible runs are short.
+          budget -= line.length;
+          if (budget < 0) return;
+          best = Math.max(best, lineSpan(line, project, {left, top, right, bottom}, limit, panels));
+          if (best >= limit) return limit;
+        }
+      }
+      return best;
     },
     renderedValues(layerId, property) {
       const values = new Set<string>();
