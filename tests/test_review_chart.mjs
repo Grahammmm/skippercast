@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {camera, checkPair, target, verifyViews} from '../scripts/relief/review-chart.mjs';
+import {camera, checkPair, gateArgs, target, verifyViews} from '../scripts/relief/review-chart.mjs';
 
 const region = 'morro-bay', head = 'a'.repeat(40), pointer = 'b'.repeat(64);
 const origin = 'https://skippercast-morro-stage.g4651.workers.dev';
@@ -120,4 +120,14 @@ test('the preview and live maps must share both prior charts, generation and reg
     files.set(key, value);
   }
   assert.deepEqual(check().contour_reference, pins);
+});
+
+test('the capture gate asks mapgate about the target region only', () => {
+  const work = '/home/user/agent-work';
+  assert.deepEqual(gateArgs(work, region),
+    ['-B', work + '/scratch/sc-map-goal/mapgate.py', '--peek', '--region', 'morro-bay']);
+  const pigeon = 'https://skippercast-central-point-reyes-pigeon-stage.g4651.workers.dev';
+  assert.deepEqual(gateArgs(work, target(['point-reyes-pigeon', pigeon, head, pointer, '37.5,-122.5,16']).region)
+    .slice(-2), ['--region', 'point-reyes-pigeon']);
+  for (const bad of ['', 'Morro', '--background', 'morro-bay --hostcap', '../x']) assert.throws(() => gateArgs(work, bad));
 });

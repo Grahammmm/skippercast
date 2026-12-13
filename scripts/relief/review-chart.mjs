@@ -317,6 +317,13 @@ async function compare({region, stage, head, pointer, view}, verify) {
   console.log('Inspect the live and preview screenshots in', folder);
 }
 
+// Release capture waits on the region's own mapgate admission, so a releasable region does not
+// queue behind another region's waiter (plain --peek WAITs for any releasable waiter).
+export function gateArgs(work, region) {
+  assert.match(region, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  return ['-B', join(work, 'scratch/sc-map-goal/mapgate.py'), '--peek', '--region', region];
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const verify = process.argv[2] === '--verify';
   const args = target(process.argv.slice(verify ? 4 : 2));
@@ -327,7 +334,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else if (process.env.MAPRUN !== '1') {
     const work = join(homedir(), 'agent-work');
     assert.ok(!existsSync(join(work, 'modes/LOCAL-QUEUE-STOP')), 'local queue stopped');
-    const gate = spawnSync('python3', ['-B', join(work, 'scratch/sc-map-goal/mapgate.py'), '--peek'],
+    const gate = spawnSync('python3', gateArgs(work, args.region),
       {encoding: 'utf8', timeout: 15000});
     if (gate.status !== 0 || !gate.stdout.startsWith('START ')) {
       console.error('Wait for mapgate START. No screenshots taken.');
