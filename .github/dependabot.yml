@@ -16,12 +16,13 @@ updates:
     schedule:
       interval: weekly
     groups:
-      # First match wins. laspy[lazrs] constrains the decoder version, so an
-      # incompatible pair should leave unrelated Python updates free to merge.
+      # laspy[lazrs] constrains the decoder version. Keep the groups disjoint
+      # so refreshing the general group cannot pull the decoder back in.
       laspy-and-lazrs:
         patterns: [laspy, lazrs]
         update-types: [minor, patch]
       pip-minor-and-patch:
+        exclude-patterns: [laspy, lazrs]
         update-types: [minor, patch]
 
   # Actions are pinned to commit SHAs with a version comment; Dependabot
