@@ -413,6 +413,26 @@ export function buoysOf(daily) {
     near_km: BUOY_NEAR_KM, stations};
 }
 
+/** Wave 2 rw: the daily feed source that watches CDFW's In-season changes page. */
+export const RULES_PAGE_SOURCE = 'rules-inseason';
+
+/**
+ * Wave 2 rw (AGE-2378): the daily feed's watch of CDFW's In-season changes page (a page watch: the status, retrieval and
+ * hash of the page's text and links, never a reading of it). Kept as published whatever its status, so an answer can say
+ * why it cannot use it; a feed without the source gives status 'missing' (no answer from that day reaches go, and the
+ * method names no watch). Its retrieval never moves as_of.
+ */
+export function rulesPageOf(daily) {
+  const src = daily.sources?.[RULES_PAGE_SOURCE];
+  if (!src || typeof src !== 'object') return {id: RULES_PAGE_SOURCE, name: null, url: null, status: 'missing', checked_at: null, retrieved_at: null,
+    max_age_hours: 36, normalization: null, content_sha256: null};
+  const d = src.data ?? {};
+  return {id: RULES_PAGE_SOURCE, name: src.name ?? null, url: src.url ?? null, status: typeof src.status === 'string' ? src.status : 'missing',
+    checked_at: src.checked_at ?? null, retrieved_at: Number.isFinite(Date.parse(src.data_retrieved_at)) ? src.data_retrieved_at : null,
+    max_age_hours: num(src.max_age_hours) ?? 36, normalization: typeof d.normalization === 'string' ? d.normalization : null,
+    content_sha256: typeof d.content_sha256 === 'string' ? d.content_sha256 : null};
+}
+
 /** One forecast point's hours of `date` (local FIRST_HOUR-LAST_HOUR) from an intelligence feed's forecast block `f`:
  *  GFS wind and gust, GFS-Wave total and partitions, and rain and weather code when published. Throws when the point or
  *  its hours are missing ("no <date> hours at <point>" when the run has none for the date). */
@@ -524,6 +544,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     if (ne) ecmwf = {...ecmwf, points: {...ecmwf.points, ...ne.points}};
   }
   const buoys = buoysOf(daily);
+  const rulesWatch = rulesPageOf(daily);
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
   // Wave 2 wt: the advice-only SST retrieval does not count, so it never moves the evaluator's boundary (MPA definition
   // reviews, alert and surf checks); waterOf shows a retrieval after the as-of as an unknown instead. Wave 2 cw: nor does
@@ -533,7 +554,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   // nor does the HRRR read's, so a later retrieval never moves the boundary of the alert, surf and closure gates. A
   // retrieval after it is kept as its own, later evaluation time for the wind limits only (wind_as_of); the limits read
   // the HRRR only when it was retrieved by the time they are evaluated as of (windCheck), never on an undated one. Wave 2
-  // ob: nor does the advice-only wave buoy read's; the buoy line names a retrieval after the as-of.
+  // ob: nor does the advice-only wave buoy read's; the buoy line names a retrieval after the as-of. Wave 2 rw: nor does
+  // the rules page watch's; a served answer reads it as of the time it is served, a replay as of its replay time.
   const asOf = iso(Math.max(...[intel.generated_at, daily.generated_at, closuresChecked, ...Object.values(alerts).map(a => a.checked_at)]
     .filter(Boolean).map(t => Date.parse(t) / 1000)));
   const windAsOf = hrrr?.retrieved_at && Date.parse(hrrr.retrieved_at) > Date.parse(asOf) ? hrrr.retrieved_at : null;
@@ -549,7 +571,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       + (near ? ` Nearer points: ${near.points.join(', ')} are the same runs' hours at the ${NEAR_REGION} feed's near-shore points (sources.near_intelligence), for the places nearer to them than to this region's points.` : '')
       + (hrrr ? ` HRRR: hrrr is the daily feed's NOAA HRRR 3 km model wind and gust (run ${hrrr.run}, last step ${hrrr.last_step}) at the same coordinates' sea cell for ${Object.keys(hrrr.points).join(', ')}: the run's value at the hour, or the higher of the two steps around it (at most 3 h apart); absent past its last step. A second model forecast, not an observation; its retrieval (data_retrieved_at, retrieved_at) does not move as_of, and the limits read it only when it was retrieved by the time they are evaluated as of: as_of, or wind_as_of (the retrieval, later than as_of) for the wind limits alone.` : '')
       + (ecmwf ? ` ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run ${ecmwf.wind?.run ?? 'none'}) and ECMWF WAM wave height (run ${ecmwf.waves?.run ?? 'none'}) at the hour, at the 0.25 degree cells the feed returned for ${Object.keys(ecmwf.points).join(', ')} (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. It never moves as_of; each point keeps the generation time of the feed its values came in (ecmwf.points[].retrieved_at: this feed's, or the --near feed's for the nearer points), and the limits read a point's values only when evaluated as of that time or later.` : '')
-      + (buoys ? ` Wave buoys: buoys is the daily feed's CDIP real-time wave buoy records (${buoys.stations.map(s => `${s.name}, CDIP ${s.cdip}`).join('; ')}) as published: significant height in ft, peak period and peak direction FROM; position, depth and exposure from each buoy's NDBC station page. Measurements before the day, not a forecast; advice only, and its retrieval never moves as_of.` : ''),
+      + (buoys ? ` Wave buoys: buoys is the daily feed's CDIP real-time wave buoy records (${buoys.stations.map(s => `${s.name}, CDIP ${s.cdip}`).join('; ')}) as published: significant height in ft, peak period and peak direction FROM; position, depth and exposure from each buoy's NDBC station page. Measurements before the day, not a forecast; advice only, and its retrieval never moves as_of.` : '')
+      + (rulesWatch.status !== 'missing' ? ` Rules watch: rules_watch is the daily feed's watch of CDFW's In-season changes page (${RULES_PAGE_SOURCE}: status, retrieval and the hash of its text and links), not a reading of the page; open rules reach go only while that hash is the pinned one, and its retrieval never moves as_of.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
@@ -569,6 +592,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     ...(hrrr ? {hrrr} : {}),
     ...(ecmwf ? {ecmwf} : {}),
     ...(buoys ? {buoys} : {}),
+    rules_watch: rulesWatch,
   };
 }
 
@@ -592,5 +616,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(day.cwf ? `  cwf: ${Object.values(day.cwf).map(z => `${z.zone} issued ${z.issued_at}, ${z.periods.length} periods`).join('; ')}` : '  cwf: none in the daily feed');
   console.log(day.hrrr ? `  hrrr: run ${day.hrrr.run} to ${day.hrrr.last_step} at ${Object.keys(day.hrrr.points).join(', ')}` : '  hrrr: none in the daily feed');
   console.log(day.ecmwf ? `  ecmwf: IFS run ${day.ecmwf.wind?.run ?? 'none'}, WAM run ${day.ecmwf.waves?.run ?? 'none'} at ${Object.keys(day.ecmwf.points).join(', ')}` : '  ecmwf: none in the intelligence feed');
+  console.log(`  rules_watch: ${day.rules_watch.status} ${day.rules_watch.retrieved_at} ${String(day.rules_watch.content_sha256).slice(0, 12)}`);
   console.log(day.buoys ? `  buoys: ${day.buoys.stations.map(s => `${s.wmo} ${s.obs.length} records to ${s.obs.at(-1).t}`).join('; ')}` : '  buoys: none in the daily feed');
 }
