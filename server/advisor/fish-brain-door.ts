@@ -20,7 +20,7 @@ import {forecastClock} from './answers/forecast-clock.ts';
 import {advisoryCheckTime, forecastPointsMatch, windowEpochs} from './answers/conditions.ts';
 import {lookupRules} from './answers/rules.ts';
 import {alertCheckCurrent, ALERT_CHECK_MAX_HOURS, BLOCKS, blockCoverage} from './score/best-bets.ts';
-import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from './score/legal.ts';
+import {everyRowLegal, REEF_SPECIES, shutDays, type SpeciesLegal} from './score/legal.ts';
 import {localDate} from './answers/time.ts';
 import {FISH_BRAIN_INTAKE_VERSION, intakeLayers, nearshoreSource, oceanModelSource, WCOFS_LAYER, type IntakeLayer} from './fish-brain-intake.ts';
 import type {ExternalJSON, Region} from '../types.ts';
@@ -104,13 +104,15 @@ export type ReefRules = (db: D1Database | null | undefined, region: string, date
 /**
  * Each reef fish's rule status per trip day from the rules table (answers/rules.ts lookupRules, the one place the advisor
  * reads a regulation) and the days its seasons leave out every reef fish, or null when the table cannot be read. The
- * get_best_bets legal call and the door's `rules` input both come from here.
+ * get_best_bets legal call and the door's `rules` input both come from here. Every one of the fish's own rows counts
+ * (everyRowLegal, as the spot and week cards read them), not the first by label: the first central rockfish row is a gear
+ * rule with no season, which read open through the Jan-Mar boat closure (wave 2, AGE-2378).
  */
 export const reefLegal: ReefRules = async (db, region, dates, now) => {
   if (!db) return null;
   try {
     const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
-    return {legal: REEF_SPECIES.map((species, i) => speciesLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
+    return {legal: REEF_SPECIES.map((species, i) => everyRowLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
   } catch { return null; }
 };
 

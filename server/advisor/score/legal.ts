@@ -113,9 +113,13 @@ export function everyRowLegal(rules: readonly Rule[], species: string, dates: re
   return {species, checked, ...(closed.length ? {closed} : {}), ...(double_check.length ? {double_check} : {})};
 }
 
-/** The trip days on which the table's season leaves out every reef species (each species' rules): no best bet those days. */
+/**
+ * The trip days on which the table's season leaves out every reef species (each species' rules): no best bet those days.
+ * A species is out on a day when any one of its own rows leaves the day out (the central boat season row beside year-round
+ * gear and shore rows), not only its first row by label (wave 2, AGE-2378). A species with no row keeps every day.
+ */
 export function shutDays(rulesBySpecies: readonly (readonly Rule[])[], species: readonly string[], dates: readonly string[]): Set<string> {
   if (!species.length) return new Set();
-  const rows = species.map((s, i) => speciesRow(rulesBySpecies[i] ?? [], s));
-  return new Set(dates.filter(date => rows.every(row => seasonShut(row, date))));
+  const rows = species.map((s, i) => (rulesBySpecies[i] ?? []).filter(r => r.species_key === s && r.applies_as === 'species'));
+  return new Set(dates.filter(date => rows.every(own => own.some(row => seasonShut(row, date)))));
 }
