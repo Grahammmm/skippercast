@@ -1,10 +1,74 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {camera, checkPair, target} from '../scripts/relief/review-chart.mjs';
+import {mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {camera, checkPair, target, verifyViews} from '../scripts/relief/review-chart.mjs';
 
 const region = 'morro-bay', head = 'a'.repeat(40), pointer = 'b'.repeat(64);
 const origin = 'https://skippercast-morro-stage.g4651.workers.dev';
+
+test('read-only R8 binds each phone opening, its chart responses and the exact 26 image files', t => {
+  const folder = mkdtempSync('/tmp/review-chart-');
+  t.after(() => rmSync(folder, {recursive: true}));
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  const input = target([region, origin, head, pointer]);
+  const full = '/regions/morro-bay/depth-contours.geojson';
+  const ref = '/regions/morro-bay/depth-reference.geojson';
+  const expected = {...input, pins: {generation: pointer}, readers: {live: hash('prior'), preview: hash('new')},
+    live: {[full]: hash('feet')}, preview: {[full]: hash('metre'), [ref]: hash('feet')}};
+  const images = [];
+  for (const [profile, width, height] of [['first', 390, 844], ['boat', 390, 844], ['boat', 412, 915],
+    ['boat', 360, 740], ['desktop', 1600, 1050]]) {
+    const desktop = profile === 'desktop';
+    for (const site of ['live', 'preview']) for (const state of desktop ? ['chart'] : ['chart', 'layers', 'return']) {
+      const file = `${profile}-${width}-${state}-${site}.png`, raised = state === 'layers';
+      // Only the header and byte digest are mechanical checks. Actual pixels require independent inspection.
+      const bytes = Buffer.from('89504e470d0a1a0a0000000d494844520000000000000000', 'hex');
+      bytes.writeUInt32BE(width, 16);
+      bytes.writeUInt32BE(height, 20);
+      writeFileSync(join(folder, file), bytes, {mode: 0o600});
+      const ui = {region, camera: input.view, visible: true, online: desktop, dialog: profile === 'first' && !raised,
+        top: 150, bottom: raised ? (width === 360 ? 150 : 300) : 610, detent: raised ? 'half' : 'peek', depth: 'true'};
+      const verified = site === 'preview' && !desktop ? [full, ref] : [full];
+      images.push({file, sha256: hash(bytes), ui, verified});
+    }
+  }
+  const save = doc => {
+    const raw = JSON.stringify(doc);
+    writeFileSync(join(folder, 'views.json'), raw, {mode: 0o600});
+    return hash(raw);
+  };
+  const good = {...expected, baseline: 'c'.repeat(40), images};
+  const verify = () => verifyViews(folder, expected);
+  const digest = save(good);
+  assert.equal(verify(), digest);
+  for (const change of [
+    d => { d.head = 'd'.repeat(40); }, d => { d.stage = 'other'; }, d => { d.pointer = hash('other'); },
+    d => { d.pins.generation = hash('other'); }, d => { d.live[full] = hash('other'); },
+    d => { d.preview[ref] = hash('other'); }, d => { d.readers.live = expected.readers.preview; },
+    d => { d.images.pop(); }, d => { d.images.push(images[0]); }, d => { d.images[0].file = '../other.png'; },
+    d => { d.images[0].ui.online = true; }, d => { d.images[1].ui.visible = false; },
+    d => { d.images[4].ui.bottom = 150; }, d => { d.images[4].verified = [full]; },
+    d => { d.images[5].ui.camera = '35,-121,18'; }, d => { d.images[6].ui.dialog = true; },
+    d => { d.images[10].ui.depth = 'false'; }, d => { d.images[11].ui.bottom = 609; },
+    d => { d.images[19].ui.bottom = 151; }, d => { d.images[25].ui.dialog = true; },
+    d => { d.images[24].sha256 = hash('changed'); },
+  ]) {
+    const changed = structuredClone(good);
+    change(changed);
+    save(changed);
+    assert.throws(verify, String(change));
+  }
+  save(good);
+  assert.equal(verify(), digest);
+  const path = join(folder, images[0].file);
+  writeFileSync(path, 'changed');
+  assert.throws(verify, /screenshot changed/);
+  renameSync(path, join(folder, 'old'));
+  symlinkSync(images[1].file, path);
+  assert.throws(verify, {code: 'ELOOP'});
+});
 
 test('review uses the exact public stage, pinned candidate and incident camera', () => {
   const args = [region, origin, head, pointer];
