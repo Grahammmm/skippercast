@@ -140,6 +140,13 @@ def candidate_paths_ok(changed, paths, ptr, replace):
     return changed <= paths and ptr in changed
 
 
+def pointer_json(pointer, *, retain_previous):
+    """Paired phone charts read both overviews. Avoid shipping indentation in their public pointer."""
+    if retain_previous:
+        return json.dumps(pointer, sort_keys=True, separators=(',', ':')) + '\n'
+    return json.dumps(pointer, sort_keys=True, indent=2) + '\n'
+
+
 def assemble(root, base, region, review, pin, out, replace=False, *, retain_previous=False):
     if retain_previous and not replace:
         raise ValueError('retaining a previous chart requires --replace')
@@ -180,7 +187,7 @@ def assemble(root, base, region, review, pin, out, replace=False, *, retain_prev
         if retain_previous:
             paths |= previous_chart.retain(tree, region, served)
         with (tree / ptr).open('w' if served else 'x', encoding='utf-8') as stream:
-            stream.write(json.dumps(pointer, sort_keys=True, indent=2) + '\n')
+            stream.write(pointer_json(pointer, retain_previous=retain_previous))
         with (tree / detail).open('wb' if replace else 'xb') as stream:
             stream.write(pair[0])
         platform.build(tree)
