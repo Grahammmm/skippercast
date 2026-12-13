@@ -45,7 +45,7 @@ function replaceOne(source, from, to, name) {
   return source.replace(from, () => to);
 }
 
-function previewBinding(repo, rows) {
+export function previewBinding(repo, rows) {
   const contours = resolve(repo, 'web/map/depth-contours.ts');
   const relief = resolve(repo, 'web/map/bottom-relief.ts');
   const touched = new Set();
@@ -58,8 +58,8 @@ function previewBinding(repo, rows) {
         code = replaceOne(code, 'pointer?: unknown): ContourAssessment', 'pointer?: unknown, previewDigest?: string | null): ContourAssessment', 'contour validator');
         code = replaceOne(code, 'const digest = anchor?.region', 'const digest = previewDigest !== undefined ? previewDigest : anchor?.region', 'style lookup');
         code = replaceOne(code,
-          'await assessContourResponse(await response.json(), id, new Date(now()).toISOString().slice(0, 10), fetchFn, page());',
-          `await assessLocal(response, id, path, new Date(now()).toISOString().slice(0, 10), page());`, 'contour fetch');
+          'return withoutPins(response);',
+          'return assessLocal(response, id, path, day(), page());', 'contour fetch');
         const pins = Object.fromEntries(Object.entries(rows).map(([key, {style, contours}]) => [key, {style, contours}]));
         code += `\n${previewOrigin}\n${previewContourDigest}\nconst previewContourPins = ${JSON.stringify(pins)};\n`
           + `async function assessLocal(response: Response, id: string, path: string, day: string, page: string) {
