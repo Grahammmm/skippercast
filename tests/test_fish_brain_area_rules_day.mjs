@@ -5,8 +5,9 @@
 // or kelp greenling open (their season rows are the rockfish rows whose label names them) and December stays open; (2) the
 // southern white seabass row, the spring 1-fish sub-rule with no statewide row beside it, reads double-check all year, not
 // closed outside spring, and with a statewide row beside it the day reads as that row does; (3) a sub-rule never decides a
-// day alone, in either row order; (4) a mounted line across the area's midnight never shows yesterday's Today, re-reads the
-// table and shows the new day; a block with no time zone is never shown. Offline.
+// day alone, in either row order; (4) a mounted line drops yesterday's Today at the area's own midnight (clock-change days
+// too) with nothing else redrawing it, re-reads the table and shows the new day; a background tab whose timers ran late
+// does the same as soon as it is back; a block with no time zone is never shown. PR #4489 RETURN at 6266b13e. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync, readdirSync, existsSync} from 'node:fs';
@@ -95,7 +96,7 @@ async function loadUi() {
   const page = join(root, 'web/admin/fish-brain-area-rules.tsx');
   const out = join(await mkdtemp(join(tmpdir(), 'fb-ar-day-')), 'ar.mjs');
   await build({stdin: {resolveDir: root, loader: 'ts', contents: `
-    export {AreaRulesToday, AREA_RULES_COPY, DAY_CHECK_MS, areaToday, isCurrent} from './web/admin/fish-brain-area-rules.tsx';
+    export {AreaRulesToday, AREA_RULES_COPY, DAY_CHECK_MS, areaToday, dayEndsAt, isCurrent} from './web/admin/fish-brain-area-rules.tsx';
     export * from './tests/fixtures/fish_brain_area_rules/runtime.mjs';
     export {render} from 'preact-render-to-string';
     export {h} from 'preact';`},
@@ -109,78 +110,193 @@ async function loadUi() {
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
 function harness(t, m) {
-  const saved = {fetch: globalThis.fetch, now: Date.now, setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval};
-  const clock = {now: 0}, timers = new Map(), reads = [];
+  const saved = {fetch: globalThis.fetch, now: Date.now, setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval,
+    setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, add: globalThis.addEventListener, remove: globalThis.removeEventListener,
+    document: Object.getOwnPropertyDescriptor(globalThis, 'document')};
+  const clock = {now: 0}, timers = new Map(), reads = [], listeners = [];
   let next = 1;
   globalThis.fetch = url => new Promise((resolve, reject) => reads.push({url, resolve: body => resolve({ok: true, json: async () => body}), reject}));
   Date.now = () => clock.now;
-  globalThis.setInterval = (fn, ms) => { timers.set(next, {fn, ms}); return next++; };
-  globalThis.clearInterval = id => { timers.delete(id); };
+  const later = repeat => (fn, ms = 0) => { timers.set(next, {fn, at: clock.now + Math.max(0, ms), every: repeat ? ms : 0}); return next++; };
+  globalThis.setInterval = later(true);
+  globalThis.setTimeout = later(false);
+  globalThis.clearInterval = globalThis.clearTimeout = id => { timers.delete(id); };
+  const listen = on => (type, fn) => { listeners.push({on, type, fn}); };
+  const unlisten = on => (type, fn) => { const i = listeners.findIndex(l => l.on === on && l.type === type && l.fn === fn); if (i >= 0) listeners.splice(i, 1); };
+  const doc = {visibilityState: 'visible', addEventListener: listen('document'), removeEventListener: unlisten('document')};
+  Object.defineProperty(globalThis, 'document', {value: doc, configurable: true, writable: true});
+  globalThis.addEventListener = listen('window');
+  globalThis.removeEventListener = unlisten('window');
   m.reset();
-  t.after(() => { m.cleanup(); Object.assign(globalThis, {fetch: saved.fetch, setInterval: saved.setInterval, clearInterval: saved.clearInterval}); Date.now = saved.now; });
-  const render = () => {
+  t.after(() => {
+    m.cleanup();
+    Object.assign(globalThis, {fetch: saved.fetch, setInterval: saved.setInterval, clearInterval: saved.clearInterval, setTimeout: saved.setTimeout,
+      clearTimeout: saved.clearTimeout, addEventListener: saved.add, removeEventListener: saved.remove});
+    Date.now = saved.now;
+    if (saved.document) Object.defineProperty(globalThis, 'document', saved.document); else delete globalThis.document;
+  });
+  // The mounted line: drawn once, then redrawn only when one of its own setters changed a value (as Preact does).
+  let view = '';
+  const draw = () => {
     m.runtime.cursor = 0;
-    const html = m.render(m.h(m.AreaRulesToday, {region: 'morro-bay', target: 'cabezon', targetName: 'Cabezon'}));
+    m.runtime.dirty = false;
+    view = text(m.render(m.h(m.AreaRulesToday, {region: 'morro-bay', target: 'cabezon', targetName: 'Cabezon'})));
     for (const effect of m.runtime.effects.splice(0)) effect();
-    return text(html);
   };
-  const settle = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); return render(); };
-  const tick = () => { for (const {fn} of [...timers.values()]) fn(); };
-  return {clock, timers, reads, render, settle, tick};
+  const flush = async () => { for (let i = 0; i < 16; i++) { await Promise.resolve(); if (m.runtime.dirty) draw(); } return view; };
+  const mount = async () => { draw(); return flush(); };
+  // Moves the clock to `to`, firing each due timer at its own instant; {timers: false} is a throttled background tab.
+  const advance = async (to, {timers: fire = true} = {}) => {
+    for (;;) {
+      const due = fire ? [...timers.entries()].filter(([, x]) => x.at <= to).sort((a, b) => a[1].at - b[1].at)[0] : undefined;
+      if (!due) break;
+      const [id, x] = due;
+      clock.now = x.at;
+      if (x.every) x.at += x.every; else timers.delete(id);
+      x.fn();
+      await flush();
+    }
+    clock.now = to;
+    return flush();
+  };
+  const emit = async type => { for (const l of listeners.filter(x => x.type === type)) l.fn(); return flush(); };
+  const timeouts = () => [...timers.values()].filter(x => !x.every).map(x => new Date(x.at).toISOString());
+  const polls = () => [...timers.values()].filter(x => x.every).map(x => [x.every, new Date(x.at).toISOString()]);
+  // Moves every pending timeout by `ms`: a timer that runs ahead of (or behind) the wall clock.
+  const shift = ms => { for (const x of timers.values()) if (!x.every) x.at += ms; };
+  return {clock, timers, reads, listeners, doc, mount, flush, advance, emit, timeouts, polls, shift};
 }
+const at = iso => Date.parse(iso);
+const LOADING = /Reading the rules table/;
+const DEC31 = /Today, Thu, Dec 31: open Tomorrow, Fri, Jan 1: double-check/;
+const JAN1 = /Today, Fri, Jan 1: double-check Tomorrow, Sat, Jan 2: double-check/;
 
-dbTest('a line left open across the area\'s midnight never shows yesterday\'s Today; it re-reads and shows the new day', async t => {
+test('the area\'s day ends at its own midnight, on clock-change days too', async () => {
+  const m = await loadUi();
+  const LA = 'America/Los_Angeles';
+  const ends = (zone, iso) => { const x = m.dayEndsAt(zone, at(iso)); return x === null ? null : new Date(x).toISOString(); };
+  assert.equal(ends(LA, '2027-01-01T07:50:20Z'), '2027-01-01T08:00:00.000Z', '23:50:20 PST: the next PST midnight');
+  assert.equal(ends(LA, '2027-01-01T07:59:59.999Z'), '2027-01-01T08:00:00.000Z');
+  assert.equal(ends(LA, '2027-01-01T08:00:00Z'), '2027-01-02T08:00:00.000Z', 'at midnight the new day runs to the next one');
+  assert.equal(ends(LA, '2027-03-14T09:00:00Z'), '2027-03-15T07:00:00.000Z', 'spring forward: a 23-hour day, 22 hours left at 01:00 PST');
+  assert.equal(ends(LA, '2027-11-07T08:00:00Z'), '2027-11-08T08:00:00.000Z', 'fall back: a 25-hour day, 24 hours left at 01:00 PDT');
+  assert.equal(ends('UTC', '2027-01-01T07:50:20Z'), '2027-01-02T00:00:00.000Z');
+  assert.equal(ends(undefined, '2027-01-01T07:50:20Z'), null);
+  assert.equal(ends('Not/AZone', '2027-01-01T07:50:20Z'), null);
+});
+
+dbTest('a mounted line drops yesterday\'s Today at the area\'s midnight itself, with nothing else redrawing it', async t => {
   const m = await loadUi();
   const {db} = seeded(t);
   const h = harness(t, m);
-  // 23:50 on Dec 31 in Morro Bay (PST, UTC-8).
-  h.clock.now = Date.parse('2027-01-01T07:50:00Z');
+  // 23:50:20 on Dec 31 in Morro Bay (PST, UTC-8), so the minute check falls at :20, never on midnight.
+  h.clock.now = at('2027-01-01T07:50:20Z');
   const dec31 = await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']);
-  assert.deepEqual([dec31.dates, dec31.timezone, m.areaToday(dec31.timezone, h.clock.now)], [['2026-12-31', '2027-01-01'], 'America/Los_Angeles', '2026-12-31']);
-  assert.match(h.render(), /Reading the rules table/);
+  assert.deepEqual([dec31.dates, dec31.timezone], [['2026-12-31', '2027-01-01'], 'America/Los_Angeles']);
+  assert.match(await h.mount(), LOADING);
   assert.equal(h.reads.length, 1);
   h.reads[0].resolve(dec31);
-  const before = await h.settle();
-  assert.match(before, /Today, Thu, Dec 31: open Tomorrow, Fri, Jan 1: double-check/);
-  assert.equal(h.timers.size, 1);
-  assert.equal([...h.timers.values()][0].ms, m.DAY_CHECK_MS);
-  // Before midnight the check changes nothing.
-  h.tick();
-  assert.match(await h.settle(), /Today, Thu, Dec 31: open/);
+  assert.match(await h.flush(), DEC31);
+  assert.deepEqual(h.timeouts(), ['2027-01-01T08:00:00.000Z'], 'one timer, set for the area\'s midnight');
+  assert.deepEqual(h.polls(), [[m.DAY_CHECK_MS, '2027-01-01T07:51:20.000Z']], 'the minute check stays as a backstop');
+  assert.deepEqual(h.listeners.map(l => `${l.on}:${l.type}`).sort(), ['document:visibilitychange', 'window:focus', 'window:pageshow']);
+  // Every minute check before midnight changes nothing.
+  assert.match(await h.advance(at('2027-01-01T07:59:59.999Z')), DEC31);
   assert.equal(h.reads.length, 1);
-  // 00:00:30 on Jan 1: any render before the check fires already withholds the old reading.
-  h.clock.now = Date.parse('2027-01-01T08:00:30Z');
-  const stale = h.render();
-  assert.match(stale, new RegExp(m.AREA_RULES_COPY.stale.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.doesNotMatch(stale, /Today|Tomorrow|: open|: closed/);
-  h.tick();
-  const pending = await h.settle();
-  assert.equal(h.reads.length, 2, 'the check reads the table again');
+  // At 00:00:00.000 the line itself drops the reading and reads the table again; the next minute check is still 20 s away.
+  const midnight = await h.advance(at('2027-01-01T08:00:00Z'));
+  assert.doesNotMatch(midnight, /Today|Tomorrow|Dec 31|: open|: closed/);
+  assert.match(midnight, LOADING);
+  assert.equal(h.reads.length, 2, 'the midnight timer reads the table again');
   assert.match(h.reads[1].url, /\/api\/admin\/fish-brain\/rules\?region=morro-bay$/);
-  assert.doesNotMatch(pending, /Dec 31|: open/);
+  assert.deepEqual(h.polls().map(([, iso]) => iso), ['2027-01-01T08:00:20.000Z']);
+  // The answer takes 5 s, so from here the minute check falls at :05.
+  await h.advance(at('2027-01-01T08:00:05Z'));
   h.reads[1].resolve(await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']));
-  assert.match(await h.settle(), /Today, Fri, Jan 1: double-check Tomorrow, Sat, Jan 2: double-check/);
-  // A server that still answers with the old day (its clock behind) is withheld too, and read again at the next check.
-  h.clock.now = Date.parse('2027-01-02T08:00:30Z');
-  h.tick();
-  await h.settle();
+  assert.match(await h.flush(), JAN1);
+  assert.deepEqual(h.timeouts(), ['2027-01-02T08:00:00.000Z'], 'the new day sets its own midnight');
+  // A server that still answers with the old day (its clock behind) is withheld, and read again at the next minute
+  // check, not at once.
+  await h.advance(at('2027-01-02T08:00:00Z'));
+  assert.equal(h.reads.length, 3);
   h.reads[2].resolve(dec31);
-  assert.doesNotMatch(await h.settle(), /Today|: open/);
+  assert.doesNotMatch(await h.flush(), /Today|: open/);
+  assert.deepEqual([h.reads.length, h.timeouts()], [3, []], 'no re-read loop and no midnight for a day already over');
+  await h.advance(h.clock.now + m.DAY_CHECK_MS);
+  assert.equal(h.reads.length, 4);
+  m.cleanup();
+  assert.deepEqual([h.timers.size, h.listeners.length], [0, 0], 'unmounting clears the timers and the listeners');
+});
+
+dbTest('a background tab whose timers ran late drops the old reading as soon as it is back', async t => {
+  const m = await loadUi();
+  const {db} = seeded(t);
+  const h = harness(t, m);
+  h.clock.now = at('2027-01-01T07:50:20Z');
+  await h.mount();
+  h.reads[0].resolve(await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']));
+  assert.match(await h.flush(), DEC31);
+  // Coming back before midnight changes nothing and keeps one midnight timer.
+  assert.match(await h.emit('focus'), DEC31);
+  assert.deepEqual([h.reads.length, h.timeouts()], [1, ['2027-01-01T08:00:00.000Z']]);
+  // Hidden past midnight with no timer firing; a hidden tab's own event reads nothing.
+  h.doc.visibilityState = 'hidden';
+  await h.advance(at('2027-01-01T08:30:00Z'), {timers: false});
+  await h.emit('visibilitychange');
+  assert.equal(h.reads.length, 1);
+  h.doc.visibilityState = 'visible';
+  const back = await h.emit('visibilitychange');
+  assert.doesNotMatch(back, /Today|Dec 31|: open/);
+  assert.equal(h.reads.length, 2, 'back in front: read again at once');
+  h.reads[1].resolve(await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']));
+  assert.match(await h.flush(), JAN1);
+  // A window brought back to focus, or a page restored from the back-forward cache, does the same.
+  await h.advance(at('2027-01-02T09:00:00Z'), {timers: false});
+  assert.doesNotMatch(await h.emit('focus'), /Today/);
+  assert.equal(h.reads.length, 3);
+  h.reads[2].resolve(await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']));
+  await h.flush();
+  await h.advance(at('2027-01-03T09:00:00Z'), {timers: false});
+  assert.doesNotMatch(await h.emit('pageshow'), /Today/);
+  assert.equal(h.reads.length, 4);
+});
+
+test('a midnight timer that fires early (the wall clock moved) waits for the real midnight; unmounting clears it', async t => {
+  const m = await loadUi();
+  const h = harness(t, m);
+  const block = (dates, days) => ({region_name: 'Morro Bay & Avila', dates, timezone: 'America/Los_Angeles', scope: 's', missing: null,
+    targets: [{target: 'cabezon', rows: 1, checked: '2026-12-01', days}]});
+  h.clock.now = at('2027-01-01T07:50:20Z');
+  await h.mount();
+  h.reads[0].resolve(block(['2026-12-31', '2027-01-01'], ['open', 'double-check']));
+  assert.match(await h.flush(), DEC31);
+  h.shift(-30_000);
+  assert.deepEqual(h.timeouts(), ['2027-01-01T07:59:30.000Z'], 'the timer runs 30 s ahead of the wall clock');
+  assert.match(await h.advance(at('2027-01-01T07:59:59.999Z')), DEC31);
+  assert.deepEqual([h.reads.length, h.timeouts()], [1, ['2027-01-01T08:00:00.000Z']], 'it fired early, changed nothing and set itself again');
+  assert.match(await h.advance(at('2027-01-01T08:00:00Z')), LOADING);
+  assert.equal(h.reads.length, 2);
+  h.reads[1].resolve(block(['2027-01-01', '2027-01-02'], ['double-check', 'double-check']));
+  assert.match(await h.flush(), JAN1);
+  assert.deepEqual(h.timeouts(), ['2027-01-02T08:00:00.000Z']);
+  m.cleanup();
+  assert.deepEqual([h.timers.size, h.listeners.length], [0, 0], 'unmounting clears the midnight timer, the minute check and the listeners');
 });
 
 test('a block with no time zone (or one that cannot be read) is never shown as today', async t => {
   const m = await loadUi();
   const h = harness(t, m);
-  h.clock.now = Date.parse('2026-12-31T20:00:00Z');
-  h.render();
+  h.clock.now = at('2026-12-31T20:00:00Z');
+  await h.mount();
   const block = {region_name: 'Morro Bay & Avila', dates: ['2026-12-31', '2027-01-01'], scope: 's', missing: null,
     targets: [{target: 'cabezon', rows: 1, checked: '2026-12-01', days: ['open', 'open']}]};
   h.reads[0].resolve(block);
-  assert.doesNotMatch(await h.settle(), /Today|: open/);
+  assert.doesNotMatch(await h.flush(), /Today|: open/);
+  assert.deepEqual([h.reads.length, h.timeouts()], [1, []]);
   assert.equal(m.areaToday('Not/AZone', h.clock.now), null);
   assert.equal(m.areaToday('America/Los_Angeles', h.clock.now), '2026-12-31');
   // The cutoff is the area's own midnight: one second before, at and after it (PST, UTC-8).
   const la = {...block, timezone: 'America/Los_Angeles'};
-  assert.deepEqual(['2027-01-01T07:59:59Z', '2027-01-01T08:00:00Z', '2027-01-01T08:00:01Z'].map(iso => m.isCurrent(la, Date.parse(iso))), [true, false, false]);
-  assert.equal(m.isCurrent({...la, dates: ['2027-01-01', '2027-01-02']}, Date.parse('2027-01-01T08:00:00Z')), true);
+  assert.deepEqual(['2027-01-01T07:59:59Z', '2027-01-01T08:00:00Z', '2027-01-01T08:00:01Z'].map(iso => m.isCurrent(la, at(iso))), [true, false, false]);
+  assert.equal(m.isCurrent({...la, dates: ['2027-01-01', '2027-01-02']}, at('2027-01-01T08:00:00Z')), true);
 });

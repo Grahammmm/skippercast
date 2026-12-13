@@ -3,7 +3,7 @@
 // under "For this trip" for every one of the 21 areas once a fish is chosen, except where the choice is the FB01 card's
 // separate general call, which already carries that card's own rules reading. Area-wide and mode-blind: it says what it is
 // not (a place's own rules, a protected area, limits or a trip call). A reading is for the area's local today and tomorrow:
-// once that today is over (a tab left open past the area's midnight) it is not shown and the page reads the table again.
+// at the area's midnight the open page drops it and reads the table again, without waiting for anything else to redraw.
 // Early, unproven.
 import {useEffect, useState} from 'preact/hooks';
 
@@ -42,7 +42,22 @@ export function areaToday(timezone: string | undefined, now: number): string | n
 /** Whether a loaded block is still for the area's today: its first date is the area's local date now. */
 export const isCurrent = (rules: AreaRules, now: number): boolean => rules.dates[0] === areaToday(rules.timezone, now);
 
-/** How often an open page checks whether the area's today is over. */
+/**
+ * The first instant (epoch ms) at which the area's local date is no longer the one at `now`, or null when the zone cannot
+ * be read. Searched on the zone's own calendar, so a 23- or 25-hour day (a clock change) still ends at its real midnight.
+ */
+export function dayEndsAt(timezone: string | undefined, now: number): number | null {
+  const today = areaToday(timezone, now);
+  let lo = now, hi = now + 30 * 3_600_000;
+  if (!today || areaToday(timezone, hi) === today) return null;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (areaToday(timezone, mid) === today) lo = mid; else hi = mid;
+  }
+  return hi;
+}
+
+/** A backstop: how often an open page also checks whether the area's today is over (a sleeping machine, a lagging server). */
 export const DAY_CHECK_MS = 60_000;
 
 /** The reading for one fish in one area, from a loaded rules block. */
@@ -65,9 +80,11 @@ export function AreaRulesLine({rules, target, targetName}: {rules: AreaRules; ta
 }
 
 /**
- * Reads the area's rules block once per area and shows the chosen fish's line. Every DAY_CHECK_MS it checks the block's
- * first date against the area's local date; once they differ it reads the table again, and until a block for the new
- * today arrives it shows that the reading is for another day, never the old Today and Tomorrow.
+ * Reads the area's rules block once per area and shows the chosen fish's line. A timer set for the area's midnight
+ * (dayEndsAt) drops the reading at that instant and reads the table again; so does a tab coming back to the front (a
+ * background tab's timers can run late), and a DAY_CHECK_MS check backs both up. Until a block for the new today arrives
+ * the line says so, never the old Today and Tomorrow; a block that arrives already for another day is read again at the
+ * next check, not at once.
  */
 export function AreaRulesToday({region, target, targetName}: {region: string; target: string; targetName: string}) {
   const [rules, setRules] = useState<AreaRules | null>(null);
@@ -75,8 +92,24 @@ export function AreaRulesToday({region, target, targetName}: {region: string; ta
   const [reads, setReads] = useState(0);
   useEffect(() => {
     if (!rules) return undefined;
-    const timer = setInterval(() => { if (!isCurrent(rules, Date.now())) setReads(n => n + 1); }, DAY_CHECK_MS);
-    return () => clearInterval(timer);
+    let midnight: ReturnType<typeof setTimeout> | undefined;
+    const over = () => { if (isCurrent(rules, Date.now())) return false; setReads(n => n + 1); return true; };
+    const arm = () => {
+      clearTimeout(midnight);
+      const at = dayEndsAt(rules.timezone, Date.now());
+      if (at !== null) midnight = setTimeout(() => { if (!over()) arm(); }, Math.max(0, at - Date.now()));
+    };
+    const resume = () => { if (globalThis.document?.visibilityState !== 'hidden' && !over()) arm(); };
+    if (isCurrent(rules, Date.now())) arm();
+    const poll = setInterval(over, DAY_CHECK_MS);
+    globalThis.document?.addEventListener('visibilitychange', resume);
+    for (const type of ['focus', 'pageshow']) globalThis.addEventListener?.(type, resume);
+    return () => {
+      clearTimeout(midnight);
+      clearInterval(poll);
+      globalThis.document?.removeEventListener('visibilitychange', resume);
+      for (const type of ['focus', 'pageshow']) globalThis.removeEventListener?.(type, resume);
+    };
   }, [rules]);
   useEffect(() => {
     let live = true;
