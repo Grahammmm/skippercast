@@ -7,7 +7,9 @@
 // closed outside spring, and with a statewide row beside it the day reads as that row does; (3) a sub-rule never decides a
 // day alone, in either row order; (4) a mounted line drops yesterday's Today at the area's own midnight (clock-change days
 // too) with nothing else redrawing it, re-reads the table and shows the new day; a background tab whose timers ran late
-// does the same as soon as it is back; a block with no time zone is never shown. PR #4489 RETURN at 6266b13e. Offline.
+// does the same as soon as it is back; a block with no time zone is never shown. PR #4489 RETURN at 6266b13e. Wave 2 aw:
+// (5) the mounted line reads the chosen way's rows (from shore, open through the central boat closure) on both sides of
+// the area's midnight. Offline.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync, readdirSync, existsSync} from 'node:fs';
@@ -109,7 +111,7 @@ async function loadUi() {
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
-function harness(t, m) {
+function harness(t, m, props = {}) {
   const saved = {fetch: globalThis.fetch, now: Date.now, setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval,
     setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, add: globalThis.addEventListener, remove: globalThis.removeEventListener,
     document: Object.getOwnPropertyDescriptor(globalThis, 'document')};
@@ -140,7 +142,7 @@ function harness(t, m) {
   const draw = () => {
     m.runtime.cursor = 0;
     m.runtime.dirty = false;
-    view = text(m.render(m.h(m.AreaRulesToday, {region: 'morro-bay', target: 'cabezon', targetName: 'Cabezon'})));
+    view = text(m.render(m.h(m.AreaRulesToday, {region: 'morro-bay', target: 'cabezon', targetName: 'Cabezon', ...props})));
     for (const effect of m.runtime.effects.splice(0)) effect();
   };
   const flush = async () => { for (let i = 0; i < 16; i++) { await Promise.resolve(); if (m.runtime.dirty) draw(); } return view; };
@@ -281,6 +283,23 @@ test('a midnight timer that fires early (the wall clock moved) waits for the rea
   assert.deepEqual(h.timeouts(), ['2027-01-02T08:00:00.000Z']);
   m.cleanup();
   assert.deepEqual([h.timers.size, h.listeners.length], [0, 0], 'unmounting clears the midnight timer, the minute check and the listeners');
+});
+
+dbTest('wave 2 aw: the mounted line reads the chosen way, before and after the area\'s midnight', async t => {
+  const m = await loadUi();
+  const {db} = seeded(t);
+  const h = harness(t, m, {mode: 'shore', modeLabel: 'Shore'});
+  h.clock.now = at('2027-01-01T07:50:20Z');
+  await h.mount();
+  h.reads[0].resolve(await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']));
+  // Every way together reads double-check on Jan 1 (DEC31); from shore the central boat closure is not the angler's row.
+  const before = await h.flush();
+  assert.match(before, /For Shore: the rows for fishing from shore .* Today, Thu, Dec 31: open Tomorrow, Fri, Jan 1: open/);
+  assert.doesNotMatch(before, DEC31);
+  await h.advance(at('2027-01-01T08:00:05Z'));
+  assert.equal(h.reads.length, 2);
+  h.reads[1].resolve(await areaRules(db, 'morro-bay', h.clock.now, ['cabezon']));
+  assert.match(await h.flush(), /For Shore: the rows for fishing from shore .* Today, Fri, Jan 1: open Tomorrow, Sat, Jan 2: open/);
 });
 
 test('a block with no time zone (or one that cannot be read) is never shown as today', async t => {

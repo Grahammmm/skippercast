@@ -238,7 +238,9 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             files.extend(['depth-reference.geojson', 'depth-reference-overview.geojson'])
         for file, pin in zip(files, ('metre', 'metre_overview', 'feet', 'feet_overview')):
             rel = f'regions/{args.region}/{file}'
-            raw = f'{args.head}:dist/{rel}'.encode()
+            key, levels = ('depth_m', (1, 2, 10, 15)) if pin.startswith('metre') else ('depth_ft', (10, 20, 30))
+            raw = json.dumps({'source': f'{args.head}:dist/{rel}',
+                              'features': [{'properties': {key: level}} for level in levels]}).encode()
             pages[f'{origin}/{rel}'] = blobs[args.head, 'dist/' + rel] = raw
             pins[pin] = hashlib.sha256(raw).hexdigest()
         doc = dict(id=args.region, chart_files=sorted(files))
@@ -292,6 +294,14 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             assert f'{args.chart_views}/views.json (SHA-256 {digest})' in body
             assert 'inspect all 26' in body and 'offline' in body and 'independent' in body.lower()
             assert 'compare staged public objects to the draft' in body
+            # Morro R8 t_eedfccf2 RETURNed the wider 5 m metre step as lost lines: name the shipped levels.
+            assert 'metre chart 1, 2, 10, 15 m; retained feet chart 10, 20, 30 ft' in body
+            assert 'not a loss' in body and body.index('Line levels') < body.index('Verify the chain')
+            # #4506 RETURN: a partially drawn view (3 shipped metre lines in view, 1 drawn) must stay a loss.
+            levels = body[body.index('Line levels'):body.index('Verify the chain')]
+            assert 'any metre line the shipped data has in view that the preview image does not draw' in levels
+            assert 'partial loss (for example three shipped lines in view and one drawn)' in levels
+            assert 'draws none' not in levels
             previous = body.replace(digest, '7' * 64)
             stale = dict(id='t_f00d', assignee=op.REVIEWER, title=title, body=previous, status='running')
             with pytest.raises(op.Refusal, match='does not bind'):
@@ -300,7 +310,7 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             with pytest.raises(op.Refusal, match='manifest digest'):
                 op.review_request(args, data, pointer, origin)
         else:
-            assert 'review-chart.mjs' not in body
+            assert 'review-chart.mjs' not in body and 'Line levels' not in body
 
     args, data, origin = expected[1]
     site = 'Morro' if replacement == 'morro-bay' else 'Central'
@@ -353,6 +363,30 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
         op.preview(args, data, pointer)
     args, data, origin = expected[0]
     assert op.preview(args, data, pointer) == origin
+
+
+def test_r8_body_carries_the_read_only_chain_facts(tmp_path):
+    # AGE-3463 PIPELINE-BUG b2208c13 / Morro R8 t_eedfccf2: a read-only reviewer RETURNed the chain as unproven
+    # because the body named none of what release_region.py had verified before filing.
+    args = SimpleNamespace(pr=42, head='a' * 40, region='test-region', preview_run=321, out=tmp_path)
+    envelope = tmp_path / 'envelope.json'
+    envelope.write_bytes(b'{"envelope": 1}\n')
+    reference = {('b' * 64 + '.json', 7, 'sha256:' + 'b' * 64), ('a' * 64 + '.pmtiles', 9, 'sha256:' + 'a' * 64)}
+    chain = op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference)
+    rows = f'{"a" * 64}.pmtiles\t9\tsha256:{"a" * 64}\n{"b" * 64}.json\t7\tsha256:{"b" * 64}'
+    for part in (f'{envelope} (SHA-256 {hashlib.sha256(envelope.read_bytes()).hexdigest()})',
+                 'hosted draft release relief-preview-test-region-1234: 2 assets',
+                 f'SHA-256 {hashlib.sha256(rows.encode()).hexdigest()}',
+                 f'gh release view relief-preview-test-region-1234 -R {op.REPO} --json assets',
+                 f'https://stage.fixture/deploy.json named commit {args.head} before and after'):
+        assert part in chain
+    pointer = {'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
+    body = op.review_request(args, b'{}', pointer, 'https://stage.fixture', 'Contours: x.\n', chain)[1]
+    assert body.index('Contours: x.') < body.index(chain) < body.index('Verify the chain')
+    # A different draft inventory is a different card: an earlier R8 no longer authenticates.
+    moved = op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference | {
+        ('c' * 64 + '.json', 1, 'sha256:' + 'c' * 64)})
+    assert op.review_request(args, b'{}', pointer, 'https://stage.fixture', 'Contours: x.\n', moved)[1] != body
 
 
 def test_denied_stage_read_reports_status_and_stops(monkeypatch):
@@ -500,12 +534,13 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
         args.chart_views = '/tmp/review-chart-Ab3x90'
         monkeypatch.setattr(op, 'chart_instructions', lambda *_: 'changed' if final else 'original')
     final = {}
-    title, body, verdict = op.review_request(args, pointer_bytes, reviewed.pointer, origin)
     tag = op.transport.release_tag(reviewed.pointer)
     preview_tag = tag.replace('relief-', 'relief-preview-', 1)
     assets = [{'name': hashlib.sha256(data).hexdigest() + '.' + path.split('.')[-1],
                'digest': 'sha256:' + hashlib.sha256(data).hexdigest(), 'size': len(data), 'state': 'uploaded'}
               for path, data in reviewed.objects.items()]
+    chain = op.chain_lines(args, origin, reviewed.review, tag, {(a['name'], a['size'], a['digest']) for a in assets})
+    title, body, verdict = op.review_request(args, pointer_bytes, reviewed.pointer, origin, '', chain)
     writes = []
     filed = []
     comments = []
