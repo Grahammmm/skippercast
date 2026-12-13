@@ -170,9 +170,10 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   function measure() {
     if (closed || moving || !settled || view.busy()) return;
     const exposed = chartOpening(host);
-    let area = exposed;
+    let area = exposed, sliding = false;
     if (exposed && cache && current(cache)) {
       const end = destination(host, exposed);
+      sliding = !!end;
       // Get ahead of the sliding cover only when the checked reference reaches
       // the destination. While lowering leave visible strokes in place.
       if (end && contains(end, exposed) && missedArea && strokes(exposed)) return;
@@ -207,8 +208,15 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet[data-detent="peek"]');
     if (drawn && !prepare) return;
     if (cache && current(cache)) {
-      if (prepared('feet', area) === false) return;
+      const ready = prepared('feet', area);
+      if (ready === false) return;
       attempted = true; missedArea = area; choose(cache);
+      // With reduced motion the whole detent changes at once. Flush its
+      // selected strokes before a frame of the newly exposed chart is shown.
+      // A sliding sheet already gives the normal map frame time to paint.
+      if (ready && !sliding) queueMicrotask(() => {
+        if (!closed && missedArea && !moving) engine.redraw?.();
+      });
     } else if (!cache && Number.isFinite(attempt.retryAt)) {
       const wait = attempt.retryAt - now();
       // No new idle event is guaranteed for a stationary Chart. The timer

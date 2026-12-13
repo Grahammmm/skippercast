@@ -572,7 +572,8 @@ async function pairedChart(t, {mobile = false, transform = d => d, pointer = p =
   const host = {dataset: {}, ownerDocument: doc, getBoundingClientRect: () => box(0, h)};
   let sheet = 587;
   doc.documentElement = {clientWidth: w, clientHeight: h};
-  doc.querySelector = selector => mobile && (selector === '.app-sheet' || sheet === 587 && selector === '.app-sheet[data-detent="peek"]') ? {} : null;
+  const cover = {getBoundingClientRect: () => box(sheet, h)};
+  doc.querySelector = selector => mobile && (selector === '.app-sheet' || sheet === 587 && selector === '.app-sheet[data-detent="peek"]') ? cover : null;
   doc.querySelectorAll = () => ['app-top', 'app-sheet'].map((name, i) => ({
     matches: q => q.includes('.' + name), getBoundingClientRect: () => i ? box(sheet, h) : box(0, top),
   }));
@@ -628,8 +629,41 @@ async function pairedChart(t, {mobile = false, transform = d => d, pointer = p =
   const detent = top => { sheet = top; doc.dispatchEvent(new Event('transitionend')); };
   t.after(() => { layer.destroy(); publishedChartFiles.value = null; camera.value = null; });
   await settle(() => ['drawn', 'failed'].includes(contourState.value.status));
-  return {layer, m, ft, requests, calls, queries, event, detent, settle, overlays};
+  return {layer, m, ft, requests, calls, queries, event, detent, settle, overlays, cover, engine: e};
 }
+
+test('an actual vertical sheet transition can prepare the destination before its first moving frame', async t => {
+  const {event, detent, requests, settle, cover, engine} = await pairedChart(t, {mobile: true});
+  let painted = 0;
+  engine.redraw = () => { painted++; };
+  event('idle'); await settle(() => requests.length === 4); await flush(); event('idle');
+  const prior = ['KeyframeEffect', 'DOMMatrixReadOnly', 'getComputedStyle'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => {
+    for (const [name, prop] of prior) {
+      if (prop) Object.defineProperty(globalThis, name, prop); else delete globalThis[name];
+    }
+  });
+  globalThis.KeyframeEffect = class {
+    target = cover;
+    getKeyframes() { return [{transform: 'translateY(282px)'}]; }
+  };
+  globalThis.DOMMatrixReadOnly = class { is2D = true; a = 1; d = 1; f = 504; };
+  globalThis.getComputedStyle = () => ({transform: 'matrix(1, 0, 0, 1, 0, 504)'});
+  const motion = {playState: 'running', transitionProperty: 'opacity', effect: new KeyframeEffect()};
+  cover.getAnimations = () => [motion];
+  detent(587); assert.equal(contourState.value.set, 'm-v1', 'an unrelated animation cannot select a chart');
+  motion.transitionProperty = 'transform';
+  detent(587); await flush();
+  assert.equal(contourState.value.set, 'ft-v3');
+  assert.equal(painted, 0, 'let the sheet and ordinary map frame run together');
+  motion.playState = 'finished';
+  detent(365); event('idle'); detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  detent(365); await flush();
+  assert.equal(painted, 1, 'an immediate change must paint before the next frame');
+  detent(587); event('idle'); detent(365); event('movestart'); await flush();
+  assert.equal(painted, 1, 'movement cancels a pending redraw');
+});
 
 test('Morro has exactly one visible pair of strokes during the first paint and a second opening', async t => {
   const {event, detent, settle, requests, overlays, calls} = await pairedChart(t, {mobile: true});

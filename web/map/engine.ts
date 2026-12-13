@@ -103,6 +103,8 @@ export interface Overlay extends Provider {
 }
 
 export interface Engine {
+  /** Flush pending paint after an immediate change outside MapLibre's frame. */
+  redraw?(): void;
   setCamera(camera: EngineCamera): void;
   /** Show or hide a style layer; before the style has loaded, the latest call per layer waits for it. */
   setVisible(layerId: string, visible: boolean): void;
@@ -454,6 +456,7 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
 
   return {
     flyover,
+    redraw() { if (!destroyed && !early) map.redraw(); },
     stopFlyover() { flight?.(); },
     setPadding(p) { if (typeof map.setPadding === 'function') map.setPadding(p); },
     setCamera(c) { flight?.(); cancelPick(); map.jumpTo({center: [c.longitude, c.latitude], zoom: c.zoom - ZOOM_OFFSET}); },
