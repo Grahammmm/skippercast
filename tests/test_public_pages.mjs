@@ -115,6 +115,12 @@ test('search metadata, map and server HTML are localized without stronger claims
         assert.ok(desc.includes(name));
         assert.equal(/wind and swell|viento y oleaje/i.test(desc), hasWeather);
         assert.equal(desc.includes('NOAA'), !hasWeather);
+        if (hasWeather) assert.equal(desc, lang === 'en'
+          ? `Wind and swell forecast for ${name} with an hourly comfort outlook for a midsize boat. Check marine advisories and local fishing rules.`
+          : `Pronóstico de viento y oleaje para ${name} y comodidad por hora en lancha mediana. Revisa los avisos marítimos y las reglas de pesca.`);
+        assert.ok(desc.length <= 155, desc);
+        if (hasWeather) assert.match(page, /<ul class="adv-port-hours">/, 'the hourly outlook the description names is on the page');
+        assert.ok(page.includes(`<link rel="alternate" hreflang="x-default" href="${origin}/ports/${id}">`));
         assert.doesNotMatch(desc, /Updated through|fishing seasons|temporadas de pesca|durante el día/);
       }
     }

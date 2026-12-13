@@ -19,7 +19,7 @@ import {jurisdictionFor, regionConfig} from '../data/regions.ts';
 import {primaryStrategies, searchMethods} from '../data/catalog.ts';
 import {addDays, localDate, realDate, PACIFIC} from '../answers/time.ts';
 import {PORT_IDS, portName, portRegion} from '../links.ts';
-import {html, layout, copyFor, longDate} from './render.ts';
+import {html, layout, copyFor, longDate, brandTitle, leadDescription} from './render.ts';
 import type {Html, SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
 import {fishingSeason, MONTH_REVIEWED, MONTH_SOURCE} from './fishing-season.ts';
@@ -219,7 +219,7 @@ export async function speciesPage(env: Env, key: string, language: PageLanguage,
 
   const body = html`<header class="adv-title">
 <h1>${name}</h1>
-<p class="adv-sub">${copy.speciesNames(page.names.en, page.names.es)}</p>
+${page.names.en === page.names.es ? '' : html`<p class="adv-sub">${copy.speciesNames(page.names.en, page.names.es)}</p>`}
 </header>
 ${release ? card : ''}
 <section class="adv-card" aria-labelledby="about-title">
@@ -258,8 +258,10 @@ ${sources.length ? html`<section class="adv-card" aria-labelledby="sources-title
 <ul class="adv-list adv-sources">${sources.map(u => html`<li><a href="${u}" rel="noopener">${u.replace(/^https:\/\//, '')}</a></li>`)}</ul>
 </section>` : ''}`;
   const hasReports = catches.length > 0;
-  return layout({language, kind: 'species', path: `/species/${key}`, title: `${release ? copy.releaseTitle(name) : copy.speciesTitle(name, hasReports)} · SkipperCast`,
-    description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : copy.speciesDescription(name, applicable.some(rule => !pendingImport(rule)), hasReports),
+  // The guide's own first sentence says more in a search result than a line every species shares.
+  const pointer = copy.speciesPointer(applicable.some(rule => !pendingImport(rule)), hasReports);
+  return layout({language, kind: 'species', path: `/species/${key}`, title: brandTitle(release ? copy.releaseTitle(name) : copy.speciesTitle(name, hasReports)),
+    description: release ? `${name} · ${copy.releaseReminder} ${copy.releaseSource}` : leadDescription(page.description[language], pointer) ?? `${copy.speciesRecognize(name)} ${pointer}`,
     about: {type: 'Thing', name, ...(page.names[language === 'es' ? 'en' : 'es'] ? {alternateName: page.names[language === 'es' ? 'en' : 'es']} : {})},
     crumbs: [{name: copy.species, path: null}, {name, path: `/species/${key}`}], advisor: 'enabled' in settings && settings.enabled === true, body}, settings);
 }
