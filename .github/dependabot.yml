@@ -1,5 +1,5 @@
-# Weekly minor and patch updates are grouped by ecosystem, with a separate
-# group for the survey reader and decoder. Major updates arrive individually.
+# Group weekly minor and patch updates by ecosystem. Keep the survey pair
+# and data wheel inputs separate. Major updates arrive individually.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -21,8 +21,13 @@ updates:
       laspy-and-lazrs:
         patterns: [laspy, lazrs]
         update-types: [minor, patch]
+      # Direct requirements from sst, ocean and publish need the matching
+      # hashed wheels in data-common.lock and forecast-tiles.lock.
+      pip-data-wheel-locks:
+        patterns: [boto3, eccodes, jsonschema, netcdf4, numpy, scipy]
+        update-types: [minor, patch]
       pip-minor-and-patch:
-        exclude-patterns: [laspy, lazrs]
+        exclude-patterns: [laspy, lazrs, boto3, eccodes, jsonschema, netcdf4, numpy, scipy]
         update-types: [minor, patch]
 
   # Actions are pinned to commit SHAs with a version comment; Dependabot
