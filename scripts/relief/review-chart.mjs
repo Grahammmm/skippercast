@@ -23,6 +23,10 @@ const regression = new Map([
   ['point-arena-bodega', '38.78299,-123.65524,16.79'],
   ['humboldt-bay-cape-mendocino', '40.74205,-124.44626,18'],
   ['monterey-point-sur', '36.43123,-121.91940,16.44'],
+  // The default camera() view has no metre line in the phone map area for these two regions.
+  // These views show a line in both charts: 280 ft / 85 m and 110 ft / 35 m.
+  ['santa-monica-palos-verdes', '33.88014,-118.61823,16'],
+  ['trinidad-klamath', '41.02411,-124.19778,16'],
 ]);
 
 export function target([region, stage, head, pointer, view, ...extra]) {
@@ -317,6 +321,13 @@ async function compare({region, stage, head, pointer, view}, verify) {
   console.log('Inspect the live and preview screenshots in', folder);
 }
 
+// Release capture waits on the region's own mapgate admission, so a releasable region does not
+// queue behind another region's waiter (plain --peek WAITs for any releasable waiter).
+export function gateArgs(work, region) {
+  assert.match(region, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  return ['-B', join(work, 'scratch/sc-map-goal/mapgate.py'), '--peek', '--region', region];
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const verify = process.argv[2] === '--verify';
   const args = target(process.argv.slice(verify ? 4 : 2));
@@ -327,7 +338,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else if (process.env.MAPRUN !== '1') {
     const work = join(homedir(), 'agent-work');
     assert.ok(!existsSync(join(work, 'modes/LOCAL-QUEUE-STOP')), 'local queue stopped');
-    const gate = spawnSync('python3', ['-B', join(work, 'scratch/sc-map-goal/mapgate.py'), '--peek'],
+    const gate = spawnSync('python3', gateArgs(work, args.region),
       {encoding: 'utf8', timeout: 15000});
     if (gate.status !== 0 || !gate.stdout.startsWith('START ')) {
       console.error('Wait for mapgate START. No screenshots taken.');

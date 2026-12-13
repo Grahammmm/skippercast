@@ -23,7 +23,7 @@ import {rulesFor, type RuleRow} from '../data/records.ts';
 import {isStale, ruleKeys} from '../answers/rules.ts';
 import {addDays, localDate, realDate} from '../answers/time.ts';
 import {portName, portRegion, PORT_IDS} from '../links.ts';
-import {html, layout, copyFor, nextPageHour} from './render.ts';
+import {html, layout, copyFor, nextPageHour, brandTitle} from './render.ts';
 import {PAGE_CATCH_DAYS, pageCatches} from './public-catches.ts';
 import type {SiteSettings} from './render.ts';
 import {ruleReviewDate, type PageDeps} from './data.ts';
@@ -306,7 +306,7 @@ ${!plan ? html`<p>${copy.portPlanNote}</p>` : ''}
 </div>
 </section>`;
   const noindex = region.status !== 'active' || weather.modelState !== 'fresh' || !blocks.some(block => block.day);
-  const page = layout({language, kind: 'port', path: `/ports/${id}`, title: `${title} · SkipperCast`, description: copy.portDescription(name, !!rideDetail),
+  const page = layout({language, kind: 'port', path: `/ports/${id}`, title: brandTitle(title), description: copy.portDescription(name, !!rideDetail),
     crumbs: [{name: copy.ports, path: null}, {name, path: `/ports/${id}`}], region: regionId,
     about: {type: 'Place', name, region: region.name ?? regionId, geo: port.match as [number, number]},
     ctaMessage: copy.portCtaMessage(name), noindex, advisor, body}, settings);

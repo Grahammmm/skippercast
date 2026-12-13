@@ -42,7 +42,9 @@ export async function sitemapXml(db: D1Database, base: string, options: {fleet?:
   const entries = await sitemapEntries(db, options);
   const url = (path: string, es = false) => escapeHtml(`${base}${path}${es ? '?lang=es' : ''}`);
   const items = entries.map(e => `  <url>\n    <loc>${url(e.path)}</loc>\n${e.lastmod && /^\d{4}-\d{2}-\d{2}$/.test(e.lastmod) ? `    <lastmod>${e.lastmod}</lastmod>\n` : ''}`
-    + `    <xhtml:link rel="alternate" hreflang="en" href="${url(e.path)}"/>\n    <xhtml:link rel="alternate" hreflang="es" href="${url(e.path, true)}"/>\n  </url>\n`).join('');
+    + `    <xhtml:link rel="alternate" hreflang="en" href="${url(e.path)}"/>\n    <xhtml:link rel="alternate" hreflang="es" href="${url(e.path, true)}"/>\n`
+    // Port and species pages answer the bare address in the visitor's language (their head says the same).
+    + `${/^\/(?:ports|species)\//.test(e.path) ? `    <xhtml:link rel="alternate" hreflang="x-default" href="${url(e.path)}"/>\n` : ''}  </url>\n`).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${items}</urlset>\n`;
 }
 

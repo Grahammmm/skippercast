@@ -10,6 +10,7 @@ import {signal} from '@preact/signals';
 import {v2Fixture, v3Fixture, metreFixture, pointer, pin, textBytes, paired, refFiles} from './helpers/paired-contours.mjs';
 import {contourReferenceOf, publishedChartFiles, REFERENCE_FILES} from '../web/chart-files.ts';
 import {currentPair, pinnedContours} from '../web/map/contour-reference.ts';
+import {lineSpan} from '../web/map/contour-label-points.ts';
 import {prepareCatalogue} from '../web/i18n.ts';
 import {resolveMarkCopy} from '../web/mark-copy.ts';
 import {
@@ -630,7 +631,7 @@ async function pairedChart(t, {mobile = false, transform = d => d, pointer = p =
   t.after(() => { layer.destroy(); publishedChartFiles.value = null; camera.value = null; });
   // A test can leave the optional overview unresolved through its 250 ms join window.
   await settle(() => ['drawn', 'failed'].includes(contourState.value.status), mobile && !full ? 400 : 100);
-  return {layer, m, ft, requests, calls, queries, event, detent, settle, overlays, cover, engine: e};
+  return {layer, m, ft, requests, calls, queries, event, detent, settle, overlays, cover, engine: e, host};
 }
 
 test('an actual vertical sheet transition can prepare the destination before its first moving frame', async t => {
@@ -1601,6 +1602,204 @@ test('a bare boundary intersection must not mask a visible prior stroke at a fra
   assert.equal(calls.at(-1).set, 'm-v1');
   zoom(17.30);
   assert.equal(calls.at(-1).set, 'ft-v3');
+  assert.equal(requests.length, 4);
+});
+
+for (const top of [282, 298]) {
+  test(`Layers already raised at the first idle can compare checked lines (top ${top})`, async t => {
+    const {event, detent, engine, requests, overlays, settle, layer, ft} =
+      await pairedChart(t, {mobile: true, top, covers: () => true});
+    const foot = ft.features.find(f => f.properties.depth_ft === 5).properties;
+    engine.strokeSpan = (ids, area, limit) => Math.min(limit,
+      ids[0].startsWith('depth-reference-strokes-') ? 90 : area[1][1] > 400 ? 18 : 2);
+    detent(365);
+    event('idle');
+    assert.equal(contourState.value.set, 'm-v1', 'a guess cannot replace a valid primary');
+    assert.equal(requests[2], REFERENCE_FILES[0], 'prepare at the first phone opening');
+    await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+    assert.equal(contourState.value.set, 'ft-v3');
+    assert.ok(layer.pick.mark(DEPTH_HIT, foot));
+    detent(587); event('idle');
+    assert.equal(contourState.value.set, 'm-v1', 'lowering reveals a readable primary line');
+    assert.equal(layer.pick.mark(DEPTH_HIT, foot), null);
+    detent(365); event('idle');
+    assert.equal(contourState.value.set, 'ft-v3');
+    assert.equal(requests.length, 4);
+  });
+}
+
+test('raised first with an unavailable reference leaves the primary in place', async t => {
+  const {event, detent, engine, requests, overlays} = await pairedChart(t, {
+    mobile: true, covers: () => true, transform: (data, ref) => ref ? new Response(null, {status: 503}) : data,
+  });
+  engine.strokeSpan = () => 2;
+  detent(365); event('idle'); await flush();
+  assert.equal(requests[2], REFERENCE_FILES[0]);
+  detent(587); event('idle'); detent(365); event('idle'); await flush();
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.equal(overlays.has('depth-reference-strokes'), false);
+  assert.equal(requests.length, 3, 'no repeated speculative reads');
+});
+
+test('a visible primary on a chart without a phone sheet does not start a speculative read', async t => {
+  const {event, detent, engine, requests} = await pairedChart(t, {covers: () => true});
+  engine.strokeSpan = () => 2;
+  detent(365); event('idle'); await flush(); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.equal(requests.length, 2);
+});
+
+test('a diagonal corner sliver gives way to a longer checked line until the full label height is exposed', async t => {
+  const {event, detent, engine, overlays, requests, settle} =
+    await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  engine.strokeSpan = (ids, [[x, y], [r, b]], limit, masks) => {
+    const reach = b > 400 ? 16 : 8;
+    const line = ids[0].startsWith('depth-metre-strokes-')
+      ? [[x - 1, y + reach + 1], [x + reach + 1, y - 1]]
+      : [[x + 23, y - 2], [x + 23, y + 67]];
+    return lineSpan(line, (x, y) => ({x, y}), {left: x, right: r, top: y, bottom: b}, limit, masks);
+  };
+  detent(365); event('idle');
+  await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', 'only eight pixels across and down');
+  detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'keep a primary that reaches the threshold');
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  assert.equal(requests.length, 4);
+});
+
+test('a folded loop smaller than a label and its halo leaves a readable checked line in view', async t => {
+  const {event, detent, engine, overlays, requests, settle} =
+    await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  // Fort Bragg. The loop spans about 10 by 13 pixels despite a long path.
+  const loop = [[51, 296], [54, 309], [57, 306], [55, 304], [60, 302], [58, 297], [51, 296]];
+  engine.strokeSpan = (ids, [[left, top], [right, bottom]], limit, masks) => {
+    const span = line => lineSpan(line, (x, y) => ({x, y}), {left, right, top, bottom}, limit, masks);
+    return ids[0].startsWith('depth-metre-strokes-')
+      ? Math.max(span(loop), span([[72, 370], [78, 430]]))
+      : span([[42, 280], [83, 365]]);
+  };
+  detent(365); event('idle');
+  await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'the longer metre line is back in view');
+  assert.equal(requests.length, 4);
+});
+
+test('a mode switch can hide the whole metre line without changing the opening', async t => {
+  const {event, detent, engine, overlays, requests, settle, host} = await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  const doc = host.ownerDocument, query = doc.querySelector;
+  let left = 209;
+  const plate = {getBoundingClientRect: () => ({left, right: left + 165, top: 287, bottom: 339, width: 165, height: 52})};
+  doc.querySelector = selector => selector === '.app-presentation' ? {children: [plate]} : query(selector);
+  doc.defaultView = {getComputedStyle: () => ({borderTopLeftRadius: '999px', visibility: 'visible'})};
+  engine.strokeSpan = (ids, [[x, y], [r, b]], limit, masks) => {
+    const line = ids[0].startsWith('depth-metre-strokes-') ? [[240, 289], [256, 305]] : [[0, 284], [21, 365]];
+    return lineSpan(line, (x, y) => ({x, y}), {left: x, right: r, top: y, bottom: b}, limit, masks);
+  };
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', 'the only metre run is under the switch');
+  left = 20; event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'the real run is now exposed');
+  left = 209; event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  assert.equal(requests.length, 4);
+});
+
+test('a covered metre line leaves even a short exposed reference in view', async t => {
+  const {event, detent, engine, overlays, requests, settle, host} =
+    await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  const doc = host.ownerDocument, query = doc.querySelector;
+  const plate = {getBoundingClientRect: () => ({left: 208, top: 286, right: 374, bottom: 340, width: 166, height: 54})};
+  doc.querySelector = selector => selector === '.app-presentation' ? {children: [plate]} : query(selector);
+  doc.defaultView = {getComputedStyle: () => ({borderTopLeftRadius: '27px', visibility: 'visible'})};
+  let edge = false, prior = true;
+  engine.strokeSpan = (ids, [[left, top], [right, bottom]], limit, masks) => {
+    const span = line => lineSpan(line, (x, y) => ({x, y}), {left, top, right, bottom}, limit, masks);
+    const hidden = span([[250, 310], [255, 313]]);
+    return ids[0].startsWith('depth-metre-strokes-')
+      ? Math.max(hidden, span([[53, 400], [92, 441]]), edge ? span([[.25, 310], [.25, 321]]) : 0)
+      : prior ? span([[122, 355], [127, 353], [129.57, 348]]) : hidden;
+  };
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', 'the panel hides every metre segment above the sheet');
+  detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'lowering reveals the long metre run');
+  edge = true;
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'an exposed segment at the outer edge is still visible');
+  detent(587); event('idle');
+  edge = prior = false;
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'a covered reference cannot displace metres');
+  assert.equal(requests.length, 4);
+});
+
+test('a trace in place of a readable contour uses only the checked chart for that opening', async t => {
+  const {event, detent, layer, engine, requests, overlays, settle, calls, ft} =
+    await pairedChart(t, {mobile: true, covers: () => true});
+  const saved = layers.peek();
+  t.after(() => { layers.value = saved; });
+  const foot = ft.features.find(f => f.properties.depth_ft === 5).properties;
+  let earlier = 109;
+  engine.strokeSpan = (ids, area, cap) => {
+    const old = ids[0].startsWith('depth-reference-strokes-');
+    assert.equal(ids.length, 2);
+    assert.equal(area[0][0], old ? 0 : .5);
+    return Math.min(cap, old ? earlier : area[1][1] > 400 ? 18 : 2.5);
+  };
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'a visible metre run keeps priority');
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', 'tiny loops in the raised opening');
+  assert.ok(layer.pick.mark(DEPTH_HIT, foot));
+  layers.value = [...saved, 'lines-off']; event('idle');
+  assert.equal(layer.pick.mark(DEPTH_HIT, foot), null);
+  layers.value = saved;
+  assert.equal(contourState.value.set, 'ft-v3', 'stationary re-enable uses the same checked comparison');
+  event('idle'); detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.equal(layer.pick.mark(DEPTH_HIT, foot), null);
+  earlier = 3;
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'two traces keep the new chart');
+  const n = calls.length;
+  for (let i = 0; i < 5; i++) event('idle');
+  assert.equal(calls.length, n);
+  assert.equal(requests.length, 4);
+});
+
+test('covering the only long reference line restores metres even if a prior fleck remains', async t => {
+  const {event, detent, engine, requests, overlays, settle} = await pairedChart(t, {mobile: true, covers: () => true});
+  engine.strokeSpan = (ids, area, cap) => Math.min(cap,
+    ids[0].startsWith('depth-metre-strokes-') ? 3 : area[1][1] > 400 ? 100 : 5);
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  event('idle'); detent(365); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  detent(587); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  assert.equal(requests.length, 4);
+});
+
+for (const [metres, feet, choice] of [
+  [2, 9.9, 'm-v1'], [2, 10, 'ft-v3'], [8, 15.9, 'm-v1'], [8, 16, 'ft-v3'],
+  [10, 20, 'm-v1'], [10, 39.9, 'm-v1'], [10, 40, 'ft-v3'], [10, 90, 'ft-v3'],
+  [14.5, 29.6, 'm-v1'], [13.4, 83, 'ft-v3'],
+  [15.9, 90, 'ft-v3'], [16, 90, 'm-v1'],
+  [undefined, 90, 'm-v1'], [1, undefined, 'm-v1'],
+]) test(`compare visible spans only when both checked charts are ready (${metres}, ${feet})`, async t => {
+  const {event, engine, overlays, requests, settle} = await pairedChart(t, {mobile: true, covers: () => true});
+  engine.strokeSpan = ids => ids[0].startsWith('depth-metre-strokes-') ? metres : feet;
+  event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'unverified reference stays hidden');
+  await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, choice);
   assert.equal(requests.length, 4);
 });
 
