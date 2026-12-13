@@ -83,7 +83,7 @@ import type {FrozenSst} from './fish-brain-water.ts';
 import type {FrozenCwf} from './fish-brain-marine.ts';
 import type {FrozenBuoys} from './fish-brain-buoy.ts';
 import type {FrozenGauge} from './fish-brain-gauge.ts';
-import {groundfishWatchOf, mpaWatchesOf, rulesWatchOf, type FrozenRulesWatch, type RulesWatch} from './fish-brain-rules-watch.ts';
+import {bookWatchesOf, groundfishWatchOf, mpaWatchesOf, rulesWatchOf, type FrozenRulesWatch, type RulesWatch} from './fish-brain-rules-watch.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
 export const SPOT_RECIPE = 'fb04-spot-v1';
@@ -183,6 +183,10 @@ export interface FrozenDay {
    *  place the closure screen found in or next to one of the page's areas needs its text to be the pinned one. Absent in a
    *  day frozen before it: not wired. Their retrieval never moves `as_of`. */
   mpa_watch?: FrozenRulesWatch[] | null;
+  /** Wave 2 bk: the daily feed's watches of the CDFW booklet and General ocean fishing rules page (BOOK_PAGES), one per
+   *  source; every go needs both to be the pinned ones. Absent in a day frozen before it: not wired. Their retrieval never
+   *  moves `as_of`. */
+  book_watch?: FrozenRulesWatch[] | null;
 }
 /** Wave 2 m2 (AGE-2378): what 14 CCR 632(b) allows in one protected area, as reviewed, by the area's DS582 short name.
  *  `take` 'all': any recreational take; 'finfish': only the file's finfish species keys. `north_of_lat`: only north of it. */
@@ -322,7 +326,9 @@ export interface SpotResult {
     /** Wave 2 gw: what the day's Groundfish Summary page watch says, on a groundfish answer only; absent otherwise. */
     groundfish_watch?: string;
     /** Wave 2 mw: what the day's protected-area page watches say, for a shore place or pier in or next to a watched area. */
-    mpa_watch?: string};
+    mpa_watch?: string;
+    /** Wave 2 bk: what the day's booklet and General ocean fishing rules watches say; absent in a day frozen before them. */
+    book_watch?: string};
   unknowns: Unknown[];
   /** Shore only: the requested place's measured stretches at the first hour of the free time (the place is the angler's). */
   exposure: StretchExposure[] | null;
@@ -455,10 +461,16 @@ export function mpaWatchFor(inp: SpotInputs, place: string | null): RulesWatch[]
   const hits = place ? inp.day.closures.places[place] : undefined;
   return Array.isArray(hits) && hits.length ? mpaWatchesOf(inp.day.mpa_watch, inp.day, hits.map(h => h.name), {replay: inp.as_of, served: inp.served_at}) : [];
 }
+/** Wave 2 bk: the day's booklet and General ocean fishing rules watches every answer reads, as of the same time; none
+ *  in a day frozen before them. */
+export function bookWatchFor(inp: SpotInputs): RulesWatch[] {
+  return bookWatchesOf(inp.day.book_watch, inp.day, {replay: inp.as_of, served: inp.served_at});
+}
 /** Why a would-be go cannot go on the rules pages: the first watch read (In-season changes, then Groundfish Summary for
- *  a groundfish, then the protected-area pages for the place) that is not ok, or null. */
+ *  a groundfish, then the protected-area pages for the place, then the booklet and General ocean fishing rules) that is
+ *  not ok, or null. */
 function watchBlock(inp: SpotInputs, species: readonly string[], place: string | null = null): string | null {
-  return [rulesWatchFor(inp), groundfishWatchFor(inp, species), ...mpaWatchFor(inp, place)].find(w => w && !w.ok)?.line ?? null;
+  return [rulesWatchFor(inp), groundfishWatchFor(inp, species), ...mpaWatchFor(inp, place), ...bookWatchFor(inp)].find(w => w && !w.ok)?.line ?? null;
 }
 
 /**
@@ -699,11 +711,12 @@ function base(req: SpotRequest, inp: SpotInputs) {
 }
 function dataOf(inp: SpotInputs, species: readonly string[], place: string | null, role: string, rulesChecked: string | null, surf: LocalSurf | null, beach: BeachAlertCheck | null = null, bar: BarInput | null = null,
   report: BarReportInput | null = null) {
-  const zone = Object.values(inp.day.alerts).find(z => z.role === role), watch = rulesWatchFor(inp), gw = groundfishWatchFor(inp, species), mw = mpaWatchFor(inp, place);
+  const zone = Object.values(inp.day.alerts).find(z => z.role === role), watch = rulesWatchFor(inp), gw = groundfishWatchFor(inp, species), mw = mpaWatchFor(inp, place),
+    bk = bookWatchFor(inp);
   return {forecast_issued: inp.day.issued_at, wind_run: inp.day.models.wind.run, waves_run: inp.day.models.waves.run,
     alerts_checked: zone?.checked_at ?? null, closures_checked: inp.day.closures.checked_at, rules_checked: rulesChecked,
     ...(watch ? {rules_watch: watch.line} : {}), ...(gw ? {groundfish_watch: gw.line} : {}),
-    ...(mw.length ? {mpa_watch: mw.map(w => w.line).join('; ')} : {}),
+    ...(mw.length ? {mpa_watch: mw.map(w => w.line).join('; ')} : {}), ...(bk.length ? {book_watch: bk.map(w => w.line).join('; ')} : {}),
     spots: inp.index.version, day: inp.day.version, local_surf: surf ? `${surf.source} issued ${surf.issued_at}` : null, habitat: inp.habitat?.version ?? null,
     beach_alerts: beach ? `${beach.source} as of ${beach.checked_at}: ${beach.alerts.length ? beach.alerts.map(a => a.event).join(', ') : 'none in force'}` : null,
     ...(bar ? {bar: `${bar.entrance.name}: ${bar.source}`} : {}),
