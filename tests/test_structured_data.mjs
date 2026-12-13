@@ -93,6 +93,7 @@ dbTest('entries: ports of active regions and species always; boats only while th
   assert.ok(all.every(l => l.startsWith('https://')) && all.length < 50000);
   assert.equal(all.length, activePorts.length + SPECIES_PAGE_KEYS.length + 2);
   assert.equal((everything.match(/hreflang="en"/g) || []).length, all.length); assert.equal((everything.match(/hreflang="es" href="[^"]+\?lang=es"/g) || []).length, all.length);
+  assert.equal((everything.match(/hreflang=\"x-default\" href=\"[^\"?]+\"/g) || []).length, all.length, 'every sitemap entry names the English page as x-default');
   for (const block of everything.split('<url>').slice(1)) if (/\/(?:ports|species)\//.test(block)) assert.ok(!block.includes('<lastmod>'), block);
 }));
 
@@ -153,7 +154,7 @@ dbTest('species page: Thing with the other language\'s name; a missing name is o
   for (const q of ['', '?lang=es']) {
     const page = await (await get('/species/lingcod' + q, {...PUB, DB: db})).text(), web = scripts(page)[0].find(n => n['@type'] === 'WebPage'), bits = pageBits(page);
     assert.equal(web.about['@type'], 'Thing'); assert.equal(web.url, bits.canonical); assert.equal(web.inLanguage, bits.lang); assert.equal(web.name, bits.title);
-    assert.ok(visible(page).includes(web.about.name)); assert.ok(web.about.alternateName);
+    assert.ok(visible(page).includes(web.about.name)); assert.notEqual(web.about.alternateName, web.about.name, 'an alternate name that repeats the name is omitted');
     assert.ok(![...allTypes(scripts(page)[0])].some(t => ['Review', 'AggregateRating', 'FAQPage', 'HowTo', 'Event', 'Product', 'Offer', 'Dataset'].includes(t)));
   }
   const es = scripts(await (await get('/species/rockfish?lang=es', {...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage'), en = scripts(await (await get('/species/rockfish', {...PUB, DB: db})).text())[0].find(n => n['@type'] === 'WebPage');
@@ -162,6 +163,9 @@ dbTest('species page: Thing with the other language\'s name; a missing name is o
   assert.equal(moved.status, 301); assert.equal(await moved.text(), '');
   const none = layout({language: 'es', kind: 'species', path: '/species/x', title: 'T', description: 'D', crumbs: [], body: html``, about: {type: 'Thing', name: 'N', alternateName: ''}}, {publicBase: ORIGIN, number: null});
   assert.ok(!('alternateName' in scripts(none)[0].find(n => n['@type'] === 'WebPage').about), 'an empty alternateName is omitted');
+  const same = layout({language: 'es', kind: 'species', path: '/species/x', title: 'T', description: 'D', crumbs: [], body: html``, about: {type: 'Thing', name: 'N', alternateName: 'N'}}, {publicBase: ORIGIN, number: null});
+  assert.ok(!('alternateName' in scripts(same)[0].find(n => n['@type'] === 'WebPage').about), 'an alternateName equal to the name is omitted');
+  assert.match(same, /<link rel="alternate" hreflang="x-default" href="https:\/\/[^"?]+\/species\/x">/);
 }));
 
 dbTest('noindex pages carry no WebPage node: a port with no conditions, an unverified boat and a missing page', withDb(async db => {

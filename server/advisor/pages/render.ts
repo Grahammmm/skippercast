@@ -151,7 +151,7 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
     about: a.type === 'Place' ? {'@type': 'Place', name: a.name, ...(geo && geo.length === 2 && geo.every(Number.isFinite) && Math.abs(geo[0]) <= 90 && Math.abs(geo[1]) <= 180
         ? {geo: {'@type': 'GeoCoordinates', latitude: +geo[0].toFixed(3), longitude: +geo[1].toFixed(3)}} : {}),
       ...(a.region ? {containedInPlace: {'@type': 'AdministrativeArea', name: a.region}} : {})}
-      : {'@type': 'Thing', name: a.name, ...(a.alternateName ? {alternateName: a.alternateName} : {})}});
+      : {'@type': 'Thing', name: a.name, ...(a.alternateName && a.alternateName !== a.name ? {alternateName: a.alternateName} : {})}});
   const doc = html`<!doctype html>
 <html lang="${page.language}" prefix="og: https://ogp.me/ns#">
 <head>
@@ -163,6 +163,7 @@ export function layout(page: PageOptions, settings: SiteSettings): string {
 ${page.noindex ? raw('<meta name="robots" content="noindex">\n') : ''}<link rel="canonical" href="${canonical}">
 ${page.kind === 'missing' ? '' : html`<link rel="alternate" hreflang="${page.language}" href="${canonical}">
 <link rel="alternate" hreflang="${other}" href="${canonicalUrl(base, page.path, other)}">
+<link rel="alternate" hreflang="x-default" href="${canonicalUrl(base, page.path, 'en')}">
 `}<meta property="og:type" content="website">
 <meta property="og:site_name" content="SkipperCast">
 <meta property="og:locale" content="${page.language === 'es' ? 'es_US' : 'en_US'}">
