@@ -145,7 +145,7 @@ export function TripControls({region: first, pilot}: {region: string; pilot: Pil
           ) : null}
           {row?.sea ? <SeaToday sea={row.sea} mode={mode} modeLabel={m?.label} /> : null}
           {choice ? <SupportNote choice={choice} targetName={t?.name ?? choice.target} pilot={pilot} /> : null}
-          {t && choice?.support !== 'pilot-call' ? <AreaRulesToday region={region} target={t.id} targetName={t.name} /> : null}
+          {t && choice?.support !== 'pilot-call' ? <AreaRulesToday region={region} target={t.id} targetName={t.name} mode={mode} modeLabel={m?.label} /> : null}
           {t ? (
             <>
               <h4>{C.drivers}: {t.name}</h4>
