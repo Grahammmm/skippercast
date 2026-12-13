@@ -41,7 +41,7 @@ class FakeCaches {
 }
 
 /** Start one real savePack + v2Pack. Returns the pending outcome, every request seen, and `release` for a held /precache.json answer. */
-async function start({initial, hold = false, answers = {}, config = {id: ID}, prior, recent = [], oldV2} = {}) {
+async function start({initial, hold = false, answers = {}, config = {id: ID}, prior, recent = [], oldV2, cold = false} = {}) {
   const saved = {caches: globalThis.caches, location: globalThis.location, document: globalThis.document, fetch: globalThis.fetch};
   const had = Object.fromEntries(Object.keys(saved).map(k => [k, k in globalThis]));
   const caches = new FakeCaches(), controller = new AbortController(), seen = [];
@@ -51,7 +51,7 @@ async function start({initial, hold = false, answers = {}, config = {id: ID}, pr
   for (const url of recent) await (await caches.open('sc-data')).put(url, new Response('stale chart', {
     headers: {'X-SC-Saved-At': '2026-10-20T00:00:00Z'},
   }));
-  await (await caches.open(OLD_PACK)).put(PACK_META, new Response('{"old":true}'));
+  if (!cold) await (await caches.open(OLD_PACK)).put(PACK_META, new Response('{"old":true}'));
   if (oldV2) await (await caches.open(OLD_PACK)).put(PACK_META, Response.json({
     schema_version: 1, region_id: ID, saved_at: '2026-10-19T00:00:00Z', v2: oldV2,
   }));
@@ -174,9 +174,9 @@ test('a first unpaired kit save includes its own eligibility pointer, with no he
   t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
   const {m, ft, ptr} = paired(), files = SIDE.slice(-2);
   const config = {id: ID, chart_files: files};
-  for (const [doc, anchor] of [[ft, pointer('v1')], [m, ptr], [v2Fixture(), null]]) {
+  for (const [doc, anchor] of [[ft, pointer('v1')], [ft, ptr], [m, pointer('v1')], [v2Fixture(), null]]) {
     const answers = {pointer: anchor, [files[0]]: doc, [files[1]]: {...doc, features: []}};
-    const run = await start({initial: [ID, files], config, answers});
+    const run = await start({cold: true, initial: [ID, files], config, answers});
     const r = await run.finish();
     assert.equal(r.error, undefined);
     assert.deepEqual(run.sides(), files);
@@ -185,6 +185,32 @@ test('a first unpaired kit save includes its own eligibility pointer, with no he
     assert.equal(r.meta.v2.chart_generation, anchor?.generation);
     assert.equal(r.meta.v2.chart_set, anchor ? doc.provenance.set : undefined);
     assert.equal(r.meta.v2.chart_pair, undefined);
+  }
+});
+
+test('an old two-file region list cannot commit replacement metres alone on an empty device', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const {answers} = publication(), old = SIDE.slice(-2);
+  for (const chart_files of [old, undefined]) {
+    const run = await start({cold: true, initial: [ID, old], config: {id: ID, chart_files}, answers});
+    const r = await run.finish();
+    assert.ok(r.error);
+    assert.deepEqual(await run.caches.keys(), []);
+    assert.deepEqual(run.sides(), old);
+  }
+});
+
+test('one listed kit form cannot replace both forms or become a first save', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const {ft} = paired(), ptr = pointer('v1');
+  for (const name of SIDE.slice(-2)) for (const cold of [true, false]) {
+    const oldV2 = cold ? undefined : {chart_generation: ptr.generation, chart_set: 'ft-v3'};
+    const run = await start({cold, oldV2, initial: [ID, [name]], config: {id: ID, chart_files: [name]},
+      answers: {pointer: ptr, [name]: ft}});
+    const r = await run.finish();
+    assert.ok(r.error && (cold || oldKept(run)));
+    assert.deepEqual(run.stored(), []);
+    assert.deepEqual(run.sides(), [name]);
   }
 });
 

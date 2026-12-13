@@ -170,11 +170,15 @@ async function saveSingleChart(staged: NonNullable<Extras['staged']>, id: string
   const kit = charts.find(doc => ['ft-v3', 'm-v1'].includes(doc?.provenance?.set))?.provenance.set;
   // Legacy contour formats have no pointer dependency. Do not guess their files.
   if (!kit && !earlierSet) return {};
-  if (!kit || (earlierSet && earlierSet !== kit)) throw chartFailure();
+  if (!kit || names.length !== PRIMARY.length || (earlierSet && earlierSet !== kit)) throw chartFailure();
   const url = new URL(`catalog/relief/${slug}.json`, page).href;
   await savePointer(url);
   const pointer = await (await staged(url))?.json();
   const day = new Date().toISOString().slice(0, 10);
+  // A first contour publication can stand alone. Metres replacing a chart
+  // need its retained forms, even if both region reads were from before the
+  // release and there is no earlier pack to warn us about the missing pair.
+  if (kit === 'm-v1' && pointer?.previous != null && pointer.previous.style?.contours !== null) throw chartFailure();
   if (typeof pointer?.generation !== 'string' || !/^[0-9a-f]{64}$/.test(pointer.generation)
       || !charts.every(doc => doc?.provenance?.set === kit && pointerSources(id, pointer, doc)
         && assessContours(doc, id, day, pointer).status === 'drawn')) throw chartFailure();
@@ -233,11 +237,11 @@ export async function v2Pack({store, put, signal, progress, staged, previousV2}:
           throw new Error('The region chart list changed or is incomplete. Saved regions are unchanged.');
         pins = prior;
         rollback = true;
-      } else if (files) {
-        single = PRIMARY.filter(f => files.includes(f));
+      } else {
         earlierSet = last?.chart_set;
-      } else if (last?.chart_set) {
-        throw chartFailure();
+        if (!files && earlierSet) throw chartFailure();
+        const listed = files ?? offer.files;
+        single = PRIMARY.filter(f => !listed || listed.includes(f));
       }
     }
     // Use the files this pack will open, including an explicit empty list.
