@@ -24,7 +24,7 @@ Keep a note as you go (in your password manager, never in the repository) of: th
 
 ## 2. Create the dedicated Apple Account
 
-1. On a computer, go to `account.apple.com` → **Create Your Apple Account**. Use an address that is only for this (for example `imessage@quietfinch.com`), not your personal Apple Account.
+1. On a computer, go to `account.apple.com` → **Create Your Apple Account**. Use an address that is only for this (for example `relay-only@example.com`), not your personal Apple Account.
 2. Turn on **two-factor authentication** with your own phone as a trusted number (not the advisor's number, so a lost SIM never locks you out).
 3. Add yourself as **Account Recovery** contact (Sign-In and Security → Account Recovery).
 4. Use this account for nothing else: no purchases, no family sharing, no other devices.

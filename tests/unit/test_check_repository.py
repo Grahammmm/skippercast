@@ -5,7 +5,9 @@ tests/fixtures/advisor/, docs/plans/text-advisor/ and the advisor runbooks, a
 NANP number must be in the fictional 555 series and an Instagram handle must be
 listed in catalog/advisor/fixture-handles.json. The charter fleet fixtures and
 plan (tests/fixtures/fleet/, docs/plans/charter-fleet/) get the same scan
-(charter-fleet design § 17, CF-05). Numbers and handles that could be
+(charter-fleet design § 17, CF-05). An email address in those files must be on a
+reserved domain (example.com, .example, .test, .invalid) unless its local part
+says example or placeholder. Numbers, handles and addresses that could be
 real are assembled at run time, so this file never holds one either.
 """
 import importlib.util
@@ -45,6 +47,7 @@ ALLOWED = {'skippercast', 'sea.example', 'handle'}
 REAL_555 = '+1' + '805' + '555' + '12' + '34'
 REAL = '+1' + '805' + '772' + '00' + '00'
 UNLISTED = 'some' + '.boat' + '_handle'
+REAL_MAIL = 'relay' + '@' + 'harbor' + '-mail.com'
 
 
 def scan(text, relative=PLAN, allowed=ALLOWED):
@@ -144,6 +147,30 @@ class HandleTests(unittest.TestCase):
 
     def test_handle_fields_only_count_in_json(self):
         self.assertEqual(scan(f'"username": "{UNLISTED}"', PLAN), [])
+
+
+class EmailTests(unittest.TestCase):
+    def test_reserved_domains_and_fictional_local_parts_pass(self):
+        self.assertEqual(scan('relay-only@example.com, ops@example.org, info@seaexample.example, owner@example.test, '
+                              'x@bad.invalid, me@localhost.localhost and seaexample.bookings@' + 'gmail' + '.com'), [])
+
+    def test_image_names_and_short_labels_are_not_addresses(self):
+        self.assertEqual(scan('<img src="/img/logo@2x.png"> hero@3x.webp a.b@c.d'), [])
+
+    def test_an_address_on_a_real_domain_fails_without_echoing_it(self):
+        for text in (f'line one\nUse an address only for this (for example `{REAL_MAIL}`)', f'"from": "{REAL_MAIL}"'):
+            with self.subTest(text[:9]):
+                (error,) = scan(text)
+                self.assertIn(': email address outside the reserved example domains', error)
+                self.assertNotIn(REAL_MAIL.split('@')[0], error)
+                self.assertNotIn(REAL_MAIL.split('@')[1], error)
+        (error,) = scan(f'line one\nmail {REAL_MAIL}')
+        self.assertTrue(error.startswith(f'{PLAN}:2: '))
+
+    def test_a_lookalike_reserved_suffix_is_not_reserved(self):
+        for domain in ('example.com.' + 'harbor' + '.net', 'notexample' + '.com', 'test' + 'harbor.com'):
+            with self.subTest(domain.split('.')[-2]):
+                self.assertEqual(len(scan('relay@' + domain)), 1)
 
 
 class FixtureHandleListTests(unittest.TestCase):

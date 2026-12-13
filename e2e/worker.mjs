@@ -19,7 +19,7 @@ import {createServer} from 'node:http';
 import {delimiter, join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-const PIN = '4.142.0';
+const PIN = '4.173.1';   // same version as scripts/deploy-tools/package.json (tests/test_deploy_tools_lock.mjs)
 const [config, persist, port, ...vars] = process.argv.slice(2);
 const root = resolve(import.meta.dirname, '..');
 const SQL_FILE = resolve(root, '.wrangler/e2e-sql.json');   // e2e/d1.ts reads it; e2e/serve.mjs removes it before each run

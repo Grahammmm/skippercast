@@ -247,25 +247,51 @@ def contour_lines(args, pointer):
             '(scripts/relief/central_preview_assets.py); any other difference is a finding.\n')
 
 
+def chart_instructions(args, pointer, origin, pin):
+    """The writer collects images. Only the independent reviewer can evaluate them."""
+    folder = getattr(args, 'chart_views', None)
+    paired = (pointer.get('previous') and (pointer.get('style') or {}).get('contours')
+              and 'contour_reference' in package.decode_document(blob(args.head, f'dist/regions/{args.region}/region.json')))
+    if not paired:
+        require(folder is None, '--chart-views requires a paired chart')
+        return ''
+    collector = ('node', 'scripts/relief/review-chart.mjs')
+    inputs = (args.region, origin, args.head, pin)
+    if folder is None:
+        message = ('Attended operator: collect offline comparison views for independent inspection from installed '
+                   'main with frozen dependencies. The command checks mapgate automatically. On WAIT retry later. '
+                   'Keep the private directory and repeat with --chart-views DIRECTORY.\n'
+                   + ' '.join((*collector, *inputs)) + '\n')
+        require(not getattr(args, 'apply', False), message)
+        return message
+    require(re.fullmatch(r'/tmp/review-chart-[a-zA-Z0-9]{6}', folder), 'expected a private review-chart directory')
+    try:
+        digest = command(*collector, '--verify', folder, *inputs).decode().strip()
+    except Refusal:
+        raise Refusal('cannot verify chart views against current live and preview inputs; inspect before retrying') from None
+    require(re.fullmatch('[a-f0-9]{64}', digest), 'missing verified chart manifest digest')
+    return (
+        f'Read-only evidence collected by the attended operator using review-chart.mjs: {folder}/views.json '
+        f'(SHA-256 {digest}). Verify this digest and every PNG hash. Open and inspect all 26 images in that '
+        'directory with a read-only image viewer. Compare live and preview at the same camera for First and Boat '
+        'offline before, during and after Layers, plus desktop without onboarding. A covered control cannot '
+        'demonstrate lines. Report losses and any difference in reader hashes. Do not start a browser, run the '
+        'collector or create files. Report inaccessible or insufficient evidence as a finding. The images and '
+        'hashes are inputs only. Make your own decision.\n'
+    )
+
+
 def review_request(args, pointer_bytes, pointer, origin, contours=''):
     pin = hashlib.sha256(pointer_bytes).hexdigest()
     envelope = pointer['envelope_sha256']
     title = f'[R8] {args.region} #{args.pr} @{args.head} run {args.preview_run}'
     verdict = approval_line(args, pointer)
-    visual = ''
-    if pointer.get('previous') and (pointer.get('style') or {}).get('contours'):
-        index = package.decode_document(blob(args.head, f'dist/regions/{args.region}/region.json'))
-        if 'contour_reference' in index:
-            visual = (
-                'Independently run this from an installed, trusted main checkout with its frozen dependencies. '
-                'It uses mapgate and temporary browser profiles. Wait for START.\n'
-                f'node scripts/relief/review-chart.mjs {args.region} {origin} {args.head} {pin}\n'
-                'Open the resulting PNGs and inspect live against preview at the same view. Look at First and Boat '
-                'offline before, during and after Layers, and the desktop chart without onboarding. A covered view '
-                'cannot demonstrate lines. For another known positive, append latitude,longitude,zoom. '
-                'Report losses and any difference between the two reader hashes in views.json. '
-                'The command only collects evidence and never issues a verdict.\n'
-            )
+    visual = chart_instructions(args, pointer, origin, pin)
+    browser = '' if visual else (
+        'Chart browser: foreground the tab first (e.g. CDP Page.bringToFront) and check document.visibilityState '
+        'is "visible" (a hidden tab draws no frames, so the chart stays gray at "Loading the map"), then zoom out '
+        'or pan until the coast shows (the opening camera can sit over water past the relief). '
+    )
     body = (
         f'Independent artifact review only. PR: {WEB}/pull/{args.pr}\n'
         f'Candidate: {args.head}\nPointer SHA-256: {pin}\nEnvelope SHA-256: {envelope}\n'
@@ -277,10 +303,8 @@ def review_request(args, pointer_bytes, pointer, origin, contours=''):
         'on both phones including Layers raised at the same camera. Report any newly empty view.\n'
         f'{visual}'
         'Verify the chain and all layers, compare staged public objects to the draft, and verify Sources and '
-        'phone/desktop Chart (including contours if pinned and not for navigation). Chart browser: foreground '
-        'the tab first (e.g. CDP Page.bringToFront) and check document.visibilityState is "visible" (a hidden '
-        'tab draws no frames, so the chart stays gray at "Loading the map"), then zoom out or pan until the coast '
-        'shows (the opening camera can sit over water past the relief). Confirm the live preview '
+        'phone/desktop Chart (including contours if pinned and not for navigation). '
+        f'{browser}Confirm the live preview '
         'commit before and after reading it. Do not print signed links or write any release files or settings.\n'
         f'Put exactly this line in your completed run summary if it all passes: {verdict}\n'
         'Otherwise return numbered findings; do not include an approval line.'
@@ -457,10 +481,15 @@ def run(args):
             return
         print(title)
         print('Preview readback, local release and draft inventory match. No writes.')
+        if not args.chart_views:
+            print(chart_instructions(args, pointer, origin, hashlib.sha256(pointer_bytes).hexdigest()), end='')
         return
 
     def recheck_preview():
         require(preview(args, pointer_bytes, pointer) == origin, 'preview origin changed')
+        if getattr(args, 'chart_views', None):
+            require(review_request(args, pointer_bytes, pointer, origin, contours)[1] == body,
+                    'chart evidence changed since R8 was filed')
 
     queue = ('hermes', 'kanban', '--board', 'skippercast')
     recheck_preview()
@@ -573,6 +602,7 @@ def main(argv=None):
     parser.add_argument('--head', required=True)
     parser.add_argument('--preview-run', type=int, required=True)
     parser.add_argument('--out', type=Path, required=True, help='local relief output root (contains region directories)')
+    parser.add_argument('--chart-views', help='private review-chart directory required to file or reuse paired R8')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--review-packet', action='store_true', help='print checked preview pins as JSON, not a verdict')

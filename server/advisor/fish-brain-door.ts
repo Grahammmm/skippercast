@@ -18,11 +18,12 @@ import {regionConfig} from './data/regions.ts';
 import {PORT_IDS, portForecastPoint, portName, portRegion} from './links.ts';
 import {forecastClock} from './answers/forecast-clock.ts';
 import {advisoryCheckTime, forecastPointsMatch, windowEpochs} from './answers/conditions.ts';
-import {lookupRules} from './answers/rules.ts';
+import {lookupGateRules} from './answers/rules.ts';
 import {alertCheckCurrent, ALERT_CHECK_MAX_HOURS, BLOCKS, blockCoverage} from './score/best-bets.ts';
-import {REEF_SPECIES, shutDays, speciesLegal, type SpeciesLegal} from './score/legal.ts';
+import {everyRowLegal, REEF_SPECIES, shutDays, type SpeciesLegal} from './score/legal.ts';
 import {localDate} from './answers/time.ts';
 import {FISH_BRAIN_INTAKE_VERSION, intakeLayers, nearshoreSource, oceanModelSource, WCOFS_LAYER, type IntakeLayer} from './fish-brain-intake.ts';
+import {regionSea, type RegionSea} from './fish-brain-sea.ts';
 import type {ExternalJSON, Region} from '../types.ts';
 
 export const FISH_BRAIN_DOOR_VERSION = 'fb02-door-v1';
@@ -42,6 +43,8 @@ export interface DoorPayload {
   precision: Precision; feed_region: string | null; broader: {id: string; name: string} | null; inputs: DoorInput[]; missing: DoorMissing[];
   /** Feed intake (AGE-2170): the daily feed's public data layers, each dated and freshness-checked; stale or absent = unknown. */
   intake: {version: string; layers: IntakeLayer[]};
+  /** Wave 2 rs (AGE-2378): the sea where a boat leaves from, today and tomorrow (fish-brain-sea.ts); the admin door only. */
+  sea?: RegionSea;
 }
 
 /** Every fishing region the door serves (21 today), in catalog order. */
@@ -104,13 +107,16 @@ export type ReefRules = (db: D1Database | null | undefined, region: string, date
 /**
  * Each reef fish's rule status per trip day from the rules table (answers/rules.ts lookupRules, the one place the advisor
  * reads a regulation) and the days its seasons leave out every reef fish, or null when the table cannot be read. The
- * get_best_bets legal call and the door's `rules` input both come from here.
+ * get_best_bets legal call and the door's `rules` input both come from here. Every one of the fish's own rows counts
+ * (everyRowLegal, as the spot and week cards read them), not the first by label: the first central rockfish row is a gear
+ * rule with no season, which read open through the Jan-Mar boat closure (wave 2, AGE-2378). Lingcod's own rows include the
+ * rockfish groundfish rows whose label names it (lookupGateRules, wave 2 ln): its one statewide row has no season.
  */
 export const reefLegal: ReefRules = async (db, region, dates, now) => {
   if (!db) return null;
   try {
-    const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupRules(db, {region, speciesKey, now})));
-    return {legal: REEF_SPECIES.map((species, i) => speciesLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
+    const rules = await Promise.all(REEF_SPECIES.map(speciesKey => lookupGateRules(db, {region, speciesKey, now})));
+    return {legal: REEF_SPECIES.map((species, i) => everyRowLegal(rules[i]!, species, dates)), shut: shutDays(rules, REEF_SPECIES, dates)};
   } catch { return null; }
 };
 
@@ -158,10 +164,11 @@ type Today = 'open' | 'closed' | 'double-check';
  * `deps.rules` the read of it (the card passes its one shared read, sharedReefLegal); `port` (the card's harbor) limits the
  * forecast's departure point to that harbor. `deps.nearshore` (the admin door only): also read the region's published
  * nearshore feed for the intake's D0077 layer, and `deps.ocean` its published WCOFS forecast (doorOcean) for D0036; the card
- * reads neither, so it keeps one read per feed.
+ * reads neither, so it keeps one read per feed. `deps.sea` (the admin door only, wave 2 rs): also the sea where a boat
+ * leaves from, today and tomorrow, over the same forecast and daily feeds (regionSea; no further read).
  */
 export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: string) => Promise<unknown>; now: () => number; db?: D1Database | null; rules?: ReefRules;
-    nearshore?: boolean; ocean?: boolean},
+    nearshore?: boolean; ocean?: boolean; sea?: boolean},
     port: string | null = null): Promise<DoorPayload | null> {
   const r = doorRegion(regionId);
   if (!r) return null;
@@ -267,5 +274,6 @@ export async function fishBrainDoor(regionId: string, deps: {feeds?: (url: strin
     precision: precisionOf(r), feed_region: r.feed?.region_id ?? null, broader: r.broader, inputs, missing,
     intake: {version: FISH_BRAIN_INTAKE_VERSION, layers: intakeLayers(daily, now, r.broader?.name ?? null,
       {'nearshore-model': r.feed ? nearshoreSource(nearshore, r.feed.region_id) : undefined,
-       'ocean-model': r.feed && ocean ? oceanModelSource(ocean.manifest, ocean.tiles, r.feed.region_id) : undefined})}};
+       'ocean-model': r.feed && ocean ? oceanModelSource(ocean.manifest, ocean.tiles, r.feed.region_id) : undefined})},
+    ...(deps.sea ? {sea: regionSea({regionId: r.id, regionName: r.name, fallback: r.forecast_point, release, intel, daily, date, now})} : {})};
 }

@@ -61,6 +61,14 @@ test('marks fixture manifest refuses a wrong digest before launch', async ({}, i
   const path = 'web/map/marks.ts';
   const files = {...marksManifest.files, [path]: [marksManifest.files[path][0], '0'.repeat(64)] as const};
   await expect(qualifyMarksInputs({...marksManifest, files})).rejects.toThrow(`Marks fixture not qualified: ${path} drift`);
+  const index = 'dist/regions/morro-bay/region.json';
+  const original = marksManifest.files[index];
+  const paired = marksManifest.pairedRegion;
+  // Both SHA-256 values are real, but neither matches the other Git blob.
+  await expect(qualifyMarksInputs({
+    files: {...marksManifest.files, [index]: [original[0], paired[1]]},
+    pairedRegion: [paired[0], original[1]],
+  })).rejects.toThrow(`Marks fixture not qualified: ${index} drift`);
 });
 
 // The provider unit oracles cannot detect a provider omitted by the real app,
