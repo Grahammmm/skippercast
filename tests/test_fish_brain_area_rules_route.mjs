@@ -42,7 +42,8 @@ test('wave 2 ar: the area rules reach the signed-in admin only, private and no-s
   assert.equal(r.status, 200, r.text);
   assert.equal(r.cache, 'private, no-store');
   const b = JSON.parse(r.text);
-  assert.deepEqual([b.version, b.label, b.region_id, b.jurisdiction, b.dates.length, b.missing], ['ar-area-rules-v1', 'early, unproven', 'bodega-point-reyes', 'california-san-francisco', 2, null]);
+  assert.deepEqual([b.version, b.label, b.region_id, b.jurisdiction, b.dates.length, b.timezone, b.missing],
+    ['ar-area-rules-v2', 'early, unproven', 'bodega-point-reyes', 'california-san-francisco', 2, 'America/Los_Angeles', null]);
   assert.deepEqual(b.targets.find(x => x.target === 'jacksmelt'), {target: 'jacksmelt', rows: 1, checked: '2026-12-01', days: ['open', 'open']});
   assert.deepEqual(b.targets.find(x => x.target === 'rockfish').days, ['double-check', 'double-check'], 'no row: never open');
   for (const bad of ['', '?region=', '?region=nowhere', '?region=constructor', '?region=southern-california']) {
