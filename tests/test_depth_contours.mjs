@@ -562,7 +562,7 @@ test('only an explicit, complete pair of manifest entries and byte pins enables 
   }
 });
 
-async function pairedChart(t, {mobile = false, transform = d => d, pointer = p => new Response(textBytes(p)), blocked = false, full = true, now = () => Date.parse(TODAY), top = 298, edge = () => false} = {}) {
+async function pairedChart(t, {mobile = false, transform = d => d, pointer = p => new Response(textBytes(p)), blocked = false, full = true, now = () => Date.parse(TODAY), top = 298, edge = () => false, startFeet = false, answer} = {}) {
   const {ptr, id, m, ft, pins} = paired();
   globalThis.location = {href: 'https://s.test/map?region=morro-bay'};
   configureStore({v2: true, storage: null}); syncFromURL(location.href);
@@ -590,10 +590,12 @@ async function pairedChart(t, {mobile = false, transform = d => d, pointer = p =
     setOverlay() {}, setData(key, data) { if (key === DEPTH_CONTOURS_SOURCE) calls.push(data); },
   };
   const reference = contourReferenceOf(pins, refFiles);
-  publishedChartFiles.value = {region: id, files: refFiles, reference};
-  const fetchFn = async url => {
+  publishedChartFiles.value = startFeet === 'unknown' ? {region: id, files: null}
+    : startFeet ? {region: id, files: refFiles.slice(0, 2)} : {region: id, files: refFiles, reference};
+  const fetchFn = async (url, init) => {
     const path = new URL(url).pathname.split('/').at(-1);
     requests.push(path);
+    if (answer) return answer(path, init);
     if (path === id + '.json') return pointer(ptr);
     const ref = REFERENCE_FILES.includes(path);
     const file = ref ? ft : m;
@@ -612,6 +614,374 @@ async function pairedChart(t, {mobile = false, transform = d => d, pointer = p =
   t.after(() => { layer.destroy(); publishedChartFiles.value = null; camera.value = null; });
   await settle(() => ['drawn', 'failed'].includes(contourState.value.status));
   return {layer, m, ft, requests, calls, queries, event, detent, settle};
+}
+
+test('after startup recovery Retry region details keeps a raised chart through a fresh pointer check', async t => {
+  const {ptr, id, m, ft, pins} = paired();
+  const retry = Promise.withResolvers();
+  let checking = false;
+  const {event, detent, requests, settle, calls} = await pairedChart(t, {
+    mobile: true, startFeet: 'unknown',
+    answer(path) {
+      if (path === 'region.json') return Response.json({id, chart_files: refFiles, contour_reference: pins});
+      if (path === id + '.json') return checking ? retry.promise : Response.json(ptr);
+      return Response.json(REFERENCE_FILES.includes(path) ? ft : m);
+    },
+  });
+  assert.equal(contourState.value.set, 'm-v1');
+  event('idle'); detent(365);
+  await settle(() => contourState.value.set === 'ft-v3');
+  assert.deepEqual(requests.filter(x => x === 'region.json'), ['region.json']);
+  assert.equal(publishedChartFiles.peek().files, null, 'a detail check does not publish other layers');
+  const count = requests.length;
+  checking = true;
+  publishedChartFiles.value = {region: id, files: [...refFiles], reference: {...pins}};
+  assert.equal(contourState.value.set, 'ft-v3', 'Retry must not clear the only exposed contour');
+  event('idle');
+  retry.resolve(Response.json(ptr));
+  await flush(); event('idle');
+  assert.deepEqual(requests.slice(count), [id + '.json'], 'only the renewed pointer, no double geometry download');
+  assert.equal(contourState.value.set, 'ft-v3');
+  assert.deepEqual(calls.map(v => v.set), ['m-v1', 'ft-v3']);
+});
+
+for (const fault of ['held', 'superseded', 'rights', 'dropped', 'expired', 'midnight', 'different pins', 'invalid list', 'late']) {
+  test(`Retry after a checked chart does not retain an ineligible reference: ${fault}`, async t => {
+    const {id, pins, ptr} = paired();
+    let clock = Date.parse(TODAY), checking = false;
+    const retry = Promise.withResolvers();
+    const {event, detent, requests, settle} = await pairedChart(t, {mobile: true, now: () => clock,
+      pointer: p => checking ? retry.promise : Response.json(p)});
+    event('idle'); detent(365);
+    await settle(() => contourState.value.set === 'ft-v3');
+    const count = requests.length;
+    checking = true;
+    const fresh = {...pins};
+    if (fault === 'different pins') fresh.feet_overview = '1'.repeat(64);
+    if (fault === 'expired') clock = Date.parse('2027-10-21');
+    publishedChartFiles.value = {region: id, files: refFiles, reference: fault === 'invalid list' ? 'invalid' : fresh};
+    if (['different pins', 'expired', 'invalid list'].includes(fault)) {
+      assert.equal(contourState.value.status, 'loading');
+      assert.equal(requests[count], 'depth-contours.geojson');
+      retry.resolve(Response.json(ptr));
+      await settle(() => contourState.value.status !== 'loading');
+      assert.equal(contourState.value.status, fault === 'expired' ? 'withheld' : fault === 'invalid list' ? 'failed' : 'drawn');
+      assert.notEqual(contourState.value.set, 'ft-v3');
+      return;
+    }
+    assert.deepEqual(requests.slice(count), [id + '.json']);
+    if (fault === 'late') {
+      checking = false;
+      publishedChartFiles.value = {region: id, files: [...refFiles], reference: {...pins}};
+      await flush();
+    }
+    if (fault === 'held' || fault === 'late') ptr.previous.publication_held = true;
+    if (fault === 'superseded') ptr.generation = '2'.repeat(64);
+    if (fault === 'rights') ptr.sources[0].rights.public_display = 'denied';
+    if (fault === 'midnight') clock = Date.parse('2027-10-21');
+    retry.resolve(fault === 'dropped' ? new Response(null, {status: 503}) : Response.json(ptr));
+    await flush(); event('idle');
+    if (fault === 'late') assert.equal(contourState.value.set, 'ft-v3');
+    else assert.equal(contourState.value.status, 'failed');
+  });
+}
+
+test('a new pack with identical pins must still prove the committed files', async t => {
+  const {id, pins} = paired(), reads = [];
+  const {event, detent, settle} = await pairedChart(t, {mobile: true});
+  event('idle'); detent(365);
+  await settle(() => contourState.value.set === 'ft-v3');
+  publishedChartFiles.value = {region: id, files: refFiles, reference: {...pins},
+    saved: {pins, rollback: false, async read(name) { reads.push(name); return undefined; }}};
+  await settle(() => contourState.value.status === 'failed');
+  assert.deepEqual(reads, ['depth-contours.geojson']);
+});
+
+for (const scenario of ['upgrade', 'rollback', 'missing', 'altered', 'held']) {
+  test(`post-save detail reads committed forms and still checks eligibility: ${scenario}`, async t => {
+    const {id, ptr, m, ft, pins} = paired(), rollback = scenario === 'rollback';
+    const reads = [];
+    let saved = false;
+    const {requests, settle, event, detent} = await pairedChart(t, {
+      mobile: true, startFeet: !rollback,
+      answer(path) {
+        if (path === id + '.json') {
+          const p = saved === rollback ? pointer('v1') : ptr;
+          return Response.json(saved && scenario === 'held' ? {...p, publication_held: true} : p);
+        }
+        // Network still answers with the old primary after a verified save.
+        return Response.json(rollback ? m : ft);
+      },
+    });
+    const count = requests.length;
+    saved = true;
+    publishedChartFiles.value = {region: id, files: rollback ? refFiles.slice(0, 2) : refFiles, reference: rollback ? undefined : pins,
+      saved: {pins, rollback, async read(name) {
+        reads.push(name);
+        if (scenario === 'missing') return undefined;
+        if (scenario === 'altered') return Response.json({...m, stale: true});
+        return Response.json(rollback || REFERENCE_FILES.includes(name) ? ft : m);
+      }}};
+    await settle(() => contourState.value.status !== 'loading');
+    if (scenario === 'upgrade') {
+      assert.equal(contourState.value.set, 'm-v1');
+      event('idle'); detent(365);
+      await settle(() => contourState.value.set === 'ft-v3');
+    } else if (rollback) assert.equal(contourState.value.set, 'ft-v3');
+    else assert.equal(contourState.value.status, 'failed');
+    assert.deepEqual(requests.slice(count).filter(path => path.endsWith('.geojson')), []);
+    assert.deepEqual(reads, scenario === 'upgrade' ? ['depth-contours.geojson', 'depth-reference.geojson'] : ['depth-contours.geojson']);
+  });
+}
+
+for (const slot of ['primary', 'reference', 'rollback']) {
+  for (const fault of ['once', 'persistent', 'held', 'unrelated', 'expired', 'new hold']) {
+    test(`after Save, recheck only a verified adjacent pointer once: ${slot} / ${fault}`, async t => {
+      const {id, ptr, m, ft, pins} = paired(), rollback = slot === 'rollback';
+      const stale = rollback ? ptr : pointer('v1'), fresh = rollback ? pointer('v1') : ptr;
+      let saved = false, pointers = 0, clock = Date.parse(TODAY);
+      const reads = [], cache = [], at = slot === 'reference' ? 2 : 1;
+      const {requests, event, detent, settle} = await pairedChart(t, {
+        startFeet: !rollback, now: () => clock,
+        answer(path, init) {
+          if (path !== id + '.json') return Response.json(rollback ? m : ft);
+          if (!saved) return Response.json(stale);
+          cache.push(init.cache);
+          ++pointers;
+          if (pointers < at) return Response.json(fresh);
+          if (pointers > at) {
+            return Response.json(fault === 'persistent' ? stale : fault === 'new hold' ? {...fresh, publication_held: true} : fresh);
+          }
+          if (fault === 'expired') clock = Date.parse('2027-10-21');
+          return Response.json(fault === 'held' ? {...stale, publication_held: true}
+            : fault === 'unrelated' ? {...stale, generation: '4'.repeat(64)} : stale);
+        },
+      });
+      const before = requests.length;
+      saved = true;
+      publishedChartFiles.value = {region: id, files: rollback ? refFiles.slice(0, 2) : refFiles, reference: rollback ? undefined : pins,
+        saved: {pins, rollback, async read(name) {
+          reads.push(name);
+          return Response.json(rollback || REFERENCE_FILES.includes(name) ? ft : m);
+        }}};
+      await settle(() => contourState.value.status !== 'loading');
+      if (slot === 'reference') {
+        assert.equal(contourState.value.set, 'm-v1');
+        event('idle'); detent(365); event('idle');
+        await settle(() => pointers >= at); await flush();
+      }
+      const retried = ['once', 'persistent', 'new hold'].includes(fault);
+      assert.equal(pointers, at + Number(retried), 'one fresh pointer only for an eligible adjacent generation');
+      assert.deepEqual(cache, [...Array(at).fill('no-cache'), ...retried ? ['reload'] : []]);
+      if (fault === 'once') assert.equal(contourState.value.set, slot === 'primary' ? 'm-v1' : 'ft-v3');
+      else if (slot === 'reference') assert.equal(contourState.value.set, 'm-v1');
+      else assert.equal(contourState.value.status, 'failed');
+      assert.deepEqual(requests.slice(before).filter(p => p.endsWith('.geojson')), []);
+      assert.deepEqual(reads, slot === 'reference' ? [refFiles[0], REFERENCE_FILES[0]] : [refFiles[0]]);
+    });
+  }
+}
+
+test('a verified same-region save invalidates a rejected detail, even with identical pins', async t => {
+  let saved = false;
+  const {event, detent, requests, settle} = await pairedChart(t, {
+    mobile: true, transform: doc => saved ? doc : {...doc, stale: true},
+  });
+  assert.equal(contourState.value.status, 'failed');
+  saved = true;
+  const offer = publishedChartFiles.peek();
+  publishedChartFiles.value = {...offer, reference: {...offer.reference}};
+  await settle(() => contourState.value.set === 'm-v1');
+  event('idle'); detent(365);
+  await settle(() => contourState.value.set === 'ft-v3');
+  assert.equal(requests.filter(x => x === 'depth-contours.geojson').length, 2);
+  assert.equal(requests.filter(x => x === 'depth-reference.geojson').length, 1);
+});
+
+// Monterey and Bodega add a new survey with metres. The prior pointer can
+// identify the old release, but cannot authorize a single new line.
+for (const transition of ['zoom', 'save', 'retry']) {
+  for (const answer of ['current', 'persistent', 'denied', 'held', 'unrelated', 'source absent']) {
+    test(`new survey during ${transition} waits for its own eligible pointer: ${answer}`, async t => {
+      const {id, ptr, pins, m, ft} = paired(), old = pointer('v1'), extra = 'new-grid';
+      ptr.sources.push({...ptr.sources[0], id: extra});
+      const bands = ptr.detail_summary.depth_bands;
+      bands.push({...bands[0], source_id: extra});
+      m.provenance.sources[0].source_id = extra;
+      for (const feature of m.features) feature.properties.source_id = extra;
+      pins.metre = pin(m);
+      pins.metre_overview = pin({...m, features: []});
+      assert.equal(currentPair(id, ptr, pins, m), true);
+      assert.equal(currentPair(id, ptr, pins, ft), true);
+      const retry = transition === 'retry', zoom = transition === 'zoom', delayed = Promise.withResolvers();
+      const checks = [];
+      let changed = false;
+      const {event, detent, settle, requests} = await pairedChart(t, {
+        mobile: true, startFeet: retry ? 'unknown' : true, full: !zoom,
+        answer(path, init) {
+          if (path === 'region.json') return Response.json({id, chart_files: refFiles, contour_reference: pins});
+          if (path === id + '.json') {
+            if (!changed) return Response.json(retry ? ptr : old);
+            checks.push(init.cache);
+            if (checks.length === 1) {
+              if (answer === 'denied') old.sources[0].rights.public_display = 'denied';
+              if (answer === 'held') old.publication_held = true;
+              if (answer === 'unrelated') old.generation = 'e'.repeat(64);
+              return Response.json(old);
+            }
+            return checks.length === 2 ? delayed.promise : Response.json(ptr);
+          }
+          const doc = !retry && !changed || REFERENCE_FILES.includes(path) ? ft : m;
+          return Response.json(path.includes('overview') ? {...doc, features: []} : doc);
+        },
+      });
+      if (retry) {
+        event('idle'); detent(365);
+        await settle(() => contourState.value.set === 'ft-v3');
+      }
+      const count = requests.length;
+      changed = true;
+      if (zoom) camera.value = {...camera.value, zoom: 17.5};
+      else publishedChartFiles.value = {region: id, files: refFiles, reference: {...pins},
+        ...retry ? {} : {saved: {pins, rollback: false, async read(name) { return Response.json(REFERENCE_FILES.includes(name) ? ft : m); }}}};
+      await settle(() => checks.length === 2 || contourState.value.status === 'failed');
+      assert.notEqual(contourState.value.set, 'm-v1', 'the old pointer can never authorize the new survey');
+      const blocked = ['denied', 'held', 'unrelated'].includes(answer);
+      assert.deepEqual(checks, blocked ? ['no-cache'] : ['no-cache', 'reload']);
+      assert.deepEqual(requests.slice(count).filter(p => p.endsWith('.geojson')), zoom ? [refFiles[0]] : []);
+      if (!blocked) {
+        const missing = pointer('v1_1-prev-v1');
+        delayed.resolve(Response.json(answer === 'persistent' ? old : answer === 'source absent' ? missing : ptr));
+        await flush();
+      }
+      if (answer === 'current') assert.equal(contourState.value.set, retry ? 'ft-v3' : 'm-v1');
+      else assert.equal(contourState.value.status, 'failed');
+    });
+  }
+}
+
+for (const direction of ['upgrade', 'rollback']) {
+  for (const fault of ['stale index', 'stale pointer', 'held', 'wrong bytes', null]) {
+    test(`first zoom into detail across ${direction} checks the new listing, bytes and pointer: ${fault ?? 'aligned'}`, async t => {
+      const {ptr, id, m, ft, pins} = paired(), original = pointer('v1');
+      const startFeet = direction === 'upgrade';
+      let changed = false;
+      const {event, detent, requests, calls, settle} = await pairedChart(t, {
+        startFeet, full: false, mobile: true,
+        answer(path, init) {
+          const feet = changed ? !startFeet : startFeet;
+          if (path === 'region.json') {
+            assert.ok(['no-cache', 'reload'].includes(init.cache));
+            const old = fault === 'stale index' ? !feet : feet;
+            return Response.json(old ? {id, chart_files: refFiles.slice(0, 2)}
+              : {id, chart_files: refFiles, contour_reference: pins});
+          }
+          if (path === id + '.json') {
+            const current = changed && fault === 'stale pointer' ? !feet : feet;
+            const p = current ? original : ptr;
+            return Response.json(changed && fault === 'held' ? {...p, publication_held: true} : p);
+          }
+          const file = feet || REFERENCE_FILES.includes(path) ? ft : m;
+          return Response.json(path.includes('overview') ? {...file, features: []} : fault === 'wrong bytes' ? {...file, stale: true} : file);
+        },
+      });
+      assert.equal(contourState.value.set, startFeet ? 'ft-v3' : 'm-v1');
+      changed = true;
+      camera.value = {...camera.value, zoom: 17.19};
+      // The old overview can redraw at a new tier while detail is still in flight.
+      await settle(() => contourState.value.status === 'failed' || calls.some(c => c.features.length));
+      if (fault) {
+        assert.equal(contourState.value.status, 'failed');
+        assert.ok(calls.every(c => !c.features.length), 'never paint mixed files');
+        return;
+      }
+      assert.equal(contourState.value.set, startFeet ? 'm-v1' : 'ft-v3');
+      assert.equal(requests.filter(x => x === 'region.json').length, 1);
+      event('idle'); detent(365);
+      await settle(() => contourState.value.set === 'ft-v3');
+      assert.equal(requests.filter(x => x === 'depth-reference.geojson').length, startFeet ? 1 : 0);
+      const count = requests.length, old = layers.peek();
+      layers.value = [...old, 'lines-off']; layers.value = old; event('idle');
+      await settle(() => contourState.value.set === 'ft-v3');
+      assert.equal(requests.length, count, 'offline toggle uses the same verified files');
+      // A feet-only visit opened its newer saved metres offline. On reconnect
+      // an exact rollback save must replace that cached primary even though
+      // both the initial and the committed lists have no reference field.
+      if (startFeet) {
+        changed = false;
+        publishedChartFiles.value = {region: id, files: refFiles.slice(0, 2)};
+        await settle(() => requests.length > count && contourState.value.set === 'ft-v3');
+        assert.deepEqual(requests.slice(count), ['depth-contours.geojson', id + '.json']);
+      }
+    });
+  }
+}
+
+for (const direction of ['upgrade', 'rollback']) {
+  for (const answer of ['current', 'stale', 'invalid', 'foreign', 'held', 'wrong digest', 'held pointer']) {
+    test(`a single stale listing on first zoom into ${direction} still needs a checked replacement: ${answer}`, async t => {
+      const {id, ptr, pins, m, ft} = paired(), upgrade = direction === 'upgrade';
+      const pairedList = {id, chart_files: refFiles, contour_reference: pins}, plain = {id, chart_files: refFiles.slice(0, 2)};
+      let moved = false;
+      const indexes = [];
+      const {requests, settle, calls} = await pairedChart(t, {startFeet: upgrade, full: false, mobile: true,
+        answer(path, init) {
+          const feet = moved ? !upgrade : upgrade;
+          if (path === 'region.json') {
+            indexes.push(init.cache);
+            const stale = upgrade ? plain : pairedList;
+            if (answer === 'invalid') return Response.json({...stale, chart_files: refFiles.slice(0, 1)});
+            if (answer === 'foreign') return Response.json({...stale, id: 'elsewhere'});
+            if (answer === 'held') return Response.json({...stale, publication_held: true});
+            if (indexes.length === 1 || answer === 'stale') return Response.json(stale);
+            return Response.json(feet ? plain : pairedList);
+          }
+          if (path === id + '.json') {
+            const p = feet ? pointer('v1') : ptr;
+            return Response.json(moved && answer === 'held pointer' ? {...p, publication_held: true} : p);
+          }
+          const doc = feet || REFERENCE_FILES.includes(path) ? ft : m;
+          return Response.json(path.includes('overview') ? {...doc, features: []}
+            : answer === 'wrong digest' ? {...doc, altered: true} : doc);
+        },
+      });
+      assert.equal(contourState.value.set, upgrade ? 'ft-v3' : 'm-v1');
+      moved = true;
+      camera.value = {...camera.value, zoom: 18};
+      await settle(() => contourState.value.status === 'failed' || calls.some(c => c.features.length));
+      if (answer === 'current') assert.equal(contourState.value.set, upgrade ? 'm-v1' : 'ft-v3');
+      else {
+        assert.equal(contourState.value.status, 'failed');
+        assert.ok(calls.every(c => !c.features.length));
+      }
+      if (upgrade ? answer === 'held pointer' : answer === 'wrong digest') assert.deepEqual(indexes, []);
+      else if (['invalid', 'foreign', 'held'].includes(answer)) assert.deepEqual(indexes, ['no-cache']);
+      else assert.deepEqual(indexes, ['no-cache', 'reload']);
+      assert.equal(requests.filter(x => x === 'depth-contours.geojson').length, 1);
+    });
+  }
+}
+
+for (const second of ['current', 'old', 'held']) {
+  test(`a stale speculative pointer gets one fresh eligibility read on a real miss: ${second}`, async t => {
+    let reads = 0;
+    const {event, detent, requests, settle} = await pairedChart(t, {
+      mobile: true, pointer: p => {
+        ++reads;
+        if (reads === 2 || reads > 2 && second === 'old') return Response.json(pointer('v1'));
+        if (reads > 2 && second === 'held') p.previous.publication_held = true;
+        return Response.json(p);
+      },
+    });
+    event('idle'); await settle(() => reads === 2); await flush();
+    event('idle'); assert.equal(reads, 2, 'no speculative loop');
+    detent(365);
+    await settle(() => reads === 3); await flush();
+    assert.equal(contourState.value.set, second === 'current' ? 'ft-v3' : 'm-v1');
+    event('idle'); event('idle'); await flush();
+    assert.equal(reads, 3);
+    assert.equal(requests.filter(p => p === 'depth-reference.geojson').length, 1);
+  });
 }
 
 test('Bodega first use and Boat view keep the original camera across peek, Layers, peek', async t => {
@@ -689,6 +1059,30 @@ for (const drop of ['file', 'pointer', 'both']) {
   });
 }
 
+for (const full of [false, true]) {
+  for (const last of ['approved', 'prior', 'hold', 'unrelated']) {
+    test(`a dropped preparation does not spend the single adjacent retry on ${full ? 'detail' : 'overview'}: ${last}`, async t => {
+      let checked = 0;
+      const {event, detent, requests, settle} = await pairedChart(t, {mobile: true, full, pointer: ptr => {
+        ++checked;
+        if (checked === 2) return new Response(null, {status: 503});
+        if (checked === 3 || checked > 3 && last === 'prior') return Response.json(pointer('v1'));
+        if (checked > 3 && last === 'hold') ptr.previous.publication_held = true;
+        if (checked > 3 && last === 'unrelated') ptr.generation = '4'.repeat(64);
+        return Response.json(ptr);
+      }});
+      event('idle'); await settle(() => checked === 2); await flush();
+      event('idle'); assert.equal(checked, 2);
+      detent(365); await flush();
+      assert.equal(checked, 4);
+      assert.equal(contourState.value.set, last === 'approved' ? 'ft-v3' : 'm-v1');
+      event('idle'); detent(587); detent(365); event('idle'); await flush();
+      assert.equal(checked, 4);
+      assert.equal(requests.filter(p => REFERENCE_FILES.includes(p)).length, 1);
+    });
+  }
+}
+
 test('Layers raised during a dropped preparation gets one demand read and respects a new hold', async t => {
   const slow = Promise.withResolvers();
   let files = 0, n = 0;
@@ -730,7 +1124,7 @@ test('an old feet response at the primary URL fails closed even with the shared 
   const {calls, requests} = await pairedChart(t, {transform: () => paired().ft});
   assert.equal(contourState.value.status, 'failed');
   assert.deepEqual(calls, []);
-  assert.deepEqual(requests, ['depth-contours.geojson']);
+  assert.deepEqual(requests, ['depth-contours.geojson', 'region.json'], 'no pointer or reference without an explicit rollback listing');
 });
 
 test('the matching overview is checked independently of the detail file', async t => {
@@ -899,7 +1293,7 @@ for (const [code, retry] of [[429, true], [503, true], [403, false], [404, false
     wrong.style.contours = 'f'.repeat(64);
     const replies = [reply(200, anchor), reply(code, wrong), reply(200, anchor)];
     let clock = Date.parse(`${TODAY}T18:00:00Z`);
-    const {asked, calls} = setup(t, {files: {[overview]: metreFixture(), [full]: metreFixture(),
+    const {asked, calls} = setup(t, {files: {[overview]: paired().m, [full]: paired().m,
       [reliefPath]: () => replies.shift()}, now: () => clock});
     await flush();
     assert.equal(contourState.value.status, 'drawn');
@@ -930,7 +1324,7 @@ for (const late of ['older set', 'timeout', 'pending region list']) {
     assert.deepEqual(asked, [overview, reliefPath]);
     if (late === 'pending region list') publishedChartFiles.value = {region: other, pending: true, files: null};
     region.value = other; await flush();
-    files[overview] = metreFixture();
+    files[overview] = paired().m;
     region.value = 'morro-bay'; await flush();
     assert.equal(contourState.value.set, 'm-v1');
     const before = calls.length;
@@ -944,7 +1338,7 @@ for (const late of ['older set', 'timeout', 'pending region list']) {
 }
 
 test('metre contract fails closed and renders zoom-filtered unlabelled lighter lines', async t => {
-  const file = metreFixture(), anchor = pointer('v1');
+  const file = paired().m, anchor = pointer('v1');
   const assess = f => assessContours(f, 'morro-bay', TODAY, anchor);
   assert.equal(assess(file).status, 'drawn');
   assert.equal(assessContours(file, 'morro-bay', TODAY).status, 'failed');
