@@ -1392,7 +1392,18 @@
   "normalization": "text-and-links-v4",
   "content_sha256": "2947d8331ed33aceb95469dd0f35e5da9da8dc29ea432f5a66e6324ef8d9c9b2"
  },
- "method": "Today plus the next 6 Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it. Wave systems at avila: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), as in freezeDay. Rain: rain_mm is the GFS run's precipitation in mm over the hour before each hour's time, as in freezeDay. Weather code: wx_code is the GFS run's WMO weather code for each hour, as in freezeDay. HRRR: hrrr is the daily feed's NOAA HRRR 3 km wind and gust (run 2026-12-12T00:00:00Z, last step 2026-12-14T00:00:00Z) on the hours it covers, as in freezeDay (its retrieval does not move as_of; one later than as_of is wind_as_of, the wind limits' own evaluation time). ECMWF: ecmwf is the same feed's ECMWF IFS wind and gust (run 2026-12-11T12:00:00Z) and WAM wave height (run 2026-12-11T12:00:00Z) on each hour, as in freezeDay. Rules watch: rules_watch is the daily feed's watch of CDFW's In-season changes page, as in freezeDay.",
+ "groundfish_watch": {
+  "id": "rules-groundfish",
+  "name": "CDFW groundfish",
+  "url": "https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary",
+  "status": "ok",
+  "checked_at": "2026-12-12T05:30:47Z",
+  "retrieved_at": "2026-12-12T05:36:06Z",
+  "max_age_hours": 36,
+  "normalization": "text-and-links-v4",
+  "content_sha256": "9cff8ec8f1368f26d094dd1aabef12f10d86260b1afc5a4c4d414ada3c728bf2"
+ },
+ "method": "Today plus the next 6 Pacific dates from one as-issued public forecast (scripts/advisor/freeze-fish-brain-week.mjs), each date frozen by FB04's freezeDay from the same published intelligence and daily feeds without change. Offshore model waves, not surf; alerts as audited by the daily feed at issue time, not a live check for later dates; closures screened against the published CDFW geometry, not a legal finding. A date the issue has no hours for is no forecast. as_of is the latest of the forecast issue and its alert and closure checks: replays run as of it. Wave systems at avila: the same GFS-Wave run's station bulletin at point 46215 (sources.systems), as in freezeDay. Rain: rain_mm is the GFS run's precipitation in mm over the hour before each hour's time, as in freezeDay. Weather code: wx_code is the GFS run's WMO weather code for each hour, as in freezeDay. HRRR: hrrr is the daily feed's NOAA HRRR 3 km wind and gust (run 2026-12-12T00:00:00Z, last step 2026-12-14T00:00:00Z) on the hours it covers, as in freezeDay (its retrieval does not move as_of; one later than as_of is wind_as_of, the wind limits' own evaluation time). ECMWF: ecmwf is the same feed's ECMWF IFS wind and gust (run 2026-12-11T12:00:00Z) and WAM wave height (run 2026-12-11T12:00:00Z) on each hour, as in freezeDay. Rules watch: rules_watch is the daily feed's watch of CDFW's In-season changes page, as in freezeDay. Groundfish watch: groundfish_watch is the daily feed's watch of CDFW's Groundfish Summary page, as in freezeDay.",
  "dates": [
   {
    "date": "2026-12-11",
