@@ -113,8 +113,12 @@ export function localSurfAt(surf: FrozenSurf, index: SpotIndex, asOf: string): R
     for (const t of Object.keys(thunder)) if (NO_THUNDER.test(thunder[t]!) && (blind || gaps.has(t))) delete thunder[t];
     const what = [facings.size ? `the ${[...facings].join(' and ')}-facing beach line${facings.size > 1 ? 's' : ''} (by measured facing)` : null,
       widest ? (stretches.length ? 'the highest line where facing does not narrow it' : 'the highest line (facing not measured here)') : null].filter(Boolean).join('; ');
+    // Wave 2 wk: the last hour any period of this issue covers, read or not. A window wholly after it is not forecast yet
+    // (fish-brain-spot.ts beyondCheck). Left out when a period's name could not be read: its hours are unknown.
+    const spanned = [...issue.periods, ...(issue.unread ?? [])].flatMap(p => p.hours).filter(t => Number.isFinite(Date.parse(t)));
+    const through = blind || !spanned.length ? null : spanned.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
     out[place] = {source: `NWS Surf Zone Forecast ${issue.office} ${zone}, ${what}`,
-      issued_at: issue.issued_at, hours: [...hours].map(([t, max_ft]) => ({t, max_ft})), headlines: headlinesOf(issue.text), thunder};
+      issued_at: issue.issued_at, hours: [...hours].map(([t, max_ft]) => ({t, max_ft})), headlines: headlinesOf(issue.text), thunder, ...(through ? {through} : {})};
   }
   return out;
 }

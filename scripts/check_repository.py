@@ -46,6 +46,11 @@ MENTION = re.compile(r"(?<![\w.@/+-])@([A-Za-z0-9._]{2,30})(?![\w/-])")
 HANDLE_KEYS = {"instagram", "username", "handle", "ig_handle", "ig_username", "collaborators"}
 HANDLE_VALUE = re.compile(r"@?[A-Za-z0-9._]{1,30}")
 FICTIONAL_HANDLE = re.compile(r"example|placeholder")
+# An email address: on a reserved name (RFC 2606/6761) or, for a fixture that needs a real provider such as a webmail
+# domain, with a local part that says it is fictional (the FICTIONAL_HANDLE words). Image names like x@2x.png are not mail.
+EMAIL = re.compile(r"(?<![\w.%+-])([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.([A-Za-z]{2,24}))(?![\w-])")
+RESERVED_EMAIL_DOMAIN = re.compile(r"(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|localhost)$", re.I)
+ASSET_SUFFIXES = {"png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico"}
 
 
 def advisor_scoped(relative):
@@ -137,6 +142,12 @@ def advisor_privacy(relative, text, allowed):
         handle = match.group(1).rstrip(".").lower()   # a handle never ends with a period; a sentence can
         if len(handle) >= 2 and handle not in allowed:
             errors.append(f"{relative}:{line(match.start())}: Instagram handle not in {FIXTURE_HANDLES}")
+    for match in EMAIL.finditer(text):
+        local, domain, suffix = match.groups()
+        if suffix.lower() in ASSET_SUFFIXES or RESERVED_EMAIL_DOMAIN.search(domain) or FICTIONAL_HANDLE.search(local.lower()):
+            continue
+        errors.append(f"{relative}:{line(match.start())}: email address outside the reserved example domains "
+                      "(example.com, .example, .test, .invalid)")
     if relative.suffix == ".json":
         try:
             document = json.loads(text)

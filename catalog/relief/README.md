@@ -174,6 +174,25 @@ under its writer claim, only after the final tag and PR receipt read back; a
 later run finds the published tag and receipt, writes nothing and prints the
 tag URL. Without them, a missing label still refuses.
 
+For a replacement that retains the prior chart, the **attended operator**
+runs the collection command printed by the read-only check, from an installed
+main checkout with frozen dependencies. It checks mapgate itself. If the
+gate returns `WAIT`, retry later. Retain the private directory it prints
+and add `--chart-views /tmp/review-chart-XXXXXX` with that actual directory
+to the read-only check and each `--apply` for this candidate. The standard
+camera is required. Additional camera comparisons can supplement it.
+
+Before filing or reusing R8 and again before publication, the operator
+checks the manifest and all 26 PNGs against the candidate, the current
+preview and live chart bytes, and both reader hashes. Keep the same
+directory intact while the review is open. If inputs change, stop and
+reconcile the evidence with the review owner. A replaced capture needs
+independent review again. The reviewer verifies the hashes, opens the
+images read-only and compares the actual chart on First and Boat offline,
+including raised Layers and return, and on desktop. Inaccessible images,
+unexplained changes and new blanks are findings. The capture never grants
+approval or substitutes for reviewing the package and the preview.
+
 Before filing R8, `--apply` verifies the local envelope, QA and layer bytes
 against the candidate's pins and requires the matching hosted draft inventory.
 The same command files or finds the independent R8 card, returns while it is

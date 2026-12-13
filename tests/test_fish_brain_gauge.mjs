@@ -176,16 +176,19 @@ async function loadUi() {
   return ui;
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
-const split = html => [text(html.slice(0, html.indexOf('<details'))), text(html.slice(html.indexOf('<details')))];
+// Wave 2 fs: [the advice block (season, tide, bait and reading lines, collapsed under the recheck), Details, the first screen].
+const split = html => { const a = html.indexOf('<details class="fb-answer-advice">'), d = html.indexOf('<details class="fb-answer-details">');
+  return [a < 0 ? '' : text(html.slice(a, d)), text(html.slice(d)), text(html.slice(0, a < 0 ? d : a))]; };
 
-test('wave 2 wl: the admin card shows the gauge line first, each tide, product and retrieval in Details', async () => {
+test('wave 2 wl: the admin card shows the gauge line in the advice block, each tide, product and retrieval in Details', async () => {
   const m = await loadUi();
   const r = replay1210();
   useReplay({...r, day: {...r.day, water_level: {...G, retrieved_at: DAY.as_of, obs: pinnedReadings(r.tides, 0.7)}}});
   try {
     const card = a => split(m.render(m.h(m.AnswerCard, {answer: a, day: '2026-12-10'})));
-    const [first, details] = card((await fishBrainSpotCard(null, NOW, 'cayucos-beach')).answers[0]);
-    assert.match(first, /Tide gauge: NOAA's Port San Luis tide gauge \(9412110\) read 0\.7 to 0\.8 ft above the predicted height at each of the 4 high and low waters predicted from Mon, Dec 7, 3:31 PM to Tue, Dec 8, 8:29 AM .* those predictions\. It does not change the answer\./);
+    const [advice, details, first] = card((await fishBrainSpotCard(null, NOW, 'cayucos-beach')).answers[0]);
+    assert.doesNotMatch(first, /Tide gauge:/);
+    assert.match(advice, /Tide gauge: NOAA's Port San Luis tide gauge \(9412110\) read 0\.7 to 0\.8 ft above the predicted height at each of the 4 high and low waters predicted from Mon, Dec 7, 3:31 PM to Tue, Dec 8, 8:29 AM .* those predictions\./);
     assert.match(details, /Tide gauge \(measured\) low water predicted 2026-12-07T23:31:00Z at -0\.586 ft, read 0\.\d+ ft at 2026-12-0[78]T\d\d:00:00Z \(\+0\.\d+ ft\); high water predicted 2026-12-08T06:19:00Z/);
     assert.match(details, /NOAA 9412110 observed water level, station 9412110, ft above MLLW, preliminary \(https:\/\/example\.test\/wl\), retrieved 2026-12-08T19:47:28Z/);
   } finally { useReplay(replay1210()); }
