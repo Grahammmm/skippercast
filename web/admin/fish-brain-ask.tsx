@@ -367,8 +367,9 @@ export async function postPlaceWeek(place: string, how: string, limits: Limits):
   if (!response.ok || !data || !('days' in data)) throw new ApiError(response.status, (data && 'error' in data && data.error) || `HTTP ${response.status}`);
   return data;
 }
-/** The week's own qualifier on a call that covers only part of the free time (fish-brain-week.ts weekWindow `part`). */
-const PARTLY = / \(the forecast covers only [^)]*\)$/;
+/** The week's own qualifier on a call that covers only part of the free time (fish-brain-week.ts weekWindow `part`: the
+ *  forecast's hours, or wave 2 wk the local surf check's). */
+const PARTLY = / \([^()]*: the rest of your free time is unknown\)$/;
 /** One line per date: Go with its window, or the date's first reason, keeping the week's "the rest is unknown" qualifier. */
 export const weekLines = (card: WeekCard): string[] => card.days.map(d => {
   const r = d.result;
