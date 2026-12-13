@@ -158,12 +158,25 @@ export function chartOpening(host: HTMLElement): Rect | null {
 export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
   read: (prepare: boolean) => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
   now: () => number, backoff: number, attempt: {retryAt: number; prepared?: boolean},
-  prepared: (form: 'metres' | 'feet', rect: Rect) => boolean | undefined, resume?: T) {
+  prepared: (form: 'metres' | 'feet', rect: Rect) => boolean | undefined, resume?: T,
+  span?: (form: 'metres' | 'feet', rect: Rect, limit: number) => number | undefined) {
   const {view} = engine;
   let closed = false, moving = false, reading = false, settled = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
   let cache: T | null = null, attempted = false, missedArea: Rect | null = null, last = '';
   const strokes = (area: Rect) => ink.some(layer => engine.rendered(layer, area) > 0);
+  // Compare settled, already checked forms only. If the new chart shows only
+  // flecks smaller than the smallest contour text (10 CSS px), keep a prior
+  // line that spans at least that height and twice as far. Never request it
+  // for this comparison or hide the only available chart.
+  function clearerPrior(area: Rect): boolean {
+    if (!span || !cache || !current(cache)) return false;
+    const size = span('metres', centres(area), 10);
+    if (size === undefined || size >= 10) return false;
+    const need = Math.max(10, 2 * size);
+    return (span('feet', area, need) ?? 0) >= need;
+  }
+  const preferPrior = (area: Rect) => prepared('metres', centres(area)) === false || clearerPrior(area);
   function restore() {
     if (missedArea) { missedArea = null; choose(null); }
   }
@@ -177,15 +190,16 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
       // Get ahead of the sliding cover only when the checked reference reaches
       // the destination. While lowering leave visible strokes in place.
       if (end && contains(end, exposed) && missedArea && strokes(exposed)) return;
-      if (end && prepared('feet', end) && (contains(exposed, end) || prepared('metres', centres(end)) === false)) area = end;
+      if (end && prepared('feet', end) && (contains(exposed, end) || preferPrior(end))) area = end;
     }
     const key = JSON.stringify(area);
-    if (key !== last) {
+    const changed = key !== last;
+    if (changed) {
       last = key;
       // The two checked forms can answer a question about geometry without
       // removing the working chart. This includes re-enabling while raised.
       // An unready source is unknown, so keep the normal primary-first rule.
-      if (missedArea && area && !contains(missedArea, area) && prepared('metres', centres(area)) === false)
+      if (missedArea && area && !contains(missedArea, area) && preferPrior(area))
         missedArea = area;
       // A transition can end before the sheet finishes moving. If metres
       // missed the larger opening, they cannot gain ink inside a subset of it.
@@ -198,7 +212,8 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     if (!area) return;
     const drawn = strokes(missedArea ? area : centres(area));
     if (missedArea) {
-      if (!drawn || !cache || !current(cache)) restore();
+      // A smaller opening can cover the longer prior line and leave flecks on both charts.
+      if (!drawn || !cache || !current(cache) || (changed && prepared('metres', centres(area)) && !clearerPrior(area))) restore();
       return;
     }
     if (reading || attempted) return;
@@ -206,7 +221,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     // must not require a new download. Never draw on the basis of this hint.
     // Only a real miss can retry a dropped read or select the checked chart.
     const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet[data-detent="peek"]');
-    if (drawn && !prepare) return;
+    if (drawn && !prepare && !clearerPrior(area)) return;
     if (cache && current(cache)) {
       const ready = prepared('feet', area);
       if (ready === false) return;
@@ -248,7 +263,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   if (resume && current(resume)) {
     cache = resume;
     const area = chartOpening(host);
-    if (area && prepared('metres', centres(area)) === false && prepared('feet', area)) {
+    if (area && preferPrior(area) && prepared('feet', area)) {
       attempted = true; missedArea = area; choose(cache);
     }
   }

@@ -16,6 +16,7 @@ import {sourceLayer} from './layers.ts';
 import type {FieldTexture} from './field.ts';
 import type {ArchiveReader} from './seafloor.ts';
 import {BASEMAP_SOURCE, PARK_MIN_ZOOM} from './style.ts';
+import {lineSpan, MAX_PROJECTED_VERTICES} from './contour-label-points.ts';
 import {readPalette} from './palette.ts';
 import {basemapThemePaint, restyle, type Provider, type Restylable} from './theme-restyle.ts';
 
@@ -112,6 +113,8 @@ export interface Engine {
   setData(sourceId: string, data: SourceData): void;
   /** Viewport query count. Within an opening, exclude collapsed line fragments that cannot paint. */
   rendered(layerId: string, within?: Opening): number;
+  /** Size of the longest continuous line visible in this opening, capped at limit CSS pixels. */
+  strokeSpan?(layers: string[], within: [[number, number], [number, number]], limit: number): number | undefined;
   /** Unique scalar values of this property from features intersecting the rendered viewport. */
   renderedValues(layerId: string, property: string): ReadonlySet<string>;
   readonly view: MapView;
@@ -526,6 +529,24 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
           return false;
         });
       }).length;
+    },
+    strokeSpan(layers, within, limit) {
+      if (layers.some(id => !map.getLayer(id))) return;
+      const [[left, top], [right, bottom]] = within;
+      const project = (lon: number, lat: number) => map.project([lon, lat]);
+      let best = 0, budget = MAX_PROJECTED_VERTICES;
+      for (const f of map.queryRenderedFeatures(within, {layers})) {
+        const g = f.geometry;
+        const lines = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
+        for (const line of lines) {
+          // No partial result can establish that all the visible runs are short.
+          budget -= line.length;
+          if (budget < 0) return;
+          best = Math.max(best, lineSpan(line, project, {left, top, right, bottom}, limit));
+          if (best >= limit) return limit;
+        }
+      }
+      return best;
     },
     renderedValues(layerId, property) {
       const values = new Set<string>();

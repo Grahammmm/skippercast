@@ -11,7 +11,8 @@ type Bounds = {west: number; south: number; east: number; north: number};
 type Block = {start: number; end: number; bounds: Bounds};
 type Part = {depth: number; line: readonly LonLat[]; ground: XY[]; blocks: Block[]; bounds: Bounds};
 const HALF_WIDTH = 24, HALF_HEIGHT = 10, MIN_RUN = 44;
-const MAX_PROJECTED_VERTICES = 50_000, MAX_LABELS = 32;
+export const MAX_PROJECTED_VERTICES = 50_000;
+const MAX_LABELS = 32;
 const BLOCK_SEGMENTS = 64, GROUND_PAD = 1e-9;
 const mix = (a: XY, b: XY, t: number): XY => ({x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t});
 
@@ -70,6 +71,31 @@ function clip(a: XY, b: XY, r: ScreenRect): [number, number] | null {
     if (first >= last) return null;
   }
   return [first, last];
+}
+
+/** Diagonal of the largest bounds of a single visible run, in CSS pixels.
+ * Do not add the perimeter of a tiny loop or bridge a gap behind the sheet. */
+export function lineSpan(line: number[][], project: (lon: number, lat: number) => XY, rect: ScreenRect, limit: number): number {
+  let prev: XY | undefined, best = 0;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const p of line) {
+    const next = project(p[0]!, p[1]!);
+    if (prev) {
+      const interval = clip(prev, next, rect);
+      if (interval) {
+        const a = mix(prev, next, interval[0]), b = mix(prev, next, interval[1]);
+        left = Math.min(left, a.x, b.x); right = Math.max(right, a.x, b.x);
+        top = Math.min(top, a.y, b.y); bottom = Math.max(bottom, a.y, b.y);
+        best = Math.max(best, Math.hypot(right - left, bottom - top));
+        if (best >= limit) return limit;
+      }
+      if (!interval || interval[1] < 1) {
+        left = top = Infinity; right = bottom = -Infinity;
+      }
+    }
+    prev = next;
+  }
+  return best;
 }
 
 /** Inward half-planes of the viewport in the Chart's flat ground projection. */

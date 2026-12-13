@@ -1508,6 +1508,66 @@ test('a bare boundary intersection must not mask a visible prior stroke at a fra
   assert.equal(requests.length, 4);
 });
 
+test('a trace in place of a readable contour uses only the checked chart for that opening', async t => {
+  const {event, detent, layer, engine, requests, overlays, settle, calls, ft} =
+    await pairedChart(t, {mobile: true, covers: () => true});
+  const saved = layers.peek();
+  t.after(() => { layers.value = saved; });
+  const foot = ft.features.find(f => f.properties.depth_ft === 5).properties;
+  let earlier = 109;
+  engine.strokeSpan = (ids, area, cap) => {
+    const old = ids[0].startsWith('depth-reference-strokes-');
+    assert.equal(ids.length, 2);
+    assert.equal(area[0][0], old ? 0 : .5);
+    return Math.min(cap, old ? earlier : area[1][1] > 400 ? 12 : 2.5);
+  };
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'a visible metre run keeps priority');
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', 'tiny loops in the raised opening');
+  assert.ok(layer.pick.mark(DEPTH_HIT, foot));
+  layers.value = [...saved, 'lines-off']; event('idle');
+  assert.equal(layer.pick.mark(DEPTH_HIT, foot), null);
+  layers.value = saved;
+  assert.equal(contourState.value.set, 'ft-v3', 'stationary re-enable uses the same checked comparison');
+  event('idle'); detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  assert.equal(layer.pick.mark(DEPTH_HIT, foot), null);
+  earlier = 3;
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'two traces keep the new chart');
+  const n = calls.length;
+  for (let i = 0; i < 5; i++) event('idle');
+  assert.equal(calls.length, n);
+  assert.equal(requests.length, 4);
+});
+
+test('covering the only long reference line restores metres even if a prior fleck remains', async t => {
+  const {event, detent, engine, requests, overlays, settle} = await pairedChart(t, {mobile: true, covers: () => true});
+  engine.strokeSpan = (ids, area, cap) => Math.min(cap,
+    ids[0].startsWith('depth-metre-strokes-') ? 3 : area[1][1] > 400 ? 100 : 5);
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  event('idle'); detent(365); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  detent(587); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  assert.equal(requests.length, 4);
+});
+
+for (const [metres, feet, choice] of [
+  [2, 9.9, 'm-v1'], [2, 10, 'ft-v3'], [8, 15.9, 'm-v1'], [8, 16, 'ft-v3'], [10, 90, 'm-v1'],
+  [undefined, 90, 'm-v1'], [1, undefined, 'm-v1'],
+]) test(`compare visible spans only when both checked charts are ready (${metres}, ${feet})`, async t => {
+  const {event, engine, overlays, requests, settle} = await pairedChart(t, {mobile: true, covers: () => true});
+  engine.strokeSpan = ids => ids[0].startsWith('depth-metre-strokes-') ? metres : feet;
+  event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'unverified reference stays hidden');
+  await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, choice);
+  assert.equal(requests.length, 4);
+});
+
 test('a fractional card edge cannot hide a blank opening under the first complete row', async t => {
   const {detent, event, queries, settle} = await pairedChart(t, {top: 281.5});
   event('idle'); detent(365);

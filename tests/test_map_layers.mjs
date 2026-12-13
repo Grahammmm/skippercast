@@ -254,6 +254,25 @@ function library() {
   return fake;
 }
 
+test('visible span follows a single clipped run, without adding loops or hidden connections', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const engine = createEngine(fake.module, {host: {}, style: {version: 8, sources: {}, layers: [layer]},
+    camera: {latitude: 35, longitude: -121, zoom: 12}, onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  fake.maps[0].project = ([x, y]) => ({x, y});
+  const span = (...parts) => {
+    fake.features = [{layer, geometry: {type: 'MultiLineString', coordinates: parts}}];
+    return engine.strokeSpan([id], [[0, 0], [40, 30]], 20);
+  };
+  assert.equal(span([[2, 3], [2, 3]], [[2, -40], [8, -30]]), 0);
+  assert.equal(span([[1, 2], [4, 6], [1, 2], [4, 6], [1, 2]], [[35, 26], [36, 26]]), 5);
+  assert.equal(span([[2, 4], [2, -3], [36, -3], [36, 6]]), 6, 'gap under the sheet');
+  assert.equal(span([[-10, 5], [50, 5]]), 20, 'crossing clipped at both ends and capped');
+  assert.equal(span([[0, 0], [0, 1], [0, 2], [0, 3]]), 3, 'connected short segments');
+  assert.equal(span([[0, 1], [0, 2]], Array(50_000).fill([0, 1])), undefined, 'partial is unknown');
+  assert.equal(engine.strokeSpan(['missing'], [[0, 0], [40, 30]], 20), undefined);
+});
+
 test('the MapLibre fake filters layers for both point and options-only rendered queries', () => {
   const fake = library();
   const map = new fake.module.lib.Map({center: [0, 0], zoom: 1});
