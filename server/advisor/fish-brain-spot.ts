@@ -1151,21 +1151,27 @@ export function evaluateBoat(req: BoatRequest | KayakRequest, inp: SpotInputs): 
 }
 
 const HEADLINE_DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-const HEADLINE_END = /\bTHROUGH (\d{1,2})(?::(\d{2}))? (AM|PM)(?: P[SD]T)? (SUNDAY|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY)$/;
+const HEADLINE_END = /\bTHROUGH (\d{1,2})(?::(\d{2}))? (AM|PM)(?: P[SD]T)? (SUNDAY|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|TODAY|THIS AFTERNOON|THIS EVENING|TONIGHT)$/;
+/** Wave 2 sh2: the Pacific hours (24 h) each same-day word may name; any other hour with it ("12 PM THIS EVENING", "2 AM
+ *  TONIGHT", which belongs to the next date) is unreadable. */
+const HEADLINE_SAME_DAY: Record<string, (hour: number) => boolean> = {
+  TODAY: () => true, 'THIS AFTERNOON': h => h >= 13 && h <= 18, 'THIS EVENING': h => h >= 17, TONIGHT: h => h >= 18};
 /**
  * Wave 2 sh (AGE-2378): the end an NWS headline states for itself as "... THROUGH 9 PM SATURDAY" (or "9:30 PM", "9 PM
- * PST SATURDAY"), in epoch ms: that Pacific wall time on the first such weekday on or after the issue's Pacific date. Null
- * for any other wording ("THROUGH SATURDAY EVENING", "THROUGH 12 PM THIS EVENING", "BEACH HAZARDS STATEMENT THROUGH
- * FRIDAY"), for "12 AM" (which day's midnight is unclear), a wall time the clocks skip, or an end not after the issue, so a
- * gate keeps such a headline as in force.
+ * PST SATURDAY"), in epoch ms: that Pacific wall time on the first such weekday on or after the issue's Pacific date.
+ * Wave 2 sh2: "THROUGH 9 PM THIS EVENING" (or TODAY, THIS AFTERNOON, TONIGHT) is that wall time on the issue's own
+ * Pacific date, when the hour fits the word (HEADLINE_SAME_DAY). Null for any other wording ("THROUGH SATURDAY EVENING",
+ * "THROUGH 12 PM THIS EVENING", "BEACH HAZARDS STATEMENT THROUGH FRIDAY"), for "12 AM" (which day's midnight is unclear),
+ * a wall time the clocks skip, or an end not after the issue, so a gate keeps such a headline as in force.
  */
 export function headlineEnd(headline: string, issuedAt: string): number | null {
   const m = HEADLINE_END.exec(headline.trim().replace(/\s+/g, ' ').toUpperCase()), issued = Date.parse(issuedAt);
   if (!m || !Number.isFinite(issued)) return null;
   const h12 = Number(m[1]), min = Number(m[2] ?? 0);
   if (h12 < 1 || h12 > 12 || min > 59 || (h12 === 12 && m[3] === 'AM')) return null;
-  const hour = h12 % 12 + (m[3] === 'PM' ? 12 : 0), p = localParts(issued);
-  const date = addDays(p.date, (HEADLINE_DAYS.indexOf(m[4]!) - p.weekday + 7) % 7);
+  const hour = h12 % 12 + (m[3] === 'PM' ? 12 : 0), p = localParts(issued), same = HEADLINE_SAME_DAY[m[4]!];
+  if (same && !same(hour)) return null;
+  const date = same ? p.date : addDays(p.date, (HEADLINE_DAYS.indexOf(m[4]!) - p.weekday + 7) % 7);
   const base = Date.parse(`${date}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00Z`);
   const end = [8, 7].map(off => base + off * 3_600_000).find(e => { const q = localParts(e); return q.date === date && q.hour === hour; });
   return end !== undefined && end > issued ? end : null;
