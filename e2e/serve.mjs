@@ -19,7 +19,7 @@ import {resolve} from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const port = process.env.E2E_PORT || '8787';
-const WRANGLER = ['--yes', 'wrangler@4.142.0'];   // same pin as .github/workflows/deploy-cloudflare.yml
+const WRANGLER = ['--yes', 'wrangler@4.173.1'];   // same version as scripts/deploy-tools/package.json
 const config = resolve(root, 'wrangler.e2e.local.jsonc');
 const state = resolve(root, '.wrangler/e2e-state');
 
