@@ -4,7 +4,9 @@
 // outline approved on AGE-2481: Where, then How, then the answer). Each place's answer then leads with one headline
 // (Go, Skip or Can't tell, plus the window on a go), gives two or three plain reasons and one line of what was assumed,
 // and keeps the rest in a collapsed Details block: window, forecast age, local surf check, exposure, habitat, unknowns
-// and sources.
+// and sources. Wave 2 fs (AGE-2378, DESIGN-BRAIN step 5): one summary line under the reasons (month band, a go's evidence,
+// forecast age, early, unproven); the season, tide, bait and reading lines sit in their own collapsed block under the
+// recheck, said once to be advice only.
 // The answers come from GET /api/admin/fish-brain/spot (server/advisor/fish-brain-spot-card.ts, FB04 and wave 2), and the
 // evaluator is unchanged. The assumed line comes from the request the server actually evaluated, so it cannot drift from
 // the call. Check 4: the angler can correct those defaults (times and personal limits for the chosen way; wave 2 t, AGE-2378:
@@ -48,6 +50,8 @@ export interface SpotAnswer {
   gauge?: SpotGauge;
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
+    /** Wave 2 fs (AGE-2378): how well the evidence supports a go (server/advisor/fish-brain-spot.ts SpotResult). */
+    evidence?: string;
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
     /** Wave 2 sf (AGE-2378): the month's seasonal band (RecFIN month rank for this fish, mode and district); never a gate. */
     fit?: string; fit_basis?: SpotFitBasis;
@@ -81,6 +85,9 @@ export interface SpotPlace {id: string; name: string; kind: PlaceKind; substrate
 export interface SpotCard {label: string; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; answers: SpotAnswer[];
   places?: SpotPlace[]}
 
+/** The month band's first-screen words (server/advisor/fish-brain-fit.ts FitBand). */
+const FIT_WORDS: Record<string, string> = {favorable: 'Favorable month', mixed: 'Mixed month', poor: 'Poor month'};
+
 export const SPOT_COPY = {
   heading: 'Ask Fish Brain',
   intro: (day: string, issued: string, asOf: string) => `Answers for ${day} from the forecast issued ${issued}, replayed as of ${asOf} (its last alert and closure check).`,
@@ -108,9 +115,16 @@ export const SPOT_COPY = {
   fields: {target: 'Fish', start: 'Free from', end: 'Free until', surf_limit_ft: 'Surf limit (ft)', max_gust_kt: 'Gust limit (kt)',
     speed_kt: 'Skiff speed (kt)', paddle_kt: 'Paddle speed (kt)', range_nmi: 'Range (nmi)', fuel_gal: 'Fuel (gal)',
     max_wind_kt: 'Wind limit (kt)', max_wave_ft: 'Wave limit (ft)'} as Record<string, string>,
-  season: (s: NonNullable<SpotAnswer['season']>) => `Season: ${s.month} is ${s.inside ? 'inside' : 'outside'} the peak months for ${s.fish} (${s.peak}). Only a seasonal guess: it does not change the answer.`,
+  season: (s: NonNullable<SpotAnswer['season']>) => `Season: ${s.month} is ${s.inside ? 'inside' : 'outside'} the peak months for ${s.fish} (${s.peak}). Only a seasonal guess.`,
   seasonCard: 'Season (driver card)',
-  fit: (f: SpotFitBasis, cardPeak: string | null) => `Month: ${f.said}.${cardPeak ? ` The driver card's peak months (${cardPeak}) say otherwise; both are seasonal records, so the card adds no second vote.` : ''} It does not change the answer.`,
+  fit: (f: SpotFitBasis, cardPeak: string | null) => `Month: ${f.said}.${cardPeak ? ` The driver card's peak months (${cardPeak}) say otherwise; both are seasonal records, so the card adds no second vote.` : ''}`,
+  /** Wave 2 fs (AGE-2378, DESIGN-BRAIN step 5): one first-screen line of how good the month is, the evidence behind a go,
+   *  the forecast's age and the label. A month with no band is "not rated", never poor. */
+  summary: (fit: string | undefined, evidence: string | null, ageH: number | null) => [
+    FIT_WORDS[fit ?? ''] ?? 'Month not rated', evidence ? `${evidence} evidence` : '',
+    ageH === null ? 'forecast age unknown' : `forecast ${ageH} h old at the replay`, 'early, unproven',
+  ].filter(Boolean).join(' · '),
+  advice: (n: number) => `Season, tide, bait and readings (${n}): advice only, none of them change the answer`,
   fitRead: 'Usual month (RecFIN)',
   fitFrom: (f: SpotFitBasis) => `${f.said} (${f.source}, reviewed ${f.reviewed_at})`,
   timing: (t: SpotTiming) => {
@@ -119,26 +133,26 @@ export const SPOT_COPY = {
     const tide = t.rising === null ? `no tide predictions for ${span}` : t.rising.length ? `rising tide ${list(t.rising)}` : 'no rising tide';
     const light = t.light === null ? 'sun not timed here' : `sunrise ${t.sunrise}, sunset ${t.sunset}${t.light.length ? ` (first or last hour of light: ${list(t.light)})` : ''}`;
     const both = t.both?.length ? `; both at once ${list(t.both)}` : '';
-    return `Timing in ${span} ${t.span.start}-${t.span.end} (beach-guide advice, ${t.confidence} confidence): ${tide}; ${light}${both}. Advice only: it does not change the answer.`;
+    return `Timing in ${span} ${t.span.start}-${t.span.end} (beach-guide advice, ${t.confidence} confidence): ${tide}; ${light}${both}.`;
   },
   bait: (t: SpotTiming) => (t.bait ? `Bait (driver card, what ${t.fish} eat): ${t.bait.said}` : ''),
   howBait: (fish: string, b: CardSaid) => `Bait (driver card, what ${fish} eat): ${b.said}`,
-  howDepth: (fish: string, d: CardSaid) => `Depth (driver card, ${fish}): ${d.said} Advice only: it does not change the answer.`,
+  howDepth: (fish: string, d: CardSaid) => `Depth (driver card, ${fish}): ${d.said}`,
   depthCard: 'Depth (driver card)',
   timingCard: 'Tide and light (driver card)',
   tidesRead: 'Tides read',
   baitCard: 'Bait (driver card)',
   dietCard: 'Found eating (stomach studies, not a sign of what is there today)',
-  rain: (said: string) => `Rain: ${said}. It does not change the answer.`,
-  water: (w: SpotWater) => `Water: ${w.said}. It does not change the answer.`,
+  rain: (said: string) => `Rain: ${said}.`,
+  water: (w: SpotWater) => `Water: ${w.said}.`,
   waterRead: 'Water (satellite; driver card)',
-  marine: (said: string) => `${said}. It does not change the answer.`,
+  marine: (said: string) => `${said}.`,
   marineRead: 'Coastal waters',
-  buoy: (said: string) => `Buoy: ${said}. It does not change the answer.`,
+  buoy: (said: string) => `Buoy: ${said}.`,
   buoyRead: 'Wave buoy (measured)',
   buoyFrom: (b: SpotBuoy) => `${b.buoys.map(x => `${x.name}, CDIP ${x.cdip} (NDBC ${x.wmo}), ${x.depth_m} m deep, ${x.setting} (${x.page})`).join('; ')}${b.buoys.length ? '. ' : ''}`
     + `${b.product ?? 'Wave buoys'} (${b.source ?? 'no source'})${b.retrieved_at ? `, retrieved ${b.retrieved_at}${b.after_as_of ? ', after the as-of' : ''}` : ''}`,
-  gauge: (said: string) => `Tide gauge: ${said}. It does not change the answer.`,
+  gauge: (said: string) => `Tide gauge: ${said}.`,
   gaugeRead: 'Tide gauge (measured)',
   gaugeFrom: (g: SpotGauge) => `${g.tides.map(t => `${t.type === 'H' ? 'high' : 'low'} water predicted ${t.predicted_at} at ${t.predicted_ft} ft, read ${t.measured_ft} ft at ${t.measured_at}`
     + ` (${t.diff_ft >= 0 ? '+' : ''}${t.diff_ft} ft)`).join('; ')}${g.tides.length ? '. ' : ''}${g.product ?? 'Observed water level'}, station ${g.station}, ft above ${g.datum},`
@@ -269,40 +283,57 @@ export function readCorrection(fields: CorrectField[], draft: Record<string, str
   return {limits: out};
 }
 
-/** What the first screen of one answer shows: one headline, at most three plain reasons, and the window on a go. */
-export function answerView(a: SpotAnswer, place?: SpotPlace | null): {headline: string; tone: string; window: string; reasons: string[]; assumed: string} {
+/** What the first screen of one answer shows: one headline, at most three plain reasons, the window on a go and (wave 2
+ *  fs) one summary line of month, evidence (a go only), forecast age and the label. */
+export function answerView(a: SpotAnswer, place?: SpotPlace | null): {headline: string; tone: string; window: string; reasons: string[]; assumed: string; summary: string} {
   const r = a.result;
   const w = r.decision === 'go' && r.window ? `${r.window.start}-${r.window.end}${r.window.return_by ? `, back by ${r.window.return_by}` : ''}` : '';
   return {headline: S.headlines[r.decision] ?? S.headlines['no-call']!, tone: toneOf(r.decision), window: w,
-    reasons: r.reasons.slice(0, 3).map(sentence), assumed: assumedLine(a.request, a.changed ?? [], place)};
+    reasons: r.reasons.slice(0, 3).map(sentence), assumed: assumedLine(a.request, a.changed ?? [], place),
+    summary: S.summary(r.fit, r.decision === 'go' ? r.evidence ?? null : null, typeof r.data_age_h === 'number' ? r.data_age_h : null)};
 }
 
-/** One place's answer: headline, reasons and assumed line first; everything else collapsed. */
+/** Wave 2 fs (AGE-2378): the season, tide, bait and reading lines, in the order they used to stand on the first screen.
+ *  None of them is a gate; they sit in their own collapsed block under the recheck. */
+export function adviceLines(a: SpotAnswer): string[] {
+  const r = a.result;
+  return [
+    a.season ? S.season(a.season) : '',
+    r.fit_basis?.band ? S.fit(r.fit_basis, a.fit_card_disagrees && a.season ? a.season.peak : null) : '',
+    a.timing ? S.timing(a.timing) : '',
+    a.timing?.bait ? S.bait(a.timing) : '',
+    a.how?.bait ? S.howBait(a.how.fish, a.how.bait) : '',
+    a.how?.depth ? S.howDepth(a.how.fish, a.how.depth) : '',
+    r.rain ? S.rain(r.rain) : '',
+    a.water ? S.water(a.water) : '',
+    a.marine ? S.marine(a.marine.said) : '',
+    a.buoy ? S.buoy(a.buoy.said) : '',
+    a.gauge ? S.gauge(a.gauge.said) : '',
+  ].filter(Boolean);
+}
+
+/** One place's answer: headline, reasons, the summary line, assumed line and recheck first; the advice lines and
+ *  everything else collapsed. */
 export function AnswerCard({answer: a, day, correctable = false, place = null}: {answer: SpotAnswer; day: string; correctable?: boolean; place?: SpotPlace | null}) {
   const v = answerView(a, place);
   const r = a.result;
   const mode = r.mode ?? a.request?.mode;
   const habitat = habitatLines(r.habitat);
   const unknowns = otherUnknowns(r.unknowns, r.habitat).filter(u => u.id !== 'departure_recheck');
+  const advice = adviceLines(a);
   return (
     <article class="fb-answer" aria-labelledby={`fb-answer-${a.id}`}>
       <p class="fb-answer-place">{a.title} · {dayName(day)}</p>
       <h3 id={`fb-answer-${a.id}`} class={`fb-answer-headline ${v.tone}`}>{v.headline}{v.window ? <span class="fb-answer-window"> {v.window}</span> : null}</h3>
       {r.decision === 'go' && r.where ? <p class="fb-answer-where">{r.where.area}{r.where.sector ? `, ${r.where.sector}` : ''}</p> : null}
       <ul class="fb-answer-reasons">{v.reasons.map(t => <li key={t}>{t}</li>)}</ul>
-      {a.season ? <p class="fb-answer-season">{S.season(a.season)}</p> : null}
-      {r.fit_basis?.band ? <p class="fb-answer-season">{S.fit(r.fit_basis, a.fit_card_disagrees && a.season ? a.season.peak : null)}</p> : null}
-      {a.timing ? <p class="fb-answer-season">{S.timing(a.timing)}</p> : null}
-      {a.timing?.bait ? <p class="fb-answer-season">{S.bait(a.timing)}</p> : null}
-      {a.how?.bait ? <p class="fb-answer-season">{S.howBait(a.how.fish, a.how.bait)}</p> : null}
-      {a.how?.depth ? <p class="fb-answer-season">{S.howDepth(a.how.fish, a.how.depth)}</p> : null}
-      {r.rain ? <p class="fb-answer-season">{S.rain(r.rain)}</p> : null}
-      {a.water ? <p class="fb-answer-season">{S.water(a.water)}</p> : null}
-      {a.marine ? <p class="fb-answer-season">{S.marine(a.marine.said)}</p> : null}
-      {a.buoy ? <p class="fb-answer-season">{S.buoy(a.buoy.said)}</p> : null}
-      {a.gauge ? <p class="fb-answer-season">{S.gauge(a.gauge.said)}</p> : null}
+      <p class="fb-answer-summary">{v.summary}</p>
       {v.assumed ? <p class="fb-answer-assumed"><strong>{S.assumed}:</strong> {v.assumed}. <span class="admin-muted">{correctable ? S.assumedFix : S.assumedWhy}</span></p> : null}
       <p class="fb-answer-recheck">{S.recheck}</p>
+      {advice.length ? <details class="fb-answer-advice">
+        <summary>{S.advice(advice.length)}</summary>
+        {advice.map(t => <p key={t} class="fb-answer-season">{t}</p>)}
+      </details> : null}
       <details class="fb-answer-details">
         <summary>{S.details(unknowns.length)}</summary>
         {r.instruction ? <p>{r.instruction}</p> : null}
