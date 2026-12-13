@@ -97,6 +97,10 @@ export function pointerSources(id: string, ptr: unknown, doc: unknown): boolean 
 type Rect = [[number, number], [number, number]];
 const covers = '.app-top, .app-sheet, .ui-sheet, .app-dock, .app-rail';
 
+function contains(outer: Rect, [[l, t], [r, b]]: Rect): boolean {
+  return outer[0][0] <= l && outer[0][1] <= t && outer[1][0] >= r && outer[1][1] >= b;
+}
+
 /** Keep the real camera, including the padding set before the sheet was raised. */
 export function chartOpening(host: HTMLElement): Rect | null {
   const rect = host.getBoundingClientRect(), doc = host.ownerDocument;
@@ -121,7 +125,7 @@ export function chartOpening(host: HTMLElement): Rect | null {
 }
 
 /** Check actual index and minor line layers at idle. Never count the wide, transparent pick layer,
- * survey edges, labels or ink under the sheet. On a camera or sheet change try metres first again.
+ * survey edges, labels or ink under the sheet. Try metres again for a new camera or newly exposed water.
  * On phones, once metres settle, prepare the matching prior form before Layers can cover those lines.
  * Elsewhere wait for a miss. Retain a valid result per form. Switching changes the data
  * source and causes another idle. A miss in both forms restores metres and stops there. */
@@ -131,26 +135,32 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   const {view} = engine;
   let closed = false, moving = false, reading = false, settled = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
-  let cache: T | null = null, attempted = false, showing = false, last = '';
+  let cache: T | null = null, attempted = false, missedArea: Rect | null = null, last = '';
   function restore() {
-    if (showing) { showing = false; choose(null); }
+    if (missedArea) { missedArea = null; choose(null); }
   }
   function measure() {
     if (closed || moving || !settled || view.busy()) return;
     const area = chartOpening(host);
     const key = JSON.stringify(area);
     if (key !== last) {
-      last = key; attempted = false;
-      if (showing) { restore(); return; }
+      last = key;
+      // A transition can end before the sheet finishes moving. If metres
+      // missed the larger opening, they cannot gain ink inside a subset of it.
+      // Still check the feet strokes and their expiry in the smaller opening.
+      if (!missedArea || !area || !contains(missedArea, area)) {
+        attempted = false;
+        if (missedArea) { restore(); return; }
+      }
     }
     if (!area) return;
     // MapLibre can return an edge contact without painting even one full row.
     // Require the new chart to reach the centres of exposed CSS pixels. Keep
     // the existing chart's full opening, including its antialiased edges.
     const [[x, y], [r, b]] = area;
-    const query: Rect = showing ? area : [[x + .5, y + .5], [r - .5, b - .5]];
+    const query: Rect = missedArea ? area : [[x + .5, y + .5], [r - .5, b - .5]];
     const drawn = ink.some(layer => engine.rendered(layer, query) > 0);
-    if (showing) {
+    if (missedArea) {
       if (!drawn || !cache || !current(cache)) restore();
       return;
     }
@@ -161,7 +171,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet[data-detent="peek"]');
     if (drawn && !prepare) return;
     if (cache && current(cache)) {
-      attempted = true; showing = true; choose(cache);
+      attempted = true; missedArea = area; choose(cache);
     } else if (!cache && Number.isFinite(attempt.retryAt)) {
       const wait = attempt.retryAt - now();
       // No new idle event is guaranteed for a stationary Chart. The timer
