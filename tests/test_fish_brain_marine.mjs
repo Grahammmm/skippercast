@@ -251,14 +251,17 @@ async function loadUi() {
   return ui;
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
-const split = html => [text(html.slice(0, html.indexOf('<details'))), text(html.slice(html.indexOf('<details')))];
+// Wave 2 fs: [the advice block (season, tide, bait and reading lines, collapsed under the recheck), Details, the first screen].
+const split = html => { const a = html.indexOf('<details class="fb-answer-advice">'), d = html.indexOf('<details class="fb-answer-details">');
+  return [a < 0 ? '' : text(html.slice(a, d)), text(html.slice(d)), text(html.slice(0, a < 0 ? d : a))]; };
 
-test('wave 2 cw: the admin card shows the forecast line first and the product in Details', async () => {
+test('wave 2 cw: the admin card shows the forecast line in the advice block and the product in Details', async () => {
   const m = await loadUi();
   useReplay({...replay1210(), day: {...replay1210().day, cwf: CWF}});
   try {
-    const [first, details] = split(m.render(m.h(m.AnswerCard, {answer: (await fishBrainSpotCard(null, NOW, 'port-san-luis-launch', 'kayak')).answers[0], day: '2026-12-10'})));
-    assert.match(first, /NWS coastal waters forecast for Thursday \(issued 7:00 a\.m\. Dec 8\): W wind 5 to 10 kt\. .* Over your limits: seas up to 5 ft \(your limit 4 ft\)\. It does not change the answer\./);
+    const [advice, details, first] = split(m.render(m.h(m.AnswerCard, {answer: (await fishBrainSpotCard(null, NOW, 'port-san-luis-launch', 'kayak')).answers[0], day: '2026-12-10'})));
+    assert.doesNotMatch(first, /NWS coastal waters forecast for/);
+    assert.match(advice, /NWS coastal waters forecast for Thursday \(issued 7:00 a\.m\. Dec 8\): W wind 5 to 10 kt\. .* Over your limits: seas up to 5 ft \(your limit 4 ft\)\./);
     assert.match(details, /Coastal waters NWS coastal waters forecast, PZZ645 Point Piedras Blancas to Point Sal westward out to 10 NM, issued 7:00 a\.m\. Dec 8 \(https:\/\/tgftp\.nws\.noaa\.gov\/test\/pzz645\.txt\)/);
   } finally { useReplay(replay1210()); }
   const [plain] = split(m.render(m.h(m.AnswerCard, {answer: (await fishBrainSpotCard(null, NOW, 'port-san-luis-launch')).answers[0], day: '2026-12-10'})));

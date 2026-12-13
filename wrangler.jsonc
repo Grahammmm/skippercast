@@ -51,5 +51,8 @@
   // Workers Logs: every invocation's console output and outcome. head_sampling_rate
   // is the share of invocations logged (1 = all); lower it (e.g. 0.1) if daily log
   // volume nears the plan's allowance (docs/cloudflare.md#observability).
-  "observability": { "enabled": true, "head_sampling_rate": 1 }
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // Wrangler 4.173 uploads source maps by default when observability is on; 4.142 did not.
+  // Keep the upload unchanged (tests/test_deploy_tools_lock.mjs).
+  "upload_source_maps": false
 }

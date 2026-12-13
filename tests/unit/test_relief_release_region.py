@@ -269,10 +269,36 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
                    f'{hashlib.sha256(data).hexdigest()}')
         if args.preview_run == 2:  # the paired replacement
             assert command in body and 'inspect' in body and 'offline' in body
-            previous = body.replace(command, 'instructions for different inputs')
+            assert 'Wait for START' not in body
+            args.apply = True
+            with pytest.raises(op.Refusal, match='--chart-views DIRECTORY') as missing:
+                op.review_request(args, data, pointer, origin)
+            assert command in str(missing.value)
+            for path in ('/tmp/review-chart-short', '/tmp/review-chart-123456/..', '/otherwise', 'x\nother'):
+                args.chart_views = path
+                with pytest.raises(op.Refusal, match='private review-chart directory'):
+                    op.review_request(args, data, pointer, origin)
+            args.chart_views = '/tmp/review-chart-Ab3x90'
+            digest = '9' * 64
+
+            def checked(*argv):
+                assert argv == ('node', 'scripts/relief/review-chart.mjs', '--verify', args.chart_views,
+                                args.region, origin, args.head, hashlib.sha256(data).hexdigest())
+                return (digest + '\n').encode()
+
+            monkeypatch.setattr(op, 'command', checked)
+            title, body, verdict = op.review_request(args, data, pointer, origin)
+            assert command not in body and 'START' not in body and 'Chart browser:' not in body
+            assert f'{args.chart_views}/views.json (SHA-256 {digest})' in body
+            assert 'inspect all 26' in body and 'offline' in body and 'independent' in body.lower()
+            assert 'compare staged public objects to the draft' in body
+            previous = body.replace(digest, '7' * 64)
             stale = dict(id='t_f00d', assignee=op.REVIEWER, title=title, body=previous, status='running')
             with pytest.raises(op.Refusal, match='does not bind'):
                 op.authenticate(dict(task=stale, runs=[]), title, body, verdict)
+            monkeypatch.setattr(op, 'command', lambda *_: b'')
+            with pytest.raises(op.Refusal, match='manifest digest'):
+                op.review_request(args, data, pointer, origin)
         else:
             assert 'review-chart.mjs' not in body
 
@@ -464,19 +490,22 @@ def test_canonical_pin_requires_matching_named_board(tmp_path, monkeypatch, home
 
 
 @pytest.mark.parametrize('refusal', [None, 'missing draft', 'changed envelope', 'preview asset',
-                                    'uploaded asset', 'scope changed', 'draft changed', 'contours changed'])
+                                    'uploaded asset', 'scope changed', 'draft changed', 'contours changed', 'views changed'])
 def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkeypatch, capsys, refusal):
     args = SimpleNamespace(pr=42, head='a' * 40, region=reviewed.pointer['region'], preview_run=321,
                            out=reviewed.release.parents[3], apply=True)
     pointer_bytes = json.dumps(reviewed.pointer).encode()
     origin = 'https://skippercast-central-test-region-stage.fixture.workers.dev'
+    if refusal == 'views changed':
+        args.chart_views = '/tmp/review-chart-Ab3x90'
+        monkeypatch.setattr(op, 'chart_instructions', lambda *_: 'changed' if final else 'original')
+    final = {}
     title, body, verdict = op.review_request(args, pointer_bytes, reviewed.pointer, origin)
     tag = op.transport.release_tag(reviewed.pointer)
     preview_tag = tag.replace('relief-', 'relief-preview-', 1)
     assets = [{'name': hashlib.sha256(data).hexdigest() + '.' + path.split('.')[-1],
                'digest': 'sha256:' + hashlib.sha256(data).hexdigest(), 'size': len(data), 'state': 'uploaded'}
               for path, data in reviewed.objects.items()]
-    final = {}
     writes = []
     filed = []
     comments = []
@@ -551,6 +580,11 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
         with pytest.raises(op.Refusal, match='contour check changed since R8 was filed'):
             op.run(args)
         assert filed and not writes and labels == {op.TRANSPORT_HOLD}
+    elif refusal == 'views changed':
+        with pytest.raises(op.Refusal, match='chart evidence changed'):
+            op.run(args)
+        assert filed and writes == [('release', 'create')] and final['isDraft']
+        assert not comments and labels == {op.TRANSPORT_HOLD}
     elif refusal:
         with pytest.raises(op.Refusal):
             op.run(args)

@@ -49,8 +49,26 @@ async function noneUnavailable(page: Page) {
 // M42: the contour click spec reads the ft-v1 contract (30 ft interval, survey edge, 2008 surveys) from a pinned copy of
 // the ft-v1 overview committed on main d649d5b7 (sha256 187561c0…), not from whichever release the repo commits.
 const CONTOURS_V1_OVERVIEW = readFileSync(new URL('../tests/fixtures/depth-contours/morro-bay-ft-v1-overview.geojson', import.meta.url));
-const serveV1Contours = (page: Page) => page.route('**/regions/morro-bay/depth-contours-overview.geojson',
-  route => route.fulfill({body: CONTOURS_V1_OVERVIEW, contentType: 'application/geo+json'}));
+async function serveV1Contours(page: Page, only?: string) {
+  // A legacy listing cannot carry a later release's four-file hashes. Serve
+  // the same checked geometry at the one URL under test in RF0035-8.
+  await page.route('**/regions/morro-bay/region.json', async route => {
+    const response = await route.fetch();
+    const index = await response.json();
+    delete index.contour_reference;
+    index.chart_files = only ? [only, 'shoreline-overview.geojson']
+      : index.chart_files.filter((file: string) => !file.startsWith('depth-reference'));
+    await route.fulfill({response, json: index});
+  });
+  const asked: string[] = [];
+  await page.route(/\/regions\/morro-bay\/depth-(?:contours|reference)(?:-overview)?\.geojson$/, route => {
+    const file = new URL(route.request().url()).pathname.split('/').pop()!;
+    asked.push(file);
+    if (file !== (only ?? 'depth-contours-overview.geojson')) return route.abort();
+    return route.fulfill({body: CONTOURS_V1_OVERVIEW, contentType: 'application/geo+json'});
+  });
+  return asked;
+}
 const TINY = readFileSync(new URL('../tests/fixtures/basemap/tiny.pmtiles', import.meta.url));
 const ARCHIVE = 'tiles/basemap/ca-coast-fixture.pmtiles';
 /** FE-10's manifest and archive, answered by byte range as R2 answers the PMTiles reader. */
@@ -1812,17 +1830,14 @@ test('phone widths do not get the desktop rail rules', async ({page, pageErrors,
 // RF0035-8: a region.json that lists one contour form gets that form at every zoom, and the other is never asked for.
 for (const [listed, other] of [['depth-contours.geojson', 'depth-contours-overview.geojson'], ['depth-contours-overview.geojson', 'depth-contours.geojson']]) {
   test(`RF0035-8: a region listing only ${listed} draws it at low and high zoom and never asks for the other form`, async ({page, v2}) => {
-    const asked: string[] = [];
-    await page.route('**/regions/morro-bay/region.json', async route => {
-      const response = await route.fetch();
-      await route.fulfill({response, json: {...await response.json(), chart_files: [listed, 'shoreline-overview.geojson']}});
-    });
-    await page.route(/\/regions\/morro-bay\/depth-contours(?:-overview)?\.geojson$/, async route => { asked.push(new URL(route.request().url()).pathname.split('/').pop()!); return route.continue(); });
+    const asked = await serveV1Contours(page, listed);
     await holdCoastData(page);
     for (const view of ['35.32000,-120.90000,8', '35.32000,-120.90000,15']) {
+      const before = asked.length;
       await v2.open('app', {region: 'morro-bay', presentation: 'chart', view, layers: 'water-temp'});
       await showLayers(page);
       await expect(page.locator('.app-legend .app-swatch[data-layer="depth-contours"]')).toHaveCount(1);
+      expect(asked.slice(before), 'read the listed form once at this zoom').toEqual([listed]);
     }
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.filter(name => name === other), 'the unlisted form is never asked for').toEqual([]);

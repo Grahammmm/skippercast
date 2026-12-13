@@ -44,8 +44,8 @@ dbTest('surfperch opens only when every central surfperch row is approved, and t
   const rows = await lookupRules(db, {region: 'morro-bay', speciesKey: 'surfperch', now: NOW});
   assert.deepEqual(rows.map(r => r.species_label), ['Redtail surfperch', 'Shiner perch', 'Surfperch (except shiner perch)'], 'label order, as served');
   const gate = async () => (await weekRules(db, 'morro-bay', ['surfperch'], [DAY.date], NOW))[0];
-  // The spot card reads the same rows for its served day.
-  const card = async () => (await spotRules(db, NOW)).find(r => r.species === 'surfperch');
+  // The spot card reads the same rows for its served day (wave 2 rm: the shore entry, as Cayucos is fished).
+  const card = async () => (await spotRules(db, NOW)).find(r => r.species === 'surfperch' && r.mode === 'shore');
 
   assert.deepEqual(await gate(), {species: 'surfperch', checked: '2026-12-09', double_check: [DAY.date]}, 'all three in review');
   approve('surfperch', 'Redtail surfperch');
@@ -62,7 +62,7 @@ dbTest('surfperch opens only when every central surfperch row is approved, and t
   approve('surfperch', 'Shiner perch');
   const all = await gate();
   assert.deepEqual(all, {species: 'surfperch', checked: '2026-12-09'}, 'every row approved: open');
-  assert.deepEqual(await card(), {species: 'surfperch', checked: '2026-12-09'}, 'the spot card: every row approved');
+  assert.deepEqual(await card(), {species: 'surfperch', checked: '2026-12-09', mode: 'shore'}, 'the spot card: every row approved');
   const go = cayucos([all]);
   assert.equal(go.decision, 'go', go.reasons.join(' | '));
 });
