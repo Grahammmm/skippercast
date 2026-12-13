@@ -633,6 +633,43 @@ test('a failed startup region read can recover the complete listing on first det
   assert.equal(publishedChartFiles.peek().files, null, 'a detail check does not publish other layers');
 });
 
+for (const scenario of ['upgrade', 'rollback', 'missing', 'altered', 'held']) {
+  test(`post-save detail reads committed forms and still checks eligibility: ${scenario}`, async t => {
+    const {id, ptr, m, ft, pins} = paired(), rollback = scenario === 'rollback';
+    const reads = [];
+    let saved = false;
+    const {requests, settle, event, detent} = await pairedChart(t, {
+      mobile: true, startFeet: !rollback,
+      answer(path) {
+        if (path === id + '.json') {
+          const p = saved === rollback ? pointer('v1') : ptr;
+          return Response.json(saved && scenario === 'held' ? {...p, publication_held: true} : p);
+        }
+        // Network still answers with the old primary after a verified save.
+        return Response.json(rollback ? m : ft);
+      },
+    });
+    const count = requests.length;
+    saved = true;
+    publishedChartFiles.value = {region: id, files: rollback ? refFiles.slice(0, 2) : refFiles, reference: rollback ? undefined : pins,
+      saved: {pins, rollback, async read(name) {
+        reads.push(name);
+        if (scenario === 'missing') return undefined;
+        if (scenario === 'altered') return Response.json({...m, stale: true});
+        return Response.json(rollback || REFERENCE_FILES.includes(name) ? ft : m);
+      }}};
+    await settle(() => contourState.value.status !== 'loading');
+    if (scenario === 'upgrade') {
+      assert.equal(contourState.value.set, 'm-v1');
+      event('idle'); detent(365);
+      await settle(() => contourState.value.set === 'ft-v3');
+    } else if (rollback) assert.equal(contourState.value.set, 'ft-v3');
+    else assert.equal(contourState.value.status, 'failed');
+    assert.deepEqual(requests.slice(count).filter(path => path.endsWith('.geojson')), []);
+    assert.deepEqual(reads, scenario === 'upgrade' ? ['depth-contours.geojson', 'depth-reference.geojson'] : ['depth-contours.geojson']);
+  });
+}
+
 test('a verified same-region save invalidates a rejected detail, even with identical pins', async t => {
   let saved = false;
   const {event, detent, requests, settle} = await pairedChart(t, {

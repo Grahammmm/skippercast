@@ -292,7 +292,13 @@ export async function v2Pack({store, put, signal, progress, staged, previousV2}:
   const ocean = await oceanPhase({put, signal, progress}, place);
   if (pins && staged) {
     await verifySavedCharts(staged, id, page, pins, rollback, misses, signal);
-    verified?.({files: chartFiles, reference: rollback ? undefined : pins});
+    const forms = rollback ? PRIMARY : [...PRIMARY, ...REFERENCE_FILES];
+    verified?.({files: chartFiles, reference: rollback ? undefined : pins, saved: {
+      pins, rollback, async read(leaf) {
+        if (!forms.some(name => name === leaf)) return;
+        return staged(new URL(`regions/${encodeURIComponent(id)}/${leaf}`, page).href);
+      },
+    }});
   }
   // A staged list can be an old HTTP 200 from before the first chart.
   // Check late, including a pack committed while this save was downloading.

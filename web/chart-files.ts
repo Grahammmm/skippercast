@@ -10,8 +10,7 @@ import {effect, signal} from '@preact/signals';
 
 /** The published list for the region whose region.json last loaded; `files` is null when unknown.
  * `pending` (RF0850-2): App.tsx is loading this region's region.json, so its list is not known yet. */
-export const publishedChartFiles = signal<{readonly region: string; readonly files: readonly string[] | null;
-  readonly reference?: ContourReference; readonly pending?: boolean} | null>(null);
+export const publishedChartFiles = signal<Readonly<ChartOffer & {region: string; pending?: boolean}> | null>(null);
 
 export const REFERENCE_FILES = ['depth-reference.geojson', 'depth-reference-overview.geojson'] as const;
 const PINS = ['generation', 'previous_generation', 'metre', 'metre_overview', 'feet', 'feet_overview'] as const;
@@ -36,7 +35,10 @@ export function chartFilesPending(region: string): boolean {
   return published?.region === region && published.pending === true;
 }
 
-export type ChartOffer = {files: readonly string[] | null; reference?: ContourReference};
+/** Only the current visit can read these forms from its own committed pack.
+ * captureChartOffer deliberately omits the reader from the next save. */
+export type SavedChart = {readonly pins: ContourPins; readonly rollback: boolean; read(leaf: string): Promise<Response | undefined>};
+export type ChartOffer = {files: readonly string[] | null; reference?: ContourReference; saved?: SavedChart};
 
 /**
  * Capture a ready list and its pins before the first await or wait once for `id`'s Chart metadata when it is pending as a save begins: resolves a frozen copy of the settled list (null: it named

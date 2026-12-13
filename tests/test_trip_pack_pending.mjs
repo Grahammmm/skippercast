@@ -156,8 +156,12 @@ for (const scenario of ['old list', 'failed read', 'unknown', 'failed commit', '
     }
     const current = publishedChartFiles.peek();
     if (['failed commit', 'changed visit', 'newer list'].includes(scenario)) return assert.equal(current, announced);
-    assert.deepEqual(current, {region: ID, files: pair, reference: pins});
+    const {saved, ...list} = current;
+    assert.deepEqual(list, {region: ID, files: pair, reference: pins});
     assert.notEqual(current.reference, announced.reference, 'retry a rejected read even when the pins match');
+    assert.deepEqual(saved.pins, pins);
+    for (const leaf of pair) assert.deepEqual(await (await saved.read(leaf)).json(), answers[leaf]);
+    for (const leaf of ['region.json', 'other', '../depth-contours.geojson']) assert.equal(await saved.read(leaf), undefined);
   });
 }
 
