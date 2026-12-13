@@ -1088,3 +1088,42 @@ test('Fish Brain wave 2 mp: monkeyface prickleback from rock, a jetty or a break
   assert.equal(other.result.data.rules_checked, null, 'no other area\'s row is borrowed');
   sql.exec('ROLLBACK TO open; RELEASE open');
 });
+
+// Wave 2 cp (AGE-2378; DESIGN-BRAIN "Compare beaches I can reach"): the compare answers a POST from the signed-in admin only,
+// never shared-cacheable; signed out or not an admin it reveals no field. Each place's answer is the one the spot POST gives
+// it alone; a bad body is refused with its reason; GET is not a route; closed with the admin.
+test('Fish Brain wave 2 cp: the compare answers the admin only, private and no-store, each place as alone', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  const PATH = '/api/admin/fish-brain/compare';
+  const ask = {places: ['cayucos-beach', 'harford-pier-port-san-luis', 'morro-strand'], target: 'surfperch', max_gust_kt: 18};
+  for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
+    const r = await post(db, PATH, ask, {owner});
+    assert.ok([401, 403, 404].includes(r.status), `${who}: ${r.status}`);
+    assert.doesNotMatch(r.text, /cp-compare|headline|harford|surfperch|early, unproven/i, who);
+    assert.match(r.cache ?? '', /no-store/, who);
+  }
+  const r = await post(db, PATH, ask, {owner: ADMIN});
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.cache, 'private, no-store');
+  const card = JSON.parse(r.text);
+  assert.deepEqual([card.label, card.compare.recipe, card.compare.asked, card.answers.map(a => a.id)], ['early, unproven', 'cp-compare-v1', 3, ask.places]);
+  for (const [i, place] of ask.places.entries()) {
+    const alone = JSON.parse((await post(db, '/api/admin/fish-brain/spot', {place, target: 'surfperch', ...(place.endsWith('pier-port-san-luis') ? {max_gust_kt: 18} : {})}, {owner: ADMIN})).text).answers[0];
+    assert.deepEqual([card.answers[i].request, card.answers[i].result, card.answers[i].changed], [alone.request, alone.result, alone.changed], place);
+  }
+  // The pinned day: the High Surf Advisory skips both beaches and no surfperch row is confirmed for the pier, so no place is named.
+  assert.equal(card.compare.best, null);
+  assert.match(card.compare.headline, /^No go at any of your 3 places on 2026-12-10/);
+  assert.deepEqual(card.compare.notes.slice(1), ['Your gust limit applies to Harford Pier, Port San Luis only.']);
+  for (const [data, why] of [[{places: ['cayucos-beach']}, 'places: 2 to 6 beaches or piers'], [{places: ['cayucos-beach', 'port-san-luis-launch']}, 'places: port-san-luis-launch is a launch, not a beach or pier'],
+    [{...ask, colour: 'red'}, 'unknown field'], [{...ask, max_gust_kt: 99}, 'max_gust_kt: 1-60 kt']]) {
+    const bad = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(bad.status, 400, `${JSON.stringify(data)}: ${bad.text}`);
+    assert.equal(JSON.parse(bad.text).error, why);
+  }
+  assert.equal((await get(db, PATH, {owner: ADMIN})).status, 404, 'POST only');
+  assert.equal((await post(db, PATH, ask, {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
+});
