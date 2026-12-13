@@ -550,3 +550,9 @@ POSTs it in a header, 03 § As built (hardening: tokens out of URLs)).
   (`instagram: '…'`, `username: "…"`, `collaborators: ['…']`), must be in the
   list, which gained the tests' fictional handles and the JSON-LD keyword
   `type` as a placeholder (`advisor_test_handles`, with unit tests).
+  As built (AGE-3234): the same scan rejects an email address unless its domain
+  is reserved (`example.com`, `example.org`, `example.net`, or a name ending in `.example`,
+  `.test`, `.invalid` or `.localhost`) or its local part contains `example` or
+  `placeholder` (the fleet fixture's webmail booking address). Image names such
+  as `logo@2x.png` are not addresses. A failure prints the file, line and rule,
+  never the address.

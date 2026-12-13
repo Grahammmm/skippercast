@@ -21,7 +21,7 @@ guidelines; research dated 2026-10-03):
   (`selfsolve.apple.com/deregister-imessage`) or iPhones keep routing to
   iMessage and the texts vanish.
 
-So the setup is: **one dedicated Apple Account** (`imessage@quietfinch.com`
+So the setup is: **one dedicated Apple Account** (`relay-only@example.com`
 style, 2FA on, recovery contact = the owner), **one spare iPhone** holding the
 SIM, signed into that account, Text Message Forwarding enabled for the Mac,
 plugged in, Wi-Fi, auto-lock off, next to **one Mac mini** signed into the
