@@ -164,22 +164,25 @@ async function loadUi() {
   return ui;
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
-const split = html => [text(html.slice(0, html.indexOf('<details'))), text(html.slice(html.indexOf('<details')))];
+// Wave 2 fs: [the advice block (season, tide, bait and reading lines, collapsed under the recheck), Details, the first screen].
+const split = html => { const a = html.indexOf('<details class="fb-answer-advice">'), d = html.indexOf('<details class="fb-answer-details">');
+  return [a < 0 ? '' : text(html.slice(a, d)), text(html.slice(d)), text(html.slice(0, a < 0 ? d : a))]; };
 
-test('wave 2 sf: the admin card says the month first (only with a band) and its source in Details', async () => {
+test('wave 2 sf: the admin card says the month in the advice block (only with a band) and its source in Details', async () => {
   const m = await loadUi();
   const card = a => split(m.render(m.h(m.AnswerCard, {answer: a, day: '2026-12-10'})));
   const perch = (await fishBrainSpotCard(null, NOW, 'cayucos-beach')).answers[0];
-  const [first, details] = card(perch);
-  assert.match(first, /Month: December ranks 3rd of 12 months for Barred Surfperch caught from Central piers and jetties \(standing in for beaches\) .*: a favorable month\. It does not change the answer\./);
-  assert.doesNotMatch(first, /say otherwise/);
+  const [advice, details, first] = card(perch);
+  assert.doesNotMatch(first, /Month: December/);
+  assert.match(advice, /Month: December ranks 3rd of 12 months for Barred Surfperch caught from Central piers and jetties \(standing in for beaches\) .*: a favorable month\./);
+  assert.doesNotMatch(advice, /say otherwise/);
   assert.match(details, /Usual month \(RecFIN\) December ranks 3rd .* \(https:\/\/reports\.psmfc\.org\/recfin\/f\?p=601:1, reviewed 2026-12-11\)/);
-  const [againstFirst] = card({...perch, fit_card_disagrees: true});
-  assert.match(againstFirst, /The driver card's peak months \(Oct-May\) say otherwise; both are seasonal records, so the card adds no second vote\./);
+  const [againstAdvice] = card({...perch, fit_card_disagrees: true});
+  assert.match(againstAdvice, /The driver card's peak months \(Oct-May\) say otherwise; both are seasonal records, so the card adds no second vote\./);
   const bass = (await fishBrainSpotCard(null, NOW, 'cayucos-beach', undefined, {target: 'striped bass'})).answers[0];
-  const [bassFirst, bassDetails] = card(bass);
-  assert.doesNotMatch(bassFirst, /Month:/, 'no band: no first-screen line');
+  const [bassAdvice, bassDetails] = card(bass);
+  assert.doesNotMatch(bassAdvice, /Month:/, 'no band: no month line');
   assert.match(bassDetails, /Usual month \(RecFIN\) RecFIN has no row for Striped Bass/);
-  const [shark] = card((await fishBrainSpotCard(null, NOW, 'cayucos-beach', undefined, {target: 'leopard shark'})).answers[0]);
-  assert.doesNotMatch(shark, /Month:|Usual month/);
+  const [shark, sharkDetails, sharkFirst] = card((await fishBrainSpotCard(null, NOW, 'cayucos-beach', undefined, {target: 'leopard shark'})).answers[0]);
+  assert.doesNotMatch(shark + sharkDetails + sharkFirst, /Month:|Usual month/);
 });
