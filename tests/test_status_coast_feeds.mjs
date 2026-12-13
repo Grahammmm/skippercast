@@ -40,6 +40,79 @@ test('all four feeds fresh: five ok rows in their own group; history 5 days old 
     'no coast argument, no coast rows');
 });
 
+// FE-84 coast_snapshots.assemble publishes one combined current source, plus
+// independent field clocks. Radar alone can make the combined source succeed.
+function publishedOcean() {
+  const cloud = {id: 'goes-longwave', kind: 'observation', fetchedAt: ago(0.5)};
+  return {schemaVersion: 1, countyId: 'slo', generatedAt: ago(0.1), cloud,
+    currents: [{id: 'hfr-1', kind: 'observation', fetchedAt: ago(0.25)}, {id: 'wcofs', kind: 'forecast', fetchedAt: ago(3)}],
+    sources: [{id: 'skippercast-noaa-ocean', status: 'ok', fetchedAt: ago(1)},
+      {id: 'noaa-goes', status: 'ok', fetchedAt: cloud.fetchedAt}]};
+}
+const oceanRows = ocean => coastRows({ocean}, NOW).slice(0, 2);
+
+test('published ocean sources use the individual forecast and satellite times in either order', () => {
+  const packet = publishedOcean();
+  assert.ok(FEEDS.ocean.valid(packet));
+  const rows = oceanRows(packet);
+  assert.deepEqual(rows.map(r => [r.name, r.lastSuccess, r.state]), [
+    [SOURCE_NAMES['noaa-wcofs'], ago(3), 'ok'], [SOURCE_NAMES['noaa-goes-nowcoast'], ago(0.5), 'ok']]);
+  const html = renderRows(statusRows({coast: {ocean: packet}}, NOW));
+  for (const row of rows) assert.ok(html.includes('datetime="' + row.lastSuccess + '"'));
+  packet.sources.reverse();
+  packet.currents.reverse();
+  assert.deepEqual(oceanRows(packet), rows);
+  packet.currents[0].fetchedAt = ago(3 + 1 / 3600);
+  const [late, same] = oceanRows(packet);
+  assert.equal(late.state, 'late');
+  assert.deepEqual(same, rows[1]);
+});
+
+test('fresh radar, an ambiguous forecast or an invalid clock cannot stand in for WCOFS', () => {
+  for (const change of [
+    p => p.currents.pop(), p => p.currents.push(p.currents[1]), p => p.currents[1].kind = 'observation',
+    p => p.currents[1].fetchedAt = ago(-0.5), p => p.currents[1].fetchedAt = null,
+    p => p.sources.shift(), p => p.sources.push(p.sources[0]), p => p.sources[0].status = 'unexpected',
+    p => p.sources.push(fresh().ocean.sources[0]),
+  ]) {
+    const packet = publishedOcean();
+    change(packet);
+    const [forecast, image] = oceanRows(packet);
+    assert.equal(forecast.state, 'unavailable');
+    assert.equal(image.state, 'ok');
+  }
+});
+
+test('missing or mismatched imagery cannot borrow a current source clock', () => {
+  for (const change of [
+    p => p.cloud = null, p => p.cloud.id = 'other', p => p.cloud.fetchedAt = ago(2),
+    p => p.sources.pop(), p => p.sources.push(p.sources[1]), p => p.sources.push(fresh().ocean.sources[2]),
+  ]) {
+    const packet = publishedOcean();
+    change(packet);
+    const [forecast, image] = oceanRows(packet);
+    assert.equal(forecast.state, 'ok');
+    assert.equal(image.state, 'unavailable');
+  }
+});
+
+test('failed collection times are not successes and provider details stay off the page', () => {
+  const packet = publishedOcean();
+  packet.currents = [];
+  packet.cloud = null;
+  for (const s of packet.sources) Object.assign(s, leaky, {status: 'error'});
+  const rows = oceanRows(packet);
+  for (const r of rows) {
+    assert.equal(r.state, 'degraded');
+    assert.equal(r.note, 'error');
+    assert.equal(r.lastSuccess, null);
+  }
+  assert.doesNotMatch(renderRows(rows), /internal\.example|TypeError|run-9876/);
+  for (const bad of [{countyId: 'other'}, {schemaVersion: 2}]) {
+    assert.ok(oceanRows({...publishedOcean(), ...bad}).every(r => r.state === 'unavailable'));
+  }
+});
+
 test('history 9 days old is overdue; a source past 3 h is overdue', () => {
   const feeds = fresh();
   feeds.history.generatedAt = ago(9 * 24);
