@@ -256,10 +256,13 @@ test('Fish Brain FB05: the week answers the admin only, private and no-store, an
   assert.equal(r.cache, 'private, no-store');
   const week = JSON.parse(r.text);
   assert.deepEqual([week.label, week.recipe, week.region_id, week.days.length], ['early, unproven', 'fb05-week-v1', 'morro-bay', 7]);
-  // The Port San Luis entrance review postdates the frozen week: every evaluated date fails closed, and the week says why without a place.
+  // The Port San Luis entrance review postdates the frozen week: those dates fail closed, later ones skip on gusts. Wave 2 wk:
+  // the headline no longer gives the first date's reason for the whole week; each date keeps its own, and the reasons are dated.
   assert.equal(week.best, null);
-  assert.match(week.headline, /^No compatible window in your free time this week: the harbor-entrance review for this launch is dated after the replay time/);
+  assert.equal(week.headline, 'No compatible window in your free time this week: the reasons differ by date (see each day).');
+  assert.match(week.reasons[0], /^2026-12-\d\d: the harbor-entrance review for this launch is dated after the replay time/);
   const calls = week.days.filter(d => d.state === 'call');
+  assert.ok(calls.some(d => /harbor-entrance review/.test(d.why)) && calls.some(d => /^Skip .*: gusts reach/.test(d.why)), JSON.stringify(calls.map(d => d.why)));
   assert.ok(calls.length >= 5 && calls.every(d => d.decision !== 'go') && calls.some(d => d.decision === 'cannot-recommend'), JSON.stringify(calls.map(d => d.decision)));
   assert.equal(week.too_far.apply.below_nmi, 11.2);
   const tooFar = JSON.parse((await post(db, '/api/admin/fish-brain/week', {...ask, too_far: week.too_far.apply}, {owner: ADMIN})).text);
