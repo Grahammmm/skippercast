@@ -34,7 +34,7 @@ import {readPalette, sknColor, type Palette} from './palette.ts';
 import {camera} from './stage.ts';
 import {LABEL_FONT, PLACE_LABELS, mapControl} from './style.ts';
 import {paintEdits} from './theme-restyle.ts';
-import {contourLabelPoints, indexParts, type LabelPoints} from './contour-label-points.ts';
+import {contourLabelPoints, indexParts, type LabelPoints, type ScreenCover} from './contour-label-points.ts';
 
 const REGISTRY_ID = 'depth-contours';
 /** EC6 (docs/seafloor-ec.md): where the survey could not be verified, a muted area under a dashed outline. */
@@ -340,7 +340,7 @@ function contourLayers(p: Palette, style: NearshoreStyle, fallback: boolean, met
 const CONTOUR_ORDER = [PLACE_LABELS, MPA_FILL];
 
 /** Loading a checked file into MapLibre still takes a worker round trip. Prepare
- * just the two transparent strokes while the phone is at peek. At a real miss
+ * just the two transparent strokes at the first settled phone view. At a miss
  * show them only until the ordinary chart settles. It owns picks and labels. */
 function readyStrokes(e: Engine, palette: () => Palette, data: ContourCollection) {
   const metre = data.set === M_V1;
@@ -371,6 +371,10 @@ function readyStrokes(e: Engine, palette: () => Palette, data: ContourCollection
   }
   place(false);
   return {
+    span(area: [[number, number], [number, number]], limit: number, panels: readonly ScreenCover[]) {
+      if (!open || !ready || zoom !== level()) return;
+      return e.strokeSpan?.([DEPTH_LINE, DEPTH_LINE_INDEX].map(id => name + '-' + id), area, limit, panels);
+    },
     covers(area: [[number, number], [number, number]]) {
       if (!open || !ready || zoom !== level()) return;
       return [DEPTH_LINE, DEPTH_LINE_INDEX].some(id => e.rendered(name + '-' + id, area) > 0);
@@ -838,7 +842,10 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
           (form, area) => {
             const data = form === 'metres' ? metres : documents[1];
             return data && staged.get(data)?.covers(area);
-          }, warm);
+          }, warm, (form, area, limit, panels) => {
+            const data = form === 'metres' ? metres : documents[1];
+            return data && staged.get(data)?.span(area, limit, panels);
+          });
         return () => { open = false; finish(); stop(); };
       });
       return () => { toggle(); discard(); for (const off of motion) off(); };
