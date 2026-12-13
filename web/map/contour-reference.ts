@@ -1,6 +1,6 @@
 // Optional chart retained from the immediately preceding reviewed release.
 // A style digest can be shared by two generations and both depth units.
-import type {ContourPins} from '../chart-files.ts';
+import {chartFilesOf, contourReferenceOf, sameContourPins, type ContourPins} from '../chart-files.ts';
 import type {Engine} from './engine.ts';
 import {reliefLook, resolveRelief} from './relief-data.ts';
 
@@ -8,18 +8,42 @@ const record = (o: unknown): o is Record<string, unknown> => !!o && typeof o ===
 const clear = (o: unknown): o is Record<string, unknown> => record(o) && !('publication_held' in o);
 
 /** Both file forms are bound to exact published bytes. Check the response after HTTP decoding. */
-export async function pinnedContours(response: Response, pins: ContourPins, overview: boolean, feet: boolean): Promise<unknown> {
+export async function pinnedContours(response: Response, pins: ContourPins, overview: boolean, role: boolean | 'primary'): Promise<unknown> {
   if (!response.ok) return null;
   const raw = await response.arrayBuffer();
   if (!raw.byteLength || raw.byteLength > (overview ? 300000 : 3000000)) return null;
   const sum = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)),
     n => n.toString(16).padStart(2, '0')).join('');
-  if (sum !== (feet ? overview ? pins.feet_overview : pins.feet : overview ? pins.metre_overview : pins.metre)) return null;
+  // At the primary URL the exact previous bytes can signal rollback. A
+  // fresh region listing and that chart's own pointer are still required.
+  const prior = overview ? pins.feet_overview : pins.feet;
+  const feet = role === 'primary' ? sum === prior : role;
+  if (sum !== (feet ? prior : overview ? pins.metre_overview : pins.metre)) return null;
   const body: unknown = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(raw));
   if (!clear(body) || !clear(body.provenance) || !Array.isArray(body.features) ||
       !body.features.every(f => clear(f) && clear(f.properties) &&
         !((feet ? 'depth_m' : 'depth_ft') in f.properties))) return null;
   return body.provenance.set === (feet ? 'ft-v3' : 'm-v1') ? body : null;
+}
+
+/** When the first zoom contradicts the open tab, read the region list.
+ * Reload once if the complete old listing is still in place. Neither a
+ * partial list nor an unrelated replacement qualifies for a retry. */
+export async function refreshedCharts(id: string, fetchFn: typeof fetch, page: string, rollback?: ContourPins) {
+  async function read(cache: RequestCache) {
+    const response = await fetchFn(new URL(`regions/${encodeURIComponent(id)}/region.json`, page).href,
+      {cache, signal: AbortSignal.timeout(20000)});
+    if (response.status === 429 || response.status >= 500) throw new Error('Chart list temporarily unavailable');
+    const config = response.ok ? await response.json() : null;
+    const files = chartFilesOf(config?.chart_files);
+    if (!clear(config) || config.id !== id || !files?.includes('depth-contours.geojson') || !files.includes('depth-contours-overview.geojson'))
+      return 'invalid' as const;
+    return contourReferenceOf(config.contour_reference, files) ?? null;
+  }
+  const first = await read('no-cache');
+  if (first === 'invalid') return first;
+  const stale = rollback ? first && sameContourPins(rollback, first) : first === null;
+  return stale ? read('reload') : first;
 }
 
 /** The usual per-feature checks and age limit still apply to each form. */
@@ -31,11 +55,33 @@ export function currentPair(id: string, ptr: unknown, pins: ContourPins, doc: un
   return pointerSources(id, ptr, doc);
 }
 
+/** An earlier release may predate a new survey. Its identity and public
+ * rights permit checking again, never displaying a file on their own. */
+export function reviewedRelease(id: string, ptr: unknown): ptr is Record<string, unknown> {
+  return clear(ptr) && ptr.schema === 'sc-relief-pointer/1' && ptr.status === 'reviewed'
+    && reliefLook(ptr) !== null && resolveRelief(id, ptr).status === 'ready';
+}
+
+export function previousRelease(id: string, ptr: unknown, pins: ContourPins): boolean {
+  return reviewedRelease(id, ptr) && ptr.generation === pins.previous_generation;
+}
+
 /** On rollback the two old files move back to the primary URLs. Their own
  * reviewed pointer, not the new pointer with the same style, is required. */
 export function previousChart(id: string, ptr: unknown, pins: ContourPins, doc: unknown): boolean {
+  return previousRelease(id, ptr, pins) && pointerSources(id, ptr, doc);
+}
+
+/** A pre-chart list cannot retire a later chart. On a first save of an
+ * unpaired chart there is no generation pin, so still require real lineage. */
+export function chartWithdrawn(id: string, ptr: unknown, expected?: string): boolean {
   return clear(ptr) && ptr.schema === 'sc-relief-pointer/1' && ptr.status === 'reviewed'
-    && ptr.generation === pins.previous_generation && reliefLook(ptr) !== null && pointerSources(id, ptr, doc);
+    && typeof ptr.generation === 'string' && /^[a-f0-9]{64}$/.test(ptr.generation)
+    && clear(ptr.previous) && typeof ptr.previous.generation === 'string' && /^[a-f0-9]{64}$/.test(ptr.previous.generation)
+    && ptr.generation !== ptr.previous.generation && (expected === undefined || ptr.previous.generation === expected)
+    && record(ptr.previous.style) && ptr.previous.style.contours !== null && reliefLook(ptr.previous) !== null
+    && record(ptr.style) && ptr.style.contours === null && reliefLook(ptr) !== null
+    && resolveRelief(id, ptr).status === 'ready';
 }
 
 export function pointerSources(id: string, ptr: unknown, doc: unknown): boolean {
