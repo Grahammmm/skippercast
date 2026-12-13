@@ -1553,6 +1553,26 @@ test('a visible primary on a chart without a phone sheet does not start a specul
   assert.equal(requests.length, 2);
 });
 
+test('a diagonal corner sliver gives way to a longer checked line until ten pixels are exposed', async t => {
+  const {event, detent, engine, overlays, requests, settle} =
+    await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  engine.strokeSpan = (ids, [[x, y], [r, b]], limit, masks) => {
+    const reach = b > 400 ? 10 : 8;
+    const line = ids[0].startsWith('depth-metre-strokes-')
+      ? [[x - 1, y + reach + 1], [x + reach + 1, y - 1]]
+      : [[x + 23, y - 2], [x + 23, y + 67]];
+    return lineSpan(line, (x, y) => ({x, y}), {left: x, right: r, top: y, bottom: b}, limit, masks);
+  };
+  detent(365); event('idle');
+  await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', 'only eight pixels across and down');
+  detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'keep a primary that reaches the threshold');
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  assert.equal(requests.length, 4);
+});
+
 test('a mode switch can hide the whole metre line without changing the opening', async t => {
   const {event, detent, engine, overlays, requests, settle, host} = await pairedChart(t, {mobile: true, top: 282, covers: () => true});
   const doc = host.ownerDocument, query = doc.querySelector;

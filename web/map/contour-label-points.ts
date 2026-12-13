@@ -96,7 +96,8 @@ function covered(a: XY, b: XY, panel: ScreenCover): [number, number] | null {
   return first < last ? [first, last] : null;
 }
 
-/** Diagonal of the largest bounds of a single visible run, in CSS pixels.
+/** Greatest width or height of a single visible run, in CSS pixels.
+ * A corner sliver can have a long diagonal but little ink on either axis.
  * Do not add the perimeter of a tiny loop or bridge a gap behind the sheet. */
 export function lineSpan(line: number[][], project: (lon: number, lat: number) => XY, rect: ScreenRect, limit: number,
   panels: readonly ScreenCover[] = []): number {
@@ -133,7 +134,7 @@ export function lineSpan(line: number[][], project: (lon: number, lat: number) =
             const a = mix(prev, next, start), b = mix(prev, next, from);
             left = Math.min(left, a.x, b.x); right = Math.max(right, a.x, b.x);
             top = Math.min(top, a.y, b.y); bottom = Math.max(bottom, a.y, b.y);
-            best = Math.max(best, Math.hypot(right - left, bottom - top));
+            best = Math.max(best, right - left, bottom - top);
             if (best >= limit) return limit;
           }
           if (to > from) gap();
@@ -144,8 +145,8 @@ export function lineSpan(line: number[][], project: (lon: number, lat: number) =
     }
     prev = next;
   }
-  if (head && left <= right) best = Math.max(best, Math.hypot(
-    Math.max(head.right, right) - Math.min(head.left, left), Math.max(head.bottom, bottom) - Math.min(head.top, top)));
+  if (head && left <= right) best = Math.max(best,
+    Math.max(head.right, right) - Math.min(head.left, left), Math.max(head.bottom, bottom) - Math.min(head.top, top));
   return Math.min(best, limit);
 }
 

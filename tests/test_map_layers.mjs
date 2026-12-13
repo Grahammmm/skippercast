@@ -288,15 +288,18 @@ test('visible span follows a single clipped run, without adding loops or hidden 
     return engine.strokeSpan([id], [[0, 0], [40, 30]], 20);
   };
   assert.equal(span([[2, 3], [2, 3]], [[2, -40], [8, -30]]), 0);
-  assert.equal(span([[1, 2], [4, 6], [1, 2], [4, 6], [1, 2]], [[35, 26], [36, 26]]), 5);
+  assert.equal(span([[1, 2], [4, 6], [1, 2], [4, 6], [1, 2]], [[35, 26], [36, 26]]), 4);
+  assert.equal(span([[-2, 10], [10, -2]]), 8, 'top left sliver measures eight pixels on each axis');
+  assert.equal(span([[30, -2], [42, 10]]), 8, 'top right sliver');
+  assert.equal(span([[17, -2], [17, 10]]), 10, 'ten exposed vertical pixels');
   assert.equal(span([[2, 4], [2, -3], [36, -3], [36, 6]]), 6, 'gap under the sheet');
   assert.equal(span([[-10, 5], [50, 5]]), 20, 'crossing clipped at both ends and capped');
   assert.equal(span([[0, 0], [0, 1], [0, 2], [0, 3]]), 3, 'connected short segments');
   const ring = [[10, 6], [16, 6], [16, -1], [4, -1], [4, 6]];
   for (const [i, start] of ring.entries()) {
     const rotated = [...ring.slice(i), ...ring.slice(0, i), start];
-    assert.equal(span(rotated), Math.hypot(12, 6), 'the start of a closed run is arbitrary');
-    assert.equal(span(rotated.reverse()), Math.hypot(12, 6), 'either direction');
+    assert.equal(span(rotated), 12, 'the start of a closed run is arbitrary');
+    assert.equal(span(rotated.reverse()), 12, 'either direction');
   }
   const split = [[15, -1], [2, -1], [2, 6], [2, -1], [32, -1], [32, 6], [32, -1], [15, -1]];
   assert.equal(span(split), 6, 'a hidden closure cannot join separate visible runs');

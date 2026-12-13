@@ -113,7 +113,7 @@ export interface Engine {
   setData(sourceId: string, data: SourceData): void;
   /** Viewport query count. Within an opening, exclude collapsed line fragments that cannot paint. */
   rendered(layerId: string, within?: Opening): number;
-  /** Size of the longest continuous line visible in this opening, capped at limit CSS pixels. */
+  /** Greatest width or height of any continuous visible run in this opening, capped at limit CSS pixels. */
   strokeSpan?(layers: string[], within: Opening, limit: number, panels: readonly ScreenCover[]): number | undefined;
   /** Unique scalar values of this property from features intersecting the rendered viewport. */
   renderedValues(layerId: string, property: string): ReadonlySet<string>;
