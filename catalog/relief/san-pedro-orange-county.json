@@ -5,7 +5,7 @@
     -117.5,
     33.8
   ],
-  "bytes": 96009797,
+  "bytes": 95615802,
   "detail_summary": {
     "depth_bands": [
       {
@@ -18,9 +18,9 @@
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "61aeae6c2fe380925940efd0bdc410adb525116d969b8522ea4f9eb3a1e8bbd6",
-  "envelope_sha256": "f80ac5dfdb19642b0376b77b98d570ffcea7084a1e8367a70d7a466dcb9fa232",
-  "generation": "8641e1d101755fcfbd2e725d313f76bbec98839571d26921ba437f1e287ddc5b",
+  "digest_root_sha256": "af7fed6d134025d0f4cf1fa637e74ad47eb62d42bc73680449ac1e56f2068a0d",
+  "envelope_sha256": "c76ab1669b5315ba55b1641d64f9c766d6cd0ce37590906e78c3fc89a9234431",
+  "generation": "6f792378d1e75a84fcaed83a19d8819f036376498a69e648df60f0e357a7ad48",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -53,7 +53,7 @@
           "tiles": 100
         }
       ],
-      "tiles": 626
+      "tiles": 624
     },
     "15": {
       "limit_m": 91.44,
@@ -64,7 +64,7 @@
           "tiles": 365
         }
       ],
-      "tiles": 2268
+      "tiles": 2257
     },
     "8": {
       "limit_m": 91.44,
@@ -78,10 +78,10 @@
     }
   },
   "previous": {
-    "envelope_sha256": "970957deea32a479593daa04f34db7315adadbf7a8e6051f6c5d172e0643c642",
-    "generation": "a5b55dc23c4a672e31a78917f529ae8f592ecd7290464335cd65ff94bea62c08",
-    "release_sha256": "1bff59e661a68f4720c38807df44eb4b62451ae7116896b6e02f1274477092f7",
-    "sha256": "cf40e9ea7d2385b919f7f9117b30f90b010b81c8c6d5bb575e34e378ca437919",
+    "envelope_sha256": "f80ac5dfdb19642b0376b77b98d570ffcea7084a1e8367a70d7a466dcb9fa232",
+    "generation": "8641e1d101755fcfbd2e725d313f76bbec98839571d26921ba437f1e287ddc5b",
+    "release_sha256": "aea6a9de7da0aa8a030b136eaa4c562f7b363cf09fc0a61977f6aa1bbac31312",
+    "sha256": "f5d891570b7e990560db986e64afc2f0dfb8b767ae46ca0a2f4b216405ae2a11",
     "style": {
       "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
       "built_with": "nearshore-v1.0.0",
@@ -91,9 +91,9 @@
   },
   "private": false,
   "region": "san-pedro-orange-county",
-  "release_sha256": "aea6a9de7da0aa8a030b136eaa4c562f7b363cf09fc0a61977f6aa1bbac31312",
+  "release_sha256": "b0d05a1ae57ce111a38480ef706df1b1d11a04c4d26cbad3cf7e31aa9d285dbd",
   "schema": "sc-relief-pointer/1",
-  "sha256": "f5d891570b7e990560db986e64afc2f0dfb8b767ae46ca0a2f4b216405ae2a11",
+  "sha256": "c1a3a43d4064eff059e2798a997aa226417bbf55270838ae6a1c0e4016dfcf92",
   "sources": [
     {
       "attribution": "USGS CoNED Applications Project, southern California and Channel Islands TBDEM; NOAA Office for Coastal Management, Digital Coast 8658",
