@@ -89,8 +89,9 @@ def build(root=REPO, now=None):
     targets = read_json(root / 'catalog/targets.json')['targets']
     for path in sorted((root / "regions").glob("*/region.json")):
         region = load_region(path.parent.name, root, catalogs=catalogs)
-        if 'chart_files' in region:
-            raise ValueError("chart_files is written by the build")
+        for key in ('chart_files', 'contour_reference'):
+            if key in region:
+                raise ValueError(f"{key} is written by the build")
         if region["status"] == "draft":
             continue
         validate_regional_rules(region, root, now)

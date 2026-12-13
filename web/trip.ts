@@ -23,6 +23,7 @@ import {sharedFetch} from './shared-fetch.ts';
 import {cancelWaypointPlacement} from './waypoint-placement.ts';
 import {navigate, region, withParams, type UrlKey} from './state.ts';
 import type {TripRuntime} from './trip-runtime.ts';
+import {captureChartOffer} from './chart-files.ts';
 
 /** The v2 app's page key in a pack (dist/sw.js `V2_SHELL`). */
 export const V2_SHELL = '/map';
@@ -182,9 +183,9 @@ export async function listPacks(): Promise<{cache: string; meta: PackMeta}[]> {
 /** Save `id` for offline: v1's pack with this app added; then the worker is registered so the pack answers offline. A save cancelled before the implementation arrives writes nothing. */
 export async function savePack(id: string, signal: AbortSignal, progress: (p: Progress) => void): Promise<PackMeta> {
   signal.throwIfAborted();
-  const rt = await runtime();
+  const [offer, rt] = await Promise.all([captureChartOffer(id, signal), runtime()]);
   signal.throwIfAborted();
-  return rt.savePack(id, signal, progress);
+  return rt.savePack(id, signal, progress, offer);
 }
 export const readCoastal = async () => (await runtime()).readCoastal();
 export const canSaveCoastal = async () => (await runtime()).canSaveCoastal();

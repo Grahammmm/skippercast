@@ -86,7 +86,7 @@
     },
     {
       "path": "schemas/region.schema.json",
-      "sha256": "29a9cf43d28ca4b9ee2e4402dd3f4d47e0d1e4eab78c902b15f4032502018c7d"
+      "sha256": "4500b19fbc1f90718862c5bef2c70bdd8a7ab27320f3c06cb02341b6a2f22ce7"
     },
     {
       "path": "schemas/regions-index.schema.json",

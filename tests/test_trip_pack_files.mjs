@@ -25,6 +25,22 @@ const sideRequested = (id = ID) => requested(id).filter(u => ALL_SIDE.some(n => 
 
 test.afterEach(() => publish(null));
 
+test('the offline pack follows the captured two-chart offer and never guesses previous chart URLs', () => {
+  const feet = ['depth-reference.geojson', 'depth-reference-overview.geojson'];
+  const both = [NAMES.contours, NAMES.overview, ...feet];
+  const refs = (files, id = ID) => packFiles(id, PAGE, [], files)
+    .map(([url]) => url).filter(url => url.includes('/depth-reference'));
+  publish(ID, both);
+  const expected = feet.map(name => urlOf(name));
+  assert.deepEqual(refs(), expected);
+  assert.deepEqual(refs(null), []);
+  assert.deepEqual(refs(undefined, 'another'), []);
+  for (const name of both) assert.deepEqual(refs(both.filter(n => n !== name)), []);
+  publish(ID, ALL_SIDE);
+  assert.deepEqual(refs(), []);
+  assert.deepEqual(refs(both), expected);
+});
+
 test('chart_files: [] for the matching region requests none of the six chart side files; the rest keep their order', () => {
   publish(ID, []);
   const urls = requested();

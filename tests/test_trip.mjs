@@ -4,6 +4,7 @@
 // bytes as v1's map screen), the basemap plan's budget and the range recorder.
 // tests/test_trip_export.mjs and the e2e ranked export cover the planner.
 import assert from 'node:assert/strict';
+import {v2Fixture} from './helpers/paired-contours.mjs';
 import test, {mock} from 'node:test';
 import {readFileSync} from 'node:fs';
 
@@ -251,6 +252,11 @@ async function packRun({id = 'test-coast', manifestStatus = 200, feedOpts, fail,
   const saved = {caches: globalThis.caches, location: globalThis.location, document: globalThis.document, fetch: globalThis.fetch};
   const had = Object.fromEntries(Object.keys(saved).map(k => [k, k in globalThis])), caches = new FakeCaches(), controller = new AbortController(), asked = [], phases = [];
   const feed = oceanFeed(id, feedOpts), base = `${FEEDS}${id}/`, config = configOf(id);
+  // The ocean fixture publishes both chart forms. Use the same real v2
+  // contour fixture for each synthetic region, independent of live upgrades.
+  const forms = ['depth-contours.geojson', 'depth-contours-overview.geojson'];
+  config.chart_files = forms;
+  delete config.contour_reference;
   if (prior) {
     const old = await caches.open(`sc-pack-${id}-1`);
     await old.put(PACK_META, Response.json({schema_version: 1, region_id: id, region_name: 'Old', saved_at: '2026-10-01T00:00:00.000Z', bytes: 3, missing: [], tiles: {saved: 0, planned: 0, min_zoom: 8, max_zoom: 12}}));
@@ -266,6 +272,11 @@ async function packRun({id = 'test-coast', manifestStatus = 200, feedOpts, fail,
     if (abortOn?.(url)) controller.abort();
     if (u.pathname === '/regions/index.json') return Response.json({default_region: id, regions: [{id, config: `regions/${id}/region.json`}]});
     if (u.pathname === `/regions/${id}/region.json`) return Response.json(config);
+    for (const name of forms) if (u.pathname === `/regions/${id}/${name}`) {
+      const chart = v2Fixture(name === forms[1]);
+      chart.provenance.region_id = id;
+      return Response.json(chart);
+    }
     // SCP3-06: the app's manifest and its required shell files (v2Pack refuses a save without them).
     if (u.pathname === '/precache.json') return Response.json({build: 'b1', v2: {assets: ['/assets/app.js']}});
     if (['/map', '/assets/app.js'].includes(u.pathname)) return new Response('shell');

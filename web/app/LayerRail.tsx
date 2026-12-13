@@ -42,6 +42,8 @@ import {ACTIVITY, ACTIVITY_ENTRY, activityAccess, activityOn, toggleActivity} fr
 import {chartOnly, depthLinesOn, drawsIn, layerCopy, menuList, railNoteCopies, railNotes, spotsOn, withDepthLines, withSpots} from '../map/layers.ts';
 import {seafloorHeld, seafloorUnpublished} from '../map/seafloor.ts';
 import {contoursPublished} from '../chart-files.ts';
+import {contourState} from '../map/depth-contours.ts';
+import {contourCopy} from '../map/legend-model.ts';
 import {statusText} from '../map/status-copy.ts';
 import type {CoastHabitat} from '../../packages/coast/src/embed-types.ts';
 import {
@@ -345,7 +347,7 @@ export function LayerRail() {
       {[
         <RailItem key="depth" id="depth-shading" label={t('rail.depth', lang)} icon="layers" on basis={t('layer.relief.shading', lang)} basisLabel={basisLabel(t('rail.depth', lang))}
           disabled={failed} note={failed ? failedReason : t('rail.depth.note', lang)} onToggle={() => {}} />,
-        <RailItem key="lines" id="depth-lines" label={t('rail.lines', lang)} icon="chart" on={lines && !noLines} basis={t('layer.depth-contours.v2.basis', lang)} basisLabel={basisLabel(t('rail.lines', lang))}
+        <RailItem key="lines" id="depth-lines" label={t('rail.lines', lang)} icon="chart" on={lines && !noLines} basis={t(contourCopy(contourState.value.set ?? 'ft-v2').basis as StringId, lang)} basisLabel={basisLabel(t('rail.lines', lang))}
           disabled={!drawsLines || failed || noLines} note={!drawsLines ? chartOnly(lang) : failed ? failedReason : noLines ? t('rail.notPublished', lang) : undefined}
           onToggle={(_, next) => setParams({layers: layersParam(withDepthLines(layers.value, next))})} />,
         entry('seafloor'),

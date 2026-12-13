@@ -812,7 +812,58 @@ test('plan test 12 (read side): offline after a newer incomplete manifest, the p
   assert.deepEqual([missing.note, missing.drawn], ['not saved for offline', null]);
 });
 
-test('ocean tiles and every other route keep plain newest-wins, pack or not', async () => {
+test('a pre-update tab cannot prune a verified pack by saving with the old writer', async () => {
+  const path = '/regions/' + REGION + '/region.json', key = '/__skippercast-pack.json';
+  const old = {credentials: 'omit', cache: 'no-cache'};
+  let answer = {id: REGION, chart_files: ['depth-contours.geojson', 'depth-contours-overview.geojson']};
+  const w = loadWorker({network: () => Response.json(answer)});
+  const read = (init, url = path) => dispatch(w, new Request(ORIGIN + url, init));
+  assert.equal((await read(old)).status, 200);
+  const pack = 'sc-pack-test-coast-1';
+  await keep(w, pack, key, T1, {schema_version: 1, region_id: REGION, saved_at: T1, v2: {chart_generation: 'a'.repeat(64)}});
+  // Save in an old tab, even if the server is still sending its old list.
+  assert.equal((await read(old)).status, 409);
+  assert.equal((await read(old, '/regions/other/region.json')).status, 200);
+  assert.equal((await read(old, '/regions/' + REGION + '/forecast.json')).status, 200);
+  await (await w.storage.open(pack)).delete(ORIGIN + key);
+  answer = {...answer, contour_reference: {}};
+  assert.equal((await read(old)).status, 409, 'first pair after the writer update');
+  for (const init of [{}, {cache: 'no-cache'}, {credentials: 'omit'}, {...old, headers: {'X-SC-Chart-Save': '1'}}]) {
+    const res = await read(init);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), answer);
+  }
+});
+
+test('an interrupted refresh cannot shadow a saved pair with a mixture of other chart versions', async () => {
+  const w = loadWorker(), root = '/regions/' + REGION + '/', pack = 'sc-pack-test-coast-1';
+  const keys = ['region.json', 'depth-contours.geojson', 'depth-contours-overview.geojson',
+    'depth-reference.geojson', 'depth-reference-overview.geojson'].map(name => root + name);
+  keys.push('/catalog/relief/' + REGION + '.json');
+  const side = [root + 'shoreline.geojson', root + 'depth-contours-extra.geojson', '/regions/other/region.json'];
+  const mark = (name, saved_at, region_id, pair) => keep(w, name, '/__skippercast-pack.json', saved_at,
+    {schema_version: 1, region_id, saved_at, v2: pair ? {chart_generation: 'b'.repeat(64)} : {}});
+  const read = async path => (await dispatch(w, get(path))).text();
+  for (const key of [...keys, ...side]) {
+    await keep(w, pack, key, T1, 'verified');
+    await keep(w, 'sc-pack-test-coast-2', key, T2, 'unfinished');
+    await keep(w, 'sc-data', key, T2, 'partial refresh');
+  }
+  await mark(pack, T1, REGION, true);
+  await mark('sc-pack-other-1', T2, 'other-coast', true);
+  for (const key of keys) assert.equal(await read(key), 'verified', key);
+  assert.equal(await read(keys[0] + '?v=2'), 'verified');
+  await (await w.storage.open(pack)).delete(ORIGIN + keys[1]);
+  await assert.rejects(read(keys[1]), /offline/);
+  for (const key of side) assert.equal(await read(key), 'partial refresh', key);
+  // A rollback that left its older cache behind must still win.
+  await keep(w, 'sc-data', keys[0], T1, 'earlier data');
+  await keep(w, 'sc-pack-test-coast-2', keys[0], T2, 'rollback');
+  await mark('sc-pack-test-coast-2', T2, REGION, false);
+  assert.equal(await read(keys[0]), 'rollback');
+});
+
+test('ocean tiles and other data keep plain newest-wins, pack or not', async () => {
   const worker = loadWorker(), tile = `${FEED}${REGION}/${tileName(SST, 'x', 0)}`;
   await commit(worker, 'sc-pack-test-coast-1');
   await keep(worker, 'sc-pack-test-coast-1', tile, T1, 'pack tile');

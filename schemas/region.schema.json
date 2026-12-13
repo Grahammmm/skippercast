@@ -15,7 +15,20 @@
     "chart_files": {
       "description": "Compiled copy only (the build refuses it in a source file): the Chart side files the build wrote beside the package, sorted.",
       "type": "array", "uniqueItems": true,
-      "items": {"enum": ["depth-contours-overview.geojson", "depth-contours.geojson", "land-water-lines.json", "land-water.json", "poster.svg", "shoreline-overview.geojson", "shoreline.geojson"]}
+      "items": {"enum": ["depth-contours-overview.geojson", "depth-contours.geojson", "depth-reference-overview.geojson", "depth-reference.geojson", "land-water-lines.json", "land-water.json", "poster.svg", "shoreline-overview.geojson", "shoreline.geojson"]}
+    },
+    "contour_reference": {
+      "description": "Compiled only. Pins the metre and previous feet charts to one reviewed replacement and its predecessor.",
+      "type": "object", "additionalProperties": false,
+      "required": ["generation", "previous_generation", "metre", "metre_overview", "feet", "feet_overview"],
+      "properties": {
+        "generation": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "previous_generation": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "metre": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "metre_overview": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "feet": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "feet_overview": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
     },
     "id": {"$ref": "common.schema.json#/$defs/id"},
     "name": {"type": "string", "minLength": 1},

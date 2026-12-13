@@ -1,5 +1,5 @@
 // "Save for offline": stores the current region's data, rules, forecast and
-// NOAA chart tiles in Cache Storage (sc-pack-<region>-<time>), where dist/sw.js
+// NOAA chart tiles in Cache Storage (sc-pack-v2:<region>:<time>-<uuid>), where dist/sw.js
 // answers from them when the network is unavailable. Nothing goes to
 // localStorage. Every stored response carries its saved-at time, and the
 // service worker marks anything it answers from here as offline data.
@@ -12,7 +12,7 @@ const CONCURRENCY = 4;
 
 /** Saved packs, newest first: [{cache, meta}]. */
 export async function listPacks() {
-  if (!('caches' in self)) return [];
+  if (typeof caches === 'undefined') return [];
   const out = [];
   for (const name of (await caches.keys()).filter(n => n.startsWith(PACK_PREFIX))) {
     const hit = await (await caches.open(name)).match(PACK_META);
@@ -70,11 +70,18 @@ async function pool(items, worker, signal) {
  * (a region's habitat manifest and tiles) stay in `recent`, where the service worker still answers from them;
  * only the ocean phase may put ocean data into a pack, so they are skipped before the cache lookup and body read.
  */
-export async function copyRecent({recent, cache, sessionStart, origin, signal}) {
+export async function copyRecent({recent, cache, sessionStart, origin, signal, chartRegion}) {
   let copied = 0, bytes = 0;
   for (const request of await recent.keys()) {
     if (signal.aborted) break;
     if (isOceanKey(request.url, origin)) continue;
+    // The v2 chart phase stores the declared files and verifies the pointer.
+    // Session copies could otherwise reintroduce an unlisted file on rollback.
+    if (chartRegion) {
+      const {origin: host, pathname} = new URL(request.url);
+      const file = /^\/regions\/([^/]+)\/depth-(?:contours|reference)(?:-overview)?\.geojson$/.exec(pathname);
+      if (host === origin && (file?.[1] === chartRegion || pathname === `/catalog/relief/${chartRegion}.json`)) continue;
+    }
     if (await cache.match(request)) continue;
     const hit = await recent.match(request);
     const at = Date.parse(hit?.headers.get('X-SC-Saved-At') || '');
@@ -94,7 +101,12 @@ export async function copyRecent({recent, cache, sessionStart, origin, signal}) 
  */
 export async function savePack({signal, progress = () => {}, sessionStart = 0, more = null} = {}) {
   const region = getRegion(), origin = location.origin;
-  const name = `${PACK_PREFIX}${region.id}-${Date.now()}`, cache = await caches.open(name);
+  // Readers discover packs by PACK_PREFIX and metadata. A tab opened
+  // before rollout can still delete everything under the old region
+  // prefix, even after the new worker takes control. Keep new saves
+  // outside that prefix and distinct across tabs in the same millisecond.
+  const previous = `${PACK_PREFIX}${region.id}-`, prefix = `${PACK_PREFIX}v2:${region.id}:`;
+  const name = `${prefix}${Date.now()}-${crypto.randomUUID()}`, cache = await caches.open(name);
   const started = new Date();
   let bytes = 0;
   const missing = [];
@@ -122,14 +134,21 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
     const urls = packRequests({origin, region, config, shared: SHARED_FILES, extra: await conditionsRequests(region)}).filter(url => !isOceanKey(url, origin));
     let done = 0;
     progress({phase: 'files', done, total: urls.length, bytes});
-    await pool(urls, async url => { await store(url); progress({phase: 'files', done: ++done, total: urls.length, bytes}); }, signal);
+    await pool(urls, async url => {
+      // Let a worker controlling both old and new tabs identify a writer
+      // that verifies the chart before replacing a saved trip.
+      const chartSave = more && url === configURL && new URL(url).origin === origin;
+      await store(url, url, chartSave ? {headers: {'X-SC-Chart-Save': '1'}} : {});
+      progress({phase: 'files', done: ++done, total: urls.length, bytes});
+    }, signal);
     // Without the region's own config the pack cannot open offline: keep the older pack instead.
     if (missing.includes(configURL)) throw new Error('the region could not be downloaded. Check your connection; saved regions are unchanged.');
     // Also keep what this page has already loaded since it opened (exact forecast,
     // tide and layer requests), copied from the service worker's recent-data cache.
     let copied = 0;
     if (await caches.has('sc-data')) {
-      const result = await copyRecent({recent: await caches.open('sc-data'), cache, sessionStart, origin, signal});
+      const result = await copyRecent({recent: await caches.open('sc-data'), cache, sessionStart, origin, signal,
+        chartRegion: more ? encodeURIComponent(region.id) : undefined});
       bytes += result.bytes; copied = result.copied;
     }
     const layers = chartLayers(document.getElementById('base-map')?.value === 'nautical' ? 'nautical' : 'fishing');
@@ -142,7 +161,14 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
       progress({phase: 'tiles', done: ++tilesDone, total: plan.tiles.length, bytes});
     }, signal);
     const put = async (key, body, headers) => { bytes += body.byteLength; await cache.put(key, new Response(body, {status: 200, headers: stampedHeaders(headers)})); };
-    const answer = more && !signal.aborted ? await more({store, put, signal, progress: (phase, done, total) => progress({phase, done, total, bytes})}) : null;
+    // The open tab can predate the release just stored. Give the Chart that exact config,
+    // read from this uncommitted pack, without asking the network for a third version.
+    const staged = (key = configURL) => cache.match(key);
+    // A stale tab might know neither the pair nor its rollback target. Only
+    // an already committed pack of the same region may supply that evidence.
+    const previousV2 = async () => (await listPacks()).find(p => p.meta.region_id === region.id)?.meta.v2;
+    const answer = more && !signal.aborted ? await more({store, put, signal, staged, previousV2,
+      progress: (phase, done, total) => progress({phase, done, total, bytes})}) : null;
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
     // The ocean record (web/trip.ts) is the meta's own, beside `v2`, not inside it.
     const {ocean, ...v2} = answer ?? {};
@@ -154,11 +180,20 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
       tiles: {saved: tilesSaved, planned: plan.tiles.length, min_zoom: plan.minZoom, max_zoom: plan.maxZoom, requested_max_zoom: plan.requestedMaxZoom, layers},
       ...(answer ? {v2} : {}), ...(ocean ? {ocean} : {}), ...(forecast_end ? {forecast_end} : {}),
     };
+    // An open Cache still accepts writes after another tab has removed its
+    // name. Do not report a save into an unreachable staging area.
+    if (!await caches.has(name)) throw new Error('A newer save replaced this download.');
     await cache.put(PACK_META, new Response(JSON.stringify(meta), {headers: {'Content-Type': 'application/json'}}));
     // PACK_META is written: the pack is committed. Tidying older packs of the same region and analytics are best-effort
     // and never reach the catch below, which would delete the new pack. A pack that cannot be deleted is left for the next save.
     try {
-      for (const old of (await caches.keys()).filter(n => n !== name && n.startsWith(`${PACK_PREFIX}${region.id}-`))) {
+      // CacheStorage.keys() is in creation order. Never prune a later
+      // tab's pack. If that tab already retired ours, prune nothing.
+      const names = await caches.keys();
+      for (const old of names.slice(0, Math.max(0, names.indexOf(name)))) {
+        const legacy = old.startsWith(previous) && /^\d+$/.test(old.slice(previous.length));
+        const current = old.startsWith(prefix) && /^\d+-[a-f0-9-]{36}$/.test(old.slice(prefix.length));
+        if (!legacy && !current) continue;
         try { await caches.delete(old); } catch { /* left for the next save */ }
       }
     } catch { /* the committed pack stands */ }

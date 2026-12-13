@@ -6,10 +6,10 @@ import type {Source} from 'pmtiles';
 import {loadManifest} from '../dist/seafloor-data.js';
 import {BASEMAP_MANIFEST, basemapArchive} from './map/chart.ts';
 import {shorelineOverviewURL, shorelineURL} from './map/coastline.ts';
-import {effect} from '@preact/signals';
-import {chartFileListed, publishedChartFiles} from './chart-files.ts';
+import {type ChartOffer, type ContourPins, captureChartOffer, chartFileListed, chartFilesOf, contourReferenceOf, publishedChartFiles, REFERENCE_FILES} from './chart-files.ts';
 import {landWaterLinesURL, landWaterURL} from './land-water.ts';
-import {depthContoursOverviewURL, depthContoursURL} from './map/depth-contours.ts';
+import {assessContours, depthContoursOverviewURL, depthContoursURL} from './map/depth-contours.ts';
+import {currentPair, pinnedContours, pointerSources, previousChart} from './map/contour-reference.ts';
 import {atlasMarksURL, planIndexURL} from './startup-forms.ts';
 import {MARKS_SOURCE} from './map/layers.ts';
 import {markSources} from './map/marks.ts';
@@ -61,6 +61,9 @@ type Loose<T> = (options: Record<string, unknown>) => T;
 
 // The offline pack.
 interface Extras {
+  /** Only this in-progress pack. With no key read its own downloaded region.json. */
+  staged?(key?: string): Promise<Response | undefined>;
+  previousV2?(): Promise<{chart_pair?: unknown; chart_set?: string} | undefined>;
   store(url: string, key?: string, init?: RequestInit, misses?: string[]): Promise<boolean>;
   put(key: string, body: ArrayBuffer, headers: Headers): Promise<void>;
   signal: AbortSignal;
@@ -112,11 +115,18 @@ export function rangeRecorder(url: string, put: Extras['put'], signal: AbortSign
 export function packFiles(id: string, page: string, hashed: readonly string[], files?: readonly string[] | null): [string, string, RequestInit][] {
   // `files` (undefined: the shared signal decides, as before; an array: that captured list; null: unknown, fail open) is the snapshot v2Pack waited for.
   const origin = new URL(page).origin, listed = (name: string, url: string): string[] => (files === undefined ? chartFileListed(id, name) : !Array.isArray(files) || files.includes(name)) ? [url] : [];
+  // The optional, previous chart is included only on an explicit listing. Older releases have no such URLs.
+  const announced = publishedChartFiles.peek();
+  const captured = files === undefined && announced?.region === id ? announced.files : files;
+  const reference = ['depth-contours.geojson', 'depth-contours-overview.geojson', ...REFERENCE_FILES].every(name => captured?.includes(name))
+    // Both forms consult this eligibility pointer on every cold start. Without
+    // its saved bytes the worker can return the four files but none can draw.
+    ? [`catalog/relief/${encodeURIComponent(id)}.json`, ...REFERENCE_FILES.map(name => `regions/${encodeURIComponent(id)}/${name}`)] : [];
   return [[origin + V2_SHELL, origin + V2_SHELL, {}],
     ...[BASEMAP_MANIFEST, ...listed('shoreline.geojson', shorelineURL(id)), ...listed('shoreline-overview.geojson', shorelineOverviewURL(id)),
       ...listed('land-water.json', landWaterURL(id)), ...listed('land-water-lines.json', landWaterLinesURL(id)),
       ...listed('depth-contours.geojson', depthContoursURL(id)), ...listed('depth-contours-overview.geojson', depthContoursOverviewURL(id)),
-      atlasMarksURL(id), planIndexURL(id)]
+      ...reference, atlasMarksURL(id), planIndexURL(id)]
       .map((p): [string, string, RequestInit] => [new URL(p, page).href, new URL(p, page).href, {}]),
     ...hashed.map((p): [string, string, RequestInit] => [origin + p, origin + p, {cache: 'default'}])];
 }
@@ -144,31 +154,105 @@ export async function oceanPhase({put, signal, progress}: Pick<Extras, 'put' | '
   return manifestStatus === 404 && !saved.manifest.stored ? {schema_version: 1, path: 'none', manifest: saved.manifest, layers: {}, bytes: 0, cap_bytes: saved.cap_bytes} : {schema_version: 1, path: 'regional', ...saved};
 }
 
-/**
- * One-shot wait for `id`'s Chart publication metadata when it is pending as a save begins: resolves a frozen copy of the settled list (null: it named
- * none, fail open). Another region or a null replacement, or an abort (its own reason), rejects, so a superseded save is abandoned, never revived.
- */
-function settledChartFiles(id: string, signal: AbortSignal): Promise<readonly string[] | null> {
-  return new Promise((resolve, reject) => {
-    let done = false, stop: (() => void) | undefined;
-    const end = (settle: () => void): void => { if (done) return; done = true; signal.removeEventListener('abort', onAbort); stop?.(); settle(); };
-    const onAbort = (): void => end(() => reject(signal.reason ?? new DOMException('This operation was aborted', 'AbortError')));
-    if (signal.aborted) return onAbort();
-    signal.addEventListener('abort', onAbort, {once: true});
-    stop = effect(() => {
-      const published = publishedChartFiles.value;
-      if (done || published?.region === id && published.pending === true) return;
-      end(() => published?.region === id ? resolve(Array.isArray(published.files) ? Object.freeze([...published.files]) : null) : reject(new DOMException('The region changed while its files were pending', 'AbortError')));
-    });
-    if (done) stop();
-  });
+const PRIMARY = ['depth-contours.geojson', 'depth-contours-overview.geojson'];
+const chartFailure = () => new Error('The saved depth charts are incomplete or out of date. Saved regions are unchanged.');
+
+/** ft-v3 and m-v1 consult a pointer even on a first, unpaired save. It is a
+ * static URL, not in sc-data. Never rely on a previous online view for it. */
+async function saveSingleChart(staged: NonNullable<Extras['staged']>, id: string, page: string,
+  names: string[], listed: boolean, earlierSet: string | undefined, savePointer: (url: string) => Promise<void>) {
+  const slug = encodeURIComponent(id), charts = [];
+  for (const name of names) {
+    const hit = await staged(new URL(`regions/${slug}/${name}`, page).href);
+    const doc = await hit?.json().catch(() => null);
+    charts.push(doc);
+  }
+  const kit = charts.find(doc => ['ft-v3', 'm-v1'].includes(doc?.provenance?.set))?.provenance.set;
+  const day = new Date().toISOString().slice(0, 10);
+  // Older formats need no pointer, but a pair of misses is not a legacy
+  // chart. Preserve optional requests when the region gave no file list.
+  if (!kit && !earlierSet) {
+    if (listed && charts.some(doc => assessContours(doc, id, day).status !== 'drawn')) throw chartFailure();
+    return {};
+  }
+  if (!kit || names.length !== PRIMARY.length || (earlierSet && earlierSet !== kit)) throw chartFailure();
+  const url = new URL(`catalog/relief/${slug}.json`, page).href;
+  await savePointer(url);
+  const pointer = await (await staged(url))?.json();
+  // A first contour publication can stand alone. Metres replacing a chart
+  // need its retained forms, even if both region reads were from before the
+  // release and there is no earlier pack to warn us about the missing pair.
+  if (kit === 'm-v1' && pointer?.previous != null && pointer.previous.style?.contours !== null) throw chartFailure();
+  if (typeof pointer?.generation !== 'string' || !/^[0-9a-f]{64}$/.test(pointer.generation)
+      || !charts.every(doc => doc?.provenance?.set === kit && pointerSources(id, pointer, doc)
+        && assessContours(doc, id, day, pointer).status === 'drawn')) throw chartFailure();
+  return {chart_generation: pointer.generation, chart_set: kit};
+}
+
+/** A response can be HTTP 200 from a different rollout. Refuse before PACK_META
+ * so the previous complete pack stays usable. Check all four forms, not just
+ * the one the current camera would open, with the same Chart rules. */
+async function verifySavedCharts(staged: NonNullable<Extras['staged']>, id: string, page: string, pins: ContourPins, rollback: boolean,
+  missing: readonly string[], signal: AbortSignal) {
+  const slug = encodeURIComponent(id);
+  const read = async (path: string) => {
+    signal.throwIfAborted();
+    const url = new URL(path, page).href;
+    const response = await staged(url);
+    if (!response?.ok || missing.includes(url)) throw chartFailure();
+    return response;
+  };
+  const pointer = await (await read(`catalog/relief/${slug}.json`)).json();
+  const day = new Date().toISOString().slice(0, 10);
+  const eligible = rollback ? previousChart : currentPair;
+  for (const name of rollback ? PRIMARY : [...PRIMARY, ...REFERENCE_FILES]) {
+    const file = await read(`regions/${slug}/${name}`);
+    const data = await pinnedContours(file, pins, name.endsWith('-overview.geojson'), rollback || name.startsWith('depth-reference'));
+    if (!eligible(id, pointer, pins, data) || assessContours(data, id, day, pointer).status !== 'drawn') throw chartFailure();
+  }
 }
 
 /** savePack's `more`: this app's page and files (precache.json `v2`), the basemap manifest, the published shoreline, land-water and depth-contour files, the startup copies (#617), tiles and, last, the ocean phase. */
-export async function v2Pack({store, put, signal, progress}: Extras, id: string, bounds: number[], place: Parameters<typeof oceanPhase>[1]) {
+export async function v2Pack({store, put, signal, progress, staged, previousV2}: Extras, id: string, bounds: number[], place: Parameters<typeof oceanPhase>[1],
+  captured?: ChartOffer) {
   const page = location.href, misses: string[] = [];
   // Publication metadata for this region still pending: no request until it settles, so an unpublished side file is never asked for.
-  const pending = publishedChartFiles.peek(), chartFiles = pending?.region === id && pending.pending === true ? await settledChartFiles(id, signal) : undefined;
+  const offer = captured ?? await captureChartOffer(id, signal);
+  let chartFiles = offer.files, pins: ContourPins | undefined, rollback = false;
+  let single: string[] = [], listed = false, earlierSet: string | undefined;
+  if (staged) {
+    const response = await staged();
+    const config = await response?.json();
+    signal.throwIfAborted();
+    const files = chartFilesOf(config?.chart_files);
+    const reference = contourReferenceOf(config?.contour_reference, files);
+    if (config?.id !== id || reference === 'invalid')
+      throw new Error('The region chart list changed or is incomplete. Saved regions are unchanged.');
+    pins = reference;
+    // If the pair disappeared, a two-file response can be either a real
+    // rollback or an old region.json served with new files. Only the exact
+    // previous chart qualifies. A deliberate empty list still requests none.
+    if (!pins && (!files || PRIMARY.some(f => files.includes(f)))) {
+      const last = await previousV2?.();
+      const saved = last?.chart_pair;
+      const prior = saved === undefined ? offer.reference : contourReferenceOf(saved, [...PRIMARY, ...REFERENCE_FILES]);
+      if (prior) {
+        if (prior === 'invalid' || !files || !PRIMARY.every(f => files.includes(f)))
+          throw new Error('The region chart list changed or is incomplete. Saved regions are unchanged.');
+        pins = prior;
+        rollback = true;
+      } else {
+        earlierSet = last?.chart_set;
+        if (!files && earlierSet) throw chartFailure();
+        const names = files ?? offer.files;
+        listed = files !== null;
+        single = PRIMARY.filter(f => !names || names.includes(f));
+      }
+    }
+    // Use the files this pack will open, including an explicit empty list.
+    // A legacy config without a list keeps the original capture.
+    if (files) chartFiles = files;
+  }
   // The app's own page and files are mandatory: a pack without them cannot open offline, so a failure here throws and savePack keeps the older pack.
   const list = await fetch('/precache.json', {cache: 'no-cache', signal}).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
     .catch(error => { throw signal.aborted ? error : new Error(`the app files could not be listed (${error?.message ?? error}). Saved regions are unchanged.`); }) as {build?: unknown; v2?: {assets?: unknown; static?: unknown}} | null;
@@ -178,11 +262,21 @@ export async function v2Pack({store, put, signal, progress}: Extras, id: string,
   const tideURLs = await tideSelection.packURLs(id);
   await saveTidePack(tideURLs, put, signal);
   const files = packFiles(id, page, hashed, chartFiles), required = new Set([V2_SHELL, ...hashed].map(p => new URL(p, page).href));
+  if (rollback) {
+    const url = new URL(`catalog/relief/${encodeURIComponent(id)}.json`, page).href;
+    files.push([url, url, {}]);
+  }
   let done = 0;
   for (const [url, key, init] of files) {
     if (!await store(url, key, init, misses) && required.has(new URL(url).href)) throw new Error(`the app file ${new URL(url).pathname} could not be saved. Saved regions are unchanged.`);
     progress('shell', ++done, files.length);
   }
+  const singleMeta = staged && single.length ? await saveSingleChart(staged, id, page, single, listed, earlierSet, async url => {
+    signal.throwIfAborted();
+    if (!await store(url, url, {}, misses)) throw chartFailure();
+    files.push([url, url, {}]);
+    progress('shell', ++done, files.length);
+  }) : {};
   const [archive, {basemapRangeKey, planBasemap}] = await Promise.all([basemapArchive((...a) => fetch(...a), page), import('../dist/offline-core.js')]);
   const plan = planBasemap(bounds) as {tiles: {z: number; x: number; y: number}[]; minZoom: number; maxZoom: number | null};
   let saved = 0, tile = 0;
@@ -196,7 +290,9 @@ export async function v2Pack({store, put, signal, progress}: Extras, id: string,
     }
   }
   const ocean = await oceanPhase({put, signal, progress}, place);
-  return {build: list.build, shell: {saved: files.length - misses.filter(m => !m.startsWith('basemap')).length, requested: files.length},
+  if (pins && staged) await verifySavedCharts(staged, id, page, pins, rollback, misses, signal);
+  return {build: list.build, ...pins && staged ? {chart_generation: rollback ? pins.previous_generation : pins.generation, chart_pair: pins} : singleMeta,
+    shell: {saved: files.length - misses.filter(m => !m.startsWith('basemap')).length, requested: files.length},
     basemap: {archive: archive ? new URL(archive).pathname : null, saved, planned: plan.tiles.length, min_zoom: plan.minZoom, max_zoom: plan.maxZoom}, missing: misses.slice(0, 50), ocean};
 }
 
@@ -275,11 +371,12 @@ export function createTripRuntime(ctx: TripContext) {
     },
     listPacks,
     /** Save `id` for offline: v1's pack with this app added; then the worker is registered so the pack answers offline. */
-    async savePack(id: string, signal: AbortSignal, progress: (p: Progress) => void): Promise<PackMeta> {
+    async savePack(id: string, signal: AbortSignal, progress: (p: Progress) => void, captured?: ChartOffer): Promise<PackMeta> {
+      const offer = captured ?? await captureChartOffer(id, signal);
       const regions = await ctx.v1Region(id), save = (await import('../dist/offline-pack.js')).savePack as unknown as Loose<Promise<PackMeta>>;
       const region = regions.getRegion() as {id: string; bounds: number[]; map?: {center?: [number, number]; local_areas?: {id: string; bounds: number[]}[]}};
       const place = {id, center: region.map?.center ?? [NaN, NaN] as [number, number], localAreas: region.map?.local_areas ?? []};
-      const meta = await save({signal, progress, sessionStart: ctx.sessionStart, more: (extras: Extras) => v2Pack(extras, id, region.bounds, place)});
+      const meta = await save({signal, progress, sessionStart: ctx.sessionStart, more: (extras: Extras) => v2Pack(extras, id, region.bounds, place, offer)});
       ctx.registerOffline();
       return meta;
     },
