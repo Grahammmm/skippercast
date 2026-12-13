@@ -111,7 +111,7 @@ export interface Engine {
   /** Replace a GeoJSON source's data; before the style has loaded, the latest data per source waits for it. */
   setData(sourceId: string, data: SourceData): void;
   /** Viewport query count. Within an opening, exclude collapsed line fragments that cannot paint. */
-  rendered(layerId: string, within?: [[number, number], [number, number]]): number;
+  rendered(layerId: string, within?: Opening): number;
   /** Unique scalar values of this property from features intersecting the rendered viewport. */
   renderedValues(layerId: string, property: string): ReadonlySet<string>;
   readonly view: MapView;
@@ -212,6 +212,30 @@ export function mapOptions(host: HTMLElement, style: MapLibre.StyleSpecification
 function hasSpan(line: number[][]): boolean {
   const first = line[0];
   return !!first && line.some(([x, y]) => x !== first[0] || y !== first[1]);
+}
+
+type Opening = [[number, number], [number, number]];
+type Pixel = {x: number; y: number};
+
+// A contour has round caps and joins. If its centreline misses the rectangle,
+// the closest pair includes either a segment endpoint or a rectangle corner.
+function reaches(a: Pixel, b: Pixel, [[left, top], [right, bottom]]: Opening, radius: number): boolean {
+  const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+  if (!length2) return false;
+  const xGap = Math.max(left - Math.max(a.x, b.x), Math.min(a.x, b.x) - right);
+  const yGap = Math.max(top - Math.max(a.y, b.y), Math.min(a.y, b.y) - bottom);
+  if (xGap > radius || yGap > radius) return false;
+  const touches = ({x, y}: Pixel) => Math.hypot(Math.max(0, left - x, x - right), Math.max(0, top - y, y - bottom)) <= radius;
+  if (touches(a) || touches(b)) return true;
+  let lo = Infinity, hi = -Infinity;
+  for (const x of [left, right]) for (const y of [top, bottom]) {
+    const cross = dx * (y - a.y) - dy * (x - a.x);
+    lo = Math.min(lo, cross); hi = Math.max(hi, cross);
+    const along = dx * (x - a.x) + dy * (y - a.y);
+    if (along >= 0 && along <= length2 && cross * cross <= radius * radius * length2) return true;
+  }
+  // Overlap on both screen axes and on the normal to the segment.
+  return xGap <= 0 && yGap <= 0 && lo <= 0 && hi >= 0;
 }
 
 export function createEngine(module: MapLibraryModule, options: EngineOptions): Engine {
@@ -484,8 +508,23 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
         if (feature.layer.type !== 'line') return true;
         const g = feature.geometry;
         if (g.type === 'LineString') return hasSpan(g.coordinates);
-        if (g.type === 'MultiLineString') return g.coordinates.some(hasSpan);
-        return true;
+        if (g.type !== 'MultiLineString') return true;
+        const parts: number[][][] = g.coordinates.filter(hasSpan);
+        if (!parts.length) return false;
+        if (parts.length === g.coordinates.length) return true;
+        // MapLibre returns the whole feature even if only a collapsed part
+        // touched the opening. Recheck just these mixed features in CSS pixels.
+        const width = feature.layer.paint?.['line-width'];
+        const radius = (typeof width === 'number' ? width : 1) / 2;
+        return parts.some(line => {
+          let previous: Pixel | undefined;
+          for (const p of line) {
+            const point = map.project([p[0]!, p[1]!]);
+            if (previous && reaches(previous, point, within, radius)) return true;
+            previous = point;
+          }
+          return false;
+        });
       }).length;
     },
     renderedValues(layerId, property) {
