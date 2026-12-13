@@ -24,6 +24,8 @@
 // visible (FE-61: v1's map markers went with the v1 shell). Sizes are
 // decoded body bytes, not compressed transfer sizes.
 import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {constants} from 'node:os';
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -211,16 +213,51 @@ async function waitFor(url, ms) {
   throw new Error(`${url} did not answer within ${ms} ms`);
 }
 
+export async function withStartupServer({base, port, directory = root}, measure) {
+  if (base) return measure(base);
+  // serve -> npx -> worker -> workerd. Closing just the launcher leaves the
+  // worker listening and occupying a map slot. Only group a server we start.
+  const grouped = process.platform !== 'win32';
+  const server = spawn(process.execPath, ['e2e/serve.mjs'], {
+    cwd: directory, detached: grouped, stdio: ['ignore', 'ignore', 'inherit'], env: {...process.env, E2E_PORT: port},
+  });
+  await once(server, 'spawn');
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    if (!grouped || !(server.pid > 1)) return server.kill('SIGTERM');
+    try {
+      process.kill(-server.pid, 'SIGTERM');
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error; // already gone
+    }
+  };
+  // A detached group no longer receives the terminal's interrupts. Forward
+  // shutdown even during browser launch, and also handle a failed launcher.
+  const signals = grouped ? ['SIGINT', 'SIGTERM', 'SIGHUP'] : [];
+  const interrupt = signal => process.exit(128 + constants.signals[signal]);
+  for (const signal of signals) process.once(signal, interrupt);
+  process.once('exit', stop);
+  server.once('exit', stop);
+  try {
+    return await measure(`http://localhost:${port}`);
+  } finally {
+    for (const signal of signals) process.off(signal, interrupt);
+    process.off('exit', stop);
+    stop();
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const region = args.includes('--region') ? args[args.indexOf('--region') + 1] : 'morro-bay';
   const asJSON = args.includes('--json'), stub = args.includes('--stub'), mpaOnly = args.includes('--stub-mpa');
   const port = process.env.E2E_PORT || '8787';
-  let base = process.env.E2E_URL, server;
-  if (!base) {
-    base = `http://localhost:${port}`;
-    server = spawn(process.execPath, ['e2e/serve.mjs'], {cwd: root, stdio: ['ignore', 'ignore', 'inherit'], env: {...process.env, E2E_PORT: port}});
-  }
+  return withStartupServer({base: process.env.E2E_URL, port}, base => measure(base, {region, asJSON, stub, mpaOnly}));
+}
+
+async function measure(base, {region, asJSON, stub, mpaOnly}) {
   const {chromium} = await import('@playwright/test');
   const executablePath = localChromium();
   const browser = await chromium.launch(executablePath ? {executablePath} : {});
@@ -237,7 +274,6 @@ async function main() {
     if (!result.complete) process.exitCode = 1;
   } finally {
     await browser.close();
-    server?.kill('SIGTERM');
   }
 }
 
