@@ -24,7 +24,7 @@ async function loadUi() {
   if (ui) return ui;
   const out = join(await mkdtemp(join(tmpdir(), 'fb-ask-')), 'ask.mjs');
   await build({stdin: {resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts', contents: `
-    export {AskView, AnswerCard, answerView, askSession, assumedLine, correctionFields, CorrectForm, dayName, getSpotTrial, readCorrection, SHORE_FISH, SPOT_COPY, waysFor} from './web/admin/fish-brain-ask.tsx';
+    export {adviceLines, AskView, AnswerCard, answerView, askSession, assumedLine, correctionFields, CorrectForm, dayName, getSpotTrial, readCorrection, SHORE_FISH, SPOT_COPY, waysFor} from './web/admin/fish-brain-ask.tsx';
     export {SPOT_COPY as REEXPORTED} from './web/admin/fish-brain.tsx';
     export {render} from 'preact-render-to-string';
     export {h} from 'preact';`},
@@ -36,6 +36,10 @@ const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g,
 const noop = () => {};
 const handlers = {setHow: noop, setPlace: noop, reset: noop};
 const firstScreen = html => text(html.split('<details')[0]);
+// Wave 2 fs: the advice block (empty when the answer has none) and the Details block, each as text.
+const ADVICE = '<details class="fb-answer-advice">', DETAILS = '<details class="fb-answer-details">';
+const adviceOf = html => (html.includes(ADVICE) ? text(html.slice(html.indexOf(ADVICE), html.indexOf(DETAILS))) : '');
+const detailsOf = html => text(html.slice(html.indexOf(DETAILS)));
 const RECHECK = /Before you leave, get a fresh official check of alerts, closures and conditions \(current NWS marine alerts and CDFW rules\): this answer replays one frozen forecast day\./;
 
 const go = {id: 'x', title: 'Somewhere, surfperch from shore', request: {mode: 'shore', available: {start: '08:30', end: '11:30'}, fish_min: 90, target: 'surfperch', surf_limit_ft: 3},
@@ -227,7 +231,7 @@ test('wave 2 e3: a Morro Bay boat answer names its bar estimate in Details, neve
   const a = card.answers[0];
   assert.match(a.result.data.bar, /^Morro Bay entrance: offshore bar estimate/);
   const one = m.render(m.h(m.AnswerCard, {answer: a, day: card.frozen_day}));
-  const details = text(one.split('<details')[1]);
+  const details = detailsOf(one);
   assert.match(details, /Bar estimate \(not a Coast Guard bar status\) Morro Bay entrance: offshore bar estimate \(Port San Luis 9412110 tide predictions, fb-tides-v1\)/);
   assert.doesNotMatch(firstScreen(one), /Bar estimate/);
   const psl = (await fishBrainSpotCard(null, Date.parse('2026-12-09T22:00:00Z'), 'port-san-luis-launch')).answers[0];
@@ -246,7 +250,7 @@ test('wave 2 e4: the served Morro Bay card says in Details what the Coast Guard 
     for (const how of ['kayak', 'boat']) {
       const card = await spotCard.fishBrainSpotCard(null, Date.parse('2026-12-09T22:00:00Z'), 'morro-bay-public-launch', how);
       const one = m.render(m.h(m.AnswerCard, {answer: card.answers[0], day: card.frozen_day}));
-      const details = text(one.split('<details')[1]);
+      const details = detailsOf(one);
       assert.ok(details.includes(`read ${r.status}${r.restrictions ? ` (${r.restrictions})` : ''} at ${r.observed_local.slice(11, 16)} on ${r.observed_local.slice(0, 10)} Pacific`), `${how}: ${details}`);
       if (later) assert.match(details, /later than this replay, so it is not used: check the bar status before crossing/, how);
       assert.doesNotMatch(firstScreen(one), /Coast Guard bar report/, `${how}: Details only`);
@@ -397,10 +401,11 @@ test('wave 2 t: a beach or pier answer can be asked for another fish; it says th
   const bass = {...plain, title: 'Cayucos Beach, striped bass from shore', changed: ['target'], request: {...plain.request, target: 'striped bass'},
     season: {fish: 'striped bass', peak: 'Apr-Sep', month: 'December', inside: false, said: 'Peak beach months in Central California are April to September.', sources: ['https://example.org/guide']}};
   const html = m.render(m.h(m.AnswerCard, {answer: bass, day: '2026-12-10', correctable: true}));
-  assert.match(firstScreen(html), /Season: December is outside the peak months for striped bass \(Apr-Sep\)\. Only a seasonal guess: it does not change the answer\./);
+  assert.match(adviceOf(html), /Season: December is outside the peak months for striped bass \(Apr-Sep\)\. Only a seasonal guess\./);
+  assert.doesNotMatch(firstScreen(html), /Season:/);
   assert.match(firstScreen(html), /striped bass \(yours\)/);
   assert.match(text(html), /Season \(driver card\) Peak beach months in Central California are April to September\. \(https:\/\/example\.org\/guide\)/);
-  assert.doesNotMatch(text(m.render(m.h(m.AnswerCard, {answer: {...bass, season: undefined}, day: '2026-12-10'}))), /Season/, 'no card months: no season line');
+  assert.doesNotMatch(text(m.render(m.h(m.AnswerCard, {answer: {...bass, season: undefined}, day: '2026-12-10'}))), /Season:|Season \(driver card\)/, 'no card months: no season line');
 
   // The fish is a select in the correction box, and is sent in the POST body like any other correction.
   const form = m.render(m.h(m.CorrectForm, {fields, limits: {target: 'striped bass'}, refused: '', correct: noop}));
@@ -456,8 +461,9 @@ test('wave 2 h: a beach or pier answer says when inside its time the card\'s tid
   assert.deepEqual([plain.timing.span, plain.timing.rising, plain.timing.sunrise, plain.timing.sunset, plain.timing.light],
     [{start: '08:30', end: '11:30', of: 'free time'}, [{start: '08:30', end: '09:33'}], '07:02', '16:51', []]);
   const html = m.render(m.h(m.AnswerCard, {answer: plain, day: '2026-12-10'}));
-  assert.match(firstScreen(html), /Timing in your free time 08:30-11:30 \(beach-guide advice, low confidence\): rising tide 08:30-09:33; sunrise 07:02, sunset 16:51\. Advice only: it does not change the answer\./);
-  assert.match(firstScreen(html), /Bait \(driver card, what surfperch eat\): Sand crabs \(Pacific mole crabs\) and amphipods\./);
+  assert.match(adviceOf(html), /Timing in your free time 08:30-11:30 \(beach-guide advice, low confidence\): rising tide 08:30-09:33; sunrise 07:02, sunset 16:51\./);
+  assert.doesNotMatch(firstScreen(html), /Timing|Bait/);
+  assert.match(adviceOf(html), /Bait \(driver card, what surfperch eat\): Sand crabs \(Pacific mole crabs\) and amphipods\./);
   assert.match(text(html), /Tide and light \(driver card\) Beach-guide advice, not a catch study: fish bite more on an incoming high tide.*\(https:\/\/caseagrant\.ucsd\.edu\//);
   assert.match(text(html), /Tides read Port San Luis 9412110 tide predictions \(fb-tides-v1\)/);
   assert.match(text(html), /Bait \(driver card\) Sand crabs .*\(https:\/\/marinespecies\.wildlife\.ca\.gov\//);
@@ -466,13 +472,13 @@ test('wave 2 h: a beach or pier answer says when inside its time the card\'s tid
   const go = {...plain, result: {...plain.result, decision: 'go', window: {start: '15:00', end: '17:00'}},
     timing: {...plain.timing, span: {start: '15:00', end: '17:00', of: 'go window'}, rising: [{start: '15:00', end: '16:00'}],
       light: [{start: '15:51', end: '16:51'}], both: [{start: '15:51', end: '16:00'}]}};
-  assert.match(firstScreen(m.render(m.h(m.AnswerCard, {answer: go, day: '2026-12-10'}))),
+  assert.match(adviceOf(m.render(m.h(m.AnswerCard, {answer: go, day: '2026-12-10'}))),
     /Timing in your go window 15:00-17:00 \(beach-guide advice, low confidence\): rising tide 15:00-16:00; sunrise 07:02, sunset 16:51 \(first or last hour of light: 15:51-16:51\); both at once 15:51-16:00\./);
   const blind = {...plain, timing: {...plain.timing, rising: null, sunrise: null, sunset: null, light: null, both: null, bait: null}};
   const blindHtml = m.render(m.h(m.AnswerCard, {answer: blind, day: '2026-12-10'}));
-  assert.match(firstScreen(blindHtml), /: no tide predictions for your free time; sun not timed here\. Advice only/);
+  assert.match(adviceOf(blindHtml), /: no tide predictions for your free time; sun not timed here\./);
   assert.doesNotMatch(text(blindHtml), /Bait/, 'no bait words on the card: no bait line');
-  assert.match(firstScreen(m.render(m.h(m.AnswerCard, {answer: {...plain, timing: {...plain.timing, rising: []}}, day: '2026-12-10'}))), /: no rising tide; sunrise/);
+  assert.match(adviceOf(m.render(m.h(m.AnswerCard, {answer: {...plain, timing: {...plain.timing, rising: []}}, day: '2026-12-10'}))), /: no rising tide; sunrise/);
   assert.doesNotMatch(text(m.render(m.h(m.AnswerCard, {answer: {...plain, timing: undefined}, day: '2026-12-10'}))), /Timing|Bait|Tides read/);
 
   // A launch trip has no timing; the striped bass answer reads its own card.
@@ -480,7 +486,7 @@ test('wave 2 h: a beach or pier answer says when inside its time the card\'s tid
   assert.equal(launch.timing, undefined);
   const bass = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-pier', undefined, {target: 'striped bass'})).answers[0];
   assert.deepEqual([bass.timing.fish, bass.timing.span.of, bass.timing.sunrise, bass.timing.sunset], ['striped bass', 'free time', '07:02', '16:51'], 'a pier is timed at its own centre');
-  assert.match(firstScreen(m.render(m.h(m.AnswerCard, {answer: bass, day: '2026-12-10'}))), /Bait \(driver card, what striped bass eat\): Anchovies and shrimp/);
+  assert.match(adviceOf(m.render(m.h(m.AnswerCard, {answer: bass, day: '2026-12-10'}))), /Bait \(driver card, what striped bass eat\): Anchovies and shrimp/);
   assert.equal(bass.result.decision, (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-pier')).answers[0].result.decision);
 
   // The served answer reads the replay's own tide predictions: a replay without them names that, then the pin returns.
@@ -506,6 +512,54 @@ test('wave 2 js2: a jacksmelt answer names the Central beach guide\'s peak month
   const plain = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-pier')).answers[0];
   assert.equal(a.result.decision, plain.result.decision, 'the season never moves the decision');
   const html = m.render(m.h(m.AnswerCard, {answer: a, day: '2026-12-10', correctable: true}));
-  assert.match(firstScreen(html), /Season: December is outside the peak months for jacksmelt \(Apr-Aug\)\. Only a seasonal guess: it does not change the answer\./);
+  assert.match(adviceOf(html), /Season: December is outside the peak months for jacksmelt \(Apr-Aug\)\. Only a seasonal guess\./);
   assert.match(text(html), /Season \(driver card\) Peak beach months in Central California are April to August \(CDFG beach guide\)\./);
+});
+
+test('wave 2 fs: the first screen is the call, its reasons and one summary line; the advice lines sit folded under the recheck', async () => {
+  const m = await loadUi();
+  const full = {...go, result: {...go.result, fit: 'favorable', evidence: 'limited', rain: 'no rain in the model for your window',
+      fit_basis: {band: 'favorable', said: 'December ranks 3rd of 12 months for Barred Surfperch', source: 'https://example.org/recfin', reviewed_at: '2026-12-11'}},
+    season: {fish: 'surfperch', peak: 'Oct-May', month: 'December', inside: true, said: 'Peak months.', sources: []},
+    timing: {fish: 'surfperch', span: {start: '08:30', end: '10:30', of: 'go window'}, rising: [], tides: 't', sunrise: '07:02', sunset: '16:51',
+      light: [], both: [], tide_said: '', light_said: '', confidence: 'low', sources: [], bait: {said: 'Sand crabs.', sources: []}},
+    how: {fish: 'surfperch', bait: {said: 'Worms.', confidence: 'high', sources: []}, depth: {said: 'Shallow.', confidence: 'high', sources: []}},
+    water: {said: 'about 55 F near this place', product: 'p', source: 's', analysis: 'a', card: null},
+    marine: {said: 'NWS coastal waters forecast for Thursday: W wind 5 kt', product: 'p', source: 's'},
+    buoy: {said: 'the Diablo Canyon buoy measured 7 ft', buoys: [], product: null, source: null, retrieved_at: null, after_as_of: false},
+    gauge: {said: 'the gauge read 0.7 ft above the predictions', tides: [], station: '9412110', datum: 'MLLW', product: null, source: null, retrieved_at: null, after_as_of: false}};
+  const html = m.render(m.h(m.AnswerCard, {answer: full, day: '2026-12-10'}));
+  const top = firstScreen(html), advice = adviceOf(html);
+  assert.match(top, /Go 08:30-10:30 .* Light wind Favorable month · limited evidence · forecast 3 h old at the replay · early, unproven Assumed:/,
+    'the summary line under the reasons, before the assumed line');
+  assert.match(top, RECHECK);
+  assert.doesNotMatch(top, /Season:|Month:|Timing|Bait|Depth|Rain:|Water:|NWS coastal|Buoy:|Tide gauge:/, 'no advice line on the first screen');
+  // Every advice line, in the order they used to stand on the first screen.
+  const lines = ['Season: December is inside', 'Month: December ranks 3rd', 'Timing in your go window', 'Bait (driver card, what surfperch eat): Sand crabs.',
+    'Bait (driver card, what surfperch eat): Worms.', 'Depth (driver card, surfperch): Shallow.', 'Rain: no rain', 'Water: about 55 F', 'NWS coastal waters forecast',
+    'Buoy: the Diablo Canyon buoy', 'Tide gauge: the gauge read'];
+  assert.equal(m.adviceLines(full).length, lines.length);
+  let at = -1;
+  for (const l of lines) { const i = advice.indexOf(l); assert.ok(i > at, `${l} after the line before it`); at = i; }
+  assert.match(html, /<details class="fb-answer-advice"><summary>Season, tide, bait and readings \(11\): advice only, none of them change the answer<\/summary>/,
+    'collapsed (no open attribute), counted, said once');
+  assert.doesNotMatch(text(html), /does not change the answer|Advice only:/, 'not repeated on each line');
+  assert.ok(html.indexOf('fb-answer-recheck') < html.indexOf(ADVICE) && html.indexOf(ADVICE) < html.indexOf(DETAILS), 'under the recheck, above Details');
+  assert.doesNotMatch(detailsOf(html), /Season:|Tide gauge:/, 'Details keeps its own rows only');
+  assert.ok(!m.render(m.h(m.AnswerCard, {answer: go, day: '2026-12-10'})).includes(ADVICE), 'no advice lines: no block');
+
+  // The summary's words: the band (no band is "not rated", never poor), a go's evidence only, the forecast age, the label.
+  const summary = r => m.answerView({...go, result: {...go.result, ...r}}).summary;
+  assert.equal(summary({fit: 'mixed', evidence: 'insufficient'}), 'Mixed month · insufficient evidence · forecast 3 h old at the replay · early, unproven');
+  assert.equal(summary({fit: 'poor', evidence: 'limited', data_age_h: 12.5}), 'Poor month · limited evidence · forecast 12.5 h old at the replay · early, unproven');
+  assert.equal(summary({fit: 'insufficient evidence', evidence: 'limited', data_age_h: null}), 'Month not rated · limited evidence · forecast age unknown · early, unproven');
+  assert.equal(summary({decision: 'skip', fit: 'favorable', evidence: 'insufficient'}), 'Favorable month · forecast 3 h old at the replay · early, unproven', 'evidence only behind a go');
+  assert.equal(summary({decision: 'cannot-recommend', fit: 'favorable', evidence: 'insufficient'}), 'Favorable month · forecast 3 h old at the replay · early, unproven');
+  assert.equal(summary({}), 'Month not rated · forecast 3 h old at the replay · early, unproven', 'an answer without fit or evidence');
+
+  // A served answer carries both fields; Cayucos Beach surfperch in December is a favorable month (wave 2 sf).
+  const cay = (await fishBrainSpotCard(null, Date.parse('2026-12-09T12:00:00Z'), 'cayucos-beach')).answers[0];
+  assert.ok(['limited', 'insufficient'].includes(cay.result.evidence), cay.result.evidence);
+  assert.equal(cay.result.fit, 'favorable');
+  assert.match(firstScreen(m.render(m.h(m.AnswerCard, {answer: cay, day: '2026-12-10'}))), /Favorable month · (limited evidence · )?forecast [\d.]+ h old at the replay · early, unproven/);
 });
