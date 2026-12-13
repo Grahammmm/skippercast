@@ -200,6 +200,14 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     if (!span || !cache || !current(cache)) return false;
     const size = span('metres', centres(area), labelHeight, panels);
     if (size === undefined || size >= labelHeight) return false;
+    // A rendered hit can be entirely behind a panel. Check the outer
+    // half-pixel too: it can still carry a visible antialiased stroke.
+    // With no exposed metre segment, even a short reference beats a blank.
+    if (size === 0 && panels.length) {
+      const edge = span('metres', area, 1, panels);
+      if (edge === undefined) return false;
+      if (edge === 0) return (span('feet', area, 1, panels) ?? 0) > 0;
+    }
     const need = size < textHeight ? Math.max(textHeight, 2 * size) : 4 * size;
     return (span('feet', area, need, panels) ?? 0) >= need;
   }

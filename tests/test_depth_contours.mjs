@@ -1613,6 +1613,37 @@ test('a mode switch can hide the whole metre line without changing the opening',
   assert.equal(requests.length, 4);
 });
 
+test('a covered metre line leaves even a short exposed reference in view', async t => {
+  const {event, detent, engine, overlays, requests, settle, host} =
+    await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  const doc = host.ownerDocument, query = doc.querySelector;
+  const plate = {getBoundingClientRect: () => ({left: 208, top: 286, right: 374, bottom: 340, width: 166, height: 54})};
+  doc.querySelector = selector => selector === '.app-presentation' ? {children: [plate]} : query(selector);
+  doc.defaultView = {getComputedStyle: () => ({borderTopLeftRadius: '27px', visibility: 'visible'})};
+  let edge = false, prior = true;
+  engine.strokeSpan = (ids, [[left, top], [right, bottom]], limit, masks) => {
+    const span = line => lineSpan(line, (x, y) => ({x, y}), {left, top, right, bottom}, limit, masks);
+    const hidden = span([[250, 310], [255, 313]]);
+    return ids[0].startsWith('depth-metre-strokes-')
+      ? Math.max(hidden, span([[53, 400], [92, 441]]), edge ? span([[.25, 310], [.25, 321]]) : 0)
+      : prior ? span([[122, 355], [127, 353], [129.57, 348]]) : hidden;
+  };
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', 'the panel hides every metre segment above the sheet');
+  detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'lowering reveals the long metre run');
+  edge = true;
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'an exposed segment at the outer edge is still visible');
+  detent(587); event('idle');
+  edge = prior = false;
+  detent(365); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'a covered reference cannot displace metres');
+  assert.equal(requests.length, 4);
+});
+
 test('a trace in place of a readable contour uses only the checked chart for that opening', async t => {
   const {event, detent, layer, engine, requests, overlays, settle, calls, ft} =
     await pairedChart(t, {mobile: true, covers: () => true});
