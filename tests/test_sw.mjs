@@ -812,6 +812,29 @@ test('plan test 12 (read side): offline after a newer incomplete manifest, the p
   assert.deepEqual([missing.note, missing.drawn], ['not saved for offline', null]);
 });
 
+test('a pre-update tab cannot prune a verified pack by saving with the old writer', async () => {
+  const path = '/regions/' + REGION + '/region.json', key = '/__skippercast-pack.json';
+  const old = {credentials: 'omit', cache: 'no-cache'};
+  let answer = {id: REGION, chart_files: ['depth-contours.geojson', 'depth-contours-overview.geojson']};
+  const w = loadWorker({network: () => Response.json(answer)});
+  const read = (init, url = path) => dispatch(w, new Request(ORIGIN + url, init));
+  assert.equal((await read(old)).status, 200);
+  const pack = 'sc-pack-test-coast-1';
+  await keep(w, pack, key, T1, {schema_version: 1, region_id: REGION, saved_at: T1, v2: {chart_generation: 'a'.repeat(64)}});
+  // Save in an old tab, even if the server is still sending its old list.
+  assert.equal((await read(old)).status, 409);
+  assert.equal((await read(old, '/regions/other/region.json')).status, 200);
+  assert.equal((await read(old, '/regions/' + REGION + '/forecast.json')).status, 200);
+  await (await w.storage.open(pack)).delete(ORIGIN + key);
+  answer = {...answer, contour_reference: {}};
+  assert.equal((await read(old)).status, 409, 'first pair after the writer update');
+  for (const init of [{}, {cache: 'no-cache'}, {credentials: 'omit'}, {...old, headers: {'X-SC-Chart-Save': '1'}}]) {
+    const res = await read(init);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), answer);
+  }
+});
+
 test('an interrupted refresh cannot shadow a saved pair with a mixture of other chart versions', async () => {
   const w = loadWorker(), root = '/regions/' + REGION + '/', pack = 'sc-pack-test-coast-1';
   const keys = ['region.json', 'depth-contours.geojson', 'depth-contours-overview.geojson',

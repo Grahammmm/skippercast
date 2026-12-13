@@ -160,7 +160,7 @@ const chartFailure = () => new Error('The saved depth charts are incomplete or o
 /** ft-v3 and m-v1 consult a pointer even on a first, unpaired save. It is a
  * static URL, not in sc-data. Never rely on a previous online view for it. */
 async function saveSingleChart(staged: NonNullable<Extras['staged']>, id: string, page: string,
-  names: string[], earlierSet: string | undefined, savePointer: (url: string) => Promise<void>) {
+  names: string[], listed: boolean, earlierSet: string | undefined, savePointer: (url: string) => Promise<void>) {
   const slug = encodeURIComponent(id), charts = [];
   for (const name of names) {
     const hit = await staged(new URL(`regions/${slug}/${name}`, page).href);
@@ -168,13 +168,17 @@ async function saveSingleChart(staged: NonNullable<Extras['staged']>, id: string
     charts.push(doc);
   }
   const kit = charts.find(doc => ['ft-v3', 'm-v1'].includes(doc?.provenance?.set))?.provenance.set;
-  // Legacy contour formats have no pointer dependency. Do not guess their files.
-  if (!kit && !earlierSet) return {};
+  const day = new Date().toISOString().slice(0, 10);
+  // Older formats need no pointer, but a pair of misses is not a legacy
+  // chart. Preserve optional requests when the region gave no file list.
+  if (!kit && !earlierSet) {
+    if (listed && charts.some(doc => assessContours(doc, id, day).status !== 'drawn')) throw chartFailure();
+    return {};
+  }
   if (!kit || names.length !== PRIMARY.length || (earlierSet && earlierSet !== kit)) throw chartFailure();
   const url = new URL(`catalog/relief/${slug}.json`, page).href;
   await savePointer(url);
   const pointer = await (await staged(url))?.json();
-  const day = new Date().toISOString().slice(0, 10);
   // A first contour publication can stand alone. Metres replacing a chart
   // need its retained forms, even if both region reads were from before the
   // release and there is no earlier pack to warn us about the missing pair.
@@ -215,7 +219,7 @@ export async function v2Pack({store, put, signal, progress, staged, previousV2}:
   // Publication metadata for this region still pending: no request until it settles, so an unpublished side file is never asked for.
   const offer = captured ?? await captureChartOffer(id, signal);
   let chartFiles = offer.files, pins: ContourPins | undefined, rollback = false;
-  let single: string[] = [], earlierSet: string | undefined;
+  let single: string[] = [], listed = false, earlierSet: string | undefined;
   if (staged) {
     const response = await staged();
     const config = await response?.json();
@@ -240,8 +244,9 @@ export async function v2Pack({store, put, signal, progress, staged, previousV2}:
       } else {
         earlierSet = last?.chart_set;
         if (!files && earlierSet) throw chartFailure();
-        const listed = files ?? offer.files;
-        single = PRIMARY.filter(f => !listed || listed.includes(f));
+        const names = files ?? offer.files;
+        listed = files !== null;
+        single = PRIMARY.filter(f => !names || names.includes(f));
       }
     }
     // Use the files this pack will open, including an explicit empty list.
@@ -266,7 +271,7 @@ export async function v2Pack({store, put, signal, progress, staged, previousV2}:
     if (!await store(url, key, init, misses) && required.has(new URL(url).href)) throw new Error(`the app file ${new URL(url).pathname} could not be saved. Saved regions are unchanged.`);
     progress('shell', ++done, files.length);
   }
-  const singleMeta = staged && single.length ? await saveSingleChart(staged, id, page, single, earlierSet, async url => {
+  const singleMeta = staged && single.length ? await saveSingleChart(staged, id, page, single, listed, earlierSet, async url => {
     signal.throwIfAborted();
     if (!await store(url, url, {}, misses)) throw chartFailure();
     files.push([url, url, {}]);

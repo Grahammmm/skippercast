@@ -188,6 +188,19 @@ test('a first unpaired kit save includes its own eligibility pointer, with no he
   }
 });
 
+test('absent or unreadable listed charts are not a legacy set on first save or first upgrade', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const files = SIDE.slice(-2);
+  for (const cold of [true, false]) for (const lost of [404, 'throw', {}, {provenance: {set: 'unknown'}}]) {
+    const answers = Object.fromEntries(files.map(name => [name, lost]));
+    const run = await start({initial: [ID, files], config: {id: ID, chart_files: files}, answers, cold});
+    const result = await run.finish();
+    assert.match(String(result.error), /depth charts/);
+    assert.deepEqual(run.stored(), []);
+    assert.ok(cold || oldKept(run));
+  }
+});
+
 test('an old two-file region list cannot commit replacement metres alone on an empty device', async t => {
   t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
   const {answers} = publication(), old = SIDE.slice(-2);

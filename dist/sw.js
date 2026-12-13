@@ -284,6 +284,27 @@ async function tellClient(clientId, savedAt, url) {
   client?.postMessage({type: 'skippercast-offline', savedAt: servedFromCache.get(clientId), url});
 }
 
+// clients.claim() can put this worker in front of a tab still running the
+// old pack writer. Its one mandatory region read precedes PACK_META and
+// pruning. Refuse that save before it can replace a checked chart with
+// copies missing the pointer. Ordinary page reads do not use this request.
+async function incompleteChartSave(request, response) {
+  if (request.credentials !== 'omit' || request.cache !== 'no-cache' ||
+      request.headers.get('X-SC-Chart-Save') === '1') return false;
+  const url = new URL(request.url);
+  const id = url.origin === self.location.origin && /^\/regions\/([a-z0-9-]+)\/region\.json$/.exec(url.pathname)?.[1];
+  if (!id) return false;
+  const config = await response.clone().json();
+  if (config?.contour_reference !== undefined) return true;
+  for (const name of await caches.keys()) {
+    if (!name.startsWith(PACK_PREFIX)) continue;
+    const hit = await (await caches.open(name)).match(PACK_META);
+    const meta = await hit?.json().catch(() => null);
+    if (meta?.schema_version === 1 && meta.region_id === id && /^[a-f0-9]{64}$/.test(meta.v2?.chart_generation)) return true;
+  }
+  return false;
+}
+
 async function networkFirstData(event) {
   const {request} = event;
   // A catch key never answers from the browser's HTTP cache (a copy fetched before withholding may still be fresh
@@ -293,6 +314,8 @@ async function networkFirstData(event) {
   try {
     const response = await fetch(catchKey ? new Request(request, {cache: 'no-store'}) : request);
     if (catchKey && response.ok && !await savedCatchFree(response)) throw new TypeError('Catch rows withheld');
+    if (response.ok && await incompleteChartSave(request, response))
+      return new Response('Reload the map before saving this region.', {status: 409});
     if (storable(response)) {
       const copy = stamped(response.clone());
       event.waitUntil(caches.open(DATA_CACHE).then(c => c.put(request, copy)).then(() => trimCache(DATA_CACHE, DATA_LIMIT)).catch(() => {}));

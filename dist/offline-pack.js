@@ -129,7 +129,13 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
     const urls = packRequests({origin, region, config, shared: SHARED_FILES, extra: await conditionsRequests(region)}).filter(url => !isOceanKey(url, origin));
     let done = 0;
     progress({phase: 'files', done, total: urls.length, bytes});
-    await pool(urls, async url => { await store(url); progress({phase: 'files', done: ++done, total: urls.length, bytes}); }, signal);
+    await pool(urls, async url => {
+      // Let a worker controlling both old and new tabs identify a writer
+      // that verifies the chart before replacing a saved trip.
+      const chartSave = more && url === configURL && new URL(url).origin === origin;
+      await store(url, url, chartSave ? {headers: {'X-SC-Chart-Save': '1'}} : {});
+      progress({phase: 'files', done: ++done, total: urls.length, bytes});
+    }, signal);
     // Without the region's own config the pack cannot open offline: keep the older pack instead.
     if (missing.includes(configURL)) throw new Error('the region could not be downloaded. Check your connection; saved regions are unchanged.');
     // Also keep what this page has already loaded since it opened (exact forecast,
