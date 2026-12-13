@@ -289,3 +289,69 @@ test('FB05 drawer: the trip stays in memory and leaves only in one POST body', (
   assert.match(src, /fetch\('\/api\/admin\/fish-brain\/week', \{method: 'POST', credentials: 'same-origin', cache: 'no-store'/);
   assert.doesNotMatch(src, /\/api\/admin\/fish-brain\/week\?/);
 });
+
+test('wave 2 wk: a date the local surf check does not reach yet is no forecast yet, not ruled out; the week never gives one date\'s reason for all', () => {
+  const [d1, d2, d3] = later;
+  const shore = {...SHORE, surf_limit_ft: 50};   // no offshore head-on veto: the surf check decides
+  const hoursOn = d => WEEK.dates.find(x => x.date === d).points[Object.keys(WEEK.dates.find(x => x.date === d).points)[0]].hours.map(h => h.t);
+  // Test-only check: every hour of d1 at 60 ft, ending with d1's last hour.
+  const check = (over = {}) => ({'cayucos-beach': {source: 'test surf check', issued_at: WEEK.issued_at, hours: hoursOn(d1).map(t => ({t, max_ft: 60})), through: hoursOn(d1).at(-1), ...over}});
+  const r = wk.weekWindow(shore, [d1, d2, d3], inputs({local_surf: check()}));
+  const by = Object.fromEntries(r.days.map(d => [d.date, d]));
+  assert.deepEqual([by[d1].state, by[d1].decision], ['call', 'skip']);
+  assert.match(by[d1].why, /the local surf check reaches 60 ft, above your 50 ft limit/);
+  for (const d of [d2, d3]) {
+    assert.deepEqual([by[d].state, by[d].decision], ['no-forecast', 'no-call'], d);
+    assert.match(by[d].why, /^no forecast yet for your free time: the local surf check in force ends before your free time: not issued for it yet/);
+  }
+  assert.equal(r.headline, `No forecast yet for your free time on ${d2}, ${d3} (unknown, not ruled out); no compatible window on your other free days: the local surf check reaches 60 ft, above your 50 ft limit.`);
+  // A check whose end is unknown (no `through`) fails closed as before: a missing check, cannot recommend, ruled out.
+  const blind = wk.weekWindow(shore, [d1, d2], inputs({local_surf: check({through: undefined})}));
+  assert.deepEqual(blind.days.filter(d => d.state !== 'not-free').map(d => d.decision), ['skip', 'cannot-recommend']);
+  assert.match(blind.days.find(d => d.date === d2).why, /the local surf check does not cover your whole free time/);
+  assert.match(blind.headline, /^No compatible window in your free time this week: the reasons differ by date \(see each day\)\.$/);
+  // A known blocker stays cannot-recommend whatever the check reaches: no surfperch rule here, so d2 is ruled out, not unknown.
+  const shut = wk.weekWindow(shore, [d2], inputs({local_surf: check(), rules: OPEN.filter(x => x.species !== 'surfperch')}));
+  const s2 = shut.days.find(d => d.date === d2);
+  assert.deepEqual([s2.state, s2.decision, s2.result.search?.uncovered], ['call', 'cannot-recommend', undefined]);
+  assert.match(s2.why, /surfperch rule/);
+  // A window the check reaches only in part is still a missing check (cannot recommend); the windows past its end make the
+  // date partly unknown, and the week says so instead of ruling the date out.
+  const nine = hoursOn(d2).find(t => t.slice(11, 13) === '09');
+  const edge = check({hours: [...check()['cayucos-beach'].hours, ...hoursOn(d2).filter(t => t <= nine).map(t => ({t, max_ft: 60}))], through: nine});
+  const e = wk.weekWindow({...shore, available: {start: '06:00', end: '12:00'}, fish_min: 60}, [d2], inputs({local_surf: edge}));
+  const e2 = e.days.find(d => d.date === d2);
+  assert.equal(e2.decision, 'cannot-recommend');
+  assert.ok(e2.result.search.uncovered > 0, JSON.stringify(e2.result.search));
+  assert.match(e2.why, / \(the checks issued so far do not reach part of your free time on this date: the rest of your free time is unknown\)$/);
+  assert.match(e.headline, new RegExp(`^The forecast covers only part of your free time on ${d2} \\(the rest is unknown, not ruled out\\)`));
+});
+
+test('wave 2 wk: one reason shared by every ruled-out date is named; different ones are left to each day, and the reasons carry their date', () => {
+  const [d1, d2, d3] = later;
+  const fake = why => req => ({decision: 'skip', reasons: [why(req.date)], instruction: '', window: null, search: {checked: 1, cap: 10, complete: true}, data: null});
+  const same = wk.weekWindow(SKIFF, [d1, d2, d3], inputs(), {}, fake(() => 'gusts reach 30 kt'));
+  assert.equal(same.headline, 'No compatible window in your free time this week: gusts reach 30 kt.');
+  assert.deepEqual(same.reasons, [`${d1}: gusts reach 30 kt`]);
+  const differ = wk.weekWindow(SKIFF, [d1, d2, d3], inputs(), {}, fake(d => d === d1 ? 'an NWS Small Craft Advisory covers this coast' : 'gusts reach 30 kt'));
+  assert.equal(differ.headline, 'No compatible window in your free time this week: the reasons differ by date (see each day).');
+  assert.doesNotMatch(differ.headline, /Small Craft Advisory/);
+  assert.deepEqual(differ.reasons, [`${d1}: an NWS Small Craft Advisory covers this coast`]);
+  assert.deepEqual(differ.days.filter(d => d.state === 'call').map(d => d.why), ['an NWS Small Craft Advisory covers this coast', 'gusts reach 30 kt', 'gusts reach 30 kt']);
+});
+
+test('wave 2 wk: a pier date the NWS surf zone forecast does not reach yet is no forecast yet', () => {
+  const [d1, d2] = later;
+  const pier = {mode: 'pier', place: 'pismo-beach-pier', available: {start: '08:30', end: '11:30'}, fish_min: 120, target: 'surfperch', species: ['surfperch'], max_gust_kt: 99, surf_limit_ft: 50};
+  const day1 = WEEK.dates.find(x => x.date === d1).points, hours = Object.values(day1)[0].hours.map(h => h.t);
+  const srf = {'pismo-beach-pier': {source: 'test surf zone forecast', issued_at: WEEK.issued_at, hours: hours.map(t => ({t, max_ft: 1})), headlines: [], through: hours.at(-1)}};
+  const r = wk.weekWindow(pier, [d1, d2], inputs({local_surf: srf}));
+  const on = d => r.days.find(x => x.date === d);
+  assert.notEqual(on(d1).state, 'no-forecast', on(d1).why);
+  assert.deepEqual([on(d2).state, on(d2).decision], ['no-forecast', 'no-call'], on(d2).why);
+  assert.match(on(d2).why, /the NWS surf zone forecast in force ends before your free time: not issued for it yet/);
+  // Without its end the same forecast is a missing check on d2, as before.
+  const {through: _t, ...blind} = srf['pismo-beach-pier'];
+  const b = wk.weekWindow(pier, [d2], inputs({local_surf: {'pismo-beach-pier': blind}})).days.find(x => x.date === d2);
+  assert.deepEqual([b.state, b.decision], ['call', 'cannot-recommend'], b.why);
+});
