@@ -154,7 +154,10 @@ const all = async () => Promise.all(asks.map(async ([p, mode, target]) => (await
 test('wave 2 ob: every answer on a day with buoy records carries buoy; nothing else moves; the pinned day has none', async () => {
   const before = await all();
   assert.ok(before.every(a => !('buoy' in a)), 'the pinned 12-10 day has no buoy records');
-  const r = replay1210(), shift = s => ({...s, obs: s.obs.map(o => ({...o, t: new Date(Date.parse(o.t) - 3.5 * 86_400_000).toISOString().replace('.000Z', 'Z')}))});
+  // The served day's records moved back by the gap between the two days' read times, so each keeps its age at the read
+  // time on any morning's re-freeze (a fixed shift lands a later day's records after the pinned day's read time).
+  const gap = Date.parse(SERVED.as_of) - Date.parse(DAY.as_of);
+  const r = replay1210(), shift = s => ({...s, obs: s.obs.map(o => ({...o, t: new Date(Date.parse(o.t) - gap).toISOString().replace('.000Z', 'Z')}))});
   const buoys = {...SERVED.buoys, retrieved_at: DAY.as_of, stations: SERVED.buoys.stations.map(shift)};
   useReplay({...r, day: {...r.day, buoys}});
   try {

@@ -1,6 +1,6 @@
 // Optional chart retained from the immediately preceding reviewed release.
 // A style digest can be shared by two generations and both depth units.
-import type {ContourPins} from '../chart-files.ts';
+import {chartFilesOf, contourReferenceOf, sameContourPins, type ContourPins} from '../chart-files.ts';
 import type {Engine} from './engine.ts';
 import {reliefLook, resolveRelief} from './relief-data.ts';
 
@@ -8,18 +8,42 @@ const record = (o: unknown): o is Record<string, unknown> => !!o && typeof o ===
 const clear = (o: unknown): o is Record<string, unknown> => record(o) && !('publication_held' in o);
 
 /** Both file forms are bound to exact published bytes. Check the response after HTTP decoding. */
-export async function pinnedContours(response: Response, pins: ContourPins, overview: boolean, feet: boolean): Promise<unknown> {
+export async function pinnedContours(response: Response, pins: ContourPins, overview: boolean, role: boolean | 'primary'): Promise<unknown> {
   if (!response.ok) return null;
   const raw = await response.arrayBuffer();
   if (!raw.byteLength || raw.byteLength > (overview ? 300000 : 3000000)) return null;
   const sum = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)),
     n => n.toString(16).padStart(2, '0')).join('');
-  if (sum !== (feet ? overview ? pins.feet_overview : pins.feet : overview ? pins.metre_overview : pins.metre)) return null;
+  // At the primary URL the exact previous bytes can signal rollback. A
+  // fresh region listing and that chart's own pointer are still required.
+  const prior = overview ? pins.feet_overview : pins.feet;
+  const feet = role === 'primary' ? sum === prior : role;
+  if (sum !== (feet ? prior : overview ? pins.metre_overview : pins.metre)) return null;
   const body: unknown = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(raw));
   if (!clear(body) || !clear(body.provenance) || !Array.isArray(body.features) ||
       !body.features.every(f => clear(f) && clear(f.properties) &&
         !((feet ? 'depth_m' : 'depth_ft') in f.properties))) return null;
   return body.provenance.set === (feet ? 'ft-v3' : 'm-v1') ? body : null;
+}
+
+/** When the first zoom contradicts the open tab, read the region list.
+ * Reload once if the complete old listing is still in place. Neither a
+ * partial list nor an unrelated replacement qualifies for a retry. */
+export async function refreshedCharts(id: string, fetchFn: typeof fetch, page: string, rollback?: ContourPins) {
+  async function read(cache: RequestCache) {
+    const response = await fetchFn(new URL(`regions/${encodeURIComponent(id)}/region.json`, page).href,
+      {cache, signal: AbortSignal.timeout(20000)});
+    if (response.status === 429 || response.status >= 500) throw new Error('Chart list temporarily unavailable');
+    const config = response.ok ? await response.json() : null;
+    const files = chartFilesOf(config?.chart_files);
+    if (!clear(config) || config.id !== id || !files?.includes('depth-contours.geojson') || !files.includes('depth-contours-overview.geojson'))
+      return 'invalid' as const;
+    return contourReferenceOf(config.contour_reference, files) ?? null;
+  }
+  const first = await read('no-cache');
+  if (first === 'invalid') return first;
+  const stale = rollback ? first && sameContourPins(rollback, first) : first === null;
+  return stale ? read('reload') : first;
 }
 
 /** The usual per-feature checks and age limit still apply to each form. */
@@ -31,11 +55,33 @@ export function currentPair(id: string, ptr: unknown, pins: ContourPins, doc: un
   return pointerSources(id, ptr, doc);
 }
 
+/** An earlier release may predate a new survey. Its identity and public
+ * rights permit checking again, never displaying a file on their own. */
+export function reviewedRelease(id: string, ptr: unknown): ptr is Record<string, unknown> {
+  return clear(ptr) && ptr.schema === 'sc-relief-pointer/1' && ptr.status === 'reviewed'
+    && reliefLook(ptr) !== null && resolveRelief(id, ptr).status === 'ready';
+}
+
+export function previousRelease(id: string, ptr: unknown, pins: ContourPins): boolean {
+  return reviewedRelease(id, ptr) && ptr.generation === pins.previous_generation;
+}
+
 /** On rollback the two old files move back to the primary URLs. Their own
  * reviewed pointer, not the new pointer with the same style, is required. */
 export function previousChart(id: string, ptr: unknown, pins: ContourPins, doc: unknown): boolean {
+  return previousRelease(id, ptr, pins) && pointerSources(id, ptr, doc);
+}
+
+/** A pre-chart list cannot retire a later chart. On a first save of an
+ * unpaired chart there is no generation pin, so still require real lineage. */
+export function chartWithdrawn(id: string, ptr: unknown, expected?: string): boolean {
   return clear(ptr) && ptr.schema === 'sc-relief-pointer/1' && ptr.status === 'reviewed'
-    && ptr.generation === pins.previous_generation && reliefLook(ptr) !== null && pointerSources(id, ptr, doc);
+    && typeof ptr.generation === 'string' && /^[a-f0-9]{64}$/.test(ptr.generation)
+    && clear(ptr.previous) && typeof ptr.previous.generation === 'string' && /^[a-f0-9]{64}$/.test(ptr.previous.generation)
+    && ptr.generation !== ptr.previous.generation && (expected === undefined || ptr.previous.generation === expected)
+    && record(ptr.previous.style) && ptr.previous.style.contours !== null && reliefLook(ptr.previous) !== null
+    && record(ptr.style) && ptr.style.contours === null && reliefLook(ptr) !== null
+    && resolveRelief(id, ptr).status === 'ready';
 }
 
 export function pointerSources(id: string, ptr: unknown, doc: unknown): boolean {
@@ -50,6 +96,36 @@ export function pointerSources(id: string, ptr: unknown, doc: unknown): boolean 
 
 type Rect = [[number, number], [number, number]];
 const covers = '.app-top, .app-sheet, .ui-sheet, .app-dock, .app-rail';
+
+function contains(outer: Rect, [[l, t], [r, b]]: Rect): boolean {
+  return outer[0][0] <= l && outer[0][1] <= t && outer[1][0] >= r && outer[1][1] >= b;
+}
+
+// The new chart must reach the centres of exposed CSS pixels. The earlier
+// chart keeps its full opening, including its antialiased edges.
+function centres([[x, y], [r, b]]: Rect): Rect {
+  return [[x + .5, y + .5], [r - .5, b - .5]];
+}
+
+/** The sheet is translated, never resized. The running CSS transition already
+ * knows its final offset. Use only an actual vertical move of the bottom cover. */
+function destination(host: HTMLElement, area: Rect): Rect | null {
+  const sheet = host.ownerDocument.querySelector('.app-sheet');
+  const motion = sheet?.getAnimations?.().find(a => a.playState === 'running' &&
+    'transitionProperty' in a && a.transitionProperty === 'transform');
+  if (!sheet || !motion || typeof KeyframeEffect === 'undefined' || typeof DOMMatrixReadOnly === 'undefined'
+      || !(motion.effect instanceof KeyframeEffect) || motion.effect.target !== sheet) return null;
+  const end = motion.effect.getKeyframes().at(-1)?.transform;
+  const last = typeof end === 'string' && /^translateY\((-?\d+(?:\.\d+)?)px\)$/.exec(end);
+  if (!last) return null;
+  const current = new DOMMatrixReadOnly(getComputedStyle(sheet).transform);
+  if (!current.is2D || current.a !== 1 || current.b || current.c || current.d !== 1 || current.e) return null;
+  const top = sheet.getBoundingClientRect().top - host.getBoundingClientRect().top;
+  if (Math.floor(top) !== area[1][1]) return null;
+  const bottom = Math.floor(top - current.f + Number(last[1]));
+  return bottom > area[0][1] && bottom <= host.getBoundingClientRect().height && bottom !== area[1][1]
+    ? [area[0], [area[1][0], bottom]] : null;
+}
 
 /** Keep the real camera, including the padding set before the sheet was raised. */
 export function chartOpening(host: HTMLElement): Rect | null {
@@ -75,36 +151,53 @@ export function chartOpening(host: HTMLElement): Rect | null {
 }
 
 /** Check actual index and minor line layers at idle. Never count the wide, transparent pick layer,
- * survey edges, labels or ink under the sheet. On a camera or sheet change try metres first again.
+ * survey edges, labels or ink under the sheet. Try metres again for a new camera or newly exposed water.
  * On phones, once metres settle, prepare the matching prior form before Layers can cover those lines.
  * Elsewhere wait for a miss. Retain a valid result per form. Switching changes the data
  * source and causes another idle. A miss in both forms restores metres and stops there. */
 export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
   read: (prepare: boolean) => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
-  now: () => number, backoff: number, attempt: {retryAt: number; prepared?: boolean}) {
+  now: () => number, backoff: number, attempt: {retryAt: number; prepared?: boolean},
+  prepared: (form: 'metres' | 'feet', rect: Rect) => boolean | undefined, resume?: T) {
   const {view} = engine;
   let closed = false, moving = false, reading = false, settled = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
-  let cache: T | null = null, attempted = false, showing = false, last = '';
+  let cache: T | null = null, attempted = false, missedArea: Rect | null = null, last = '';
+  const strokes = (area: Rect) => ink.some(layer => engine.rendered(layer, area) > 0);
   function restore() {
-    if (showing) { showing = false; choose(null); }
+    if (missedArea) { missedArea = null; choose(null); }
   }
   function measure() {
     if (closed || moving || !settled || view.busy()) return;
-    const area = chartOpening(host);
+    const exposed = chartOpening(host);
+    let area = exposed, sliding = false;
+    if (exposed && cache && current(cache)) {
+      const end = destination(host, exposed);
+      sliding = !!end;
+      // Get ahead of the sliding cover only when the checked reference reaches
+      // the destination. While lowering leave visible strokes in place.
+      if (end && contains(end, exposed) && missedArea && strokes(exposed)) return;
+      if (end && prepared('feet', end) && (contains(exposed, end) || prepared('metres', centres(end)) === false)) area = end;
+    }
     const key = JSON.stringify(area);
     if (key !== last) {
-      last = key; attempted = false;
-      if (showing) { restore(); return; }
+      last = key;
+      // The two checked forms can answer a question about geometry without
+      // removing the working chart. This includes re-enabling while raised.
+      // An unready source is unknown, so keep the normal primary-first rule.
+      if (missedArea && area && !contains(missedArea, area) && prepared('metres', centres(area)) === false)
+        missedArea = area;
+      // A transition can end before the sheet finishes moving. If metres
+      // missed the larger opening, they cannot gain ink inside a subset of it.
+      // Still check the feet strokes and their expiry in the smaller opening.
+      if (!missedArea || !area || !contains(missedArea, area)) {
+        attempted = false;
+        if (missedArea) { restore(); return; }
+      }
     }
     if (!area) return;
-    // MapLibre can return an edge contact without painting even one full row.
-    // Require the new chart to reach the centres of exposed CSS pixels. Keep
-    // the existing chart's full opening, including its antialiased edges.
-    const [[x, y], [r, b]] = area;
-    const query: Rect = showing ? area : [[x + .5, y + .5], [r - .5, b - .5]];
-    const drawn = ink.some(layer => engine.rendered(layer, query) > 0);
-    if (showing) {
+    const drawn = strokes(missedArea ? area : centres(area));
+    if (missedArea) {
       if (!drawn || !cache || !current(cache)) restore();
       return;
     }
@@ -115,7 +208,15 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet[data-detent="peek"]');
     if (drawn && !prepare) return;
     if (cache && current(cache)) {
-      attempted = true; showing = true; choose(cache);
+      const ready = prepared('feet', area);
+      if (ready === false) return;
+      attempted = true; missedArea = area; choose(cache);
+      // With reduced motion the whole detent changes at once. Flush its
+      // selected strokes before a frame of the newly exposed chart is shown.
+      // A sliding sheet already gives the normal map frame time to paint.
+      if (ready && !sliding) queueMicrotask(() => {
+        if (!closed && missedArea && !moving) engine.redraw?.();
+      });
     } else if (!cache && Number.isFinite(attempt.retryAt)) {
       const wait = attempt.retryAt - now();
       // No new idle event is guaranteed for a stationary Chart. The timer
@@ -141,6 +242,16 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   const stop = [view.on('movestart', () => { moving = true; reset(); }), view.on('resize', reset),
     view.on('idle', () => { moving = false; settled = true; measure(); })];
   const doc = host.ownerDocument;
+  // A stationary Depth toggle can reuse the two settled sources. The sheet
+  // may have moved in the meantime. Query its actual opening again before
+  // selecting either foreground, without waiting for a worker round trip.
+  if (resume && current(resume)) {
+    cache = resume;
+    const area = chartOpening(host);
+    if (area && prepared('metres', centres(area)) === false && prepared('feet', area)) {
+      attempted = true; missedArea = area; choose(cache);
+    }
+  }
   const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
   // Transform-only detents do not resize either the sheet or the map. Include reduced motion.
   const attributes = typeof MutationObserver === 'undefined' ? null : new MutationObserver(measure);
@@ -148,9 +259,13 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     resize?.observe(element);
     attributes?.observe(element, {attributes: true, attributeFilter: ['class', 'data-detent', 'style']});
   }
+  doc.addEventListener('transitionrun', measure);
+  doc.addEventListener('transitioncancel', measure);
   doc.addEventListener('transitionend', measure);
   return () => {
     closed = true; clearTimeout(wake); for (const off of stop) off();
+    doc.removeEventListener('transitionrun', measure);
+    doc.removeEventListener('transitioncancel', measure);
     resize?.disconnect(); attributes?.disconnect(); doc.removeEventListener('transitionend', measure);
     restore();
   };
