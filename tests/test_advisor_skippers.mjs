@@ -301,7 +301,7 @@ dbTest('crew: the owner of a verified boat invites by number (hashed, never echo
   assert.ok(!sql.prepare("SELECT body FROM advisor_messages WHERE direction='out'").all().some(r => /555/.test(r.body ?? '')), 'no number in a stored text');
   // A photo before YES is the invitee's own, not the boat's.
   const before = await storeInbound(env, {channel: 'sms', providerId: 'p-crew-0', from: '+18055550142', to: '+15555550199', text: '', receivedAt: iso(T0),
-    media: [{providerRef: 'att-0', mime: 'image/jpeg', bytes: 1000, name: 'board.jpg', fetch: async () => new Response('')}], isGroup: false}, new Date(T0));
+    media: [{providerRef: 'att-0', mime: 'image/jpeg', bytes: 1000, name: 'board.jpg'}], isGroup: false}, new Date(T0));
   assert.equal(sql.prepare('SELECT boat_id FROM advisor_media WHERE message_id=?').get(before).boat_id, null, 'not credited to the boat before YES');
   // YES within 72 h: crew on the boat, credited from then on.
   const yes = await consume(env, sql, 'YES', {contact: crew.id, at: T0 + 71 * HOUR, ch: fresh()});
@@ -312,7 +312,7 @@ dbTest('crew: the owner of a verified boat invites by number (hashed, never echo
   assert.deepEqual(yes.ch.sent.map(x => x.text), ["You're on the Sea Example crew. Text me the day's count board or catch photos and they'll post under the boat."]);
   assert.equal(sql.prepare('SELECT intent FROM advisor_messages WHERE id=?').get(yes.m.id).intent, 'crew.accept');
   const id = await storeInbound(env, {channel: 'sms', providerId: 'p-crew-1', from: '+18055550142', to: '+15555550199', text: '', receivedAt: iso(T0),
-    media: [{providerRef: 'att-1', mime: 'image/jpeg', bytes: 1000, name: 'board.jpg', fetch: async () => new Response('')}], isGroup: false}, new Date(T0 + 72 * HOUR));
+    media: [{providerRef: 'att-1', mime: 'image/jpeg', bytes: 1000, name: 'board.jpg'}], isGroup: false}, new Date(T0 + 72 * HOUR));
   assert.ok(id);
   assert.equal(sql.prepare('SELECT boat_id FROM advisor_media WHERE message_id=?').get(id).boat_id, 'b1', 'crew media carry the boat');
   assert.equal(sql.prepare('SELECT contact_id FROM advisor_messages WHERE id=?').get(id).contact_id, crew.id, 'the existing crew contact, not a new one');

@@ -26,7 +26,6 @@ export interface InboundMedia {
   name: string | null;
   width?: number | null;
   height?: number | null;
-  fetch: (env: Env) => Promise<Response>;   // authenticated download
 }
 
 export interface InboundMessage {
@@ -56,8 +55,8 @@ export interface ChannelAdapter {
   health(env: Env): Promise<{ok: boolean; detail: string}>;
   capabilities: ChannelCapabilities;
   // TA-C4: download an attachment by the provider_ref stored on its placeholder
-  // advisor_media row (the consumer runs after the webhook, so InboundMedia.fetch
-  // no longer exists). Rejects on a network error; the caller checks response.ok.
+  // advisor_media row (the consumer runs after the webhook, so InboundMedia has
+  // no download function). Rejects on a network error; the caller checks response.ok.
   // Optional so an adapter written in parallel still type-checks; a missing one
   // counts as a failed download.
   fetchMediaByRef?(ref: string, env: Env): Promise<Response>;
