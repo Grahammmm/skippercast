@@ -20,7 +20,9 @@ def compiled(ident):
 
 class ChartFilesTest(unittest.TestCase):
     def test_committed_copies_follow_their_files(self):
-        self.assertEqual(compiled('morro-bay')['chart_files'], sorted(build.CHART_FILES))
+        morro = compiled('morro-bay')
+        prior = ('depth-reference.geojson', 'depth-reference-overview.geojson') if 'contour_reference' in morro else ()
+        self.assertEqual(morro['chart_files'], sorted((*build.CHART_FILES, *prior)))
         self.assertEqual(len(build.CHART_FILES), 7)
         for package in sorted(p for p in (ROOT / 'dist/regions').iterdir() if (p / 'region.json').is_file()):
             self.assertEqual(compiled(package.name)['chart_files'], build.chart_files(package), package.name)

@@ -39,6 +39,7 @@ for entry in (ROOT / 'src', ROOT):  # this script sets its own path; no PYTHONPA
     if str(entry) not in sys.path:
         sys.path.insert(0, str(entry))
 
+from skippercast.platform.contour_reference import previous_source  # noqa: E402
 from skippercast.platform.contracts import load_catalogs, public_url  # noqa: E402
 from skippercast.platform.depth_contours import UNSTATED_SURVEY_DATE, selected_survey_date  # noqa: E402
 from skippercast.platform.sources_register_markers import BEGIN, END  # noqa: E402
@@ -259,7 +260,16 @@ def _contour_sources(root):
             collection = relief_package.decode_document(path.read_bytes())
             provenance = collection['provenance']
             region_id = provenance['region_id']
-            ids = [entry['source_id'] for entry in provenance['sources']]
+            entries = list(provenance['sources'])
+            reference = previous_source(root, path.stem)
+            if reference is not None:
+                prior = relief_package.decode_document(reference.read_bytes())
+                old = prior['provenance']
+                if (old['region_id'] != path.stem or old['set'] != 'ft-v3' or provenance['set'] != 'm-v1'
+                        or 'publication_held' in prior or 'publication_held' in old):
+                    raise RegisterError(f'{path.name}: wrong or held previous chart')
+                entries.extend(old['sources'])
+            ids = [entry['source_id'] for entry in entries]
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise RegisterError(f'{path.name}: invalid contour provenance: {error}') from error
         if region_id != path.stem or not ids or any(not isinstance(ident, str) or not ident for ident in ids):
@@ -267,7 +277,7 @@ def _contour_sources(root):
         if 'publication_held' in collection or 'publication_held' in provenance:
             raise RegisterError(f'{path.name}: depth contours are held')
         yield region_id, [(entry['source_id'], [entry['survey_date']] if 'survey_date' in entry else None)
-                          for entry in provenance['sources']], None
+                          for entry in entries], None
 
 
 def collect(root=ROOT):

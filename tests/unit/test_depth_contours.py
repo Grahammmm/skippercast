@@ -313,7 +313,19 @@ def test_the_committed_morro_bay_publication_names_its_omitted_survey():
             traced = {s['source_id'] for s in provenance['sources']}
             assert admitted == {'noaa-morro-bay-topobathy-2022-9630', 'noaa-bluetopo',
                                 'usace-ncmp-ca-8482', 'usgs-coned-ca-8657'}
-            assert {'noaa-morro-bay-topobathy-2022-9630', 'usgs-coned-ca-8657'} <= traced <= admitted
+            folder = ROOT / 'dist/regions/morro-bay'
+            if 'contour_reference' in json.loads((folder / 'region.json').read_text()):
+                # Overlapping grids need not both trace a line. For this replacement
+                # CoNED won every primary line. Check both original NOAA sources
+                # on the actual prior pair without crediting them on metre lines.
+                old = json.loads((folder / name.replace('contours', 'reference')).read_text())['provenance']
+                assert old['set'] == dc.FT_V3
+                assert [s['source_id'] for s in old['sources']] == [
+                    'noaa-morro-bay-topobathy-2022-9630', 'noaa-bluetopo']
+                assert old['sources_omitted'] == [{'source_id': 'usace-ncmp-ca-8482', 'review_status': 'candidate'}]
+                assert traced == {'usgs-coned-ca-8657'}
+            else:
+                assert {'noaa-morro-bay-topobathy-2022-9630', 'usgs-coned-ca-8657'} <= traced <= admitted
             assert 'usace-ncmp-ca-8482' not in traced  # no reviewed original spacing
             assert provenance['sources_omitted'] == [
                 {'source_id': ident, 'review_status': 'candidate'} for ident in sorted(admitted - traced)], name
