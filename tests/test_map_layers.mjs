@@ -265,6 +265,27 @@ test('the MapLibre fake filters layers for both point and options-only rendered 
   assert.deepEqual(map.queryRenderedFeatures([10, 20], {layers: []}), []);
 });
 
+test('a collapsed tile line cannot supply ink in a chart opening', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const style = {version: 8, sources: {}, layers: [layer, {id: 'mark', type: 'circle'}]};
+  const engine = createEngine(fake.module, {host: {}, style, camera: {latitude: 34.66, longitude: -120.64, zoom: 12.75},
+    onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  const area = [[0, 144], [390, 365]];
+  const a = [-120.64, 34.66], b = [-120.64, 34.660001], c = [-120.640001, 34.66];
+  const line = coordinates => ({layer, geometry: {type: 'LineString', coordinates}});
+  const multi = coordinates => ({layer, geometry: {type: 'MultiLineString', coordinates}});
+  const collapsed = [line([a, [...a]]), line([a, a, a]), multi([[a, a], [b, b]])];
+  const real = [line([a, b]), line([a, a, c, a]), multi([[b, b], [a, b, a]])];
+  for (const features of [collapsed, [...collapsed, ...real], [...real, ...collapsed], collapsed]) {
+    fake.features = [...features, {layer: {id: 'mark', type: 'circle'}, geometry: {type: 'Point', coordinates: a}}];
+    assert.equal(engine.rendered(id, area), features === collapsed ? 0 : 3);
+    assert.equal(engine.rendered(id), features.length, 'whole viewport diagnostics still count query results');
+    assert.equal(engine.rendered('mark', area), 1);
+    assert.equal(engine.rendered('missing', area), 0);
+  }
+});
+
 test('MapLibre init: north up, nautical scale, worker and protocol once, and errors routed to their layer', t => {
   const fake = library(), errors = [], moves = [];
   t.mock.method(console, 'error', () => {});

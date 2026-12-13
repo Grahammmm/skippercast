@@ -110,7 +110,7 @@ export interface Engine {
   setVisible(layerId: string, visible: boolean): void;
   /** Replace a GeoJSON source's data; before the style has loaded, the latest data per source waits for it. */
   setData(sourceId: string, data: SourceData): void;
-  /** How many features of `layerId` are drawn in view now (labels count once placed). */
+  /** Viewport query count. Within an opening, exclude collapsed line fragments that cannot paint. */
   rendered(layerId: string, within?: [[number, number], [number, number]]): number;
   /** Unique scalar values of this property from features intersecting the rendered viewport. */
   renderedValues(layerId: string, property: string): ReadonlySet<string>;
@@ -204,6 +204,14 @@ export function mapOptions(host: HTMLElement, style: MapLibre.StyleSpecification
     trackResize: false, attributionControl: false, renderWorldCopies: false,
     locale: {'Map.Title': t('stage.chart', lang), 'NavigationControl.ZoomIn': t('stage.zoomIn', lang), 'NavigationControl.ZoomOut': t('stage.zoomOut', lang)},
   };
+}
+
+// Tile quantization can put every vertex of a short contour at the same point.
+// The rendered-feature query still finds it. A closed loop with intermediate
+// vertices can paint, and separate collapsed parts must not form a new line.
+function hasSpan(line: number[][]): boolean {
+  const first = line[0];
+  return !!first && line.some(([x, y]) => x !== first[0] || y !== first[1]);
 }
 
 export function createEngine(module: MapLibraryModule, options: EngineOptions): Engine {
@@ -471,7 +479,14 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
     rendered(layerId, within) {
       if (!map.getLayer(layerId)) return 0;
       const options = {layers: [layerId]};
-      return (within ? map.queryRenderedFeatures(within, options) : map.queryRenderedFeatures(options)).length;
+      if (!within) return map.queryRenderedFeatures(options).length;
+      return map.queryRenderedFeatures(within, options).filter(feature => {
+        if (feature.layer.type !== 'line') return true;
+        const g = feature.geometry;
+        if (g.type === 'LineString') return hasSpan(g.coordinates);
+        if (g.type === 'MultiLineString') return g.coordinates.some(hasSpan);
+        return true;
+      }).length;
     },
     renderedValues(layerId, property) {
       const values = new Set<string>();
