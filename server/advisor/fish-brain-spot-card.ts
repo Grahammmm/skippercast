@@ -13,7 +13,7 @@
 import {ClientError} from '../errors.ts';
 import {fishBrainAccess, fishBrainBarReport, fishBrainBeachAlerts, fishBrainDay, fishBrainHabitat, fishBrainLaunches, fishBrainMpaTake, fishBrainSpots, fishBrainSurf, fishBrainTides} from './data/catalog.ts';
 import {lookupRules} from './answers/rules.ts';
-import {everyRowLegal} from './score/legal.ts';
+import {everyRowLegal, RULE_MODES} from './score/legal.ts';
 import {evaluateSpot, SPOT_LABEL, SPOT_RECIPE, type AccessFile, type EntranceCheck, type FrozenDay, type HabitatIndex, type LaunchHours, type LaunchHoursUnpublished, type MpaTakeFile, type SpotIndex, type SpotRequest, type SpotResult, type SpotRules} from './fish-brain-spot.ts';
 import {FISH_BRAIN_CACHE} from './fish-brain-cache.ts';
 import {localSurfAt, type FrozenSurf} from './fish-brain-surf.ts';
@@ -324,13 +324,13 @@ export function corrected(req: SpotRequest, set: Record<string, string | number>
 }
 
 /** The rules table's answer for the trip date for each species the presets and SHORE_FISH name; null when the table
- *  cannot be read. */
+ *  cannot be read. Wave 2 rm: one entry per species and way of fishing (the same rows, read for that way). */
 export async function spotRules(db: D1Database | null | undefined, now: number): Promise<SpotRules> {
   if (!db) return null;
   const species = [...new Set([...SPOT_PRESETS.flatMap(p => p.request.species), ...SHORE_FISH.flatMap(f => f.species)])];
   try {
     const rows = await Promise.all(species.map(speciesKey => lookupRules(db, {region: REGION, speciesKey, now})));
-    return species.map((s, i) => everyRowLegal(rows[i]!, s, [DAY.date]));
+    return RULE_MODES.flatMap(mode => species.map((s, i) => ({...everyRowLegal(rows[i]!, s, [DAY.date], mode), mode})));
   } catch { return null; }
 }
 
