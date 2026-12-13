@@ -42,11 +42,15 @@ export interface SpotAnswer {
   marine?: {said: string; product: string; source: string};
   /** Wave 2 ob (AGE-2378): what the nearest measuring wave buoy recorded before the day; advice only. */
   buoy?: SpotBuoy;
+  /** Wave 2 sf (AGE-2378): the driver card's peak months point the other way from the RecFIN month band (said, no vote). */
+  fit_card_disagrees?: true;
   /** Wave 2 wl (AGE-2378): how NOAA's tide gauge read the last high and low waters against the tide predictions; advice only. */
   gauge?: SpotGauge;
   result: {decision: string; mode?: string; instruction: string; reasons: string[]; window: {start: string; end: string; return_by?: string} | null;
     where: {area: string; sector?: string} | null; data_age_h: number | null; unknowns: {id: string; why: string}[];
     exposure: {id: string; normal_deg: number; parts: SpotPart[]}[] | null; habitat?: SpotHabitat | null;
+    /** Wave 2 sf (AGE-2378): the month's seasonal band (RecFIN month rank for this fish, mode and district); never a gate. */
+    fit?: string; fit_basis?: SpotFitBasis;
     /** Wave 2 rn (AGE-2378): the model's rain around a shore or pier go's window; never a veto. */
     rain?: string;
     data?: {local_surf: string | null; beach_alerts?: string | null; bar?: string | null; forecast_issued?: string; alerts_checked?: string | null; closures_checked?: string | null; rules_checked?: string | null; rules_watch?: string; groundfish_watch?: string; mpa_watch?: string; book_watch?: string}};
@@ -68,6 +72,8 @@ export interface SpotWater {said: string; product: string; source: string; analy
 /** server/advisor/fish-brain-buoy.ts SpotBuoy, as far as the card reads it. */
 export interface SpotBuoy {said: string; buoys: {name: string; cdip: string; wmo: string; setting: string; depth_m: number; page: string}[]; product: string | null; source: string | null;
   retrieved_at: string | null; after_as_of: boolean}
+/** server/advisor/fish-brain-fit.ts SeasonalFit, as far as the card reads it. */
+export interface SpotFitBasis {band: string | null; said: string; source: string; reviewed_at: string}
 /** server/advisor/fish-brain-gauge.ts SpotGauge, as far as the card reads it. */
 export interface SpotGauge {said: string; tides: {type: 'H' | 'L'; predicted_at: string; predicted_ft: number; measured_at: string; measured_ft: number; diff_ft: number}[];
   station: string; datum: string; product: string | null; source: string | null; retrieved_at: string | null; after_as_of: boolean}
@@ -104,6 +110,9 @@ export const SPOT_COPY = {
     max_wind_kt: 'Wind limit (kt)', max_wave_ft: 'Wave limit (ft)'} as Record<string, string>,
   season: (s: NonNullable<SpotAnswer['season']>) => `Season: ${s.month} is ${s.inside ? 'inside' : 'outside'} the peak months for ${s.fish} (${s.peak}). Only a seasonal guess: it does not change the answer.`,
   seasonCard: 'Season (driver card)',
+  fit: (f: SpotFitBasis, cardPeak: string | null) => `Month: ${f.said}.${cardPeak ? ` The driver card's peak months (${cardPeak}) say otherwise; both are seasonal records, so the card adds no second vote.` : ''} It does not change the answer.`,
+  fitRead: 'Usual month (RecFIN)',
+  fitFrom: (f: SpotFitBasis) => `${f.said} (${f.source}, reviewed ${f.reviewed_at})`,
   timing: (t: SpotTiming) => {
     const span = t.span.of === 'go window' ? 'your go window' : 'your free time';
     const list = (xs: Span[]) => xs.map(x => `${x.start}-${x.end}`).join(' and ');
@@ -282,6 +291,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
       {r.decision === 'go' && r.where ? <p class="fb-answer-where">{r.where.area}{r.where.sector ? `, ${r.where.sector}` : ''}</p> : null}
       <ul class="fb-answer-reasons">{v.reasons.map(t => <li key={t}>{t}</li>)}</ul>
       {a.season ? <p class="fb-answer-season">{S.season(a.season)}</p> : null}
+      {r.fit_basis?.band ? <p class="fb-answer-season">{S.fit(r.fit_basis, a.fit_card_disagrees && a.season ? a.season.peak : null)}</p> : null}
       {a.timing ? <p class="fb-answer-season">{S.timing(a.timing)}</p> : null}
       {a.timing?.bait ? <p class="fb-answer-season">{S.bait(a.timing)}</p> : null}
       {a.how?.bait ? <p class="fb-answer-season">{S.howBait(a.how.fish, a.how.bait)}</p> : null}
@@ -308,6 +318,7 @@ export function AnswerCard({answer: a, day, correctable = false, place = null}: 
           {r.data?.mpa_watch ? <><dt>{S.mpaWatch}</dt><dd>{r.data.mpa_watch}</dd></> : null}
           {r.data?.book_watch ? <><dt>{S.bookWatch}</dt><dd>{r.data.book_watch}</dd></> : null}
           {a.season ? <><dt>{S.seasonCard}</dt><dd>{a.season.said}{a.season.sources.length ? ` (${a.season.sources.join(', ')})` : ''}</dd></> : null}
+          {r.fit_basis ? <><dt>{S.fitRead}</dt><dd>{S.fitFrom(r.fit_basis)}</dd></> : null}
           {a.timing ? <><dt>{S.timingCard}</dt><dd>{a.timing.tide_said} {a.timing.light_said}{a.timing.sources.length ? ` (${a.timing.sources.join(', ')})` : ''}</dd>
             <dt>{S.tidesRead}</dt><dd>{a.timing.tides}</dd></> : null}
           {a.timing?.bait ? <><dt>{S.baitCard}</dt><dd>{a.timing.bait.said}{a.timing.bait.sources.length ? ` (${a.timing.bait.sources.join(', ')})` : ''}</dd></> : null}

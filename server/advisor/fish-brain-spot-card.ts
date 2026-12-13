@@ -28,6 +28,12 @@ import {waterOf, type SpotWater} from './fish-brain-water.ts';
 import {marineOf, type SpotMarine} from './fish-brain-marine.ts';
 import {buoyOf, buoyReadAt, type SpotBuoy} from './fish-brain-buoy.ts';
 import {gaugeOf, gaugeReadAt, type SpotGauge} from './fish-brain-gauge.ts';
+import {cardDisagrees, type MonthTable} from './fish-brain-fit.ts';
+import fishingMonths from '../../catalog/advisor/fishing-months.json' with {type: 'json'};
+
+/** Wave 2 sf (AGE-2378): the reviewed RecFIN month table the public species guides read (pages/fishing-season.ts); every
+ *  answer's `fit` is its month's band for that fish, mode and district (fish-brain-fit.ts). */
+export const MONTH_TABLE = fishingMonths as unknown as MonthTable;
 
 /**
  * Wave 2 g (AGE-2378, WAVE2-PLAN.md slice g): the served replay's frozen, dated inputs (day, surf zone forecast issues,
@@ -109,7 +115,9 @@ export function useSpotReplay(files: SpotReplayFiles): void {
 
 export interface SpotCard {
   label: typeof SPOT_LABEL; recipe: string; frozen_day: string; issued_at: string; as_of: string; served_at: string; spots_as_of: string | null;
-  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet; how?: SpotHow; water?: SpotWater; marine?: SpotMarine; buoy?: SpotBuoy; gauge?: SpotGauge}[];
+  answers: {id: string; title: string; request: SpotRequest; result: SpotResult; changed?: string[]; season?: SpotSeason; timing?: SpotTiming; diet?: SpotDiet; how?: SpotHow; water?: SpotWater; marine?: SpotMarine; buoy?: SpotBuoy; gauge?: SpotGauge;
+    /** Wave 2 sf: the driver card's peak months point the other way from the answer's RecFIN month band (said, no vote). */
+    fit_card_disagrees?: true}[];
   /** Wave 2 (AGE-2378): every indexed public place the admin may ask about by id (names only, never a coordinate). */
   places: SpotPlace[];
 }
@@ -395,7 +403,9 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
     : {...p, request: corrected(p.request, set), changed: CORRECTABLE[p.request.mode].filter(f => Object.hasOwn(set, f))}) : SPOT_PRESETS;
   const asked = picked.map(p => { const season = seasonOf(p.request); return season ? {...p, season} : p; });
   const answers = asked.map(p => {
-    const result = evaluateSpot(p.request, {index: INDEX, day: DAY, rules, served_at: new Date(now).toISOString(), local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, access: ACCESS, habitat: HABITAT, cache: FISH_BRAIN_CACHE});
+    const result = evaluateSpot(p.request, {index: INDEX, day: DAY, rules, served_at: new Date(now).toISOString(), local_surf: DAY_SURF, beach_alerts: DAY_BEACH, entrance: ENTRANCE, bar: BAR_INPUT, bar_report: BAR_REPORT, harbor: HARBOR, launch_hours: LAUNCH_HOURS, mpa_take: MPA_TAKE, access: ACCESS, habitat: HABITAT, cache: FISH_BRAIN_CACHE, months: MONTH_TABLE});
+    // Wave 2 sf: the card's peak months and the RecFIN month band are the same kind of evidence: no second vote, only said.
+    const against = cardDisagrees(result.fit_basis, 'season' in p ? p.season.inside : null) ? {fit_card_disagrees: true as const} : {};
     const fish = SHORE_FISH.find(f => f.target === p.request.target);
     const timing = fish ? timingOf(p.request, result, cardFor(fish.card), TIDES, placePoint(p.request)) : null;
     const diet = dietOf(p.request);
@@ -404,7 +414,7 @@ export async function fishBrainSpotCard(db: D1Database | null | undefined, now: 
     const marine = marineFor(p.request);
     const buoy = buoyFor(p.request);
     const gauge = gaugeFor();
-    return {...p, result, ...(timing ? {timing} : {}), ...(diet ? {diet} : {}), ...(how ? {how} : {}), ...(water ? {water} : {}), ...(marine ? {marine} : {}), ...(buoy ? {buoy} : {}),
+    return {...p, result, ...against, ...(timing ? {timing} : {}), ...(diet ? {diet} : {}), ...(how ? {how} : {}), ...(water ? {water} : {}), ...(marine ? {marine} : {}), ...(buoy ? {buoy} : {}),
       ...(gauge ? {gauge} : {})};
   });
   return {label: SPOT_LABEL, recipe: SPOT_RECIPE, frozen_day: DAY.date, issued_at: DAY.issued_at, as_of: DAY.as_of ?? DAY.issued_at, served_at: new Date(now).toISOString(),
