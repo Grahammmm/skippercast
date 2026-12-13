@@ -117,7 +117,7 @@ test('FB05 week: "no forecast yet" differs from a poor fit and never reads as on
   assert.deepEqual([by[d1].state, by[d1].decision], ['call', 'skip'], 'a 1 kt gust limit: a poor fit');
   assert.deepEqual([by[d2].state, by[d3].state], ['no-forecast', 'no-forecast']);
   assert.match(by[d2].why, /^no forecast yet/);
-  assert.match(by[d3].why, /^no forecast yet for your free time: the frozen forecast day does not cover your trip/);
+  assert.match(by[d3].why, /^no forecast yet: the frozen forecast day does not cover your trip/);
   // A rejected covered day says nothing about the unknown ones: the headline names them and does not rule them out.
   assert.equal(r.headline.startsWith(`No forecast yet for your free time on ${d2}, ${d3} (unknown, not ruled out); no compatible window on your other free days: gusts reach`), true, r.headline);
   assert.doesNotMatch(r.headline, /this week/);
@@ -302,7 +302,7 @@ test('wave 2 wk: a date the local surf check does not reach yet is no forecast y
   assert.match(by[d1].why, /the local surf check reaches 60 ft, above your 50 ft limit/);
   for (const d of [d2, d3]) {
     assert.deepEqual([by[d].state, by[d].decision], ['no-forecast', 'no-call'], d);
-    assert.match(by[d].why, /^no forecast yet for your free time: the local surf check in force ends before your free time: not issued for it yet/);
+    assert.match(by[d].why, /^no forecast yet: the local surf check in force does not reach your free time yet$/);
   }
   assert.equal(r.headline, `No forecast yet for your free time on ${d2}, ${d3} (unknown, not ruled out); no compatible window on your other free days: the local surf check reaches 60 ft, above your 50 ft limit.`);
   // A check whose end is unknown (no `through`) fails closed as before: a missing check, cannot recommend, ruled out.
@@ -349,7 +349,7 @@ test('wave 2 wk: a pier date the NWS surf zone forecast does not reach yet is no
   const on = d => r.days.find(x => x.date === d);
   assert.notEqual(on(d1).state, 'no-forecast', on(d1).why);
   assert.deepEqual([on(d2).state, on(d2).decision], ['no-forecast', 'no-call'], on(d2).why);
-  assert.match(on(d2).why, /the NWS surf zone forecast in force ends before your free time: not issued for it yet/);
+  assert.match(on(d2).why, /^no forecast yet: the NWS surf zone forecast in force does not reach your free time yet$/);
   // Without its end the same forecast is a missing check on d2, as before.
   const {through: _t, ...blind} = srf['pismo-beach-pier'];
   const b = wk.weekWindow(pier, [d2], inputs({local_surf: {'pismo-beach-pier': blind}})).days.find(x => x.date === d2);

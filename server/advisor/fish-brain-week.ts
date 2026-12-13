@@ -124,7 +124,7 @@ export function weekWindow(trip: WeekTrip, days: readonly string[] | null, inp: 
     const result = evaluate({...req, date, available: {start: hhmm(start), end: req.available.end}} as SpotRequest,
       {index, day: dayOf(week, date)!, rules: inp.rules, local_surf: inp.local_surf, beach_alerts: inp.beach_alerts, entrance: inp.entrance, bar: inp.bar, bar_report: inp.bar_report, harbor: inp.harbor, launch_hours: inp.launch_hours, mpa_take: inp.mpa_take, access: inp.access, habitat: inp.habitat, search_cap: left, cache: inp.cache, ...(inp.months ? {months: inp.months} : {}), ...(inp.served_at ? {served_at: inp.served_at} : {})});
     left = Math.max(0, left - (result.search?.checked ?? 0));
-    if (result.decision === 'no-call') return day('no-forecast', `no forecast yet for your free time: ${result.reasons[0] ?? 'not covered'}`, result);
+    if (result.decision === 'no-call') return day('no-forecast', `no forecast yet: ${result.reasons[0] ?? 'not covered'}`, result);
     // FB04 ranks a hazard at one sector above another sector's missing hours: say when part of the free time is unknown.
     const hours = Object.values(points).flatMap(p => p.hours.map(h => +h.t.slice(11, 13) * 60 + +h.t.slice(14, 16)));
     const span = hours.length ? [Math.min(...hours), Math.max(...hours) + 60] as const : null;

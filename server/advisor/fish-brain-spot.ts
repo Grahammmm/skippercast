@@ -384,8 +384,8 @@ const checkedBy = (t: string | null | undefined, at: number) => { const x = t ? 
 const otherDay = (day: FrozenDay, req: SpotRequest) => req.date !== day.date ? `the frozen forecast day covers only ${day.date}` : null;
 const CLOSURES_UNCHECKED = 'the protected-area screen is missing or dated after the replay time';
 /** Wave 2 wk: a window wholly after the issued check's last hour (beyondCheck): no forecast yet, never a ruled-out window. */
-const SURF_NOT_YET = 'the local surf check in force ends before your free time: not issued for it yet';
-const SRF_NOT_YET = 'the NWS surf zone forecast in force ends before your free time: not issued for it yet';
+const SURF_NOT_YET = 'the local surf check in force does not reach your free time yet';
+const SRF_NOT_YET = 'the NWS surf zone forecast in force does not reach your free time yet';
 
 /** The day's hours a local interval [s, e) touches, or null when any of them is missing from the frozen day. */
 function hoursIn(day: FrozenDay, point: string, s: number, e: number): DayHour[] | null {
