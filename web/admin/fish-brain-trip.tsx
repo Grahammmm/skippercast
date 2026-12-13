@@ -7,6 +7,7 @@
 // today's call yet: the spot evaluator (FB04) reads them. Early, unproven.
 import {useEffect, useState} from 'preact/hooks';
 import {readTrip, tripFieldsFor, type PlaceList, type TripField} from '../../server/advisor/fish-brain-trip.ts';
+import {SeaToday, type RegionSea} from './fish-brain-sea.tsx';   // wave 2 rs: the sea where a boat leaves from, every area
 
 /** The door's FB03 catalog block (server/advisor/fish-brain-catalog.ts CatalogBlock), as far as this page reads it. */
 interface CatalogPlace {id: string; name: string; kind: string}
@@ -45,7 +46,7 @@ export const TRIP_COPY = {
 const C = TRIP_COPY;
 
 interface DoorRegion {id: string; name: string}
-type DoorRow = {region_id: string; region_name: string; catalog: CatalogBlock};
+type DoorRow = {region_id: string; region_name: string; catalog: CatalogBlock; sea?: RegionSea};
 type Choice = CatalogBlock['choices'][number];
 /** The FB01 card above, as far as this page reads it (web/admin/fish-brain.tsx FishBrainCard). */
 export interface PilotCard {port_name: string; rules: {species: string; today: string}[] | null}
@@ -135,6 +136,7 @@ export function TripControls({region: first, pilot}: {region: string; pilot: Pil
                 : trip.ready ? <p>{C.ready}</p> : null}
             </>
           ) : null}
+          {row?.sea ? <SeaToday sea={row.sea} mode={mode} modeLabel={m?.label} /> : null}
           {choice ? <SupportNote choice={choice} targetName={t?.name ?? choice.target} pilot={pilot} /> : null}
           {t ? (
             <>
