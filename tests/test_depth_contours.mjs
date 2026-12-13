@@ -562,7 +562,7 @@ test('only an explicit, complete pair of manifest entries and byte pins enables 
   }
 });
 
-async function pairedChart(t, {mobile = false, transform = d => d, pointer = p => new Response(textBytes(p)), blocked = false, full = true, now = () => Date.parse(TODAY), top = 298, edge = () => false, startFeet = false, answer} = {}) {
+async function pairedChart(t, {mobile = false, transform = d => d, pointer = p => new Response(textBytes(p)), blocked = false, full = true, now = () => Date.parse(TODAY), top = 298, edge = () => false, startFeet = false, answer, covers} = {}) {
   const {ptr, id, m, ft, pins} = paired();
   globalThis.location = {href: 'https://s.test/map?region=morro-bay'};
   configureStore({v2: true, storage: null}); syncFromURL(location.href);
@@ -572,22 +572,38 @@ async function pairedChart(t, {mobile = false, transform = d => d, pointer = p =
   const host = {dataset: {}, ownerDocument: doc, getBoundingClientRect: () => box(0, h)};
   let sheet = 587;
   doc.documentElement = {clientWidth: w, clientHeight: h};
-  doc.querySelector = selector => mobile && sheet === 587 && selector === '.app-sheet[data-detent="peek"]' ? {} : null;
+  const cover = {getBoundingClientRect: () => box(sheet, h)};
+  doc.querySelector = selector => mobile && (selector === '.app-sheet' || sheet === 587 && selector === '.app-sheet[data-detent="peek"]') ? cover : null;
   doc.querySelectorAll = () => ['app-top', 'app-sheet'].map((name, i) => ({
     matches: q => q.includes('.' + name), getBoundingClientRect: () => i ? box(sheet, h) : box(0, top),
   }));
   // The real chart is padded once. Raising a translated sheet changes neither its size nor its camera.
-  const listeners = new Map(), queries = [], calls = [], requests = [], e = {
+  const listeners = new Map(), queries = [], calls = [], requests = [], overlays = new Map(), e = {
     view: {busy: () => false, on(type, f) {
       if (!listeners.has(type)) listeners.set(type, new Set());
       listeners.get(type).add(f); return () => listeners.get(type).delete(f);
     }, project: () => ({x: 20, y: 10})},
     rendered(layer, area) {
+      for (const [name, set] of [['depth-reference-strokes', 'ft-v3'], ['depth-metre-strokes', 'm-v1']]) {
+        if (layer === name + '-' + DEPTH_LINE) return 0;
+        if (layer === name + '-' + DEPTH_LINE_INDEX) {
+          assert.ok(overlays.has(name));
+          return Number(covers ? covers(set, area) : set === 'ft-v3' ? !blocked : area[1][1] > 400);
+        }
+      }
       assert.ok([DEPTH_LINE, DEPTH_LINE_INDEX].includes(layer), layer);
       queries.push(area);
+      if (covers) return Number(layer === DEPTH_LINE_INDEX && covers(calls.at(-1).set, area));
       return layer === DEPTH_LINE_INDEX && (area[1][1] > 400 || area[0][1] < 282 || edge(area) || calls.at(-1)?.set === 'ft-v3' && !blocked) ? 1 : 0;
     },
-    setOverlay() {}, setData(key, data) { if (key === DEPTH_CONTOURS_SOURCE) calls.push(data); },
+    setOverlay(key, value) {
+      if (!value) { overlays.delete(key); return; }
+      // MapLibre consumes the initial data too. An opacity edit keeps the existing source.
+      if (key === 'depth-contours' && value.syncLineOpacity && !overlays.has(key))
+        calls.push(value.sources[DEPTH_CONTOURS_SOURCE].data);
+      overlays.set(key, value);
+    },
+    setData(key, data) { if (key === DEPTH_CONTOURS_SOURCE) calls.push(data); },
   };
   const reference = contourReferenceOf(pins, refFiles);
   publishedChartFiles.value = startFeet === 'unknown' ? {region: id, files: null}
@@ -613,8 +629,132 @@ async function pairedChart(t, {mobile = false, transform = d => d, pointer = p =
   const detent = top => { sheet = top; doc.dispatchEvent(new Event('transitionend')); };
   t.after(() => { layer.destroy(); publishedChartFiles.value = null; camera.value = null; });
   await settle(() => ['drawn', 'failed'].includes(contourState.value.status));
-  return {layer, m, ft, requests, calls, queries, event, detent, settle};
+  return {layer, m, ft, requests, calls, queries, event, detent, settle, overlays, cover, engine: e};
 }
+
+test('an actual vertical sheet transition can prepare the destination before its first moving frame', async t => {
+  const {event, detent, requests, settle, cover, engine} = await pairedChart(t, {mobile: true});
+  let painted = 0;
+  engine.redraw = () => { painted++; };
+  event('idle'); await settle(() => requests.length === 4); await flush(); event('idle');
+  const prior = ['KeyframeEffect', 'DOMMatrixReadOnly', 'getComputedStyle'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => {
+    for (const [name, prop] of prior) {
+      if (prop) Object.defineProperty(globalThis, name, prop); else delete globalThis[name];
+    }
+  });
+  globalThis.KeyframeEffect = class {
+    target = cover;
+    getKeyframes() { return [{transform: 'translateY(282px)'}]; }
+  };
+  globalThis.DOMMatrixReadOnly = class { is2D = true; a = 1; d = 1; f = 504; };
+  globalThis.getComputedStyle = () => ({transform: 'matrix(1, 0, 0, 1, 0, 504)'});
+  const motion = {playState: 'running', transitionProperty: 'opacity', effect: new KeyframeEffect()};
+  cover.getAnimations = () => [motion];
+  detent(587); assert.equal(contourState.value.set, 'm-v1', 'an unrelated animation cannot select a chart');
+  motion.transitionProperty = 'transform';
+  detent(587); await flush();
+  assert.equal(contourState.value.set, 'ft-v3');
+  assert.equal(painted, 0, 'let the sheet and ordinary map frame run together');
+  motion.playState = 'finished';
+  detent(365); event('idle'); detent(587); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  detent(365); await flush();
+  assert.equal(painted, 1, 'an immediate change must paint before the next frame');
+  detent(587); event('idle'); detent(365); event('movestart'); await flush();
+  assert.equal(painted, 1, 'movement cancels a pending redraw');
+});
+
+test('Morro has exactly one visible pair of strokes during the first paint and a second opening', async t => {
+  const {event, detent, settle, requests, overlays, calls} = await pairedChart(t, {mobile: true});
+  const standby = 'depth-reference-strokes';
+  const check = (id, on) => {
+    const overlay = overlays.get(id);
+    const strokes = overlay.layers.filter(l => [DEPTH_LINE, DEPTH_LINE_INDEX].some(k => l.id.endsWith(k)));
+    assert.equal(strokes.length, 2);
+    const edits = overlay.themePaint(sentinel);
+    for (const l of strokes) {
+      assert.equal(l.paint['line-opacity'] !== 0, on);
+      assert.deepEqual(edits.find(v => v.layer === l.id && v.property === 'line-opacity').value, l.paint['line-opacity']);
+    }
+    if (id === standby) {
+      assert.equal(overlay.layers.length, 2, 'no extra hit, label, survey edge or fill');
+      assert.equal(overlay.sources[standby].data.set, 'ft-v3');
+      if (on) assert.deepEqual(overlay.sources[standby].data.features, calls.at(-1).features);
+    }
+  };
+  event('idle'); await settle(() => requests.length === 4); await flush();
+  assert.ok(overlays.has(standby), 'prepare the checked strokes while the metre chart still covers the opening');
+  for (let i = 0; i < 2; i++) {
+    check(standby, false); check('depth-contours', true);
+    detent(365);
+    assert.equal(contourState.value.set, 'ft-v3');
+    check(standby, true); check('depth-contours', false);
+    event('idle');
+    check(standby, false); check('depth-contours', true);
+    detent(587);
+    assert.equal(contourState.value.set, 'm-v1');
+    event('idle');
+  }
+  assert.equal(requests.length, 4);
+  const saved = layers.value;
+  t.after(() => { layers.value = saved; });
+  detent(365); layers.value = [...saved, 'lines-off']; event('idle');
+  assert.equal(overlays.size, 0, 'a late idle cannot bring either set back');
+});
+
+test('an unchecked response cannot prepare strokes after the layer closes', async t => {
+  const delayed = Promise.withResolvers();
+  const {event, requests, settle, overlays, layer} = await pairedChart(t, {mobile: true,
+    transform: async (data, ref) => { if (ref) await delayed.promise; return data; }});
+  event('idle'); await settle(() => requests.includes(REFERENCE_FILES[0]));
+  assert.deepEqual([...overlays.keys()], ['depth-contours']);
+  layer.destroy(); delayed.resolve(); await flush();
+  assert.equal(overlays.has('depth-reference-strokes'), false);
+});
+
+test('lowering Layers at Monterey’s 280 ft and Humboldt’s 300 ft positions never unloads the visible chart', async t => {
+  const {calls, event, detent, requests, settle} = await pairedChart(t, {mobile: true,
+    covers: set => set === 'ft-v3'});
+  event('idle');
+  await settle(() => contourState.value.set === 'ft-v3');
+  event('idle');
+  detent(365);
+  // Re-enable while raised. Any measurement of the original opening is gone.
+  const saved = layers.value;
+  t.after(() => { layers.value = saved; });
+  layers.value = [...saved, 'lines-off']; layers.value = saved;
+  event('idle'); await settle(() => contourState.value.set === 'ft-v3'); event('idle');
+  const n = calls.length;
+  for (const edge of [424, 571, 586, 587, 611]) {
+    detent(edge);
+    assert.equal(contourState.value.set, 'ft-v3', 'the reference still paints the chart');
+    event('idle');
+  }
+  assert.equal(calls.length, n, 'no extra trip to the renderer or gap in the labels');
+  assert.equal(requests.length, 4);
+});
+
+test('Point Arena restores metres once when both charts miss and can lower back to feet', async t => {
+  const {calls, event, detent, settle} = await pairedChart(t, {mobile: true,
+    covers: (set, area) => set === 'ft-v3' && area[1][1] >= 380});
+  event('idle'); await settle(() => contourState.value.set === 'ft-v3'); event('idle');
+  for (const edge of [379, 371, 365]) { detent(edge); event('idle'); event('idle'); }
+  assert.deepEqual(calls.map(c => c.set), ['m-v1', 'ft-v3', 'm-v1']);
+  for (const edge of [432, 586, 587]) { detent(edge); event('idle'); }
+  assert.deepEqual(calls.map(c => c.set), ['m-v1', 'ft-v3', 'm-v1', 'ft-v3']);
+});
+
+test('an interrupted switch cannot leave the main chart transparent after its zoom tier changes', async t => {
+  const {event, detent, requests, settle, overlays} = await pairedChart(t, {mobile: true});
+  event('idle'); await settle(() => requests.length === 4); await flush(); event('idle');
+  detent(365); event('idle');
+  detent(587);
+  camera.value = {...camera.value, zoom: 16.75};
+  event('idle');
+  const lines = overlays.get('depth-contours').layers.filter(l => [DEPTH_LINE, DEPTH_LINE_INDEX].includes(l.id));
+  assert.ok(lines.length === 2 && lines.every(l => l.paint['line-opacity'] !== 0));
+});
 
 test('after startup recovery Retry region details keeps a raised chart through a fresh pointer check', async t => {
   const {ptr, id, m, ft, pins} = paired();

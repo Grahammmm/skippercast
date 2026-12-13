@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lead-only Central region release operator; read-only unless --apply is given."""
+"""Lead-only regional release operator. Read-only unless --apply is given."""
 from __future__ import annotations
 
 import argparse
@@ -131,18 +131,25 @@ def pull(args):
 
 def preview(args, pointer_bytes, pointer):
     facts = stage_regions.read(args.region, ROOT)
-    if facts is None or facts.group != 'central':
+    morro = args.region == 'morro-bay'
+    if morro:
+        require(facts == stage_regions.StageRegion('morro', 'fit-whole-line', False),
+                'need the dedicated Morro preview declaration')
+    elif facts is None or facts.group != 'central':
         raise Refusal('need a declared Central preview region')
+    site = 'Morro' if morro else 'Central'
+    workflow = 'stage-preview.yml' if morro else 'central-stage-preview.yml'
     run_path = f'{API}/actions/runs/{args.preview_run}'
     run = gh('api', run_path)
     require((run['event'], run['path'], run['head_branch'], run['conclusion']) == (
-        'workflow_dispatch', '.github/workflows/central-stage-preview.yml', 'main', 'success'),
-        'need a successful Central preview dispatched from main')
+        'workflow_dispatch', f'.github/workflows/{workflow}', 'main', 'success'),
+        f'need a successful {site} preview dispatched from main')
     artifacts = gh('api', f'{run_path}/artifacts')['artifacts']
     suffix = f'{args.region}-{args.head}'
-    regional, legacy = f'central-region-preview-{suffix}', f'central-stage-preview-{suffix}'
-    matches = [item for item in artifacts if item['name'] in (regional, legacy)]
-    require(len(matches) == 1 and not matches[0]['expired'],
+    legacy = f'central-stage-preview-{suffix}'
+    names = {f'morro-stage-preview-{args.head}'} if morro else {f'central-region-preview-{suffix}', legacy}
+    matches = [item for item in artifacts if item['name'] in names]
+    require(len(matches) == 1 and matches[0]['expired'] is False,
             'preview receipt does not bind this region and full candidate')
     # Preserve current custody and R8 bindings for old runs, not a fallback on read failure.
     worker, _ = stage_regions.stage_target(args.region, facts)
@@ -151,7 +158,7 @@ def preview(args, pointer_bytes, pointer):
     def current():
         return json.loads(served(origin, 'deploy.json'))['commit'] == args.head
 
-    require(current(), 'Central no longer serves this candidate')
+    require(current(), f'{site} no longer serves this candidate')
     require(served(origin, f'catalog/relief/{args.region}.json') == pointer_bytes, 'served preview pointer differs')
     prefix = f'regions/{args.region}/'
 
@@ -161,12 +168,15 @@ def preview(args, pointer_bytes, pointer):
         return data
 
     try:
-        previous_chart.readback_charts(args.region, package.decode_document(checked('region.json')), pointer, checked)
+        index = package.decode_document(checked('region.json'))
+        if morro:
+            require('contour_reference' in index, 'Morro replacement must retain the previous chart')
+        previous_chart.readback_charts(args.region, index, pointer, checked)
     except Refusal:
         raise
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Refusal('invalid preview chart offer') from exc
-    require(current(), 'Central changed during preview readback')
+    require(current(), f'{site} changed during preview readback')
     return origin
 
 
@@ -515,8 +525,9 @@ def release_note(args, task_id, run_id, verdict):
 
 
 def receipt(args, tag, task_id, run_id, count):
+    site = 'Morro' if args.region == 'morro-bay' else 'Central'
     return (f'Relief transport verified at `{args.head}`: {WEB}/releases/tag/{tag}\n\n'
-            f'R8 `{task_id}` run `{run_id}`; Central preview run `{args.preview_run}`; '
+            f'R8 `{task_id}` run `{run_id}`; {site} preview run `{args.preview_run}`; '
             f'{count} assets match the reviewed draft by name, byte count and SHA-256. '
             'Transport is not a production deployment.')
 

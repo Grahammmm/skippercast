@@ -67,7 +67,8 @@ export function freezeWeek({intelText, dailyText, root = ROOT, systemsText = nul
       + (rest.ecmwf ? ` ECMWF: ecmwf is the same feed's ECMWF IFS wind and gust (run ${rest.ecmwf.wind?.run ?? 'none'}) and WAM wave height (run ${rest.ecmwf.waves?.run ?? 'none'}) on each hour, as in freezeDay.` : '')
       + (rest.rules_watch && rest.rules_watch.status !== 'missing' ? ' Rules watch: rules_watch is the daily feed\'s watch of CDFW\'s In-season changes page, as in freezeDay.' : '')
       + (rest.groundfish_watch && rest.groundfish_watch.status !== 'missing' ? ' Groundfish watch: groundfish_watch is the daily feed\'s watch of CDFW\'s Groundfish Summary page, as in freezeDay.' : '')
-      + (Array.isArray(rest.mpa_watch) && rest.mpa_watch.some(w => w.status !== 'missing') ? ' Protected-area watch: mpa_watch is the daily feed\'s watches of CDFW\'s protected-area pages, as in freezeDay.' : ''),
+      + (Array.isArray(rest.mpa_watch) && rest.mpa_watch.some(w => w.status !== 'missing') ? ' Protected-area watch: mpa_watch is the daily feed\'s watches of CDFW\'s protected-area pages, as in freezeDay.' : '')
+      + (Array.isArray(rest.book_watch) && rest.book_watch.some(w => w.status !== 'missing') ? ' Booklet watch: book_watch is the daily feed\'s watches of CDFW\'s ocean sport fishing booklet and General ocean fishing rules page, as in freezeDay.' : ''),
     dates,
   };
 }
