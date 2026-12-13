@@ -74,6 +74,11 @@
 // owner's page): a fishing ban on the listed approach, a closure, every listed approach closed or a seasonal closure in
 // force stops a shore or pier answer (cannot-recommend); posted hours keep the search inside them. Records only restrict,
 // so they apply whatever the replay time; one the evaluator cannot read stops the answer. Each is named with its source.
+//
+// Wave 2 sf (AGE-2378): `fit` is the month's seasonal band for the trip's fish, mode and CRFS district from the reviewed
+// RecFIN month table (fish-brain-fit.ts), when the input carries it; `fit_basis` says what it was read from. It never
+// gates: no decision, reason or window reads it. Without the table, or for a fish with no row, fit stays 'insufficient
+// evidence'.
 import {revisionOf, type ExposureCache} from './fish-brain-cache.ts';
 import {crossing, type BarCrossing, type BarInput} from './fish-brain-bar.ts';
 import {reportGate, reportLine, type BarReportInput} from './fish-brain-bar-report.ts';
@@ -83,6 +88,7 @@ import type {FrozenSst} from './fish-brain-water.ts';
 import type {FrozenCwf} from './fish-brain-marine.ts';
 import type {FrozenBuoys} from './fish-brain-buoy.ts';
 import {groundfishWatchOf, mpaWatchesOf, rulesWatchOf, type FrozenRulesWatch, type RulesWatch} from './fish-brain-rules-watch.ts';
+import {seasonalFit, type FitBand, type MonthTable, type SeasonalFit} from './fish-brain-fit.ts';
 
 export const SPOT_LABEL = 'early, unproven' as const;
 export const SPOT_RECIPE = 'fb04-spot-v1';
@@ -287,6 +293,9 @@ export interface SpotInputs {
   search_cap?: number;
   /** FB06 PR-C: the neutral exposure cache (absent: compute every exposure). Never holds a gate, a request or a result. */
   cache?: ExposureCache;
+  /** Wave 2 sf: the reviewed RecFIN month table (catalog/advisor/fishing-months.json). Absent: every fit stays
+   *  'insufficient evidence', as before. */
+  months?: MonthTable;
 }
 
 export interface PartExposure {kind: string; ft: number; period_s: number | null; from_deg: number; incidence: number; fan: string; exposure: string}
@@ -299,7 +308,10 @@ export interface SpotResult {
   decision: SpotDecision; instruction: string; reasons: string[];
   window: {start: string; end: string; return_by?: string} | null;
   where: {area: string; sector?: string; launch?: string} | null;
-  fit: 'insufficient evidence'; evidence: 'limited' | 'insufficient';
+  fit: FitBand | 'insufficient evidence'; evidence: 'limited' | 'insufficient';
+  /** Wave 2 sf: what `fit` was read from (the RecFIN month rank for this fish, mode and district), when the month table
+   *  is wired and the fish has a row key; with `band` null the fit stays 'insufficient evidence'. Never a gate. */
+  fit_basis?: SeasonalFit;
   data_age_h: number | null;
   /** Wave 2 hr: when later than `as_of`, the time the wind and gust limits were evaluated as of: the day's HRRR retrieval
    *  (FrozenDay.wind_as_of). Every other gate stays as of `as_of`. Pier, boat and kayak answers only. */
@@ -689,8 +701,11 @@ function base(req: SpotRequest, inp: SpotInputs) {
   const runs = [inp.day.models.wind.run, inp.day.models.waves.run].map(x => Date.parse(x));
   // Wave 2 hr: the wind limits' own evaluation time (pier, boat, kayak), shown beside as_of when it is later.
   const windAt = windAsOfOf(inp), wind = req.mode !== 'shore' && windAt !== asOf ? {wind_as_of: windAt} : {};
+  // Wave 2 sf: the month's seasonal band for this fish, mode and district, when the month table is wired; it never gates.
+  const basis = inp.months ? seasonalFit(req, inp.months) : null;
   return {asOf, at, windAt: Date.parse(windAt), common: {label: SPOT_LABEL, recipe: SPOT_RECIPE, mode: req.mode, date: req.date, as_of: asOf, ...wind, target: req.target,
-    fit: 'insufficient evidence' as const, data_age_h: runs.every(Number.isFinite) ? r1((at - Math.min(...runs)) / 3600_000) : null}};
+    fit: basis?.band ?? 'insufficient evidence' as const, ...(basis ? {fit_basis: basis} : {}),
+    data_age_h: runs.every(Number.isFinite) ? r1((at - Math.min(...runs)) / 3600_000) : null}};
 }
 function dataOf(inp: SpotInputs, species: readonly string[], place: string | null, role: string, rulesChecked: string | null, surf: LocalSurf | null, beach: BeachAlertCheck | null = null, bar: BarInput | null = null,
   report: BarReportInput | null = null) {
