@@ -68,7 +68,7 @@ test('Fish Brain FB01: signed out or not an admin, the API and the page reveal n
 // Fish Brain FB02 (AGE-2058): the data door answers only the signed-in admin, never shared-cacheable; signed out or not an
 // admin it reveals no region field. The admin reads the 21 regions and San Diego's coarse row on its own feed (an indexed
 // preview since 2026-12-09, AGE-1668).
-const DOOR_FIELDS = /region_id|precision|feed_region|missing|fb02-door|san-diego|fb03-catalog|pilot-call|seasonal-card|lingcod/;
+const DOOR_FIELDS = /region_id|precision|feed_region|missing|fb02-door|san-diego|fb03-catalog|pilot-call|seasonal-card|lingcod|RecFIN|month_of/;
 test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse inputs to the admin only, private and no-store', {skip: sqliteUnavailable || false}, async () => {
   const db = setup();
   for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
@@ -85,7 +85,7 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   const {version, label, regions, catalog} = JSON.parse(list.text);
   assert.deepEqual([version, label, regions.length], ['fb02-door-v1', 'early, unproven', 21]);
   // FB03 (AGE-2152): the list names the catalog's thirteen targets and six modes.
-  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v5', 18, 6]);
+  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v6', 18, 6]);
   const sd = await get(db, '/api/admin/fish-brain/door?region=san-diego', {owner: ADMIN});
   assert.equal(sd.cache, 'private, no-store');
   const row = JSON.parse(sd.text);
@@ -102,6 +102,12 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
     ['san-diego', 'South', 18, 6, 108, 0]);
   assert.ok(row.catalog.targets.find(t => t.id === 'surfperch').drivers.find(d => d.id === 'habitat').as_of);
   assert.ok(row.catalog.modes.find(m => m.id === 'spear').missing.some(m => m.id === 'visibility'));
+  // Wave 2 rf (AGE-2378): each supported choice carries the door date's RecFIN month band for the region (advice only).
+  assert.equal(row.catalog.month_of, row.date);
+  const yt = row.catalog.choices.find(c => c.target === 'yellowtail' && c.mode === 'private_boat');
+  assert.equal(yt.support, 'seasonal-card');
+  assert.match(yt.fit.said, /for Yellowtail caught from South private and rental boats, the district where boats from San Diego land/);
+  assert.ok(row.catalog.choices.every(c => !!c.fit === (c.support !== 'insufficient-evidence')));
   const mb = JSON.parse((await get(db, '/api/admin/fish-brain/door?region=morro-bay', {owner: ADMIN})).text);
   assert.deepEqual(mb.catalog.choices.filter(c => c.support === 'pilot-call').map(c => c.target).sort(), ['lingcod', 'rockfish']);
   // FB03 trip controls: the public places a trip can start from, by name, never a coordinate; San Diego has no reviewed launch.

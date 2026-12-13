@@ -184,7 +184,7 @@ export function adminRoutes(deps: AdminDeps = {}): Hono<AppEnv> {
     const door = region ? await fishBrainDoor(region, {...fishBrainDeps, db: c.env.DB ?? null, nearshore: true, ocean: true}) : null;
     const response = !region ? json({version: FISH_BRAIN_DOOR_VERSION, label: DOOR_LABEL, as_of: new Date(fishBrainDeps.now()).toISOString(), regions: doorRegions(),
       catalog: {version: FISH_BRAIN_CATALOG_VERSION, targets: CATALOG_TARGETS.map(t => t.id), modes: CATALOG_MODES.map(m => m.id)}})
-      : door ? json({...door, catalog: catalogFor(door.region_id)}) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
+      : door ? json({...door, catalog: catalogFor(door.region_id, door.date)}) : json({error: 'unknown region', regions: doorRegions().map(r => r.id)}, 400);
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex');
     return response;
