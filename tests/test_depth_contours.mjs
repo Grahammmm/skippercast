@@ -1662,7 +1662,8 @@ test('covering the only long reference line restores metres even if a prior flec
 
 for (const [metres, feet, choice] of [
   [2, 9.9, 'm-v1'], [2, 10, 'ft-v3'], [8, 15.9, 'm-v1'], [8, 16, 'ft-v3'],
-  [10, 19.9, 'm-v1'], [10, 20, 'ft-v3'], [10, 90, 'ft-v3'],
+  [10, 20, 'm-v1'], [10, 39.9, 'm-v1'], [10, 40, 'ft-v3'], [10, 90, 'ft-v3'],
+  [14.5, 29.6, 'm-v1'], [13.4, 83, 'ft-v3'],
   [15.9, 90, 'ft-v3'], [16, 90, 'm-v1'],
   [undefined, 90, 'm-v1'], [1, undefined, 'm-v1'],
 ]) test(`compare visible spans only when both checked charts are ready (${metres}, ${feet})`, async t => {

@@ -193,13 +193,14 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   // Compare settled, already checked forms only. A cropped loop can break
   // into flecks even when it spans the text alone. Keep metres once any
   // run reaches the smallest label height including its halo (16 CSS px).
-  // For smaller runs require at least a text height and twice the span
-  // from the prior chart. Never request a chart for this comparison.
+  // Below the text height require a prior run at least that tall and twice
+  // as long. Once text fits, nearby short lines can read as a group. Only
+  // switch for a fourfold gain. Never request a chart for this comparison.
   function clearerPrior(area: Rect): boolean {
     if (!span || !cache || !current(cache)) return false;
     const size = span('metres', centres(area), labelHeight, panels);
     if (size === undefined || size >= labelHeight) return false;
-    const need = Math.max(textHeight, 2 * size);
+    const need = size < textHeight ? Math.max(textHeight, 2 * size) : 4 * size;
     return (span('feet', area, need, panels) ?? 0) >= need;
   }
   const preferPrior = (area: Rect) => prepared('metres', centres(area)) === false || clearerPrior(area);
