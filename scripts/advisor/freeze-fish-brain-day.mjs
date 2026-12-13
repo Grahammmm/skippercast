@@ -417,6 +417,8 @@ export function buoysOf(daily) {
 export const RULES_PAGE_SOURCE = 'rules-inseason';
 /** Wave 2 gw: the daily feed source that watches CDFW's Groundfish Summary page. */
 export const GROUNDFISH_PAGE_SOURCE = 'rules-groundfish';
+/** Wave 2 mw: the daily feed sources that watch CDFW's protected-area pages (server/advisor/fish-brain-rules-watch.ts MPA_PAGES). */
+export const MPA_PAGE_SOURCES = Object.freeze(['mpa-buchon', 'mpa-cambria']);
 
 /**
  * Wave 2 rw (AGE-2378): the daily feed's watch of CDFW's In-season changes page (a page watch: the status, retrieval and
@@ -548,6 +550,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
   }
   const buoys = buoysOf(daily);
   const rulesWatch = rulesPageOf(daily), groundfishWatch = rulesPageOf(daily, GROUNDFISH_PAGE_SOURCE);
+  const mpaWatch = MPA_PAGE_SOURCES.map(s => rulesPageOf(daily, s));
   // The replay time: the latest of the forecast issue and every check the day carries, so no check is from its future.
   // Wave 2 wt: the advice-only SST retrieval does not count, so it never moves the evaluator's boundary (MPA definition
   // reviews, alert and surf checks); waterOf shows a retrieval after the as-of as an unknown instead. Wave 2 cw: nor does
@@ -576,7 +579,8 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
       + (ecmwf ? ` ECMWF: ecmwf is the same intelligence feed's ECMWF IFS 0.25 degree wind and gust (run ${ecmwf.wind?.run ?? 'none'}) and ECMWF WAM wave height (run ${ecmwf.waves?.run ?? 'none'}) at the hour, at the 0.25 degree cells the feed returned for ${Object.keys(ecmwf.points).join(', ')} (ecmwf.points); null where a model has no value. The second opinion the app's comfort rating reads; a model forecast, not an observation. It never moves as_of; each point keeps the generation time of the feed its values came in (ecmwf.points[].retrieved_at: this feed's, or the --near feed's for the nearer points), and the limits read a point's values only when evaluated as of that time or later.` : '')
       + (buoys ? ` Wave buoys: buoys is the daily feed's CDIP real-time wave buoy records (${buoys.stations.map(s => `${s.name}, CDIP ${s.cdip}`).join('; ')}) as published: significant height in ft, peak period and peak direction FROM; position, depth and exposure from each buoy's NDBC station page. Measurements before the day, not a forecast; advice only, and its retrieval never moves as_of.` : '')
       + (rulesWatch.status !== 'missing' ? ` Rules watch: rules_watch is the daily feed's watch of CDFW's In-season changes page (${RULES_PAGE_SOURCE}: status, retrieval and the hash of its text and links), not a reading of the page; open rules reach go only while that hash is the pinned one, and its retrieval never moves as_of.` : '')
-      + (groundfishWatch.status !== 'missing' ? ` Groundfish watch: groundfish_watch is the daily feed's watch of CDFW's Groundfish Summary page (${GROUNDFISH_PAGE_SOURCE}), kept the same way; a groundfish answer reaches go only while that hash is the pinned one, and its retrieval never moves as_of.` : ''),
+      + (groundfishWatch.status !== 'missing' ? ` Groundfish watch: groundfish_watch is the daily feed's watch of CDFW's Groundfish Summary page (${GROUNDFISH_PAGE_SOURCE}), kept the same way; a groundfish answer reaches go only while that hash is the pinned one, and its retrieval never moves as_of.` : '')
+      + (mpaWatch.some(w => w.status !== 'missing') ? ` Protected-area watch: mpa_watch is the daily feed's watches of CDFW's protected-area pages (${MPA_PAGE_SOURCES.join(', ')}), kept the same way, one per page; a shore or pier answer at a place the closure screen found in or next to one of a page's areas reaches go only while that page's hash is the pinned one, and their retrieval never moves as_of.` : ''),
     sources: {
       intelligence: {path: `feeds/regions/${intel.region_id}/intelligence.json`, generated_at: intel.generated_at, sha256: sha(intelText)},
       daily: {path: `feeds/regions/${intel.region_id}/daily.json`, generated_at: daily.generated_at, sha256: sha(dailyText)},
@@ -598,6 +602,7 @@ export function freezeDay({intelText, dailyText, date, root = ROOT, systemsText 
     ...(buoys ? {buoys} : {}),
     rules_watch: rulesWatch,
     groundfish_watch: groundfishWatch,
+    mpa_watch: mpaWatch,
   };
 }
 
@@ -623,5 +628,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(day.ecmwf ? `  ecmwf: IFS run ${day.ecmwf.wind?.run ?? 'none'}, WAM run ${day.ecmwf.waves?.run ?? 'none'} at ${Object.keys(day.ecmwf.points).join(', ')}` : '  ecmwf: none in the intelligence feed');
   console.log(`  rules_watch: ${day.rules_watch.status} ${day.rules_watch.retrieved_at} ${String(day.rules_watch.content_sha256).slice(0, 12)}`);
   console.log(`  groundfish_watch: ${day.groundfish_watch.status} ${day.groundfish_watch.retrieved_at} ${String(day.groundfish_watch.content_sha256).slice(0, 12)}`);
+  for (const w of day.mpa_watch) console.log(`  mpa_watch ${w.id}: ${w.status} ${w.retrieved_at} ${String(w.content_sha256).slice(0, 12)}`);
   console.log(day.buoys ? `  buoys: ${day.buoys.stations.map(s => `${s.wmo} ${s.obs.length} records to ${s.obs.at(-1).t}`).join('; ')}` : '  buoys: none in the daily feed');
 }
