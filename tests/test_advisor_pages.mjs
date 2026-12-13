@@ -615,7 +615,8 @@ dbTest('species previews only mention catches that readers can see, with a local
         assert.ok(body.includes(`<meta property="og:description" content="${desc}">`));
         assert.equal(ld.name, title);
         assert.equal(ld.description, desc);
-        return {body, summary: title + ' ' + desc};
+        assert.ok(desc.length <= 155, `${key} ${lang} ${desc.length}: ${desc}`);
+        return {body, desc, summary: title + ' ' + desc};
       };
       const recent = /recent catches|capturas recientes/i;
       const noRules = await preview('albacore');
@@ -624,6 +625,8 @@ dbTest('species previews only mention catches that readers can see, with a local
       assert.match(noRules.body, /href="https:\/\/wildlife\.ca\.gov\/OceanSportfishMap"/);
       const report = await preview('lingcod');
       assert.match(report.summary, recent);
+      assert.match(report.desc, lang === 'es' ? /^El lingcod es un depredador[^.]*… Consulta las reglas/ : /^Lingcod are a long-bodied reef predator[^.]*… (?:Check|Find)/,
+        'the longest pointer still follows the guide sentence');
       assert.match(report.body, /href="\/ports\/morro-bay/);
       const review = await preview('rockfish');
       assert.match(review.summary, recent);
@@ -765,7 +768,8 @@ dbTest('the species page: names, cues and look-alikes, the rules card at #rules 
   noCache();
   const {db} = seed();
   const ling = await (await get('/species/lingcod', {...ON, DB: db})).text(), text = visible(ling);
-  assert.match(text, /English: Lingcod · Spanish: Lingcod/);
+  assert.doesNotMatch(text, /English: Lingcod|Spanish: Lingcod/, 'one name in both languages is not repeated');
+  assert.match(visible(await (await get('/species/rockfish', {...ON, DB: db})).text()), /English: Rockfish · Spanish: Rocotes/);
   assert.match(text, /huge head and mouth with large, sharp teeth/);
   assert.match(ling, /<a href="\/species\/cabezon">Cabezon<\/a>/);
   assert.match(ling, /<section class="adv-card" id="rules"/);

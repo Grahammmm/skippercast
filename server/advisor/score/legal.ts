@@ -107,6 +107,36 @@ export function appliesTo(row: Pick<Rule, 'area_notes'>, mode: RuleMode): boolea
 }
 
 /**
+ * Wave 2 ln: the 2026 table files the shared groundfish season rows (the boat closure, the boat season, the shore and dive
+ * rows) under rockfish only, and their label names the other fish they bind ("Rockfish, lingcod, cabezon, greenlings",
+ * "Shelf/slope rockfish and lingcod (offshore only)", "Rockfish, Cabezon, Greenling (RCG) complex"). The fish below have one
+ * statewide row of their own with no season, so without these rows a boat lingcod read open through the central Jan-Mar
+ * closure. A host-key row binds the fish only when its label names it as a word.
+ */
+export const NAMED_IN_LABEL: Readonly<Record<string, {host: string; name: RegExp}>> = Object.freeze({
+  lingcod: {host: 'rockfish', name: /\blingcod\b/i},
+  cabezon: {host: 'rockfish', name: /\bcabezon\b/i},
+  'kelp-greenling': {host: 'rockfish', name: /\bgreenlings?\b/i},
+});
+
+/** Whether a row is one of the species' own rules: its own key, or a host row whose label names it (NAMED_IN_LABEL). A
+ *  parent group's row (applies_as 'group') never is. */
+export function bindsSpecies(row: Pick<Rule, 'species_key' | 'species_label' | 'applies_as'>, species: string): boolean {
+  if (row.applies_as !== 'species') return false;
+  if (row.species_key === species) return true;
+  const named = NAMED_IN_LABEL[species];
+  return !!named && row.species_key === named.host && named.name.test(row.species_label ?? '');
+}
+
+/**
+ * Wave 2 ar (AGE-2378): a row the table marks as a sub-rule of another rule. Its bounds are when a different limit applies,
+ * not a season: the 2026 table's southern white seabass row is the spring 1-fish limit (03-15 to 06-15, "Seasonal sub-rule of
+ * the statewide 3-fish rule"), with no statewide row beside it for that area, so read as a season it said closed the rest of
+ * the year.
+ */
+export const isSubRule = (row: Pick<Rule, 'area_notes'>): boolean => /\bsub-rule\b/i.test(row.area_notes ?? '');
+
+/**
  * The Fish Brain spot and week rules gate (wave 2, AGE-2378): every one of the species' own rows, not the first by label.
  * The table can hold several rows under one key (surfperch: family, redtail and shiner rows; rockfish: closures, gear and
  * mode rows), and lookupRules orders them by label, so the first is not the season row. A day is open only when the species
@@ -116,13 +146,18 @@ export function appliesTo(row: Pick<Rule, 'area_notes'>, mode: RuleMode): boolea
  * Wave 2 rm: with a way of fishing, a row whose area notes name only other ways ("Mode: boat.") is not that angler's rule,
  * so a shore trip in the central boat closure reads the shore rows alone. A row with no mode, "Mode: all", or a word
  * the gate does not know still applies.
+ * Wave 2 ln: the species' own rows include a host row whose label names it (bindsSpecies), when the reader passed one
+ * (lookupGateRules). Adding a row never makes a day open that was not: open needs every row open.
+ * Wave 2 ar: a sub-rule row (isSubRule) never decides a day alone. Outside its window it does not apply; a day with no other
+ * row reads double-check, never open or closed.
  */
 export function everyRowLegal(rules: readonly Rule[], species: string, dates: readonly string[], mode?: RuleMode): SpeciesLegal {
-  const rows = rules.filter(r => r.species_key === species && r.applies_as === 'species' && (!mode || appliesTo(r, mode)));
+  const rows = rules.filter(r => bindsSpecies(r, species) && (!mode || appliesTo(r, mode)));
   const closed: string[] = [], double_check: string[] = [];
   for (const date of dates) {
-    const seen = new Set(rows.map(row => dayStatus(row, date)));
-    const status: DayStatus = seen.size === 1 ? [...seen][0]! : 'double_check';
+    const live = rows.filter(row => !isSubRule(row) || inSeason(row.season_open, row.season_close, date) !== false);
+    const seen = new Set(live.map(row => dayStatus(row, date)));
+    const status: DayStatus = seen.size === 1 && live.some(row => !isSubRule(row)) ? [...seen][0]! : 'double_check';
     if (status !== 'open') (status === 'closed' ? closed : double_check).push(date);
   }
   const checked = rows.map(r => r.reviewed_at.slice(0, 10)).sort()[0] ?? null;
@@ -132,10 +167,11 @@ export function everyRowLegal(rules: readonly Rule[], species: string, dates: re
 /**
  * The trip days on which the table's season leaves out every reef species (each species' rules): no best bet those days.
  * A species is out on a day when any one of its own rows leaves the day out (the central boat season row beside year-round
- * gear and shore rows), not only its first row by label (wave 2, AGE-2378). A species with no row keeps every day.
+ * gear and shore rows), not only its first row by label (wave 2, AGE-2378). A species with no row keeps every day. Its own
+ * rows include a host row whose label names it (bindsSpecies, wave 2 ln): the central boat season row shuts lingcod too.
  */
 export function shutDays(rulesBySpecies: readonly (readonly Rule[])[], species: readonly string[], dates: readonly string[]): Set<string> {
   if (!species.length) return new Set();
-  const rows = species.map((s, i) => (rulesBySpecies[i] ?? []).filter(r => r.species_key === s && r.applies_as === 'species'));
+  const rows = species.map((s, i) => (rulesBySpecies[i] ?? []).filter(r => bindsSpecies(r, s)));
   return new Set(dates.filter(date => rows.every(own => own.some(row => seasonShut(row, date)))));
 }

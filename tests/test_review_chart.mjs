@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {camera, checkPair, target, verifyViews} from '../scripts/relief/review-chart.mjs';
+import {camera, checkPair, gateArgs, target, verifyViews} from '../scripts/relief/review-chart.mjs';
 
 const region = 'morro-bay', head = 'a'.repeat(40), pointer = 'b'.repeat(64);
 const origin = 'https://skippercast-morro-stage.g4651.workers.dev';
@@ -85,6 +85,18 @@ test('review uses the exact public stage, pinned candidate and incident camera',
   assert.equal(target(args).stage, origin);
 });
 
+test('regions whose default camera shows no metre line get a fixed view with a line in both charts', () => {
+  for (const [name, view] of [['santa-monica-palos-verdes', '33.88014,-118.61823,16'],
+    ['trinidad-klamath', '41.02411,-124.19778,16']]) {
+    const stage = `https://skippercast-central-${name}-stage.g4651.workers.dev`;
+    assert.equal(target([name, stage, head, pointer]).view, view);
+    assert.equal(target([name, stage, head, pointer, '35,-121,17']).view, '35,-121,17');
+  }
+  // Regions without an entry still fall back to camera() on the prior chart.
+  const crescent = 'https://skippercast-central-crescent-city-stage.g4651.workers.dev';
+  assert.equal(target(['crescent-city', crescent, head, pointer]).view, undefined);
+});
+
 test('a default comparison starts at a real depth line eligible for the requested zoom', () => {
   const features = [{properties: {kind: 'contour', minzoom: 8, maxzoom: 11},
     geometry: {type: 'LineString', coordinates: [[-121, 35], [-121.1, 35.2]]}}];
@@ -120,4 +132,14 @@ test('the preview and live maps must share both prior charts, generation and reg
     files.set(key, value);
   }
   assert.deepEqual(check().contour_reference, pins);
+});
+
+test('the capture gate asks mapgate about the target region only', () => {
+  const work = '/work';
+  assert.deepEqual(gateArgs(work, region),
+    ['-B', work + '/scratch/sc-map-goal/mapgate.py', '--peek', '--region', 'morro-bay']);
+  const pigeon = 'https://skippercast-central-point-reyes-pigeon-stage.g4651.workers.dev';
+  assert.deepEqual(gateArgs(work, target(['point-reyes-pigeon', pigeon, head, pointer, '37.5,-122.5,16']).region)
+    .slice(-2), ['--region', 'point-reyes-pigeon']);
+  for (const bad of ['', 'Morro', '--background', 'morro-bay --hostcap', '../x']) assert.throws(() => gateArgs(work, bad));
 });
