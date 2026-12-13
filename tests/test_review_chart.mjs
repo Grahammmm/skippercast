@@ -123,7 +123,7 @@ test('the preview and live maps must share both prior charts, generation and reg
 });
 
 test('the capture gate asks mapgate about the target region only', () => {
-  const work = '/home/user/agent-work';
+  const work = '/work';
   assert.deepEqual(gateArgs(work, region),
     ['-B', work + '/scratch/sc-map-goal/mapgate.py', '--peek', '--region', 'morro-bay']);
   const pigeon = 'https://skippercast-central-point-reyes-pigeon-stage.g4651.workers.dev';
