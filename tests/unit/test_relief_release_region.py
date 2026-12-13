@@ -205,12 +205,13 @@ def test_advancing_main_never_bypasses_the_local_contour_match(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize('legacy', [False, True])
-def test_two_preview_runs_read_their_own_pointer_without_using_production(monkeypatch, legacy):
+@pytest.mark.parametrize('replacement', ['trinidad-klamath', 'morro-bay'])
+def test_two_preview_runs_read_their_own_pointer_without_using_production(monkeypatch, legacy, replacement):
     fixtures = [SimpleNamespace(region=region, head=digit * 40, preview_run=i, pr=i, out='fixture')
-                for i, (region, digit) in enumerate([('crescent-city', 'a'), ('trinidad-klamath', 'b')], 1)]
+                for i, (region, digit) in enumerate([('crescent-city', 'a'), (replacement, 'b')], 1)]
     run = dict(event='workflow_dispatch', path='.github/workflows/central-stage-preview.yml',
                head_branch='main', conclusion='success')
-    artifacts, pages, blobs = {}, {}, {}
+    runs, pages, blobs = {}, {}, {}
     expected = []
     pointer = {'style': {'contours': '1' * 64}, 'envelope_sha256': 'e' * 64, 'generation': 'f' * 64,
                'previous': {'generation': 'd' * 64}}
@@ -218,9 +219,14 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
         old_slot = legacy and args.preview_run == 1
         origin = op.LEGACY_STAGE if old_slot else f'https://skippercast-central-{args.region}-stage.{op.STAGE_DOMAIN}'
         name = 'central-stage-preview' if old_slot else 'central-region-preview'
-        artifacts[f'{op.API}/actions/runs/{args.preview_run}/artifacts'] = {'artifacts': [
-            {'name': f'{name}-{args.region}-{args.head}', 'expired': False},
-        ]}
+        key = f'{op.API}/actions/runs/{args.preview_run}'
+        runs[key] = dict(run)
+        name = f'{name}-{args.region}-{args.head}'
+        if args.region == 'morro-bay':
+            runs[key]['path'] = '.github/workflows/stage-preview.yml'
+            name = f'morro-stage-preview-{args.head}'
+            origin = f'https://skippercast-morro-stage.{op.STAGE_DOMAIN}'
+        runs[key + '/artifacts'] = {'artifacts': [{'name': name, 'expired': False}]}
         path = f'catalog/relief/{args.region}.json'
         data = json.dumps(dict(pointer, region=args.region)).encode()
         pages[f'{origin}/{path}'] = data
@@ -252,14 +258,63 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
         return response
 
     monkeypatch.setattr(op, 'urlopen', read)
-    monkeypatch.setattr(op, 'gh', lambda _, path: artifacts[path] if path.endswith('/artifacts') else run)
+    monkeypatch.setattr(op, 'gh', lambda _, path: runs[path])
     monkeypatch.setattr(op, 'blob', lambda head, path: blobs[head, path])
     assert expected[0][2] != expected[1][2]
     for args, data, origin in expected:
         assert op.preview(args, data, pointer) == origin
-        assert f'Stage: {origin}/map?region={args.region}&layers=seafloor' in op.review_request(args, data, pointer, origin)[1]
+        title, body, verdict = op.review_request(args, data, pointer, origin)
+        assert f'Stage: {origin}/map?region={args.region}&layers=seafloor' in body
+        command = (f'node scripts/relief/review-chart.mjs {args.region} {origin} {args.head} '
+                   f'{hashlib.sha256(data).hexdigest()}')
+        if args.preview_run == 2:  # the paired replacement
+            assert command in body and 'inspect' in body and 'offline' in body
+            previous = body.replace(command, 'instructions for different inputs')
+            stale = dict(id='t_f00d', assignee=op.REVIEWER, title=title, body=previous, status='running')
+            with pytest.raises(op.Refusal, match='does not bind'):
+                op.authenticate(dict(task=stale, runs=[]), title, body, verdict)
+        else:
+            assert 'review-chart.mjs' not in body
 
     args, data, origin = expected[1]
+    site = 'Morro' if replacement == 'morro-bay' else 'Central'
+    assert f'{site} preview run `2`' in op.receipt(args, 'tag', 't_abc', 1, 10)
+    if replacement == 'morro-bay':
+        # Neither form of Central receipt is authority over the dedicated Morro stage.
+        key = f'{op.API}/actions/runs/{args.preview_run}'
+        runs[key]['path'] = run['path']
+        with pytest.raises(op.Refusal, match='Morro preview'):
+            op.preview(args, data, pointer)
+        runs[key]['path'] = '.github/workflows/stage-preview.yml'
+        item, = runs[key + '/artifacts']['artifacts']
+        good = dict(item)
+        for bad in (dict(good, expired=True), dict(good, expired=None),
+                    dict(good, name='morro-stage-preview-' + 'a' * 40),
+                    dict(good, name=f'central-region-preview-morro-bay-{args.head}'),
+                    dict(good, name=f'central-stage-preview-morro-bay-{args.head}')):
+            item.update(bad)
+            with pytest.raises(op.Refusal, match='preview receipt'):
+                op.preview(args, data, pointer)
+        item.update(good)
+        index = f'regions/{args.region}/region.json'
+        raw = pages[f'{origin}/{index}']
+        unpaired = dict(id=args.region, chart_files=['depth-contours.geojson', 'depth-contours-overview.geojson'])
+        pages[f'{origin}/{index}'] = blobs[args.head, 'dist/' + index] = json.dumps(unpaired).encode()
+        with pytest.raises(op.Refusal, match='Morro.*previous chart'):
+            op.preview(args, data, pointer)
+        pages[f'{origin}/{index}'] = blobs[args.head, 'dist/' + index] = raw
+        # The preview must still be serving this head after the last chart read.
+        def change_after_read(request, timeout):
+            response = read(request, timeout)
+            if request.full_url.endswith('depth-reference-overview.geojson'):
+                pages[f'{origin}/deploy.json'] = json.dumps({'commit': 'c' * 40}).encode()
+            return response
+
+        with monkeypatch.context() as m:
+            m.setattr(op, 'urlopen', change_after_read)
+            with pytest.raises(op.Refusal, match='Morro changed during preview'):
+                op.preview(args, data, pointer)
+        pages[f'{origin}/deploy.json'] = json.dumps({'commit': args.head}).encode()
     for name in ('depth-reference.geojson', 'depth-reference-overview.geojson'):
         key = f'{origin}/regions/{args.region}/{name}'
         value = pages[key]

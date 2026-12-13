@@ -92,6 +92,8 @@ export interface MapView {
 export interface Overlay extends Provider {
   readonly sources: Readonly<Record<string, MapLibre.SourceSpecification>>;
   readonly layers: readonly MapLibre.LayerSpecification[];
+  /** For an immediate line handoff, apply the supplied opacity even on retained layers without a theme observer. */
+  readonly syncLineOpacity?: boolean;
   readonly pattern?: {readonly id: string; readonly image: ImageData; readonly pixelRatio: number};
   readonly control?: HTMLElement;
   /** Open-water fallback, after the existing Chart pick and its waypoint handling. */
@@ -101,6 +103,8 @@ export interface Overlay extends Provider {
 }
 
 export interface Engine {
+  /** Flush pending paint after an immediate change outside MapLibre's frame. */
+  redraw?(): void;
   setCamera(camera: EngineCamera): void;
   /** Show or hide a style layer; before the style has loaded, the latest call per layer waits for it. */
   setVisible(layerId: string, visible: boolean): void;
@@ -382,6 +386,8 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
       // A kept layer follows its new layout (a label's text after a language change); paint is restyled below.
       const was = old?.layers.find(o => o.id === l.id);
       if (was) relayout(l.id, (was as {layout?: Layout}).layout, (l as {layout?: Layout}).layout);
+      if (!palette && overlay?.syncLineOpacity && l.type === 'line' && l.paint?.['line-opacity'] !== undefined)
+        map.setPaintProperty(l.id, 'line-opacity', l.paint['line-opacity']);
     }
     if (palette && overlay?.themePaint) restyle(restylable, palette, [{themePaint: overlay.themePaint.bind(overlay)}]);
     if (old?.control !== overlay?.control) {
@@ -450,6 +456,7 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
 
   return {
     flyover,
+    redraw() { if (!destroyed && !early) map.redraw(); },
     stopFlyover() { flight?.(); },
     setPadding(p) { if (typeof map.setPadding === 'function') map.setPadding(p); },
     setCamera(c) { flight?.(); cancelPick(); map.jumpTo({center: [c.longitude, c.latitude], zoom: c.zoom - ZOOM_OFFSET}); },

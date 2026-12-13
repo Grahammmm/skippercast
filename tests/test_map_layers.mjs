@@ -409,6 +409,27 @@ test('the engine\'s style gate: calls before style.load wait, then apply once wi
 // M37 contract: an overlay that resubmits a layer ID with a changed layout (the no-survey label's text-field after a
 // language change) updates the layer already on the map. Believable bug: draw() only added missing layers and restyled
 // paint, so the mounted label kept the old language's words while the overlay object said otherwise.
+test('a prepared line can switch opacity in a still map without remounting its source', () => {
+  const fake = library(), style = {version: 8, sources: {}, layers: []};
+  const engine = createEngine(fake.module, {host: {}, style, camera: {latitude: 35, longitude: -121, zoom: 17},
+    onMove() {}, onLayerError() {}, still: true});
+  const [map] = fake.maps, changes = [];
+  map.setPaintProperty = (...args) => changes.push(args);
+  const overlay = (opacity, syncLineOpacity) => ({syncLineOpacity,
+    sources: {checked: {type: 'geojson', data: {type: 'FeatureCollection', features: []}}},
+    layers: [{type: 'line', id: 'ink', source: 'checked', paint: {'line-opacity': opacity}}]});
+  map.fire('style.load');
+  engine.setOverlay('strokes', overlay(0, true));
+  const original = map.getSource('checked');
+  engine.setOverlay('strokes', overlay(.75, true));
+  engine.setOverlay('strokes', overlay(0, true));
+  engine.setOverlay('strokes', overlay(.25, false));
+  assert.deepEqual(changes, [['ink', 'line-opacity', .75], ['ink', 'line-opacity', 0]]);
+  assert.equal(map.getSource('checked'), original);
+  assert.equal(map.layoutProps, undefined);
+  engine.destroy();
+});
+
 test('re-submitting an overlay with a changed layout updates the mounted layer, and leaves visibility and unchanged layout alone', () => {
   const fake = library();
   const style = {version: 8, sources: {}, layers: [{id: 'water', type: 'fill'}]};
