@@ -798,14 +798,26 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
         const date = day();
         return !!expires && date <= expires && !!result.expires && date <= result.expires;
       };
+      // Removing the foreground can itself leave the map busy, depending on
+      // which effect runs first. Only an actual camera move discards at once.
+      let moving = false;
+      const motion = [e.view.on('movestart', () => { moving = true; }), e.view.on('idle', () => { moving = false; })];
       const toggle = effect(() => {
         if (warm && !current(warm)) discard();
         if (!enabled.value) {
           // No observing the sheet, reads, labels or pick layer while off.
           // Keep only settled transparent strokes for this stationary camera.
-          if (!warm || e.view.busy() || documents.some(data => !staged.get(data)?.settled())) return discard();
+          if (!warm || moving || documents.some(data => !staged.get(data)?.settled())) return discard();
           const move = e.view.on('movestart', discard), resize = e.view.on('resize', discard);
-          return () => { move(); resize(); };
+          // A move that began before this primary sent no movestart here.
+          // While the map is still busy, keep the strokes only after an idle
+          // at the same camera.
+          let wait: (() => void) | undefined;
+          if (e.view.busy()) {
+            const at = camera.peek();
+            wait = e.view.on('idle', () => { wait?.(); wait = undefined; if (camera.peek() !== at) discard(); });
+          }
+          return () => { move(); resize(); if (wait) { wait(); discard(); } };
         }
         if (!expires || day() > expires) return;
         let open = true;
@@ -829,7 +841,7 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
           }, warm);
         return () => { open = false; finish(); stop(); };
       });
-      return () => { toggle(); discard(); };
+      return () => { toggle(); discard(); for (const off of motion) off(); };
     }),
     effect(() => {
       const l = active.value, id = region.value;

@@ -778,6 +778,28 @@ test('a moving map cannot carry a prepared Depth choice through an off/on toggle
   assert.deepEqual([...overlays.keys()], ['depth-contours']);
 });
 
+// AGE-3460 pass 120: after a camera change MapLibre can still be busy with the removed foreground when the toggle effect
+// runs. Keep the checked feet once the map is idle at the same camera, so re-enabling skips a blank metre frame.
+for (const then of ['idle', 'moved', 'early']) {
+  test(`Depth off while the removed foreground is still drawing, then ${then}`, async t => {
+    const {event, engine, detent, settle, overlays} = await pairedChart(t, {mobile: true});
+    const saved = layers.peek();
+    t.after(() => { layers.value = saved; });
+    event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle');
+    detent(365); await settle(() => contourState.value.set === 'ft-v3'); event('idle');
+    engine.view.busy = () => true;
+    layers.value = [...saved, 'lines-off'];
+    engine.view.busy = () => false;
+    if (then === 'moved') camera.value = {...camera.peek(), latitude: camera.peek().latitude + 0.001};
+    if (then !== 'early') {
+      event('idle');
+      assert.equal(overlays.has('depth-reference-strokes'), then === 'idle');
+    }
+    layers.value = saved;
+    assert.equal(contourState.value.set, then === 'idle' ? 'ft-v3' : 'm-v1', 'only a settled, unmoved map resumes feet');
+  });
+}
+
 test('disabling while preparing does not install dormant strokes on a late completion', async t => {
   const delayed = Promise.withResolvers();
   const {event, requests, settle, overlays} = await pairedChart(t, {mobile: true,
