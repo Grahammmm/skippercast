@@ -9,7 +9,7 @@ import {shorelineOverviewURL, shorelineURL} from './map/coastline.ts';
 import {type ChartOffer, type ContourPins, captureChartOffer, chartFileListed, chartFilesOf, contourReferenceOf, publishedChartFiles, REFERENCE_FILES} from './chart-files.ts';
 import {landWaterLinesURL, landWaterURL} from './land-water.ts';
 import {assessContours, depthContoursOverviewURL, depthContoursURL} from './map/depth-contours.ts';
-import {currentPair, pinnedContours, previousChart} from './map/contour-reference.ts';
+import {currentPair, pinnedContours, pointerSources, previousChart} from './map/contour-reference.ts';
 import {atlasMarksURL, planIndexURL} from './startup-forms.ts';
 import {MARKS_SOURCE} from './map/layers.ts';
 import {markSources} from './map/marks.ts';
@@ -63,7 +63,7 @@ type Loose<T> = (options: Record<string, unknown>) => T;
 interface Extras {
   /** Only this in-progress pack. With no key read its own downloaded region.json. */
   staged?(key?: string): Promise<Response | undefined>;
-  previousPair?(): Promise<unknown>;
+  previousV2?(): Promise<{chart_pair?: unknown; chart_set?: string} | undefined>;
   store(url: string, key?: string, init?: RequestInit, misses?: string[]): Promise<boolean>;
   put(key: string, body: ArrayBuffer, headers: Headers): Promise<void>;
   signal: AbortSignal;
@@ -155,6 +155,31 @@ export async function oceanPhase({put, signal, progress}: Pick<Extras, 'put' | '
 }
 
 const PRIMARY = ['depth-contours.geojson', 'depth-contours-overview.geojson'];
+const chartFailure = () => new Error('The saved depth charts are incomplete or out of date. Saved regions are unchanged.');
+
+/** ft-v3 and m-v1 consult a pointer even on a first, unpaired save. It is a
+ * static URL, not in sc-data. Never rely on a previous online view for it. */
+async function saveSingleChart(staged: NonNullable<Extras['staged']>, id: string, page: string,
+  names: string[], earlierSet: string | undefined, savePointer: (url: string) => Promise<void>) {
+  const slug = encodeURIComponent(id), charts = [];
+  for (const name of names) {
+    const hit = await staged(new URL(`regions/${slug}/${name}`, page).href);
+    const doc = await hit?.json().catch(() => null);
+    charts.push(doc);
+  }
+  const kit = charts.find(doc => ['ft-v3', 'm-v1'].includes(doc?.provenance?.set))?.provenance.set;
+  // Legacy contour formats have no pointer dependency. Do not guess their files.
+  if (!kit && !earlierSet) return {};
+  if (!kit || (earlierSet && earlierSet !== kit)) throw chartFailure();
+  const url = new URL(`catalog/relief/${slug}.json`, page).href;
+  await savePointer(url);
+  const pointer = await (await staged(url))?.json();
+  const day = new Date().toISOString().slice(0, 10);
+  if (typeof pointer?.generation !== 'string' || !/^[0-9a-f]{64}$/.test(pointer.generation)
+      || !charts.every(doc => doc?.provenance?.set === kit && pointerSources(id, pointer, doc)
+        && assessContours(doc, id, day, pointer).status === 'drawn')) throw chartFailure();
+  return {chart_generation: pointer.generation, chart_set: kit};
+}
 
 /** A response can be HTTP 200 from a different rollout. Refuse before PACK_META
  * so the previous complete pack stays usable. Check all four forms, not just
@@ -162,12 +187,11 @@ const PRIMARY = ['depth-contours.geojson', 'depth-contours-overview.geojson'];
 async function verifySavedCharts(staged: NonNullable<Extras['staged']>, id: string, page: string, pins: ContourPins, rollback: boolean,
   missing: readonly string[], signal: AbortSignal) {
   const slug = encodeURIComponent(id);
-  const failed = () => new Error('The saved depth charts are incomplete or out of date. Saved regions are unchanged.');
   const read = async (path: string) => {
     signal.throwIfAborted();
     const url = new URL(path, page).href;
     const response = await staged(url);
-    if (!response?.ok || missing.includes(url)) throw failed();
+    if (!response?.ok || missing.includes(url)) throw chartFailure();
     return response;
   };
   const pointer = await (await read(`catalog/relief/${slug}.json`)).json();
@@ -176,17 +200,18 @@ async function verifySavedCharts(staged: NonNullable<Extras['staged']>, id: stri
   for (const name of rollback ? PRIMARY : [...PRIMARY, ...REFERENCE_FILES]) {
     const file = await read(`regions/${slug}/${name}`);
     const data = await pinnedContours(file, pins, name.endsWith('-overview.geojson'), rollback || name.startsWith('depth-reference'));
-    if (!eligible(id, pointer, pins, data) || assessContours(data, id, day, pointer).status !== 'drawn') throw failed();
+    if (!eligible(id, pointer, pins, data) || assessContours(data, id, day, pointer).status !== 'drawn') throw chartFailure();
   }
 }
 
 /** savePack's `more`: this app's page and files (precache.json `v2`), the basemap manifest, the published shoreline, land-water and depth-contour files, the startup copies (#617), tiles and, last, the ocean phase. */
-export async function v2Pack({store, put, signal, progress, staged, previousPair}: Extras, id: string, bounds: number[], place: Parameters<typeof oceanPhase>[1],
+export async function v2Pack({store, put, signal, progress, staged, previousV2}: Extras, id: string, bounds: number[], place: Parameters<typeof oceanPhase>[1],
   captured?: ChartOffer) {
   const page = location.href, misses: string[] = [];
   // Publication metadata for this region still pending: no request until it settles, so an unpublished side file is never asked for.
   const offer = captured ?? await captureChartOffer(id, signal);
   let chartFiles = offer.files, pins: ContourPins | undefined, rollback = false;
+  let single: string[] = [], earlierSet: string | undefined;
   if (staged) {
     const response = await staged();
     const config = await response?.json();
@@ -200,13 +225,19 @@ export async function v2Pack({store, put, signal, progress, staged, previousPair
     // rollback or an old region.json served with new files. Only the exact
     // previous chart qualifies. A deliberate empty list still requests none.
     if (!pins && (!files || PRIMARY.some(f => files.includes(f)))) {
-      const saved = await previousPair?.();
+      const last = await previousV2?.();
+      const saved = last?.chart_pair;
       const prior = saved === undefined ? offer.reference : contourReferenceOf(saved, [...PRIMARY, ...REFERENCE_FILES]);
       if (prior) {
         if (prior === 'invalid' || !files || !PRIMARY.every(f => files.includes(f)))
           throw new Error('The region chart list changed or is incomplete. Saved regions are unchanged.');
         pins = prior;
         rollback = true;
+      } else if (files) {
+        single = PRIMARY.filter(f => files.includes(f));
+        earlierSet = last?.chart_set;
+      } else if (last?.chart_set) {
+        throw chartFailure();
       }
     }
     // Use the files this pack will open, including an explicit empty list.
@@ -231,6 +262,12 @@ export async function v2Pack({store, put, signal, progress, staged, previousPair
     if (!await store(url, key, init, misses) && required.has(new URL(url).href)) throw new Error(`the app file ${new URL(url).pathname} could not be saved. Saved regions are unchanged.`);
     progress('shell', ++done, files.length);
   }
+  const singleMeta = staged && single.length ? await saveSingleChart(staged, id, page, single, earlierSet, async url => {
+    signal.throwIfAborted();
+    if (!await store(url, url, {}, misses)) throw chartFailure();
+    files.push([url, url, {}]);
+    progress('shell', ++done, files.length);
+  }) : {};
   const [archive, {basemapRangeKey, planBasemap}] = await Promise.all([basemapArchive((...a) => fetch(...a), page), import('../dist/offline-core.js')]);
   const plan = planBasemap(bounds) as {tiles: {z: number; x: number; y: number}[]; minZoom: number; maxZoom: number | null};
   let saved = 0, tile = 0;
@@ -245,7 +282,7 @@ export async function v2Pack({store, put, signal, progress, staged, previousPair
   }
   const ocean = await oceanPhase({put, signal, progress}, place);
   if (pins && staged) await verifySavedCharts(staged, id, page, pins, rollback, misses, signal);
-  return {build: list.build, ...pins && staged ? {chart_generation: rollback ? pins.previous_generation : pins.generation, chart_pair: pins} : {},
+  return {build: list.build, ...pins && staged ? {chart_generation: rollback ? pins.previous_generation : pins.generation, chart_pair: pins} : singleMeta,
     shell: {saved: files.length - misses.filter(m => !m.startsWith('basemap')).length, requested: files.length},
     basemap: {archive: archive ? new URL(archive).pathname : null, saved, planned: plan.tiles.length, min_zoom: plan.minZoom, max_zoom: plan.maxZoom}, missing: misses.slice(0, 50), ocean};
 }

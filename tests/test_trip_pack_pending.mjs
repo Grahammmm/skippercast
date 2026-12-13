@@ -7,7 +7,7 @@ import {v2Pack} from '../web/trip-runtime.ts';
 import {publishedChartFiles} from '../web/chart-files.ts';
 import {getRegion} from '../dist/region.js';
 import {savePack} from '../dist/offline-pack.js';
-import {paired, pointer} from './helpers/paired-contours.mjs';
+import {paired, pointer, v2Fixture} from './helpers/paired-contours.mjs';
 import {PACK_META} from '../dist/offline-core.js';
 
 const ORIGIN = 'https://s.test', PAGE = ORIGIN + '/map', ID = getRegion().id, OLD_PACK = `sc-pack-${ID}-1`;
@@ -41,7 +41,7 @@ class FakeCaches {
 }
 
 /** Start one real savePack + v2Pack. Returns the pending outcome, every request seen, and `release` for a held /precache.json answer. */
-async function start({initial, hold = false, answers = {}, config = {id: ID}, prior, recent = []} = {}) {
+async function start({initial, hold = false, answers = {}, config = {id: ID}, prior, recent = [], oldV2} = {}) {
   const saved = {caches: globalThis.caches, location: globalThis.location, document: globalThis.document, fetch: globalThis.fetch};
   const had = Object.fromEntries(Object.keys(saved).map(k => [k, k in globalThis]));
   const caches = new FakeCaches(), controller = new AbortController(), seen = [];
@@ -52,6 +52,9 @@ async function start({initial, hold = false, answers = {}, config = {id: ID}, pr
     headers: {'X-SC-Saved-At': '2026-10-20T00:00:00Z'},
   }));
   await (await caches.open(OLD_PACK)).put(PACK_META, new Response('{"old":true}'));
+  if (oldV2) await (await caches.open(OLD_PACK)).put(PACK_META, Response.json({
+    schema_version: 1, region_id: ID, saved_at: '2026-10-19T00:00:00Z', v2: oldV2,
+  }));
   if (prior) await (await caches.open(OLD_PACK)).put(PACK_META, Response.json({
     schema_version: 1, region_id: ID, saved_at: '2026-10-19T00:00:00Z', v2: {chart_generation: prior.generation, chart_pair: prior},
   }));
@@ -166,6 +169,47 @@ for (const open of ['paired', 'old', 'pending']) {
     }
   });
 }
+
+test('a first unpaired kit save includes its own eligibility pointer, with no help from recent data', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const {m, ft, ptr} = paired(), files = SIDE.slice(-2);
+  const config = {id: ID, chart_files: files};
+  for (const [doc, anchor] of [[ft, pointer('v1')], [m, ptr], [v2Fixture(), null]]) {
+    const answers = {pointer: anchor, [files[0]]: doc, [files[1]]: {...doc, features: []}};
+    const run = await start({initial: [ID, files], config, answers});
+    const r = await run.finish();
+    assert.equal(r.error, undefined);
+    assert.deepEqual(run.sides(), files);
+    assert.equal(run.stored().includes(POINTER), !!anchor);
+    assert.equal(run.seen.filter(url => url === POINTER).length, Number(!!anchor));
+    assert.equal(r.meta.v2.chart_generation, anchor?.generation);
+    assert.equal(r.meta.v2.chart_set, anchor ? doc.provenance.set : undefined);
+    assert.equal(r.meta.v2.chart_pair, undefined);
+  }
+});
+
+test('inconsistent or ineligible kit charts never replace the saved trip before its first paired upgrade', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  const files = SIDE.slice(-2), config = {id: ID, chart_files: files};
+  for (const fault of ['units changed', 'missing', 'held', 'wrong region', 'wrong style', 'wrong sources', 'mixed', ...files, 'expired']) {
+    const {m, ft, ptr} = paired(), old = pointer('v1');
+    const answers = {pointer: pointer('v1'), [files[0]]: ft, [files[1]]: {...ft, features: []}};
+    if (fault === 'units changed') Object.assign(answers, {pointer: ptr, [files[0]]: m, [files[1]]: {...m, features: []}});
+    else if (fault === 'missing') answers.pointer = 404;
+    else if (fault === 'held') answers.pointer.publication_held = true;
+    else if (fault === 'wrong region') answers.pointer.region = 'elsewhere';
+    else if (fault === 'wrong style') answers.pointer.style.contours = 'c'.repeat(64);
+    else if (fault === 'wrong sources') answers.pointer.sources[0].id = 'unrelated';
+    else if (fault === 'mixed') answers[files[1]] = {...m, features: []};
+    else if (fault === 'expired') t.mock.timers.setTime(Date.parse('2029-01-01'));
+    else answers[fault] = 404;
+    const run = await start({initial: [ID, files], config, answers,
+      oldV2: {chart_generation: old.generation, chart_set: 'ft-v3'}});
+    const r = await run.finish();
+    assert.ok(r.error && oldKept(run), fault);
+    assert.deepEqual(run.stored(), []);
+  }
+});
 
 test('an ineligible paired refresh preserves the last committed offline pack', async t => {
   t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});

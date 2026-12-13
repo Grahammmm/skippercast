@@ -38,8 +38,9 @@ export function previousChart(id: string, ptr: unknown, pins: ContourPins, doc: 
     && ptr.generation === pins.previous_generation && reliefLook(ptr) !== null && pointerSources(id, ptr, doc);
 }
 
-function pointerSources(id: string, ptr: unknown, doc: unknown): boolean {
-  if (!record(doc) || !record(doc.provenance)) return false;
+export function pointerSources(id: string, ptr: unknown, doc: unknown): boolean {
+  if (!clear(ptr) || ptr.schema !== 'sc-relief-pointer/1' || ptr.status !== 'reviewed'
+    || !clear(doc) || !clear(doc.provenance)) return false;
   const checked = resolveRelief(id, ptr);
   if (checked.status !== 'ready') return false;
   const sources = new Set(checked.archive.sources.map(s => s.id));

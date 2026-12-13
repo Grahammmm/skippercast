@@ -155,8 +155,8 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
     const staged = (key = configURL) => cache.match(key);
     // A stale tab might know neither the pair nor its rollback target. Only
     // an already committed pack of the same region may supply that evidence.
-    const previousPair = async () => (await listPacks()).find(p => p.meta.region_id === region.id)?.meta.v2?.chart_pair;
-    const answer = more && !signal.aborted ? await more({store, put, signal, staged, previousPair,
+    const previousV2 = async () => (await listPacks()).find(p => p.meta.region_id === region.id)?.meta.v2;
+    const answer = more && !signal.aborted ? await more({store, put, signal, staged, previousV2,
       progress: (phase, done, total) => progress({phase, done, total, bytes})}) : null;
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
     // The ocean record (web/trip.ts) is the meta's own, beside `v2`, not inside it.

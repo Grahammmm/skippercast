@@ -175,7 +175,8 @@ function datasetKey(input) {
   return ['tides', p.get('station'), p.get('interval'), p.get('datum'), p.get('units'), p.get('time_zone')].join('|');
 }
 
-// A successful save validates all six together before committing v2.chart_generation.
+// A successful save validates the offered kit files with their region and
+// eligibility pointer before committing v2.chart_generation.
 // An interrupted refresh can put only a subset, even a stale HTTP 200, in sc-data.
 function chartRegion(url) {
   if (url.origin !== self.location.origin) return null;
@@ -183,7 +184,7 @@ function chartRegion(url) {
     || /^\/catalog\/relief\/([a-z0-9-]+)\.json$/.exec(url.pathname)?.[1];
 }
 
-/** The newest saved copy, except that a committed chart pair answers as a unit. */
+/** The newest saved copy, except that a committed chart answers as a unit. */
 async function newestSaved(request, key = request, packsOnly = false) {
   const names = (await caches.keys()).filter(n => (!packsOnly && n === DATA_CACHE) || n.startsWith(PACK_PREFIX));
   const url = new URL(typeof key === 'string' ? key : key.url);
@@ -201,9 +202,9 @@ async function newestSaved(request, key = request, packsOnly = false) {
     }
     let hit = await cache.match(key, {ignoreVary: true}) || (loose ? await cache.match(key, {ignoreVary: true, ignoreSearch: true}) : undefined);
     // Select by the pack's time even if an older pack survived cleanup.
-    // A missing member of the selected pair must fail closed.
+    // A missing member of the selected chart must fail closed.
     if (region && meta?.region_id === region && typeof meta.saved_at === 'string' && (!chart || meta.saved_at > chart.at)) {
-      chart = {at: meta.saved_at, paired: /^[a-f0-9]{64}$/.test(meta.v2?.chart_generation), hit};
+      chart = {at: meta.saved_at, checked: /^[a-f0-9]{64}$/.test(meta.v2?.chart_generation), hit};
     }
     if (!hit && dataset) {
       for (const saved of await cache.keys()) {
@@ -215,7 +216,7 @@ async function newestSaved(request, key = request, packsOnly = false) {
     const at = hit?.headers.get(SAVED_HEADER) || '';
     if (hit && (!best || at > bestAt)) { best = hit; bestAt = at; }
   }
-  return chart?.paired ? chart.hit : best;
+  return chart?.checked ? chart.hit : best;
 }
 
 /** The layers of a saved habitat manifest whose every tile is saved (plan D8): presence only, no hashes or ages. */
