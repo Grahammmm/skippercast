@@ -18,6 +18,9 @@
 // Wave 2 mw: the same gate for CDFW's own pages for the protected areas a shore place or pier lies in or touches
 // (sources mpa-buchon and mpa-cambria; the day's `mpa_watch`), where CDFW posts each area's boundary and the take its
 // rule allows (MPA_PAGES): read only by an answer whose place the day's closure screen found in or next to one of them.
+// Wave 2 bk: the same gate for the two CDFW sources every answer's rules come from (sources rules-book and rules-gear; the
+// day's `book_watch`): the 2026 Ocean Sport Fishing Regulations booklet the rules table cites, byte for byte, and the
+// General ocean fishing rules page (BOOK_PAGES), read by every answer.
 
 /** The pinned page text: the daily feed's rules-inseason hash (text-and-links-v4), first observed 2026-12-09T03:19Z
  *  (packet da51fd3f39e5) and approved by G 2026-12-09 in jurisdictions/reviews/2026-12-09-california-southern-map-regions.json;
@@ -120,8 +123,38 @@ export const MPA_WATCH_FROM = '2026-12-12T05:36:04Z';
  *  touches no watched area, or in a day as of before MPA_WATCH_FROM that carries none. A watch is found by its page id. */
 export function mpaWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined, day: {as_of?: string; issued_at: string}, areas: readonly string[],
   when: RulesWatchWhen = {}): RulesWatch[] {
+  return pagesWatchesOf(ws, day, MPA_PAGES.filter(p => p.areas.some(a => areas.includes(a))), when, MPA_WATCH_FROM);
+}
+
+/** One watch per page in `pages` (that order), each found by its page id in `ws` and read as rulesWatchOf against its own
+ *  pin; null reads as none checked, undefined (a day as of before `from`) as not wired. */
+function pagesWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined, day: {as_of?: string; issued_at: string}, pages: readonly WatchedPage[],
+  when: RulesWatchWhen, from: string): RulesWatch[] {
   const list = Array.isArray(ws) ? ws : ws === undefined ? undefined : [];
-  return MPA_PAGES.filter(p => p.areas.some(a => areas.includes(a)))
-    .map(p => rulesWatchOf(list ? list.find(w => w?.id === p.id) ?? null : undefined, day, when, p, MPA_WATCH_FROM))
+  return pages.map(p => rulesWatchOf(list ? list.find(w => w?.id === p.id) ?? null : undefined, day, when, p, from))
     .filter((w): w is RulesWatch => w !== undefined);
+}
+
+/** Wave 2 bk: the pinned sources every answer's rules come from, as the daily feed watches them.
+ *  - rules-book: the 2026 Ocean Sport Fishing Regulations booklet (pdf-bytes-v1: the hash of the file's bytes), approved
+ *    by G 2026-11-14 in jurisdictions/reviews/2026-11-14-california-central.json and again 2026-12-09 (same hash) in
+ *    jurisdictions/reviews/2026-12-09-california-southern-map-regions.json; the very file the rules table cites
+ *    (catalog/advisor/ocean-rules.json sources.book, retrieved 2026-12-11, same sha256).
+ *  - rules-gear: the General ocean fishing rules page (text-and-links-v4; ocean-rules.json sources.general), approved by G
+ *    2026-11-14 and again 2026-12-09 (same hash).
+ *  Both the same in every daily feed kept since (12-09 22:05Z, 12-10 10:00Z, 12-11 07:18Z, 12-12 05:30Z). */
+export const BOOK_PAGES: readonly WatchedPage[] = Object.freeze([
+  Object.freeze({id: 'rules-book', title: 'CDFW 2026 Ocean Sport Fishing Regulations booklet', url: 'https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985',
+    normalization: 'pdf-bytes-v1', content_sha256: 'd0e1b4867bccc3ea33e16555fc638e61527b3a99148ae46a631173bc3bef90a1', seen: '2026-11-14'}),
+  Object.freeze({id: 'rules-gear', title: 'CDFW General ocean fishing rules page', url: 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Sport-Fishing/General-Ocean-Fishing-Regs',
+    normalization: 'text-and-links-v4', content_sha256: '04b8462a51b83d5e3460e5d803e8ebc9fc35f52b57b34654a9b396be36a7e558', seen: '2026-11-14'}),
+]);
+/** The as-of of the first day frozen with the booklet and general rules watches; an older day without them is read without. */
+export const BOOK_WATCH_FROM = '2026-12-12T05:36:04Z';
+
+/** Wave 2 bk: the booklet and General ocean fishing rules watches every answer reads (BOOK_PAGES order), each as
+ *  rulesWatchOf against its own pin; empty only in a day as of before BOOK_WATCH_FROM that carries none. */
+export function bookWatchesOf(ws: readonly FrozenRulesWatch[] | null | undefined, day: {as_of?: string; issued_at: string},
+  when: RulesWatchWhen = {}): RulesWatch[] {
+  return pagesWatchesOf(ws, day, BOOK_PAGES, when, BOOK_WATCH_FROM);
 }
