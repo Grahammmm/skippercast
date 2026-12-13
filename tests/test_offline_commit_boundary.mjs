@@ -24,7 +24,7 @@ class FakeCaches {
 }
 
 /** One savePack run over in-memory old packs. `setup(caches, ctl)` adjusts failures; `regionOk: false` makes the region config 404. */
-async function run({setup, regionOk = true, abortOnFetch = false} = {}) {
+async function run({setup, regionOk = true, abortOnFetch = false, save = savePack} = {}) {
   const names = ['caches', 'location', 'document', 'fetch', 'window', 'navigator', 'addEventListener'];
   const saved = Object.fromEntries(names.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   const set = (k, value) => Object.defineProperty(globalThis, k, {value, configurable: true, writable: true});
@@ -42,13 +42,48 @@ async function run({setup, regionOk = true, abortOnFetch = false} = {}) {
   });
   setup?.(caches, ctl, set);
   try {
-    const outcome = await savePack({signal: controller.signal}).then(meta => ({meta}), error => ({error}));
+    const outcome = await save({signal: controller.signal}).then(meta => ({meta}), error => ({error}));
     return {...outcome, caches, names: [...caches.map.keys()], fresh: [...caches.map.keys()].filter(n => ![...OLD, OTHER].includes(n))};
   } finally {
     for (const k of names) if (saved[k]) Object.defineProperty(globalThis, k, saved[k]); else Reflect.deleteProperty(globalThis, k);
   }
 }
 const committed = async (r, name) => (await (await r.caches.map.get(name).match(PACK_META)).json()).region_id;
+
+test('two tabs saving in the same millisecond keep the newer chart in either completion order', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-10-20')});
+  for (const late of ['first', 'second']) {
+    const r = await run({save: async ({signal}) => {
+      const start = async (tag, ready, go) => savePack({signal, more: async () => {
+        ready.resolve();
+        await go.promise;
+        return {chart_generation: tag.repeat(64)};
+      }});
+      const one = Promise.withResolvers(), two = Promise.withResolvers();
+      const a = Promise.withResolvers(), b = Promise.withResolvers();
+      const first = start('a', one, a).catch(e => e);
+      await one.promise;
+      const second = start('b', two, b);
+      await two.promise;
+      if (late === 'first') {
+        b.resolve();
+        await second;
+        a.resolve();
+        assert.match(String(await first), /newer save/i);
+      } else {
+        a.resolve();
+        assert.equal((await first).v2.chart_generation, 'a'.repeat(64));
+        b.resolve();
+      }
+      return second;
+    }});
+    assert.equal(r.error, undefined, String(r.error));
+    assert.equal(r.fresh.length, 1);
+    const response = await r.caches.map.get(r.fresh[0]).match(PACK_META);
+    assert.equal((await response.json()).v2.chart_generation, 'b'.repeat(64));
+    assert.deepEqual(r.names, [OTHER, ...r.fresh]);
+  }
+});
 
 test('an older pack that cannot be deleted after the commit leaves the new pack and its metadata; save resolves', async () => {
   const r = await run({setup: c => { c.failDelete = n => n === OLD[0]; }});

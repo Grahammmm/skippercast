@@ -1,5 +1,5 @@
 // "Save for offline": stores the current region's data, rules, forecast and
-// NOAA chart tiles in Cache Storage (sc-pack-<region>-<time>), where dist/sw.js
+// NOAA chart tiles in Cache Storage (sc-pack-<region>-<time>-<uuid>), where dist/sw.js
 // answers from them when the network is unavailable. Nothing goes to
 // localStorage. Every stored response carries its saved-at time, and the
 // service worker marks anything it answers from here as offline data.
@@ -101,7 +101,9 @@ export async function copyRecent({recent, cache, sessionStart, origin, signal, c
  */
 export async function savePack({signal, progress = () => {}, sessionStart = 0, more = null} = {}) {
   const region = getRegion(), origin = location.origin;
-  const name = `${PACK_PREFIX}${region.id}-${Date.now()}`, cache = await caches.open(name);
+  // Separate staging areas even when two tabs start in the same millisecond.
+  const prefix = `${PACK_PREFIX}${region.id}-`;
+  const name = `${prefix}${Date.now()}-${crypto.randomUUID()}`, cache = await caches.open(name);
   const started = new Date();
   let bytes = 0;
   const missing = [];
@@ -175,11 +177,18 @@ export async function savePack({signal, progress = () => {}, sessionStart = 0, m
       tiles: {saved: tilesSaved, planned: plan.tiles.length, min_zoom: plan.minZoom, max_zoom: plan.maxZoom, requested_max_zoom: plan.requestedMaxZoom, layers},
       ...(answer ? {v2} : {}), ...(ocean ? {ocean} : {}), ...(forecast_end ? {forecast_end} : {}),
     };
+    // An open Cache still accepts writes after another tab has removed its
+    // name. Do not report a save into an unreachable staging area.
+    if (!await caches.has(name)) throw new Error('A newer save replaced this download.');
     await cache.put(PACK_META, new Response(JSON.stringify(meta), {headers: {'Content-Type': 'application/json'}}));
     // PACK_META is written: the pack is committed. Tidying older packs of the same region and analytics are best-effort
     // and never reach the catch below, which would delete the new pack. A pack that cannot be deleted is left for the next save.
     try {
-      for (const old of (await caches.keys()).filter(n => n !== name && n.startsWith(`${PACK_PREFIX}${region.id}-`))) {
+      // CacheStorage.keys() is in creation order. Never prune a later
+      // tab's pack. If that tab already retired ours, prune nothing.
+      const names = await caches.keys();
+      for (const old of names.slice(0, Math.max(0, names.indexOf(name)))) {
+        if (!old.startsWith(prefix) || !/^\d+(?:-[a-f0-9-]{36})?$/.test(old.slice(prefix.length))) continue;
         try { await caches.delete(old); } catch { /* left for the next save */ }
       }
     } catch { /* the committed pack stands */ }
