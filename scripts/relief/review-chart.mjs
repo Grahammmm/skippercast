@@ -23,6 +23,10 @@ const regression = new Map([
   ['point-arena-bodega', '38.78299,-123.65524,16.79'],
   ['humboldt-bay-cape-mendocino', '40.74205,-124.44626,18'],
   ['monterey-point-sur', '36.43123,-121.91940,16.44'],
+  // The default camera() view has no metre line in the phone map area for these two regions.
+  // These views show a line in both charts: 280 ft / 85 m and 110 ft / 35 m.
+  ['santa-monica-palos-verdes', '33.88014,-118.61823,16'],
+  ['trinidad-klamath', '41.02411,-124.19778,16'],
 ]);
 
 export function target([region, stage, head, pointer, view, ...extra]) {
