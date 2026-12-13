@@ -135,7 +135,7 @@ test('wave 2 sh: a headline\'s own stated end ("THROUGH 3 PM THURSDAY") bounds i
     ['HIGH SURF ADVISORY THROUGH 3 PM THURSDAY', '2026-12-11T00:00:00Z', 'an end before the issue (Thursday 4 p.m.)'],
     ['HIGH SURF ADVISORY THROUGH 12 AM SATURDAY', '2026-12-10T12:00:00Z', 'which midnight'],
     ['SMALL CRAFT ADVISORY IN EFFECT THROUGH SATURDAY EVENING', '2026-12-10T12:00:00Z', 'no clock time'],
-    ['COASTAL FLOOD ADVISORY FROM 5 AM WEDNESDAY THROUGH 12 PM THIS EVENING', '2026-12-09T09:42:00Z', 'no weekday'],
+    ['COASTAL FLOOD ADVISORY FROM 5 AM WEDNESDAY THROUGH 12 PM THIS EVENING', '2026-12-09T09:42:00Z', 'noon is not this evening'],
     ['BEACH HAZARDS STATEMENT THROUGH FRIDAY', '2026-12-10T12:00:00Z', 'no clock time'],
     ['HIGH SURF WARNING IN EFFECT THROUGH', '2026-12-10T12:00:00Z', 'unclosed'],
     ['HIGH SURF ADVISORY THROUGH 3 PM THURSDAY', 'not a time', 'no issue time']]) assert.equal(headlineEnd(h, at), null, why);
@@ -176,6 +176,42 @@ test('wave 2 sh: a headline\'s own stated end ("THROUGH 3 PM THURSDAY") bounds i
   const blind = evaluateSpot(pier(BW, {available: {start: '15:00', end: '17:00'}}), {index: INDEX, day: noPoint, rules: OPEN, local_surf: surf(BW)});
   assert.equal(blind.decision, 'skip');
   assert.match(blind.reasons[0], /"HIGH SURF ADVISORY THROUGH 3 PM THURSDAY": waves can wash over/);
+});
+
+test('wave 2 sh2: "THROUGH 9 PM THIS EVENING" ends on the issue\'s own Pacific date; an hour that does not fit the word keeps it in force', () => {
+  const {headlineEnd} = SPOT_MOD;
+  // The 12-14 served issue (Saturday 12-12 1:41 p.m. Pacific): "through 9 PM this evening" is 12-12 21:00 PST.
+  assert.equal(headlineEnd('HIGH SURF ADVISORY THROUGH 9 PM THIS EVENING', '2026-12-12T21:41:00Z'), Date.parse('2026-12-13T05:00:00Z'));
+  assert.equal(headlineEnd('HIGH SURF ADVISORY THROUGH 9 PM THIS EVENING', '2026-12-13T08:30:00Z'), Date.parse('2026-12-14T05:00:00Z'), 'issued after Pacific midnight: that date');
+  assert.equal(headlineEnd('HIGH SURF WARNING THROUGH 10 AM PST TODAY', '2026-12-10T12:00:00Z'), Date.parse('2026-12-10T18:00:00Z'));
+  assert.equal(headlineEnd('HIGH SURF ADVISORY THROUGH 3 PM THIS AFTERNOON', '2026-12-10T17:00:00Z'), Date.parse('2026-12-10T23:00:00Z'));
+  assert.equal(headlineEnd('HIGH SURF ADVISORY THROUGH 11:30 PM TONIGHT', '2026-12-10T17:00:00Z'), Date.parse('2026-12-11T07:30:00Z'));
+  assert.equal(headlineEnd('HIGH SURF ADVISORY THROUGH 9 PM THIS EVENING', '2027-03-14T18:00:00Z'), Date.parse('2027-03-15T04:00:00Z'), 'PDT on the change day');
+  for (const [h, at, why] of [['HIGH SURF ADVISORY THROUGH 9 PM THIS EVENING', '2026-12-13T06:00:00Z', 'issued at 10 p.m.: an end before the issue'],
+    ['HIGH SURF ADVISORY THROUGH 2 AM TONIGHT', '2026-12-10T08:30:00Z', 'an a.m. hour tonight is the next date (issued 00:30)'],
+    ['HIGH SURF ADVISORY THROUGH 9 AM THIS EVENING', '2026-12-10T12:00:00Z', 'a morning hour is not this evening'],
+    ['HIGH SURF ADVISORY THROUGH 12 PM THIS EVENING', '2026-12-10T12:00:00Z', 'noon is not this evening'],
+    ['HIGH SURF ADVISORY THROUGH 9 AM THIS AFTERNOON', '2026-12-10T12:00:00Z', 'a morning hour is not this afternoon'],
+    ['HIGH SURF ADVISORY THROUGH 12 AM TODAY', '2026-12-10T12:00:00Z', 'which midnight'],
+    ['HIGH SURF ADVISORY THROUGH THIS EVENING', '2026-12-10T12:00:00Z', 'no clock time'],
+    ['HIGH SURF ADVISORY THROUGH 9 PM THIS EVENING', 'not a time', 'no issue time']]) assert.equal(headlineEnd(h, at), null, why);
+  // Through the frozen 12-08 22:35Z issue (Tuesday 2:35 p.m. Pacific), on Thursday 12-10: Tuesday evening's advisory has
+  // ended and is never a breakwater skip; one through 9 PM Thursday still is.
+  const LINE = '...HIGH SURF ADVISORY THROUGH 3 PM THURSDAY...';
+  const issue = SURF.issues.find(i => i.issued_at === '2026-12-08T22:35:00Z');
+  const real = localSurfAt(SURF, INDEX, day.as_of);
+  const surf = (place, words) => ({[place]: {...real[place], hours: real[place].hours.map(h => ({...h, max_ft: 2})),
+    headlines: localSurfAt({...SURF, issues: SURF.issues.map(i => i === issue ? {...i, text: i.text.replace(LINE, words)} : i)}, INDEX, day.as_of)[place].headlines}});
+  const at = (place, words) => evaluateSpot(pier(place, {available: {start: '15:00', end: '17:00'}}), {index: INDEX, day, rules: OPEN, local_surf: surf(place, words)});
+  const BW = 'port-san-luis-breakwater';
+  const ended = at(BW, '...HIGH SURF ADVISORY THROUGH 9 PM THIS EVENING...');
+  assert.equal(ended.decision, 'go', ended.reasons.join(' | '));
+  assert.ok(ended.reasons.some(x => x.includes('the surf forecast\'s "HIGH SURF ADVISORY THROUGH 9 PM THIS EVENING" ends before it')), ended.reasons.join(' | '));
+  assert.ok(!ended.reasons.some(x => /carries "/.test(x)), ended.reasons.join(' | '));
+  const live = at(BW, '...HIGH SURF ADVISORY THROUGH 9 PM THURSDAY...');
+  assert.equal(live.decision, 'skip');
+  assert.match(live.reasons[0], /"HIGH SURF ADVISORY THROUGH 9 PM THURSDAY": waves can wash over jetties and breakwaters/);
+  assert.equal(at(BW, '...HIGH SURF ADVISORY THROUGH 12 PM THIS EVENING...').decision, 'skip', 'an unreadable end stays in force');
 });
 
 // Wave 2 sh on the served day (RETURN on #4379): for every CDFW structure on the served replay, the card's own answer (the
