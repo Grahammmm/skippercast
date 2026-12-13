@@ -68,7 +68,7 @@ test('Fish Brain FB01: signed out or not an admin, the API and the page reveal n
 // Fish Brain FB02 (AGE-2058): the data door answers only the signed-in admin, never shared-cacheable; signed out or not an
 // admin it reveals no region field. The admin reads the 21 regions and San Diego's coarse row on its own feed (an indexed
 // preview since 2026-12-09, AGE-1668).
-const DOOR_FIELDS = /region_id|precision|feed_region|missing|fb02-door|san-diego|fb03-catalog|pilot-call|seasonal-card|lingcod/;
+const DOOR_FIELDS = /region_id|precision|feed_region|missing|fb02-door|san-diego|fb03-catalog|pilot-call|seasonal-card|lingcod|RecFIN|month_of/;
 test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse inputs to the admin only, private and no-store', {skip: sqliteUnavailable || false}, async () => {
   const db = setup();
   for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
@@ -85,7 +85,7 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
   const {version, label, regions, catalog} = JSON.parse(list.text);
   assert.deepEqual([version, label, regions.length], ['fb02-door-v1', 'early, unproven', 21]);
   // FB03 (AGE-2152): the list names the catalog's thirteen targets and six modes.
-  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v5', 18, 6]);
+  assert.deepEqual([catalog.version, catalog.targets.length, catalog.modes.length], ['fb03-catalog-v6', 18, 6]);
   const sd = await get(db, '/api/admin/fish-brain/door?region=san-diego', {owner: ADMIN});
   assert.equal(sd.cache, 'private, no-store');
   const row = JSON.parse(sd.text);
@@ -102,6 +102,12 @@ test('Fish Brain FB02: the data door lists 21 regions and San Diego\'s coarse in
     ['san-diego', 'South', 18, 6, 108, 0]);
   assert.ok(row.catalog.targets.find(t => t.id === 'surfperch').drivers.find(d => d.id === 'habitat').as_of);
   assert.ok(row.catalog.modes.find(m => m.id === 'spear').missing.some(m => m.id === 'visibility'));
+  // Wave 2 rf (AGE-2378): each supported choice carries the door date's RecFIN month band for the region (advice only).
+  assert.equal(row.catalog.month_of, row.date);
+  const yt = row.catalog.choices.find(c => c.target === 'yellowtail' && c.mode === 'private_boat');
+  assert.equal(yt.support, 'seasonal-card');
+  assert.match(yt.fit.said, /for Yellowtail caught from South private and rental boats, the district where boats from San Diego land/);
+  assert.ok(row.catalog.choices.every(c => !!c.fit === (c.support !== 'insufficient-evidence')));
   const mb = JSON.parse((await get(db, '/api/admin/fish-brain/door?region=morro-bay', {owner: ADMIN})).text);
   assert.deepEqual(mb.catalog.choices.filter(c => c.support === 'pilot-call').map(c => c.target).sort(), ['lingcod', 'rockfish']);
   // FB03 trip controls: the public places a trip can start from, by name, never a coordinate; San Diego has no reviewed launch.
@@ -250,10 +256,13 @@ test('Fish Brain FB05: the week answers the admin only, private and no-store, an
   assert.equal(r.cache, 'private, no-store');
   const week = JSON.parse(r.text);
   assert.deepEqual([week.label, week.recipe, week.region_id, week.days.length], ['early, unproven', 'fb05-week-v1', 'morro-bay', 7]);
-  // The Port San Luis entrance review postdates the frozen week: every evaluated date fails closed, and the week says why without a place.
+  // The Port San Luis entrance review postdates the frozen week: those dates fail closed, later ones skip on gusts. Wave 2 wk:
+  // the headline no longer gives the first date's reason for the whole week; each date keeps its own, and the reasons are dated.
   assert.equal(week.best, null);
-  assert.match(week.headline, /^No compatible window in your free time this week: the harbor-entrance review for this launch is dated after the replay time/);
+  assert.equal(week.headline, 'No compatible window in your free time this week: the reasons differ by date (see each day).');
+  assert.match(week.reasons[0], /^2026-12-\d\d: the harbor-entrance review for this launch is dated after the replay time/);
   const calls = week.days.filter(d => d.state === 'call');
+  assert.ok(calls.some(d => /harbor-entrance review/.test(d.why)) && calls.some(d => /^Skip .*: gusts reach/.test(d.why)), JSON.stringify(calls.map(d => d.why)));
   assert.ok(calls.length >= 5 && calls.every(d => d.decision !== 'go') && calls.some(d => d.decision === 'cannot-recommend'), JSON.stringify(calls.map(d => d.decision)));
   assert.equal(week.too_far.apply.below_nmi, 11.2);
   const tooFar = JSON.parse((await post(db, '/api/admin/fish-brain/week', {...ask, too_far: week.too_far.apply}, {owner: ADMIN})).text);
@@ -1078,4 +1087,43 @@ test('Fish Brain wave 2 mp: monkeyface prickleback from rock, a jetty or a break
   assert.notEqual(other.result.decision, 'go');
   assert.equal(other.result.data.rules_checked, null, 'no other area\'s row is borrowed');
   sql.exec('ROLLBACK TO open; RELEASE open');
+});
+
+// Wave 2 cp (AGE-2378; DESIGN-BRAIN "Compare beaches I can reach"): the compare answers a POST from the signed-in admin only,
+// never shared-cacheable; signed out or not an admin it reveals no field. Each place's answer is the one the spot POST gives
+// it alone; a bad body is refused with its reason; GET is not a route; closed with the admin.
+test('Fish Brain wave 2 cp: the compare answers the admin only, private and no-store, each place as alone', {skip: sqliteUnavailable || false}, async () => {
+  const {sql, db} = advisorDatabase();
+  sql.prepare("INSERT INTO users(id,created_at,role) VALUES(?,?,'admin')").run(ADMIN, '2026-12-08T00:00:00Z');
+  sql.exec(importer.rulesSql(importer.importRows(Date.parse('2026-12-08T12:00:00Z'))));
+  sql.exec("UPDATE advisor_rules SET status='active', review_due='2026-12-31' WHERE jurisdiction='california-central';");
+  const PATH = '/api/admin/fish-brain/compare';
+  const ask = {places: ['cayucos-beach', 'harford-pier-port-san-luis', 'morro-strand'], target: 'surfperch', max_gust_kt: 18};
+  for (const [who, owner] of [['signed out', undefined], ['signed in, not an admin', ANGLER]]) {
+    const r = await post(db, PATH, ask, {owner});
+    assert.ok([401, 403, 404].includes(r.status), `${who}: ${r.status}`);
+    assert.doesNotMatch(r.text, /cp-compare|headline|harford|surfperch|early, unproven/i, who);
+    assert.match(r.cache ?? '', /no-store/, who);
+  }
+  const r = await post(db, PATH, ask, {owner: ADMIN});
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.cache, 'private, no-store');
+  const card = JSON.parse(r.text);
+  assert.deepEqual([card.label, card.compare.recipe, card.compare.asked, card.answers.map(a => a.id)], ['early, unproven', 'cp-compare-v1', 3, ask.places]);
+  for (const [i, place] of ask.places.entries()) {
+    const alone = JSON.parse((await post(db, '/api/admin/fish-brain/spot', {place, target: 'surfperch', ...(place.endsWith('pier-port-san-luis') ? {max_gust_kt: 18} : {})}, {owner: ADMIN})).text).answers[0];
+    assert.deepEqual([card.answers[i].request, card.answers[i].result, card.answers[i].changed], [alone.request, alone.result, alone.changed], place);
+  }
+  // The pinned day: the High Surf Advisory skips both beaches and no surfperch row is confirmed for the pier, so no place is named.
+  assert.equal(card.compare.best, null);
+  assert.match(card.compare.headline, /^No go at any of your 3 places on 2026-12-10/);
+  assert.deepEqual(card.compare.notes.slice(1), ['Your gust limit applies to Harford Pier, Port San Luis only.']);
+  for (const [data, why] of [[{places: ['cayucos-beach']}, 'places: 2 to 6 beaches or piers'], [{places: ['cayucos-beach', 'port-san-luis-launch']}, 'places: port-san-luis-launch is a launch, not a beach or pier'],
+    [{...ask, colour: 'red'}, 'unknown field'], [{...ask, max_gust_kt: 99}, 'max_gust_kt: 1-60 kt']]) {
+    const bad = await post(db, PATH, data, {owner: ADMIN});
+    assert.equal(bad.status, 400, `${JSON.stringify(data)}: ${bad.text}`);
+    assert.equal(JSON.parse(bad.text).error, why);
+  }
+  assert.equal((await get(db, PATH, {owner: ADMIN})).status, 404, 'POST only');
+  assert.equal((await post(db, PATH, ask, {owner: ADMIN, extra: {}})).status, 404, 'closed with the admin');
 });
