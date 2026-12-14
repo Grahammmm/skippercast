@@ -178,7 +178,7 @@ export function chartOpening(host: HTMLElement): Rect | null {
  * survey edges, labels or ink under the sheet. Try metres again for a new camera or newly exposed water.
  * On phones, once metres settle, prepare the matching prior form before Layers can cover those lines.
  * Without a sheet, prepare it only when the metre lines in view are short in total; otherwise wait for a miss.
- * On either, a fourfold longer prior line replaces sparse metre lines.
+ * On either, a fourfold longer prior line, or a twofold longer one that spans the opening, replaces sparse metre lines.
  * Retain a valid result per form. Switching changes the data
  * source and causes another idle. A miss in both forms restores metres and stops there. */
 export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
@@ -218,8 +218,9 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   const preferPrior = (area: Rect) => prepared('metres', centres(area)) === false || clearerPrior(area);
   // An opening can hold one small metre loop where the prior chart draws long labelled lines: a steep
   // desktop slope, or a phone overview whose metre lines start at a later zoom. The opening's shorter
-  // side is the most metre line that still counts as sparse there. Switch only for a fourfold gain in
-  // total visible length. Phones already prepare the prior chart; a desktop reads it only when sparse.
+  // side is the most metre line that still counts as sparse there. Switch for a fourfold gain in total
+  // visible length, or for a twofold gain once the prior line at least spans that shorter side.
+  // Phones already prepare the prior chart; a desktop reads it only when sparse.
   const sheet = () => !!host.ownerDocument.querySelector('.app-sheet');
   const sparseLimit = ([[l, t], [r, b]]: Rect) => Math.min(r - l, b - t);
   function sparse(area: Rect): boolean {
@@ -229,9 +230,11 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   }
   function fuller(area: Rect): boolean {
     if (!length) return false;
-    const shown = length('metres', centres(area), sparseLimit(area), panels);
-    if (shown === undefined || shown === 0 || shown >= sparseLimit(area)) return false;
-    return (length('feet', area, 4 * shown, panels) ?? 0) >= 4 * shown;
+    const limit = sparseLimit(area);
+    const shown = length('metres', centres(area), limit, panels);
+    if (shown === undefined || shown === 0 || shown >= limit) return false;
+    const need = Math.min(4 * shown, Math.max(limit, 2 * shown));
+    return (length('feet', area, need, panels) ?? 0) >= need;
   }
   function restore() {
     if (missedArea) { missedArea = null; choose(null); }
