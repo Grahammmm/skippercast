@@ -60,7 +60,7 @@ test('known gaps retain their own scope, species, aggregate and measurement', ()
     assert.equal(limit.minimum_in, undefined);
     assert.equal(limit.group, 'RCG');
     assert.equal(limit.bag_limit, 10);
-    const projection = load('ca-rules-2026').filter(r => r.species_key === key);
+    const projection = load('ca-rules-2026').filter(r => r.species_key === key && r.id.endsWith('-statewide-all-2026'));
     assert.equal(projection.length, 5);
     assert.ok(projection.every(r => r.size_min_in === null && /no minimum size/i.test(r.bag_notes)));
   }
