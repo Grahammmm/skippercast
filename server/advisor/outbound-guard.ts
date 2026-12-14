@@ -12,6 +12,9 @@
 //   global   ADVISOR_GLOBAL_DAILY_COLD (default 50) a day to numbers that have never
 //            texted us (no inbound message from that contact)
 //
+// Before this guard, each entry point accepts only contacts.ts textableNumber():
+// no Caribbean or Atlantic +1 country and no non-geographic service code.
+//
 // Counts live in request_limits (the routes/boat.ts idiom) as one row per key
 // and UTC day; the 7-day count sums the last seven. checkOutbound reads only;
 // the caller commits the counts right before it sends, so a refusal later in

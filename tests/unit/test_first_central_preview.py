@@ -91,6 +91,20 @@ def test_replace_keeps_a_served_contour_pointer_as_lineage(packet):
         'generation', 'release_sha256', 'envelope_sha256', 'sha256', 'style')}
 
 
+def test_paired_pointer_spends_no_startup_bytes_on_indentation(packet):
+    root, env, pin = packet
+    prior = _served(root.name, contours='8' * 64)
+    pointer, _ = producer.verified_inputs(env, root.name, pin, prior, replace=True)
+    ordinary = producer.pointer_json(pointer, retain_previous=False)
+    paired = producer.pointer_json(pointer, retain_previous=True)
+    assert ordinary == json.dumps(pointer, sort_keys=True, indent=2) + '\n'
+    assert paired == json.dumps(pointer, sort_keys=True, separators=(',', ':')) + '\n'
+    assert len(paired.encode()) < len(ordinary.encode())
+    assert producer.package.decode_document(paired.encode()) == json.loads(ordinary) == pointer
+    assert producer.pointer_json(dict(reversed(pointer.items())), retain_previous=True) == paired
+    assert producer.pointer_json(pointer, retain_previous=False) == ordinary
+
+
 @pytest.mark.parametrize('served', [None, _served('crescent-city'), _served('other-coast', contours='8' * 64)])
 def test_replace_refuses_without_served_contours_of_this_region(packet, served):
     root, env, pin = packet
@@ -157,6 +171,49 @@ def test_replace_may_keep_the_served_contours_but_must_change_the_pointer():
     assert not producer.candidate_paths_ok({'p', 'elsewhere'}, paths, 'p', replace=True)
     assert not producer.candidate_paths_ok({'p'}, paths, 'p', replace=False)
     assert producer.candidate_paths_ok(paths, paths, 'p', replace=False)
+
+
+@pytest.mark.parametrize('options,expected', [
+    ([], 'Morro needs --replace --retain-previous'),
+    (['--replace'], 'Morro needs --replace --retain-previous'),
+    (['--retain-previous'], 'requires --replace'),
+    (['--replace', '--retain-previous'], 'missing review envelope'),
+])
+def test_morro_must_keep_both_charts_before_checking_the_envelope(tmp_path, monkeypatch, capsys, options, expected):
+    # The dedicated stage declaration is unchanged. Only a paired replacement may reach input verification.
+    monkeypatch.setattr(producer, 'trusted_base', lambda *_: None)
+    monkeypatch.setattr(producer, 'git', lambda tree, *args: 'entry' if args[0] == 'ls-tree' else '{"region":"morro-bay"}')
+    calls = []
+
+    def missing(review, region, pin, served, replace):
+        calls.append((region, served, replace))
+        raise ValueError('missing review envelope')
+
+    monkeypatch.setattr(producer, 'verified_inputs', missing)
+    review = tmp_path / 'bundle' / 'review' / 'generation' / 'envelope.json'
+    review.parent.mkdir(parents=True)
+    review.write_bytes(b'{}')
+    out = tmp_path / 'private'
+    code = producer.main(['--controller', str(ROOT), '--base', 'a' * 40, '--region', 'morro-bay',
+                          '--envelope', str(review), '--envelope-sha256', 'e' * 64, '--out', str(out), *options])
+    assert code == 2 and expected in capsys.readouterr().err
+    assert calls == ([('morro-bay', {'region': 'morro-bay'}, True)] if len(options) == 2 else [])
+    assert not out.exists()
+
+
+@pytest.mark.parametrize('region,group', [('morro-bay', 'central'), ('crescent-city', 'morro')])
+def test_paired_replacement_never_crosses_stage_groups(tmp_path, monkeypatch, region, group):
+    monkeypatch.setattr(producer, 'trusted_base', lambda *_: None)
+    monkeypatch.setattr(producer.stage_regions, 'read',
+                        lambda *_: producer.stage_regions.StageRegion(group, 'fit-whole-line', False))
+    monkeypatch.setattr(producer, 'git', lambda *_: pytest.fail('crossed into another stage group'))
+    review = tmp_path / 'bundle' / 'review' / 'generation' / 'envelope.json'
+    review.parent.mkdir(parents=True)
+    review.write_bytes(b'{}')
+    out = tmp_path / 'private'
+    with pytest.raises(ValueError, match='declaration'):
+        producer.assemble(ROOT, 'a' * 40, region, review, 'e' * 64, out, replace=True, retain_previous=True)
+    assert not out.exists()
 
 
 @pytest.mark.parametrize('relative', [producer.DETAIL, producer.OVERVIEW])

@@ -82,7 +82,7 @@ CLOSED_IDENTITY = 'none'
 # never considered (KV, Hyperdrive, Vectorize, AI, ratelimits, ...) cannot ride along.
 # `r2_buckets` and `vars` are rebuilt from scratch and are checked further below.
 SAFE_KEYS = frozenset({'$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags',
-                       'workers_dev', 'assets', 'r2_buckets', 'vars', 'observability'})
+                       'workers_dev', 'assets', 'r2_buckets', 'vars', 'observability', 'upload_source_maps'})
 # Git-ignored paths a candidate checkout may still hold: dependencies and build output only.
 # Any other ignored file (a `.git/info/exclude` or global-ignore entry, a stray ignored
 # source file) could be built in while the receipt names only the commit, so it is refused.
@@ -123,6 +123,8 @@ def stage_config(base: dict, *, worker: str, bucket: str) -> dict:
     config = {key: copy.deepcopy(value) for key, value in base.items() if key in SAFE_KEYS}
     config['name'] = worker
     config['workers_dev'] = True
+    # Wrangler 4.173 uploads source maps whenever observability is on unless this says no; 4.142 never did.
+    config['upload_source_maps'] = False
     feeds = [entry for entry in base.get('r2_buckets', []) if isinstance(entry, dict) and entry.get('binding') == 'FEEDS']
     if len(feeds) != 1:
         raise PreviewError('base config must bind exactly one FEEDS bucket')

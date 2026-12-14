@@ -245,7 +245,9 @@ function edgeFill(cache: Cache, request: Request, key: string, logicalKey: strin
 const POSITIVE = ['If-Match', 'If-Unmodified-Since'];
 // RFC 9110 entity-tag: optional W/, then a quoted run of etagc (no space, no inner quote, no control byte).
 const ETAG_LIST = /[ \t]*(W\/)?("[\x21\x23-\x7e\x80-\xff]*")[ \t]*(?:,|$)/y;
-const ETAG_VALID = /^[ \t]*(?:\*|(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"(?:[ \t]*,[ \t]*(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*")*[ \t]*,?[ \t]*)$/;
+// The trailing OWS [, OWS] is one whitespace run then an optional comma group: two adjacent runs made a long
+// whitespace If-Match take quadratic time (seconds at 128 KB) before it failed.
+const ETAG_VALID = /^[ \t]*(?:\*|(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"(?:[ \t]*,[ \t]*(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*")*[ \t]*(?:,[ \t]*)?)$/;
 /** If-Match precondition over a strong ETag: `*` or a legal list holding an equal strong tag. Malformed lists fail. */
 function ifMatchHolds(header: string, httpEtag: string | undefined): boolean {
   if (header.trim() === '*') return true;

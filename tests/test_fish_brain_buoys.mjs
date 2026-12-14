@@ -154,7 +154,10 @@ const all = async () => Promise.all(asks.map(async ([p, mode, target]) => (await
 test('wave 2 ob: every answer on a day with buoy records carries buoy; nothing else moves; the pinned day has none', async () => {
   const before = await all();
   assert.ok(before.every(a => !('buoy' in a)), 'the pinned 12-10 day has no buoy records');
-  const r = replay1210(), shift = s => ({...s, obs: s.obs.map(o => ({...o, t: new Date(Date.parse(o.t) - 3.5 * 86_400_000).toISOString().replace('.000Z', 'Z')}))});
+  // The served day's records moved back by the gap between the two days' read times, so each keeps its age at the read
+  // time on any morning's re-freeze (a fixed shift lands a later day's records after the pinned day's read time).
+  const gap = Date.parse(SERVED.as_of) - Date.parse(DAY.as_of);
+  const r = replay1210(), shift = s => ({...s, obs: s.obs.map(o => ({...o, t: new Date(Date.parse(o.t) - gap).toISOString().replace('.000Z', 'Z')}))});
   const buoys = {...SERVED.buoys, retrieved_at: DAY.as_of, stations: SERVED.buoys.stations.map(shift)};
   useReplay({...r, day: {...r.day, buoys}});
   try {
@@ -196,16 +199,19 @@ async function loadUi() {
   return ui;
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
-const split = html => [text(html.slice(0, html.indexOf('<details'))), text(html.slice(html.indexOf('<details')))];
+// Wave 2 fs: [the advice block (season, tide, bait and reading lines, collapsed under the recheck), Details, the first screen].
+const split = html => { const a = html.indexOf('<details class="fb-answer-advice">'), d = html.indexOf('<details class="fb-answer-details">');
+  return [a < 0 ? '' : text(html.slice(a, d)), text(html.slice(d)), text(html.slice(0, a < 0 ? d : a))]; };
 
-test('wave 2 ob: the admin card shows the buoy line first, the buoys, product and retrieval in Details', async () => {
+test('wave 2 ob: the admin card shows the buoy line in the advice block, the buoys, product and retrieval in Details', async () => {
   const m = await loadUi();
   const r = replay1210();
   useReplay({...r, day: {...r.day, buoys: {...B, retrieved_at: '2026-12-08T19:47:30Z', stations: B.stations.map(s => ({...s, obs: [{...s.obs.at(-1), t: '2026-12-08T19:00:00Z'}]}))}}});
   try {
     const card = a => split(m.render(m.h(m.AnswerCard, {answer: a, day: '2026-12-10'})));
-    const [first, details] = card((await fishBrainSpotCard(null, NOW, 'morro-bay-north-t-pier')).answers[0]);
-    assert.match(first, /Buoy: the Diablo Canyon buoy \(open coast, 18 km from this place\) measured 7\.4 ft, peak period 10 s from the W \(279°\) at Tue, Dec 8, 11:00 AM, 2 days before your day\. It does not change the answer\./);
+    const [advice, details, first] = card((await fishBrainSpotCard(null, NOW, 'morro-bay-north-t-pier')).answers[0]);
+    assert.doesNotMatch(first, /Buoy:/);
+    assert.match(advice, /Buoy: the Diablo Canyon buoy \(open coast, 18 km from this place\) measured 7\.4 ft, peak period 10 s from the W \(279°\) at Tue, Dec 8, 11:00 AM, 2 days before your day\./);
     assert.match(details, /Wave buoy \(measured\) Diablo Canyon, CDIP 076 \(NDBC 46215\), 27 m deep, open coast \(https:\/\/www\.ndbc\.noaa\.gov\/station_page\.php\?station=46215\)\. CDIP real-time wave buoys \(Scripps\) \(https:\/\/thredds\.cdip\.ucsd\.edu\/test\), retrieved 2026-12-08T19:47:30Z, after the as-of/);
   } finally { useReplay(replay1210()); }
   const [plain] = split(m.render(m.h(m.AnswerCard, {answer: (await fishBrainSpotCard(null, NOW, 'cayucos-beach')).answers[0], day: '2026-12-10'})));

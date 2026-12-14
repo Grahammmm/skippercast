@@ -4,12 +4,16 @@ import fcntl
 import hashlib
 from io import BytesIO
 import json
+from pathlib import Path
+import re
 from types import SimpleNamespace
 from urllib.error import HTTPError
 
 import pytest
 
+from scripts.relief import r8_chain_receipt as receipt
 from scripts.relief import release_region as op
+from tests.unit.test_relief_r8_chain_receipt import chain  # noqa: F401
 from tests.unit.test_relief_stage_transport import assembly, reviewed  # noqa: F401
 
 
@@ -205,12 +209,13 @@ def test_advancing_main_never_bypasses_the_local_contour_match(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize('legacy', [False, True])
-def test_two_preview_runs_read_their_own_pointer_without_using_production(monkeypatch, legacy):
+@pytest.mark.parametrize('replacement', ['trinidad-klamath', 'morro-bay'])
+def test_two_preview_runs_read_their_own_pointer_without_using_production(monkeypatch, legacy, replacement):
     fixtures = [SimpleNamespace(region=region, head=digit * 40, preview_run=i, pr=i, out='fixture')
-                for i, (region, digit) in enumerate([('crescent-city', 'a'), ('trinidad-klamath', 'b')], 1)]
+                for i, (region, digit) in enumerate([('crescent-city', 'a'), (replacement, 'b')], 1)]
     run = dict(event='workflow_dispatch', path='.github/workflows/central-stage-preview.yml',
                head_branch='main', conclusion='success')
-    artifacts, pages, blobs = {}, {}, {}
+    runs, pages, blobs = {}, {}, {}
     expected = []
     pointer = {'style': {'contours': '1' * 64}, 'envelope_sha256': 'e' * 64, 'generation': 'f' * 64,
                'previous': {'generation': 'd' * 64}}
@@ -218,9 +223,14 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
         old_slot = legacy and args.preview_run == 1
         origin = op.LEGACY_STAGE if old_slot else f'https://skippercast-central-{args.region}-stage.{op.STAGE_DOMAIN}'
         name = 'central-stage-preview' if old_slot else 'central-region-preview'
-        artifacts[f'{op.API}/actions/runs/{args.preview_run}/artifacts'] = {'artifacts': [
-            {'name': f'{name}-{args.region}-{args.head}', 'expired': False},
-        ]}
+        key = f'{op.API}/actions/runs/{args.preview_run}'
+        runs[key] = dict(run)
+        name = f'{name}-{args.region}-{args.head}'
+        if args.region == 'morro-bay':
+            runs[key]['path'] = '.github/workflows/stage-preview.yml'
+            name = f'morro-stage-preview-{args.head}'
+            origin = f'https://skippercast-morro-stage.{op.STAGE_DOMAIN}'
+        runs[key + '/artifacts'] = {'artifacts': [{'name': name, 'expired': False}]}
         path = f'catalog/relief/{args.region}.json'
         data = json.dumps(dict(pointer, region=args.region)).encode()
         pages[f'{origin}/{path}'] = data
@@ -232,7 +242,9 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             files.extend(['depth-reference.geojson', 'depth-reference-overview.geojson'])
         for file, pin in zip(files, ('metre', 'metre_overview', 'feet', 'feet_overview')):
             rel = f'regions/{args.region}/{file}'
-            raw = f'{args.head}:dist/{rel}'.encode()
+            key, levels = ('depth_m', (1, 2, 10, 15)) if pin.startswith('metre') else ('depth_ft', (10, 20, 30))
+            raw = json.dumps({'source': f'{args.head}:dist/{rel}',
+                              'features': [{'properties': {key: level}} for level in levels]}).encode()
             pages[f'{origin}/{rel}'] = blobs[args.head, 'dist/' + rel] = raw
             pins[pin] = hashlib.sha256(raw).hexdigest()
         doc = dict(id=args.region, chart_files=sorted(files))
@@ -252,14 +264,125 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
         return response
 
     monkeypatch.setattr(op, 'urlopen', read)
-    monkeypatch.setattr(op, 'gh', lambda _, path: artifacts[path] if path.endswith('/artifacts') else run)
+    monkeypatch.setattr(op, 'gh', lambda _, path: runs[path])
     monkeypatch.setattr(op, 'blob', lambda head, path: blobs[head, path])
     assert expected[0][2] != expected[1][2]
     for args, data, origin in expected:
         assert op.preview(args, data, pointer) == origin
-        assert f'Stage: {origin}/map?region={args.region}&layers=seafloor' in op.review_request(args, data, pointer, origin)[1]
+        title, body, verdict = op.review_request(args, data, pointer, origin)
+        assert f'Stage: {origin}/map?region={args.region}&layers=seafloor' in body
+        command = (f'node scripts/relief/review-chart.mjs {args.region} {origin} {args.head} '
+                   f'{hashlib.sha256(data).hexdigest()}')
+        if args.preview_run == 2:  # the paired replacement
+            assert command in body and 'inspect' in body and 'offline' in body
+            assert 'Wait for START' not in body
+            args.apply = True
+            with pytest.raises(op.Refusal, match='--chart-views DIRECTORY') as missing:
+                op.review_request(args, data, pointer, origin)
+            assert command in str(missing.value)
+            for path in ('/tmp/review-chart-short', '/tmp/review-chart-123456/..', '/otherwise', 'x\nother'):
+                args.chart_views = path
+                with pytest.raises(op.Refusal, match='private review-chart directory'):
+                    op.review_request(args, data, pointer, origin)
+            args.chart_views = '/tmp/review-chart-Ab3x90'
+            digest = '9' * 64
+            ready = Path('/srv/ready-checkout')
+            monkeypatch.setattr(op, 'ready_checkout', lambda path: ready)
+
+            def checked(*argv):
+                # --verify runs the ready checkout's verifier, never whichever copy the caller's cwd holds.
+                assert argv == ('node', str(ready / op.COLLECTOR), '--verify', args.chart_views,
+                                args.region, origin, args.head, hashlib.sha256(data).hexdigest())
+                return (digest + '\n').encode()
+
+            monkeypatch.setattr(op, 'command', checked)
+            monkeypatch.setattr(op, 'layers_bands', lambda folder, sha: f'Layers band: {folder} {sha}.\n')
+            monkeypatch.setattr(op, 'same_reader', lambda folder, sha: None)
+            monkeypatch.setattr(op, 'geometry_sheets', lambda folder, sha: f'Sheets: {folder} {sha}.\n')
+            title, body, verdict = op.review_request(args, data, pointer, origin)
+            assert command not in body and 'START' not in body and 'Chart browser:' not in body
+            assert f'{args.chart_views}/views.json (SHA-256 {digest})' in body
+            assert f'Layers band: {args.chart_views} {digest}.' in body
+            assert body.index(f'Layers band: {args.chart_views}') < body.index(f'Sheets: {args.chart_views} {digest}.')
+            assert 'inspect all 26' in body and 'offline' in body and 'independent' in body.lower()
+            assert 'compare staged public objects to the draft' in body
+            # Morro R8 t_eedfccf2 RETURNed the wider 5 m metre step as lost lines: name the shipped levels.
+            assert 'metre chart 1, 2, 10, 15 m; retained feet chart 10, 20, 30 ft' in body
+            assert 'not a loss' in body and body.index('Line levels') < body.index('Verify the chain')
+            # #4506 RETURN: a partially drawn view (3 shipped metre lines in view, 1 drawn) must stay a loss.
+            levels = body[body.index('Line levels'):body.index('Verify the chain')]
+            assert ('any metre line the shipped data has in view, in its zoom range, that the preview image does '
+                    'not draw') in levels
+            assert 'partial loss (for example three shipped lines in view and one drawn)' in levels
+            assert 'draws none' not in levels
+            # Captain ruling (a) AGE-3459 4724472b: metre lines are unlabelled by design (#4238), so a missing label
+            # is no loss; a shipped line outside its zoom range (visibleAt at floor(zoom)) is not drawn, no loss
+            # (AGE-3463 f6a53d8e: Trinidad/SPOC/PRP R8 cameras hold minzoom-above-camera metre lines).
+            assert op.METRE_DRAWN in levels
+            assert ('Metre lines are thinner, lighter and unlabelled by design (#4238). A missing label is not a loss'
+                    in op.METRE_DRAWN)
+            assert 'properties.minzoom <= floor(camera zoom)' in op.METRE_DRAWN and 'visibleAt' in op.METRE_DRAWN
+            # #4546 RETURN: a blank view is a metre loss only where a shipped metre line is in view and in its zoom
+            # range; with every one out of range the reader's metre miss draws the retained feet chart instead.
+            assert 'inked live and blank in the preview' not in levels
+            assert ('or a blank preview where the shipped data has a metre line in view and in its zoom range.'
+                    in levels)
+            assert op.BLANK_VIEW in levels and levels.index(op.BLANK_VIEW) < levels.index(op.FEET_FALLBACK)
+            assert 'outside its zoom range, a blank metre chart is by design, not a metre loss' in op.BLANK_VIEW
+            assert ('a preview left blank there while live draws feet lines is a loss of those feet lines'
+                    in op.BLANK_VIEW)
+            # AGE-3460 641ff488: the installed reader (#4488) can draw the retained feet chart on phones; an image
+            # with ft labels is judged against the live feet chart, not the metre data.
+            assert op.FEET_FALLBACK in levels and 'carry ft labels' in op.FEET_FALLBACK
+            previous = body.replace(digest, '7' * 64)
+            stale = dict(id='t_f00d', assignee=op.REVIEWER, title=title, body=previous, status='running')
+            with pytest.raises(op.Refusal, match='does not bind'):
+                op.authenticate(dict(task=stale, runs=[]), title, body, verdict)
+            monkeypatch.setattr(op, 'command', lambda *_: b'')
+            with pytest.raises(op.Refusal, match='manifest digest'):
+                op.review_request(args, data, pointer, origin)
+        else:
+            assert 'review-chart.mjs' not in body and 'Line levels' not in body
 
     args, data, origin = expected[1]
+    site = 'Morro' if replacement == 'morro-bay' else 'Central'
+    assert f'{site} preview run `2`' in op.receipt(args, 'tag', 't_abc', 1, 10)
+    if replacement == 'morro-bay':
+        # Neither form of Central receipt is authority over the dedicated Morro stage.
+        key = f'{op.API}/actions/runs/{args.preview_run}'
+        runs[key]['path'] = run['path']
+        with pytest.raises(op.Refusal, match='Morro preview'):
+            op.preview(args, data, pointer)
+        runs[key]['path'] = '.github/workflows/stage-preview.yml'
+        item, = runs[key + '/artifacts']['artifacts']
+        good = dict(item)
+        for bad in (dict(good, expired=True), dict(good, expired=None),
+                    dict(good, name='morro-stage-preview-' + 'a' * 40),
+                    dict(good, name=f'central-region-preview-morro-bay-{args.head}'),
+                    dict(good, name=f'central-stage-preview-morro-bay-{args.head}')):
+            item.update(bad)
+            with pytest.raises(op.Refusal, match='preview receipt'):
+                op.preview(args, data, pointer)
+        item.update(good)
+        index = f'regions/{args.region}/region.json'
+        raw = pages[f'{origin}/{index}']
+        unpaired = dict(id=args.region, chart_files=['depth-contours.geojson', 'depth-contours-overview.geojson'])
+        pages[f'{origin}/{index}'] = blobs[args.head, 'dist/' + index] = json.dumps(unpaired).encode()
+        with pytest.raises(op.Refusal, match='Morro.*previous chart'):
+            op.preview(args, data, pointer)
+        pages[f'{origin}/{index}'] = blobs[args.head, 'dist/' + index] = raw
+        # The preview must still be serving this head after the last chart read.
+        def change_after_read(request, timeout):
+            response = read(request, timeout)
+            if request.full_url.endswith('depth-reference-overview.geojson'):
+                pages[f'{origin}/deploy.json'] = json.dumps({'commit': 'c' * 40}).encode()
+            return response
+
+        with monkeypatch.context() as m:
+            m.setattr(op, 'urlopen', change_after_read)
+            with pytest.raises(op.Refusal, match='Morro changed during preview'):
+                op.preview(args, data, pointer)
+        pages[f'{origin}/deploy.json'] = json.dumps({'commit': args.head}).encode()
     for name in ('depth-reference.geojson', 'depth-reference-overview.geojson'):
         key = f'{origin}/regions/{args.region}/{name}'
         value = pages[key]
@@ -272,6 +395,215 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
         op.preview(args, data, pointer)
     args, data, origin = expected[0]
     assert op.preview(args, data, pointer) == origin
+
+
+def test_r8_body_carries_the_read_only_chain_facts(tmp_path):
+    # AGE-3463 PIPELINE-BUG b2208c13 / Morro R8 t_eedfccf2: a read-only reviewer RETURNed the chain as unproven
+    # because the body named none of what release_region.py had verified before filing.
+    args = SimpleNamespace(pr=42, head='a' * 40, region='test-region', preview_run=321, out=tmp_path)
+    envelope = tmp_path / 'envelope.json'
+    envelope.write_bytes(b'{"envelope": 1}\n')
+    reference = {('b' * 64 + '.json', 7, 'sha256:' + 'b' * 64), ('a' * 64 + '.pmtiles', 9, 'sha256:' + 'a' * 64)}
+    chain = op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference)
+    rows = f'{"a" * 64}.pmtiles\t9\tsha256:{"a" * 64}\n{"b" * 64}.json\t7\tsha256:{"b" * 64}'
+    for part in (f'{envelope} (SHA-256 {hashlib.sha256(envelope.read_bytes()).hexdigest()})',
+                 'hosted draft release relief-preview-test-region-1234: 2 assets',
+                 f'SHA-256 {hashlib.sha256(rows.encode()).hexdigest()}',
+                 f'gh release view relief-preview-test-region-1234 -R {op.REPO} --json assets',
+                 # Santa Monica R8 t_746ae121 hashed bare hex lines with a trailing newline: name the exact form.
+                 'digest exactly as gh prints it, "sha256:<hex>"; lines sorted, joined by one newline, no trailing',
+                 f'https://stage.fixture/deploy.json named commit {args.head} before and after',
+                 # All seven 12-13 fine-release R8s RETURNed the chain as not re-derived: give the read-only command.
+                 f'python -B scripts/relief/release_region.py --region test-region --pr 42 --head {args.head} '
+                 f'--preview-run 321 --out {tmp_path} (no --apply'):
+        assert part in chain
+    # AGE-3460 91a6e8a6 / AGE-3459 7f92c74f: the rerun needs a fresh main, the frozen node_modules for --verify
+    # (which starts no browser and writes nothing), and a transport refusal is a rerun, not a finding.
+    for part in ('git fetch origin, then from a SkipperCast checkout at hosted main',
+                 'frozen node_modules already installed', '--verify it runs for --chart-views starts no browser '
+                 'and writes no file, so it is allowed', 'finding if a second run repeats it',
+                 'network or transport error (for example SSLError or a timeout), not a chain finding'):
+        assert part in chain
+    args.chart_views = '/tmp/review-chart-Ab3x90'
+    args.checkout = '/srv/ready-checkout'
+    with_views = op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference)
+    assert (f'--out {tmp_path} --chart-views /tmp/review-chart-Ab3x90 --checkout /srv/ready-checkout (no --apply'
+            in with_views)
+    # AGE-3460 30ceab41 / AGE-3464 547d7377: the body names the ready checkout, and a SETUP refusal is no finding.
+    assert "operator's ready checkout /srv/ready-checkout" in with_views and 'use it read-only' in with_views
+    assert f'starts with "{op.SETUP_LINE}" names a checkout problem, however often it repeats' in with_views
+    assert op.SETUP_LINE == 'REFUSED: SETUP (not a finding):'
+    del args.chart_views, args.checkout
+    assert 'SETUP' not in chain
+    pointer = {'envelope_sha256': 'e' * 64, 'generation': 'f' * 64}
+    body = op.review_request(args, b'{}', pointer, 'https://stage.fixture', 'Contours: x.\n', chain)[1]
+    assert body.index('Contours: x.') < body.index(chain) < body.index('Verify the chain')
+    # A different draft inventory is a different card: an earlier R8 no longer authenticates.
+    moved = op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference | {
+        ('c' * 64 + '.json', 1, 'sha256:' + 'c' * 64)})
+    assert op.review_request(args, b'{}', pointer, 'https://stage.fixture', 'Contours: x.\n', moved)[1] != body
+
+
+def test_filing_runs_the_chain_receipt_and_names_its_last_line(chain, monkeypatch, capsys):
+    # AGE-3459 2eaf9ff2: the filed body carries the r8_chain_receipt.py command and its exact last line, so the
+    # reviewer reruns one command instead of re-hashing the chain; a chain that does not pass is never filed.
+    argv, draft, _ = chain
+    monkeypatch.setattr(op, 'preview', lambda *_: 'https://stage.fixture')
+    expected = [*argv, '--preview-run', '321']
+    args = SimpleNamespace(region=argv[1], head=argv[3], out=argv[5], preview_run=321)
+    assert receipt.main(expected) == 0
+    last = capsys.readouterr().out.splitlines()[-1]
+    line = op.chain_receipt(args)
+    assert capsys.readouterr().out == ''
+    assert f'run python -B scripts/relief/r8_chain_receipt.py {" ".join(expected)} (read-only' in line
+    assert f'ended with exactly: {last}. Any FAIL line or a different last line is a finding' in line
+    draft['assets'][0]['size'] += 1
+    with pytest.raises(op.Refusal, match=r'R8 chain receipt does not pass \(FAIL: staged object'):
+        op.chain_receipt(args)
+
+
+def test_a_failed_chain_receipt_prints_each_fail_line_with_its_detail(chain, monkeypatch, capsys):
+    # AGE-3459 41349798: a real filing refused 'FAIL: preview' and passed 34 s later. Without the receipt's detail
+    # the operator cannot tell a transport error (rerun once, the R8 body rule) from a broken chain.
+    argv, _, _ = chain
+    args = SimpleNamespace(region=argv[1], head=argv[3], out=argv[5], preview_run=321)
+
+    def timed_out(*_):
+        raise OSError('<urlopen error [Errno 110] Connection timed out>')
+
+    monkeypatch.setattr(op, 'preview', timed_out)
+    assert receipt.main([*argv, '--preview-run', '321']) == 1
+    fails = [line for line in capsys.readouterr().out.splitlines() if line.startswith('FAIL ')]
+    assert fails == ['FAIL preview: OSError: <urlopen error [Errno 110] Connection timed out>']
+    with pytest.raises(op.Refusal) as refused:
+        op.chain_receipt(args)
+    message = str(refused.value)
+    assert message.startswith('R8 chain receipt does not pass (FAIL: preview); run ')
+    assert message.endswith('\n  ' + fails[0])
+
+
+def test_r8_body_names_the_line_to_geometry_sheets_only_when_collected(tmp_path):
+    # R8 t_082d4067 (Outer Islands) and t_b9735861 (San Diego) asked for line-to-geometry evidence (AGE-3463 3c222859).
+    def views(doc):
+        raw = json.dumps(doc).encode()
+        (tmp_path / 'views.json').write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    assert op.geometry_sheets(tmp_path, views({'images': []})) == ''  # collected before the sheets existed
+    sheets = [{'file': 'first-390-chart-live-geo.png'}, {'file': 'first-390-chart-preview-geo.png'}]
+    line = op.geometry_sheets(tmp_path, views({'images': [], 'sheets': sheets}))
+    assert line.startswith('Line-to-geometry sheets: 2 files *-geo.png') and line.endswith('\n')
+    for part in ('magenta is the metre chart (lines in their zoom range only)', 'cyan the retained feet chart',
+                 'yellow is the served feet chart', 'first check the fit on the live sheets',
+                 'with no ink along it is a loss', 'drew the retained feet chart (ft labels)',
+                 'the stretch draws nothing new', 'the screenshots stay the evidence'):
+        assert part in line
+    with pytest.raises(op.Refusal, match='changed after verification'):
+        op.geometry_sheets(tmp_path, '0' * 64)
+
+
+def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
+    # Monterey t_4ea62263 / Santa Monica t_746ae121 RETURNed a fully covered 360 px Layers image (band -24 px)
+    # as missing line evidence: state every Layers band and that a covered or line-free live band is no loss.
+    ui = dict(top=337, bottom=313)
+    images = [dict(file='boat-360-chart-live.png', ui=dict(top=60, bottom=600)),
+              dict(file='boat-360-layers-live.png', ui=ui), dict(file='boat-360-layers-preview.png', ui=ui),
+              dict(file='boat-390-layers-live.png', ui=dict(top=60.5, bottom=127.5)),
+              dict(file='desktop-1600-chart-live.png', ui={})]
+    raw = json.dumps({'images': images}).encode()
+    (tmp_path / 'views.json').write_bytes(raw)
+    line = op.layers_bands(tmp_path, hashlib.sha256(raw).hexdigest())
+    assert 'boat-360-layers-live -24; boat-360-layers-preview -24; boat-390-layers-live 67.' in line
+    assert 'chart-live' not in line and '0 px or less is fully covered' in line
+    assert 'fully covered and cannot show a loss by itself' in line
+    # #4514 RETURN d339d0e3: judge a visible band against the shipped metre data, as chart_levels does. A shipped
+    # metre line missing from the preview is a loss even where live draws no feet line (partial loss included);
+    # a feet-only live line is the level-set difference, not a loss.
+    assert 'judge the preview against the shipped metre data, as in the line-levels rule' in line
+    assert ('any shipped metre line in the band, in its zoom range, that the preview band does not draw is a loss '
+            '(a missing label is not), including a partial loss and one with no live feet line at that place') in line
+    assert 'a live feet line with no metre line at the same place is the level-set difference, not a loss' in line
+    assert 'only where its live band draws a line' not in line and 'live band with no line' not in line
+    assert 'A band whose lines carry ft labels drew the retained feet chart' in line
+    with pytest.raises(op.Refusal, match='changed after verification'):
+        op.layers_bands(tmp_path, '0' * 64)
+    raw = json.dumps({'images': images[:1]}).encode()
+    (tmp_path / 'views.json').write_bytes(raw)
+    with pytest.raises(op.Refusal, match='no Layers images'):
+        op.layers_bands(tmp_path, hashlib.sha256(raw).hexdigest())
+
+
+def test_verify_needs_a_ready_checkout_and_names_any_other_as_setup(tmp_path, monkeypatch, capsys):
+    # AGE-3460 30ceab41: Santa Cruz t_6ef17876 RETURNed on a reviewer checkout without #4537 (other camera);
+    # AGE-3464 547d7377: Fort Bragg t_a9b7d9ba's checkout had no @playwright/test. Both are setup, not findings.
+    main = 'c' * 40
+    hosted = b'// review-chart at hosted main, with #4537\n'
+    monkeypatch.setattr(op, 'main_commit', lambda: main)
+    monkeypatch.setattr(op, 'blob', lambda commit, path: {(main, op.COLLECTOR): hosted}[commit, path])
+    root = tmp_path / 'checkout'
+    for path in (None, '', 'relative/checkout'):
+        with pytest.raises(op.Refusal, match=r'^SETUP \(not a finding\): '):
+            op.ready_checkout(path)
+    stale = r"^SETUP \(not a finding\): .*review-chart.mjs is not hosted main cccccccccccc's"
+    with pytest.raises(op.Refusal, match=stale):
+        op.ready_checkout(str(root))  # no verifier at all
+    (root / 'scripts/relief').mkdir(parents=True)
+    (root / op.COLLECTOR).write_bytes(b'// review-chart before #4537\n')
+    with pytest.raises(op.Refusal, match=r"^SETUP .*not hosted main cccccccccccc's; .*git checkout --detach cccc"):
+        op.ready_checkout(str(root))
+    # #4550 RETURN: the body must name the prefix main() really prints for this refusal, not the bare message.
+    monkeypatch.setattr(op, 'run', lambda args: op.ready_checkout(args.checkout))
+    argv = ['--region', 'test-region', '--pr', '1', '--head', 'a' * 40, '--preview-run', '2', '--out', str(tmp_path),
+            '--chart-views', '/tmp/review-chart-Ab3x90', '--checkout', str(root)]
+    assert op.main(argv) == 1
+    emitted = capsys.readouterr().err
+    envelope = tmp_path / 'envelope.json'
+    envelope.write_bytes(b'{}')
+    args = SimpleNamespace(pr=1, head='a' * 40, region='test-region', preview_run=2, out=tmp_path,
+                           chart_views='/tmp/review-chart-Ab3x90', checkout=str(root))
+    named = re.search(r'A line that starts with "([^"]+)" names a checkout problem, however often it repeats',
+                      op.chain_lines(args, 'https://stage.fixture', envelope, 'relief-test-region-1', set()))
+    assert named and emitted.startswith(named.group(1)) and 'not hosted main' in emitted
+    (root / op.COLLECTOR).write_bytes(hosted)
+    with pytest.raises(op.Refusal, match=r'^SETUP .*no frozen node_modules \(@playwright/test missing\)'):
+        op.ready_checkout(str(root))
+    assert op.main(argv) == 1  # the Fort Bragg variant prints the same named prefix
+    emitted = capsys.readouterr().err
+    assert emitted.startswith(named.group(1)) and '@playwright/test missing' in emitted
+    (root / 'node_modules/@playwright/test').mkdir(parents=True)
+    (root / 'node_modules/@playwright/test/package.json').write_text('{}')
+    link = tmp_path / 'link'
+    link.symlink_to(root)
+    assert op.ready_checkout(str(link)) == root.resolve()
+    # The command line pairs the two flags before any network read, with the same SETUP prefix.
+    monkeypatch.setattr(op, 'run', lambda args: pytest.fail('read inputs with an unpaired flag'))
+    for extra in (['--chart-views', '/tmp/review-chart-Ab3x90'], ['--checkout', str(root)]):
+        assert op.main(['--region', 'test-region', '--pr', '1', '--head', 'a' * 40, '--preview-run', '2',
+                        '--out', str(tmp_path), *extra]) == 1
+        err = capsys.readouterr().err
+        assert err.startswith(op.SETUP_LINE + ' --chart-views and --checkout go together')
+
+
+def test_views_from_two_depth_readers_are_never_filed(tmp_path):
+    # AGE-3460 c4faa9ab / AGE-3463 6887f707: after #4522 went live, heads whose preview predates it serve the old
+    # reader (live 949e8538, preview 27ee1c4f). Views collected after the change still pass --verify, so filing
+    # would hand the reviewer two different readers. Refuse and name the way out.
+    def views(readers):
+        raw = json.dumps({'images': [], **({'readers': readers} if readers is not None else {})}).encode()
+        (tmp_path / 'views.json').write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    live, old = '9' * 64, '2' * 64
+    assert op.same_reader(tmp_path, views({'live': live, 'preview': live})) is None
+    with pytest.raises(op.Refusal, match='different depth readers \\(live 99999999, preview 22222222\\).*merge it '
+                                         'into the head with sign-off, dispatch a new preview and recollect'):
+        op.same_reader(tmp_path, views({'live': live, 'preview': old}))
+    for readers in (None, {}, {'live': None, 'preview': None}, {'live': 'x', 'preview': 'x'}):
+        with pytest.raises(op.Refusal, match='different depth readers'):
+            op.same_reader(tmp_path, views(readers))
+    views({'live': live, 'preview': live})
+    with pytest.raises(op.Refusal, match='changed after verification'):
+        op.same_reader(tmp_path, '0' * 64)
 
 
 def test_denied_stage_read_reports_status_and_stops(monkeypatch):
@@ -409,19 +741,26 @@ def test_canonical_pin_requires_matching_named_board(tmp_path, monkeypatch, home
 
 
 @pytest.mark.parametrize('refusal', [None, 'missing draft', 'changed envelope', 'preview asset',
-                                    'uploaded asset', 'scope changed', 'draft changed', 'contours changed'])
+                                    'uploaded asset', 'scope changed', 'draft changed', 'contours changed', 'views changed'])
 def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkeypatch, capsys, refusal):
     args = SimpleNamespace(pr=42, head='a' * 40, region=reviewed.pointer['region'], preview_run=321,
                            out=reviewed.release.parents[3], apply=True)
     pointer_bytes = json.dumps(reviewed.pointer).encode()
     origin = 'https://skippercast-central-test-region-stage.fixture.workers.dev'
-    title, body, verdict = op.review_request(args, pointer_bytes, reviewed.pointer, origin)
+    if refusal == 'views changed':
+        args.chart_views = '/tmp/review-chart-Ab3x90'
+        args.checkout = '/srv/ready-checkout'
+        monkeypatch.setattr(op, 'chart_instructions', lambda *_: 'changed' if final else 'original')
+    final = {}
     tag = op.transport.release_tag(reviewed.pointer)
     preview_tag = tag.replace('relief-', 'relief-preview-', 1)
     assets = [{'name': hashlib.sha256(data).hexdigest() + '.' + path.split('.')[-1],
                'digest': 'sha256:' + hashlib.sha256(data).hexdigest(), 'size': len(data), 'state': 'uploaded'}
               for path, data in reviewed.objects.items()]
-    final = {}
+    chain = op.chain_lines(args, origin, reviewed.review, tag, {(a['name'], a['size'], a['digest']) for a in assets})
+    receipt_line = 'Chain receipt: CHAIN PASS 9/9 checks.\n'
+    monkeypatch.setattr(op, 'chain_receipt', lambda _: receipt_line)
+    title, body, verdict = op.review_request(args, pointer_bytes, reviewed.pointer, origin, '', chain + receipt_line)
     writes = []
     filed = []
     comments = []
@@ -496,6 +835,11 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
         with pytest.raises(op.Refusal, match='contour check changed since R8 was filed'):
             op.run(args)
         assert filed and not writes and labels == {op.TRANSPORT_HOLD}
+    elif refusal == 'views changed':
+        with pytest.raises(op.Refusal, match='chart evidence changed'):
+            op.run(args)
+        assert filed and writes == [('release', 'create')] and final['isDraft']
+        assert not comments and labels == {op.TRANSPORT_HOLD}
     elif refusal:
         with pytest.raises(op.Refusal):
             op.run(args)

@@ -763,7 +763,7 @@ const rule = (over = {}) => ({species_key: 'lingcod', applies_as: 'species', spe
 test('legal: a day is open or closed only on a reviewed row before its review date; anything else is double-check', () => {
   assert.equal(dayStatus(rule(), '2026-12-31'), 'open');
   assert.equal(dayStatus(rule(), '2027-01-01'), 'closed', 'the day after the season ends');
-  assert.equal(dayStatus(rule(), '2026-03-31'), 'closed');
+  assert.equal(dayStatus(rule({reviewed_at: '2026-01-02T18:00:00Z'}), '2026-03-31'), 'closed');
   assert.equal(dayStatus(rule({stale: true}), '2026-12-01'), 'double_check', 'a row in review or past its review date');
   assert.equal(dayStatus(rule({review_due: '2026-12-01'}), '2026-12-02'), 'double_check', 'a trip day after the row\'s review date');
   // Checker RETURN 1 at 172c5de0 item 1: a stale row or a day past review is never a definitive closure (the source may have
@@ -776,7 +776,7 @@ test('legal: a day is open or closed only on a reviewed row before its review da
     assert.equal(seasonShut(rule(over), date), why !== 'unreadable review date', `${why}: best-bets exclusion`);
   }
   // Fresh controls: the same out-of-season and zero-bag days on a reviewed, in-date row are closed (and excluded).
-  for (const [over, date] of [[{}, '2027-01-02'], [{review_due: '2027-03-01'}, '2027-01-02'], [{}, '2026-03-31'], [zero, '2026-12-01']]) {
+  for (const [over, date] of [[{}, '2027-01-02'], [{review_due: '2027-03-01'}, '2027-01-02'], [{reviewed_at: '2026-01-02T18:00:00Z'}, '2026-03-31'], [zero, '2026-12-01']]) {
     assert.equal(dayStatus(rule(over), date), 'closed', JSON.stringify([over, date]));
     assert.equal(seasonShut(rule(over), date), true);
   }
@@ -1085,4 +1085,34 @@ dbTest('Fish Brain FB02: the door and get_best_bets decide from one rules read, 
   assert.deepEqual(rulesOf(await card(scripted(n => n <= k ? null : reviewed))), ['cannot-recommend', null, null, true]);
   // The one read finds both fish closed: do-not-target, and the door says closed.
   assert.deepEqual(rulesOf(await card(scripted(n => n <= k ? closed : reviewed))), ['do-not-target', 'rockfish closed, lingcod closed', 'rockfish closed, lingcod closed', false]);
+});
+
+// Wave 2 re (AGE-2378): the card, the door and get_best_bets read every one of a reef fish's own rows, not the first by
+// label. The 2026 table's first central rockfish row is a gear rule with no season ("Descending device requirement"), which
+// read open through the boat closure. Here both fish's season rows leave today out and a year-round gear row sits beside
+// rockfish's, sorting first or last: no go, the door says the same, and get_best_bets offers no ground today.
+dbTest('Fish Brain wave 2 re: a year-round rockfish gear row beside an out-of-season row never makes the reef card a go', async () => {
+  const shut = "UPDATE advisor_rules SET season_open='10-01', season_close='12-31' WHERE jurisdiction='california-central' AND species_key IN ('rockfish','lingcod');";
+  const gear = label => `CREATE TEMP TABLE gear AS SELECT * FROM advisor_rules WHERE jurisdiction='california-central' AND species_key='rockfish' LIMIT 1;
+    UPDATE gear SET id=id||'-gear', species_label='${label}', season_open=NULL, season_close=NULL, bag_limit=NULL; INSERT INTO advisor_rules SELECT * FROM gear;`;
+  for (const label of ['A gear rule', 'Z gear rule']) {
+    const db = rulesDb(`${REVIEWED} ${shut} ${gear(label)}`);
+    const c = await card(db);
+    assert.deepEqual([c.decision, c.reasons[0], c.where], ['cannot-recommend', fb.RULES_UNCONFIRMED, null], label);
+    assert.deepEqual(c.rules.map(r => `${r.species} ${r.today}`), ['rockfish double-check', 'lingcod closed'], label);
+    assert.equal(c.inputs.inputs.find(i => i.id === 'rules').state, 'rockfish double-check, lingcod closed', label);
+    const bets = await withDb(db);
+    assert.deepEqual(bets.legal.map(l => [l.species, l.double_check?.includes(DATE) ?? false, l.closed?.includes(DATE) ?? false]),
+      [['rockfish', true, false], ['lingcod', false, true]], label);
+    assert.ok(bets.best_bets.length > 0, `${label}: October days are still offered`);
+    assert.deepEqual(bets.best_bets.filter(b => b.date === DATE || b.date === NEXT), [], `${label}: no best bet on a day both seasons leave out`);
+    // The nearest allowed result: the same gear row beside open seasons is a go on both fish.
+    const open = await card(rulesDb(`${REVIEWED} ${gear(label)}`));
+    assert.deepEqual([open.decision, open.rules.map(r => `${r.species} ${r.today}`)], ['go', ['rockfish open', 'lingcod open']], label);
+    // An absent reading beside the disagreeing rows: lingcod has no row, so neither fish is confirmed open (never a go).
+    const gone = await card(rulesDb(`${REVIEWED} ${shut} ${gear(label)} DELETE FROM advisor_rules WHERE species_key='lingcod';`));
+    assert.deepEqual([gone.decision, gone.reasons[0], gone.where], ['cannot-recommend', fb.RULES_UNCONFIRMED, null], label);
+    assert.deepEqual(gone.rules.map(r => `${r.species} ${r.today}`), ['rockfish double-check', 'lingcod double-check'], label);
+    assert.equal(gone.inputs.inputs.find(i => i.id === 'rules').state, 'rockfish double-check, lingcod double-check', label);
+  }
 });

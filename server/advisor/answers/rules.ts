@@ -9,6 +9,7 @@ import {jurisdictionFor} from '../data/regions.ts';
 import {markRulesForReview, rulesFor, type RuleRow} from '../data/records.ts';
 import {localDate} from './time.ts';
 import {speciesExtra as extra, targets} from '../data/catalog.ts';
+import {bindsSpecies, NAMED_IN_LABEL} from '../score/legal.ts';
 
 export type {RuleRow};
 /** A rule as the advisor may quote it. `applies_as: 'group'` marks the parent group's rule (rockfish for a vermilion). */
@@ -33,6 +34,24 @@ export function ruleKeys(speciesKey: string): {species: string[]; group: string[
 export const isStale = (row: Pick<RuleRow, 'status' | 'review_due'>, today: string): boolean => row.status !== 'active' || !(row.review_due >= today);
 
 /**
+ * The closed window a row names only in words (area_notes "Closed window: MM-DD to MM-DD." or with full dates, written by
+ * scripts/advisor/ca-rules-catalog.mjs), and whether the row is boat-only ("Mode: boat."). Null when it names none.
+ */
+export function closedWindow(row: Pick<RuleRow, 'area_notes'>): {from: string; to: string; boat: boolean} | null {
+  const notes = row.area_notes ?? '';
+  const m = /Closed window: (\d{2}-\d{2}|\d{4}-\d{2}-\d{2}) to (\d{2}-\d{2}|\d{4}-\d{2}-\d{2})\./.exec(notes);
+  return m && m[1]!.length === m[2]!.length ? {from: m[1]!, to: m[2]!, boat: /\bMode: boat\./.test(notes)} : null;
+}
+
+/** True when `date` (YYYY-MM-DD) falls in the row's named closed window; a recurring window may wrap the year end. */
+export function closedOn(row: Pick<RuleRow, 'area_notes'>, date: string): boolean {
+  const w = closedWindow(row);
+  if (!w) return false;
+  const d = w.from.length === 10 ? date : date.slice(5);
+  return w.from <= w.to ? d >= w.from && d <= w.to : d >= w.from || d <= w.to;
+}
+
+/**
  * Active and review rows for a species in a region (and the jurisdiction's
  * '*' rows), never retired. A sub-species also gets its parent group's rows,
  * marked applies_as 'group'. Region-specific rows first.
@@ -44,6 +63,18 @@ export async function lookupRules(db: D1Database, args: {region: string; species
   const today = localDate(args.now ?? Date.now());
   const rows = await rulesFor(db, {keys, region: args.region, jurisdiction: jurisdictionFor(args.region)});
   return rows.map(({id: _id, updated_by: _by, updated_at: _at, ...row}) => ({...row, stale: isStale(row, today), applies_as: group.includes(row.species_key) ? 'group' : 'species'}));
+}
+
+/**
+ * The Fish Brain rules gates' read (wave 2 ln, AGE-2378): lookupRules, plus for a fish the table binds through a host row's
+ * label (score/legal.ts NAMED_IN_LABEL: lingcod, cabezon and kelp greenling under the rockfish groundfish rows) the host
+ * rows that name it. get_rules and the chat keep lookupRules as it is.
+ */
+export async function lookupGateRules(db: D1Database, args: {region: string; speciesKey: string; now?: number}): Promise<Rule[]> {
+  const own = await lookupRules(db, args), named = NAMED_IN_LABEL[args.speciesKey];
+  if (!named) return own;
+  const host = await lookupRules(db, {...args, speciesKey: named.host});
+  return [...own, ...host.filter(r => bindsSpecies(r, args.speciesKey))];
 }
 
 /**

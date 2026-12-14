@@ -204,7 +204,7 @@ export function createBlueBubbles(options: BlueBubblesOptions = {}): ChannelAdap
 
   return {
     name: 'bluebubbles',
-    normalize: (request, env) => normalize(request, env, doFetch),
+    normalize: (request, env) => normalize(request, env),
     send, typing, markRead, health, call,
     // TA-C4: the consumer downloads by the provider_ref stored at the webhook.
     fetchMediaByRef: (ref, env) => downloadAttachment(ref, env, doFetch),
@@ -250,7 +250,7 @@ export function skipReason(data: BBMessage): string | null {
 
 function drop(reason: string): 'ignore' { advisorLog('info', 'advisor_bluebubbles_dropped', {reason, count: 1}); return 'ignore'; }
 
-function inbound(data: BBMessage, env: Env, fetcher: Fetcher): InboundMessage[] | 'ignore' {
+function inbound(data: BBMessage, env: Env): InboundMessage[] | 'ignore' {
   const skip = skipReason(data);
   if (skip) return drop(skip);
   const providerId = str(data.guid);
@@ -267,7 +267,6 @@ function inbound(data: BBMessage, env: Env, fetcher: Fetcher): InboundMessage[] 
     media.push({
       providerRef: guid, mime: str(a.mimeType, 100), bytes: num(a.totalBytes), name: str(a.transferName, 200),
       width: num(a.width), height: num(a.height),
-      fetch: (e: Env) => downloadAttachment(guid, e, fetcher),
     });
   }
   if (!text && !media.length) return drop('empty');
@@ -316,11 +315,11 @@ async function sendError(data: BBMessage, env: Env): Promise<void> {
 }
 
 /** A parsed webhook body {type, data}: inbound messages, or 'ignore' after any status bookkeeping. */
-export async function normalizePayload(payload: unknown, env: Env, fetcher: Fetcher = (url, init) => fetch(url, init)): Promise<InboundMessage[] | 'ignore'> {
+export async function normalizePayload(payload: unknown, env: Env): Promise<InboundMessage[] | 'ignore'> {
   const {type, data} = (payload && typeof payload === 'object' ? payload : {}) as {type?: unknown; data?: unknown};
   const message = (data && typeof data === 'object' ? data : {}) as BBMessage;
   switch (type) {
-    case 'new-message': return inbound(message, env, fetcher);
+    case 'new-message': return inbound(message, env);
     case 'updated-message': await statusUpdate(message, env); return 'ignore';
     case 'message-send-error': await sendError(message, env); return 'ignore';
     // With a named tunnel the URL never changes, so this should not fire; log it for the runbook.
@@ -330,8 +329,8 @@ export async function normalizePayload(payload: unknown, env: Env, fetcher: Fetc
 }
 
 /** The webhook request (already token-checked by the route): body capped at 64 KB, then normalizePayload. */
-async function normalize(request: Request, env: Env, fetcher: Fetcher): Promise<InboundMessage[] | 'ignore'> {
-  return normalizePayload(await readBody(request, MAX_WEBHOOK_BYTES), env, fetcher);
+async function normalize(request: Request, env: Env): Promise<InboundMessage[] | 'ignore'> {
+  return normalizePayload(await readBody(request, MAX_WEBHOOK_BYTES), env);
 }
 
 export const bluebubbles = createBlueBubbles();
