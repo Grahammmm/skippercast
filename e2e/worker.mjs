@@ -18,6 +18,7 @@ import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {delimiter, join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {sqlFailureKind} from './sql-failure.mjs';
 
 const PIN = '4.173.1';   // same version as scripts/deploy-tools/package.json (tests/test_deploy_tools_lock.mjs)
 const [config, persist, port, ...vars] = process.argv.slice(2);
@@ -66,15 +67,20 @@ const token = randomBytes(24).toString('hex');
 const sqlServer = createServer(async (req, res) => {
   const reply = (status, body) => { res.writeHead(status, {'content-type': 'application/json'}); res.end(JSON.stringify(body)); };
   if (req.method !== 'POST' || req.url !== '/sql' || req.headers.authorization !== `Bearer ${token}`) return reply(404, {error: 'Not found'});
+  let step = 'reading the request';
   try {
     let body = '';
     for await (const chunk of req) body += chunk;
     const statements = wrangler.unstable_splitSqlQuery(String(JSON.parse(body).sql ?? '')).filter(s => s.trim());
     if (!statements.length) return reply(400, {error: 'no SQL'});
+    step = 'finding the running D1';
     const db = await database();
+    step = `running ${statements.length} statement(s)`;
     const results = await db.batch(statements.map(s => db.prepare(s)));
     reply(200, {results: results.at(-1)?.results ?? []});
   } catch (e) {
+    // The step and a fixed word, for the CI log: the caller only sees "HTTP 500" (e2e/d1.ts).
+    console.error(`e2e/worker.mjs: the SQL endpoint failed while ${step}: ${sqlFailureKind(e)}`);
     reply(500, {error: e instanceof Error ? e.message : String(e)});
   }
 });
