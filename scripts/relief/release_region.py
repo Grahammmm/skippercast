@@ -345,6 +345,7 @@ def chart_instructions(args, pointer, origin, pin):
     except Refusal:
         raise Refusal('cannot verify chart views against current live and preview inputs; inspect before retrying') from None
     require(re.fullmatch('[a-f0-9]{64}', digest), 'missing verified chart manifest digest')
+    same_reader(folder, digest)
     return chart_levels(args) + layers_bands(folder, digest) + (
         f'Read-only evidence collected by the attended operator using review-chart.mjs: {folder}/views.json '
         f'(SHA-256 {digest}). Verify this digest and every PNG hash. Open and inspect all 26 images in that '
@@ -354,6 +355,21 @@ def chart_instructions(args, pointer, origin, pin):
         'collector or create files. Report inaccessible or insufficient evidence as a finding. The images and '
         'hashes are inputs only. Make your own decision.\n'
     )
+
+
+def same_reader(folder, digest):
+    """Views from two different depth readers do not compare one chart, so they are never filed (AGE-3460 c4faa9ab).
+
+    A head whose preview predates a live reader change (#4522) serves the old reader; --verify still passes for
+    views collected after that change, because they pin the current, different pair."""
+    raw = (Path(folder) / 'views.json').read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == digest, 'chart manifest changed after verification')
+    readers = json.loads(raw).get('readers') or {}
+    live, stage = readers.get('live'), readers.get('preview')
+    require(isinstance(live, str) and re.fullmatch('[a-f0-9]{64}', live) and live == stage,
+            f'live and preview serve different depth readers (live {str(live)[:8]}, preview {str(stage)[:8]}); '
+            'once hosted main with the live reader is served, merge it into the head with sign-off, dispatch a '
+            'new preview and recollect the views')
 
 
 def layers_bands(folder, digest):

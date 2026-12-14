@@ -19,7 +19,9 @@ const readerPath = /^\/assets\/depth-contours\.[a-f0-9]{10}\.js$/;
 // Public chart regression views. These include a return to the previous chart under Layers.
 const regression = new Map([
   ['morro-bay', '35.61823,-121.23001,18'],
-  ['point-arena-bodega', '38.78299,-123.65524,16.79'],
+  // The earlier Layers-return view 38.78299,-123.65524,16.79 drew 0 px of metre line in every Layers band.
+  // Here live 280 ft and preview 85 m lie on the same isobath in all three bands.
+  ['point-arena-bodega', '38.78030,-123.64487,15'],
   ['monterey-point-sur', '36.43123,-121.91940,16.44'],
   // The default camera() view has no metre line in the phone map area for this region.
   // This view shows a line in both charts: 280 ft / 85 m.
@@ -37,6 +39,9 @@ const regression = new Map([
   ['santa-barbara-channel', '34.29475,-119.61937,15'],
   ['san-pedro-orange-county', '33.59219,-118.04443,15'],
   ['bodega-point-reyes', '37.99403,-122.93941,17.63'],
+  // camera() 33.35141,-119.01884,16 is blank in all three Layers bands in both charts. Here both
+  // 390 px bands show 280-300 ft live lines with a 290 ft label; the 412 px band is blank in both.
+  ['outer-islands-borderland', '33.34961,-119.01884,16'],
 ]);
 
 export function target([region, stage, head, pointer, view, ...extra]) {
