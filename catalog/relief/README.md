@@ -178,7 +178,12 @@ For a replacement that retains the prior chart, the **attended operator**
 runs the collection command printed by the read-only check, from an installed
 main checkout with frozen dependencies. It checks mapgate itself. If the
 gate returns `WAIT`, retry later. Retain the private directory it prints
-and add `--chart-views /tmp/review-chart-XXXXXX` with that actual directory
+and add `--chart-views /tmp/review-chart-XXXXXX` with that actual directory,
+plus `--checkout PATH`, the absolute path of a ready checkout whose
+`scripts/relief/review-chart.mjs` is hosted main's and whose frozen
+`node_modules` are installed. `--verify` runs from that checkout, and the R8
+card names it so that the reviewer can use it read-only. A checkout that is
+not ready refuses with `SETUP (not a finding)`,
 to the read-only check and each `--apply` for this candidate. The standard
 camera is required. Additional camera comparisons can supplement it.
 

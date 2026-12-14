@@ -222,6 +222,34 @@ def main_commit():
     return main
 
 
+COLLECTOR = 'scripts/relief/review-chart.mjs'
+SETUP = 'SETUP (not a finding)'
+
+
+def ready_checkout(path):
+    """The checkout whose review-chart.mjs --verify checks the chart views: hosted main's verifier, frozen dependencies.
+
+    R8 reviewers picked their own checkouts: Santa Cruz t_6ef17876 ran a pre-#4537 verifier (other camera) and
+    Fort Bragg t_a9b7d9ba had no @playwright/test (AGE-3460 30ceab41, AGE-3464 547d7377). Either is a setup
+    problem, so refuse it as one before --verify instead of letting it read as a chain finding."""
+    require(path, f'{SETUP}: --chart-views needs --checkout PATH, the absolute path of a SkipperCast checkout whose '
+                  f'{COLLECTOR} is hosted main\'s and whose frozen node_modules are installed')
+    require(Path(path).is_absolute(), f'{SETUP}: --checkout must be an absolute path')
+    root = Path(path).resolve()
+    main = main_commit()
+    try:
+        verifier = (root / COLLECTOR).read_bytes()
+    except OSError:
+        verifier = None
+    require(verifier == blob(main, COLLECTOR),
+            f'{SETUP}: {root}/{COLLECTOR} is not hosted main {main[:12]}\'s; in that checkout git fetch origin and '
+            f'git checkout --detach {main[:12]}, or name another checkout')
+    require((root / 'node_modules/@playwright/test/package.json').is_file(),
+            f'{SETUP}: {root} has no frozen node_modules (@playwright/test missing); install them there or name '
+            'another checkout')
+    return root
+
+
 def unchanged_contours(args):
     """R8 line when the candidate's dist contour pair is byte-identical to hosted main's, else ''."""
     main = main_commit()
@@ -293,8 +321,13 @@ def chain_lines(args, origin, envelope, tag, reference):
     rows = '\n'.join('\t'.join(map(str, row)) for row in sorted(reference))
     rerun = ['python', '-B', 'scripts/relief/release_region.py', '--region', args.region, '--pr', str(args.pr),
              '--head', args.head, '--preview-run', str(args.preview_run), '--out', str(args.out)]
+    ready = ''
     if getattr(args, 'chart_views', None):
-        rerun += ['--chart-views', args.chart_views]
+        rerun += ['--chart-views', args.chart_views, '--checkout', args.checkout]
+        ready = (f' Its --verify runs {COLLECTOR} from the operator\'s ready checkout {args.checkout}, which had '
+                 f'hosted main\'s {COLLECTOR} and installed @playwright/test when filed; use it read-only. A REFUSED '
+                 f'line that starts with "{SETUP}" names a checkout problem: it is neither a chain finding nor a '
+                 'verified chain, so report it as a limitation and ask the operator for a ready checkout.')
     return (f'Chain (release_region.py checked read-only when filed and again before publication): {envelope} '
             f'(SHA-256 {hashlib.sha256(envelope.read_bytes()).hexdigest()}) verifies every layer and QA pin and names '
             f'the envelope and release SHA-256 of this pointer; the local release inventory equals the hosted draft '
@@ -310,7 +343,7 @@ def chain_lines(args, origin, envelope, tag, reference):
             'inventory match. No writes."; the review-chart.mjs --verify it runs for --chart-views starts no browser '
             'and writes no file, so it is allowed). Any REFUSED line is a finding if a second run repeats it; one '
             'that clears on that rerun was a network or transport error (for example SSLError or a timeout), not a '
-            'chain finding.\n')
+            f'chain finding.{ready}\n')
 
 
 def chain_receipt(args):
@@ -343,7 +376,7 @@ def chart_instructions(args, pointer, origin, pin):
     if not paired:
         require(folder is None, '--chart-views requires a paired chart')
         return ''
-    collector = ('node', 'scripts/relief/review-chart.mjs')
+    collector = ('node', COLLECTOR)
     inputs = (args.region, origin, args.head, pin)
     if folder is None:
         message = ('Attended operator: collect offline comparison views for independent inspection from installed '
@@ -353,8 +386,9 @@ def chart_instructions(args, pointer, origin, pin):
         require(not getattr(args, 'apply', False), message)
         return message
     require(re.fullmatch(r'/tmp/review-chart-[a-zA-Z0-9]{6}', folder), 'expected a private review-chart directory')
+    checkout = ready_checkout(getattr(args, 'checkout', None))
     try:
-        digest = command(*collector, '--verify', folder, *inputs).decode().strip()
+        digest = command('node', str(checkout / COLLECTOR), '--verify', folder, *inputs).decode().strip()
     except Refusal:
         raise Refusal('cannot verify chart views against current live and preview inputs; inspect before retrying') from None
     require(re.fullmatch('[a-f0-9]{64}', digest), 'missing verified chart manifest digest')
@@ -729,12 +763,17 @@ def main(argv=None):
     parser.add_argument('--preview-run', type=int, required=True)
     parser.add_argument('--out', type=Path, required=True, help='local relief output root (contains region directories)')
     parser.add_argument('--chart-views', help='private review-chart directory required to file or reuse paired R8')
+    parser.add_argument('--checkout', help='with --chart-views: absolute path of the ready SkipperCast checkout '
+                                           '(hosted main review-chart.mjs, frozen node_modules) that runs --verify')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--review-packet', action='store_true', help='print checked preview pins as JSON, not a verdict')
     args = parser.parse_args(argv)
     if not transport.REGION.fullmatch(args.region) or not SHA.fullmatch(args.head) or min(args.pr, args.preview_run) < 1:
         parser.error('need a region ID, full lowercase candidate SHA, positive PR and run IDs')
+    if bool(args.chart_views) != bool(args.checkout):
+        parser.error(f'{SETUP}: --chart-views and --checkout go together (--checkout is the ready checkout that '
+                     'runs review-chart.mjs --verify)')
     args.out = args.out.resolve()
     try:
         if args.apply:
