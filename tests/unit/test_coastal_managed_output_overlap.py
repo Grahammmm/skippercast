@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -135,12 +136,27 @@ class LedgerReadCost(unittest.TestCase):
                 state = outputs._read()
                 state["files"] = {name: entry(name) for name in names}
                 outputs._save(state)
+            # The cost is pinned by counting path comparisons, which does not depend on the
+            # machine: the linear check makes one per entry (the root check), the pairwise
+            # predicate made two per earlier entry (160,000 here). A 0.5 s wall-clock bound
+            # failed on a loaded hosted runner at 0.55-0.57 s with the linear check (#4519).
+            calls = 0
+            is_relative_to = Path.is_relative_to
+
+            def counted(path, *other):
+                nonlocal calls
+                calls += 1
+                return is_relative_to(path, *other)
+
             started = time.perf_counter()
-            state = outputs._read()
+            with mock.patch.object(Path, "is_relative_to", counted):
+                state = outputs._read()
             elapsed = time.perf_counter() - started
             self.assertEqual(list(state["files"]), sorted(names))  # the ledger is saved with sorted keys
-            # The pairwise check took ~1.2 s here; generous bound for slow CI runners.
-            self.assertLess(elapsed, 0.5)
+            self.assertLessEqual(calls, 2 * len(names))
+            # The pairwise check took ~1.2 s here and far longer on CI runners; this only
+            # catches a slowdown that does not go through Path.is_relative_to.
+            self.assertLess(elapsed, 2.0)
 
             # An overlapping entry in the stored ledger is still refused with the same message.
             with outputs.lock():
