@@ -462,6 +462,26 @@ def test_filing_runs_the_chain_receipt_and_names_its_last_line(chain, monkeypatc
         op.chain_receipt(args)
 
 
+def test_a_failed_chain_receipt_prints_each_fail_line_with_its_detail(chain, monkeypatch, capsys):
+    # AGE-3459 41349798: a real filing refused 'FAIL: preview' and passed 34 s later. Without the receipt's detail
+    # the operator cannot tell a transport error (rerun once, the R8 body rule) from a broken chain.
+    argv, _, _ = chain
+    args = SimpleNamespace(region=argv[1], head=argv[3], out=argv[5], preview_run=321)
+
+    def timed_out(*_):
+        raise OSError('<urlopen error [Errno 110] Connection timed out>')
+
+    monkeypatch.setattr(op, 'preview', timed_out)
+    assert receipt.main([*argv, '--preview-run', '321']) == 1
+    fails = [line for line in capsys.readouterr().out.splitlines() if line.startswith('FAIL ')]
+    assert fails == ['FAIL preview: OSError: <urlopen error [Errno 110] Connection timed out>']
+    with pytest.raises(op.Refusal) as refused:
+        op.chain_receipt(args)
+    message = str(refused.value)
+    assert message.startswith('R8 chain receipt does not pass (FAIL: preview); run ')
+    assert message.endswith('\n  ' + fails[0])
+
+
 def test_r8_body_names_the_line_to_geometry_sheets_only_when_collected(tmp_path):
     # R8 t_082d4067 (Outer Islands) and t_b9735861 (San Diego) asked for line-to-geometry evidence (AGE-3463 3c222859).
     def views(doc):
