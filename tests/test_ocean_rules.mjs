@@ -48,6 +48,23 @@ test('every row expands to dated primary evidence and the entire private project
   }
 });
 
+test('AGE-915 623b8edb + 8c318a9d: the rules-table rows for leopard shark, bat ray and monkeyface prickleback agree with their cited limits', () => {
+  const table = load('ca-rules-2026'), shore = row('shore-gear');
+  for (const [key, id] of [['leopard-shark', 'leopard-shark'], ['bat-ray', 'ordinary-finfish'], ['monkeyface-prickleback', 'ordinary-finfish']]) {
+    const limit = row(id), own = table.filter(r => r.species_key === key);
+    assert.ok(limit.species.includes(key) && limit.water === 'state', key);
+    // One row per jurisdiction (the Bay district is not a table jurisdiction).
+    assert.deepEqual(own.map(r => r.jurisdiction), Object.keys(db.areas).filter(a => a !== 'sf-bay').map(a => `california-${a}`), key);
+    for (const r of own) {
+      const area = r.jurisdiction.replace('california-', '');
+      assert.deepEqual([r.bag_limit, r.size_min_in], [limit.bag_limit, limit.minimum_in ?? null], r.jurisdiction);
+      assert.ok(r.source_name.includes(limit.section.replace('14 CCR ', '')) && r.source_url === db.sources[limit.source].url, r.jurisdiction);
+      // The 28.65(c) shore gear note is on exactly the areas south of Pigeon Point.
+      assert.equal(r.gear_notes?.includes(shore.section.replace('§', '')) ?? false, shore.areas.includes(area), r.jurisdiction);
+    }
+  }
+});
+
 test('known gaps retain their own scope, species, aggregate and measurement', () => {
   assert.equal(row('giant-sea-bass').bag_limit, 0);
   assert.equal(query({species: 'giant-sea-bass'}).status, 'closure');
