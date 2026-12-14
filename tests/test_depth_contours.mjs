@@ -1649,6 +1649,76 @@ test('a visible primary on a chart without a phone sheet does not start a specul
   assert.equal(requests.length, 2);
 });
 
+// Big Sur desktop: one 90 m loop where the prior chart draws labelled 200 and 300 ft lines across the view.
+// Opening [[0, 298], [390, 587]]: at most 289 px of metre line counts as sparse.
+for (const [metres, feet, choice, reads] of [
+  [60, 240, 'ft-v3', 4], [60, 239.9, 'm-v1', 4], [288.9, 2000, 'ft-v3', 4], [289, 2000, 'm-v1', 2],
+]) test(`a desktop opening with ${metres} px of metre line reads the prior chart only when sparse (${feet} px)`, async t => {
+  const {event, engine, overlays, requests, settle} = await pairedChart(t, {covers: () => true});
+  engine.strokeSpan = (ids, area, limit) => limit;
+  engine.strokeLength = (ids, area, limit) => {
+    assert.ok(area[1][1] <= 587, 'never under the sheet');
+    return Math.min(limit, ids[0].startsWith('depth-reference-strokes-') ? feet : metres);
+  };
+  event('idle');
+  if (reads === 4) { await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle'); }
+  else { await flush(); event('idle'); }
+  assert.equal(contourState.value.set, choice);
+  assert.equal(requests.length, reads);
+});
+
+test('a sparse desktop opening keeps metres once a pan shows a full metre line', async t => {
+  const {event, engine, overlays, requests, settle} = await pairedChart(t, {covers: () => true});
+  let metres = 60;
+  engine.strokeSpan = (ids, area, limit) => limit;
+  engine.strokeLength = (ids, area, limit) => Math.min(limit, ids[0].startsWith('depth-reference-strokes-') ? 2000 : metres);
+  event('idle'); await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3');
+  metres = 400;
+  event('movestart'); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'a moved camera with enough metre line keeps the new chart');
+  metres = 60;
+  event('movestart'); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', 'the retained prior chart needs no new read');
+  assert.equal(requests.length, 4);
+});
+
+// Santa Cruz phone overview (#4516, z11-12.25): metre index lines start at z13-18, so the peek opening shows
+// 34-43 px of metre line where the prior chart draws 238-1,294 px. Each metre run still spans a label.
+// Peek opening [[0, 282], [390, 587]]: at most 305 px of metre line counts as sparse.
+for (const [metres, feet, choice] of [
+  [38, 152, 'ft-v3'], [38, 151.9, 'm-v1'], [304.9, 2000, 'ft-v3'], [305, 2000, 'm-v1'],
+]) test(`a phone peek with ${metres} px of metre line switches only for a fourfold longer prior line (${feet} px)`, async t => {
+  const {event, detent, engine, overlays, requests, settle} =
+    await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  engine.strokeSpan = (ids, area, limit) => limit;
+  engine.strokeLength = (ids, area, limit) => {
+    assert.ok(area[1][1] <= 587, 'never under the sheet');
+    return Math.min(limit, ids[0].startsWith('depth-reference-strokes-') ? feet : metres);
+  };
+  detent(587); event('idle');
+  await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, choice);
+  assert.equal(requests.length, 4, 'phones prepare the prior chart once either way');
+});
+
+test('raising Layers over sparse metre lines switches inside the band and lowering restores metres', async t => {
+  const {event, detent, engine, overlays, requests, settle} =
+    await pairedChart(t, {mobile: true, top: 282, covers: () => true});
+  engine.strokeSpan = (ids, area, limit) => limit;
+  // Band [[0, 282], [390, 365]]: 83 px is the sparse limit. The peek opening shows a full metre line.
+  engine.strokeLength = (ids, [[, top], [, bottom]], limit) =>
+    Math.min(limit, ids[0].startsWith('depth-reference-strokes-') ? 400 : bottom > 400 ? 400 : 60);
+  detent(587); event('idle');
+  await settle(() => overlays.has('depth-reference-strokes')); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'm-v1');
+  detent(365); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'ft-v3', '60 px of metre line against 400 px of the prior chart');
+  detent(587); event('idle'); event('idle');
+  assert.equal(contourState.value.set, 'm-v1', 'the full metre line returns with the peek opening');
+  assert.equal(requests.length, 4);
+});
+
 test('a diagonal corner sliver gives way to a longer checked line until the full label height is exposed', async t => {
   const {event, detent, engine, overlays, requests, settle} =
     await pairedChart(t, {mobile: true, top: 282, covers: () => true});

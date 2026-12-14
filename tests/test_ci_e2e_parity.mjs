@@ -3,7 +3,10 @@
 // request could run, and a fix pull request went green without running the test it fixed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const workflow = readFileSync(fileURLToPath(new URL('../.github/workflows/ci.yml', import.meta.url)), 'utf8');
@@ -17,4 +20,28 @@ test('ci.yml e2e job never sets an E2E_* variable from github.event_name', () =>
   assert.deepEqual(offenders, [],
     'A pull request and main must run the same e2e projects. Setting an E2E_* variable from github.event_name lets main run ' +
     'tests a pull request cannot run, so a fix pull request goes green without running the test it fixes. Set it for every event.');
+});
+
+// The e2e step splits its shards by time with a variable Playwright reads but does not document. If an
+// upgrade stops reading it, every shard quietly takes an equal share again and no other check notices.
+test('the installed Playwright splits shards by the weights variable ci.yml sets', () => {
+  const name = /^\s*(PWTEST_\w+):\s*['"]?\d+(?::\d+)*['"]?\s*$/m.exec(job)?.[1];
+  assert.ok(name, 'the e2e job sets no shard weights (if that is intended, remove this test with the variable)');
+  const dir = mkdtempSync(join(tmpdir(), 'sc-shard-weights-'));
+  try {
+    const out = join(dir, 'run.json');
+    writeFileSync(join(dir, 'playwright.config.mjs'), `export default {testDir: ${JSON.stringify(dir)}, outputDir: ${JSON.stringify(join(dir, 'results'))}, fullyParallel: true, workers: 1, reporter: [['json', {outputFile: ${JSON.stringify(out)}}]]};`);
+    writeFileSync(join(dir, 'four.spec.mjs'), `import {test} from ${JSON.stringify(resolve('node_modules/@playwright/test/index.mjs'))};
+      for (const n of [1, 2, 3, 4]) test('t' + n, () => {});`);
+    const firstOfTwo = weights => {
+      const run = spawnSync('pnpm', ['exec', 'playwright', 'test', '--config', join(dir, 'playwright.config.mjs'), '--shard=1/2'],
+        {encoding: 'utf8', timeout: 60_000, env: {...process.env, [name]: weights}});
+      assert.equal(run.status, 0, run.stderr + run.stdout);
+      return JSON.parse(readFileSync(out, 'utf8')).suites.flatMap(s => s.specs).map(s => s.title);
+    };
+    assert.deepEqual(firstOfTwo('3:1'), ['t1', 't2', 't3']);
+    assert.deepEqual(firstOfTwo('1:3'), ['t1']);
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
 });

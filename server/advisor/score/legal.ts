@@ -96,10 +96,17 @@ export function speciesLegal(rules: readonly Rule[], species: string, dates: rea
 /** The ways of fishing the rules table's area notes name ("Mode: boat.", "Mode: shore, pier."). A kayak is boat-based. */
 export type RuleMode = 'boat' | 'shore' | 'pier';
 export const RULE_MODES: readonly RuleMode[] = ['shore', 'pier', 'boat'];
+/**
+ * Wave 2 sp: every way the table's "Mode:" notes name, diving and spearfishing too ("Mode: dive_spear.", the divers'
+ * groundfish, sheephead and lobster rows). Only the area rules line reads 'dive_spear'; the spot and week gates have no
+ * diving trip and keep RULE_MODES.
+ */
+export type TableWay = RuleMode | 'dive_spear';
+export const TABLE_WAYS: readonly TableWay[] = [...RULE_MODES, 'dive_spear'];
 const RULE_MODE_WORDS = new Set(['all', 'boat', 'shore', 'pier', 'dive_spear']);
 
 /** Whether a row binds an angler fishing this way: false only when its "Mode:" names known ways and not this one or all. */
-export function appliesTo(row: Pick<Rule, 'area_notes'>, mode: RuleMode): boolean {
+export function appliesTo(row: Pick<Rule, 'area_notes'>, mode: TableWay): boolean {
   const m = /Mode: ([a-z_]+(?:, [a-z_]+)*)\./.exec(row.area_notes ?? '');
   if (!m) return true;
   const ways = m[1]!.split(', ');
@@ -151,7 +158,7 @@ export const isSubRule = (row: Pick<Rule, 'area_notes'>): boolean => /\bsub-rule
  * Wave 2 ar: a sub-rule row (isSubRule) never decides a day alone. Outside its window it does not apply; a day with no other
  * row reads double-check, never open or closed.
  */
-export function everyRowLegal(rules: readonly Rule[], species: string, dates: readonly string[], mode?: RuleMode): SpeciesLegal {
+export function everyRowLegal(rules: readonly Rule[], species: string, dates: readonly string[], mode?: TableWay): SpeciesLegal {
   const rows = rules.filter(r => bindsSpecies(r, species) && (!mode || appliesTo(r, mode)));
   const closed: string[] = [], double_check: string[] = [];
   for (const date of dates) {

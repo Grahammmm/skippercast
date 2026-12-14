@@ -177,13 +177,16 @@ export function chartOpening(host: HTMLElement): Rect | null {
 /** Check actual index and minor line layers at idle. Never count the wide, transparent pick layer,
  * survey edges, labels or ink under the sheet. Try metres again for a new camera or newly exposed water.
  * On phones, once metres settle, prepare the matching prior form before Layers can cover those lines.
- * Elsewhere wait for a miss. Retain a valid result per form. Switching changes the data
+ * Without a sheet, prepare it only when the metre lines in view are short in total; otherwise wait for a miss.
+ * On either, a fourfold longer prior line replaces sparse metre lines.
+ * Retain a valid result per form. Switching changes the data
  * source and causes another idle. A miss in both forms restores metres and stops there. */
 export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readonly string[],
   read: (prepare: boolean) => Promise<T | null>, choose: (reference: T | null) => void, current: (data: T) => boolean,
   now: () => number, backoff: number, attempt: {retryAt: number; prepared?: boolean},
   prepared: (form: 'metres' | 'feet', rect: Rect) => boolean | undefined, resume?: T,
-  span?: (form: 'metres' | 'feet', rect: Rect, limit: number, panels: readonly ScreenCover[]) => number | undefined) {
+  span?: (form: 'metres' | 'feet', rect: Rect, limit: number, panels: readonly ScreenCover[]) => number | undefined,
+  length?: (form: 'metres' | 'feet', rect: Rect, limit: number, panels: readonly ScreenCover[]) => number | undefined) {
   const {view} = engine;
   let closed = false, moving = false, reading = false, settled = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
@@ -198,6 +201,7 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
   // switch for a fourfold gain. Never request a chart for this comparison.
   function clearerPrior(area: Rect): boolean {
     if (!span || !cache || !current(cache)) return false;
+    if (fuller(area)) return true;
     const size = span('metres', centres(area), labelHeight, panels);
     if (size === undefined || size >= labelHeight) return false;
     // A rendered hit can be entirely behind a panel. Check the outer
@@ -212,6 +216,23 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     return (span('feet', area, need, panels) ?? 0) >= need;
   }
   const preferPrior = (area: Rect) => prepared('metres', centres(area)) === false || clearerPrior(area);
+  // An opening can hold one small metre loop where the prior chart draws long labelled lines: a steep
+  // desktop slope, or a phone overview whose metre lines start at a later zoom. The opening's shorter
+  // side is the most metre line that still counts as sparse there. Switch only for a fourfold gain in
+  // total visible length. Phones already prepare the prior chart; a desktop reads it only when sparse.
+  const sheet = () => !!host.ownerDocument.querySelector('.app-sheet');
+  const sparseLimit = ([[l, t], [r, b]]: Rect) => Math.min(r - l, b - t);
+  function sparse(area: Rect): boolean {
+    if (sheet() || !engine.strokeLength) return false;
+    const shown = engine.strokeLength([...ink], centres(area), sparseLimit(area), chartPanels(host));
+    return shown !== undefined && shown < sparseLimit(area);
+  }
+  function fuller(area: Rect): boolean {
+    if (!length) return false;
+    const shown = length('metres', centres(area), sparseLimit(area), panels);
+    if (shown === undefined || shown === 0 || shown >= sparseLimit(area)) return false;
+    return (length('feet', area, 4 * shown, panels) ?? 0) >= 4 * shown;
+  }
   function restore() {
     if (missedArea) { missedArea = null; choose(null); }
   }
@@ -254,8 +275,9 @@ export function watchReference<T>(engine: Engine, host: HTMLElement, ink: readon
     }
     if (reading || attempted) return;
     // Layers can already be open at the first idle. Prepare once at either
-    // phone opening. A dropped speculative read still needs a real miss to retry.
-    const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && !!doc.querySelector('.app-sheet');
+    // phone opening, or once where a desktop opening shows little metre line.
+    // A dropped speculative read still needs a real miss to retry.
+    const prepare = drawn && !cache && !attempt.prepared && !attempt.retryAt && (sheet() || sparse(area));
     if (drawn && !prepare && !clearerPrior(area)) return;
     if (cache && current(cache)) {
       const ready = prepared('feet', area);
