@@ -63,6 +63,36 @@ test('links: every placeholder kind, ?s=txt, one link at most, unknown ones drop
   }
 });
 
+// A long run of spaces and tabs is read once: 4,000 spaces (one stored message body) took 4.6 s in the lead-in
+// pattern, which re-read the run from each of its positions. The results below are what the pattern gave before.
+test('links: a long run of spaces and tabs is read once, and spacing results stay as they were', () => {
+  const base = 'https://skippercast.com';
+  const long = [
+    ['See' + ' '.repeat(4000) + 'you', 'See you'],
+    ['a' + ' \t'.repeat(100000) + 'b', 'a b'],
+    ['a' + '\t'.repeat(4000) + '.\nb' + ' '.repeat(4000), 'a.\nb'],
+    ['Rules:' + ' '.repeat(4000) + '{{link:rules}}', 'Rules: https://skippercast.com/?s=txt#species-regulations'],
+  ];
+  for (const [text, expected] of long) {
+    const started = performance.now();
+    const resolved = resolveLinks(text, base);
+    const elapsed = performance.now() - started;
+    assert.equal(resolved.text, expected);
+    assert.ok(elapsed < 250, `${text.length} characters took ${elapsed.toFixed(0)} ms`);
+  }
+  const port = 'https://skippercast.com/ports/morro-bay?s=txt', rules = 'https://skippercast.com/?s=txt#species-regulations';
+  const kept = [
+    ['A  {{link:port:morro-bay}}  and\tB  {{link:home}} .', `A ${port} and\tB.`, [port]],
+    ['Rules \t:  {{  link:rules  }}  \nnext\t\tline  ', `Rules : ${rules}\nnext line`, [rules]],
+    ['Back tomorrow ,  see :  {{link:port:atlantis}}  ok', 'Back tomorrow ok', []],
+    ['Back tomorrow,\tor see\t{{link:port:atlantis}}', 'Back tomorrow', []],
+    ['Back tomorrow, or \tsee {{link:home}}', 'Back tomorrow, or see https://skippercast.com/?s=txt', ['https://skippercast.com/?s=txt']],
+  ];
+  for (const [text, expected, links] of kept) assert.deepEqual(resolveLinks(text, base), {text: expected, links}, JSON.stringify(text));
+  // The one result that changes: "or", a wider gap, "see" now leaves with its dropped link, as "or see" always did (it left ", or" behind).
+  assert.deepEqual(resolveLinks('Back tomorrow, or  see {{link:port:atlantis}}', base), {text: 'Back tomorrow', links: []});
+});
+
 // ---- TA-A6: the Spanish pass ------------------------------------------------------------------
 
 import {readdirSync, statSync} from 'node:fs';
