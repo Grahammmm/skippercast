@@ -24,6 +24,7 @@ export const SEA_COPY = {
   run: (issued: string | null, age: number | null) => `Forecast feed built ${issued ? issued.slice(0, 16).replace('T', ' ') + ' UTC' : 'at an unknown time'}${age === null ? '' : `; model run ${age} h old`}.`,
   unchecked: 'The NWS alert check is missing or old, so nothing here is a go.',
   none: 'No sea call',
+  old: 'The sea reading is out of date (a fishing block ended, or it is over 15 minutes old), so it is not shown: reading the sea again…',
   label: 'Early, unproven.',
 };
 const S = SEA_COPY;
@@ -31,8 +32,10 @@ const S = SEA_COPY;
 const dayName = (date: string, i: number): string =>
   `${S.days[i] ?? date}, ${new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC'})}`;
 
-/** The sea block for one area and the chosen way of fishing (`mode`: a catalog mode id, or '' for own boat). */
-export function SeaToday({sea, mode, modeLabel}: {sea: RegionSea; mode: string; modeLabel?: string}) {
+/** The sea block for one area and the chosen way of fishing (`mode`: a catalog mode id, or '' for own boat). `old`: the
+ *  trip's door read is out of date (fish-brain-trip.tsx useDoor), so no call and no Today or Tomorrow is shown. */
+export function SeaToday({sea, old = false, mode, modeLabel}: {sea: RegionSea; old?: boolean; mode: string; modeLabel?: string}) {
+  if (old) return <div class="fb-sea"><h4>{S.heading}</h4><p class="admin-hint">{S.old}</p><p class="admin-meta">{sea.scope} {S.label}</p></div>;
   const angler = mode ? sea.modes[mode] : 'small_boat';
   // Spearfishing has no checked limits: every day reads "Not cleared", with the boat sea only as an aside.
   const shown = (c: SeaCall) => angler === null ? {word: S.calls['cannot-clear']!, why: [] as string[], aside: c.call} : {word: S.calls[c.call] ?? c.call, why: c.why, aside: c.sea && c.call !== c.sea ? c.sea : null};
