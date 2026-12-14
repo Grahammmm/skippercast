@@ -20,7 +20,7 @@ import {decideFishBand, decideProtected, THRESHOLDS} from '../vision/index.ts';
 import type {FishId, FishBand} from '../vision/index.ts';
 import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/species.ts';
 import type {ProtectedSpecies} from '../vision/species.ts';
-import {closedOn, closedWindow, lookupRules} from './rules.ts';
+import {closedOn, closedWindow, lookupGateRules} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {localDate} from './time.ts';
 import {t} from '../strings.ts';
@@ -212,10 +212,14 @@ function protectedLine(hits: readonly ProtectedSpecies[], language: Language): s
 
 export interface AnswerDeps {db: D1Database; region: string; now: number; language: Language}
 
-/** The rules for a candidate's key: the quoted row, or null (no key, no row). */
+/**
+ * The rules for a candidate's key: the quoted row, or null (no key, no row). The rows include a host row whose label names
+ * the fish (lookupGateRules, AGE-915): the central boat closure lives only on the rockfish rows, labelled "Rockfish,
+ * lingcod, cabezon, greenlings", so a lingcod photo in January quotes it. Own rows still come first.
+ */
 async function rulesFor(deps: AnswerDeps, key: string | null): Promise<RuleSummary | null> {
   if (!key) return null;
-  const row = pickRule(await lookupRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now}), [localDate(deps.now)]);
+  const row = pickRule(await lookupGateRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now}), [localDate(deps.now)]);
   return row ? summary(row) : null;
 }
 
