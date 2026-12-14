@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -37,6 +39,11 @@ SHA = re.compile(r'[0-9a-f]{40}')
 REVIEWER = 'codex-reviewer'
 HERMES_ROOT = Path.home() / '.hermes'
 R8_DB_PATH = Path('kanban/boards/skippercast/kanban.db')
+# The installed reader (#4488) keeps the live feet chart when the metre chart reads too sparse at a camera.
+FEET_FALLBACK = ('The installed reader may draw the retained feet chart (depth-reference.geojson, byte-equal to the '
+                 'live chart) instead of the metre chart: a preview image whose lines carry ft labels drew that '
+                 'chart, so judge it against the live feet chart (any live feet line it does not draw is a loss), '
+                 'not against the metre data.')
 
 
 class Refusal(ValueError):
@@ -263,7 +270,8 @@ def chart_levels(args):
             'camera; fewer lines than feet is the reviewed level set, not a loss. Judge the preview against the '
             'shipped metre data instead: a loss is any metre line the shipped data has in view that the preview '
             'image does not draw, including a partial loss (for example three shipped lines in view and one '
-            'drawn), or a view that is inked live and blank in the preview.\n')
+            'drawn), or a view that is inked live and blank in the preview. '
+            f'{FEET_FALLBACK}\n')
 
 
 def chain_lines(args, origin, envelope, tag, reference):
@@ -290,6 +298,28 @@ def chain_lines(args, origin, envelope, tag, reference):
             'and writes no file, so it is allowed). Any REFUSED line is a finding if a second run repeats it; one '
             'that clears on that rerun was a network or transport error (for example SSLError or a timeout), not a '
             'chain finding.\n')
+
+
+def chain_receipt(args):
+    """R8 line with r8_chain_receipt.py's last line, run read-only at filing; refuse a chain that does not pass."""
+    if __package__:
+        from . import r8_chain_receipt as receipt_script
+    else:
+        import r8_chain_receipt as receipt_script
+    argv = ['--region', args.region, '--head', args.head, '--out', str(args.out), '--preview-run', str(args.preview_run)]
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        status = receipt_script.main(argv)
+    lines = printed.getvalue().splitlines()
+    failed = [line.split(':', 1)[0].removeprefix('FAIL ') for line in lines if line.startswith('FAIL ')]
+    require(status == 0 and lines and lines[-1].startswith('CHAIN PASS '),
+            f'R8 chain receipt does not pass (FAIL: {", ".join(failed) or "no last line"}); run '
+            'scripts/relief/r8_chain_receipt.py with the same inputs and fix the chain before filing')
+    rerun = shlex.join(['python', '-B', 'scripts/relief/r8_chain_receipt.py', *argv])
+    return (f'Chain receipt (replaces re-hashing the chain by hand): from the same checkout, run {rerun} (read-only, '
+            f'writes nothing; it re-derives every pin above). When filed it printed {len(lines) - 1} OK lines and '
+            f'ended with exactly: {lines[-1]}. Any FAIL line or a different last line is a finding, unless the FAIL '
+            'names a network or transport error and clears on a second run.\n')
 
 
 def chart_instructions(args, pointer, origin, pin):
@@ -339,8 +369,9 @@ def layers_bands(folder, digest):
             'preview against the shipped metre data, as in the line-levels rule: any shipped metre line in the band '
             'that the preview band does not draw is a loss, including a partial loss and one with no live feet line '
             'at that place; a live feet line with no metre line at the same place is the level-set difference, not '
-            'a loss. Report insufficient Layers evidence only if no visible Layers band has a shipped metre line '
-            'in view.\n')
+            'a loss. A band whose lines carry ft labels drew the retained feet chart (see the line-levels rule): '
+            'judge it against the live feet lines in that band. Report insufficient Layers evidence only if no '
+            'visible Layers band has a shipped metre line in view.\n')
 
 
 def review_request(args, pointer_bytes, pointer, origin, contours='', chain=''):
@@ -533,6 +564,8 @@ def run(args):
     release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
     contours = contour_lines(args, pointer)
     chain = chain_lines(args, origin, envelope, tag, reference_inventory)
+    if not getattr(args, 'review_packet', False):
+        chain += chain_receipt(args)
     title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contours, chain)
     if not args.apply:
         if args.review_packet:

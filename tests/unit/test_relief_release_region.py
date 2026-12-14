@@ -9,7 +9,9 @@ from urllib.error import HTTPError
 
 import pytest
 
+from scripts.relief import r8_chain_receipt as receipt
 from scripts.relief import release_region as op
+from tests.unit.test_relief_r8_chain_receipt import chain  # noqa: F401
 from tests.unit.test_relief_stage_transport import assembly, reviewed  # noqa: F401
 
 
@@ -304,6 +306,9 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             assert 'any metre line the shipped data has in view that the preview image does not draw' in levels
             assert 'partial loss (for example three shipped lines in view and one drawn)' in levels
             assert 'draws none' not in levels
+            # AGE-3460 641ff488: the installed reader (#4488) can draw the retained feet chart on phones; an image
+            # with ft labels is judged against the live feet chart, not the metre data.
+            assert op.FEET_FALLBACK in levels and 'carry ft labels' in op.FEET_FALLBACK
             previous = body.replace(digest, '7' * 64)
             stale = dict(id='t_f00d', assignee=op.REVIEWER, title=title, body=previous, status='running')
             with pytest.raises(op.Refusal, match='does not bind'):
@@ -407,6 +412,24 @@ def test_r8_body_carries_the_read_only_chain_facts(tmp_path):
     assert op.review_request(args, b'{}', pointer, 'https://stage.fixture', 'Contours: x.\n', moved)[1] != body
 
 
+def test_filing_runs_the_chain_receipt_and_names_its_last_line(chain, monkeypatch, capsys):
+    # AGE-3459 2eaf9ff2: the filed body carries the r8_chain_receipt.py command and its exact last line, so the
+    # reviewer reruns one command instead of re-hashing the chain; a chain that does not pass is never filed.
+    argv, draft, _ = chain
+    monkeypatch.setattr(op, 'preview', lambda *_: 'https://stage.fixture')
+    expected = [*argv, '--preview-run', '321']
+    args = SimpleNamespace(region=argv[1], head=argv[3], out=argv[5], preview_run=321)
+    assert receipt.main(expected) == 0
+    last = capsys.readouterr().out.splitlines()[-1]
+    line = op.chain_receipt(args)
+    assert capsys.readouterr().out == ''
+    assert f'run python -B scripts/relief/r8_chain_receipt.py {" ".join(expected)} (read-only' in line
+    assert f'ended with exactly: {last}. Any FAIL line or a different last line is a finding' in line
+    draft['assets'][0]['size'] += 1
+    with pytest.raises(op.Refusal, match=r'R8 chain receipt does not pass \(FAIL: staged object'):
+        op.chain_receipt(args)
+
+
 def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
     # Monterey t_4ea62263 / Santa Monica t_746ae121 RETURNed a fully covered 360 px Layers image (band -24 px)
     # as missing line evidence: state every Layers band and that a covered or line-free live band is no loss.
@@ -429,6 +452,7 @@ def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
             'loss and one with no live feet line at that place') in line
     assert 'a live feet line with no metre line at the same place is the level-set difference, not a loss' in line
     assert 'only where its live band draws a line' not in line and 'live band with no line' not in line
+    assert 'A band whose lines carry ft labels drew the retained feet chart' in line
     with pytest.raises(op.Refusal, match='changed after verification'):
         op.layers_bands(tmp_path, '0' * 64)
     raw = json.dumps({'images': images[:1]}).encode()
@@ -588,7 +612,9 @@ def test_authenticated_prepare_to_release_and_comment(reviewed, tmp_path, monkey
                'digest': 'sha256:' + hashlib.sha256(data).hexdigest(), 'size': len(data), 'state': 'uploaded'}
               for path, data in reviewed.objects.items()]
     chain = op.chain_lines(args, origin, reviewed.review, tag, {(a['name'], a['size'], a['digest']) for a in assets})
-    title, body, verdict = op.review_request(args, pointer_bytes, reviewed.pointer, origin, '', chain)
+    receipt_line = 'Chain receipt: CHAIN PASS 9/9 checks.\n'
+    monkeypatch.setattr(op, 'chain_receipt', lambda _: receipt_line)
+    title, body, verdict = op.review_request(args, pointer_bytes, reviewed.pointer, origin, '', chain + receipt_line)
     writes = []
     filed = []
     comments = []
