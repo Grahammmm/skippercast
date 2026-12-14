@@ -65,20 +65,23 @@ async function loadUi() {
   return ui;
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
-const split = html => [text(html.slice(0, html.indexOf('<details'))), text(html.slice(html.indexOf('<details')))];
+// Wave 2 fs: [the advice block (season, tide, bait and reading lines, collapsed under the recheck), Details, the first screen].
+const split = html => { const a = html.indexOf('<details class="fb-answer-advice">'), d = html.indexOf('<details class="fb-answer-details">');
+  return [a < 0 ? '' : text(html.slice(a, d)), text(html.slice(d)), text(html.slice(0, a < 0 ? d : a))]; };
 
-test('wave 2 bt: the admin card shows bait and (launch) depth first, confidence and sources in Details', async () => {
+test('wave 2 bt: the admin card shows bait and (launch) depth in the advice block, confidence and sources in Details', async () => {
   const m = await loadUi();
   const card = a => split(m.render(m.h(m.AnswerCard, {answer: a, day: '2026-12-10'})));
-  const [cabFirst, cabDetails] = card((await fishBrainSpotCard(null, NOW, ROCK.id, undefined, {target: 'cabezon'})).answers[0]);
-  assert.match(cabFirst, /Bait \(driver card, what cabezon eat\): Eat most anything that fits in the mouth/);
-  assert.doesNotMatch(cabFirst, /Depth \(driver card/);
+  const [cabAdvice, cabDetails, cabFirst] = card((await fishBrainSpotCard(null, NOW, ROCK.id, undefined, {target: 'cabezon'})).answers[0]);
+  assert.doesNotMatch(cabFirst, /Bait \(driver card/);
+  assert.match(cabAdvice, /Bait \(driver card, what cabezon eat\): Eat most anything that fits in the mouth/);
+  assert.doesNotMatch(cabAdvice, /Depth \(driver card/);
   assert.match(cabDetails, /Bait \(driver card\) Eat most anything .* \(high confidence; https:\/\/marinespecies\.wildlife\.ca\.gov\/cabezon\/\)/);
-  const [skiffFirst, skiffDetails] = card((await fishBrainSpotCard(null, NOW, 'port-san-luis-launch')).answers[0]);
-  assert.match(skiffFirst, /Bait \(driver card, what nearshore rockfish eat\): Depends on the kind/);
-  assert.match(skiffFirst, /Depth \(driver card, nearshore rockfish\): Nearshore kinds live shallow: gopher rockfish mostly 30-120 ft.* Advice only: it does not change the answer\./);
+  const [skiffAdvice, skiffDetails] = card((await fishBrainSpotCard(null, NOW, 'port-san-luis-launch')).answers[0]);
+  assert.match(skiffAdvice, /Bait \(driver card, what nearshore rockfish eat\): Depends on the kind/);
+  assert.match(skiffAdvice, /Depth \(driver card, nearshore rockfish\): Nearshore kinds live shallow: gopher rockfish mostly 30-120 ft/);
   assert.match(skiffDetails, /Depth \(driver card\) Nearshore kinds live shallow.* \(high confidence; https:\/\/marinespecies\.wildlife\.ca\.gov\/gopher-rockfish\/, /);
-  const [perchFirst] = card((await fishBrainSpotCard(null, NOW, 'cayucos-beach')).answers[0]);
-  assert.equal(perchFirst.match(/Bait \(driver card/g)?.length, 1, 'a timed beach answer shows its one bait line');
-  assert.doesNotMatch(perchFirst, /Depth \(driver card/);
+  const [perchAdvice] = card((await fishBrainSpotCard(null, NOW, 'cayucos-beach')).answers[0]);
+  assert.equal(perchAdvice.match(/Bait \(driver card/g)?.length, 1, 'a timed beach answer shows its one bait line');
+  assert.doesNotMatch(perchAdvice, /Depth \(driver card/);
 });

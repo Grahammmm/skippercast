@@ -178,15 +178,18 @@ async function loadUi() {
   return ui;
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
-const split = html => [text(html.slice(0, html.indexOf('<details'))), text(html.slice(html.indexOf('<details')))];
+// Wave 2 fs: [the advice block (season, tide, bait and reading lines, collapsed under the recheck), Details, the first screen].
+const split = html => { const a = html.indexOf('<details class="fb-answer-advice">'), d = html.indexOf('<details class="fb-answer-details">');
+  return [a < 0 ? '' : text(html.slice(a, d)), text(html.slice(d)), text(html.slice(0, a < 0 ? d : a))]; };
 
-test('wave 2 wt: the admin card shows the water line first, the product and card words in Details', async () => {
+test('wave 2 wt: the admin card shows the water line in the advice block, the product and card words in Details', async () => {
   const m = await loadUi();
   useReplay({...replay1210(), day: {...replay1210().day, sst: {...SST, ...SST_1210}}});
   try {
     const card = a => split(m.render(m.h(m.AnswerCard, {answer: a, day: '2026-12-10'})));
-    const [first, details] = card((await fishBrainSpotCard(null, NOW, 'morro-bay-north-t-pier')).answers[0]);
-    assert.match(first, /Water: about 67 F \(19\.3 C\) at the open-coast sea surface within \d km of this place \(satellite analysis for Dec 7, 3 days before your day\); inside the surfperch card's 54-72 F range\. It does not change the answer\./);
+    const [advice, details, first] = card((await fishBrainSpotCard(null, NOW, 'morro-bay-north-t-pier')).answers[0]);
+    assert.doesNotMatch(first, /Water:/);
+    assert.match(advice, /Water: about 67 F \(19\.3 C\) at the open-coast sea surface within \d km of this place \(satellite analysis for Dec 7, 3 days before your day\); inside the surfperch card's 54-72 F range\./);
     assert.match(details, /Water \(satellite; driver card\) NOAA Geo-Polar Blended night SST, 5 km, 2026-12-07T12:00:00Z \(https:\/\/coastwatch\.noaa\.gov\/test\)\. Common in about 54-73 F water .* \(https:\/\/www\.nature\.com\//);
     const [, cabDetails] = card((await fishBrainSpotCard(null, NOW, 'morro-bay-north-jetty', undefined, {target: 'cabezon'})).answers[0]);
     assert.match(cabDetails, /\(https:\/\/coastwatch\.noaa\.gov\/test\)\. CDFW gives no temperature range for cabezon\. /, 'a card with no temperature: its words, no sources');

@@ -9,7 +9,7 @@ import {shorelineOverviewURL, shorelineURL} from './map/coastline.ts';
 import {type ChartOffer, type ContourPins, captureChartOffer, chartFileListed, chartFilesOf, contourReferenceOf, publishedChartFiles, REFERENCE_FILES} from './chart-files.ts';
 import {landWaterLinesURL, landWaterURL} from './land-water.ts';
 import {assessContours, depthContoursOverviewURL, depthContoursURL} from './map/depth-contours.ts';
-import {currentPair, pinnedContours, pointerSources, previousChart} from './map/contour-reference.ts';
+import {chartWithdrawn, currentPair, pinnedContours, pointerSources, previousChart} from './map/contour-reference.ts';
 import {atlasMarksURL, planIndexURL} from './startup-forms.ts';
 import {MARKS_SOURCE} from './map/layers.ts';
 import {markSources} from './map/marks.ts';
@@ -63,7 +63,7 @@ type Loose<T> = (options: Record<string, unknown>) => T;
 interface Extras {
   /** Only this in-progress pack. With no key read its own downloaded region.json. */
   staged?(key?: string): Promise<Response | undefined>;
-  previousV2?(): Promise<{chart_pair?: unknown; chart_set?: string} | undefined>;
+  previousV2?(): Promise<{chart_generation?: string; chart_pair?: unknown; chart_set?: string} | undefined>;
   store(url: string, key?: string, init?: RequestInit, misses?: string[]): Promise<boolean>;
   put(key: string, body: ArrayBuffer, headers: Headers): Promise<void>;
   signal: AbortSignal;
@@ -214,7 +214,7 @@ async function verifySavedCharts(staged: NonNullable<Extras['staged']>, id: stri
 
 /** savePack's `more`: this app's page and files (precache.json `v2`), the basemap manifest, the published shoreline, land-water and depth-contour files, the startup copies (#617), tiles and, last, the ocean phase. */
 export async function v2Pack({store, put, signal, progress, staged, previousV2}: Extras, id: string, bounds: number[], place: Parameters<typeof oceanPhase>[1],
-  captured?: ChartOffer) {
+  captured?: ChartOffer, verified?: (offer: ChartOffer) => void) {
   const page = location.href, misses: string[] = [];
   // Publication metadata for this region still pending: no request until it settles, so an unpublished side file is never asked for.
   const offer = captured ?? await captureChartOffer(id, signal);
@@ -290,7 +290,31 @@ export async function v2Pack({store, put, signal, progress, staged, previousV2}:
     }
   }
   const ocean = await oceanPhase({put, signal, progress}, place);
-  if (pins && staged) await verifySavedCharts(staged, id, page, pins, rollback, misses, signal);
+  if (pins && staged) {
+    await verifySavedCharts(staged, id, page, pins, rollback, misses, signal);
+    const forms = rollback ? PRIMARY : [...PRIMARY, ...REFERENCE_FILES];
+    verified?.({files: chartFiles, reference: rollback ? undefined : pins, saved: {
+      pins, rollback, async read(leaf) {
+        if (!forms.some(name => name === leaf)) return;
+        return staged(new URL(`regions/${encodeURIComponent(id)}/${leaf}`, page).href);
+      },
+    }});
+  }
+  // A staged list can be an old HTTP 200 from before the first chart.
+  // Check late, including a pack committed while this save was downloading.
+  if (staged && !pins && !single.length) {
+    const last = await previousV2?.();
+    const offered = PRIMARY.some(name => offer.files?.includes(name));
+    if (last?.chart_generation || last?.chart_pair || last?.chart_set || offered) {
+      if ((last?.chart_pair || last?.chart_set) && !last.chart_generation || offer.reference === 'invalid') throw chartFailure();
+      const expected = last?.chart_generation ?? offer.reference?.generation;
+      const url = new URL(`catalog/relief/${encodeURIComponent(id)}.json`, page);
+      const current = await fetch(url, {cache: 'no-cache', signal});
+      if (!current.ok || current.headers.has('X-SC-Offline') ||
+          !chartWithdrawn(id, await current.json(), expected)) throw chartFailure();
+      verified?.({files: chartFiles});
+    }
+  }
   return {build: list.build, ...pins && staged ? {chart_generation: rollback ? pins.previous_generation : pins.generation, chart_pair: pins} : singleMeta,
     shell: {saved: files.length - misses.filter(m => !m.startsWith('basemap')).length, requested: files.length},
     basemap: {archive: archive ? new URL(archive).pathname : null, saved, planned: plan.tiles.length, min_zoom: plan.minZoom, max_zoom: plan.maxZoom}, missing: misses.slice(0, 50), ocean};
@@ -373,10 +397,17 @@ export function createTripRuntime(ctx: TripContext) {
     /** Save `id` for offline: v1's pack with this app added; then the worker is registered so the pack answers offline. */
     async savePack(id: string, signal: AbortSignal, progress: (p: Progress) => void, captured?: ChartOffer): Promise<PackMeta> {
       const offer = captured ?? await captureChartOffer(id, signal);
+      const opened = publishedChartFiles.peek();
       const regions = await ctx.v1Region(id), save = (await import('../dist/offline-pack.js')).savePack as unknown as Loose<Promise<PackMeta>>;
-      const region = regions.getRegion() as {id: string; bounds: number[]; map?: {center?: [number, number]; local_areas?: {id: string; bounds: number[]}[]}};
-      const place = {id, center: region.map?.center ?? [NaN, NaN] as [number, number], localAreas: region.map?.local_areas ?? []};
-      const meta = await save({signal, progress, sessionStart: ctx.sessionStart, more: (extras: Extras) => v2Pack(extras, id, region.bounds, place, offer)});
+      const info = regions.getRegion() as {id: string; bounds: number[]; map?: {center?: [number, number]; local_areas?: {id: string; bounds: number[]}[]}};
+      const place = {id, center: info.map?.center ?? [NaN, NaN] as [number, number], localAreas: info.map?.local_areas ?? []};
+      let verified: ChartOffer | undefined;
+      const meta = await save({signal, progress, sessionStart: ctx.sessionStart,
+        more: (extras: Extras) => v2Pack(extras, id, info.bounds, place, offer, next => { verified = next; })});
+      // Only the outer save has committed PACK_META. Fresh pins wake a failed
+      // read in this visit. A newer list or another visit owns its own chart.
+      if (verified && opened?.region === id && !opened.pending && publishedChartFiles.peek() === opened && region.peek() === id)
+        publishedChartFiles.value = {region: id, ...verified};
       ctx.registerOffline();
       return meta;
     },

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lead-only Central region release operator; read-only unless --apply is given."""
+"""Lead-only regional release operator. Read-only unless --apply is given."""
 from __future__ import annotations
 
 import argparse
@@ -131,18 +131,25 @@ def pull(args):
 
 def preview(args, pointer_bytes, pointer):
     facts = stage_regions.read(args.region, ROOT)
-    if facts is None or facts.group != 'central':
+    morro = args.region == 'morro-bay'
+    if morro:
+        require(facts == stage_regions.StageRegion('morro', 'fit-whole-line', False),
+                'need the dedicated Morro preview declaration')
+    elif facts is None or facts.group != 'central':
         raise Refusal('need a declared Central preview region')
+    site = 'Morro' if morro else 'Central'
+    workflow = 'stage-preview.yml' if morro else 'central-stage-preview.yml'
     run_path = f'{API}/actions/runs/{args.preview_run}'
     run = gh('api', run_path)
     require((run['event'], run['path'], run['head_branch'], run['conclusion']) == (
-        'workflow_dispatch', '.github/workflows/central-stage-preview.yml', 'main', 'success'),
-        'need a successful Central preview dispatched from main')
+        'workflow_dispatch', f'.github/workflows/{workflow}', 'main', 'success'),
+        f'need a successful {site} preview dispatched from main')
     artifacts = gh('api', f'{run_path}/artifacts')['artifacts']
     suffix = f'{args.region}-{args.head}'
-    regional, legacy = f'central-region-preview-{suffix}', f'central-stage-preview-{suffix}'
-    matches = [item for item in artifacts if item['name'] in (regional, legacy)]
-    require(len(matches) == 1 and not matches[0]['expired'],
+    legacy = f'central-stage-preview-{suffix}'
+    names = {f'morro-stage-preview-{args.head}'} if morro else {f'central-region-preview-{suffix}', legacy}
+    matches = [item for item in artifacts if item['name'] in names]
+    require(len(matches) == 1 and matches[0]['expired'] is False,
             'preview receipt does not bind this region and full candidate')
     # Preserve current custody and R8 bindings for old runs, not a fallback on read failure.
     worker, _ = stage_regions.stage_target(args.region, facts)
@@ -151,7 +158,7 @@ def preview(args, pointer_bytes, pointer):
     def current():
         return json.loads(served(origin, 'deploy.json'))['commit'] == args.head
 
-    require(current(), 'Central no longer serves this candidate')
+    require(current(), f'{site} no longer serves this candidate')
     require(served(origin, f'catalog/relief/{args.region}.json') == pointer_bytes, 'served preview pointer differs')
     prefix = f'regions/{args.region}/'
 
@@ -161,12 +168,15 @@ def preview(args, pointer_bytes, pointer):
         return data
 
     try:
-        previous_chart.readback_charts(args.region, package.decode_document(checked('region.json')), pointer, checked)
+        index = package.decode_document(checked('region.json'))
+        if morro:
+            require('contour_reference' in index, 'Morro replacement must retain the previous chart')
+        previous_chart.readback_charts(args.region, index, pointer, checked)
     except Refusal:
         raise
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Refusal('invalid preview chart offer') from exc
-    require(current(), 'Central changed during preview readback')
+    require(current(), f'{site} changed during preview readback')
     return origin
 
 
@@ -237,25 +247,96 @@ def contour_lines(args, pointer):
             '(scripts/relief/central_preview_assets.py); any other difference is a finding.\n')
 
 
-def review_request(args, pointer_bytes, pointer, origin, contours=''):
+def chart_levels(args):
+    """R8 line naming the shipped line levels: a wider metre step draws fewer lines than feet by design."""
+    def levels(name, key):
+        doc = json.loads(blob(args.head, f'dist/regions/{args.region}/{name}'))
+        values = {row['properties'][key] for row in doc['features'] if key in (row.get('properties') or {})}
+        require(values, f'{name} at the candidate has no {key} lines')
+        return ', '.join(format(value, 'g') for value in sorted(values))
+
+    return (f'Line levels in the shipped files (release_region.py read them from dist/ at the candidate): metre chart '
+            f'{levels("depth-contours.geojson", "depth_m")} m; retained feet chart '
+            f'{levels("depth-reference.geojson", "depth_ft")} ft. Where the metre steps are wider than the feet steps '
+            '(e.g. 5 m = 16.4 ft against 10 ft), the metre chart has fewer lines than the live feet chart at the same '
+            'camera; fewer lines than feet is the reviewed level set, not a loss. Judge the preview against the '
+            'shipped metre data instead: a loss is any metre line the shipped data has in view that the preview '
+            'image does not draw, including a partial loss (for example three shipped lines in view and one '
+            'drawn), or a view that is inked live and blank in the preview.\n')
+
+
+def chain_lines(args, origin, envelope, tag, reference):
+    """R8 lines with the chain facts this script verified read-only; the reviewer is read-only too."""
+    draft = tag.replace('relief-', 'relief-preview-', 1)
+    rows = '\n'.join('\t'.join(map(str, row)) for row in sorted(reference))
+    return (f'Chain (release_region.py checked read-only when filed and again before publication): {envelope} '
+            f'(SHA-256 {hashlib.sha256(envelope.read_bytes()).hexdigest()}) verifies every layer and QA pin and names '
+            f'the envelope and release SHA-256 of this pointer; the local release inventory equals the hosted draft '
+            f'release {draft}: {len(reference)} assets, SHA-256 {hashlib.sha256(rows.encode()).hexdigest()} of the '
+            f'sorted name<TAB>size<TAB>digest lines (gh release view {draft} -R {REPO} --json assets). '
+            f'{origin}/deploy.json named commit {args.head} before and after the served pointer, region.json and '
+            'chart files were read, and each equals its dist/ blob at the candidate. Re-derive any of these read-only; '
+            'a mismatch is a finding.\n')
+
+
+def chart_instructions(args, pointer, origin, pin):
+    """The writer collects images. Only the independent reviewer can evaluate them."""
+    folder = getattr(args, 'chart_views', None)
+    paired = (pointer.get('previous') and (pointer.get('style') or {}).get('contours')
+              and 'contour_reference' in package.decode_document(blob(args.head, f'dist/regions/{args.region}/region.json')))
+    if not paired:
+        require(folder is None, '--chart-views requires a paired chart')
+        return ''
+    collector = ('node', 'scripts/relief/review-chart.mjs')
+    inputs = (args.region, origin, args.head, pin)
+    if folder is None:
+        message = ('Attended operator: collect offline comparison views for independent inspection from installed '
+                   'main with frozen dependencies. The command checks mapgate automatically. On WAIT retry later. '
+                   'Keep the private directory and repeat with --chart-views DIRECTORY.\n'
+                   + ' '.join((*collector, *inputs)) + '\n')
+        require(not getattr(args, 'apply', False), message)
+        return message
+    require(re.fullmatch(r'/tmp/review-chart-[a-zA-Z0-9]{6}', folder), 'expected a private review-chart directory')
+    try:
+        digest = command(*collector, '--verify', folder, *inputs).decode().strip()
+    except Refusal:
+        raise Refusal('cannot verify chart views against current live and preview inputs; inspect before retrying') from None
+    require(re.fullmatch('[a-f0-9]{64}', digest), 'missing verified chart manifest digest')
+    return chart_levels(args) + (
+        f'Read-only evidence collected by the attended operator using review-chart.mjs: {folder}/views.json '
+        f'(SHA-256 {digest}). Verify this digest and every PNG hash. Open and inspect all 26 images in that '
+        'directory with a read-only image viewer. Compare live and preview at the same camera for First and Boat '
+        'offline before, during and after Layers, plus desktop without onboarding. A covered control cannot '
+        'demonstrate lines. Report losses and any difference in reader hashes. Do not start a browser, run the '
+        'collector or create files. Report inaccessible or insufficient evidence as a finding. The images and '
+        'hashes are inputs only. Make your own decision.\n'
+    )
+
+
+def review_request(args, pointer_bytes, pointer, origin, contours='', chain=''):
     pin = hashlib.sha256(pointer_bytes).hexdigest()
     envelope = pointer['envelope_sha256']
     title = f'[R8] {args.region} #{args.pr} @{args.head} run {args.preview_run}'
     verdict = approval_line(args, pointer)
+    visual = chart_instructions(args, pointer, origin, pin)
+    browser = '' if visual else (
+        'Chart browser: foreground the tab first (e.g. CDP Page.bringToFront) and check document.visibilityState '
+        'is "visible" (a hidden tab draws no frames, so the chart stays gray at "Loading the map"), then zoom out '
+        'or pan until the coast shows (the opening camera can sit over water past the relief). '
+    )
     body = (
         f'Independent artifact review only. PR: {WEB}/pull/{args.pr}\n'
         f'Candidate: {args.head}\nPointer SHA-256: {pin}\nEnvelope SHA-256: {envelope}\n'
         f'Preview: {WEB}/actions/runs/{args.preview_run}\nStage: {origin}/map?region={args.region}&layers=seafloor\n'
         f'Local review root: {args.out}/{args.region} (generation {pointer["generation"]}).\n'
-        f'{contours}'
+        f'{contours}{chain}'
         'If region.json has contour_reference, check depth-reference.geojson and depth-reference-overview.geojson '
         'against the prior full and overview charts. Check the two sets of credits and units, and compare offline '
         'on both phones including Layers raised at the same camera. Report any newly empty view.\n'
+        f'{visual}'
         'Verify the chain and all layers, compare staged public objects to the draft, and verify Sources and '
-        'phone/desktop Chart (including contours if pinned and not for navigation). Chart browser: foreground '
-        'the tab first (e.g. CDP Page.bringToFront) and check document.visibilityState is "visible" (a hidden '
-        'tab draws no frames, so the chart stays gray at "Loading the map"), then zoom out or pan until the coast '
-        'shows (the opening camera can sit over water past the relief). Confirm the live preview '
+        'phone/desktop Chart (including contours if pinned and not for navigation). '
+        f'{browser}Confirm the live preview '
         'commit before and after reading it. Do not print signed links or write any release files or settings.\n'
         f'Put exactly this line in your completed run summary if it all passes: {verdict}\n'
         'Otherwise return numbered findings; do not include an approval line.'
@@ -421,7 +502,8 @@ def run(args):
     origin = preview(args, pointer_bytes, pointer)
     release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
     contours = contour_lines(args, pointer)
-    title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contours)
+    chain = chain_lines(args, origin, envelope, tag, reference_inventory)
+    title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contours, chain)
     if not args.apply:
         if args.review_packet:
             print(json.dumps({'schema': 'sc-preview-review/1', 'region': args.region, 'pr': args.pr,
@@ -432,10 +514,15 @@ def run(args):
             return
         print(title)
         print('Preview readback, local release and draft inventory match. No writes.')
+        if not args.chart_views:
+            print(chart_instructions(args, pointer, origin, hashlib.sha256(pointer_bytes).hexdigest()), end='')
         return
 
     def recheck_preview():
         require(preview(args, pointer_bytes, pointer) == origin, 'preview origin changed')
+        if getattr(args, 'chart_views', None):
+            require(review_request(args, pointer_bytes, pointer, origin, contours, chain)[1] == body,
+                    'chart evidence changed since R8 was filed')
 
     queue = ('hermes', 'kanban', '--board', 'skippercast')
     recheck_preview()
@@ -515,8 +602,9 @@ def release_note(args, task_id, run_id, verdict):
 
 
 def receipt(args, tag, task_id, run_id, count):
+    site = 'Morro' if args.region == 'morro-bay' else 'Central'
     return (f'Relief transport verified at `{args.head}`: {WEB}/releases/tag/{tag}\n\n'
-            f'R8 `{task_id}` run `{run_id}`; Central preview run `{args.preview_run}`; '
+            f'R8 `{task_id}` run `{run_id}`; {site} preview run `{args.preview_run}`; '
             f'{count} assets match the reviewed draft by name, byte count and SHA-256. '
             'Transport is not a production deployment.')
 
@@ -547,6 +635,7 @@ def main(argv=None):
     parser.add_argument('--head', required=True)
     parser.add_argument('--preview-run', type=int, required=True)
     parser.add_argument('--out', type=Path, required=True, help='local relief output root (contains region directories)')
+    parser.add_argument('--chart-views', help='private review-chart directory required to file or reuse paired R8')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--review-packet', action='store_true', help='print checked preview pins as JSON, not a verdict')
