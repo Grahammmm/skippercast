@@ -22,6 +22,7 @@ import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/s
 import type {ProtectedSpecies} from '../vision/species.ts';
 import {closedOn, closedWindow, lookupGateRules} from './rules.ts';
 import type {Rule} from './rules.ts';
+import {inSeason, isDate, isSubRule} from '../score/legal.ts';
 import {localDate} from './time.ts';
 import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
@@ -130,12 +131,44 @@ export function monthDay(date: string | null, language: Language): string | null
  * The row a reply quotes for a species: its own row first, else its group's (rockfish for a vermilion). On these dates
  * (YYYY-MM-DD), a row of that same level whose named closed window covers one of them comes first (AGE-915: a closure is
  * never hidden behind a row that reads open).
+ * A sub-rule row (isSubRule: the Southern white seabass spring 1-fish limit, 03-15 to 06-15) is a different limit inside
+ * its window, not a season. It comes first, in either table order, only when one of the dates is inside that window; on
+ * other dates the row it limits is quoted, and the sub-rule only when the level has no other row.
  */
 export function pickRule(rules: readonly Rule[], dates: readonly string[] = []): Rule | null {
-  const first = rules.find(r => r.applies_as === 'species') ?? rules.find(r => r.applies_as === 'group') ?? null;
-  if (!first) return null;
-  return rules.find(r => r.applies_as === first.applies_as && dates.some(d => closedOn(r, d))) ?? first;
+  const level = rules.find(r => r.applies_as === 'species') ? 'species' : rules.find(r => r.applies_as === 'group') ? 'group' : null;
+  if (!level) return null;
+  const rows = rules.filter(r => r.applies_as === level);
+  return rows.find(r => dates.some(d => closedOn(r, d))) ?? limitRow(rows, dates);
 }
+
+/**
+ * Of rows of one level, the one whose bag and season hold on these dates, before any named closed window (pickRule): a
+ * sub-rule row (isSubRule) inside its window, in either table order; else the first other row. When that row's dated
+ * bounds ended before a date (expired: the published feed's rows dated to 2026, or to Mar 31 2027, on a later day; #4544),
+ * the first other row that itself states a season for every date (statesSeason) is read instead; with none, still the
+ * first (the callers then read it as stale). Else the first row.
+ */
+export function limitRow(rows: readonly Rule[], dates: readonly string[] = []): Rule | null {
+  const within = (r: Rule) => isSubRule(r) && dates.some(d => inSeason(r.season_open, r.season_close, d) === true);
+  const others = rows.filter(r => !isSubRule(r)), first = others[0];
+  const later = first && dates.some(d => expired(first, d)) ? others.find(r => dates.every(d => statesSeason(r, d))) : undefined;
+  return rows.find(within) ?? later ?? first ?? rows[0] ?? null;
+}
+
+/**
+ * Whether a row's dated bounds (YYYY-MM-DD) ended before this day: the published feed's white seabass row is dated
+ * 2026-01-01 to 2026-12-31, so on a 2027 day it has expired and says nothing about that day's season (#4544). Such a row
+ * is read only when no row states a season for the day, and then as due for a double-check (stale), never as a plain
+ * closure. A dated row whose season has not opened yet still reads closed; recurring (MM-DD) and unbounded rows never expire.
+ */
+export function expired(r: Pick<Rule, 'season_open' | 'season_close'>, date: string): boolean {
+  return isDate(r.season_open) && isDate(r.season_close) && isDate(date) && date > r.season_close;
+}
+/** A row that states the season for this day by itself: recurring bounds, dated bounds that have not expired, or no bounds
+ * with a stated bag. A row with neither bounds nor bag (a gear or notes row, the salmon area rows) does not. */
+const statesSeason = (r: Rule, d: string): boolean => !expired(r, d) && inSeason(r.season_open, r.season_close, d) !== null &&
+  (r.season_open !== null || r.bag_limit !== null);
 const summary = (r: Rule): RuleSummary => {
   const closed = closedWindow(r);
   return {species_key: r.species_key, label: r.species_label, applies_as: r.applies_as, stale: r.stale,
@@ -215,12 +248,14 @@ export interface AnswerDeps {db: D1Database; region: string; now: number; langua
 /**
  * The rules for a candidate's key: the quoted row, or null (no key, no row). The rows include a host row whose label names
  * the fish (lookupGateRules, AGE-915): the central boat closure lives only on the rockfish rows, labelled "Rockfish,
- * lingcod, cabezon, greenlings", so a lingcod photo in January quotes it. Own rows still come first.
+ * lingcod, cabezon, greenlings", so a lingcod photo in January quotes it. Own rows still come first. A dated row that ended
+ * before today (expired) is stale (#4544).
  */
 async function rulesFor(deps: AnswerDeps, key: string | null): Promise<RuleSummary | null> {
   if (!key) return null;
-  const row = pickRule(await lookupGateRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now}), [localDate(deps.now)]);
-  return row ? summary(row) : null;
+  const today = localDate(deps.now);
+  const row = pickRule(await lookupGateRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now}), [today]);
+  return row ? {...summary(row), stale: row.stale || expired(row, today)} : null;
 }
 
 /** Compose the reply for a FishId (no I/O but the rules table). */

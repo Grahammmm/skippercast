@@ -30,6 +30,7 @@ import {advisoriesFrom, advisoryCheckTime, regionZones, windowConditions, window
 import {forecastClock} from './forecast-clock.ts';
 import type {DayConditions} from './conditions.ts';
 import {lookupRules} from './rules.ts';
+import {expired, limitRow} from './fishid.ts';
 import {addDays, daysBetween, localDate, PACIFIC} from './time.ts';
 import {sha256} from '../ids.ts';
 import {t} from '../strings.ts';
@@ -146,8 +147,10 @@ export async function dailyInputs(env: Env, port: string, date: string, deps: Da
 
   const rules: DailyRule[] = [];
   for (const key of region ? [...new Set(region.species.filter(s => s !== 'dungeness').flatMap(targetSpecies))] : []) {
-    const row = (await lookupRules(db, {region: regionId, speciesKey: key, now})).find(r => r.applies_as === 'species') ?? null;
-    if (row) rules.push({species_key: key, open: seasonOpen(row, date), stale: row.stale});
+    // AGE-915: the species' own row for the day; a sub-rule row (the Southern white seabass spring limit) only inside its
+    // window, in either table order, else the row it limits (limitRow). A dated row that ended before the day is stale (expired).
+    const row = limitRow((await lookupRules(db, {region: regionId, speciesKey: key, now})).filter(r => r.applies_as === 'species'), [date]);
+    if (row) rules.push({species_key: key, open: seasonOpen(row, date), stale: row.stale || expired(row, date)});
   }
   return {port, port_name: portName(port) ?? port, region: regionId, date, feeds: {daily: Boolean(daily), intelligence: Boolean(intel)}, skipper_reports: skipper, landing, conditions, rules};
 }
