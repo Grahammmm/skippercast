@@ -102,7 +102,7 @@ test('regions whose default Layers band draws no live line get a view with a lin
     ['humboldt-bay-cape-mendocino', '40.17163,-124.28568,15'], ['trinidad-klamath', '41.01063,-124.14063,15'],
     ['san-diego', '33.00643,-117.32345,16'], ['santa-barbara-channel', '34.29475,-119.61937,15'],
     ['san-pedro-orange-county', '33.59219,-118.04443,15'], ['bodega-point-reyes', '37.99403,-122.93941,17.63'],
-    ['outer-islands-borderland', '33.34961,-119.01884,16']]) {
+    ['outer-islands-borderland', '33.34961,-119.01884,16'], ['point-arena-bodega', '38.78030,-123.64487,15']]) {
     const stage = `https://skippercast-central-${name}-stage.g4651.workers.dev`;
     assert.equal(target([name, stage, head, pointer]).view, view);
     assert.equal(target([name, stage, head, pointer, '35,-121,17']).view, '35,-121,17');
