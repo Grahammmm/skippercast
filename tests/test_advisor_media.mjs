@@ -448,6 +448,25 @@ dbTest('the upload route refuses a bad token, a non-file body and an unsupported
   assert.equal(sql.prepare("SELECT publish_state FROM advisor_media").get().publish_state, 'rejected', 'the refused file is recorded as rejected');
 });
 
+dbTest('storage spend: the upload link stops at the contact\'s daily cap, then at the day\'s total, before reading the file', async () => {
+  const {UPLOAD_CAPS} = await import('../server/routes/advisor.ts');
+  const {sql, db} = setup({refs: []}), bucket = memoryBucket(), q = queue(), env = {...ON, DB: db, ADVISOR_MEDIA: bucket, ADVISOR_QUEUE: q};
+  const day = Math.floor(Date.now() / 86400000), seed = (id, count) => sql.prepare('INSERT INTO request_limits(id,count,expires_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET count=excluded.count').run(`${id}:${day}`, count, (day + 2) * 86400);
+  const count = id => sql.prepare('SELECT count FROM request_limits WHERE id=?').get(`${id}:${day}`)?.count ?? 0;
+  const send = async (content, t) => (await quiet(() => call('/api/advisor/upload', env, {method: 'POST', body: uploadForm(content), headers: {'X-Upload-Token': t}}))).value;
+  const t = await token();
+  seed('advisor-link-upload:c1', UPLOAD_CAPS.linkPerContact - 1);
+  assert.equal((await send(jpeg(), t)).status, 200, 'the cap-th upload of the day still passes');
+  const over = await send(jpeg(9), t);
+  assert.equal(over.status, 429); assert.match((await errorBody(over)).error, /most uploads for today/);
+  assert.equal(bucket.objects.size, 1); assert.equal(q.sent.length, 1, 'the refused upload made no message');
+  assert.equal(count('global:advisor-link-upload'), 1, 'a capped contact does not spend the day\'s total');
+  // The day's total holds for a contact under its own cap.
+  seed('advisor-link-upload:c1', 0); seed('global:advisor-link-upload', UPLOAD_CAPS.linkPerDay);
+  assert.equal((await send(jpeg(8), t)).status, 429);
+  assert.equal(bucket.objects.size, 1);
+});
+
 test('the multipart reader streams the first file part across arbitrary chunk boundaries', async () => {
   const content = new Uint8Array(70000).map((_, i) => (i * 13) & 255);
   const form = new Request('https://x/', {method: 'POST', body: uploadForm(content, 'clip.mov', 'video/quicktime')});
