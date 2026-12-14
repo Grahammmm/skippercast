@@ -118,7 +118,12 @@ function ipv6Network(ip: string): string | null {
   if (halves.length > 2) return null;
   const split = (half: string | undefined): string[] => !half ? [] : half.split(':');
   const head = split(halves[0]), tail = split(halves[1]), last = halves.length === 1 ? head : tail;
-  if (last.at(-1)?.includes('.')) last.splice(-1, 1, '0', '0');   // embedded IPv4: the low 32 bits
+  const low = last.at(-1) ?? '';
+  if (low.includes('.')) {   // embedded IPv4: the low 32 bits, as four decimal octets
+    const octets = low.split('.');
+    if (octets.length !== 4 || !octets.every(o => o.length >= 1 && o.length <= 3 && [...o].every(ch => ch >= '0' && ch <= '9') && Number(o) <= 255)) return null;
+    last.splice(-1, 1, '0', '0');
+  }
   const given = [...head, ...tail];
   if (!given.every(g => g.length >= 1 && g.length <= 4 && [...g].every(ch => '0123456789abcdef'.includes(ch)))) return null;
   if (halves.length === 1 ? given.length !== 8 : given.length > 7) return null;
