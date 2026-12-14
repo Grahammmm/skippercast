@@ -293,10 +293,12 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             monkeypatch.setattr(op, 'command', checked)
             monkeypatch.setattr(op, 'layers_bands', lambda folder, sha: f'Layers band: {folder} {sha}.\n')
             monkeypatch.setattr(op, 'same_reader', lambda folder, sha: None)
+            monkeypatch.setattr(op, 'geometry_sheets', lambda folder, sha: f'Sheets: {folder} {sha}.\n')
             title, body, verdict = op.review_request(args, data, pointer, origin)
             assert command not in body and 'START' not in body and 'Chart browser:' not in body
             assert f'{args.chart_views}/views.json (SHA-256 {digest})' in body
             assert f'Layers band: {args.chart_views} {digest}.' in body
+            assert body.index(f'Layers band: {args.chart_views}') < body.index(f'Sheets: {args.chart_views} {digest}.')
             assert 'inspect all 26' in body and 'offline' in body and 'independent' in body.lower()
             assert 'compare staged public objects to the draft' in body
             # Morro R8 t_eedfccf2 RETURNed the wider 5 m metre step as lost lines: name the shipped levels.
@@ -446,6 +448,26 @@ def test_filing_runs_the_chain_receipt_and_names_its_last_line(chain, monkeypatc
     draft['assets'][0]['size'] += 1
     with pytest.raises(op.Refusal, match=r'R8 chain receipt does not pass \(FAIL: staged object'):
         op.chain_receipt(args)
+
+
+def test_r8_body_names_the_line_to_geometry_sheets_only_when_collected(tmp_path):
+    # R8 t_082d4067 (Outer Islands) and t_b9735861 (San Diego) asked for line-to-geometry evidence (AGE-3463 3c222859).
+    def views(doc):
+        raw = json.dumps(doc).encode()
+        (tmp_path / 'views.json').write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    assert op.geometry_sheets(tmp_path, views({'images': []})) == ''  # collected before the sheets existed
+    sheets = [{'file': 'first-390-chart-live-geo.png'}, {'file': 'first-390-chart-preview-geo.png'}]
+    line = op.geometry_sheets(tmp_path, views({'images': [], 'sheets': sheets}))
+    assert line.startswith('Line-to-geometry sheets: 2 files *-geo.png') and line.endswith('\n')
+    for part in ('magenta is the metre chart (lines in their zoom range only)', 'cyan the retained feet chart',
+                 'yellow is the served feet chart', 'first check the fit on the live sheets',
+                 'with no ink along it is a loss', 'drew the retained feet chart (ft labels)',
+                 'the stretch draws nothing new', 'the screenshots stay the evidence'):
+        assert part in line
+    with pytest.raises(op.Refusal, match='changed after verification'):
+        op.geometry_sheets(tmp_path, '0' * 64)
 
 
 def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):

@@ -142,6 +142,163 @@ function checkOpenings(width, openings) {
   assert.ok(!openings[0] || openings[1], 'Layers newly covers the entire chart');
 }
 
+// Line-to-geometry sheets (R8 t_082d4067 Outer Islands, t_b9735861 San Diego: "provide inspectable line-to-geometry
+// evidence"). Each sheet shows the chart opening of one screenshot twice: as captured, and with the shipped lines the
+// reader draws at that zoom projected onto it. Metre lines are faint and unlabelled by design (#4238), so this lets a
+// reviewer see where each shipped line runs and whether ink lies under it.
+export const SHEET_COLORS = {metre: '#ff00ff', feet: '#00e5ff', live: '#ffd400'};
+const SHEET_GAP = 6;
+
+// The opening the sheet shows, in screenshot px: phones between the top bar and the sheet, desktop the whole page.
+export function sheetBox(ui, width, height, desktop) {
+  if (desktop) return [0, 0, width, height];
+  const top = Math.max(0, Math.ceil(ui.top)), bottom = Math.min(height, Math.floor(ui.bottom));
+  return bottom - top >= 1 ? [0, top, width, bottom] : null;
+}
+
+export function sheetSize(box, desktop) {
+  const scale = desktop ? 1 : 2;
+  return [(box[2] - box[0]) * scale * 3 + SHEET_GAP * 2, (box[3] - box[1]) * scale, scale];
+}
+
+// Web Mercator at the page's camera: 512 px tiles at the MapLibre zoom (app zoom - ZOOM_OFFSET 1, web/map/engine.ts),
+// centred in the chart host below its open-band padding (`data-pad` top,bottom; web/map/chart.ts).
+export function projector(view, ui) {
+  const [lat, lon, zoom] = view.split(',').map(Number);
+  const [left, top, width, height] = ui.host;
+  const [padTop, padBottom] = (ui.pad ?? '0,0').split(',').map(Number);
+  assert.ok([left, top, width, height, padTop, padBottom].every(Number.isFinite), 'chart host unknown');
+  const world = 512 * 2 ** (zoom - 1);
+  const mercator = (x, y) => [(x + 180) / 360 * world,
+    (1 - Math.log(Math.tan(Math.PI / 4 + y * Math.PI / 360)) / Math.PI) / 2 * world];
+  const [cx, cy] = mercator(lon, lat);
+  const ox = left + width / 2, oy = top + padTop + (height - padTop - padBottom) / 2;
+  return (x, y) => { const [px, py] = mercator(x, y); return [ox + px - cx, oy + py - cy]; };
+}
+
+// The contour lines the reader keeps at this zoom: a v2 set (provenance.set) applies visibleAt at floor(zoom)
+// (web/map/depth-contours.ts contoursAt); survey edges and unresolved areas are not depth lines.
+export function chartLines(raw, zoom) {
+  const doc = JSON.parse(raw), tier = Math.floor(zoom), lines = [];
+  for (const {properties: p, geometry: g} of doc.features) {
+    if (p?.kind !== 'contour' || !g) continue;
+    if (doc.provenance?.set && !(tier >= p.minzoom && (p.maxzoom == null || tier < p.maxzoom))) continue;
+    const label = p.depth_m !== undefined ? `${p.depth_m} m` : `${p.depth_ft} ft`;
+    for (const line of g.type === 'MultiLineString' ? g.coordinates : [g.coordinates]) lines.push({label, line});
+  }
+  return lines;
+}
+
+// Clip each projected segment to the box (Liang-Barsky); return the segments and px of line per level.
+export function sheetSegments(lines, project, box) {
+  const [x0, y0, x1, y1] = box, segments = [], px = {};
+  for (const {label, line} of lines) {
+    for (let i = 1; i < line.length; i++) {
+      const [ax, ay] = project(...line[i - 1]), [bx, by] = project(...line[i]);
+      const dx = bx - ax, dy = by - ay;
+      let t0 = 0, t1 = 1;
+      for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+        if (p === 0) { if (q < 0) t1 = -1; continue; }
+        const r = q / p;
+        if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+      }
+      if (t0 >= t1) continue;
+      segments.push([ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy]);
+      px[label] = (px[label] ?? 0) + (t1 - t0) * Math.hypot(dx, dy);
+    }
+  }
+  for (const label of Object.keys(px)) px[label] = Math.round(px[label]);
+  return {segments, px};
+}
+
+// Draw one sheet offline in its own page: the opening as captured | contrast-stretched | stretched with the lines.
+// The stretch maps the 1st..99.5th luma percentile of the map pixels (luma < 128, so controls and the sheet do not
+// count) to 0..255 on every channel; it only makes faint ink easier to see and draws nothing new.
+async function drawSheet(browser, png, box, desktop, groups) {
+  const [width, height, scale] = sheetSize(box, desktop);
+  const ctx = await browser.newContext({viewport: {width: 64, height: 64}, deviceScaleFactor: 1, offline: true,
+    serviceWorkers: 'block', permissions: []});
+  try {
+    await ctx.route('**/*', route => route.abort());
+    const page = await ctx.newPage();
+    const url = await page.evaluate(async ({src, box, scale, width, height, gap, groups}) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const [x0, y0, x1, y1] = box, w = (x1 - x0) * scale, h = (y1 - y0) * scale;
+      const crop = document.createElement('canvas');
+      crop.width = x1 - x0;
+      crop.height = y1 - y0;
+      const k = crop.getContext('2d');
+      k.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
+      const raw = k.getImageData(0, 0, x1 - x0, y1 - y0), data = raw.data, luma = [];
+      for (let i = 0; i < data.length; i += 4) {
+        const v = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        if (v < 128) luma.push(v);
+      }
+      luma.sort((a, b) => a - b);
+      const lo = luma.length ? luma[Math.floor(luma.length * 0.01)] : 0;
+      const hi = luma.length ? luma[Math.min(luma.length - 1, Math.floor(luma.length * 0.995))] : 255;
+      const gain = 255 / Math.max(1, hi - lo);
+      for (let i = 0; i < data.length; i += 4) for (let j = 0; j < 3; j++) data[i + j] = (data[i + j] - lo) * gain;
+      const stretched = document.createElement('canvas');
+      stretched.width = x1 - x0;
+      stretched.height = y1 - y0;
+      stretched.getContext('2d').putImageData(raw, 0, 0);
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, width, height);
+      g.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, w, h);
+      for (const x of [w + gap, 2 * (w + gap)]) g.drawImage(stretched, x, 0, w, h);
+      const left = 2 * (w + gap);
+      g.lineWidth = 1;
+      for (const {color, segments} of groups) {
+        g.strokeStyle = color;
+        g.beginPath();
+        for (const [ax, ay, bx, by] of segments) {
+          g.moveTo(left + (ax - x0) * scale, (ay - y0) * scale);
+          g.lineTo(left + (bx - x0) * scale, (by - y0) * scale);
+        }
+        g.stroke();
+      }
+      return c.toDataURL('image/png');
+    }, {src: 'data:image/png;base64,' + png.toString('base64'), box, scale, width, height, gap: SHEET_GAP, groups});
+    return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+  } finally { await ctx.close(); }
+}
+
+// One sheet per screenshot with a visible opening. Live draws the served feet chart; the preview draws the metre chart
+// or, by design, the retained feet chart (#4488), so both are projected on the preview, each in its own colour.
+async function sheets(browser, folder, images, view, before, after, primary, reference) {
+  const zoom = Number(view.split(',')[2]);
+  const charts = {live: chartLines(before.get(primary), zoom), metre: chartLines(after.get(primary), zoom),
+    feet: chartLines(after.get(reference), zoom)};
+  const rows = [];
+  for (const image of images) {
+    const desktop = image.file.startsWith('desktop-'), png = readFileSync(join(folder, image.file));
+    const box = sheetBox(image.ui, png.readUInt32BE(16), png.readUInt32BE(20), desktop);
+    if (!box) continue;
+    const project = projector(view, image.ui);
+    // Metre last, so it stays visible where it runs along the near-equal retained feet line (85 m ~ 279 ft).
+    const kinds = image.file.endsWith('-live.png') ? ['live'] : ['feet', 'metre'];
+    const groups = [], px = {};
+    for (const kind of kinds) {
+      const drawn = sheetSegments(charts[kind], project, box);
+      groups.push({color: SHEET_COLORS[kind], segments: drawn.segments});
+      px[kind] = drawn.px;
+    }
+    const bytes = await drawSheet(browser, png, box, desktop, groups);
+    const file = image.file.replace(/\.png$/, '-geo.png');
+    writeFileSync(join(folder, file), bytes, {flag: 'wx', mode: 0o600});
+    rows.push({file, of: image.file, sha256: sha(bytes), box, px});
+  }
+  return rows;
+}
+
 async function capture(browser, folder, site, origin, files, region, view, profile, width, height) {
   const desktop = profile === 'desktop';
   const ctx = await browser.newContext({viewport: {width, height}, locale: 'en-US', isMobile: !desktop,
@@ -207,6 +364,10 @@ async function capture(browser, folder, site, origin, files, region, view, profi
         dialog: !!document.querySelector('[data-first-run]'),
         depth: [...document.querySelectorAll('.ui-rail-toggle')].find(el => el.textContent.includes('Depth lines'))
           ?.getAttribute('aria-pressed'),
+        // Where the camera centre draws, for the line-to-geometry sheets (projector()).
+        host: (rect => rect && [rect.left, rect.top, rect.width, rect.height])(
+          document.querySelector('.app-chart')?.getBoundingClientRect()),
+        pad: document.querySelector('.app-chart')?.dataset.pad ?? null,
       }));
       checkUI(ui, profile, state, region, view);
       const file = `${profile}-${width}-${state}-${site}.png`;
@@ -245,19 +406,22 @@ export function verifyViews(folder, expected) {
   const info = lstatSync(folder);
   assert.ok(info.isDirectory() && info.uid === process.getuid() && !(info.mode & 0o077), 'private chart directory');
   const manifest = privateBytes(folder, 'views.json', 128 * 1024);
-  const {images, baseline, ...inputs} = JSON.parse(manifest);
+  const {images, baseline, sheets, ...inputs} = JSON.parse(manifest);
   // Parallel releases may advance production. All chart bytes and both actual readers must still match.
   assert.match(baseline, /^[a-f0-9]{40}$/);
   assert.deepEqual(inputs, expected, 'chart inputs or reader changed');
   assert.ok(Array.isArray(images));
+  // Views collected before line-to-geometry sheets carry none; a manifest that has sheets has one per visible opening.
+  assert.ok(sheets === undefined || Array.isArray(sheets), 'line-to-geometry sheets');
   const names = ['views.json'];
+  let image = 0, sheet = 0;
   for (const [profile, width, height] of profiles) {
     const desktop = profile === 'desktop', openings = [];
     for (const site of ['live', 'preview']) {
       const rows = [], paths = Object.keys(inputs[site]);
       for (const state of desktop ? ['chart'] : ['chart', 'layers', 'return']) {
         const file = `${profile}-${width}-${state}-${site}.png`;
-        const row = images[names.length - 1];
+        const row = images[image++];
         assert.equal(row?.file, file, 'missing or misplaced chart view');
         names.push(file);
         checkUI(row.ui, profile, state, inputs.region, inputs.view);
@@ -268,12 +432,24 @@ export function verifyViews(folder, expected) {
         assert.equal(bytes.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
         assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height]);
         rows.push(row);
+        const box = sheets && sheetBox(row.ui, width, height, desktop);
+        if (box) {
+          const item = sheets[sheet++];
+          assert.ok(item?.file === file.replace(/\.png$/, '-geo.png') && item.of === file, 'missing or misplaced sheet');
+          assert.deepEqual(item.box, box, 'sheet box');
+          names.push(item.file);
+          const drawn = privateBytes(folder, item.file, 24 * 1024 * 1024);
+          assert.equal(sha(drawn), item.sha256, 'sheet changed');
+          assert.equal(drawn.subarray(0, 16).toString('hex'), '89504e470d0a1a0a0000000d49484452');
+          assert.deepEqual([drawn.readUInt32BE(16), drawn.readUInt32BE(20)], sheetSize(box, desktop).slice(0, 2));
+        }
       }
       if (!desktop) openings.push(opening(rows));
     }
     if (!desktop) checkOpenings(width, openings);
   }
-  assert.equal(images.length, names.length - 1);
+  assert.equal(images.length, image);
+  assert.equal(sheets?.length ?? 0, sheet, 'unexpected sheet');
   assert.deepEqual(readdirSync(folder).sort(), names.sort());
   return sha(manifest);
 }
@@ -330,6 +506,7 @@ async function compare({region, stage, head, pointer, view}, verify) {
       if (openings.length) checkOpenings(width, openings);
       console.log(profile, width, height, view, openings[0] === false ? 'control covered, no line evidence' : '');
     }
+    evidence.sheets = await sheets(browser, folder, evidence.images, view, before, after, primary, reference);
   } finally { await browser.close(); }
   await stable();
   if (evidence.readers.live !== evidence.readers.preview) {
