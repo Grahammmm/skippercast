@@ -31,7 +31,7 @@ import {advisorBarCheck, withBarHold} from './bar.ts';
 import type {Advisory, DayConditions, Window} from './conditions.ts';
 import {coversLanding, reportEvidence, CONFIDENCE_WORDS} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
-import {lookupRules} from './rules.ts';
+import {closedOn, lookupRules} from './rules.ts';
 import {dailyInputs, seasonOpen} from './reports.ts';
 import {pickRule, speciesLabel} from './fishid.ts';
 import {daysBetween, localDate} from './time.ts';
@@ -146,9 +146,9 @@ export interface Season {status: SeasonStatus; stale: boolean; source_name: stri
 /** The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). */
 export async function seasonFor(db: D1Database, region: string, speciesKey: string, label: string, dates: readonly string[], now: number, language: Language): Promise<Season> {
   const link = `{{link:rules:${speciesKey}}}`;
-  const row = pickRule(await lookupRules(db, {region, speciesKey, now}));
+  const row = pickRule(await lookupRules(db, {region, speciesKey, now}), dates);
   if (!row) return {status: 'no_rule', stale: false, source_name: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
-  const open = dates.map(d => seasonOpen(row, d));
+  const open = dates.map(d => closedOn(row, d) ? false : seasonOpen(row, d));
   const status: SeasonStatus = open.some(o => o === false) ? 'closed' : 'open';
   const key = status === 'closed' ? (row.stale ? 'planning_season_closed_stale' : 'planning_season_closed') : (row.stale ? 'planning_season_open_stale' : 'planning_season_open');
   return {status, stale: row.stale, source_name: row.source_name, checked: row.reviewed_at.slice(0, 10), line: t(language, key, {species: label, link}), link};

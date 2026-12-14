@@ -442,6 +442,14 @@
       "en": "open all year",
       "es": "abierta todo el año"
     },
+    "rule_closed": {
+      "en": "closed {from} to {to}",
+      "es": "cerrada del {from} al {to}"
+    },
+    "rule_closed_boat": {
+      "en": "closed from a boat {from} to {to}",
+      "es": "cerrada desde embarcación del {from} al {to}"
+    },
     "rule_season_opens": {
       "en": "opens {open}; closing date not listed",
       "es": "abre el {open}; fecha de cierre no indicada"
