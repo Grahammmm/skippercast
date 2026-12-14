@@ -152,5 +152,6 @@ dbTest('wave 2 ar: the trip controls show the producer\'s reading for the chosen
   assert.doesNotMatch(none, /: open|: closed|Today/);
   // The trip controls mount it for a chosen fish, except on the FB01 card's separate call (that card carries its own reading).
   const trip = readFileSync(new URL('../web/admin/fish-brain-trip.tsx', import.meta.url), 'utf8');
-  assert.match(trip, /\{t && choice\?\.support !== 'pilot-call' \? <AreaRulesToday region=\{region\} target=\{t\.id\} targetName=\{t\.name\} mode=\{mode\} modeLabel=\{m\?\.label\} \/> : null\}/);
+  assert.match(trip, /\{t && !general \? <AreaRulesToday read=\{rulesRead\} target=\{t\.id\} targetName=\{t\.name\} mode=\{mode\} modeLabel=\{m\?\.label\} \/> : null\}/);
+  assert.match(trip, /const general = choice\?\.support === 'pilot-call';/);
 });

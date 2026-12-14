@@ -500,7 +500,7 @@ export interface PageCopy {
   tripIdeaHeading: string; tripSkip: (day: string | null | undefined) => string; tripUnknown: string;
   portThunder: string; forecastHeld: string; noLaterDays: string; noSeasons: string;
   nextDaysHeading: string; betterDay: (date: string) => string; noBetterDay: string;
-  portPlanHeading: string; portPlanNote: string;
+  portPlanHeading: string; portPlanNote: string; nearbyPortsHeading: string;
   portRide: Record<'nice' | 'bumpy' | 'rough' | 'unknown', string>;
   portFeel: Record<'nice' | 'bumpy' | 'rough' | 'unknown', string>;
   portVerdict: Record<'go' | 'maybe' | 'skip' | 'unknown', string>;
@@ -610,6 +610,7 @@ const PAGES_EN: PageCopy = {
   betterDay: date => `${date} looks like a better bet for a smoother ride.`,
   noBetterDay: 'No clearly better day in the current forecast.',
   portPlanHeading: 'Plan the trip',
+  nearbyPortsHeading: 'Nearby ports',
   portPlanNote: 'Use the map to check fishing areas, access and nearby protected areas. Confirm the launch and any harbor or bar restrictions locally.',
   portAdvisory: {
     summary: alerts => `Today’s forecast includes ${alerts}.`,
@@ -802,6 +803,7 @@ const PAGES_ES: PageCopy = {
   betterDay: date => `El ${date} se ve más tranquilo para salir en lancha.`,
   noBetterDay: 'El pronóstico actual no muestra un día claramente mejor.',
   portPlanHeading: 'Planea tu salida',
+  nearbyPortsHeading: 'Puertos cercanos',
   portPlanNote: 'Consulta el mapa para ver zonas de pesca, accesos y áreas protegidas cercanas. Confirma el acceso a la rampa y las restricciones locales en la entrada.',
   portAdvisory: {
     summary: alerts => `El pronóstico de hoy incluye ${alerts}.`,
