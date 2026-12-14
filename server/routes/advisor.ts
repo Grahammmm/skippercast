@@ -41,7 +41,7 @@ import {randomId, sha256} from '../advisor/ids.ts';
 import {requireOrigin} from '../http.ts';
 import type {Handler} from '../advisor/types.ts';
 // TA-E1: the engine is the inline handler, and "send me my data" links here.
-import {engineHandler} from '../advisor/engine.ts';
+import {engineHandler, countToday} from '../advisor/engine.ts';
 import {verifyExportToken, readExportToken, EXPORT_PAGE} from '../advisor/exports.ts';
 // Hardening: the hashed client address for the per-address limits.
 import {ipHash} from '../advisor/outbound-guard.ts';
@@ -287,6 +287,23 @@ async function legacyTokenRoute(c: Context<AppEnv>, kind: 'upload' | 'export', p
 advisorPublic.get('/u/:token', c => legacyTokenRoute(c, 'upload', true));
 advisorPublic.post('/api/advisor/upload/:token', c => legacyTokenRoute(c, 'upload', false));
 
+// Storage spend (threat model § 9.4): uploads are counted per UTC day, per sender and in total, before any byte is
+// read, so the per-minute PUBLIC_LIMITER is not the only bound on what R2 stores (and bills) for 90 days. The sender
+// is checked first, so a capped sender does not spend the day's total.
+export const UPLOAD_CAPS = Object.freeze({
+  webPerAddress: 30, webPerDay: 500,      // web chat: 8 MB images, so at most 4 GB a day
+  linkPerContact: 30, linkPerDay: 200,    // upload link: a texting contact's files, up to 300 MB each
+});
+const UPLOAD_LIMITED = (): Response => new Response(JSON.stringify({error: 'That is the most uploads for today. Try again tomorrow.'}), {status: 429,
+  headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
+
+/** True when this upload passes the sender's daily cap and then the day's total; each check counts the attempt. */
+async function uploadAllowed(db: D1Database, sender: string, senderCap: number, total: string, totalCap: number, now = Date.now()): Promise<boolean> {
+  if (await countToday(db, sender, now) > senderCap) return false;
+  if (await countToday(db, total, now) > totalCap) { advisorLog('warn', 'advisor_upload_global_cap', {limit: totalCap, kind: total}); return false; }
+  return true;
+}
+
 // One file (multipart, at most 300 MB) through ingestMedia, then a synthetic inbound message dispatched like a webhook's.
 advisorPublic.post('/api/advisor/upload', async c => {
   const env = c.env;
@@ -297,6 +314,7 @@ advisorPublic.post('/api/advisor/upload', async c => {
     if (!contact || contact.status === 'blocked') return NOT_FOUND();
     if (!env.DB || !env.ADVISOR_MEDIA) return json({error: 'This service is temporarily unavailable.'}, 503);
     if (Number(c.req.header('content-length')) > MAX_MEDIA_BYTES + 64 * 1024) return json({error: 'That file is too large.'}, 413);
+    if (!await uploadAllowed(env.DB, `advisor-link-upload:${contact.id}`, UPLOAD_CAPS.linkPerContact, 'global:advisor-link-upload', UPLOAD_CAPS.linkPerDay)) return UPLOAD_LIMITED();
     const file = await firstFile(c.req.raw);
     const result = await ingestMedia(env, {contactId: contact.id, messageId: null, boatId: contact.boat_id, providerRef: null,
       fetchBytes: async () => new Response(file.body), claimedMime: file.type, name: file.name});
@@ -583,6 +601,8 @@ advisorPublic.post('/api/advisor/web/upload', async c => {
   if (!await webAdmitted(env, c.req.raw)) return PRIVATE_PREVIEW();
   if (!env.DB || !env.ADVISOR_MEDIA) return json({error: 'This service is temporarily unavailable.'}, 503);
   if (Number(c.req.header('content-length')) > WEB_UPLOAD_BYTES + 64 * 1024) return json({error: 'That photo is too large.'}, 413);
+  if (!await uploadAllowed(env.DB, `advisor-web-upload-ip:${await ipHash(env.ADVISOR_PHONE_KEY, clientIP(c.req.raw))}`, UPLOAD_CAPS.webPerAddress,
+    'global:advisor-web-upload', UPLOAD_CAPS.webPerDay)) return UPLOAD_LIMITED();
   const {session, cookie} = webSession(c);
   const contact = await findOrCreateContact(env.DB, null, {webSession: session, channel: 'web'});
   if (contact.status === 'blocked') return NOT_FOUND();
