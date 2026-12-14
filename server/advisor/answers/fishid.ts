@@ -161,9 +161,15 @@ export function limitRow(rows: readonly Rule[], dates: readonly string[] = []): 
  * 2026-01-01 to 2026-12-31, so on a 2027 day it has expired and says nothing about that day's season (#4544). Such a row
  * is read only when no row states a season for the day, and then as due for a double-check (stale), never as a plain
  * closure. A dated row whose season has not opened yet still reads closed; recurring (MM-DD) and unbounded rows never expire.
+ * A row with no bounds and no bag whose one statement is a dated closed window (closedWindow: the 2026 table's salmon
+ * closures, "Closed window: 2026-05-01 to 2026-05-15.") expires after that window too: it says nothing about a later day,
+ * so read as an unbounded row it made a 2027 salmon trip "show open" (AGE-915).
  */
-export function expired(r: Pick<Rule, 'season_open' | 'season_close'>, date: string): boolean {
-  return isDate(r.season_open) && isDate(r.season_close) && isDate(date) && date > r.season_close;
+export function expired(r: Pick<Rule, 'season_open' | 'season_close' | 'bag_limit' | 'area_notes'>, date: string): boolean {
+  if (!isDate(date)) return false;
+  if (isDate(r.season_open) && isDate(r.season_close)) return date > r.season_close;
+  const w = r.season_open === null && r.season_close === null && r.bag_limit === null ? closedWindow(r) : null;
+  return Boolean(w && isDate(w.to) && date > w.to);
 }
 /** A row that states the season for this day by itself: recurring bounds, dated bounds that have not expired, or no bounds
  * with a stated bag. A row with neither bounds nor bag (a gear or notes row, the salmon area rows) does not. */
