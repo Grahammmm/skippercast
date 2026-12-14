@@ -163,6 +163,30 @@ test('parseSourceMarker strips a trailing [via <source>] and nothing else', () =
   assert.deepEqual(parseSourceMarker(undefined), {text: '', source: null});
 });
 
+// The marker is read from the end of the text, before the 4,000-character cut. A search over the whole text took
+// 0.7 to 1.4 s on one whitespace run of 65,536 characters (the webhook body cap), re-reading it from each position.
+test('parseSourceMarker reads a long whitespace run once and still finds the marker after it', () => {
+  const run = ' \t\n'.repeat(21845) + ' ';
+  assert.equal(run.length, 65536);
+  const cases = [
+    ['x' + run + 'y', {text: 'x' + run + 'y', source: null}],
+    ['x' + run + 'y [via qr]', {text: 'x' + run + 'y', source: 'qr'}],
+    ['x' + run + '[via ig:12345]' + run, {text: 'x', source: 'ig', postId: '12345'}],
+  ];
+  for (const [input, expected] of cases) {
+    const started = performance.now();
+    const parsed = parseSourceMarker(input);
+    const elapsed = performance.now() - started;
+    assert.deepEqual(parsed, expected);
+    assert.ok(elapsed < 250, `${input.length} characters took ${elapsed.toFixed(0)} ms`);
+  }
+  // The longest markers (a 64-character post id, a 32-character source) still fit the part that is read.
+  const post = 'p'.repeat(64), source = 's'.repeat(32);
+  assert.deepEqual(parseSourceMarker(`hi [via ig:${post}] \n`), {text: 'hi', source: 'ig', postId: post});
+  assert.deepEqual(parseSourceMarker(`hi[via ${source}]`), {text: 'hi', source});
+  assert.deepEqual(parseSourceMarker(`[via qr] [via ig:${post}]`), {text: '[via qr]', source: 'ig', postId: post});
+});
+
 // ---- storeInbound --------------------------------------------------------------
 
 const KEY = Buffer.alloc(32, 5).toString('base64');
@@ -196,6 +220,13 @@ dbTest('storeInbound strips the marker from the body and sets the contact source
   assert.equal(await storeInbound(env, msg), null);
   assert.equal(sql.prepare("SELECT COUNT(*) n FROM advisor_contacts WHERE source='ig'").get().n, 1);
   assert.equal(sql.prepare("SELECT COUNT(*) n FROM advisor_messages WHERE body='fish?'").get().n, 1);
+
+  // A body over the 4,000-character cut that ends in a marker: the marker is read before the cut, so the source is
+  // recorded, and the saved body is the first 4,000 characters of the text before it.
+  const far = inbound('').from.slice(0, -2) + '77';
+  const long = await storeInbound(env, inbound('y'.repeat(100) + ' '.repeat(65000) + 'z [via flyer]', far));
+  assert.equal(sql.prepare('SELECT body FROM advisor_messages WHERE id=?').get(long).body, 'y'.repeat(100) + ' '.repeat(3900));
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM advisor_contacts WHERE source='flyer'").get().n, 1);
 });
 
 // ---- QR ------------------------------------------------------------------------

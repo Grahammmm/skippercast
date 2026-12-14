@@ -71,7 +71,9 @@ export interface ResolvedLinks {text: string; links: string[]}
  */
 export function resolveLinks(text: string, base: string, max = 1, source: string = SOURCE): ResolvedLinks {
   const links: string[] = [];
-  const out = String(text ?? '').replace(WITH_LEAD, (_whole, lead: string, spec: string) => {
+  // Runs of spaces and tabs become one space before the placeholders are read (the tidy step below does the same
+  // to the result): the lead-in pattern re-read a long run from each of its positions, cubic in the run's length.
+  const out = String(text ?? '').replace(/[ \t]{2,}/g, ' ').replace(WITH_LEAD, (_whole, lead: string, spec: string) => {
     const path = linkPath(spec, source);
     if (!path || links.length >= max) return '';
     const url = base.replace(/\/+$/, '') + path;
