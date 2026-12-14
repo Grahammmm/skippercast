@@ -502,6 +502,43 @@ def test_r8_body_names_the_line_to_geometry_sheets_only_when_collected(tmp_path)
         op.geometry_sheets(tmp_path, '0' * 64)
 
 
+def test_r8_body_names_the_depth_on_minus_off_sheets_only_when_collected(tmp_path):
+    # R8 t_e6ec83f1 / t_8d608cb7 / t_076caf00 could not tell faint preview strokes from the relief shading
+    # (AGE-3460 80a713cf): the body explains the Depth on-minus-off sheets when the collector made them.
+    def views(doc):
+        raw = json.dumps(doc).encode()
+        (tmp_path / 'views.json').write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    sheets = [{'file': 'first-390-chart-live-geo.png'}]
+    assert 'Depth on-minus-off' not in op.geometry_sheets(tmp_path, views({'images': [], 'sheets': sheets}))
+    off = [{'file': 'first-390-layers-off-live.png'}, {'file': 'first-390-return-off-live.png'}]
+    depth = [{'file': 'first-390-chart-live-depth.png'}]
+    text = op.geometry_sheets(tmp_path, views({'images': [], 'sheets': sheets, 'off': off, 'depth': depth}))
+    geo, _, rest = text.partition('Depth on-minus-off sheets: ')
+    assert geo.startswith('Line-to-geometry sheets: 1 files') and geo.endswith('\n') and rest.endswith('\n')
+    for part in ('1 files *-depth.png', '2 files *-off-*.png', 'the chart image pairs with the return image',
+                 'exactly what the depth lines drew', 'under them no line can show', 'ink within 2 px',
+                 'Check the fit on the live depth sheets first', 'that stays pale is a loss',
+                 'drew the retained feet chart (ft labels)', 'the screenshots stay the evidence'):
+        assert part in rest
+    assert 'Cover photographs' not in text
+    # R8 RETURNed sheets whose lines ran over panels (AGE-3460 fe97ad57): with cover photographs the body says the
+    # sheets draw lines on uncovered chart pixels only and what views.json under and map mean.
+    images = [{'file': 'first-390-chart-live.png', 'cover': '0' * 64}, {'file': 'first-390-chart-preview.png',
+                                                                       'cover': '1' * 64}]
+    text = op.geometry_sheets(tmp_path, views({'images': images, 'sheets': sheets, 'off': off, 'depth': depth}))
+    geo, _, rest = text.partition('Cover photographs: ')
+    cover, _, rest = rest.partition('Depth on-minus-off sheets: ')
+    assert geo.startswith('Line-to-geometry sheets: 1 files') and cover.endswith('\n') and rest.endswith('\n')
+    for part in ('each of the 2 views', 'magenta layer directly above the map canvas', 'files *-cover.png',
+                 'on uncovered chart pixels only', 'is not missing there', 'views.json sheets under',
+                 'cannot be checked at this camera, which is not a loss'):
+        assert part in cover
+    for part in ('per level map', 'null when none of it is uncovered', 'under, the share of that line under a cover'):
+        assert part in rest
+
+
 def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
     # Monterey t_4ea62263 / Santa Monica t_746ae121 RETURNed a fully covered 360 px Layers image (band -24 px)
     # as missing line evidence: state every Layers band and that a covered or line-free live band is no loss.
