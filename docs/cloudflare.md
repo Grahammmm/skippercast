@@ -81,6 +81,8 @@ Nothing reads branch history: the app, the watchdog's branch check and the colle
 
 R2 counts age from upload, so each backstop expires files some days *after* the pipeline stops referencing them, never before; a file still listed in a feed must not disappear from R2. The backstops cover legacy stable objects. Immutable snapshot objects and release records are retained during migration and have no automatic expiry or garbage collection; they must never be given a blanket age expiry while current snapshots may reference them. `latest.json`, tiles and other current files have no expiry. To inspect the rules without applying them, run `python3 scripts/r2_lifecycle.py --print`; `npx wrangler r2 bucket lifecycle list skippercast-feeds` shows what is live. If the deploy logs an `R2 lifecycle` warning (most likely the deploy token lacks **Workers R2 Storage · Edit**), the rules were not changed; feeds are unaffected.
 
+The private backup bucket `skippercast-backups` gets its own rule set from the same script (`python3 scripts/r2_lifecycle.py --backups`), applied by the deploy right after it creates the bucket: `d1/` (the pre-migration D1 exports, full copies of every table) expires 30 days after upload, and the multipart default is restated. `secrets/` has no rule. Without it, an erased account or a row past its retention period stayed in every earlier export for good. A warning here means the export expiry was not applied; the deploy continues.
+
 ## Cost
 
 These are the free-tier allowances as published by Cloudflare; check current pricing.

@@ -16,6 +16,15 @@ feed must not disappear from under a reader. `wrangler r2 bucket lifecycle set`
 PUTs the complete configuration, so re-running with the same regions is a
 no-op and adding a region adds its rules. It also replaces R2's default
 multipart-abort rule, which is therefore kept here under its default name.
+
+    python scripts/r2_lifecycle.py --backups [--bucket NAME]
+
+sets the private backup bucket's rules instead: the pre-migration D1 exports
+that scripts/cloudflare_deploy.sh writes to d1/ on every deploy expire after
+D1_EXPORT_DAYS. Each export is a full copy of every table, so without this an
+erased account, a FORGET ME or a row past its retention period stayed in every
+export taken before it, for good. Nothing else under the bucket (the Web Push
+pair at secrets/vapid.json) is touched.
 """
 import argparse
 import json
@@ -33,11 +42,23 @@ RUN_MANIFEST_DAYS = 7          # runs/<job>/<run_id>.json (skippercast.runs)
 DAILY_HISTORY_DAYS = 90 + 10   # refresh_regions.py and pipeline/__main__.py keep 90 days
 VERIFICATION_DAYS = 30 + 15    # verification_archive.py keeps 30 days of rows
 MULTIPART_ABORT_DAYS = 7       # R2's default for every new bucket
+D1_EXPORT_DAYS = 30            # backup bucket d1/<stamp>-<commit>.sql; D1 Time Travel covers up to 30 days too
+BACKUP_BUCKET = 'skippercast-backups'
 
 
 def expire(rule_id, prefix, days):
     return {'id': rule_id, 'enabled': True, 'conditions': {'prefix': prefix},
             'deleteObjectsTransition': {'condition': {'type': 'Age', 'maxAge': days * DAY}}}
+
+
+def multipart_default():
+    return {'id': 'Default Multipart Abort Rule', 'enabled': True, 'conditions': {},
+            'abortMultipartUploadsTransition': {'condition': {'type': 'Age', 'maxAge': MULTIPART_ABORT_DAYS * DAY}}}
+
+
+def backup_rules():
+    """The complete lifecycle configuration for the private backup bucket: only the D1 exports expire."""
+    return {'rules': [multipart_default(), expire('d1-exports', 'd1/', D1_EXPORT_DAYS)]}
 
 
 def region_ids(root=ROOT):
@@ -47,8 +68,7 @@ def region_ids(root=ROOT):
 def rules(regions):
     """The complete lifecycle configuration for the feed bucket."""
     result = [
-        {'id': 'Default Multipart Abort Rule', 'enabled': True, 'conditions': {},
-         'abortMultipartUploadsTransition': {'condition': {'type': 'Age', 'maxAge': MULTIPART_ABORT_DAYS * DAY}}},
+        multipart_default(),
         expire('run-manifests', 'runs/', RUN_MANIFEST_DAYS),
         expire('data-history', 'data/history/', DAILY_HISTORY_DAYS),
     ]
@@ -61,10 +81,16 @@ def rules(regions):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--bucket', default=os.environ.get('R2_BUCKET', 'skippercast-feeds'))
+    parser.add_argument('--bucket')
+    parser.add_argument('--backups', action='store_true', help="the private backup bucket's rules, not the feed bucket's")
     parser.add_argument('--print', action='store_true', help='print the configuration and exit')
     args = parser.parse_args(argv)
-    config = rules(region_ids())
+    if args.backups:
+        args.bucket = args.bucket or os.environ.get('R2_BACKUP_BUCKET') or BACKUP_BUCKET
+        config = backup_rules()
+    else:
+        args.bucket = args.bucket or os.environ.get('R2_BUCKET', 'skippercast-feeds')
+        config = rules(region_ids())
     if args.print:
         print(json.dumps(config, indent=2))
         return 0

@@ -70,7 +70,7 @@ Retention here is what the code does today, not a promise. "No automatic age-bas
 ## Recovery points
 
 1. **D1 Time Travel** (always on): restore to any minute inside the retention window. Wrangler's help says "within the last 30 days"; Cloudflare documents a shorter window on the Workers Free plan, so check the plan before relying on an older point.
-2. **Pre-migration exports** (after PR #26, [P0-03], merges): `scripts/cloudflare_deploy.sh` logs `D1 restore bookmark before migrations: <bookmark>` and uploads `wrangler d1 export` output to the private bucket `skippercast-backups` at `d1/<UTC stamp>-<commit>.sql`. PR #26 also adds the runbook `docs/operations/runbooks/rollback-release.md` for rolling back the Worker code together with a migration.
+2. **Pre-migration exports** (after PR #26, [P0-03], merges): `scripts/cloudflare_deploy.sh` logs `D1 restore bookmark before migrations: <bookmark>` and uploads `wrangler d1 export` output to the private bucket `skippercast-backups` at `d1/<UTC stamp>-<commit>.sql`. Each export expires 30 days after upload (`scripts/r2_lifecycle.py --backups`, lifecycle rule `d1-exports` on `d1/` only, applied by every deploy). An export is a full copy of every table, including accounts later erased and rows later past their retention period, so this expiry is what removes them from backups. PR #26 also adds the runbook `docs/operations/runbooks/rollback-release.md` for rolling back the Worker code together with a migration.
 
 ## Detect
 
