@@ -387,6 +387,13 @@ def test_r8_body_carries_the_read_only_chain_facts(tmp_path):
                  f'python -B scripts/relief/release_region.py --region test-region --pr 42 --head {args.head} '
                  f'--preview-run 321 --out {tmp_path} (no --apply'):
         assert part in chain
+    # AGE-3460 91a6e8a6 / AGE-3459 7f92c74f: the rerun needs a fresh main, the frozen node_modules for --verify
+    # (which starts no browser and writes nothing), and a transport refusal is a rerun, not a finding.
+    for part in ('git fetch origin, then from a SkipperCast checkout at hosted main',
+                 'frozen node_modules already installed', '--verify it runs for --chart-views starts no browser '
+                 'and writes no file, so it is allowed', 'finding if a second run repeats it',
+                 'network or transport error (for example SSLError or a timeout), not a chain finding'):
+        assert part in chain
     args.chart_views = '/tmp/review-chart-Ab3x90'
     assert f'--out {tmp_path} --chart-views /tmp/review-chart-Ab3x90 (no --apply' in op.chain_lines(
         args, 'https://stage.fixture', envelope, 'relief-test-region-1234', reference)
@@ -413,7 +420,15 @@ def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
     line = op.layers_bands(tmp_path, hashlib.sha256(raw).hexdigest())
     assert 'boat-360-layers-live -24; boat-360-layers-preview -24; boat-390-layers-live 67.' in line
     assert 'chart-live' not in line and '0 px or less is fully covered' in line
-    assert 'cannot show a loss' in line and 'only where its live band draws a line that its preview band' in line
+    assert 'fully covered and cannot show a loss by itself' in line
+    # #4514 RETURN d339d0e3: judge a visible band against the shipped metre data, as chart_levels does. A shipped
+    # metre line missing from the preview is a loss even where live draws no feet line (partial loss included);
+    # a feet-only live line is the level-set difference, not a loss.
+    assert 'judge the preview against the shipped metre data, as in the line-levels rule' in line
+    assert ('any shipped metre line in the band that the preview band does not draw is a loss, including a partial '
+            'loss and one with no live feet line at that place') in line
+    assert 'a live feet line with no metre line at the same place is the level-set difference, not a loss' in line
+    assert 'only where its live band draws a line' not in line and 'live band with no line' not in line
     with pytest.raises(op.Refusal, match='changed after verification'):
         op.layers_bands(tmp_path, '0' * 64)
     raw = json.dumps({'images': images[:1]}).encode()

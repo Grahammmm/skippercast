@@ -282,10 +282,14 @@ def chain_lines(args, origin, envelope, tag, reference):
             'prints it, "sha256:<hex>"; lines sorted, joined by one newline, no trailing newline). '
             f'{origin}/deploy.json named commit {args.head} before and after the served pointer, region.json and '
             'chart files were read, and each equals its dist/ blob at the candidate. Re-derive any of these read-only; '
-            'a mismatch is a finding. All of them in one read-only step, from a SkipperCast checkout at hosted main '
-            f'with frozen dependencies that contains the candidate: {shlex.join(rerun)} (no --apply: it writes '
-            'nothing and ends "Preview readback, local release and draft inventory match. No writes."; any REFUSED '
-            'line is a finding).\n')
+            'a mismatch is a finding. All of them in one read-only step: git fetch origin, then from a SkipperCast '
+            'checkout at hosted main that contains the candidate, with its frozen node_modules already installed '
+            '(installing them is the operator\'s step, not the reviewer\'s), run '
+            f'{shlex.join(rerun)} (no --apply: it writes nothing and ends "Preview readback, local release and draft '
+            'inventory match. No writes."; the review-chart.mjs --verify it runs for --chart-views starts no browser '
+            'and writes no file, so it is allowed). Any REFUSED line is a finding if a second run repeats it; one '
+            'that clears on that rerun was a network or transport error (for example SSLError or a timeout), not a '
+            'chain finding.\n')
 
 
 def chart_instructions(args, pointer, origin, pin):
@@ -330,11 +334,13 @@ def layers_bands(folder, digest):
              for row in json.loads(raw)['images'] if '-layers-' in row['file']]
     require(bands, 'chart manifest has no Layers images')
     return ('Layers band (CSS px of chart visible between the top bar and the raised sheet, views.json '
-            f'ui.bottom - ui.top): {"; ".join(bands)}. A band of 0 px or less is fully covered. A Layers image '
-            'shows a loss only where its live band draws a line that its preview band does not; a covered band, '
-            'or a live band with no line in it, cannot show a loss and is not a finding by itself (judge that '
-            'camera on its chart and return images). Report insufficient Layers evidence only if no Layers image '
-            'draws a line in its live band.\n')
+            f'ui.bottom - ui.top): {"; ".join(bands)}. A band of 0 px or less is fully covered and cannot show a '
+            'loss by itself (judge that camera on its chart and return images). In a visible band, judge the '
+            'preview against the shipped metre data, as in the line-levels rule: any shipped metre line in the band '
+            'that the preview band does not draw is a loss, including a partial loss and one with no live feet line '
+            'at that place; a live feet line with no metre line at the same place is the level-set difference, not '
+            'a loss. Report insufficient Layers evidence only if no visible Layers band has a shipped metre line '
+            'in view.\n')
 
 
 def review_request(args, pointer_bytes, pointer, origin, contours='', chain=''):
