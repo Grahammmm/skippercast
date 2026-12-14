@@ -774,8 +774,10 @@ def main(argv=None):
     if not transport.REGION.fullmatch(args.region) or not SHA.fullmatch(args.head) or min(args.pr, args.preview_run) < 1:
         parser.error('need a region ID, full lowercase candidate SHA, positive PR and run IDs')
     if bool(args.chart_views) != bool(args.checkout):
-        parser.error(f'{SETUP}: --chart-views and --checkout go together (--checkout is the ready checkout that '
-                     'runs review-chart.mjs --verify)')
+        # Printed like every other setup refusal, so it starts with SETUP_LINE too.
+        print(f'REFUSED: {SETUP}: --chart-views and --checkout go together (--checkout is the ready checkout that '
+              'runs review-chart.mjs --verify); nothing was read', file=sys.stderr)
+        return 1
     args.out = args.out.resolve()
     try:
         if args.apply:

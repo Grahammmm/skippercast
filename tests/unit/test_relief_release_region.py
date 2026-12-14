@@ -525,18 +525,21 @@ def test_verify_needs_a_ready_checkout_and_names_any_other_as_setup(tmp_path, mo
     (root / op.COLLECTOR).write_bytes(hosted)
     with pytest.raises(op.Refusal, match=r'^SETUP .*no frozen node_modules \(@playwright/test missing\)'):
         op.ready_checkout(str(root))
+    assert op.main(argv) == 1  # the Fort Bragg variant prints the same named prefix
+    emitted = capsys.readouterr().err
+    assert emitted.startswith(named.group(1)) and '@playwright/test missing' in emitted
     (root / 'node_modules/@playwright/test').mkdir(parents=True)
     (root / 'node_modules/@playwright/test/package.json').write_text('{}')
     link = tmp_path / 'link'
     link.symlink_to(root)
     assert op.ready_checkout(str(link)) == root.resolve()
-    # The command line pairs the two flags before any network read.
+    # The command line pairs the two flags before any network read, with the same SETUP prefix.
+    monkeypatch.setattr(op, 'run', lambda args: pytest.fail('read inputs with an unpaired flag'))
     for extra in (['--chart-views', '/tmp/review-chart-Ab3x90'], ['--checkout', str(root)]):
-        with pytest.raises(SystemExit) as stopped:
-            op.main(['--region', 'test-region', '--pr', '1', '--head', 'a' * 40, '--preview-run', '2',
-                     '--out', str(tmp_path), *extra])
-        assert stopped.value.code == 2
-        assert 'SETUP (not a finding): --chart-views and --checkout go together' in capsys.readouterr().err
+        assert op.main(['--region', 'test-region', '--pr', '1', '--head', 'a' * 40, '--preview-run', '2',
+                        '--out', str(tmp_path), *extra]) == 1
+        err = capsys.readouterr().err
+        assert err.startswith(op.SETUP_LINE + ' --chart-views and --checkout go together')
 
 
 def test_views_from_two_depth_readers_are_never_filed(tmp_path):
