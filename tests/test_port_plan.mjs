@@ -140,3 +140,11 @@ test('a boat window needs a complete daylight block and a target must match the 
   assert.doesNotMatch(trip({weather: {...weather, feels: 'unknown'}}), /Morro Bay coast/);
   assert.match(trip({open: []}), /Check the season/);
 });
+
+test('the bar link says listing, not observation, and Shelter Cove’s kayak link is the current operator', () => {
+  assert.equal(PORT_PLAN_COPY.en.barSource, 'NWS bar listing');
+  assert.equal(PORT_PLAN_COPY.es.barSource, 'Listado de barras del NWS');
+  assert.equal(directory.ports['shelter-cove'].kayak.url, 'https://humboldtbay.org/shelter-cove-boat-launch');
+  const cautions = plan('crescent-city', {weather: {...defaults.weather, regulated: true}}).cautions.value;
+  assert.ok(cautions.includes('>NWS bar listing</a>') && !cautions.includes('NWS bar observations'));
+});

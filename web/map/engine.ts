@@ -16,7 +16,7 @@ import {sourceLayer} from './layers.ts';
 import type {FieldTexture} from './field.ts';
 import type {ArchiveReader} from './seafloor.ts';
 import {BASEMAP_SOURCE, PARK_MIN_ZOOM} from './style.ts';
-import {lineSpan, MAX_PROJECTED_VERTICES, type ScreenCover} from './contour-label-points.ts';
+import {lineLength, lineSpan, MAX_PROJECTED_VERTICES, type ScreenCover} from './contour-label-points.ts';
 import {readPalette} from './palette.ts';
 import {basemapThemePaint, restyle, type Provider, type Restylable} from './theme-restyle.ts';
 
@@ -115,6 +115,8 @@ export interface Engine {
   rendered(layerId: string, within?: Opening): number;
   /** Greatest width or height of any continuous visible run in this opening, capped at limit CSS pixels. */
   strokeSpan?(layers: string[], within: Opening, limit: number, panels: readonly ScreenCover[]): number | undefined;
+  /** Total visible line length in this opening outside the panels, capped at limit CSS pixels. */
+  strokeLength?(layers: string[], within: Opening, limit: number, panels: readonly ScreenCover[]): number | undefined;
   /** Unique scalar values of this property from features intersecting the rendered viewport. */
   renderedValues(layerId: string, property: string): ReadonlySet<string>;
   readonly view: MapView;
@@ -547,6 +549,24 @@ export function createEngine(module: MapLibraryModule, options: EngineOptions): 
         }
       }
       return best;
+    },
+    strokeLength(layers, within, limit, panels) {
+      if (layers.some(id => !map.getLayer(id))) return;
+      const [[left, top], [right, bottom]] = within;
+      const project = (lon: number, lat: number) => map.project([lon, lat]);
+      let total = 0, budget = MAX_PROJECTED_VERTICES;
+      // GeoJSON results are clipped per tile, so a line split at tile edges adds up to about its own length.
+      for (const f of map.queryRenderedFeatures(within, {layers})) {
+        const g = f.geometry;
+        const lines = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
+        for (const line of lines) {
+          budget -= line.length;
+          if (budget < 0) return;
+          total += lineLength(line, project, {left, top, right, bottom}, limit - total, panels);
+          if (total >= limit) return limit;
+        }
+      }
+      return total;
     },
     renderedValues(layerId, property) {
       const values = new Set<string>();
