@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -36,6 +39,11 @@ SHA = re.compile(r'[0-9a-f]{40}')
 REVIEWER = 'codex-reviewer'
 HERMES_ROOT = Path.home() / '.hermes'
 R8_DB_PATH = Path('kanban/boards/skippercast/kanban.db')
+# The installed reader (#4488) keeps the live feet chart when the metre chart reads too sparse at a camera.
+FEET_FALLBACK = ('The installed reader may draw the retained feet chart (depth-reference.geojson, byte-equal to the '
+                 'live chart) instead of the metre chart: a preview image whose lines carry ft labels drew that '
+                 'chart, so judge it against the live feet chart (any live feet line it does not draw is a loss), '
+                 'not against the metre data.')
 
 
 class Refusal(ValueError):
@@ -247,6 +255,73 @@ def contour_lines(args, pointer):
             '(scripts/relief/central_preview_assets.py); any other difference is a finding.\n')
 
 
+def chart_levels(args):
+    """R8 line naming the shipped line levels: a wider metre step draws fewer lines than feet by design."""
+    def levels(name, key):
+        doc = json.loads(blob(args.head, f'dist/regions/{args.region}/{name}'))
+        values = {row['properties'][key] for row in doc['features'] if key in (row.get('properties') or {})}
+        require(values, f'{name} at the candidate has no {key} lines')
+        return ', '.join(format(value, 'g') for value in sorted(values))
+
+    return (f'Line levels in the shipped files (release_region.py read them from dist/ at the candidate): metre chart '
+            f'{levels("depth-contours.geojson", "depth_m")} m; retained feet chart '
+            f'{levels("depth-reference.geojson", "depth_ft")} ft. Where the metre steps are wider than the feet steps '
+            '(e.g. 5 m = 16.4 ft against 10 ft), the metre chart has fewer lines than the live feet chart at the same '
+            'camera; fewer lines than feet is the reviewed level set, not a loss. Judge the preview against the '
+            'shipped metre data instead: a loss is any metre line the shipped data has in view that the preview '
+            'image does not draw, including a partial loss (for example three shipped lines in view and one '
+            'drawn), or a view that is inked live and blank in the preview. '
+            f'{FEET_FALLBACK}\n')
+
+
+def chain_lines(args, origin, envelope, tag, reference):
+    """R8 lines with the chain facts this script verified read-only; the reviewer is read-only too."""
+    draft = tag.replace('relief-', 'relief-preview-', 1)
+    rows = '\n'.join('\t'.join(map(str, row)) for row in sorted(reference))
+    rerun = ['python', '-B', 'scripts/relief/release_region.py', '--region', args.region, '--pr', str(args.pr),
+             '--head', args.head, '--preview-run', str(args.preview_run), '--out', str(args.out)]
+    if getattr(args, 'chart_views', None):
+        rerun += ['--chart-views', args.chart_views]
+    return (f'Chain (release_region.py checked read-only when filed and again before publication): {envelope} '
+            f'(SHA-256 {hashlib.sha256(envelope.read_bytes()).hexdigest()}) verifies every layer and QA pin and names '
+            f'the envelope and release SHA-256 of this pointer; the local release inventory equals the hosted draft '
+            f'release {draft}: {len(reference)} assets, SHA-256 {hashlib.sha256(rows.encode()).hexdigest()} of the '
+            f'name<TAB>size<TAB>digest lines (gh release view {draft} -R {REPO} --json assets; digest exactly as gh '
+            'prints it, "sha256:<hex>"; lines sorted, joined by one newline, no trailing newline). '
+            f'{origin}/deploy.json named commit {args.head} before and after the served pointer, region.json and '
+            'chart files were read, and each equals its dist/ blob at the candidate. Re-derive any of these read-only; '
+            'a mismatch is a finding. All of them in one read-only step: git fetch origin, then from a SkipperCast '
+            'checkout at hosted main that contains the candidate, with its frozen node_modules already installed '
+            '(installing them is the operator\'s step, not the reviewer\'s), run '
+            f'{shlex.join(rerun)} (no --apply: it writes nothing and ends "Preview readback, local release and draft '
+            'inventory match. No writes."; the review-chart.mjs --verify it runs for --chart-views starts no browser '
+            'and writes no file, so it is allowed). Any REFUSED line is a finding if a second run repeats it; one '
+            'that clears on that rerun was a network or transport error (for example SSLError or a timeout), not a '
+            'chain finding.\n')
+
+
+def chain_receipt(args):
+    """R8 line with r8_chain_receipt.py's last line, run read-only at filing; refuse a chain that does not pass."""
+    if __package__:
+        from . import r8_chain_receipt as receipt_script
+    else:
+        import r8_chain_receipt as receipt_script
+    argv = ['--region', args.region, '--head', args.head, '--out', str(args.out), '--preview-run', str(args.preview_run)]
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        status = receipt_script.main(argv)
+    lines = printed.getvalue().splitlines()
+    failed = [line.split(':', 1)[0].removeprefix('FAIL ') for line in lines if line.startswith('FAIL ')]
+    require(status == 0 and lines and lines[-1].startswith('CHAIN PASS '),
+            f'R8 chain receipt does not pass (FAIL: {", ".join(failed) or "no last line"}); run '
+            'scripts/relief/r8_chain_receipt.py with the same inputs and fix the chain before filing')
+    rerun = shlex.join(['python', '-B', 'scripts/relief/r8_chain_receipt.py', *argv])
+    return (f'Chain receipt (replaces re-hashing the chain by hand): from the same checkout, run {rerun} (read-only, '
+            f'writes nothing; it re-derives every pin above). When filed it printed {len(lines) - 1} OK lines and '
+            f'ended with exactly: {lines[-1]}. Any FAIL line or a different last line is a finding, unless the FAIL '
+            'names a network or transport error and clears on a second run.\n')
+
+
 def chart_instructions(args, pointer, origin, pin):
     """The writer collects images. Only the independent reviewer can evaluate them."""
     folder = getattr(args, 'chart_views', None)
@@ -270,18 +345,36 @@ def chart_instructions(args, pointer, origin, pin):
     except Refusal:
         raise Refusal('cannot verify chart views against current live and preview inputs; inspect before retrying') from None
     require(re.fullmatch('[a-f0-9]{64}', digest), 'missing verified chart manifest digest')
-    return (
+    return chart_levels(args) + layers_bands(folder, digest) + (
         f'Read-only evidence collected by the attended operator using review-chart.mjs: {folder}/views.json '
         f'(SHA-256 {digest}). Verify this digest and every PNG hash. Open and inspect all 26 images in that '
         'directory with a read-only image viewer. Compare live and preview at the same camera for First and Boat '
-        'offline before, during and after Layers, plus desktop without onboarding. A covered control cannot '
-        'demonstrate lines. Report losses and any difference in reader hashes. Do not start a browser, run the '
+        'offline before, during and after Layers, plus desktop without onboarding. Report losses and any '
+        'difference in reader hashes. Do not start a browser, run the '
         'collector or create files. Report inaccessible or insufficient evidence as a finding. The images and '
         'hashes are inputs only. Make your own decision.\n'
     )
 
 
-def review_request(args, pointer_bytes, pointer, origin, contours=''):
+def layers_bands(folder, digest):
+    """R8 line with each Layers image's visible chart band, so a covered image is not read as missing evidence."""
+    raw = (Path(folder) / 'views.json').read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == digest, 'chart manifest changed after verification')
+    bands = [f'{row["file"].removesuffix(".png")} {format(row["ui"]["bottom"] - row["ui"]["top"], "g")}'
+             for row in json.loads(raw)['images'] if '-layers-' in row['file']]
+    require(bands, 'chart manifest has no Layers images')
+    return ('Layers band (CSS px of chart visible between the top bar and the raised sheet, views.json '
+            f'ui.bottom - ui.top): {"; ".join(bands)}. A band of 0 px or less is fully covered and cannot show a '
+            'loss by itself (judge that camera on its chart and return images). In a visible band, judge the '
+            'preview against the shipped metre data, as in the line-levels rule: any shipped metre line in the band '
+            'that the preview band does not draw is a loss, including a partial loss and one with no live feet line '
+            'at that place; a live feet line with no metre line at the same place is the level-set difference, not '
+            'a loss. A band whose lines carry ft labels drew the retained feet chart (see the line-levels rule): '
+            'judge it against the live feet lines in that band. Report insufficient Layers evidence only if no '
+            'visible Layers band has a shipped metre line in view.\n')
+
+
+def review_request(args, pointer_bytes, pointer, origin, contours='', chain=''):
     pin = hashlib.sha256(pointer_bytes).hexdigest()
     envelope = pointer['envelope_sha256']
     title = f'[R8] {args.region} #{args.pr} @{args.head} run {args.preview_run}'
@@ -297,7 +390,7 @@ def review_request(args, pointer_bytes, pointer, origin, contours=''):
         f'Candidate: {args.head}\nPointer SHA-256: {pin}\nEnvelope SHA-256: {envelope}\n'
         f'Preview: {WEB}/actions/runs/{args.preview_run}\nStage: {origin}/map?region={args.region}&layers=seafloor\n'
         f'Local review root: {args.out}/{args.region} (generation {pointer["generation"]}).\n'
-        f'{contours}'
+        f'{contours}{chain}'
         'If region.json has contour_reference, check depth-reference.geojson and depth-reference-overview.geojson '
         'against the prior full and overview charts. Check the two sets of credits and units, and compare offline '
         'on both phones including Layers raised at the same camera. Report any newly empty view.\n'
@@ -470,7 +563,10 @@ def run(args):
     origin = preview(args, pointer_bytes, pointer)
     release_dir, envelope, tag, reference_inventory = review_inputs(args, pointer)
     contours = contour_lines(args, pointer)
-    title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contours)
+    chain = chain_lines(args, origin, envelope, tag, reference_inventory)
+    if not getattr(args, 'review_packet', False):
+        chain += chain_receipt(args)
+    title, body, verdict = review_request(args, pointer_bytes, pointer, origin, contours, chain)
     if not args.apply:
         if args.review_packet:
             print(json.dumps({'schema': 'sc-preview-review/1', 'region': args.region, 'pr': args.pr,
@@ -488,7 +584,7 @@ def run(args):
     def recheck_preview():
         require(preview(args, pointer_bytes, pointer) == origin, 'preview origin changed')
         if getattr(args, 'chart_views', None):
-            require(review_request(args, pointer_bytes, pointer, origin, contours)[1] == body,
+            require(review_request(args, pointer_bytes, pointer, origin, contours, chain)[1] == body,
                     'chart evidence changed since R8 was filed')
 
     queue = ('hermes', 'kanban', '--board', 'skippercast')

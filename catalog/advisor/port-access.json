@@ -28,7 +28,7 @@
       "launch": {"name": "Shelter Cove", "kind": "tractor", "url": "https://humboldtbay.org/shelter-cove-boat-launch"},
       "parking": {"kind": "adjacent"},
       "shore": null,
-      "kayak": {"name": "Shelter Cove Boat Launch", "kind": "launch", "url": "https://sheltercovefishingpreservation.wordpress.com/about-us/31-2/"},
+      "kayak": {"name": "Shelter Cove Boat Launch", "kind": "launch", "url": "https://humboldtbay.org/shelter-cove-boat-launch"},
       "entrance": {"caution": "south", "url": "https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C08_WEB.pdf#page=9"},
       "protected": {"name": "Big Flat", "page": "Big-Flat"},
       "beach": {"name": "Black Sands Beach", "url": "https://www.blm.gov/visit/black-sands-beach", "notice": "waves", "warning": "https://www.blm.gov/sites/default/files/docs/2022-10/Lost_Coast_CA_GuideToTideSafety.pdf#page=2"}
