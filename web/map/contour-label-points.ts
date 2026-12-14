@@ -150,6 +150,36 @@ export function lineSpan(line: number[][], project: (lon: number, lat: number) =
   return Math.min(best, limit);
 }
 
+/** Total visible length of a line in CSS pixels, outside the panels, capped at limit.
+ * Unlike lineSpan this adds every visible piece, so it measures how much line a chart shows in a large opening. */
+export function lineLength(line: number[][], project: (lon: number, lat: number) => XY, rect: ScreenRect, limit: number,
+  panels: readonly ScreenCover[] = []): number {
+  let prev: XY | undefined, total = 0;
+  for (const p of line) {
+    const next = project(p[0]!, p[1]!);
+    if (prev) {
+      const interval = clip(prev, next, rect);
+      if (interval) {
+        const [start, end] = interval, cuts: [number, number][] = [];
+        for (const panel of panels) {
+          const cut = covered(prev, next, panel);
+          if (cut && cut[1] > start && cut[0] < end) cuts.push([Math.max(start, cut[0]), Math.min(end, cut[1])]);
+        }
+        cuts.sort((a, b) => a[0] - b[0]);
+        // Overlapping panels hide one stretch once.
+        let hidden = 0, from = start;
+        for (const [a, b] of cuts) {
+          if (b > from) { hidden += b - Math.max(a, from); from = b; }
+        }
+        total += (end - start - hidden) * Math.hypot(next.x - prev.x, next.y - prev.y);
+        if (total >= limit) return limit;
+      }
+    }
+    prev = next;
+  }
+  return Math.min(total, limit);
+}
+
 /** Inward half-planes of the viewport in the Chart's flat ground projection. */
 function groundEdges(corners: readonly XY[]) {
   const edges = corners.map((a, i) => {
