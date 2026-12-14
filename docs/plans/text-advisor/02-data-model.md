@@ -70,8 +70,8 @@ any number of nulls, so web-only and phone-only contacts coexist.
 | --- | --- | --- |
 | `id` | text PK | random |
 | `slug` | text, unique | URL slug for `/boats/<slug>`, from the name, ASCII, max 40 |
-| `name` | text | boat name as the skipper gave it (1–60) |
-| `landing` | text, nullable | landing or harbor name |
+| `name` | text | boat name as the skipper gave it (1–60), control and invisible format characters removed |
+| `landing` | text, nullable | landing or harbor name, control and invisible format characters removed |
 | `port` | text | home-port id |
 | `region` | text | region id (derived from the port) |
 | `instagram` | text, nullable | handle without `@`, validated `^[a-z0-9._]{1,30}$` |

@@ -78,14 +78,20 @@ export function startPhrase(text: string): {language: Language | null; name: str
   return {language: es ? 'es' : null, name: after ? parseName(after[1]!) : null};
 }
 
-/** A boat name: control characters and surrounding quotes stripped, 1-60 characters, case kept. */
+/**
+ * Boat text other people see (the boat page, get_trips, the admin queue, the model's prompt): controls
+ * (C0, DEL, C1) become spaces and format characters (bidi overrides and isolates, zero-width, word joiner,
+ * BOM, tags) go, as tools/tool.ts does for tool text.
+ */
+const visibleText = (text: string): string => String(text ?? '').replace(/\p{Cc}/gu, ' ').replace(/\p{Cf}/gu, '');
+/** A boat name: control, format and surrounding quote characters stripped, 1-60 characters, case kept. */
 export function parseName(text: string): string | null {
-  const v = String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().replace(/^["'“”‘’`]+|["'“”‘’`.!]+$/gu, '').replace(/\s+/g, ' ').trim();
+  const v = visibleText(text).trim().replace(/^["'“”‘’`]+|["'“”‘’`.!]+$/gu, '').replace(/\s+/g, ' ').trim();
   return v && v.length <= NAME_MAX && !isSkip(v) ? v : null;
 }
-/** A landing: free text up to 60 characters. */
+/** A landing: free text up to 60 characters, control and format characters stripped. */
 export function parseLanding(text: string): string | null {
-  const v = String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  const v = visibleText(text).replace(/\s+/g, ' ').trim();
   return v && v.length <= LANDING_MAX ? v : null;
 }
 /** An Instagram handle `@?[a-z0-9._]{1,30}`, stored lower-case without the @. */
