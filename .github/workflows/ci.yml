@@ -264,6 +264,12 @@ jobs:
       - name: Browser flows and accessibility (serious and critical axe violations fail)
         env:
           E2E_WIDE: '1'
+          # The share of the test list each shard takes, in shard order. Without it every shard takes a
+          # quarter by count, and the quarters are uneven in time: the third (the laptop v2-* specs) ran
+          # 812 s at the median and the fourth (the five wide sizes) 424 s. Every test still runs in
+          # exactly one shard. Playwright stops with an error unless there is one number per shard;
+          # tests/test_ci_e2e_parity.mjs fails if the installed Playwright stops reading the variable.
+          PWTEST_SHARD_WEIGHTS: '25:24:19:32'
         run: pnpm e2e --shard="$SHARD/4"
       - name: Keep per-test JSON even when the shard fails
         if: always()
