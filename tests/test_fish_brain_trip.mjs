@@ -100,7 +100,7 @@ test('Fish Brain FB03 trip: the page keeps the trip in memory only and asks the 
   assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|document\.cookie|location\.|history\.|sendBeacon|method:\s*'POST'/);
   assert.equal(src.match(/fetch\(/g).length, 1, 'one fetch, in getJson');
   const urls = [...src.matchAll(/['`](\/api\/[^'`]*)['`]/g)].map(m => m[1]);
-  assert.deepEqual(urls, ['/api/admin/fish-brain/door', '/api/admin/fish-brain/door?region=${encodeURIComponent(region)}']);
+  assert.deepEqual(urls, ['/api/admin/fish-brain/door?region=${encodeURIComponent(region)}', '/api/admin/fish-brain/door']);
 });
 
 // Terra RETURN at 22aa9d1a: the FB01 card above is one combined reef-fish call for one harbor that ignores the trip, so a
