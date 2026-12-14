@@ -248,6 +248,21 @@ export async function forgetContact(db: D1Database, bucket: R2Bucket | undefined
 }
 
 /**
+ * The job_state upsert for a key forgetContact erases, written only while every
+ * named contact still exists. A writer that read its contact before a "forget
+ * me" committed cannot put the key (and the id or number hash in it) back
+ * afterwards: the check and the write are one statement. meta.changes is 0 when
+ * a contact is gone.
+ */
+export function contactStateWrite(db: D1Database, key: string, value: string, at: string, contactIds: string[]): D1PreparedStatement {
+  const ids = contactIds.map(requireId);
+  if (!ids.length) throw Error('contactStateWrite needs a contact id');
+  const live = ids.map(() => 'EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?)').join(' AND ');
+  return db.prepare(`INSERT INTO job_state(key,value,updated_at) SELECT ?,?,? WHERE ${live}
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`).bind(key, value, at, ...ids);
+}
+
+/**
  * "Send me my data": every row about the contact, or null if there is none.
  * The number itself is never included (phone_enc is omitted and not decrypted);
  * the contact shows only the first 8 hex characters of its phone_hash, and
