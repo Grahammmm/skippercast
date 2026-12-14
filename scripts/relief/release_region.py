@@ -51,6 +51,12 @@ METRE_DRAWN = ('Metre lines are thinner, lighter and unlabelled by design (#4238
                'the reader draws a metre line only where properties.minzoom <= floor(camera zoom) and, when '
                'properties.maxzoom is set, floor(camera zoom) < maxzoom (web/map/depth-contours.ts visibleAt); a '
                'shipped line outside its zoom range is not drawn by design, not a loss.')
+# #4546 RETURN: a blank view is a metre loss only with an in-range shipped metre line in view. A metre miss makes the
+# installed reader draw the retained feet chart (web/map/contour-reference.ts watchReference), so judge it as feet.
+BLANK_VIEW = ('Where every shipped metre line in view is outside its zoom range, a blank metre chart is by design, '
+              'not a metre loss; the installed reader takes that metre miss as its cue to draw the retained feet '
+              'chart, so judge such a view by the feet rule that follows: a preview left blank there while live '
+              'draws feet lines is a loss of those feet lines.')
 
 
 class Refusal(ValueError):
@@ -277,8 +283,8 @@ def chart_levels(args):
             'camera; fewer lines than feet is the reviewed level set, not a loss. Judge the preview against the '
             'shipped metre data instead: a loss is any metre line the shipped data has in view, in its zoom range, '
             'that the preview image does not draw, including a partial loss (for example three shipped lines in '
-            'view and one drawn), or a view that is inked live and blank in the preview. '
-            f'{METRE_DRAWN} {FEET_FALLBACK}\n')
+            'view and one drawn), or a blank preview where the shipped data has a metre line in view and in its '
+            f'zoom range. {METRE_DRAWN} {BLANK_VIEW} {FEET_FALLBACK}\n')
 
 
 def chain_lines(args, origin, envelope, tag, reference):

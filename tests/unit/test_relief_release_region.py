@@ -315,6 +315,15 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             assert ('Metre lines are thinner, lighter and unlabelled by design (#4238). A missing label is not a loss'
                     in op.METRE_DRAWN)
             assert 'properties.minzoom <= floor(camera zoom)' in op.METRE_DRAWN and 'visibleAt' in op.METRE_DRAWN
+            # #4546 RETURN: a blank view is a metre loss only where a shipped metre line is in view and in its zoom
+            # range; with every one out of range the reader's metre miss draws the retained feet chart instead.
+            assert 'inked live and blank in the preview' not in levels
+            assert ('or a blank preview where the shipped data has a metre line in view and in its zoom range.'
+                    in levels)
+            assert op.BLANK_VIEW in levels and levels.index(op.BLANK_VIEW) < levels.index(op.FEET_FALLBACK)
+            assert 'outside its zoom range, a blank metre chart is by design, not a metre loss' in op.BLANK_VIEW
+            assert ('a preview left blank there while live draws feet lines is a loss of those feet lines'
+                    in op.BLANK_VIEW)
             # AGE-3460 641ff488: the installed reader (#4488) can draw the retained feet chart on phones; an image
             # with ft labels is judged against the live feet chart, not the metre data.
             assert op.FEET_FALLBACK in levels and 'carry ft labels' in op.FEET_FALLBACK
