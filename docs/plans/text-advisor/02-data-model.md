@@ -70,8 +70,8 @@ any number of nulls, so web-only and phone-only contacts coexist.
 | --- | --- | --- |
 | `id` | text PK | random |
 | `slug` | text, unique | URL slug for `/boats/<slug>`, from the name, ASCII, max 40 |
-| `name` | text | boat name as the skipper gave it (1–60) |
-| `landing` | text, nullable | landing or harbor name |
+| `name` | text | boat name as the skipper gave it (1–60), control and invisible format characters removed |
+| `landing` | text, nullable | landing or harbor name, control and invisible format characters removed |
 | `port` | text | home-port id |
 | `region` | text | region id (derived from the port) |
 | `instagram` | text, nullable | handle without `@`, validated `^[a-z0-9._]{1,30}$` |
@@ -500,7 +500,13 @@ boat's business record); if the contact owns a boat, the boat stays but its
 review item `owner_forgotten`. As built (TA-S1): social posts of the
 contact's media that never went out (any status but `posted`, `partial`,
 `publishing`) are deleted with their `post` reviews and cached caption lines;
-a posted one stays as the record of what was published. The contact row itself is deleted; a later
+a posted one stays as the record of what was published. The `job_state` keys
+named by the contact's id go in the same batch (`advisor.flow.`, `advisor.link.`,
+`advisor.block.`, `advisor.share.`, `advisor.crewinvite.`, the crew declines and
+the home-port once-marker), and so does any web visitor's pending
+`advisor.link.*` whose `phone_contact_id` is this contact. Writers of those keys go
+through `contactStateWrite` (one statement that writes only while the named
+contacts still exist), so a turn already in flight cannot put one back. The contact row itself is deleted; a later
 text from the same number starts fresh. Reply with one confirmation text
 before deleting the contact (the send needs the number).
 
@@ -550,3 +556,9 @@ POSTs it in a header, 03 § As built (hardening: tokens out of URLs)).
   (`instagram: '…'`, `username: "…"`, `collaborators: ['…']`), must be in the
   list, which gained the tests' fictional handles and the JSON-LD keyword
   `type` as a placeholder (`advisor_test_handles`, with unit tests).
+  As built (AGE-3234): the same scan rejects an email address unless its domain
+  is reserved (`example.com`, `example.org`, `example.net`, or a name ending in `.example`,
+  `.test`, `.invalid` or `.localhost`) or its local part contains `example` or
+  `placeholder` (the fleet fixture's webmail booking address). Image names such
+  as `logo@2x.png` are not addresses. A failure prints the file, line and rule,
+  never the address.

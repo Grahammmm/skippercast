@@ -97,6 +97,27 @@ test('parsers: name, landing, instagram, booking, skip and start phrases (02 col
   for (const no of ['the captain said lings were good', 'what boat should I register for?', 'is the Sea Example running?']) assert.equal(sk.startPhrase(no), null, no);
 });
 
+test('boat name and landing: bidi, zero-width, BOM and tag characters go; C1 controls become spaces; emoji and accents stay', () => {
+  assert.equal(sk.parseName('Sea \u202EelpmaxE\u202C'), 'Sea elpmaxE', 'the override goes, so the stored name reads as typed');
+  assert.equal(sk.parseName('\u2067Sea\u2069 Ex\u200Bam\u200Dple\uFEFF\u2060'), 'Sea Example');
+  assert.equal(sk.parseName('Sea Example\u{E0020}\u{E0069}\u{E0067}\u{E006E}'), 'Sea Example', 'tag characters (hidden ASCII) go');
+  assert.equal(sk.parseName('Sea\u0085Example\u009B'), 'Sea Example', 'U+0085 is not \\s in JS');
+  assert.equal(sk.parseName('\u200B\u202E\u00AD'), null, 'nothing visible is no name');
+  assert.equal(sk.parseName('\u202E"skip"'), null, 'a hidden character does not dodge the skip words');
+  assert.equal(sk.parseName('Señora 🎣 Ñ'), 'Señora 🎣 Ñ');
+  assert.equal(sk.parseLanding('Gull\u2066s\u2069 \u200DLanding\u0085'), 'Gulls Landing');
+  assert.equal(sk.parseLanding('\u200B\u2066'), null);
+  assert.deepEqual(sk.startPhrase("I'm the captain of the Sea \u202EelpmaxE"), {language: null, name: 'Sea elpmaxE'});
+});
+
+dbTest('registration by text stores the boat name and landing without hidden characters (consumer to advisor_boats)', async () => {
+  const {sql, env} = setup(), ch = recorder();
+  const bodies = ['register my boat', 'Sea \u202EelpmaxE\u202C\u200B\u0085', 'Morro Bay', 'Gull\u2066s\u2069 \u200DLanding', 'skip', 'skip'];
+  for (const [i, body] of bodies.entries()) await consume(env, sql, body, {at: T0 + i * 60000, ch});
+  const boat = sql.prepare("SELECT name,landing,slug,status FROM advisor_boats WHERE owner_contact_id='c1'").get();
+  assert.deepEqual({...boat}, {name: 'Sea elpmaxE', landing: 'Gulls Landing', slug: 'sea-elpmaxe', status: 'pending'});
+});
+
 test('ports: catalog names and the 05 aliases match; anything else gets the three nearest ports, numbered', () => {
   const table = {'MB': 'morro-bay', 'Morro': 'morro-bay', 'morro bay': 'morro-bay', 'Cayucos': 'morro-bay', 'Avila': 'port-san-luis', 'Avila Beach': 'port-san-luis',
     'Port San Luis': 'port-san-luis', 'PSL': 'port-san-luis', 'port-san-luis': 'port-san-luis', 'Santa Barbara': 'santa-barbara', 'Fort Bragg': 'noyo-harbor'};
@@ -301,7 +322,7 @@ dbTest('crew: the owner of a verified boat invites by number (hashed, never echo
   assert.ok(!sql.prepare("SELECT body FROM advisor_messages WHERE direction='out'").all().some(r => /555/.test(r.body ?? '')), 'no number in a stored text');
   // A photo before YES is the invitee's own, not the boat's.
   const before = await storeInbound(env, {channel: 'sms', providerId: 'p-crew-0', from: '+18055550142', to: '+15555550199', text: '', receivedAt: iso(T0),
-    media: [{providerRef: 'att-0', mime: 'image/jpeg', bytes: 1000, name: 'board.jpg', fetch: async () => new Response('')}], isGroup: false}, new Date(T0));
+    media: [{providerRef: 'att-0', mime: 'image/jpeg', bytes: 1000, name: 'board.jpg'}], isGroup: false}, new Date(T0));
   assert.equal(sql.prepare('SELECT boat_id FROM advisor_media WHERE message_id=?').get(before).boat_id, null, 'not credited to the boat before YES');
   // YES within 72 h: crew on the boat, credited from then on.
   const yes = await consume(env, sql, 'YES', {contact: crew.id, at: T0 + 71 * HOUR, ch: fresh()});
@@ -312,7 +333,7 @@ dbTest('crew: the owner of a verified boat invites by number (hashed, never echo
   assert.deepEqual(yes.ch.sent.map(x => x.text), ["You're on the Sea Example crew. Text me the day's count board or catch photos and they'll post under the boat."]);
   assert.equal(sql.prepare('SELECT intent FROM advisor_messages WHERE id=?').get(yes.m.id).intent, 'crew.accept');
   const id = await storeInbound(env, {channel: 'sms', providerId: 'p-crew-1', from: '+18055550142', to: '+15555550199', text: '', receivedAt: iso(T0),
-    media: [{providerRef: 'att-1', mime: 'image/jpeg', bytes: 1000, name: 'board.jpg', fetch: async () => new Response('')}], isGroup: false}, new Date(T0 + 72 * HOUR));
+    media: [{providerRef: 'att-1', mime: 'image/jpeg', bytes: 1000, name: 'board.jpg'}], isGroup: false}, new Date(T0 + 72 * HOUR));
   assert.ok(id);
   assert.equal(sql.prepare('SELECT boat_id FROM advisor_media WHERE message_id=?').get(id).boat_id, 'b1', 'crew media carry the boat');
   assert.equal(sql.prepare('SELECT contact_id FROM advisor_messages WHERE id=?').get(id).contact_id, crew.id, 'the existing crew contact, not a new one');
@@ -400,6 +421,140 @@ dbTest('crew: forget me removes a pending invitation and the record of declines'
   sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(sk.crewDeclineKey('b9', 'xc1'), '1', iso(T0));
   await forgetContact(db, undefined, 'c1', new Date(T0));
   assert.deepEqual(sql.prepare("SELECT key FROM job_state WHERE key LIKE 'advisor.crew%' ORDER BY key").all().map(r => r.key), [sk.crewDeclineKey('b9', 'xc1')], 'only the other contact\'s record stays');
+});
+
+dbTest('forget me removes the flow, link and block keys named by the contact and any web link pending to its number', async () => {
+  const {sql, db} = setup();
+  const {forgetContact} = await import('../server/advisor/contacts.ts');
+  const {linkKey} = await import('../server/advisor/tools/offer_text_link.ts');
+  const {BLOCK_PREFIX} = await import('../server/advisor/admin/skippers.ts');
+  addContact(sql, {id: 'c2', phone_hash: 'h2', phone_enc: 'ENC2'});
+  const link = (id, hash) => JSON.stringify({code_hash: 'c'.repeat(64), expires_at: T0 + 600000, phone_contact_hash: hash, phone_contact_id: id});
+  const put = (key, value) => sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key, value, iso(T0));
+  put(sk.flowKey('c1'), JSON.stringify({flow: 'register', step: 'landing', draft: {name: 'Sea Example', port: 'morro-bay'}, asked_at: iso(T0)}));
+  put(linkKey('c1'), link('c2', 'h2'));                  // its own pending link, as a web contact
+  put(BLOCK_PREFIX + 'c1', 'active');
+  put(linkKey('web-visitor-1'), link('c1', 'h1'));       // a web visitor's pending link to this contact's number
+  put(sk.flowKey('c2'), JSON.stringify({flow: 'consent', step: 'asked', draft: {}, asked_at: iso(T0)}));
+  put(BLOCK_PREFIX + 'c2', 'active');
+  put(linkKey('web-visitor-2'), link('c2', 'h2'));
+  put(linkKey('web-visitor-3'), 'not json');             // a malformed row neither matches nor fails the batch
+  put('advisor.pages.version', '7');
+  const removed = await forgetContact(db, undefined, 'c1', new Date(T0));
+  assert.equal(removed.contact, 1);
+  const left = sql.prepare('SELECT key,value FROM job_state ORDER BY key').all();
+  assert.deepEqual(left.map(r => r.key), [BLOCK_PREFIX + 'c2', sk.flowKey('c2'), linkKey('web-visitor-2'), linkKey('web-visitor-3'), 'advisor.pages.version'].sort());
+  assert.ok(left.every(r => !r.value.includes('"c1"') && !r.value.includes('"h1"')), 'no row still names the contact or its number hash');
+});
+
+/**
+ * The D1 adapter, except that `fn` runs once just before the first statement (alone or in a batch) whose SQL and
+ * bindings `match`: a "forget me" committing between a writer's read of its contact and its write.
+ */
+function beforeFirst(db, match, fn) {
+  let done = false;
+  const hook = async q => { if (!done && match(q.sql, q.args)) { done = true; await fn(); } };
+  return {
+    prepare(sql) {
+      const inner = db.prepare(sql);
+      const q = {sql, args: [],
+        bind(...a) { q.args = a; inner.bind(...a); return q; },
+        async first() { await hook(q); return inner.first(); },
+        async all() { await hook(q); return inner.all(); },
+        async run() { await hook(q); return inner.run(); }};
+      return q;
+    },
+    async batch(qs) { for (const q of qs) await hook(q); return db.batch(qs); },
+  };
+}
+const stateWrite = prefix => (sql, args) => /^INSERT INTO job_state/.test(sql) && args.some(a => String(a).startsWith(prefix));
+/** Every job_state row that still names `id` or `hash` (keys and values). */
+const naming = (sql, ...needles) => sql.prepare('SELECT key,value FROM job_state').all().filter(r => needles.some(n => r.key.includes(n) || r.value.includes(n))).map(r => r.key);
+
+dbTest('forget me fences contact-keyed job_state writers: the check and the write are one statement', async () => {
+  const {sql, db} = setup();
+  const {contactStateWrite} = await import('../server/advisor/contacts.ts');
+  addContact(sql, {id: 'c2', phone_hash: 'h2', phone_enc: 'ENC2'});
+  assert.equal((await contactStateWrite(db, 'advisor.flow.c1', '{}', iso(T0), ['c1']).run()).meta.changes, 1, 'a live contact writes');
+  assert.equal((await contactStateWrite(db, 'advisor.flow.c1', '{"x":1}', iso(T0), ['c1']).run()).meta.changes, 1, 'and overwrites');
+  assert.equal(sql.prepare("SELECT value FROM job_state WHERE key='advisor.flow.c1'").get().value, '{"x":1}');
+  assert.equal((await contactStateWrite(db, 'advisor.link.c2', '{}', iso(T0), ['c2', 'gone']).run()).meta.changes, 0, 'one named contact missing: nothing');
+  assert.equal((await contactStateWrite(db, 'advisor.flow.gone', '{}', iso(T0), ['gone']).run()).meta.changes, 0);
+  assert.deepEqual(sql.prepare('SELECT key FROM job_state ORDER BY key').all().map(r => r.key), ['advisor.flow.c1']);
+  assert.throws(() => contactStateWrite(db, 'k', 'v', iso(T0), []), /needs a contact id/);
+  assert.throws(() => contactStateWrite(db, 'k', 'v', iso(T0), ["c1' OR 1=1"]), /invalid contact id/);
+});
+
+dbTest('forget me during a web phone-link request: the in-flight link write cannot restore the forgotten id or number hash, and no code goes', async () => {
+  const {linkKey} = await import('../server/advisor/tools/offer_text_link.ts');
+  const {forgetContact} = await import('../server/advisor/contacts.ts');
+  const keys = await deriveKeys(KEY), phone = '+18055550177', hash = await phoneHash(keys, phone);
+  for (const race of ['link', 'code row', null]) {
+    const {sql, db, env} = setup();
+    addContact(sql, {id: 'c2', phone_hash: hash, phone_enc: await encryptPhone(keys, phone)});   // the number's own contact
+    sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,role,language,status,last_seen_at,created_at,updated_at) VALUES('w1','s-w1','web','angler','en','active',?,?,?)`).run(iso(T0), iso(T0), iso(T0));
+    const web = contactRow(sql, 'w1');
+    const out = await TOOL_BY_NAME.get('offer_text_link').run({phone}, {...toolCtx(env, db, web, {id: 'tool'}), deps: {random: () => 0.5}});
+    assert.equal(out.actions?.[0]?.type, 'link_start');
+    // The race: the phone contact's "forget me" commits after applyLinkStart read the contact and before its link write,
+    // or after the link write and before the code's outbound row.
+    const at = race === 'link' ? stateWrite(linkKey('w1')) : (q, args) => /^INSERT INTO advisor_messages/.test(q) && args[1] === 'c2';
+    const raced = race ? beforeFirst(db, at, () => forgetContact(db, undefined, 'c2', new Date(T0))) : db;
+    const ch = recorder(), m = inbound(sql, 'link my phone', {contact: 'w1', status: 'queued'});
+    const {lines} = await quiet(() => consumeAdvisor(batchOf(m.id), {...env, DB: raced}, {channelFor: () => ch, handler: async () => ({actions: out.actions, intent: 'test'}), now: () => T0, ipHash: 'ip-a'}));
+    const codes = ch.sent.filter(s => /\d{6}/.test(s.text ?? '')).length;
+    if (!race) { assert.equal(codes, 1, 'control: the code is texted'); assert.deepEqual(naming(sql, '"c2"', hash), [linkKey('w1')], 'control: the pending link names the contact'); continue; }
+    if (race === 'link') assert.ok(lines.some(l => /"reason":"forgotten"/.test(l)), 'link: refused at the link write, before the send is counted');
+    assert.equal(contactRow(sql, 'c2'), undefined, `${race}: the contact was forgotten`);
+    assert.deepEqual(naming(sql, 'c2', hash), [], `${race}: no job_state row names the forgotten contact or its number hash`);
+    assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_messages WHERE contact_id='c2'").get().n, 0, `${race}: no message row names it`);
+    assert.equal(codes, 0, `${race}: no code went to the forgotten number`);
+  }
+});
+
+dbTest('forget me during a turn: in-flight flow and home-port marker writes cannot restore the forgotten contact\'s keys', async () => {
+  const {forgetContact} = await import('../server/advisor/contacts.ts');
+  const {ONCE_PREFIX} = await import('../server/advisor/intake/reports.ts');
+  const {homePortOnceKey} = await import('../server/advisor/answers/reports.ts');
+  const actions = [{type: 'flow_set', state: {flow: 'register', step: 'landing', draft: {name: 'Sea Example'}, asked_at: iso(T0)}}, {type: 'mark_once', key: homePortOnceKey('c1')}];
+  for (const [race, prefix] of [[false, ''], [true, sk.flowKey('c1')], [true, ONCE_PREFIX]]) {
+    const {sql, db, env} = setup();
+    const raced = race ? beforeFirst(db, stateWrite(prefix), () => forgetContact(db, undefined, 'c1', new Date(T0))) : db;
+    const m = inbound(sql, 'hi', {status: 'queued'});
+    await quiet(() => consumeAdvisor(batchOf(m.id), {...env, DB: raced}, {channelFor: () => recorder(), handler: async () => ({actions, intent: 'test'}), now: () => T0}));
+    if (!race) { assert.deepEqual(naming(sql, 'c1').sort(), [ONCE_PREFIX + homePortOnceKey('c1'), sk.flowKey('c1')].sort(), 'control: both keys written'); continue; }
+    assert.equal(contactRow(sql, 'c1'), undefined, `${prefix}: the contact was forgotten`);
+    assert.deepEqual(naming(sql, 'c1'), [], `${prefix}: no job_state row names the forgotten contact`);
+  }
+});
+
+dbTest('forget me during an admin block: the block key is not written back and the admin gets not-found', async () => {
+  const {forgetContact} = await import('../server/advisor/contacts.ts');
+  const {BLOCK_PREFIX, setBlocked} = await import('../server/advisor/admin/skippers.ts');
+  const {sql, db} = setup();
+  const raced = beforeFirst(db, stateWrite(BLOCK_PREFIX), () => forgetContact(db, undefined, 'c1', new Date(T0)));
+  assert.deepEqual(await setBlocked(raced, 'c1', true, T0), {status: 'not-found'});
+  assert.deepEqual(naming(sql, 'c1'), []);
+  const control = setup();
+  assert.deepEqual(await setBlocked(control.db, 'c1', true, T0), {status: 'ok', value: {status: 'blocked'}});
+  assert.equal(control.sql.prepare('SELECT value FROM job_state WHERE key=?').get(BLOCK_PREFIX + 'c1').value, 'active');
+});
+
+dbTest('forget me during an admin skipper invite: the registration flow is not written back and nothing is texted', async () => {
+  const {forgetContact} = await import('../server/advisor/contacts.ts');
+  const {inviteSkipper} = await import('../server/advisor/admin/skippers.ts');
+  const keys = await deriveKeys(KEY), phone = '+18055550178', hash = await phoneHash(keys, phone);
+  for (const race of [true, false]) {
+    const {sql, db, env} = setup();
+    addContact(sql, {id: 'c2', phone_hash: hash, phone_enc: await encryptPhone(keys, phone)});
+    const sent = [], deps = {sendsEnabled: true, send: async (c, ...rest) => { sent.push([c.id, ...rest]); return 1; }};
+    const raced = race ? beforeFirst(db, stateWrite(sk.flowKey('c2')), () => forgetContact(db, undefined, 'c2', new Date(T0))) : db;
+    const out = (await quiet(() => inviteSkipper({...env, DB: raced}, {phone, by: ADMIN_ID, now: T0}, deps))).value;
+    if (!race) { assert.equal(out.status, 'ok'); assert.ok(flowOf(sql, 'c2'), 'control: the flow is stored'); assert.equal(sent.length, 1); continue; }
+    assert.deepEqual(out, {status: 'conflict', error: 'the contact was just forgotten'});
+    assert.deepEqual(naming(sql, 'c2', hash), [], 'no job_state row names the forgotten contact or its number hash');
+    assert.equal(sent.length, 0, 'nothing texted');
+  }
 });
 
 dbTest('crew: only the boat owner can add or remove; removal keeps the row, clears the boat, and later photos are an angler\'s', async () => {

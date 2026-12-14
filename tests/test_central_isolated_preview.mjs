@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {stripTypeScriptTypes} from 'node:module';
+import {resolve} from 'node:path';
 import test from 'node:test';
-import {scopeRoute, previewContourDigest, previewOrigin} from '../scripts/relief/central_isolated_preview.mjs';
+import {scopeRoute, previewBinding, previewContourDigest, previewOrigin} from '../scripts/relief/central_isolated_preview.mjs';
 
 const region = 'cambria-san-simeon';
 const overview = `/regions/${region}/depth-contours-overview.geojson`;
@@ -11,6 +14,21 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const style = 'a'.repeat(64);
 const rows = {[region]: {style, contours: {[overview]: hash(body), [detail]: hash('detail')}}};
 const local = 'http://127.0.0.1:48000';
+
+test('the isolated Central build still binds both actual Chart inputs', async () => {
+  const root = resolve(import.meta.dirname, '..');
+  const plugin = previewBinding(root, rows);
+  for (const file of ['depth-contours', 'bottom-relief']) {
+    const path = resolve(root, 'web/map', file + '.ts');
+    const source = await readFile(path, 'utf8');
+    const result = plugin.transform(source, path);
+    const js = stripTypeScriptTypes(result.code);
+    assert.match(js, file === 'depth-contours' ? /return assessLocal\(response,/ : /localTerrain\[o.region\]/);
+    assert.doesNotMatch(source, /assessLocal|localTerrain|previewContourPins/);
+    if (file === 'depth-contours') assert.throws(() => plugin.generateBundle(), /both preview inputs/);
+  }
+  plugin.generateBundle();
+});
 
 // A producer and renderer can agree on the region while disagreeing on which band arrived.
 // Verify exact response bytes against the build binding, not parsed JSON or a source's expiry.

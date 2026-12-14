@@ -4,7 +4,7 @@
   "scope": "Boat-based recreational starting methods. Regional rules, closed areas, sea state and species identification are checked separately for the selected trip.",
   "species": {
     "reef": {
-      "priority": "Sound a measured reef edge, then make short controlled bottom passes rather than drifting blindly across the whole polygon.",
+      "priority": "Sound a measured reef edge, then make short controlled bottom passes rather than drifting blindly across the whole reef.",
       "find": ["Rock relief adjoining sand or a ledge; note bait and marks both on and above the bottom.", "Choose a pass with room to set up upwind or up-current and safely clear the reef."],
       "rig": "Start with one rod and a two-hook dropper-loop rig with bait or soft plastics and enough weight to maintain intermittent bottom contact. A single heavy swimbait or jig is another lingcod option. Carry a ready descending device.",
       "steps": ["Idle over the feature and mark the high point, edge, and fish depth on the sounder.", "Make a short test drift across the edge; lower to the actual marks and lift clear of snags.", "Repeat productive passes and reset when line angle or bottom contact deteriorates."],

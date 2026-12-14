@@ -254,6 +254,82 @@ function library() {
   return fake;
 }
 
+test('visible span excludes the rounded mode switch and notes, leaving their corners exposed', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const engine = createEngine(fake.module, {host: {}, style: {version: 8, sources: {}, layers: [layer]},
+    camera: {latitude: 35, longitude: -121, zoom: 12}, onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  fake.maps[0].project = ([x, y]) => ({x, y});
+  const pill = {left: 10, right: 70, top: 10, bottom: 30, radius: 10};
+  const note = {left: 5, right: 40, top: 28, bottom: 48, radius: 2};
+  function span(line, masks = [pill]) {
+    fake.features = [{layer, geometry: {type: 'LineString', coordinates: line}}];
+    return engine.strokeSpan([id], [[0, 0], [80, 50]], 90, masks);
+  }
+  assert.equal(span([[20, 12], [55, 28]]), 0, 'hidden by the switch');
+  assert.equal(span([[10, 10], [13, 10]]), 3, 'paint outside the round end');
+  assert.equal(span([[-5, 14], [85, 14]]), 12, 'two separate exposed pieces');
+  assert.equal(span([[85, 14], [-5, 14]]), 12);
+  for (const order of [[note, pill], [pill, note]]) {
+    assert.ok(Math.abs(span([[18, -5], [18, 50]], order) - (20 - Math.sqrt(96))) < 1e-10);
+  }
+  assert.equal(span([[0, 20], [20, 20], [50, 20], [80, 20]]), 10, 'multiple covered vertices');
+  assert.equal(span([[0, 20], [20, 20], [50, 20], [80, 20]], []), 80);
+});
+
+test('visible span follows a single clipped run, without adding loops or hidden connections', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const engine = createEngine(fake.module, {host: {}, style: {version: 8, sources: {}, layers: [layer]},
+    camera: {latitude: 35, longitude: -121, zoom: 12}, onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  fake.maps[0].project = ([x, y]) => ({x, y});
+  const span = (...parts) => {
+    fake.features = [{layer, geometry: {type: 'MultiLineString', coordinates: parts}}];
+    return engine.strokeSpan([id], [[0, 0], [40, 30]], 20);
+  };
+  assert.equal(span([[2, 3], [2, 3]], [[2, -40], [8, -30]]), 0);
+  assert.equal(span([[1, 2], [4, 6], [1, 2], [4, 6], [1, 2]], [[35, 26], [36, 26]]), 4);
+  assert.equal(span([[-2, 10], [10, -2]]), 8, 'top left sliver measures eight pixels on each axis');
+  assert.equal(span([[30, -2], [42, 10]]), 8, 'top right sliver');
+  assert.equal(span([[17, -2], [17, 10]]), 10, 'ten exposed vertical pixels');
+  assert.equal(span([[2, 4], [2, -3], [36, -3], [36, 6]]), 6, 'gap under the sheet');
+  assert.equal(span([[-10, 5], [50, 5]]), 20, 'crossing clipped at both ends and capped');
+  assert.equal(span([[0, 0], [0, 1], [0, 2], [0, 3]]), 3, 'connected short segments');
+  const ring = [[10, 6], [16, 6], [16, -1], [4, -1], [4, 6]];
+  for (const [i, start] of ring.entries()) {
+    const rotated = [...ring.slice(i), ...ring.slice(0, i), start];
+    assert.equal(span(rotated), 12, 'the start of a closed run is arbitrary');
+    assert.equal(span(rotated.reverse()), 12, 'either direction');
+  }
+  const split = [[15, -1], [2, -1], [2, 6], [2, -1], [32, -1], [32, 6], [32, -1], [15, -1]];
+  assert.equal(span(split), 6, 'a hidden closure cannot join separate visible runs');
+  assert.equal(span([[0, 1], [0, 2]], Array(50_000).fill([0, 1])), undefined, 'partial is unknown');
+  assert.equal(engine.strokeSpan(['missing'], [[0, 0], [40, 30]], 20), undefined);
+});
+
+test('visible length adds every exposed piece once, outside overlapping panels and the opening', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const engine = createEngine(fake.module, {host: {}, style: {version: 8, sources: {}, layers: [layer]},
+    camera: {latitude: 35, longitude: -121, zoom: 12}, onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  fake.maps[0].project = ([x, y]) => ({x, y});
+  const box = {left: 10, right: 30, top: 0, bottom: 50, radius: 0};
+  const inner = {left: 15, right: 25, top: 0, bottom: 50, radius: 0};
+  const length = (parts, masks = [], limit = 500) => {
+    fake.features = [{layer, geometry: {type: 'MultiLineString', coordinates: parts}}];
+    return engine.strokeLength([id], [[0, 0], [80, 50]], limit, masks);
+  };
+  assert.equal(length([[[-10, 20], [90, 20]]]), 80, 'clipped at both sides of the opening');
+  assert.equal(length([[[0, 20], [80, 20]]], [box]), 60, 'a panel hides its stretch');
+  assert.equal(length([[[0, 20], [80, 20]]], [box, inner]), 60, 'a nested panel hides nothing more');
+  assert.equal(length([[[0, 20], [80, 20]]], [inner, box]), 60, 'either order');
+  assert.equal(length([[[0, 10], [80, 10]], [[0, 40], [30, 40]]]), 110, 'a loop and a line are both counted');
+  assert.equal(length([[[0, 10], [0, 40], [30, 40]]]), 60, 'every segment of one line');
+  assert.equal(length([[[0, 10], [80, 10]], [[0, 40], [80, 40]]], [], 100), 100, 'capped at the limit');
+  assert.equal(length([[[0, 1], [0, 2]], Array(50_000).fill([0, 1])]), undefined, 'partial is unknown');
+  assert.equal(engine.strokeLength(['missing'], [[0, 0], [40, 30]], 20), undefined);
+});
+
 test('the MapLibre fake filters layers for both point and options-only rendered queries', () => {
   const fake = library();
   const map = new fake.module.lib.Map({center: [0, 0], zoom: 1});
@@ -263,6 +339,54 @@ test('the MapLibre fake filters layers for both point and options-only rendered 
   assert.deepEqual(map.queryRenderedFeatures([10, 20], {layers: ['selected']}), [selected]);
   assert.deepEqual(map.queryRenderedFeatures({layers: []}), []);
   assert.deepEqual(map.queryRenderedFeatures([10, 20], {layers: []}), []);
+});
+
+test('a collapsed tile line cannot supply ink in a chart opening', t => {
+  const fake = library(), id = 'stroke', layer = {id, type: 'line'};
+  const style = {version: 8, sources: {}, layers: [layer, {id: 'mark', type: 'circle'}]};
+  const engine = createEngine(fake.module, {host: {}, style, camera: {latitude: 34.66, longitude: -120.64, zoom: 12.75},
+    onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  const area = [[0, 144], [390, 365]];
+  fake.maps[0].project = ([x, y]) => ({x: (x + 121) * 500, y: (35 - y) * 500});
+  const a = [-120.64, 34.66], b = [-120.64, 34.660001], c = [-120.640001, 34.66];
+  const line = coordinates => ({layer, geometry: {type: 'LineString', coordinates}});
+  const multi = coordinates => ({layer, geometry: {type: 'MultiLineString', coordinates}});
+  const collapsed = [line([a, [...a]]), line([a, a, a]), multi([[a, a], [b, b]])];
+  const real = [line([a, b]), line([a, a, c, a]), multi([[b, b], [a, b, a]])];
+  for (const features of [collapsed, [...collapsed, ...real], [...real, ...collapsed], collapsed]) {
+    fake.features = [...features, {layer: {id: 'mark', type: 'circle'}, geometry: {type: 'Point', coordinates: a}}];
+    assert.equal(engine.rendered(id, area), features === collapsed ? 0 : 3);
+    assert.equal(engine.rendered(id), features.length, 'whole viewport diagnostics still count query results');
+    assert.equal(engine.rendered('mark', area), 1);
+    assert.equal(engine.rendered('missing', area), 0);
+  }
+});
+
+test('a multipart contour must have a drawable stroke in the opening that was queried', t => {
+  const fake = library(), id = 'ink', layer = {id, type: 'line', paint: {'line-width': 1}};
+  const engine = createEngine(fake.module, {host: {}, style: {version: 8, sources: {}, layers: [layer]},
+    camera: {latitude: 35.85635, longitude: -121.41475, zoom: 13.75}, onMove() {}, onLayerError() {}});
+  t.after(() => engine.destroy());
+  // The rendered query returns the whole feature when a single collapsed part hits.
+  // Project the tile back to screen pixels. The other parts may be behind the sheet.
+  fake.maps[0].project = ([x, y]) => ({x: (x + 122) * 512, y: (36.5 - y) * 512});
+  const point = (x, y) => [x / 512 - 122, 36.5 - y / 512];
+  const area = [[.5, 282.5], [389.5, 364.5]], p = point(2.5, 352);
+  const collapsed = [p, p], hidden = [point(-208, 156), point(-207, 157), point(-208, 156)];
+  function count(...parts) {
+    fake.features = [{layer, geometry: {type: 'MultiLineString', coordinates: parts}}];
+    assert.equal(engine.rendered(id), 1, 'diagnostics keep the raw result');
+    return engine.rendered(id, area);
+  }
+  assert.equal(count(hidden, collapsed), 0, 'a loop offscreen cannot rescue a collapsed hit');
+  assert.equal(count(collapsed, [point(2, 370), point(20, 400)], hidden), 0, 'do not connect parts');
+  assert.equal(count(collapsed, [point(-10, 283), point(1, 272)]), 0, 'a bounding box alone can overlap');
+  assert.equal(count([point(0.1, 282.1), point(-1, 280)], collapsed), 0, 'rounded stroke misses the corner');
+  assert.equal(count(collapsed, [point(-1, 320), point(391, 320)]), 1, 'both endpoints may be outside');
+  assert.equal(count(hidden, collapsed, [point(3, 282.25), point(8, 282.25)]), 1, 'include the stroke width');
+  assert.equal(count([point(3, 281.75), point(8, 281.75)], collapsed), 0, 'respect the inset');
+  assert.equal(count(collapsed, [point(1, 280), p, point(1, 280)]), 1, 'closed line reaches the opening');
 });
 
 test('MapLibre init: north up, nautical scale, worker and protocol once, and errors routed to their layer', t => {
@@ -409,6 +533,27 @@ test('the engine\'s style gate: calls before style.load wait, then apply once wi
 // M37 contract: an overlay that resubmits a layer ID with a changed layout (the no-survey label's text-field after a
 // language change) updates the layer already on the map. Believable bug: draw() only added missing layers and restyled
 // paint, so the mounted label kept the old language's words while the overlay object said otherwise.
+test('a prepared line can switch opacity in a still map without remounting its source', () => {
+  const fake = library(), style = {version: 8, sources: {}, layers: []};
+  const engine = createEngine(fake.module, {host: {}, style, camera: {latitude: 35, longitude: -121, zoom: 17},
+    onMove() {}, onLayerError() {}, still: true});
+  const [map] = fake.maps, changes = [];
+  map.setPaintProperty = (...args) => changes.push(args);
+  const overlay = (opacity, syncLineOpacity) => ({syncLineOpacity,
+    sources: {checked: {type: 'geojson', data: {type: 'FeatureCollection', features: []}}},
+    layers: [{type: 'line', id: 'ink', source: 'checked', paint: {'line-opacity': opacity}}]});
+  map.fire('style.load');
+  engine.setOverlay('strokes', overlay(0, true));
+  const original = map.getSource('checked');
+  engine.setOverlay('strokes', overlay(.75, true));
+  engine.setOverlay('strokes', overlay(0, true));
+  engine.setOverlay('strokes', overlay(.25, false));
+  assert.deepEqual(changes, [['ink', 'line-opacity', .75], ['ink', 'line-opacity', 0]]);
+  assert.equal(map.getSource('checked'), original);
+  assert.equal(map.layoutProps, undefined);
+  engine.destroy();
+});
+
 test('re-submitting an overlay with a changed layout updates the mounted layer, and leaves visibility and unchanged layout alone', () => {
   const fake = library();
   const style = {version: 8, sources: {}, layers: [{id: 'water', type: 'fill'}]};

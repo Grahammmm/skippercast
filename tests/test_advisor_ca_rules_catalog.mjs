@@ -62,3 +62,21 @@ test('catalog conversion is deterministic, keeps only scoped confirmed rules and
   assert.notEqual(invalid.status, 0);
   assert.match(invalid.stderr, /missing dated HTTPS source/);
 });
+
+test('the statewide white seabass 3-fish row covers the south too, beside its spring sub-rule (AGE-915)', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ca-rules-catalog-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const src = [{url: 'https://example.invalid/booklet', title: 'Booklet', access_date: '2026-12-06'}];
+  const rule = {id: 'ca-wsb-statewide', confidence: 'CONFIRMED', jurisdiction: 'california', region: '*', species_key: 'white-seabass',
+    species_label: 'White seabass', bag_limit: 3, season_open: '01-01', season_close: '12-31', mode: ['all'], sources: src,
+    area: {name: 'Statewide (except south of Point Conception from March 15 to June 15)'}};
+  const sub = {...rule, id: 'ca-wsb-south-spring', bag_limit: 1, season_open: '03-15', season_close: '06-15', area: {name: 'South of Point Conception'}};
+  writeFileSync(join(dir, 'rules.json'), JSON.stringify({rules: [rule, sub]}));
+  const out = join(dir, 'out.json');
+  const run = spawnSync(process.execPath, [script, dir, out], {encoding: 'utf8'});
+  assert.equal(run.status, 0, run.stderr);
+  const rows = JSON.parse(readFileSync(out, 'utf8'));
+  assert.deepEqual(rows.filter(r => r.id === rule.id).map(r => r.jurisdiction).sort(),
+    ['california-central', 'california-mendocino', 'california-northern', 'california-san-francisco', 'california-southern']);
+  assert.deepEqual(rows.filter(r => r.id === sub.id).map(r => r.jurisdiction), ['california-southern']);
+});

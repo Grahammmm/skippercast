@@ -8,7 +8,7 @@
 // number, 2 a day and 5 a week per number, 5 a day per client address, the
 // global ADVISOR_GLOBAL_DAILY_COLD), and the answer never depends on the number.
 import type {AdvisorTool, ToolContext, ToolOutput} from './tool.ts';
-import {deriveKeys, e164, encryptPhone, phoneHash} from '../contacts.ts';
+import {deriveKeys, encryptPhone, phoneHash, textableNumber} from '../contacts.ts';
 import {sha256} from '../ids.ts';
 
 export const LINK_KEY_PREFIX = 'advisor.link.';
@@ -56,7 +56,7 @@ export const offerTextLink: AdvisorTool = {
     // Slice P2: nothing is texted during the private preview (the consumer refuses link_start too). Same test as
     // channels/web.ts webInviteOn, inlined: that module needs the Worker's build-time globals.
     if (ctx.env.ADVISOR_WEB_INVITE?.trim()) return {result: {sent: false, reason: 'texting is off in this private preview'}};
-    const number = e164(input.phone);
+    const number = textableNumber(input.phone);
     if (!number) return {result: {sent: false, reason: 'not a US mobile number'}};
     if (!ctx.env.ADVISOR_PHONE_KEY) return {result: {sent: false, reason: 'texting is not set up yet'}};
     if (!await takeDaily(ctx.db, `advisor-link:${ctx.contact.id}`, LINK_CODES_PER_DAY, ctx.now)) return {result: {sent: false, reason: 'too many codes today; try tomorrow'}};

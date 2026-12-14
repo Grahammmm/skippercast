@@ -73,9 +73,6 @@ concurrency:
   group: central-stage-preview-${{ inputs.region }}
   cancel-in-progress: false
 
-env:
-  WRANGLER: npx --yes wrangler@4.142.0
-
 jobs:
   fetch:
     # Only this job may list drafts (contents: write). It checks out the controller from this
@@ -196,6 +193,7 @@ jobs:
             scripts/relief/morro_stage_controller.py
             scripts/relief/stage_region_facts.py
             scripts/wrangler_config.mjs
+            scripts/deploy-tools/
             scripts/relief/morro_sources_overlay.py
             style/
             scripts/build_sources_register.py
@@ -328,6 +326,9 @@ jobs:
           python-version: '3.13'
       - name: Install pinned controller dependencies
         run: python3 -Im pip install -r "$CONTROLLER/requirements-publish.txt"
+      - name: Install locked Wrangler
+        # The controller's lock, never the candidate's copy or a run-time resolution, before any credential.
+        run: bash "$CONTROLLER/scripts/deploy-tools/install.sh"
       - name: Create the stage bucket if it does not exist yet
         working-directory: ${{ runner.temp }}
         env:

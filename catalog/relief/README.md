@@ -174,6 +174,36 @@ under its writer claim, only after the final tag and PR receipt read back; a
 later run finds the published tag and receipt, writes nothing and prints the
 tag URL. Without them, a missing label still refuses.
 
+For a replacement that retains the prior chart, the **attended operator**
+runs the collection command printed by the read-only check, from an installed
+main checkout with frozen dependencies. It checks mapgate itself. If the
+gate returns `WAIT`, retry later. Retain the private directory it prints
+and add `--chart-views /tmp/review-chart-XXXXXX` with that actual directory,
+plus `--checkout PATH`, the absolute path of a ready checkout whose
+`scripts/relief/review-chart.mjs` is hosted main's and whose frozen
+`node_modules` are installed. `--verify` runs from that checkout, and the R8
+card names it so that the reviewer can use it read-only. A checkout that is
+not ready refuses with `SETUP (not a finding)`,
+to the read-only check and each `--apply` for this candidate. The standard
+camera is required. Additional camera comparisons can supplement it.
+
+Before filing or reusing R8 and again before publication, the operator
+checks the manifest and all 26 PNGs against the candidate, the current
+preview and live chart bytes, and both reader hashes. Keep the same
+directory intact while the review is open. If inputs change, stop and
+reconcile the evidence with the review owner. A replaced capture needs
+independent review again. The reviewer verifies the hashes, opens the
+images read-only and compares the actual chart on First and Boat offline,
+including raised Layers and return, and on desktop. The collector also
+writes one line-to-geometry sheet (`*-geo.png`, hashed in `views.json`
+`sheets`) for each image with a visible chart opening. A sheet shows the
+opening as captured, contrast-stretched, and stretched with the shipped
+lines the reader keeps at that zoom projected on top, so that faint,
+unlabelled metre lines can be checked against their geometry. Views
+collected before the sheets existed still verify. Inaccessible images,
+unexplained changes and new blanks are findings. The capture never grants
+approval or substitutes for reviewing the package and the preview.
+
 Before filing R8, `--apply` verifies the local envelope, QA and layer bytes
 against the candidate's pins and requires the matching hosted draft inventory.
 The same command files or finds the independent R8 card, returns while it is

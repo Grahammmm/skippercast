@@ -50,6 +50,21 @@ def test_stage_config_from_the_real_production_config_has_no_production_reach():
     assert config['main'] == 'dist/server/index.js' and config['assets']['directory'] == 'dist/client'
 
 
+@pytest.mark.parametrize('base_value', ['absent', True, False])
+def test_stage_config_never_uploads_source_maps(base_value):
+    # Contract: the stage Worker uploads no source maps, whatever the base says. Bug caught: wrangler 4.173
+    # (the locked deploy CLI) uploads them by default while observability is on, which 4.142 never did.
+    base = preview.read_wrangler(base_text())
+    assert base['observability']['enabled'] is True
+    if base_value == 'absent':
+        base.pop('upload_source_maps', None)
+    else:
+        base['upload_source_maps'] = base_value
+    config = preview.stage_config(base, worker='skippercast-morro-stage', bucket='skippercast-feeds-stage')
+    assert config['upload_source_maps'] is False
+    assert config['observability'] == base['observability']
+
+
 def test_production_extras_added_by_the_deploy_are_stripped():
     base = preview.read_wrangler(base_text())
     base['routes'] = [{'pattern': 'skippercast.com', 'custom_domain': True}]
