@@ -379,7 +379,11 @@ dbTest('GET /media/post/<id>/<name> serves a rendered graphic of an approved (or
   const preview = await w.fetch(new Request(`${ORIGIN}/api/admin/posts/p1/graphics/roundup-1.jpg`, {headers: {'x-test-owner': ADMIN}}), s.env);
   assert.deepEqual([preview.status, preview.headers.get('Cache-Control'), await preview.text()], [200, 'private, no-store', 'advisor/posts/p1/roundup-1.jpg']);
   s.sql.prepare("UPDATE advisor_posts SET status='approved' WHERE id='p1'").run();
+  const {readsToday, resetMeter} = await import('../server/cost-ceiling.ts');
+  resetMeter();
   const cover = await call('/media/post/p1/roundup.jpg', s.env);
+  assert.equal(readsToday(), 1, 'a public graphic read counts under the cost ceiling');
+  resetMeter();
   assert.deepEqual([cover.status, cover.headers.get('Content-Type'), cover.headers.get('X-Robots-Tag'), await cover.text()], [200, 'image/jpeg', 'noindex', 'advisor/posts/p1/roundup.jpg']);
   assert.equal((await call('/media/post/p1/roundup-1.jpg', s.env)).status, 200);
   for (const path of ['/media/post/p1/other.jpg', '/media/post/p1/roundup.png', '/media/post/p1/..%2Fx.jpg', '/media/post/nope/roundup.jpg'])

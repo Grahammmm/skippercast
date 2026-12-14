@@ -15,7 +15,8 @@ globalThis.DEPLOYMENT = read('../deployments/production.json');
 globalThis.SHELLS = {'/': '/index.0123456789.html'};
 globalThis.BUILD_ID = 'build-test';
 const {default: worker} = await import('../server/index.ts');
-const {webChat, WEB_UPLOAD_BYTES} = await import('../server/routes/advisor.ts');
+const {webChat, WEB_UPLOAD_BYTES, UPLOAD_CAPS} = await import('../server/routes/advisor.ts');
+const {ipHash} = await import('../server/advisor/outbound-guard.ts');
 const {web, normalizeWeb, createWebCollector, webSessionOf, webSessionCookie, newWebSession, WEB_COOKIE_MAX_AGE, WEB_BODY_BYTES} = await import('../server/advisor/channels/web.ts');
 const {ADAPTERS, channelFor, splitForChannel} = await import('../server/advisor/channels/index.ts');
 const {WARM_UP_TEXT, warmUpHandler} = await import('../server/advisor/consumer.ts');
@@ -284,6 +285,32 @@ dbTest('a blocked web visitor\'s upload answers 404', async () => {
   const cookie = cookieOf(ok);
   sql.prepare("UPDATE advisor_contacts SET status='blocked'").run();
   assert.equal((await quiet(() => upload(env, jpeg(3), cookie))).value.status, 404);
+});
+
+dbTest('storage spend: web uploads stop at the per-address daily cap, then at the day\'s total, before any byte is stored', async () => {
+  const {sql, env} = setup();
+  const day = Math.floor(Date.now() / 86400000), seed = (id, count) => sql.prepare('INSERT INTO request_limits(id,count,expires_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET count=excluded.count').run(`${id}:${day}`, count, (day + 2) * 86400);
+  const count = id => sql.prepare('SELECT count FROM request_limits WHERE id=?').get(`${id}:${day}`)?.count ?? 0;
+  const here = `advisor-web-upload-ip:${await ipHash(undefined, '203.0.113.9')}`, total = 'global:advisor-web-upload';
+  seed(here, UPLOAD_CAPS.webPerAddress - 1);
+  const {value: last} = await quiet(() => upload(env, jpeg()));
+  assert.equal(last.status, 200, 'the cap-th upload of the day still passes');
+  const cookie = cookieOf(last);
+  const over = await upload(env, jpeg(5), cookie);
+  assert.equal(over.status, 429); assert.equal(over.headers.get('Cache-Control'), 'no-store');
+  assert.match((await errorBody(over)).error, /most uploads for today/);
+  assert.equal(env.ADVISOR_MEDIA.objects.size, 1, 'the refused upload stored nothing');
+  assert.equal(count(total), 1, 'a capped address does not spend the day\'s total');
+  // A new cookie is the same address: still refused. Another address passes until the day's total is reached.
+  assert.equal((await upload(env, jpeg(6))).status, 429);
+  const elsewhere = (content, ip) => call('/api/advisor/web/upload', env, {body: form(content), headers: {'cf-connecting-ip': ip}});
+  assert.equal((await quiet(() => elsewhere(jpeg(7), '198.51.100.4'))).value.status, 200);
+  seed(total, UPLOAD_CAPS.webPerDay);
+  const {value: busy, lines} = await quiet(() => elsewhere(jpeg(8), '198.51.100.5'));
+  assert.equal(busy.status, 429);
+  assert.ok(lines.some(l => /advisor_upload_global_cap/.test(l)), 'the day\'s total is logged');
+  assert.equal(env.ADVISOR_MEDIA.objects.size, 2);
+  assert.ok(UPLOAD_CAPS.webPerDay * WEB_UPLOAD_BYTES <= 4 * 1024 ** 3, 'at most 4 GB of web photos a day');
 });
 
 test('/chat.html is dark with the advisor and served as its page shell when on', async () => {

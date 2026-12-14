@@ -5,7 +5,7 @@
     -119.3,
     34.15
   ],
-  "bytes": 133097433,
+  "bytes": 132880723,
   "detail_summary": {
     "depth_bands": [
       {
@@ -32,9 +32,9 @@
     ],
     "mask": "transparent-nodata"
   },
-  "digest_root_sha256": "f972dfa309d8d7778e4f3957d87c5ce477062fc7289da64653ddba2c19f34021",
-  "envelope_sha256": "78a238b5c64efa9ac66f4e52eb4218fec992339e344bcb8334faac5cd7d911d1",
-  "generation": "e353533a0544a2a8bcff7444d78e9ebebbd3c56102b257fe9a4070b16a6ad94c",
+  "digest_root_sha256": "a098c49b8785f9e12667438aaa98c9ba3f86c36504ee04f50ee0bbc4b65b9e41",
+  "envelope_sha256": "962800be6f89d68c890cd2f0fe7910a3b58772f66105cdf39b7249a1dbbddf60",
+  "generation": "f8eb9099ce2e3c46904074d4dbbd2b50f5abde7a9b4964b85f6ba6f74dfaa71e",
   "maxzoom": 15,
   "minzoom": 8,
   "native_support_by_zoom": {
@@ -101,12 +101,23 @@
       "tiles": 3
     }
   },
-  "previous": null,
+  "previous": {
+    "envelope_sha256": "78a238b5c64efa9ac66f4e52eb4218fec992339e344bcb8334faac5cd7d911d1",
+    "generation": "e353533a0544a2a8bcff7444d78e9ebebbd3c56102b257fe9a4070b16a6ad94c",
+    "release_sha256": "a3a729ad38ad9d6d3e1e01ae8c175d09659da94e86ad5fb9638320faf8a99394",
+    "sha256": "3785974f98490aa93a90f7056d9250e91ea3b9801360abbb74dde9f0109d7f27",
+    "style": {
+      "baked": "d568d2aee05dccfb26d626a33a7f26386238a415b2bf4d296db6a89d48beb20b",
+      "built_with": "nearshore-v1.0.0",
+      "contours": "83060cabb89fc1386bc31b41e57146eb30094d2eca222408523fba440f5ca572",
+      "habitat": null
+    }
+  },
   "private": false,
   "region": "channel-islands-north",
-  "release_sha256": "a3a729ad38ad9d6d3e1e01ae8c175d09659da94e86ad5fb9638320faf8a99394",
+  "release_sha256": "36bec1dc36214051cb25098ac6e2963340aa35520485de7cbdf9538f1afc84a9",
   "schema": "sc-relief-pointer/1",
-  "sha256": "3785974f98490aa93a90f7056d9250e91ea3b9801360abbb74dde9f0109d7f27",
+  "sha256": "ef5e7d59921711623846aff7bdc087c815b69c29c9998c97bab3f1dc73e66276",
   "sources": [
     {
       "attribution": "NOAA National Ocean Service, Office of Coast Survey; identify original contributors",
