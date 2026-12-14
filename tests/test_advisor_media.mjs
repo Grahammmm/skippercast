@@ -510,6 +510,34 @@ dbTest('GET /media prefers the derived public.jpg once the media job has written
   assert.equal((await call('/media/private.jpg', env)).status, 404, 'a derived file does not make private media public');
 });
 
+dbTest('cost ceiling: public /media reads and export reads count with the FEEDS reads; past the ceiling /media answers the degraded 503 without reading R2', async () => {
+  const {readsToday, resetMeter} = await import('../server/cost-ceiling.ts');
+  const {mintExportToken} = await import('../server/advisor/exports.ts');
+  const {db, bucket} = mediaSetup(), env = {...ON, DB: db, ADVISOR_MEDIA: bucket, ADVISOR_PHONE_KEY: KEY, FEEDS: memoryBucket(), COST_CEILING_R2_READS_PER_DAY: '1000'};
+  resetMeter();
+  try {
+    assert.equal((await call('/media/approved.jpg', env)).status, 200);
+    assert.equal(readsToday(), 2, 'the derived public.jpg (absent) and the stripped original: two counted gets');
+    assert.equal((await call('/media/story.story.jpg', env)).status, 404);
+    assert.equal(readsToday(), 2, 'an unknown id reads no R2');
+    const exportKey = 'advisor/exports/c1/2026-10-03.json';
+    bucket.objects.set(exportKey, {bytes: bytes('{"contact":{"id":"c1"}}'), httpMetadata: {contentType: 'application/json'}});
+    const exported = token => call('/api/advisor/export', env, {method: 'POST', headers: {'X-Export-Token': token}});
+    const t = await mintExportToken(await deriveKeys(KEY), 'c1', exportKey);
+    assert.equal((await exported(t)).status, 200);
+    assert.equal(readsToday(), 3, 'the export read is counted');
+    // Past the ceiling: /media and a post graphic answer the degraded 503 and never touch the media bucket; the export is still served.
+    const gets = bucket.calls.get.length, past = {...env, COST_CEILING_R2_READS_PER_DAY: '3'};
+    for (const path of ['/media/approved.jpg', '/media/post/p1/card.jpg']) {
+      const degraded = await call(path, past);
+      assert.equal(degraded.status, 503, path); assert.equal(degraded.headers.get('X-SC-Degraded'), 'cost-ceiling', path);
+      assert.equal((await degraded.json()).degraded, true, path);
+    }
+    assert.equal(bucket.calls.get.length, gets, 'no media read past the ceiling');
+    assert.equal((await call('/api/advisor/export', past, {method: 'POST', headers: {'X-Export-Token': t}})).status, 200, 'a person\'s own data is never withheld');
+  } finally { resetMeter(); }
+});
+
 // ---- the consumer step ---------------------------------------------------------
 
 function batchOf(bodies, attempts = 1) {
