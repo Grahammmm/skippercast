@@ -16,7 +16,15 @@ page, and then update the page to match.
   request's bucket is wrapped by `meter()`, which counts one read per `get` or
   `head` call; every other method passes through uncounted
   (`server/cost-ceiling.ts:4-8`, `server/cost-ceiling.ts:99-106`). No route
-  gets the bucket any other way, so no route can read R2 without being counted.
+  gets the bucket any other way.
+- **R2 Class B reads on the `ADVISOR_MEDIA` bucket from public routes.**
+  `GET /media/:file` and `GET /media/post/:post/:name` read through
+  `publicMedia()` and `POST /api/advisor/export` through `meter()`
+  (`server/routes/advisor.ts`), so those reads count toward the same day's
+  total. Past the ceiling the two `/media` routes answer the degraded 503 without
+  reading R2; the export is still served (a person's own data). The admin
+  media routes (Cloudflare Access) and the queue consumer's media reads are not
+  counted.
 - **Per UTC day.** The count resets when the UTC date changes
   (`server/cost-ceiling.ts:49`, `server/cost-ceiling.ts:60-63`), which is
   4 p.m. Pacific Standard Time, 5 p.m. during daylight saving time.

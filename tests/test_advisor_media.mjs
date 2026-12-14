@@ -448,6 +448,25 @@ dbTest('the upload route refuses a bad token, a non-file body and an unsupported
   assert.equal(sql.prepare("SELECT publish_state FROM advisor_media").get().publish_state, 'rejected', 'the refused file is recorded as rejected');
 });
 
+dbTest('storage spend: the upload link stops at the contact\'s daily cap, then at the day\'s total, before reading the file', async () => {
+  const {UPLOAD_CAPS} = await import('../server/routes/advisor.ts');
+  const {sql, db} = setup({refs: []}), bucket = memoryBucket(), q = queue(), env = {...ON, DB: db, ADVISOR_MEDIA: bucket, ADVISOR_QUEUE: q};
+  const day = Math.floor(Date.now() / 86400000), seed = (id, count) => sql.prepare('INSERT INTO request_limits(id,count,expires_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET count=excluded.count').run(`${id}:${day}`, count, (day + 2) * 86400);
+  const count = id => sql.prepare('SELECT count FROM request_limits WHERE id=?').get(`${id}:${day}`)?.count ?? 0;
+  const send = async (content, t) => (await quiet(() => call('/api/advisor/upload', env, {method: 'POST', body: uploadForm(content), headers: {'X-Upload-Token': t}}))).value;
+  const t = await token();
+  seed('advisor-link-upload:c1', UPLOAD_CAPS.linkPerContact - 1);
+  assert.equal((await send(jpeg(), t)).status, 200, 'the cap-th upload of the day still passes');
+  const over = await send(jpeg(9), t);
+  assert.equal(over.status, 429); assert.match((await errorBody(over)).error, /most uploads for today/);
+  assert.equal(bucket.objects.size, 1); assert.equal(q.sent.length, 1, 'the refused upload made no message');
+  assert.equal(count('global:advisor-link-upload'), 1, 'a capped contact does not spend the day\'s total');
+  // The day's total holds for a contact under its own cap.
+  seed('advisor-link-upload:c1', 0); seed('global:advisor-link-upload', UPLOAD_CAPS.linkPerDay);
+  assert.equal((await send(jpeg(8), t)).status, 429);
+  assert.equal(bucket.objects.size, 1);
+});
+
 test('the multipart reader streams the first file part across arbitrary chunk boundaries', async () => {
   const content = new Uint8Array(70000).map((_, i) => (i * 13) & 255);
   const form = new Request('https://x/', {method: 'POST', body: uploadForm(content, 'clip.mov', 'video/quicktime')});
@@ -508,6 +527,34 @@ dbTest('GET /media prefers the derived public.jpg once the media job has written
   assert.equal(heic.headers.get('Content-Type'), 'image/jpeg'); assert.equal(await heic.text(), 'DERIVED-HEIC');
   bucket.objects.set('advisor/derived/private/public.jpg', {bytes: bytes('X'), httpMetadata: {}});
   assert.equal((await call('/media/private.jpg', env)).status, 404, 'a derived file does not make private media public');
+});
+
+dbTest('cost ceiling: public /media reads and export reads count with the FEEDS reads; past the ceiling /media answers the degraded 503 without reading R2', async () => {
+  const {readsToday, resetMeter} = await import('../server/cost-ceiling.ts');
+  const {mintExportToken} = await import('../server/advisor/exports.ts');
+  const {db, bucket} = mediaSetup(), env = {...ON, DB: db, ADVISOR_MEDIA: bucket, ADVISOR_PHONE_KEY: KEY, FEEDS: memoryBucket(), COST_CEILING_R2_READS_PER_DAY: '1000'};
+  resetMeter();
+  try {
+    assert.equal((await call('/media/approved.jpg', env)).status, 200);
+    assert.equal(readsToday(), 2, 'the derived public.jpg (absent) and the stripped original: two counted gets');
+    assert.equal((await call('/media/story.story.jpg', env)).status, 404);
+    assert.equal(readsToday(), 2, 'an unknown id reads no R2');
+    const exportKey = 'advisor/exports/c1/2026-10-03.json';
+    bucket.objects.set(exportKey, {bytes: bytes('{"contact":{"id":"c1"}}'), httpMetadata: {contentType: 'application/json'}});
+    const exported = token => call('/api/advisor/export', env, {method: 'POST', headers: {'X-Export-Token': token}});
+    const t = await mintExportToken(await deriveKeys(KEY), 'c1', exportKey);
+    assert.equal((await exported(t)).status, 200);
+    assert.equal(readsToday(), 3, 'the export read is counted');
+    // Past the ceiling: /media and a post graphic answer the degraded 503 and never touch the media bucket; the export is still served.
+    const gets = bucket.calls.get.length, past = {...env, COST_CEILING_R2_READS_PER_DAY: '3'};
+    for (const path of ['/media/approved.jpg', '/media/post/p1/card.jpg']) {
+      const degraded = await call(path, past);
+      assert.equal(degraded.status, 503, path); assert.equal(degraded.headers.get('X-SC-Degraded'), 'cost-ceiling', path);
+      assert.equal((await degraded.json()).degraded, true, path);
+    }
+    assert.equal(bucket.calls.get.length, gets, 'no media read past the ceiling');
+    assert.equal((await call('/api/advisor/export', past, {method: 'POST', headers: {'X-Export-Token': t}})).status, 200, 'a person\'s own data is never withheld');
+  } finally { resetMeter(); }
 });
 
 // ---- the consumer step ---------------------------------------------------------
