@@ -20,8 +20,9 @@ import {decideFishBand, decideProtected, THRESHOLDS} from '../vision/index.ts';
 import type {FishId, FishBand} from '../vision/index.ts';
 import {PROTECTED, speciesCues, speciesName, canonicalSpecies} from '../vision/species.ts';
 import type {ProtectedSpecies} from '../vision/species.ts';
-import {lookupRules} from './rules.ts';
+import {closedOn, closedWindow, lookupRules} from './rules.ts';
 import type {Rule} from './rules.ts';
+import {localDate} from './time.ts';
 import {t} from '../strings.ts';
 import type {StringKey} from '../strings.ts';
 import {speciesSynonyms as synonyms} from '../data/catalog.ts';
@@ -43,6 +44,11 @@ export interface RuleSummary {
   species_key: string; label: string; applies_as: 'species' | 'group'; stale: boolean;
   size_min_in: number | null; size_max_in: number | null; bag_limit: number | null; season_open: string | null; season_close: string | null;
   depth_limit_ft: number | null; source_name: string; source_url: string; checked: string;
+  /**
+   * A closed window the row names only in words (rules.ts closedWindow), whether it is boat-only, and the fish it covers
+   * (the row's label, e.g. "Nearshore rockfish, cabezon, greenlings"), so a reply never widens a limited closure.
+   */
+  closed_from?: string | null; closed_to?: string | null; closed_boat?: boolean; closed_scope?: string;
 }
 export interface FishIdAnswer {
   band: FishBand;
@@ -120,13 +126,28 @@ export function monthDay(date: string | null, language: Language): string | null
   return language === 'es' ? `${day} ${month}` : `${month} ${day}`;
 }
 
-/** The row a reply quotes for a species: its own row first, else its group's (rockfish for a vermilion). */
-export function pickRule(rules: readonly Rule[]): Rule | null {
-  return rules.find(r => r.applies_as === 'species') ?? rules.find(r => r.applies_as === 'group') ?? null;
+/**
+ * The row a reply quotes for a species: its own row first, else its group's (rockfish for a vermilion). On these dates
+ * (YYYY-MM-DD), a row of that same level whose named closed window covers one of them comes first (AGE-915: a closure is
+ * never hidden behind a row that reads open).
+ */
+export function pickRule(rules: readonly Rule[], dates: readonly string[] = []): Rule | null {
+  const first = rules.find(r => r.applies_as === 'species') ?? rules.find(r => r.applies_as === 'group') ?? null;
+  if (!first) return null;
+  return rules.find(r => r.applies_as === first.applies_as && dates.some(d => closedOn(r, d))) ?? first;
 }
-const summary = (r: Rule): RuleSummary => ({species_key: r.species_key, label: r.species_label, applies_as: r.applies_as, stale: r.stale,
-  size_min_in: r.size_min_in, size_max_in: r.size_max_in, bag_limit: r.bag_limit, season_open: r.season_open, season_close: r.season_close,
-  depth_limit_ft: r.depth_limit_ft, source_name: r.source_name, source_url: r.source_url, checked: r.reviewed_at.slice(0, 10)});
+const summary = (r: Rule): RuleSummary => {
+  const closed = closedWindow(r);
+  return {species_key: r.species_key, label: r.species_label, applies_as: r.applies_as, stale: r.stale,
+    size_min_in: r.size_min_in, size_max_in: r.size_max_in, bag_limit: r.bag_limit, season_open: r.season_open, season_close: r.season_close,
+    depth_limit_ft: r.depth_limit_ft, source_name: r.source_name, source_url: r.source_url, checked: r.reviewed_at.slice(0, 10),
+    ...(closed ? {closed_from: closed.from, closed_to: closed.to, closed_boat: closed.boat, closed_scope: r.species_label} : {})};
+};
+
+/** A named closure in words, with the fish it covers and its mode: "Nearshore rockfish, cabezon, greenlings: closed from a boat Oct 1 to Dec 31". */
+export function closureWords(c: {from: string; to: string; boat: boolean}, scope: string, language: Language): string {
+  return t(language, c.boat ? 'rule_closed_boat' : 'rule_closed', {scope, from: monthDay(c.from, language)!, to: monthDay(c.to, language)!});
+}
 
 /** The parts of a rule in words: size, bag, season, depth. Empty when the row states none. */
 export function ruleParts(r: RuleSummary, language: Language): string[] {
@@ -136,15 +157,18 @@ export function ruleParts(r: RuleSummary, language: Language): string[] {
   if (r.size_max_in !== null) parts.push(t(language, 'rule_size_max', {n: n(r.size_max_in)}));
   if (r.bag_limit === 0) parts.push(t(language, 'rule_no_take'));
   else if (r.bag_limit !== null) parts.push(t(language, 'rule_bag', {n: r.bag_limit}));
+  // A row that names a closed window states no open season: it never reads "open all year" (AGE-915).
+  const closed = r.closed_from && r.closed_to ? closureWords({from: r.closed_from, to: r.closed_to, boat: r.closed_boat === true}, r.closed_scope ?? r.label, language) : null;
   if (r.season_open && r.season_close) parts.push(t(language, 'rule_season', {open: monthDay(r.season_open, language)!, close: monthDay(r.season_close, language)!}));
-  else if (!r.season_open && !r.season_close && r.bag_limit !== 0) parts.push(t(language, 'rule_year_round'));
+  else if (!closed && !r.season_open && !r.season_close && r.bag_limit !== 0) parts.push(t(language, 'rule_year_round'));
   else if (r.season_open) parts.push(t(language, 'rule_season_opens', {open: monthDay(r.season_open, language)!}));
   else if (r.season_close) parts.push(t(language, 'rule_season_closes', {close: monthDay(r.season_close, language)!}));
+  if (closed) parts.push(closed);
   if (r.depth_limit_ft !== null) parts.push(t(language, 'rule_depth', {n: r.depth_limit_ft}));
   return parts;
 }
 const sameRule = (a: RuleSummary, b: RuleSummary): boolean => a.stale === b.stale &&
-  (['size_min_in', 'size_max_in', 'bag_limit', 'season_open', 'season_close', 'depth_limit_ft'] as const).every(k => a[k] === b[k]);
+  (['size_min_in', 'size_max_in', 'bag_limit', 'season_open', 'season_close', 'depth_limit_ft', 'closed_from', 'closed_to', 'closed_boat', 'closed_scope'] as const).every(k => a[k] === b[k]);
 
 /**
  * The rules sentences (06 § fish ID step 3): "Rules ({source}, checked {date}):
@@ -191,7 +215,7 @@ export interface AnswerDeps {db: D1Database; region: string; now: number; langua
 /** The rules for a candidate's key: the quoted row, or null (no key, no row). */
 async function rulesFor(deps: AnswerDeps, key: string | null): Promise<RuleSummary | null> {
   if (!key) return null;
-  const row = pickRule(await lookupRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now}));
+  const row = pickRule(await lookupRules(deps.db, {region: deps.region, speciesKey: key, now: deps.now}), [localDate(deps.now)]);
   return row ? summary(row) : null;
 }
 

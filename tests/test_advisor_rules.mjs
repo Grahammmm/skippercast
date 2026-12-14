@@ -120,6 +120,67 @@ dbTest('get_rules finds the rules-only fish by ordinary name and by key in the i
   assert.deepEqual(result.rules, []);
 });
 
+dbTest('lingcod, cabezon and greenlings read the boat season by their own key in the imported dataset (AGE-915 6bbff11c)', async t => {
+  const now = Date.parse('2026-12-14T18:00:00Z');
+  const {db, sql} = advisorDatabase();
+  t.after(() => sql.close());
+  sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
+  sql.exec("UPDATE advisor_rules SET status='active'");
+  const {everyRowLegal} = await import('../server/advisor/score/legal.ts');
+  const word = r => r.closed?.length ? 'closed' : r.double_check?.length ? 'double-check' : 'open';
+  // Central has no such row: there get_rules carries the dated central-groundfish-season-2026 rule, and a third row would not fit.
+  for (const region of ['crescent-city', 'southern-california']) {
+    for (const key of ['lingcod', 'cabezon', 'kelp-greenling', 'rock-greenling']) {
+      // Own key only (lookupRules, as get_rules and the chat read it), not the gates' host rows.
+      const rows = await lookupRules(db, {region, speciesKey: key, now});
+      assert.ok(rows.every(r => r.species_key === key), `${key} ${region}`);
+      const on = (date, mode) => word(everyRowLegal(rows, key, [date], mode));
+      assert.notEqual(on('2027-01-15', 'boat'), 'open', `${key} ${region}: boat in the Jan 1 - Mar 31 closure`);
+      assert.equal(on('2027-01-15', 'shore'), 'open', `${key} ${region}: shore-based anglers are exempt`);
+      assert.equal(on('2026-05-15', 'boat'), 'open', `${key} ${region}: boat in April-June`);
+      // Southern Oct 1 - Dec 31: lingcod outside 50 fathoms only (the label says so); cabezon and greenlings closed.
+      if (region === 'southern-california') assert.equal(on('2026-11-15', 'boat') === 'open', key === 'lingcod', `${key} ${region} in November`);
+    }
+  }
+  // With the published feed too, get_rules shows the season row uncut; the statewide rows still sort first, so the row that
+  // fishid and planning quote (pickRule) is unchanged. Morro Bay keeps its two rows within the limit.
+  const both = seeded(now);
+  t.after(() => both.sql.close());
+  both.sql.exec(importer.rulesSql(importer.datasetRows(now), {origin: importer.DATASET_ORIGIN}));
+  const tool = TOOL_BY_NAME.get('get_rules');
+  const shown = async (region, species_key) => (await tool.run({region, species_key}, {db: both.db, now, contact: {home_port: region}, settings: {}})).result;
+  for (const [region, label] of [['crescent-city', 'Lingcod - boat season Apr 1 - Dec 31'],
+    ['southern-california', 'Lingcod - boat season Apr 1 - Dec 31 (Jul-Sep shoreward of 50 fm RCA line only, Oct-Dec seaward of it only)']]) {
+    const result = await shown(region, 'lingcod');
+    assert.equal(result.rules_not_shown, undefined, region);
+    assert.deepEqual(result.rules.map(r => r.label), ['Lingcod', 'Lingcod', label], region);
+  }
+  // #4539 RETURN: the Southern 50 fathom limit is the federal Rockfish Conservation Area boundary line (connected waypoints),
+  // not a depth reading. The text get_rules actually returns (notes clipped to 100 or 280 characters) still names that line,
+  // the label (never clipped) names the side, and the source link (never clipped) is the CDFW page whose Boundary Line
+  // Descriptions section the full note links.
+  const BOUNDARY = 'https://wildlife.ca.gov/Fishing/Ocean/Regulations/Groundfish-Summary#boundary-lines';
+  const table = JSON.parse(readFileSync(new URL('../catalog/advisor/ca-rules-2026.json', import.meta.url)));
+  for (const key of ['lingcod', 'cabezon', 'kelp-greenling', 'rock-greenling']) {
+    const result = await shown('southern-california', key);
+    assert.equal(result.rules_not_shown, undefined, key);
+    const season = result.rules.filter(r => / - boat season /.test(r.label));
+    assert.equal(season.length, 1, key);
+    const [{label, area_notes, source_url}] = season;
+    assert.match(label, key === 'lingcod' ? /Jul-Sep shoreward of 50 fm RCA line only, Oct-Dec seaward of it only/
+      : /Jul-Sep shoreward of 50 fm RCA line only; closed Oct-Dec/, key);
+    assert.ok(area_notes.endsWith('…') && area_notes.length <= 280, `${key}: the clipped note`);
+    assert.match(area_notes, /^Mode: boat\. 50 fathom line = federal Rockfish Conservation Area boundary line\b/, key);
+    assert.doesNotMatch(`${label} ${area_notes}`, /(inside|outside) 50 fathoms|50 fathom line is 300 feet/, key);
+    assert.equal(source_url, BOUNDARY.split('#')[0], key);
+    const row = table.find(r => r.species_label === label);
+    assert.ok(row.area_notes.indexOf(`boundary: ${BOUNDARY} `) > 0 && row.area_notes.indexOf(BOUNDARY) + BOUNDARY.length < 278, `${key}: link inside the 280 cut`);
+  }
+  const central = await shown('morro-bay', 'lingcod');
+  assert.equal(central.rules_not_shown, undefined);
+  assert.deepEqual(central.rules.map(r => r.label), ['Lingcod', 'Lingcod']);
+});
+
 test('the importer reads every regulations file: one per jurisdiction, each species in each file becomes a row', () => {
   const files = regulationFiles();
   assert.equal(files.length, 5, 'central, mendocino, northern, san-francisco, southern');

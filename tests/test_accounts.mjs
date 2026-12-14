@@ -429,6 +429,17 @@ test('auth endpoints are rate-limited per IP', async () => {
   sql.close();
 });
 
+test('the auth budget counts an IPv6 /64 once, whichever address in it sends', async () => {
+  const {sql, adapter} = database(), c = client(adapter);
+  const options = ip => c.call('/api/auth/login/options', {method: 'POST', body: {}, headers: {'CF-Connecting-IP': ip}});
+  await withinOneMinute();
+  for (let i = 1; i <= 20; i++) assert.equal((await options(`2001:db8:5:6::${i.toString(16)}`)).status, 200);
+  assert.equal((await options('2001:db8:5:6:abcd:ef01:2345:6789')).status, 429, 'a fresh address in the same /64 is over the budget');
+  assert.equal((await options('2001:db8:5:7::1')).status, 200, 'another /64 is unaffected');
+  assert.equal(count(sql, 'auth_challenges'), 21);
+  sql.close();
+});
+
 test('the cron prunes expired sessions and challenges', async () => {
   const {sql, adapter} = database();
   sql.prepare('INSERT INTO sessions(id,user_id,created_at,expires_at) VALUES(?,?,?,?),(?,?,?,?)').run('old', 'u', 'x', now() - 10, 'live', 'u', 'x', now() + 600);
