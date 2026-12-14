@@ -462,8 +462,9 @@ function* lineSamples(box, segments, area) {
   }
 }
 
-// Share of a level's projected line on uncovered chart pixels (cover, when given, from coverMask()) with a changed
-// pixel within `radius` px; null when none of it lies on uncovered chart pixels.
+// Share of a level's projected line on uncovered chart pixels (cover, when given, from coverMask()) with an uncovered
+// changed pixel within `radius` px; null when none of it lies on uncovered chart pixels. A covered changed pixel never
+// counts: the Layers Depth toggle itself changes between the on and off photographs.
 export function lineHits(mask, box, segments, area = box, radius = 2, cover = null) {
   const w = box[2] - box[0], h = box[3] - box[1];
   let checked = 0, hit = 0;
@@ -472,7 +473,7 @@ export function lineHits(mask, box, segments, area = box, radius = 2, cover = nu
     checked++;
     search: for (let j = Math.max(0, y - radius); j <= Math.min(h - 1, y + radius); j++) {
       for (let i = Math.max(0, x - radius); i <= Math.min(w - 1, x + radius); i++) {
-        if (mask[j * w + i]) { hit++; break search; }
+        if (mask[j * w + i] && !cover?.[j * w + i]) { hit++; break search; }
       }
     }
   }

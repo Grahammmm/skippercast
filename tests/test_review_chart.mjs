@@ -386,6 +386,21 @@ test('the cover photograph marks covered pixels, and hit shares count uncovered 
   assert.equal(coverShare(cover, box, [[109.5, 50, 109.5, 59]], [0, 0, 100, 50]), null);
 });
 
+// R8 RETURN at 25fd73c8: the Layers Depth toggle itself changes between the on and off photographs, so a covered
+// changed pixel next to an undrawn uncovered line must not score that line as drawn.
+test('a covered changed pixel does not count as a hit for an uncovered line next to it', () => {
+  // A 20 x 10 box at (100, 50); a panel covers box x >= 5 and the only changed pixels are its column x = 5.
+  const box = [100, 50, 120, 60], mask = new Uint8Array(200), cover = new Uint8Array(200);
+  for (let y = 0; y < 10; y++) {
+    mask[y * 20 + 5] = 1;
+    for (let x = 5; x < 20; x++) cover[y * 20 + x] = 1;
+  }
+  // The undrawn line at x = 4 is on uncovered chart pixels 1 px from the covered change: a miss, not a hit.
+  assert.equal(lineHits(mask, box, [[104.5, 50, 104.5, 59]], box, 2, cover), 0);
+  // The same change, uncovered, still counts.
+  assert.equal(lineHits(mask, box, [[104.5, 50, 104.5, 59]], box, 2, new Uint8Array(200)), 1);
+});
+
 test('Depth sheet hit shares count line px with a changed pixel within 2 px, inside the chart host only', () => {
   // A 20 x 10 box at (100, 50); one changed column at box x = 5.
   const box = [100, 50, 120, 60], mask = new Uint8Array(200);
