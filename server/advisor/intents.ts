@@ -7,7 +7,10 @@
 /** Sources the /text deep link accepts (`s=`): lowercase letters, digits, ':', '_' and '-', 1 to 32 characters. */
 export const SOURCE_PATTERN = /^[a-z0-9:_-]{1,32}$/;
 // TA-S7: `ig:<post_id>` may run past 32 characters (a post id is up to 64), so it has its own branch.
-const MARKER = /\s*\[via (ig:[\w-]{1,64}|[a-z0-9:_-]{1,32})\]\s*$/;
+// The marker is looked for in the last MARKER_MAX characters only (after the trailing whitespace is cut), so a long
+// message costs one pass: a search over the whole text re-read every whitespace run from each of its positions.
+const MARKER = /\[via (ig:[\w-]{1,64}|[a-z0-9:_-]{1,32})\]$/;
+const MARKER_MAX = '[via ig:]'.length + 64;
 const POST_ID = /^[\w-]{1,64}$/;
 
 export interface SourceMarker {
@@ -24,10 +27,12 @@ export interface SourceMarker {
  */
 export function parseSourceMarker(text: string): SourceMarker {
   const value = typeof text === 'string' ? text : '';
-  const match = MARKER.exec(value);
+  const end = value.trimEnd();
+  const tail = end.slice(-MARKER_MAX);
+  const match = MARKER.exec(tail);
   if (!match) return {text: value, source: null};
   const raw = match[1]!;
-  const rest = value.slice(0, match.index).replace(/\s+$/, '');
+  const rest = end.slice(0, end.length - tail.length + match.index).trimEnd();
   const ig = /^ig:(.+)$/.exec(raw);
   if (ig && POST_ID.test(ig[1]!)) return {text: rest, source: 'ig', postId: ig[1]!};
   return {text: rest, source: raw};
