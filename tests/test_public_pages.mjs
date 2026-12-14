@@ -615,3 +615,11 @@ test('missing D1 and rate limiting retain their failure responses', async () => 
     assert.equal(limited.status, 429); assert.equal(limited.headers.get('cache-control'), 'no-store');
   } finally { sql.close(); }
 });
+
+test('Pacific halibut range text matches NOAA: Nome, Alaska to Santa Barbara, California', () => {
+  const page = read('../catalog/advisor/species-pages.json').species['pacific-halibut'];
+  assert.ok(page, 'pacific-halibut entry exists');
+  assert.match(page.description.en, /Nome, Alaska, south to Santa Barbara, California/);
+  assert.match(page.description.es, /Nome, Alaska, hasta Santa Bárbara, California/);
+  assert.doesNotMatch(JSON.stringify(page.description), /northern California|norte de California/);
+});
