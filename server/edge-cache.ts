@@ -28,9 +28,22 @@ export function cacheKey(url: URL | string, {params, build = 'dev', headers}: Ca
   return new Request(key.href, headers ? {headers} : undefined);
 }
 
-/** A copy of the response marked X-SC-Cache: hit|miss. */
+/**
+ * Internal header holding a stored copy's own Cache-Control ('' when it had none).
+ * cache.match() returns a copy whose browser max-age the zone's Browser Cache TTL
+ * (4 hours by default) has raised, so tagged() puts the Worker's policy back on a
+ * hit and drops this header. Edge lifetime still comes from the stored Cache-Control.
+ */
+export const STORED_CACHE_CONTROL = 'X-SC-Stored-Cache-Control';
+
+/** A copy of the response marked X-SC-Cache: hit|miss, with a stored copy's own Cache-Control restored. */
 export function tagged(response: Response, state: 'hit' | 'miss'): Response {
   const out = new Response(response.body, response);
+  const policy = out.headers.get(STORED_CACHE_CONTROL);
+  if (policy !== null) {
+    if (policy) out.headers.set('Cache-Control', policy); else out.headers.delete('Cache-Control');
+    out.headers.delete(STORED_CACHE_CONTROL);
+  }
   out.headers.set('X-SC-Cache', state);
   return out;
 }
@@ -45,7 +58,11 @@ export async function store(cache: Cache | null, key: Request, response: Respons
   // The write is optional: a put() that throws before returning a promise is
   // as harmless as one that rejects, and so is a context that cannot register it.
   let write: Promise<void>;
-  try { write = Promise.resolve(cache.put(key, response)).catch(warn); } catch { warn(); return; }
+  try {
+    const copy = new Response(response.body, response);
+    copy.headers.set(STORED_CACHE_CONTROL, response.headers.get('Cache-Control') ?? '');
+    write = Promise.resolve(cache.put(key, copy)).catch(warn);
+  } catch { warn(); return; }
   try { if (ctx?.waitUntil) { ctx.waitUntil(write); return; } } catch { warn(); }
   await write;
 }

@@ -292,6 +292,7 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
 
             monkeypatch.setattr(op, 'command', checked)
             monkeypatch.setattr(op, 'layers_bands', lambda folder, sha: f'Layers band: {folder} {sha}.\n')
+            monkeypatch.setattr(op, 'same_reader', lambda folder, sha: None)
             title, body, verdict = op.review_request(args, data, pointer, origin)
             assert command not in body and 'START' not in body and 'Chart browser:' not in body
             assert f'{args.chart_views}/views.json (SHA-256 {digest})' in body
@@ -459,6 +460,28 @@ def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
     (tmp_path / 'views.json').write_bytes(raw)
     with pytest.raises(op.Refusal, match='no Layers images'):
         op.layers_bands(tmp_path, hashlib.sha256(raw).hexdigest())
+
+
+def test_views_from_two_depth_readers_are_never_filed(tmp_path):
+    # AGE-3460 c4faa9ab / AGE-3463 6887f707: after #4522 went live, heads whose preview predates it serve the old
+    # reader (live 949e8538, preview 27ee1c4f). Views collected after the change still pass --verify, so filing
+    # would hand the reviewer two different readers. Refuse and name the way out.
+    def views(readers):
+        raw = json.dumps({'images': [], **({'readers': readers} if readers is not None else {})}).encode()
+        (tmp_path / 'views.json').write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    live, old = '9' * 64, '2' * 64
+    assert op.same_reader(tmp_path, views({'live': live, 'preview': live})) is None
+    with pytest.raises(op.Refusal, match='different depth readers \\(live 99999999, preview 22222222\\).*merge it '
+                                         'into the head with sign-off, dispatch a new preview and recollect'):
+        op.same_reader(tmp_path, views({'live': live, 'preview': old}))
+    for readers in (None, {}, {'live': None, 'preview': None}, {'live': 'x', 'preview': 'x'}):
+        with pytest.raises(op.Refusal, match='different depth readers'):
+            op.same_reader(tmp_path, views(readers))
+    views({'live': live, 'preview': live})
+    with pytest.raises(op.Refusal, match='changed after verification'):
+        op.same_reader(tmp_path, '0' * 64)
 
 
 def test_denied_stage_read_reports_status_and_stops(monkeypatch):
