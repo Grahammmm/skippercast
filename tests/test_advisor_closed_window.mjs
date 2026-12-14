@@ -108,4 +108,10 @@ dbTest('Southern rockfish: photo ID and planning keep the closure\'s fish and mo
   const salmon = await season(['2026-12-20'], 'salmon');
   assert.equal(salmon.status, 'closed', salmon.line);
   assert.match(salmon.line, /season is closed for that day/);
+
+  // The same January closure past its review date: still limited and named, and it says the rule is due for review.
+  sql.prepare("UPDATE advisor_rules SET review_due='2020-01-01' WHERE area_notes LIKE '%Point Conception to U.S./Mexico border) Mode: boat. Closed window: 01-01 to 03-31.%'").run();
+  const stale = await season(['2027-01-15']);
+  assert.deepEqual([stale.status, stale.stale], ['limited', true], stale.line);
+  assert.match(stale.line, /limited closure that day \(Rockfish, lingcod, cabezon, greenlings: closed from a boat Jan 1 to Mar 31\), but that rule is due for review/, stale.line);
 });
