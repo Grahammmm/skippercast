@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {camera, chartLines, checkPair, gateArgs, projector, sheetBox, sheetSegments, sheetSize, target,
-  verifyViews} from '../scripts/relief/review-chart.mjs';
+import {camera, chartLines, checkPair, depthPairs, depthSize, gateArgs, lineHits, OFF_STATES, offFile, projector,
+  sheetBox, sheetSegments, sheetSize, target, verifyViews} from '../scripts/relief/review-chart.mjs';
 
 const region = 'morro-bay', head = 'a'.repeat(40), pointer = 'b'.repeat(64);
 const origin = 'https://skippercast-morro-stage.g4651.workers.dev';
@@ -261,4 +261,104 @@ test('sheets project shipped lines at the page camera and keep only lines in the
     {label: '90 m', line: [[50, -10], [50, 5]]}, {label: '1 m', line: [[200, 200], [300, 300]]}], identity, [0, 10, 100, 90]);
   assert.deepEqual(segments, [[0, 50, 100, 50]]);
   assert.deepEqual(px, {'85 m': 100});
+});
+
+// R8 t_e6ec83f1 (Santa Cruz), t_8d608cb7 (Outer Islands) and t_076caf00 (Channel Islands North) could not tell faint
+// preview strokes from the relief shading (AGE-3460 80a713cf): Depth on-minus-off sheets isolate the line ink.
+test('views with Depth off images bind each off image and one Depth sheet per shared opening', t => {
+  const folder = mkdtempSync('/tmp/review-chart-');
+  t.after(() => rmSync(folder, {recursive: true}));
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  const input = target([region, origin, head, pointer]);
+  const full = '/regions/morro-bay/depth-contours.geojson';
+  const ref = '/regions/morro-bay/depth-reference.geojson';
+  const expected = {...input, pins: {generation: pointer}, readers: {live: hash('prior'), preview: hash('new')},
+    live: {[full]: hash('feet')}, preview: {[full]: hash('metre'), [ref]: hash('feet')}};
+  const png = (width, height, tag) => {
+    const bytes = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d494844520000000000000000', 'hex'),
+      Buffer.from(tag)]);
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return bytes;
+  };
+  const images = [], off = [];
+  const row = (file, width, height, ui, site, desktop) => {
+    const bytes = png(width, height, file);
+    writeFileSync(join(folder, file), bytes, {mode: 0o600});
+    return {file, sha256: hash(bytes), ui, verified: site === 'preview' && !desktop ? [full, ref] : [full]};
+  };
+  for (const [profile, width, height] of [['first', 390, 844], ['boat', 390, 844], ['boat', 412, 915],
+    ['boat', 360, 740], ['desktop', 1600, 1050]]) {
+    const desktop = profile === 'desktop';
+    for (const site of ['live', 'preview']) {
+      const ui = (raised, depth) => ({region, camera: input.view, visible: true, online: desktop,
+        dialog: profile === 'first' && !raised, top: 150, bottom: raised ? (width === 360 ? 150 : 300) : 610,
+        detent: raised ? 'half' : 'peek', depth, host: [0, 0, width, height], pad: desktop ? '0,0' : '150,234'});
+      for (const state of desktop ? ['chart'] : ['chart', 'layers', 'return'])
+        images.push(row(`${profile}-${width}-${state}-${site}.png`, width, height, ui(state === 'layers', 'true'), site,
+          desktop));
+      for (const state of OFF_STATES[desktop ? 'desktop' : 'phone'])
+        off.push(row(offFile(profile, width, state, site), width, height,
+          ui(state === 'layers', desktop || state === 'layers' ? 'false' : undefined), site, desktop));
+    }
+  }
+  const pairs = depthPairs(images, off);
+  // Phones pair chart with return-off and Layers with Layers-off; the covered 360 px Layers band has no pair.
+  assert.equal(pairs.length, 16);
+  assert.deepEqual(pairs.filter(p => p.file.startsWith('boat-390-')).map(p => [p.on, p.off]), [
+    ['boat-390-chart-live.png', 'boat-390-return-off-live.png'], ['boat-390-layers-live.png', 'boat-390-layers-off-live.png'],
+    ['boat-390-chart-preview.png', 'boat-390-return-off-preview.png'],
+    ['boat-390-layers-preview.png', 'boat-390-layers-off-preview.png']]);
+  assert.ok(!pairs.some(p => p.on.startsWith('boat-360-layers-')));
+  const depth = pairs.map(({file, on, off: without, box, desktop}) => {
+    const [w, h] = depthSize(box, desktop), sheet = png(w, h, 'depth ' + file);
+    writeFileSync(join(folder, file), sheet, {mode: 0o600});
+    return {file, on, off: without, sha256: hash(sheet), box, ink: 3, px: {}, hits: {}};
+  });
+  const save = doc => {
+    const raw = JSON.stringify(doc);
+    writeFileSync(join(folder, 'views.json'), raw, {mode: 0o600});
+    return hash(raw);
+  };
+  const good = {...expected, baseline: 'c'.repeat(40), images, off, depth};
+  const verify = () => verifyViews(folder, expected);
+  const digest = save(good);
+  assert.equal(verify(), digest);
+  for (const change of [
+    d => { d.off.pop(); }, d => { d.off.push(d.off[0]); }, d => { d.off[0].sha256 = hash('other'); },
+    d => { d.off[0].ui.depth = 'true'; }, d => { d.off[16].ui.depth = 'true'; }, d => { d.off[1].ui.camera = '35,-121,18'; },
+    d => { [d.off[0], d.off[1]] = [d.off[1], d.off[0]]; }, d => { d.off[3].verified = []; },
+    d => { delete d.depth; }, d => { delete d.off; }, d => { d.depth.pop(); }, d => { d.depth.push(d.depth[0]); },
+    d => { d.depth[0].sha256 = hash('other'); }, d => { d.depth[1].box = [0, 151, 390, 300]; },
+    d => { d.depth[2].off = d.depth[3].off; }, d => { d.depth[4].ink = -1; },
+    // A different opening in the off image means the pixels do not line up: that pair has no sheet.
+    d => { d.off[1].ui.pad = '150,233'; },
+  ]) {
+    const changed = structuredClone(good);
+    change(changed);
+    save(changed);
+    assert.throws(verify, String(change));
+  }
+  save(good);
+  assert.equal(verify(), digest);
+  writeFileSync(join(folder, depth[5].file), 'changed');
+  assert.throws(verify, /Depth sheet changed/);
+  writeFileSync(join(folder, depth[5].file), png(...depthSize(depth[5].box, false).slice(0, 2), 'depth ' + depth[5].file));
+  assert.equal(verify(), digest);
+  writeFileSync(join(folder, off[2].file), 'changed');
+  assert.throws(verify, /Depth off view changed/);
+});
+
+test('Depth sheet hit shares count line px with a changed pixel within 2 px, inside the chart host only', () => {
+  // A 20 x 10 box at (100, 50); one changed column at box x = 5.
+  const box = [100, 50, 120, 60], mask = new Uint8Array(200);
+  for (let y = 0; y < 10; y++) mask[y * 20 + 5] = 1;
+  // A vertical line 1 px from the ink hits everywhere; one 4 px away nowhere.
+  assert.equal(lineHits(mask, box, [[106.5, 50, 106.5, 59]]), 1);
+  assert.equal(lineHits(mask, box, [[109.5, 50, 109.5, 59]]), 0);
+  // A horizontal line across the box hits only near the ink: x 3..7 of 0..19 (x = 120 is outside: 20 samples, 5 hits).
+  assert.equal(lineHits(mask, box, [[100, 55, 120, 55]]), 0.25);
+  // Only the part inside the chart host counts; none inside gives null.
+  assert.equal(lineHits(mask, box, [[100, 55, 120, 55]], [100, 50, 108, 60]), Math.round(5 / 8 * 100) / 100);
+  assert.equal(lineHits(mask, box, [[109.5, 50, 109.5, 59]], [0, 0, 100, 50]), null);
 });
