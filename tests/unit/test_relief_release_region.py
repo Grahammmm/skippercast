@@ -304,9 +304,17 @@ def test_two_preview_runs_read_their_own_pointer_without_using_production(monkey
             assert 'not a loss' in body and body.index('Line levels') < body.index('Verify the chain')
             # #4506 RETURN: a partially drawn view (3 shipped metre lines in view, 1 drawn) must stay a loss.
             levels = body[body.index('Line levels'):body.index('Verify the chain')]
-            assert 'any metre line the shipped data has in view that the preview image does not draw' in levels
+            assert ('any metre line the shipped data has in view, in its zoom range, that the preview image does '
+                    'not draw') in levels
             assert 'partial loss (for example three shipped lines in view and one drawn)' in levels
             assert 'draws none' not in levels
+            # Captain ruling (a) AGE-3459 4724472b: metre lines are unlabelled by design (#4238), so a missing label
+            # is no loss; a shipped line outside its zoom range (visibleAt at floor(zoom)) is not drawn, no loss
+            # (AGE-3463 f6a53d8e: Trinidad/SPOC/PRP R8 cameras hold minzoom-above-camera metre lines).
+            assert op.METRE_DRAWN in levels
+            assert ('Metre lines are thinner, lighter and unlabelled by design (#4238). A missing label is not a loss'
+                    in op.METRE_DRAWN)
+            assert 'properties.minzoom <= floor(camera zoom)' in op.METRE_DRAWN and 'visibleAt' in op.METRE_DRAWN
             # AGE-3460 641ff488: the installed reader (#4488) can draw the retained feet chart on phones; an image
             # with ft labels is judged against the live feet chart, not the metre data.
             assert op.FEET_FALLBACK in levels and 'carry ft labels' in op.FEET_FALLBACK
@@ -449,8 +457,8 @@ def test_r8_body_names_each_layers_band_from_the_verified_manifest(tmp_path):
     # metre line missing from the preview is a loss even where live draws no feet line (partial loss included);
     # a feet-only live line is the level-set difference, not a loss.
     assert 'judge the preview against the shipped metre data, as in the line-levels rule' in line
-    assert ('any shipped metre line in the band that the preview band does not draw is a loss, including a partial '
-            'loss and one with no live feet line at that place') in line
+    assert ('any shipped metre line in the band, in its zoom range, that the preview band does not draw is a loss '
+            '(a missing label is not), including a partial loss and one with no live feet line at that place') in line
     assert 'a live feet line with no metre line at the same place is the level-set difference, not a loss' in line
     assert 'only where its live band draws a line' not in line and 'live band with no line' not in line
     assert 'A band whose lines carry ft labels drew the retained feet chart' in line

@@ -44,6 +44,13 @@ FEET_FALLBACK = ('The installed reader may draw the retained feet chart (depth-r
                  'live chart) instead of the metre chart: a preview image whose lines carry ft labels drew that '
                  'chart, so judge it against the live feet chart (any live feet line it does not draw is a loss), '
                  'not against the metre data.')
+# Captain ruling (a), AGE-3459 4724472b: the reviewed metre style (#4238) has no labels, and the reader draws a line
+# only inside its zoom range (web/map/depth-contours.ts visibleAt at floor(zoom)); neither is a loss.
+METRE_DRAWN = ('Metre lines are thinner, lighter and unlabelled by design (#4238). A missing label is not a loss; a '
+               'loss is a shipped metre line in view, in its zoom range, that the preview does not draw. Zoom range: '
+               'the reader draws a metre line only where properties.minzoom <= floor(camera zoom) and, when '
+               'properties.maxzoom is set, floor(camera zoom) < maxzoom (web/map/depth-contours.ts visibleAt); a '
+               'shipped line outside its zoom range is not drawn by design, not a loss.')
 
 
 class Refusal(ValueError):
@@ -268,10 +275,10 @@ def chart_levels(args):
             f'{levels("depth-reference.geojson", "depth_ft")} ft. Where the metre steps are wider than the feet steps '
             '(e.g. 5 m = 16.4 ft against 10 ft), the metre chart has fewer lines than the live feet chart at the same '
             'camera; fewer lines than feet is the reviewed level set, not a loss. Judge the preview against the '
-            'shipped metre data instead: a loss is any metre line the shipped data has in view that the preview '
-            'image does not draw, including a partial loss (for example three shipped lines in view and one '
-            'drawn), or a view that is inked live and blank in the preview. '
-            f'{FEET_FALLBACK}\n')
+            'shipped metre data instead: a loss is any metre line the shipped data has in view, in its zoom range, '
+            'that the preview image does not draw, including a partial loss (for example three shipped lines in '
+            'view and one drawn), or a view that is inked live and blank in the preview. '
+            f'{METRE_DRAWN} {FEET_FALLBACK}\n')
 
 
 def chain_lines(args, origin, envelope, tag, reference):
@@ -382,8 +389,9 @@ def layers_bands(folder, digest):
     return ('Layers band (CSS px of chart visible between the top bar and the raised sheet, views.json '
             f'ui.bottom - ui.top): {"; ".join(bands)}. A band of 0 px or less is fully covered and cannot show a '
             'loss by itself (judge that camera on its chart and return images). In a visible band, judge the '
-            'preview against the shipped metre data, as in the line-levels rule: any shipped metre line in the band '
-            'that the preview band does not draw is a loss, including a partial loss and one with no live feet line '
+            'preview against the shipped metre data, as in the line-levels rule: any shipped metre line in the band, '
+            'in its zoom range, that the preview band does not draw is a loss (a missing label is not), including a '
+            'partial loss and one with no live feet line '
             'at that place; a live feet line with no metre line at the same place is the level-set difference, not '
             'a loss. A band whose lines carry ft labels drew the retained feet chart (see the line-levels rule): '
             'judge it against the live feet lines in that band. Report insufficient Layers evidence only if no '
