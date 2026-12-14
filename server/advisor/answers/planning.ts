@@ -8,7 +8,7 @@
 //                                     the window's wind, gusts, seas, swell and comfort word, the NWS
 //                                     advisories per day and `advisory_line`, already written in the reply
 //                                     language ("SMALL CRAFT ADVISORY posted for Sat.")
-//   planningBrief(env, args, opts)    those, plus the season status from the rules table (lookupRules: a
+//   planningBrief(env, args, opts)    those, plus the season status from the rules table (lookupGateRules: a
 //                                     closed season comes first, a stale row says "double-check", never a
 //                                     number), the port's recent activity from the daily answer's inputs
 //                                     (dailyInputs), exactly one confidence phrase from the ladder ("recent
@@ -31,7 +31,7 @@ import {advisorBarCheck, withBarHold} from './bar.ts';
 import type {Advisory, DayConditions, Window} from './conditions.ts';
 import {coversLanding, reportEvidence, CONFIDENCE_WORDS} from './confidence.ts';
 import type {Confidence, LandingReport} from './confidence.ts';
-import {closedOn, closedWindow, lookupRules} from './rules.ts';
+import {closedOn, closedWindow, lookupGateRules} from './rules.ts';
 import type {Rule} from './rules.ts';
 import {dailyInputs, seasonOpen} from './reports.ts';
 import {closureWords, expired, pickRule, speciesLabel} from './fishid.ts';
@@ -157,16 +157,17 @@ export function closureOn(rules: readonly Rule[], row: Rule, date: string): 'ful
 }
 
 /**
- * The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). Each day is
- * read against the row that holds on that day alone (pickRule on that date), so a sub-rule quoted for the trip (the
- * stricter spring white seabass bag, isSubRule) never closes the days outside its window: it is a limit, not a season
+ * The season on the trip dates from the rules table, as words only (no rule number: get_rules quotes those). Like the photo
+ * ID reply, it reads the host rows whose label names the fish (lookupGateRules): the central lingcod closure (AGE-915).
+ * Each day is read against the row that holds on that day alone (pickRule on that date), so a sub-rule quoted for the trip
+ * (the stricter spring white seabass bag, isSubRule) never closes the days outside its window: it is a limit, not a season
  * (AGE-915, #4544). The trip's quoted row (source, checked day) stays pickRule over all its dates; stale if any day's is,
  * or if a day is read against a row whose dated bounds ended before it (expired: no row states that day's season), so an
  * expired dated row never reads as a plain closure.
  */
 export async function seasonFor(db: D1Database, region: string, speciesKey: string, label: string, dates: readonly string[], now: number, language: Language): Promise<Season> {
   const link = `{{link:rules:${speciesKey}}}`;
-  const rules = await lookupRules(db, {region, speciesKey, now});
+  const rules = await lookupGateRules(db, {region, speciesKey, now});
   const row = pickRule(rules, dates);
   if (!row) return {status: 'no_rule', stale: false, source_name: null, checked: null, line: t(language, 'planning_season_none', {species: label, link}), link};
   const days = dates.map(d => {
