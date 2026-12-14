@@ -37,6 +37,9 @@ const regression = new Map([
   ['santa-barbara-channel', '34.29475,-119.61937,15'],
   ['san-pedro-orange-county', '33.59219,-118.04443,15'],
   ['bodega-point-reyes', '37.99403,-122.93941,17.63'],
+  // camera() 33.35141,-119.01884,16 is blank in all three Layers bands in both charts. Here both
+  // 390 px bands show 280-300 ft live lines with a 290 ft label; the 412 px band is blank in both.
+  ['outer-islands-borderland', '33.34961,-119.01884,16'],
 ]);
 
 export function target([region, stage, head, pointer, view, ...extra]) {
