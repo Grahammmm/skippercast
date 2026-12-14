@@ -468,22 +468,26 @@ dbTest('forget me during a web phone-link request: the in-flight link write cann
   const {linkKey} = await import('../server/advisor/tools/offer_text_link.ts');
   const {forgetContact} = await import('../server/advisor/contacts.ts');
   const keys = await deriveKeys(KEY), phone = '+18055550177', hash = await phoneHash(keys, phone);
-  for (const race of [true, false]) {
+  for (const race of ['link', 'code row', null]) {
     const {sql, db, env} = setup();
     addContact(sql, {id: 'c2', phone_hash: hash, phone_enc: await encryptPhone(keys, phone)});   // the number's own contact
     sql.prepare(`INSERT INTO advisor_contacts(id,web_session,channel,role,language,status,last_seen_at,created_at,updated_at) VALUES('w1','s-w1','web','angler','en','active',?,?,?)`).run(iso(T0), iso(T0), iso(T0));
     const web = contactRow(sql, 'w1');
     const out = await TOOL_BY_NAME.get('offer_text_link').run({phone}, {...toolCtx(env, db, web, {id: 'tool'}), deps: {random: () => 0.5}});
     assert.equal(out.actions?.[0]?.type, 'link_start');
-    // The race: the phone contact's "forget me" commits after applyLinkStart read the contact and before its link write.
-    const raced = race ? beforeFirst(db, stateWrite(linkKey('w1')), () => forgetContact(db, undefined, 'c2', new Date(T0))) : db;
+    // The race: the phone contact's "forget me" commits after applyLinkStart read the contact and before its link write,
+    // or after the link write and before the code's outbound row.
+    const at = race === 'link' ? stateWrite(linkKey('w1')) : (q, args) => /^INSERT INTO advisor_messages/.test(q) && args[1] === 'c2';
+    const raced = race ? beforeFirst(db, at, () => forgetContact(db, undefined, 'c2', new Date(T0))) : db;
     const ch = recorder(), m = inbound(sql, 'link my phone', {contact: 'w1', status: 'queued'});
-    await quiet(() => consumeAdvisor(batchOf(m.id), {...env, DB: raced}, {channelFor: () => ch, handler: async () => ({actions: out.actions, intent: 'test'}), now: () => T0, ipHash: 'ip-a'}));
+    const {lines} = await quiet(() => consumeAdvisor(batchOf(m.id), {...env, DB: raced}, {channelFor: () => ch, handler: async () => ({actions: out.actions, intent: 'test'}), now: () => T0, ipHash: 'ip-a'}));
     const codes = ch.sent.filter(s => /\d{6}/.test(s.text ?? '')).length;
     if (!race) { assert.equal(codes, 1, 'control: the code is texted'); assert.deepEqual(naming(sql, '"c2"', hash), [linkKey('w1')], 'control: the pending link names the contact'); continue; }
-    assert.equal(contactRow(sql, 'c2'), undefined, 'the contact was forgotten');
-    assert.deepEqual(naming(sql, 'c2', hash), [], 'no job_state row names the forgotten contact or its number hash');
-    assert.equal(codes, 0, 'no code went to the forgotten number');
+    if (race === 'link') assert.ok(lines.some(l => /"reason":"forgotten"/.test(l)), 'link: refused at the link write, before the send is counted');
+    assert.equal(contactRow(sql, 'c2'), undefined, `${race}: the contact was forgotten`);
+    assert.deepEqual(naming(sql, 'c2', hash), [], `${race}: no job_state row names the forgotten contact or its number hash`);
+    assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM advisor_messages WHERE contact_id='c2'").get().n, 0, `${race}: no message row names it`);
+    assert.equal(codes, 0, `${race}: no code went to the forgotten number`);
   }
 });
 

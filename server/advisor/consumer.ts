@@ -491,8 +491,10 @@ async function applyLinkStart(env: Env, deps: ConsumerDeps, web: AdvisorContactR
   const adapter = (deps.channelFor ?? defaultChannelFor)(env, phone);
   if (await relayHold(env, adapter)) return sendText(env, deps, web, inId, `${index}.failed`, t(web.language, 'link_failed'));
   if (!await verdict.commit()) { advisorLog('warn', 'advisor_outbound_refused', {kind: 'link_code', reason: 'race'}); return 0; }
-  const inserted = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at) VALUES(?,?,'out',?,?,'sending',?,?) ON CONFLICT(id) DO NOTHING`)
-    .bind(id, phone.id, phone.channel, t(phone.language, 'link_code_text', {code: '······'}), inId, at).run();
+  // The code's row, too, only while the phone contact exists: a "forget me" after the link write leaves no row naming it.
+  const inserted = await db.prepare(`INSERT INTO advisor_messages(id,contact_id,direction,channel,body,status,in_reply_to,created_at)
+    SELECT ?,?,'out',?,?,'sending',?,? WHERE EXISTS (SELECT 1 FROM advisor_contacts WHERE id=?) ON CONFLICT(id) DO NOTHING`)
+    .bind(id, phone.id, phone.channel, t(phone.language, 'link_code_text', {code: '······'}), inId, at, phone.id).run();
   if (!inserted.meta.changes) return 0;
   const result = await deliver(env, phone, adapter, {id, text: t(phone.language, 'link_code_text', {code: action.codeText})});
   if (await recordResult(db, deps, id, result)) return 1;
