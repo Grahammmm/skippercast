@@ -45,6 +45,20 @@ const RULES_ONLY_KEYS = new Set(Object.keys(JSON.parse(readFileSync(SYNONYMS, 'u
 const OUTPUT = fileURLToPath(new URL('../../catalog/advisor/ca-rules-2026.json', import.meta.url));
 const FIELDS = ['species_label', 'size_min_in', 'size_max_in', 'bag_limit', 'bag_notes', 'depth_limit_ft', 'gear_notes'];
 const seasonDate = value => value == null || isDate(value) || (/^\d{2}-\d{2}$/.test(value) && isDate(`2024-${value}`));
+const DAY_MS = 86_400_000;
+const shiftMonthDay = (md, days) => new Date(Date.UTC(2024, +md.slice(0, 2) - 1, +md.slice(3)) + days * DAY_MS).toISOString().slice(5, 10);
+
+/**
+ * The open season around a closed MM-DD window: the rest of the year (closed 01-01 to 03-31 -> 04-01 to 12-31; closed
+ * 11-01 to 03-31 -> 04-01 to 10-31). The season columns are the only form the rules readers read, so a closure kept in
+ * words alone read open every day (AGE-915 6bbff11c). Dated or one-sided windows stay in words with no bounds.
+ */
+export function openAround(open, close) {
+  if (!/^\d{2}-\d{2}$/.test(open ?? '') || !/^\d{2}-\d{2}$/.test(close ?? '')) return [null, null];
+  const from = shiftMonthDay(close, 1), to = shiftMonthDay(open, -1);
+  if (from === open) throw Error(`closed window ${open} to ${close} covers the whole year`);
+  return [from, to];
+}
 
 export function convertRules(dir) {
   const counts = {read: 0, kept_confirmed: 0, skipped_likely: 0, skipped_federal: 0, skipped_unknown_species: 0, skipped_restricted_area: 0};
@@ -75,14 +89,16 @@ export function convertRules(dir) {
       if (!latest?.title || new URL(latest.url).protocol !== 'https:') throw Error(`${rule.id}: missing dated HTTPS source`);
       const {season_open: open = null, season_close: close = null} = rule;
       if (!seasonDate(open) || !seasonDate(close)) throw Error(`${rule.id}: invalid season date`);
-      // MM-DD is already the advisor's recurring season format. A *closed* interval must not become an open season.
+      // MM-DD is already the advisor's recurring season format. A *closed* interval must not become an open season:
+      // a recurring one becomes the season around it (openAround), a dated one stays in words.
       const closed = (open || close) && (rule.bag_limit === 0 || /^closed\b/i.test(rule.bag_notes ?? ''));
       const fields = Object.fromEntries(FIELDS.map(k => [k, rule[k] ?? null]));
       if (closed) fields.bag_limit = null; // Zero with no season would mean closed all year.
+      const [seasonOpen, seasonClose] = closed ? openAround(open, close) : [open, close];
       const scope = [rule.area?.name, rule.mode?.length && `Mode: ${rule.mode.join(', ')}.`,
         closed && `Closed window: ${[open, close].filter(Boolean).join(' to ')}.`, rule.area_notes].filter(Boolean).join(' ');
       for (const jurisdiction of areas) rows.push({id: rule.id, region: '*', jurisdiction, species_key, ...fields,
-        season_open: closed ? null : open, season_close: closed ? null : close, area_notes: scope || null,
+        season_open: seasonOpen, season_close: seasonClose, area_notes: scope || null,
         source_name: latest.title, source_url: latest.url, checked: latest.access_date});
       counts.kept_confirmed++;
     }
