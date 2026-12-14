@@ -80,6 +80,27 @@ export function e164(input: unknown, defaultCountry: 'US' = 'US'): string | null
 }
 
 /**
+ * Area codes that parse like a US number under e164() but are not one we start a text to: the 18 Caribbean and
+ * Atlantic countries and territories that share +1 (NANPA country/territory map; a text there is an international
+ * message, and these routes are where SMS pumping fraud concentrates), and the non-geographic 456, 500, 600, 700
+ * and 900 service codes. US territories (340, 670, 671, 684, 787, 939) and Canada stay textable.
+ */
+export const NOT_TEXTABLE_NPA: ReadonlySet<string> = new Set([
+  '242', '246', '264', '268', '284', '345', '441', '473', '649', '658', '664', '721', '758', '767', '784', '809', '829',
+  '849', '868', '869', '876',
+  '456', '500', '600', '700', '900',
+]);
+
+/**
+ * A number someone typed for us to text first (web link code, crew invite, admin invite), or null: e164() minus
+ * NOT_TEXTABLE_NPA. Inbound senders keep using e164(), so a reply still reaches whoever texted us.
+ */
+export function textableNumber(input: unknown): string | null {
+  const number = e164(input);
+  return number && !NOT_TEXTABLE_NPA.has(number.slice(2, 5)) ? number : null;
+}
+
+/**
  * Who a message is from: a phone number (E.164), a web visitor's sc_adv cookie
  * value (hashed here) or, TA-S6, an Instagram-scoped user id (IGSID, stored as
  * advisor_contacts.ig_sid: Meta's id for the person on our account only, not
