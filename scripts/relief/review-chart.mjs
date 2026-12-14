@@ -48,6 +48,9 @@ const regression = new Map([
   // camera() 34.64999,-120.65442,16 is blank in all three Layers bands in both charts. Here every Layers band
   // draws 100 ft live and 30/35 m preview lines on uncovered chart.
   ['point-arguello-conception', '34.62079,-120.66261,16'],
+  // camera() 39.88989,-124.05385,16 has no metre line in the phone or desktop viewport. Here every Layers band
+  // draws 90 ft live and 25/30 m preview lines on uncovered chart.
+  ['shelter-cove-north-mendocino', '39.97081,-124.06242,16'],
 ]);
 
 export function target([region, stage, head, pointer, view, ...extra]) {
