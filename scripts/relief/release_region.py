@@ -359,10 +359,13 @@ def chain_receipt(args):
     with contextlib.redirect_stdout(printed):
         status = receipt_script.main(argv)
     lines = printed.getvalue().splitlines()
-    failed = [line.split(':', 1)[0].removeprefix('FAIL ') for line in lines if line.startswith('FAIL ')]
+    failures = [line for line in lines if line.startswith('FAIL ')]
+    failed = [line.split(':', 1)[0].removeprefix('FAIL ') for line in failures]
+    # Print each FAIL line with its detail: only the detail tells a transport error (rerun once) from a chain fault.
     require(status == 0 and lines and lines[-1].startswith('CHAIN PASS '),
             f'R8 chain receipt does not pass (FAIL: {", ".join(failed) or "no last line"}); run '
-            'scripts/relief/r8_chain_receipt.py with the same inputs and fix the chain before filing')
+            'scripts/relief/r8_chain_receipt.py with the same inputs and fix the chain before filing'
+            + ''.join(f'\n  {line[:300]}' for line in failures))
     rerun = shlex.join(['python', '-B', 'scripts/relief/r8_chain_receipt.py', *argv])
     return (f'Chain receipt (replaces re-hashing the chain by hand): from the same checkout, run {rerun} (read-only, '
             f'writes nothing; it re-derives every pin above). When filed it printed {len(lines) - 1} OK lines and '
