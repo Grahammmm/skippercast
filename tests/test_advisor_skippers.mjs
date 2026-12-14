@@ -402,6 +402,30 @@ dbTest('crew: forget me removes a pending invitation and the record of declines'
   assert.deepEqual(sql.prepare("SELECT key FROM job_state WHERE key LIKE 'advisor.crew%' ORDER BY key").all().map(r => r.key), [sk.crewDeclineKey('b9', 'xc1')], 'only the other contact\'s record stays');
 });
 
+dbTest('forget me removes the flow, link and block keys named by the contact and any web link pending to its number', async () => {
+  const {sql, db} = setup();
+  const {forgetContact} = await import('../server/advisor/contacts.ts');
+  const {linkKey} = await import('../server/advisor/tools/offer_text_link.ts');
+  const {BLOCK_PREFIX} = await import('../server/advisor/admin/skippers.ts');
+  addContact(sql, {id: 'c2', phone_hash: 'h2', phone_enc: 'ENC2'});
+  const link = (id, hash) => JSON.stringify({code_hash: 'c'.repeat(64), expires_at: T0 + 600000, phone_contact_hash: hash, phone_contact_id: id});
+  const put = (key, value) => sql.prepare('INSERT INTO job_state(key,value,updated_at) VALUES(?,?,?)').run(key, value, iso(T0));
+  put(sk.flowKey('c1'), JSON.stringify({flow: 'register', step: 'landing', draft: {name: 'Sea Example', port: 'morro-bay'}, asked_at: iso(T0)}));
+  put(linkKey('c1'), link('c2', 'h2'));                  // its own pending link, as a web contact
+  put(BLOCK_PREFIX + 'c1', 'active');
+  put(linkKey('web-visitor-1'), link('c1', 'h1'));       // a web visitor's pending link to this contact's number
+  put(sk.flowKey('c2'), JSON.stringify({flow: 'consent', step: 'asked', draft: {}, asked_at: iso(T0)}));
+  put(BLOCK_PREFIX + 'c2', 'active');
+  put(linkKey('web-visitor-2'), link('c2', 'h2'));
+  put(linkKey('web-visitor-3'), 'not json');             // a malformed row neither matches nor fails the batch
+  put('advisor.pages.version', '7');
+  const removed = await forgetContact(db, undefined, 'c1', new Date(T0));
+  assert.equal(removed.contact, 1);
+  const left = sql.prepare('SELECT key,value FROM job_state ORDER BY key').all();
+  assert.deepEqual(left.map(r => r.key), [BLOCK_PREFIX + 'c2', sk.flowKey('c2'), linkKey('web-visitor-2'), linkKey('web-visitor-3'), 'advisor.pages.version'].sort());
+  assert.ok(left.every(r => !r.value.includes('"c1"') && !r.value.includes('"h1"')), 'no row still names the contact or its number hash');
+});
+
 dbTest('crew: only the boat owner can add or remove; removal keeps the row, clears the boat, and later photos are an angler\'s', async () => {
   const {sql, db, env} = setup({contact: {role: 'skipper', boat_id: 'b1'}});
   const keys = await deriveKeys(KEY), hash = await phoneHash(keys, '+18055550142');

@@ -500,7 +500,11 @@ boat's business record); if the contact owns a boat, the boat stays but its
 review item `owner_forgotten`. As built (TA-S1): social posts of the
 contact's media that never went out (any status but `posted`, `partial`,
 `publishing`) are deleted with their `post` reviews and cached caption lines;
-a posted one stays as the record of what was published. The contact row itself is deleted; a later
+a posted one stays as the record of what was published. The `job_state` keys
+named by the contact's id go in the same batch (`advisor.flow.`, `advisor.link.`,
+`advisor.block.`, `advisor.share.`, `advisor.crewinvite.`, the crew declines and
+the home-port once-marker), and so does any web visitor's pending
+`advisor.link.*` whose `phone_contact_id` is this contact. The contact row itself is deleted; a later
 text from the same number starts fresh. Reply with one confirmation text
 before deleting the contact (the send needs the number).
 
