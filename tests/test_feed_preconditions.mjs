@@ -128,6 +128,21 @@ test('feed_if_match_tag_with_illegal_characters_fails', () => withWorld({}, asyn
   for (const value of ['"current", "tag-ok~!#"', ' "current" ', '"current",']) assert.equal((await serve({'If-Match': value})).status, 200, value);
 }));
 
+// An anonymous If-Match of one long whitespace run between two tags (Cloudflare passes up to 128 KB of headers)
+// took seconds of CPU in the list check (2.3 s at 120 KB); it is a malformed list judged in linear time.
+test('feed_if_match_long_whitespace_run_is_judged_quickly', () => withWorld({}, async ({gets}) => {
+  const value = '"current"' + ' \t'.repeat(100000) + '"current"';
+  const started = performance.now();
+  const response = await serve({'If-Match': value});
+  const elapsed = performance.now() - started;
+  await assert412(response);
+  assert.deepEqual(gets.map(g => g.onlyIf.map(([name]) => name)), [[]], 'a malformed list is not forwarded to R2');
+  assert.ok(elapsed < 1000, `If-Match of ${value.length} characters took ${elapsed.toFixed(0)} ms`);
+  for (const ok of ['"current"' + ' \t'.repeat(1000) + ',' + ' \t'.repeat(1000), '"x"' + ' '.repeat(5000) + ', ' + '"current"']) {
+    assert.equal((await serve({'If-Match': ok})).status, 200, 'a legal list with long optional whitespace still matches');
+  }
+}));
+
 test('feed_failed_precondition_with_defensive_body_cancels_the_stream_without_refetch', () => withWorld({bodyOnFail: true}, async ({gets, cancelled}) => {
   await assert412(await serve({'If-Match': '"old"'}));
   await assert412(await serve({'If-Unmodified-Since': EARLIER}));
