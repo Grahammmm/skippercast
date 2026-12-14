@@ -149,6 +149,35 @@ def test_shipped_charts_bind_pins_units_prior_and_credits(monkeypatch, change):
     assert len(out.lines) == 4 + 2 + 1 + 1
 
 
+def test_receipt_is_stable_across_main_merges_that_leave_the_reference_pair_alone(monkeypatch):
+    # Terra RETURN on b5c738c9: the reference lines named the hosted main commit, so an unrelated main merge
+    # changed the receipt. Two mains with the same served pair must give identical lines; a changed pair fails.
+    region = 'test-region'
+    files = {name: chart_file(unit, depth, 10) for name, _, unit, depth in receipt.CHARTS}
+    pins = {key: hashlib.sha256(files[name]).hexdigest() for name, key, *_ in receipt.CHARTS}
+    head = {f'dist/regions/{region}/{name}': raw for name, raw in files.items()} | {
+        f'dist/regions/{region}/region.json': json.dumps({'contour_reference': pins}).encode()}
+    served = {f'dist/regions/{region}/{receipt.PRIOR[name]}': files[name] for name in receipt.PRIOR}
+    mains = {'b' * 40: served, 'c' * 40: dict(served),
+             'd' * 40: served | {f'dist/regions/{region}/depth-contours-overview.geojson': b'{"changed":1}'}}
+    monkeypatch.setattr(op, 'command', lambda *_: pytest.fail('receipt reached a subprocess'))
+    monkeypatch.setattr(op, 'blob', lambda commit, path: mains[commit][path] if commit in mains else head[path])
+    monkeypatch.setattr(op, 'contour_lines', lambda *_: 'Contours: unchanged\n')
+    args = SimpleNamespace(region=region, head='a' * 40)
+
+    def run(main):
+        monkeypatch.setattr(op, 'main_commit', lambda: main)
+        out = receipt.Receipt()
+        receipt.charts(out, args, {'style': {'contours': 'c' * 64}})
+        return out
+
+    first, second, changed = run('b' * 40), run('c' * 40), run('d' * 40)
+    assert first.lines == second.lines and first.finish() == second.finish() and not first.failed
+    assert not any('b' * 40 in line or 'c' * 40 in line for line in first.lines)
+    assert [line.split(':')[0] for line in changed.lines if line.startswith('FAIL')] == [
+        'FAIL reference depth-reference-overview.geojson']
+
+
 def test_bad_arguments_exit_2(chain):
     argv, _, _ = chain
     with pytest.raises(SystemExit) as stop:

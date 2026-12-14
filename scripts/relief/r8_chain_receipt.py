@@ -189,10 +189,11 @@ def charts(receipt, args, pointer):
         for row in prov.get('sources', []):
             sources.setdefault(row['source_id'], row)
         if name in PRIOR:
-            main = rr.main_commit()
-            prior = rr.blob(main, f'dist/regions/{args.region}/{PRIOR[name]}')
-            receipt.check(f'reference {name}', prior == raw, f'equals hosted main {main} served '
-                          f'{PRIOR[name]} SHA-256 {sha(prior)}')
+            # Recheck against current hosted main, but keep its commit out of the line: a main merge that leaves
+            # the compared bytes unchanged must not change the receipt (same rule as release_region.py).
+            prior = rr.blob(rr.main_commit(), f'dist/regions/{args.region}/{PRIOR[name]}')
+            receipt.check(f'reference {name}', prior == raw, f'equals the {PRIOR[name]} hosted main serves now, '
+                          f'SHA-256 {sha(prior)}')
     receipt.guarded('metre pair', lambda: receipt.check('metre pair', True, rr.contour_lines(args, pointer).strip()))
     return sorted(sources.items())
 
