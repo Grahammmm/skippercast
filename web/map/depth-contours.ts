@@ -375,6 +375,10 @@ function readyStrokes(e: Engine, palette: () => Palette, data: ContourCollection
       if (!open || !ready || zoom !== level()) return;
       return e.strokeSpan?.([DEPTH_LINE, DEPTH_LINE_INDEX].map(id => name + '-' + id), area, limit, panels);
     },
+    length(area: [[number, number], [number, number]], limit: number, panels: readonly ScreenCover[]) {
+      if (!open || !ready || zoom !== level()) return;
+      return e.strokeLength?.([DEPTH_LINE, DEPTH_LINE_INDEX].map(id => name + '-' + id), area, limit, panels);
+    },
     covers(area: [[number, number], [number, number]]) {
       if (!open || !ready || zoom !== level()) return;
       return [DEPTH_LINE, DEPTH_LINE_INDEX].some(id => e.rendered(name + '-' + id, area) > 0);
@@ -845,6 +849,9 @@ export function createDepthContours({engine, fetchFn = (...a) => fetch(...a), pa
           }, warm, (form, area, limit, panels) => {
             const data = form === 'metres' ? metres : documents[1];
             return data && staged.get(data)?.span(area, limit, panels);
+          }, (form, area, limit, panels) => {
+            const data = form === 'metres' ? metres : documents[1];
+            return data && staged.get(data)?.length(area, limit, panels);
           });
         return () => { open = false; finish(); stop(); };
       });

@@ -81,9 +81,9 @@ dbTest('wave 2 aw: a row for other ways only is left out; no mode, "all" or an u
   assert.equal((await areaRules(null, 'morro-bay', NEW_YEAR)).targets, null);
 });
 
-test('wave 2 aw: every catalog way of fishing maps to a table way; kayak and charter fish from a boat, spear has none', () => {
+test('wave 2 aw: every catalog way of fishing maps to a table way; kayak and charter fish from a boat, spear dives (sp)', () => {
   assert.deepEqual(Object.keys(MODE_RULE_WAY).sort(), CATALOG_MODES.map(m => m.id).sort());
-  assert.deepEqual(MODE_RULE_WAY, {private_boat: 'boat', charter: 'boat', kayak: 'boat', shore: 'shore', pier: 'pier', spear: null});
+  assert.deepEqual(MODE_RULE_WAY, {private_boat: 'boat', charter: 'boat', kayak: 'boat', shore: 'shore', pier: 'pier', spear: 'dive_spear'});
 });
 
 let ui;
@@ -100,7 +100,7 @@ async function loadUi() {
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
-dbTest('wave 2 aw: the trip controls show the chosen way\'s reading and say which; spear and no way read every row', async t => {
+dbTest('wave 2 aw: the trip controls show the chosen way\'s reading and say which; no way reads every row', async t => {
   const m = await loadUi();
   const db = rows(t, [
     {species: 'cabezon', label: 'a boat', open: '04-01', close: '12-31', notes: 'Mode: boat.'}, {species: 'cabezon', label: 'b shore', notes: 'Mode: shore, pier.'},
@@ -112,8 +112,12 @@ dbTest('wave 2 aw: the trip controls show the chosen way\'s reading and say whic
   assert.match(shore, /For Shore: the rows for fishing from shore \(a row only for other ways is left out\)\. Cabezon , Morro Bay & Avila \(1 row, oldest checked 2026-12-01\): Today, Thu, Dec 31: open Tomorrow, Fri, Jan 1: open/);
   assert.doesNotMatch(shore, /Double-check:/);
   assert.match(line('cabezon', 'kayak', 'Kayak'), /For Kayak: the rows for fishing from a boat .* \(1 row, oldest checked 2026-12-01\): Today, Thu, Dec 31: open Tomorrow, Fri, Jan 1: closed/);
+  // Wave 2 sp: spearfishing reads the diving rows; cabezon has none here, so it is said. A block from before sp (spear
+  // mapped to none) still reads every way's rows together and says so.
   const spear = line('cabezon', 'spear', 'Spearfishing');
-  assert.match(spear, /For Spearfishing: every way's rows together \(the table has no separate reading for it\)\. Cabezon , Morro Bay & Avila \(2 rows, oldest checked 2026-12-01\): Today, Thu, Dec 31: open Tomorrow, Fri, Jan 1: double-check Double-check:/);
+  assert.match(spear, /For Spearfishing: the rows for fishing by diving or spearfishing \(a row only for other ways is left out\)\. The rules table has no Cabezon row for fishing by diving or spearfishing in Morro Bay & Avila: check the current CDFW rules\./);
+  const before = line('cabezon', 'spear', 'Spearfishing', {...block, modes: {...block.modes, spear: null}});
+  assert.match(before, /For Spearfishing: every way's rows together \(the table has no separate reading for it\)\. Cabezon , Morro Bay & Avila \(2 rows, oldest checked 2026-12-01\): Today, Thu, Dec 31: open Tomorrow, Fri, Jan 1: double-check Double-check:/);
   assert.match(line('cabezon', ''), /Every way of fishing together \(choose a way of fishing to read its own rows\)\. Cabezon .*\(2 rows/);
   // A fish with rows only for other ways: said, never a day reading.
   const pier = line('halibut', 'pier', 'Pier');
