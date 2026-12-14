@@ -148,6 +148,26 @@ test('every port page links its nearest active ports, in the page language, and 
   } finally { pagesDeps.feeds = fresh; }
 });
 
+test('nearbyPorts returns the three nearest active ports in distance order', async () => {
+  const {nearbyPorts} = await import('../server/advisor/pages/port.ts');
+  const homePorts = read('../catalog/home-ports.json').ports;
+  const was = globalThis.REGIONS;
+  const base = read('../regions/morro-bay/region.json');
+  const regions = Object.fromEntries([...new Set(homePorts.map(p => p.region))].map(id => [id, {...base, id, status: 'active'}]));
+  const ids = id => nearbyPorts(id).map(n => n.id);
+  try {
+    globalThis.REGIONS = regions;
+    // Straight-line order; farther active ports (port-san-luis, bodega-bay, oceanside, ventura) are left out.
+    assert.deepEqual(ids('monterey'), ['santa-cruz', 'pillar-point', 'morro-bay']);
+    assert.deepEqual(ids('long-beach'), ['marina-del-rey', 'newport-beach', 'dana-point']);
+    assert.deepEqual(ids('san-diego'), ['oceanside', 'dana-point', 'newport-beach']);
+    assert.deepEqual(nearbyPorts('long-beach', 1).map(n => n.id), ['marina-del-rey']);
+    // A nearer port in a non-active region is skipped, and the next-nearest active one takes its place.
+    globalThis.REGIONS = {...regions, 'point-reyes-pigeon': {...base, id: 'point-reyes-pigeon', status: 'preview'}};
+    assert.deepEqual(ids('monterey'), ['santa-cruz', 'morro-bay', 'port-san-luis']);
+  } finally { globalThis.REGIONS = was; }
+});
+
 test('canonical aliases redirect safely, unknowns do not echo, duplicates are rejected', async () => {
   const {sql, db} = advisorDatabase();
   try {
